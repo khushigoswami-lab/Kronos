@@ -26,6 +26,48 @@ import {
   parseDateToMonth,
 } from "./report-types";
 
+type FileFormat = "xls" | "xlsx" | "xml-spreadsheet" | "html" | "csv" | "unknown";
+
+/**
+ * Detect actual file format from magic bytes (first bytes of file)
+ * This handles BNI Connect exports that use .xls extension but contain XML/SpreadsheetML
+ */
+function detectFileFormat(buffer: ArrayBuffer): FileFormat {
+  const bytes = new Uint8Array(buffer.slice(0, 100));
+  const header = new TextDecoder().decode(bytes).toLowerCase();
+
+  // Check for XML/SpreadsheetML (BNI Connect exports)
+  if (header.startsWith("<?xml")) {
+    return "xml-spreadsheet";
+  }
+
+  // Check for HTML
+  if (
+    header.includes("<html") ||
+    header.includes("<!doctype html") ||
+    header.includes("<table")
+  ) {
+    return "html";
+  }
+
+  // Check for XLSX (ZIP signature: PK)
+  if (bytes[0] === 0x50 && bytes[1] === 0x4b) {
+    return "xlsx";
+  }
+
+  // Check for XLS (OLE2/BIFF signature: D0 CF 11 E0)
+  if (
+    bytes[0] === 0xd0 &&
+    bytes[1] === 0xcf &&
+    bytes[2] === 0x11 &&
+    bytes[3] === 0xe0
+  ) {
+    return "xls";
+  }
+
+  return "unknown";
+}
+
 export interface ParseOptions {
   sheetName?: string;
   forceType?: BniReportType;
@@ -50,9 +92,23 @@ export function parseExcelBuffer(
   options: ParseOptions = {}
 ): ParseResult {
   const warnings: string[] = [];
+  const format = detectFileFormat(buffer);
+
+  // Log detected format for debugging (useful for BNI Connect exports)
+  if (format === "xml-spreadsheet") {
+    warnings.push(
+      "Detected XML SpreadsheetML format (common with BNI Connect exports)"
+    );
+  }
 
   try {
-    const workbook = XLSX.read(buffer, { type: "array" });
+    // Parse with options appropriate for various formats
+    // codepage 65001 = UTF-8, helps with XML-based files
+    const workbook = XLSX.read(buffer, {
+      type: "array",
+      codepage: 65001,
+      cellDates: true,
+    });
 
     // Get the target sheet
     const sheetName = options.sheetName || workbook.SheetNames[0];
@@ -101,9 +157,21 @@ export function parseExcelBuffer(
         };
     }
   } catch (err) {
+    const errorMsg = err instanceof Error ? err.message : "Unknown error";
+
+    // Provide helpful error messages based on detected format
+    let userMessage = `Failed to parse Excel file: ${errorMsg}`;
+    if (format === "xml-spreadsheet") {
+      userMessage = `Unable to parse XML-based Excel file. The file may be corrupted or in an unsupported XML format. Error: ${errorMsg}`;
+    } else if (format === "html") {
+      userMessage = `File appears to be HTML saved as Excel. This format may not be fully supported. Error: ${errorMsg}`;
+    } else if (format === "unknown") {
+      userMessage = `Unrecognized file format. Please ensure this is a valid Excel file exported from BNI Connect. Error: ${errorMsg}`;
+    }
+
     return {
       success: false,
-      error: err instanceof Error ? err.message : "Failed to parse Excel file",
+      error: userMessage,
       warnings,
     };
   }
