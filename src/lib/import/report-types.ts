@@ -261,6 +261,16 @@ function extractPalmsMetadata(
             const y = val.getFullYear().toString().slice(-2);
             return `${d}-${m}-${y}`;
           }
+          // Handle Excel serial date numbers (number between 40000-60000 is likely a date)
+          if (typeof val === "number" && val > 40000 && val < 60000) {
+            // Excel serial date: days since 1899-12-30
+            const excelEpoch = new Date(1899, 11, 30);
+            const date = new Date(excelEpoch.getTime() + val * 24 * 60 * 60 * 1000);
+            const d = date.getDate().toString().padStart(2, "0");
+            const m = (date.getMonth() + 1).toString().padStart(2, "0");
+            const y = date.getFullYear().toString().slice(-2);
+            return `${d}-${m}-${y}`;
+          }
           return String(val).trim();
         }
       }
