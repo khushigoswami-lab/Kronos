@@ -1,36 +1,99 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Kronos BNI-TLR
 
-## Getting Started
+**Traffic Light Report Tracker for BNI Chapters**
 
-First, run the development server:
+A web application for tracking member engagement and performance across BNI (Business Network International) chapters using a color-coded traffic light scoring system.
+
+## Features
+
+- **Traffic Lights Report** - Color-coded member performance dashboard
+- **Multi-chapter Support** - Manage multiple BNI chapters from one platform
+- **Smart Data Import** - Import PALMS, Sponsor, and Slips reports with fuzzy matching
+- **Configurable Scoring** - Customize scoring rules per chapter
+- **Evolution Tracking** - 12-month performance trends
+- **Role-based Access** - Super Admin and Chapter Admin roles
+- **Dark Mode** - Full dark theme support
+
+## Tech Stack
+
+- **Framework**: Next.js 16 (App Router)
+- **Language**: TypeScript
+- **Database**: PostgreSQL + Prisma ORM
+- **UI**: Tailwind CSS + Radix UI
+- **Auth**: NextAuth v5
+- **Deployment**: Docker Compose
+
+## Quick Start
 
 ```bash
+# Clone repository
+git clone https://github.com/developer02-byte/Kronos-BNI-TLR.git
+cd Kronos-BNI-TLR
+
+# Install dependencies
+npm install
+
+# Setup environment
+cp .env.example .env
+# Edit .env with your database URL
+
+# Run database migrations
+npx prisma migrate dev
+
+# Start development server
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [http://localhost:3000](http://localhost:3000) in your browser.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Documentation
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+See the [docs/](docs/) folder for detailed documentation:
 
-## Learn More
+- [Setup Guide](docs/SETUP.md) - Development environment
+- [Deployment](docs/DEPLOYMENT.md) - Production deployment
+- [Features](docs/FEATURES.md) - Implemented vs pending
+- [Architecture](docs/ARCHITECTURE.md) - System design
+- [Troubleshooting](docs/TROUBLESHOOTING.md) - Common issues
 
-To learn more about Next.js, take a look at the following resources:
+## Scripts
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+| Command | Description |
+|---------|-------------|
+| `npm run dev` | Start dev server |
+| `npm run build` | Production build |
+| `npm run start` | Start production server |
+| `npm run lint` | Run ESLint |
+| `npm run test` | Run Playwright tests |
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Deployment
 
-## Deploy on Vercel
+The application runs on Docker Compose with PostgreSQL. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for details.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+```bash
+# Build and start
+docker compose up -d --build
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+# View logs
+docker logs bni-tlr-app-1 --tail 50
+```
+
+## Contributing
+
+1. Create a feature branch from `develop`
+2. Make your changes
+3. Submit a pull request to `develop`
+4. After review, merge to `main` for deployment
+
+## Authors
+
+- **Sasha** - Project Owner
+- **Claude** - AI Development Assistant
+
+## License
+
+Private - All rights reserved
+
+---
+
+*Kronos BNI-TLR v1.0 | January 2026*

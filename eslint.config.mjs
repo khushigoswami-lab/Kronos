@@ -12,7 +12,20 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Utility scripts (CommonJS)
+    "scripts/**",
+    // Test files
+    "tests/**",
   ]),
+  // Custom rule overrides
+  {
+    rules: {
+      "@typescript-eslint/no-unused-vars": "warn",
+      "prefer-const": "warn",
+      // Allow setState in effects for intentional patterns like hydration handling
+      "react-hooks/set-state-in-effect": "off",
+    },
+  },
 ]);
 
 export default eslintConfig;

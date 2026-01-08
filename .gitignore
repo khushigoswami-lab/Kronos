@@ -45,7 +45,27 @@ next-env.d.ts
 # production deployment
 /backups/
 /logs/
-deployment-checklist.txt
 *.sql
 *.sql.gz
+
+# Test artifacts (auto-generated)
+/test-results/
+/playwright-report/
+/screenshots/
+
+# Data exports (user data - never commit)
+/Reports/
+/reports/
+
+# IDE settings
+.vscode/
+.idea/
+
+# Claude settings
+.claude/
+
+# Windows reserved names
 nul
+
+# Root-level images (test screenshots)
+*.png

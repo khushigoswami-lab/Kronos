@@ -1,8 +1,8 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, Page } from "@playwright/test";
 import path from "path";
 
 // Helper function to login
-async function loginAsAdmin(page) {
+async function loginAsAdmin(page: Page) {
   await page.goto("/login");
   await page.fill("#email", "admin@bni-tlr.com");
   await page.fill("#password", "Admin@123");

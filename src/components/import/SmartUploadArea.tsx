@@ -323,7 +323,7 @@ export function SmartUploadArea({
             <Loader2 className="h-12 w-12 animate-spin mx-auto text-primary" />
             <h3 className="mt-4 text-lg font-medium">Importing Data...</h3>
             <p className="text-sm text-muted-foreground">
-              Please don't close this page
+              Please do not close this page
             </p>
           </div>
         </CardContent>
