@@ -3,6 +3,9 @@
  * POST /api/chapters/:chapterId/import
  *
  * Processes Excel file uploads and imports member activity data.
+ * Supports two modes:
+ * 1. Smart upload: file + reportType (auto-derives month from metadata)
+ * 2. Legacy upload: palmsFile + reportMonth + weeksInPeriod
  */
 
 import { NextRequest, NextResponse } from "next/server";
@@ -10,15 +13,51 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { z } from "zod";
 import { processImport } from "@/lib/import/processor";
+import { parseExcelBuffer } from "@/lib/import/excel-parser";
+import { detectReportType, parseDateToMonth } from "@/lib/import/report-types";
+import type { BniReportType } from "@/types/import";
 
 interface RouteParams {
   params: Promise<{ chapterId: string }>;
 }
 
-const formSchema = z.object({
+// Legacy form schema (when reportMonth is provided)
+const legacyFormSchema = z.object({
   reportMonth: z.string().regex(/^\d{4}-\d{2}$/, "Invalid month format (YYYY-MM)"),
   weeksInPeriod: z.coerce.number().int().min(1).max(5),
 });
+
+// Smart upload schema (when reportType is provided)
+const smartUploadSchema = z.object({
+  reportType: z.enum(["PALMS", "SLIPS_AUDIT", "SPONSOR"]),
+});
+
+/**
+ * Parse date string in various formats to YYYY-MM
+ * Handles: DD-MM-YY, DD-MM-YYYY, YYYY-MM-DD, etc.
+ */
+function parseDateStringToMonth(dateStr: string): string | null {
+  if (!dateStr) return null;
+
+  // Try DD-MM-YY format (e.g., "01-01-26")
+  const ddmmyyMatch = dateStr.match(/^(\d{1,2})-(\d{1,2})-(\d{2})$/);
+  if (ddmmyyMatch) {
+    const year = parseInt(ddmmyyMatch[3], 10);
+    const fullYear = year < 50 ? 2000 + year : 1900 + year;
+    const month = ddmmyyMatch[2].padStart(2, "0");
+    return `${fullYear}-${month}`;
+  }
+
+  // Try DD-MM-YYYY format
+  const ddmmyyyyMatch = dateStr.match(/^(\d{1,2})-(\d{1,2})-(\d{4})$/);
+  if (ddmmyyyyMatch) {
+    const month = ddmmyyyyMatch[2].padStart(2, "0");
+    return `${ddmmyyyyMatch[3]}-${month}`;
+  }
+
+  // Fall back to parseDateToMonth
+  return parseDateToMonth(dateStr);
+}
 
 // POST /api/chapters/:chapterId/import
 export async function POST(request: NextRequest, { params }: RouteParams) {
@@ -50,63 +89,126 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     // Parse multipart form data
     const formData = await request.formData();
 
-    // Validate required fields
-    const reportMonth = formData.get("reportMonth") as string;
-    const weeksInPeriod = formData.get("weeksInPeriod") as string;
+    // Check if this is smart upload mode (file + reportType) or legacy mode
+    const genericFile = formData.get("file") as File | null;
+    const reportType = formData.get("reportType") as string | null;
+    const isSmartUpload = genericFile && reportType;
 
-    const validatedFields = formSchema.parse({
-      reportMonth,
-      weeksInPeriod: parseInt(weeksInPeriod, 10),
-    });
+    let palmsBuffer: ArrayBuffer | undefined;
+    let slipsBuffer: ArrayBuffer | undefined;
+    let sponsorBuffer: ArrayBuffer | undefined;
+    let reportMonth: string;
+    let weeksInPeriod: number;
 
-    // Get files
-    const palmsFile = formData.get("palmsFile") as File | null;
-    const slipsFile = formData.get("slipsFile") as File | null;
-    const sponsorFile = formData.get("sponsorFile") as File | null;
+    if (isSmartUpload) {
+      // Smart upload mode: auto-derive reportMonth from file metadata
+      const validated = smartUploadSchema.parse({ reportType });
+      const fileBuffer = await genericFile.arrayBuffer();
 
-    if (!palmsFile) {
-      return NextResponse.json(
-        { error: "PALMS Report file is required" },
-        { status: 400 }
-      );
+      // Parse the file to get metadata
+      const parseResult = parseExcelBuffer(fileBuffer);
+      if (!parseResult.success || !parseResult.sheets) {
+        return NextResponse.json(
+          { error: parseResult.error || "Failed to parse Excel file" },
+          { status: 400 }
+        );
+      }
+
+      const firstSheet = parseResult.sheets[0];
+      const detection = detectReportType(firstSheet.data);
+
+      // Extract reportMonth from metadata
+      const metadata = detection.metadata;
+      let derivedMonth: string | null = null;
+
+      if (metadata?.dateFrom) {
+        derivedMonth = parseDateStringToMonth(metadata.dateFrom);
+      } else if (metadata?.dateTo) {
+        derivedMonth = parseDateStringToMonth(metadata.dateTo);
+      }
+
+      if (!derivedMonth) {
+        // Default to current month if no date found
+        const now = new Date();
+        derivedMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+      }
+
+      reportMonth = derivedMonth;
+      weeksInPeriod = 4; // Default to 4 weeks
+
+      // Assign buffer based on report type
+      switch (validated.reportType as BniReportType) {
+        case "PALMS":
+          palmsBuffer = fileBuffer;
+          break;
+        case "SLIPS_AUDIT":
+          slipsBuffer = fileBuffer;
+          break;
+        case "SPONSOR":
+          sponsorBuffer = fileBuffer;
+          break;
+      }
+    } else {
+      // Legacy mode: require reportMonth and weeksInPeriod
+      const reportMonthField = formData.get("reportMonth") as string;
+      const weeksInPeriodField = formData.get("weeksInPeriod") as string;
+
+      const validatedFields = legacyFormSchema.parse({
+        reportMonth: reportMonthField,
+        weeksInPeriod: parseInt(weeksInPeriodField, 10),
+      });
+
+      reportMonth = validatedFields.reportMonth;
+      weeksInPeriod = validatedFields.weeksInPeriod;
+
+      // Get files
+      const palmsFile = formData.get("palmsFile") as File | null;
+      const slipsFile = formData.get("slipsFile") as File | null;
+      const sponsorFile = formData.get("sponsorFile") as File | null;
+
+      if (!palmsFile) {
+        return NextResponse.json(
+          { error: "PALMS Report file is required" },
+          { status: 400 }
+        );
+      }
+
+      // Validate file types
+      const validExtensions = [".xls", ".xlsx"];
+      const getExtension = (filename: string) =>
+        filename.slice(filename.lastIndexOf(".")).toLowerCase();
+
+      if (!validExtensions.includes(getExtension(palmsFile.name))) {
+        return NextResponse.json(
+          { error: "PALMS Report must be an Excel file (.xls or .xlsx)" },
+          { status: 400 }
+        );
+      }
+
+      if (slipsFile && !validExtensions.includes(getExtension(slipsFile.name))) {
+        return NextResponse.json(
+          { error: "Slips Audit must be an Excel file (.xls or .xlsx)" },
+          { status: 400 }
+        );
+      }
+
+      if (sponsorFile && !validExtensions.includes(getExtension(sponsorFile.name))) {
+        return NextResponse.json(
+          { error: "Sponsor Report must be an Excel file (.xls or .xlsx)" },
+          { status: 400 }
+        );
+      }
+
+      palmsBuffer = await palmsFile.arrayBuffer();
+      slipsBuffer = slipsFile ? await slipsFile.arrayBuffer() : undefined;
+      sponsorBuffer = sponsorFile ? await sponsorFile.arrayBuffer() : undefined;
     }
-
-    // Validate file types
-    const validExtensions = [".xls", ".xlsx"];
-    const getExtension = (filename: string) =>
-      filename.slice(filename.lastIndexOf(".")).toLowerCase();
-
-    if (!validExtensions.includes(getExtension(palmsFile.name))) {
-      return NextResponse.json(
-        { error: "PALMS Report must be an Excel file (.xls or .xlsx)" },
-        { status: 400 }
-      );
-    }
-
-    if (slipsFile && !validExtensions.includes(getExtension(slipsFile.name))) {
-      return NextResponse.json(
-        { error: "Slips Audit must be an Excel file (.xls or .xlsx)" },
-        { status: 400 }
-      );
-    }
-
-    if (sponsorFile && !validExtensions.includes(getExtension(sponsorFile.name))) {
-      return NextResponse.json(
-        { error: "Sponsor Report must be an Excel file (.xls or .xlsx)" },
-        { status: 400 }
-      );
-    }
-
-    // Convert files to ArrayBuffers
-    const palmsBuffer = await palmsFile.arrayBuffer();
-    const slipsBuffer = slipsFile ? await slipsFile.arrayBuffer() : undefined;
-    const sponsorBuffer = sponsorFile ? await sponsorFile.arrayBuffer() : undefined;
 
     // Process the import
     const result = await processImport({
       chapterId,
-      reportMonth: validatedFields.reportMonth,
-      weeksInPeriod: validatedFields.weeksInPeriod,
+      reportMonth,
+      weeksInPeriod,
       userId: session.user.id,
       palmsBuffer,
       slipsBuffer,
@@ -129,9 +231,9 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       data: result,
     });
   } catch (error) {
-    if (error instanceof Error && error.name === "ZodError") {
+    if (error instanceof z.ZodError) {
       return NextResponse.json(
-        { error: "Validation error", details: error },
+        { error: "Validation error", details: error.errors },
         { status: 400 }
       );
     }

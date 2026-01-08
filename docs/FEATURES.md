@@ -22,7 +22,7 @@
 - [x] Member search and filtering
 
 ### Traffic Lights Report
-- [x] Color-coded scoring table (Green, Yellow, Orange, Red, Grey)
+- [x] Color-coded scoring table (Green, Amber, Red, Grey)
 - [x] Sortable columns
 - [x] Pagination (25 per page)
 - [x] Date range filtering
@@ -66,12 +66,19 @@
 - [x] Users management (create, reset password)
 - [x] Global scoring rules configuration
 
+### Settings & Profile
+- [x] Settings page with tabs (Profile, Chapter, Scoring, Import)
+- [x] Password change via Profile API
+- [x] Chapter info display
+- [x] Scoring rules display
+
 ### UI/UX
 - [x] Dark mode support
 - [x] Responsive design (desktop, tablet, mobile)
 - [x] Toast notifications
-- [x] Loading states
-- [x] Error handling
+- [x] Loading states and skeletons
+- [x] Error boundaries (global + dashboard)
+- [x] 404 not-found page
 - [x] Empty states
 
 ### Infrastructure
@@ -80,6 +87,7 @@
 - [x] Cloudflare Tunnel for HTTPS
 - [x] Automated backups
 - [x] Rollback capability
+- [x] Health check endpoint (`/api/health`)
 
 ---
 
@@ -112,6 +120,7 @@
 - [ ] Scheduled email reports
 - [ ] Custom date ranges for evolution
 - [ ] Year-over-year comparison
+- [ ] Member detail Activity Data tab
 
 ### Performance
 - [ ] Redis caching
@@ -119,7 +128,7 @@
 - [ ] Image optimization
 
 ### DevOps
-- [x] GitHub Actions CI/CD (in progress)
+- [x] GitHub Actions CI/CD
 - [ ] Staging environment
 - [ ] Blue-green deployments
 - [ ] Performance monitoring
