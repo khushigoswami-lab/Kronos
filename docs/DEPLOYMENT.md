@@ -21,6 +21,73 @@
 | Admin Login | `admin@bni-tlr.com` / (see server) |
 | SSH Access | See server documentation |
 
+## CI/CD Pipeline (GitHub Actions)
+
+### Workflow Overview
+
+```
+┌─────────────┐     ┌─────────────┐     ┌─────────────┐
+│   develop   │ ──► │    main     │ ──► │ Production  │
+│  (coding)   │ PR  │  (stable)   │     │  Server     │
+└─────────────┘     └─────────────┘     └─────────────┘
+       │                   │                   │
+       ▼                   ▼                   ▼
+   CI: auto            CI: auto          Deploy: manual
+   (on push)           (on PR)           (workflow_dispatch)
+```
+
+### CI Workflow (`.github/workflows/ci.yml`)
+
+**Triggers:** Push to `develop`, PR to `main`
+
+**Steps:**
+1. Checkout code
+2. Setup Node.js 20
+3. Install dependencies (`npm ci`)
+4. Generate Prisma client
+5. Run database migrations (test DB)
+6. Type check (`tsc --noEmit`)
+7. Lint (`eslint`)
+8. Build (`next build`)
+
+### Deploy Workflow (`.github/workflows/deploy.yml`)
+
+**Triggers:** Manual only (workflow_dispatch)
+
+**Requirements:**
+- Must be on `main` branch
+- Must type "deploy" to confirm
+
+**Steps:**
+1. SSH to production server
+2. Create database backup
+3. Pull latest code from main
+4. Run Prisma migrations
+5. Rebuild Docker containers
+6. Wait for health check (30s)
+7. Verify container status
+
+### Required GitHub Secrets
+
+Go to **Settings → Secrets and variables → Actions** and add:
+
+| Secret | Value |
+|--------|-------|
+| `SSH_HOST` | `192.168.2.25` |
+| `SSH_USER` | `bni` |
+| `SSH_PASSWORD` | Your SSH password |
+
+### How to Deploy
+
+1. **Merge PR to main** (CI must pass)
+2. Go to **Actions → Deploy to Production**
+3. Click **Run workflow**
+4. Select branch: `main`
+5. Type `deploy` in confirmation field
+6. Click **Run workflow**
+
+---
+
 ## Git Workflow
 
 ```
@@ -33,7 +100,7 @@
                     │    main     │  ← Production-ready
                     └──────┬──────┘
                            │
-                           ▼ (Manual Deploy)
+                           ▼ (Manual Deploy via GitHub Actions)
                     ┌─────────────┐
                     │ Production  │
                     └─────────────┘
@@ -51,14 +118,15 @@
    ```
 
 2. **Create Pull Request**
-   - Go to GitHub
+   - Go to GitHub: https://github.com/developer02-byte/Kronos-BNI-TLR
    - Create PR: develop → main
-   - CI runs automatically (tests, build)
+   - CI runs automatically (type check, lint, build)
    - Merge when checks pass
 
 3. **Deploy to Production**
-   - GitHub Actions workflow triggers
-   - Click "Approve" to deploy
+   - Go to Actions tab on GitHub
+   - Select "Deploy to Production" workflow
+   - Click "Run workflow" and type "deploy" to confirm
 
 ## Manual Deployment
 
