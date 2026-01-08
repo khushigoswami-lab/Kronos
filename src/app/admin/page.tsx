@@ -1,0 +1,84 @@
+import { Metadata } from "next";
+import Link from "next/link";
+import { Building2, Users, Settings, BarChart3 } from "lucide-react";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+
+export const metadata: Metadata = {
+  title: "Admin Dashboard | BNI TLR Tracker",
+  description: "Super admin dashboard",
+};
+
+const adminCards = [
+  {
+    title: "Chapters",
+    description: "Manage BNI chapters",
+    icon: Building2,
+    href: "/admin/chapters",
+    color: "text-blue-600",
+    bgColor: "bg-blue-100",
+  },
+  {
+    title: "Users",
+    description: "Manage admin accounts",
+    icon: Users,
+    href: "/admin/users",
+    color: "text-green-600",
+    bgColor: "bg-green-100",
+  },
+  {
+    title: "Global Settings",
+    description: "Configure global scoring rules",
+    icon: Settings,
+    href: "/admin/settings",
+    color: "text-purple-600",
+    bgColor: "bg-purple-100",
+  },
+  {
+    title: "Analytics",
+    description: "View platform analytics",
+    icon: BarChart3,
+    href: "/admin/analytics",
+    color: "text-orange-600",
+    bgColor: "bg-orange-100",
+  },
+];
+
+export default function AdminDashboardPage() {
+  return (
+    <div>
+      <h1 className="text-2xl font-bold text-gray-900 mb-4">Admin Dashboard</h1>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+        {adminCards.map((card) => (
+          <Link key={card.href} href={card.href}>
+            <Card className="hover:shadow-md transition-shadow duration-150 cursor-pointer h-full">
+              <CardHeader className="flex flex-row items-center gap-4">
+                <div className={`p-3 rounded-lg ${card.bgColor}`}>
+                  <card.icon className={`h-6 w-6 ${card.color}`} aria-hidden="true" />
+                </div>
+                <div>
+                  <CardTitle className="text-lg">{card.title}</CardTitle>
+                  <CardDescription>{card.description}</CardDescription>
+                </div>
+              </CardHeader>
+            </Card>
+          </Link>
+        ))}
+      </div>
+
+      <div className="mt-8">
+        <Card>
+          <CardHeader>
+            <CardTitle>Quick Stats</CardTitle>
+            <CardDescription>Platform overview</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <p className="text-gray-500">
+              Detailed statistics will be implemented in a future sprint.
+            </p>
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+}

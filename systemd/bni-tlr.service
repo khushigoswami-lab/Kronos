@@ -1,0 +1,39 @@
+# =============================================================================
+# BNI TLR Tracker - Systemd Service File
+# =============================================================================
+# Install to: /etc/systemd/system/bni-tlr.service
+# Enable: sudo systemctl enable bni-tlr
+# Start: sudo systemctl start bni-tlr
+
+[Unit]
+Description=BNI TLR Tracker Docker Compose Application
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/opt/bni-tlr
+EnvironmentFile=/opt/bni-tlr/.env.production
+
+# Start command
+ExecStart=/usr/bin/docker-compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+
+# Stop command
+ExecStop=/usr/bin/docker-compose -f docker-compose.yml -f docker-compose.prod.yml down
+
+# Restart policy
+Restart=on-failure
+RestartSec=10s
+
+# User and security
+User=root
+Group=docker
+
+# Limits
+TimeoutStartSec=300
+TimeoutStopSec=60
+
+[Install]
+WantedBy=multi-user.target

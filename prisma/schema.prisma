@@ -1,0 +1,230 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  SUPER_ADMIN
+  CHAPTER_ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  PENDING
+}
+
+enum ChapterStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum MemberStatus {
+  ACTIVE
+  INACTIVE
+  ON_LEAVE
+}
+
+enum ReportType {
+  MONTHLY
+  CURRENT_MONTH
+}
+
+enum ImportSource {
+  CSV_UPLOAD
+  MANUAL
+  API_SYNC
+}
+
+enum ColorStatus {
+  GREEN
+  AMBER
+  RED
+  GREY
+}
+
+enum MeetingDay {
+  SUNDAY
+  MONDAY
+  TUESDAY
+  WEDNESDAY
+  THURSDAY
+  FRIDAY
+  SATURDAY
+}
+
+model User {
+  id                   String      @id @default(uuid())
+  email                String      @unique
+  passwordHash         String
+  role                 UserRole
+  chapterId            String?
+  chapter              Chapter?    @relation(fields: [chapterId], references: [id])
+  firstName            String
+  lastName             String
+  status               UserStatus  @default(ACTIVE)
+  lastLoginAt          DateTime?
+  passwordResetToken   String?
+  passwordResetExpires DateTime?
+  createdAt            DateTime    @default(now())
+  updatedAt            DateTime    @updatedAt
+
+  importBatches ImportBatch[]
+
+  @@index([email])
+  @@index([chapterId])
+}
+
+model Chapter {
+  id            String        @id @default(uuid())
+  name          String
+  slug          String        @unique
+  membershipFee Decimal       @default(0)
+  currency      String        @default("USD")
+  timezone      String        @default("UTC")
+  meetingDay    MeetingDay    @default(WEDNESDAY)
+  status        ChapterStatus @default(ACTIVE)
+  settings      Json          @default("{}")
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  users           User[]
+  members         Member[]
+  rawActivityData RawActivityData[]
+  monthlyScores   MonthlyScore[]
+  scoringRules    ScoringRule[]
+  importBatches   ImportBatch[]
+
+  @@index([slug])
+  @@index([status])
+}
+
+model Member {
+  id           String       @id @default(uuid())
+  chapterId    String
+  chapter      Chapter      @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  firstName    String
+  lastName     String
+  email        String
+  company      String
+  category     String
+  joinDate     DateTime
+  status       MemberStatus @default(ACTIVE)
+  bniConnectId String?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  rawActivityData RawActivityData[]
+  monthlyScores   MonthlyScore[]
+
+  @@unique([chapterId, email])
+  @@index([chapterId])
+  @@index([status])
+}
+
+model RawActivityData {
+  id                String       @id @default(uuid())
+  memberId          String
+  member            Member       @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  chapterId         String
+  chapter           Chapter      @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  reportMonth       String       // "2025-01" format
+  reportType        ReportType
+  attendanceRate    Decimal
+  attendanceCount   Int
+  totalMeetings     Int
+  referralsGiven    Int
+  referralsReceived Int          @default(0)
+  oneToOnes         Int
+  weeksInPeriod     Int
+  ceus              Decimal
+  visitorsInvited   Int
+  tyfcbValue        Decimal
+  tyfcbCurrency     String       @default("USD")
+  sponsorships      Int
+  source            ImportSource
+  importBatchId     String?
+  importBatch       ImportBatch? @relation(fields: [importBatchId], references: [id])
+  rawRowData        Json?
+  importedAt        DateTime     @default(now())
+  importedBy        String
+
+  @@unique([memberId, reportMonth, reportType])
+  @@index([chapterId, reportMonth])
+  @@index([memberId])
+}
+
+model MonthlyScore {
+  id                  String      @id @default(uuid())
+  memberId            String
+  member              Member      @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  chapterId           String
+  chapter             Chapter     @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  month               String      // "2025-01" format
+  attendanceScore     Int
+  attendanceRate      Decimal
+  oneToOneScore       Int
+  oneToOnePerWeek     Decimal
+  ceuScore            Int
+  ceuPerWeek          Decimal
+  referralScore       Int
+  referralsPerWeek    Decimal
+  tyfcbScore          Int
+  tyfcbRatio          Decimal
+  visitorScore        Int
+  visitorCount        Int
+  sponsorScore        Int
+  sponsorCount        Int
+  totalScore          Int
+  colorStatus         ColorStatus
+  calculatedAt        DateTime    @default(now())
+  scoringRulesVersion String
+
+  @@unique([memberId, month])
+  @@index([chapterId, month])
+  @@index([memberId])
+  @@index([colorStatus])
+}
+
+model ScoringRule {
+  id                String   @id @default(uuid())
+  chapterId         String?
+  chapter           Chapter? @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  metricName        String
+  thresholds        Json
+  maxScore          Int
+  weight            Decimal  @default(0)
+  measurementPeriod String   // "weekly" or "rolling_6_months"
+  isActive          Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@unique([chapterId, metricName])
+  @@index([chapterId])
+  @@index([metricName])
+}
+
+model ImportBatch {
+  id             String     @id @default(uuid())
+  chapterId      String
+  chapter        Chapter    @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  reportType     ReportType
+  reportMonth    String
+  fileName       String
+  rowsTotal      Int
+  rowsSuccessful Int
+  rowsFailed     Int
+  errors         Json?
+  importedBy     String
+  importedByUser User       @relation(fields: [importedBy], references: [id])
+  importedAt     DateTime   @default(now())
+
+  rawActivityData RawActivityData[]
+
+  @@index([chapterId])
+  @@index([importedAt])
+}

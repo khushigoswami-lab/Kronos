@@ -1,0 +1,252 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { useChapters, useCreateChapter, useDeleteChapter } from "@/hooks/useChapters";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Badge } from "@/components/ui/badge";
+import { ChapterForm } from "@/components/forms/ChapterForm";
+import { formatDate, formatCurrency } from "@/lib/utils";
+import { Plus, Search, Eye, Trash2, Loader2 } from "lucide-react";
+import { toast } from "sonner";
+
+export default function ChaptersPage() {
+  const [search, setSearch] = useState("");
+  const [status, setStatus] = useState<"ACTIVE" | "INACTIVE" | "all">("all");
+  const [page, setPage] = useState(1);
+  const [isDialogOpen, setIsDialogOpen] = useState(false);
+
+  const { data, isLoading, error } = useChapters({
+    search: search || undefined,
+    status: status === "all" ? undefined : status,
+    page,
+    limit: 10,
+  });
+
+  const createChapter = useCreateChapter();
+  const deleteChapter = useDeleteChapter();
+
+  const handleCreateChapter = async (formData: {
+    name: string;
+    membershipFee: number;
+    currency: "USD" | "INR" | "GBP" | "EUR" | "AUD" | "CAD";
+    timezone: string;
+  }) => {
+    try {
+      await createChapter.mutateAsync(formData);
+      setIsDialogOpen(false);
+      toast.success("Chapter created successfully");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to create chapter");
+    }
+  };
+
+  const handleDeleteChapter = async (id: string, name: string) => {
+    if (!confirm(`Are you sure you want to deactivate "${name}"?`)) {
+      return;
+    }
+
+    try {
+      await deleteChapter.mutateAsync(id);
+      toast.success("Chapter deactivated successfully");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to deactivate chapter");
+    }
+  };
+
+  return (
+    <div>
+      <div className="flex items-center justify-between mb-4">
+        <h1 className="text-2xl font-bold text-gray-900">Chapters</h1>
+        <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
+          <DialogTrigger asChild>
+            <Button>
+              <Plus className="h-4 w-4 mr-2" aria-hidden="true" />
+              Add Chapter
+            </Button>
+          </DialogTrigger>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Create New Chapter</DialogTitle>
+              <DialogDescription>
+                Add a new BNI chapter to the platform.
+              </DialogDescription>
+            </DialogHeader>
+            <ChapterForm
+              onSubmit={handleCreateChapter}
+              isLoading={createChapter.isPending}
+              submitLabel="Create Chapter"
+            />
+          </DialogContent>
+        </Dialog>
+      </div>
+
+      <div className="bg-white rounded-lg shadow">
+        <div className="p-4 border-b flex flex-col sm:flex-row gap-4">
+          <div className="relative flex-1">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" aria-hidden="true" />
+            <Input
+              placeholder="Search chapters..."
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
+              className="pl-10"
+            />
+          </div>
+          <Select
+            value={status}
+            onValueChange={(value) => {
+              setStatus(value as "ACTIVE" | "INACTIVE" | "all");
+              setPage(1);
+            }}
+          >
+            <SelectTrigger className="w-40">
+              <SelectValue placeholder="Filter by status" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Status</SelectItem>
+              <SelectItem value="ACTIVE">Active</SelectItem>
+              <SelectItem value="INACTIVE">Inactive</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+
+        {isLoading ? (
+          <div className="flex items-center justify-center py-12">
+            <Loader2 className="h-8 w-8 animate-spin text-gray-400" aria-hidden="true" />
+          </div>
+        ) : error ? (
+          <div className="p-6 text-center text-red-500">
+            Failed to load chapters. Please try again.
+          </div>
+        ) : (
+          <>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Name</TableHead>
+                  <TableHead>Slug</TableHead>
+                  <TableHead className="text-center">Members</TableHead>
+                  <TableHead className="text-center">Admins</TableHead>
+                  <TableHead>Fee</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead>Created</TableHead>
+                  <TableHead className="text-right">Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {data?.data.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={8} className="text-center py-8 text-gray-500">
+                      No chapters found
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  data?.data.map((chapter) => (
+                    <TableRow key={chapter.id}>
+                      <TableCell className="font-medium">{chapter.name}</TableCell>
+                      <TableCell className="text-gray-500">{chapter.slug}</TableCell>
+                      <TableCell className="text-center">{chapter._count.members}</TableCell>
+                      <TableCell className="text-center">{chapter._count.users}</TableCell>
+                      <TableCell>
+                        {formatCurrency(chapter.membershipFee, chapter.currency)}
+                      </TableCell>
+                      <TableCell>
+                        <Badge
+                          variant={chapter.status === "ACTIVE" ? "default" : "secondary"}
+                        >
+                          {chapter.status}
+                        </Badge>
+                      </TableCell>
+                      <TableCell>{formatDate(chapter.createdAt)}</TableCell>
+                      <TableCell className="text-right">
+                        <div className="flex items-center justify-end gap-2">
+                          <Link href={`/admin/chapters/${chapter.id}`}>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="transition-colors duration-150"
+                              aria-label={`View details for ${chapter.name}`}
+                            >
+                              <Eye className="h-4 w-4" aria-hidden="true" />
+                            </Button>
+                          </Link>
+                          {chapter.status === "ACTIVE" && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="transition-colors duration-150"
+                              onClick={() => handleDeleteChapter(chapter.id, chapter.name)}
+                              disabled={deleteChapter.isPending}
+                              aria-label={`Deactivate ${chapter.name}`}
+                            >
+                              <Trash2 className="h-4 w-4 text-red-500" aria-hidden="true" />
+                            </Button>
+                          )}
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+
+            {data && data.pagination.totalPages > 1 && (
+              <div className="p-4 border-t flex items-center justify-between">
+                <p className="text-sm text-gray-500">
+                  Showing {(page - 1) * 10 + 1} to{" "}
+                  {Math.min(page * 10, data.pagination.total)} of{" "}
+                  {data.pagination.total} chapters
+                </p>
+                <div className="flex gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    disabled={page === 1}
+                  >
+                    Previous
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setPage((p) => p + 1)}
+                    disabled={page >= data.pagination.totalPages}
+                  >
+                    Next
+                  </Button>
+                </div>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

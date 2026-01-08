@@ -1,0 +1,104 @@
+import NextAuth from "next-auth";
+import Credentials from "next-auth/providers/credentials";
+import { prisma } from "@/lib/prisma";
+import { verifyPassword } from "@/lib/auth-utils";
+import { authConfig } from "./auth.config";
+
+/**
+ * Full NextAuth configuration with Prisma and Node.js-only modules.
+ * This config is used for server-side authentication.
+ * Middleware uses the lightweight auth.config.ts instead.
+ */
+export const { handlers, signIn, signOut, auth } = NextAuth({
+  ...authConfig,
+  providers: [
+    Credentials({
+      credentials: {
+        email: { label: "Email", type: "email" },
+        password: { label: "Password", type: "password" },
+      },
+      async authorize(credentials) {
+        if (!credentials?.email || !credentials?.password) {
+          return null;
+        }
+
+        const email = credentials.email as string;
+        const password = credentials.password as string;
+
+        const user = await prisma.user.findUnique({
+          where: { email: email.toLowerCase() },
+          include: { chapter: true },
+        });
+
+        if (!user || user.status !== "ACTIVE") {
+          return null;
+        }
+
+        const isValid = await verifyPassword(password, user.passwordHash);
+
+        if (!isValid) {
+          return null;
+        }
+
+        // Update last login
+        await prisma.user.update({
+          where: { id: user.id },
+          data: { lastLoginAt: new Date() },
+        });
+
+        return {
+          id: user.id,
+          email: user.email,
+          role: user.role,
+          chapterId: user.chapterId,
+          firstName: user.firstName,
+          lastName: user.lastName,
+        };
+      },
+    }),
+  ],
+  callbacks: {
+    ...authConfig.callbacks,
+    async jwt({ token, user }) {
+      if (user) {
+        token.id = user.id;
+        token.role = user.role;
+        token.chapterId = user.chapterId;
+        token.firstName = user.firstName;
+        token.lastName = user.lastName;
+      }
+      return token;
+    },
+    async session({ session, token }) {
+      if (session.user) {
+        session.user.id = token.id as string;
+        session.user.role = token.role as "SUPER_ADMIN" | "CHAPTER_ADMIN";
+        session.user.chapterId = token.chapterId as string | null;
+        session.user.firstName = token.firstName as string;
+        session.user.lastName = token.lastName as string;
+      }
+      return session;
+    },
+  },
+});
+
+export async function getCurrentUser() {
+  const session = await auth();
+  return session?.user;
+}
+
+export async function requireAuth() {
+  const user = await getCurrentUser();
+  if (!user) {
+    throw new Error("Unauthorized");
+  }
+  return user;
+}
+
+export async function requireSuperAdmin() {
+  const user = await requireAuth();
+  if (user.role !== "SUPER_ADMIN") {
+    throw new Error("Forbidden: Super Admin access required");
+  }
+  return user;
+}

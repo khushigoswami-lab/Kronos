@@ -1,0 +1,117 @@
+# Production overrides for docker-compose.yml
+# Usage: docker-compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+
+version: "3.8"
+
+services:
+  app:
+    # Use built image instead of building each time
+    image: bni-tlr-tracker:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: bni-tlr-app
+    restart: always
+
+    # Production environment variables
+    env_file:
+      - .env.production
+
+    # Resource limits
+    deploy:
+      resources:
+        limits:
+          cpus: '2.0'
+          memory: 2G
+        reservations:
+          cpus: '0.5'
+          memory: 512M
+
+    # Logging configuration
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+    # Health check (already in Dockerfile, but can override)
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:3000/api/auth/session"]
+      interval: 30s
+      timeout: 10s
+      start_period: 40s
+      retries: 3
+
+    # Network configuration
+    networks:
+      - bni-network
+
+  db:
+    container_name: bni-tlr-db
+    restart: always
+
+    # Expose port only to localhost (not to external network)
+    ports:
+      - "127.0.0.1:5432:5432"
+
+    # Production environment
+    env_file:
+      - .env.production
+
+    # Resource limits
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 1G
+        reservations:
+          cpus: '0.25'
+          memory: 256M
+
+    # Logging configuration
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+    # PostgreSQL configuration for production optimization
+    command:
+      - "postgres"
+      - "-c"
+      - "max_connections=100"
+      - "-c"
+      - "shared_buffers=256MB"
+      - "-c"
+      - "effective_cache_size=1GB"
+      - "-c"
+      - "maintenance_work_mem=64MB"
+      - "-c"
+      - "checkpoint_completion_target=0.9"
+      - "-c"
+      - "wal_buffers=16MB"
+      - "-c"
+      - "default_statistics_target=100"
+      - "-c"
+      - "random_page_cost=1.1"
+      - "-c"
+      - "effective_io_concurrency=200"
+      - "-c"
+      - "work_mem=2621kB"
+
+    # Network configuration
+    networks:
+      - bni-network
+
+    # Volumes
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./backups:/backups
+
+networks:
+  bni-network:
+    driver: bridge
+
+volumes:
+  postgres_data:
+    driver: local

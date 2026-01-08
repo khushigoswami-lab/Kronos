@@ -1,0 +1,87 @@
+"use client";
+
+import Link from "next/link";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Trophy } from "lucide-react";
+import type { TopPerformer } from "@/hooks/useSummary";
+
+interface TopPerformersListProps {
+  performers: TopPerformer[];
+  title?: string;
+}
+
+export function TopPerformersList({
+  performers,
+  title = "Top Performers",
+}: TopPerformersListProps) {
+  if (performers.length === 0) {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Trophy className="h-5 w-5 text-yellow-500" />
+            {title}
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <p className="text-muted-foreground text-sm text-center py-4">
+            No data available
+          </p>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          <Trophy className="h-5 w-5 text-yellow-500" />
+          {title}
+        </CardTitle>
+      </CardHeader>
+      <CardContent>
+        <div className="space-y-3">
+          {performers.map((performer, index) => (
+            <Link
+              key={performer.memberId}
+              href={`/members/${performer.memberId}`}
+              className="flex items-center gap-3 p-2 rounded-lg hover:bg-muted transition-colors"
+            >
+              <div
+                className="flex items-center justify-center w-8 h-8 rounded-full text-sm font-bold"
+                style={{
+                  backgroundColor:
+                    index === 0
+                      ? "#ffd700"
+                      : index === 1
+                      ? "#c0c0c0"
+                      : index === 2
+                      ? "#cd7f32"
+                      : "#e5e7eb",
+                  color: index < 3 ? "#1f2937" : "#6b7280",
+                }}
+              >
+                {index + 1}
+              </div>
+              <div className="flex-1 min-w-0">
+                <p className="font-medium text-sm truncate">{performer.name}</p>
+                <p className="text-xs text-muted-foreground truncate">
+                  {performer.company}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <span
+                  className="text-lg font-bold"
+                  style={{ color: performer.color }}
+                >
+                  {performer.totalScore}
+                </span>
+              </div>
+            </Link>
+          ))}
+        </div>
+      </CardContent>
+    </Card>
+  );
+}

@@ -1,0 +1,75 @@
+import { z } from "zod";
+
+export const meetingDays = [
+  "SUNDAY",
+  "MONDAY",
+  "TUESDAY",
+  "WEDNESDAY",
+  "THURSDAY",
+  "FRIDAY",
+  "SATURDAY",
+] as const;
+
+export type MeetingDayType = (typeof meetingDays)[number];
+
+export const createChapterSchema = z.object({
+  name: z
+    .string()
+    .min(3, "Chapter name must be at least 3 characters")
+    .max(100, "Chapter name must be less than 100 characters"),
+  membershipFee: z
+    .number()
+    .min(0, "Membership fee cannot be negative")
+    .default(0),
+  currency: z
+    .enum(["USD", "INR", "GBP", "EUR", "AUD", "CAD"])
+    .default("USD"),
+  timezone: z
+    .string()
+    .default("UTC"),
+  meetingDay: z
+    .enum(meetingDays)
+    .default("WEDNESDAY"),
+  settings: z
+    .record(z.string(), z.unknown())
+    .optional()
+    .default({}),
+});
+
+export const updateChapterSchema = z.object({
+  name: z
+    .string()
+    .min(3, "Chapter name must be at least 3 characters")
+    .max(100, "Chapter name must be less than 100 characters")
+    .optional(),
+  membershipFee: z
+    .number()
+    .min(0, "Membership fee cannot be negative")
+    .optional(),
+  currency: z
+    .enum(["USD", "INR", "GBP", "EUR", "AUD", "CAD"])
+    .optional(),
+  timezone: z
+    .string()
+    .optional(),
+  meetingDay: z
+    .enum(meetingDays)
+    .optional(),
+  status: z
+    .enum(["ACTIVE", "INACTIVE"])
+    .optional(),
+  settings: z
+    .record(z.string(), z.unknown())
+    .optional(),
+});
+
+export const chapterQuerySchema = z.object({
+  status: z.enum(["ACTIVE", "INACTIVE"]).optional(),
+  search: z.string().optional(),
+  page: z.coerce.number().min(1).default(1),
+  limit: z.coerce.number().min(1).max(100).default(20),
+});
+
+export type CreateChapterInput = z.input<typeof createChapterSchema>;
+export type UpdateChapterInput = z.input<typeof updateChapterSchema>;
+export type ChapterQueryInput = z.infer<typeof chapterQuerySchema>;

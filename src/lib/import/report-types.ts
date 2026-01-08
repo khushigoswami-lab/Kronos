@@ -1,0 +1,453 @@
+/**
+ * BNI Connect Report Type Detection and Constants
+ */
+
+import type { BniReportType, ReportDetectionResult } from "@/types/import";
+
+/**
+ * Report signature patterns for detection
+ */
+export const REPORT_SIGNATURES = {
+  PALMS: {
+    patterns: ["Chapter ► Summary PALMS", "Chapter ? Summary PALMS", "PALMS Report"],
+    headerRow: 8,
+    dataStartRow: 9,
+  },
+  SLIPS_AUDIT: {
+    patterns: ["Slips Audit Report", "Slips Audit"],
+    headerRow: 3,
+    dataStartRow: 4,
+  },
+  SPONSOR: {
+    patterns: ["Chapter ► Sponsor Report", "Chapter ? Sponsor Report", "Sponsor Report"],
+    headerRow: 7,
+    dataStartRow: 8,
+  },
+} as const;
+
+/**
+ * Column mappings for PALMS Report
+ * Based on actual BNI Connect export structure
+ */
+export const PALMS_COLUMNS = {
+  firstName: { index: 0, header: "First Name" },
+  lastName: { index: 1, header: "Last Name" },
+  present: { index: 2, header: "P" },
+  absent: { index: 3, header: "A" },
+  late: { index: 4, header: "L" },
+  medical: { index: 5, header: "M" },
+  substitute: { index: 6, header: "S" },
+  referralsGivenInside: { index: 7, header: "RGI" },
+  referralsGivenOutside: { index: 8, header: "RGO" },
+  referralsReceivedInside: { index: 9, header: "RRI" },
+  referralsReceivedOutside: { index: 10, header: "RRO" },
+  visitors: { index: 11, header: "V" },
+  oneToOnes: { index: 12, header: "1-2-1" },
+  tyfcb: { index: 13, header: "TYFCB" },
+  ceu: { index: 14, header: "CEU" },
+} as const;
+
+/**
+ * Column mappings for Slips Audit Report
+ */
+export const SLIPS_COLUMNS = {
+  from: { index: 0, header: "From" },
+  to: { index: 1, header: "To" },
+  dateSubmitted: { index: 2, header: "Date Submitted" },
+  slipType: { index: 3, header: "Slip Type" },
+  businessName: { index: 4, header: "Business Name" },
+  insideOutside: { index: 5, header: "Inside / Outside" },
+  tyfcbAmount: { index: 6, header: "TYFCB Amount" },
+  tyfcbCurrency: { index: 7, header: "TYFCB Currency" },
+  ceuCredits: { index: 8, header: "CEU Credits" },
+} as const;
+
+/**
+ * Column mappings for Sponsor Report
+ */
+export const SPONSOR_COLUMNS = {
+  sponsorFirstName: { index: 0, header: "Sponsor First Name" },
+  sponsorLastName: { index: 1, header: "Sponsor Last Name" },
+  memberedFirstName: { index: 2, header: "Membered First Name" },
+  memberedLastName: { index: 3, header: "Membered Last Name" },
+  applicationDate: { index: 4, header: "Application Date" },
+  totalMembersSponsored: { index: 5, header: "Total Members Sponsored" },
+} as const;
+
+/**
+ * Detect report type from Excel sheet data
+ */
+export function detectReportType(
+  sheetData: unknown[][]
+): ReportDetectionResult {
+  if (!sheetData || sheetData.length === 0) {
+    return { type: null, confidence: "low", headerRow: 0, dataStartRow: 0 };
+  }
+
+  // Check first 10 rows for report signature
+  for (let i = 0; i < Math.min(10, sheetData.length); i++) {
+    const row = sheetData[i];
+    if (!row) continue;
+
+    const rowText = row
+      .filter((cell) => cell != null)
+      .map((cell) => String(cell))
+      .join(" ");
+
+    // Check PALMS patterns
+    if (REPORT_SIGNATURES.PALMS.patterns.some((p) => rowText.includes(p))) {
+      return {
+        type: "PALMS",
+        confidence: "high",
+        headerRow: REPORT_SIGNATURES.PALMS.headerRow,
+        dataStartRow: REPORT_SIGNATURES.PALMS.dataStartRow,
+        metadata: extractPalmsMetadata(sheetData),
+      };
+    }
+
+    // Check Slips Audit patterns
+    if (REPORT_SIGNATURES.SLIPS_AUDIT.patterns.some((p) => rowText.includes(p))) {
+      return {
+        type: "SLIPS_AUDIT",
+        confidence: "high",
+        headerRow: REPORT_SIGNATURES.SLIPS_AUDIT.headerRow,
+        dataStartRow: REPORT_SIGNATURES.SLIPS_AUDIT.dataStartRow,
+        metadata: extractSlipsMetadata(sheetData),
+      };
+    }
+
+    // Check Sponsor patterns
+    if (REPORT_SIGNATURES.SPONSOR.patterns.some((p) => rowText.includes(p))) {
+      return {
+        type: "SPONSOR",
+        confidence: "high",
+        headerRow: REPORT_SIGNATURES.SPONSOR.headerRow,
+        dataStartRow: REPORT_SIGNATURES.SPONSOR.dataStartRow,
+        metadata: extractSponsorMetadata(sheetData),
+      };
+    }
+  }
+
+  // Fallback: try to detect by header content
+  const fallback = detectByHeaders(sheetData);
+  if (fallback.type) {
+    return { ...fallback, confidence: "medium" };
+  }
+
+  return { type: null, confidence: "low", headerRow: 0, dataStartRow: 0 };
+}
+
+/**
+ * Fallback detection by analyzing header row content
+ */
+function detectByHeaders(sheetData: unknown[][]): ReportDetectionResult {
+  for (let i = 0; i < Math.min(15, sheetData.length); i++) {
+    const row = sheetData[i];
+    if (!row) continue;
+
+    const headers = row.map((cell) => String(cell ?? "").toLowerCase());
+
+    // PALMS has First Name, Last Name, P, A columns
+    if (
+      headers.includes("first name") &&
+      headers.includes("last name") &&
+      (headers.includes("p") || headers.includes("rgi"))
+    ) {
+      return {
+        type: "PALMS",
+        confidence: "medium",
+        headerRow: i,
+        dataStartRow: i + 1,
+      };
+    }
+
+    // Slips has From, To, Slip Type
+    if (
+      headers.includes("from") &&
+      headers.includes("to") &&
+      headers.includes("slip type")
+    ) {
+      return {
+        type: "SLIPS_AUDIT",
+        confidence: "medium",
+        headerRow: i,
+        dataStartRow: i + 1,
+      };
+    }
+
+    // Sponsor has Sponsor First Name, Application Date
+    if (
+      headers.some((h) => h.includes("sponsor")) &&
+      headers.some((h) => h.includes("application"))
+    ) {
+      return {
+        type: "SPONSOR",
+        confidence: "medium",
+        headerRow: i,
+        dataStartRow: i + 1,
+      };
+    }
+  }
+
+  return { type: null, confidence: "low", headerRow: 0, dataStartRow: 0 };
+}
+
+/**
+ * Extract metadata from PALMS report
+ *
+ * PALMS report structure:
+ * Row 0: "Chapter ► Summary PALMS Report"
+ * Row 1: Headers: ['Running User', 'Run At', 'Country', 'Region', 'Chapter']
+ * Row 2: Values: ['User Name', 'datetime', 'Country', 'Region', 'ChapterName']
+ * Row 3: 'Parameters'
+ * Row 4: ['Chapter:', 'ChapterName']
+ * Row 5: ['From:', 'date']
+ * Row 6: ['To:', 'date']
+ */
+function extractPalmsMetadata(
+  sheetData: unknown[][]
+): ReportDetectionResult["metadata"] {
+  let chapterName = "";
+  let dateFrom = "";
+  let dateTo = "";
+
+  // Look for chapter name in multiple places
+  for (let i = 1; i < 8; i++) {
+    const row = sheetData[i];
+    if (!row) continue;
+
+    const cell0 = String(row[0] ?? "").trim();
+    const cell1 = String(row[1] ?? "").trim();
+
+    // Method 1: Row with "Chapter:" label followed by value
+    if (cell0.toLowerCase() === "chapter:" && cell1) {
+      chapterName = cell1;
+      break;
+    }
+
+    // Method 2: Header row with "Chapter" column
+    if (cell0.toLowerCase() === "running user" || cell0.toLowerCase().includes("running")) {
+      // This is the header row, next row has values
+      const headers = row.map(c => String(c ?? "").toLowerCase());
+      const chapterIdx = headers.indexOf("chapter");
+      if (chapterIdx >= 0 && sheetData[i + 1]) {
+        const valueRow = sheetData[i + 1];
+        const value = String(valueRow[chapterIdx] ?? "").trim();
+        if (value && value.length > 0) {
+          chapterName = value;
+          break;
+        }
+      }
+    }
+  }
+
+  // Date range - look for From:/To: labels
+  for (let i = 3; i < 10; i++) {
+    const row = sheetData[i];
+    if (!row) continue;
+
+    const cell0 = String(row[0] ?? "").trim().toLowerCase();
+    const cell1 = row[1];
+
+    if (cell0 === "from:" || cell0.startsWith("from")) {
+      // Value might be in cell1 or embedded in cell0
+      if (cell1) {
+        dateFrom = String(cell1).trim();
+      } else {
+        const match = cell0.match(/from[:\s]*(.+)/i);
+        if (match) dateFrom = match[1].trim();
+      }
+    }
+
+    if (cell0 === "to:" || cell0.startsWith("to")) {
+      if (cell1) {
+        dateTo = String(cell1).trim();
+      } else {
+        const match = cell0.match(/to[:\s]*(.+)/i);
+        if (match) dateTo = match[1].trim();
+      }
+    }
+  }
+
+  return { chapterName, dateFrom, dateTo };
+}
+
+/**
+ * Extract metadata from Slips Audit report
+ *
+ * Slips Audit report structure:
+ * Row 0: "Slips Audit Report for DD/MM/YYYY"
+ * Row 1: Headers: ['Running User', 'Run At', 'Country', 'Region', 'Chapter']
+ * Row 2: Values: ['User Name', 'datetime', 'Country', 'Region', 'ChapterName']
+ * Row 3: Data headers: ['From', 'To', 'Slip Type', ...]
+ */
+function extractSlipsMetadata(
+  sheetData: unknown[][]
+): ReportDetectionResult["metadata"] {
+  let chapterName = "";
+  let dateFrom = "";
+  let dateTo = "";
+
+  // Look for chapter name using same pattern as PALMS
+  for (let i = 1; i < 6; i++) {
+    const row = sheetData[i];
+    if (!row) continue;
+
+    const cell0 = String(row[0] ?? "").trim();
+    const cell1 = String(row[1] ?? "").trim();
+
+    // Method 1: Row with "Chapter:" label followed by value
+    if (cell0.toLowerCase() === "chapter:" && cell1) {
+      chapterName = cell1;
+      break;
+    }
+
+    // Method 2: Header row with "Chapter" column
+    if (cell0.toLowerCase() === "running user" || cell0.toLowerCase().includes("running")) {
+      const headers = row.map(c => String(c ?? "").toLowerCase());
+      const chapterIdx = headers.indexOf("chapter");
+      if (chapterIdx >= 0 && sheetData[i + 1]) {
+        const valueRow = sheetData[i + 1];
+        const value = String(valueRow[chapterIdx] ?? "").trim();
+        if (value && value.length > 0) {
+          chapterName = value;
+          break;
+        }
+      }
+    }
+  }
+
+  // Extract date from report title (Row 0: "Slips Audit Report for DD/MM/YYYY")
+  const titleRow = sheetData[0];
+  if (titleRow) {
+    const title = String(titleRow[0] ?? "");
+    const dateMatch = title.match(/(\d{1,2}\/\d{1,2}\/\d{4})/);
+    if (dateMatch) {
+      dateFrom = dateTo = dateMatch[1];
+    }
+  }
+
+  return { chapterName, dateFrom, dateTo };
+}
+
+/**
+ * Extract metadata from Sponsor report
+ *
+ * Sponsor report structure (same as PALMS):
+ * Row 0: "Chapter ► Sponsor Report"
+ * Row 1: Headers: ['Running User', 'Run At', 'Country', 'Region', 'Chapter']
+ * Row 2: Values: ['User Name', 'datetime', 'Country', 'Region', 'ChapterName']
+ * Row 3: 'Parameters'
+ * Row 4: ['Chapter:', 'ChapterName']
+ */
+function extractSponsorMetadata(
+  sheetData: unknown[][]
+): ReportDetectionResult["metadata"] {
+  let chapterName = "";
+
+  // Look for chapter name in multiple places (same logic as PALMS)
+  for (let i = 1; i < 8; i++) {
+    const row = sheetData[i];
+    if (!row) continue;
+
+    const cell0 = String(row[0] ?? "").trim();
+    const cell1 = String(row[1] ?? "").trim();
+
+    // Method 1: Row with "Chapter:" label followed by value
+    if (cell0.toLowerCase() === "chapter:" && cell1) {
+      chapterName = cell1;
+      break;
+    }
+
+    // Method 2: Header row with "Chapter" column
+    if (cell0.toLowerCase() === "running user" || cell0.toLowerCase().includes("running")) {
+      const headers = row.map(c => String(c ?? "").toLowerCase());
+      const chapterIdx = headers.indexOf("chapter");
+      if (chapterIdx >= 0 && sheetData[i + 1]) {
+        const valueRow = sheetData[i + 1];
+        const value = String(valueRow[chapterIdx] ?? "").trim();
+        if (value && value.length > 0) {
+          chapterName = value;
+          break;
+        }
+      }
+    }
+  }
+
+  return { chapterName };
+}
+
+/**
+ * Convert Excel serial date to YYYY-MM format
+ */
+export function excelDateToMonth(serialDate: number): string {
+  // Excel serial date: days since 1900-01-01 (with 1900 incorrectly as leap year)
+  const date = new Date((serialDate - 25569) * 86400 * 1000);
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  return `${year}-${month}`;
+}
+
+/**
+ * Convert Excel serial date to ISO date string
+ */
+export function excelDateToIso(serialDate: number): string {
+  const date = new Date((serialDate - 25569) * 86400 * 1000);
+  return date.toISOString().split("T")[0];
+}
+
+/**
+ * Parse date string in various formats to YYYY-MM
+ */
+export function parseDateToMonth(dateStr: string): string | null {
+  if (!dateStr) return null;
+
+  // Handle Excel serial number
+  const num = parseFloat(dateStr);
+  if (!isNaN(num) && num > 1000 && num < 100000) {
+    return excelDateToMonth(num);
+  }
+
+  // Try common date formats
+  const formats = [
+    // DD-MMM-YYYY (e.g., "31-Dec-2025")
+    /(\d{1,2})-([A-Za-z]{3})-(\d{4})/,
+    // YYYY-MM-DD
+    /(\d{4})-(\d{2})-(\d{2})/,
+    // MM/DD/YYYY
+    /(\d{1,2})\/(\d{1,2})\/(\d{4})/,
+    // DD/MM/YYYY
+    /(\d{1,2})\/(\d{1,2})\/(\d{4})/,
+  ];
+
+  const monthNames: Record<string, string> = {
+    jan: "01", feb: "02", mar: "03", apr: "04",
+    may: "05", jun: "06", jul: "07", aug: "08",
+    sep: "09", oct: "10", nov: "11", dec: "12",
+  };
+
+  // DD-MMM-YYYY
+  const match1 = dateStr.match(formats[0]);
+  if (match1) {
+    const monthNum = monthNames[match1[2].toLowerCase()];
+    if (monthNum) {
+      return `${match1[3]}-${monthNum}`;
+    }
+  }
+
+  // YYYY-MM-DD
+  const match2 = dateStr.match(formats[1]);
+  if (match2) {
+    return `${match2[1]}-${match2[2]}`;
+  }
+
+  // Try parsing as Date object
+  const parsed = new Date(dateStr);
+  if (!isNaN(parsed.getTime())) {
+    const year = parsed.getFullYear();
+    const month = String(parsed.getMonth() + 1).padStart(2, "0");
+    return `${year}-${month}`;
+  }
+
+  return null;
+}
