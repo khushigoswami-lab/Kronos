@@ -247,12 +247,31 @@ function extractPalmsMetadata(
     if (!row) continue;
 
     const cell0 = String(row[0] ?? "").trim().toLowerCase();
-    const cell1 = row[1];
+
+    // Find the first non-empty value in the row (XML exports may have empty columns)
+    const findFirstValue = (r: unknown[]): string => {
+      for (let j = 1; j < r.length; j++) {
+        const val = r[j];
+        if (val !== null && val !== undefined && val !== "") {
+          // Handle Date objects (from cellDates: true option)
+          if (val instanceof Date) {
+            // Format as DD-MM-YY
+            const d = val.getDate().toString().padStart(2, "0");
+            const m = (val.getMonth() + 1).toString().padStart(2, "0");
+            const y = val.getFullYear().toString().slice(-2);
+            return `${d}-${m}-${y}`;
+          }
+          return String(val).trim();
+        }
+      }
+      return "";
+    };
 
     if (cell0 === "from:" || cell0.startsWith("from")) {
-      // Value might be in cell1 or embedded in cell0
-      if (cell1) {
-        dateFrom = String(cell1).trim();
+      // Value might be in any column (XML exports have empty columns)
+      const value = findFirstValue(row);
+      if (value) {
+        dateFrom = value;
       } else {
         const match = cell0.match(/from[:\s]*(.+)/i);
         if (match) dateFrom = match[1].trim();
@@ -260,8 +279,9 @@ function extractPalmsMetadata(
     }
 
     if (cell0 === "to:" || cell0.startsWith("to")) {
-      if (cell1) {
-        dateTo = String(cell1).trim();
+      const value = findFirstValue(row);
+      if (value) {
+        dateTo = value;
       } else {
         const match = cell0.match(/to[:\s]*(.+)/i);
         if (match) dateTo = match[1].trim();
