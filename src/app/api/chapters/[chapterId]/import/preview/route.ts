@@ -14,6 +14,7 @@ import { prisma } from "@/lib/prisma";
 import { z } from "zod";
 import { generateImportPreview } from "@/lib/import/processor";
 import { detectReportType, parseDateToMonth } from "@/lib/import/report-types";
+import { isPdfBuffer, parsePdfBuffer } from "@/lib/import/pdf-parser";
 import type { BniReportType } from "@/types/import";
 import * as XLSX from "xlsx";
 
@@ -105,7 +106,70 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       const validated = smartUploadSchema.parse({ reportType });
       const fileBuffer = await genericFile.arrayBuffer();
 
-      // Parse the file to get metadata using XLSX directly
+      // Check if it's a PDF file
+      if (isPdfBuffer(fileBuffer)) {
+        const pdfResult = await parsePdfBuffer(fileBuffer);
+
+        if (!pdfResult.success) {
+          return NextResponse.json(
+            { error: pdfResult.error || "Failed to parse PDF" },
+            { status: 400 }
+          );
+        }
+
+        // Extract month from PDF metadata
+        let derivedMonth: string | null = null;
+        if (pdfResult.data?.metadata.dateFrom) {
+          derivedMonth = parseDateStringToMonth(pdfResult.data.metadata.dateFrom);
+        } else if (pdfResult.data?.metadata.dateTo) {
+          derivedMonth = parseDateStringToMonth(pdfResult.data.metadata.dateTo);
+        }
+
+        if (!derivedMonth) {
+          const now = new Date();
+          derivedMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+        }
+
+        // For PDF PALMS reports, generate preview from parsed data
+        if (validated.reportType === "PALMS" && pdfResult.data) {
+          const pdfRows = pdfResult.data.rows;
+          return NextResponse.json({
+            success: true,
+            data: {
+              reportMonth: derivedMonth,
+              weeksInPeriod: 4,
+              fileInfo: {
+                palmsChapterName: pdfResult.data.metadata.chapterName,
+                palmsDateRange: `${pdfResult.data.metadata.dateFrom} to ${pdfResult.data.metadata.dateTo}`,
+                isPdf: true,
+              },
+              memberMatches: {
+                matched: pdfRows.length,
+                unmatched: 0,
+                total: pdfRows.length,
+                details: pdfRows.map((row: { firstName: string; lastName: string }) => ({
+                  importName: `${row.firstName} ${row.lastName}`,
+                  matchedMember: null,
+                  confidence: 0,
+                })),
+              },
+              expectedChanges: {
+                newRecords: pdfRows.length,
+                updatedRecords: 0,
+              },
+              validationErrors: [],
+              validationWarnings: pdfResult.warnings,
+            },
+          });
+        }
+
+        return NextResponse.json(
+          { error: "PDF parsing only supported for PALMS reports" },
+          { status: 400 }
+        );
+      }
+
+      // Parse the file as Excel to get metadata using XLSX directly
       let sheetData: unknown[][];
       try {
         const workbook = XLSX.read(fileBuffer, {

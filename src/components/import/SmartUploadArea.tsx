@@ -22,21 +22,25 @@ const MODE_CONFIG = {
     title: "Smart Upload",
     description: "Drop any BNI report file and the system will automatically detect the type (PALMS, Sponsor, or Slips Audit).",
     acceptHint: "PALMS, Sponsor, or Slips Audit Report",
+    accept: ".xls,.xlsx,.pdf",
   },
   palms: {
     title: "PALMS Report",
-    description: "Upload monthly PALMS reports from BNI Connect.",
-    acceptHint: "PALMS Report (.xls, .xlsx)",
+    description: "Upload monthly PALMS reports from BNI Connect (Excel or PDF).",
+    acceptHint: "PALMS Report (.xls, .xlsx, .pdf)",
+    accept: ".xls,.xlsx,.pdf",
   },
   sponsor: {
     title: "Sponsor Report",
     description: "Upload sponsor reports from BNI Connect.",
     acceptHint: "Sponsor Report (.xls, .xlsx)",
+    accept: ".xls,.xlsx",
   },
   slips: {
     title: "Slips Audit Report",
     description: "Upload slips audit reports for current week transactions.",
     acceptHint: "Slips Audit Report (.xls, .xlsx)",
+    accept: ".xls,.xlsx",
   },
 };
 
@@ -129,9 +133,10 @@ export function SmartUploadArea({
         <CardContent>
           <FileDropzone
             label={config.acceptHint}
-            description="Drop your Excel file here or click to browse"
+            description="Drop your file here or click to browse"
             file={null}
             onFileSelect={handleFileSelect}
+            accept={config.accept}
           />
         </CardContent>
       </Card>

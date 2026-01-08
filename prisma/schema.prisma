@@ -36,6 +36,7 @@ enum ReportType {
 
 enum ImportSource {
   CSV_UPLOAD
+  PDF_UPLOAD
   MANUAL
   API_SYNC
 }

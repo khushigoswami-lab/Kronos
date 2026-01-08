@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
 import { detectReportType } from "@/lib/import/excel-parser";
+import { isPdfBuffer, parsePdfBuffer } from "@/lib/import/pdf-parser";
 import * as XLSX from "xlsx";
 import type { BniReportType } from "@/types/import";
 
@@ -27,6 +28,30 @@ export async function POST(
 
     // Read file buffer
     const buffer = await file.arrayBuffer();
+
+    // Check if it's a PDF file
+    if (isPdfBuffer(buffer)) {
+      const pdfResult = await parsePdfBuffer(buffer);
+
+      if (!pdfResult.success) {
+        return NextResponse.json(
+          { error: pdfResult.error || "Failed to parse PDF" },
+          { status: 400 }
+        );
+      }
+
+      // PDF parsing successful - return detection result
+      return NextResponse.json({
+        type: pdfResult.data!.type,
+        confidence: "high",
+        metadata: pdfResult.data!.metadata,
+        rowCount: pdfResult.data!.rows.length,
+        isPdf: true,
+        warnings: pdfResult.warnings,
+      });
+    }
+
+    // Handle Excel files
     const workbook = XLSX.read(buffer, { type: "array" });
 
     // Get first sheet
