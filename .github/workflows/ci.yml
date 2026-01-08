@@ -59,21 +59,6 @@ jobs:
           NEXTAUTH_SECRET: test-secret-key-for-ci-only
         run: npm run build
 
-      - name: Install Playwright browsers
-        run: npx playwright install --with-deps chromium
-
-      - name: Run Playwright tests
-        env:
-          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/bni_tlr_test?schema=public
-          NEXTAUTH_URL: http://localhost:3000
-          NEXTAUTH_SECRET: test-secret-key-for-ci-only
-        run: npm run test
-        continue-on-error: true
-
-      - name: Upload test results
-        uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: playwright-report
-          path: playwright-report/
-          retention-days: 7
+      # Note: Playwright e2e tests require a running server with seeded data
+      # For now, we validate with type-check, lint, and build
+      # E2E tests can be run locally or added later with proper test server setup
