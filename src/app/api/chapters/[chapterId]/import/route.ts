@@ -13,9 +13,9 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { z } from "zod";
 import { processImport } from "@/lib/import/processor";
-import { parseExcelBuffer } from "@/lib/import/excel-parser";
 import { detectReportType, parseDateToMonth } from "@/lib/import/report-types";
 import type { BniReportType } from "@/types/import";
+import * as XLSX from "xlsx";
 
 interface RouteParams {
   params: Promise<{ chapterId: string }>;
@@ -105,17 +105,24 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       const validated = smartUploadSchema.parse({ reportType });
       const fileBuffer = await genericFile.arrayBuffer();
 
-      // Parse the file to get metadata
-      const parseResult = parseExcelBuffer(fileBuffer);
-      if (!parseResult.success || !parseResult.sheets) {
+      // Parse the file to get metadata using XLSX directly
+      let sheetData: unknown[][];
+      try {
+        const workbook = XLSX.read(fileBuffer, {
+          type: "array",
+          codepage: 65001,
+          cellDates: true,
+        });
+        const sheet = workbook.Sheets[workbook.SheetNames[0]];
+        sheetData = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1 });
+      } catch {
         return NextResponse.json(
-          { error: parseResult.error || "Failed to parse Excel file" },
+          { error: "Failed to parse Excel file" },
           { status: 400 }
         );
       }
 
-      const firstSheet = parseResult.sheets[0];
-      const detection = detectReportType(firstSheet.data);
+      const detection = detectReportType(sheetData);
 
       // Extract reportMonth from metadata
       const metadata = detection.metadata;
@@ -137,16 +144,24 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       weeksInPeriod = 4; // Default to 4 weeks
 
       // Assign buffer based on report type
+      // Note: processImport requires palmsBuffer, so for now
+      // smart upload only fully supports PALMS reports
       switch (validated.reportType as BniReportType) {
         case "PALMS":
           palmsBuffer = fileBuffer;
           break;
         case "SLIPS_AUDIT":
           slipsBuffer = fileBuffer;
-          break;
+          return NextResponse.json(
+            { error: "Smart upload for Slips Audit not yet supported. Please use the full upload form." },
+            { status: 400 }
+          );
         case "SPONSOR":
           sponsorBuffer = fileBuffer;
-          break;
+          return NextResponse.json(
+            { error: "Smart upload for Sponsor Report not yet supported. Please use the full upload form." },
+            { status: 400 }
+          );
       }
     } else {
       // Legacy mode: require reportMonth and weeksInPeriod
@@ -204,6 +219,14 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       sponsorBuffer = sponsorFile ? await sponsorFile.arrayBuffer() : undefined;
     }
 
+    // Validate that palmsBuffer is set (required for import)
+    if (!palmsBuffer) {
+      return NextResponse.json(
+        { error: "PALMS Report is required for import" },
+        { status: 400 }
+      );
+    }
+
     // Process the import
     const result = await processImport({
       chapterId,
@@ -233,7 +256,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
   } catch (error) {
     if (error instanceof z.ZodError) {
       return NextResponse.json(
-        { error: "Validation error", details: error.errors },
+        { error: "Validation error", details: error.issues },
         { status: 400 }
       );
     }
