@@ -31,6 +31,8 @@ jobs:
 
           echo "Rebuilding containers..."
           docker compose down
+          echo "Cleaning docker build cache..."
+          docker builder prune -f || echo "Builder prune skipped"
           docker compose up -d --build
 
           echo "Waiting for health check..."
