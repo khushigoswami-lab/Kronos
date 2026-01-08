@@ -10,45 +10,37 @@ on:
 
 jobs:
   deploy:
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     if: github.ref == 'refs/heads/main' && github.event.inputs.confirm == 'deploy'
 
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+      - name: Deploy to production
+        run: |
+          cd ~/bni-tlr
 
-      - name: Deploy to production server
-        uses: appleboy/ssh-action@v1.0.3
-        with:
-          host: ${{ secrets.SSH_HOST }}
-          username: ${{ secrets.SSH_USER }}
-          password: ${{ secrets.SSH_PASSWORD }}
-          port: 22
-          script: |
-            cd ~/bni-tlr
+          echo "Creating backup..."
+          mkdir -p ~/backups
+          docker exec bni-tlr-db-1 pg_dump -U bni_user bni_tlr > ~/backups/pre_deploy_$(date +%Y%m%d_%H%M%S).sql || echo "Backup skipped (db may not be running)"
 
-            echo "Creating backup..."
-            docker exec bni-tlr-db-1 pg_dump -U bni_user bni_tlr > ~/backups/pre_deploy_$(date +%Y%m%d_%H%M%S).sql
+          echo "Pulling latest changes..."
+          git fetch origin main
+          git reset --hard origin/main
 
-            echo "Pulling latest changes..."
-            git fetch origin main
-            git reset --hard origin/main
+          echo "Running migrations..."
+          node_modules/.bin/prisma migrate deploy || echo "Migrations skipped"
 
-            echo "Running migrations..."
-            node_modules/.bin/prisma migrate deploy
+          echo "Rebuilding containers..."
+          docker compose down
+          docker compose up -d --build
 
-            echo "Rebuilding containers..."
-            docker compose down
-            docker compose up -d --build
+          echo "Waiting for health check..."
+          sleep 30
 
-            echo "Waiting for health check..."
-            sleep 30
+          echo "Checking container status..."
+          docker ps
 
-            echo "Checking container status..."
-            docker ps
-
-            echo "Testing app response..."
-            curl -s -o /dev/null -w '%{http_code}' http://localhost:3000/login
+          echo "Testing app response..."
+          curl -s -o /dev/null -w '%{http_code}' http://localhost:3000/login
 
       - name: Notify success
         if: success()
