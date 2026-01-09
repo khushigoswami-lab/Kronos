@@ -41,10 +41,14 @@ services:
     environment:
       - DATABASE_URL=${DATABASE_URL}
       - BNI_ENCRYPTION_KEY=${BNI_ENCRYPTION_KEY}
+      - MAIN_APP_URL=http://app:3000
+      - WORKER_API_KEY=${WORKER_API_KEY}
       - WORKER_ID=worker-1
       - POLL_INTERVAL_MS=5000
       - NODE_ENV=production
     depends_on:
+      app:
+        condition: service_healthy
       db:
         condition: service_healthy
     restart: unless-stopped
