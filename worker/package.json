@@ -13,11 +13,12 @@
     "generate": "prisma generate"
   },
   "dependencies": {
-    "@prisma/client": "^6.2.1",
+    "@prisma/client": "^5.22.0",
     "cron-parser": "^4.9.0",
     "date-fns": "^4.1.0",
     "dotenv": "^17.2.3",
-    "playwright": "^1.57.0"
+    "playwright": "^1.57.0",
+    "prisma": "^5.22.0"
   },
   "devDependencies": {
     "@types/node": "^20",

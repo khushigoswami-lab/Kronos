@@ -376,9 +376,73 @@ function getMostRecentMeetingDay(): Date {
 - Verify header row detection (needs 3+ matching patterns)
 - Check column name mappings in `buildColumnMap()`
 
+## Multi-Chapter Credential Strategy
+
+The system is designed to support multiple chapters, each with their own BNI credentials.
+
+### Current Model (Single Chapter)
+```
+Chapter (Kronos)
+    └── BniCredential (encrypted username/password)
+    └── BniFetchSchedule (9 PM daily)
+```
+
+### Future Model (Multi-Chapter)
+```
+Chapter (Kronos)
+    └── BniCredential (Kronos admin's login)
+    └── BniFetchSchedule (custom schedule)
+
+Chapter (Another Chapter)
+    └── BniCredential (Their admin's login)
+    └── BniFetchSchedule (custom schedule)
+```
+
+### Credential Management
+
+| Feature | Description |
+|---------|-------------|
+| **Storage** | Per-chapter encrypted credentials in `BniCredential` table |
+| **Encryption** | AES-256-GCM with per-record IV |
+| **Key** | Single server-side `BNI_ENCRYPTION_KEY` environment variable |
+| **Access** | Only chapter admins can view/update their chapter's credentials |
+| **Validation** | Test login before saving (`isValidated` flag) |
+
+### UI for Chapter Admins
+
+Chapter admins can manage their own credentials via:
+- **Settings > BNI Automation** (chapter settings page)
+- Form to enter/update BNI Connect username and password
+- "Test Connection" button to validate credentials
+- View last fetch status and history
+
+### Schedule Configuration
+
+Each chapter can configure their own fetch schedule:
+```typescript
+// Default: Daily at 9 PM
+{
+  earlyMonthCron: "0 21 1-7 * *",   // Days 1-7
+  midMonthCron: "0 21 8-24 * *",    // Days 8-24
+  lateMonthCron: "0 21 25-31 * *",  // Days 25-31
+}
+```
+
+### Setup Script
+
+```bash
+# Set up credentials and schedule for a chapter
+npx tsx scripts/setup-bni-automation.ts \
+  --username=your@email.com \
+  --password=yourpassword \
+  --chapter=kronos
+```
+
 ## Future Enhancements
 
-1. **Automated Scheduling**: Cron-based fetching via `BniFetchSchedule` table
-2. **Database Storage**: Direct insert via `BniFetchJob` queue
+1. ~~**Automated Scheduling**: Cron-based fetching via `BniFetchSchedule` table~~ ✅ Done
+2. ~~**Database Storage**: Direct insert via `BniFetchJob` queue~~ ✅ Done
 3. **Verification UI**: Compare downloaded data before upload
 4. **Batch Download All Reports**: Single script to download all report types
+5. **Chapter Admin UI**: Self-service credential management
+6. **Schedule Editor UI**: Visual cron schedule builder
