@@ -382,12 +382,12 @@ function parseSponsorReport(
     const memberedLastName = String(row[SPONSOR_COLUMNS.memberedLastName.index] ?? "").trim();
 
     const record: SponsorReportRow = {
+      sponsorName: `${sponsorFirstName} ${sponsorLastName}`.trim(),
       sponsorFirstName,
       sponsorLastName,
-      sponsorFullName: `${sponsorFirstName} ${sponsorLastName}`.trim(),
-      memberedFirstName,
-      memberedLastName,
-      memberedFullName: `${memberedFirstName} ${memberedLastName}`.trim(),
+      sponsoredName: `${memberedFirstName} ${memberedLastName}`.trim(),
+      sponsoredFirstName: memberedFirstName,
+      sponsoredLastName: memberedLastName,
       applicationDate: applicationDateStr,
       totalMembersSponsored: parseNumber(row[SPONSOR_COLUMNS.totalMembersSponsored.index]),
       rawRow: rowToObject(headers, row),
@@ -483,16 +483,19 @@ function aggregateSponsorData(records: SponsorReportRow[]): SponsorAggregated[] 
   const sponsorMap = new Map<string, SponsorAggregated>();
 
   for (const record of records) {
-    const sponsorName = record.sponsorFullName.toLowerCase();
+    const sponsorKey = record.sponsorName.toLowerCase();
 
-    if (!sponsorMap.has(sponsorName)) {
-      sponsorMap.set(sponsorName, {
-        sponsorName: record.sponsorFullName,
+    if (!sponsorMap.has(sponsorKey)) {
+      sponsorMap.set(sponsorKey, {
+        sponsorName: record.sponsorName,
+        totalSponsored: 0,
         sponsorshipsInPeriod: 0,
       });
     }
 
-    sponsorMap.get(sponsorName)!.sponsorshipsInPeriod++;
+    const agg = sponsorMap.get(sponsorKey)!;
+    agg.totalSponsored++;
+    agg.sponsorshipsInPeriod++;
   }
 
   return Array.from(sponsorMap.values());

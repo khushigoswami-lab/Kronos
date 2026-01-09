@@ -1,0 +1,222 @@
+"use client";
+
+import { useEffect, useState, useCallback } from "react";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Loader2, CheckCircle, XCircle, Clock, RefreshCw } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { formatDistanceToNow } from "date-fns";
+
+type ReportType = "PALMS" | "SPONSOR" | "SLIPS_AUDIT";
+
+interface FetchStatus {
+  activeJob: {
+    id: string;
+    status: string;
+    reportTypes: ReportType[];
+    createdAt: string;
+    startedAt: string | null;
+    attempts: number;
+  } | null;
+  lastFetchByType: Record<
+    ReportType,
+    {
+      success: boolean;
+      completedAt: string;
+      reportMonth: string;
+      errorMessage: string | null;
+    } | null
+  >;
+  schedule: {
+    isEnabled: boolean;
+    nextScheduledAt: string | null;
+  } | null;
+  credential: {
+    isValidated: boolean;
+    lastValidatedAt: string | null;
+    validationError: string | null;
+  } | null;
+}
+
+interface FetchStatusCardProps {
+  chapterId: string;
+  refreshTrigger?: number;
+}
+
+const REPORT_TYPE_LABELS: Record<ReportType, string> = {
+  PALMS: "PALMS",
+  SPONSOR: "Sponsor",
+  SLIPS_AUDIT: "Slips Audit",
+};
+
+export function FetchStatusCard({ chapterId, refreshTrigger }: FetchStatusCardProps) {
+  const [status, setStatus] = useState<FetchStatus | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const fetchStatus = useCallback(async () => {
+    try {
+      const response = await fetch(`/api/chapters/${chapterId}/bni-fetch/status`);
+      if (!response.ok) {
+        throw new Error("Failed to fetch status");
+      }
+      const data = await response.json();
+      setStatus(data);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load status");
+    } finally {
+      setIsLoading(false);
+    }
+  }, [chapterId]);
+
+  useEffect(() => {
+    fetchStatus();
+  }, [fetchStatus, refreshTrigger]);
+
+  // Poll while there's an active job
+  useEffect(() => {
+    if (status?.activeJob) {
+      const interval = setInterval(fetchStatus, 5000);
+      return () => clearInterval(interval);
+    }
+  }, [status?.activeJob, fetchStatus]);
+
+  if (isLoading) {
+    return (
+      <Card>
+        <CardContent className="flex items-center justify-center py-8">
+          <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+        </CardContent>
+      </Card>
+    );
+  }
+
+  if (error) {
+    return (
+      <Card>
+        <CardContent className="py-4">
+          <div className="flex items-center justify-between">
+            <span className="text-sm text-red-600">{error}</span>
+            <Button variant="ghost" size="sm" onClick={fetchStatus}>
+              <RefreshCw className="h-4 w-4" />
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  return (
+    <Card>
+      <CardHeader className="pb-3">
+        <div className="flex items-center justify-between">
+          <CardTitle className="text-base">BNI Fetch Status</CardTitle>
+          <Button variant="ghost" size="sm" onClick={fetchStatus}>
+            <RefreshCw className="h-4 w-4" />
+          </Button>
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {/* Active Job */}
+        {status?.activeJob && (
+          <div className="p-3 bg-blue-50 dark:bg-blue-950 rounded-md">
+            <div className="flex items-center gap-2">
+              <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
+              <span className="text-sm font-medium">
+                {status.activeJob.status === "PROCESSING" ? "Fetching" : "Pending"}:{" "}
+                {status.activeJob.reportTypes.map((t) => REPORT_TYPE_LABELS[t]).join(", ")}
+              </span>
+            </div>
+            <p className="text-xs text-muted-foreground mt-1">
+              Started {formatDistanceToNow(new Date(status.activeJob.createdAt), { addSuffix: true })}
+              {status.activeJob.attempts > 1 && ` (attempt ${status.activeJob.attempts})`}
+            </p>
+          </div>
+        )}
+
+        {/* Last Fetch by Type */}
+        <div className="space-y-2">
+          <h4 className="text-sm font-medium">Last Fetch</h4>
+          <div className="grid gap-2">
+            {(["PALMS", "SPONSOR", "SLIPS_AUDIT"] as ReportType[]).map((type) => {
+              const lastFetch = status?.lastFetchByType[type];
+              return (
+                <div
+                  key={type}
+                  className="flex items-center justify-between text-sm p-2 rounded-md bg-muted/50"
+                >
+                  <span>{REPORT_TYPE_LABELS[type]}</span>
+                  {lastFetch ? (
+                    <div className="flex items-center gap-2">
+                      {lastFetch.success ? (
+                        <CheckCircle className="h-4 w-4 text-green-600" />
+                      ) : (
+                        <XCircle className="h-4 w-4 text-red-600" />
+                      )}
+                      <span className="text-xs text-muted-foreground">
+                        {formatDistanceToNow(new Date(lastFetch.completedAt), {
+                          addSuffix: true,
+                        })}
+                      </span>
+                    </div>
+                  ) : (
+                    <span className="text-xs text-muted-foreground">Never</span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Schedule Status */}
+        {status?.schedule && (
+          <div className="flex items-center justify-between text-sm">
+            <span className="text-muted-foreground">Scheduled Fetches</span>
+            {status.schedule.isEnabled ? (
+              <div className="flex items-center gap-2">
+                <Badge variant="outline" className="bg-green-50 text-green-700">
+                  Enabled
+                </Badge>
+                {status.schedule.nextScheduledAt && (
+                  <span className="text-xs text-muted-foreground">
+                    <Clock className="inline h-3 w-3 mr-1" />
+                    {formatDistanceToNow(new Date(status.schedule.nextScheduledAt), {
+                      addSuffix: true,
+                    })}
+                  </span>
+                )}
+              </div>
+            ) : (
+              <Badge variant="outline" className="bg-gray-50 text-gray-600">
+                Disabled
+              </Badge>
+            )}
+          </div>
+        )}
+
+        {/* Credential Status */}
+        {status?.credential && (
+          <div className="flex items-center justify-between text-sm">
+            <span className="text-muted-foreground">Credentials</span>
+            {status.credential.isValidated ? (
+              <Badge variant="outline" className="bg-green-50 text-green-700">
+                <CheckCircle className="h-3 w-3 mr-1" />
+                Validated
+              </Badge>
+            ) : status.credential.validationError ? (
+              <Badge variant="outline" className="bg-red-50 text-red-700">
+                <XCircle className="h-3 w-3 mr-1" />
+                Invalid
+              </Badge>
+            ) : (
+              <Badge variant="outline" className="bg-yellow-50 text-yellow-700">
+                Pending
+              </Badge>
+            )}
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}

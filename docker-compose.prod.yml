@@ -108,6 +108,45 @@ services:
       - postgres_data:/var/lib/postgresql/data
       - ./backups:/backups
 
+  # BNI Fetch Worker - Playwright-based report downloader
+  bni-worker:
+    build:
+      context: .
+      dockerfile: worker/Dockerfile
+    container_name: bni-tlr-worker
+    restart: always
+
+    env_file:
+      - .env.production
+
+    environment:
+      - WORKER_ID=worker-1
+      - POLL_INTERVAL_MS=30000
+
+    depends_on:
+      db:
+        condition: service_healthy
+
+    # Resource limits for Playwright browser
+    deploy:
+      resources:
+        limits:
+          cpus: '2.0'
+          memory: 2G
+        reservations:
+          cpus: '0.5'
+          memory: 512M
+
+    # Logging configuration
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+    networks:
+      - bni-network
+
 networks:
   bni-network:
     driver: bridge

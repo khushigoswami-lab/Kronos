@@ -11,6 +11,7 @@ services:
       - DATABASE_URL=${DATABASE_URL}
       - NEXTAUTH_URL=${NEXTAUTH_URL}
       - NEXTAUTH_SECRET=${NEXTAUTH_SECRET}
+      - BNI_ENCRYPTION_KEY=${BNI_ENCRYPTION_KEY}
       - NODE_ENV=production
     depends_on:
       db:
@@ -31,6 +32,30 @@ services:
       timeout: 5s
       retries: 5
     restart: unless-stopped
+
+  # BNI Fetch Worker - Playwright-based report downloader
+  bni-worker:
+    build:
+      context: .
+      dockerfile: worker/Dockerfile
+    environment:
+      - DATABASE_URL=${DATABASE_URL}
+      - BNI_ENCRYPTION_KEY=${BNI_ENCRYPTION_KEY}
+      - WORKER_ID=worker-1
+      - POLL_INTERVAL_MS=5000
+      - NODE_ENV=production
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '2.0'
+          memory: 2G
+        reservations:
+          cpus: '0.5'
+          memory: 512M
 
 volumes:
   postgres_data:
