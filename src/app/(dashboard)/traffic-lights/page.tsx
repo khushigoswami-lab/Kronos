@@ -153,8 +153,7 @@ function TrafficLightsContent() {
       <SummaryCards
         totalMembers={data?.data.summary.totalMembers || 0}
         greenCount={data?.data.summary.greenCount || 0}
-        yellowCount={data?.data.summary.yellowCount || 0}
-        orangeCount={data?.data.summary.orangeCount || 0}
+        amberCount={data?.data.summary.amberCount || 0}
         redCount={data?.data.summary.redCount || 0}
         greyCount={data?.data.summary.greyCount || 0}
         averageScore={data?.data.summary.averageScore || 0}
