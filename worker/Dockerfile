@@ -7,8 +7,8 @@ WORKDIR /app
 # Copy package files from worker directory
 COPY worker/package.json worker/package-lock.json* ./
 
-# Install dependencies
-RUN npm ci --only=production
+# Install ALL dependencies (including dev for TypeScript build)
+RUN npm ci
 
 # Copy Prisma schema
 COPY prisma ./prisma/
@@ -22,6 +22,9 @@ COPY worker/tsconfig.json ./
 
 # Build TypeScript
 RUN npm run build
+
+# Remove dev dependencies after build
+RUN npm prune --production
 
 # Set environment
 ENV NODE_ENV=production
