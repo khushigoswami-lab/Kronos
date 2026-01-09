@@ -36,8 +36,10 @@ enum ReportType {
 
 enum ImportSource {
   CSV_UPLOAD
+  PDF_UPLOAD
   MANUAL
   API_SYNC
+  BNI_AUTOMATION
 }
 
 enum ColorStatus {
@@ -55,6 +57,21 @@ enum MeetingDay {
   THURSDAY
   FRIDAY
   SATURDAY
+}
+
+// BNI Automation Enums
+enum BniFetchJobStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum BniReportType {
+  PALMS
+  SPONSOR
+  SLIPS_AUDIT
 }
 
 model User {
@@ -98,6 +115,12 @@ model Chapter {
   monthlyScores   MonthlyScore[]
   scoringRules    ScoringRule[]
   importBatches   ImportBatch[]
+
+  // BNI Automation relations
+  bniCredential    BniCredential?
+  bniFetchJobs     BniFetchJob[]
+  bniFetchHistory  BniFetchHistory[]
+  bniFetchSchedule BniFetchSchedule?
 
   @@index([slug])
   @@index([status])
@@ -223,8 +246,149 @@ model ImportBatch {
   importedByUser User       @relation(fields: [importedBy], references: [id])
   importedAt     DateTime   @default(now())
 
-  rawActivityData RawActivityData[]
+  rawActivityData  RawActivityData[]
+  bniFetchHistory  BniFetchHistory[]
 
   @@index([chapterId])
   @@index([importedAt])
+}
+
+// ============================================
+// BNI CONNECT AUTOMATION MODELS
+// ============================================
+
+// Store encrypted BNI credentials per chapter
+model BniCredential {
+  id                String    @id @default(uuid())
+  chapterId         String    @unique
+  chapter           Chapter   @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+
+  // Encrypted using AES-256-GCM with per-record IV
+  encryptedUsername String    // Base64 encoded ciphertext
+  encryptedPassword String    // Base64 encoded ciphertext
+  iv                String    // Initialization vector (unique per record)
+
+  // Validation status
+  isValidated       Boolean   @default(false)
+  lastValidatedAt   DateTime?
+  validationError   String?
+
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  createdBy         String
+
+  @@index([chapterId])
+}
+
+// PostgreSQL-based job queue for fetch operations
+model BniFetchJob {
+  id            String            @id @default(uuid())
+  chapterId     String
+  chapter       Chapter           @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+
+  // Job configuration
+  reportTypes   BniReportType[]   // Which reports to fetch
+  reportMonth   String?           // Optional: specific month (YYYY-MM), null = current
+  priority      Int               @default(0)  // Higher = more urgent
+
+  // Status tracking
+  status        BniFetchJobStatus @default(PENDING)
+  attempts      Int               @default(0)
+  maxAttempts   Int               @default(3)
+  lastError     String?
+
+  // Timing
+  scheduledFor  DateTime          @default(now())
+  startedAt     DateTime?
+  completedAt   DateTime?
+  lockedAt      DateTime?         // For worker claiming
+  lockedBy      String?           // Worker instance ID
+
+  // Results
+  resultData    Json?             // Fetch results, file paths, etc.
+
+  // Audit
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+  triggeredBy   String            // User ID or "SYSTEM" for cron
+  triggerType   String            // "MANUAL" or "SCHEDULED"
+
+  @@index([status, scheduledFor])
+  @@index([chapterId, status])
+  @@index([lockedAt])
+}
+
+// Fetch history for audit trail and status display
+model BniFetchHistory {
+  id            String         @id @default(uuid())
+  chapterId     String
+  chapter       Chapter        @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  jobId         String?
+
+  // What was fetched
+  reportType    BniReportType
+  reportMonth   String         // YYYY-MM format
+
+  // Results
+  success       Boolean
+  errorMessage  String?
+  fileSize      Int?           // Downloaded file size in bytes
+  recordsFound  Int?           // Number of records in scraped report
+  recordsImported Int?         // Number of records successfully imported
+
+  // Timing
+  startedAt     DateTime?
+  completedAt   DateTime?
+  durationMs    Int?
+
+  // Imported data reference
+  importBatchId String?
+  importBatch   ImportBatch?   @relation(fields: [importBatchId], references: [id])
+
+  // Additional metadata
+  metadata      Json?
+
+  createdAt     DateTime       @default(now())
+
+  @@index([chapterId, reportType])
+  @@index([chapterId, createdAt])
+}
+
+// Cron schedule configuration per chapter
+model BniFetchSchedule {
+  id                  String    @id @default(uuid())
+  chapterId           String    @unique
+  chapter             Chapter   @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+
+  // Schedule configuration
+  isEnabled           Boolean   @default(false)
+
+  // Frequency settings (cron expressions)
+  // Early month (days 1-7): less frequent
+  earlyMonthCron      String    @default("0 6 1-7 * *")   // 6 AM daily on days 1-7
+
+  // Mid month (days 8-24): standard frequency
+  midMonthCron        String    @default("0 6 8-24 * *")  // 6 AM daily on days 8-24
+
+  // Last week (days 25-31): more frequent
+  lateMonthCron       String    @default("0 6,18 25-31 * *") // 6 AM and 6 PM on days 25-31
+
+  // Which reports to fetch automatically
+  autoFetchPalms      Boolean   @default(true)
+  autoFetchSponsor    Boolean   @default(true)
+  autoFetchSlipsAudit Boolean   @default(true)
+
+  // Auto-import fetched reports
+  autoImportReports   Boolean   @default(true)
+
+  // Timezone for cron evaluation
+  timezone            String    @default("UTC")
+
+  lastScheduledAt     DateTime?
+  nextScheduledAt     DateTime?
+
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  @@index([isEnabled, nextScheduledAt])
 }

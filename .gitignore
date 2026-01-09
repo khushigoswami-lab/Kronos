@@ -69,3 +69,10 @@ nul
 
 # Root-level images (test screenshots)
 *.png
+
+# Worker - downloaded reports and auth state
+worker/reports/
+worker/*.html
+worker/auth.json
+worker/dist/
+worker/node_modules/

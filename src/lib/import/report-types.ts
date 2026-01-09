@@ -438,37 +438,50 @@ export function parseDateToMonth(dateStr: string): string | null {
     return excelDateToMonth(num);
   }
 
-  // Try common date formats
-  const formats = [
-    // DD-MMM-YYYY (e.g., "31-Dec-2025")
-    /(\d{1,2})-([A-Za-z]{3})-(\d{4})/,
-    // YYYY-MM-DD
-    /(\d{4})-(\d{2})-(\d{2})/,
-    // MM/DD/YYYY
-    /(\d{1,2})\/(\d{1,2})\/(\d{4})/,
-    // DD/MM/YYYY
-    /(\d{1,2})\/(\d{1,2})\/(\d{4})/,
-  ];
-
   const monthNames: Record<string, string> = {
     jan: "01", feb: "02", mar: "03", apr: "04",
     may: "05", jun: "06", jul: "07", aug: "08",
     sep: "09", oct: "10", nov: "11", dec: "12",
   };
 
-  // DD-MMM-YYYY
-  const match1 = dateStr.match(formats[0]);
-  if (match1) {
-    const monthNum = monthNames[match1[2].toLowerCase()];
+  // DD-MM-YY format (e.g., "01-01-26" or "31-01-26")
+  const ddmmyyMatch = dateStr.match(/^(\d{1,2})-(\d{1,2})-(\d{2})$/);
+  if (ddmmyyMatch) {
+    const year = parseInt(ddmmyyMatch[3], 10);
+    const fullYear = year < 50 ? 2000 + year : 1900 + year;
+    const month = ddmmyyMatch[2].padStart(2, "0");
+    return `${fullYear}-${month}`;
+  }
+
+  // DD/MM/YY format (e.g., "01/01/26")
+  const ddmmyySlashMatch = dateStr.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2})$/);
+  if (ddmmyySlashMatch) {
+    const year = parseInt(ddmmyySlashMatch[3], 10);
+    const fullYear = year < 50 ? 2000 + year : 1900 + year;
+    const month = ddmmyySlashMatch[2].padStart(2, "0");
+    return `${fullYear}-${month}`;
+  }
+
+  // DD-MMM-YYYY (e.g., "31-Dec-2025")
+  const ddmmmyyyyMatch = dateStr.match(/(\d{1,2})-([A-Za-z]{3})-(\d{4})/);
+  if (ddmmmyyyyMatch) {
+    const monthNum = monthNames[ddmmmyyyyMatch[2].toLowerCase()];
     if (monthNum) {
-      return `${match1[3]}-${monthNum}`;
+      return `${ddmmmyyyyMatch[3]}-${monthNum}`;
     }
   }
 
   // YYYY-MM-DD
-  const match2 = dateStr.match(formats[1]);
-  if (match2) {
-    return `${match2[1]}-${match2[2]}`;
+  const yyyymmddMatch = dateStr.match(/(\d{4})-(\d{2})-(\d{2})/);
+  if (yyyymmddMatch) {
+    return `${yyyymmddMatch[1]}-${yyyymmddMatch[2]}`;
+  }
+
+  // DD/MM/YYYY format
+  const ddmmyyyySlashMatch = dateStr.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (ddmmyyyySlashMatch) {
+    const month = ddmmyyyySlashMatch[2].padStart(2, "0");
+    return `${ddmmyyyySlashMatch[3]}-${month}`;
   }
 
   // Try parsing as Date object

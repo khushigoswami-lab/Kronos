@@ -1,0 +1,717 @@
+import { Page, Frame } from "playwright";
+import { BniReportType } from "@prisma/client";
+import { logger } from "../utils/logger";
+import { shortDelay, mediumDelay, longDelay } from "../utils/delays";
+
+export interface DownloadResult {
+  success: boolean;
+  reportType: BniReportType;
+  fileBuffer?: Buffer;
+  fileName?: string;
+  htmlContent?: string; // For "View on screen" mode
+  error?: string;
+}
+
+/**
+ * Get PALMS report from BNI Connect Global via "View on screen"
+ * Scrapes the HTML table from the iframe instead of downloading
+ */
+export async function downloadPalmsReport(
+  page: Page,
+  reportMonth?: string | null
+): Promise<DownloadResult> {
+  try {
+    logger.info("Starting PALMS report fetch", { reportMonth });
+
+    // ================================================
+    // STEP 1: Navigate to Reports > Chapter
+    // ================================================
+    await longDelay();
+
+    // Click the Reports menu icon (4th item in navigation)
+    logger.debug("Clicking Reports menu");
+    await page.locator("li:nth-child(4) > .MuiBox-root > svg").click();
+    await mediumDelay();
+
+    // Click "Chapter" link
+    logger.debug("Clicking Chapter reports");
+    await page.getByRole("link", { name: "Chapter" }).click();
+    await longDelay();
+
+    // ================================================
+    // STEP 2: Click on Summary PALMS Report
+    // ================================================
+    logger.debug("Clicking Summary PALMS Report");
+    await page.getByText("Summary PALMS ReportNew").click();
+    await longDelay();
+
+    // ================================================
+    // STEP 3: Set date range
+    // ================================================
+    if (reportMonth) {
+      await setDateRange(page, reportMonth);
+    } else {
+      // Use current month
+      const now = new Date();
+      const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+      await setDateRange(page, currentMonth);
+    }
+
+    await mediumDelay();
+
+    // ================================================
+    // STEP 4: Check "Include Dropped Members" if needed
+    // ================================================
+    const checkbox = page.getByRole("checkbox", { name: "controlled" });
+    if (await checkbox.isVisible()) {
+      const isChecked = await checkbox.isChecked();
+      if (!isChecked) {
+        await checkbox.check();
+        await shortDelay();
+      }
+    }
+
+    // ================================================
+    // STEP 5: Select "View on screen" format
+    // ================================================
+    logger.debug("Selecting View on screen format");
+    await page.getByRole("radio", { name: "View on screen" }).check();
+    await mediumDelay();
+
+    // ================================================
+    // STEP 6: Click Go and wait for iframe
+    // ================================================
+    logger.debug("Clicking Go button");
+    await page.getByRole("button", { name: "Go" }).click();
+
+    // Wait for iframe to appear and load
+    await longDelay();
+
+    // Check if there's an error message or dialog
+    const errorDialog = page.locator('[role="dialog"], .MuiAlert-root, .error-message');
+    if (await errorDialog.isVisible({ timeout: 2000 }).catch(() => false)) {
+      const errorText = await errorDialog.textContent();
+      logger.warn("Dialog or error detected", { errorText });
+    }
+
+    // Wait for iframe to be visible (longer timeout for slow reports)
+    logger.debug("Waiting for iframe to appear");
+    await page.waitForSelector("iframe", { timeout: 60000 });
+    await longDelay(); // Extra wait for iframe content to load
+
+    // ================================================
+    // STEP 7: Extract data from iframe
+    // ================================================
+    logger.debug("Extracting data from iframe");
+
+    // Get iframe element and then access its frame
+    const iframeElement = await page.locator("iframe").elementHandle();
+    if (!iframeElement) {
+      return {
+        success: false,
+        reportType: "PALMS",
+        error: "Could not find iframe element",
+      };
+    }
+
+    const frame = await iframeElement.contentFrame();
+    if (!frame) {
+      return {
+        success: false,
+        reportType: "PALMS",
+        error: "Could not access iframe content",
+      };
+    }
+
+    // Wait for report content to load inside iframe
+    await frame.waitForSelector("#report_main1, table", { timeout: 30000 });
+    await mediumDelay();
+
+    // Get the full HTML content including parameter info for verification
+    const reportHtml = await frame.evaluate((): string => {
+      const parts: string[] = [];
+
+      // Get parameter table (contains chapter name and date range)
+      const paramTable = document.querySelector("#parameter_table");
+      if (paramTable) {
+        parts.push(`<!-- PARAMETERS -->\n${paramTable.outerHTML}`);
+      }
+
+      // Get the main report table
+      const reportMain = document.querySelector("#report_main1");
+      if (reportMain) {
+        parts.push(`<!-- REPORT DATA -->\n${reportMain.outerHTML}`);
+      } else {
+        // Fallback: get all tables
+        const tables = document.querySelectorAll("table");
+        if (tables.length > 0) {
+          parts.push(Array.from(tables).map((t: Element) => t.outerHTML).join("\n"));
+        } else {
+          // Last resort: get body content
+          parts.push(document.body.innerHTML);
+        }
+      }
+
+      return parts.join("\n\n");
+    });
+
+    // Also extract parameter info as text for logging
+    const parameterInfo = await frame.evaluate((): string => {
+      const paramTable = document.querySelector("#parameter_table");
+      return paramTable ? paramTable.textContent || "" : "";
+    });
+
+    logger.info("Report content extracted", {
+      htmlLength: reportHtml.length,
+      hasParameterInfo: !!parameterInfo,
+    });
+
+    // Convert HTML to a buffer (we'll parse this as HTML in the import processor)
+    const htmlBuffer = Buffer.from(reportHtml, "utf-8");
+    const fileName = `palms-report-${reportMonth || "current"}.html`;
+
+    // ================================================
+    // STEP 8: Close the report dialog
+    // ================================================
+    await page.getByRole("button", { name: "Close" }).click();
+    await mediumDelay();
+
+    return {
+      success: true,
+      reportType: "PALMS",
+      fileBuffer: htmlBuffer,
+      fileName,
+      htmlContent: reportHtml,
+    };
+  } catch (error) {
+    const errorMessage = error instanceof Error ? error.message : String(error);
+    logger.error("PALMS report fetch failed", { error: errorMessage });
+    return {
+      success: false,
+      reportType: "PALMS",
+      error: errorMessage,
+    };
+  }
+}
+
+/**
+ * Set the date range for the PALMS report
+ * @param page Playwright page
+ * @param reportMonth Month in YYYY-MM format
+ */
+async function setDateRange(page: Page, reportMonth: string): Promise<void> {
+  const [year, month] = reportMonth.split("-").map(Number);
+
+  logger.debug("Setting date range", { year, month });
+
+  // Calculate start and end dates for the month
+  const startDate = new Date(year, month - 1, 1);
+  const endDate = new Date(year, month, 0); // Last day of the month
+
+  // Format dates as DD/MM/YYYY for international locale input
+  const formatDate = (d: Date) => {
+    const dd = String(d.getDate()).padStart(2, "0");
+    const mm = String(d.getMonth() + 1).padStart(2, "0");
+    const yyyy = d.getFullYear();
+    return `${dd}/${mm}/${yyyy}`;
+  };
+
+  const startDateStr = formatDate(startDate);
+  const endDateStr = formatDate(endDate);
+
+  logger.debug("Date strings", { startDateStr, endDateStr });
+
+  // ================================================
+  // Set End Date FIRST - to avoid validation issues
+  // (End date must be >= start date, so set it first)
+  // ================================================
+  const endInput = page.locator('input[name="endDate"]');
+  await endInput.click();
+  await shortDelay();
+
+  // Triple-click to select all, then type new value
+  await endInput.click({ clickCount: 3 });
+  await shortDelay();
+  await endInput.fill(endDateStr);
+  await shortDelay();
+
+  // Press Tab to validate
+  await page.keyboard.press("Tab");
+  await mediumDelay();
+
+  // ================================================
+  // Set Start Date SECOND
+  // ================================================
+  const startInput = page.locator('input[name="startDate"]');
+  await startInput.click();
+  await shortDelay();
+
+  // Triple-click to select all, then type new value
+  await startInput.click({ clickCount: 3 });
+  await shortDelay();
+  await startInput.fill(startDateStr);
+  await shortDelay();
+
+  // Press Tab to move to next field and validate
+  await page.keyboard.press("Tab");
+  await mediumDelay();
+
+  logger.debug("Date range set", {
+    start: startDateStr,
+    end: endDateStr,
+  });
+}
+
+/**
+ * Get Slips Audit report from BNI Connect Global
+ * This is the weekly meeting slip data (Draft until finalized)
+ *
+ * @param page Playwright page
+ * @param meetingDate Optional specific meeting date (YYYY-MM-DD), defaults to most recent meeting day
+ */
+export async function downloadSlipsAuditReport(
+  page: Page,
+  meetingDate?: string | null
+): Promise<DownloadResult> {
+  try {
+    logger.info("Starting Slips Audit report fetch", { meetingDate });
+
+    // ================================================
+    // STEP 1: Navigate to Operations > Chapter > Meeting Management
+    // ================================================
+    await longDelay();
+
+    // Click the 3rd menu item (Operations/Settings)
+    logger.debug("Clicking Operations menu");
+    await page.locator("li:nth-child(3) > .MuiBox-root > svg").click();
+    await mediumDelay();
+
+    // Click "Operations" submenu item
+    logger.debug("Clicking Operations submenu");
+    await page.getByRole("link", { name: "Operations" }).click();
+    await mediumDelay();
+
+    // Click "Meeting Management" link
+    logger.debug("Clicking Meeting Management");
+    await page.getByRole("link", { name: "Meeting Management" }).click();
+    await longDelay();
+
+    // ================================================
+    // STEP 2: Click on View PALMS Summary
+    // ================================================
+    logger.debug("Clicking View PALMS Summary");
+    await page.getByRole("link", { name: "View PALMS Summary" }).click();
+    await longDelay();
+
+    // ================================================
+    // STEP 3: Select the meeting date
+    // ================================================
+    const targetDate = meetingDate
+      ? new Date(meetingDate)
+      : getMostRecentMeetingDay();
+
+    logger.debug("Selecting meeting date", {
+      targetDate: targetDate.toISOString(),
+      dayOfWeek: targetDate.toLocaleDateString("en-US", { weekday: "long" }),
+    });
+
+    // Click on the date picker
+    await page.getByRole("textbox", { name: "Select Date" }).click();
+    await mediumDelay();
+
+    // Select the day number in the calendar
+    const dayNumber = targetDate.getDate().toString();
+    await page.getByRole("link", { name: dayNumber, exact: true }).click();
+    await mediumDelay();
+
+    // ================================================
+    // STEP 4: Click View Reports
+    // ================================================
+    logger.debug("Clicking View Reports");
+    await page.getByRole("button", { name: "View Reports" }).click();
+    await longDelay();
+
+    // ================================================
+    // STEP 5: Check for Draft/Complete status and click to view details
+    // ================================================
+    // Wait for the table to load
+    await page.waitForSelector("table", { timeout: 30000 });
+    await mediumDelay();
+
+    // Check if there's a Draft or Complete link
+    const draftLink = page.getByRole("link", { name: "Draft" });
+    const completeLink = page.getByRole("link", { name: "Complete" });
+
+    let status = "unknown";
+    if (await draftLink.isVisible({ timeout: 2000 }).catch(() => false)) {
+      status = "Draft";
+      logger.debug("Found Draft status, clicking to view details");
+      await draftLink.click();
+    } else if (await completeLink.isVisible({ timeout: 2000 }).catch(() => false)) {
+      status = "Complete";
+      logger.debug("Found Complete status, clicking to view details");
+      await completeLink.click();
+    } else {
+      // No data for this date
+      logger.warn("No slip data found for this meeting date");
+      return {
+        success: false,
+        reportType: "SLIPS_AUDIT",
+        error: `No slip data found for meeting date: ${targetDate.toISOString().split("T")[0]}`,
+      };
+    }
+
+    await longDelay();
+
+    // ================================================
+    // STEP 6: Extract data from the datalist table
+    // ================================================
+    logger.debug("Extracting slip audit data");
+
+    // Wait for the datalist to be visible
+    await page.waitForSelector("#datalist, table", { timeout: 30000 });
+    await mediumDelay();
+
+    // Extract the HTML content
+    const meetingDateStr = targetDate.toISOString().split("T")[0];
+    const reportHtml = await page.evaluate(({ meetingDate, reportStatus }) => {
+      const parts: string[] = [];
+
+      // Add metadata comment
+      parts.push(`<!-- SLIPS AUDIT REPORT -->`);
+      parts.push(`<!-- Meeting Date: ${meetingDate} -->`);
+      parts.push(`<!-- Status: ${reportStatus} -->`);
+
+      // Get the datalist table
+      const datalist = document.querySelector("#datalist");
+      if (datalist) {
+        parts.push(`<!-- DATA TABLE -->\n${datalist.outerHTML}`);
+      } else {
+        // Fallback: get all tables
+        const tables = document.querySelectorAll("table");
+        if (tables.length > 0) {
+          parts.push(Array.from(tables).map((t: Element) => t.outerHTML).join("\n"));
+        }
+      }
+
+      return parts.join("\n\n");
+    }, { meetingDate: meetingDateStr, reportStatus: status });
+
+    logger.info("Slips Audit content extracted", {
+      htmlLength: reportHtml.length,
+      status,
+      meetingDate: meetingDateStr,
+    });
+
+    const fileName = `slips-audit-${meetingDateStr}.html`;
+
+    // ================================================
+    // STEP 7: Go back to the summary page
+    // ================================================
+    const backLink = page.getByRole("link", { name: "Back" });
+    if (await backLink.isVisible({ timeout: 2000 }).catch(() => false)) {
+      await backLink.click();
+      await mediumDelay();
+    }
+
+    return {
+      success: true,
+      reportType: "SLIPS_AUDIT",
+      fileBuffer: Buffer.from(reportHtml, "utf-8"),
+      fileName,
+      htmlContent: reportHtml,
+    };
+  } catch (error) {
+    const errorMessage = error instanceof Error ? error.message : String(error);
+    logger.error("Slips Audit report fetch failed", { error: errorMessage });
+    return {
+      success: false,
+      reportType: "SLIPS_AUDIT",
+      error: errorMessage,
+    };
+  }
+}
+
+/**
+ * Get the most recent meeting day (Wednesday)
+ * If today is before Wednesday, get last Wednesday
+ * If today is Wednesday or after, get this Wednesday
+ */
+function getMostRecentMeetingDay(): Date {
+  const today = new Date();
+  const dayOfWeek = today.getDay(); // 0 = Sunday, 3 = Wednesday
+
+  // Calculate days since last Wednesday
+  // Wednesday = 3
+  let daysSinceWednesday = dayOfWeek - 3;
+  if (daysSinceWednesday < 0) {
+    daysSinceWednesday += 7;
+  }
+
+  // If today is Wednesday (daysSinceWednesday = 0), use today
+  // Otherwise, go back to the most recent Wednesday
+  const meetingDay = new Date(today);
+  meetingDay.setDate(today.getDate() - daysSinceWednesday);
+
+  // Reset time to start of day
+  meetingDay.setHours(0, 0, 0, 0);
+
+  return meetingDay;
+}
+
+/**
+ * Get Sponsor report from BNI Connect Global via "View on screen"
+ * Shows sponsorship tree data for members
+ *
+ * @param page Playwright page
+ * @param reportMonth Optional month in YYYY-MM format, defaults to current month
+ */
+export async function downloadSponsorReport(
+  page: Page,
+  reportMonth?: string | null
+): Promise<DownloadResult> {
+  try {
+    logger.info("Starting Sponsor report fetch", { reportMonth });
+
+    // ================================================
+    // STEP 1: Navigate to Reports > Chapter
+    // ================================================
+    await longDelay();
+
+    // Click the Reports menu icon (4th item in navigation)
+    logger.debug("Clicking Reports menu");
+    await page.locator("li:nth-child(4) > .MuiBox-root > svg").click();
+    await mediumDelay();
+
+    // Click "Chapter" link
+    logger.debug("Clicking Chapter reports");
+    await page.getByRole("link", { name: "Chapter" }).click();
+    await longDelay();
+
+    // ================================================
+    // STEP 2: Search for and click Sponsor Report
+    // ================================================
+    logger.debug("Searching for Sponsor Report");
+    const searchBox = page.getByRole("textbox", { name: "Search Reports" });
+    await searchBox.click();
+    await shortDelay();
+    await searchBox.fill("sponsor");
+    await mediumDelay();
+
+    // Click on "Sponsor Report" in search results
+    logger.debug("Clicking Sponsor Report");
+    await page.getByText("Sponsor Report").click();
+    await longDelay();
+
+    // ================================================
+    // STEP 3: Set date range
+    // ================================================
+    if (reportMonth) {
+      await setDateRange(page, reportMonth);
+    } else {
+      // Use current month
+      const now = new Date();
+      const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+      await setDateRange(page, currentMonth);
+    }
+
+    await mediumDelay();
+
+    // ================================================
+    // STEP 4: Select "View on screen" format
+    // ================================================
+    logger.debug("Selecting View on screen format");
+    await page.getByRole("radio", { name: "View on screen" }).check();
+    await mediumDelay();
+
+    // ================================================
+    // STEP 5: Click Go and wait for iframe
+    // ================================================
+    logger.debug("Clicking Go button");
+    await page.getByRole("button", { name: "Go" }).click();
+
+    // Wait longer for the report to generate (sponsor report can be slow)
+    logger.debug("Waiting for report to generate...");
+    await longDelay();
+    await longDelay(); // Extra wait for large reports
+
+    // ================================================
+    // STEP 6: Extract data - check for iframe first, then modal dialog
+    // ================================================
+    logger.debug("Extracting report data");
+
+    let reportHtml = "";
+    let parameterInfo = "";
+
+    // First, check if there's an iframe (some reports use iframe)
+    const hasIframe = await page.locator("iframe").count() > 0;
+
+    if (hasIframe) {
+      logger.debug("Found iframe, attempting to extract from iframe");
+      try {
+        await page.waitForSelector("iframe", { timeout: 30000 });
+        await longDelay();
+
+        const iframeElement = await page.locator("iframe").elementHandle();
+        if (iframeElement) {
+          const frame = await iframeElement.contentFrame();
+          if (frame) {
+            await frame.waitForSelector("body", { timeout: 10000 });
+            await mediumDelay();
+
+            reportHtml = await frame.evaluate((): string => {
+              const parts: string[] = [];
+              parts.push(`<!-- SPONSOR REPORT -->`);
+
+              const paramTable = document.querySelector("#parameter_table");
+              if (paramTable) {
+                parts.push(`<!-- PARAMETERS -->\n${paramTable.outerHTML}`);
+              }
+
+              const bookmarkContent = document.querySelector("#__bookmark_1");
+              if (bookmarkContent) {
+                parts.push(`<!-- REPORT DATA -->\n${bookmarkContent.outerHTML}`);
+              } else {
+                const tables = document.querySelectorAll("table");
+                if (tables.length > 0) {
+                  parts.push(Array.from(tables).map((t: Element) => t.outerHTML).join("\n"));
+                }
+              }
+
+              return parts.join("\n\n");
+            });
+
+            parameterInfo = await frame.evaluate((): string => {
+              const paramTable = document.querySelector("#parameter_table");
+              return paramTable ? paramTable.textContent || "" : "";
+            });
+          }
+        }
+      } catch (e) {
+        logger.debug("Iframe extraction failed, will try modal dialog");
+      }
+    }
+
+    // If iframe extraction failed or no iframe, try modal dialog extraction
+    if (!reportHtml || reportHtml.length < 100) {
+      logger.debug("Extracting from modal dialog");
+
+      // Wait for the modal dialog with report content
+      await page.waitForSelector('[role="dialog"], .MuiDialog-root, .MuiModal-root', { timeout: 30000 });
+      await mediumDelay();
+
+      // Extract from the modal dialog
+      reportHtml = await page.evaluate((): string => {
+        const parts: string[] = [];
+        parts.push(`<!-- SPONSOR REPORT -->`);
+
+        // Find the modal/dialog content
+        const dialog = document.querySelector('[role="dialog"], .MuiDialog-root, .MuiModal-root');
+        if (!dialog) {
+          return "<!-- No dialog found -->";
+        }
+
+        // Extract parameters section
+        const paramsSection = dialog.querySelector('.MuiBox-root');
+        const paramsText = dialog.textContent || "";
+
+        // Try to extract chapter, date range from text
+        const chapterMatch = paramsText.match(/Chapter[:\s]*([^\n]+)/i);
+        const fromMatch = paramsText.match(/From[:\s]*(\d{1,2}\/\d{1,2}\/\d{2,4})/i);
+        const toMatch = paramsText.match(/To[:\s]*(\d{1,2}\/\d{1,2}\/\d{2,4})/i);
+
+        if (chapterMatch || fromMatch || toMatch) {
+          parts.push(`<!-- PARAMETERS -->`);
+          parts.push(`<!-- Chapter: ${chapterMatch ? chapterMatch[1].trim() : "Unknown"} -->`);
+          parts.push(`<!-- From: ${fromMatch ? fromMatch[1] : "Unknown"} -->`);
+          parts.push(`<!-- To: ${toMatch ? toMatch[1] : "Unknown"} -->`);
+        }
+
+        // Find all tables in the dialog
+        const tables = dialog.querySelectorAll("table");
+        if (tables.length > 0) {
+          parts.push(`<!-- REPORT DATA -->`);
+          tables.forEach((table, index) => {
+            parts.push(`<!-- Table ${index + 1} -->\n${table.outerHTML}`);
+          });
+        } else {
+          // Fallback: get the entire dialog content
+          parts.push(`<!-- DIALOG CONTENT -->\n${dialog.innerHTML}`);
+        }
+
+        return parts.join("\n\n");
+      });
+
+      parameterInfo = await page.evaluate((): string => {
+        const dialog = document.querySelector('[role="dialog"], .MuiDialog-root, .MuiModal-root');
+        if (!dialog) return "";
+
+        const text = dialog.textContent || "";
+        const chapterMatch = text.match(/Chapter[:\s]*([^\n]+)/i);
+        const fromMatch = text.match(/From[:\s]*(\d{1,2}\/\d{1,2}\/\d{2,4})/i);
+        const toMatch = text.match(/To[:\s]*(\d{1,2}\/\d{1,2}\/\d{2,4})/i);
+
+        return `Chapter: ${chapterMatch ? chapterMatch[1].trim() : "Unknown"}, From: ${fromMatch ? fromMatch[1] : "Unknown"}, To: ${toMatch ? toMatch[1] : "Unknown"}`;
+      });
+    }
+
+    logger.info("Sponsor Report content extracted", {
+      htmlLength: reportHtml.length,
+      hasParameterInfo: !!parameterInfo,
+    });
+
+    // Convert HTML to a buffer
+    const htmlBuffer = Buffer.from(reportHtml, "utf-8");
+    const fileName = `sponsor-report-${reportMonth || "current"}.html`;
+
+    // ================================================
+    // STEP 7: Close the report dialog
+    // ================================================
+    await page.getByRole("button", { name: "Close" }).click();
+    await mediumDelay();
+
+    return {
+      success: true,
+      reportType: "SPONSOR",
+      fileBuffer: htmlBuffer,
+      fileName,
+      htmlContent: reportHtml,
+    };
+  } catch (error) {
+    const errorMessage = error instanceof Error ? error.message : String(error);
+    logger.error("Sponsor report fetch failed", { error: errorMessage });
+    return {
+      success: false,
+      reportType: "SPONSOR",
+      error: errorMessage,
+    };
+  }
+}
+
+/**
+ * Generic download function that routes to specific report downloaders
+ */
+export async function downloadReport(
+  page: Page,
+  reportType: BniReportType,
+  reportMonth?: string | null,
+  meetingDate?: string | null
+): Promise<DownloadResult> {
+  switch (reportType) {
+    case "PALMS":
+      return downloadPalmsReport(page, reportMonth);
+
+    case "SLIPS_AUDIT":
+      return downloadSlipsAuditReport(page, meetingDate);
+
+    case "SPONSOR":
+      return downloadSponsorReport(page, reportMonth);
+
+    default:
+      return {
+        success: false,
+        reportType,
+        error: `Unknown report type: ${reportType}`,
+      };
+  }
+}

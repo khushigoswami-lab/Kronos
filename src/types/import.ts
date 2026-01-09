@@ -92,28 +92,40 @@ export interface SlipsAuditData {
 
 /**
  * Sponsor Report parsed data
+ * Each record represents a sponsor -> sponsored member relationship
  */
 export interface SponsorReportRow {
-  sponsorFirstName: string;
-  sponsorLastName: string;
-  sponsorFullName: string;
-  memberedFirstName: string;
-  memberedLastName: string;
-  memberedFullName: string;
-  applicationDate: string;
-  totalMembersSponsored: number;
+  // Sponsor info (use sponsorName for display, firstName/lastName if available)
+  sponsorName: string;           // Full name of the sponsor
+  sponsorFirstName?: string;     // Optional: first name (Excel parser)
+  sponsorLastName?: string;      // Optional: last name (Excel parser)
+
+  // Sponsored member info (use sponsoredName for display, firstName/lastName if available)
+  sponsoredName: string;         // Full name of the sponsored member
+  sponsoredFirstName?: string;   // Optional: first name (Excel parser)
+  sponsoredLastName?: string;    // Optional: last name (Excel parser)
+
+  // Sponsorship details
+  sponsoredRegion?: string;      // Region where sponsored member joined
+  sponsoredChapter?: string;     // Chapter where sponsored member joined
+  applicationDate: string;       // Date sponsored member applied (DD/MM/YY)
+  totalMembersSponsored?: number; // Total members sponsored (from Excel)
+
   rawRow: Record<string, unknown>;
 }
 
 export interface SponsorAggregated {
   sponsorName: string;
-  sponsorshipsInPeriod: number;
+  totalSponsored: number;        // Total members sponsored in period
+  sponsorshipsInPeriod: number;  // Alias for totalSponsored (for processor compatibility)
 }
 
 export interface SponsorReportData {
   type: "SPONSOR";
   metadata: {
     chapterName: string;
+    dateFrom?: string;
+    dateTo?: string;
     headerRow: number;
   };
   records: SponsorReportRow[];

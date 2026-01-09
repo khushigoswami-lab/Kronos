@@ -20,6 +20,8 @@ import type {
   MatchResult,
 } from "@/types/import";
 import { parseExcelBuffer } from "./excel-parser";
+import { parsePdfBuffer, type PdfPalmsRow } from "./pdf-parser";
+import { parseHtmlPalmsReport, parseHtmlSponsorReport, isHtmlContent } from "./html-parser";
 import { MemberMatcher } from "./member-matcher";
 import { normalizeName } from "./fuzzy-match";
 import { validateImportFiles, type ValidationError } from "./validator";
@@ -45,40 +47,75 @@ export async function generateImportPreview(
   const warnings: string[] = [];
   const errors: string[] = [];
 
-  // Parse PALMS report (required)
-  const palmsResult = parseExcelBuffer(input.palmsBuffer);
-  if (!palmsResult.success || !palmsResult.data) {
-    throw new Error(palmsResult.error || "Failed to parse PALMS report");
-  }
+  // Parse PALMS report (required) - check if HTML or Excel format
+  let palmsData: PalmsReportData;
 
-  if (palmsResult.data.type !== "PALMS") {
-    throw new Error("Expected PALMS report but got: " + palmsResult.data.type);
-  }
+  if (isHtmlContent(input.palmsBuffer)) {
+    // HTML content from BNI automation "View on screen" mode
+    const htmlContent = new TextDecoder().decode(input.palmsBuffer);
+    const htmlResult = parseHtmlPalmsReport(htmlContent);
+    if (!htmlResult.success || !htmlResult.data) {
+      throw new Error(htmlResult.error || "Failed to parse HTML PALMS report");
+    }
+    warnings.push(...htmlResult.warnings);
+    palmsData = htmlResult.data;
+  } else {
+    // Excel format
+    const palmsResult = parseExcelBuffer(input.palmsBuffer);
+    if (!palmsResult.success || !palmsResult.data) {
+      throw new Error(palmsResult.error || "Failed to parse PALMS report");
+    }
 
-  warnings.push(...palmsResult.warnings);
-  const palmsData = palmsResult.data as PalmsReportData;
+    if (palmsResult.data.type !== "PALMS") {
+      throw new Error("Expected PALMS report but got: " + palmsResult.data.type);
+    }
+    warnings.push(...palmsResult.warnings);
+    palmsData = palmsResult.data as PalmsReportData;
+  }
 
   // Parse Slips Audit if provided
+  // Note: HTML Slips Audit from BNI automation contains single-meeting attendance data
+  // (not transaction-level). It uses parseHtmlPalmsReport since the format is similar.
   let slipsData: SlipsAuditData | null = null;
   if (input.slipsBuffer) {
-    const slipsResult = parseExcelBuffer(input.slipsBuffer);
-    if (slipsResult.success && slipsResult.data?.type === "SLIPS_AUDIT") {
-      slipsData = slipsResult.data as SlipsAuditData;
-      warnings.push(...slipsResult.warnings);
+    if (isHtmlContent(input.slipsBuffer)) {
+      // HTML Slips Audit contains attendance for a single meeting
+      // For now, skip HTML slips audit processing - it's weekly data not monthly aggregates
+      warnings.push("HTML Slips Audit processing not yet implemented - use Excel format for slips data");
     } else {
-      warnings.push("Failed to parse Slips Audit report: " + slipsResult.error);
+      // Excel format (transaction-level data)
+      const slipsResult = parseExcelBuffer(input.slipsBuffer);
+      if (slipsResult.success && slipsResult.data?.type === "SLIPS_AUDIT") {
+        slipsData = slipsResult.data as SlipsAuditData;
+        warnings.push(...slipsResult.warnings);
+      } else {
+        warnings.push("Failed to parse Slips Audit report: " + slipsResult.error);
+      }
     }
   }
 
   // Parse Sponsor report if provided
   let sponsorData: SponsorReportData | null = null;
   if (input.sponsorBuffer) {
-    const sponsorResult = parseExcelBuffer(input.sponsorBuffer);
-    if (sponsorResult.success && sponsorResult.data?.type === "SPONSOR") {
-      sponsorData = sponsorResult.data as SponsorReportData;
-      warnings.push(...sponsorResult.warnings);
+    if (isHtmlContent(input.sponsorBuffer)) {
+      // HTML content from BNI automation "View on screen" mode
+      const htmlContent = new TextDecoder().decode(input.sponsorBuffer);
+      const htmlResult = parseHtmlSponsorReport(htmlContent);
+      if (htmlResult.success && htmlResult.data) {
+        sponsorData = htmlResult.data;
+        warnings.push(...htmlResult.warnings);
+      } else {
+        warnings.push("Failed to parse HTML Sponsor report: " + htmlResult.error);
+      }
     } else {
-      warnings.push("Failed to parse Sponsor report: " + sponsorResult.error);
+      // Excel format
+      const sponsorResult = parseExcelBuffer(input.sponsorBuffer);
+      if (sponsorResult.success && sponsorResult.data?.type === "SPONSOR") {
+        sponsorData = sponsorResult.data as SponsorReportData;
+        warnings.push(...sponsorResult.warnings);
+      } else {
+        warnings.push("Failed to parse Sponsor report: " + sponsorResult.error);
+      }
     }
   }
 
@@ -177,44 +214,83 @@ export async function processImport(input: ProcessorInput): Promise<ImportResult
   const errors: string[] = [];
   let scoresRecalculated = 0;
 
-  // Parse PALMS report (required)
-  const palmsResult = parseExcelBuffer(input.palmsBuffer);
-  if (!palmsResult.success || !palmsResult.data) {
-    return {
-      success: false,
-      importBatchId: "",
-      reportMonth: input.reportMonth,
-      membersProcessed: 0,
-      membersMatched: 0,
-      membersUnmatched: 0,
-      unmatchedNames: [],
-      dataImported: { fromPalms: 0, fromSlips: 0, sponsorsUpdated: 0 },
-      scoresRecalculated: 0,
-      errors: [palmsResult.error || "Failed to parse PALMS report"],
-    };
-  }
+  // Parse PALMS report (required) - check if HTML or Excel format
+  let palmsData: PalmsReportData;
 
-  const palmsData = palmsResult.data as PalmsReportData;
+  if (isHtmlContent(input.palmsBuffer)) {
+    // HTML content from BNI automation "View on screen" mode
+    const htmlContent = new TextDecoder().decode(input.palmsBuffer);
+    const htmlResult = parseHtmlPalmsReport(htmlContent);
+    if (!htmlResult.success || !htmlResult.data) {
+      return {
+        success: false,
+        importBatchId: "",
+        reportMonth: input.reportMonth,
+        membersProcessed: 0,
+        membersMatched: 0,
+        membersUnmatched: 0,
+        unmatchedNames: [],
+        dataImported: { fromPalms: 0, fromSlips: 0, sponsorsUpdated: 0 },
+        scoresRecalculated: 0,
+        errors: [htmlResult.error || "Failed to parse HTML PALMS report"],
+      };
+    }
+    palmsData = htmlResult.data;
+  } else {
+    // Excel format
+    const palmsResult = parseExcelBuffer(input.palmsBuffer);
+    if (!palmsResult.success || !palmsResult.data) {
+      return {
+        success: false,
+        importBatchId: "",
+        reportMonth: input.reportMonth,
+        membersProcessed: 0,
+        membersMatched: 0,
+        membersUnmatched: 0,
+        unmatchedNames: [],
+        dataImported: { fromPalms: 0, fromSlips: 0, sponsorsUpdated: 0 },
+        scoresRecalculated: 0,
+        errors: [palmsResult.error || "Failed to parse PALMS report"],
+      };
+    }
+    palmsData = palmsResult.data as PalmsReportData;
+  }
 
   // Parse optional reports
   let slipsData: SlipsAuditData | null = null;
   if (input.slipsBuffer) {
-    const slipsResult = parseExcelBuffer(input.slipsBuffer);
-    if (slipsResult.success && slipsResult.data?.type === "SLIPS_AUDIT") {
-      slipsData = slipsResult.data as SlipsAuditData;
+    if (isHtmlContent(input.slipsBuffer)) {
+      // HTML Slips Audit contains attendance for a single meeting only
+      // Skip for now - use Excel format for full slips data
+    } else {
+      // Excel format (transaction-level data)
+      const slipsResult = parseExcelBuffer(input.slipsBuffer);
+      if (slipsResult.success && slipsResult.data?.type === "SLIPS_AUDIT") {
+        slipsData = slipsResult.data as SlipsAuditData;
+      }
     }
   }
 
   let sponsorData: SponsorReportData | null = null;
   if (input.sponsorBuffer) {
-    const sponsorResult = parseExcelBuffer(input.sponsorBuffer, {
-      dateFilter: {
-        from: input.reportMonth,
-        to: input.reportMonth,
-      },
-    });
-    if (sponsorResult.success && sponsorResult.data?.type === "SPONSOR") {
-      sponsorData = sponsorResult.data as SponsorReportData;
+    if (isHtmlContent(input.sponsorBuffer)) {
+      // HTML content from BNI automation "View on screen" mode
+      const htmlContent = new TextDecoder().decode(input.sponsorBuffer);
+      const htmlResult = parseHtmlSponsorReport(htmlContent);
+      if (htmlResult.success && htmlResult.data) {
+        sponsorData = htmlResult.data;
+      }
+    } else {
+      // Excel format
+      const sponsorResult = parseExcelBuffer(input.sponsorBuffer, {
+        dateFilter: {
+          from: input.reportMonth,
+          to: input.reportMonth,
+        },
+      });
+      if (sponsorResult.success && sponsorResult.data?.type === "SPONSOR") {
+        sponsorData = sponsorResult.data as SponsorReportData;
+      }
     }
   }
 
@@ -424,6 +500,179 @@ export async function processImport(input: ProcessorInput): Promise<ImportResult
       sponsorsUpdated,
     },
     scoresRecalculated,
+    errors,
+  };
+}
+
+export interface PdfProcessorInput {
+  chapterId: string;
+  reportMonth: string;
+  weeksInPeriod: number;
+  userId: string;
+  pdfBuffer: ArrayBuffer;
+}
+
+/**
+ * Process PDF PALMS report and commit import data
+ */
+export async function processPdfImport(input: PdfProcessorInput): Promise<ImportResult> {
+  const errors: string[] = [];
+
+  // Parse PDF
+  const pdfResult = await parsePdfBuffer(input.pdfBuffer);
+  if (!pdfResult.success || !pdfResult.data) {
+    return {
+      success: false,
+      importBatchId: "",
+      reportMonth: input.reportMonth,
+      membersProcessed: 0,
+      membersMatched: 0,
+      membersUnmatched: 0,
+      unmatchedNames: [],
+      dataImported: { fromPalms: 0, fromSlips: 0, sponsorsUpdated: 0 },
+      scoresRecalculated: 0,
+      errors: [pdfResult.error || "Failed to parse PDF"],
+    };
+  }
+
+  const pdfRows = pdfResult.data.rows;
+
+  // Convert PDF rows to PALMS format for matching
+  const palmsMemberData = pdfRows.map((row: PdfPalmsRow) => ({
+    fullName: `${row.firstName} ${row.lastName}`,
+    presentCount: row.presentCount,
+    absentCount: row.absentCount,
+    lateCount: row.lateCount,
+    medicalCount: row.medicalCount,
+    substituteCount: row.substituteCount,
+    referralsGivenInside: row.referralsGivenInside,
+    referralsGivenOutside: row.referralsGivenOutside,
+    referralsReceivedInside: row.referralsReceivedInside,
+    referralsReceivedOutside: row.referralsReceivedOutside,
+    visitors: row.visitors,
+    oneToOnes: row.oneToOnes,
+    tyfcbValue: row.tyfcbValue,
+    ceus: row.ceus,
+    rawRow: row as unknown as Record<string, unknown>,
+  }));
+
+  // Get chapter members for matching
+  const members = await prisma.member.findMany({
+    where: { chapterId: input.chapterId, status: "ACTIVE" },
+    select: { id: true, firstName: true, lastName: true },
+  });
+
+  const matcher = new MemberMatcher(members);
+  const palmsMatch = matcher.matchFromPalms(palmsMemberData);
+
+  // Create import batch
+  const importBatch = await prisma.importBatch.create({
+    data: {
+      chapterId: input.chapterId,
+      reportType: ReportType.MONTHLY,
+      reportMonth: input.reportMonth,
+      fileName: "PALMS_Report.pdf",
+      rowsTotal: pdfRows.length,
+      rowsSuccessful: palmsMatch.matched.length,
+      rowsFailed: palmsMatch.unmatched.length,
+      errors: palmsMatch.unmatched.length > 0
+        ? palmsMatch.unmatched.map(m => ({ name: m.inputName, suggestions: m.suggestions }))
+        : undefined,
+      importedBy: input.userId,
+    },
+  });
+
+  let fromPalms = 0;
+
+  // Process each matched member
+  for (const match of palmsMatch.matched) {
+    if (!match.memberId) continue;
+
+    // Find the PDF row for this member
+    const pdfRow = palmsMemberData.find(
+      (m) => normalizeName(m.fullName) === normalizeName(match.inputName)
+    );
+    if (!pdfRow) continue;
+
+    // Calculate total meetings
+    const totalMeetings =
+      pdfRow.presentCount +
+      pdfRow.absentCount +
+      pdfRow.lateCount +
+      pdfRow.medicalCount +
+      pdfRow.substituteCount;
+
+    // Calculate attendance rate
+    const attendedMeetings =
+      pdfRow.presentCount + pdfRow.lateCount + pdfRow.substituteCount;
+    const attendanceRate =
+      totalMeetings > 0 ? (attendedMeetings / totalMeetings) * 100 : 0;
+
+    // Upsert raw activity data
+    await prisma.rawActivityData.upsert({
+      where: {
+        memberId_reportMonth_reportType: {
+          memberId: match.memberId,
+          reportMonth: input.reportMonth,
+          reportType: ReportType.MONTHLY,
+        },
+      },
+      create: {
+        memberId: match.memberId,
+        chapterId: input.chapterId,
+        reportMonth: input.reportMonth,
+        reportType: ReportType.MONTHLY,
+        attendanceRate: new Prisma.Decimal(attendanceRate),
+        attendanceCount: attendedMeetings,
+        totalMeetings,
+        referralsGiven: pdfRow.referralsGivenInside + pdfRow.referralsGivenOutside,
+        referralsReceived: pdfRow.referralsReceivedInside + pdfRow.referralsReceivedOutside,
+        oneToOnes: pdfRow.oneToOnes,
+        weeksInPeriod: input.weeksInPeriod,
+        ceus: new Prisma.Decimal(pdfRow.ceus),
+        visitorsInvited: pdfRow.visitors,
+        tyfcbValue: new Prisma.Decimal(pdfRow.tyfcbValue),
+        sponsorships: 0,
+        source: ImportSource.PDF_UPLOAD,
+        importBatchId: importBatch.id,
+        importedBy: input.userId,
+        rawRowData: pdfRow.rawRow as unknown as Prisma.InputJsonValue,
+      },
+      update: {
+        attendanceRate: new Prisma.Decimal(attendanceRate),
+        attendanceCount: attendedMeetings,
+        totalMeetings,
+        referralsGiven: pdfRow.referralsGivenInside + pdfRow.referralsGivenOutside,
+        referralsReceived: pdfRow.referralsReceivedInside + pdfRow.referralsReceivedOutside,
+        oneToOnes: pdfRow.oneToOnes,
+        weeksInPeriod: input.weeksInPeriod,
+        ceus: new Prisma.Decimal(pdfRow.ceus),
+        visitorsInvited: pdfRow.visitors,
+        tyfcbValue: new Prisma.Decimal(pdfRow.tyfcbValue),
+        source: ImportSource.PDF_UPLOAD,
+        importBatchId: importBatch.id,
+        importedBy: input.userId,
+        rawRowData: pdfRow.rawRow as unknown as Prisma.InputJsonValue,
+      },
+    });
+
+    fromPalms++;
+  }
+
+  return {
+    success: true,
+    importBatchId: importBatch.id,
+    reportMonth: input.reportMonth,
+    membersProcessed: pdfRows.length,
+    membersMatched: palmsMatch.matched.length,
+    membersUnmatched: palmsMatch.unmatched.length,
+    unmatchedNames: palmsMatch.unmatched.map((m) => m.inputName),
+    dataImported: {
+      fromPalms,
+      fromSlips: 0,
+      sponsorsUpdated: 0,
+    },
+    scoresRecalculated: fromPalms,
     errors,
   };
 }
