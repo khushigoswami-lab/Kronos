@@ -20,6 +20,7 @@ import { formatDate, formatCurrency } from "@/lib/utils";
 import { ArrowLeft, Edit, Trash2, Users, Building2, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { ChapterScoringRulesForm } from "@/components/forms/ChapterScoringRulesForm";
+import { BniAutomationSection } from "@/components/bni-automation";
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -242,6 +243,11 @@ export default function ChapterDetailPage({ params }: PageProps) {
             )}
           </CardContent>
         </Card>
+      </div>
+
+      {/* BNI Automation Section */}
+      <div className="mt-6">
+        <BniAutomationSection chapterId={id} userRole="SUPER_ADMIN" />
       </div>
 
       {/* Scoring Rules Section */}
