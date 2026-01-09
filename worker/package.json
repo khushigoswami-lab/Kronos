@@ -3,9 +3,6 @@
   "version": "1.0.0",
   "description": "BNI Connect report fetch worker using Playwright",
   "main": "dist/index.js",
-  "prisma": {
-    "schema": "../prisma/schema.prisma"
-  },
   "scripts": {
     "build": "tsc",
     "start": "node dist/index.js",
