@@ -100,6 +100,100 @@ sudo systemctl start actions.runner.Kronos-BNI-TLR.service
 
 ---
 
+## Automated Deployment (Recommended)
+
+**For full automation documentation, see:** [`AUTOMATION-README.md`](../AUTOMATION-README.md)
+
+### Quick Start
+
+**Prerequisites:**
+1. Install GitHub CLI: https://github.com/cli/cli/releases/latest
+2. Authenticate: `gh auth login`
+3. Verify: `gh auth status`
+
+### Option 1: Interactive Deployment
+
+**Bash** (Git Bash on Windows):
+```bash
+./deploy-auto.sh
+```
+
+**PowerShell**:
+```powershell
+.\deploy-auto.ps1
+```
+
+**What it does:**
+- ✓ Checks you're on develop branch
+- ✓ Syncs with remote
+- ✓ Waits for CI to pass
+- ✓ Creates/finds PR automatically
+- ✓ Waits for PR checks
+- ⚠️ Prompts to merge PR
+- ⚠️ Prompts to deploy
+- ✓ Watches deployment
+- **Time:** ~3-5 minutes total
+
+### Option 2: Fully Automated (Zero Interaction)
+
+```bash
+./deploy-full-auto.sh
+```
+
+**What it does:**
+- Everything from Option 1
+- **NO prompts** - fully automated
+- Auto-merges and auto-deploys
+- **Time:** ~2-3 minutes total
+
+⚠️ **Use with caution** - only after testing Option 1 first!
+
+### Usage Example
+
+```bash
+# Make changes on develop
+git checkout develop
+# ... make your changes ...
+git add .
+git commit -m "feat: your feature"
+
+# Run automated deployment
+./deploy-auto.sh
+
+# Answer prompts:
+# - Push to remote? → y
+# - Merge PR? → y
+# - Deploy to production? → y
+```
+
+### Time Comparison
+
+| Method | Time | Your Effort |
+|--------|------|-------------|
+| **Manual** | ~15-20 min | High |
+| **Semi-Auto** (deploy-auto.sh) | ~3-5 min | Low |
+| **Fully-Auto** (deploy-full-auto.sh) | ~2-3 min | None |
+
+### Troubleshooting
+
+**"gh: command not found"**
+- GitHub CLI not installed or terminal not restarted
+- **Solution**: Install gh CLI and restart terminal
+
+**"gh auth status" shows not logged in**
+- Not authenticated
+- **Solution**: Run `gh auth login`
+
+**CI failing**
+- Script will show CI errors
+- **Solution**: Fix errors, commit, push, run script again
+
+**PR already exists**
+- Script automatically uses existing PR
+- No action needed!
+
+---
+
 ## Git Workflow
 
 ```
@@ -283,4 +377,4 @@ node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
 
 ---
 
-*Last updated: January 8, 2026*
+*Last updated: January 10, 2026*

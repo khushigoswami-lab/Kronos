@@ -191,8 +191,8 @@ export default function MembersPage() {
                 <TableRow>
                   <TableHead>Name</TableHead>
                   <TableHead>Email</TableHead>
-                  <TableHead>Company</TableHead>
-                  <TableHead>Category</TableHead>
+                  {/* <TableHead>Company</TableHead> */}
+                  {/* <TableHead>Category</TableHead> */}
                   <TableHead>Status</TableHead>
                   <TableHead>Join Date</TableHead>
                   <TableHead className="text-right">Actions</TableHead>
@@ -201,7 +201,7 @@ export default function MembersPage() {
               <TableBody>
                 {data?.data.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={7} className="text-center py-8 text-gray-500">
+                    <TableCell colSpan={5} className="text-center py-8 text-gray-500">
                       No members found
                     </TableCell>
                   </TableRow>
@@ -212,8 +212,8 @@ export default function MembersPage() {
                         {member.firstName} {member.lastName}
                       </TableCell>
                       <TableCell className="text-gray-500">{member.email}</TableCell>
-                      <TableCell>{member.company}</TableCell>
-                      <TableCell>{member.category}</TableCell>
+                      {/* <TableCell>{member.company}</TableCell> */}
+                      {/* <TableCell>{member.category}</TableCell> */}
                       <TableCell>
                         <Badge variant={getStatusBadgeVariant(member.status)}>
                           {member.status.replace("_", " ")}
