@@ -3,7 +3,7 @@ import {
   TrendingUp,
   BarChart3,
   Calculator,
-  Upload,
+  // Upload, // Commented out - Upload page hidden from nav but still accessible
   Settings,
   Users,
   Shield,
@@ -45,12 +45,12 @@ export const DASHBOARD_NAV: NavItem[] = [
     icon: Calculator,
     description: "View and configure scoring rules",
   },
-  {
-    title: "Upload Data",
-    href: "/upload",
-    icon: Upload,
-    description: "Import CSV reports",
-  },
+  // {
+  //   title: "Upload Data",
+  //   href: "/upload",
+  //   icon: Upload,
+  //   description: "Import CSV reports",
+  // },
   {
     title: "Members",
     href: "/members",
