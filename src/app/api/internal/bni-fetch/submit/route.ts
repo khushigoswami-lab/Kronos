@@ -378,18 +378,14 @@ async function processSponsorHtml(
 
   for (const [normalizedName, sponsorshipCount] of sponsorLookup.entries()) {
     // Try to match this sponsor name to a member
-    const matchResult = matcher.matchSingle(
-      sponsorData.aggregatedByMember.find(
-        (a) => normalizeName(a.sponsorName) === normalizedName
-      )?.sponsorName || normalizedName
-    );
+    const sponsorName = sponsorData.aggregatedByMember.find(
+      (a) => normalizeName(a.sponsorName) === normalizedName
+    )?.sponsorName || normalizedName;
+
+    const matchResult = matcher.matchName(sponsorName);
 
     if (!matchResult.memberId) {
-      unmatchedSponsors.push(
-        sponsorData.aggregatedByMember.find(
-          (a) => normalizeName(a.sponsorName) === normalizedName
-        )?.sponsorName || normalizedName
-      );
+      unmatchedSponsors.push(sponsorName);
       continue;
     }
 
