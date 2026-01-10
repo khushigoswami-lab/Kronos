@@ -67,15 +67,27 @@
 6. Wait for health check (30s)
 7. Verify container status
 
-### Required GitHub Secrets
+### Required GitHub Setup
 
-Go to **Settings → Secrets and variables → Actions** and add:
+**Self-Hosted Runner**:
 
-| Secret | Value |
-|--------|-------|
-| `SSH_HOST` | `192.168.2.25` |
-| `SSH_USER` | `bni` |
-| `SSH_PASSWORD` | Your SSH password |
+This project uses a self-hosted GitHub Actions runner installed on the production server (192.168.2.25). The deployment workflow runs directly on the server using `runs-on: self-hosted`, so no SSH credentials are needed in GitHub Secrets.
+
+**Verifying Runner Status**:
+- Go to: **Settings → Actions → Runners**
+- You should see an active self-hosted runner for this repository
+- Runner should be online and idle when not deploying
+
+**If Runner is Offline**:
+```bash
+ssh bni@192.168.2.25
+sudo systemctl status actions.runner.Kronos-BNI-TLR.service
+sudo systemctl start actions.runner.Kronos-BNI-TLR.service
+```
+
+**No GitHub Secrets Required** for basic deployment. The workflow runs on the server with local access to all resources.
+
+> **Note**: The deploy workflow (`.github/workflows/deploy.yml`) uses `runs-on: self-hosted` and executes deployment commands directly on the production server. This is more secure than SSH-based deployment as it doesn't require storing credentials in GitHub.
 
 ### How to Deploy
 

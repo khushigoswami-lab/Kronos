@@ -12,12 +12,19 @@ import { ScoreCell, formatters } from "./ScoreCell";
 import { ColorBadge } from "./ColorBadge";
 import { TableSortHeader } from "./TableSortHeader";
 import { cn } from "@/lib/utils";
+import { DEFAULT_SCORING_RULES } from "@/lib/validations/scoring-rules";
+import { getTotalScoreBandInfo } from "@/lib/utils/threshold-helpers";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 
 // Color hex codes for total score
 const TOTAL_SCORE_COLORS: Record<string, string> = {
   green: "#4caf50",
-  yellow: "#ffeb3b",
-  orange: "#ff9800",
+  amber: "#ff9800",
   red: "#f44336",
   grey: "#9e9e9e",
 };
@@ -25,8 +32,7 @@ const TOTAL_SCORE_COLORS: Record<string, string> = {
 // Accessibility labels for status
 const STATUS_LABELS: Record<string, string> = {
   green: "On Track",
-  yellow: "Caution",
-  orange: "At Risk",
+  amber: "Needs Attention",
   red: "Critical",
   grey: "No Data",
 };
@@ -246,12 +252,50 @@ export function TrafficLightsTable({
                     </div>
                   </TableCell>
                   <TableCell className="text-center">
-                    <ColorBadge
-                      score={member.totalScore}
-                      color={TOTAL_SCORE_COLORS[member.colorStatus] || "#9e9e9e"}
-                      size="md"
-                      statusLabel={STATUS_LABELS[member.colorStatus] || "Unknown"}
-                    />
+                    <TooltipProvider delayDuration={300}>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <div className="inline-block cursor-help">
+                            <ColorBadge
+                              score={member.totalScore}
+                              color={TOTAL_SCORE_COLORS[member.colorStatus] || "#9e9e9e"}
+                              size="md"
+                              statusLabel={STATUS_LABELS[member.colorStatus] || "Unknown"}
+                            />
+                          </div>
+                        </TooltipTrigger>
+                        <TooltipContent>
+                          {(() => {
+                            const bandInfo = getTotalScoreBandInfo(member.totalScore);
+                            return (
+                              <>
+                                <p className="font-semibold text-sm mb-1">
+                                  Total Score: {bandInfo.bandName} Band
+                                </p>
+                                <p className="font-medium">
+                                  {member.totalScore} / 100
+                                </p>
+                                <p className="text-xs text-gray-400">
+                                  Range: {bandInfo.bandRange} points
+                                </p>
+                                {bandInfo.pointsToNext && (
+                                  <p className="text-xs text-green-400 mt-1.5 flex items-center gap-1">
+                                    <span>🎯</span>
+                                    <span>{bandInfo.pointsToNext}</span>
+                                  </p>
+                                )}
+                                {!bandInfo.pointsToNext && member.totalScore >= 70 && (
+                                  <p className="text-xs text-green-400 mt-1.5 flex items-center gap-1">
+                                    <span>🏆</span>
+                                    <span>Top Tier Achieved!</span>
+                                  </p>
+                                )}
+                              </>
+                            );
+                          })()}
+                        </TooltipContent>
+                      </Tooltip>
+                    </TooltipProvider>
                   </TableCell>
                   <TableCell className="text-center">
                     <ScoreCell
@@ -261,6 +305,8 @@ export function TrafficLightsTable({
                       color={member.metrics.attendance.color}
                       formatRawValue={formatters.percentage}
                       size="sm"
+                      thresholds={DEFAULT_SCORING_RULES.attendance.thresholds}
+                      metricLabel="Attendance"
                     />
                   </TableCell>
                   <TableCell className="text-center">
@@ -271,6 +317,8 @@ export function TrafficLightsTable({
                       color={member.metrics.oneToOne.color}
                       formatRawValue={formatters.perWeek}
                       size="sm"
+                      thresholds={DEFAULT_SCORING_RULES.one_to_one.thresholds}
+                      metricLabel="1-2-1s"
                     />
                   </TableCell>
                   <TableCell className="text-center">
@@ -281,6 +329,8 @@ export function TrafficLightsTable({
                       color={member.metrics.ceu.color}
                       formatRawValue={formatters.perWeek}
                       size="sm"
+                      thresholds={DEFAULT_SCORING_RULES.ceu.thresholds}
+                      metricLabel="CEUs"
                     />
                   </TableCell>
                   <TableCell className="text-center">
@@ -291,6 +341,8 @@ export function TrafficLightsTable({
                       color={member.metrics.referral.color}
                       formatRawValue={formatters.perWeek}
                       size="sm"
+                      thresholds={DEFAULT_SCORING_RULES.referral.thresholds}
+                      metricLabel="Referrals"
                     />
                   </TableCell>
                   <TableCell className="text-center">
@@ -301,6 +353,8 @@ export function TrafficLightsTable({
                       color={member.metrics.tyfcb.color}
                       formatRawValue={formatters.ratio}
                       size="sm"
+                      thresholds={DEFAULT_SCORING_RULES.tyfcb.thresholds}
+                      metricLabel="TYFCB"
                     />
                   </TableCell>
                   <TableCell className="text-center">
@@ -311,6 +365,8 @@ export function TrafficLightsTable({
                       color={member.metrics.visitor.color}
                       formatRawValue={formatters.count}
                       size="sm"
+                      thresholds={DEFAULT_SCORING_RULES.visitor.thresholds}
+                      metricLabel="Visitors"
                     />
                   </TableCell>
                   <TableCell className="text-center">
@@ -321,6 +377,8 @@ export function TrafficLightsTable({
                       color={member.metrics.sponsor.color}
                       formatRawValue={formatters.count}
                       size="sm"
+                      thresholds={DEFAULT_SCORING_RULES.sponsor.thresholds}
+                      metricLabel="Sponsors"
                     />
                   </TableCell>
                 </TableRow>
