@@ -41,6 +41,11 @@ export function ScoreCell({
   if (isGreyState) {
     return (
       <div className={cn("flex flex-col items-center gap-0.5", className)}>
+        {showRaw && (
+          <span className="text-xs text-gray-400 tabular-nums">
+            {formatRawValue(rawValue)}
+          </span>
+        )}
         <ColorBadge score={0} color={color} size={size} />
       </div>
     );
