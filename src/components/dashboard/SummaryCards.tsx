@@ -7,8 +7,7 @@ import { Users, TrendingUp } from "lucide-react";
 interface SummaryCardsProps {
   totalMembers: number;
   greenCount: number;
-  yellowCount: number;
-  orangeCount: number;
+  amberCount: number;
   redCount: number;
   greyCount?: number;
   averageScore: number;
@@ -46,8 +45,7 @@ function StatusCard({ label, count, color, bgColor, isLoading }: StatusCardProps
 export function SummaryCards({
   totalMembers,
   greenCount,
-  yellowCount,
-  orangeCount,
+  amberCount,
   redCount,
   greyCount = 0,
   averageScore,
@@ -55,7 +53,7 @@ export function SummaryCards({
 }: SummaryCardsProps) {
   return (
     <div className="space-y-4">
-      {/* Status Distribution Cards */}
+      {/* Status Distribution Cards - Green, Amber, Red, Grey */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <StatusCard
           label="Green"
@@ -65,17 +63,10 @@ export function SummaryCards({
           isLoading={isLoading}
         />
         <StatusCard
-          label="Yellow"
-          count={yellowCount}
-          color="text-yellow-700"
-          bgColor="bg-yellow-50 border-yellow-200"
-          isLoading={isLoading}
-        />
-        <StatusCard
-          label="Orange"
-          count={orangeCount}
-          color="text-orange-700"
-          bgColor="bg-orange-50 border-orange-200"
+          label="Amber"
+          count={amberCount}
+          color="text-amber-700"
+          bgColor="bg-amber-50 border-amber-200"
           isLoading={isLoading}
         />
         <StatusCard
@@ -83,6 +74,13 @@ export function SummaryCards({
           count={redCount}
           color="text-red-700"
           bgColor="bg-red-50 border-red-200"
+          isLoading={isLoading}
+        />
+        <StatusCard
+          label="Grey"
+          count={greyCount}
+          color="text-gray-700"
+          bgColor="bg-gray-50 border-gray-200"
           isLoading={isLoading}
         />
       </div>
@@ -104,7 +102,7 @@ export function SummaryCards({
                 <>
                   <div className="text-2xl font-bold">{totalMembers}</div>
                   <div className="text-sm text-muted-foreground">
-                    Total Members{greyCount > 0 ? ` (${greyCount} with no data)` : ""}
+                    Total Members
                   </div>
                 </>
               )}

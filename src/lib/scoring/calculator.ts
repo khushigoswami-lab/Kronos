@@ -210,6 +210,7 @@ export async function getRolling6MonthActivityData(
       month,
       isCurrentMonth: meetingInfo?.isCurrentMonth ?? false,
       attendanceCount: rawData?.attendanceCount ?? 0,
+      totalMeetingsFromData: rawData?.totalMeetings ?? 0,
       meetingsHeld: meetingInfo?.meetingsHeldSoFar ?? 0,
       meetingsInMonth: meetingInfo?.optimisticMeetings ?? 0,
       oneToOnes: rawData?.oneToOnes ?? 0,

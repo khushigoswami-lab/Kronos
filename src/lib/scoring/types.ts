@@ -109,6 +109,7 @@ export interface MonthActivityData {
   month: string;
   isCurrentMonth: boolean;
   attendanceCount: number;
+  totalMeetingsFromData: number;
   meetingsHeld: number;
   meetingsInMonth: number;
   oneToOnes: number;

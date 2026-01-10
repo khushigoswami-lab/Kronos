@@ -17,7 +17,11 @@ import * as crypto from "crypto";
 
 const prisma = new PrismaClient();
 
-// Encryption functions (matching src/lib/crypto/credentials.ts)
+// Encryption functions (matching worker/src/crypto/credentials.ts)
+const ALGORITHM = "aes-256-gcm";
+const IV_LENGTH = 12;
+const AUTH_TAG_LENGTH = 16;
+
 function getEncryptionKey(): Buffer {
   const keyHex = process.env.BNI_ENCRYPTION_KEY;
   if (!keyHex || keyHex.length !== 64) {
@@ -26,24 +30,27 @@ function getEncryptionKey(): Buffer {
   return Buffer.from(keyHex, "hex");
 }
 
-function encrypt(plaintext: string): { ciphertext: string; iv: string } {
+interface EncryptedCredentials {
+  encryptedUsername: string;
+  encryptedPassword: string;
+  iv: string;
+}
+
+function encryptCredentials(username: string, password: string): EncryptedCredentials {
   const key = getEncryptionKey();
-  const iv = crypto.randomBytes(12); // 96-bit IV for GCM
+  const iv = crypto.randomBytes(IV_LENGTH);
 
-  const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
-  let encrypted = cipher.update(plaintext, "utf8", "base64");
-  encrypted += cipher.final("base64");
-
-  const authTag = cipher.getAuthTag();
-
-  // Combine ciphertext and auth tag
-  const combined = Buffer.concat([
-    Buffer.from(encrypted, "base64"),
-    authTag,
-  ]);
+  const encryptField = (plaintext: string): string => {
+    const cipher = crypto.createCipheriv(ALGORITHM, key, iv);
+    let encrypted = cipher.update(plaintext, "utf8");
+    encrypted = Buffer.concat([encrypted, cipher.final()]);
+    const authTag = cipher.getAuthTag();
+    return Buffer.concat([encrypted, authTag]).toString("base64");
+  };
 
   return {
-    ciphertext: combined.toString("base64"),
+    encryptedUsername: encryptField(username),
+    encryptedPassword: encryptField(password),
     iv: iv.toString("base64"),
   };
 }
@@ -123,26 +130,22 @@ async function main() {
   // Step 1: Store encrypted credentials
   console.log("Step 1: Storing encrypted credentials...");
 
-  const encryptedUsername = encrypt(args.username);
-  const encryptedPassword = encrypt(args.password);
-
-  // Use the same IV for both (simpler, still secure with unique key)
-  const iv = encryptedUsername.iv;
+  const encrypted = encryptCredentials(args.username, args.password);
 
   await prisma.bniCredential.upsert({
     where: { chapterId: chapter.id },
     create: {
       chapterId: chapter.id,
-      encryptedUsername: encryptedUsername.ciphertext,
-      encryptedPassword: encryptedPassword.ciphertext,
-      iv,
+      encryptedUsername: encrypted.encryptedUsername,
+      encryptedPassword: encrypted.encryptedPassword,
+      iv: encrypted.iv,
       isValidated: false,
       createdBy: adminUser.id,
     },
     update: {
-      encryptedUsername: encryptedUsername.ciphertext,
-      encryptedPassword: encryptedPassword.ciphertext,
-      iv,
+      encryptedUsername: encrypted.encryptedUsername,
+      encryptedPassword: encrypted.encryptedPassword,
+      iv: encrypted.iv,
       isValidated: false,
     },
   });

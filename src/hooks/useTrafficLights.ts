@@ -6,8 +6,7 @@ import type { TrafficLightMember } from "@/components/dashboard/TrafficLightsTab
 interface TrafficLightsSummary {
   totalMembers: number;
   greenCount: number;
-  yellowCount: number;
-  orangeCount: number;
+  amberCount: number;
   redCount: number;
   greyCount: number;
   averageScore: number;

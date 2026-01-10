@@ -10,7 +10,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { z } from "zod";
 import { BniReportType, ImportSource, Prisma } from "@prisma/client";
-import { parseHtmlPalmsReport } from "@/lib/import/html-parser";
+import { parseHtmlPalmsReport, parseHtmlSponsorReport } from "@/lib/import/html-parser";
 import { MemberMatcher } from "@/lib/import/member-matcher";
 import { normalizeName } from "@/lib/import/fuzzy-match";
 
@@ -113,6 +113,57 @@ export async function POST(request: NextRequest) {
         membersProcessed: importResult.membersProcessed,
         membersMatched: importResult.membersMatched,
         unmatchedNames: importResult.unmatchedNames,
+        errors: importResult.errors,
+      });
+    }
+
+    if (reportType === "SPONSOR") {
+      const importResult = await processSponsorHtml(
+        job.chapterId,
+        htmlContent,
+        reportMonth || job.reportMonth || getCurrentMonth(),
+        job.triggeredBy
+      );
+
+      // Record history
+      await prisma.bniFetchHistory.create({
+        data: {
+          chapterId: job.chapterId,
+          jobId: job.id,
+          reportType: "SPONSOR",
+          success: importResult.success,
+          reportMonth: reportMonth || job.reportMonth || getCurrentMonth(),
+          recordsFound: importResult.sponsorsProcessed,
+          recordsImported: importResult.membersUpdated,
+          errorMessage: importResult.errors?.join("; ") || null,
+          metadata: {
+            workerId,
+            unmatchedSponsors: importResult.unmatchedSponsors,
+          } as Prisma.InputJsonValue,
+        },
+      });
+
+      // Update job status
+      await prisma.bniFetchJob.update({
+        where: { id: jobId },
+        data: {
+          status: importResult.success ? "COMPLETED" : "FAILED",
+          completedAt: new Date(),
+          lastError: importResult.success ? null : importResult.errors?.join("; "),
+          resultData: {
+            reportType: "SPONSOR",
+            sponsorsProcessed: importResult.sponsorsProcessed,
+            membersUpdated: importResult.membersUpdated,
+            unmatchedSponsors: importResult.unmatchedSponsors,
+          } as Prisma.InputJsonValue,
+        },
+      });
+
+      return NextResponse.json({
+        success: importResult.success,
+        sponsorsProcessed: importResult.sponsorsProcessed,
+        membersUpdated: importResult.membersUpdated,
+        unmatchedSponsors: importResult.unmatchedSponsors,
         errors: importResult.errors,
       });
     }
@@ -275,6 +326,89 @@ async function processPalmsHtml(
     membersMatched: palmsMatch.matched.length,
     unmatchedNames: palmsMatch.unmatched.map((m) => m.inputName),
     importBatchId: importBatch.id,
+  };
+}
+
+interface SponsorImportResult {
+  success: boolean;
+  sponsorsProcessed: number;
+  membersUpdated: number;
+  unmatchedSponsors: string[];
+  errors?: string[];
+}
+
+async function processSponsorHtml(
+  chapterId: string,
+  htmlContent: string,
+  reportMonth: string,
+  userId: string | null
+): Promise<SponsorImportResult> {
+  // Parse the HTML content
+  const parseResult = parseHtmlSponsorReport(htmlContent);
+
+  if (!parseResult.success || !parseResult.data) {
+    return {
+      success: false,
+      sponsorsProcessed: 0,
+      membersUpdated: 0,
+      unmatchedSponsors: [],
+      errors: [parseResult.error || "Failed to parse HTML content"],
+    };
+  }
+
+  const sponsorData = parseResult.data;
+
+  // Get chapter members for matching
+  const members = await prisma.member.findMany({
+    where: { chapterId, status: "ACTIVE" },
+    select: { id: true, firstName: true, lastName: true },
+  });
+
+  const matcher = new MemberMatcher(members);
+
+  // Build sponsor lookup map (normalized name -> sponsorship count)
+  const sponsorLookup = new Map<string, number>();
+  for (const agg of sponsorData.aggregatedByMember) {
+    sponsorLookup.set(normalizeName(agg.sponsorName), agg.sponsorshipsInPeriod);
+  }
+
+  // Match sponsors to members and update their sponsorship data
+  let membersUpdated = 0;
+  const unmatchedSponsors: string[] = [];
+
+  for (const [normalizedName, sponsorshipCount] of sponsorLookup.entries()) {
+    // Try to match this sponsor name to a member
+    const sponsorName = sponsorData.aggregatedByMember.find(
+      (a) => normalizeName(a.sponsorName) === normalizedName
+    )?.sponsorName || normalizedName;
+
+    const matchResult = matcher.matchName(sponsorName);
+
+    if (!matchResult.memberId) {
+      unmatchedSponsors.push(sponsorName);
+      continue;
+    }
+
+    // Update the RawActivityData for this member
+    await prisma.rawActivityData.updateMany({
+      where: {
+        memberId: matchResult.memberId,
+        reportMonth,
+        reportType: "MONTHLY",
+      },
+      data: {
+        sponsorships: sponsorshipCount,
+      },
+    });
+
+    membersUpdated++;
+  }
+
+  return {
+    success: true,
+    sponsorsProcessed: sponsorData.aggregatedByMember.length,
+    membersUpdated,
+    unmatchedSponsors,
   };
 }
 
