@@ -1,4 +1,4 @@
-import { Threshold, TotalScoreThreshold } from "@/lib/validations/scoring-rules";
+import { Threshold } from "@/lib/validations/scoring-rules";
 
 /**
  * Get the color band name from a color hex code

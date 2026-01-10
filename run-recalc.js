@@ -1,4 +1,7 @@
-const { PrismaClient } = require('@prisma/client');
+import { PrismaClient } from '@prisma/client';
+import { createRequire } from 'module';
+const require = createRequire(import.meta.url);
+
 const prisma = new PrismaClient();
 
 // Import the calculator directly from the Next.js server build
