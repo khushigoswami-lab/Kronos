@@ -100,12 +100,7 @@ function TrafficLightsContent() {
     <div className="space-y-4">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">Traffic Lights Report</h1>
-          {selectedChapter && (
-            <p className="text-muted-foreground">{selectedChapter.name}</p>
-          )}
-        </div>
+        <h1 className="text-2xl font-bold text-gray-900">Traffic Lights Report</h1>
 
         <div className="flex flex-wrap items-center gap-2">
           <DateRangeFilter
