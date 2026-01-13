@@ -11,13 +11,13 @@ interface HeaderProps {
 
 export function Header({ title, onMenuClick, isSidebarOpen = false }: HeaderProps) {
   return (
-    <header className="h-16 bg-white dark:bg-gray-900 border-b dark:border-gray-800 flex items-center px-4 lg:px-6 transition-colors">
+    <header className="h-16 bg-gray-50 dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 flex items-center px-4 lg:px-6 transition-colors">
       <div className="flex items-center gap-4 flex-1">
         {/* Mobile menu button */}
         <Button
           variant="ghost"
           size="icon"
-          className="lg:hidden"
+          className="lg:hidden text-gray-900 dark:text-white"
           onClick={onMenuClick}
           aria-expanded={isSidebarOpen}
           aria-controls="mobile-sidebar"
@@ -33,7 +33,7 @@ export function Header({ title, onMenuClick, isSidebarOpen = false }: HeaderProp
         </Button>
 
         {title && (
-          <h1 className="text-xl font-semibold text-gray-900 dark:text-gray-100">{title}</h1>
+          <h1 className="text-xl font-semibold text-gray-900 dark:text-white">{title}</h1>
         )}
       </div>
     </header>
