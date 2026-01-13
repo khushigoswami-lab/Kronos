@@ -46,7 +46,7 @@ export default function ScoringSystemPage() {
             <BookOpen className="h-6 w-6 text-purple-600" aria-hidden="true" />
           </div>
           <div>
-            <h1 className="text-2xl font-bold text-gray-900">Scoring System</h1>
+            <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Scoring System</h1>
             <p className="text-gray-500">
               {data.data.isCustom
                 ? "Custom scoring rules for this chapter"

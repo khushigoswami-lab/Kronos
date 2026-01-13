@@ -46,7 +46,7 @@ export default function AdminAnalyticsPage() {
           </Button>
         </Link>
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Platform Analytics</h1>
+          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Platform Analytics</h1>
           <p className="text-gray-500">Overview of the BNI TLR Tracker platform</p>
         </div>
       </div>
