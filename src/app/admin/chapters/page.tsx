@@ -105,7 +105,7 @@ export default function ChaptersPage() {
         </Dialog>
       </div>
 
-      <div className="bg-white rounded-lg shadow">
+      <div className="bg-card dark:bg-gray-800 rounded-lg shadow border">
         <div className="p-4 border-b flex flex-col sm:flex-row gap-4">
           <div className="relative flex-1">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" aria-hidden="true" />
