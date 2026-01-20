@@ -2,16 +2,11 @@ name: Deploy to Production
 
 on:
   workflow_dispatch:
-    inputs:
-      confirm:
-        description: 'Type "deploy" to confirm deployment'
-        required: true
-        default: ''
 
 jobs:
   deploy:
     runs-on: self-hosted
-    if: github.ref == 'refs/heads/main' && github.event.inputs.confirm == 'deploy'
+    if: github.ref == 'refs/heads/main'
 
     steps:
       - name: Deploy to production

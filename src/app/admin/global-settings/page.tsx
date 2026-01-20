@@ -38,7 +38,7 @@ export default function AdminSettingsPage() {
               Back
             </Button>
           </Link>
-          <h1 className="text-2xl font-bold text-gray-900">Global Settings</h1>
+          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Global Settings</h1>
         </div>
         <Card>
           <CardContent className="py-8">
@@ -90,7 +90,7 @@ export default function AdminSettingsPage() {
             </Button>
           </Link>
           <div>
-            <h1 className="text-2xl font-bold text-gray-900">Global Settings</h1>
+            <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Global Settings</h1>
             <p className="text-gray-500">Configure default scoring rules for all chapters</p>
           </div>
         </div>

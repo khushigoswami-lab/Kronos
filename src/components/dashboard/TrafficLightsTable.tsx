@@ -81,7 +81,11 @@ export function TrafficLightsTable({
 }: TrafficLightsTableProps) {
   return (
     <div className="rounded-md border overflow-hidden">
-      <div className="overflow-x-auto">
+      {/* Mobile scroll hint */}
+      <div className="lg:hidden px-4 py-2 text-xs text-muted-foreground text-center bg-muted/30 border-b">
+        ← Swipe to view all metrics →
+      </div>
+      <div className="overflow-x-auto touch-pan-x">
         <Table>
           <TableHeader className="sticky top-0 bg-background z-10">
             <TableRow className="bg-muted/50">

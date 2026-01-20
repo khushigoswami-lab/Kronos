@@ -99,7 +99,7 @@ export default function ChapterDetailPage({ params }: PageProps) {
             </Button>
           </Link>
           <div>
-            <h1 className="text-2xl font-bold text-gray-900">{chapter.name}</h1>
+            <h1 className="text-2xl font-bold text-gray-900 dark:text-white">{chapter.name}</h1>
             <p className="text-gray-500">{chapter.slug}</p>
           </div>
           <Badge variant={chapter.status === "ACTIVE" ? "default" : "secondary"}>

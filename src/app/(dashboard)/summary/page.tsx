@@ -66,7 +66,7 @@ export default function SummaryPage() {
   if (isChapterLoading) {
     return (
       <div className="space-y-4">
-        <h1 className="text-2xl font-bold text-gray-900">Chapter Summary</h1>
+        <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Chapter Summary</h1>
         <SummarySkeleton />
       </div>
     );
@@ -75,7 +75,7 @@ export default function SummaryPage() {
   if (!selectedChapterId) {
     return (
       <div className="space-y-4">
-        <h1 className="text-2xl font-bold text-gray-900">Chapter Summary</h1>
+        <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Chapter Summary</h1>
         <Card>
           <CardContent className="py-8">
             <div className="text-center text-muted-foreground">
@@ -92,7 +92,7 @@ export default function SummaryPage() {
       <div className="space-y-4">
         <div className="flex items-center justify-between">
           <div>
-            <h1 className="text-2xl font-bold text-gray-900">Chapter Summary</h1>
+            <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Chapter Summary</h1>
             {selectedChapter && (
               <p className="text-muted-foreground">{selectedChapter.name}</p>
             )}
@@ -106,7 +106,7 @@ export default function SummaryPage() {
   if (error) {
     return (
       <div className="space-y-4">
-        <h1 className="text-2xl font-bold text-gray-900">Chapter Summary</h1>
+        <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Chapter Summary</h1>
         <Card>
           <CardContent className="py-8">
             <div className="text-center text-red-600">
@@ -133,7 +133,7 @@ export default function SummaryPage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Chapter Summary</h1>
+          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Chapter Summary</h1>
           {selectedChapter && (
             <p className="text-muted-foreground">{selectedChapter.name}</p>
           )}
