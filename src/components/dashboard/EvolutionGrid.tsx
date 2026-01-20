@@ -150,7 +150,11 @@ export function EvolutionGrid({ chapterId }: EvolutionGridProps) {
       </CardHeader>
 
       <CardContent>
-        <div className="overflow-x-auto">
+        {/* Mobile scroll hint */}
+        <div className="lg:hidden px-4 py-2 text-xs text-muted-foreground text-center bg-muted/30 rounded-md mb-3">
+          ← Swipe to view all months →
+        </div>
+        <div className="overflow-x-auto touch-pan-x">
           <table className="w-full border-collapse">
             <thead>
               <tr className="border-b">
