@@ -322,6 +322,7 @@ Comprehensive documentation is available in the [docs/](docs/) folder:
 
 | Document | Description |
 |----------|-------------|
+| [CONTRIBUTING.md](CONTRIBUTING.md) | **Development workflow, Git strategy, and contribution guidelines** |
 | [PRODUCT.md](docs/PRODUCT.md) | Product requirements, features, and specifications |
 | [ARCHITECTURE.md](docs/ARCHITECTURE.md) | Technical design, system architecture, and scoring logic |
 | [DEPLOYMENT.md](docs/DEPLOYMENT.md) | Deployment workflows, CI/CD, and operations guide |
