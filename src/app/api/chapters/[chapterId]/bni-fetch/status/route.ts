@@ -56,6 +56,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
         where: {
           chapterId,
           reportType,
+          completedAt: { not: null }, // Filter out records with NULL completedAt
         },
         orderBy: { completedAt: "desc" },
         select: {
