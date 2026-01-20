@@ -1,0 +1,288 @@
+"use client";
+
+import { useMemo } from "react";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Progress } from "@/components/ui/progress";
+import { Target, TrendingUp, Award, ChevronRight } from "lucide-react";
+import {
+  calculateImprovementOpportunities,
+  type ImprovementOpportunity,
+  type TierInfo,
+} from "@/lib/utils/improvement-calculator";
+import { cn } from "@/lib/utils";
+
+interface LiveImprovementDashboardProps {
+  monthlyScore: any;
+  className?: string;
+}
+
+export function LiveImprovementDashboard({
+  monthlyScore,
+  className,
+}: LiveImprovementDashboardProps) {
+  const opportunities = useMemo(
+    () => calculateImprovementOpportunities(monthlyScore),
+    [monthlyScore]
+  );
+
+  // Calculate total score and max possible
+  const totalCurrentScore = monthlyScore.totalScore ?? 0;
+  const maxPossibleScore = 100;
+  const totalProgress = (totalCurrentScore / maxPossibleScore) * 100;
+
+  if (opportunities.length === 0) {
+    return (
+      <Card className={cn("bg-gradient-to-br from-green-50 to-emerald-50 dark:from-green-950 dark:to-emerald-950 border-green-200 dark:border-green-800", className)}>
+        <CardHeader className="p-4 sm:p-6">
+          <div className="flex flex-col sm:flex-row items-center gap-3 text-center sm:text-left">
+            <div className="p-3 bg-green-100 dark:bg-green-900 rounded-full">
+              <Award className="h-6 w-6 sm:h-8 sm:w-8 text-green-600 dark:text-green-400" />
+            </div>
+            <div>
+              <CardTitle className="text-xl sm:text-2xl text-green-800 dark:text-green-200">
+                Perfect Score!
+              </CardTitle>
+              <p className="text-sm sm:text-base text-green-600 dark:text-green-400 mt-1">
+                All metrics at maximum tier
+              </p>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent className="p-4 sm:p-6 pt-0 sm:pt-0">
+          <div className="flex items-center justify-center py-4 sm:py-8">
+            <div className="text-center">
+              <div className="text-5xl sm:text-6xl font-bold text-green-600 dark:text-green-400">
+                {totalCurrentScore}
+              </div>
+              <div className="text-base sm:text-lg text-green-700 dark:text-green-300 mt-1">
+                / {maxPossibleScore} points
+              </div>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  return (
+    <div className={cn("space-y-4 sm:space-y-6", className)}>
+      {/* Overall Progress Header */}
+      <Card>
+        <CardHeader className="p-4 sm:p-6 pb-2 sm:pb-3">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="p-2 bg-blue-100 dark:bg-blue-900 rounded-lg flex-shrink-0">
+                <Target className="h-5 w-5 sm:h-6 sm:w-6 text-blue-600 dark:text-blue-400" />
+              </div>
+              <div className="min-w-0">
+                <CardTitle className="text-lg sm:text-xl">Improvement Opportunities</CardTitle>
+                <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
+                  {opportunities.length} metric{opportunities.length !== 1 ? "s" : ""} with room to grow
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 sm:block sm:text-right pl-11 sm:pl-0">
+              <div className="text-2xl sm:text-3xl font-bold">{totalCurrentScore}</div>
+              <div className="text-xs sm:text-sm text-muted-foreground">/ {maxPossibleScore} pts</div>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent className="p-4 sm:p-6 pt-2 sm:pt-0">
+          <div className="space-y-2">
+            <div className="flex justify-between text-xs sm:text-sm">
+              <span className="text-muted-foreground">Overall Progress</span>
+              <span className="font-medium">{totalProgress.toFixed(0)}%</span>
+            </div>
+            <Progress value={totalProgress} className="h-2.5 sm:h-3" />
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Individual Metric Cards - responsive grid */}
+      <div className="grid gap-3 sm:gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        {opportunities.map((opp) => (
+          <MetricProgressCard key={opp.metricName} opportunity={opp} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+interface MetricProgressCardProps {
+  opportunity: ImprovementOpportunity;
+}
+
+// Get background color class from tier color
+function getTierBgColor(color: string): string {
+  const colorLower = color?.toLowerCase() || "";
+  if (colorLower.includes("#4caf50") || colorLower.includes("green")) {
+    return "bg-green-500";
+  } else if (colorLower.includes("#ff9800") || colorLower.includes("amber") || colorLower.includes("yellow")) {
+    return "bg-amber-500";
+  } else if (colorLower.includes("#f44336") || colorLower.includes("red")) {
+    return "bg-red-500";
+  }
+  return "bg-gray-400";
+}
+
+function MetricProgressCard({ opportunity }: MetricProgressCardProps) {
+  const {
+    metricLabel,
+    metricName,
+    currentValue,
+    currentScore,
+    maxScore,
+    steps,
+    totalPointsAvailable,
+    allTiers,
+    currentTierIndex,
+  } = opportunity;
+
+  // Format current value as a clear count/percentage
+  const formatCurrentStatus = (value: number, metric: string): { value: string; label: string } => {
+    switch (metric) {
+      case "attendance":
+        return { value: `${value.toFixed(0)}%`, label: "attendance" };
+      case "one_to_one": {
+        // Show actual count based on 26-week period
+        const total = Math.round(value * 26);
+        return { value: `${total}`, label: total === 1 ? "1-2-1" : "1-2-1s" };
+      }
+      case "ceu": {
+        const total = Math.round(value * 26);
+        return { value: `${total}`, label: total === 1 ? "CEU" : "CEUs" };
+      }
+      case "referral": {
+        const total = Math.round(value * 26);
+        return { value: `${total}`, label: total === 1 ? "referral" : "referrals" };
+      }
+      case "tyfcb":
+        return { value: `${value >= 1 ? Math.round(value) : value.toFixed(1)}x`, label: "ratio" };
+      case "visitor": {
+        const count = Math.round(value);
+        return { value: `${count}`, label: count === 1 ? "visitor" : "visitors" };
+      }
+      case "sponsor": {
+        const count = Math.round(value);
+        return { value: `${count}`, label: count === 1 ? "sponsor" : "sponsors" };
+      }
+      default:
+        return { value: value.toFixed(0), label: "" };
+    }
+  };
+
+  const currentStatus = formatCurrentStatus(currentValue, metricName);
+
+  // Filter out 0-score tiers for the progress bar (only show tiers that give points)
+  const scoringTiers = allTiers.filter(tier => tier.score > 0);
+
+  // Adjust current tier index for the filtered tiers
+  // Count how many 0-score tiers come before the current tier
+  const zeroScoreTiersBeforeCurrent = allTiers
+    .slice(0, currentTierIndex + 1)
+    .filter(tier => tier.score === 0).length;
+  const adjustedTierIndex = currentTierIndex - zeroScoreTiersBeforeCurrent;
+
+  return (
+    <Card className="overflow-hidden">
+      <CardContent className="p-3 sm:p-4">
+        {/* Header with metric name and available points */}
+        <div className="flex items-start justify-between mb-2 sm:mb-3 gap-2">
+          <div className="min-w-0 flex-1">
+            <h3 className="font-semibold text-sm sm:text-base truncate">{metricLabel}</h3>
+            <div className="flex flex-wrap items-baseline gap-1.5 mt-1">
+              <span className="text-2xl sm:text-3xl font-bold">{currentStatus.value}</span>
+              <span className="text-xs sm:text-sm text-muted-foreground">{currentStatus.label}</span>
+            </div>
+          </div>
+          <div className="flex items-center gap-0.5 sm:gap-1 text-green-600 dark:text-green-400 bg-green-50 dark:bg-green-950 px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-full flex-shrink-0">
+            <TrendingUp className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
+            <span className="text-[10px] sm:text-xs font-semibold">+{totalPointsAvailable}</span>
+          </div>
+        </div>
+
+        {/* Segmented Tier Progress Bar */}
+        <div className="mb-3 sm:mb-4">
+          <div className="flex justify-between items-center text-[10px] sm:text-xs mb-1">
+            <span className="text-muted-foreground">Tier Progress</span>
+            <span className="font-medium">{currentScore} / {maxScore} pts</span>
+          </div>
+          <SegmentedProgressBar tiers={scoringTiers} currentTierIndex={adjustedTierIndex} currentScore={currentScore} />
+        </div>
+
+        {/* Next goals to achieve */}
+        {steps.length > 0 && (
+          <div className="space-y-1.5 sm:space-y-2">
+            {steps.slice(0, 3).map((step, index) => (
+              <div
+                key={index}
+                className={cn(
+                  "flex items-start gap-2 text-xs sm:text-sm p-2 rounded-lg",
+                  index === 0 ? "bg-muted/50" : "bg-muted/30"
+                )}
+              >
+                {/* Color indicator for tier */}
+                <div
+                  className={cn(
+                    "flex-shrink-0 w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full mt-0.5",
+                    getTierBgColor(step.color)
+                  )}
+                />
+                <div className="flex-1 min-w-0">
+                  <p className={cn(
+                    "leading-tight",
+                    index === 0 ? "font-medium" : "text-muted-foreground"
+                  )}>
+                    {step.actionText}
+                  </p>
+                </div>
+                <span className={cn(
+                  "flex-shrink-0 font-semibold",
+                  index === 0 ? "text-green-600 dark:text-green-400" : "text-muted-foreground"
+                )}>
+                  +{step.pointsGain}
+                </span>
+              </div>
+            ))}
+            {steps.length > 3 && (
+              <p className="text-[10px] sm:text-xs text-muted-foreground text-center">
+                +{steps.length - 3} more tier{steps.length - 3 !== 1 ? "s" : ""} available
+              </p>
+            )}
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+interface SegmentedProgressBarProps {
+  tiers: TierInfo[];
+  currentTierIndex: number;
+  currentScore: number;
+}
+
+function SegmentedProgressBar({ tiers, currentTierIndex, currentScore }: SegmentedProgressBarProps) {
+  return (
+    <div className="flex h-2.5 sm:h-3 rounded-full overflow-hidden gap-0.5">
+      {tiers.map((tier, index) => {
+        // Only show progress if score > 0
+        const isAchieved = currentScore > 0 && index <= currentTierIndex;
+        return (
+          <div
+            key={index}
+            className={cn(
+              "h-full flex-1 transition-all duration-300",
+              index === 0 && "rounded-l-full",
+              index === tiers.length - 1 && "rounded-r-full",
+              isAchieved ? getTierBgColor(tier.color) : "bg-muted"
+            )}
+            title={`${tier.colorName} tier: ${tier.score} pts`}
+          />
+        );
+      })}
+    </div>
+  );
+}
+
+export default LiveImprovementDashboard;

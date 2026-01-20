@@ -6,7 +6,6 @@ import Link from "next/link";
 import { useChapterContext } from "@/contexts/ChapterContext";
 import { useMember, useUpdateMember, useDeleteMember } from "@/hooks/useMembers";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import {
   Dialog,
@@ -17,10 +16,9 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { MemberForm } from "@/components/forms/MemberForm";
-import { formatDate } from "@/lib/utils";
-import { ArrowLeft, Edit, Trash2, User, Building2, Loader2, AlertCircle } from "lucide-react";
+import { ArrowLeft, Edit, Trash2, Loader2, AlertCircle } from "lucide-react";
 import { toast } from "sonner";
-import { MemberEvolutionMini } from "@/components/dashboard/MemberEvolutionMini";
+import { LiveImprovementDashboard } from "@/components/members/LiveImprovementDashboard";
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -183,128 +181,14 @@ export default function MemberDetailPage({ params }: PageProps) {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <Card>
-          <CardHeader className="flex flex-row items-center gap-4">
-            <div className="p-3 bg-blue-100 rounded-lg">
-              <User className="h-6 w-6 text-blue-600" aria-hidden="true" />
-            </div>
-            <div>
-              <CardTitle>Member Details</CardTitle>
-              <CardDescription>Basic information</CardDescription>
-            </div>
-          </CardHeader>
-          <CardContent>
-            <dl className="space-y-4">
-              <div className="flex justify-between">
-                <dt className="text-gray-500">Full Name</dt>
-                <dd className="font-medium">
-                  {member.firstName} {member.lastName}
-                </dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-gray-500">Email</dt>
-                <dd className="font-medium">{member.email}</dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-gray-500">Category</dt>
-                <dd className="font-medium">{member.category}</dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-gray-500">Join Date</dt>
-                <dd className="font-medium">{formatDate(member.joinDate)}</dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-gray-500">Status</dt>
-                <dd>
-                  <Badge variant={getStatusBadgeVariant(member.status)}>
-                    {member.status.replace("_", " ")}
-                  </Badge>
-                </dd>
-              </div>
-            </dl>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="flex flex-row items-center gap-4">
-            <div className="p-3 bg-green-100 rounded-lg">
-              <Building2 className="h-6 w-6 text-green-600" aria-hidden="true" />
-            </div>
-            <div>
-              <CardTitle>Company</CardTitle>
-              <CardDescription>Business information</CardDescription>
-            </div>
-          </CardHeader>
-          <CardContent>
-            <dl className="space-y-4">
-              <div className="flex justify-between">
-                <dt className="text-gray-500">Company Name</dt>
-                <dd className="font-medium">{member.company}</dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-gray-500">Category</dt>
-                <dd className="font-medium">{member.category}</dd>
-              </div>
-              {member.bniConnectId && (
-                <div className="flex justify-between">
-                  <dt className="text-gray-500">BNI Connect ID</dt>
-                  <dd className="font-medium">{member.bniConnectId}</dd>
-                </div>
-              )}
-            </dl>
-          </CardContent>
-        </Card>
-
-        {/* Score Evolution Chart */}
-        {member.monthlyScores && member.monthlyScores.length > 0 && (
-          <MemberEvolutionMini
-            monthlyScores={member.monthlyScores}
-            className="lg:col-span-2"
-          />
-        )}
-
-        {/* Recent Scores Grid */}
-        <Card className="lg:col-span-2">
-          <CardHeader>
-            <CardTitle>Score History</CardTitle>
-            <CardDescription>Detailed TLR scores by month</CardDescription>
-          </CardHeader>
-          <CardContent>
-            {member.monthlyScores && member.monthlyScores.length > 0 ? (
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-4">
-                {[...member.monthlyScores]
-                  .sort((a, b) => b.month.localeCompare(a.month))
-                  .map((score) => (
-                    <div
-                      key={score.id}
-                      className="text-center p-4 rounded-lg border"
-                    >
-                      <p className="text-sm text-gray-500">{score.month}</p>
-                      <p className="text-2xl font-bold">{score.totalScore}</p>
-                      <Badge
-                        className="mt-1"
-                        variant={
-                          score.colorStatus === "GREEN"
-                            ? "default"
-                            : score.colorStatus === "AMBER"
-                            ? "secondary"
-                            : "destructive"
-                        }
-                      >
-                        {score.colorStatus}
-                      </Badge>
-                    </div>
-                  ))}
-              </div>
-            ) : (
-              <p className="text-gray-500 text-center py-4">
-                No scores recorded yet. Scores will appear after data is imported.
-              </p>
-            )}
-          </CardContent>
-        </Card>
-      </div>
+      {/* Live Improvement Dashboard */}
+      {member.monthlyScores && member.monthlyScores.length > 0 ? (
+        <LiveImprovementDashboard monthlyScore={member.monthlyScores[0]} />
+      ) : (
+        <div className="text-center py-12 text-gray-500">
+          No scores recorded yet. Scores will appear after data is imported.
+        </div>
+      )}
     </div>
   );
 }
