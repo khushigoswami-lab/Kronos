@@ -69,7 +69,7 @@ export function TrendIndicator({
         <TooltipTrigger asChild>
           <span
             className={cn(
-              "inline-flex items-center justify-center w-6 h-6 rounded text-sm font-medium",
+              "flex items-center justify-center w-5 h-5 sm:w-6 sm:h-6 rounded text-xs sm:text-sm font-medium mx-auto",
               config.color,
               className
             )}

@@ -129,20 +129,20 @@ export function EvolutionGrid({ chapterId }: EvolutionGridProps) {
         </div>
 
         {/* Summary */}
-        <div className="flex flex-wrap gap-4 mt-4 text-sm">
-          <div className="flex items-center gap-2">
+        <div className="flex flex-wrap gap-2 sm:gap-4 mt-4 text-xs sm:text-sm">
+          <div className="flex items-center gap-1 sm:gap-2">
             <span className="text-muted-foreground">Chapter Avg:</span>
             <span className="font-medium">{data.summary.chapterAverage.toFixed(1)}</span>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1 sm:gap-2">
             <TrendIndicator trend="improving" />
             <span>{data.summary.improvingCount} improving</span>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1 sm:gap-2">
             <TrendIndicator trend="stable" />
             <span>{data.summary.stableCount} stable</span>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1 sm:gap-2">
             <TrendIndicator trend="declining" />
             <span>{data.summary.decliningCount} declining</span>
           </div>
@@ -158,19 +158,19 @@ export function EvolutionGrid({ chapterId }: EvolutionGridProps) {
           <table className="w-full border-collapse">
             <thead>
               <tr className="border-b">
-                <th className="text-left py-2 px-2 font-medium text-sm sticky left-0 bg-background z-10 min-w-[180px]">
+                <th className="text-left py-1.5 sm:py-2 px-1 sm:px-2 font-medium text-xs sm:text-sm sticky left-0 bg-background z-10 min-w-[120px] sm:min-w-[180px]">
                   Member
                 </th>
-                <th className="text-center py-2 px-1 font-medium text-sm min-w-[50px]">
+                <th className="text-center py-1.5 sm:py-2 px-0.5 sm:px-1 font-medium text-xs sm:text-sm w-11 sm:w-14">
                   Avg
                 </th>
-                <th className="text-center py-2 px-1 font-medium text-sm min-w-[40px]">
+                <th className="text-center py-1.5 sm:py-2 px-0.5 sm:px-1 font-medium text-xs sm:text-sm w-9 sm:w-12">
                   Trend
                 </th>
                 {data.months.map((month) => (
                   <th
                     key={month}
-                    className="text-center py-2 px-1 font-medium text-sm min-w-[48px]"
+                    className="text-center py-1.5 sm:py-2 px-0.5 sm:px-1 font-medium text-xs sm:text-sm w-9 sm:w-12"
                   >
                     {formatMonthHeader(month)}
                   </th>
@@ -197,20 +197,20 @@ interface MemberRowProps {
 function MemberRow({ member, months }: MemberRowProps) {
   return (
     <tr className="border-b hover:bg-muted/50 transition-colors duration-150 ease-out">
-      <td className="py-2 px-2 sticky left-0 bg-background z-10">
-        <div className="min-w-[180px]">
-          <div className="font-medium text-sm truncate" title={member.memberName}>
+      <td className="py-1.5 sm:py-2 px-1 sm:px-2 sticky left-0 bg-background z-10">
+        <div className="min-w-[120px] sm:min-w-[180px]">
+          <div className="font-medium text-xs sm:text-sm truncate" title={member.memberName}>
             {member.memberName}
           </div>
-          <div className="text-xs text-muted-foreground truncate" title={member.company}>
+          <div className="text-[10px] sm:text-xs text-muted-foreground truncate" title={member.company}>
             {member.company}
           </div>
         </div>
       </td>
-      <td className="py-2 px-1 text-center">
+      <td className="py-1.5 sm:py-2 px-0.5 sm:px-1 w-11 sm:w-14">
         <AverageCell average={member.average} color={member.averageColor} />
       </td>
-      <td className="py-2 px-1 text-center">
+      <td className="py-1.5 sm:py-2 px-0.5 sm:px-1 w-9 sm:w-12">
         <TrendIndicator
           trend={member.trend}
           change={member.trendData.change}
@@ -221,7 +221,7 @@ function MemberRow({ member, months }: MemberRowProps) {
       {months.map((month) => {
         const score = member.scores[month];
         return (
-          <td key={month} className="py-2 px-1 text-center">
+          <td key={month} className="py-1.5 sm:py-2 px-0.5 sm:px-1 w-9 sm:w-12">
             <EvolutionCell
               score={score?.totalScore ?? null}
               color={score?.color ?? "#9e9e9e"}

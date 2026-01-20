@@ -54,12 +54,6 @@ export default function ScoringSystemPage() {
             </p>
           </div>
         </div>
-
-        {isSuperAdmin && !data.data.isCustom && (
-          <p className="text-sm text-gray-500 bg-gray-100 px-3 py-1 rounded">
-            Super Admin can customize rules via Admin panel
-          </p>
-        )}
       </div>
 
       <ScoringRulesDisplay
@@ -70,9 +64,9 @@ export default function ScoringSystemPage() {
       />
 
       {/* Info about scoring */}
-      <div className="mt-8 bg-blue-50 border border-blue-200 rounded-lg p-4">
-        <h3 className="font-medium text-blue-800 mb-2">How Scoring Works</h3>
-        <ul className="text-sm text-blue-700 space-y-1">
+      <div className="mt-8 bg-blue-50 dark:bg-blue-950 border border-blue-200 dark:border-blue-800 rounded-lg p-4">
+        <h3 className="font-medium text-blue-800 dark:text-blue-200 mb-2">How Scoring Works</h3>
+        <ul className="text-sm text-blue-700 dark:text-blue-300 space-y-1">
           <li>
             • <strong>Weekly metrics</strong> (Attendance, 1-2-1s, CEUs, Referrals) are calculated as per-week averages based on the reporting period.
           </li>
@@ -86,7 +80,7 @@ export default function ScoringSystemPage() {
             • Each metric is scored against thresholds, and scores are summed for the total (max 100).
           </li>
           <li>
-            • The total score determines the color status: Green (≥70), Yellow (≥50), Orange (≥30), Red (&lt;30).
+            • The total score determines the color status: <strong>Green</strong> (≥70), <strong>Amber</strong> (≥50), <strong>Red</strong> (≥30), <strong>Grey</strong> (&lt;30).
           </li>
         </ul>
       </div>

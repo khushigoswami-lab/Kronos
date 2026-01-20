@@ -38,7 +38,7 @@ export function EvolutionCell({ score, color, month, className }: EvolutionCellP
         <TooltipTrigger asChild>
           <div
             className={cn(
-              "flex items-center justify-center w-10 h-10 rounded text-xs font-medium transition-transform duration-200 hover:scale-110",
+              "flex items-center justify-center w-8 h-8 sm:w-10 sm:h-10 rounded text-[10px] sm:text-xs font-medium transition-transform duration-200 hover:scale-110 mx-auto",
               className
             )}
             style={{ backgroundColor: color }}
@@ -86,7 +86,7 @@ export function AverageCell({ average, color, className }: AverageCellProps) {
         <TooltipTrigger asChild>
           <div
             className={cn(
-              "flex items-center justify-center w-12 h-10 rounded text-xs font-bold transition-transform duration-200 hover:scale-105",
+              "flex items-center justify-center w-10 h-8 sm:w-12 sm:h-10 rounded text-[10px] sm:text-xs font-bold transition-transform duration-200 hover:scale-105 mx-auto",
               className
             )}
             style={{ backgroundColor: color }}

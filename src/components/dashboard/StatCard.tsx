@@ -37,21 +37,24 @@ export function StatCard({
       )}
       onClick={onClick}
     >
-      <CardContent className="pt-6">
-        <div className="flex items-center justify-between">
-          <div>
-            <p className="text-sm font-medium text-muted-foreground">{title}</p>
-            <div className="flex items-baseline gap-2 mt-1">
+      <CardContent className="py-3 sm:py-4">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex-1 min-w-0">
+            <p className="text-xs font-medium text-muted-foreground truncate">{title}</p>
+            <div className="flex items-baseline gap-1 sm:gap-2 mt-0.5 flex-wrap">
               <span
-                className="text-2xl font-bold"
+                className="text-lg sm:text-xl font-bold"
                 style={color ? { color } : undefined}
               >
                 {value}
               </span>
+              {subtitle && (
+                <span className="text-xs text-muted-foreground whitespace-nowrap">{subtitle}</span>
+              )}
               {trend && (
                 <span
                   className={cn(
-                    "text-sm font-medium flex items-center",
+                    "text-xs font-medium flex items-center whitespace-nowrap",
                     trend.direction === "up" && "text-green-600",
                     trend.direction === "down" && "text-red-600",
                     trend.direction === "stable" && "text-gray-500"
@@ -65,13 +68,10 @@ export function StatCard({
                 </span>
               )}
             </div>
-            {subtitle && (
-              <p className="text-xs text-muted-foreground mt-1">{subtitle}</p>
-            )}
           </div>
           {icon && (
             <div
-              className="p-3 rounded-lg"
+              className="p-1.5 sm:p-2 rounded-lg flex-shrink-0"
               style={color ? { backgroundColor: `${color}20` } : undefined}
             >
               {icon}
@@ -109,15 +109,15 @@ export function ColorStatCard({ color, count, total, onClick }: ColorStatCardPro
       )}
       onClick={onClick}
     >
-      <CardContent className="pt-4 pb-4">
-        <div className="flex items-center gap-3">
+      <CardContent className="py-3 sm:py-4">
+        <div className="flex items-center gap-2 sm:gap-3">
           <div
-            className="w-4 h-12 rounded"
+            className="w-2 sm:w-3 h-8 sm:h-10 rounded flex-shrink-0"
             style={{ backgroundColor: config.hex }}
           />
-          <div>
-            <p className="text-2xl font-bold">{count}</p>
-            <p className="text-xs text-muted-foreground">
+          <div className="min-w-0 flex-1">
+            <p className="text-lg sm:text-xl font-bold">{count}</p>
+            <p className="text-xs text-muted-foreground truncate">
               {config.label} ({percentage}%)
             </p>
           </div>

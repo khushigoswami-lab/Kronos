@@ -190,11 +190,11 @@ export default function SummaryPage() {
           }
           icon={
             data.overallStats.trend === "improving" ? (
-              <TrendingUp className="h-5 w-5 text-green-600" aria-hidden="true" />
+              <TrendingUp className="h-4 w-4 sm:h-5 sm:w-5 text-green-600" aria-hidden="true" />
             ) : data.overallStats.trend === "declining" ? (
-              <TrendingDown className="h-5 w-5 text-red-600" aria-hidden="true" />
+              <TrendingDown className="h-4 w-4 sm:h-5 sm:w-5 text-red-600" aria-hidden="true" />
             ) : (
-              <Minus className="h-5 w-5 text-gray-500" aria-hidden="true" />
+              <Minus className="h-4 w-4 sm:h-5 sm:w-5 text-gray-500" aria-hidden="true" />
             )
           }
           color={
@@ -209,7 +209,7 @@ export default function SummaryPage() {
           title="Active Members"
           value={data.overallStats.activeMembers}
           subtitle={`of ${data.overallStats.totalMembers} total`}
-          icon={<Users className="h-5 w-5 text-blue-600" aria-hidden="true" />}
+          icon={<Users className="h-4 w-4 sm:h-5 sm:w-5 text-blue-600" aria-hidden="true" />}
           color="#2563eb"
         />
       </div>

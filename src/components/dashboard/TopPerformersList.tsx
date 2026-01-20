@@ -66,9 +66,11 @@ export function TopPerformersList({
               </div>
               <div className="flex-1 min-w-0">
                 <p className="font-medium text-sm truncate">{performer.name}</p>
-                <p className="text-xs text-muted-foreground truncate">
-                  {performer.company}
-                </p>
+                {performer.company && performer.company !== "TBD" && (
+                  <p className="text-xs text-muted-foreground truncate">
+                    {performer.company}
+                  </p>
+                )}
               </div>
               <div className="flex items-center gap-2">
                 <span
