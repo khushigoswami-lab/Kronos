@@ -67,7 +67,8 @@ export function getThresholdInfo(
   score: number,
   maxScore: number,
   thresholds: Threshold[],
-  formatValue: (value: number) => string
+  formatValue: (value: number) => string,
+  metricLabel?: string
 ): {
   currentBand: string;
   nextThreshold: string | null;
@@ -84,9 +85,24 @@ export function getThresholdInfo(
 
   let nextThresholdText: string | null = null;
   if (nextThreshold && !isMaxTier) {
-    const pointsGain = nextThreshold.score - score;
-    const valueNeeded = formatValue(nextThreshold.minValue);
-    nextThresholdText = `Reach ${valueNeeded} for ${nextThreshold.score} points (+${pointsGain})`;
+    const nextBandName = getColorBandName(nextThreshold.color);
+    const amountNeeded = nextThreshold.minValue - rawValue;
+
+    // Generate actionable message based on metric type
+    if (metricLabel) {
+      nextThresholdText = getActionableMessage(
+        metricLabel,
+        amountNeeded,
+        nextBandName,
+        rawValue,
+        nextThreshold.minValue
+      );
+    } else {
+      // Fallback to old format if no metric label
+      const pointsGain = nextThreshold.score - score;
+      const valueNeeded = formatValue(nextThreshold.minValue);
+      nextThresholdText = `Reach ${valueNeeded} for ${nextThreshold.score} points (+${pointsGain})`;
+    }
   }
 
   return {
@@ -94,6 +110,55 @@ export function getThresholdInfo(
     nextThreshold: nextThresholdText,
     isMaxTier,
   };
+}
+
+/**
+ * Generate actionable tooltip message based on metric type
+ */
+function getActionableMessage(
+  metricLabel: string,
+  amountNeeded: number,
+  nextBandName: string,
+  currentValue: number,
+  targetValue: number
+): string {
+  // Round up for counts (can't have partial meetings/referrals)
+  const countNeeded = Math.ceil(amountNeeded);
+
+  switch (metricLabel) {
+    case "Attendance":
+      // Attendance is a percentage
+      if (amountNeeded > 0) {
+        const meetingsNeeded = Math.ceil(amountNeeded / 10); // Rough estimate
+        return `Attend ${meetingsNeeded} more ${meetingsNeeded === 1 ? 'meeting' : 'meetings'} to reach ${nextBandName} Band`;
+      }
+      return `Reach ${targetValue.toFixed(0)}% to reach ${nextBandName} Band`;
+
+    case "1-2-1s":
+      return `Need ${countNeeded.toFixed(2)} more per week to reach ${nextBandName} Band`;
+
+    case "CEUs":
+      return `Need ${countNeeded.toFixed(2)} more per week to reach ${nextBandName} Band`;
+
+    case "Referrals":
+      return `Need ${countNeeded.toFixed(2)} more per week to reach ${nextBandName} Band`;
+
+    case "TYFCB":
+      // TYFCB is a ratio/multiplier
+      if (amountNeeded < 1) {
+        return `Improve ratio by ${amountNeeded.toFixed(1)}x to reach ${nextBandName} Band`;
+      }
+      return `Reach ${targetValue.toFixed(0)}x to reach ${nextBandName} Band`;
+
+    case "Visitors":
+      return `Bring ${countNeeded} more ${countNeeded === 1 ? 'visitor' : 'visitors'} to reach ${nextBandName} Band`;
+
+    case "Sponsors":
+      return `Sponsor ${countNeeded} more ${countNeeded === 1 ? 'member' : 'members'} to reach ${nextBandName} Band`;
+
+    default:
+      return `Need ${amountNeeded.toFixed(2)} more to reach ${nextBandName} Band`;
+  }
 }
 
 /**

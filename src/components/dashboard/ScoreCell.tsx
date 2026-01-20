@@ -53,7 +53,7 @@ export function ScoreCell({
 
   // Calculate threshold information if thresholds are provided
   const thresholdInfo = thresholds
-    ? getThresholdInfo(rawValue, score, maxScore, thresholds, formatRawValue)
+    ? getThresholdInfo(rawValue, score, maxScore, thresholds, formatRawValue, metricLabel)
     : null;
 
   return (
