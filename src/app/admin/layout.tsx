@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
-import { AdminLayoutClient } from "@/components/layout/AdminLayoutClient";
+import { Sidebar } from "@/components/layout/Sidebar";
 
 export default async function AdminLayout({
   children,
@@ -17,5 +17,14 @@ export default async function AdminLayout({
     redirect("/traffic-lights");
   }
 
-  return <AdminLayoutClient>{children}</AdminLayoutClient>;
+  return (
+    <div className="flex h-screen bg-gray-50 dark:bg-gray-950">
+      <Sidebar />
+      <div className="flex-1 flex flex-col overflow-hidden lg:pl-64">
+        <main className="flex-1 overflow-y-auto p-4 lg:p-6 bg-gray-50 dark:bg-gray-950">
+          {children}
+        </main>
+      </div>
+    </div>
+  );
 }
