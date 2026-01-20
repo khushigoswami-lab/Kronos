@@ -35,6 +35,7 @@ function TrafficLightsContent() {
     defaultPreset: "last_6_months",
     persistToUrl: true,
     persistToLocalStorage: true,
+    localStorageKey: `tlr-date-range-${selectedChapterId}`,
   });
 
   // Apply smart defaults if date range ends after latest available data

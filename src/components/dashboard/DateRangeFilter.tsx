@@ -34,6 +34,7 @@ interface DateRangeFilterProps {
 }
 
 const PRESET_OPTIONS: { value: DateRangePreset; label: string }[] = [
+  { value: "current_month", label: "Current Month" },
   { value: "last_6_months", label: "Last 6 Months" },
   { value: "last_12_months", label: "Last 12 Months" },
   { value: "year_to_date", label: "Year to Date" },

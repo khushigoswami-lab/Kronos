@@ -3,7 +3,7 @@
 import { useState, useCallback, useEffect } from "react";
 import { useSearchParams, useRouter, usePathname } from "next/navigation";
 
-export type DateRangePreset = "last_6_months" | "last_12_months" | "year_to_date" | "custom";
+export type DateRangePreset = "current_month" | "last_6_months" | "last_12_months" | "year_to_date" | "custom";
 
 export interface DateRange {
   startMonth: string; // YYYY-MM format
@@ -37,6 +37,8 @@ function getDateRangeFromPreset(preset: DateRangePreset): DateRange {
   const endMonth = getCurrentMonth();
 
   switch (preset) {
+    case "current_month":
+      return { startMonth: endMonth, endMonth };
     case "last_6_months":
       return { startMonth: getMonthsAgo(6), endMonth };
     case "last_12_months":
@@ -44,10 +46,10 @@ function getDateRangeFromPreset(preset: DateRangePreset): DateRange {
     case "year_to_date":
       return { startMonth: getYearStart(), endMonth };
     case "custom":
-      // For custom, just return last 6 months as default
-      return { startMonth: getMonthsAgo(6), endMonth };
+      // For custom, just return current month as default
+      return { startMonth: endMonth, endMonth };
     default:
-      return { startMonth: getMonthsAgo(6), endMonth };
+      return { startMonth: endMonth, endMonth };
   }
 }
 
@@ -59,6 +61,7 @@ function detectPresetFromRange(range: DateRange): DateRangePreset {
   const yearStart = getYearStart();
 
   if (endMonth === currentMonth) {
+    if (startMonth === currentMonth) return "current_month";
     if (startMonth === last6) return "last_6_months";
     if (startMonth === last12) return "last_12_months";
     if (startMonth === yearStart) return "year_to_date";
@@ -69,7 +72,7 @@ function detectPresetFromRange(range: DateRange): DateRangePreset {
 
 export function useDateRange(options: UseDateRangeOptions = {}) {
   const {
-    defaultPreset = "last_6_months",
+    defaultPreset = "current_month",
     persistToUrl = true,
     persistToLocalStorage = true,
     localStorageKey = "tlr-date-range",
