@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useChapterContext } from "@/contexts/ChapterContext";
-import { useMembers, useCreateMember, useDeleteMember } from "@/hooks/useMembers";
+import { useMembers } from "@/hooks/useMembers";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -15,14 +15,6 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
-import {
   Select,
   SelectContent,
   SelectItem,
@@ -30,64 +22,22 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
-import { MemberForm } from "@/components/forms/MemberForm";
 import { formatDate } from "@/lib/utils";
-import { Plus, Search, Eye, Trash2, Loader2, AlertCircle } from "lucide-react";
-import { toast } from "sonner";
+import { Search, Eye, Loader2, AlertCircle } from "lucide-react";
 
 export default function MembersPage() {
   const { selectedChapterId: chapterId, isSuperAdmin } = useChapterContext();
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<"ACTIVE" | "INACTIVE" | "ON_LEAVE" | "all">("all");
   const [page, setPage] = useState(1);
-  const [isDialogOpen, setIsDialogOpen] = useState(false);
+  const [limit, setLimit] = useState(25);
 
   const { data, isLoading, error } = useMembers(chapterId ?? null, {
     search: search || undefined,
     status: status === "all" ? undefined : status,
     page,
-    limit: 10,
+    limit,
   });
-
-  const createMember = useCreateMember();
-  const deleteMember = useDeleteMember();
-
-  const handleCreateMember = async (formData: {
-    firstName: string;
-    lastName: string;
-    email: string;
-    company: string;
-    category: string;
-    joinDate: string;
-  }) => {
-    if (!chapterId) return;
-
-    try {
-      await createMember.mutateAsync({
-        chapterId,
-        data: formData,
-      });
-      setIsDialogOpen(false);
-      toast.success("Member added successfully");
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to add member");
-    }
-  };
-
-  const handleDeleteMember = async (id: string, name: string) => {
-    if (!chapterId) return;
-
-    if (!confirm(`Are you sure you want to deactivate "${name}"?`)) {
-      return;
-    }
-
-    try {
-      await deleteMember.mutateAsync({ chapterId, id });
-      toast.success("Member deactivated successfully");
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to deactivate member");
-    }
-  };
 
   const getStatusBadgeVariant = (memberStatus: string) => {
     switch (memberStatus) {
@@ -118,29 +68,8 @@ export default function MembersPage() {
 
   return (
     <div>
-      <div className="flex items-center justify-between mb-4">
+      <div className="mb-4">
         <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Members</h1>
-        <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
-          <DialogTrigger asChild>
-            <Button>
-              <Plus className="h-4 w-4 mr-2" aria-hidden="true" />
-              Add Member
-            </Button>
-          </DialogTrigger>
-          <DialogContent className="max-w-lg">
-            <DialogHeader>
-              <DialogTitle>Add New Member</DialogTitle>
-              <DialogDescription>
-                Add a new member to your chapter.
-              </DialogDescription>
-            </DialogHeader>
-            <MemberForm
-              onSubmit={handleCreateMember}
-              isLoading={createMember.isPending}
-              submitLabel="Add Member"
-            />
-          </DialogContent>
-        </Dialog>
       </div>
 
       <div className="bg-card dark:bg-gray-800 rounded-lg shadow border">
@@ -221,35 +150,16 @@ export default function MembersPage() {
                       </TableCell>
                       <TableCell>{formatDate(member.joinDate)}</TableCell>
                       <TableCell className="text-right">
-                        <div className="flex items-center justify-end gap-2">
-                          <Link href={`/members/${member.id}`}>
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              className="transition-colors duration-150"
-                              aria-label={`View details for ${member.firstName} ${member.lastName}`}
-                            >
-                              <Eye className="h-4 w-4" aria-hidden="true" />
-                            </Button>
-                          </Link>
-                          {member.status === "ACTIVE" && (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              className="transition-colors duration-150"
-                              onClick={() =>
-                                handleDeleteMember(
-                                  member.id,
-                                  `${member.firstName} ${member.lastName}`
-                                )
-                              }
-                              disabled={deleteMember.isPending}
-                              aria-label={`Deactivate ${member.firstName} ${member.lastName}`}
-                            >
-                              <Trash2 className="h-4 w-4 text-red-500" aria-hidden="true" />
-                            </Button>
-                          )}
-                        </div>
+                        <Link href={`/members/${member.id}`}>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="transition-colors duration-150"
+                            aria-label={`View details for ${member.firstName} ${member.lastName}`}
+                          >
+                            <Eye className="h-4 w-4" aria-hidden="true" />
+                          </Button>
+                        </Link>
                       </TableCell>
                     </TableRow>
                   ))
@@ -257,30 +167,57 @@ export default function MembersPage() {
               </TableBody>
             </Table>
 
-            {data && data.pagination.totalPages > 1 && (
-              <div className="p-4 border-t flex items-center justify-between">
-                <p className="text-sm text-gray-500">
-                  Showing {(page - 1) * 10 + 1} to{" "}
-                  {Math.min(page * 10, data.pagination.total)} of{" "}
+            {data && data.pagination.total > 0 && (
+              <div className="p-4 border-t flex flex-col sm:flex-row items-center justify-between gap-3">
+                <p className="text-sm text-gray-500 text-center sm:text-left">
+                  Showing {(page - 1) * limit + 1} to{" "}
+                  {Math.min(page * limit, data.pagination.total)} of{" "}
                   {data.pagination.total} members
                 </p>
-                <div className="flex gap-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setPage((p) => Math.max(1, p - 1))}
-                    disabled={page === 1}
-                  >
-                    Previous
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setPage((p) => p + 1)}
-                    disabled={page >= data.pagination.totalPages}
-                  >
-                    Next
-                  </Button>
+                <div className="flex flex-col sm:flex-row items-center gap-3">
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm text-gray-500">Show:</span>
+                    <Select
+                      value={limit >= data.pagination.total ? "all" : limit.toString()}
+                      onValueChange={(value) => {
+                        const newLimit = value === "all" ? data.pagination.total : parseInt(value);
+                        setLimit(newLimit);
+                        setPage(1);
+                      }}
+                    >
+                      <SelectTrigger className="w-20 h-8">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="10">10</SelectItem>
+                        <SelectItem value="20">20</SelectItem>
+                        <SelectItem value="25">25</SelectItem>
+                        <SelectItem value="50">50</SelectItem>
+                        <SelectItem value="100">100</SelectItem>
+                        <SelectItem value="all">All</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  {data.pagination.totalPages > 1 && (
+                    <div className="flex gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setPage((p) => Math.max(1, p - 1))}
+                        disabled={page === 1}
+                      >
+                        Previous
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setPage((p) => p + 1)}
+                        disabled={page >= data.pagination.totalPages}
+                      >
+                        Next
+                      </Button>
+                    </div>
+                  )}
                 </div>
               </div>
             )}

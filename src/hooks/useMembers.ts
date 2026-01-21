@@ -24,6 +24,25 @@ interface MemberWithScores extends Member {
     month: string;
     totalScore: number;
     colorStatus: string;
+    attendanceScore: number;
+    attendanceRate: number;
+    oneToOneScore: number;
+    oneToOnePerWeek: number;
+    ceuScore: number;
+    ceuPerWeek: number;
+    referralScore: number;
+    referralsPerWeek: number;
+    tyfcbScore: number;
+    tyfcbRatio: number;
+    tyfcbValue?: number;
+    membershipFee?: number;
+    currency?: string;
+    visitorScore: number;
+    visitorCount: number;
+    sponsorScore: number;
+    sponsorCount: number;
+    calculatedAt: string;
+    scoringRulesVersion: string;
   }[];
 }
 

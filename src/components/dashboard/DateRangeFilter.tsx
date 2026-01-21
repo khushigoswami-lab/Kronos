@@ -17,7 +17,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Calendar, ChevronDown, Check } from "lucide-react";
-import { cn } from "@/lib/utils";
 import {
   type DateRange,
   type DateRangePreset,
@@ -31,6 +30,7 @@ interface DateRangeFilterProps {
   onPresetChange: (preset: DateRangePreset) => void;
   onCustomRangeChange: (startMonth: string, endMonth: string) => void;
   availableMonths?: string[];
+  showInlineDateRange?: boolean;
 }
 
 const PRESET_OPTIONS: { value: DateRangePreset; label: string }[] = [
@@ -47,6 +47,7 @@ export function DateRangeFilter({
   onPresetChange,
   onCustomRangeChange,
   availableMonths = [],
+  showInlineDateRange = true,
 }: DateRangeFilterProps) {
   const [isCustomOpen, setIsCustomOpen] = useState(false);
   const [customStart, setCustomStart] = useState(dateRange.startMonth);
@@ -195,7 +196,7 @@ export function DateRangeFilter({
       )}
 
       {/* Show current range as text when using preset */}
-      {preset !== "custom" && (
+      {showInlineDateRange && preset !== "custom" && (
         <span className="text-sm text-muted-foreground hidden sm:inline">
           {formatDateRange(dateRange)}
         </span>

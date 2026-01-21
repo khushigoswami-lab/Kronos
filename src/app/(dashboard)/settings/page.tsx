@@ -1,9 +1,24 @@
 "use client";
 
+import { useState, useEffect } from "react";
+import { useSearchParams } from "next/navigation";
 import { ProfileTab } from "@/components/settings/ProfileTab";
 import { ChapterInfoTab } from "@/components/settings/ChapterInfoTab";
+import { BniAutomationTab } from "@/components/settings/BniAutomationTab";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 export default function SettingsPage() {
+  const searchParams = useSearchParams();
+  const [activeTab, setActiveTab] = useState("profile");
+
+  useEffect(() => {
+    // Set active tab from URL parameter
+    const tabParam = searchParams.get("tab");
+    if (tabParam && ["profile", "chapter", "bni-automation"].includes(tabParam)) {
+      setActiveTab(tabParam);
+    }
+  }, [searchParams]);
+
   return (
     <div className="space-y-6">
       <div>
@@ -11,10 +26,25 @@ export default function SettingsPage() {
         <p className="text-gray-500">Manage your account and chapter settings</p>
       </div>
 
-      <div className="space-y-6">
-        <ProfileTab />
-        <ChapterInfoTab />
-      </div>
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
+        <TabsList className="grid w-full grid-cols-3 lg:w-auto lg:inline-grid">
+          <TabsTrigger value="profile">Profile</TabsTrigger>
+          <TabsTrigger value="chapter">Chapter</TabsTrigger>
+          <TabsTrigger value="bni-automation">BNI Automation</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="profile" className="mt-6">
+          <ProfileTab />
+        </TabsContent>
+
+        <TabsContent value="chapter" className="mt-6">
+          <ChapterInfoTab />
+        </TabsContent>
+
+        <TabsContent value="bni-automation" className="mt-6">
+          <BniAutomationTab />
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }

@@ -98,7 +98,9 @@ export function getThresholdInfo(
         amountNeeded,
         nextBandName,
         rawValue,
-        nextThreshold.minValue
+        nextThreshold.minValue,
+        currentBand,
+        undefined
       );
     } else {
       // Fallback to old format if no metric label
@@ -116,6 +118,22 @@ export function getThresholdInfo(
 }
 
 /**
+ * Get currency symbol from currency code
+ */
+function getCurrencySymbol(currency: string): string {
+  const symbols: Record<string, string> = {
+    'USD': '$',
+    'INR': '₹',
+    'EUR': '€',
+    'GBP': '£',
+    'JPY': '¥',
+    'AUD': 'A$',
+    'CAD': 'C$',
+  };
+  return symbols[currency] || currency + ' ';
+}
+
+/**
  * Generate actionable tooltip message based on metric type
  */
 function getActionableMessage(
@@ -123,45 +141,146 @@ function getActionableMessage(
   amountNeeded: number,
   nextBandName: string,
   currentValue: number,
-  targetValue: number
+  targetValue: number,
+  currentBandName: string | null,
+  additionalData?: {
+    tyfcbValue?: number;
+    membershipFee?: number;
+    currency?: string;
+  }
 ): string {
-  // Round up for counts (can't have partial meetings/referrals)
-  const countNeeded = Math.ceil(amountNeeded);
+  const weeksInPeriod = 26; // 6-month period
+
+  // Determine tier text: "next tier" if same color, otherwise use color name with "Band"
+  const tierText = currentBandName === nextBandName ? "next tier" : `${nextBandName} Band`;
 
   switch (metricLabel) {
     case "Attendance":
-      // Attendance is a percentage
-      if (amountNeeded > 0) {
-        const meetingsNeeded = Math.ceil(amountNeeded / 10); // Rough estimate
-        return `Attend ${meetingsNeeded} more ${meetingsNeeded === 1 ? 'meeting' : 'meetings'} to reach ${nextBandName} Band`;
+      // Attendance is a percentage - show target percentage
+      return `Attend ${targetValue.toFixed(0)}% to reach ${tierText}`;
+
+    case "1-2-1s": {
+      // Show total count over 26 weeks instead of per-week
+      const totalTarget = Math.ceil(targetValue * weeksInPeriod);
+      const currentTotal = Math.round(currentValue * weeksInPeriod);
+      const needed = Math.max(1, totalTarget - currentTotal);
+      const moreText = currentTotal > 0 ? ' more' : '';
+      return `Do ${needed}${moreText} 1-2-1${needed !== 1 ? 's' : ''} to reach ${tierText}`;
+    }
+
+    case "CEUs": {
+      // Show total count over 26 weeks instead of per-week
+      const totalTarget = Math.ceil(targetValue * weeksInPeriod);
+      const currentTotal = Math.round(currentValue * weeksInPeriod);
+      const needed = Math.max(1, totalTarget - currentTotal);
+      const moreText = currentTotal > 0 ? ' more' : '';
+      return `Complete ${needed}${moreText} CEU${needed !== 1 ? 's' : ''} to reach ${tierText}`;
+    }
+
+    case "Referrals": {
+      // Show total count over 26 weeks instead of per-week
+      const totalTarget = Math.ceil(targetValue * weeksInPeriod);
+      const currentTotal = Math.round(currentValue * weeksInPeriod);
+      const needed = Math.max(1, totalTarget - currentTotal);
+      const moreText = currentTotal > 0 ? ' more' : '';
+      return `Give ${needed}${moreText} referral${needed !== 1 ? 's' : ''} to reach ${tierText}`;
+    }
+
+    case "TYFCB": {
+      // If we have the data, show missing amount
+      if (additionalData?.membershipFee && additionalData?.tyfcbValue !== undefined && additionalData.membershipFee > 0) {
+        const targetAmount = targetValue * Number(additionalData.membershipFee);
+        const currentAmount = Number(additionalData.tyfcbValue);
+        const needed = Math.max(0, targetAmount - currentAmount);
+        const currencySymbol = getCurrencySymbol(additionalData.currency || 'USD');
+        return `Need ${currencySymbol}${Math.round(needed).toLocaleString()} more TYFCB to reach ${tierText}`;
       }
-      return `Reach ${targetValue.toFixed(0)}% to reach ${nextBandName} Band`;
+      // Fallback to ratio if data not available
+      return `Reach ${targetValue >= 30 ? Math.round(targetValue) : targetValue}x ratio to reach ${tierText}`;
+    }
 
-    case "1-2-1s":
-      return `Need ${countNeeded.toFixed(2)} more per week to reach ${nextBandName} Band`;
+    case "Visitors": {
+      const visitorTarget = Math.round(targetValue);
+      const currentCount = Math.round(currentValue);
+      const needed = Math.max(1, visitorTarget - currentCount);
+      const moreText = currentCount > 0 ? ' more' : '';
+      return `Bring ${needed}${moreText} visitor${needed !== 1 ? 's' : ''} to reach ${tierText}`;
+    }
 
-    case "CEUs":
-      return `Need ${countNeeded.toFixed(2)} more per week to reach ${nextBandName} Band`;
-
-    case "Referrals":
-      return `Need ${countNeeded.toFixed(2)} more per week to reach ${nextBandName} Band`;
-
-    case "TYFCB":
-      // TYFCB is a ratio/multiplier
-      if (amountNeeded < 1) {
-        return `Improve ratio by ${amountNeeded.toFixed(1)}x to reach ${nextBandName} Band`;
-      }
-      return `Reach ${targetValue.toFixed(0)}x to reach ${nextBandName} Band`;
-
-    case "Visitors":
-      return `Bring ${countNeeded} more ${countNeeded === 1 ? 'visitor' : 'visitors'} to reach ${nextBandName} Band`;
-
-    case "Sponsors":
-      return `Sponsor ${countNeeded} more ${countNeeded === 1 ? 'member' : 'members'} to reach ${nextBandName} Band`;
+    case "Sponsors": {
+      const sponsorTarget = Math.round(targetValue);
+      const currentCount = Math.round(currentValue);
+      const needed = Math.max(1, sponsorTarget - currentCount);
+      const moreText = currentCount > 0 ? ' more' : '';
+      return `Sponsor ${needed}${moreText} member${needed !== 1 ? 's' : ''} to reach ${tierText}`;
+    }
 
     default:
-      return `Need ${amountNeeded.toFixed(2)} more to reach ${nextBandName} Band`;
+      return `Need ${amountNeeded.toFixed(2)} more to reach ${tierText}`;
   }
+}
+
+/**
+ * Interface for threshold step information
+ */
+export interface ThresholdStepInfo {
+  message: string;
+  pointsGain: number;
+  targetValue: number;
+  tierName: string;
+}
+
+/**
+ * Get all remaining thresholds (tiers) that can be achieved
+ * Returns array of actionable messages with points for each tier
+ */
+export function getAllRemainingThresholds(
+  metricLabel: string,
+  currentValue: number,
+  currentScore: number,
+  thresholds: Threshold[],
+  limit: number = 10, // Show all by default
+  additionalData?: {
+    tyfcbValue?: number;
+    membershipFee?: number;
+    currency?: string;
+  }
+): ThresholdStepInfo[] {
+  const steps: ThresholdStepInfo[] = [];
+
+  // Sort thresholds by score ascending to get progression order
+  const sortedThresholds = [...thresholds].sort((a, b) => a.score - b.score);
+
+  // Find current tier to determine current color
+  const currentThreshold = sortedThresholds.find(t => t.score === currentScore);
+  const currentColorName = currentThreshold ? getColorBandName(currentThreshold.color) : null;
+
+  // Find all thresholds above current value
+  for (const threshold of sortedThresholds) {
+    if (threshold.minValue > currentValue && steps.length < limit) {
+      const pointsGain = threshold.score - currentScore;
+      if (pointsGain > 0) {
+        const tierName = getColorBandName(threshold.color);
+        const message = getActionableMessage(
+          metricLabel,
+          threshold.minValue - currentValue,
+          tierName,
+          currentValue,
+          threshold.minValue,
+          currentColorName,
+          additionalData
+        );
+        steps.push({
+          message,
+          pointsGain,
+          targetValue: threshold.minValue,
+          tierName,
+        });
+      }
+    }
+  }
+
+  return steps;
 }
 
 /**

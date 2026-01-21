@@ -40,6 +40,9 @@ export function CredentialForm({
 
     setIsSaving(true);
 
+    // Show testing toast immediately
+    const testingToast = toast.loading("Testing credentials...");
+
     try {
       const response = await fetch(`/api/chapters/${chapterId}/bni-credentials`, {
         method: "POST",
@@ -47,21 +50,49 @@ export function CredentialForm({
         body: JSON.stringify({ username, password }),
       });
 
+      const data = await response.json();
+
       if (!response.ok) {
-        const data = await response.json();
         throw new Error(data.error || "Failed to save credentials");
       }
 
-      toast.success("Credentials saved successfully");
-      setPassword("");
-      setStatus({
-        hasCredentials: true,
-        isValidated: false,
-        lastValidatedAt: null,
-        validationError: null,
-      });
+      // Dismiss testing toast
+      toast.dismiss(testingToast);
+
+      if (data.validated) {
+        // Validation succeeded immediately
+        toast.success("Credentials validated successfully!");
+        setPassword("");
+        setStatus({
+          hasCredentials: true,
+          isValidated: true,
+          lastValidatedAt: new Date(),
+          validationError: null,
+        });
+      } else if (data.validated === false && data.error) {
+        // Validation failed
+        toast.error(`Invalid credentials: ${data.error}`);
+        setStatus({
+          hasCredentials: true,
+          isValidated: false,
+          lastValidatedAt: null,
+          validationError: data.error,
+        });
+      } else {
+        // Validation in progress (timeout case)
+        toast.success("Credentials saved, validation in progress...");
+        setPassword("");
+        setStatus({
+          hasCredentials: true,
+          isValidated: false,
+          lastValidatedAt: null,
+          validationError: null,
+        });
+      }
+
       onSaved?.();
     } catch (error) {
+      toast.dismiss(testingToast);
       toast.error(error instanceof Error ? error.message : "Failed to save credentials");
     } finally {
       setIsSaving(false);

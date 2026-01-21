@@ -3,29 +3,35 @@
 import { useState, useEffect, Suspense } from "react";
 import dynamic from "next/dynamic";
 import { useChapterContext } from "@/contexts/ChapterContext";
-import { useDateRange } from "@/hooks/useDateRange";
+import { useDateRange, formatDateRange } from "@/hooks/useDateRange";
 import { useDataRange } from "@/hooks/useDataRange";
 import { useTrafficLights } from "@/hooks/useTrafficLights";
 import { TrafficLightsTable } from "@/components/dashboard/TrafficLightsTable";
-import type { MemberDetail } from "@/components/dashboard/MemberDetailModal";
 import { DateRangeFilter } from "@/components/dashboard/DateRangeFilter";
 import { SummaryCards } from "@/components/dashboard/SummaryCards";
-import { ExportMenu } from "@/components/dashboard/ExportMenu";
+import { AutofetchBadge } from "@/components/bni-automation";
 import { Button } from "@/components/ui/button";
-import { AlertCircle, RefreshCw, ChevronLeft, ChevronRight } from "lucide-react";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { AlertCircle, ChevronLeft, ChevronRight } from "lucide-react";
 
 // Lazy load the modal - it's not needed on initial render
-const MemberDetailModal = dynamic(
-  () => import("@/components/dashboard/MemberDetailModal").then(mod => ({ default: mod.MemberDetailModal })),
+const MemberImprovementModal = dynamic(
+  () => import("@/components/dashboard/MemberImprovementModal").then(mod => ({ default: mod.MemberImprovementModal })),
   { ssr: false }
 );
 
 function TrafficLightsContent() {
-  const { selectedChapterId, selectedChapter } = useChapterContext();
+  const { selectedChapterId } = useChapterContext();
   const [sortBy, setSortBy] = useState("totalScore");
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("desc");
   const [page, setPage] = useState(1);
-  const [limit] = useState(25);
+  const [limit, setLimit] = useState(25);
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
   const [hasAppliedSmartDefaults, setHasAppliedSmartDefaults] = useState(false);
 
@@ -92,7 +98,7 @@ function TrafficLightsContent() {
   // Get selected member data for modal
   const selectedMember = data?.data.members.find(
     (m) => m.memberId === selectedMemberId
-  ) as MemberDetail | undefined;
+  );
 
   if (!selectedChapterId) {
     return (
@@ -108,34 +114,22 @@ function TrafficLightsContent() {
     <div className="space-y-4">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Traffic Lights Report</h1>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <DateRangeFilter
-            dateRange={dateRange}
-            preset={preset}
-            onPresetChange={setPreset}
-            onCustomRangeChange={setCustomRange}
-            availableMonths={getAvailableMonths(24)}
-          />
-          <div className="flex items-center gap-2">
-            <ExportMenu
-              members={data?.data.members || []}
-              chapterName={selectedChapter?.name}
-              startMonth={dateRange.startMonth}
-              endMonth={dateRange.endMonth}
-              disabled={isLoading}
-            />
-            <Button
-              variant="outline"
-              size="icon"
-              onClick={() => refetch()}
-              disabled={isLoading}
-            >
-              <RefreshCw className={`h-4 w-4 ${isLoading ? "animate-spin" : ""}`} />
-            </Button>
-          </div>
+        <div className="flex items-center gap-3 flex-wrap">
+          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Traffic Lights Report</h1>
+          <AutofetchBadge chapterId={selectedChapterId} />
+          <span className="text-sm text-muted-foreground hidden sm:inline">
+            {formatDateRange(dateRange)}
+          </span>
         </div>
+
+        <DateRangeFilter
+          dateRange={dateRange}
+          preset={preset}
+          onPresetChange={setPreset}
+          onCustomRangeChange={setCustomRange}
+          availableMonths={getAvailableMonths(24)}
+          showInlineDateRange={false}
+        />
       </div>
 
       {/* Error State */}
@@ -174,42 +168,72 @@ function TrafficLightsContent() {
       />
 
       {/* Pagination */}
-      {data && data.data.pagination.totalPages > 1 && (
+      {data && data.data.pagination.total > 0 && (
         <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
           <p className="text-sm text-muted-foreground text-center sm:text-left">
             Showing {(page - 1) * limit + 1} to{" "}
             {Math.min(page * limit, data.data.pagination.total)} of{" "}
             {data.data.pagination.total} members
           </p>
-          <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-              disabled={page === 1 || isLoading}
-            >
-              <ChevronLeft className="h-4 w-4" />
-              <span className="hidden sm:inline">Previous</span>
-            </Button>
-            <span className="text-sm px-2">
-              {page} / {data.data.pagination.totalPages}
-            </span>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setPage((p) => p + 1)}
-              disabled={page >= data.data.pagination.totalPages || isLoading}
-            >
-              <span className="hidden sm:inline">Next</span>
-              <ChevronRight className="h-4 w-4" />
-            </Button>
+          <div className="flex flex-col sm:flex-row items-center gap-3">
+            <div className="flex items-center gap-2">
+              <span className="text-sm text-muted-foreground">Show:</span>
+              <Select
+                value={limit >= data.data.pagination.total ? "all" : limit.toString()}
+                onValueChange={(value) => {
+                  const newLimit = value === "all" ? data.data.pagination.total : parseInt(value);
+                  setLimit(newLimit);
+                  setPage(1);
+                }}
+              >
+                <SelectTrigger className="w-20 h-8">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="10">10</SelectItem>
+                  <SelectItem value="20">20</SelectItem>
+                  <SelectItem value="25">25</SelectItem>
+                  <SelectItem value="50">50</SelectItem>
+                  <SelectItem value="100">100</SelectItem>
+                  <SelectItem value="all">All</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            {data.data.pagination.totalPages > 1 && (
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  disabled={page === 1 || isLoading}
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                  <span className="hidden sm:inline">Previous</span>
+                </Button>
+                <span className="text-sm px-2 text-muted-foreground">
+                  {page} / {data.data.pagination.totalPages}
+                </span>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setPage((p) => p + 1)}
+                  disabled={page >= data.data.pagination.totalPages || isLoading}
+                >
+                  <span className="hidden sm:inline">Next</span>
+                  <ChevronRight className="h-4 w-4" />
+                </Button>
+              </div>
+            )}
           </div>
         </div>
       )}
 
-      {/* Member Detail Modal */}
-      <MemberDetailModal
-        member={selectedMember || null}
+      {/* Member Improvement Modal */}
+      <MemberImprovementModal
+        memberId={selectedMemberId}
+        memberName={selectedMember?.memberName || ""}
+        company={selectedMember?.company || ""}
+        rank={selectedMember?.rank || 0}
         open={!!selectedMemberId}
         onClose={handleCloseModal}
       />

@@ -76,8 +76,32 @@ export async function processJob(
       },
     });
 
+    // If this is a validation-only job, complete immediately
+    if (job.triggerType === "VALIDATION") {
+      logger.info("Validation-only job completed successfully", { jobId: job.id });
+      return {
+        success: true,
+        results,
+      };
+    }
+
+    // Sort report types in optimal order: SPONSOR (fastest) → SLIPS_AUDIT → PALMS (slowest)
+    const reportTypeOrder: Record<BniReportType, number> = {
+      SPONSOR: 1,
+      SLIPS_AUDIT: 2,
+      PALMS: 3,
+    };
+    const sortedReportTypes = [...job.reportTypes].sort(
+      (a, b) => reportTypeOrder[a] - reportTypeOrder[b]
+    );
+
+    logger.info("Fetching reports in optimized order", {
+      jobId: job.id,
+      order: sortedReportTypes,
+    });
+
     // Download each report type
-    for (const reportType of job.reportTypes) {
+    for (const reportType of sortedReportTypes) {
       const startTime = Date.now();
 
       logger.info("Downloading report", {

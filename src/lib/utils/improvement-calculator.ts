@@ -55,6 +55,22 @@ function getColorName(color: string): string {
 }
 
 /**
+ * Get currency symbol from currency code
+ */
+function getCurrencySymbol(currency: string): string {
+  const symbols: Record<string, string> = {
+    'USD': '$',
+    'INR': '₹',
+    'EUR': '€',
+    'GBP': '£',
+    'JPY': '¥',
+    'AUD': 'A$',
+    'CAD': 'C$',
+  };
+  return symbols[currency] || currency + ' ';
+}
+
+/**
  * Find all remaining thresholds above the current level
  */
 function findAllRemainingThresholds(
@@ -101,14 +117,20 @@ function generateStepActionText(
   currentValue: number,
   weeksInPeriod: number,
   tierColorName: string,
-  currentTierColorName: string | null
+  currentTierColorName: string | null,
+  pointsGain: number,
+  additionalData?: {
+    tyfcbValue?: number;
+    membershipFee?: number;
+    currency?: string;
+  }
 ): string {
   // If current tier color is the same as target, say "next tier" instead
   const tierText = currentTierColorName === tierColorName ? "next tier" : tierColorName;
 
   switch (metricName) {
     case "attendance":
-      return `Attend ${targetValue.toFixed(0)}% to reach ${tierText}`;
+      return `Attend ${targetValue.toFixed(0)}% to reach ${tierText} +${pointsGain}`;
     case "one_to_one": {
       // Calculate total needed: targetValue (per-week) * weeksInPeriod
       const totalNeeded = Math.ceil(targetValue * weeksInPeriod);
@@ -116,41 +138,50 @@ function generateStepActionText(
       const needed = Math.max(1, totalNeeded - currentTotal);
       // Only say "more" if they already have some
       const moreText = currentTotal > 0 ? " more" : "";
-      return `Do ${needed}${moreText} 1-2-1${needed !== 1 ? "s" : ""} to reach ${tierText}`;
+      return `Do ${needed}${moreText} 1-2-1${needed !== 1 ? "s" : ""} to reach ${tierText} +${pointsGain}`;
     }
     case "ceu": {
       const totalNeeded = Math.ceil(targetValue * weeksInPeriod);
       const currentTotal = Math.round(currentValue * weeksInPeriod);
       const needed = Math.max(1, totalNeeded - currentTotal);
       const moreText = currentTotal > 0 ? " more" : "";
-      return `Complete ${needed}${moreText} CEU${needed !== 1 ? "s" : ""} to reach ${tierText}`;
+      return `Complete ${needed}${moreText} CEU${needed !== 1 ? "s" : ""} to reach ${tierText} +${pointsGain}`;
     }
     case "referral": {
       const totalNeeded = Math.ceil(targetValue * weeksInPeriod);
       const currentTotal = Math.round(currentValue * weeksInPeriod);
       const needed = Math.max(1, totalNeeded - currentTotal);
       const moreText = currentTotal > 0 ? " more" : "";
-      return `Give ${needed}${moreText} referral${needed !== 1 ? "s" : ""} to reach ${tierText}`;
+      return `Give ${needed}${moreText} referral${needed !== 1 ? "s" : ""} to reach ${tierText} +${pointsGain}`;
     }
     case "tyfcb": {
-      return `Reach ${targetValue >= 30 ? Math.round(targetValue) : targetValue}x ratio to reach ${tierText}`;
+      // If we have the data, show missing amount
+      if (additionalData?.membershipFee && additionalData?.tyfcbValue !== undefined && additionalData.membershipFee > 0) {
+        const targetAmount = targetValue * additionalData.membershipFee;
+        const currentAmount = additionalData.tyfcbValue;
+        const needed = Math.max(0, targetAmount - currentAmount);
+        const currencySymbol = getCurrencySymbol(additionalData.currency || 'USD');
+        return `Need ${currencySymbol}${Math.round(needed).toLocaleString()} more TYFCB to reach ${tierText} +${pointsGain}`;
+      }
+      // Fallback to ratio if data not available
+      return `Reach ${targetValue >= 30 ? Math.round(targetValue) : targetValue}x ratio to reach ${tierText} +${pointsGain}`;
     }
     case "visitor": {
       const visitorTarget = Math.round(targetValue);
       const currentCount = Math.round(currentValue);
       const needed = Math.max(1, visitorTarget - currentCount);
       const moreText = currentCount > 0 ? " more" : "";
-      return `Bring ${needed}${moreText} visitor${needed !== 1 ? "s" : ""} to reach ${tierText}`;
+      return `Bring ${needed}${moreText} visitor${needed !== 1 ? "s" : ""} to reach ${tierText} +${pointsGain}`;
     }
     case "sponsor": {
       const sponsorTarget = Math.round(targetValue);
       const currentCount = Math.round(currentValue);
       const needed = Math.max(1, sponsorTarget - currentCount);
       const moreText = currentCount > 0 ? " more" : "";
-      return `Sponsor ${needed}${moreText} member${needed !== 1 ? "s" : ""} to reach ${tierText}`;
+      return `Sponsor ${needed}${moreText} member${needed !== 1 ? "s" : ""} to reach ${tierText} +${pointsGain}`;
     }
     default:
-      return `Reach ${targetValue.toFixed(2)} to reach ${tierText}`;
+      return `Reach ${targetValue.toFixed(2)} to reach ${tierText} +${pointsGain}`;
   }
 }
 
@@ -160,7 +191,12 @@ function generateStepActionText(
  */
 export function calculateImprovementOpportunities(
   monthlyScore: any, // MonthlyScore from Prisma (flat format)
-  weeksInPeriod: number = 26 // Default to 26 weeks (6 months)
+  weeksInPeriod: number = 26, // Default to 26 weeks (6 months)
+  additionalData?: {
+    tyfcbValue?: number;
+    membershipFee?: number;
+    currency?: string;
+  }
 ): ImprovementOpportunity[] {
   const opportunities: ImprovementOpportunity[] = [];
 
@@ -261,7 +297,9 @@ export function calculateImprovementOpportunities(
         metricData.value,
         weeksInPeriod,
         tierColorName,
-        currentTierColorName
+        currentTierColorName,
+        pointsGain,
+        additionalData
       );
 
       steps.push({

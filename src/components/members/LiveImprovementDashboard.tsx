@@ -8,7 +8,8 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { Target, TrendingUp, Award } from "lucide-react";
+import { Target, TrendingUp, Award, BookOpen } from "lucide-react";
+import { CEUMethodsDialog } from "./CEUMethodsDialog";
 import {
   calculateImprovementOpportunities,
   type ImprovementOpportunity,
@@ -35,7 +36,15 @@ export function LiveImprovementDashboard({
   className,
 }: LiveImprovementDashboardProps) {
   const opportunities = useMemo(
-    () => calculateImprovementOpportunities(monthlyScore),
+    () => calculateImprovementOpportunities(
+      monthlyScore,
+      26, // weeks in period
+      {
+        tyfcbValue: monthlyScore.tyfcbValue,
+        membershipFee: monthlyScore.membershipFee,
+        currency: monthlyScore.currency,
+      }
+    ),
     [monthlyScore]
   );
 
@@ -297,6 +306,16 @@ function MetricProgressCard({ opportunity }: MetricProgressCardProps) {
               <p className="text-[10px] sm:text-xs text-muted-foreground text-center">
                 +{steps.length - 3} more tier{steps.length - 3 !== 1 ? "s" : ""} available
               </p>
+            )}
+
+            {/* CEU earning methods link */}
+            {metricName === "ceu" && (
+              <CEUMethodsDialog>
+                <button className="text-xs text-blue-600 hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300 hover:underline flex items-center gap-1 mt-2 w-full justify-center">
+                  <BookOpen className="h-3 w-3" />
+                  How to earn CEUs
+                </button>
+              </CEUMethodsDialog>
             )}
           </div>
         )}

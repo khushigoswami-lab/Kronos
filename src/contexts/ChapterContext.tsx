@@ -23,6 +23,28 @@ export function ChapterProvider({ children }: { children: ReactNode }) {
 
   const isSuperAdmin = session?.user?.role === "SUPER_ADMIN";
 
+  // Helper function to fetch and auto-select the first active chapter
+  const selectFirstActiveChapter = async () => {
+    try {
+      const response = await fetch('/api/chapters?status=ACTIVE&limit=1');
+      if (!response.ok) {
+        setIsLoading(false);
+        return;
+      }
+
+      const data = await response.json();
+      if (data.data && data.data.length > 0) {
+        const firstChapter = data.data[0];
+        setSelectedChapterState(firstChapter);
+        sessionStorage.setItem(STORAGE_KEY, firstChapter.id);
+      }
+    } catch (error) {
+      console.error('Failed to auto-select chapter:', error);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   // Initialize chapter from session or storage
   useEffect(() => {
     if (status === "loading") return;
@@ -47,7 +69,7 @@ export function ChapterProvider({ children }: { children: ReactNode }) {
       return;
     }
 
-    // For super admins, restore from session storage
+    // For super admins, restore from session storage or auto-select first active chapter
     if (isSuperAdmin) {
       const storedChapterId = sessionStorage.getItem(STORAGE_KEY);
       if (storedChapterId) {
@@ -56,12 +78,22 @@ export function ChapterProvider({ children }: { children: ReactNode }) {
           .then((data) => {
             if (data.data) {
               setSelectedChapterState(data.data);
+              setIsLoading(false);
+            } else {
+              // Stored chapter doesn't exist anymore, auto-select first active
+              sessionStorage.removeItem(STORAGE_KEY);
+              selectFirstActiveChapter();
             }
           })
-          .catch(console.error)
-          .finally(() => setIsLoading(false));
+          .catch((error) => {
+            console.error('Failed to restore chapter:', error);
+            // On error, try to auto-select first active chapter
+            sessionStorage.removeItem(STORAGE_KEY);
+            selectFirstActiveChapter();
+          });
       } else {
-        setIsLoading(false);
+        // No stored chapter, auto-select first active chapter
+        selectFirstActiveChapter();
       }
     }
   }, [session, status, isSuperAdmin]);

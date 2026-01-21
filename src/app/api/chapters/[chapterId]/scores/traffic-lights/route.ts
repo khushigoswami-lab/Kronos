@@ -50,7 +50,7 @@ interface TrafficLightMember {
     oneToOne: MetricData & { perWeek: number };
     ceu: MetricData & { perWeek: number };
     referral: MetricData & { perWeek: number };
-    tyfcb: MetricData & { ratio: number };
+    tyfcb: MetricData & { ratio: number; tyfcbValue?: number; membershipFee?: number; currency?: string };
     visitor: MetricData & { count: number };
     sponsor: MetricData & { count: number };
   };
@@ -116,7 +116,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     }
 
     // Get scores for the end month (latest in range) with member info
-    const [scores, totalCount, summary] = await Promise.all([
+    const [scores, totalCount, summary, chapterData] = await Promise.all([
       prisma.monthlyScore.findMany({
         where: {
           chapterId,
@@ -160,7 +160,33 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
         },
         _count: true,
       }),
+      // Get chapter data for TYFCB enrichment
+      prisma.chapter.findUnique({
+        where: { id: chapterId },
+        select: {
+          membershipFee: true,
+          currency: true,
+        },
+      }),
     ]);
+
+    // Fetch TYFCB values for all members in this page
+    const memberIds = scores.map(s => s.memberId);
+    const rawActivityData = await prisma.rawActivityData.findMany({
+      where: {
+        memberId: { in: memberIds },
+        reportMonth: latestMonthInRange,
+      },
+      select: {
+        memberId: true,
+        tyfcbValue: true,
+      },
+    });
+
+    // Create a lookup map for TYFCB values
+    const tyfcbValueMap = new Map(
+      rawActivityData.map(r => [r.memberId, r.tyfcbValue])
+    );
 
     // Calculate average score
     const avgResult = await prisma.monthlyScore.aggregate({
@@ -263,6 +289,9 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
             score: score.tyfcbScore,
             maxScore: rules.tyfcb.maxScore,
             color: tyfcbColor,
+            tyfcbValue: tyfcbValueMap.get(score.memberId),
+            membershipFee: chapterData?.membershipFee,
+            currency: chapterData?.currency,
           },
           visitor: {
             count: score.visitorCount,

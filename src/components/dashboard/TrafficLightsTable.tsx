@@ -57,7 +57,7 @@ interface TrafficLightMember {
     oneToOne: MetricData & { perWeek: number };
     ceu: MetricData & { perWeek: number };
     referral: MetricData & { perWeek: number };
-    tyfcb: MetricData & { ratio: number };
+    tyfcb: MetricData & { ratio: number; tyfcbValue?: number; membershipFee?: number; currency?: string };
     visitor: MetricData & { count: number };
     sponsor: MetricData & { count: number };
   };
@@ -127,29 +127,26 @@ const MemberRow = memo(function MemberRow({
               {(() => {
                 const bandInfo = getTotalScoreBandInfo(member.totalScore);
                 return (
-                  <>
-                    <p className="font-semibold text-sm mb-1">
+                  <div className="text-xs">
+                    <p className="font-semibold mb-1">
                       Total Score: {bandInfo.bandName} Band
                     </p>
-                    <p className="font-medium">
-                      {member.totalScore} / 100
+                    <p className="text-muted-foreground">
+                      Score: {member.totalScore} / 100
                     </p>
-                    <p className="text-xs text-gray-400">
+                    <p className="text-muted-foreground">
                       Range: {bandInfo.bandRange} points
                     </p>
-                    {bandInfo.pointsToNext && (
-                      <p className="text-xs text-green-400 mt-1.5 flex items-center gap-1">
-                        <span>🎯</span>
-                        <span>{bandInfo.pointsToNext}</span>
+                    {bandInfo.pointsToNext ? (
+                      <p className="text-green-500 mt-1">
+                        🎯 {bandInfo.pointsToNext}
+                      </p>
+                    ) : (
+                      <p className="text-green-500 mt-1">
+                        🏆 Top Tier Achieved!
                       </p>
                     )}
-                    {!bandInfo.pointsToNext && member.totalScore >= 70 && (
-                      <p className="text-xs text-green-400 mt-1.5 flex items-center gap-1">
-                        <span>🏆</span>
-                        <span>Top Tier Achieved!</span>
-                      </p>
-                    )}
-                  </>
+                  </div>
                 );
               })()}
             </TooltipContent>
@@ -214,6 +211,9 @@ const MemberRow = memo(function MemberRow({
           size="sm"
           thresholds={DEFAULT_SCORING_RULES.tyfcb.thresholds}
           metricLabel="TYFCB"
+          tyfcbValue={member.metrics.tyfcb.tyfcbValue}
+          membershipFee={member.metrics.tyfcb.membershipFee}
+          currency={member.metrics.tyfcb.currency}
         />
       </TableCell>
       <TableCell className="text-center">

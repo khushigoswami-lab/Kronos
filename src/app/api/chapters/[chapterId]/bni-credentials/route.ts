@@ -132,12 +132,63 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       },
     });
 
-    // Optionally queue a validation job here
-    // For now, validation happens on first fetch attempt
+    // Create a validation job to test credentials immediately
+    const validationJob = await prisma.bniFetchJob.create({
+      data: {
+        chapterId,
+        reportTypes: ["SPONSOR"], // Use fastest report type as placeholder
+        reportMonth: null,
+        priority: 100, // Highest priority for immediate validation
+        status: "PENDING",
+        triggeredBy: session.user.id,
+        triggerType: "VALIDATION",
+      },
+    });
 
+    // Poll for validation result (up to 45 seconds)
+    const startTime = Date.now();
+    const timeout = 45000; // 45 seconds
+    const pollInterval = 1000; // 1 second
+
+    while (Date.now() - startTime < timeout) {
+      // Wait before polling
+      await new Promise((resolve) => setTimeout(resolve, pollInterval));
+
+      // Check job status
+      const job = await prisma.bniFetchJob.findUnique({
+        where: { id: validationJob.id },
+      });
+
+      if (job?.status === "COMPLETED" || job?.status === "FAILED") {
+        // Validation completed, get updated credential status
+        const updatedCredential = await prisma.bniCredential.findUnique({
+          where: { chapterId },
+        });
+
+        if (updatedCredential?.isValidated) {
+          return NextResponse.json({
+            success: true,
+            validated: true,
+            message: "Credentials validated successfully",
+          });
+        } else {
+          return NextResponse.json(
+            {
+              success: false,
+              validated: false,
+              error: updatedCredential?.validationError || "Credential validation failed",
+            },
+            { status: 400 }
+          );
+        }
+      }
+    }
+
+    // Timeout - validation is taking too long
     return NextResponse.json({
       success: true,
-      message: "Credentials saved successfully",
+      validated: false,
+      message: "Credentials saved, validation in progress",
     });
   } catch (error) {
     console.error("Error saving credentials:", error);

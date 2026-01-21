@@ -40,6 +40,38 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Member not found" }, { status: 404 });
     }
 
+    // Enrich monthly scores with TYFCB data for improvement calculations
+    if (member.monthlyScores && member.monthlyScores.length > 0) {
+      const latestScore = member.monthlyScores[0];
+
+      // Fetch raw activity data for TYFCB value
+      const rawData = await prisma.rawActivityData.findFirst({
+        where: {
+          memberId: id,
+          reportMonth: latestScore.month,
+        },
+        select: {
+          tyfcbValue: true,
+        },
+      });
+
+      // Fetch chapter data for membershipFee and currency
+      const chapter = await prisma.chapter.findUnique({
+        where: { id: chapterId },
+        select: {
+          membershipFee: true,
+          currency: true,
+        },
+      });
+
+      // Add TYFCB data to the latest monthly score
+      if (chapter) {
+        (latestScore as any).tyfcbValue = rawData?.tyfcbValue;
+        (latestScore as any).membershipFee = chapter.membershipFee;
+        (latestScore as any).currency = chapter.currency;
+      }
+    }
+
     return NextResponse.json({ data: member });
   } catch (error) {
     console.error("Error fetching member:", error);

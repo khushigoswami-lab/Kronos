@@ -3,7 +3,17 @@
 import { useMemo } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Lightbulb, TrendingUp, Award, ArrowRight, CheckCircle2 } from "lucide-react";
+import { Lightbulb, TrendingUp, Award, ArrowRight, CheckCircle2, ChevronRight, BookOpen } from "lucide-react";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
+import {
+  CEU_QUICK_WINS,
+  CEU_MEDIUM_EFFORT,
+  CEU_HIGH_EFFORT,
+} from "@/lib/constants/ceu-methods";
 import {
   calculateImprovementOpportunities,
   type ImprovementOpportunity,
@@ -22,7 +32,15 @@ export function ImprovementSuggestions({
   className,
 }: ImprovementSuggestionsProps) {
   const opportunities = useMemo(
-    () => calculateImprovementOpportunities(monthlyScore),
+    () => calculateImprovementOpportunities(
+      monthlyScore,
+      26, // weeks in period
+      {
+        tyfcbValue: monthlyScore.tyfcbValue,
+        membershipFee: monthlyScore.membershipFee,
+        currency: monthlyScore.currency,
+      }
+    ),
     [monthlyScore]
   );
 
@@ -179,6 +197,59 @@ function MetricImprovementCard({ opportunity, compact }: MetricImprovementCardPr
           );
         })}
       </div>
+
+      {/* CEU Earning Methods - Collapsible Section */}
+      {opportunity.metricName === "ceu" && (
+        <Collapsible className="mt-4 pt-3 border-t">
+          <CollapsibleTrigger className="flex items-center gap-2 text-sm text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 w-full group">
+            <ChevronRight className="h-4 w-4 transition-transform group-data-[state=open]:rotate-90" />
+            <BookOpen className="h-4 w-4" />
+            <span>How to earn CEUs (8 methods)</span>
+          </CollapsibleTrigger>
+          <CollapsibleContent className="mt-3">
+            <div className="grid gap-4 sm:grid-cols-2">
+              {/* Quick Wins */}
+              <div className="space-y-2">
+                <h5 className="text-xs font-semibold text-green-600 dark:text-green-400 uppercase tracking-wide">
+                  Quick Wins
+                </h5>
+                {CEU_QUICK_WINS.map((method) => (
+                  <div
+                    key={method.id}
+                    className="flex items-center justify-between text-sm bg-green-50 dark:bg-green-950/50 rounded-md px-2 py-1.5"
+                  >
+                    <span className="truncate">{method.name}</span>
+                    <Badge variant="secondary" className="ml-2 bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300">
+                      {method.points} pt{method.points !== 1 ? "s" : ""}
+                    </Badge>
+                  </div>
+                ))}
+              </div>
+
+              {/* More Options */}
+              <div className="space-y-2">
+                <h5 className="text-xs font-semibold text-amber-600 dark:text-amber-400 uppercase tracking-wide">
+                  More Options
+                </h5>
+                {[...CEU_MEDIUM_EFFORT, ...CEU_HIGH_EFFORT].map((method) => (
+                  <div
+                    key={method.id}
+                    className="flex items-center justify-between text-sm bg-amber-50 dark:bg-amber-950/50 rounded-md px-2 py-1.5"
+                  >
+                    <span className="truncate">{method.name}</span>
+                    <Badge variant="secondary" className="ml-2 bg-amber-100 text-amber-700 dark:bg-amber-900 dark:text-amber-300">
+                      {method.points} pt{method.points !== 1 ? "s" : ""}
+                    </Badge>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <p className="text-xs text-muted-foreground mt-3 text-center">
+              CEU points are automatically tracked when reported to BNI Connect
+            </p>
+          </CollapsibleContent>
+        </Collapsible>
+      )}
     </div>
   );
 }

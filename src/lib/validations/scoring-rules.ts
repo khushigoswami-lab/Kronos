@@ -57,7 +57,7 @@ export const DEFAULT_SCORING_RULES: Record<string, Omit<ScoringRuleInput, "metri
     thresholds: [
       { minValue: 96, maxValue: null, score: 10, color: TRAFFIC_LIGHT_COLORS.GREEN },
       { minValue: 88, maxValue: 96, score: 5, color: TRAFFIC_LIGHT_COLORS.AMBER },
-      { minValue: 0, maxValue: 88, score: 0, color: TRAFFIC_LIGHT_COLORS.RED },
+      { minValue: 0, maxValue: 88, score: 0, color: TRAFFIC_LIGHT_COLORS.GREY },
     ],
     isActive: true,
   },
@@ -79,7 +79,7 @@ export const DEFAULT_SCORING_RULES: Record<string, Omit<ScoringRuleInput, "metri
     thresholds: [
       { minValue: 0.5, maxValue: null, score: 10, color: TRAFFIC_LIGHT_COLORS.GREEN },
       { minValue: 0.001, maxValue: 0.5, score: 5, color: TRAFFIC_LIGHT_COLORS.AMBER },
-      { minValue: 0, maxValue: 0.001, score: 0, color: TRAFFIC_LIGHT_COLORS.RED },
+      { minValue: 0, maxValue: 0.001, score: 0, color: TRAFFIC_LIGHT_COLORS.GREY },
     ],
     isActive: true,
   },
@@ -127,7 +127,7 @@ export const DEFAULT_SCORING_RULES: Record<string, Omit<ScoringRuleInput, "metri
     measurementPeriod: "rolling_6_months",
     thresholds: [
       { minValue: 1, maxValue: null, score: 5, color: TRAFFIC_LIGHT_COLORS.GREEN },
-      { minValue: 0, maxValue: 1, score: 0, color: TRAFFIC_LIGHT_COLORS.RED },
+      { minValue: 0, maxValue: 1, score: 0, color: TRAFFIC_LIGHT_COLORS.GREY },
     ],
     isActive: true,
   },
