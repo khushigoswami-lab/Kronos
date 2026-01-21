@@ -3,19 +3,19 @@ import { authConfig } from "@/lib/auth.config";
 import { NextResponse } from "next/server";
 
 /**
- * Edge-compatible middleware using lightweight auth config.
+ * Edge-compatible proxy using lightweight auth config.
  * This avoids importing Prisma which fails in Turbopack Edge Runtime.
  */
-const authMiddleware = NextAuth(authConfig).auth;
+const authProxy = NextAuth(authConfig).auth;
 
-export default function middleware(request: any) {
+export default function proxy(request: any) {
   // Redirect root path to login
   if (request.nextUrl.pathname === "/") {
     return NextResponse.redirect(new URL("/login", request.url));
   }
 
-  // Apply auth middleware for all other routes
-  return authMiddleware(request);
+  // Apply auth proxy for all other routes
+  return authProxy(request);
 }
 
 export const config = {
