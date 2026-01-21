@@ -12,6 +12,7 @@
 |------|-------|
 | **Server IP** | 192.168.2.25 |
 | **SSH User** | bni |
+| **SSH Authentication** | SSH key-based (passwordless) |
 | **App Location** | ~/bni-tlr |
 | **Domain** | https://kronos.letsdoitsmartly.com |
 | **Deployment** | Docker Compose |
@@ -29,7 +30,7 @@
 | Database URL | Server `.env` file |
 | NEXTAUTH_SECRET | Server `.env` file |
 | Admin Login | `admin@bni-tlr.com` / (see server) |
-| SSH Access | See server documentation |
+| SSH Access | SSH key authentication configured (passwordless) |
 | BNI Credentials | Encrypted in database (per chapter) |
 
 ---
@@ -495,6 +496,43 @@ gh run watch
      - Go to Actions tab on GitHub
      - Select "Deploy to Production" workflow
      - Click "Run workflow" and type "deploy" to confirm
+
+---
+
+## SSH Key Authentication Setup
+
+SSH key-based authentication is already configured for passwordless access to the production server.
+
+### Verify SSH Access
+
+```bash
+# Test SSH connection (should not prompt for password)
+ssh bni@192.168.2.25 "echo 'SSH connection successful'"
+```
+
+### Setup SSH Keys (if needed on new machine)
+
+If you're setting up a new development machine and need SSH access:
+
+```bash
+# 1. Generate SSH key (if you don't have one)
+ssh-keygen -t rsa -b 4096 -C "your-email@example.com"
+
+# 2. Copy your public key
+cat ~/.ssh/id_rsa.pub
+
+# 3. Add the public key to the server's authorized_keys
+# Method A: Using ssh-copy-id (recommended)
+ssh-copy-id bni@192.168.2.25
+
+# Method B: Manual (if ssh-copy-id not available)
+ssh bni@192.168.2.25 "mkdir -p ~/.ssh && chmod 700 ~/.ssh && echo 'YOUR_PUBLIC_KEY_HERE' >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys"
+
+# 4. Test passwordless login
+ssh bni@192.168.2.25 "echo 'SSH key authentication working!'"
+```
+
+**Note**: Once SSH key authentication is set up, you no longer need to enter a password for SSH/SCP operations.
 
 ---
 

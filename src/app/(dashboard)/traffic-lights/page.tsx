@@ -1,17 +1,24 @@
 "use client";
 
 import { useState, useEffect, Suspense } from "react";
+import dynamic from "next/dynamic";
 import { useChapterContext } from "@/contexts/ChapterContext";
 import { useDateRange } from "@/hooks/useDateRange";
 import { useDataRange } from "@/hooks/useDataRange";
 import { useTrafficLights } from "@/hooks/useTrafficLights";
 import { TrafficLightsTable } from "@/components/dashboard/TrafficLightsTable";
-import { MemberDetailModal, type MemberDetail } from "@/components/dashboard/MemberDetailModal";
+import type { MemberDetail } from "@/components/dashboard/MemberDetailModal";
 import { DateRangeFilter } from "@/components/dashboard/DateRangeFilter";
 import { SummaryCards } from "@/components/dashboard/SummaryCards";
 import { ExportMenu } from "@/components/dashboard/ExportMenu";
 import { Button } from "@/components/ui/button";
 import { AlertCircle, RefreshCw, ChevronLeft, ChevronRight } from "lucide-react";
+
+// Lazy load the modal - it's not needed on initial render
+const MemberDetailModal = dynamic(
+  () => import("@/components/dashboard/MemberDetailModal").then(mod => ({ default: mod.MemberDetailModal })),
+  { ssr: false }
+);
 
 function TrafficLightsContent() {
   const { selectedChapterId, selectedChapter } = useChapterContext();

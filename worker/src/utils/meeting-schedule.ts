@@ -1,0 +1,396 @@
+/**
+ * Meeting-day-based scheduling utilities for BNI worker
+ *
+ * Scheduling logic:
+ * - Default: 24 hours (run at midnight IST)
+ * - T-3 days before ANY meeting: 6 hours
+ * - T-2 days before ANY meeting: 4 hours
+ * - T-1 day before ANY meeting: 2 hours
+ *
+ * This applies to every meeting in the month, not just the last one.
+ */
+
+// Local type definition mirroring Prisma MeetingDay enum
+export type MeetingDay = "SUNDAY" | "MONDAY" | "TUESDAY" | "WEDNESDAY" | "THURSDAY" | "FRIDAY" | "SATURDAY";
+
+/**
+ * Convert MeetingDay to JavaScript day number (0 = Sunday, 6 = Saturday)
+ */
+export function meetingDayToNumber(meetingDay: MeetingDay): number {
+  const dayMap: Record<MeetingDay, number> = {
+    SUNDAY: 0,
+    MONDAY: 1,
+    TUESDAY: 2,
+    WEDNESDAY: 3,
+    THURSDAY: 4,
+    FRIDAY: 5,
+    SATURDAY: 6,
+  };
+  return dayMap[meetingDay];
+}
+
+/**
+ * Information about a specific meeting day in a month
+ */
+export interface MeetingDayInfo {
+  date: Date;
+  weekNumber: number;      // 1-5 (meeting number within month)
+  isLastMeeting: boolean;
+}
+
+/**
+ * Scheduling phases based on proximity to the NEXT meeting
+ * Each meeting gets the same treatment (T-3, T-2, T-1 ramp-up)
+ */
+export type SchedulingPhase =
+  | "default"     // Normal: 24 hours (at midnight IST)
+  | "t_minus_3"   // 3 days before meeting: 6 hours
+  | "t_minus_2"   // 2 days before meeting: 4 hours
+  | "t_minus_1"   // 1 day before meeting: 2 hours
+
+/**
+ * Frequency configuration for a scheduling phase
+ */
+export interface FrequencyConfig {
+  intervalHours: number;
+  jitterPercent: number;  // e.g., 10 = +/- 10%
+}
+
+/**
+ * Default frequency configuration
+ * Easily configurable - change these values to adjust scheduling
+ */
+export const DEFAULT_FREQUENCY_CONFIG: Record<SchedulingPhase, FrequencyConfig> = {
+  default: { intervalHours: 24, jitterPercent: 10 },    // ~21.6-26.4 hours
+  t_minus_3: { intervalHours: 6, jitterPercent: 10 },   // ~5.4-6.6 hours
+  t_minus_2: { intervalHours: 4, jitterPercent: 10 },   // ~3.6-4.4 hours
+  t_minus_1: { intervalHours: 2, jitterPercent: 10 },   // ~1.8-2.2 hours
+};
+
+/**
+ * Calculate all meeting days in a given month
+ *
+ * @param year - Year (e.g., 2026)
+ * @param month - Month (1-12)
+ * @param meetingDay - The day of the week meetings occur
+ * @returns Array of meeting day information, sorted chronologically
+ */
+export function getMeetingDaysInMonth(
+  year: number,
+  month: number,
+  meetingDay: MeetingDay
+): MeetingDayInfo[] {
+  const targetDayOfWeek = meetingDayToNumber(meetingDay);
+  const meetings: MeetingDayInfo[] = [];
+
+  // Start from first day of month
+  const firstOfMonth = new Date(year, month - 1, 1);
+  const lastOfMonth = new Date(year, month, 0);
+
+  // Find the first occurrence of the meeting day
+  let current = new Date(firstOfMonth);
+  const firstDayOfWeek = current.getDay();
+  let daysUntilMeeting = (targetDayOfWeek - firstDayOfWeek + 7) % 7;
+  current.setDate(current.getDate() + daysUntilMeeting);
+
+  // Collect all meeting days in the month
+  let weekNumber = 1;
+  while (current <= lastOfMonth) {
+    meetings.push({
+      date: new Date(current),
+      weekNumber,
+      isLastMeeting: false, // Will be set later
+    });
+    current.setDate(current.getDate() + 7);
+    weekNumber++;
+  }
+
+  // Mark the last meeting
+  if (meetings.length > 0) {
+    meetings[meetings.length - 1].isLastMeeting = true;
+  }
+
+  return meetings;
+}
+
+/**
+ * Get all meeting days across current and next month
+ * This ensures we catch meetings at month boundaries
+ */
+export function getMeetingDaysInRange(
+  now: Date,
+  meetingDay: MeetingDay
+): MeetingDayInfo[] {
+  const currentYear = now.getFullYear();
+  const currentMonth = now.getMonth() + 1;
+
+  // Get current month meetings
+  const currentMonthMeetings = getMeetingDaysInMonth(currentYear, currentMonth, meetingDay);
+
+  // Get next month meetings (for boundary cases)
+  let nextYear = currentYear;
+  let nextMonth = currentMonth + 1;
+  if (nextMonth > 12) {
+    nextMonth = 1;
+    nextYear++;
+  }
+  const nextMonthMeetings = getMeetingDaysInMonth(nextYear, nextMonth, meetingDay);
+
+  return [...currentMonthMeetings, ...nextMonthMeetings];
+}
+
+/**
+ * Calculate the difference in days between two dates
+ */
+function dateDiffInDays(date1: Date, date2: Date): number {
+  const msPerDay = 24 * 60 * 60 * 1000;
+  const utc1 = Date.UTC(date1.getFullYear(), date1.getMonth(), date1.getDate());
+  const utc2 = Date.UTC(date2.getFullYear(), date2.getMonth(), date2.getDate());
+  return Math.floor((utc2 - utc1) / msPerDay);
+}
+
+/**
+ * Find the next upcoming meeting from the given date
+ */
+export function getNextMeeting(
+  now: Date,
+  meetings: MeetingDayInfo[]
+): MeetingDayInfo | null {
+  const today = new Date(now);
+  today.setHours(0, 0, 0, 0);
+
+  for (const meeting of meetings) {
+    const meetingDate = new Date(meeting.date);
+    meetingDate.setHours(0, 0, 0, 0);
+    if (meetingDate > today) {
+      return meeting;
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Determine the current scheduling phase based on proximity to the NEXT meeting
+ *
+ * @param now - Current date/time
+ * @param meetings - Array of meeting day information (should include next month for boundary)
+ * @returns The current scheduling phase
+ */
+export function getSchedulingPhase(
+  now: Date,
+  meetings: MeetingDayInfo[]
+): SchedulingPhase {
+  if (meetings.length === 0) {
+    return "default";
+  }
+
+  const today = new Date(now);
+  today.setHours(0, 0, 0, 0);
+
+  // Find the next upcoming meeting
+  const nextMeeting = getNextMeeting(now, meetings);
+
+  if (!nextMeeting) {
+    // No upcoming meetings found, use default
+    return "default";
+  }
+
+  const daysUntilMeeting = dateDiffInDays(today, nextMeeting.date);
+
+  // Determine phase based on days until the next meeting
+  if (daysUntilMeeting <= 1) {
+    // T-1: 1 day or less before meeting (includes meeting day itself)
+    return "t_minus_1";
+  }
+
+  if (daysUntilMeeting <= 2) {
+    // T-2: 2 days before meeting
+    return "t_minus_2";
+  }
+
+  if (daysUntilMeeting <= 3) {
+    // T-3: 3 days before meeting
+    return "t_minus_3";
+  }
+
+  // More than 3 days until next meeting - use default 24h
+  return "default";
+}
+
+/**
+ * Get the frequency configuration for a given phase
+ *
+ * @param phase - The current scheduling phase
+ * @param customConfig - Optional custom frequency overrides (JSON from database)
+ * @returns Frequency configuration with interval and jitter
+ */
+export function getFrequencyForPhase(
+  phase: SchedulingPhase,
+  customConfig?: Record<string, FrequencyConfig> | null
+): FrequencyConfig {
+  // Check for custom override
+  if (customConfig && customConfig[phase]) {
+    return customConfig[phase];
+  }
+
+  // Return default
+  return DEFAULT_FREQUENCY_CONFIG[phase];
+}
+
+/**
+ * Calculate the next fetch time with randomized jitter
+ *
+ * @param intervalHours - Base interval in hours
+ * @param jitterPercent - Randomization range (e.g., 10 = +/- 10%)
+ * @returns Date object representing next scheduled fetch time
+ */
+export function calculateNextFetchTime(
+  intervalHours: number,
+  jitterPercent: number
+): Date {
+  const baseMs = intervalHours * 60 * 60 * 1000;
+  const jitterRange = baseMs * (jitterPercent / 100);
+
+  // Generate random jitter between -jitterRange and +jitterRange
+  const jitter = (Math.random() * 2 - 1) * jitterRange;
+
+  return new Date(Date.now() + baseMs + jitter);
+}
+
+/**
+ * Calculate next fetch time aligned to midnight IST for default phase
+ * For aggressive phases (T-3, T-2, T-1), use regular interval-based scheduling
+ *
+ * @param phase - Current scheduling phase
+ * @param frequency - Frequency configuration
+ * @param now - Current time
+ * @returns Next scheduled fetch time
+ */
+export function calculateNextFetchTimeAligned(
+  phase: SchedulingPhase,
+  frequency: FrequencyConfig,
+  now: Date
+): Date {
+  if (phase === "default") {
+    // For default phase, schedule at midnight IST (UTC+5:30)
+    // IST midnight = UTC 18:30 previous day
+    const istMidnightUtcHours = 18;
+    const istMidnightUtcMinutes = 30;
+
+    const nextRun = new Date(now);
+
+    // Set to next IST midnight
+    nextRun.setUTCHours(istMidnightUtcHours, istMidnightUtcMinutes, 0, 0);
+
+    // If we've passed today's IST midnight, schedule for tomorrow
+    if (nextRun <= now) {
+      nextRun.setUTCDate(nextRun.getUTCDate() + 1);
+    }
+
+    // Add small jitter (up to 30 minutes) to avoid exact timing
+    const jitterMs = Math.random() * 30 * 60 * 1000;
+    nextRun.setTime(nextRun.getTime() + jitterMs);
+
+    return nextRun;
+  }
+
+  // For aggressive phases, use regular interval-based scheduling with jitter
+  return calculateNextFetchTime(frequency.intervalHours, frequency.jitterPercent);
+}
+
+/**
+ * Check if a fetch should run now based on last scheduled time and frequency
+ *
+ * @param lastScheduledAt - When the last scheduled fetch occurred
+ * @param frequency - Current frequency configuration
+ * @param now - Current time
+ * @returns True if enough time has passed to run another fetch
+ */
+export function shouldFetchNow(
+  lastScheduledAt: Date | null,
+  frequency: FrequencyConfig,
+  now: Date
+): boolean {
+  if (!lastScheduledAt) {
+    return true;
+  }
+
+  // Use the minimum interval (with max jitter reduction) as the threshold
+  const minIntervalMs = frequency.intervalHours * 60 * 60 * 1000 * (1 - frequency.jitterPercent / 100);
+  const timeSinceLastMs = now.getTime() - lastScheduledAt.getTime();
+
+  return timeSinceLastMs >= minIntervalMs;
+}
+
+/**
+ * Get the most recent meeting day for a chapter (dynamic, not hardcoded)
+ *
+ * @param meetingDay - The chapter's meeting day
+ * @param asOfDate - Reference date (defaults to today)
+ * @returns Date of the most recent meeting day
+ */
+export function getMostRecentMeetingDay(
+  meetingDay: MeetingDay,
+  asOfDate: Date = new Date()
+): Date {
+  const today = new Date(asOfDate);
+  const dayOfWeek = today.getDay();
+  const targetDay = meetingDayToNumber(meetingDay);
+
+  // Calculate days since the meeting day
+  let daysSince = dayOfWeek - targetDay;
+  if (daysSince < 0) {
+    daysSince += 7;
+  }
+
+  const meetingDate = new Date(today);
+  meetingDate.setDate(today.getDate() - daysSince);
+  meetingDate.setHours(0, 0, 0, 0);
+
+  return meetingDate;
+}
+
+/**
+ * Format a Date for logging purposes
+ */
+export function formatDateForLog(date: Date): string {
+  return date.toISOString().split("T")[0];
+}
+
+/**
+ * Get scheduling information for debugging/logging
+ */
+export function getSchedulingDebugInfo(
+  now: Date,
+  meetingDay: MeetingDay
+): {
+  currentMonth: string;
+  meetingDays: string[];
+  nextMeeting: string | null;
+  daysUntilNextMeeting: number | null;
+  currentPhase: SchedulingPhase;
+  frequency: FrequencyConfig;
+  nextFetchEstimate: string;
+} {
+  const year = now.getFullYear();
+  const month = now.getMonth() + 1;
+  const meetings = getMeetingDaysInRange(now, meetingDay);
+  const phase = getSchedulingPhase(now, meetings);
+  const frequency = getFrequencyForPhase(phase);
+  const nextFetch = calculateNextFetchTimeAligned(phase, frequency, now);
+  const nextMeeting = getNextMeeting(now, meetings);
+
+  const today = new Date(now);
+  today.setHours(0, 0, 0, 0);
+
+  return {
+    currentMonth: `${year}-${String(month).padStart(2, "0")}`,
+    meetingDays: meetings.slice(0, 8).map(m => formatDateForLog(m.date)), // Show up to 8 meetings
+    nextMeeting: nextMeeting ? formatDateForLog(nextMeeting.date) : null,
+    daysUntilNextMeeting: nextMeeting ? dateDiffInDays(today, nextMeeting.date) : null,
+    currentPhase: phase,
+    frequency,
+    nextFetchEstimate: nextFetch.toISOString(),
+  };
+}

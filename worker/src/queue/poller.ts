@@ -8,6 +8,7 @@ export interface ClaimedJob extends BniFetchJob {
     id: string;
     name: string;
     timezone: string;
+    meetingDay: string;
   };
 }
 
@@ -53,6 +54,7 @@ export async function claimNextJob(): Promise<ClaimedJob | null> {
             id: true,
             name: true,
             timezone: true,
+            meetingDay: true,
           },
         },
       },

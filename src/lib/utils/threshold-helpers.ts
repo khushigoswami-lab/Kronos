@@ -35,24 +35,27 @@ export function findCurrentThreshold(
 
 /**
  * Find the next threshold (higher tier) that the user can reach
+ * Returns only the immediate next threshold, not a higher one
  */
 export function findNextThreshold(
   currentValue: number,
   thresholds: Threshold[]
 ): Threshold | null {
-  const sortedThresholds = [...thresholds].sort(
-    (a, b) => b.minValue - a.minValue
-  );
+  const currentThreshold = findCurrentThreshold(currentValue, thresholds);
 
-  // Find the first threshold with minValue > currentValue
-  for (const threshold of sortedThresholds) {
-    if (threshold.minValue > currentValue) {
-      // This is a potential next threshold
-      // Make sure there isn't a higher one that the user already meets
-      const currentThreshold = findCurrentThreshold(currentValue, thresholds);
-      if (!currentThreshold || threshold.score > currentThreshold.score) {
-        return threshold;
-      }
+  if (!currentThreshold) {
+    // If no current threshold, return the lowest one
+    const sortedAsc = [...thresholds].sort((a, b) => a.minValue - b.minValue);
+    return sortedAsc[0] || null;
+  }
+
+  // Sort thresholds by score ascending to find immediate next level
+  const sortedByScore = [...thresholds].sort((a, b) => a.score - b.score);
+
+  // Find the immediate next threshold with score higher than current
+  for (const threshold of sortedByScore) {
+    if (threshold.score > currentThreshold.score) {
+      return threshold;
     }
   }
 

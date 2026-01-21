@@ -6,7 +6,7 @@ import { BrowserManager } from "../browser/manager";
 import { loginToBniConnect, LoginResult } from "../browser/bni-login";
 import { downloadReport, DownloadResult } from "../browser/report-download";
 import { decryptCredentials } from "../crypto/credentials";
-import { BniReportType, Prisma } from "@prisma/client";
+import { BniReportType, MeetingDay, Prisma } from "@prisma/client";
 
 interface ProcessResult {
   success: boolean;
@@ -87,7 +87,15 @@ export async function processJob(
       });
 
       try {
-        const downloadResult = await downloadReport(page, reportType, job.reportMonth);
+        // Pass chapter's meetingDay for Slips Audit report
+        const chapterMeetingDay = job.chapter.meetingDay as MeetingDay;
+        const downloadResult = await downloadReport(
+          page,
+          reportType,
+          job.reportMonth,
+          null, // meetingDate - let the function calculate from meetingDay
+          chapterMeetingDay
+        );
         results.set(reportType, downloadResult);
 
         // Create history record

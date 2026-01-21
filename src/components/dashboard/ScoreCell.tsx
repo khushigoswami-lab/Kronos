@@ -78,9 +78,6 @@ export function ScoreCell({
           <p className="font-medium">
             Score: {score} / {maxScore}
           </p>
-          <p className="text-xs text-gray-400">
-            Raw value: {formatRawValue(rawValue)}
-          </p>
           {thresholdInfo && !thresholdInfo.isMaxTier && thresholdInfo.nextThreshold && (
             <p className="text-xs text-green-400 mt-1.5 flex items-center gap-1">
               <span>🎯</span>

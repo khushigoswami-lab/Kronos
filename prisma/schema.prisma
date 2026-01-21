@@ -354,7 +354,7 @@ model BniFetchHistory {
   @@index([chapterId, createdAt])
 }
 
-// Cron schedule configuration per chapter
+// Schedule configuration per chapter
 model BniFetchSchedule {
   id                  String    @id @default(uuid())
   chapterId           String    @unique
@@ -363,6 +363,12 @@ model BniFetchSchedule {
   // Schedule configuration
   isEnabled           Boolean   @default(false)
 
+  // NEW: Meeting-day-based scheduling (recommended)
+  useMeetingDayScheduling  Boolean  @default(false)  // Feature flag to enable meeting-day scheduling
+  frequencyConfig          Json?    // Custom frequency overrides per phase (optional)
+  lastSchedulingPhase      String?  // Track which phase we scheduled from
+
+  // LEGACY: Cron-based scheduling (kept for backward compatibility)
   // Frequency settings (cron expressions)
   // Early month (days 1-7): less frequent
   earlyMonthCron      String    @default("0 6 1-7 * *")   // 6 AM daily on days 1-7

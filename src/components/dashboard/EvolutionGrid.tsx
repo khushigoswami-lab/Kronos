@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, memo } from "react";
 import { useEvolution, type MemberEvolution } from "@/hooks/useEvolution";
 import { useDataRange } from "@/hooks/useDataRange";
 import { EvolutionCell, AverageCell } from "./EvolutionCell";
@@ -194,7 +194,8 @@ interface MemberRowProps {
   months: string[];
 }
 
-function MemberRow({ member, months }: MemberRowProps) {
+// Memoized row component to prevent unnecessary re-renders
+const MemberRow = memo(function MemberRow({ member, months }: MemberRowProps) {
   return (
     <tr className="border-b hover:bg-muted/50 transition-colors duration-150 ease-out">
       <td className="py-1.5 sm:py-2 px-1 sm:px-2 sticky left-0 bg-background z-10">
@@ -202,9 +203,11 @@ function MemberRow({ member, months }: MemberRowProps) {
           <div className="font-medium text-xs sm:text-sm truncate" title={member.memberName}>
             {member.memberName}
           </div>
-          <div className="text-[10px] sm:text-xs text-muted-foreground truncate" title={member.company}>
-            {member.company}
-          </div>
+          {member.company && member.company !== "TBD" && (
+            <div className="text-[10px] sm:text-xs text-muted-foreground truncate" title={member.company}>
+              {member.company}
+            </div>
+          )}
         </div>
       </td>
       <td className="py-1.5 sm:py-2 px-0.5 sm:px-1 w-11 sm:w-14">
@@ -232,7 +235,7 @@ function MemberRow({ member, months }: MemberRowProps) {
       })}
     </tr>
   );
-}
+});
 
 function EvolutionGridSkeleton() {
   return (

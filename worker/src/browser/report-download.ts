@@ -1,7 +1,11 @@
 import { Page, Frame } from "playwright";
-import { BniReportType } from "@prisma/client";
+import { BniReportType, MeetingDay } from "@prisma/client";
 import { logger } from "../utils/logger";
 import { shortDelay, mediumDelay, longDelay } from "../utils/delays";
+import {
+  getMostRecentMeetingDay as getMostRecentMeetingDayUtil,
+  type MeetingDay as MeetingDayType,
+} from "../utils/meeting-schedule";
 
 export interface DownloadResult {
   success: boolean;
@@ -268,13 +272,15 @@ async function setDateRange(page: Page, reportMonth: string): Promise<void> {
  *
  * @param page Playwright page
  * @param meetingDate Optional specific meeting date (YYYY-MM-DD), defaults to most recent meeting day
+ * @param chapterMeetingDay The chapter's configured meeting day (defaults to WEDNESDAY for backward compatibility)
  */
 export async function downloadSlipsAuditReport(
   page: Page,
-  meetingDate?: string | null
+  meetingDate?: string | null,
+  chapterMeetingDay: MeetingDay = "WEDNESDAY"
 ): Promise<DownloadResult> {
   try {
-    logger.info("Starting Slips Audit report fetch", { meetingDate });
+    logger.info("Starting Slips Audit report fetch", { meetingDate, chapterMeetingDay });
 
     // ================================================
     // STEP 1: Navigate to Operations > Chapter > Meeting Management
@@ -308,7 +314,7 @@ export async function downloadSlipsAuditReport(
     // ================================================
     const targetDate = meetingDate
       ? new Date(meetingDate)
-      : getMostRecentMeetingDay();
+      : getMostRecentMeetingDayUtil(chapterMeetingDay as MeetingDayType);
 
     logger.debug("Selecting meeting date", {
       targetDate: targetDate.toISOString(),
@@ -432,32 +438,8 @@ export async function downloadSlipsAuditReport(
   }
 }
 
-/**
- * Get the most recent meeting day (Wednesday)
- * If today is before Wednesday, get last Wednesday
- * If today is Wednesday or after, get this Wednesday
- */
-function getMostRecentMeetingDay(): Date {
-  const today = new Date();
-  const dayOfWeek = today.getDay(); // 0 = Sunday, 3 = Wednesday
-
-  // Calculate days since last Wednesday
-  // Wednesday = 3
-  let daysSinceWednesday = dayOfWeek - 3;
-  if (daysSinceWednesday < 0) {
-    daysSinceWednesday += 7;
-  }
-
-  // If today is Wednesday (daysSinceWednesday = 0), use today
-  // Otherwise, go back to the most recent Wednesday
-  const meetingDay = new Date(today);
-  meetingDay.setDate(today.getDate() - daysSinceWednesday);
-
-  // Reset time to start of day
-  meetingDay.setHours(0, 0, 0, 0);
-
-  return meetingDay;
-}
+// Note: getMostRecentMeetingDay is now imported from ../utils/meeting-schedule
+// The old hardcoded Wednesday implementation has been removed
 
 /**
  * Get Sponsor report from BNI Connect Global via "View on screen"
@@ -695,14 +677,15 @@ export async function downloadReport(
   page: Page,
   reportType: BniReportType,
   reportMonth?: string | null,
-  meetingDate?: string | null
+  meetingDate?: string | null,
+  chapterMeetingDay?: MeetingDay
 ): Promise<DownloadResult> {
   switch (reportType) {
     case "PALMS":
       return downloadPalmsReport(page, reportMonth);
 
     case "SLIPS_AUDIT":
-      return downloadSlipsAuditReport(page, meetingDate);
+      return downloadSlipsAuditReport(page, meetingDate, chapterMeetingDay);
 
     case "SPONSOR":
       return downloadSponsorReport(page, reportMonth);

@@ -1,5 +1,6 @@
 "use client";
 
+import { memo } from "react";
 import {
   Table,
   TableBody,
@@ -70,6 +71,178 @@ interface TrafficLightsTableProps {
   onRowClick?: (memberId: string) => void;
   isLoading?: boolean;
 }
+
+// Memoized row component to prevent unnecessary re-renders
+const MemberRow = memo(function MemberRow({
+  member,
+  onRowClick,
+}: {
+  member: TrafficLightMember;
+  onRowClick?: (memberId: string) => void;
+}) {
+  return (
+    <TableRow
+      className={cn(
+        "hover:bg-muted/30 cursor-pointer transition-colors duration-150 ease-out",
+        onRowClick && "cursor-pointer"
+      )}
+      onClick={() => onRowClick?.(member.memberId)}
+      role={onRowClick ? "button" : undefined}
+      tabIndex={onRowClick ? 0 : undefined}
+      aria-label={onRowClick ? `View details for ${member.memberName}` : undefined}
+      onKeyDown={(e) => {
+        if (onRowClick && (e.key === "Enter" || e.key === " ")) {
+          e.preventDefault();
+          onRowClick(member.memberId);
+        }
+      }}
+    >
+      <TableCell className="text-center font-medium">
+        {member.rank}
+      </TableCell>
+      <TableCell>
+        <div>
+          <div className="font-medium">{member.memberName}</div>
+          {member.company && member.company !== "TBD" && (
+            <div className="text-xs text-muted-foreground truncate max-w-[160px]">
+              {member.company}
+            </div>
+          )}
+        </div>
+      </TableCell>
+      <TableCell className="text-center">
+        <TooltipProvider delayDuration={300}>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <div className="inline-block cursor-help">
+                <ColorBadge
+                  score={member.totalScore}
+                  color={TOTAL_SCORE_COLORS[member.colorStatus] || "#9e9e9e"}
+                  size="md"
+                  statusLabel={STATUS_LABELS[member.colorStatus] || "Unknown"}
+                />
+              </div>
+            </TooltipTrigger>
+            <TooltipContent>
+              {(() => {
+                const bandInfo = getTotalScoreBandInfo(member.totalScore);
+                return (
+                  <>
+                    <p className="font-semibold text-sm mb-1">
+                      Total Score: {bandInfo.bandName} Band
+                    </p>
+                    <p className="font-medium">
+                      {member.totalScore} / 100
+                    </p>
+                    <p className="text-xs text-gray-400">
+                      Range: {bandInfo.bandRange} points
+                    </p>
+                    {bandInfo.pointsToNext && (
+                      <p className="text-xs text-green-400 mt-1.5 flex items-center gap-1">
+                        <span>🎯</span>
+                        <span>{bandInfo.pointsToNext}</span>
+                      </p>
+                    )}
+                    {!bandInfo.pointsToNext && member.totalScore >= 70 && (
+                      <p className="text-xs text-green-400 mt-1.5 flex items-center gap-1">
+                        <span>🏆</span>
+                        <span>Top Tier Achieved!</span>
+                      </p>
+                    )}
+                  </>
+                );
+              })()}
+            </TooltipContent>
+          </Tooltip>
+        </TooltipProvider>
+      </TableCell>
+      <TableCell className="text-center">
+        <ScoreCell
+          score={member.metrics.attendance.score}
+          maxScore={member.metrics.attendance.maxScore}
+          rawValue={member.metrics.attendance.rate}
+          color={member.metrics.attendance.color}
+          formatRawValue={formatters.percentage}
+          size="sm"
+          thresholds={DEFAULT_SCORING_RULES.attendance.thresholds}
+          metricLabel="Attendance"
+        />
+      </TableCell>
+      <TableCell className="text-center">
+        <ScoreCell
+          score={member.metrics.oneToOne.score}
+          maxScore={member.metrics.oneToOne.maxScore}
+          rawValue={member.metrics.oneToOne.perWeek}
+          color={member.metrics.oneToOne.color}
+          formatRawValue={formatters.perWeek}
+          size="sm"
+          thresholds={DEFAULT_SCORING_RULES.one_to_one.thresholds}
+          metricLabel="1-2-1s"
+        />
+      </TableCell>
+      <TableCell className="text-center">
+        <ScoreCell
+          score={member.metrics.ceu.score}
+          maxScore={member.metrics.ceu.maxScore}
+          rawValue={member.metrics.ceu.perWeek}
+          color={member.metrics.ceu.color}
+          formatRawValue={formatters.perWeek}
+          size="sm"
+          thresholds={DEFAULT_SCORING_RULES.ceu.thresholds}
+          metricLabel="CEUs"
+        />
+      </TableCell>
+      <TableCell className="text-center">
+        <ScoreCell
+          score={member.metrics.referral.score}
+          maxScore={member.metrics.referral.maxScore}
+          rawValue={member.metrics.referral.perWeek}
+          color={member.metrics.referral.color}
+          formatRawValue={formatters.perWeek}
+          size="sm"
+          thresholds={DEFAULT_SCORING_RULES.referral.thresholds}
+          metricLabel="Referrals"
+        />
+      </TableCell>
+      <TableCell className="text-center">
+        <ScoreCell
+          score={member.metrics.tyfcb.score}
+          maxScore={member.metrics.tyfcb.maxScore}
+          rawValue={member.metrics.tyfcb.ratio}
+          color={member.metrics.tyfcb.color}
+          formatRawValue={formatters.ratio}
+          size="sm"
+          thresholds={DEFAULT_SCORING_RULES.tyfcb.thresholds}
+          metricLabel="TYFCB"
+        />
+      </TableCell>
+      <TableCell className="text-center">
+        <ScoreCell
+          score={member.metrics.visitor.score}
+          maxScore={member.metrics.visitor.maxScore}
+          rawValue={member.metrics.visitor.count}
+          color={member.metrics.visitor.color}
+          formatRawValue={formatters.count}
+          size="sm"
+          thresholds={DEFAULT_SCORING_RULES.visitor.thresholds}
+          metricLabel="Visitors"
+        />
+      </TableCell>
+      <TableCell className="text-center">
+        <ScoreCell
+          score={member.metrics.sponsor.score}
+          maxScore={member.metrics.sponsor.maxScore}
+          rawValue={member.metrics.sponsor.count}
+          color={member.metrics.sponsor.color}
+          formatRawValue={formatters.count}
+          size="sm"
+          thresholds={DEFAULT_SCORING_RULES.sponsor.thresholds}
+          metricLabel="Sponsors"
+        />
+      </TableCell>
+    </TableRow>
+  );
+});
 
 export function TrafficLightsTable({
   members,
@@ -227,165 +400,11 @@ export function TrafficLightsTable({
               </TableRow>
             ) : (
               members.map((member) => (
-                <TableRow
+                <MemberRow
                   key={member.memberId}
-                  className={cn(
-                    "hover:bg-muted/30 cursor-pointer transition-colors duration-150 ease-out",
-                    onRowClick && "cursor-pointer"
-                  )}
-                  onClick={() => onRowClick?.(member.memberId)}
-                  role={onRowClick ? "button" : undefined}
-                  tabIndex={onRowClick ? 0 : undefined}
-                  aria-label={onRowClick ? `View details for ${member.memberName}` : undefined}
-                  onKeyDown={(e) => {
-                    if (onRowClick && (e.key === "Enter" || e.key === " ")) {
-                      e.preventDefault();
-                      onRowClick(member.memberId);
-                    }
-                  }}
-                >
-                  <TableCell className="text-center font-medium">
-                    {member.rank}
-                  </TableCell>
-                  <TableCell>
-                    <div>
-                      <div className="font-medium">{member.memberName}</div>
-                      <div className="text-xs text-muted-foreground truncate max-w-[160px]">
-                        {member.company}
-                      </div>
-                    </div>
-                  </TableCell>
-                  <TableCell className="text-center">
-                    <TooltipProvider delayDuration={300}>
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <div className="inline-block cursor-help">
-                            <ColorBadge
-                              score={member.totalScore}
-                              color={TOTAL_SCORE_COLORS[member.colorStatus] || "#9e9e9e"}
-                              size="md"
-                              statusLabel={STATUS_LABELS[member.colorStatus] || "Unknown"}
-                            />
-                          </div>
-                        </TooltipTrigger>
-                        <TooltipContent>
-                          {(() => {
-                            const bandInfo = getTotalScoreBandInfo(member.totalScore);
-                            return (
-                              <>
-                                <p className="font-semibold text-sm mb-1">
-                                  Total Score: {bandInfo.bandName} Band
-                                </p>
-                                <p className="font-medium">
-                                  {member.totalScore} / 100
-                                </p>
-                                <p className="text-xs text-gray-400">
-                                  Range: {bandInfo.bandRange} points
-                                </p>
-                                {bandInfo.pointsToNext && (
-                                  <p className="text-xs text-green-400 mt-1.5 flex items-center gap-1">
-                                    <span>🎯</span>
-                                    <span>{bandInfo.pointsToNext}</span>
-                                  </p>
-                                )}
-                                {!bandInfo.pointsToNext && member.totalScore >= 70 && (
-                                  <p className="text-xs text-green-400 mt-1.5 flex items-center gap-1">
-                                    <span>🏆</span>
-                                    <span>Top Tier Achieved!</span>
-                                  </p>
-                                )}
-                              </>
-                            );
-                          })()}
-                        </TooltipContent>
-                      </Tooltip>
-                    </TooltipProvider>
-                  </TableCell>
-                  <TableCell className="text-center">
-                    <ScoreCell
-                      score={member.metrics.attendance.score}
-                      maxScore={member.metrics.attendance.maxScore}
-                      rawValue={member.metrics.attendance.rate}
-                      color={member.metrics.attendance.color}
-                      formatRawValue={formatters.percentage}
-                      size="sm"
-                      thresholds={DEFAULT_SCORING_RULES.attendance.thresholds}
-                      metricLabel="Attendance"
-                    />
-                  </TableCell>
-                  <TableCell className="text-center">
-                    <ScoreCell
-                      score={member.metrics.oneToOne.score}
-                      maxScore={member.metrics.oneToOne.maxScore}
-                      rawValue={member.metrics.oneToOne.perWeek}
-                      color={member.metrics.oneToOne.color}
-                      formatRawValue={formatters.perWeek}
-                      size="sm"
-                      thresholds={DEFAULT_SCORING_RULES.one_to_one.thresholds}
-                      metricLabel="1-2-1s"
-                    />
-                  </TableCell>
-                  <TableCell className="text-center">
-                    <ScoreCell
-                      score={member.metrics.ceu.score}
-                      maxScore={member.metrics.ceu.maxScore}
-                      rawValue={member.metrics.ceu.perWeek}
-                      color={member.metrics.ceu.color}
-                      formatRawValue={formatters.perWeek}
-                      size="sm"
-                      thresholds={DEFAULT_SCORING_RULES.ceu.thresholds}
-                      metricLabel="CEUs"
-                    />
-                  </TableCell>
-                  <TableCell className="text-center">
-                    <ScoreCell
-                      score={member.metrics.referral.score}
-                      maxScore={member.metrics.referral.maxScore}
-                      rawValue={member.metrics.referral.perWeek}
-                      color={member.metrics.referral.color}
-                      formatRawValue={formatters.perWeek}
-                      size="sm"
-                      thresholds={DEFAULT_SCORING_RULES.referral.thresholds}
-                      metricLabel="Referrals"
-                    />
-                  </TableCell>
-                  <TableCell className="text-center">
-                    <ScoreCell
-                      score={member.metrics.tyfcb.score}
-                      maxScore={member.metrics.tyfcb.maxScore}
-                      rawValue={member.metrics.tyfcb.ratio}
-                      color={member.metrics.tyfcb.color}
-                      formatRawValue={formatters.ratio}
-                      size="sm"
-                      thresholds={DEFAULT_SCORING_RULES.tyfcb.thresholds}
-                      metricLabel="TYFCB"
-                    />
-                  </TableCell>
-                  <TableCell className="text-center">
-                    <ScoreCell
-                      score={member.metrics.visitor.score}
-                      maxScore={member.metrics.visitor.maxScore}
-                      rawValue={member.metrics.visitor.count}
-                      color={member.metrics.visitor.color}
-                      formatRawValue={formatters.count}
-                      size="sm"
-                      thresholds={DEFAULT_SCORING_RULES.visitor.thresholds}
-                      metricLabel="Visitors"
-                    />
-                  </TableCell>
-                  <TableCell className="text-center">
-                    <ScoreCell
-                      score={member.metrics.sponsor.score}
-                      maxScore={member.metrics.sponsor.maxScore}
-                      rawValue={member.metrics.sponsor.count}
-                      color={member.metrics.sponsor.color}
-                      formatRawValue={formatters.count}
-                      size="sm"
-                      thresholds={DEFAULT_SCORING_RULES.sponsor.thresholds}
-                      metricLabel="Sponsors"
-                    />
-                  </TableCell>
-                </TableRow>
+                  member={member}
+                  onRowClick={onRowClick}
+                />
               ))
             )}
           </TableBody>

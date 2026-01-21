@@ -2,14 +2,28 @@
 
 import { useMemo } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Progress } from "@/components/ui/progress";
-import { Target, TrendingUp, Award, ChevronRight } from "lucide-react";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import { Target, TrendingUp, Award } from "lucide-react";
 import {
   calculateImprovementOpportunities,
   type ImprovementOpportunity,
   type TierInfo,
 } from "@/lib/utils/improvement-calculator";
+import { getTotalScoreBandInfo } from "@/lib/utils/threshold-helpers";
 import { cn } from "@/lib/utils";
+
+// Overall score segments matching the color band system
+const OVERALL_SCORE_SEGMENTS = [
+  { label: "grey", minScore: 0, maxScore: 30, bgClass: "bg-gray-400" },
+  { label: "red", minScore: 30, maxScore: 50, bgClass: "bg-red-500" },
+  { label: "amber", minScore: 50, maxScore: 70, bgClass: "bg-amber-500" },
+  { label: "green", minScore: 70, maxScore: 100, bgClass: "bg-green-500" },
+];
 
 interface LiveImprovementDashboardProps {
   monthlyScore: any;
@@ -93,7 +107,42 @@ export function LiveImprovementDashboard({
               <span className="text-muted-foreground">Overall Progress</span>
               <span className="font-medium">{totalProgress.toFixed(0)}%</span>
             </div>
-            <Progress value={totalProgress} className="h-2.5 sm:h-3" />
+            <TooltipProvider delayDuration={300}>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <div className="cursor-help">
+                    <OverallSegmentedProgressBar currentScore={totalCurrentScore} />
+                  </div>
+                </TooltipTrigger>
+                <TooltipContent>
+                  {(() => {
+                    const bandInfo = getTotalScoreBandInfo(totalCurrentScore);
+                    return (
+                      <div className="text-xs">
+                        <p className="font-semibold mb-1">
+                          Overall: {bandInfo.bandName} Band
+                        </p>
+                        <p className="text-muted-foreground">
+                          Score: {totalCurrentScore} / {maxPossibleScore}
+                        </p>
+                        <p className="text-muted-foreground">
+                          Range: {bandInfo.bandRange} points
+                        </p>
+                        {bandInfo.pointsToNext ? (
+                          <p className="text-green-500 mt-1">
+                            🎯 {bandInfo.pointsToNext}
+                          </p>
+                        ) : (
+                          <p className="text-green-500 mt-1">
+                            🏆 Top Tier Achieved!
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })()}
+                </TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
           </div>
         </CardContent>
       </Card>
@@ -279,6 +328,53 @@ function SegmentedProgressBar({ tiers, currentTierIndex, currentScore }: Segment
             )}
             title={`${tier.colorName} tier: ${tier.score} pts`}
           />
+        );
+      })}
+    </div>
+  );
+}
+
+interface OverallSegmentedProgressBarProps {
+  currentScore: number;
+}
+
+function OverallSegmentedProgressBar({ currentScore }: OverallSegmentedProgressBarProps) {
+  return (
+    <div className="flex h-2.5 sm:h-3 rounded-full overflow-hidden gap-0.5">
+      {OVERALL_SCORE_SEGMENTS.map((segment, index) => {
+        const segmentWidth = segment.maxScore - segment.minScore;
+        const segmentStart = segment.minScore;
+        const segmentEnd = segment.maxScore;
+
+        // Determine fill percentage for this segment
+        let fillPercentage = 0;
+        if (currentScore >= segmentEnd) {
+          // Fully filled
+          fillPercentage = 100;
+        } else if (currentScore > segmentStart) {
+          // Partially filled
+          fillPercentage = ((currentScore - segmentStart) / segmentWidth) * 100;
+        }
+        // else: fillPercentage remains 0 (unfilled)
+
+        const isFirst = index === 0;
+        const isLast = index === OVERALL_SCORE_SEGMENTS.length - 1;
+
+        return (
+          <div
+            key={segment.label}
+            className={cn(
+              "relative h-full flex-1 bg-muted overflow-hidden",
+              isFirst && "rounded-l-full",
+              isLast && "rounded-r-full"
+            )}
+            title={`${segment.label.charAt(0).toUpperCase() + segment.label.slice(1)} Band: ${segment.minScore}-${segment.maxScore === 100 ? "100" : segment.maxScore - 1} pts`}
+          >
+            <div
+              className={cn("h-full transition-all duration-300", segment.bgClass)}
+              style={{ width: `${fillPercentage}%` }}
+            />
+          </div>
         );
       })}
     </div>

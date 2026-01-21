@@ -280,7 +280,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       stableCount,
     };
 
-    return NextResponse.json({
+    const response = NextResponse.json({
       data: {
         year,
         months,
@@ -288,6 +288,15 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
         summary,
       },
     });
+
+    // Add caching headers for better performance
+    // Cache for 5 minutes on browser, allow stale for 1 hour while revalidating
+    response.headers.set(
+      "Cache-Control",
+      "private, max-age=300, stale-while-revalidate=3600"
+    );
+
+    return response;
   } catch (error) {
     if (error instanceof Error && error.name === "ZodError") {
       return NextResponse.json(
