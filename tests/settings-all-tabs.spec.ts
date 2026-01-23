@@ -4,10 +4,50 @@ test.setTimeout(60000);
 
 async function loginAsChapterAdmin(page: Page) {
   await page.goto("/login");
+  await page.waitForLoadState("networkidle");
+
+  // Fill the form
   await page.fill("#email", "kronos@bni-tlr.com");
   await page.fill("#password", "Kronos@123");
-  await page.click('button[type="submit"]');
+
+  // Wait for and click the submit button
+  const submitButton = page.locator('button[type="submit"]');
+  await expect(submitButton).toBeEnabled();
+
+  // Listen for the NextAuth callback
+  const responsePromise = page.waitForResponse(
+    response => response.url().includes('/api/auth/callback/credentials'),
+    { timeout: 10000 }
+  );
+
+  await submitButton.click();
+
+  // Wait for the auth response
+  const response = await responsePromise;
+  console.log(`Auth response status: ${response.status()}`);
+
+  // Wait a moment for client-side navigation
+  await page.waitForTimeout(2000);
+
+  // Log current URL
+  const currentUrl = page.url();
+  console.log(`Current URL after auth: ${currentUrl}`);
+
+  // Check if still on login page
+  if (currentUrl.includes('/login')) {
+    // Take screenshot for debugging
+    await page.screenshot({ path: 'test-results/login-stuck.png', fullPage: true });
+
+    // Check for error messages
+    const errorMsg = await page.locator('.bg-destructive').textContent().catch(() => null);
+    if (errorMsg) {
+      console.log(`Error message: ${errorMsg}`);
+    }
+  }
+
+  // Wait for navigation to traffic-lights
   await page.waitForURL(/\/traffic-lights/, { timeout: 15000 });
+  await page.waitForLoadState("networkidle");
 }
 
 test.describe("Settings - All Tabs", () => {

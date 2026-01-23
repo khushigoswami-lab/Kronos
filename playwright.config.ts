@@ -9,10 +9,11 @@ export default defineConfig({
   reporter: [["html"], ["list"]],
   timeout: 60000,
   use: {
-    // Use LOCAL_TEST=true to test against localhost
-    baseURL: process.env.LOCAL_TEST === "true"
-      ? "http://localhost:3000"
-      : "https://kronos.letsdoitsmartly.com",
+    // Default to localhost for local development
+    // Set PROD_TEST=true to test against production
+    baseURL: process.env.PROD_TEST === "true"
+      ? "https://kronos.letsdoitsmartly.com"
+      : "http://localhost:3000",
     trace: "on",
     screenshot: "on",
     video: "on-first-retry",
