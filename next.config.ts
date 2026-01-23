@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import path from "path";
 
 const nextConfig: NextConfig = {
   // Output standalone for Docker deployment
@@ -9,6 +10,18 @@ const nextConfig: NextConfig = {
 
   // Strict mode for development
   reactStrictMode: true,
+
+  // Limit worker threads to prevent runaway process spawning
+  experimental: {
+    cpus: 2, // Max 2 CPU cores for compilation
+    workerThreads: false, // Disable worker threads
+  },
+
+  // Reduce memory footprint during development
+  onDemandEntries: {
+    maxInactiveAge: 25 * 1000, // 25 seconds
+    pagesBufferLength: 2, // Only keep 2 pages in memory
+  },
 
   // Image optimization
   images: {
@@ -39,6 +52,9 @@ const nextConfig: NextConfig = {
       },
     ];
   },
+
+  // Turbopack configuration (Next.js 16+ default)
+  turbopack: {},
 };
 
 export default nextConfig;
