@@ -3,19 +3,22 @@ import { authConfig } from "@/lib/auth.config";
 import { NextResponse } from "next/server";
 
 /**
- * Edge-compatible proxy using lightweight auth config.
+ * Edge-compatible middleware using lightweight auth config.
  * This avoids importing Prisma which fails in Turbopack Edge Runtime.
+ *
+ * NOTE: Using middleware.ts instead of proxy.ts due to Next.js 16 bug on Windows.
+ * See: https://github.com/vercel/next.js/issues/85243
  */
-const authProxy = NextAuth(authConfig).auth;
+const authMiddleware = NextAuth(authConfig).auth;
 
-export default function proxy(request: any) {
+export default function middleware(request: any) {
   // Redirect root path to login
   if (request.nextUrl.pathname === "/") {
     return NextResponse.redirect(new URL("/login", request.url));
   }
 
-  // Apply auth proxy for all other routes
-  return authProxy(request);
+  // Apply auth middleware for all other routes
+  return authMiddleware(request);
 }
 
 export const config = {

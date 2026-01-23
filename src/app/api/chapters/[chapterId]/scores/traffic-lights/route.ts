@@ -289,8 +289,8 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
             score: score.tyfcbScore,
             maxScore: rules.tyfcb.maxScore,
             color: tyfcbColor,
-            tyfcbValue: tyfcbValueMap.get(score.memberId),
-            membershipFee: chapterData?.membershipFee,
+            tyfcbValue: tyfcbValueMap.get(score.memberId) ? Number(tyfcbValueMap.get(score.memberId)) : undefined,
+            membershipFee: chapterData?.membershipFee ? Number(chapterData.membershipFee) : undefined,
             currency: chapterData?.currency,
           },
           visitor: {
