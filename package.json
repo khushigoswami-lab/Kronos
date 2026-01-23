@@ -26,10 +26,11 @@
     "db:reset": "prisma migrate reset",
     "db:seed": "npx ts-node -O \"{\\\"module\\\":\\\"commonjs\\\"}\" prisma/seed.ts",
     "db:studio": "prisma studio",
-    "test:settings": "playwright test tests/settings-profile-tab.spec.ts tests/settings-bni-automation.spec.ts --project=chromium",
+    "test:settings": "playwright test tests/settings-all-tabs.spec.ts --project=chromium",
+    "test:settings-old": "playwright test tests/settings-profile-tab.spec.ts tests/settings-bni-automation.spec.ts --project=chromium",
     "test:bni-fetch": "playwright test tests/bni-per-chapter-fetching.spec.ts --project=chromium",
     "test:cleanup": "playwright test tests/playwright-process-cleanup.spec.ts --project=chromium",
-    "test:all-settings": "playwright test tests/settings-*.spec.ts tests/bni-per-chapter-fetching.spec.ts tests/playwright-process-cleanup.spec.ts --project=chromium --workers=1"
+    "test:all-settings": "playwright test tests/settings-all-tabs.spec.ts tests/playwright-process-cleanup.spec.ts --project=chromium --workers=1"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.2.2",
