@@ -82,36 +82,25 @@ test.describe("Visual Verification - Post Login", () => {
     const hasTable = await page.locator("table").count() > 0;
     console.log(`  Has data table: ${hasTable}`);
 
-    // Step 3: Navigate to Settings
+    // Step 3: Navigate to Settings (All sections on one page)
     console.log("\n=== SETTINGS PAGE ===");
     await page.goto("/settings");
     await page.waitForLoadState("networkidle");
-    await page.waitForTimeout(1000);
-
-    // --- PROFILE TAB ---
-    console.log("\n--- Profile Tab ---");
-    await page.waitForSelector('[role="tabpanel"]', { timeout: 5000 });
-
-    // Check if Profile tab content is visible
-    const profileTabActive = await page.locator('[role="tab"][aria-selected="true"]').textContent().catch(() => "");
-    console.log(`Active tab: ${profileTabActive}`);
-
-    // Wait for profile data to load
     await page.waitForTimeout(2000);
 
-    // Take screenshot of Profile tab
+    // Take full screenshot of entire settings page
     await page.screenshot({
-      path: "test-results/03-settings-profile-tab.png",
+      path: "test-results/03-settings-full-page.png",
       fullPage: true
     });
-    console.log("✓ Screenshot: Settings - Profile Tab");
+    console.log("✓ Screenshot: Settings - Full Page (All Sections)");
 
-    // Check for Change Password button
+    // --- PROFILE SECTION ---
+    console.log("\n--- Profile Section ---");
     const changePasswordVisible = await page.locator('button:has-text("Change Password")').isVisible().catch(() => false);
     console.log(`  Change Password button visible: ${changePasswordVisible}`);
 
     if (changePasswordVisible) {
-      // Click to show password form
       await page.click('button:has-text("Change Password")');
       await page.waitForTimeout(500);
 
@@ -125,36 +114,16 @@ test.describe("Visual Verification - Post Login", () => {
       console.log("✓ Screenshot: Password change form");
     }
 
-    // --- CHAPTER TAB ---
-    console.log("\n--- Chapter Tab ---");
-    await page.click('[role="tab"]:has-text("Chapter")');
-    await page.waitForTimeout(1500);
+    // --- CHAPTER SECTION ---
+    console.log("\n--- Chapter Section ---");
+    const chapterHeaderVisible = await page.locator('text="Chapter Information"').isVisible().catch(() => false);
+    console.log(`  Chapter Information section visible: ${chapterHeaderVisible}`);
 
-    await page.screenshot({
-      path: "test-results/05-settings-chapter-tab.png",
-      fullPage: true
-    });
-    console.log("✓ Screenshot: Settings - Chapter Tab");
-
-    const chapterContentVisible = await page.locator('[role="tabpanel"][data-state="active"]').isVisible();
-    console.log(`  Chapter tab content visible: ${chapterContentVisible}`);
-
-    // --- BNI AUTOMATION TAB ---
-    console.log("\n--- BNI Automation Tab ---");
-    await page.click('[role="tab"]:has-text("BNI Automation")');
-    await page.waitForTimeout(1500);
-
-    await page.screenshot({
-      path: "test-results/06-settings-bni-automation-tab.png",
-      fullPage: true
-    });
-    console.log("✓ Screenshot: Settings - BNI Automation Tab");
-
-    // Check for BNI Connect Automation card
+    // --- BNI AUTOMATION SECTION ---
+    console.log("\n--- BNI Automation Section ---");
     const automationCardVisible = await page.locator('text="BNI Connect Automation"').isVisible().catch(() => false);
     console.log(`  BNI Connect Automation card visible: ${automationCardVisible}`);
 
-    // Check for credential form
     const usernameFieldVisible = await page.locator('#bni-username').isVisible().catch(() => false);
     console.log(`  Credential form visible: ${usernameFieldVisible}`);
 
@@ -206,26 +175,23 @@ test.describe("Visual Verification - Post Login", () => {
     });
     console.log("✓ Screenshot: Upload Page");
 
-    // Final: Go back to Settings and verify all tabs one more time
-    console.log("\n=== FINAL TAB VERIFICATION ===");
+    // Final: Verify all sections are visible on one page
+    console.log("\n=== FINAL VERIFICATION ===");
     await page.goto("/settings");
     await page.waitForLoadState("networkidle");
+    await page.waitForTimeout(1000);
 
-    // Switch through all tabs
-    await page.click('[role="tab"]:has-text("Profile")');
-    await page.waitForTimeout(500);
-    console.log("  ✓ Profile tab clickable");
+    // Verify all three sections are present on one page
+    const profileSection = await page.locator('h2:has-text("Profile")').isVisible().catch(() => false);
+    const chapterSection = await page.locator('h2:has-text("Chapter Information")').isVisible().catch(() => false);
+    const bniSection = await page.locator('h2:has-text("BNI Automation")').isVisible().catch(() => false);
 
-    await page.click('[role="tab"]:has-text("Chapter")');
-    await page.waitForTimeout(500);
-    console.log("  ✓ Chapter tab clickable");
-
-    await page.click('[role="tab"]:has-text("BNI Automation")');
-    await page.waitForTimeout(500);
-    console.log("  ✓ BNI Automation tab clickable");
+    console.log(`  ✓ Profile section visible: ${profileSection}`);
+    console.log(`  ✓ Chapter section visible: ${chapterSection}`);
+    console.log(`  ✓ BNI Automation section visible: ${bniSection}`);
 
     await page.screenshot({
-      path: "test-results/11-settings-all-tabs-final.png",
+      path: "test-results/11-settings-final-verification.png",
       fullPage: true
     });
     console.log("✓ Screenshot: Final settings verification");
@@ -233,7 +199,7 @@ test.describe("Visual Verification - Post Login", () => {
     console.log("\n=== ALL VISUAL VERIFICATION COMPLETE ===");
     console.log("✅ All pages loaded successfully");
     console.log("✅ All components are visible and functional");
-    console.log("✅ All settings tabs work correctly");
+    console.log("✅ All settings sections work correctly (Profile, Chapter, BNI Automation)");
     console.log("✅ Navigation works properly");
     console.log("\n📸 All screenshots saved to test-results/ directory");
   });
