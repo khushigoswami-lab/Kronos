@@ -61,7 +61,7 @@ export interface FrequencyConfig {
  * Easily configurable - change these values to adjust scheduling
  */
 export const DEFAULT_FREQUENCY_CONFIG: Record<SchedulingPhase, FrequencyConfig> = {
-  default: { intervalHours: 24, jitterPercent: 10 },    // ~21.6-26.4 hours
+  default: { intervalHours: 12, jitterPercent: 10 },    // ~10.8-13.2 hours (twice daily)
   t_minus_3: { intervalHours: 6, jitterPercent: 10 },   // ~5.4-6.6 hours
   t_minus_2: { intervalHours: 4, jitterPercent: 10 },   // ~3.6-4.4 hours
   t_minus_1: { intervalHours: 2, jitterPercent: 10 },   // ~1.8-2.2 hours
@@ -273,26 +273,33 @@ export function calculateNextFetchTimeAligned(
   now: Date
 ): Date {
   if (phase === "default") {
-    // For default phase, schedule at midnight IST (UTC+5:30)
+    // For default phase, schedule at midnight and noon IST (twice daily)
     // IST midnight = UTC 18:30 previous day
-    const istMidnightUtcHours = 18;
-    const istMidnightUtcMinutes = 30;
+    // IST noon = UTC 6:30 same day
 
-    const nextRun = new Date(now);
-
-    // Set to next IST midnight
-    nextRun.setUTCHours(istMidnightUtcHours, istMidnightUtcMinutes, 0, 0);
-
-    // If we've passed today's IST midnight, schedule for tomorrow
-    if (nextRun <= now) {
-      nextRun.setUTCDate(nextRun.getUTCDate() + 1);
+    // Calculate next midnight IST
+    const midnight = new Date(now);
+    midnight.setUTCHours(18, 30, 0, 0);
+    if (midnight <= now) {
+      midnight.setUTCDate(midnight.getUTCDate() + 1);
     }
 
-    // Add small jitter (up to 30 minutes) to avoid exact timing
-    const jitterMs = Math.random() * 30 * 60 * 1000;
-    nextRun.setTime(nextRun.getTime() + jitterMs);
+    // Calculate next noon IST
+    const noon = new Date(now);
+    noon.setUTCHours(6, 30, 0, 0);
+    if (noon <= now) {
+      noon.setUTCDate(noon.getUTCDate() + 1);
+    }
 
-    return nextRun;
+    // Get whichever is sooner
+    const baseTime = midnight < noon ? midnight : noon;
+
+    // Apply jitter: ±10% of 12 hours = ±72 minutes
+    const jitterMs = frequency.intervalHours * 60 * 60 * 1000 * (frequency.jitterPercent / 100);
+    const jitter = (Math.random() * 2 - 1) * jitterMs;
+    baseTime.setTime(baseTime.getTime() + jitter);
+
+    return baseTime;
   }
 
   // For aggressive phases, use regular interval-based scheduling with jitter

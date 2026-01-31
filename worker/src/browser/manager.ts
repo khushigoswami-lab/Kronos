@@ -20,6 +20,13 @@ export class BrowserManager {
     this.browser = await chromium.launch({
       headless: config.browser.headless,
       slowMo: config.browser.slowMo,
+      args: [
+        '--disable-blink-features=AutomationControlled',
+        '--disable-dev-shm-usage',
+        '--no-sandbox',
+        '--disable-setuid-sandbox',
+        '--disable-web-security',
+      ],
     });
 
     this.context = await this.browser.newContext({

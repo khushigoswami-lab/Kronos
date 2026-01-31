@@ -1,3 +1,8 @@
+import * as dotenv from "dotenv";
+
+// Load environment variables from .env file
+dotenv.config();
+
 import { config } from "./config";
 import { logger } from "./utils/logger";
 import { prisma } from "./db/prisma";

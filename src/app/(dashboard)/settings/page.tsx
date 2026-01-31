@@ -1,7 +1,6 @@
 "use client";
 
 import { ProfileTab } from "@/components/settings/ProfileTab";
-import { ChapterInfoTab } from "@/components/settings/ChapterInfoTab";
 import { BniAutomationTab } from "@/components/settings/BniAutomationTab";
 
 export default function SettingsPage() {
@@ -16,12 +15,6 @@ export default function SettingsPage() {
       <div>
         <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">Profile</h2>
         <ProfileTab />
-      </div>
-
-      {/* Chapter Information Section */}
-      <div>
-        <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">Chapter Information</h2>
-        <ChapterInfoTab />
       </div>
 
       {/* BNI Automation Section */}

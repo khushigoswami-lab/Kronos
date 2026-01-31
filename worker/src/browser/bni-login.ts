@@ -21,6 +21,10 @@ export async function loginToBniConnect(
       timeout: 30000,
     });
 
+    // Screenshot 1: After page load
+    await page.screenshot({ path: 'worker/bni-1-loaded.png', fullPage: true });
+    logger.info("Screenshot 1: Page loaded");
+
     // Human-like delay after page load
     await longDelay();
 
@@ -30,6 +34,10 @@ export async function loginToBniConnect(
     });
 
     logger.debug("Login form found, filling credentials");
+
+    // Screenshot 2: Login form visible
+    await page.screenshot({ path: 'worker/bni-2-form-found.png', fullPage: true });
+    logger.info("Screenshot 2: Login form found");
 
     // ================================================
     // SELECTORS FROM CODEGEN
@@ -55,13 +63,29 @@ export async function loginToBniConnect(
 
     logger.debug("Credentials filled, clicking Sign In button");
 
+    // Screenshot 3: Before clicking Sign In
+    await page.screenshot({ path: 'worker/bni-3-before-signin.png', fullPage: true });
+    logger.info("Screenshot 3: Credentials filled");
+
     // Click Sign In button
     await page.getByRole("button", { name: "Sign In" }).click();
+
+    // Screenshot 4: After clicking Sign In
+    await page.screenshot({ path: 'worker/bni-4-after-signin.png', fullPage: true });
+    logger.info("Screenshot 4: After clicking Sign In");
 
     // Wait for navigation to dashboard
     try {
       await page.waitForURL("**/dashboard**", { timeout: 20000 });
+
+      // Screenshot 5: Dashboard loaded
+      await page.screenshot({ path: 'worker/bni-5-dashboard.png', fullPage: true });
+      logger.info("Screenshot 5: Dashboard loaded");
     } catch {
+      // Screenshot 6: Timeout/error state
+      await page.screenshot({ path: 'worker/bni-6-error.png', fullPage: true });
+      logger.info("Screenshot 6: Error state");
+
       // Check if still on login page
       const currentUrl = page.url();
       if (currentUrl.includes("/login")) {
@@ -93,6 +117,29 @@ export async function loginToBniConnect(
   }
 }
 
+/**
+ * Quick session validation without navigation
+ * Checks if current URL indicates active session
+ */
+export async function isSessionValid(page: Page): Promise<boolean> {
+  try {
+    const currentUrl = page.url();
+
+    // Valid if on dashboard or any authenticated page
+    return (
+      currentUrl.includes("/dashboard") ||
+      currentUrl.includes("/web/") ||
+      currentUrl.includes("/reports/")
+    ) && !currentUrl.includes("/login");
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Full session check with navigation
+ * Use when you need to verify session by navigating to dashboard
+ */
 export async function checkSession(page: Page): Promise<boolean> {
   try {
     const currentUrl = page.url();

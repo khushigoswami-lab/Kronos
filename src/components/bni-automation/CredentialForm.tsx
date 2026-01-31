@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -29,6 +29,51 @@ export function CredentialForm({
   const [showPassword, setShowPassword] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [status, setStatus] = useState(initialStatus);
+  const [validationStatus, setValidationStatus] = useState<string | null>(null);
+  const [isPolling, setIsPolling] = useState(false);
+  const pollIntervalRef = useRef<NodeJS.Timeout | null>(null);
+
+  // Poll for validation status when saving
+  useEffect(() => {
+    if (isPolling && status?.hasCredentials) {
+      const pollStatus = async () => {
+        try {
+          const response = await fetch(`/api/chapters/${chapterId}/bni-credentials/status`);
+          if (response.ok) {
+            const data = await response.json();
+            setValidationStatus(data.validationStatus);
+
+            // Stop polling when validationStatus is COMPLETED or FAILED
+            if (data.validationStatus === "COMPLETED" || data.validationStatus === "FAILED") {
+              setIsPolling(false);
+              setStatus({
+                hasCredentials: true,
+                isValidated: data.isValidated,
+                lastValidatedAt: data.lastValidatedAt ? new Date(data.lastValidatedAt) : null,
+                validationError: data.error,
+              });
+
+              if (data.validationStatus === "COMPLETED") {
+                toast.success("Success! Schedule auto-enabled.");
+              }
+            }
+          }
+        } catch (error) {
+          console.error("Error polling status:", error);
+        }
+      };
+
+      // Poll immediately, then every 1 second
+      pollStatus();
+      pollIntervalRef.current = setInterval(pollStatus, 1000);
+
+      return () => {
+        if (pollIntervalRef.current) {
+          clearInterval(pollIntervalRef.current);
+        }
+      };
+    }
+  }, [isPolling, chapterId, status?.hasCredentials]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -39,9 +84,6 @@ export function CredentialForm({
     }
 
     setIsSaving(true);
-
-    // Show testing toast immediately
-    const testingToast = toast.loading("Testing credentials...");
 
     try {
       const response = await fetch(`/api/chapters/${chapterId}/bni-credentials`, {
@@ -56,43 +98,19 @@ export function CredentialForm({
         throw new Error(data.error || "Failed to save credentials");
       }
 
-      // Dismiss testing toast
-      toast.dismiss(testingToast);
-
-      if (data.validated) {
-        // Validation succeeded immediately
-        toast.success("Credentials validated successfully!");
-        setPassword("");
-        setStatus({
-          hasCredentials: true,
-          isValidated: true,
-          lastValidatedAt: new Date(),
-          validationError: null,
-        });
-      } else if (data.validated === false && data.error) {
-        // Validation failed
-        toast.error(`Invalid credentials: ${data.error}`);
-        setStatus({
-          hasCredentials: true,
-          isValidated: false,
-          lastValidatedAt: null,
-          validationError: data.error,
-        });
-      } else {
-        // Validation in progress (timeout case)
-        toast.success("Credentials saved, validation in progress...");
-        setPassword("");
-        setStatus({
-          hasCredentials: true,
-          isValidated: false,
-          lastValidatedAt: null,
-          validationError: null,
-        });
-      }
+      // POST returned instantly - start polling immediately
+      setPassword("");
+      setStatus({
+        hasCredentials: true,
+        isValidated: false,
+        lastValidatedAt: null,
+        validationError: null,
+      });
+      setValidationStatus("INITIALIZING"); // Set initial status
+      setIsPolling(true); // Start polling right away
 
       onSaved?.();
     } catch (error) {
-      toast.dismiss(testingToast);
       toast.error(error instanceof Error ? error.message : "Failed to save credentials");
     } finally {
       setIsSaving(false);
@@ -130,47 +148,56 @@ export function CredentialForm({
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <KeyRound className="h-5 w-5" />
-          BNI Connect Credentials
-        </CardTitle>
-        <CardDescription>
-          Enter your BNI Connect Global login credentials to enable automatic report fetching.
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        {status?.hasCredentials && (
-          <div className="mb-4 p-3 rounded-md bg-muted">
-            <div className="flex items-center gap-2">
-              {status.isValidated ? (
+        <div className="flex items-center justify-between">
+          <div>
+            <CardTitle className="flex items-center gap-2">
+              <KeyRound className="h-5 w-5" />
+              BNI Connect Credentials
+            </CardTitle>
+            <CardDescription>
+              Enter your BNI Connect Global login credentials to enable automatic report fetching.
+            </CardDescription>
+          </div>
+
+          {/* Compact Live Status */}
+          {status?.hasCredentials && (
+            <div className="flex items-center gap-2 text-sm flex-shrink-0">
+              {validationStatus === "INITIALIZING" ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
+                  <span className="text-blue-600 font-medium">Initializing...</span>
+                </>
+              ) : validationStatus === "LOGGING_IN" ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
+                  <span className="text-blue-600 font-medium">Logging...</span>
+                </>
+              ) : validationStatus === "VERIFYING_ACCESS" ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
+                  <span className="text-blue-600 font-medium">Verifying...</span>
+                </>
+              ) : validationStatus === "COMPLETED" ? (
                 <>
                   <CheckCircle className="h-4 w-4 text-green-600" />
-                  <span className="text-sm text-green-600">Credentials validated</span>
+                  <span className="text-green-600 font-medium">Success!</span>
                 </>
-              ) : status.validationError ? (
+              ) : validationStatus === "FAILED" ? (
                 <>
                   <AlertCircle className="h-4 w-4 text-red-600" />
-                  <span className="text-sm text-red-600">
-                    Validation failed: {status.validationError}
-                  </span>
+                  <span className="text-red-600 font-medium">Failed</span>
                 </>
-              ) : (
+              ) : status.isValidated ? (
                 <>
-                  <AlertCircle className="h-4 w-4 text-yellow-600" />
-                  <span className="text-sm text-yellow-600">
-                    Credentials saved, pending validation
-                  </span>
+                  <CheckCircle className="h-4 w-4 text-green-600" />
+                  <span className="text-green-600 font-medium">Success!</span>
                 </>
-              )}
+              ) : null}
             </div>
-            {status.lastValidatedAt && (
-              <p className="text-xs text-muted-foreground mt-1">
-                Last validated: {new Date(status.lastValidatedAt).toLocaleString()}
-              </p>
-            )}
-          </div>
-        )}
-
+          )}
+        </div>
+      </CardHeader>
+      <CardContent>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-2">
             <Label htmlFor="bni-username">Email / Username</Label>

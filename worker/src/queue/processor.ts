@@ -3,7 +3,7 @@ import { config } from "../config";
 import { logger } from "../utils/logger";
 import { ClaimedJob, completeJob, rescheduleJob } from "./poller";
 import { BrowserManager } from "../browser/manager";
-import { loginToBniConnect, LoginResult } from "../browser/bni-login";
+import { loginToBniConnect, isSessionValid, LoginResult } from "../browser/bni-login";
 import { downloadReport, DownloadResult } from "../browser/report-download";
 import { decryptCredentials } from "../crypto/credentials";
 import { BniReportType, MeetingDay, Prisma } from "@prisma/client";
@@ -42,8 +42,28 @@ export async function processJob(
       iv: credential.iv,
     });
 
+    // Update status: Initializing browser automation
+    if (job.triggerType === "VALIDATION") {
+      await prisma.bniCredential.update({
+        where: { id: credential.id },
+        data: { validationStatus: "INITIALIZING" },
+      }).catch((error) => {
+        logger.warn("Failed to update validation status", { error: error.message });
+      });
+    }
+
     // Get browser page
     const page = await browserManager.getPage();
+
+    // Update status: Logging in
+    if (job.triggerType === "VALIDATION") {
+      await prisma.bniCredential.update({
+        where: { id: credential.id },
+        data: { validationStatus: "LOGGING_IN" },
+      }).catch((error) => {
+        logger.warn("Failed to update validation status", { error: error.message });
+      });
+    }
 
     // Login to BNI Connect
     logger.info("Logging in to BNI Connect", { chapterId: job.chapterId });
@@ -76,13 +96,20 @@ export async function processJob(
       },
     });
 
-    // If this is a validation-only job, complete immediately
+    // Log validation job behavior change: now fetches reports for trial
     if (job.triggerType === "VALIDATION") {
-      logger.info("Validation-only job completed successfully", { jobId: job.id });
-      return {
-        success: true,
-        results,
-      };
+      logger.info("Validation job - will fetch test report for immediate onboarding", {
+        jobId: job.id,
+        reportTypes: job.reportTypes,
+      });
+
+      // Update status: Verifying access
+      await prisma.bniCredential.update({
+        where: { id: credential.id },
+        data: { validationStatus: "VERIFYING_ACCESS" },
+      }).catch((error) => {
+        logger.warn("Failed to update validation status", { error: error.message });
+      });
     }
 
     // Sort report types in optimal order: SPONSOR (fastest) → SLIPS_AUDIT → PALMS (slowest)
@@ -100,8 +127,43 @@ export async function processJob(
       order: sortedReportTypes,
     });
 
-    // Download each report type
-    for (const reportType of sortedReportTypes) {
+    // Check for already-completed reports (for retry optimization)
+    const completedReports = await prisma.bniFetchHistory.findMany({
+      where: {
+        jobId: job.id,
+        success: true,
+      },
+      select: { reportType: true },
+    });
+
+    const completedReportTypes = new Set(
+      completedReports.map((r) => r.reportType as BniReportType)
+    );
+
+    // Filter out already-completed reports from sorted list
+    const remainingReportTypes = sortedReportTypes.filter(
+      (rt) => !completedReportTypes.has(rt)
+    );
+
+    if (completedReportTypes.size > 0) {
+      logger.info("Skipping already-completed reports on retry", {
+        jobId: job.id,
+        completed: Array.from(completedReportTypes),
+        remaining: remainingReportTypes,
+      });
+
+      // Add completed reports to results map
+      for (const reportType of completedReportTypes) {
+        results.set(reportType, {
+          success: true,
+          reportType,
+          htmlContent: "(already fetched)",
+        });
+      }
+    }
+
+    // Download remaining report types
+    for (const reportType of remainingReportTypes) {
       const startTime = Date.now();
 
       logger.info("Downloading report", {
@@ -111,6 +173,55 @@ export async function processJob(
       });
 
       try {
+        // Check if session is still valid before downloading report
+        const sessionValid = await isSessionValid(page);
+        if (!sessionValid) {
+          logger.warn("Session expired, re-authenticating", {
+            jobId: job.id,
+            reportType,
+          });
+
+          // Re-login
+          const reLoginResult = await loginToBniConnect(page, username, password);
+          if (!reLoginResult.success) {
+            // Re-login failed, fail this report
+            logger.error("Re-authentication failed", {
+              jobId: job.id,
+              reportType,
+              error: reLoginResult.error,
+            });
+
+            results.set(reportType, {
+              success: false,
+              reportType,
+              error: `Session expired and re-login failed: ${reLoginResult.error}`,
+            });
+
+            // Create history record for failed re-login
+            await prisma.bniFetchHistory.create({
+              data: {
+                chapterId: job.chapterId,
+                jobId: job.id,
+                reportType,
+                reportMonth: job.reportMonth || getCurrentMonth(),
+                success: false,
+                errorMessage: `Session expired and re-login failed: ${reLoginResult.error}`,
+                startedAt: new Date(startTime),
+                completedAt: new Date(),
+                durationMs: Date.now() - startTime,
+              },
+            });
+
+            overallSuccess = false;
+            continue; // Skip to next report
+          }
+
+          logger.info("Re-authentication successful", {
+            jobId: job.id,
+            reportType,
+          });
+        }
+
         // Pass chapter's meetingDay for Slips Audit report
         const chapterMeetingDay = job.chapter.meetingDay as MeetingDay;
         const downloadResult = await downloadReport(
@@ -238,8 +349,48 @@ export async function handleJobResult(
     });
 
     await completeJob(job.id, true, resultData as Prisma.InputJsonValue);
+
+    // Auto-enable schedule after successful VALIDATION job
+    if (job.triggerType === "VALIDATION") {
+      try {
+        await prisma.bniFetchSchedule.upsert({
+          where: { chapterId: job.chapterId },
+          create: {
+            chapterId: job.chapterId,
+            isEnabled: true,
+            useMeetingDayScheduling: true,
+            autoFetchPalms: true,
+            autoFetchSponsor: true,
+            autoFetchSlipsAudit: true,
+            autoImportReports: true,
+            timezone: "Asia/Kolkata", // Default, can be configured
+          },
+          update: {
+            isEnabled: true,
+          },
+        });
+
+        logger.info("Auto-enabled schedule after successful validation", {
+          chapterId: job.chapterId,
+          jobId: job.id,
+        });
+
+        // Update status to COMPLETED
+        await prisma.bniCredential.update({
+          where: { chapterId: job.chapterId },
+          data: { validationStatus: "COMPLETED" },
+        });
+      } catch (error) {
+        logger.error("Failed to auto-enable schedule", {
+          chapterId: job.chapterId,
+          jobId: job.id,
+          error: error instanceof Error ? error.message : String(error),
+        });
+        // Don't fail the job if schedule enable fails
+      }
+    }
   } else {
-    // Check if we should retry
+    // Job failed - check if we should retry
     if (job.attempts < job.maxAttempts) {
       // Calculate backoff delay
       const delayMs = Math.min(
@@ -247,8 +398,67 @@ export async function handleJobResult(
         config.retry.maxDelayMs
       );
 
+      logger.info("Job failed, scheduling retry", {
+        jobId: job.id,
+        chapterId: job.chapterId,
+        triggerType: job.triggerType,
+        attempt: job.attempts,
+        maxAttempts: job.maxAttempts,
+        delaySeconds: Math.floor(delayMs / 1000),
+        error: result.error,
+      });
+
+      // For validation jobs, update status to show retry
+      if (job.triggerType === "VALIDATION") {
+        try {
+          await prisma.bniCredential.update({
+            where: { chapterId: job.chapterId },
+            data: {
+              validationStatus: `RETRYING_${job.attempts + 1}`, // e.g., "RETRYING_2"
+              validationError: result.error || "Validation failed, retrying...",
+            },
+          });
+
+          logger.info("Updated credential with retry status", {
+            chapterId: job.chapterId,
+            attempt: job.attempts + 1,
+          });
+        } catch (error) {
+          logger.warn("Failed to update credential retry status", {
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }
+
       await rescheduleJob(job.id, delayMs);
     } else {
+      // Max retries exceeded
+      logger.error("Job failed after max retries", {
+        jobId: job.id,
+        chapterId: job.chapterId,
+        triggerType: job.triggerType,
+        attempts: job.attempts,
+        error: result.error,
+      });
+
+      // For validation jobs, update status to show final failure
+      if (job.triggerType === "VALIDATION") {
+        try {
+          await prisma.bniCredential.update({
+            where: { chapterId: job.chapterId },
+            data: {
+              validationStatus: "FAILED",
+              isValidated: false,
+              validationError: result.error || "Validation failed after multiple attempts",
+            },
+          });
+        } catch (error) {
+          logger.warn("Failed to update credential failure status", {
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }
+
       await completeJob(job.id, false, undefined, result.error);
     }
   }
