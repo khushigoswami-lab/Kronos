@@ -272,6 +272,7 @@ model BniCredential {
   isValidated       Boolean   @default(false)
   lastValidatedAt   DateTime?
   validationError   String?
+  validationStatus  String?   // Real-time status: INITIALIZING, LOGGING_IN, VERIFYING_ACCESS, COMPLETED, FAILED, RETRYING_N
 
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
