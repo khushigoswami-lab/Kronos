@@ -32,3 +32,6 @@ docker-compose.yml
 *.md
 .DS_Store
 Thumbs.db
+
+# Worker (has its own Docker build)
+worker/
