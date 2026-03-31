@@ -178,10 +178,69 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    // Other report types not yet implemented
+    if (reportType === "SLIPS_AUDIT") {
+      const importResult = await processSlipsAuditHtml(
+        job.chapterId,
+        htmlContent,
+        reportMonth || job.reportMonth || getCurrentMonth(),
+        job.triggeredBy
+      );
+
+      // Record history
+      await prisma.bniFetchHistory.create({
+        data: {
+          chapterId: job.chapterId,
+          jobId: job.id,
+          reportType: "SLIPS_AUDIT",
+          success: importResult.success,
+          reportMonth: importResult.meetingMonth,
+          recordsFound: importResult.membersInReport,
+          recordsImported: importResult.membersMatched,
+          errorMessage: importResult.errors?.join("; ") || null,
+          metadata: {
+            workerId,
+            meetingDate: importResult.meetingDate,
+            activatedCount: importResult.activatedCount,
+            deactivatedCount: importResult.deactivatedCount,
+            unmatchedNames: importResult.unmatchedNames,
+          } as Prisma.InputJsonValue,
+        },
+      });
+
+      // Update job status
+      await prisma.bniFetchJob.update({
+        where: { id: jobId },
+        data: {
+          status: importResult.success ? "COMPLETED" : "FAILED",
+          completedAt: new Date(),
+          lastError: importResult.success ? null : importResult.errors?.join("; "),
+          resultData: {
+            reportType: "SLIPS_AUDIT",
+            membersInReport: importResult.membersInReport,
+            membersMatched: importResult.membersMatched,
+            activatedCount: importResult.activatedCount,
+            deactivatedCount: importResult.deactivatedCount,
+            unmatchedNames: importResult.unmatchedNames,
+          } as Prisma.InputJsonValue,
+        },
+      });
+
+      return NextResponse.json({
+        success: importResult.success,
+        meetingDate: importResult.meetingDate,
+        meetingMonth: importResult.meetingMonth,
+        membersInReport: importResult.membersInReport,
+        membersMatched: importResult.membersMatched,
+        activatedCount: importResult.activatedCount,
+        deactivatedCount: importResult.deactivatedCount,
+        unmatchedNames: importResult.unmatchedNames,
+        errors: importResult.errors,
+      });
+    }
+
     return NextResponse.json(
-      { error: `Report type ${reportType} not yet implemented` },
-      { status: 501 }
+      { error: `Report type ${reportType} not supported` },
+      { status: 400 }
     );
   } catch (error) {
     console.error("Error processing BNI fetch submission:", error);
@@ -425,4 +484,203 @@ async function processSponsorHtml(
 function getCurrentMonth(): string {
   const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+}
+
+interface SlipsAuditImportResult {
+  success: boolean;
+  meetingDate: string | null;
+  meetingMonth: string;
+  membersInReport: number;
+  membersMatched: number;
+  activatedCount: number;
+  deactivatedCount: number;
+  unmatchedNames: string[];
+  errors?: string[];
+}
+
+async function processSlipsAuditHtml(
+  chapterId: string,
+  htmlContent: string,
+  fallbackMonth: string,
+  userId: string | null
+): Promise<SlipsAuditImportResult> {
+  // Parse the HTML — the existing PALMS parser handles Slips Audit format too
+  const parseResult = parseHtmlPalmsReport(htmlContent);
+
+  if (!parseResult.success || !parseResult.data) {
+    return {
+      success: false,
+      meetingDate: null,
+      meetingMonth: fallbackMonth,
+      membersInReport: 0,
+      membersMatched: 0,
+      activatedCount: 0,
+      deactivatedCount: 0,
+      unmatchedNames: [],
+      errors: [parseResult.error || "Failed to parse Slips Audit HTML"],
+    };
+  }
+
+  const slipsData = parseResult.data;
+
+  // Extract meeting date from metadata (dateFrom = meeting date for Slips Audit)
+  const meetingDate = slipsData.metadata?.dateFrom || null;
+  const meetingMonth = meetingDate && /^\d{4}-\d{2}/.test(meetingDate)
+    ? meetingDate.substring(0, 7) // "2026-04-01" → "2026-04"
+    : fallbackMonth;
+
+  // Match against ALL members (not just active) since slips audit defines the active roster
+  const allMembers = await prisma.member.findMany({
+    where: { chapterId },
+    select: { id: true, firstName: true, lastName: true, status: true },
+  });
+
+  const matcher = new MemberMatcher(allMembers);
+  const slipsMatch = matcher.matchFromPalms(slipsData.members);
+
+  // Collect matched member IDs — these are the active roster
+  const matchedMemberIds = new Set<string>();
+  for (const match of slipsMatch.matched) {
+    if (match.memberId) {
+      matchedMemberIds.add(match.memberId);
+    }
+  }
+
+  // Sync member statuses: report members → ACTIVE, others → INACTIVE
+  let activatedCount = 0;
+  let deactivatedCount = 0;
+
+  for (const member of allMembers) {
+    if (matchedMemberIds.has(member.id)) {
+      if (member.status !== "ACTIVE") {
+        await prisma.member.update({
+          where: { id: member.id },
+          data: { status: "ACTIVE" },
+        });
+        activatedCount++;
+      }
+    } else {
+      if (member.status === "ACTIVE") {
+        await prisma.member.update({
+          where: { id: member.id },
+          data: { status: "INACTIVE" },
+        });
+        deactivatedCount++;
+      }
+    }
+  }
+
+  // Create import batch
+  const importBatch = await prisma.importBatch.create({
+    data: {
+      chapterId,
+      reportType: "MONTHLY",
+      reportMonth: meetingMonth,
+      fileName: `SLIPS_AUDIT_${meetingDate || meetingMonth}.html`,
+      rowsTotal: slipsData.members.length,
+      rowsSuccessful: slipsMatch.matched.length,
+      rowsFailed: slipsMatch.unmatched.length,
+      errors: slipsMatch.unmatched.length > 0
+        ? slipsMatch.unmatched.map(m => ({ name: m.inputName, suggestions: m.suggestions }))
+        : undefined,
+      importedBy: resolveImportUser(userId),
+    },
+  });
+
+  // Upsert attendance data for matched members
+  for (const match of slipsMatch.matched) {
+    if (!match.memberId) continue;
+
+    const row = slipsData.members.find(
+      (m) => normalizeName(m.fullName) === normalizeName(match.inputName)
+    );
+    if (!row) continue;
+
+    // For slips audit: attendance is for a single meeting (P/A/L/M/S = 0 or 1)
+    const attended = row.presentCount + row.lateCount + row.substituteCount;
+    const totalMeetings = 1; // Single meeting
+    const attendanceRate = attended > 0 ? 100 : 0;
+
+    const referralsGiven = row.referralsGivenInside + row.referralsGivenOutside;
+
+    // Upsert — for slips audit, accumulate with existing month data
+    const existing = await prisma.rawActivityData.findUnique({
+      where: {
+        memberId_reportMonth_reportType: {
+          memberId: match.memberId,
+          reportMonth: meetingMonth,
+          reportType: "MONTHLY",
+        },
+      },
+    });
+
+    if (existing) {
+      // Accumulate: add this meeting's data to existing month totals
+      await prisma.rawActivityData.update({
+        where: {
+          memberId_reportMonth_reportType: {
+            memberId: match.memberId,
+            reportMonth: meetingMonth,
+            reportType: "MONTHLY",
+          },
+        },
+        data: {
+          attendanceCount: existing.attendanceCount + attended,
+          totalMeetings: existing.totalMeetings + totalMeetings,
+          attendanceRate: new Prisma.Decimal(
+            ((existing.attendanceCount + attended) /
+              (existing.totalMeetings + totalMeetings)) * 100
+          ),
+          referralsGiven: existing.referralsGiven + referralsGiven,
+          referralsReceived:
+            existing.referralsReceived +
+            row.referralsReceivedInside +
+            row.referralsReceivedOutside,
+          oneToOnes: existing.oneToOnes + row.oneToOnes,
+          ceus: new Prisma.Decimal(Number(existing.ceus) + row.ceus),
+          visitorsInvited: existing.visitorsInvited + row.visitors,
+          tyfcbValue: new Prisma.Decimal(Number(existing.tyfcbValue) + row.tyfcbValue),
+          source: ImportSource.BNI_AUTOMATION,
+          importBatchId: importBatch.id,
+          importedBy: resolveImportUser(userId),
+        },
+      });
+    } else {
+      // Create new record for this month
+      await prisma.rawActivityData.create({
+        data: {
+          memberId: match.memberId,
+          chapterId,
+          reportMonth: meetingMonth,
+          reportType: "MONTHLY",
+          attendanceRate: new Prisma.Decimal(attendanceRate),
+          attendanceCount: attended,
+          totalMeetings,
+          referralsGiven,
+          referralsReceived:
+            row.referralsReceivedInside + row.referralsReceivedOutside,
+          oneToOnes: row.oneToOnes,
+          weeksInPeriod: 1,
+          ceus: new Prisma.Decimal(row.ceus),
+          visitorsInvited: row.visitors,
+          tyfcbValue: new Prisma.Decimal(row.tyfcbValue),
+          sponsorships: 0,
+          source: ImportSource.BNI_AUTOMATION,
+          importBatchId: importBatch.id,
+          importedBy: resolveImportUser(userId),
+        },
+      });
+    }
+  }
+
+  return {
+    success: true,
+    meetingDate,
+    meetingMonth,
+    membersInReport: slipsData.members.length,
+    membersMatched: slipsMatch.matched.length,
+    activatedCount,
+    deactivatedCount,
+    unmatchedNames: slipsMatch.unmatched.map((m) => m.inputName),
+  };
 }
