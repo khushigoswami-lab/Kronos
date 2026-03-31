@@ -241,7 +241,7 @@ function buildColumnMap(headers: string[]): Record<string, number> {
 
 // Rows to exclude from member data (non-member aggregates)
 // "visitor" (singular) is used in Slips Audit, "visitors" in PALMS
-const EXCLUDED_ROW_NAMES = ["visitor", "visitors", "bni", "total"];
+const EXCLUDED_ROW_NAMES = ["visitor", "visitors", "bni", "total", "sort first", "sort last"];
 
 /**
  * Parse a data row into a PalmsReportRow

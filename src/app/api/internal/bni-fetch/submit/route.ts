@@ -97,7 +97,7 @@ export async function POST(request: NextRequest) {
           importBatchId: importResult.importBatchId,
           metadata: {
             workerId,
-            unmatchedNames: importResult.unmatchedNames,
+            membersCreated: importResult.membersCreated,
           } as Prisma.InputJsonValue,
         },
       });
@@ -113,7 +113,7 @@ export async function POST(request: NextRequest) {
             reportType: "PALMS",
             membersProcessed: importResult.membersProcessed,
             membersMatched: importResult.membersMatched,
-            unmatchedNames: importResult.unmatchedNames,
+            membersCreated: importResult.membersCreated,
           } as Prisma.InputJsonValue,
         },
       });
@@ -122,7 +122,7 @@ export async function POST(request: NextRequest) {
         success: importResult.success,
         membersProcessed: importResult.membersProcessed,
         membersMatched: importResult.membersMatched,
-        unmatchedNames: importResult.unmatchedNames,
+        membersCreated: importResult.membersCreated,
         errors: importResult.errors,
       });
     }
@@ -202,7 +202,7 @@ export async function POST(request: NextRequest) {
             meetingDate: importResult.meetingDate,
             activatedCount: importResult.activatedCount,
             deactivatedCount: importResult.deactivatedCount,
-            unmatchedNames: importResult.unmatchedNames,
+            membersCreated: importResult.membersCreated,
           } as Prisma.InputJsonValue,
         },
       });
@@ -220,7 +220,7 @@ export async function POST(request: NextRequest) {
             membersMatched: importResult.membersMatched,
             activatedCount: importResult.activatedCount,
             deactivatedCount: importResult.deactivatedCount,
-            unmatchedNames: importResult.unmatchedNames,
+            membersCreated: importResult.membersCreated,
           } as Prisma.InputJsonValue,
         },
       });
@@ -233,7 +233,7 @@ export async function POST(request: NextRequest) {
         membersMatched: importResult.membersMatched,
         activatedCount: importResult.activatedCount,
         deactivatedCount: importResult.deactivatedCount,
-        unmatchedNames: importResult.unmatchedNames,
+        membersCreated: importResult.membersCreated,
         errors: importResult.errors,
       });
     }
@@ -255,7 +255,7 @@ interface PalmsImportResult {
   success: boolean;
   membersProcessed: number;
   membersMatched: number;
-  unmatchedNames: string[];
+  membersCreated: number;
   errors?: string[];
   importBatchId?: string;
 }
@@ -266,7 +266,6 @@ async function processPalmsHtml(
   reportMonth: string,
   userId: string | null
 ): Promise<PalmsImportResult> {
-  // Parse the HTML content
   const parseResult = parseHtmlPalmsReport(htmlContent);
 
   if (!parseResult.success || !parseResult.data) {
@@ -274,23 +273,54 @@ async function processPalmsHtml(
       success: false,
       membersProcessed: 0,
       membersMatched: 0,
-      unmatchedNames: [],
+      membersCreated: 0,
       errors: [parseResult.error || "Failed to parse HTML content"],
     };
   }
 
   const palmsData = parseResult.data;
 
-  // Get chapter members for matching
+  // Get ALL chapter members for matching (not just active)
   const members = await prisma.member.findMany({
-    where: { chapterId, status: "ACTIVE" },
+    where: { chapterId },
     select: { id: true, firstName: true, lastName: true },
   });
 
   const matcher = new MemberMatcher(members);
   const palmsMatch = matcher.matchFromPalms(palmsData.members);
 
-  // Create import batch
+  // Auto-create members for unmatched names
+  let membersCreated = 0;
+  for (const unmatched of palmsMatch.unmatched) {
+    const palmsRow = palmsData.members.find(
+      (m) => normalizeName(m.fullName) === normalizeName(unmatched.inputName)
+    );
+    if (!palmsRow || !palmsRow.firstName) continue;
+
+    const newMember = await prisma.member.create({
+      data: {
+        chapterId,
+        firstName: palmsRow.firstName,
+        lastName: palmsRow.lastName || "",
+        email: `${normalizeName(palmsRow.firstName)}.${normalizeName(palmsRow.lastName || "unknown")}@kronos.bni`.replace(/\s+/g, ""),
+        company: "TBD",
+        category: "TBD",
+        joinDate: new Date(`${reportMonth}-01`),
+        status: "ACTIVE",
+      },
+    });
+
+    // Add to matched list so their data gets imported below
+    palmsMatch.matched.push({
+      inputName: unmatched.inputName,
+      memberId: newMember.id,
+      memberName: `${palmsRow.firstName} ${palmsRow.lastName}`.trim(),
+      confidence: "exact",
+      score: 100,
+    });
+    membersCreated++;
+  }
+
   const importBatch = await prisma.importBatch.create({
     data: {
       chapterId,
@@ -299,27 +329,21 @@ async function processPalmsHtml(
       fileName: `PALMS_BNI_${reportMonth}.html`,
       rowsTotal: palmsData.members.length,
       rowsSuccessful: palmsMatch.matched.length,
-      rowsFailed: palmsMatch.unmatched.length,
-      errors: palmsMatch.unmatched.length > 0
-        ? palmsMatch.unmatched.map(m => ({ name: m.inputName, suggestions: m.suggestions }))
-        : undefined,
+      rowsFailed: 0,
       importedBy: resolveImportUser(userId),
     },
   });
 
-  // Process each matched member
   let fromPalms = 0;
 
   for (const match of palmsMatch.matched) {
     if (!match.memberId) continue;
 
-    // Find the PALMS row for this member
     const palmsRow = palmsData.members.find(
       (m) => normalizeName(m.fullName) === normalizeName(match.inputName)
     );
     if (!palmsRow) continue;
 
-    // Calculate total meetings
     const totalMeetings =
       palmsRow.presentCount +
       palmsRow.absentCount +
@@ -327,17 +351,14 @@ async function processPalmsHtml(
       palmsRow.medicalCount +
       palmsRow.substituteCount;
 
-    // Calculate attendance rate
     const attendedMeetings =
       palmsRow.presentCount + palmsRow.lateCount + palmsRow.substituteCount;
     const attendanceRate =
       totalMeetings > 0 ? (attendedMeetings / totalMeetings) * 100 : 0;
 
-    // Calculate referrals
     const referralsGiven =
       palmsRow.referralsGivenInside + palmsRow.referralsGivenOutside;
 
-    // Upsert raw activity data
     await prisma.rawActivityData.upsert({
       where: {
         memberId_reportMonth_reportType: {
@@ -358,11 +379,11 @@ async function processPalmsHtml(
         referralsReceived:
           palmsRow.referralsReceivedInside + palmsRow.referralsReceivedOutside,
         oneToOnes: palmsRow.oneToOnes,
-        weeksInPeriod: 4, // Default to 4 weeks
+        weeksInPeriod: 4,
         ceus: new Prisma.Decimal(palmsRow.ceus),
         visitorsInvited: palmsRow.visitors,
         tyfcbValue: new Prisma.Decimal(palmsRow.tyfcbValue),
-        sponsorships: 0, // No sponsor data from PALMS alone
+        sponsorships: 0,
         source: ImportSource.BNI_AUTOMATION,
         importBatchId: importBatch.id,
         importedBy: resolveImportUser(userId),
@@ -393,7 +414,7 @@ async function processPalmsHtml(
     success: true,
     membersProcessed: palmsData.members.length,
     membersMatched: palmsMatch.matched.length,
-    unmatchedNames: palmsMatch.unmatched.map((m) => m.inputName),
+    membersCreated,
     importBatchId: importBatch.id,
   };
 }
@@ -492,9 +513,9 @@ interface SlipsAuditImportResult {
   meetingMonth: string;
   membersInReport: number;
   membersMatched: number;
+  membersCreated: number;
   activatedCount: number;
   deactivatedCount: number;
-  unmatchedNames: string[];
   errors?: string[];
 }
 
@@ -514,9 +535,9 @@ async function processSlipsAuditHtml(
       meetingMonth: fallbackMonth,
       membersInReport: 0,
       membersMatched: 0,
+      membersCreated: 0,
       activatedCount: 0,
       deactivatedCount: 0,
-      unmatchedNames: [],
       errors: [parseResult.error || "Failed to parse Slips Audit HTML"],
     };
   }
@@ -537,6 +558,37 @@ async function processSlipsAuditHtml(
 
   const matcher = new MemberMatcher(allMembers);
   const slipsMatch = matcher.matchFromPalms(slipsData.members);
+
+  // Auto-create members for unmatched names
+  let membersCreated = 0;
+  for (const unmatched of slipsMatch.unmatched) {
+    const row = slipsData.members.find(
+      (m) => normalizeName(m.fullName) === normalizeName(unmatched.inputName)
+    );
+    if (!row || !row.firstName) continue;
+
+    const newMember = await prisma.member.create({
+      data: {
+        chapterId,
+        firstName: row.firstName,
+        lastName: row.lastName || "",
+        email: `${normalizeName(row.firstName)}.${normalizeName(row.lastName || "unknown")}@kronos.bni`.replace(/\s+/g, ""),
+        company: "TBD",
+        category: "TBD",
+        joinDate: new Date(`${meetingMonth}-01`),
+        status: "ACTIVE",
+      },
+    });
+
+    slipsMatch.matched.push({
+      inputName: unmatched.inputName,
+      memberId: newMember.id,
+      memberName: `${row.firstName} ${row.lastName}`.trim(),
+      confidence: "exact",
+      score: 100,
+    });
+    membersCreated++;
+  }
 
   // Collect matched member IDs — these are the active roster
   const matchedMemberIds = new Set<string>();
@@ -679,8 +731,8 @@ async function processSlipsAuditHtml(
     meetingMonth,
     membersInReport: slipsData.members.length,
     membersMatched: slipsMatch.matched.length,
+    membersCreated,
     activatedCount,
     deactivatedCount,
-    unmatchedNames: slipsMatch.unmatched.map((m) => m.inputName),
   };
 }
