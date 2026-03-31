@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { recalculateAllScores } from "@/lib/scoring/calculator";
+import { recalculateAllScores, calculateChapterScores } from "@/lib/scoring/calculator";
 
 const WORKER_API_KEY = process.env.WORKER_API_KEY;
 
@@ -10,10 +10,20 @@ export async function POST(request: NextRequest) {
   }
 
   const body = await request.json();
-  const { chapterId } = body;
+  const { chapterId, month } = body;
 
   if (!chapterId) {
     return NextResponse.json({ error: "chapterId required" }, { status: 400 });
+  }
+
+  if (month) {
+    const result = await calculateChapterScores(chapterId, month);
+    return NextResponse.json({
+      month,
+      scored: result.success,
+      noData: result.noData,
+      failed: result.failed,
+    });
   }
 
   const result = await recalculateAllScores(chapterId);

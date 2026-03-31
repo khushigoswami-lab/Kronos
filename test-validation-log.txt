@@ -1,0 +1,69 @@
+
+Running 1 test using 1 worker
+
+🚀 Starting validation with network logging...
+
+
+⏰ Submitting credentials at: 2026-01-29T09:42:23.912Z
+
+
+[2026-01-29T09:43:54.472Z] 📡 Status API Response:
+  validationStatus: VERIFYING_ACCESS
+  isValidated: true
+  error: null
+
+
+📊 VALIDATION STAGE TIMELINE:
+
+================================================================================
+
+1. VERIFYING_ACCESS
+   Time: +90.6s after submission
+   Data: {
+     "validationStatus": "VERIFYING_ACCESS",
+     "isValidated": true,
+     "error": null,
+     "lastValidatedAt": "2026-01-29T09:42:56.715Z"
+   }
+
+================================================================================
+
+📈 Total API calls: 1
+📝 Unique stages seen: VERIFYING_ACCESS
+⏱️  Total duration: 150.1s
+
+  x  1 [chromium] › tests\bni-validation-with-logging.spec.ts:15:7 › BNI Credential Validation - Network Logging › should log all validation stages via network monitoring (2.6m)
+
+
+  1) [chromium] › tests\bni-validation-with-logging.spec.ts:15:7 › BNI Credential Validation - Network Logging › should log all validation stages via network monitoring 
+
+    Error: [2mexpect([22m[31mreceived[39m[2m).[22mtoContain[2m([22m[32mexpected[39m[2m) // indexOf[22m
+
+    Expected value: [32m"COMPLETED"[39m
+    Received array: [31m["VERIFYING_ACCESS"][39m
+
+      93 |
+      94 |     // Verify we saw all expected stages
+    > 95 |     expect(uniqueStages).toContain("COMPLETED");
+         |                          ^
+      96 |   });
+      97 | });
+      98 |
+        at d:\Projects\GoGreen\tests\bni-validation-with-logging.spec.ts:95:26
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results\bni-validation-with-loggin-f42ac-ages-via-network-monitoring-chromium\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results\bni-validation-with-loggin-f42ac-ages-via-network-monitoring-chromium\error-context.md
+
+    attachment #3: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results\bni-validation-with-loggin-f42ac-ages-via-network-monitoring-chromium\trace.zip
+    Usage:
+
+        npx playwright show-trace test-results\bni-validation-with-loggin-f42ac-ages-via-network-monitoring-chromium\trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  1 failed
+    [chromium] › tests\bni-validation-with-logging.spec.ts:15:7 › BNI Credential Validation - Network Logging › should log all validation stages via network monitoring 
