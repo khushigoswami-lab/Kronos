@@ -233,6 +233,9 @@ function buildColumnMap(headers: string[]): Record<string, number> {
     }
   }
 
+  console.log("buildColumnMap headers:", headerLower);
+  console.log("buildColumnMap result:", map);
+
   return map;
 }
 
