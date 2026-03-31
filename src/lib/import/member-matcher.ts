@@ -34,7 +34,7 @@ export interface MatcherConfig {
 
 const DEFAULT_CONFIG: Required<MatcherConfig> = {
   exactThreshold: 95,
-  fuzzyThreshold: 80,
+  fuzzyThreshold: 100, // Exact match only — no fuzzy matching
   minSuggestionScore: 50,
   maxSuggestions: 3,
 };
