@@ -518,7 +518,8 @@ async function processSlipsAuditHtml(
     })),
     metadata: parseResult.data?.metadata,
     error: parseResult.error,
-    htmlPreview: htmlContent.substring(0, 2000),
+    htmlPreview: htmlContent.substring(0, 3000),
+    firstTbodyRow: htmlContent.match(/<tbody[\s\S]*?<tr[^>]*>([\s\S]*?)<\/tr>/i)?.[1]?.substring(0, 500),
   });
 
   if (!parseResult.success || !parseResult.data) {
