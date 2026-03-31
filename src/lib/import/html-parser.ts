@@ -202,7 +202,7 @@ function buildColumnMap(headers: string[]): Record<string, number> {
   const headerLower = headers.map((h) => h.toLowerCase().trim());
 
   const mappings: Record<string, string[]> = {
-    memberName: ["member name", "membername", "name"],
+    memberName: ["member name", "membername"],
     firstName: ["first name", "firstname", "first", "sort first"],
     lastName: ["last name", "lastname", "last", "sort last"],
     // Slips Audit has a single "PALMS" column with P/A/L/M/S attendance status
@@ -226,15 +226,15 @@ function buildColumnMap(headers: string[]): Record<string, number> {
 
   for (const [key, aliases] of Object.entries(mappings)) {
     const index = headerLower.findIndex((h) =>
-      aliases.some((alias) => h === alias || h.includes(alias))
+      aliases.some((alias) => {
+        if (alias.length <= 1) return h === alias; // Single-char aliases: exact match only
+        return h === alias || h.includes(alias);
+      })
     );
     if (index !== -1) {
       map[key] = index;
     }
   }
-
-  console.log("buildColumnMap headers:", headerLower);
-  console.log("buildColumnMap result:", map);
 
   return map;
 }
