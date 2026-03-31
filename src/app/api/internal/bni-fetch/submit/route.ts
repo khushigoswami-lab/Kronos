@@ -507,6 +507,20 @@ async function processSlipsAuditHtml(
   // Parse the HTML — the existing PALMS parser handles Slips Audit format too
   const parseResult = parseHtmlPalmsReport(htmlContent);
 
+  // Debug: log parse results
+  console.log("SLIPS_AUDIT parse result:", {
+    success: parseResult.success,
+    memberCount: parseResult.data?.members?.length,
+    sampleMembers: parseResult.data?.members?.slice(0, 3).map(m => ({
+      fullName: m.fullName,
+      firstName: m.firstName,
+      lastName: m.lastName,
+    })),
+    metadata: parseResult.data?.metadata,
+    error: parseResult.error,
+    htmlPreview: htmlContent.substring(0, 500),
+  });
+
   if (!parseResult.success || !parseResult.data) {
     return {
       success: false,
