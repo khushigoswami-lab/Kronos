@@ -17,6 +17,15 @@ import { normalizeName } from "@/lib/import/fuzzy-match";
 // Internal API key for worker authentication
 const WORKER_API_KEY = process.env.WORKER_API_KEY;
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function resolveImportUser(triggeredBy: string | null): string {
+  if (triggeredBy && (UUID_RE.test(triggeredBy) || triggeredBy === "BNI_WORKER")) {
+    return triggeredBy;
+  }
+  return "BNI_WORKER";
+}
+
 const submitSchema = z.object({
   jobId: z.string().uuid(),
   reportType: z.enum(["PALMS", "SPONSOR", "SLIPS_AUDIT"]),
@@ -234,7 +243,7 @@ async function processPalmsHtml(
       errors: palmsMatch.unmatched.length > 0
         ? palmsMatch.unmatched.map(m => ({ name: m.inputName, suggestions: m.suggestions }))
         : undefined,
-      importedBy: userId || "BNI_WORKER",
+      importedBy: resolveImportUser(userId),
     },
   });
 
@@ -296,7 +305,7 @@ async function processPalmsHtml(
         sponsorships: 0, // No sponsor data from PALMS alone
         source: ImportSource.BNI_AUTOMATION,
         importBatchId: importBatch.id,
-        importedBy: userId || "BNI_WORKER",
+        importedBy: resolveImportUser(userId),
         rawRowData: palmsRow.rawRow as Prisma.InputJsonValue,
       },
       update: {
@@ -312,7 +321,7 @@ async function processPalmsHtml(
         tyfcbValue: new Prisma.Decimal(palmsRow.tyfcbValue),
         source: ImportSource.BNI_AUTOMATION,
         importBatchId: importBatch.id,
-        importedBy: userId || "BNI_WORKER",
+        importedBy: resolveImportUser(userId),
         rawRowData: palmsRow.rawRow as Prisma.InputJsonValue,
       },
     });
