@@ -51,17 +51,16 @@ function TrafficLightsContent() {
     localStorageKey: `tlr-date-range-${selectedChapterId}`,
   });
 
-  // Apply smart defaults if date range ends after latest available data
+  // Apply smart defaults when date range is stale or extends past available data
   useEffect(() => {
     if (
       dataRangeInfo?.recommended?.startMonth &&
       dataRangeInfo?.recommended?.endMonth &&
       !hasAppliedSmartDefaults
     ) {
-      // Check if current date range ends after latest data
       const latestDataMonth = dataRangeInfo.latestMonth;
-      if (latestDataMonth && dateRange.endMonth > latestDataMonth) {
-        // Apply smart defaults to show data that actually exists
+      if (latestDataMonth && dateRange.endMonth !== latestDataMonth) {
+        // Update to recommended range when cached range is stale or overshoots
         setCustomRange(
           dataRangeInfo.recommended.startMonth,
           dataRangeInfo.recommended.endMonth
