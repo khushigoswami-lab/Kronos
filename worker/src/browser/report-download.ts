@@ -338,34 +338,60 @@ export async function downloadSlipsAuditReport(
     await longDelay();
 
     // ================================================
-    // STEP 5: Check for Draft/Complete status and click to view details
+    // STEP 5: Find Draft row and extract its actual meeting date
     // ================================================
     // Wait for the table to load
     await page.waitForSelector("table", { timeout: 30000 });
     await mediumDelay();
 
-    // Check if there's a Draft or Complete link
-    const draftLink = page.getByRole("link", { name: "Draft" });
-    const completeLink = page.getByRole("link", { name: "Complete" });
+    // Extract meeting dates and statuses from the results table
+    // Each row has a date and a Draft/Complete link
+    const rowInfo = await page.evaluate(() => {
+      const rows = document.querySelectorAll("table tr");
+      const results: { date: string; status: string }[] = [];
+      rows.forEach((row) => {
+        const cells = row.querySelectorAll("td");
+        if (cells.length >= 2) {
+          const dateText = cells[0]?.textContent?.trim() || "";
+          const statusLink = row.querySelector("a");
+          const statusText = statusLink?.textContent?.trim() || "";
+          if (dateText && statusText) {
+            results.push({ date: dateText, status: statusText });
+          }
+        }
+      });
+      return results;
+    });
 
-    let status = "unknown";
-    if (await draftLink.isVisible({ timeout: 2000 }).catch(() => false)) {
-      status = "Draft";
-      logger.debug("Found Draft status, clicking to view details");
-      await draftLink.click();
-    } else if (await completeLink.isVisible({ timeout: 2000 }).catch(() => false)) {
-      status = "Complete";
-      logger.debug("Found Complete status, clicking to view details");
-      await completeLink.click();
-    } else {
-      // No data for this date
-      logger.warn("No slip data found for this meeting date");
+    logger.info("PALMS Summary rows found", { rows: rowInfo });
+
+    // Find the Draft row (skip Complete — already in PALMS)
+    const draftRow = rowInfo.find((r) => r.status === "Draft");
+
+    if (!draftRow) {
+      // No Draft data — all meetings are Complete (already in PALMS)
+      logger.info("No Draft slips found, all meetings are Complete");
       return {
         success: false,
         reportType: "SLIPS_AUDIT",
-        error: `No slip data found for meeting date: ${targetDate.toISOString().split("T")[0]}`,
+        error: "No Draft slips found — all meetings already Complete (in PALMS)",
       };
     }
+
+    // Parse the actual meeting date from the Draft row (format: DD/MM/YYYY)
+    let actualMeetingDate = targetDate.toISOString().split("T")[0];
+    const dateMatch = draftRow.date.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+    if (dateMatch) {
+      const [, day, month, year] = dateMatch;
+      actualMeetingDate = `${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`;
+    }
+
+    logger.info("Clicking Draft row", { actualMeetingDate, draftDate: draftRow.date });
+
+    // Click the Draft link
+    const draftLink = page.getByRole("link", { name: "Draft" });
+    await draftLink.click();
+    const status = "Draft";
 
     await longDelay();
 
@@ -378,8 +404,8 @@ export async function downloadSlipsAuditReport(
     await page.waitForSelector("#datalist, table", { timeout: 30000 });
     await mediumDelay();
 
-    // Extract the HTML content
-    const meetingDateStr = targetDate.toISOString().split("T")[0];
+    // Use the actual meeting date from the Draft row, not the calendar selection
+    const meetingDateStr = actualMeetingDate;
     const reportHtml = await page.evaluate(({ meetingDate, reportStatus }) => {
       const parts: string[] = [];
 
