@@ -65,10 +65,11 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Job not found" }, { status: 404 });
     }
 
-    // Verify job is in correct state
-    if (job.status !== "PROCESSING") {
+    // Verify job is in correct state (allow COMPLETED for multi-report jobs
+    // where a previous report type already submitted successfully)
+    if (job.status !== "PROCESSING" && job.status !== "COMPLETED") {
       return NextResponse.json(
-        { error: `Job is not in PROCESSING state (current: ${job.status})` },
+        { error: `Job is not in PROCESSING or COMPLETED state (current: ${job.status})` },
         { status: 400 }
       );
     }
