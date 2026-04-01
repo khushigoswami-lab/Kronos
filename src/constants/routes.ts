@@ -8,6 +8,7 @@ import {
   Users,
   Shield,
   Building2,
+  FileText,
   type LucideIcon,
 } from "lucide-react";
 
@@ -56,6 +57,12 @@ export const DASHBOARD_NAV: NavItem[] = [
     href: "/members",
     icon: Users,
     description: "Manage chapter members",
+  },
+  {
+    title: "Profile Reviews",
+    href: "/profile-reviews",
+    icon: FileText,
+    description: "Review member profile submissions",
   },
   {
     title: "Settings",
