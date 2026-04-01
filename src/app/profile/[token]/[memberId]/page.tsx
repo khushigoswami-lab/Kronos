@@ -13,15 +13,12 @@ export default async function ProfileFormPage({
   const chapter = await resolveChapterByToken(token);
   if (!chapter) notFound();
 
-  const members = await prisma.member.findMany({
-    where: { chapterId: chapter.id, status: "ACTIVE" },
-    select: { id: true, firstName: true, lastName: true },
-    orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
+  // Verify the member exists in this chapter
+  const member = await prisma.member.findFirst({
+    where: { id: memberId, chapterId: chapter.id, status: "ACTIVE" },
+    select: { id: true },
   });
-
-  // Verify the pre-selected member exists
-  const selectedMember = members.find((m) => m.id === memberId);
-  if (!selectedMember) notFound();
+  if (!member) notFound();
 
   return (
     <>
@@ -29,10 +26,6 @@ export default async function ProfileFormPage({
       <ProfileForm
         token={token}
         chapterName={chapter.name}
-        members={members.map((m) => ({
-          id: m.id,
-          name: `${m.firstName} ${m.lastName}`.trim(),
-        }))}
         preSelectedMemberId={memberId}
       />
     </>

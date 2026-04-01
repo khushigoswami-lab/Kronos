@@ -90,21 +90,19 @@ const EMPTY_FORM: FormData = {
 interface ProfileFormProps {
   token: string;
   chapterName: string;
-  members: MemberOption[];
   preSelectedMemberId?: string;
 }
 
 export function ProfileForm({
   token,
   chapterName,
-  members,
   preSelectedMemberId,
 }: ProfileFormProps) {
   const router = useRouter();
+  const [members, setMembers] = useState<MemberOption[]>([]);
+  const [membersLoading, setMembersLoading] = useState(true);
   const [selectedMemberId, setSelectedMemberId] = useState(preSelectedMemberId || "");
-  const [selectedMemberName, setSelectedMemberName] = useState(
-    preSelectedMemberId ? members.find((m) => m.id === preSelectedMemberId)?.name || "" : ""
-  );
+  const [selectedMemberName, setSelectedMemberName] = useState("");
   const [memberEmail, setMemberEmail] = useState("");
   const [form, setForm] = useState<FormData>(EMPTY_FORM);
   const [showOtp, setShowOtp] = useState(false);
@@ -121,6 +119,33 @@ export function ProfileForm({
   // Toggle states for personal sections
   const [hasChildren, setHasChildren] = useState(false);
   const [hasParents, setHasParents] = useState(false);
+
+  // Fetch members list on mount
+  useEffect(() => {
+    async function loadMembers() {
+      try {
+        const res = await fetch(`/api/public/${token}/members`);
+        if (!res.ok) throw new Error("Failed to load members");
+        const { data } = await res.json();
+        const mapped = data.map((m: { id: string; firstName: string; lastName: string }) => ({
+          id: m.id,
+          name: `${m.firstName} ${m.lastName}`.trim(),
+        }));
+        setMembers(mapped);
+
+        // Set name for pre-selected member
+        if (preSelectedMemberId) {
+          const found = mapped.find((m: MemberOption) => m.id === preSelectedMemberId);
+          if (found) setSelectedMemberName(found.name);
+        }
+      } catch {
+        setError("Failed to load members list");
+      } finally {
+        setMembersLoading(false);
+      }
+    }
+    loadMembers();
+  }, [token, preSelectedMemberId]);
 
   // Close dropdown on outside click
   useEffect(() => {
