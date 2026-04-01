@@ -182,7 +182,7 @@ export function PublicScoreBoard({
         <p className="text-[10px] uppercase tracking-widest text-gray-600">Powered by</p>
         <a href="https://technodoc.in" target="_blank" rel="noopener noreferrer">
           <img
-            src="/images/technodoc-logo.png"
+            src="/images/TechnoDoc-Logo.png"
             alt="TechnoDoc Solutions"
             className="h-10 opacity-70 hover:opacity-100 transition-opacity"
           />
