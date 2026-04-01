@@ -1,0 +1,55 @@
+import { NextRequest, NextResponse } from "next/server";
+import { resolveChapterByToken } from "@/lib/public-token";
+import { prisma } from "@/lib/prisma";
+import { sendOtp } from "@/lib/otp";
+
+export async function POST(
+  request: NextRequest,
+  { params }: { params: Promise<{ token: string }> }
+) {
+  const { token } = await params;
+  const chapter = await resolveChapterByToken(token);
+  if (!chapter) {
+    return NextResponse.json({ error: "Invalid token" }, { status: 404 });
+  }
+
+  const { memberId, email } = await request.json();
+
+  if (!memberId) {
+    return NextResponse.json({ error: "memberId is required" }, { status: 400 });
+  }
+
+  const member = await prisma.member.findFirst({
+    where: { id: memberId, chapterId: chapter.id, status: "ACTIVE" },
+  });
+
+  if (!member) {
+    return NextResponse.json({ error: "Member not found" }, { status: 404 });
+  }
+
+  const targetEmail = email || member.email;
+  if (!targetEmail) {
+    return NextResponse.json(
+      { error: "No email address found. Please provide your email." },
+      { status: 400 }
+    );
+  }
+
+  try {
+    await sendOtp(memberId, targetEmail, `${member.firstName} ${member.lastName}`);
+  } catch (error) {
+    if (error instanceof Error && error.message.includes("Too many")) {
+      return NextResponse.json({ error: error.message }, { status: 429 });
+    }
+    console.error("Failed to send OTP:", error);
+    return NextResponse.json({ error: "Failed to send OTP" }, { status: 500 });
+  }
+
+  const masked = targetEmail.replace(
+    /(.{1,2})(.*)(@.*)/,
+    (_: string, start: string, middle: string, domain: string) =>
+      start + "*".repeat(Math.min(middle.length, 5)) + domain
+  );
+
+  return NextResponse.json({ maskedEmail: masked });
+}
