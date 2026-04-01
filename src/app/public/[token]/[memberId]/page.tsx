@@ -106,10 +106,15 @@ export default async function PublicMemberScorePage({
       </div>
 
       {/* Footer */}
-      <div className="mt-8 text-center">
-        <p className="text-xs text-gray-700">
-          {chapter.name} &middot; BNI TLR Tracker
-        </p>
+      <div className="mt-8 flex flex-col items-center gap-2">
+        <p className="text-[10px] uppercase tracking-widest text-gray-600">Powered by</p>
+        <a href="https://technodoc.in" target="_blank" rel="noopener noreferrer">
+          <img
+            src="/images/technodoc-logo.png"
+            alt="TechnoDoc Solutions"
+            className="h-10 opacity-70 hover:opacity-100 transition-opacity"
+          />
+        </a>
       </div>
     </div>
   );
