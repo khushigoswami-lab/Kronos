@@ -2,9 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Search } from "lucide-react";
+import { Search, ChevronRight, Trophy } from "lucide-react";
 
 interface MemberScore {
   rank: number;
@@ -14,17 +12,63 @@ interface MemberScore {
   colorStatus: string;
 }
 
-const STATUS_COLORS: Record<string, string> = {
-  GREEN: "bg-green-500",
-  AMBER: "bg-amber-500",
-  RED: "bg-red-500",
-  GREY: "bg-gray-400",
+const STATUS_CONFIG: Record<string, { bg: string; ring: string; text: string; label: string }> = {
+  GREEN: { bg: "bg-emerald-500", ring: "ring-emerald-500/30", text: "text-emerald-400", label: "Green" },
+  AMBER: { bg: "bg-amber-500", ring: "ring-amber-500/30", text: "text-amber-400", label: "Amber" },
+  RED: { bg: "bg-red-500", ring: "ring-red-500/30", text: "text-red-400", label: "Red" },
+  GREY: { bg: "bg-gray-500", ring: "ring-gray-500/30", text: "text-gray-500", label: "Grey" },
 };
 
 function formatMonth(month: string): string {
   const [year, m] = month.split("-");
   const date = new Date(Number(year), Number(m) - 1);
   return date.toLocaleDateString("en-US", { month: "long", year: "numeric" });
+}
+
+function ScoreCircle({ score, colorStatus }: { score: number; colorStatus: string }) {
+  const config = STATUS_CONFIG[colorStatus] ?? STATUS_CONFIG.GREY;
+  const circumference = 2 * Math.PI * 18;
+  const filled = (score / 100) * circumference;
+
+  return (
+    <div className="relative w-12 h-12 shrink-0">
+      <svg className="w-12 h-12 -rotate-90" viewBox="0 0 40 40">
+        <circle cx="20" cy="20" r="18" fill="none" stroke="currentColor" strokeWidth="3" className="text-gray-800" />
+        <circle
+          cx="20" cy="20" r="18" fill="none" strokeWidth="3"
+          strokeDasharray={`${filled} ${circumference}`}
+          strokeLinecap="round"
+          className={config.text}
+          stroke="currentColor"
+        />
+      </svg>
+      <span className="absolute inset-0 flex items-center justify-center text-xs font-bold text-white">
+        {score}
+      </span>
+    </div>
+  );
+}
+
+function RankBadge({ rank }: { rank: number }) {
+  if (rank === 1) {
+    return (
+      <span className="flex items-center justify-center w-7 h-7 rounded-full bg-amber-500/20 text-amber-400">
+        <Trophy className="w-3.5 h-3.5" />
+      </span>
+    );
+  }
+  if (rank <= 3) {
+    return (
+      <span className="flex items-center justify-center w-7 h-7 rounded-full bg-gray-800 text-amber-300 text-xs font-bold">
+        {rank}
+      </span>
+    );
+  }
+  return (
+    <span className="flex items-center justify-center w-7 h-7 text-gray-500 text-xs font-medium">
+      {rank}
+    </span>
+  );
 }
 
 export function PublicScoreBoard({
@@ -41,97 +85,98 @@ export function PublicScoreBoard({
   const [search, setSearch] = useState("");
 
   const filtered = search
-    ? members.filter((m) =>
-        m.name.toLowerCase().includes(search.toLowerCase())
-      )
+    ? members.filter((m) => m.name.toLowerCase().includes(search.toLowerCase()))
     : members;
 
+  const summary = {
+    green: members.filter((m) => m.colorStatus === "GREEN").length,
+    amber: members.filter((m) => m.colorStatus === "AMBER").length,
+    red: members.filter((m) => m.colorStatus === "RED").length,
+    grey: members.filter((m) => m.colorStatus === "GREY").length,
+  };
+
   return (
-    <Card>
-      <CardHeader className="px-3 py-4 sm:px-6 sm:py-6">
-        <CardTitle className="text-xl sm:text-2xl">{chapterName}</CardTitle>
-        <p className="text-sm text-muted-foreground">{formatMonth(month)}</p>
-        <div className="relative mt-3">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-          <Input
-            placeholder="Search member..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="pl-9"
-          />
+    <div className="flex flex-col min-h-screen">
+      {/* Header */}
+      <div className="sticky top-0 z-10 bg-gray-950/95 backdrop-blur-md border-b border-gray-800/50">
+        <div className="px-4 pt-5 pb-3 sm:px-6">
+          <div className="flex items-baseline justify-between">
+            <div>
+              <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">
+                {chapterName}
+              </h1>
+              <p className="text-sm text-gray-400 mt-0.5">{formatMonth(month)}</p>
+            </div>
+            <div className="flex items-center gap-3 text-xs">
+              <span className="flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                <span className="text-gray-400">{summary.green}</span>
+              </span>
+              <span className="flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-amber-500" />
+                <span className="text-gray-400">{summary.amber}</span>
+              </span>
+              <span className="flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-red-500" />
+                <span className="text-gray-400">{summary.red}</span>
+              </span>
+            </div>
+          </div>
+
+          {/* Search */}
+          <div className="relative mt-3">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-500" />
+            <input
+              type="text"
+              placeholder="Find your name..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-gray-900 border border-gray-800 text-white text-sm placeholder:text-gray-600 focus:outline-none focus:ring-2 focus:ring-red-600/50 focus:border-red-600/50 transition-all"
+            />
+          </div>
         </div>
-      </CardHeader>
-      <CardContent className="px-3 sm:px-6">
-        {/* Mobile: card-style list */}
-        <div className="sm:hidden space-y-1">
-          {filtered.map((member) => (
+      </div>
+
+      {/* Member List */}
+      <div className="flex-1 px-4 py-3 sm:px-6 space-y-1.5">
+        {filtered.map((member, i) => {
+          const config = STATUS_CONFIG[member.colorStatus] ?? STATUS_CONFIG.GREY;
+          return (
             <Link
               key={member.memberId}
               href={`/public/${token}/${member.memberId}`}
-              className="flex items-center gap-3 py-3 px-2 -mx-2 rounded-lg active:bg-muted/70 transition-colors"
+              className={`group flex items-center gap-3 p-3 rounded-xl transition-all duration-200 active:scale-[0.98]
+                bg-gray-900/60 hover:bg-gray-800/80 border border-gray-800/50 hover:border-gray-700/60`}
+              style={{ animationDelay: `${i * 20}ms` }}
             >
-              <span className="text-sm text-muted-foreground w-7 shrink-0 text-right">
-                {member.rank}
-              </span>
-              <span
-                className={`shrink-0 w-2.5 h-2.5 rounded-full ${STATUS_COLORS[member.colorStatus] ?? "bg-gray-400"}`}
-              />
-              <span className="flex-1 text-sm font-medium truncate">
-                {member.name}
-              </span>
-              <span className="text-sm font-semibold tabular-nums">
-                {member.totalScore}
-              </span>
+              <RankBadge rank={member.rank} />
+              <ScoreCircle score={member.totalScore} colorStatus={member.colorStatus} />
+              <div className="flex-1 min-w-0">
+                <p className="text-sm font-medium text-white truncate group-hover:text-gray-100">
+                  {member.name}
+                </p>
+                <p className={`text-xs ${config.text}`}>
+                  {config.label}
+                </p>
+              </div>
+              <ChevronRight className="w-4 h-4 text-gray-600 group-hover:text-gray-400 transition-colors shrink-0" />
             </Link>
-          ))}
-          {filtered.length === 0 && (
-            <p className="py-8 text-center text-sm text-muted-foreground">No members found</p>
-          )}
-        </div>
+          );
+        })}
 
-        {/* Desktop: table */}
-        <div className="hidden sm:block overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b text-left">
-                <th className="py-3 pr-4 font-medium text-muted-foreground w-12">Rank</th>
-                <th className="py-3 pr-4 font-medium text-muted-foreground">Member</th>
-                <th className="py-3 pr-4 font-medium text-muted-foreground text-right w-20">Score</th>
-                <th className="py-3 font-medium text-muted-foreground text-center w-16">Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((member) => (
-                <tr key={member.memberId} className="border-b last:border-0 hover:bg-muted/50 transition-colors">
-                  <td className="py-3 pr-4 text-muted-foreground">{member.rank}</td>
-                  <td className="py-3 pr-4">
-                    <Link
-                      href={`/public/${token}/${member.memberId}`}
-                      className="text-blue-600 hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300 hover:underline"
-                    >
-                      {member.name}
-                    </Link>
-                  </td>
-                  <td className="py-3 pr-4 text-right font-medium">{member.totalScore}</td>
-                  <td className="py-3 flex justify-center">
-                    <span
-                      className={`inline-block w-3 h-3 rounded-full ${STATUS_COLORS[member.colorStatus] ?? "bg-gray-400"}`}
-                      title={member.colorStatus}
-                    />
-                  </td>
-                </tr>
-              ))}
-              {filtered.length === 0 && (
-                <tr>
-                  <td colSpan={4} className="py-8 text-center text-muted-foreground">
-                    No members found
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </CardContent>
-    </Card>
+        {filtered.length === 0 && (
+          <div className="py-16 text-center">
+            <p className="text-gray-500 text-sm">No members found</p>
+          </div>
+        )}
+      </div>
+
+      {/* Footer */}
+      <div className="px-4 py-4 text-center">
+        <p className="text-xs text-gray-700">
+          {members.length} members &middot; BNI TLR Tracker
+        </p>
+      </div>
+    </div>
   );
 }

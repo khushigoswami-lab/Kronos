@@ -5,12 +5,14 @@ export const viewport: Viewport = {
   initialScale: 1,
 };
 
-export default function PublicLayout({ children }: { children: React.ReactNode }) {
+export default function PublicLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-950">
-      <main className="mx-auto px-3 py-4 sm:px-4 sm:py-8 max-w-4xl">
-        {children}
-      </main>
+    <div className="min-h-screen bg-gradient-to-b from-gray-950 via-gray-950 to-gray-900">
+      <main className="mx-auto max-w-2xl">{children}</main>
     </div>
   );
 }

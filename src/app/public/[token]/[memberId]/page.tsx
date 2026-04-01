@@ -2,17 +2,16 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 import { resolveChapterByToken } from "@/lib/public-token";
 import { prisma } from "@/lib/prisma";
-import { Badge } from "@/components/ui/badge";
 import { LiveImprovementDashboard } from "@/components/members/LiveImprovementDashboard";
 import { ArrowLeft } from "lucide-react";
 
 export const metadata = { robots: "noindex, nofollow" };
 
-const STATUS_BADGE_VARIANT: Record<string, "green" | "yellow" | "red" | "grey"> = {
-  GREEN: "green",
-  AMBER: "yellow",
-  RED: "red",
-  GREY: "grey",
+const STATUS_STYLES: Record<string, { bg: string; text: string; label: string; glow: string }> = {
+  GREEN: { bg: "bg-emerald-500/15", text: "text-emerald-400", label: "Green", glow: "shadow-emerald-500/10" },
+  AMBER: { bg: "bg-amber-500/15", text: "text-amber-400", label: "Amber", glow: "shadow-amber-500/10" },
+  RED: { bg: "bg-red-500/15", text: "text-red-400", label: "Red", glow: "shadow-red-500/10" },
+  GREY: { bg: "bg-gray-500/15", text: "text-gray-400", label: "Grey", glow: "shadow-gray-500/10" },
 };
 
 export default async function PublicMemberScorePage({
@@ -35,25 +34,25 @@ export default async function PublicMemberScorePage({
     orderBy: { month: "desc" },
   });
 
+  const memberName = `${member.firstName} ${member.lastName}`.trim();
+
   if (!monthlyScore) {
     return (
-      <div className="space-y-4">
+      <div className="px-4 py-6 sm:px-6">
         <Link
           href={`/public/${token}`}
-          className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground transition-colors"
+          className="inline-flex items-center gap-1.5 text-sm text-gray-400 hover:text-white transition-colors mb-6"
         >
           <ArrowLeft className="h-4 w-4" />
-          Back to Score Board
+          Back
         </Link>
-        <h1 className="text-2xl font-bold">
-          {member.firstName} {member.lastName}
-        </h1>
-        <p className="text-muted-foreground">No scores available yet.</p>
+        <h1 className="text-2xl font-bold text-white">{memberName}</h1>
+        <p className="text-gray-500 mt-2">No scores available yet.</p>
       </div>
     );
   }
 
-  // Enrich monthlyScore with chapter financial data for the dashboard
+  const config = STATUS_STYLES[monthlyScore.colorStatus] ?? STATUS_STYLES.GREY;
   const enrichedScore = {
     ...monthlyScore,
     tyfcbValue: Number(monthlyScore.tyfcbRatio),
@@ -62,25 +61,56 @@ export default async function PublicMemberScorePage({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="px-4 py-6 sm:px-6">
+      {/* Navigation */}
       <Link
         href={`/public/${token}`}
-        className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground transition-colors"
+        className="inline-flex items-center gap-1.5 text-sm text-gray-400 hover:text-white transition-colors"
       >
         <ArrowLeft className="h-4 w-4" />
-        Back to Score Board
+        Back
       </Link>
 
-      <div className="flex items-center gap-3">
-        <h1 className="text-2xl font-bold">
-          {member.firstName} {member.lastName}
-        </h1>
-        <Badge variant={STATUS_BADGE_VARIANT[monthlyScore.colorStatus] ?? "grey"}>
-          {monthlyScore.colorStatus}
-        </Badge>
+      {/* Member Header */}
+      <div className="mt-5 mb-6 flex items-center gap-4">
+        {/* Score circle */}
+        <div className="relative w-16 h-16 shrink-0">
+          <svg className="w-16 h-16 -rotate-90" viewBox="0 0 40 40">
+            <circle cx="20" cy="20" r="17" fill="none" stroke="currentColor" strokeWidth="2.5" className="text-gray-800" />
+            <circle
+              cx="20" cy="20" r="17" fill="none" strokeWidth="2.5"
+              strokeDasharray={`${(monthlyScore.totalScore / 100) * 2 * Math.PI * 17} ${2 * Math.PI * 17}`}
+              strokeLinecap="round"
+              className={config.text}
+              stroke="currentColor"
+            />
+          </svg>
+          <span className="absolute inset-0 flex items-center justify-center text-lg font-bold text-white">
+            {monthlyScore.totalScore}
+          </span>
+        </div>
+
+        <div>
+          <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
+            {memberName}
+          </h1>
+          <span className={`inline-flex items-center gap-1.5 mt-1 px-2.5 py-0.5 rounded-full text-xs font-medium ${config.bg} ${config.text}`}>
+            {config.label}
+          </span>
+        </div>
       </div>
 
-      <LiveImprovementDashboard monthlyScore={enrichedScore} />
+      {/* Score Breakdown */}
+      <div className="rounded-2xl bg-gray-900/60 border border-gray-800/50 p-1">
+        <LiveImprovementDashboard monthlyScore={enrichedScore} />
+      </div>
+
+      {/* Footer */}
+      <div className="mt-8 text-center">
+        <p className="text-xs text-gray-700">
+          {chapter.name} &middot; BNI TLR Tracker
+        </p>
+      </div>
     </div>
   );
 }
