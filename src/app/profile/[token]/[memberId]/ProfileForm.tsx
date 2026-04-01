@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
 import {
   ArrowLeft,
   User,
@@ -10,6 +10,8 @@ import {
   Trash2,
   CheckCircle2,
   Loader2,
+  Search,
+  ChevronDown,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { FileUpload } from "./FileUpload";
@@ -30,6 +32,11 @@ interface AddressData {
 interface ChildData {
   name: string;
   dob: string;
+}
+
+interface MemberOption {
+  id: string;
+  name: string;
 }
 
 interface FormData {
@@ -56,37 +63,136 @@ interface FormData {
   residenceAddress: AddressData;
 }
 
+const EMPTY_FORM: FormData = {
+  displayFirstName: "",
+  displayLastName: "",
+  companyName: "",
+  phone: "",
+  email: "",
+  bniCategory: "",
+  presentingCategory: "",
+  joinDate: "",
+  productsServices: "",
+  businessDescription: "",
+  officeAddress: {},
+  photoUrl: "",
+  companyLogoUrl: "",
+  videoUrl: "",
+  productPhotos: [],
+  dateOfBirth: "",
+  maritalStatus: "",
+  spouse: {},
+  children: [],
+  parents: {},
+  residenceAddress: {},
+};
+
 interface ProfileFormProps {
   token: string;
-  memberId: string;
-  memberName: string;
   chapterName: string;
-  memberEmail: string;
-  initialData: FormData;
+  members: MemberOption[];
+  preSelectedMemberId?: string;
 }
 
 export function ProfileForm({
   token,
-  memberId,
-  memberName,
   chapterName,
-  memberEmail,
-  initialData,
+  members,
+  preSelectedMemberId,
 }: ProfileFormProps) {
   const router = useRouter();
-  const [form, setForm] = useState<FormData>(initialData);
+  const [selectedMemberId, setSelectedMemberId] = useState(preSelectedMemberId || "");
+  const [selectedMemberName, setSelectedMemberName] = useState(
+    preSelectedMemberId ? members.find((m) => m.id === preSelectedMemberId)?.name || "" : ""
+  );
+  const [memberEmail, setMemberEmail] = useState("");
+  const [form, setForm] = useState<FormData>(EMPTY_FORM);
   const [showOtp, setShowOtp] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState("");
+  const [loadingProfile, setLoadingProfile] = useState(false);
+
+  // Member dropdown state
+  const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [memberSearch, setMemberSearch] = useState("");
+  const dropdownRef = useRef<HTMLDivElement>(null);
 
   // Toggle states for personal sections
-  const [hasChildren, setHasChildren] = useState(
-    initialData.children.length > 0
-  );
-  const [hasParents, setHasParents] = useState(
-    !!(initialData.parents?.motherName || initialData.parents?.fatherName)
-  );
+  const [hasChildren, setHasChildren] = useState(false);
+  const [hasParents, setHasParents] = useState(false);
+
+  // Close dropdown on outside click
+  useEffect(() => {
+    function handleClick(e: MouseEvent) {
+      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
+        setDropdownOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", handleClick);
+    return () => document.removeEventListener("mousedown", handleClick);
+  }, []);
+
+  // Fetch profile data when member is selected
+  const fetchProfile = useCallback(async (memberId: string) => {
+    setLoadingProfile(true);
+    setError("");
+    try {
+      const res = await fetch(`/api/public/${token}/members/${memberId}/profile`);
+      if (!res.ok) throw new Error("Failed to load profile");
+      const { data } = await res.json();
+
+      setForm({
+        displayFirstName: data.displayFirstName || "",
+        displayLastName: data.displayLastName || "",
+        companyName: data.companyName || "",
+        phone: data.phone || "",
+        email: data.email || "",
+        bniCategory: data.bniCategory || "",
+        presentingCategory: data.presentingCategory || "",
+        joinDate: data.joinDate || "",
+        productsServices: data.productsServices || "",
+        businessDescription: data.businessDescription || "",
+        officeAddress: data.officeAddress || {},
+        photoUrl: data.photoUrl || "",
+        companyLogoUrl: data.companyLogoUrl || "",
+        videoUrl: data.videoUrl || "",
+        productPhotos: data.productPhotos || [],
+        dateOfBirth: data.dateOfBirth || "",
+        maritalStatus: data.maritalStatus || "",
+        spouse: data.spouse || {},
+        children: data.children || [],
+        parents: data.parents || {},
+        residenceAddress: data.residenceAddress || {},
+      });
+      setMemberEmail(data.email || "");
+      setHasChildren(Array.isArray(data.children) && data.children.length > 0);
+      setHasParents(!!(data.parents?.motherName || data.parents?.fatherName));
+    } catch {
+      setError("Failed to load profile data");
+    } finally {
+      setLoadingProfile(false);
+    }
+  }, [token]);
+
+  // Load profile for pre-selected member on mount
+  useEffect(() => {
+    if (preSelectedMemberId) {
+      fetchProfile(preSelectedMemberId);
+    }
+  }, [preSelectedMemberId, fetchProfile]);
+
+  function handleSelectMember(member: MemberOption) {
+    setSelectedMemberId(member.id);
+    setSelectedMemberName(member.name);
+    setDropdownOpen(false);
+    setMemberSearch("");
+    fetchProfile(member.id);
+  }
+
+  const filteredMembers = memberSearch
+    ? members.filter((m) => m.name.toLowerCase().includes(memberSearch.toLowerCase()))
+    : members;
 
   function update<K extends keyof FormData>(field: K, value: FormData[K]) {
     setForm((prev) => ({ ...prev, [field]: value }));
@@ -94,6 +200,10 @@ export function ProfileForm({
 
   function handleSubmitClick() {
     // Basic validation
+    if (!selectedMemberId) {
+      setError("Please select your name first");
+      return;
+    }
     if (!form.displayFirstName.trim()) {
       setError("Display First Name is required");
       return;
@@ -144,7 +254,7 @@ export function ProfileForm({
       };
 
       const res = await fetch(
-        `/api/public/${token}/members/${memberId}/profile`,
+        `/api/public/${token}/members/${selectedMemberId}/profile`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -232,7 +342,7 @@ export function ProfileForm({
               <h1 className="text-xl sm:text-2xl font-bold text-gray-900">
                 Member Profile
               </h1>
-              <p className="text-xs text-gray-500 mt-0.5">{memberName}</p>
+              <p className="text-xs text-gray-500 mt-0.5">{selectedMemberName || "Select a member"}</p>
             </div>
             <img
               src="/images/bni-logo.png"
@@ -258,10 +368,88 @@ export function ProfileForm({
           </div>
 
           <div className="px-6 py-5 space-y-5">
+            {/* Name as per BNI Connect — Member Selector Dropdown */}
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">
+                Name as per BNI Connect <span className="text-[#cc0000]">*</span>
+              </label>
+              <div className="relative" ref={dropdownRef}>
+                <button
+                  type="button"
+                  onClick={() => setDropdownOpen(!dropdownOpen)}
+                  className={`w-full flex items-center justify-between rounded-lg border px-3 py-2.5 text-sm text-left transition-all bg-white ${
+                    dropdownOpen
+                      ? "border-[#cc0000]/50 ring-2 ring-[#cc0000]/30"
+                      : "border-gray-200 hover:border-gray-300"
+                  }`}
+                >
+                  <span className={selectedMemberName ? "text-gray-900" : "text-gray-400"}>
+                    {selectedMemberName || "Search or select a name..."}
+                  </span>
+                  <ChevronDown className={`w-4 h-4 text-gray-400 transition-transform ${dropdownOpen ? "rotate-180" : ""}`} />
+                </button>
+
+                {dropdownOpen && (
+                  <div className="absolute z-30 mt-1 w-full bg-white border border-gray-200 rounded-xl shadow-lg max-h-72 overflow-hidden">
+                    {/* Search input */}
+                    <div className="p-2 border-b border-gray-100">
+                      <div className="relative">
+                        <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+                        <input
+                          type="text"
+                          value={memberSearch}
+                          onChange={(e) => setMemberSearch(e.target.value)}
+                          placeholder="Search member..."
+                          className="w-full pl-8 pr-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#cc0000]/30"
+                          autoFocus
+                        />
+                      </div>
+                    </div>
+                    {/* Member list */}
+                    <div className="max-h-52 overflow-y-auto">
+                      {filteredMembers.map((member) => (
+                        <button
+                          key={member.id}
+                          type="button"
+                          onClick={() => handleSelectMember(member)}
+                          className={`w-full flex items-center gap-2.5 px-3 py-2.5 text-sm text-left hover:bg-gray-50 transition-colors ${
+                            member.id === selectedMemberId ? "bg-[#cc0000]/5 text-[#cc0000] font-medium" : "text-gray-700"
+                          }`}
+                        >
+                          <User className="w-4 h-4 text-gray-400 shrink-0" />
+                          {member.name}
+                        </button>
+                      ))}
+                      {filteredMembers.length === 0 && (
+                        <p className="px-3 py-4 text-sm text-gray-400 text-center">No members found</p>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Show loading or form content based on member selection */}
+            {loadingProfile && (
+              <div className="flex items-center justify-center py-8">
+                <Loader2 className="w-6 h-6 animate-spin text-[#cc0000]" />
+                <span className="ml-2 text-sm text-gray-500">Loading profile...</span>
+              </div>
+            )}
+
+            {!selectedMemberId && !loadingProfile && (
+              <div className="flex flex-col items-center justify-center py-12 text-center">
+                <User className="w-12 h-12 text-gray-300 mb-3" />
+                <p className="text-gray-500 text-sm">Select your name above to fill in your profile</p>
+              </div>
+            )}
+
+            {selectedMemberId && !loadingProfile && (
+            <>
             {/* Photo Upload */}
             <FileUpload
               token={token}
-              memberId={memberId}
+              memberId={selectedMemberId}
               category="photo"
               value={form.photoUrl}
               onChange={(url) => update("photoUrl", url)}
@@ -419,7 +607,7 @@ export function ProfileForm({
             {/* Company Logo */}
             <FileUpload
               token={token}
-              memberId={memberId}
+              memberId={selectedMemberId}
               category="logo"
               value={form.companyLogoUrl}
               onChange={(url) => update("companyLogoUrl", url)}
@@ -430,7 +618,7 @@ export function ProfileForm({
             {/* Video */}
             <FileUpload
               token={token}
-              memberId={memberId}
+              memberId={selectedMemberId}
               category="video"
               value={form.videoUrl}
               onChange={(url) => update("videoUrl", url)}
@@ -448,7 +636,7 @@ export function ProfileForm({
                   <FileUpload
                     key={i}
                     token={token}
-                    memberId={memberId}
+                    memberId={selectedMemberId}
                     category="product"
                     index={i}
                     value={url}
@@ -477,10 +665,14 @@ export function ProfileForm({
                 )}
               </div>
             </div>
+            </>
+            )}
           </div>
         </section>
 
         {/* ===================== SECTION 2: PERSONAL DETAILS ===================== */}
+        {selectedMemberId && !loadingProfile && (
+        <>
         <section className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
           <div className="flex items-center gap-2.5 px-6 py-4 border-b border-gray-100">
             <div className="p-1.5 rounded-lg bg-[#cc0000]/10">
@@ -857,6 +1049,8 @@ export function ProfileForm({
             "Submit Profile"
           )}
         </button>
+        </>
+        )}
       </div>
 
       {/* Footer */}
@@ -883,7 +1077,7 @@ export function ProfileForm({
         onClose={() => setShowOtp(false)}
         onVerified={handleVerified}
         token={token}
-        memberId={memberId}
+        memberId={selectedMemberId}
         email={form.email || memberEmail}
       />
     </div>

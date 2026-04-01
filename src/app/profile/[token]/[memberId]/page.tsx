@@ -13,84 +13,27 @@ export default async function ProfileFormPage({
   const chapter = await resolveChapterByToken(token);
   if (!chapter) notFound();
 
-  const member = await prisma.member.findFirst({
-    where: { id: memberId, chapterId: chapter.id, status: "ACTIVE" },
-    select: {
-      id: true,
-      firstName: true,
-      lastName: true,
-      company: true,
-      category: true,
-      email: true,
-      joinDate: true,
-    },
+  const members = await prisma.member.findMany({
+    where: { chapterId: chapter.id, status: "ACTIVE" },
+    select: { id: true, firstName: true, lastName: true },
+    orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
   });
 
-  if (!member) notFound();
-
-  const profile = await prisma.memberProfile.findUnique({
-    where: { memberId },
-  });
-
-  const initialData = profile
-    ? {
-        displayFirstName: profile.displayFirstName,
-        displayLastName: profile.displayLastName,
-        companyName: member.company,
-        phone: profile.phone ?? "",
-        email: profile.email ?? "",
-        bniCategory: profile.bniCategory ?? "",
-        presentingCategory: profile.presentingCategory ?? "",
-        joinDate: profile.joinDate?.toISOString().split("T")[0] ?? "",
-        productsServices: profile.productsServices ?? "",
-        businessDescription: profile.businessDescription ?? "",
-        officeAddress: (profile.officeAddress as Record<string, string>) ?? {},
-        photoUrl: profile.photoUrl ?? "",
-        companyLogoUrl: profile.companyLogoUrl ?? "",
-        videoUrl: profile.videoUrl ?? "",
-        productPhotos: profile.productPhotos ?? [],
-        dateOfBirth: profile.dateOfBirth?.toISOString().split("T")[0] ?? "",
-        maritalStatus: (profile.maritalStatus as "MARRIED" | "UNMARRIED") ?? "",
-        spouse: (profile.spouse as Record<string, string>) ?? {},
-        children: (profile.children as Array<{ name: string; dob: string }>) ?? [],
-        parents: (profile.parents as Record<string, string>) ?? {},
-        residenceAddress:
-          (profile.residenceAddress as Record<string, string>) ?? {},
-      }
-    : {
-        displayFirstName: member.firstName,
-        displayLastName: member.lastName,
-        companyName: member.company,
-        phone: "",
-        email: member.email,
-        bniCategory: "",
-        presentingCategory: member.category,
-        joinDate: member.joinDate?.toISOString().split("T")[0] ?? "",
-        productsServices: "",
-        businessDescription: "",
-        officeAddress: {},
-        photoUrl: "",
-        companyLogoUrl: "",
-        videoUrl: "",
-        productPhotos: [] as string[],
-        dateOfBirth: "",
-        maritalStatus: "" as "" | "MARRIED" | "UNMARRIED",
-        spouse: {},
-        children: [] as Array<{ name: string; dob: string }>,
-        parents: {},
-        residenceAddress: {},
-      };
+  // Verify the pre-selected member exists
+  const selectedMember = members.find((m) => m.id === memberId);
+  if (!selectedMember) notFound();
 
   return (
     <>
       <GooglePlacesScript />
       <ProfileForm
         token={token}
-        memberId={memberId}
-        memberName={`${member.firstName} ${member.lastName}`.trim()}
         chapterName={chapter.name}
-        memberEmail={member.email}
-        initialData={initialData}
+        members={members.map((m) => ({
+          id: m.id,
+          name: `${m.firstName} ${m.lastName}`.trim(),
+        }))}
+        preSelectedMemberId={memberId}
       />
     </>
   );

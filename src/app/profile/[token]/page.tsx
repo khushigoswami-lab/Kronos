@@ -1,9 +1,10 @@
 import { notFound } from "next/navigation";
 import { resolveChapterByToken } from "@/lib/public-token";
 import { prisma } from "@/lib/prisma";
-import { MemberSelector } from "./MemberSelector";
+import { ProfileForm } from "./[memberId]/ProfileForm";
+import { GooglePlacesScript } from "./[memberId]/GooglePlacesScript";
 
-export default async function ProfileSelectPage({
+export default async function ProfilePage({
   params,
 }: {
   params: Promise<{ token: string }>;
@@ -14,20 +15,21 @@ export default async function ProfileSelectPage({
 
   const members = await prisma.member.findMany({
     where: { chapterId: chapter.id, status: "ACTIVE" },
-    select: { id: true, firstName: true, lastName: true, company: true, category: true },
+    select: { id: true, firstName: true, lastName: true },
     orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
   });
 
   return (
-    <MemberSelector
-      chapterName={chapter.name}
-      token={token}
-      members={members.map((m) => ({
-        id: m.id,
-        name: `${m.firstName} ${m.lastName}`.trim(),
-        company: m.company,
-        category: m.category,
-      }))}
-    />
+    <>
+      <GooglePlacesScript />
+      <ProfileForm
+        token={token}
+        chapterName={chapter.name}
+        members={members.map((m) => ({
+          id: m.id,
+          name: `${m.firstName} ${m.lastName}`.trim(),
+        }))}
+      />
+    </>
   );
 }
