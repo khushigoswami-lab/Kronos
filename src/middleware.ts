@@ -13,7 +13,7 @@ const authMiddleware = NextAuth(authConfig).auth;
 
 // Simple in-memory rate limiter for public routes
 const rateLimitMap = new Map<string, { count: number; resetTime: number }>();
-const RATE_LIMIT = 30;
+const RATE_LIMIT = 120;
 const RATE_WINDOW = 60 * 1000;
 
 function checkRateLimit(ip: string): boolean {
