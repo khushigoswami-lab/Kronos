@@ -36,6 +36,7 @@ WORKDIR /app
 
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
+ENV UPLOAD_DIR=/app/uploads
 
 # Create non-root user for security
 RUN addgroup --system --gid 1001 nodejs
@@ -47,6 +48,9 @@ COPY --from=builder /app/.next/standalone ./
 COPY --from=builder /app/.next/static ./.next/static
 COPY --from=builder /app/prisma ./prisma
 COPY --from=builder /app/node_modules/.prisma ./node_modules/.prisma
+
+# Create uploads directory
+RUN mkdir -p /app/uploads
 
 # Set ownership
 RUN chown -R nextjs:nodejs /app

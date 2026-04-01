@@ -42,6 +42,10 @@ services:
       start_period: 40s
       retries: 3
 
+    # Uploaded files
+    volumes:
+      - uploads_data:/app/uploads
+
     # Network configuration
     networks:
       - bni-network
@@ -154,4 +158,6 @@ networks:
 
 volumes:
   postgres_data:
+    driver: local
+  uploads_data:
     driver: local

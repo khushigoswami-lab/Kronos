@@ -5,6 +5,9 @@ const nextConfig: NextConfig = {
   // Output standalone for Docker deployment
   output: "standalone",
 
+  // External packages for server-side usage
+  serverExternalPackages: ["nodemailer"],
+
   // Production optimizations
   poweredByHeader: false,
 
