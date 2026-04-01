@@ -40,21 +40,20 @@ export function MemberSelector({
             <img
               src="/images/chapter-logo.png"
               alt="Chapter Logo"
-              className="h-12 w-auto object-contain"
+              className="h-16 sm:h-20 w-auto object-contain"
               onError={(e) => {
                 (e.target as HTMLImageElement).style.display = "none";
               }}
             />
             <div className="text-center">
-              <h1 className="text-xl sm:text-2xl font-bold text-gray-900">
-                {chapterName}
+              <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">
+                Member Profile
               </h1>
-              <p className="text-sm text-gray-500 mt-0.5">Member Profile</p>
             </div>
             <img
               src="/images/bni-logo.png"
               alt="BNI"
-              className="h-12 w-auto object-contain"
+              className="h-12 sm:h-14 w-auto object-contain"
               onError={(e) => {
                 (e.target as HTMLImageElement).style.display = "none";
               }}

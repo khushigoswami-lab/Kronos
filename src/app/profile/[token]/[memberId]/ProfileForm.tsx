@@ -223,20 +223,13 @@ export function ProfileForm({
             <img
               src="/images/chapter-logo.png"
               alt="Chapter Logo"
-              className="h-10 w-auto object-contain hidden sm:block"
+              className="h-14 sm:h-16 w-auto object-contain"
               onError={(e) => {
                 (e.target as HTMLImageElement).style.display = "none";
               }}
             />
-            <button
-              type="button"
-              onClick={() => router.push(`/profile/${token}`)}
-              className="sm:hidden p-1.5 rounded-lg hover:bg-gray-100 transition-colors"
-            >
-              <ArrowLeft className="w-5 h-5 text-gray-600" />
-            </button>
             <div className="text-center">
-              <h1 className="text-lg sm:text-xl font-bold text-gray-900">
+              <h1 className="text-xl sm:text-2xl font-bold text-gray-900">
                 Member Profile
               </h1>
               <p className="text-xs text-gray-500 mt-0.5">{memberName}</p>
@@ -244,7 +237,7 @@ export function ProfileForm({
             <img
               src="/images/bni-logo.png"
               alt="BNI"
-              className="h-10 w-auto object-contain"
+              className="h-10 sm:h-12 w-auto object-contain"
               onError={(e) => {
                 (e.target as HTMLImageElement).style.display = "none";
               }}
