@@ -107,18 +107,24 @@ export function PublicScoreBoard({
               </h1>
               <p className="text-sm text-gray-400 mt-0.5">{formatMonth(month)}</p>
             </div>
-            <div className="flex items-center gap-3 text-xs">
-              <span className="flex items-center gap-1.5">
+            <div className="flex items-center gap-2.5 text-xs">
+              <span className="text-gray-500 font-medium">{members.length}</span>
+              <span className="text-gray-700">|</span>
+              <span className="flex items-center gap-1">
                 <span className="w-2 h-2 rounded-full bg-emerald-500" />
                 <span className="text-gray-400">{summary.green}</span>
               </span>
-              <span className="flex items-center gap-1.5">
+              <span className="flex items-center gap-1">
                 <span className="w-2 h-2 rounded-full bg-amber-500" />
                 <span className="text-gray-400">{summary.amber}</span>
               </span>
-              <span className="flex items-center gap-1.5">
+              <span className="flex items-center gap-1">
                 <span className="w-2 h-2 rounded-full bg-red-500" />
                 <span className="text-gray-400">{summary.red}</span>
+              </span>
+              <span className="flex items-center gap-1">
+                <span className="w-2 h-2 rounded-full bg-gray-500" />
+                <span className="text-gray-400">{summary.grey}</span>
               </span>
             </div>
           </div>
