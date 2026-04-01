@@ -12,6 +12,7 @@ import {
   Loader2,
   Search,
   ChevronDown,
+  Info,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { FileUpload } from "./FileUpload";
@@ -485,7 +486,7 @@ export function ProfileForm({
               hint="If you want to change it in PPT then you can upload it here"
             />
 
-            {/* Names side by side */}
+            {/* Display Names */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">
@@ -513,88 +514,110 @@ export function ProfileForm({
               </div>
             </div>
 
-            {/* Company */}
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
-                Company Name <span className="text-[#cc0000]">*</span>
-              </label>
-              <input
-                type="text"
-                value={form.companyName}
-                onChange={(e) => update("companyName", e.target.value)}
-                className={inputClass}
-                placeholder="Company name"
-              />
-            </div>
-
-            {/* Phone + Email */}
+            {/* Auto-filled readonly fields */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
+                <label className="flex items-center gap-1 text-sm font-medium text-gray-700 mb-1">
+                  Company Name <span className="text-[#cc0000]">*</span>
+                  <span className="group relative">
+                    <Info className="w-3.5 h-3.5 text-gray-400 cursor-help" />
+                    <span className="hidden group-hover:block absolute left-1/2 -translate-x-1/2 bottom-full mb-1 px-2 py-1 text-xs text-white bg-gray-800 rounded whitespace-nowrap z-10">Auto-filled from BNI Connect. To change, contact VP.</span>
+                  </span>
+                </label>
+                <input
+                  type="text"
+                  value={form.companyName}
+                  readOnly
+                  className={`${inputClass} bg-gray-50 text-gray-500 cursor-not-allowed`}
+                />
+                <p className="text-[11px] text-gray-400 mt-0.5 sm:hidden">Auto-filled from BNI Connect. To change, contact VP.</p>
+              </div>
+              <div>
+                <label className="flex items-center gap-1 text-sm font-medium text-gray-700 mb-1">
                   Phone Number
+                  <span className="group relative">
+                    <Info className="w-3.5 h-3.5 text-gray-400 cursor-help" />
+                    <span className="hidden group-hover:block absolute left-1/2 -translate-x-1/2 bottom-full mb-1 px-2 py-1 text-xs text-white bg-gray-800 rounded whitespace-nowrap z-10">Auto-filled from BNI Connect. To change, contact VP.</span>
+                  </span>
                 </label>
                 <input
                   type="tel"
                   value={form.phone}
-                  onChange={(e) => update("phone", e.target.value)}
-                  className={inputClass}
+                  readOnly
+                  className={`${inputClass} bg-gray-50 text-gray-500 cursor-not-allowed`}
                   placeholder="+91 98765 43210"
                 />
+                <p className="text-[11px] text-gray-400 mt-0.5 sm:hidden">Auto-filled from BNI Connect. To change, contact VP.</p>
               </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
+                <label className="flex items-center gap-1 text-sm font-medium text-gray-700 mb-1">
                   Email Id
+                  <span className="group relative">
+                    <Info className="w-3.5 h-3.5 text-gray-400 cursor-help" />
+                    <span className="hidden group-hover:block absolute left-1/2 -translate-x-1/2 bottom-full mb-1 px-2 py-1 text-xs text-white bg-gray-800 rounded whitespace-nowrap z-10">Auto-filled from BNI Connect. To change, contact VP.</span>
+                  </span>
                 </label>
                 <input
                   type="email"
                   value={form.email}
-                  onChange={(e) => update("email", e.target.value)}
-                  className={inputClass}
+                  readOnly
+                  className={`${inputClass} bg-gray-50 text-gray-500 cursor-not-allowed`}
                   placeholder="you@company.com"
                 />
+                <p className="text-[11px] text-gray-400 mt-0.5 sm:hidden">Auto-filled from BNI Connect. To change, contact VP.</p>
               </div>
-            </div>
-
-            {/* Categories */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
+                <label className="flex items-center gap-1 text-sm font-medium text-gray-700 mb-1">
                   BNI Category
+                  <span className="group relative">
+                    <Info className="w-3.5 h-3.5 text-gray-400 cursor-help" />
+                    <span className="hidden group-hover:block absolute left-1/2 -translate-x-1/2 bottom-full mb-1 px-2 py-1 text-xs text-white bg-gray-800 rounded whitespace-nowrap z-10">Auto-filled from BNI Connect. To change, contact VP.</span>
+                  </span>
                 </label>
                 <input
                   type="text"
                   value={form.bniCategory}
-                  onChange={(e) => update("bniCategory", e.target.value)}
-                  className={inputClass}
+                  readOnly
+                  className={`${inputClass} bg-gray-50 text-gray-500 cursor-not-allowed`}
                   placeholder="BNI category"
                 />
+                <p className="text-[11px] text-gray-400 mt-0.5 sm:hidden">Auto-filled from BNI Connect. To change, contact VP.</p>
               </div>
+            </div>
+
+            {/* Presenting Category (editable) + Join Date (readonly) */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Presenting Category{" "}
-                  <span className="text-[#cc0000]">*</span>
+                  Presenting Category <span className="text-[#cc0000]">*</span>
                 </label>
                 <input
                   type="text"
                   value={form.presentingCategory}
                   onChange={(e) => update("presentingCategory", e.target.value)}
                   className={inputClass}
-                  placeholder="Presenting category"
+                  placeholder="e.g. Web Development, Ayurveda"
                 />
               </div>
-            </div>
-
-            {/* Join Date */}
-            <div className="sm:w-1/2">
-              <label className="block text-sm font-medium text-gray-700 mb-1">
-                Join Date
-              </label>
-              <input
-                type="date"
-                value={form.joinDate}
-                onChange={(e) => update("joinDate", e.target.value)}
-                className={inputClass}
-              />
+              <div>
+                <label className="flex items-center gap-1 text-sm font-medium text-gray-700 mb-1">
+                  Join Date
+                  <span className="group relative">
+                    <Info className="w-3.5 h-3.5 text-gray-400 cursor-help" />
+                    <span className="hidden group-hover:block absolute left-1/2 -translate-x-1/2 bottom-full mb-1 px-2 py-1 text-xs text-white bg-gray-800 rounded whitespace-nowrap z-10">Auto-filled from BNI Connect. To change, contact VP.</span>
+                  </span>
+                </label>
+                <input
+                  type="date"
+                  value={form.joinDate}
+                  readOnly
+                  className={`${inputClass} bg-gray-50 text-gray-500 cursor-not-allowed`}
+                />
+                <p className="text-[11px] text-gray-400 mt-0.5 sm:hidden">Auto-filled from BNI Connect. To change, contact VP.</p>
+              </div>
             </div>
 
             {/* Products / Services */}
@@ -607,21 +630,25 @@ export function ProfileForm({
                 onChange={(e) => update("productsServices", e.target.value)}
                 className={`${inputClass} min-h-[80px] resize-y`}
                 rows={3}
-                placeholder="Describe your products and services..."
+                placeholder="List your products and services..."
               />
             </div>
 
             {/* Business Description */}
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
+              <label className="flex items-center gap-1 text-sm font-medium text-gray-700 mb-1">
                 Business Description (Short Bio)
+                <span className="group relative">
+                  <Info className="w-3.5 h-3.5 text-gray-400 cursor-help" />
+                  <span className="hidden group-hover:block absolute left-1/2 -translate-x-1/2 bottom-full mb-1 px-2 py-1 text-xs text-white bg-gray-800 rounded whitespace-nowrap z-10">Short description of your business</span>
+                </span>
               </label>
               <textarea
                 value={form.businessDescription}
                 onChange={(e) => update("businessDescription", e.target.value)}
                 className={`${inputClass} min-h-[80px] resize-y`}
                 rows={3}
-                placeholder="Brief description about your business..."
+                placeholder="Tell us about your business..."
               />
             </div>
 
