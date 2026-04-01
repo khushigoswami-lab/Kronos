@@ -667,25 +667,41 @@ export function ProfileForm({
               value={form.companyLogoUrl}
               onChange={(url) => update("companyLogoUrl", url)}
               label="Company Logo"
-              hint="PNG or JPG, max 5MB"
+              hint="JPEG, PNG, WebP, SVG · Max 5 MB"
             />
+            <p className="text-xs text-gray-400 -mt-3 italic">If you want to change it in PPT then you can upload it here</p>
 
             {/* Video */}
-            <FileUpload
-              token={token}
-              memberId={selectedMemberId}
-              category="video"
-              value={form.videoUrl}
-              onChange={(url) => update("videoUrl", url)}
-              label="Video for Products / Services"
-              hint="MP4 or WebM, max 100MB"
-            />
+            <div>
+              <label className="flex items-center gap-1 text-sm font-medium text-gray-700 mb-1">
+                Video for Products / Services
+                <span className="group relative">
+                  <Info className="w-3.5 h-3.5 text-gray-400 cursor-help" />
+                  <span className="hidden group-hover:block absolute left-1/2 -translate-x-1/2 bottom-full mb-1 px-2 py-1 text-xs text-white bg-gray-800 rounded whitespace-nowrap z-10">Upload a 30-second video showcasing your business.</span>
+                </span>
+              </label>
+              <p className="text-[11px] text-gray-400 mb-1 sm:hidden">Upload a 30-second video showcasing your business.</p>
+              <FileUpload
+                token={token}
+                memberId={selectedMemberId}
+                category="video"
+                value={form.videoUrl}
+                onChange={(url) => update("videoUrl", url)}
+                hint="MP4, WebM, MOV · Max 100 MB"
+              />
+            </div>
 
             {/* Product Photos Grid */}
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">
+              <label className="flex items-center gap-1 text-sm font-medium text-gray-700 mb-1">
                 Photos for Products / Services
+                <span className="group relative">
+                  <Info className="w-3.5 h-3.5 text-gray-400 cursor-help" />
+                  <span className="hidden group-hover:block absolute left-1/2 -translate-x-1/2 bottom-full mb-1 px-2 py-1 text-xs text-white bg-gray-800 rounded whitespace-nowrap z-10">These images will be displayed in your meeting presentation if no video is uploaded.</span>
+                </span>
               </label>
+              <p className="text-[11px] text-gray-400 mb-1 sm:hidden">These images will be displayed in your meeting presentation if no video is uploaded.</p>
+              <p className="text-xs text-gray-400 mb-2">JPEG, PNG, WebP, GIF · Max 10 MB each · Up to 8 images</p>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 {form.productPhotos.map((url, i) => (
                   <FileUpload

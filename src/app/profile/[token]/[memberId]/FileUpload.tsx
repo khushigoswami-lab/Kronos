@@ -32,10 +32,12 @@ export function FileUpload({
   const [error, setError] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const defaultAccept =
-    category === "video"
-      ? "video/mp4,video/webm,video/quicktime"
-      : "image/jpeg,image/png,image/webp";
+  const defaultAccept = {
+    photo: "image/jpeg,image/png,image/webp,image/svg+xml",
+    logo: "image/jpeg,image/png,image/webp,image/svg+xml",
+    video: "video/mp4,video/webm,video/quicktime",
+    product: "image/jpeg,image/png,image/webp,image/gif",
+  }[category];
 
   async function handleFile(file: File) {
     setError("");
