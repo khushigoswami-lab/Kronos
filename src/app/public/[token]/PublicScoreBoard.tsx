@@ -48,9 +48,9 @@ export function PublicScoreBoard({
 
   return (
     <Card>
-      <CardHeader>
-        <CardTitle className="text-2xl">{chapterName}</CardTitle>
-        <p className="text-muted-foreground">{formatMonth(month)}</p>
+      <CardHeader className="px-3 py-4 sm:px-6 sm:py-6">
+        <CardTitle className="text-xl sm:text-2xl">{chapterName}</CardTitle>
+        <p className="text-sm text-muted-foreground">{formatMonth(month)}</p>
         <div className="relative mt-3">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
           <Input
@@ -61,8 +61,36 @@ export function PublicScoreBoard({
           />
         </div>
       </CardHeader>
-      <CardContent>
-        <div className="overflow-x-auto">
+      <CardContent className="px-3 sm:px-6">
+        {/* Mobile: card-style list */}
+        <div className="sm:hidden space-y-1">
+          {filtered.map((member) => (
+            <Link
+              key={member.memberId}
+              href={`/public/${token}/${member.memberId}`}
+              className="flex items-center gap-3 py-3 px-2 -mx-2 rounded-lg active:bg-muted/70 transition-colors"
+            >
+              <span className="text-sm text-muted-foreground w-7 shrink-0 text-right">
+                {member.rank}
+              </span>
+              <span
+                className={`shrink-0 w-2.5 h-2.5 rounded-full ${STATUS_COLORS[member.colorStatus] ?? "bg-gray-400"}`}
+              />
+              <span className="flex-1 text-sm font-medium truncate">
+                {member.name}
+              </span>
+              <span className="text-sm font-semibold tabular-nums">
+                {member.totalScore}
+              </span>
+            </Link>
+          ))}
+          {filtered.length === 0 && (
+            <p className="py-8 text-center text-sm text-muted-foreground">No members found</p>
+          )}
+        </div>
+
+        {/* Desktop: table */}
+        <div className="hidden sm:block overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b text-left">
