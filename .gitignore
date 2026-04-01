@@ -71,6 +71,7 @@ nul
 
 # Root-level images (test screenshots)
 *.png
+!public/images/*.png
 
 # Worker - downloaded reports and auth state
 worker/reports/
