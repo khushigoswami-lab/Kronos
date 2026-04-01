@@ -1,0 +1,898 @@
+"use client";
+
+import { useState } from "react";
+import {
+  ArrowLeft,
+  User,
+  Briefcase,
+  Heart,
+  Plus,
+  Trash2,
+  CheckCircle2,
+  Loader2,
+} from "lucide-react";
+import { useRouter } from "next/navigation";
+import { FileUpload } from "./FileUpload";
+import { AddressField } from "./AddressField";
+import { OtpModal } from "./OtpModal";
+
+interface AddressData {
+  line1?: string;
+  line2?: string;
+  area?: string;
+  city?: string;
+  state?: string;
+  country?: string;
+  lat?: number;
+  lng?: number;
+}
+
+interface ChildData {
+  name: string;
+  dob: string;
+}
+
+interface FormData {
+  displayFirstName: string;
+  displayLastName: string;
+  companyName: string;
+  phone: string;
+  email: string;
+  bniCategory: string;
+  presentingCategory: string;
+  joinDate: string;
+  productsServices: string;
+  businessDescription: string;
+  officeAddress: AddressData;
+  photoUrl: string;
+  companyLogoUrl: string;
+  videoUrl: string;
+  productPhotos: string[];
+  dateOfBirth: string;
+  maritalStatus: "" | "MARRIED" | "UNMARRIED";
+  spouse: Record<string, string>;
+  children: ChildData[];
+  parents: Record<string, string>;
+  residenceAddress: AddressData;
+}
+
+interface ProfileFormProps {
+  token: string;
+  memberId: string;
+  memberName: string;
+  chapterName: string;
+  memberEmail: string;
+  initialData: FormData;
+}
+
+export function ProfileForm({
+  token,
+  memberId,
+  memberName,
+  chapterName,
+  memberEmail,
+  initialData,
+}: ProfileFormProps) {
+  const router = useRouter();
+  const [form, setForm] = useState<FormData>(initialData);
+  const [showOtp, setShowOtp] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
+  const [error, setError] = useState("");
+
+  // Toggle states for personal sections
+  const [hasChildren, setHasChildren] = useState(
+    initialData.children.length > 0
+  );
+  const [hasParents, setHasParents] = useState(
+    !!(initialData.parents?.motherName || initialData.parents?.fatherName)
+  );
+
+  function update<K extends keyof FormData>(field: K, value: FormData[K]) {
+    setForm((prev) => ({ ...prev, [field]: value }));
+  }
+
+  function handleSubmitClick() {
+    // Basic validation
+    if (!form.displayFirstName.trim()) {
+      setError("Display First Name is required");
+      return;
+    }
+    if (!form.displayLastName.trim()) {
+      setError("Display Last Name is required");
+      return;
+    }
+    if (!form.companyName.trim()) {
+      setError("Company Name is required");
+      return;
+    }
+    if (!form.presentingCategory.trim()) {
+      setError("Presenting Category is required");
+      return;
+    }
+    setError("");
+    setShowOtp(true);
+  }
+
+  async function handleVerified(otpCode: string) {
+    setShowOtp(false);
+    setSubmitting(true);
+    setError("");
+
+    try {
+      const payload = {
+        ...form,
+        maritalStatus: form.maritalStatus || undefined,
+        hasChildren,
+        children: hasChildren ? form.children : undefined,
+        hasParentsDetails: hasParents,
+        parents: hasParents ? form.parents : undefined,
+        officeAddress:
+          Object.values(form.officeAddress).some((v) => v)
+            ? form.officeAddress
+            : undefined,
+        residenceAddress:
+          Object.values(form.residenceAddress).some((v) => v)
+            ? form.residenceAddress
+            : undefined,
+        spouse:
+          form.maritalStatus === "MARRIED" &&
+          Object.values(form.spouse).some((v) => v)
+            ? form.spouse
+            : undefined,
+        otpCode,
+      };
+
+      const res = await fetch(
+        `/api/public/${token}/members/${memberId}/profile`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        }
+      );
+
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || "Submission failed");
+      }
+
+      setSubmitted(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Submission failed");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  // Shared input class
+  const inputClass =
+    "w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-[#cc0000]/30 focus:border-[#cc0000]/50 transition-all bg-white";
+
+  // Success state
+  if (submitted) {
+    return (
+      <div className="flex flex-col items-center justify-center min-h-screen px-4">
+        <div className="bg-white rounded-2xl shadow-lg p-8 max-w-md w-full text-center">
+          <div className="w-16 h-16 rounded-full bg-emerald-100 flex items-center justify-center mx-auto mb-4">
+            <CheckCircle2 className="w-8 h-8 text-emerald-600" />
+          </div>
+          <h2 className="text-xl font-bold text-gray-900 mb-2">
+            Profile Submitted!
+          </h2>
+          <p className="text-sm text-gray-600 mb-6">
+            Your profile has been submitted for review. You&apos;ll be notified
+            once it&apos;s approved.
+          </p>
+          <button
+            type="button"
+            onClick={() => router.push(`/profile/${token}`)}
+            className="w-full py-3 rounded-xl bg-[#cc0000] hover:bg-[#b30000] text-white font-semibold text-sm transition-colors"
+          >
+            Back to Members
+          </button>
+        </div>
+
+        {/* Footer */}
+        <div className="mt-8 flex flex-col items-center gap-2">
+          <p className="text-[10px] uppercase tracking-widest text-gray-400">
+            Powered by
+          </p>
+          <a
+            href="https://technodoc.in"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <img
+              src="/images/TechnoDoc-Logo.png"
+              alt="TechnoDoc Solutions"
+              className="h-12 opacity-60 hover:opacity-100 transition-opacity"
+            />
+          </a>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col min-h-screen">
+      {/* Header */}
+      <div className="sticky top-0 z-20 bg-white border-b border-gray-200 shadow-sm">
+        <div className="max-w-3xl mx-auto px-4 sm:px-6 py-4">
+          <div className="flex items-center justify-between">
+            <img
+              src="/images/chapter-logo.png"
+              alt="Chapter Logo"
+              className="h-10 w-auto object-contain hidden sm:block"
+              onError={(e) => {
+                (e.target as HTMLImageElement).style.display = "none";
+              }}
+            />
+            <button
+              type="button"
+              onClick={() => router.push(`/profile/${token}`)}
+              className="sm:hidden p-1.5 rounded-lg hover:bg-gray-100 transition-colors"
+            >
+              <ArrowLeft className="w-5 h-5 text-gray-600" />
+            </button>
+            <div className="text-center">
+              <h1 className="text-lg sm:text-xl font-bold text-gray-900">
+                Member Profile
+              </h1>
+              <p className="text-xs text-gray-500 mt-0.5">{memberName}</p>
+            </div>
+            <img
+              src="/images/bni-logo.png"
+              alt="BNI"
+              className="h-10 w-auto object-contain"
+              onError={(e) => {
+                (e.target as HTMLImageElement).style.display = "none";
+              }}
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Form Content */}
+      <div className="flex-1 max-w-3xl mx-auto w-full px-4 sm:px-6 py-6 space-y-8">
+        {/* ===================== SECTION 1: BNI DETAILS ===================== */}
+        <section className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
+          <div className="flex items-center gap-2.5 px-6 py-4 border-b border-gray-100">
+            <div className="p-1.5 rounded-lg bg-[#cc0000]/10">
+              <Briefcase className="w-4 h-4 text-[#cc0000]" />
+            </div>
+            <h2 className="text-base font-bold text-gray-900">BNI Details</h2>
+          </div>
+
+          <div className="px-6 py-5 space-y-5">
+            {/* Photo Upload */}
+            <FileUpload
+              token={token}
+              memberId={memberId}
+              category="photo"
+              value={form.photoUrl}
+              onChange={(url) => update("photoUrl", url)}
+              label="Member's Photo"
+              hint="If you want to change it in PPT then you can upload it here"
+            />
+
+            {/* Names side by side */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Display First Name <span className="text-[#cc0000]">*</span>
+                </label>
+                <input
+                  type="text"
+                  value={form.displayFirstName}
+                  onChange={(e) => update("displayFirstName", e.target.value)}
+                  className={inputClass}
+                  placeholder="First name"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Display Last Name <span className="text-[#cc0000]">*</span>
+                </label>
+                <input
+                  type="text"
+                  value={form.displayLastName}
+                  onChange={(e) => update("displayLastName", e.target.value)}
+                  className={inputClass}
+                  placeholder="Last name"
+                />
+              </div>
+            </div>
+
+            {/* Company */}
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">
+                Company Name <span className="text-[#cc0000]">*</span>
+              </label>
+              <input
+                type="text"
+                value={form.companyName}
+                onChange={(e) => update("companyName", e.target.value)}
+                className={inputClass}
+                placeholder="Company name"
+              />
+            </div>
+
+            {/* Phone + Email */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Phone Number
+                </label>
+                <input
+                  type="tel"
+                  value={form.phone}
+                  onChange={(e) => update("phone", e.target.value)}
+                  className={inputClass}
+                  placeholder="+91 98765 43210"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Email Id
+                </label>
+                <input
+                  type="email"
+                  value={form.email}
+                  onChange={(e) => update("email", e.target.value)}
+                  className={inputClass}
+                  placeholder="you@company.com"
+                />
+              </div>
+            </div>
+
+            {/* Categories */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  BNI Category
+                </label>
+                <input
+                  type="text"
+                  value={form.bniCategory}
+                  onChange={(e) => update("bniCategory", e.target.value)}
+                  className={inputClass}
+                  placeholder="BNI category"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Presenting Category{" "}
+                  <span className="text-[#cc0000]">*</span>
+                </label>
+                <input
+                  type="text"
+                  value={form.presentingCategory}
+                  onChange={(e) => update("presentingCategory", e.target.value)}
+                  className={inputClass}
+                  placeholder="Presenting category"
+                />
+              </div>
+            </div>
+
+            {/* Join Date */}
+            <div className="sm:w-1/2">
+              <label className="block text-sm font-medium text-gray-700 mb-1">
+                Join Date
+              </label>
+              <input
+                type="date"
+                value={form.joinDate}
+                onChange={(e) => update("joinDate", e.target.value)}
+                className={inputClass}
+              />
+            </div>
+
+            {/* Products / Services */}
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">
+                List of Products / Services
+              </label>
+              <textarea
+                value={form.productsServices}
+                onChange={(e) => update("productsServices", e.target.value)}
+                className={`${inputClass} min-h-[80px] resize-y`}
+                rows={3}
+                placeholder="Describe your products and services..."
+              />
+            </div>
+
+            {/* Business Description */}
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">
+                Business Description (Short Bio)
+              </label>
+              <textarea
+                value={form.businessDescription}
+                onChange={(e) => update("businessDescription", e.target.value)}
+                className={`${inputClass} min-h-[80px] resize-y`}
+                rows={3}
+                placeholder="Brief description about your business..."
+              />
+            </div>
+
+            {/* Office Address */}
+            <AddressField
+              label="Office Address"
+              value={form.officeAddress}
+              onChange={(addr) => update("officeAddress", addr)}
+            />
+
+            {/* Company Logo */}
+            <FileUpload
+              token={token}
+              memberId={memberId}
+              category="logo"
+              value={form.companyLogoUrl}
+              onChange={(url) => update("companyLogoUrl", url)}
+              label="Company Logo"
+              hint="PNG or JPG, max 5MB"
+            />
+
+            {/* Video */}
+            <FileUpload
+              token={token}
+              memberId={memberId}
+              category="video"
+              value={form.videoUrl}
+              onChange={(url) => update("videoUrl", url)}
+              label="Video for Products / Services"
+              hint="MP4 or WebM, max 100MB"
+            />
+
+            {/* Product Photos Grid */}
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">
+                Photos for Products / Services
+              </label>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                {form.productPhotos.map((url, i) => (
+                  <FileUpload
+                    key={i}
+                    token={token}
+                    memberId={memberId}
+                    category="product"
+                    index={i}
+                    value={url}
+                    onChange={(newUrl) => {
+                      const updated = [...form.productPhotos];
+                      if (newUrl) {
+                        updated[i] = newUrl;
+                      } else {
+                        updated.splice(i, 1);
+                      }
+                      update("productPhotos", updated);
+                    }}
+                  />
+                ))}
+                {form.productPhotos.length < 8 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      update("productPhotos", [...form.productPhotos, ""])
+                    }
+                    className="rounded-xl border-2 border-dashed border-gray-300 hover:border-[#cc0000]/40 bg-white hover:bg-[#cc0000]/5 transition-all aspect-[4/3] flex flex-col items-center justify-center gap-1 cursor-pointer"
+                  >
+                    <Plus className="w-6 h-6 text-gray-400" />
+                    <span className="text-xs text-gray-500">Add Image</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* ===================== SECTION 2: PERSONAL DETAILS ===================== */}
+        <section className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
+          <div className="flex items-center gap-2.5 px-6 py-4 border-b border-gray-100">
+            <div className="p-1.5 rounded-lg bg-[#cc0000]/10">
+              <User className="w-4 h-4 text-[#cc0000]" />
+            </div>
+            <h2 className="text-base font-bold text-gray-900">
+              Personal Details
+            </h2>
+          </div>
+
+          <div className="px-6 py-5 space-y-5">
+            {/* Date of Birth */}
+            <div className="sm:w-1/2">
+              <label className="block text-sm font-medium text-gray-700 mb-1">
+                Date of Birth
+              </label>
+              <input
+                type="date"
+                value={form.dateOfBirth}
+                onChange={(e) => update("dateOfBirth", e.target.value)}
+                className={inputClass}
+              />
+            </div>
+
+            {/* Marital Status Toggle */}
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">
+                Marital Status
+              </label>
+              <div className="flex gap-2">
+                {(["MARRIED", "UNMARRIED"] as const).map((status) => (
+                  <button
+                    key={status}
+                    type="button"
+                    onClick={() =>
+                      update(
+                        "maritalStatus",
+                        form.maritalStatus === status ? "" : status
+                      )
+                    }
+                    className={`px-5 py-2 rounded-lg text-sm font-medium transition-all ${
+                      form.maritalStatus === status
+                        ? "bg-[#cc0000] text-white shadow-sm"
+                        : "bg-gray-100 text-gray-600 hover:bg-gray-200"
+                    }`}
+                  >
+                    {status === "MARRIED" ? "Married" : "Unmarried"}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Spouse fields (conditional) */}
+            {form.maritalStatus === "MARRIED" && (
+              <fieldset className="border border-gray-200 rounded-xl p-4 space-y-3">
+                <legend className="flex items-center gap-1.5 text-sm font-semibold text-gray-700 px-2">
+                  <Heart className="w-4 h-4 text-[#cc0000]" />
+                  Spouse Details
+                </legend>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-gray-600 mb-1">
+                      Spouse Name
+                    </label>
+                    <input
+                      type="text"
+                      value={form.spouse.name ?? ""}
+                      onChange={(e) =>
+                        update("spouse", {
+                          ...form.spouse,
+                          name: e.target.value,
+                        })
+                      }
+                      className={inputClass}
+                      placeholder="Spouse name"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-gray-600 mb-1">
+                      Date of Birth
+                    </label>
+                    <input
+                      type="date"
+                      value={form.spouse.dob ?? ""}
+                      onChange={(e) =>
+                        update("spouse", {
+                          ...form.spouse,
+                          dob: e.target.value,
+                        })
+                      }
+                      className={inputClass}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-gray-600 mb-1">
+                      Marriage Anniversary
+                    </label>
+                    <input
+                      type="date"
+                      value={form.spouse.anniversary ?? ""}
+                      onChange={(e) =>
+                        update("spouse", {
+                          ...form.spouse,
+                          anniversary: e.target.value,
+                        })
+                      }
+                      className={inputClass}
+                    />
+                  </div>
+                </div>
+              </fieldset>
+            )}
+
+            {/* Children Toggle */}
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">
+                Children
+              </label>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHasChildren(true);
+                    if (form.children.length === 0) {
+                      update("children", [{ name: "", dob: "" }]);
+                    }
+                  }}
+                  className={`px-5 py-2 rounded-lg text-sm font-medium transition-all ${
+                    hasChildren
+                      ? "bg-[#cc0000] text-white shadow-sm"
+                      : "bg-gray-100 text-gray-600 hover:bg-gray-200"
+                  }`}
+                >
+                  Yes
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setHasChildren(false)}
+                  className={`px-5 py-2 rounded-lg text-sm font-medium transition-all ${
+                    !hasChildren
+                      ? "bg-[#cc0000] text-white shadow-sm"
+                      : "bg-gray-100 text-gray-600 hover:bg-gray-200"
+                  }`}
+                >
+                  No
+                </button>
+              </div>
+            </div>
+
+            {/* Children fields (conditional) */}
+            {hasChildren && (
+              <fieldset className="border border-gray-200 rounded-xl p-4 space-y-3">
+                <legend className="text-sm font-semibold text-gray-700 px-2">
+                  Children Details
+                </legend>
+                {form.children.map((child, i) => (
+                  <div key={i} className="flex items-end gap-3">
+                    <div className="flex-1">
+                      <label className="block text-xs font-medium text-gray-600 mb-1">
+                        Name
+                      </label>
+                      <input
+                        type="text"
+                        value={child.name}
+                        onChange={(e) => {
+                          const updated = [...form.children];
+                          updated[i] = { ...updated[i], name: e.target.value };
+                          update("children", updated);
+                        }}
+                        className={inputClass}
+                        placeholder="Child's name"
+                      />
+                    </div>
+                    <div className="flex-1">
+                      <label className="block text-xs font-medium text-gray-600 mb-1">
+                        Date of Birth
+                      </label>
+                      <input
+                        type="date"
+                        value={child.dob}
+                        onChange={(e) => {
+                          const updated = [...form.children];
+                          updated[i] = { ...updated[i], dob: e.target.value };
+                          update("children", updated);
+                        }}
+                        className={inputClass}
+                      />
+                    </div>
+                    {form.children.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const updated = form.children.filter(
+                            (_, idx) => idx !== i
+                          );
+                          update("children", updated);
+                        }}
+                        className="p-2.5 rounded-lg text-gray-400 hover:text-red-500 hover:bg-red-50 transition-colors"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                ))}
+                <button
+                  type="button"
+                  onClick={() =>
+                    update("children", [
+                      ...form.children,
+                      { name: "", dob: "" },
+                    ])
+                  }
+                  className="flex items-center gap-1.5 text-sm text-[#cc0000] hover:text-[#b30000] font-medium transition-colors"
+                >
+                  <Plus className="w-4 h-4" />
+                  Add Child
+                </button>
+              </fieldset>
+            )}
+
+            {/* Parents Toggle */}
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">
+                Parents
+              </label>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setHasParents(true)}
+                  className={`px-5 py-2 rounded-lg text-sm font-medium transition-all ${
+                    hasParents
+                      ? "bg-[#cc0000] text-white shadow-sm"
+                      : "bg-gray-100 text-gray-600 hover:bg-gray-200"
+                  }`}
+                >
+                  Yes
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setHasParents(false)}
+                  className={`px-5 py-2 rounded-lg text-sm font-medium transition-all ${
+                    !hasParents
+                      ? "bg-[#cc0000] text-white shadow-sm"
+                      : "bg-gray-100 text-gray-600 hover:bg-gray-200"
+                  }`}
+                >
+                  No
+                </button>
+              </div>
+            </div>
+
+            {/* Parents fields (conditional) */}
+            {hasParents && (
+              <fieldset className="border border-gray-200 rounded-xl p-4 space-y-4">
+                <legend className="text-sm font-semibold text-gray-700 px-2">
+                  Parents Details
+                </legend>
+
+                {/* Mother */}
+                <div>
+                  <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">
+                    Mother
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-medium text-gray-600 mb-1">
+                        Name
+                      </label>
+                      <input
+                        type="text"
+                        value={form.parents.motherName ?? ""}
+                        onChange={(e) =>
+                          update("parents", {
+                            ...form.parents,
+                            motherName: e.target.value,
+                          })
+                        }
+                        className={inputClass}
+                        placeholder="Mother's name"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-gray-600 mb-1">
+                        Date of Birth
+                      </label>
+                      <input
+                        type="date"
+                        value={form.parents.motherDob ?? ""}
+                        onChange={(e) =>
+                          update("parents", {
+                            ...form.parents,
+                            motherDob: e.target.value,
+                          })
+                        }
+                        className={inputClass}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Father */}
+                <div>
+                  <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">
+                    Father
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-medium text-gray-600 mb-1">
+                        Name
+                      </label>
+                      <input
+                        type="text"
+                        value={form.parents.fatherName ?? ""}
+                        onChange={(e) =>
+                          update("parents", {
+                            ...form.parents,
+                            fatherName: e.target.value,
+                          })
+                        }
+                        className={inputClass}
+                        placeholder="Father's name"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-gray-600 mb-1">
+                        Date of Birth
+                      </label>
+                      <input
+                        type="date"
+                        value={form.parents.fatherDob ?? ""}
+                        onChange={(e) =>
+                          update("parents", {
+                            ...form.parents,
+                            fatherDob: e.target.value,
+                          })
+                        }
+                        className={inputClass}
+                      />
+                    </div>
+                  </div>
+                </div>
+              </fieldset>
+            )}
+
+            {/* Residence Address */}
+            <AddressField
+              label="Residence Address"
+              value={form.residenceAddress}
+              onChange={(addr) => update("residenceAddress", addr)}
+            />
+          </div>
+        </section>
+
+        {/* Error Display */}
+        {error && (
+          <div className="bg-red-50 border border-red-200 rounded-xl px-4 py-3 text-sm text-red-700">
+            {error}
+          </div>
+        )}
+
+        {/* Submit Button */}
+        <button
+          type="button"
+          onClick={handleSubmitClick}
+          disabled={submitting}
+          className="w-full py-3.5 rounded-xl bg-[#cc0000] hover:bg-[#b30000] text-white font-bold text-base transition-all shadow-lg shadow-[#cc0000]/20 hover:shadow-[#cc0000]/30 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 active:scale-[0.99]"
+        >
+          {submitting ? (
+            <>
+              <Loader2 className="w-5 h-5 animate-spin" />
+              Submitting...
+            </>
+          ) : (
+            "Submit Profile"
+          )}
+        </button>
+      </div>
+
+      {/* Footer */}
+      <div className="px-4 py-6 flex flex-col items-center gap-2 border-t border-gray-100">
+        <p className="text-[10px] uppercase tracking-widest text-gray-400">
+          Powered by
+        </p>
+        <a
+          href="https://technodoc.in"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          <img
+            src="/images/TechnoDoc-Logo.png"
+            alt="TechnoDoc Solutions"
+            className="h-12 opacity-60 hover:opacity-100 transition-opacity"
+          />
+        </a>
+      </div>
+
+      {/* OTP Modal */}
+      <OtpModal
+        open={showOtp}
+        onClose={() => setShowOtp(false)}
+        onVerified={handleVerified}
+        token={token}
+        memberId={memberId}
+        email={form.email || memberEmail}
+      />
+    </div>
+  );
+}

@@ -37,7 +37,7 @@ export default function middleware(request: any) {
   const { pathname } = request.nextUrl;
 
   // Handle public routes — no auth, but rate limit + no-index
-  if (pathname.startsWith("/public") || pathname.startsWith("/api/public")) {
+  if (pathname.startsWith("/public") || pathname.startsWith("/profile") || pathname.startsWith("/api/public")) {
     const ip =
       request.headers.get("cf-connecting-ip") ||
       request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||

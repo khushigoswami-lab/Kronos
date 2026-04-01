@@ -1,0 +1,218 @@
+"use client";
+
+import { useState } from "react";
+import { Mail, X, Loader2, ShieldCheck } from "lucide-react";
+
+interface OtpModalProps {
+  open: boolean;
+  onClose: () => void;
+  onVerified: (code: string) => void;
+  token: string;
+  memberId: string;
+  email: string;
+}
+
+export function OtpModal({
+  open,
+  onClose,
+  onVerified,
+  token,
+  memberId,
+  email,
+}: OtpModalProps) {
+  const [step, setStep] = useState<"send" | "verify">("send");
+  const [emailInput, setEmailInput] = useState(email);
+  const [maskedEmail, setMaskedEmail] = useState("");
+  const [code, setCode] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  if (!open) return null;
+
+  async function handleSend() {
+    setError("");
+    setLoading(true);
+
+    try {
+      const res = await fetch(`/api/public/${token}/otp/send`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ memberId, email: emailInput }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to send OTP");
+
+      setMaskedEmail(data.maskedEmail);
+      setStep("verify");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to send OTP");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleVerify() {
+    if (code.length !== 6) {
+      setError("Please enter the 6-digit code");
+      return;
+    }
+
+    setError("");
+    setLoading(true);
+
+    try {
+      const res = await fetch(`/api/public/${token}/otp/verify`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ memberId, code }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Verification failed");
+
+      onVerified(code);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Verification failed");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function handleResend() {
+    setStep("send");
+    setCode("");
+    setError("");
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      {/* Backdrop */}
+      <div
+        className="absolute inset-0 bg-black/50 backdrop-blur-sm"
+        onClick={onClose}
+      />
+
+      {/* Modal */}
+      <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
+        {/* Header */}
+        <div className="flex items-center justify-between px-6 pt-6 pb-2">
+          <div className="flex items-center gap-2">
+            <div className="p-2 rounded-full bg-[#cc0000]/10">
+              <ShieldCheck className="w-5 h-5 text-[#cc0000]" />
+            </div>
+            <h3 className="text-lg font-semibold text-gray-900">
+              Email Verification
+            </h3>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-full hover:bg-gray-100 transition-colors"
+          >
+            <X className="w-5 h-5 text-gray-400" />
+          </button>
+        </div>
+
+        <div className="px-6 pb-6 pt-2">
+          {step === "send" ? (
+            <div className="space-y-4">
+              <p className="text-sm text-gray-600">
+                We&apos;ll send a verification code to your email to confirm your
+                identity before submitting the profile.
+              </p>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Email Address
+                </label>
+                <div className="relative">
+                  <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+                  <input
+                    type="email"
+                    value={emailInput}
+                    onChange={(e) => setEmailInput(e.target.value)}
+                    className="w-full pl-10 pr-4 py-2.5 rounded-lg border border-gray-200 text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-[#cc0000]/30 focus:border-[#cc0000]/50 transition-all"
+                    placeholder="your@email.com"
+                  />
+                </div>
+              </div>
+
+              {error && (
+                <p className="text-sm text-red-600 bg-red-50 rounded-lg px-3 py-2">
+                  {error}
+                </p>
+              )}
+
+              <button
+                type="button"
+                onClick={handleSend}
+                disabled={loading || !emailInput}
+                className="w-full py-3 rounded-xl bg-[#cc0000] hover:bg-[#b30000] text-white font-semibold text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+              >
+                {loading ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Mail className="w-4 h-4" />
+                )}
+                {loading ? "Sending..." : "Send Verification Code"}
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <p className="text-sm text-gray-600">
+                Enter the 6-digit code sent to{" "}
+                <span className="font-medium text-gray-900">{maskedEmail}</span>
+              </p>
+
+              <div>
+                <input
+                  type="text"
+                  value={code}
+                  onChange={(e) => {
+                    const v = e.target.value.replace(/\D/g, "").slice(0, 6);
+                    setCode(v);
+                  }}
+                  className="w-full text-center text-3xl font-mono tracking-[0.5em] py-4 rounded-lg border border-gray-200 text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#cc0000]/30 focus:border-[#cc0000]/50 transition-all"
+                  placeholder="------"
+                  maxLength={6}
+                  autoFocus
+                />
+              </div>
+
+              {error && (
+                <p className="text-sm text-red-600 bg-red-50 rounded-lg px-3 py-2">
+                  {error}
+                </p>
+              )}
+
+              <button
+                type="button"
+                onClick={handleVerify}
+                disabled={loading || code.length !== 6}
+                className="w-full py-3 rounded-xl bg-[#cc0000] hover:bg-[#b30000] text-white font-semibold text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+              >
+                {loading ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <ShieldCheck className="w-4 h-4" />
+                )}
+                {loading ? "Verifying..." : "Verify & Submit"}
+              </button>
+
+              <div className="text-center">
+                <button
+                  type="button"
+                  onClick={handleResend}
+                  className="text-sm text-[#cc0000] hover:underline"
+                >
+                  Send again
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
