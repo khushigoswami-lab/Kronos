@@ -108,7 +108,7 @@ export function AddressField({ label, value, onChange }: AddressFieldProps) {
             className={inputClass}
           />
           <p className="text-[11px] text-gray-400 mt-0.5 ml-1">
-            Building, Street
+            Flat / Floor No., Building Name
           </p>
         </div>
         <div>
@@ -120,7 +120,7 @@ export function AddressField({ label, value, onChange }: AddressFieldProps) {
             className={inputClass}
           />
           <p className="text-[11px] text-gray-400 mt-0.5 ml-1">
-            Landmark, Floor
+            Landmark, Street
           </p>
         </div>
         <input
