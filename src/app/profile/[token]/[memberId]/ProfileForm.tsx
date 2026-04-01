@@ -399,39 +399,42 @@ export function ProfileForm({
                 Name as per BNI Connect <span className="text-[#cc0000]">*</span>
               </label>
               <div className="relative" ref={dropdownRef}>
-                <button
-                  type="button"
-                  onClick={() => setDropdownOpen(!dropdownOpen)}
-                  className={`w-full flex items-center justify-between rounded-lg border px-3 py-2.5 text-sm text-left transition-all bg-white ${
-                    dropdownOpen
-                      ? "border-[#cc0000]/50 ring-2 ring-[#cc0000]/30"
-                      : "border-gray-200 hover:border-gray-300"
-                  }`}
-                >
-                  <span className={selectedMemberName ? "text-gray-900" : "text-gray-400"}>
-                    {selectedMemberName || "Search or select a name..."}
-                  </span>
-                  <ChevronDown className={`w-4 h-4 text-gray-400 transition-transform ${dropdownOpen ? "rotate-180" : ""}`} />
-                </button>
+                {dropdownOpen ? (
+                  <div className="relative">
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+                    <input
+                      type="text"
+                      value={memberSearch}
+                      onChange={(e) => setMemberSearch(e.target.value)}
+                      placeholder="Search or select a name..."
+                      className="w-full pl-9 pr-10 py-2.5 rounded-lg border border-[#cc0000]/50 ring-2 ring-[#cc0000]/30 text-sm text-gray-900 placeholder:text-gray-400 bg-white focus:outline-none"
+                      autoFocus
+                    />
+                    <button
+                      type="button"
+                      onClick={() => { setDropdownOpen(false); setMemberSearch(""); }}
+                      className="absolute right-3 top-1/2 -translate-y-1/2"
+                    >
+                      <ChevronDown className="w-4 h-4 text-gray-400 rotate-180" />
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setDropdownOpen(true)}
+                    className="w-full flex items-center justify-between rounded-lg border border-gray-200 hover:border-gray-300 px-3 py-2.5 text-sm text-left transition-all bg-white"
+                  >
+                    <span className={selectedMemberName ? "text-gray-900" : "text-gray-400"}>
+                      {selectedMemberName || "Search or select a name..."}
+                    </span>
+                    <ChevronDown className="w-4 h-4 text-gray-400" />
+                  </button>
+                )}
 
                 {dropdownOpen && (
-                  <div className="absolute z-30 mt-1 w-full bg-white border border-gray-200 rounded-xl shadow-lg max-h-72 overflow-hidden">
-                    {/* Search input */}
-                    <div className="p-2 border-b border-gray-100">
-                      <div className="relative">
-                        <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-                        <input
-                          type="text"
-                          value={memberSearch}
-                          onChange={(e) => setMemberSearch(e.target.value)}
-                          placeholder="Search member..."
-                          className="w-full pl-8 pr-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#cc0000]/30"
-                          autoFocus
-                        />
-                      </div>
-                    </div>
+                  <div className="absolute z-30 mt-1 w-full bg-white border border-gray-200 rounded-xl shadow-lg max-h-64 overflow-hidden">
                     {/* Member list */}
-                    <div className="max-h-52 overflow-y-auto">
+                    <div className="max-h-60 overflow-y-auto">
                       {filteredMembers.map((member) => (
                         <button
                           key={member.id}
