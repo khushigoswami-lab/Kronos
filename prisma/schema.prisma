@@ -91,6 +91,7 @@ model User {
   updatedAt            DateTime    @updatedAt
 
   importBatches ImportBatch[]
+  profileReviews ProfileSubmission[]
 
   @@index([email])
   @@index([chapterId])
@@ -142,12 +143,88 @@ model Member {
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @updatedAt
 
-  rawActivityData RawActivityData[]
-  monthlyScores   MonthlyScore[]
+  rawActivityData    RawActivityData[]
+  monthlyScores      MonthlyScore[]
+  profile            MemberProfile?
+  profileSubmissions ProfileSubmission[]
+  profileOtps        ProfileOtp[]
 
   @@unique([chapterId, email])
   @@index([chapterId])
   @@index([status])
+}
+
+enum MaritalStatus {
+  MARRIED
+  UNMARRIED
+}
+
+enum ProfileSubmissionStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model MemberProfile {
+  id                  String         @id @default(uuid())
+  memberId            String         @unique
+  member              Member         @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  displayFirstName    String
+  displayLastName     String
+  phone               String?
+  email               String?
+  bniCategory         String?
+  presentingCategory  String?
+  joinDate            DateTime?
+  productsServices    String?
+  businessDescription String?
+  officeAddress       Json?
+  companyLogoUrl      String?
+  videoUrl            String?
+  productPhotos       String[]       @default([])
+  photoUrl            String?
+  dateOfBirth         DateTime?
+  maritalStatus       MaritalStatus?
+  spouse              Json?
+  children            Json?
+  parents             Json?
+  residenceAddress    Json?
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
+
+  @@index([memberId])
+}
+
+model ProfileSubmission {
+  id            String                    @id @default(uuid())
+  memberId      String
+  member        Member                    @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  data          Json
+  files         Json?
+  status        ProfileSubmissionStatus   @default(PENDING)
+  diff          Json?
+  reviewedBy    String?
+  reviewer      User?                     @relation(fields: [reviewedBy], references: [id])
+  reviewedAt    DateTime?
+  rejectReason  String?
+  createdAt     DateTime                  @default(now())
+
+  @@index([memberId])
+  @@index([status])
+  @@index([createdAt])
+}
+
+model ProfileOtp {
+  id        String   @id @default(uuid())
+  memberId  String
+  member    Member   @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  codeHash  String
+  expiresAt DateTime
+  verified  Boolean  @default(false)
+  email     String
+  createdAt DateTime @default(now())
+
+  @@index([memberId, createdAt])
 }
 
 model RawActivityData {
