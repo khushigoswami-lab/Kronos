@@ -697,6 +697,206 @@ export async function downloadSponsorReport(
 }
 
 /**
+ * Helper: Navigate to Reports > Chapter tab
+ */
+async function navigateToChapterReports(page: Page): Promise<void> {
+  await longDelay();
+  logger.debug("Clicking Reports menu");
+  await page.locator("li:nth-child(4) > .MuiBox-root > svg").click();
+  await mediumDelay();
+  logger.debug("Clicking Chapter reports");
+  await page.getByRole("link", { name: "Chapter" }).click();
+  await longDelay();
+}
+
+/**
+ * Helper: Extract member data table from report iframe
+ * Finds the table containing member data (Classification, Company Name, Email, or Join Date headers)
+ */
+async function extractMemberTableFromIframe(page: Page): Promise<string> {
+  await page.waitForSelector("iframe", { timeout: 60000 });
+  await longDelay();
+
+  const iframeElement = await page.locator("iframe").elementHandle();
+  if (!iframeElement) throw new Error("Could not find iframe element");
+
+  const frame = await iframeElement.contentFrame();
+  if (!frame) throw new Error("Could not access iframe content");
+
+  await frame.waitForSelector("table", { timeout: 30000 });
+  await mediumDelay();
+
+  // Find the table with member data by checking for known column headers
+  const html = await frame.evaluate((): string => {
+    const tables = Array.from(document.querySelectorAll("table"));
+    for (let i = 0; i < tables.length; i++) {
+      const text = tables[i].innerHTML.toLowerCase();
+      if (
+        (text.includes("classification") || text.includes("company name") ||
+         text.includes("join date") || text.includes("email")) &&
+        (tables[i].querySelectorAll('td[colspan="2"]').length >= 2)
+      ) {
+        return tables[i].outerHTML;
+      }
+    }
+    // Fallback: return largest table
+    let largest = "";
+    for (let i = 0; i < tables.length; i++) {
+      const h = tables[i].outerHTML;
+      if (h.length > largest.length) largest = h;
+    }
+    return largest;
+  });
+
+  return html;
+}
+
+/**
+ * Get Chapter Roster Report from BNI Connect Global
+ * Extracts: Member Name, Classification (BNI Category), Company Name, Phone
+ */
+export async function downloadChapterRosterReport(
+  page: Page
+): Promise<DownloadResult> {
+  try {
+    logger.info("Starting Chapter Roster report fetch");
+
+    // Navigate to Reports > Chapter
+    await navigateToChapterReports(page);
+
+    // Click Chapter Roster Report
+    logger.debug("Clicking Chapter Roster Report");
+    await page.getByText("Chapter Roster Report", { exact: true }).click();
+    await longDelay();
+
+    // Select "View on screen"
+    logger.debug("Selecting View on screen");
+    await page.getByText("View on screen").click();
+    await mediumDelay();
+
+    // Click Go
+    logger.debug("Clicking Go");
+    await page.getByRole("button", { name: "Go" }).click();
+    await longDelay();
+
+    // Extract from iframe
+    logger.debug("Extracting from iframe");
+    const reportHtml = await extractMemberTableFromIframe(page);
+
+    logger.info("Chapter Roster content extracted", {
+      htmlLength: reportHtml.length,
+    });
+
+    // Close the report
+    await page.getByRole("button", { name: "Close" }).click();
+    await mediumDelay();
+
+    return {
+      success: true,
+      reportType: "CHAPTER_ROSTER",
+      fileBuffer: Buffer.from(reportHtml, "utf-8"),
+      fileName: "chapter-roster.html",
+      htmlContent: reportHtml,
+    };
+  } catch (error) {
+    const errorMessage = error instanceof Error ? error.message : String(error);
+    logger.error("Chapter Roster report fetch failed", { error: errorMessage });
+    return {
+      success: false,
+      reportType: "CHAPTER_ROSTER",
+      error: errorMessage,
+    };
+  }
+}
+
+/**
+ * Get Member Training Report (Member Success Program) from BNI Connect Global
+ * Extracts: Member Name, Join Date, Phone, Email
+ *
+ * Uses start date 01/01/2011 and end date = end of next month
+ * to capture all historical MSP data
+ */
+export async function downloadMemberTrainingReport(
+  page: Page
+): Promise<DownloadResult> {
+  try {
+    logger.info("Starting Member Training report fetch");
+
+    // Navigate to Reports > Chapter
+    await navigateToChapterReports(page);
+
+    // Click Member Training Report
+    logger.debug("Clicking Member Training Report");
+    await page.getByText("Member Training Report", { exact: true }).click();
+    await longDelay();
+
+    // Set start date to 01/01/2011 (capture all historical data)
+    logger.debug("Setting start date to 01/01/2011");
+    const startInput = page.locator('input[name="startDate"]');
+    await startInput.click({ clickCount: 3 });
+    await shortDelay();
+    await startInput.fill("01/01/2011");
+    await page.keyboard.press("Tab");
+    await mediumDelay();
+
+    // Set end date to end of next month
+    const now = new Date();
+    const nextMonthEnd = new Date(now.getFullYear(), now.getMonth() + 2, 0);
+    const endDateStr = `${String(nextMonthEnd.getDate()).padStart(2, "0")}/${String(nextMonthEnd.getMonth() + 1).padStart(2, "0")}/${nextMonthEnd.getFullYear()}`;
+
+    logger.debug("Setting end date", { endDateStr });
+    const endInput = page.locator('input[name="endDate"]');
+    await endInput.click({ clickCount: 3 });
+    await shortDelay();
+    await endInput.fill(endDateStr);
+    await page.keyboard.press("Tab");
+    await mediumDelay();
+
+    // Event Types should already default to "*Member Success Program"
+    // Select "View on screen"
+    logger.debug("Selecting View on screen");
+    await page.getByText("View on screen").click();
+    await mediumDelay();
+
+    // Click Go
+    logger.debug("Clicking Go");
+    await page.getByRole("button", { name: "Go" }).click();
+
+    // This report may take longer (large date range)
+    await longDelay();
+    await longDelay();
+
+    // Extract from iframe
+    logger.debug("Extracting from iframe");
+    const reportHtml = await extractMemberTableFromIframe(page);
+
+    logger.info("Member Training content extracted", {
+      htmlLength: reportHtml.length,
+    });
+
+    // Close the report
+    await page.getByRole("button", { name: "Close" }).click();
+    await mediumDelay();
+
+    return {
+      success: true,
+      reportType: "MEMBER_TRAINING",
+      fileBuffer: Buffer.from(reportHtml, "utf-8"),
+      fileName: "member-training.html",
+      htmlContent: reportHtml,
+    };
+  } catch (error) {
+    const errorMessage = error instanceof Error ? error.message : String(error);
+    logger.error("Member Training report fetch failed", { error: errorMessage });
+    return {
+      success: false,
+      reportType: "MEMBER_TRAINING",
+      error: errorMessage,
+    };
+  }
+}
+
+/**
  * Generic download function that routes to specific report downloaders
  */
 export async function downloadReport(
@@ -715,6 +915,12 @@ export async function downloadReport(
 
     case "SPONSOR":
       return downloadSponsorReport(page, reportMonth);
+
+    case "CHAPTER_ROSTER":
+      return downloadChapterRosterReport(page);
+
+    case "MEMBER_TRAINING":
+      return downloadMemberTrainingReport(page);
 
     default:
       return {

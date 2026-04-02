@@ -72,6 +72,8 @@ enum BniReportType {
   PALMS
   SPONSOR
   SLIPS_AUDIT
+  CHAPTER_ROSTER
+  MEMBER_TRAINING
 }
 
 model User {

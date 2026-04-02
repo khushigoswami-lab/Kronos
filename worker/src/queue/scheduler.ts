@@ -120,6 +120,26 @@ async function evaluateMeetingDaySchedule(
       });
     }
 
+    // Profile data reports: run on T-1 (day before meeting) and T+2 (2 days after)
+    // Only create if not already pending/processing
+    if (phase === "t_minus_1") {
+      await createProfileFetchJobIfNeeded(schedule.chapterId, "pre-meeting");
+    } else if (phase === "default") {
+      // Check if we're 2 days after the most recent meeting
+      const pastMeetings = meetings
+        .filter((m) => m.date <= now)
+        .sort((a, b) => b.date.getTime() - a.date.getTime());
+
+      if (pastMeetings.length > 0) {
+        const daysSinceMeeting = Math.floor(
+          (now.getTime() - pastMeetings[0].date.getTime()) / (1000 * 60 * 60 * 24)
+        );
+        if (daysSinceMeeting === 2) {
+          await createProfileFetchJobIfNeeded(schedule.chapterId, "post-meeting");
+        }
+      }
+    }
+
     // Calculate next run time:
     // - Default phase: midnight IST + small jitter
     // - Aggressive phases (T-3, T-2, T-1): interval-based with jitter
@@ -220,5 +240,48 @@ async function evaluateCronSchedule(
       lastScheduledAt: now,
       nextScheduledAt: nextRun,
     },
+  });
+}
+
+/**
+ * Create a profile data fetch job (CHAPTER_ROSTER + MEMBER_TRAINING)
+ * Only if there's no pending/processing profile job already
+ */
+async function createProfileFetchJobIfNeeded(
+  chapterId: string,
+  trigger: string
+): Promise<void> {
+  // Check for existing pending/processing profile fetch job
+  const existing = await prisma.bniFetchJob.findFirst({
+    where: {
+      chapterId,
+      status: { in: ["PENDING", "PROCESSING"] },
+      reportTypes: { hasSome: ["CHAPTER_ROSTER", "MEMBER_TRAINING"] },
+    },
+  });
+
+  if (existing) {
+    logger.debug("Profile fetch job already pending, skipping", {
+      chapterId,
+      existingJobId: existing.id,
+    });
+    return;
+  }
+
+  await prisma.bniFetchJob.create({
+    data: {
+      chapterId,
+      reportTypes: ["CHAPTER_ROSTER", "MEMBER_TRAINING"],
+      status: "PENDING",
+      priority: 0,
+      triggeredBy: "SYSTEM",
+      triggerType: "SCHEDULED",
+    },
+  });
+
+  logger.info("Profile data fetch job created", {
+    chapterId,
+    trigger,
+    reportTypes: ["CHAPTER_ROSTER", "MEMBER_TRAINING"],
   });
 }

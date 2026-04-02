@@ -113,10 +113,13 @@ export async function processJob(
     }
 
     // Sort report types in optimal order: SPONSOR (fastest) → SLIPS_AUDIT → PALMS (slowest)
+    // Profile reports go last since they're independent
     const reportTypeOrder: Record<BniReportType, number> = {
       SPONSOR: 1,
       SLIPS_AUDIT: 2,
       PALMS: 3,
+      CHAPTER_ROSTER: 4,
+      MEMBER_TRAINING: 5,
     };
     const sortedReportTypes = [...job.reportTypes].sort(
       (a, b) => reportTypeOrder[a] - reportTypeOrder[b]
@@ -264,7 +267,8 @@ export async function processJob(
           });
 
           // Submit scraped HTML to main app for processing
-          if (downloadResult.htmlContent) {
+          // Profile reports (CHAPTER_ROSTER, MEMBER_TRAINING) are submitted together after the loop
+          if (downloadResult.htmlContent && reportType !== "CHAPTER_ROSTER" && reportType !== "MEMBER_TRAINING") {
             const submitResult = await submitToMainApp(
               job.id,
               reportType,
@@ -311,6 +315,38 @@ export async function processJob(
             completedAt: new Date(),
             durationMs: Date.now() - startTime,
           },
+        });
+      }
+    }
+
+    // Submit profile reports together (CHAPTER_ROSTER + MEMBER_TRAINING)
+    const rosterResult = results.get("CHAPTER_ROSTER");
+    const trainingResult = results.get("MEMBER_TRAINING");
+
+    if (rosterResult?.success || trainingResult?.success) {
+      logger.info("Submitting profile data to main app", {
+        jobId: job.id,
+        hasRoster: !!rosterResult?.htmlContent,
+        hasTraining: !!trainingResult?.htmlContent,
+      });
+
+      const profileSubmitResult = await submitProfileData(
+        job.id,
+        job.chapterId,
+        rosterResult?.htmlContent,
+        trainingResult?.htmlContent
+      );
+
+      if (!profileSubmitResult.success) {
+        logger.warn("Failed to submit profile data", {
+          jobId: job.id,
+          error: profileSubmitResult.error,
+        });
+      } else {
+        logger.info("Profile data submitted successfully", {
+          jobId: job.id,
+          updated: profileSubmitResult.updated,
+          notFound: profileSubmitResult.notFound,
         });
       }
     }
@@ -540,5 +576,68 @@ async function submitToMainApp(
       success: false,
       error: `Failed to submit: ${errorMessage}`,
     };
+  }
+}
+
+interface ProfileSubmitResult {
+  success: boolean;
+  updated?: number;
+  notFound?: number;
+  error?: string;
+}
+
+/**
+ * Submit profile data (Chapter Roster + Member Training) to the main app
+ * Both reports are sent together for merged processing
+ */
+async function submitProfileData(
+  jobId: string,
+  chapterId: string,
+  rosterHtml?: string,
+  trainingHtml?: string
+): Promise<ProfileSubmitResult> {
+  if (!config.api.workerApiKey) {
+    return { success: false, error: "WORKER_API_KEY not configured" };
+  }
+
+  try {
+    const response = await fetch(
+      `${config.api.baseUrl}/api/internal/bni-fetch/submit-profile`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-api-key": config.api.workerApiKey,
+        },
+        body: JSON.stringify({
+          jobId,
+          chapterId,
+          rosterHtml,
+          trainingHtml,
+          workerId: config.workerId,
+        }),
+      }
+    );
+
+    if (!response.ok) {
+      const error = await response.text();
+      return { success: false, error: `HTTP ${response.status}: ${error}` };
+    }
+
+    const result = await response.json() as {
+      success: boolean;
+      updated?: number;
+      notFound?: number;
+      notFoundNames?: string[];
+    };
+
+    return {
+      success: result.success,
+      updated: result.updated,
+      notFound: result.notFound,
+    };
+  } catch (error) {
+    const errorMessage = error instanceof Error ? error.message : String(error);
+    return { success: false, error: `Failed to submit profile data: ${errorMessage}` };
   }
 }
