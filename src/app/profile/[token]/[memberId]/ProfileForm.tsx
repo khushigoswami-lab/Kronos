@@ -354,7 +354,7 @@ export function ProfileForm({
     <div className="flex flex-col min-h-screen">
       {/* Header */}
       <div className="sticky top-0 z-20 bg-white border-b border-gray-200 shadow-sm">
-        <div className="max-w-3xl mx-auto px-4 sm:px-6 py-4">
+        <div className="max-w-3xl xl:max-w-4xl 2xl:max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
           <div className="flex items-center justify-between">
             <img
               src="/images/chapter-logo.png"
@@ -383,7 +383,7 @@ export function ProfileForm({
       </div>
 
       {/* Form Content */}
-      <div className="flex-1 max-w-3xl mx-auto w-full px-4 sm:px-6 py-6 space-y-8">
+      <div className="flex-1 max-w-3xl xl:max-w-4xl 2xl:max-w-5xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-6 space-y-8">
         {/* ===================== SECTION 1: BNI DETAILS ===================== */}
         <section className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
           <div className="flex items-center gap-2.5 px-6 py-4 border-b border-gray-100">

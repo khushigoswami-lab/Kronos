@@ -99,7 +99,7 @@ export function PublicScoreBoard({
     <div className="flex flex-col min-h-screen">
       {/* Header */}
       <div className="sticky top-0 z-10 bg-gray-950/95 backdrop-blur-md border-b border-gray-800/50">
-        <div className="px-4 pt-5 pb-3 sm:px-6">
+        <div className="px-4 pt-5 pb-3 sm:px-6 lg:px-8">
           <div className="flex items-baseline justify-between">
             <div>
               <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">
@@ -144,21 +144,22 @@ export function PublicScoreBoard({
       </div>
 
       {/* Member List */}
-      <div className="flex-1 px-4 py-3 sm:px-6 space-y-1.5">
+      <div className="flex-1 px-4 py-3 sm:px-6 lg:px-8">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2">
         {filtered.map((member, i) => {
           const config = STATUS_CONFIG[member.colorStatus] ?? STATUS_CONFIG.GREY;
           return (
             <Link
               key={member.memberId}
               href={`/public/${token}/${member.memberId}`}
-              className={`group flex items-center gap-3 p-3 rounded-xl transition-all duration-200 active:scale-[0.98]
+              className={`group flex items-center gap-3 p-3 lg:p-4 rounded-xl transition-all duration-200 active:scale-[0.98]
                 bg-gray-900/60 hover:bg-gray-800/80 border border-gray-800/50 hover:border-gray-700/60`}
               style={{ animationDelay: `${i * 20}ms` }}
             >
               <RankBadge rank={member.rank} />
               <ScoreCircle score={member.totalScore} colorStatus={member.colorStatus} />
               <div className="flex-1 min-w-0">
-                <p className="text-sm font-medium text-white truncate group-hover:text-gray-100">
+                <p className="text-sm lg:text-base font-medium text-white truncate group-hover:text-gray-100">
                   {member.name}
                 </p>
                 <p className={`text-xs ${config.text}`}>
@@ -171,10 +172,11 @@ export function PublicScoreBoard({
         })}
 
         {filtered.length === 0 && (
-          <div className="py-16 text-center">
+          <div className="py-16 text-center col-span-full">
             <p className="text-gray-500 text-sm">No members found</p>
           </div>
         )}
+        </div>
       </div>
 
       {/* Footer */}

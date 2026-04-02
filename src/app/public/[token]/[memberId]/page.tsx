@@ -61,7 +61,7 @@ export default async function PublicMemberScorePage({
   };
 
   return (
-    <div className="px-4 py-6 sm:px-6">
+    <div className="px-4 py-6 sm:px-6 lg:px-8">
       {/* Navigation */}
       <Link
         href={`/public/${token}`}
@@ -72,10 +72,10 @@ export default async function PublicMemberScorePage({
       </Link>
 
       {/* Member Header */}
-      <div className="mt-5 mb-6 flex items-center gap-4">
+      <div className="mt-5 mb-6 flex items-center gap-4 lg:gap-6">
         {/* Score circle */}
-        <div className="relative w-16 h-16 shrink-0">
-          <svg className="w-16 h-16 -rotate-90" viewBox="0 0 40 40">
+        <div className="relative w-16 h-16 lg:w-20 lg:h-20 shrink-0">
+          <svg className="w-16 h-16 lg:w-20 lg:h-20 -rotate-90" viewBox="0 0 40 40">
             <circle cx="20" cy="20" r="17" fill="none" stroke="currentColor" strokeWidth="2.5" className="text-gray-800" />
             <circle
               cx="20" cy="20" r="17" fill="none" strokeWidth="2.5"
@@ -85,23 +85,23 @@ export default async function PublicMemberScorePage({
               stroke="currentColor"
             />
           </svg>
-          <span className="absolute inset-0 flex items-center justify-center text-lg font-bold text-white">
+          <span className="absolute inset-0 flex items-center justify-center text-lg lg:text-xl font-bold text-white">
             {monthlyScore.totalScore}
           </span>
         </div>
 
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
+          <h1 className="text-xl sm:text-2xl lg:text-3xl font-bold text-white tracking-tight">
             {memberName}
           </h1>
-          <span className={`inline-flex items-center gap-1.5 mt-1 px-2.5 py-0.5 rounded-full text-xs font-medium ${config.bg} ${config.text}`}>
+          <span className={`inline-flex items-center gap-1.5 mt-1 px-2.5 py-0.5 rounded-full text-xs lg:text-sm font-medium ${config.bg} ${config.text}`}>
             {config.label}
           </span>
         </div>
       </div>
 
       {/* Score Breakdown */}
-      <div className="rounded-2xl bg-gray-900/60 border border-gray-800/50 p-1">
+      <div className="rounded-2xl bg-gray-900/60 border border-gray-800/50 p-1 lg:p-2">
         <LiveImprovementDashboard monthlyScore={enrichedScore} />
       </div>
 
