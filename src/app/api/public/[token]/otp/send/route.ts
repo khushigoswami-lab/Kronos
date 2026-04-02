@@ -27,7 +27,8 @@ export async function POST(
     return NextResponse.json({ error: "Member not found" }, { status: 404 });
   }
 
-  const targetEmail = email || member.email;
+  const memberEmail = member.email?.startsWith("pending-") ? "" : member.email;
+  const targetEmail = email || memberEmail;
   if (!targetEmail) {
     return NextResponse.json(
       { error: "No email address found. Please provide your email." },

@@ -40,7 +40,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
         bniCategory: member.category,
         presentingCategory: "",
         phone: "",
-        email: member.email,
+        email: member.email?.startsWith("pending-") ? "" : member.email,
         joinDate: member.joinDate?.toISOString().split("T")[0],
       },
       hasExistingProfile: false,
