@@ -551,6 +551,7 @@ export function ProfileForm({
               </div>
             </div>
 
+            {/* Email + Join Date (readonly) */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="flex items-center gap-1 text-sm font-medium text-gray-700 mb-1">
@@ -571,39 +572,6 @@ export function ProfileForm({
               </div>
               <div>
                 <label className="flex items-center gap-1 text-sm font-medium text-gray-700 mb-1">
-                  BNI Category
-                  <span className="group relative">
-                    <Info className="w-3.5 h-3.5 text-gray-400 cursor-help" />
-                    <span className="hidden group-hover:block absolute left-1/2 -translate-x-1/2 bottom-full mb-1 px-2 py-1 text-xs text-white bg-gray-800 rounded whitespace-nowrap z-10">Auto-filled from BNI Connect. To change, contact VP.</span>
-                  </span>
-                </label>
-                <input
-                  type="text"
-                  value={form.bniCategory}
-                  readOnly
-                  className={`${inputClass} bg-gray-50 text-gray-500 cursor-not-allowed`}
-                  placeholder="BNI category"
-                />
-                <p className="text-[11px] text-gray-400 mt-0.5 sm:hidden">Auto-filled from BNI Connect. To change, contact VP.</p>
-              </div>
-            </div>
-
-            {/* Presenting Category (editable) + Join Date (readonly) */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Presenting Category <span className="text-[#cc0000]">*</span>
-                </label>
-                <input
-                  type="text"
-                  value={form.presentingCategory}
-                  onChange={(e) => update("presentingCategory", e.target.value)}
-                  className={inputClass}
-                  placeholder="e.g. Web Development, Ayurveda"
-                />
-              </div>
-              <div>
-                <label className="flex items-center gap-1 text-sm font-medium text-gray-700 mb-1">
                   Join Date
                   <span className="group relative">
                     <Info className="w-3.5 h-3.5 text-gray-400 cursor-help" />
@@ -618,6 +586,39 @@ export function ProfileForm({
                 />
                 <p className="text-[11px] text-gray-400 mt-0.5 sm:hidden">Auto-filled from BNI Connect. To change, contact VP.</p>
               </div>
+            </div>
+
+            {/* BNI Category (readonly, full width) */}
+            <div>
+              <label className="flex items-center gap-1 text-sm font-medium text-gray-700 mb-1">
+                BNI Category
+                <span className="group relative">
+                  <Info className="w-3.5 h-3.5 text-gray-400 cursor-help" />
+                  <span className="hidden group-hover:block absolute left-1/2 -translate-x-1/2 bottom-full mb-1 px-2 py-1 text-xs text-white bg-gray-800 rounded whitespace-nowrap z-10">Auto-filled from BNI Connect. To change, contact VP.</span>
+                </span>
+              </label>
+              <input
+                type="text"
+                value={form.bniCategory}
+                readOnly
+                className={`${inputClass} bg-gray-50 text-gray-500 cursor-not-allowed`}
+                placeholder="BNI category"
+              />
+              <p className="text-[11px] text-gray-400 mt-0.5 sm:hidden">Auto-filled from BNI Connect. To change, contact VP.</p>
+            </div>
+
+            {/* Presenting Category (editable, full width) */}
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">
+                Presenting Category <span className="text-[#cc0000]">*</span>
+              </label>
+              <input
+                type="text"
+                value={form.presentingCategory}
+                onChange={(e) => update("presentingCategory", e.target.value)}
+                className={inputClass}
+                placeholder="What do you want to showcase? e.g. Web Development, Ayurveda"
+              />
             </div>
 
             {/* Products / Services */}
