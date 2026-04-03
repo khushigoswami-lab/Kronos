@@ -33,7 +33,7 @@ function ScoreCircle({ score, colorStatus }: { score: number; colorStatus: strin
   return (
     <div className="relative w-12 h-12 shrink-0">
       <svg className="w-12 h-12 -rotate-90" viewBox="0 0 40 40">
-        <circle cx="20" cy="20" r="18" fill="none" stroke="currentColor" strokeWidth="3" className="text-muted" />
+        <circle cx="20" cy="20" r="18" fill="none" stroke="currentColor" strokeWidth="3" className="text-border" />
         <circle
           cx="20" cy="20" r="18" fill="none" strokeWidth="3"
           strokeDasharray={`${filled} ${circumference}`}
@@ -52,20 +52,27 @@ function ScoreCircle({ score, colorStatus }: { score: number; colorStatus: strin
 function RankBadge({ rank }: { rank: number }) {
   if (rank === 1) {
     return (
-      <span className="flex items-center justify-center w-7 h-7 rounded-full bg-rank-gold/20 text-rank-gold">
+      <span className="flex items-center justify-center w-7 h-7 rounded-full bg-rank-gold text-white shadow-sm">
         <Trophy className="w-3.5 h-3.5" />
       </span>
     );
   }
-  if (rank <= 3) {
+  if (rank === 2) {
     return (
-      <span className="flex items-center justify-center w-7 h-7 rounded-full bg-muted text-rank-gold text-xs font-bold">
+      <span className="flex items-center justify-center w-7 h-7 rounded-full bg-rank-silver text-white text-xs font-bold shadow-sm">
+        {rank}
+      </span>
+    );
+  }
+  if (rank === 3) {
+    return (
+      <span className="flex items-center justify-center w-7 h-7 rounded-full bg-rank-bronze text-white text-xs font-bold shadow-sm">
         {rank}
       </span>
     );
   }
   return (
-    <span className="flex items-center justify-center w-7 h-7 text-muted-foreground text-xs font-medium">
+    <span className="flex items-center justify-center w-7 h-7 text-muted-foreground text-xs font-semibold">
       {rank}
     </span>
   );
@@ -152,8 +159,7 @@ export function PublicScoreBoard({
             <Link
               key={member.memberId}
               href={`/public/${token}/${member.memberId}`}
-              className={`group flex items-center gap-3 p-3 lg:p-4 rounded-xl transition-all duration-200 active:scale-[0.98]
-                bg-card hover:bg-accent border border-border hover:border-border`}
+              className="group flex items-center gap-3 p-3 lg:p-4 rounded-xl transition-all duration-200 active:scale-[0.98] bg-card hover:bg-accent border border-border hover:shadow-md"
               style={{ animationDelay: `${i * 20}ms` }}
             >
               <RankBadge rank={member.rank} />
