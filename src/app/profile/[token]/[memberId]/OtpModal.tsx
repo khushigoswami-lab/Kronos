@@ -21,17 +21,19 @@ export function OtpModal({
   email,
 }: OtpModalProps) {
   const [step, setStep] = useState<"send" | "verify">("send");
-  const [maskedEmail, setMaskedEmail] = useState(() => {
-    // Mask the email for display: vi***@technodoc.in
+  const [code, setCode] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [serverMaskedEmail, setServerMaskedEmail] = useState("");
+
+  // Compute masked email from current prop (re-computes when email changes)
+  const maskedEmail = serverMaskedEmail || (() => {
     if (!email) return "";
     const [local, domain] = email.split("@");
     if (!domain) return email;
     const visible = local.slice(0, Math.min(2, local.length));
     return `${visible}${"*".repeat(Math.max(local.length - 2, 3))}@${domain}`;
-  });
-  const [code, setCode] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
+  })();
 
   if (!open) return null;
 
@@ -49,7 +51,7 @@ export function OtpModal({
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to send OTP");
 
-      setMaskedEmail(data.maskedEmail);
+      setServerMaskedEmail(data.maskedEmail);
       setStep("verify");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to send OTP");
