@@ -26,11 +26,13 @@
 tmpclaude-*
 .dev-lock
 
-# debug
+# debug / logs
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
+dev-server.log
+*.log
 
 # env files (can opt-in for committing if needed)
 .env*
@@ -73,9 +75,11 @@ nul
 *.png
 !public/images/*.png
 
-# Worker - downloaded reports and auth state
+# Worker - downloaded reports, auth state, test artifacts
 worker/reports/
 worker/*.html
+worker/*.png
 worker/auth.json
 worker/dist/
 worker/node_modules/
+worker/test-output/
