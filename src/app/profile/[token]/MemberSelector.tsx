@@ -120,7 +120,7 @@ export function MemberSelector({
           <img
             src="/images/TechnoDoc-Logo.png"
             alt="TechnoDoc Solutions"
-            className="h-12 opacity-60 hover:opacity-100 transition-opacity"
+            className="h-12 bg-white rounded-lg p-1 opacity-60 hover:opacity-100 transition-opacity"
           />
         </a>
       </div>
