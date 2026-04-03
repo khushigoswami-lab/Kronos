@@ -254,16 +254,28 @@ export async function POST(request: NextRequest) {
         updated++;
       }
 
-      // Also update MemberProfile if it exists (phone, email, category)
+      // Upsert MemberProfile with phone, email, category from BNI Connect
       const profileUpdate: Record<string, unknown> = {};
       if (data.phone) profileUpdate.phone = data.phone;
       if (data.email) profileUpdate.email = data.email;
       if (data.category) profileUpdate.bniCategory = data.category;
 
       if (Object.keys(profileUpdate).length > 0) {
-        await prisma.memberProfile.updateMany({
+        const nameParts = data.name.split(" ");
+        const firstName = nameParts[0] || "";
+        const lastName = nameParts.slice(1).join(" ") || "";
+
+        await prisma.memberProfile.upsert({
           where: { memberId },
-          data: profileUpdate,
+          create: {
+            memberId,
+            displayFirstName: firstName,
+            displayLastName: lastName,
+            phone: data.phone || null,
+            email: data.email || null,
+            bniCategory: data.category || null,
+          },
+          update: profileUpdate,
         });
       }
     }
