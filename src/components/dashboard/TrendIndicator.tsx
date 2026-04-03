@@ -22,17 +22,17 @@ const trendConfig: Record<TrendType, { icon: string; label: string; color: strin
   improving: {
     icon: "↑",
     label: "Improving",
-    color: "text-green-600 bg-green-50",
+    color: "text-status-success-text bg-status-success",
   },
   declining: {
     icon: "↓",
     label: "Declining",
-    color: "text-red-600 bg-red-50",
+    color: "text-status-error-text bg-status-error",
   },
   stable: {
     icon: "→",
     label: "Stable",
-    color: "text-gray-600 bg-gray-50",
+    color: "text-muted-foreground bg-muted",
   },
 };
 

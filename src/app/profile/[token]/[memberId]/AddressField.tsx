@@ -77,12 +77,12 @@ export function AddressField({ label, value, onChange }: AddressFieldProps) {
   }
 
   const inputClass =
-    "w-full rounded-lg border border-gray-200 dark:border-gray-700 px-3 py-2.5 text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-[#cc0000]/30 focus:border-[#cc0000]/50 transition-all";
+    "w-full rounded-lg border border-border px-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring/30 focus:border-primary/50 transition-all";
 
   return (
-    <fieldset className="border border-gray-200 rounded-xl p-4 space-y-3">
-      <legend className="flex items-center gap-1.5 text-sm font-semibold text-gray-700 px-2">
-        <MapPin className="w-4 h-4 text-[#cc0000]" />
+    <fieldset className="border border-border rounded-xl p-4 space-y-3">
+      <legend className="flex items-center gap-1.5 text-sm font-semibold text-foreground px-2">
+        <MapPin className="w-4 h-4 text-primary" />
         {label}
       </legend>
 
@@ -107,7 +107,7 @@ export function AddressField({ label, value, onChange }: AddressFieldProps) {
             onChange={(e) => update("line1", e.target.value)}
             className={inputClass}
           />
-          <p className="text-[11px] text-gray-400 mt-0.5 ml-1">
+          <p className="text-[11px] text-muted-foreground mt-0.5 ml-1">
             Flat / Floor No., Building Name
           </p>
         </div>
@@ -119,7 +119,7 @@ export function AddressField({ label, value, onChange }: AddressFieldProps) {
             onChange={(e) => update("line2", e.target.value)}
             className={inputClass}
           />
-          <p className="text-[11px] text-gray-400 mt-0.5 ml-1">
+          <p className="text-[11px] text-muted-foreground mt-0.5 ml-1">
             Landmark, Street
           </p>
         </div>

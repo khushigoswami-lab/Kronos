@@ -33,3 +33,24 @@ export const TOTAL_SCORE_COLORS = {
   RED: { min: 30, color: TRAFFIC_LIGHT_COLORS.RED, label: "red" },
   GREY: { min: 0, color: TRAFFIC_LIGHT_COLORS.GREY, label: "grey" },
 } as const;
+
+/**
+ * Read a CSS variable value at runtime (for chart libraries that need hex values).
+ * Falls back to the provided default if the var isn't available (SSR).
+ */
+export function getCssVar(name: string, fallback: string): string {
+  if (typeof window === "undefined") return fallback;
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
+}
+
+/**
+ * Get chart colors from CSS variables (theme-aware).
+ * Call inside components after mount.
+ */
+export function getChartColors() {
+  return {
+    line: getCssVar("--chart-line", "#237DBD"),
+    grid: getCssVar("--chart-grid", "#EEEEEE"),
+    text: getCssVar("--chart-text", "#656565"),
+  };
+}

@@ -19,7 +19,7 @@ export function MostImprovedCard({
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
-            <TrendingUp className="h-5 w-5 text-green-500" />
+            <TrendingUp className="h-5 w-5 text-status-success-text" />
             {title}
           </CardTitle>
         </CardHeader>
@@ -36,7 +36,7 @@ export function MostImprovedCard({
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
-          <TrendingUp className="h-5 w-5 text-green-500" />
+          <TrendingUp className="h-5 w-5 text-status-success-text" />
           {title}
         </CardTitle>
       </CardHeader>
@@ -46,13 +46,13 @@ export function MostImprovedCard({
             <Link
               key={member.memberId}
               href={`/members/${member.memberId}`}
-              className="flex items-center gap-3 p-3 rounded-lg border bg-green-50 dark:bg-green-950 border-green-200 dark:border-green-800 hover:bg-green-100 dark:hover:bg-green-900 transition-colors"
+              className="flex items-center gap-3 p-3 rounded-lg border bg-status-success border-status-success-border hover:bg-accent transition-colors"
             >
-              <div className="flex items-center justify-center w-8 h-8 rounded-full bg-green-500 text-white text-sm font-bold">
+              <div className="flex items-center justify-center w-8 h-8 rounded-full bg-traffic-green text-primary-foreground text-sm font-bold">
                 {index + 1}
               </div>
               <div className="flex-1 min-w-0">
-                <p className="font-medium text-sm truncate text-gray-900 dark:text-gray-100">{member.name}</p>
+                <p className="font-medium text-sm truncate text-foreground">{member.name}</p>
                 {member.company && member.company !== "TBD" && (
                   <p className="text-xs text-muted-foreground truncate">
                     {member.company}
@@ -61,9 +61,9 @@ export function MostImprovedCard({
               </div>
               <div className="flex items-center gap-2 text-sm">
                 <span className="text-muted-foreground">{member.previousScore}</span>
-                <ArrowRight className="h-4 w-4 text-green-600 dark:text-green-400" />
-                <span className="font-bold text-green-600 dark:text-green-400">{member.currentScore}</span>
-                <span className="text-green-600 dark:text-green-400 text-xs font-medium">
+                <ArrowRight className="h-4 w-4 text-status-success-text" />
+                <span className="font-bold text-status-success-text">{member.currentScore}</span>
+                <span className="text-status-success-text text-xs font-medium">
                   (+{member.improvement.toFixed(0)})
                 </span>
               </div>

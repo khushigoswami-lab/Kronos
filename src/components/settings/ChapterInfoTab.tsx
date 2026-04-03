@@ -11,7 +11,7 @@ export function ChapterInfoTab() {
   if (isLoading) {
     return (
       <div className="flex items-center justify-center py-12">
-        <Loader2 className="h-8 w-8 animate-spin text-gray-400" />
+        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
       </div>
     );
   }
@@ -20,7 +20,7 @@ export function ChapterInfoTab() {
     return (
       <Card>
         <CardContent className="py-8">
-          <p className="text-gray-500 dark:text-gray-400 text-center">
+          <p className="text-muted-foreground text-center">
             {isSuperAdmin
               ? "Please select a chapter to view its details"
               : "No chapter assigned"}
@@ -37,8 +37,8 @@ export function ChapterInfoTab() {
     <Card>
       <CardHeader>
         <div className="flex items-center gap-3">
-          <div className="p-2 bg-purple-100 dark:bg-purple-900 rounded-lg">
-            <Building2 className="h-5 w-5 text-purple-600 dark:text-purple-400" />
+          <div className="p-2 bg-status-info rounded-lg">
+            <Building2 className="h-5 w-5 text-status-info-text" />
           </div>
           <div>
             <CardTitle>Chapter Information</CardTitle>
@@ -50,34 +50,34 @@ export function ChapterInfoTab() {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {/* Timezone */}
           <div className="flex items-center gap-3">
-            <div className="p-2 bg-gray-100 dark:bg-gray-800 rounded-lg">
-              <Clock className="h-4 w-4 text-gray-600 dark:text-gray-400" />
+            <div className="p-2 bg-muted rounded-lg">
+              <Clock className="h-4 w-4 text-muted-foreground" />
             </div>
             <div>
-              <p className="text-sm text-gray-500 dark:text-gray-400">Timezone</p>
-              <p className="font-medium text-gray-900 dark:text-white">{selectedChapter.timezone}</p>
+              <p className="text-sm text-muted-foreground">Timezone</p>
+              <p className="font-medium text-foreground">{selectedChapter.timezone}</p>
             </div>
           </div>
 
           {/* Currency */}
           <div className="flex items-center gap-3">
-            <div className="p-2 bg-gray-100 dark:bg-gray-800 rounded-lg">
-              <Globe className="h-4 w-4 text-gray-600 dark:text-gray-400" />
+            <div className="p-2 bg-muted rounded-lg">
+              <Globe className="h-4 w-4 text-muted-foreground" />
             </div>
             <div>
-              <p className="text-sm text-gray-500 dark:text-gray-400">Currency</p>
-              <p className="font-medium text-gray-900 dark:text-white">{selectedChapter.currency}</p>
+              <p className="text-sm text-muted-foreground">Currency</p>
+              <p className="font-medium text-foreground">{selectedChapter.currency}</p>
             </div>
           </div>
 
           {/* Membership Fee */}
           <div className="flex items-center gap-3">
-            <div className="p-2 bg-gray-100 dark:bg-gray-800 rounded-lg">
-              <DollarSign className="h-4 w-4 text-gray-600 dark:text-gray-400" />
+            <div className="p-2 bg-muted rounded-lg">
+              <DollarSign className="h-4 w-4 text-muted-foreground" />
             </div>
             <div>
-              <p className="text-sm text-gray-500 dark:text-gray-400">Membership Fee</p>
-              <p className="font-medium text-gray-900 dark:text-white">
+              <p className="text-sm text-muted-foreground">Membership Fee</p>
+              <p className="font-medium text-foreground">
                 {formatCurrency(
                   Number(selectedChapter.membershipFee),
                   selectedChapter.currency
@@ -88,22 +88,22 @@ export function ChapterInfoTab() {
 
           {/* Chapter Admin */}
           <div className="flex items-center gap-3">
-            <div className="p-2 bg-gray-100 dark:bg-gray-800 rounded-lg">
-              <User className="h-4 w-4 text-gray-600 dark:text-gray-400" />
+            <div className="p-2 bg-muted rounded-lg">
+              <User className="h-4 w-4 text-muted-foreground" />
             </div>
             <div className="min-w-0">
-              <p className="text-sm text-gray-500 dark:text-gray-400">Chapter Admin</p>
+              <p className="text-sm text-muted-foreground">Chapter Admin</p>
               {chapterAdmin ? (
                 <div>
-                  <p className="font-medium text-gray-900 dark:text-white truncate">
+                  <p className="font-medium text-foreground truncate">
                     {chapterAdmin.firstName} {chapterAdmin.lastName}
                   </p>
-                  <p className="text-xs text-gray-500 dark:text-gray-400 truncate">
+                  <p className="text-xs text-muted-foreground truncate">
                     {chapterAdmin.email}
                   </p>
                 </div>
               ) : (
-                <p className="font-medium text-gray-500 dark:text-gray-400">-</p>
+                <p className="font-medium text-muted-foreground">-</p>
               )}
             </div>
           </div>

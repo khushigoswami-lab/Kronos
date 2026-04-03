@@ -71,14 +71,14 @@ export function ScoringRuleCard({
           </CardTitle>
           <Badge variant="outline">Max: {maxScore}</Badge>
         </div>
-        <p className="text-sm text-gray-500">{info.description}</p>
-        <p className="text-xs text-gray-400">
+        <p className="text-sm text-muted-foreground">{info.description}</p>
+        <p className="text-xs text-muted-foreground">
           {formatMeasurementPeriod(measurementPeriod)} • {info.category}
         </p>
       </CardHeader>
       <CardContent>
         <div className="space-y-2">
-          <div className="grid grid-cols-3 text-xs font-medium text-gray-500 pb-1 border-b">
+          <div className="grid grid-cols-3 text-xs font-medium text-muted-foreground pb-1 border-b">
             <span>Threshold</span>
             <span className="text-center">Score</span>
             <span className="text-right">Color</span>
@@ -86,18 +86,18 @@ export function ScoringRuleCard({
           {sortedThresholds.map((threshold, index) => (
             <div
               key={index}
-              className="grid grid-cols-3 items-center py-1.5 border-b border-gray-100 last:border-0"
+              className="grid grid-cols-3 items-center py-1.5 border-b border-border/50 last:border-0"
             >
               <span className="text-sm">
                 {formatThresholdRange(threshold, index === 0)}{" "}
-                <span className="text-gray-400 text-xs">
+                <span className="text-muted-foreground text-xs">
                   {formatMetricUnit(metricName)}
                 </span>
               </span>
               <span className="text-center font-medium">{threshold.score}</span>
               <div className="flex justify-end">
                 <div
-                  className="w-6 h-6 rounded-full border-2 border-white shadow-sm"
+                  className="w-6 h-6 rounded-full border-2 border-background shadow-sm"
                   style={{ backgroundColor: threshold.color }}
                   title={threshold.color}
                 />

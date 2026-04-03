@@ -171,7 +171,7 @@ export function DateRangeFilter({
               </div>
 
               {customStart && customEnd && customStart > customEnd && (
-                <p className="text-sm text-red-500">
+                <p className="text-sm text-destructive">
                   Start month must be before end month
                 </p>
               )}

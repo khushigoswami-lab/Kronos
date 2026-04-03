@@ -45,8 +45,8 @@ export function EvolutionCell({ score, color, month, className }: EvolutionCellP
           >
             <span
               className={cn(
-                "text-white font-bold",
-                !hasScore && "text-gray-400"
+                "text-primary-foreground font-bold",
+                !hasScore && "text-muted-foreground"
               )}
               style={{
                 textShadow: hasScore ? "0 1px 2px rgba(0,0,0,0.3)" : "none",
@@ -92,7 +92,7 @@ export function AverageCell({ average, color, className }: AverageCellProps) {
             style={{ backgroundColor: color }}
           >
             <span
-              className="text-white"
+              className="text-primary-foreground"
               style={{
                 textShadow: hasAverage ? "0 1px 2px rgba(0,0,0,0.3)" : "none",
               }}

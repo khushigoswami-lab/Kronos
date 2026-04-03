@@ -2,6 +2,7 @@
 
 import { Menu, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ThemeToggle } from "./ThemeToggle";
 
 interface HeaderProps {
   title?: string;
@@ -11,13 +12,13 @@ interface HeaderProps {
 
 export function Header({ title, onMenuClick, isSidebarOpen = false }: HeaderProps) {
   return (
-    <header className="h-16 bg-gray-50 dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 flex items-center px-4 lg:px-6 transition-colors">
+    <header className="h-16 bg-muted border-b border-border flex items-center px-4 lg:px-6 transition-colors">
       <div className="flex items-center gap-4 flex-1">
         {/* Mobile menu button */}
         <Button
           variant="ghost"
           size="icon"
-          className="lg:hidden text-gray-900 dark:text-white"
+          className="lg:hidden text-foreground"
           onClick={onMenuClick}
           aria-expanded={isSidebarOpen}
           aria-controls="mobile-sidebar"
@@ -33,8 +34,11 @@ export function Header({ title, onMenuClick, isSidebarOpen = false }: HeaderProp
         </Button>
 
         {title && (
-          <h1 className="text-xl font-semibold text-gray-900 dark:text-white">{title}</h1>
+          <h1 className="text-xl font-semibold text-foreground">{title}</h1>
         )}
+      </div>
+      <div className="flex items-center gap-2">
+        <ThemeToggle />
       </div>
     </header>
   );

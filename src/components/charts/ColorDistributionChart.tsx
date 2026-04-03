@@ -156,7 +156,7 @@ export function ColorDistributionChart({
                 <Cell
                   key={`cell-${index}`}
                   fill={entry.color}
-                  stroke="#fff"
+                  stroke="var(--background)"
                   strokeWidth={2}
                 />
               ))}

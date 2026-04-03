@@ -304,27 +304,27 @@ export function ProfileForm({
 
   // Shared input class
   const inputClass =
-    "w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-[#cc0000]/30 focus:border-[#cc0000]/50 transition-all bg-white";
+    "w-full rounded-lg border border-border px-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring/30 focus:border-primary/50 transition-all bg-card";
 
   // Success state
   if (submitted) {
     return (
       <div className="flex flex-col items-center justify-center min-h-screen px-4">
-        <div className="bg-white rounded-2xl shadow-lg p-8 max-w-md w-full text-center">
-          <div className="w-16 h-16 rounded-full bg-emerald-100 flex items-center justify-center mx-auto mb-4">
-            <CheckCircle2 className="w-8 h-8 text-emerald-600" />
+        <div className="bg-card rounded-2xl shadow-lg p-8 max-w-md w-full text-center">
+          <div className="w-16 h-16 rounded-full bg-status-success flex items-center justify-center mx-auto mb-4">
+            <CheckCircle2 className="w-8 h-8 text-status-success-text" />
           </div>
-          <h2 className="text-xl font-bold text-gray-900 mb-2">
+          <h2 className="text-xl font-bold text-foreground mb-2">
             Profile Submitted!
           </h2>
-          <p className="text-sm text-gray-600 mb-6">
+          <p className="text-sm text-muted-foreground mb-6">
             Your profile has been submitted for review. You&apos;ll be notified
             once it&apos;s approved.
           </p>
           <button
             type="button"
             onClick={() => router.push(`/profile/${token}`)}
-            className="w-full py-3 rounded-xl bg-[#cc0000] hover:bg-[#b30000] text-white font-semibold text-sm transition-colors"
+            className="w-full py-3 rounded-xl bg-primary hover:bg-primary/85 text-primary-foreground font-semibold text-sm transition-colors"
           >
             Back to Members
           </button>
@@ -332,7 +332,7 @@ export function ProfileForm({
 
         {/* Footer */}
         <div className="mt-8 flex flex-col items-center gap-2">
-          <p className="text-[10px] uppercase tracking-widest text-gray-400">
+          <p className="text-[10px] uppercase tracking-widest text-muted-foreground">
             Powered by
           </p>
           <a
@@ -354,7 +354,7 @@ export function ProfileForm({
   return (
     <div className="flex flex-col min-h-screen">
       {/* Header */}
-      <div className="sticky top-0 z-20 bg-white border-b border-gray-200 shadow-sm">
+      <div className="sticky top-0 z-20 bg-card border-b border-border shadow-sm">
         <div className="max-w-3xl xl:max-w-4xl 2xl:max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
           <div className="flex items-center justify-between">
             <img
@@ -366,10 +366,10 @@ export function ProfileForm({
               }}
             />
             <div className="text-center">
-              <h1 className="text-xl sm:text-2xl font-bold text-gray-900">
+              <h1 className="text-xl sm:text-2xl font-bold text-foreground">
                 Member Profile
               </h1>
-              <p className="text-xs text-gray-500 mt-0.5">{selectedMemberName || "Select a member"}</p>
+              <p className="text-xs text-muted-foreground mt-0.5">{selectedMemberName || "Select a member"}</p>
             </div>
             <img
               src="/images/bni-logo.png"
@@ -386,30 +386,30 @@ export function ProfileForm({
       {/* Form Content */}
       <div className="flex-1 max-w-3xl xl:max-w-4xl 2xl:max-w-5xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-6 space-y-8">
         {/* ===================== SECTION 1: BNI DETAILS ===================== */}
-        <section className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-          <div className="flex items-center gap-2.5 px-6 py-4 border-b border-gray-100">
-            <div className="p-1.5 rounded-lg bg-[#cc0000]/10">
-              <Briefcase className="w-4 h-4 text-[#cc0000]" />
+        <section className="bg-card rounded-2xl shadow-sm border border-border overflow-hidden">
+          <div className="flex items-center gap-2.5 px-6 py-4 border-b border-border">
+            <div className="p-1.5 rounded-lg bg-primary/10">
+              <Briefcase className="w-4 h-4 text-primary" />
             </div>
-            <h2 className="text-base font-bold text-gray-900">BNI Details</h2>
+            <h2 className="text-base font-bold text-foreground">BNI Details</h2>
           </div>
 
           <div className="px-6 py-5 space-y-5">
             {/* Name as per BNI Connect — Member Selector Dropdown */}
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
-                Name as per BNI Connect <span className="text-[#cc0000]">*</span>
+              <label className="block text-sm font-medium text-foreground mb-1">
+                Name as per BNI Connect <span className="text-primary">*</span>
               </label>
               <div className="relative" ref={dropdownRef}>
                 {dropdownOpen ? (
                   <div className="relative">
-                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                     <input
                       type="text"
                       value={memberSearch}
                       onChange={(e) => setMemberSearch(e.target.value)}
                       placeholder="Search or select a name..."
-                      className="w-full pl-9 pr-10 py-2.5 rounded-lg border border-[#cc0000]/50 ring-2 ring-[#cc0000]/30 text-sm text-gray-900 placeholder:text-gray-400 bg-white focus:outline-none"
+                      className="w-full pl-9 pr-10 py-2.5 rounded-lg border border-primary/50 ring-2 ring-ring/30 text-sm text-foreground placeholder:text-muted-foreground bg-card focus:outline-none"
                       autoFocus
                     />
                     <button
@@ -417,24 +417,24 @@ export function ProfileForm({
                       onClick={() => { setDropdownOpen(false); setMemberSearch(""); }}
                       className="absolute right-3 top-1/2 -translate-y-1/2"
                     >
-                      <ChevronDown className="w-4 h-4 text-gray-400 rotate-180" />
+                      <ChevronDown className="w-4 h-4 text-muted-foreground rotate-180" />
                     </button>
                   </div>
                 ) : (
                   <button
                     type="button"
                     onClick={() => setDropdownOpen(true)}
-                    className="w-full flex items-center justify-between rounded-lg border border-gray-200 hover:border-gray-300 px-3 py-2.5 text-sm text-left transition-all bg-white"
+                    className="w-full flex items-center justify-between rounded-lg border border-border hover:border-border px-3 py-2.5 text-sm text-left transition-all bg-card"
                   >
-                    <span className={selectedMemberName ? "text-gray-900" : "text-gray-400"}>
+                    <span className={selectedMemberName ? "text-foreground" : "text-muted-foreground"}>
                       {selectedMemberName || "Search or select a name..."}
                     </span>
-                    <ChevronDown className="w-4 h-4 text-gray-400" />
+                    <ChevronDown className="w-4 h-4 text-muted-foreground" />
                   </button>
                 )}
 
                 {dropdownOpen && (
-                  <div className="absolute z-30 mt-1 w-full bg-white border border-gray-200 rounded-xl shadow-lg max-h-64 overflow-hidden">
+                  <div className="absolute z-30 mt-1 w-full bg-card border border-border rounded-xl shadow-lg max-h-64 overflow-hidden">
                     {/* Member list */}
                     <div className="max-h-60 overflow-y-auto">
                       {filteredMembers.map((member) => (
@@ -442,16 +442,16 @@ export function ProfileForm({
                           key={member.id}
                           type="button"
                           onClick={() => handleSelectMember(member)}
-                          className={`w-full flex items-center gap-2.5 px-3 py-2.5 text-sm text-left hover:bg-gray-50 transition-colors ${
-                            member.id === selectedMemberId ? "bg-[#cc0000]/5 text-[#cc0000] font-medium" : "text-gray-700"
+                          className={`w-full flex items-center gap-2.5 px-3 py-2.5 text-sm text-left hover:bg-accent transition-colors ${
+                            member.id === selectedMemberId ? "bg-primary/5 text-primary font-medium" : "text-foreground"
                           }`}
                         >
-                          <User className="w-4 h-4 text-gray-400 shrink-0" />
+                          <User className="w-4 h-4 text-muted-foreground shrink-0" />
                           {member.name}
                         </button>
                       ))}
                       {filteredMembers.length === 0 && (
-                        <p className="px-3 py-4 text-sm text-gray-400 text-center">No members found</p>
+                        <p className="px-3 py-4 text-sm text-muted-foreground text-center">No members found</p>
                       )}
                     </div>
                   </div>
@@ -462,15 +462,15 @@ export function ProfileForm({
             {/* Show loading or form content based on member selection */}
             {loadingProfile && (
               <div className="flex items-center justify-center py-8">
-                <Loader2 className="w-6 h-6 animate-spin text-[#cc0000]" />
-                <span className="ml-2 text-sm text-gray-500">Loading profile...</span>
+                <Loader2 className="w-6 h-6 animate-spin text-primary" />
+                <span className="ml-2 text-sm text-muted-foreground">Loading profile...</span>
               </div>
             )}
 
             {!selectedMemberId && !loadingProfile && (
               <div className="flex flex-col items-center justify-center py-12 text-center">
-                <User className="w-12 h-12 text-gray-300 mb-3" />
-                <p className="text-gray-500 text-sm">Select your name above to fill in your profile</p>
+                <User className="w-12 h-12 text-muted-foreground mb-3" />
+                <p className="text-muted-foreground text-sm">Select your name above to fill in your profile</p>
               </div>
             )}
 
@@ -490,8 +490,8 @@ export function ProfileForm({
             {/* Display Names */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Display First Name <span className="text-[#cc0000]">*</span>
+                <label className="block text-sm font-medium text-foreground mb-1">
+                  Display First Name <span className="text-primary">*</span>
                 </label>
                 <input
                   type="text"
@@ -502,8 +502,8 @@ export function ProfileForm({
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Display Last Name <span className="text-[#cc0000]">*</span>
+                <label className="block text-sm font-medium text-foreground mb-1">
+                  Display Last Name <span className="text-primary">*</span>
                 </label>
                 <input
                   type="text"
@@ -518,65 +518,65 @@ export function ProfileForm({
             {/* Auto-filled readonly fields */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="flex items-center gap-1 text-sm font-medium text-gray-700 mb-1">
-                  Company Name <span className="text-[#cc0000]">*</span>
+                <label className="flex items-center gap-1 text-sm font-medium text-foreground mb-1">
+                  Company Name <span className="text-primary">*</span>
                   <span className="group relative">
-                    <Info className="w-3.5 h-3.5 text-gray-400 cursor-help" />
-                    <span className="hidden group-hover:block absolute left-1/2 -translate-x-1/2 bottom-full mb-1 px-2 py-1 text-xs text-white bg-gray-800 rounded whitespace-nowrap z-10">Auto-filled from BNI Connect. To change, contact VP.</span>
+                    <Info className="w-3.5 h-3.5 text-muted-foreground cursor-help" />
+                    <span className="hidden group-hover:block absolute left-1/2 -translate-x-1/2 bottom-full mb-1 px-2 py-1 text-xs text-popover-foreground bg-popover border border-border shadow-md rounded whitespace-nowrap z-10">Auto-filled from BNI Connect. To change, contact VP.</span>
                   </span>
                 </label>
                 <input
                   type="text"
                   value={form.companyName}
                   readOnly
-                  className={`${inputClass} bg-gray-50 text-gray-500 cursor-not-allowed`}
+                  className={`${inputClass} bg-muted text-muted-foreground cursor-not-allowed`}
                 />
-                <p className="text-[11px] text-gray-400 mt-0.5 sm:hidden">Auto-filled from BNI Connect. To change, contact VP.</p>
+                <p className="text-[11px] text-muted-foreground mt-0.5 sm:hidden">Auto-filled from BNI Connect. To change, contact VP.</p>
               </div>
               <div>
-                <label className="flex items-center gap-1 text-sm font-medium text-gray-700 mb-1">
+                <label className="flex items-center gap-1 text-sm font-medium text-foreground mb-1">
                   Phone Number
                   <span className="group relative">
-                    <Info className="w-3.5 h-3.5 text-gray-400 cursor-help" />
-                    <span className="hidden group-hover:block absolute left-1/2 -translate-x-1/2 bottom-full mb-1 px-2 py-1 text-xs text-white bg-gray-800 rounded whitespace-nowrap z-10">Auto-filled from BNI Connect. To change, contact VP.</span>
+                    <Info className="w-3.5 h-3.5 text-muted-foreground cursor-help" />
+                    <span className="hidden group-hover:block absolute left-1/2 -translate-x-1/2 bottom-full mb-1 px-2 py-1 text-xs text-popover-foreground bg-popover border border-border shadow-md rounded whitespace-nowrap z-10">Auto-filled from BNI Connect. To change, contact VP.</span>
                   </span>
                 </label>
                 <input
                   type="tel"
                   value={form.phone}
                   readOnly
-                  className={`${inputClass} bg-gray-50 text-gray-500 cursor-not-allowed`}
+                  className={`${inputClass} bg-muted text-muted-foreground cursor-not-allowed`}
                   placeholder="+91 98765 43210"
                 />
-                <p className="text-[11px] text-gray-400 mt-0.5 sm:hidden">Auto-filled from BNI Connect. To change, contact VP.</p>
+                <p className="text-[11px] text-muted-foreground mt-0.5 sm:hidden">Auto-filled from BNI Connect. To change, contact VP.</p>
               </div>
             </div>
 
             {/* Email + Join Date (readonly) */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="flex items-center gap-1 text-sm font-medium text-gray-700 mb-1">
+                <label className="flex items-center gap-1 text-sm font-medium text-foreground mb-1">
                   Email Id
                   <span className="group relative">
-                    <Info className="w-3.5 h-3.5 text-gray-400 cursor-help" />
-                    <span className="hidden group-hover:block absolute left-1/2 -translate-x-1/2 bottom-full mb-1 px-2 py-1 text-xs text-white bg-gray-800 rounded whitespace-nowrap z-10">Auto-filled from BNI Connect. To change, contact VP.</span>
+                    <Info className="w-3.5 h-3.5 text-muted-foreground cursor-help" />
+                    <span className="hidden group-hover:block absolute left-1/2 -translate-x-1/2 bottom-full mb-1 px-2 py-1 text-xs text-popover-foreground bg-popover border border-border shadow-md rounded whitespace-nowrap z-10">Auto-filled from BNI Connect. To change, contact VP.</span>
                   </span>
                 </label>
                 <input
                   type="email"
                   value={form.email}
                   readOnly
-                  className={`${inputClass} bg-gray-50 text-gray-500 cursor-not-allowed`}
+                  className={`${inputClass} bg-muted text-muted-foreground cursor-not-allowed`}
                   placeholder="you@company.com"
                 />
-                <p className="text-[11px] text-gray-400 mt-0.5 sm:hidden">Auto-filled from BNI Connect. To change, contact VP.</p>
+                <p className="text-[11px] text-muted-foreground mt-0.5 sm:hidden">Auto-filled from BNI Connect. To change, contact VP.</p>
               </div>
               <div>
-                <label className="flex items-center gap-1 text-sm font-medium text-gray-700 mb-1">
+                <label className="flex items-center gap-1 text-sm font-medium text-foreground mb-1">
                   Join Date
                   <span className="group relative">
-                    <Info className="w-3.5 h-3.5 text-gray-400 cursor-help" />
-                    <span className="hidden group-hover:block absolute left-1/2 -translate-x-1/2 bottom-full mb-1 px-2 py-1 text-xs text-white bg-gray-800 rounded whitespace-nowrap z-10">Auto-filled from BNI Connect. To change, contact VP.</span>
+                    <Info className="w-3.5 h-3.5 text-muted-foreground cursor-help" />
+                    <span className="hidden group-hover:block absolute left-1/2 -translate-x-1/2 bottom-full mb-1 px-2 py-1 text-xs text-popover-foreground bg-popover border border-border shadow-md rounded whitespace-nowrap z-10">Auto-filled from BNI Connect. To change, contact VP.</span>
                   </span>
                 </label>
                 <DatePicker
@@ -585,33 +585,33 @@ export function ProfileForm({
                   placeholder="Join date"
                   disabled
                 />
-                <p className="text-[11px] text-gray-400 mt-0.5 sm:hidden">Auto-filled from BNI Connect. To change, contact VP.</p>
+                <p className="text-[11px] text-muted-foreground mt-0.5 sm:hidden">Auto-filled from BNI Connect. To change, contact VP.</p>
               </div>
             </div>
 
             {/* BNI Category (readonly, full width) */}
             <div>
-              <label className="flex items-center gap-1 text-sm font-medium text-gray-700 mb-1">
+              <label className="flex items-center gap-1 text-sm font-medium text-foreground mb-1">
                 BNI Category
                 <span className="group relative">
-                  <Info className="w-3.5 h-3.5 text-gray-400 cursor-help" />
-                  <span className="hidden group-hover:block absolute left-1/2 -translate-x-1/2 bottom-full mb-1 px-2 py-1 text-xs text-white bg-gray-800 rounded whitespace-nowrap z-10">Auto-filled from BNI Connect. To change, contact VP.</span>
+                  <Info className="w-3.5 h-3.5 text-muted-foreground cursor-help" />
+                  <span className="hidden group-hover:block absolute left-1/2 -translate-x-1/2 bottom-full mb-1 px-2 py-1 text-xs text-popover-foreground bg-popover border border-border shadow-md rounded whitespace-nowrap z-10">Auto-filled from BNI Connect. To change, contact VP.</span>
                 </span>
               </label>
               <input
                 type="text"
                 value={form.bniCategory}
                 readOnly
-                className={`${inputClass} bg-gray-50 text-gray-500 cursor-not-allowed`}
+                className={`${inputClass} bg-muted text-muted-foreground cursor-not-allowed`}
                 placeholder="BNI category"
               />
-              <p className="text-[11px] text-gray-400 mt-0.5 sm:hidden">Auto-filled from BNI Connect. To change, contact VP.</p>
+              <p className="text-[11px] text-muted-foreground mt-0.5 sm:hidden">Auto-filled from BNI Connect. To change, contact VP.</p>
             </div>
 
             {/* Presenting Category (editable, full width) */}
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
-                Presenting Category <span className="text-[#cc0000]">*</span>
+              <label className="block text-sm font-medium text-foreground mb-1">
+                Presenting Category <span className="text-primary">*</span>
               </label>
               <input
                 type="text"
@@ -624,7 +624,7 @@ export function ProfileForm({
 
             {/* Products / Services */}
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
+              <label className="block text-sm font-medium text-foreground mb-1">
                 List of Products / Services
               </label>
               <textarea
@@ -638,11 +638,11 @@ export function ProfileForm({
 
             {/* Business Description */}
             <div>
-              <label className="flex items-center gap-1 text-sm font-medium text-gray-700 mb-1">
+              <label className="flex items-center gap-1 text-sm font-medium text-foreground mb-1">
                 Business Description (Short Bio)
                 <span className="group relative">
-                  <Info className="w-3.5 h-3.5 text-gray-400 cursor-help" />
-                  <span className="hidden group-hover:block absolute left-1/2 -translate-x-1/2 bottom-full mb-1 px-2 py-1 text-xs text-white bg-gray-800 rounded whitespace-nowrap z-10">Short description of your business</span>
+                  <Info className="w-3.5 h-3.5 text-muted-foreground cursor-help" />
+                  <span className="hidden group-hover:block absolute left-1/2 -translate-x-1/2 bottom-full mb-1 px-2 py-1 text-xs text-popover-foreground bg-popover border border-border shadow-md rounded whitespace-nowrap z-10">Short description of your business</span>
                 </span>
               </label>
               <textarea
@@ -671,18 +671,18 @@ export function ProfileForm({
               label="Company Logo"
               hint="JPEG, PNG, WebP, SVG · Max 5 MB"
             />
-            <p className="text-xs text-gray-400 -mt-3 italic">If you want to change it in PPT then you can upload it here</p>
+            <p className="text-xs text-muted-foreground -mt-3 italic">If you want to change it in PPT then you can upload it here</p>
 
             {/* Video */}
             <div>
-              <label className="flex items-center gap-1 text-sm font-medium text-gray-700 mb-1">
+              <label className="flex items-center gap-1 text-sm font-medium text-foreground mb-1">
                 Video for Products / Services
                 <span className="group relative">
-                  <Info className="w-3.5 h-3.5 text-gray-400 cursor-help" />
-                  <span className="hidden group-hover:block absolute left-1/2 -translate-x-1/2 bottom-full mb-1 px-2 py-1 text-xs text-white bg-gray-800 rounded whitespace-nowrap z-10">Upload a 30-second video showcasing your business.</span>
+                  <Info className="w-3.5 h-3.5 text-muted-foreground cursor-help" />
+                  <span className="hidden group-hover:block absolute left-1/2 -translate-x-1/2 bottom-full mb-1 px-2 py-1 text-xs text-popover-foreground bg-popover border border-border shadow-md rounded whitespace-nowrap z-10">Upload a 30-second video showcasing your business.</span>
                 </span>
               </label>
-              <p className="text-[11px] text-gray-400 mb-1 sm:hidden">Upload a 30-second video showcasing your business.</p>
+              <p className="text-[11px] text-muted-foreground mb-1 sm:hidden">Upload a 30-second video showcasing your business.</p>
               <FileUpload
                 token={token}
                 memberId={selectedMemberId}
@@ -695,15 +695,15 @@ export function ProfileForm({
 
             {/* Product Photos Grid */}
             <div>
-              <label className="flex items-center gap-1 text-sm font-medium text-gray-700 mb-1">
+              <label className="flex items-center gap-1 text-sm font-medium text-foreground mb-1">
                 Photos for Products / Services
                 <span className="group relative">
-                  <Info className="w-3.5 h-3.5 text-gray-400 cursor-help" />
-                  <span className="hidden group-hover:block absolute left-1/2 -translate-x-1/2 bottom-full mb-1 px-2 py-1 text-xs text-white bg-gray-800 rounded whitespace-nowrap z-10">These images will be displayed in your meeting presentation if no video is uploaded.</span>
+                  <Info className="w-3.5 h-3.5 text-muted-foreground cursor-help" />
+                  <span className="hidden group-hover:block absolute left-1/2 -translate-x-1/2 bottom-full mb-1 px-2 py-1 text-xs text-popover-foreground bg-popover border border-border shadow-md rounded whitespace-nowrap z-10">These images will be displayed in your meeting presentation if no video is uploaded.</span>
                 </span>
               </label>
-              <p className="text-[11px] text-gray-400 mb-1 sm:hidden">These images will be displayed in your meeting presentation if no video is uploaded.</p>
-              <p className="text-xs text-gray-400 mb-2">JPEG, PNG, WebP, GIF · Max 10 MB each · Up to 8 images</p>
+              <p className="text-[11px] text-muted-foreground mb-1 sm:hidden">These images will be displayed in your meeting presentation if no video is uploaded.</p>
+              <p className="text-xs text-muted-foreground mb-2">JPEG, PNG, WebP, GIF · Max 10 MB each · Up to 8 images</p>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 {form.productPhotos.map((url, i) => (
                   <FileUpload
@@ -730,10 +730,10 @@ export function ProfileForm({
                     onClick={() =>
                       update("productPhotos", [...form.productPhotos, ""])
                     }
-                    className="rounded-xl border-2 border-dashed border-gray-300 hover:border-[#cc0000]/40 bg-white hover:bg-[#cc0000]/5 transition-all aspect-[4/3] flex flex-col items-center justify-center gap-1 cursor-pointer"
+                    className="rounded-xl border-2 border-dashed border-border hover:border-primary/40 bg-card hover:bg-primary/5 transition-all aspect-[4/3] flex flex-col items-center justify-center gap-1 cursor-pointer"
                   >
-                    <Plus className="w-6 h-6 text-gray-400" />
-                    <span className="text-xs text-gray-500">Add Image</span>
+                    <Plus className="w-6 h-6 text-muted-foreground" />
+                    <span className="text-xs text-muted-foreground">Add Image</span>
                   </button>
                 )}
               </div>
@@ -746,12 +746,12 @@ export function ProfileForm({
         {/* ===================== SECTION 2: PERSONAL DETAILS ===================== */}
         {selectedMemberId && !loadingProfile && (
         <>
-        <section className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-          <div className="flex items-center gap-2.5 px-6 py-4 border-b border-gray-100">
-            <div className="p-1.5 rounded-lg bg-[#cc0000]/10">
-              <User className="w-4 h-4 text-[#cc0000]" />
+        <section className="bg-card rounded-2xl shadow-sm border border-border overflow-hidden">
+          <div className="flex items-center gap-2.5 px-6 py-4 border-b border-border">
+            <div className="p-1.5 rounded-lg bg-primary/10">
+              <User className="w-4 h-4 text-primary" />
             </div>
-            <h2 className="text-base font-bold text-gray-900">
+            <h2 className="text-base font-bold text-foreground">
               Personal Details
             </h2>
           </div>
@@ -759,7 +759,7 @@ export function ProfileForm({
           <div className="px-6 py-5 space-y-5">
             {/* Date of Birth */}
             <div className="sm:w-1/2">
-              <label className="block text-sm font-medium text-gray-700 mb-1">
+              <label className="block text-sm font-medium text-foreground mb-1">
                 Date of Birth
               </label>
               <DatePicker
@@ -771,7 +771,7 @@ export function ProfileForm({
 
             {/* Marital Status Toggle */}
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">
+              <label className="block text-sm font-medium text-foreground mb-2">
                 Marital Status
               </label>
               <div className="flex gap-2">
@@ -787,8 +787,8 @@ export function ProfileForm({
                     }
                     className={`px-5 py-2 rounded-lg text-sm font-medium transition-all ${
                       form.maritalStatus === status
-                        ? "bg-[#cc0000] text-white shadow-sm"
-                        : "bg-gray-100 text-gray-600 hover:bg-gray-200"
+                        ? "bg-primary text-primary-foreground shadow-sm"
+                        : "bg-muted text-muted-foreground hover:bg-accent"
                     }`}
                   >
                     {status === "MARRIED" ? "Married" : "Unmarried"}
@@ -799,14 +799,14 @@ export function ProfileForm({
 
             {/* Spouse fields (conditional) */}
             {form.maritalStatus === "MARRIED" && (
-              <fieldset className="border border-gray-200 rounded-xl p-4 space-y-3">
-                <legend className="flex items-center gap-1.5 text-sm font-semibold text-gray-700 px-2">
-                  <Heart className="w-4 h-4 text-[#cc0000]" />
+              <fieldset className="border border-border rounded-xl p-4 space-y-3">
+                <legend className="flex items-center gap-1.5 text-sm font-semibold text-foreground px-2">
+                  <Heart className="w-4 h-4 text-primary" />
                   Spouse Details
                 </legend>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
-                    <label className="block text-xs font-medium text-gray-600 mb-1">
+                    <label className="block text-xs font-medium text-muted-foreground mb-1">
                       Spouse Name
                     </label>
                     <input
@@ -823,7 +823,7 @@ export function ProfileForm({
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-gray-600 mb-1">
+                    <label className="block text-xs font-medium text-muted-foreground mb-1">
                       Date of Birth
                     </label>
                     <DatePicker
@@ -832,7 +832,7 @@ export function ProfileForm({
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-gray-600 mb-1">
+                    <label className="block text-xs font-medium text-muted-foreground mb-1">
                       Marriage Anniversary
                     </label>
                     <DatePicker
@@ -846,7 +846,7 @@ export function ProfileForm({
 
             {/* Children Toggle */}
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">
+              <label className="block text-sm font-medium text-foreground mb-2">
                 Children
               </label>
               <div className="flex gap-2">
@@ -860,8 +860,8 @@ export function ProfileForm({
                   }}
                   className={`px-5 py-2 rounded-lg text-sm font-medium transition-all ${
                     hasChildren
-                      ? "bg-[#cc0000] text-white shadow-sm"
-                      : "bg-gray-100 text-gray-600 hover:bg-gray-200"
+                      ? "bg-primary text-primary-foreground shadow-sm"
+                      : "bg-muted text-muted-foreground hover:bg-accent"
                   }`}
                 >
                   Yes
@@ -871,8 +871,8 @@ export function ProfileForm({
                   onClick={() => setHasChildren(false)}
                   className={`px-5 py-2 rounded-lg text-sm font-medium transition-all ${
                     !hasChildren
-                      ? "bg-[#cc0000] text-white shadow-sm"
-                      : "bg-gray-100 text-gray-600 hover:bg-gray-200"
+                      ? "bg-primary text-primary-foreground shadow-sm"
+                      : "bg-muted text-muted-foreground hover:bg-accent"
                   }`}
                 >
                   No
@@ -882,14 +882,14 @@ export function ProfileForm({
 
             {/* Children fields (conditional) */}
             {hasChildren && (
-              <fieldset className="border border-gray-200 rounded-xl p-4 space-y-3">
-                <legend className="text-sm font-semibold text-gray-700 px-2">
+              <fieldset className="border border-border rounded-xl p-4 space-y-3">
+                <legend className="text-sm font-semibold text-foreground px-2">
                   Children Details
                 </legend>
                 {form.children.map((child, i) => (
                   <div key={i} className="flex items-end gap-3">
                     <div className="flex-1">
-                      <label className="block text-xs font-medium text-gray-600 mb-1">
+                      <label className="block text-xs font-medium text-muted-foreground mb-1">
                         Name
                       </label>
                       <input
@@ -905,7 +905,7 @@ export function ProfileForm({
                       />
                     </div>
                     <div className="flex-1">
-                      <label className="block text-xs font-medium text-gray-600 mb-1">
+                      <label className="block text-xs font-medium text-muted-foreground mb-1">
                         Date of Birth
                       </label>
                       <DatePicker
@@ -926,7 +926,7 @@ export function ProfileForm({
                           );
                           update("children", updated);
                         }}
-                        className="p-2.5 rounded-lg text-gray-400 hover:text-red-500 hover:bg-red-50 transition-colors"
+                        className="p-2.5 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -941,7 +941,7 @@ export function ProfileForm({
                       { name: "", dob: "" },
                     ])
                   }
-                  className="flex items-center gap-1.5 text-sm text-[#cc0000] hover:text-[#b30000] font-medium transition-colors"
+                  className="flex items-center gap-1.5 text-sm text-primary hover:text-primary/85 font-medium transition-colors"
                 >
                   <Plus className="w-4 h-4" />
                   Add Child
@@ -951,7 +951,7 @@ export function ProfileForm({
 
             {/* Parents Toggle */}
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">
+              <label className="block text-sm font-medium text-foreground mb-2">
                 Parents
               </label>
               <div className="flex gap-2">
@@ -960,8 +960,8 @@ export function ProfileForm({
                   onClick={() => setHasParents(true)}
                   className={`px-5 py-2 rounded-lg text-sm font-medium transition-all ${
                     hasParents
-                      ? "bg-[#cc0000] text-white shadow-sm"
-                      : "bg-gray-100 text-gray-600 hover:bg-gray-200"
+                      ? "bg-primary text-primary-foreground shadow-sm"
+                      : "bg-muted text-muted-foreground hover:bg-accent"
                   }`}
                 >
                   Yes
@@ -971,8 +971,8 @@ export function ProfileForm({
                   onClick={() => setHasParents(false)}
                   className={`px-5 py-2 rounded-lg text-sm font-medium transition-all ${
                     !hasParents
-                      ? "bg-[#cc0000] text-white shadow-sm"
-                      : "bg-gray-100 text-gray-600 hover:bg-gray-200"
+                      ? "bg-primary text-primary-foreground shadow-sm"
+                      : "bg-muted text-muted-foreground hover:bg-accent"
                   }`}
                 >
                   No
@@ -982,19 +982,19 @@ export function ProfileForm({
 
             {/* Parents fields (conditional) */}
             {hasParents && (
-              <fieldset className="border border-gray-200 rounded-xl p-4 space-y-4">
-                <legend className="text-sm font-semibold text-gray-700 px-2">
+              <fieldset className="border border-border rounded-xl p-4 space-y-4">
+                <legend className="text-sm font-semibold text-foreground px-2">
                   Parents Details
                 </legend>
 
                 {/* Mother */}
                 <div>
-                  <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">
+                  <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">
                     Mother
                   </p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-xs font-medium text-gray-600 mb-1">
+                      <label className="block text-xs font-medium text-muted-foreground mb-1">
                         Name
                       </label>
                       <input
@@ -1011,7 +1011,7 @@ export function ProfileForm({
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-medium text-gray-600 mb-1">
+                      <label className="block text-xs font-medium text-muted-foreground mb-1">
                         Date of Birth
                       </label>
                       <DatePicker
@@ -1024,12 +1024,12 @@ export function ProfileForm({
 
                 {/* Father */}
                 <div>
-                  <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">
+                  <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">
                     Father
                   </p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-xs font-medium text-gray-600 mb-1">
+                      <label className="block text-xs font-medium text-muted-foreground mb-1">
                         Name
                       </label>
                       <input
@@ -1046,7 +1046,7 @@ export function ProfileForm({
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-medium text-gray-600 mb-1">
+                      <label className="block text-xs font-medium text-muted-foreground mb-1">
                         Date of Birth
                       </label>
                       <DatePicker
@@ -1070,7 +1070,7 @@ export function ProfileForm({
 
         {/* Error Display */}
         {error && (
-          <div className="bg-red-50 border border-red-200 rounded-xl px-4 py-3 text-sm text-red-700">
+          <div className="bg-status-error border border-destructive/20 rounded-xl px-4 py-3 text-sm text-status-error-text">
             {error}
           </div>
         )}
@@ -1080,7 +1080,7 @@ export function ProfileForm({
           type="button"
           onClick={handleSubmitClick}
           disabled={submitting}
-          className="w-full py-3.5 rounded-xl bg-[#cc0000] hover:bg-[#b30000] text-white font-bold text-base transition-all shadow-lg shadow-[#cc0000]/20 hover:shadow-[#cc0000]/30 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 active:scale-[0.99]"
+          className="w-full py-3.5 rounded-xl bg-primary hover:bg-primary/85 text-primary-foreground font-bold text-base transition-all shadow-lg shadow-primary/20 hover:shadow-primary/30 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 active:scale-[0.99]"
         >
           {submitting ? (
             <>
@@ -1096,8 +1096,8 @@ export function ProfileForm({
       </div>
 
       {/* Footer */}
-      <div className="px-4 py-6 flex flex-col items-center gap-2 border-t border-gray-100">
-        <p className="text-[10px] uppercase tracking-widest text-gray-400">
+      <div className="px-4 py-6 flex flex-col items-center gap-2 border-t border-border">
+        <p className="text-[10px] uppercase tracking-widest text-muted-foreground">
           Powered by
         </p>
         <a

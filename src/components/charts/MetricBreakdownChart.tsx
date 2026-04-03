@@ -1,5 +1,6 @@
 "use client";
 
+import { useMemo } from "react";
 import {
   BarChart,
   Bar,
@@ -11,9 +12,10 @@ import {
   Cell,
   LabelList,
 } from "recharts";
+import { useTheme } from "next-themes";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { MetricAverage } from "@/hooks/useSummary";
-import { TRAFFIC_LIGHT_COLORS } from "@/lib/constants/colors";
+import { TRAFFIC_LIGHT_COLORS, getCssVar, getChartColors } from "@/lib/constants/colors";
 
 interface MetricBreakdownChartProps {
   data: Record<string, MetricAverage>;
@@ -77,6 +79,11 @@ export function MetricBreakdownChart({
   title = "Performance by Metric",
   height = 300,
 }: MetricBreakdownChartProps) {
+  const { resolvedTheme } = useTheme();
+
+  const chartColors = useMemo(() => getChartColors(), [resolvedTheme]);
+  const labelColor = useMemo(() => getCssVar("--chart-text", "#656565"), [resolvedTheme]);
+
   // Prepare chart data
   const chartData: ChartDataItem[] = Object.entries(data)
     .map(([key, value]) => ({
@@ -119,23 +126,23 @@ export function MetricBreakdownChart({
             layout="vertical"
             margin={{ top: 5, right: 60, left: 80, bottom: 5 }}
           >
-            <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" horizontal={false} />
+            <CartesianGrid strokeDasharray="3 3" stroke={chartColors.grid} horizontal={false} />
 
             <XAxis
               type="number"
               domain={[0, 100]}
-              tick={{ fontSize: 12 }}
+              tick={{ fontSize: 12, fill: chartColors.text }}
               tickLine={false}
-              axisLine={{ stroke: "#e5e7eb" }}
+              axisLine={{ stroke: chartColors.grid }}
               tickFormatter={(value) => `${value}%`}
             />
 
             <YAxis
               type="category"
               dataKey="name"
-              tick={{ fontSize: 12 }}
+              tick={{ fontSize: 12, fill: chartColors.text }}
               tickLine={false}
-              axisLine={{ stroke: "#e5e7eb" }}
+              axisLine={{ stroke: chartColors.grid }}
               width={75}
             />
 
@@ -154,7 +161,7 @@ export function MetricBreakdownChart({
                 dataKey="percent"
                 position="right"
                 formatter={(value) => `${Number(value).toFixed(0)}%`}
-                style={{ fontSize: 12, fontWeight: 500, fill: "#374151" }}
+                style={{ fontSize: 12, fontWeight: 500, fill: labelColor }}
               />
             </Bar>
           </BarChart>

@@ -97,7 +97,7 @@ export function FetchStatusCard({ chapterId, refreshTrigger }: FetchStatusCardPr
       <Card>
         <CardContent className="py-4">
           <div className="flex items-center justify-between">
-            <span className="text-sm text-red-600">{error}</span>
+            <span className="text-sm text-status-error-text">{error}</span>
             <Button variant="ghost" size="sm" onClick={fetchStatus}>
               <RefreshCw className="h-4 w-4" />
             </Button>
@@ -120,9 +120,9 @@ export function FetchStatusCard({ chapterId, refreshTrigger }: FetchStatusCardPr
       <CardContent className="space-y-4">
         {/* Active Job */}
         {status?.activeJob && (
-          <div className="p-3 bg-blue-50 dark:bg-blue-950 rounded-md">
+          <div className="p-3 bg-status-info rounded-md">
             <div className="flex items-center gap-2">
-              <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
+              <Loader2 className="h-4 w-4 animate-spin text-status-info-text" />
               <span className="text-sm font-medium">
                 {status.activeJob.status === "PROCESSING" ? "Fetching" : "Pending"}:{" "}
                 {status.activeJob.reportTypes.map((t) => REPORT_TYPE_LABELS[t]).join(", ")}
@@ -150,9 +150,9 @@ export function FetchStatusCard({ chapterId, refreshTrigger }: FetchStatusCardPr
                   {lastFetch ? (
                     <div className="flex items-center gap-2">
                       {lastFetch.success ? (
-                        <CheckCircle className="h-4 w-4 text-green-600" />
+                        <CheckCircle className="h-4 w-4 text-status-success-text" />
                       ) : (
-                        <XCircle className="h-4 w-4 text-red-600" />
+                        <XCircle className="h-4 w-4 text-status-error-text" />
                       )}
                       <span className="text-xs text-muted-foreground">
                         {formatDistanceToNow(new Date(lastFetch.completedAt), {
@@ -175,7 +175,7 @@ export function FetchStatusCard({ chapterId, refreshTrigger }: FetchStatusCardPr
             <span className="text-muted-foreground">Scheduled Fetches</span>
             {status.schedule.isEnabled ? (
               <div className="flex items-center gap-2">
-                <Badge variant="outline" className="bg-green-50 text-green-700">
+                <Badge variant="outline" className="bg-status-success text-status-success-text">
                   Enabled
                 </Badge>
                 {status.schedule.nextScheduledAt && (
@@ -188,7 +188,7 @@ export function FetchStatusCard({ chapterId, refreshTrigger }: FetchStatusCardPr
                 )}
               </div>
             ) : (
-              <Badge variant="outline" className="bg-gray-50 text-gray-600">
+              <Badge variant="outline" className="bg-muted text-muted-foreground">
                 Disabled
               </Badge>
             )}
@@ -200,17 +200,17 @@ export function FetchStatusCard({ chapterId, refreshTrigger }: FetchStatusCardPr
           <div className="flex items-center justify-between text-sm">
             <span className="text-muted-foreground">Credentials</span>
             {status.credential.isValidated ? (
-              <Badge variant="outline" className="bg-green-50 text-green-700">
+              <Badge variant="outline" className="bg-status-success text-status-success-text">
                 <CheckCircle className="h-3 w-3 mr-1" />
                 Validated
               </Badge>
             ) : status.credential.validationError ? (
-              <Badge variant="outline" className="bg-red-50 text-red-700">
+              <Badge variant="outline" className="bg-status-error text-status-error-text">
                 <XCircle className="h-3 w-3 mr-1" />
                 Invalid
               </Badge>
             ) : (
-              <Badge variant="outline" className="bg-yellow-50 text-yellow-700">
+              <Badge variant="outline" className="bg-status-warning text-status-warning-text">
                 Pending
               </Badge>
             )}

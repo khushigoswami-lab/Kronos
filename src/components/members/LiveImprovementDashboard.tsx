@@ -20,10 +20,10 @@ import { cn } from "@/lib/utils";
 
 // Overall score segments matching the color band system
 const OVERALL_SCORE_SEGMENTS = [
-  { label: "grey", minScore: 0, maxScore: 30, bgClass: "bg-gray-400" },
-  { label: "red", minScore: 30, maxScore: 50, bgClass: "bg-red-500" },
-  { label: "amber", minScore: 50, maxScore: 70, bgClass: "bg-amber-500" },
-  { label: "green", minScore: 70, maxScore: 100, bgClass: "bg-green-500" },
+  { label: "grey", minScore: 0, maxScore: 30, bgClass: "bg-traffic-grey" },
+  { label: "red", minScore: 30, maxScore: 50, bgClass: "bg-traffic-red" },
+  { label: "amber", minScore: 50, maxScore: 70, bgClass: "bg-traffic-orange" },
+  { label: "green", minScore: 70, maxScore: 100, bgClass: "bg-traffic-green" },
 ];
 
 interface LiveImprovementDashboardProps {
@@ -55,17 +55,17 @@ export function LiveImprovementDashboard({
 
   if (opportunities.length === 0) {
     return (
-      <Card className={cn("bg-gradient-to-br from-green-50 to-emerald-50 dark:from-green-950 dark:to-emerald-950 border-green-200 dark:border-green-800", className)}>
+      <Card className={cn("bg-status-success border-status-success-border", className)}>
         <CardHeader className="p-4 sm:p-6">
           <div className="flex flex-col sm:flex-row items-center gap-3 text-center sm:text-left">
-            <div className="p-3 bg-green-100 dark:bg-green-900 rounded-full">
-              <Award className="h-6 w-6 sm:h-8 sm:w-8 text-green-600 dark:text-green-400" />
+            <div className="p-3 bg-status-success rounded-full">
+              <Award className="h-6 w-6 sm:h-8 sm:w-8 text-status-success-text" />
             </div>
             <div>
-              <CardTitle className="text-xl sm:text-2xl text-green-800 dark:text-green-200">
+              <CardTitle className="text-xl sm:text-2xl text-status-success-text">
                 Perfect Score!
               </CardTitle>
-              <p className="text-sm sm:text-base text-green-600 dark:text-green-400 mt-1">
+              <p className="text-sm sm:text-base text-status-success-text mt-1">
                 All metrics at maximum tier
               </p>
             </div>
@@ -74,10 +74,10 @@ export function LiveImprovementDashboard({
         <CardContent className="p-4 sm:p-6 pt-0 sm:pt-0">
           <div className="flex items-center justify-center py-4 sm:py-8">
             <div className="text-center">
-              <div className="text-5xl sm:text-6xl font-bold text-green-600 dark:text-green-400">
+              <div className="text-5xl sm:text-6xl font-bold text-status-success-text">
                 {totalCurrentScore}
               </div>
-              <div className="text-base sm:text-lg text-green-700 dark:text-green-300 mt-1">
+              <div className="text-base sm:text-lg text-status-success-text mt-1">
                 / {maxPossibleScore} points
               </div>
             </div>
@@ -94,8 +94,8 @@ export function LiveImprovementDashboard({
         <CardHeader className="p-4 sm:p-6 pb-2 sm:pb-3">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div className="flex items-center gap-3">
-              <div className="p-2 bg-blue-100 dark:bg-blue-900 rounded-lg flex-shrink-0">
-                <Target className="h-5 w-5 sm:h-6 sm:w-6 text-blue-600 dark:text-blue-400" />
+              <div className="p-2 bg-status-info rounded-lg flex-shrink-0">
+                <Target className="h-5 w-5 sm:h-6 sm:w-6 text-status-info-text" />
               </div>
               <div className="min-w-0">
                 <CardTitle className="text-lg sm:text-xl">Improvement Opportunities</CardTitle>
@@ -138,11 +138,11 @@ export function LiveImprovementDashboard({
                           Range: {bandInfo.bandRange} points
                         </p>
                         {bandInfo.pointsToNext ? (
-                          <p className="text-green-500 mt-1">
+                          <p className="text-status-success-text mt-1">
                             🎯 {bandInfo.pointsToNext}
                           </p>
                         ) : (
-                          <p className="text-green-500 mt-1">
+                          <p className="text-status-success-text mt-1">
                             🏆 Top Tier Achieved!
                           </p>
                         )}
@@ -173,14 +173,14 @@ interface MetricProgressCardProps {
 // Get background color class from tier color
 function getTierBgColor(color: string): string {
   const colorLower = color?.toLowerCase() || "";
-  if (colorLower.includes("#4caf50") || colorLower.includes("green")) {
-    return "bg-green-500";
-  } else if (colorLower.includes("#ff9800") || colorLower.includes("amber") || colorLower.includes("yellow")) {
-    return "bg-amber-500";
-  } else if (colorLower.includes("#f44336") || colorLower.includes("red")) {
-    return "bg-red-500";
+  if (colorLower.includes("green") || colorLower.includes("traffic-green") || colorLower.includes("#4caf50")) {
+    return "bg-traffic-green";
+  } else if (colorLower.includes("amber") || colorLower.includes("yellow") || colorLower.includes("traffic-orange") || colorLower.includes("#ff9800")) {
+    return "bg-traffic-orange";
+  } else if (colorLower.includes("red") || colorLower.includes("traffic-red") || colorLower.includes("#f44336")) {
+    return "bg-traffic-red";
   }
-  return "bg-gray-400";
+  return "bg-traffic-grey";
 }
 
 function MetricProgressCard({ opportunity }: MetricProgressCardProps) {
@@ -253,7 +253,7 @@ function MetricProgressCard({ opportunity }: MetricProgressCardProps) {
               <span className="text-xs sm:text-sm text-muted-foreground">{currentStatus.label}</span>
             </div>
           </div>
-          <div className="flex items-center gap-0.5 sm:gap-1 text-green-600 dark:text-green-400 bg-green-50 dark:bg-green-950 px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-full flex-shrink-0">
+          <div className="flex items-center gap-0.5 sm:gap-1 text-status-success-text bg-status-success px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-full flex-shrink-0">
             <TrendingUp className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
             <span className="text-[10px] sm:text-xs font-semibold">+{totalPointsAvailable}</span>
           </div>
@@ -296,7 +296,7 @@ function MetricProgressCard({ opportunity }: MetricProgressCardProps) {
                 </div>
                 <span className={cn(
                   "flex-shrink-0 font-semibold",
-                  index === 0 ? "text-green-600 dark:text-green-400" : "text-muted-foreground"
+                  index === 0 ? "text-status-success-text" : "text-muted-foreground"
                 )}>
                   +{step.pointsGain}
                 </span>
@@ -311,7 +311,7 @@ function MetricProgressCard({ opportunity }: MetricProgressCardProps) {
             {/* CEU earning methods link */}
             {metricName === "ceu" && (
               <CEUMethodsDialog>
-                <button className="text-xs text-blue-600 hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300 hover:underline flex items-center gap-1 mt-2 w-full justify-center">
+                <button className="text-xs text-status-info-text hover:underline flex items-center gap-1 mt-2 w-full justify-center">
                   <BookOpen className="h-3 w-3" />
                   How to earn CEUs
                 </button>

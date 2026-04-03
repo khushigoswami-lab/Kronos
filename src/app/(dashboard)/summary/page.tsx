@@ -66,7 +66,7 @@ export default function SummaryPage() {
   if (isChapterLoading) {
     return (
       <div className="space-y-4">
-        <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Chapter Summary</h1>
+        <h1 className="text-2xl font-bold text-foreground">Chapter Summary</h1>
         <SummarySkeleton />
       </div>
     );
@@ -75,7 +75,7 @@ export default function SummaryPage() {
   if (!selectedChapterId) {
     return (
       <div className="space-y-4">
-        <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Chapter Summary</h1>
+        <h1 className="text-2xl font-bold text-foreground">Chapter Summary</h1>
         <Card>
           <CardContent className="py-8">
             <div className="text-center text-muted-foreground">
@@ -92,7 +92,7 @@ export default function SummaryPage() {
       <div className="space-y-4">
         <div className="flex items-center justify-between">
           <div>
-            <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Chapter Summary</h1>
+            <h1 className="text-2xl font-bold text-foreground">Chapter Summary</h1>
             {selectedChapter && (
               <p className="text-muted-foreground">{selectedChapter.name}</p>
             )}
@@ -106,10 +106,10 @@ export default function SummaryPage() {
   if (error) {
     return (
       <div className="space-y-4">
-        <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Chapter Summary</h1>
+        <h1 className="text-2xl font-bold text-foreground">Chapter Summary</h1>
         <Card>
           <CardContent className="py-8">
-            <div className="text-center text-red-600">
+            <div className="text-center text-status-error-text">
               Failed to load summary data: {error.message}
             </div>
           </CardContent>
@@ -133,7 +133,7 @@ export default function SummaryPage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Chapter Summary</h1>
+          <h1 className="text-2xl font-bold text-foreground">Chapter Summary</h1>
           {selectedChapter && (
             <p className="text-muted-foreground">{selectedChapter.name}</p>
           )}
@@ -190,18 +190,18 @@ export default function SummaryPage() {
           }
           icon={
             data.overallStats.trend === "improving" ? (
-              <TrendingUp className="h-4 w-4 sm:h-5 sm:w-5 text-green-600" aria-hidden="true" />
+              <TrendingUp className="h-4 w-4 sm:h-5 sm:w-5 text-status-success-text" aria-hidden="true" />
             ) : data.overallStats.trend === "declining" ? (
-              <TrendingDown className="h-4 w-4 sm:h-5 sm:w-5 text-red-600" aria-hidden="true" />
+              <TrendingDown className="h-4 w-4 sm:h-5 sm:w-5 text-status-error-text" aria-hidden="true" />
             ) : (
-              <Minus className="h-4 w-4 sm:h-5 sm:w-5 text-gray-500" aria-hidden="true" />
+              <Minus className="h-4 w-4 sm:h-5 sm:w-5 text-muted-foreground" aria-hidden="true" />
             )
           }
           color={
             data.overallStats.trend === "improving"
-              ? "#16a34a"
+              ? "var(--status-success-text)"
               : data.overallStats.trend === "declining"
-              ? "#dc2626"
+              ? "var(--status-error-text)"
               : undefined
           }
         />
@@ -209,8 +209,8 @@ export default function SummaryPage() {
           title="Active Members"
           value={data.overallStats.activeMembers}
           subtitle={`of ${data.overallStats.totalMembers} total`}
-          icon={<Users className="h-4 w-4 sm:h-5 sm:w-5 text-blue-600" aria-hidden="true" />}
-          color="#2563eb"
+          icon={<Users className="h-4 w-4 sm:h-5 sm:w-5 text-status-info-text" aria-hidden="true" />}
+          color="var(--status-info-text)"
         />
       </div>
 

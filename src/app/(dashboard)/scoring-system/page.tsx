@@ -13,9 +13,9 @@ export default function ScoringSystemPage() {
   if (!chapterId) {
     return (
       <div className="flex flex-col items-center justify-center py-12">
-        <AlertCircle className="h-12 w-12 text-yellow-500 mb-4" aria-hidden="true" />
+        <AlertCircle className="h-12 w-12 text-status-warning-text mb-4" aria-hidden="true" />
         <h2 className="text-xl font-semibold mb-2">No Chapter Selected</h2>
-        <p className="text-gray-500">Please select a chapter to view scoring rules.</p>
+        <p className="text-muted-foreground">Please select a chapter to view scoring rules.</p>
       </div>
     );
   }
@@ -23,7 +23,7 @@ export default function ScoringSystemPage() {
   if (isLoading) {
     return (
       <div className="flex items-center justify-center py-12">
-        <Loader2 className="h-8 w-8 animate-spin text-gray-400" aria-hidden="true" />
+        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" aria-hidden="true" />
       </div>
     );
   }
@@ -31,9 +31,9 @@ export default function ScoringSystemPage() {
   if (error || !data) {
     return (
       <div className="flex flex-col items-center justify-center py-12">
-        <AlertCircle className="h-12 w-12 text-red-500 mb-4" aria-hidden="true" />
+        <AlertCircle className="h-12 w-12 text-destructive mb-4" aria-hidden="true" />
         <h2 className="text-xl font-semibold mb-2">Error Loading Rules</h2>
-        <p className="text-gray-500">Failed to load scoring rules. Please try again.</p>
+        <p className="text-muted-foreground">Failed to load scoring rules. Please try again.</p>
       </div>
     );
   }
@@ -42,12 +42,12 @@ export default function ScoringSystemPage() {
     <div>
       <div className="flex items-center justify-between mb-4">
         <div className="flex items-center gap-3">
-          <div className="p-2 bg-purple-100 rounded-lg">
-            <BookOpen className="h-6 w-6 text-purple-600" aria-hidden="true" />
+          <div className="p-2 bg-status-info rounded-lg">
+            <BookOpen className="h-6 w-6 text-status-info-text" aria-hidden="true" />
           </div>
           <div>
-            <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Scoring System</h1>
-            <p className="text-gray-500">
+            <h1 className="text-2xl font-bold text-foreground">Scoring System</h1>
+            <p className="text-muted-foreground">
               {data.data.isCustom
                 ? "Custom scoring rules for this chapter"
                 : "Using global default scoring rules"}
@@ -64,9 +64,9 @@ export default function ScoringSystemPage() {
       />
 
       {/* Info about scoring */}
-      <div className="mt-8 bg-blue-50 dark:bg-blue-950 border border-blue-200 dark:border-blue-800 rounded-lg p-4">
-        <h3 className="font-medium text-blue-800 dark:text-blue-200 mb-2">How Scoring Works</h3>
-        <ul className="text-sm text-blue-700 dark:text-blue-300 space-y-1">
+      <div className="mt-8 bg-status-info border border-status-info-border rounded-lg p-4">
+        <h3 className="font-medium text-status-info-text mb-2">How Scoring Works</h3>
+        <ul className="text-sm text-status-info-text space-y-1">
           <li>
             • <strong>Weekly metrics</strong> (Attendance, 1-2-1s, CEUs, Referrals) are calculated as per-week averages based on the reporting period.
           </li>

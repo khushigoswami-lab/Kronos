@@ -70,7 +70,7 @@ export default function ChapterDetailPage({ params }: PageProps) {
   if (isLoading) {
     return (
       <div className="flex items-center justify-center py-12">
-        <Loader2 className="h-8 w-8 animate-spin text-gray-400" />
+        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
       </div>
     );
   }
@@ -78,7 +78,7 @@ export default function ChapterDetailPage({ params }: PageProps) {
   if (error || !data?.data) {
     return (
       <div className="text-center py-12">
-        <p className="text-red-500 mb-4">Failed to load chapter</p>
+        <p className="text-destructive mb-4">Failed to load chapter</p>
         <Link href="/admin/chapters">
           <Button variant="outline">Back to Chapters</Button>
         </Link>
@@ -99,8 +99,8 @@ export default function ChapterDetailPage({ params }: PageProps) {
             </Button>
           </Link>
           <div>
-            <h1 className="text-2xl font-bold text-gray-900 dark:text-white">{chapter.name}</h1>
-            <p className="text-gray-500">{chapter.slug}</p>
+            <h1 className="text-2xl font-bold text-foreground">{chapter.name}</h1>
+            <p className="text-muted-foreground">{chapter.slug}</p>
           </div>
           <Badge variant={chapter.status === "ACTIVE" ? "default" : "secondary"}>
             {chapter.status}
@@ -153,8 +153,8 @@ export default function ChapterDetailPage({ params }: PageProps) {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <Card>
           <CardHeader className="flex flex-row items-center gap-4">
-            <div className="p-3 bg-blue-100 rounded-lg">
-              <Building2 className="h-6 w-6 text-blue-600" />
+            <div className="p-3 bg-status-info rounded-lg">
+              <Building2 className="h-6 w-6 text-status-info-text" />
             </div>
             <div>
               <CardDescription>Members</CardDescription>
@@ -165,8 +165,8 @@ export default function ChapterDetailPage({ params }: PageProps) {
 
         <Card>
           <CardHeader className="flex flex-row items-center gap-4">
-            <div className="p-3 bg-green-100 rounded-lg">
-              <Users className="h-6 w-6 text-green-600" />
+            <div className="p-3 bg-status-success rounded-lg">
+              <Users className="h-6 w-6 text-status-success-text" />
             </div>
             <div>
               <CardDescription>Admins</CardDescription>
@@ -193,23 +193,23 @@ export default function ChapterDetailPage({ params }: PageProps) {
           <CardContent>
             <dl className="space-y-4">
               <div className="flex justify-between">
-                <dt className="text-gray-500">Meeting Day</dt>
+                <dt className="text-muted-foreground">Meeting Day</dt>
                 <dd className="font-medium capitalize">{chapter.meetingDay?.toLowerCase() || "Wednesday"}</dd>
               </div>
               <div className="flex justify-between">
-                <dt className="text-gray-500">Timezone</dt>
+                <dt className="text-muted-foreground">Timezone</dt>
                 <dd className="font-medium">{chapter.timezone}</dd>
               </div>
               <div className="flex justify-between">
-                <dt className="text-gray-500">Currency</dt>
+                <dt className="text-muted-foreground">Currency</dt>
                 <dd className="font-medium">{chapter.currency}</dd>
               </div>
               <div className="flex justify-between">
-                <dt className="text-gray-500">Created</dt>
+                <dt className="text-muted-foreground">Created</dt>
                 <dd className="font-medium">{formatDate(chapter.createdAt)}</dd>
               </div>
               <div className="flex justify-between">
-                <dt className="text-gray-500">Updated</dt>
+                <dt className="text-muted-foreground">Updated</dt>
                 <dd className="font-medium">{formatDate(chapter.updatedAt)}</dd>
               </div>
             </dl>
@@ -230,7 +230,7 @@ export default function ChapterDetailPage({ params }: PageProps) {
                       <p className="font-medium">
                         {user.firstName} {user.lastName}
                       </p>
-                      <p className="text-sm text-gray-500">{user.email}</p>
+                      <p className="text-sm text-muted-foreground">{user.email}</p>
                     </div>
                     <Badge variant={user.status === "ACTIVE" ? "default" : "secondary"}>
                       {user.status}
@@ -239,7 +239,7 @@ export default function ChapterDetailPage({ params }: PageProps) {
                 ))}
               </ul>
             ) : (
-              <p className="text-gray-500">No admins assigned to this chapter</p>
+              <p className="text-muted-foreground">No admins assigned to this chapter</p>
             )}
           </CardContent>
         </Card>

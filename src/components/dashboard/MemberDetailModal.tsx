@@ -11,11 +11,11 @@ import { Badge } from "@/components/ui/badge";
 
 // Color hex codes for total score
 const TOTAL_SCORE_COLORS: Record<string, string> = {
-  green: "#4caf50",
-  yellow: "#ffeb3b",
-  orange: "#ff9800",
-  red: "#f44336",
-  grey: "#9e9e9e",
+  green: "var(--traffic-green)",
+  yellow: "var(--traffic-yellow)",
+  orange: "var(--traffic-orange)",
+  red: "var(--traffic-red)",
+  grey: "var(--traffic-grey)",
 };
 
 interface MetricData {
@@ -91,7 +91,7 @@ export function MemberDetailModal({
             <span className="font-medium">Total Score</span>
             <ColorBadge
               score={member.totalScore}
-              color={TOTAL_SCORE_COLORS[member.colorStatus] || "#9e9e9e"}
+              color={TOTAL_SCORE_COLORS[member.colorStatus] || "var(--traffic-grey)"}
               size="lg"
             />
           </div>
@@ -136,23 +136,23 @@ export function MemberDetailModal({
 
           {/* Category Totals */}
           <div className="grid grid-cols-2 gap-4 pt-2">
-            <div className="p-3 bg-blue-50 rounded-lg text-center">
-              <div className="text-sm text-blue-600">Participation</div>
-              <div className="text-lg font-bold text-blue-800">
+            <div className="p-3 bg-status-info rounded-lg text-center">
+              <div className="text-sm text-status-info-text">Participation</div>
+              <div className="text-lg font-bold text-status-info-text">
                 {member.metrics.attendance.score +
                   member.metrics.oneToOne.score +
                   member.metrics.ceu.score}
-                <span className="text-sm font-normal text-blue-600">/40</span>
+                <span className="text-sm font-normal text-status-info-text">/40</span>
               </div>
             </div>
-            <div className="p-3 bg-green-50 rounded-lg text-center">
-              <div className="text-sm text-green-600">Contribution</div>
-              <div className="text-lg font-bold text-green-800">
+            <div className="p-3 bg-status-success rounded-lg text-center">
+              <div className="text-sm text-status-success-text">Contribution</div>
+              <div className="text-lg font-bold text-status-success-text">
                 {member.metrics.referral.score +
                   member.metrics.tyfcb.score +
                   member.metrics.visitor.score +
                   member.metrics.sponsor.score}
-                <span className="text-sm font-normal text-green-600">/60</span>
+                <span className="text-sm font-normal text-status-success-text">/60</span>
               </div>
             </div>
           </div>

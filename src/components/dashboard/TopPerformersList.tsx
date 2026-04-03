@@ -19,7 +19,7 @@ export function TopPerformersList({
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
-            <Trophy className="h-5 w-5 text-yellow-500" />
+            <Trophy className="h-5 w-5 text-status-warning-text" />
             {title}
           </CardTitle>
         </CardHeader>
@@ -36,7 +36,7 @@ export function TopPerformersList({
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
-          <Trophy className="h-5 w-5 text-yellow-500" />
+          <Trophy className="h-5 w-5 text-status-warning-text" />
           {title}
         </CardTitle>
       </CardHeader>
@@ -53,13 +53,13 @@ export function TopPerformersList({
                 style={{
                   backgroundColor:
                     index === 0
-                      ? "#ffd700"
+                      ? "var(--rank-gold)"
                       : index === 1
-                      ? "#c0c0c0"
+                      ? "var(--rank-silver)"
                       : index === 2
-                      ? "#cd7f32"
-                      : "#e5e7eb",
-                  color: index < 3 ? "#1f2937" : "#6b7280",
+                      ? "var(--rank-bronze)"
+                      : "var(--border)",
+                  color: index < 3 ? "var(--foreground)" : "var(--muted-foreground)",
                 }}
               >
                 {index + 1}

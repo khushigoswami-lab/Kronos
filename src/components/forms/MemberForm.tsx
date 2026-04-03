@@ -93,7 +93,7 @@ export function MemberForm({
             {...register("firstName")}
           />
           {errors.firstName && (
-            <p className="text-sm text-red-500">{errors.firstName.message}</p>
+            <p className="text-sm text-destructive">{errors.firstName.message}</p>
           )}
         </div>
 
@@ -105,7 +105,7 @@ export function MemberForm({
             {...register("lastName")}
           />
           {errors.lastName && (
-            <p className="text-sm text-red-500">{errors.lastName.message}</p>
+            <p className="text-sm text-destructive">{errors.lastName.message}</p>
           )}
         </div>
       </div>
@@ -119,7 +119,7 @@ export function MemberForm({
           {...register("email")}
         />
         {errors.email && (
-          <p className="text-sm text-red-500">{errors.email.message}</p>
+          <p className="text-sm text-destructive">{errors.email.message}</p>
         )}
       </div>
 
@@ -131,7 +131,7 @@ export function MemberForm({
           {...register("company")}
         />
         {errors.company && (
-          <p className="text-sm text-red-500">{errors.company.message}</p>
+          <p className="text-sm text-destructive">{errors.company.message}</p>
         )}
       </div>
 
@@ -154,7 +154,7 @@ export function MemberForm({
             </SelectContent>
           </Select>
           {errors.category && (
-            <p className="text-sm text-red-500">{errors.category.message}</p>
+            <p className="text-sm text-destructive">{errors.category.message}</p>
           )}
         </div>
 
@@ -166,7 +166,7 @@ export function MemberForm({
             {...register("joinDate")}
           />
           {errors.joinDate && (
-            <p className="text-sm text-red-500">{errors.joinDate.message}</p>
+            <p className="text-sm text-destructive">{errors.joinDate.message}</p>
           )}
         </div>
       </div>
@@ -190,7 +190,7 @@ export function MemberForm({
             </SelectContent>
           </Select>
           {errors.status && (
-            <p className="text-sm text-red-500">{errors.status.message}</p>
+            <p className="text-sm text-destructive">{errors.status.message}</p>
           )}
         </div>
       )}

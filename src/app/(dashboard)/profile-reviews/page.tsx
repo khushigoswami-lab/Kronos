@@ -30,9 +30,9 @@ export default function ProfileReviewsPage() {
   if (!chapterId) {
     return (
       <div className="flex flex-col items-center justify-center py-12">
-        <AlertCircle className="h-12 w-12 text-yellow-500 mb-4" aria-hidden="true" />
+        <AlertCircle className="h-12 w-12 text-status-warning-text mb-4" aria-hidden="true" />
         <h2 className="text-xl font-semibold mb-2">No Chapter Selected</h2>
-        <p className="text-gray-500">Please select a chapter to view profile reviews.</p>
+        <p className="text-muted-foreground">Please select a chapter to view profile reviews.</p>
       </div>
     );
   }
@@ -41,13 +41,13 @@ export default function ProfileReviewsPage() {
     <div>
       <div className="flex items-center justify-between mb-6">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Profile Reviews</h1>
-          <p className="text-gray-500 dark:text-gray-400 mt-1">
+          <h1 className="text-2xl font-bold text-foreground">Profile Reviews</h1>
+          <p className="text-muted-foreground mt-1">
             Review and approve member profile submissions
           </p>
         </div>
         {data?.pendingCount !== undefined && data.pendingCount > 0 && (
-          <Badge className="bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300">
+          <Badge className="bg-status-warning text-status-warning-text">
             {data.pendingCount} pending
           </Badge>
         )}
@@ -70,18 +70,18 @@ export default function ProfileReviewsPage() {
 
       {isLoading && (
         <div className="flex items-center justify-center py-12">
-          <Loader2 className="h-8 w-8 animate-spin text-gray-400" aria-hidden="true" />
+          <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" aria-hidden="true" />
         </div>
       )}
 
       {error && (
         <div className="text-center py-12">
-          <p className="text-red-500">Failed to load submissions</p>
+          <p className="text-destructive">Failed to load submissions</p>
         </div>
       )}
 
       {!isLoading && !error && data?.data.length === 0 && (
-        <div className="flex flex-col items-center justify-center py-12 text-gray-400 dark:text-gray-500">
+        <div className="flex flex-col items-center justify-center py-12 text-muted-foreground">
           <FileText className="h-12 w-12 mb-4" aria-hidden="true" />
           <p className="text-lg font-medium">No submissions found</p>
           <p className="text-sm mt-1">
@@ -94,29 +94,29 @@ export default function ProfileReviewsPage() {
         <div className="space-y-3">
           {data.data.map((submission) => (
             <Link key={submission.id} href={`/profile-reviews/${submission.id}`}>
-              <div className="border rounded-lg p-4 hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors duration-150 cursor-pointer">
+              <div className="border rounded-lg p-4 hover:bg-accent transition-colors duration-150 cursor-pointer">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-3">
                     {submission.status === "PENDING" && (
-                      <Clock className="h-5 w-5 text-amber-500" aria-hidden="true" />
+                      <Clock className="h-5 w-5 text-status-warning-text" aria-hidden="true" />
                     )}
                     {submission.status === "APPROVED" && (
-                      <CheckCircle className="h-5 w-5 text-emerald-500" aria-hidden="true" />
+                      <CheckCircle className="h-5 w-5 text-status-success-text" aria-hidden="true" />
                     )}
                     {submission.status === "REJECTED" && (
-                      <XCircle className="h-5 w-5 text-red-500" aria-hidden="true" />
+                      <XCircle className="h-5 w-5 text-destructive" aria-hidden="true" />
                     )}
                     <div>
-                      <p className="font-medium text-gray-900 dark:text-white">
+                      <p className="font-medium text-foreground">
                         {submission.member.firstName} {submission.member.lastName}
                       </p>
-                      <p className="text-sm text-gray-500 dark:text-gray-400">
+                      <p className="text-sm text-muted-foreground">
                         {submission.member.company}
                       </p>
                     </div>
                   </div>
                   <div className="flex items-center gap-3">
-                    <span className="text-sm text-gray-400 dark:text-gray-500">
+                    <span className="text-sm text-muted-foreground">
                       {new Date(submission.createdAt).toLocaleDateString()}
                     </span>
                     <Badge

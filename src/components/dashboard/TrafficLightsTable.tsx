@@ -24,10 +24,10 @@ import {
 
 // Color hex codes for total score
 const TOTAL_SCORE_COLORS: Record<string, string> = {
-  green: "#4caf50",
-  amber: "#ff9800",
-  red: "#f44336",
-  grey: "#9e9e9e",
+  green: "var(--traffic-green)",
+  amber: "var(--traffic-orange)",
+  red: "var(--traffic-red)",
+  grey: "var(--traffic-grey)",
 };
 
 // Accessibility labels for status
@@ -117,7 +117,7 @@ const MemberRow = memo(function MemberRow({
               <div className="inline-block cursor-help">
                 <ColorBadge
                   score={member.totalScore}
-                  color={TOTAL_SCORE_COLORS[member.colorStatus] || "#9e9e9e"}
+                  color={TOTAL_SCORE_COLORS[member.colorStatus] || "var(--traffic-grey)"}
                   size="md"
                   statusLabel={STATUS_LABELS[member.colorStatus] || "Unknown"}
                 />
@@ -138,11 +138,11 @@ const MemberRow = memo(function MemberRow({
                       Range: {bandInfo.bandRange} points
                     </p>
                     {bandInfo.pointsToNext ? (
-                      <p className="text-green-500 mt-1">
+                      <p className="text-status-success-text mt-1">
                         🎯 {bandInfo.pointsToNext}
                       </p>
                     ) : (
-                      <p className="text-green-500 mt-1">
+                      <p className="text-status-success-text mt-1">
                         🏆 Top Tier Achieved!
                       </p>
                     )}
@@ -368,22 +368,22 @@ export function TrafficLightsTable({
               Array.from({ length: 5 }).map((_, index) => (
                 <TableRow key={index} className="animate-pulse">
                   <TableCell className="text-center">
-                    <div className="h-5 bg-gray-200 rounded w-8 mx-auto" />
+                    <div className="h-5 bg-muted rounded w-8 mx-auto" />
                   </TableCell>
                   <TableCell>
                     <div className="space-y-1">
-                      <div className="h-4 bg-gray-200 rounded w-32" />
-                      <div className="h-3 bg-gray-100 rounded w-24" />
+                      <div className="h-4 bg-muted rounded w-32" />
+                      <div className="h-3 bg-muted rounded w-24" />
                     </div>
                   </TableCell>
                   <TableCell className="text-center">
-                    <div className="h-6 bg-gray-200 rounded w-10 mx-auto" />
+                    <div className="h-6 bg-muted rounded w-10 mx-auto" />
                   </TableCell>
                   {Array.from({ length: 7 }).map((_, i) => (
                     <TableCell key={i} className="text-center">
                       <div className="space-y-1">
-                        <div className="h-3 bg-gray-100 rounded w-10 mx-auto" />
-                        <div className="h-5 bg-gray-200 rounded w-8 mx-auto" />
+                        <div className="h-3 bg-muted rounded w-10 mx-auto" />
+                        <div className="h-5 bg-muted rounded w-8 mx-auto" />
                       </div>
                     </TableCell>
                   ))}

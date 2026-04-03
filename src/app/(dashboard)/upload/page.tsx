@@ -13,7 +13,7 @@ export default function UploadPage() {
   if (isLoading) {
     return (
       <div className="space-y-4">
-        <h1 className="text-2xl font-bold text-gray-900 dark:text-gray-100">
+        <h1 className="text-2xl font-bold text-foreground">
           Upload Data
         </h1>
         <div className="animate-pulse space-y-4">
@@ -27,7 +27,7 @@ export default function UploadPage() {
   if (!selectedChapterId) {
     return (
       <div className="space-y-4">
-        <h1 className="text-2xl font-bold text-gray-900 dark:text-gray-100">
+        <h1 className="text-2xl font-bold text-foreground">
           Upload Data
         </h1>
         <Card>
@@ -44,7 +44,7 @@ export default function UploadPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-gray-900 dark:text-gray-100">
+        <h1 className="text-2xl font-bold text-foreground">
           Upload Data
         </h1>
         {selectedChapter && (

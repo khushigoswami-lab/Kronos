@@ -34,11 +34,11 @@ export function EmptyState({
           fullHeight && "min-h-[300px]"
         )}
       >
-        <div className="p-3 bg-gray-100 rounded-full mb-4">
-          {icon || <Inbox className="h-6 w-6 text-gray-400" />}
+        <div className="p-3 bg-muted rounded-full mb-4">
+          {icon || <Inbox className="h-6 w-6 text-muted-foreground" />}
         </div>
-        <h3 className="font-semibold text-gray-900 mb-1">{title}</h3>
-        <p className="text-sm text-gray-500 max-w-sm mb-4">{message}</p>
+        <h3 className="font-semibold text-foreground mb-1">{title}</h3>
+        <p className="text-sm text-muted-foreground max-w-sm mb-4">{message}</p>
         {action && (
           <Button variant="outline" onClick={action.onClick}>
             {action.label}
@@ -62,7 +62,7 @@ export function NoChapterSelected({
     <EmptyState
       title="No Chapter Selected"
       message={message}
-      icon={<Inbox className="h-6 w-6 text-yellow-500" />}
+      icon={<Inbox className="h-6 w-6 text-status-warning-text" />}
       className={className}
     />
   );

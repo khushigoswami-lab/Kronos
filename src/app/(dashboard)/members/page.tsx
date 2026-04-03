@@ -55,9 +55,9 @@ export default function MembersPage() {
   if (!chapterId) {
     return (
       <div className="flex flex-col items-center justify-center py-12">
-        <AlertCircle className="h-12 w-12 text-yellow-500 mb-4" aria-hidden="true" />
+        <AlertCircle className="h-12 w-12 text-status-warning-text mb-4" aria-hidden="true" />
         <h2 className="text-xl font-semibold mb-2">No Chapter Selected</h2>
-        <p className="text-gray-500">
+        <p className="text-muted-foreground">
           {isSuperAdmin
             ? "Please select a chapter from the chapter selector to view members."
             : "Your account is not assigned to a chapter. Please contact an administrator."}
@@ -69,13 +69,13 @@ export default function MembersPage() {
   return (
     <div>
       <div className="mb-4">
-        <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Members</h1>
+        <h1 className="text-2xl font-bold text-foreground">Members</h1>
       </div>
 
-      <div className="bg-card dark:bg-gray-800 rounded-lg shadow border">
+      <div className="bg-card rounded-lg shadow border">
         <div className="p-4 border-b flex flex-col sm:flex-row gap-4">
           <div className="relative flex-1">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" aria-hidden="true" />
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" aria-hidden="true" />
             <Input
               placeholder="Search members..."
               value={search}
@@ -107,10 +107,10 @@ export default function MembersPage() {
 
         {isLoading ? (
           <div className="flex items-center justify-center py-12">
-            <Loader2 className="h-8 w-8 animate-spin text-gray-400" aria-hidden="true" />
+            <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" aria-hidden="true" />
           </div>
         ) : error ? (
-          <div className="p-6 text-center text-red-500">
+          <div className="p-6 text-center text-destructive">
             Failed to load members. Please try again.
           </div>
         ) : (
@@ -130,7 +130,7 @@ export default function MembersPage() {
               <TableBody>
                 {data?.data.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={5} className="text-center py-8 text-gray-500">
+                    <TableCell colSpan={5} className="text-center py-8 text-muted-foreground">
                       No members found
                     </TableCell>
                   </TableRow>
@@ -140,7 +140,7 @@ export default function MembersPage() {
                       <TableCell className="font-medium">
                         {member.firstName} {member.lastName}
                       </TableCell>
-                      <TableCell className="text-gray-500">{member.email}</TableCell>
+                      <TableCell className="text-muted-foreground">{member.email}</TableCell>
                       {/* <TableCell>{member.company}</TableCell> */}
                       {/* <TableCell>{member.category}</TableCell> */}
                       <TableCell>
@@ -169,14 +169,14 @@ export default function MembersPage() {
 
             {data && data.pagination.total > 0 && (
               <div className="p-4 border-t flex flex-col sm:flex-row items-center justify-between gap-3">
-                <p className="text-sm text-gray-500 text-center sm:text-left">
+                <p className="text-sm text-muted-foreground text-center sm:text-left">
                   Showing {(page - 1) * limit + 1} to{" "}
                   {Math.min(page * limit, data.pagination.total)} of{" "}
                   {data.pagination.total} members
                 </p>
                 <div className="flex flex-col sm:flex-row items-center gap-3">
                   <div className="flex items-center gap-2">
-                    <span className="text-sm text-gray-500">Show:</span>
+                    <span className="text-sm text-muted-foreground">Show:</span>
                     <Select
                       value={limit >= data.pagination.total ? "all" : limit.toString()}
                       onValueChange={(value) => {

@@ -73,7 +73,7 @@ export function EvolutionGrid({ chapterId }: EvolutionGridProps) {
     return (
       <Card>
         <CardContent className="py-8">
-          <div className="text-center text-red-600">
+          <div className="text-center text-status-error-text">
             Failed to load evolution data: {error.message}
           </div>
         </CardContent>
@@ -227,7 +227,7 @@ const MemberRow = memo(function MemberRow({ member, months }: MemberRowProps) {
           <td key={month} className="py-1.5 sm:py-2 px-0.5 sm:px-1 w-9 sm:w-12">
             <EvolutionCell
               score={score?.totalScore ?? null}
-              color={score?.color ?? "#9e9e9e"}
+              color={score?.color ?? "var(--traffic-grey)"}
               month={month}
             />
           </td>

@@ -43,7 +43,7 @@ export default function EvolutionPage() {
   if (isLoading) {
     return (
       <div className="space-y-4">
-        <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Evolution Report</h1>
+        <h1 className="text-2xl font-bold text-foreground">Evolution Report</h1>
         <div className="animate-pulse space-y-4">
           <div className="h-12 bg-muted rounded-lg w-48" />
           <div className="h-96 bg-muted rounded-lg" />
@@ -55,7 +55,7 @@ export default function EvolutionPage() {
   if (!selectedChapterId) {
     return (
       <div className="space-y-4">
-        <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Evolution Report</h1>
+        <h1 className="text-2xl font-bold text-foreground">Evolution Report</h1>
         <Card>
           <CardContent className="py-8">
             <div className="text-center text-muted-foreground">
@@ -70,7 +70,7 @@ export default function EvolutionPage() {
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Evolution Report</h1>
+        <h1 className="text-2xl font-bold text-foreground">Evolution Report</h1>
         {selectedChapter && (
           <p className="text-muted-foreground">
             Month-over-month score trends for {selectedChapter.name}

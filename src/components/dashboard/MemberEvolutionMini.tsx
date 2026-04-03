@@ -18,10 +18,10 @@ interface MemberEvolutionMiniProps {
 }
 
 const colorStatusToHex: Record<string, string> = {
-  GREEN: "#4caf50",
-  AMBER: "#ff9800",
-  RED: "#f44336",
-  GREY: "#9e9e9e",
+  GREEN: "var(--traffic-green)",
+  AMBER: "var(--traffic-orange)",
+  RED: "var(--traffic-red)",
+  GREY: "var(--traffic-grey)",
 };
 
 export function MemberEvolutionMini({ monthlyScores, className }: MemberEvolutionMiniProps) {
@@ -115,7 +115,7 @@ export function MemberEvolutionMini({ monthlyScores, className }: MemberEvolutio
         <div className="flex items-end gap-1 h-24">
           {sortedScores.map((score, index) => {
             const height = (score.totalScore / maxScore) * 100;
-            const color = colorStatusToHex[score.colorStatus] || "#9e9e9e";
+            const color = colorStatusToHex[score.colorStatus] || "var(--traffic-grey)";
 
             return (
               <div

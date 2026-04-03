@@ -105,13 +105,13 @@ export function FileUpload({
   return (
     <div>
       {label && (
-        <label className="block text-sm font-medium text-gray-700 mb-1.5">
+        <label className="block text-sm font-medium text-foreground mb-1.5">
           {label}
         </label>
       )}
 
       {hasValue ? (
-        <div className="relative group rounded-xl overflow-hidden border border-gray-200 bg-gray-50">
+        <div className="relative group rounded-xl overflow-hidden border border-border bg-muted">
           {isVideo ? (
             <video
               src={displayUrl}
@@ -122,7 +122,7 @@ export function FileUpload({
               Your browser does not support the video tag.
             </video>
           ) : (
-            <div className="relative aspect-[4/3] max-h-48 bg-white flex items-center justify-center">
+            <div className="relative aspect-[4/3] max-h-48 bg-card flex items-center justify-center">
               <img
                 src={displayUrl}
                 alt={label || "Upload"}
@@ -137,7 +137,7 @@ export function FileUpload({
               />
               {loading && (
                 <div className="absolute inset-0 bg-white/70 flex items-center justify-center">
-                  <Loader2 className="w-6 h-6 text-[#cc0000] animate-spin" />
+                  <Loader2 className="w-6 h-6 text-primary animate-spin" />
                 </div>
               )}
             </div>
@@ -166,20 +166,20 @@ export function FileUpload({
           type="button"
           onClick={() => inputRef.current?.click()}
           disabled={loading}
-          className="w-full rounded-xl border-2 border-dashed border-gray-300 hover:border-[#cc0000]/40 bg-white hover:bg-[#cc0000]/5 transition-all p-6 flex flex-col items-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-wait"
+          className="w-full rounded-xl border-2 border-dashed border-border hover:border-primary/40 bg-card hover:bg-primary/5 transition-all p-6 flex flex-col items-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-wait"
         >
           {loading ? (
-            <Loader2 className="w-8 h-8 text-[#cc0000] animate-spin" />
+            <Loader2 className="w-8 h-8 text-primary animate-spin" />
           ) : isVideo ? (
-            <Film className="w-8 h-8 text-gray-400" />
+            <Film className="w-8 h-8 text-muted-foreground" />
           ) : (
-            <ImageIcon className="w-8 h-8 text-gray-400" />
+            <ImageIcon className="w-8 h-8 text-muted-foreground" />
           )}
-          <span className="text-sm text-gray-500">
+          <span className="text-sm text-muted-foreground">
             {loading ? "Uploading..." : "Click to upload"}
           </span>
           {hint && !loading && (
-            <span className="text-xs text-gray-400">{hint}</span>
+            <span className="text-xs text-muted-foreground">{hint}</span>
           )}
         </button>
       )}
@@ -197,7 +197,7 @@ export function FileUpload({
       />
 
       {error && (
-        <p className="mt-1.5 text-xs text-red-600">{error}</p>
+        <p className="mt-1.5 text-xs text-destructive">{error}</p>
       )}
     </div>
   );

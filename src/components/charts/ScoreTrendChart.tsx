@@ -1,5 +1,6 @@
 "use client";
 
+import { useMemo } from "react";
 import {
   LineChart,
   Line,
@@ -12,9 +13,10 @@ import {
   Area,
   ComposedChart,
 } from "recharts";
+import { useTheme } from "next-themes";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { MonthlyAverage } from "@/hooks/useSummary";
-import { TRAFFIC_LIGHT_COLORS } from "@/lib/constants/colors";
+import { TRAFFIC_LIGHT_COLORS, getCssVar, getChartColors } from "@/lib/constants/colors";
 
 interface ScoreTrendChartProps {
   data: MonthlyAverage[];
@@ -66,6 +68,11 @@ export function ScoreTrendChart({
   showThresholds = true,
   height = 300,
 }: ScoreTrendChartProps) {
+  const { resolvedTheme } = useTheme();
+
+  const chartColors = useMemo(() => getChartColors(), [resolvedTheme]);
+  const lineColor = useMemo(() => getCssVar("--chart-line", "#237DBD"), [resolvedTheme]);
+
   if (!data || data.length === 0) {
     return (
       <Card>
@@ -100,25 +107,25 @@ export function ScoreTrendChart({
           <ComposedChart data={chartData} margin={{ top: 20, right: 30, left: 0, bottom: 5 }}>
             <defs>
               <linearGradient id="colorAverage" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.3} />
-                <stop offset="95%" stopColor="#3b82f6" stopOpacity={0} />
+                <stop offset="5%" stopColor={lineColor} stopOpacity={0.3} />
+                <stop offset="95%" stopColor={lineColor} stopOpacity={0} />
               </linearGradient>
             </defs>
 
-            <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
+            <CartesianGrid strokeDasharray="3 3" stroke={chartColors.grid} />
 
             <XAxis
               dataKey="label"
-              tick={{ fontSize: 12 }}
+              tick={{ fontSize: 12, fill: chartColors.text }}
               tickLine={false}
-              axisLine={{ stroke: "#e5e7eb" }}
+              axisLine={{ stroke: chartColors.grid }}
             />
 
             <YAxis
               domain={[0, 100]}
-              tick={{ fontSize: 12 }}
+              tick={{ fontSize: 12, fill: chartColors.text }}
               tickLine={false}
-              axisLine={{ stroke: "#e5e7eb" }}
+              axisLine={{ stroke: chartColors.grid }}
               width={40}
             />
 
@@ -157,10 +164,10 @@ export function ScoreTrendChart({
             <Line
               type="monotone"
               dataKey="average"
-              stroke="#3b82f6"
+              stroke={lineColor}
               strokeWidth={3}
-              dot={{ fill: "#3b82f6", strokeWidth: 2, r: 4 }}
-              activeDot={{ r: 6, fill: "#3b82f6", stroke: "#fff", strokeWidth: 2 }}
+              dot={{ fill: lineColor, strokeWidth: 2, r: 4 }}
+              activeDot={{ r: 6, fill: lineColor, stroke: "var(--background)", strokeWidth: 2 }}
             />
           </ComposedChart>
         </ResponsiveContainer>

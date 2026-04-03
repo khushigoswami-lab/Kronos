@@ -32,8 +32,8 @@ export function UserMenu({ variant = "header" }: UserMenuProps) {
   );
 
   const buttonClassName = variant === "sidebar"
-    ? "flex items-center gap-3 p-3 rounded-md w-full justify-start hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
-    : "flex items-center gap-3 p-2 rounded-md hover:bg-gray-100 transition-colors";
+    ? "flex items-center gap-3 p-3 rounded-md w-full justify-start hover:bg-accent transition-colors"
+    : "flex items-center gap-3 p-2 rounded-md hover:bg-accent transition-colors";
 
   const textVisibility = variant === "sidebar"
     ? "block"
@@ -44,15 +44,15 @@ export function UserMenu({ variant = "header" }: UserMenuProps) {
       <DropdownMenuTrigger asChild>
         <button className={buttonClassName}>
           <Avatar className="h-8 w-8">
-            <AvatarFallback className="bg-bni-red text-white text-sm">
+            <AvatarFallback className="bg-primary text-primary-foreground text-sm">
               {initials}
             </AvatarFallback>
           </Avatar>
           <div className={cn(textVisibility, "text-left flex-1 min-w-0")}>
-            <p className="text-sm font-medium text-gray-900 dark:text-gray-100 truncate">
+            <p className="text-sm font-medium text-foreground truncate">
               {session.user.firstName} {session.user.lastName}
             </p>
-            <p className="text-xs text-gray-500 dark:text-gray-400">
+            <p className="text-xs text-muted-foreground">
               {session.user.role === "SUPER_ADMIN" ? "Super Admin" : "Chapter Admin"}
             </p>
           </div>

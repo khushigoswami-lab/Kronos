@@ -28,8 +28,8 @@ function StatusCard({ label, count, color, bgColor, isLoading }: StatusCardProps
       <CardContent className="p-3 text-center">
         {isLoading ? (
           <>
-            <div className="h-8 w-12 bg-gray-200/50 rounded mx-auto mb-1 animate-pulse" />
-            <div className="h-4 w-16 bg-gray-200/50 rounded mx-auto animate-pulse" />
+            <div className="h-8 w-12 bg-muted/50 rounded mx-auto mb-1 animate-pulse" />
+            <div className="h-4 w-16 bg-muted/50 rounded mx-auto animate-pulse" />
           </>
         ) : (
           <>
@@ -58,29 +58,29 @@ export function SummaryCards({
         <StatusCard
           label="Green"
           count={greenCount}
-          color="text-green-700"
-          bgColor="bg-green-50 border-green-200"
+          color="text-status-success-text"
+          bgColor="bg-status-success border-status-success-border"
           isLoading={isLoading}
         />
         <StatusCard
           label="Amber"
           count={amberCount}
-          color="text-amber-700"
-          bgColor="bg-amber-50 border-amber-200"
+          color="text-status-warning-text"
+          bgColor="bg-status-warning border-status-warning-border"
           isLoading={isLoading}
         />
         <StatusCard
           label="Red"
           count={redCount}
-          color="text-red-700"
-          bgColor="bg-red-50 border-red-200"
+          color="text-status-error-text"
+          bgColor="bg-status-error border-status-error-border"
           isLoading={isLoading}
         />
         <StatusCard
           label="Grey"
           count={greyCount}
-          color="text-gray-700"
-          bgColor="bg-gray-50 border-gray-200"
+          color="text-foreground"
+          bgColor="bg-muted border-border"
           isLoading={isLoading}
         />
       </div>
@@ -89,14 +89,14 @@ export function SummaryCards({
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <Card>
           <CardContent className="p-3 flex items-center gap-4">
-            <div className="p-3 bg-blue-100 rounded-lg">
-              <Users className="h-6 w-6 text-blue-600" aria-hidden="true" />
+            <div className="p-3 bg-status-info rounded-lg">
+              <Users className="h-6 w-6 text-status-info-text" aria-hidden="true" />
             </div>
             <div>
               {isLoading ? (
                 <>
-                  <div className="h-7 w-12 bg-gray-200 rounded mb-1 animate-pulse" />
-                  <div className="h-4 w-24 bg-gray-100 rounded animate-pulse" />
+                  <div className="h-7 w-12 bg-muted rounded mb-1 animate-pulse" />
+                  <div className="h-4 w-24 bg-muted rounded animate-pulse" />
                 </>
               ) : (
                 <>
@@ -112,14 +112,14 @@ export function SummaryCards({
 
         <Card>
           <CardContent className="p-3 flex items-center gap-4">
-            <div className="p-3 bg-purple-100 rounded-lg">
-              <TrendingUp className="h-6 w-6 text-purple-600" aria-hidden="true" />
+            <div className="p-3 bg-status-info rounded-lg">
+              <TrendingUp className="h-6 w-6 text-status-info-text" aria-hidden="true" />
             </div>
             <div>
               {isLoading ? (
                 <>
-                  <div className="h-7 w-16 bg-gray-200 rounded mb-1 animate-pulse" />
-                  <div className="h-4 w-24 bg-gray-100 rounded animate-pulse" />
+                  <div className="h-7 w-16 bg-muted rounded mb-1 animate-pulse" />
+                  <div className="h-4 w-24 bg-muted rounded animate-pulse" />
                 </>
               ) : (
                 <>

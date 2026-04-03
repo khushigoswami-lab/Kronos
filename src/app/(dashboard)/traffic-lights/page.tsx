@@ -102,9 +102,9 @@ function TrafficLightsContent() {
   if (!selectedChapterId) {
     return (
       <div className="flex flex-col items-center justify-center py-12">
-        <AlertCircle className="h-12 w-12 text-yellow-500 mb-4" />
+        <AlertCircle className="h-12 w-12 text-status-warning-text mb-4" />
         <h2 className="text-xl font-semibold mb-2">No Chapter Selected</h2>
-        <p className="text-gray-500">Please select a chapter to view the Traffic Lights report.</p>
+        <p className="text-muted-foreground">Please select a chapter to view the Traffic Lights report.</p>
       </div>
     );
   }
@@ -114,7 +114,7 @@ function TrafficLightsContent() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div className="flex items-center gap-3 flex-wrap">
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Traffic Lights Report</h1>
+          <h1 className="text-2xl font-bold text-foreground">Traffic Lights Report</h1>
           <AutofetchBadge chapterId={selectedChapterId} />
           <span className="text-sm text-muted-foreground hidden sm:inline">
             {formatDateRange(dateRange)}
@@ -133,11 +133,11 @@ function TrafficLightsContent() {
 
       {/* Error State */}
       {error && (
-        <div className="bg-red-50 border border-red-200 rounded-lg p-4 flex items-center gap-3">
-          <AlertCircle className="h-5 w-5 text-red-500 flex-shrink-0" />
+        <div className="bg-status-error border border-status-error-border rounded-lg p-4 flex items-center gap-3">
+          <AlertCircle className="h-5 w-5 text-destructive flex-shrink-0" />
           <div className="flex-1">
-            <p className="text-red-800 font-medium">Error loading data</p>
-            <p className="text-red-600 text-sm">{error.message}</p>
+            <p className="text-status-error-text font-medium">Error loading data</p>
+            <p className="text-status-error-text text-sm">{error.message}</p>
           </div>
           <Button variant="outline" size="sm" onClick={() => refetch()}>
             Retry
@@ -251,13 +251,13 @@ export default function TrafficLightsPage() {
 function TrafficLightsPageSkeleton() {
   return (
     <div className="space-y-6">
-      <div className="h-10 w-64 bg-gray-200 rounded animate-pulse" />
+      <div className="h-10 w-64 bg-muted rounded animate-pulse" />
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
         {Array.from({ length: 4 }).map((_, i) => (
-          <div key={i} className="h-24 bg-gray-100 rounded-lg animate-pulse" />
+          <div key={i} className="h-24 bg-muted rounded-lg animate-pulse" />
         ))}
       </div>
-      <div className="h-96 bg-gray-100 rounded-lg animate-pulse" />
+      <div className="h-96 bg-muted rounded-lg animate-pulse" />
     </div>
   );
 }

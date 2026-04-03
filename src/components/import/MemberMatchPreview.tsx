@@ -27,13 +27,13 @@ export function MemberMatchPreview({ matchResult }: MemberMatchPreviewProps) {
           <div className="text-sm text-muted-foreground">Match Rate</div>
         </div>
         <div className="flex-1 text-center">
-          <div className="text-2xl font-bold text-green-600">
+          <div className="text-2xl font-bold text-status-success-text">
             {matched.length}
           </div>
           <div className="text-sm text-muted-foreground">Matched</div>
         </div>
         <div className="flex-1 text-center">
-          <div className="text-2xl font-bold text-red-600">
+          <div className="text-2xl font-bold text-status-error-text">
             {unmatched.length}
           </div>
           <div className="text-sm text-muted-foreground">Unmatched</div>
@@ -42,11 +42,11 @@ export function MemberMatchPreview({ matchResult }: MemberMatchPreviewProps) {
 
       {/* Unmatched members warning */}
       {unmatched.length > 0 && (
-        <div className="p-4 border border-yellow-200 bg-yellow-50 rounded-lg">
-          <h4 className="font-medium text-yellow-800 mb-2">
+        <div className="p-4 border border-status-warning-border bg-status-warning rounded-lg">
+          <h4 className="font-medium text-status-warning-text mb-2">
             Unmatched Members ({unmatched.length})
           </h4>
-          <p className="text-sm text-yellow-700 mb-3">
+          <p className="text-sm text-status-warning-text mb-3">
             The following names could not be matched to existing members. Their
             data will not be imported.
           </p>
@@ -55,7 +55,7 @@ export function MemberMatchPreview({ matchResult }: MemberMatchPreviewProps) {
               <UnmatchedRow key={index} match={match} />
             ))}
             {unmatched.length > 10 && (
-              <p className="text-sm text-yellow-700">
+              <p className="text-sm text-status-warning-text">
                 ...and {unmatched.length - 10} more
               </p>
             )}
@@ -102,7 +102,7 @@ export function MemberMatchPreview({ matchResult }: MemberMatchPreviewProps) {
 
 function UnmatchedRow({ match }: { match: MemberMatch }) {
   return (
-    <div className="flex items-center justify-between p-2 bg-white rounded border">
+    <div className="flex items-center justify-between p-2 bg-card rounded border">
       <span className="font-medium">{match.inputName}</span>
       {match.suggestions && match.suggestions.length > 0 && (
         <div className="flex items-center gap-2">
@@ -126,19 +126,19 @@ function ConfidenceBadge({
   switch (confidence) {
     case "exact":
       return (
-        <Badge className="bg-green-100 text-green-800 hover:bg-green-100">
+        <Badge className="bg-status-success text-status-success-text hover:bg-status-success">
           Exact
         </Badge>
       );
     case "fuzzy":
       return (
-        <Badge className="bg-yellow-100 text-yellow-800 hover:bg-yellow-100">
+        <Badge className="bg-status-warning text-status-warning-text hover:bg-status-warning">
           Fuzzy
         </Badge>
       );
     default:
       return (
-        <Badge className="bg-red-100 text-red-800 hover:bg-red-100">
+        <Badge className="bg-status-error text-status-error-text hover:bg-status-error">
           No Match
         </Badge>
       );

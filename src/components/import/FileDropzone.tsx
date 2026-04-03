@@ -64,7 +64,7 @@ export function FileDropzone({
       <div className="flex items-center justify-between">
         <label className="text-sm font-medium">
           {label}
-          {required && <span className="text-red-500 ml-1">*</span>}
+          {required && <span className="text-destructive ml-1">*</span>}
         </label>
         {file && (
           <button
@@ -85,8 +85,8 @@ export function FileDropzone({
           "relative border-2 border-dashed rounded-lg p-6 transition-colors",
           "cursor-pointer hover:border-primary/50",
           isDragging && "border-primary bg-primary/5",
-          file && "border-green-500 bg-green-50",
-          error && "border-red-500 bg-red-50"
+          file && "border-traffic-green bg-status-success",
+          error && "border-destructive bg-status-error"
         )}
       >
         <input
@@ -100,7 +100,7 @@ export function FileDropzone({
           {file ? (
             <>
               <svg
-                className="mx-auto h-8 w-8 text-green-500"
+                className="mx-auto h-8 w-8 text-status-success-text"
                 fill="none"
                 stroke="currentColor"
                 viewBox="0 0 24 24"
@@ -112,7 +112,7 @@ export function FileDropzone({
                   d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"
                 />
               </svg>
-              <p className="mt-2 text-sm font-medium text-green-700">
+              <p className="mt-2 text-sm font-medium text-status-success-text">
                 {file.name}
               </p>
               <p className="text-xs text-muted-foreground">
@@ -150,7 +150,7 @@ export function FileDropzone({
         </div>
       </div>
 
-      {error && <p className="text-xs text-red-500">{error}</p>}
+      {error && <p className="text-xs text-destructive">{error}</p>}
     </div>
   );
 }

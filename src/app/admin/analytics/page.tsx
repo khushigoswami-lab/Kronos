@@ -46,14 +46,14 @@ export default function AdminAnalyticsPage() {
           </Button>
         </Link>
         <div>
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Platform Analytics</h1>
-          <p className="text-gray-500">Overview of the BNI TLR Tracker platform</p>
+          <h1 className="text-2xl font-bold text-foreground">Platform Analytics</h1>
+          <p className="text-muted-foreground">Overview of the BNI TLR Tracker platform</p>
         </div>
       </div>
 
       {isLoading ? (
         <div className="flex items-center justify-center py-12">
-          <Loader2 className="h-8 w-8 animate-spin text-gray-400" />
+          <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
         </div>
       ) : (
         <div className="space-y-4">
@@ -62,12 +62,12 @@ export default function AdminAnalyticsPage() {
             <Card>
               <CardContent className="p-4">
                 <div className="flex items-center gap-4">
-                  <div className="p-3 bg-blue-100 rounded-lg">
-                    <Building2 className="h-6 w-6 text-blue-600" aria-hidden="true" />
+                  <div className="p-3 bg-status-info rounded-lg">
+                    <Building2 className="h-6 w-6 text-status-info-text" aria-hidden="true" />
                   </div>
                   <div>
                     <p className="text-2xl font-bold">{chapters.length}</p>
-                    <p className="text-sm text-gray-500">Total Chapters</p>
+                    <p className="text-sm text-muted-foreground">Total Chapters</p>
                   </div>
                 </div>
               </CardContent>
@@ -76,12 +76,12 @@ export default function AdminAnalyticsPage() {
             <Card>
               <CardContent className="p-4">
                 <div className="flex items-center gap-4">
-                  <div className="p-3 bg-green-100 rounded-lg">
-                    <Users className="h-6 w-6 text-green-600" aria-hidden="true" />
+                  <div className="p-3 bg-status-success rounded-lg">
+                    <Users className="h-6 w-6 text-status-success-text" aria-hidden="true" />
                   </div>
                   <div>
                     <p className="text-2xl font-bold">{totalMembers}</p>
-                    <p className="text-sm text-gray-500">Total Members</p>
+                    <p className="text-sm text-muted-foreground">Total Members</p>
                   </div>
                 </div>
               </CardContent>
@@ -90,12 +90,12 @@ export default function AdminAnalyticsPage() {
             <Card>
               <CardContent className="p-4">
                 <div className="flex items-center gap-4">
-                  <div className="p-3 bg-purple-100 rounded-lg">
-                    <TrendingUp className="h-6 w-6 text-purple-600" aria-hidden="true" />
+                  <div className="p-3 bg-status-info rounded-lg">
+                    <TrendingUp className="h-6 w-6 text-status-info-text" aria-hidden="true" />
                   </div>
                   <div>
                     <p className="text-2xl font-bold">{users.length}</p>
-                    <p className="text-sm text-gray-500">Admin Users</p>
+                    <p className="text-sm text-muted-foreground">Admin Users</p>
                   </div>
                 </div>
               </CardContent>
@@ -104,12 +104,12 @@ export default function AdminAnalyticsPage() {
             <Card>
               <CardContent className="p-4">
                 <div className="flex items-center gap-4">
-                  <div className="p-3 bg-orange-100 rounded-lg">
-                    <Activity className="h-6 w-6 text-orange-600" aria-hidden="true" />
+                  <div className="p-3 bg-status-warning rounded-lg">
+                    <Activity className="h-6 w-6 text-status-warning-text" aria-hidden="true" />
                   </div>
                   <div>
                     <p className="text-2xl font-bold">{activeChapters}</p>
-                    <p className="text-sm text-gray-500">Active Chapters</p>
+                    <p className="text-sm text-muted-foreground">Active Chapters</p>
                   </div>
                 </div>
               </CardContent>
@@ -127,15 +127,15 @@ export default function AdminAnalyticsPage() {
               <CardContent>
                 <div className="space-y-4">
                   <div className="flex items-center justify-between">
-                    <span className="text-gray-600">Active Chapters</span>
-                    <span className="font-semibold text-green-600">{activeChapters}</span>
+                    <span className="text-muted-foreground">Active Chapters</span>
+                    <span className="font-semibold text-status-success-text">{activeChapters}</span>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="text-gray-600">Inactive Chapters</span>
-                    <span className="font-semibold text-gray-500">{inactiveChapters}</span>
+                    <span className="text-muted-foreground">Inactive Chapters</span>
+                    <span className="font-semibold text-muted-foreground">{inactiveChapters}</span>
                   </div>
                   <div className="flex items-center justify-between border-t pt-4">
-                    <span className="text-gray-600">Average Members per Chapter</span>
+                    <span className="text-muted-foreground">Average Members per Chapter</span>
                     <span className="font-semibold">
                       {activeChapters > 0
                         ? Math.round(totalMembers / activeChapters)
@@ -155,16 +155,16 @@ export default function AdminAnalyticsPage() {
               <CardContent>
                 <div className="space-y-4">
                   <div className="flex items-center justify-between">
-                    <span className="text-gray-600">Super Admins</span>
-                    <span className="font-semibold text-purple-600">{superAdmins}</span>
+                    <span className="text-muted-foreground">Super Admins</span>
+                    <span className="font-semibold text-status-info-text">{superAdmins}</span>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="text-gray-600">Chapter Admins</span>
-                    <span className="font-semibold text-blue-600">{chapterAdmins}</span>
+                    <span className="text-muted-foreground">Chapter Admins</span>
+                    <span className="font-semibold text-status-info-text">{chapterAdmins}</span>
                   </div>
                   <div className="flex items-center justify-between border-t pt-4">
-                    <span className="text-gray-600">Active Users</span>
-                    <span className="font-semibold text-green-600">{activeUsers}</span>
+                    <span className="text-muted-foreground">Active Users</span>
+                    <span className="font-semibold text-status-success-text">{activeUsers}</span>
                   </div>
                 </div>
               </CardContent>
@@ -179,7 +179,7 @@ export default function AdminAnalyticsPage() {
             </CardHeader>
             <CardContent>
               {chapters.length === 0 ? (
-                <p className="text-gray-500 text-center py-4">No chapters found</p>
+                <p className="text-muted-foreground text-center py-4">No chapters found</p>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full">
@@ -197,7 +197,7 @@ export default function AdminAnalyticsPage() {
                           <td className="py-3">
                             <Link
                               href={`/admin/chapters/${chapter.id}`}
-                              className="hover:text-blue-600"
+                              className="hover:text-status-info-text"
                             >
                               {chapter.name}
                             </Link>
@@ -206,8 +206,8 @@ export default function AdminAnalyticsPage() {
                             <span
                               className={`inline-flex items-center px-2 py-1 rounded-full text-xs font-medium ${
                                 chapter.status === "ACTIVE"
-                                  ? "bg-green-100 text-green-700"
-                                  : "bg-gray-100 text-gray-600"
+                                  ? "bg-status-success text-status-success-text"
+                                  : "bg-muted text-muted-foreground"
                               }`}
                             >
                               {chapter.status}

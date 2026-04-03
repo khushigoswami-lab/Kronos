@@ -23,7 +23,7 @@ export default function AdminSettingsPage() {
   if (isLoading) {
     return (
       <div className="flex items-center justify-center py-12">
-        <Loader2 className="h-8 w-8 animate-spin text-gray-400" aria-hidden="true" />
+        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" aria-hidden="true" />
       </div>
     );
   }
@@ -38,11 +38,11 @@ export default function AdminSettingsPage() {
               Back
             </Button>
           </Link>
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Global Settings</h1>
+          <h1 className="text-2xl font-bold text-foreground">Global Settings</h1>
         </div>
         <Card>
           <CardContent className="py-8">
-            <p className="text-red-500 text-center">Failed to load global scoring rules</p>
+            <p className="text-destructive text-center">Failed to load global scoring rules</p>
           </CardContent>
         </Card>
       </div>
@@ -90,8 +90,8 @@ export default function AdminSettingsPage() {
             </Button>
           </Link>
           <div>
-            <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Global Settings</h1>
-            <p className="text-gray-500">Configure default scoring rules for all chapters</p>
+            <h1 className="text-2xl font-bold text-foreground">Global Settings</h1>
+            <p className="text-muted-foreground">Configure default scoring rules for all chapters</p>
           </div>
         </div>
       </div>
@@ -100,8 +100,8 @@ export default function AdminSettingsPage() {
         <CardHeader>
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
-              <div className="p-2 bg-purple-100 rounded-lg">
-                <Settings className="h-5 w-5 text-purple-600" aria-hidden="true" />
+              <div className="p-2 bg-status-info rounded-lg">
+                <Settings className="h-5 w-5 text-status-info-text" aria-hidden="true" />
               </div>
               <div>
                 <CardTitle>Global Scoring Rules</CardTitle>

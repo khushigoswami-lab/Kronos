@@ -164,33 +164,33 @@ export function CredentialForm({
             <div className="flex items-center gap-2 text-sm flex-shrink-0">
               {validationStatus === "INITIALIZING" ? (
                 <>
-                  <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
-                  <span className="text-blue-600 font-medium">Initializing...</span>
+                  <Loader2 className="h-4 w-4 animate-spin text-status-info-text" />
+                  <span className="text-status-info-text font-medium">Initializing...</span>
                 </>
               ) : validationStatus === "LOGGING_IN" ? (
                 <>
-                  <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
-                  <span className="text-blue-600 font-medium">Logging...</span>
+                  <Loader2 className="h-4 w-4 animate-spin text-status-info-text" />
+                  <span className="text-status-info-text font-medium">Logging...</span>
                 </>
               ) : validationStatus === "VERIFYING_ACCESS" ? (
                 <>
-                  <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
-                  <span className="text-blue-600 font-medium">Verifying...</span>
+                  <Loader2 className="h-4 w-4 animate-spin text-status-info-text" />
+                  <span className="text-status-info-text font-medium">Verifying...</span>
                 </>
               ) : validationStatus === "COMPLETED" ? (
                 <>
-                  <CheckCircle className="h-4 w-4 text-green-600" />
-                  <span className="text-green-600 font-medium">Success!</span>
+                  <CheckCircle className="h-4 w-4 text-status-success-text" />
+                  <span className="text-status-success-text font-medium">Success!</span>
                 </>
               ) : validationStatus === "FAILED" ? (
                 <>
-                  <AlertCircle className="h-4 w-4 text-red-600" />
-                  <span className="text-red-600 font-medium">Failed</span>
+                  <AlertCircle className="h-4 w-4 text-status-error-text" />
+                  <span className="text-status-error-text font-medium">Failed</span>
                 </>
               ) : status.isValidated ? (
                 <>
-                  <CheckCircle className="h-4 w-4 text-green-600" />
-                  <span className="text-green-600 font-medium">Success!</span>
+                  <CheckCircle className="h-4 w-4 text-status-success-text" />
+                  <span className="text-status-success-text font-medium">Success!</span>
                 </>
               ) : null}
             </div>

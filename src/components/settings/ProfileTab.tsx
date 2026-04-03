@@ -52,7 +52,7 @@ export function ProfileTab() {
   if (isLoading) {
     return (
       <div className="flex items-center justify-center py-12">
-        <Loader2 className="h-8 w-8 animate-spin text-gray-400" />
+        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
       </div>
     );
   }
@@ -61,7 +61,7 @@ export function ProfileTab() {
     return (
       <Card>
         <CardContent className="py-8">
-          <p className="text-red-500 text-center">Failed to load profile</p>
+          <p className="text-destructive text-center">Failed to load profile</p>
         </CardContent>
       </Card>
     );
@@ -71,8 +71,8 @@ export function ProfileTab() {
     <Card>
         <CardHeader>
           <div className="flex items-center gap-3">
-            <div className="p-2 bg-orange-100 dark:bg-orange-900 rounded-lg">
-              <Lock className="h-5 w-5 text-orange-600 dark:text-orange-400" />
+            <div className="p-2 bg-status-warning rounded-lg">
+              <Lock className="h-5 w-5 text-status-warning-text" />
             </div>
             <div>
               <CardTitle>Change Password</CardTitle>
@@ -104,7 +104,7 @@ export function ProfileTab() {
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
                 />
-                <p className="text-sm text-gray-500 dark:text-gray-400">Minimum 8 characters</p>
+                <p className="text-sm text-muted-foreground">Minimum 8 characters</p>
               </div>
               <div className="space-y-2">
                 <Label htmlFor="confirmPassword">Confirm New Password</Label>

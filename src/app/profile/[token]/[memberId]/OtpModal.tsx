@@ -102,47 +102,47 @@ export function OtpModal({
       />
 
       {/* Modal */}
-      <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
+      <div className="relative bg-card rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between px-6 pt-6 pb-2">
           <div className="flex items-center gap-2">
-            <div className="p-2 rounded-full bg-[#cc0000]/10">
-              <ShieldCheck className="w-5 h-5 text-[#cc0000]" />
+            <div className="p-2 rounded-full bg-primary/10">
+              <ShieldCheck className="w-5 h-5 text-primary" />
             </div>
-            <h3 className="text-lg font-semibold text-gray-900">
+            <h3 className="text-lg font-semibold text-foreground">
               Email Verification
             </h3>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-full hover:bg-gray-100 transition-colors"
+            className="p-1.5 rounded-full hover:bg-accent transition-colors"
           >
-            <X className="w-5 h-5 text-gray-400" />
+            <X className="w-5 h-5 text-muted-foreground" />
           </button>
         </div>
 
         <div className="px-6 pb-6 pt-2">
           {step === "send" ? (
             <div className="space-y-4">
-              <p className="text-sm text-gray-600">
+              <p className="text-sm text-muted-foreground">
                 We&apos;ll send a verification code to your registered email to
                 confirm your identity before submitting the profile.
               </p>
 
-              <div className="flex items-center gap-3 p-3 rounded-lg bg-gray-50 border border-gray-200">
-                <Mail className="w-5 h-5 text-gray-400 shrink-0" />
-                <span className="text-sm font-medium text-gray-700">{maskedEmail || "No email on file"}</span>
+              <div className="flex items-center gap-3 p-3 rounded-lg bg-muted border border-border">
+                <Mail className="w-5 h-5 text-muted-foreground shrink-0" />
+                <span className="text-sm font-medium text-foreground">{maskedEmail || "No email on file"}</span>
               </div>
 
               {!maskedEmail && (
-                <p className="text-xs text-amber-600">
+                <p className="text-xs text-status-warning-text">
                   No email address found for this member. Please contact VP to update your email in BNI Connect.
                 </p>
               )}
 
               {error && (
-                <p className="text-sm text-red-600 bg-red-50 rounded-lg px-3 py-2">
+                <p className="text-sm text-status-error-text bg-status-error rounded-lg px-3 py-2">
                   {error}
                 </p>
               )}
@@ -151,7 +151,7 @@ export function OtpModal({
                 type="button"
                 onClick={handleSend}
                 disabled={loading || !maskedEmail}
-                className="w-full py-3 rounded-xl bg-[#cc0000] hover:bg-[#b30000] text-white font-semibold text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                className="w-full py-3 rounded-xl bg-primary hover:bg-primary/85 text-primary-foreground font-semibold text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
               >
                 {loading ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -163,9 +163,9 @@ export function OtpModal({
             </div>
           ) : (
             <div className="space-y-4">
-              <p className="text-sm text-gray-600">
+              <p className="text-sm text-muted-foreground">
                 Enter the 6-digit code sent to{" "}
-                <span className="font-medium text-gray-900">{maskedEmail}</span>
+                <span className="font-medium text-foreground">{maskedEmail}</span>
               </p>
 
               <div>
@@ -176,7 +176,7 @@ export function OtpModal({
                     const v = e.target.value.replace(/\D/g, "").slice(0, 6);
                     setCode(v);
                   }}
-                  className="w-full text-center text-3xl font-mono tracking-[0.5em] py-4 rounded-lg border border-gray-200 text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#cc0000]/30 focus:border-[#cc0000]/50 transition-all"
+                  className="w-full text-center text-3xl font-mono tracking-[0.5em] py-4 rounded-lg border border-border text-foreground focus:outline-none focus:ring-2 focus:ring-ring/30 focus:border-primary/50 transition-all"
                   placeholder="------"
                   maxLength={6}
                   autoFocus
@@ -184,7 +184,7 @@ export function OtpModal({
               </div>
 
               {error && (
-                <p className="text-sm text-red-600 bg-red-50 rounded-lg px-3 py-2">
+                <p className="text-sm text-status-error-text bg-status-error rounded-lg px-3 py-2">
                   {error}
                 </p>
               )}
@@ -193,7 +193,7 @@ export function OtpModal({
                 type="button"
                 onClick={handleVerify}
                 disabled={loading || code.length !== 6}
-                className="w-full py-3 rounded-xl bg-[#cc0000] hover:bg-[#b30000] text-white font-semibold text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                className="w-full py-3 rounded-xl bg-primary hover:bg-primary/85 text-primary-foreground font-semibold text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
               >
                 {loading ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -207,7 +207,7 @@ export function OtpModal({
                 <button
                   type="button"
                   onClick={handleResend}
-                  className="text-sm text-[#cc0000] hover:underline"
+                  className="text-sm text-primary hover:underline"
                 >
                   Send again
                 </button>

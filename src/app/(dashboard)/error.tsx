@@ -20,8 +20,8 @@ export default function DashboardError({ error, reset }: ErrorProps) {
     <div className="flex items-center justify-center min-h-[60vh] px-4">
       <Card className="max-w-md w-full">
         <CardHeader className="text-center">
-          <div className="mx-auto p-3 bg-red-100 rounded-full w-fit mb-4">
-            <AlertCircle className="h-8 w-8 text-red-600" />
+          <div className="mx-auto p-3 bg-status-error rounded-full w-fit mb-4">
+            <AlertCircle className="h-8 w-8 text-status-error-text" />
           </div>
           <CardTitle className="text-xl">Something went wrong</CardTitle>
           <CardDescription>
@@ -30,8 +30,8 @@ export default function DashboardError({ error, reset }: ErrorProps) {
         </CardHeader>
         <CardContent className="space-y-4">
           {error.message && (
-            <div className="p-3 bg-gray-50 rounded-lg">
-              <p className="text-sm text-gray-600 font-mono break-all">
+            <div className="p-3 bg-muted rounded-lg">
+              <p className="text-sm text-muted-foreground font-mono break-all">
                 {error.message}
               </p>
             </div>
@@ -51,7 +51,7 @@ export default function DashboardError({ error, reset }: ErrorProps) {
           </div>
 
           {error.digest && (
-            <p className="text-xs text-gray-400 text-center">
+            <p className="text-xs text-muted-foreground text-center">
               Error ID: {error.digest}
             </p>
           )}

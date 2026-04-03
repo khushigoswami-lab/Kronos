@@ -52,14 +52,14 @@ export function MemberImprovementModal({
         <div className="py-4">
           {isLoading && (
             <div className="flex items-center justify-center py-12">
-              <Loader2 className="h-8 w-8 animate-spin text-gray-400" />
+              <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
             </div>
           )}
 
           {error && (
             <div className="flex flex-col items-center justify-center py-12 text-center">
-              <AlertCircle className="h-12 w-12 text-red-500 mb-4" />
-              <p className="text-red-600 font-medium">
+              <AlertCircle className="h-12 w-12 text-destructive mb-4" />
+              <p className="text-status-error-text font-medium">
                 Failed to load member improvement data
               </p>
               <p className="text-sm text-muted-foreground mt-2">
@@ -81,7 +81,7 @@ export function MemberImprovementModal({
             !error &&
             (!data?.data.monthlyScores ||
               data.data.monthlyScores.length === 0) && (
-              <div className="text-center py-12 text-gray-500">
+              <div className="text-center py-12 text-muted-foreground">
                 No scores recorded yet. Scores will appear after data is
                 imported.
               </div>

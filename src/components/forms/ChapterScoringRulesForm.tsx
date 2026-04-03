@@ -37,7 +37,7 @@ export function ChapterScoringRulesForm({ chapterId, chapterName }: ChapterScori
       <Card>
         <CardContent className="py-8">
           <div className="flex items-center justify-center">
-            <Loader2 className="h-6 w-6 animate-spin text-gray-400" />
+            <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
           </div>
         </CardContent>
       </Card>
@@ -48,7 +48,7 @@ export function ChapterScoringRulesForm({ chapterId, chapterName }: ChapterScori
     return (
       <Card>
         <CardContent className="py-8">
-          <p className="text-red-500 text-center">Failed to load scoring rules</p>
+          <p className="text-destructive text-center">Failed to load scoring rules</p>
         </CardContent>
       </Card>
     );
@@ -101,8 +101,8 @@ export function ChapterScoringRulesForm({ chapterId, chapterName }: ChapterScori
       <CardHeader>
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="p-2 bg-purple-100 rounded-lg">
-              <Settings className="h-5 w-5 text-purple-600" />
+            <div className="p-2 bg-status-info rounded-lg">
+              <Settings className="h-5 w-5 text-status-info-text" />
             </div>
             <div>
               <CardTitle>Scoring Rules</CardTitle>

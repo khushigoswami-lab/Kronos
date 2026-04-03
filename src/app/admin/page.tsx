@@ -14,39 +14,39 @@ const adminCards = [
     description: "Manage BNI chapters",
     icon: Building2,
     href: "/admin/chapters",
-    color: "text-blue-600",
-    bgColor: "bg-blue-100",
+    color: "text-status-info-text",
+    bgColor: "bg-status-info",
   },
   {
     title: "Users",
     description: "Manage admin accounts",
     icon: Users,
     href: "/admin/users",
-    color: "text-green-600",
-    bgColor: "bg-green-100",
+    color: "text-status-success-text",
+    bgColor: "bg-status-success",
   },
   {
     title: "Global Settings",
     description: "Configure global scoring rules",
     icon: Settings,
     href: "/admin/settings",
-    color: "text-purple-600",
-    bgColor: "bg-purple-100",
+    color: "text-status-info-text",
+    bgColor: "bg-status-info",
   },
   {
     title: "Analytics",
     description: "View platform analytics",
     icon: BarChart3,
     href: "/admin/analytics",
-    color: "text-orange-600",
-    bgColor: "bg-orange-100",
+    color: "text-status-warning-text",
+    bgColor: "bg-status-warning",
   },
 ];
 
 export default function AdminDashboardPage() {
   return (
     <div>
-      <h1 className="text-2xl font-bold text-gray-900 dark:text-white mb-4">Admin Dashboard</h1>
+      <h1 className="text-2xl font-bold text-foreground mb-4">Admin Dashboard</h1>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         {adminCards.map((card) => (
@@ -73,7 +73,7 @@ export default function AdminDashboardPage() {
             <CardDescription>Platform overview</CardDescription>
           </CardHeader>
           <CardContent>
-            <p className="text-gray-500">
+            <p className="text-muted-foreground">
               Detailed statistics will be implemented in a future sprint.
             </p>
           </CardContent>

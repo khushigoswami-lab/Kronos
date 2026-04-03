@@ -111,7 +111,7 @@ export function ChapterForm({
           {...register("name")}
         />
         {errors.name && (
-          <p className="text-sm text-red-500">{errors.name.message}</p>
+          <p className="text-sm text-destructive">{errors.name.message}</p>
         )}
       </div>
 
@@ -127,7 +127,7 @@ export function ChapterForm({
             {...register("membershipFee", { valueAsNumber: true })}
           />
           {errors.membershipFee && (
-            <p className="text-sm text-red-500">{errors.membershipFee.message}</p>
+            <p className="text-sm text-destructive">{errors.membershipFee.message}</p>
           )}
         </div>
 
@@ -149,7 +149,7 @@ export function ChapterForm({
             </SelectContent>
           </Select>
           {errors.currency && (
-            <p className="text-sm text-red-500">{errors.currency.message}</p>
+            <p className="text-sm text-destructive">{errors.currency.message}</p>
           )}
         </div>
       </div>
@@ -173,7 +173,7 @@ export function ChapterForm({
             </SelectContent>
           </Select>
           {errors.timezone && (
-            <p className="text-sm text-red-500">{errors.timezone.message}</p>
+            <p className="text-sm text-destructive">{errors.timezone.message}</p>
           )}
         </div>
 
@@ -195,7 +195,7 @@ export function ChapterForm({
             </SelectContent>
           </Select>
           {errors.meetingDay && (
-            <p className="text-sm text-red-500">{errors.meetingDay.message}</p>
+            <p className="text-sm text-destructive">{errors.meetingDay.message}</p>
           )}
         </div>
       </div>

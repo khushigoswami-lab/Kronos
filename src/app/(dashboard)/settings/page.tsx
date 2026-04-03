@@ -7,19 +7,19 @@ export default function SettingsPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Settings</h1>
-        <p className="text-gray-500">Manage your account and chapter settings</p>
+        <h1 className="text-2xl font-bold text-foreground">Settings</h1>
+        <p className="text-muted-foreground">Manage your account and chapter settings</p>
       </div>
 
       {/* Profile Section */}
       <div>
-        <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">Profile</h2>
+        <h2 className="text-lg font-semibold text-foreground mb-4">Profile</h2>
         <ProfileTab />
       </div>
 
       {/* BNI Automation Section */}
       <div>
-        <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">BNI Automation</h2>
+        <h2 className="text-lg font-semibold text-foreground mb-4">BNI Automation</h2>
         <BniAutomationTab />
       </div>
     </div>

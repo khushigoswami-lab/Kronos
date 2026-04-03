@@ -4,53 +4,135 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
-
-  /* BNI Brand Colors */
-  --bni-red: #cc0000;
-  --bni-red-dark: #990000;
+  /* BNI Brand Colors (official) */
+  --bni-red: #CF202E;
+  --bni-red-dark: #A5101C;
   --bni-grey: #333333;
 
-  /* Traffic Light Colors */
+  /* Traffic Light Colors (theme-independent) */
   --traffic-green: #4caf50;
   --traffic-yellow: #ffeb3b;
   --traffic-orange: #ff9800;
   --traffic-red: #f44336;
   --traffic-grey: #9e9e9e;
 
-  /* Component Colors - BNI Theme */
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --primary: #cc0000;
-  --primary-foreground: #ffffff;
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --destructive-foreground: #ffffff;
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: #cc0000;
+  /* Core Tokens — Light */
+  --background: #F9FAFB;
+  --foreground: #202124;
+  --card: #FFFFFF;
+  --card-foreground: #202124;
+  --popover: #FFFFFF;
+  --popover-foreground: #202124;
+  --primary: #CF202E;
+  --primary-foreground: #FFFFFF;
+  --secondary: #F1F1F1;
+  --secondary-foreground: #202124;
+  --muted: #F1F1F1;
+  --muted-foreground: #656565;
+  --accent: #F1F1F1;
+  --accent-foreground: #202124;
+  --destructive: #DC2626;
+  --destructive-foreground: #FFFFFF;
+  --border: #E0E0E0;
+  --input: #E0E0E0;
+  --ring: #CF202E;
   --radius: 0.5rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --chart-1: oklch(0.646 0.222 41.116);
-  --chart-2: oklch(0.6 0.118 184.704);
-  --chart-3: oklch(0.398 0.07 227.392);
-  --chart-4: oklch(0.828 0.189 84.429);
-  --chart-5: oklch(0.769 0.188 70.08);
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+
+  /* Status Feedback */
+  --status-info-bg: #EFF6FF;
+  --status-info-text: #1E40AF;
+  --status-info-border: #BFDBFE;
+  --status-success-bg: #F0FDF4;
+  --status-success-text: #166534;
+  --status-success-border: #BBF7D0;
+  --status-warning-bg: #FFFBEB;
+  --status-warning-text: #92400E;
+  --status-warning-border: #FDE68A;
+  --status-error-bg: #FEF2F2;
+  --status-error-text: #991B1B;
+  --status-error-border: #FECACA;
+
+  /* Chart Colors */
+  --chart-1: #CF202E;
+  --chart-2: #237DBD;
+  --chart-3: #4caf50;
+  --chart-4: #ff9800;
+  --chart-5: #9C27B0;
+  --chart-line: #237DBD;
+  --chart-grid: #EEEEEE;
+  --chart-text: #656565;
+
+  /* Sidebar */
+  --sidebar: #FFFFFF;
+  --sidebar-foreground: #202124;
+  --sidebar-primary: #CF202E;
+  --sidebar-primary-foreground: #FFFFFF;
+  --sidebar-accent: #F7F7F7;
+  --sidebar-accent-foreground: #202124;
+  --sidebar-border: #EEEEEE;
+  --sidebar-ring: #CF202E;
+
+  /* Ranking Colors */
+  --rank-gold: #FFD700;
+  --rank-silver: #C0C0C0;
+  --rank-bronze: #CD7F32;
+}
+
+.dark {
+  /* Core Tokens — Dark */
+  --background: #0F1117;
+  --foreground: #F0F0F2;
+  --card: #1A1D27;
+  --card-foreground: #F0F0F2;
+  --popover: #1A1D27;
+  --popover-foreground: #F0F0F2;
+  --primary: #CF202E;
+  --primary-foreground: #FFFFFF;
+  --secondary: #2A2E3B;
+  --secondary-foreground: #F0F0F2;
+  --muted: #242836;
+  --muted-foreground: #9A9BA3;
+  --accent: #242836;
+  --accent-foreground: #F0F0F2;
+  --destructive: #EF4444;
+  --destructive-foreground: #FFFFFF;
+  --border: rgba(255, 255, 255, 0.1);
+  --input: rgba(255, 255, 255, 0.15);
+  --ring: #CF202E;
+
+  /* Status Feedback — Dark */
+  --status-info-bg: #172554;
+  --status-info-text: #93C5FD;
+  --status-info-border: #1E3A5F;
+  --status-success-bg: #052E16;
+  --status-success-text: #86EFAC;
+  --status-success-border: #14532D;
+  --status-warning-bg: #451A03;
+  --status-warning-text: #FCD34D;
+  --status-warning-border: #78350F;
+  --status-error-bg: #450A0A;
+  --status-error-text: #FCA5A5;
+  --status-error-border: #7F1D1D;
+
+  /* Chart Colors — Dark */
+  --chart-1: #E8303E;
+  --chart-2: #5BA8E0;
+  --chart-3: #66BB6A;
+  --chart-4: #FFB74D;
+  --chart-5: #CE93D8;
+  --chart-line: #5BA8E0;
+  --chart-grid: rgba(255, 255, 255, 0.08);
+  --chart-text: #9A9BA3;
+
+  /* Sidebar — Dark */
+  --sidebar: #1A1D27;
+  --sidebar-foreground: #F0F0F2;
+  --sidebar-primary: #CF202E;
+  --sidebar-primary-foreground: #FFFFFF;
+  --sidebar-accent: #242836;
+  --sidebar-accent-foreground: #F0F0F2;
+  --sidebar-border: rgba(255, 255, 255, 0.1);
+  --sidebar-ring: #CF202E;
 }
 
 @theme inline {
@@ -69,6 +151,8 @@
   --color-traffic-orange: var(--traffic-orange);
   --color-traffic-red: var(--traffic-red);
   --color-traffic-grey: var(--traffic-grey);
+
+  /* Sidebar */
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -77,15 +161,23 @@
   --color-sidebar-primary: var(--sidebar-primary);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar: var(--sidebar);
+
+  /* Chart Colors */
   --color-chart-5: var(--chart-5);
   --color-chart-4: var(--chart-4);
   --color-chart-3: var(--chart-3);
   --color-chart-2: var(--chart-2);
   --color-chart-1: var(--chart-1);
+  --color-chart-line: var(--chart-line);
+  --color-chart-grid: var(--chart-grid);
+  --color-chart-text: var(--chart-text);
+
+  /* Core */
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
   --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
   --color-accent-foreground: var(--accent-foreground);
   --color-accent: var(--accent);
   --color-muted-foreground: var(--muted-foreground);
@@ -98,6 +190,27 @@
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
+
+  /* Status Colors */
+  --color-status-info: var(--status-info-bg);
+  --color-status-info-text: var(--status-info-text);
+  --color-status-info-border: var(--status-info-border);
+  --color-status-success: var(--status-success-bg);
+  --color-status-success-text: var(--status-success-text);
+  --color-status-success-border: var(--status-success-border);
+  --color-status-warning: var(--status-warning-bg);
+  --color-status-warning-text: var(--status-warning-text);
+  --color-status-warning-border: var(--status-warning-border);
+  --color-status-error: var(--status-error-bg);
+  --color-status-error-text: var(--status-error-text);
+  --color-status-error-border: var(--status-error-border);
+
+  /* Ranking */
+  --color-rank-gold: var(--rank-gold);
+  --color-rank-silver: var(--rank-silver);
+  --color-rank-bronze: var(--rank-bronze);
+
+  /* Radius */
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -105,42 +218,6 @@
   --radius-2xl: calc(var(--radius) + 8px);
   --radius-3xl: calc(var(--radius) + 12px);
   --radius-4xl: calc(var(--radius) + 16px);
-}
-
-/* Disable dark mode - BNI uses light theme */
-
-.dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.488 0.243 264.376);
-  --chart-2: oklch(0.696 0.17 162.48);
-  --chart-3: oklch(0.769 0.188 70.08);
-  --chart-4: oklch(0.627 0.265 303.9);
-  --chart-5: oklch(0.645 0.246 16.439);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
 }
 
 @layer base {

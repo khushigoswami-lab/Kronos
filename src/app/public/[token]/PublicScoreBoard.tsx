@@ -13,10 +13,10 @@ interface MemberScore {
 }
 
 const STATUS_CONFIG: Record<string, { bg: string; ring: string; text: string; label: string }> = {
-  GREEN: { bg: "bg-emerald-500", ring: "ring-emerald-500/30", text: "text-emerald-400", label: "Green" },
-  AMBER: { bg: "bg-amber-500", ring: "ring-amber-500/30", text: "text-amber-400", label: "Amber" },
-  RED: { bg: "bg-red-500", ring: "ring-red-500/30", text: "text-red-400", label: "Red" },
-  GREY: { bg: "bg-gray-500", ring: "ring-gray-500/30", text: "text-gray-500", label: "Grey" },
+  GREEN: { bg: "bg-traffic-green", ring: "ring-traffic-green/30", text: "text-traffic-green", label: "Green" },
+  AMBER: { bg: "bg-traffic-orange", ring: "ring-traffic-orange/30", text: "text-traffic-orange", label: "Amber" },
+  RED: { bg: "bg-traffic-red", ring: "ring-traffic-red/30", text: "text-traffic-red", label: "Red" },
+  GREY: { bg: "bg-traffic-grey", ring: "ring-traffic-grey/30", text: "text-traffic-grey", label: "Grey" },
 };
 
 function formatMonth(month: string): string {
@@ -33,7 +33,7 @@ function ScoreCircle({ score, colorStatus }: { score: number; colorStatus: strin
   return (
     <div className="relative w-12 h-12 shrink-0">
       <svg className="w-12 h-12 -rotate-90" viewBox="0 0 40 40">
-        <circle cx="20" cy="20" r="18" fill="none" stroke="currentColor" strokeWidth="3" className="text-gray-800" />
+        <circle cx="20" cy="20" r="18" fill="none" stroke="currentColor" strokeWidth="3" className="text-muted" />
         <circle
           cx="20" cy="20" r="18" fill="none" strokeWidth="3"
           strokeDasharray={`${filled} ${circumference}`}
@@ -42,7 +42,7 @@ function ScoreCircle({ score, colorStatus }: { score: number; colorStatus: strin
           stroke="currentColor"
         />
       </svg>
-      <span className="absolute inset-0 flex items-center justify-center text-xs font-bold text-white">
+      <span className="absolute inset-0 flex items-center justify-center text-xs font-bold text-foreground">
         {score}
       </span>
     </div>
@@ -52,20 +52,20 @@ function ScoreCircle({ score, colorStatus }: { score: number; colorStatus: strin
 function RankBadge({ rank }: { rank: number }) {
   if (rank === 1) {
     return (
-      <span className="flex items-center justify-center w-7 h-7 rounded-full bg-amber-500/20 text-amber-400">
+      <span className="flex items-center justify-center w-7 h-7 rounded-full bg-rank-gold/20 text-rank-gold">
         <Trophy className="w-3.5 h-3.5" />
       </span>
     );
   }
   if (rank <= 3) {
     return (
-      <span className="flex items-center justify-center w-7 h-7 rounded-full bg-gray-800 text-amber-300 text-xs font-bold">
+      <span className="flex items-center justify-center w-7 h-7 rounded-full bg-muted text-rank-gold text-xs font-bold">
         {rank}
       </span>
     );
   }
   return (
-    <span className="flex items-center justify-center w-7 h-7 text-gray-500 text-xs font-medium">
+    <span className="flex items-center justify-center w-7 h-7 text-muted-foreground text-xs font-medium">
       {rank}
     </span>
   );
@@ -98,46 +98,46 @@ export function PublicScoreBoard({
   return (
     <div className="flex flex-col min-h-screen">
       {/* Header */}
-      <div className="sticky top-0 z-10 bg-gray-950/95 backdrop-blur-md border-b border-gray-800/50">
+      <div className="sticky top-0 z-10 bg-card/95 backdrop-blur-md border-b border-border">
         <div className="px-4 pt-5 pb-3 sm:px-6 lg:px-8">
           <div className="flex items-baseline justify-between">
             <div>
-              <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">
+              <h1 className="text-2xl sm:text-3xl font-bold text-foreground tracking-tight">
                 {chapterName}
               </h1>
-              <p className="text-sm text-gray-400 mt-0.5">{formatMonth(month)}</p>
+              <p className="text-sm text-muted-foreground mt-0.5">{formatMonth(month)}</p>
             </div>
             <div className="flex items-center gap-2.5 text-xs">
-              <span className="text-gray-500 font-medium">{members.length}</span>
-              <span className="text-gray-700">|</span>
+              <span className="text-muted-foreground font-medium">{members.length}</span>
+              <span className="text-border">|</span>
               <span className="flex items-center gap-1">
-                <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                <span className="text-gray-400">{summary.green}</span>
+                <span className="w-2 h-2 rounded-full bg-traffic-green" />
+                <span className="text-muted-foreground">{summary.green}</span>
               </span>
               <span className="flex items-center gap-1">
-                <span className="w-2 h-2 rounded-full bg-amber-500" />
-                <span className="text-gray-400">{summary.amber}</span>
+                <span className="w-2 h-2 rounded-full bg-traffic-orange" />
+                <span className="text-muted-foreground">{summary.amber}</span>
               </span>
               <span className="flex items-center gap-1">
-                <span className="w-2 h-2 rounded-full bg-red-500" />
-                <span className="text-gray-400">{summary.red}</span>
+                <span className="w-2 h-2 rounded-full bg-traffic-red" />
+                <span className="text-muted-foreground">{summary.red}</span>
               </span>
               <span className="flex items-center gap-1">
-                <span className="w-2 h-2 rounded-full bg-gray-500" />
-                <span className="text-gray-400">{summary.grey}</span>
+                <span className="w-2 h-2 rounded-full bg-traffic-grey" />
+                <span className="text-muted-foreground">{summary.grey}</span>
               </span>
             </div>
           </div>
 
           {/* Search */}
           <div className="relative mt-3">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-500" />
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
             <input
               type="text"
               placeholder="Find your name..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-gray-900 border border-gray-800 text-white text-sm placeholder:text-gray-600 focus:outline-none focus:ring-2 focus:ring-red-600/50 focus:border-red-600/50 transition-all"
+              className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-muted border border-border text-foreground text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring/50 focus:border-primary/50 transition-all"
             />
           </div>
         </div>
@@ -153,27 +153,27 @@ export function PublicScoreBoard({
               key={member.memberId}
               href={`/public/${token}/${member.memberId}`}
               className={`group flex items-center gap-3 p-3 lg:p-4 rounded-xl transition-all duration-200 active:scale-[0.98]
-                bg-gray-900/60 hover:bg-gray-800/80 border border-gray-800/50 hover:border-gray-700/60`}
+                bg-card hover:bg-accent border border-border hover:border-border`}
               style={{ animationDelay: `${i * 20}ms` }}
             >
               <RankBadge rank={member.rank} />
               <ScoreCircle score={member.totalScore} colorStatus={member.colorStatus} />
               <div className="flex-1 min-w-0">
-                <p className="text-sm lg:text-base font-medium text-white truncate group-hover:text-gray-100">
+                <p className="text-sm lg:text-base font-medium text-foreground truncate">
                   {member.name}
                 </p>
                 <p className={`text-xs ${config.text}`}>
                   {config.label}
                 </p>
               </div>
-              <ChevronRight className="w-4 h-4 text-gray-600 group-hover:text-gray-400 transition-colors shrink-0" />
+              <ChevronRight className="w-4 h-4 text-muted-foreground group-hover:text-foreground transition-colors shrink-0" />
             </Link>
           );
         })}
 
         {filtered.length === 0 && (
           <div className="py-16 text-center col-span-full">
-            <p className="text-gray-500 text-sm">No members found</p>
+            <p className="text-muted-foreground text-sm">No members found</p>
           </div>
         )}
         </div>
@@ -181,7 +181,7 @@ export function PublicScoreBoard({
 
       {/* Footer */}
       <div className="px-4 py-6 flex flex-col items-center gap-2">
-        <p className="text-[10px] uppercase tracking-widest text-gray-600">Powered by</p>
+        <p className="text-[10px] uppercase tracking-widest text-muted-foreground">Powered by</p>
         <a href="https://technodoc.in" target="_blank" rel="noopener noreferrer">
           <img
             src="/images/TechnoDoc-Logo.png"

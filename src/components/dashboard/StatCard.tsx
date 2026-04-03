@@ -55,9 +55,9 @@ export function StatCard({
                 <span
                   className={cn(
                     "text-xs font-medium flex items-center whitespace-nowrap",
-                    trend.direction === "up" && "text-green-600",
-                    trend.direction === "down" && "text-red-600",
-                    trend.direction === "stable" && "text-gray-500"
+                    trend.direction === "up" && "text-status-success-text",
+                    trend.direction === "down" && "text-status-error-text",
+                    trend.direction === "stable" && "text-muted-foreground"
                   )}
                 >
                   {trend.direction === "up" && "↑"}

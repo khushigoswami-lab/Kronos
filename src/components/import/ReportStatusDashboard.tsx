@@ -85,7 +85,7 @@ export function ReportStatusDashboard({ chapterId }: ReportStatusDashboardProps)
           </div>
           {status.palms.missingForCalculation.length > 0 && (
             <div className="text-xs text-muted-foreground mt-2">
-              <span className="font-medium text-orange-600 dark:text-orange-400">
+              <span className="font-medium text-status-warning-text">
                 Missing for calculations:
               </span>
               <div className="flex flex-wrap gap-1 mt-1">
@@ -170,63 +170,63 @@ function getPalmsStatus(palms: ReportStatus["palms"]) {
 
   if (missingCount === 0 && palms.currentMonth) {
     return {
-      icon: <CheckCircle className="h-4 w-4 text-green-500" />,
+      icon: <CheckCircle className="h-4 w-4 text-traffic-green" />,
       label: "Up to date",
       variant: "default" as const,
-      borderColor: "border-green-500",
+      borderColor: "border-traffic-green",
     };
   }
 
   if (missingCount <= 2) {
     return {
-      icon: <Clock className="h-4 w-4 text-yellow-500" />,
+      icon: <Clock className="h-4 w-4 text-traffic-orange" />,
       label: `${missingCount} months missing`,
       variant: "secondary" as const,
-      borderColor: "border-yellow-500",
+      borderColor: "border-traffic-orange",
     };
   }
 
   return {
-    icon: <AlertCircle className="h-4 w-4 text-red-500" />,
+    icon: <AlertCircle className="h-4 w-4 text-traffic-red" />,
     label: `${missingCount} months missing`,
     variant: "destructive" as const,
-    borderColor: "border-red-500",
+    borderColor: "border-traffic-red",
   };
 }
 
 function getSponsorStatus(sponsor: ReportStatus["sponsor"]) {
   if (sponsor.currentPeriod) {
     return {
-      icon: <CheckCircle className="h-4 w-4 text-green-500" />,
+      icon: <CheckCircle className="h-4 w-4 text-traffic-green" />,
       label: "Current",
       variant: "default" as const,
-      borderColor: "border-green-500",
+      borderColor: "border-traffic-green",
     };
   }
 
   return {
-    icon: <AlertCircle className="h-4 w-4 text-yellow-500" />,
+    icon: <AlertCircle className="h-4 w-4 text-traffic-orange" />,
     label: "Needs upload",
     variant: "secondary" as const,
-    borderColor: "border-yellow-500",
+    borderColor: "border-traffic-orange",
   };
 }
 
 function getSlipsStatus(slips: ReportStatus["slips"]) {
   if (slips.currentWeek) {
     return {
-      icon: <CheckCircle className="h-4 w-4 text-green-500" />,
+      icon: <CheckCircle className="h-4 w-4 text-traffic-green" />,
       label: "Current week",
       variant: "default" as const,
-      borderColor: "border-green-500",
+      borderColor: "border-traffic-green",
     };
   }
 
   return {
-    icon: <Clock className="h-4 w-4 text-yellow-500" />,
+    icon: <Clock className="h-4 w-4 text-traffic-orange" />,
     label: "Pending",
     variant: "secondary" as const,
-    borderColor: "border-yellow-500",
+    borderColor: "border-traffic-orange",
   };
 }
 

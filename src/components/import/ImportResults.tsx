@@ -18,13 +18,13 @@ export function ImportResults({ result, onReset }: ImportResultsProps) {
       {/* Status header */}
       <div
         className={`p-6 rounded-lg text-center ${
-          isSuccess ? "bg-green-50 border border-green-200" : "bg-yellow-50 border border-yellow-200"
+          isSuccess ? "bg-status-success border border-status-success-border" : "bg-status-warning border border-status-warning-border"
         }`}
       >
         {isSuccess ? (
           <>
             <svg
-              className="mx-auto h-12 w-12 text-green-500"
+              className="mx-auto h-12 w-12 text-status-success-text"
               fill="none"
               stroke="currentColor"
               viewBox="0 0 24 24"
@@ -36,17 +36,17 @@ export function ImportResults({ result, onReset }: ImportResultsProps) {
                 d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"
               />
             </svg>
-            <h3 className="mt-4 text-lg font-medium text-green-800">
+            <h3 className="mt-4 text-lg font-medium text-status-success-text">
               Import Successful
             </h3>
-            <p className="text-sm text-green-600">
+            <p className="text-sm text-status-success-text">
               Your data has been imported and scores have been recalculated.
             </p>
           </>
         ) : (
           <>
             <svg
-              className="mx-auto h-12 w-12 text-yellow-500"
+              className="mx-auto h-12 w-12 text-status-warning-text"
               fill="none"
               stroke="currentColor"
               viewBox="0 0 24 24"
@@ -58,10 +58,10 @@ export function ImportResults({ result, onReset }: ImportResultsProps) {
                 d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"
               />
             </svg>
-            <h3 className="mt-4 text-lg font-medium text-yellow-800">
+            <h3 className="mt-4 text-lg font-medium text-status-warning-text">
               Import Completed with Warnings
             </h3>
-            <p className="text-sm text-yellow-600">
+            <p className="text-sm text-status-warning-text">
               Some data could not be imported. See details below.
             </p>
           </>
@@ -125,17 +125,17 @@ export function ImportResults({ result, onReset }: ImportResultsProps) {
 
       {/* Unmatched names */}
       {result.unmatchedNames.length > 0 && (
-        <div className="p-4 border border-yellow-200 bg-yellow-50 rounded-lg">
-          <h4 className="font-medium text-yellow-800 mb-2">
+        <div className="p-4 border border-status-warning-border bg-status-warning rounded-lg">
+          <h4 className="font-medium text-status-warning-text mb-2">
             Unmatched Members ({result.unmatchedNames.length})
           </h4>
-          <p className="text-sm text-yellow-700 mb-3">
+          <p className="text-sm text-status-warning-text mb-3">
             These names could not be matched to existing members. Please add
             them as new members or correct their names in the source file.
           </p>
           <div className="flex flex-wrap gap-2">
             {result.unmatchedNames.map((name, i) => (
-              <Badge key={i} variant="outline" className="bg-white">
+              <Badge key={i} variant="outline" className="bg-card">
                 {name}
               </Badge>
             ))}
@@ -145,9 +145,9 @@ export function ImportResults({ result, onReset }: ImportResultsProps) {
 
       {/* Errors */}
       {result.errors.length > 0 && (
-        <div className="p-4 border border-red-200 bg-red-50 rounded-lg">
-          <h4 className="font-medium text-red-800 mb-2">Errors</h4>
-          <ul className="list-disc list-inside text-sm text-red-700">
+        <div className="p-4 border border-status-error-border bg-status-error rounded-lg">
+          <h4 className="font-medium text-status-error-text mb-2">Errors</h4>
+          <ul className="list-disc list-inside text-sm text-status-error-text">
             {result.errors.map((error, i) => (
               <li key={i}>{error}</li>
             ))}
@@ -181,8 +181,8 @@ function StatCard({
 }) {
   const variantClasses = {
     default: "bg-muted/50",
-    success: "bg-green-50 border border-green-200",
-    warning: "bg-yellow-50 border border-yellow-200",
+    success: "bg-status-success border border-status-success-border",
+    warning: "bg-status-warning border border-status-warning-border",
   };
 
   return (

@@ -49,7 +49,7 @@ export function ScoringRulesDisplay({
       {isCustom && chapterName && (
         <div className="flex items-center gap-2">
           <Badge variant="secondary">Custom Rules</Badge>
-          <span className="text-sm text-gray-500">for {chapterName}</span>
+          <span className="text-sm text-muted-foreground">for {chapterName}</span>
         </div>
       )}
 
@@ -75,7 +75,7 @@ export function ScoringRulesDisplay({
                 />
                 <div>
                   <div className="font-medium capitalize">{threshold.label}</div>
-                  <div className="text-sm text-gray-500">
+                  <div className="text-sm text-muted-foreground">
                     {threshold.maxValue
                       ? `${threshold.minValue} - ${threshold.maxValue - 1}`
                       : `≥ ${threshold.minValue}`}
@@ -92,7 +92,7 @@ export function ScoringRulesDisplay({
         <div className="flex items-center justify-between mb-4">
           <div>
             <h2 className="text-lg font-semibold">Participation Metrics</h2>
-            <p className="text-sm text-gray-500">
+            <p className="text-sm text-muted-foreground">
               Weekly engagement measurements
             </p>
           </div>
@@ -122,7 +122,7 @@ export function ScoringRulesDisplay({
         <div className="flex items-center justify-between mb-4">
           <div>
             <h2 className="text-lg font-semibold">Contribution Metrics</h2>
-            <p className="text-sm text-gray-500">
+            <p className="text-sm text-muted-foreground">
               Business development and chapter growth
             </p>
           </div>
@@ -154,36 +154,36 @@ export function ScoringRulesDisplay({
         </CardHeader>
         <CardContent>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <div className="text-center p-4 bg-blue-50 rounded-lg">
-              <div className="text-3xl font-bold text-blue-600">
+            <div className="text-center p-4 bg-status-info rounded-lg">
+              <div className="text-3xl font-bold text-status-info-text">
                 {participationMax}
               </div>
-              <div className="text-sm text-gray-600 mt-1">
+              <div className="text-sm text-muted-foreground mt-1">
                 Participation (40%)
               </div>
-              <div className="text-xs text-gray-400 mt-1">
+              <div className="text-xs text-muted-foreground mt-1">
                 Attendance + 1-2-1s + CEUs
               </div>
             </div>
-            <div className="text-center p-4 bg-green-50 rounded-lg">
-              <div className="text-3xl font-bold text-green-600">
+            <div className="text-center p-4 bg-status-success rounded-lg">
+              <div className="text-3xl font-bold text-status-success-text">
                 {contributionMax}
               </div>
-              <div className="text-sm text-gray-600 mt-1">
+              <div className="text-sm text-muted-foreground mt-1">
                 Contribution (60%)
               </div>
-              <div className="text-xs text-gray-400 mt-1">
+              <div className="text-xs text-muted-foreground mt-1">
                 Referrals + TYFCB + Visitors + Sponsors
               </div>
             </div>
-            <div className="text-center p-4 bg-gray-100 rounded-lg">
-              <div className="text-3xl font-bold text-gray-800">
+            <div className="text-center p-4 bg-muted rounded-lg">
+              <div className="text-3xl font-bold text-foreground">
                 {participationMax + contributionMax}
               </div>
-              <div className="text-sm text-gray-600 mt-1">
+              <div className="text-sm text-muted-foreground mt-1">
                 Total Maximum
               </div>
-              <div className="text-xs text-gray-400 mt-1">
+              <div className="text-xs text-muted-foreground mt-1">
                 Combined score
               </div>
             </div>

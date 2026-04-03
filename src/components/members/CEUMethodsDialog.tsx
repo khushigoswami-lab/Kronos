@@ -30,7 +30,7 @@ export function CEUMethodsDialog({ children }: CEUMethodsDialogProps) {
       <DialogContent className="max-w-md sm:max-w-lg max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <GraduationCap className="h-5 w-5 text-blue-600" />
+            <GraduationCap className="h-5 w-5 text-status-info-text" />
             How to Earn CEUs
           </DialogTitle>
           <DialogDescription>
@@ -43,7 +43,7 @@ export function CEUMethodsDialog({ children }: CEUMethodsDialogProps) {
           <MethodSection
             title="Quick Wins"
             subtitle="Low effort, easy to complete"
-            icon={<Zap className="h-4 w-4 text-green-600" />}
+            icon={<Zap className="h-4 w-4 text-status-success-text" />}
             methods={CEU_QUICK_WINS}
             accentColor="green"
           />
@@ -52,7 +52,7 @@ export function CEUMethodsDialog({ children }: CEUMethodsDialogProps) {
           <MethodSection
             title="Moderate Effort"
             subtitle="Workshops and events"
-            icon={<BookOpen className="h-4 w-4 text-amber-600" />}
+            icon={<BookOpen className="h-4 w-4 text-status-warning-text" />}
             methods={CEU_MEDIUM_EFFORT}
             accentColor="amber"
           />
@@ -61,7 +61,7 @@ export function CEUMethodsDialog({ children }: CEUMethodsDialogProps) {
           <MethodSection
             title="Higher Commitment"
             subtitle="Programs and leadership"
-            icon={<Award className="h-4 w-4 text-blue-600" />}
+            icon={<Award className="h-4 w-4 text-status-info-text" />}
             methods={CEU_HIGH_EFFORT}
             accentColor="blue"
           />
@@ -93,15 +93,15 @@ function MethodSection({
   accentColor,
 }: MethodSectionProps) {
   const bgColors = {
-    green: "bg-green-50 dark:bg-green-950/50",
-    amber: "bg-amber-50 dark:bg-amber-950/50",
-    blue: "bg-blue-50 dark:bg-blue-950/50",
+    green: "bg-status-success",
+    amber: "bg-status-warning",
+    blue: "bg-status-info",
   };
 
   const badgeColors = {
-    green: "bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300",
-    amber: "bg-amber-100 text-amber-700 dark:bg-amber-900 dark:text-amber-300",
-    blue: "bg-blue-100 text-blue-700 dark:bg-blue-900 dark:text-blue-300",
+    green: "bg-status-success text-status-success-text",
+    amber: "bg-status-warning text-status-warning-text",
+    blue: "bg-status-info text-status-info-text",
   };
 
   if (methods.length === 0) return null;

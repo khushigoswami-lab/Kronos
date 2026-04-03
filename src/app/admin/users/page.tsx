@@ -137,7 +137,7 @@ export default function UsersPage() {
   return (
     <div>
       <div className="flex items-center justify-between mb-4">
-        <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Users</h1>
+        <h1 className="text-2xl font-bold text-foreground">Users</h1>
         <Dialog open={isDialogOpen} onOpenChange={handleCloseDialog}>
           <DialogTrigger asChild>
             <Button onClick={() => { setTempPassword(null); setIsDialogOpen(true); }}>
@@ -159,12 +159,12 @@ export default function UsersPage() {
 
             {tempPassword ? (
               <div className="space-y-4">
-                <div className="p-4 bg-yellow-50 border border-yellow-200 rounded-lg">
-                  <p className="text-sm text-yellow-800 mb-2 font-medium">
+                <div className="p-4 bg-status-warning border border-status-warning-border rounded-lg">
+                  <p className="text-sm text-status-warning-text mb-2 font-medium">
                     Temporary Password
                   </p>
                   <div className="flex items-center gap-2">
-                    <code className="flex-1 p-2 bg-white rounded border font-mono text-sm">
+                    <code className="flex-1 p-2 bg-card rounded border font-mono text-sm">
                       {tempPassword}
                     </code>
                     <Button
@@ -174,13 +174,13 @@ export default function UsersPage() {
                       aria-label={copied ? "Copied!" : "Copy password"}
                     >
                       {copied ? (
-                        <Check className="h-4 w-4 text-green-500" aria-hidden="true" />
+                        <Check className="h-4 w-4 text-status-success-text" aria-hidden="true" />
                       ) : (
                         <Copy className="h-4 w-4" aria-hidden="true" />
                       )}
                     </Button>
                   </div>
-                  <p className="text-xs text-yellow-700 mt-2">
+                  <p className="text-xs text-status-warning-text mt-2">
                     Send this to the user securely. They should change it on first login.
                   </p>
                 </div>
@@ -200,10 +200,10 @@ export default function UsersPage() {
         </Dialog>
       </div>
 
-      <div className="bg-card dark:bg-gray-800 rounded-lg shadow border">
+      <div className="bg-card rounded-lg shadow border">
         <div className="p-4 border-b flex flex-col sm:flex-row gap-4">
           <div className="relative flex-1">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" aria-hidden="true" />
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" aria-hidden="true" />
             <Input
               placeholder="Search users..."
               value={search}
@@ -235,10 +235,10 @@ export default function UsersPage() {
 
         {isLoading ? (
           <div className="flex items-center justify-center py-12">
-            <Loader2 className="h-8 w-8 animate-spin text-gray-400" aria-hidden="true" />
+            <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" aria-hidden="true" />
           </div>
         ) : error ? (
-          <div className="p-6 text-center text-red-500">
+          <div className="p-6 text-center text-destructive">
             Failed to load users. Please try again.
           </div>
         ) : (
@@ -258,7 +258,7 @@ export default function UsersPage() {
               <TableBody>
                 {data?.data.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={7} className="text-center py-8 text-gray-500">
+                    <TableCell colSpan={7} className="text-center py-8 text-muted-foreground">
                       No users found
                     </TableCell>
                   </TableRow>
@@ -268,7 +268,7 @@ export default function UsersPage() {
                       <TableCell className="font-medium">
                         {user.firstName} {user.lastName}
                       </TableCell>
-                      <TableCell className="text-gray-500">{user.email}</TableCell>
+                      <TableCell className="text-muted-foreground">{user.email}</TableCell>
                       <TableCell>
                         <Badge variant="outline">
                           {user.role.replace("_", " ")}
@@ -314,7 +314,7 @@ export default function UsersPage() {
                               disabled={deleteUser.isPending}
                               aria-label={`Deactivate ${user.firstName} ${user.lastName}`}
                             >
-                              <Trash2 className="h-4 w-4 text-red-500" aria-hidden="true" />
+                              <Trash2 className="h-4 w-4 text-destructive" aria-hidden="true" />
                             </Button>
                           )}
                         </div>
@@ -327,7 +327,7 @@ export default function UsersPage() {
 
             {data && data.pagination.totalPages > 1 && (
               <div className="p-4 border-t flex items-center justify-between">
-                <p className="text-sm text-gray-500">
+                <p className="text-sm text-muted-foreground">
                   Showing {(page - 1) * 10 + 1} to{" "}
                   {Math.min(page * 10, data.pagination.total)} of{" "}
                   {data.pagination.total} users

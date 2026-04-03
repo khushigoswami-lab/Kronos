@@ -65,7 +65,7 @@ function formatPersonField(value: any): string {
 }
 
 function renderFieldValue(field: string, value: any): React.ReactNode {
-  if (value === null || value === undefined || value === "") return <span className="text-gray-400">—</span>;
+  if (value === null || value === undefined || value === "") return <span className="text-muted-foreground">—</span>;
 
   if (FILE_FIELDS.includes(field)) {
     if (field === "productPhotos" && Array.isArray(value)) {
@@ -79,7 +79,7 @@ function renderFieldValue(field: string, value: any): React.ReactNode {
     }
     if (field === "videoUrl") {
       return (
-        <a href={value} target="_blank" rel="noopener noreferrer" className="text-blue-600 underline break-all">
+        <a href={value} target="_blank" rel="noopener noreferrer" className="text-status-info-text underline break-all">
           {value}
         </a>
       );
@@ -107,9 +107,9 @@ export default function SubmissionReview({ id }: SubmissionReviewProps) {
   if (!chapterId) {
     return (
       <div className="flex flex-col items-center justify-center py-12">
-        <AlertCircle className="h-12 w-12 text-yellow-500 mb-4" aria-hidden="true" />
+        <AlertCircle className="h-12 w-12 text-status-warning-text mb-4" aria-hidden="true" />
         <h2 className="text-xl font-semibold mb-2">No Chapter Selected</h2>
-        <p className="text-gray-500">Please select a chapter to review submissions.</p>
+        <p className="text-muted-foreground">Please select a chapter to review submissions.</p>
       </div>
     );
   }
@@ -117,7 +117,7 @@ export default function SubmissionReview({ id }: SubmissionReviewProps) {
   if (isLoading) {
     return (
       <div className="flex items-center justify-center py-12">
-        <Loader2 className="h-8 w-8 animate-spin text-gray-400" aria-hidden="true" />
+        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" aria-hidden="true" />
       </div>
     );
   }
@@ -125,7 +125,7 @@ export default function SubmissionReview({ id }: SubmissionReviewProps) {
   if (error || !data?.data) {
     return (
       <div className="text-center py-12">
-        <p className="text-red-500 mb-4">Failed to load submission</p>
+        <p className="text-destructive mb-4">Failed to load submission</p>
         <Link href="/profile-reviews">
           <Button variant="outline">Back to Reviews</Button>
         </Link>
@@ -164,10 +164,10 @@ export default function SubmissionReview({ id }: SubmissionReviewProps) {
           </Button>
         </Link>
         <div className="text-right">
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">
+          <h1 className="text-2xl font-bold text-foreground">
             {submission.member.firstName} {submission.member.lastName}
           </h1>
-          <p className="text-sm text-gray-500 dark:text-gray-400">
+          <p className="text-sm text-muted-foreground">
             Submitted {new Date(submission.createdAt).toLocaleDateString()}
           </p>
         </div>
@@ -178,8 +178,8 @@ export default function SubmissionReview({ id }: SubmissionReviewProps) {
         <div
           className={`rounded-lg p-4 mb-6 flex items-center gap-3 ${
             submission.status === "APPROVED"
-              ? "bg-emerald-50 dark:bg-emerald-900/20 text-emerald-800 dark:text-emerald-300"
-              : "bg-red-50 dark:bg-red-900/20 text-red-800 dark:text-red-300"
+              ? "bg-status-success text-status-success-text"
+              : "bg-status-error text-status-error-text"
           }`}
         >
           {submission.status === "APPROVED" ? (
@@ -210,10 +210,10 @@ export default function SubmissionReview({ id }: SubmissionReviewProps) {
       <div className="border rounded-lg overflow-hidden mb-6">
         <table className="w-full text-sm">
           <thead>
-            <tr className="bg-gray-50 dark:bg-gray-800/50 border-b">
-              <th className="text-left p-3 font-medium text-gray-600 dark:text-gray-300 w-1/4">Field</th>
-              <th className="text-left p-3 font-medium text-gray-600 dark:text-gray-300 w-5/12">Current</th>
-              <th className="text-left p-3 font-medium text-gray-600 dark:text-gray-300 w-5/12">Submitted</th>
+            <tr className="bg-muted border-b">
+              <th className="text-left p-3 font-medium text-muted-foreground w-1/4">Field</th>
+              <th className="text-left p-3 font-medium text-muted-foreground w-5/12">Current</th>
+              <th className="text-left p-3 font-medium text-muted-foreground w-5/12">Submitted</th>
             </tr>
           </thead>
           <tbody>
@@ -224,22 +224,22 @@ export default function SubmissionReview({ id }: SubmissionReviewProps) {
                   key={field}
                   className={`border-b last:border-0 ${
                     isChanged
-                      ? "bg-amber-50 dark:bg-amber-900/10"
+                      ? "bg-status-warning"
                       : ""
                   }`}
                 >
-                  <td className="p-3 font-medium text-gray-700 dark:text-gray-300 align-top">
+                  <td className="p-3 font-medium text-foreground align-top">
                     {FIELD_LABELS[field] || field}
                     {isChanged && (
-                      <Badge className="ml-2 bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300 text-xs">
+                      <Badge className="ml-2 bg-status-warning text-status-warning-text text-xs">
                         changed
                       </Badge>
                     )}
                   </td>
-                  <td className="p-3 text-gray-600 dark:text-gray-400 align-top break-words">
+                  <td className="p-3 text-muted-foreground align-top break-words">
                     {renderFieldValue(field, currentProfile[field])}
                   </td>
-                  <td className="p-3 text-gray-900 dark:text-white align-top break-words">
+                  <td className="p-3 text-foreground align-top break-words">
                     {renderFieldValue(field, submittedData[field])}
                   </td>
                 </tr>
@@ -255,7 +255,7 @@ export default function SubmissionReview({ id }: SubmissionReviewProps) {
           <Button
             onClick={handleApprove}
             disabled={reviewMutation.isPending}
-            className="bg-emerald-600 hover:bg-emerald-700 text-white"
+            className="bg-status-success-text hover:bg-status-success-text/85 text-white"
           >
             {reviewMutation.isPending ? (
               <Loader2 className="h-4 w-4 mr-2 animate-spin" aria-hidden="true" />
@@ -268,7 +268,7 @@ export default function SubmissionReview({ id }: SubmissionReviewProps) {
             <Button
               variant="outline"
               onClick={() => setShowRejectForm(true)}
-              className="border-red-300 text-red-600 hover:bg-red-50 dark:border-red-700 dark:text-red-400 dark:hover:bg-red-900/20"
+              className="border-destructive/30 text-destructive hover:bg-destructive/10"
             >
               <XCircle className="h-4 w-4 mr-2" aria-hidden="true" />
               Reject
@@ -279,7 +279,7 @@ export default function SubmissionReview({ id }: SubmissionReviewProps) {
                 value={rejectReason}
                 onChange={(e) => setRejectReason(e.target.value)}
                 placeholder="Reason for rejection..."
-                className="flex-1 border rounded-md p-2 text-sm resize-none h-20 dark:bg-gray-800 dark:border-gray-700 dark:text-white"
+                className="flex-1 border border-border rounded-md p-2 text-sm resize-none h-20 bg-card text-foreground"
               />
               <div className="flex flex-col gap-1">
                 <Button
@@ -311,7 +311,7 @@ export default function SubmissionReview({ id }: SubmissionReviewProps) {
 
       {/* Mutation error */}
       {reviewMutation.isError && (
-        <p className="text-red-500 text-sm mt-3">
+        <p className="text-destructive text-sm mt-3">
           {reviewMutation.error?.message || "An error occurred"}
         </p>
       )}

@@ -49,8 +49,8 @@ export function ImprovementSuggestions({
       <Card className={className}>
         <CardHeader>
           <div className="flex items-center gap-3">
-            <div className="p-2 bg-green-100 dark:bg-green-900 rounded-lg">
-              <Award className="h-5 w-5 text-green-600 dark:text-green-400" />
+            <div className="p-2 bg-status-success rounded-lg">
+              <Award className="h-5 w-5 text-status-success-text" />
             </div>
             <CardTitle className="text-lg">Excellent Performance!</CardTitle>
           </div>
@@ -68,8 +68,8 @@ export function ImprovementSuggestions({
     <Card className={className}>
       <CardHeader>
         <div className="flex items-center gap-3">
-          <div className="p-2 bg-blue-100 dark:bg-blue-900 rounded-lg">
-            <Lightbulb className="h-5 w-5 text-blue-600 dark:text-blue-400" />
+          <div className="p-2 bg-status-info rounded-lg">
+            <Lightbulb className="h-5 w-5 text-status-info-text" />
           </div>
           <div className="flex-1">
             <CardTitle className="text-lg">Improvement Opportunities</CardTitle>
@@ -150,7 +150,7 @@ function MetricImprovementCard({ opportunity, compact }: MetricImprovementCardPr
             Currently: {currentValueDisplay}
           </p>
         </div>
-        <div className="flex items-center gap-1 text-green-600 dark:text-green-400 font-semibold">
+        <div className="flex items-center gap-1 text-status-success-text font-semibold">
           <TrendingUp className="h-4 w-4" />
           <span className="text-sm">+{totalPointsAvailable} pts</span>
         </div>
@@ -187,11 +187,11 @@ function MetricImprovementCard({ opportunity, compact }: MetricImprovementCardPr
               <span className="font-medium min-w-0 flex-1">
                 {step.actionText}
               </span>
-              <span className="text-green-600 dark:text-green-400 font-medium flex-shrink-0">
+              <span className="text-status-success-text font-medium flex-shrink-0">
                 +{step.pointsGain} pts
               </span>
               {isLast && (
-                <CheckCircle2 className="h-4 w-4 text-green-600 dark:text-green-400 flex-shrink-0" />
+                <CheckCircle2 className="h-4 w-4 text-status-success-text flex-shrink-0" />
               )}
             </div>
           );
@@ -201,7 +201,7 @@ function MetricImprovementCard({ opportunity, compact }: MetricImprovementCardPr
       {/* CEU Earning Methods - Collapsible Section */}
       {opportunity.metricName === "ceu" && (
         <Collapsible className="mt-4 pt-3 border-t">
-          <CollapsibleTrigger className="flex items-center gap-2 text-sm text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 w-full group">
+          <CollapsibleTrigger className="flex items-center gap-2 text-sm text-status-info-text hover:underline w-full group">
             <ChevronRight className="h-4 w-4 transition-transform group-data-[state=open]:rotate-90" />
             <BookOpen className="h-4 w-4" />
             <span>How to earn CEUs (8 methods)</span>
@@ -210,16 +210,16 @@ function MetricImprovementCard({ opportunity, compact }: MetricImprovementCardPr
             <div className="grid gap-4 sm:grid-cols-2">
               {/* Quick Wins */}
               <div className="space-y-2">
-                <h5 className="text-xs font-semibold text-green-600 dark:text-green-400 uppercase tracking-wide">
+                <h5 className="text-xs font-semibold text-status-success-text uppercase tracking-wide">
                   Quick Wins
                 </h5>
                 {CEU_QUICK_WINS.map((method) => (
                   <div
                     key={method.id}
-                    className="flex items-center justify-between text-sm bg-green-50 dark:bg-green-950/50 rounded-md px-2 py-1.5"
+                    className="flex items-center justify-between text-sm bg-status-success rounded-md px-2 py-1.5"
                   >
                     <span className="truncate">{method.name}</span>
-                    <Badge variant="secondary" className="ml-2 bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300">
+                    <Badge variant="secondary" className="ml-2 bg-status-success text-status-success-text">
                       {method.points} pt{method.points !== 1 ? "s" : ""}
                     </Badge>
                   </div>
@@ -228,16 +228,16 @@ function MetricImprovementCard({ opportunity, compact }: MetricImprovementCardPr
 
               {/* More Options */}
               <div className="space-y-2">
-                <h5 className="text-xs font-semibold text-amber-600 dark:text-amber-400 uppercase tracking-wide">
+                <h5 className="text-xs font-semibold text-status-warning-text uppercase tracking-wide">
                   More Options
                 </h5>
                 {[...CEU_MEDIUM_EFFORT, ...CEU_HIGH_EFFORT].map((method) => (
                   <div
                     key={method.id}
-                    className="flex items-center justify-between text-sm bg-amber-50 dark:bg-amber-950/50 rounded-md px-2 py-1.5"
+                    className="flex items-center justify-between text-sm bg-status-warning rounded-md px-2 py-1.5"
                   >
                     <span className="truncate">{method.name}</span>
-                    <Badge variant="secondary" className="ml-2 bg-amber-100 text-amber-700 dark:bg-amber-900 dark:text-amber-300">
+                    <Badge variant="secondary" className="ml-2 bg-status-warning text-status-warning-text">
                       {method.points} pt{method.points !== 1 ? "s" : ""}
                     </Badge>
                   </div>

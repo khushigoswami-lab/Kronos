@@ -14,7 +14,7 @@ export function ScoringRulesTab() {
   if (isChapterLoading) {
     return (
       <div className="flex items-center justify-center py-12">
-        <Loader2 className="h-8 w-8 animate-spin text-gray-400" />
+        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
       </div>
     );
   }
@@ -23,7 +23,7 @@ export function ScoringRulesTab() {
     return (
       <Card>
         <CardContent className="py-8">
-          <p className="text-gray-500 text-center">
+          <p className="text-muted-foreground text-center">
             {isSuperAdmin
               ? "Please select a chapter to view its scoring rules"
               : "No chapter assigned"}
@@ -36,7 +36,7 @@ export function ScoringRulesTab() {
   if (isLoading) {
     return (
       <div className="flex items-center justify-center py-12">
-        <Loader2 className="h-8 w-8 animate-spin text-gray-400" />
+        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
       </div>
     );
   }
@@ -45,7 +45,7 @@ export function ScoringRulesTab() {
     return (
       <Card>
         <CardContent className="py-8">
-          <p className="text-red-500 text-center">Failed to load scoring rules</p>
+          <p className="text-destructive text-center">Failed to load scoring rules</p>
         </CardContent>
       </Card>
     );
@@ -60,8 +60,8 @@ export function ScoringRulesTab() {
         <CardHeader>
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
-              <div className="p-2 bg-purple-100 rounded-lg">
-                <Settings className="h-5 w-5 text-purple-600" />
+              <div className="p-2 bg-status-info rounded-lg">
+                <Settings className="h-5 w-5 text-status-info-text" />
               </div>
               <div>
                 <CardTitle>Scoring Rules</CardTitle>
@@ -77,22 +77,22 @@ export function ScoringRulesTab() {
         </CardHeader>
         <CardContent>
           {isCustom ? (
-            <p className="text-sm text-gray-600">
+            <p className="text-sm text-muted-foreground">
               This chapter uses custom scoring rules that may differ from the global defaults.
             </p>
           ) : (
-            <p className="text-sm text-gray-600">
+            <p className="text-sm text-muted-foreground">
               This chapter uses the global default scoring rules. Super admins can configure
               custom rules for this chapter in the Admin panel.
             </p>
           )}
 
           {isSuperAdmin && (
-            <p className="text-sm text-gray-500 mt-2">
+            <p className="text-sm text-muted-foreground mt-2">
               To edit scoring rules, go to{" "}
               <a
                 href={`/admin/chapters/${selectedChapterId}`}
-                className="text-blue-600 hover:underline"
+                className="text-primary hover:underline"
               >
                 Admin → Chapters → {selectedChapter?.name}
               </a>

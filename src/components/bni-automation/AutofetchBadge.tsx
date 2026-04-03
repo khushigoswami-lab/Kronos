@@ -115,7 +115,7 @@ export function AutofetchBadge({ chapterId }: AutofetchBadgeProps) {
       if (status.credential.validationError) {
         // Invalid credentials - RED (highest priority)
         return {
-          className: "bg-red-50 border-red-200 text-red-700 dark:bg-red-950 dark:border-red-800 dark:text-red-300",
+          className: "bg-status-error border-status-error-border text-status-error-text",
           icon: <XCircle className="h-3 w-3" />,
           text: "Invalid creds",
         };
@@ -123,7 +123,7 @@ export function AutofetchBadge({ chapterId }: AutofetchBadgeProps) {
       if (!status.credential.isValidated) {
         // Pending validation - YELLOW
         return {
-          className: "bg-yellow-50 border-yellow-200 text-yellow-700 dark:bg-yellow-950 dark:border-yellow-800 dark:text-yellow-300",
+          className: "bg-status-warning border-status-warning-border text-status-warning-text",
           icon: <Clock className="h-3 w-3" />,
           text: "Pending",
         };
@@ -131,7 +131,7 @@ export function AutofetchBadge({ chapterId }: AutofetchBadgeProps) {
     } else {
       // No credentials at all - GRAY
       return {
-        className: "bg-gray-100 border-gray-200 text-gray-600 dark:bg-gray-800 dark:border-gray-700 dark:text-gray-400",
+        className: "bg-muted border-border text-muted-foreground",
         icon: <Minus className="h-3 w-3" />,
         text: "No creds",
       };
@@ -140,7 +140,7 @@ export function AutofetchBadge({ chapterId }: AutofetchBadgeProps) {
     // PRIORITY 2: Active job (credentials are valid if we got here)
     if (status?.activeJob) {
       return {
-        className: "bg-blue-50 border-blue-200 text-blue-700 dark:bg-blue-950 dark:border-blue-800 dark:text-blue-300",
+        className: "bg-status-info border-status-info-border text-status-info-text",
         icon: <Loader2 className="h-3 w-3 animate-spin" />,
         text: "Fetching",
       };
@@ -150,7 +150,7 @@ export function AutofetchBadge({ chapterId }: AutofetchBadgeProps) {
     if (!mostRecentFetch) {
       // Never fetched - gray
       return {
-        className: "bg-gray-100 border-gray-200 text-gray-600 dark:bg-gray-800 dark:border-gray-700 dark:text-gray-400",
+        className: "bg-muted border-border text-muted-foreground",
         icon: <Minus className="h-3 w-3" />,
         text: "Never",
       };
@@ -159,7 +159,7 @@ export function AutofetchBadge({ chapterId }: AutofetchBadgeProps) {
     if (!mostRecentFetch.success) {
       // Failed - red
       return {
-        className: "bg-red-50 border-red-200 text-red-700 dark:bg-red-950 dark:border-red-800 dark:text-red-300",
+        className: "bg-status-error border-status-error-border text-status-error-text",
         icon: <XCircle className="h-3 w-3" />,
         text: formatDistanceToNow(new Date(mostRecentFetch.completedAt), { addSuffix: true }),
       };
@@ -171,7 +171,7 @@ export function AutofetchBadge({ chapterId }: AutofetchBadgeProps) {
     if (hoursSince < 24) {
       // Recent success - green
       return {
-        className: "bg-green-50 border-green-200 text-green-700 dark:bg-green-950 dark:border-green-800 dark:text-green-300",
+        className: "bg-status-success border-status-success-border text-status-success-text",
         icon: <CheckCircle className="h-3 w-3" />,
         text: formatDistanceToNow(new Date(mostRecentFetch.completedAt), { addSuffix: true }),
       };
@@ -179,7 +179,7 @@ export function AutofetchBadge({ chapterId }: AutofetchBadgeProps) {
 
     // Old success - yellow/amber
     return {
-      className: "bg-yellow-50 border-yellow-200 text-yellow-700 dark:bg-yellow-950 dark:border-yellow-800 dark:text-yellow-300",
+      className: "bg-status-warning border-status-warning-border text-status-warning-text",
       icon: <Clock className="h-3 w-3" />,
       text: formatDistanceToNow(new Date(mostRecentFetch.completedAt), { addSuffix: true }),
     };
@@ -195,7 +195,7 @@ export function AutofetchBadge({ chapterId }: AutofetchBadgeProps) {
       {/* Active job */}
       {status?.activeJob && (
         <div className="text-xs">
-          <div className="font-medium text-blue-400">Currently Fetching:</div>
+          <div className="font-medium text-status-info-text">Currently Fetching:</div>
           <div className="text-muted-foreground">
             {status.activeJob.reportTypes.map((t) => REPORT_TYPE_LABELS[t]).join(", ")}
           </div>
@@ -213,9 +213,9 @@ export function AutofetchBadge({ chapterId }: AutofetchBadgeProps) {
               {lastFetch ? (
                 <div className="flex items-center gap-1 text-muted-foreground">
                   {lastFetch.success ? (
-                    <CheckCircle className="h-3 w-3 text-green-500" />
+                    <CheckCircle className="h-3 w-3 text-status-success-text" />
                   ) : (
-                    <XCircle className="h-3 w-3 text-red-500" />
+                    <XCircle className="h-3 w-3 text-destructive" />
                   )}
                   <span>{formatDistanceToNow(new Date(lastFetch.completedAt), { addSuffix: true })}</span>
                 </div>
@@ -232,7 +232,7 @@ export function AutofetchBadge({ chapterId }: AutofetchBadgeProps) {
         <div className="text-xs pt-1 border-t">
           <div className="flex items-center justify-between">
             <span className="font-medium">Schedule:</span>
-            <span className={status.schedule.isEnabled ? "text-green-500" : "text-gray-500"}>
+            <span className={status.schedule.isEnabled ? "text-status-success-text" : "text-muted-foreground"}>
               {status.schedule.isEnabled ? "Enabled" : "Disabled"}
             </span>
           </div>
@@ -249,7 +249,7 @@ export function AutofetchBadge({ chapterId }: AutofetchBadgeProps) {
         <div className="text-xs pt-1 border-t">
           <div className="flex items-center justify-between">
             <span className="font-medium">Credentials:</span>
-            <span className={status.credential.isValidated ? "text-green-500" : status.credential.validationError ? "text-red-500" : "text-yellow-500"}>
+            <span className={status.credential.isValidated ? "text-status-success-text" : status.credential.validationError ? "text-destructive" : "text-status-warning-text"}>
               {status.credential.isValidated ? "Validated" : status.credential.validationError ? "Invalid" : "Pending"}
             </span>
           </div>
@@ -259,7 +259,7 @@ export function AutofetchBadge({ chapterId }: AutofetchBadgeProps) {
             </div>
           )}
           {status.credential.validationError && (
-            <div className="text-red-400 text-xs mt-1">
+            <div className="text-destructive text-xs mt-1">
               Error: {status.credential.validationError}
             </div>
           )}

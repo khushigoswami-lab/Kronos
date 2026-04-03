@@ -25,7 +25,7 @@ export function ColorBadge({
 
   // Determine text color based on background brightness
   const isLightBackground = isLightColor(color);
-  const textColor = isLightBackground ? "text-gray-800" : "text-white";
+  const textColor = isLightBackground ? "text-foreground" : "text-primary-foreground";
 
   return (
     <span

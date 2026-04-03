@@ -35,9 +35,9 @@ export default function MemberDetailPage({ params }: PageProps) {
   if (!chapterId) {
     return (
       <div className="flex flex-col items-center justify-center py-12">
-        <AlertCircle className="h-12 w-12 text-yellow-500 mb-4" aria-hidden="true" />
+        <AlertCircle className="h-12 w-12 text-status-warning-text mb-4" aria-hidden="true" />
         <h2 className="text-xl font-semibold mb-2">No Chapter Selected</h2>
-        <p className="text-gray-500">Please select a chapter to view member details.</p>
+        <p className="text-muted-foreground">Please select a chapter to view member details.</p>
       </div>
     );
   }
@@ -45,7 +45,7 @@ export default function MemberDetailPage({ params }: PageProps) {
   if (isLoading) {
     return (
       <div className="flex items-center justify-center py-12">
-        <Loader2 className="h-8 w-8 animate-spin text-gray-400" aria-hidden="true" />
+        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" aria-hidden="true" />
       </div>
     );
   }
@@ -53,7 +53,7 @@ export default function MemberDetailPage({ params }: PageProps) {
   if (error || !data?.data) {
     return (
       <div className="text-center py-12">
-        <p className="text-red-500 mb-4">Failed to load member</p>
+        <p className="text-destructive mb-4">Failed to load member</p>
         <Link href="/members">
           <Button variant="outline">Back to Members</Button>
         </Link>
@@ -73,10 +73,10 @@ export default function MemberDetailPage({ params }: PageProps) {
           </Button>
         </Link>
         <div>
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">
+          <h1 className="text-2xl font-bold text-foreground">
             {member.firstName} {member.lastName}
           </h1>
-          <p className="text-gray-500">{member.email}</p>
+          <p className="text-muted-foreground">{member.email}</p>
         </div>
         <Badge variant={getStatusBadgeVariant(member.status)}>
           {member.status.replace("_", " ")}
@@ -87,7 +87,7 @@ export default function MemberDetailPage({ params }: PageProps) {
       {member.monthlyScores && member.monthlyScores.length > 0 ? (
         <LiveImprovementDashboard monthlyScore={member.monthlyScores[0]} />
       ) : (
-        <div className="text-center py-12 text-gray-500">
+        <div className="text-center py-12 text-muted-foreground">
           No scores recorded yet. Scores will appear after data is imported.
         </div>
       )}

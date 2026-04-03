@@ -105,7 +105,7 @@ export function AutofetchStatusCard({ chapterId }: AutofetchStatusCardProps) {
       <Card>
         <CardContent className="py-4">
           <div className="flex items-center justify-between">
-            <span className="text-sm text-red-600">{error}</span>
+            <span className="text-sm text-status-error-text">{error}</span>
             <Button variant="ghost" size="sm" onClick={fetchStatus}>
               <RefreshCw className="h-4 w-4" />
             </Button>
@@ -131,9 +131,9 @@ export function AutofetchStatusCard({ chapterId }: AutofetchStatusCardProps) {
       <CardContent className="space-y-3">
         {/* Active Job */}
         {status?.activeJob && (
-          <div className="p-2 bg-blue-50 dark:bg-blue-950 rounded-md">
+          <div className="p-2 bg-status-info rounded-md">
             <div className="flex items-center gap-2">
-              <Loader2 className="h-3 w-3 animate-spin text-blue-600" />
+              <Loader2 className="h-3 w-3 animate-spin text-status-info-text" />
               <span className="text-xs font-medium">
                 {status.activeJob.status === "PROCESSING" ? "Fetching" : "Pending"}:{" "}
                 {status.activeJob.reportTypes.map((t) => REPORT_TYPE_LABELS[t]).join(", ")}
@@ -161,9 +161,9 @@ export function AutofetchStatusCard({ chapterId }: AutofetchStatusCardProps) {
                   {lastFetch ? (
                     <div className="flex items-center gap-1.5">
                       {lastFetch.success ? (
-                        <CheckCircle className="h-3 w-3 text-green-600" />
+                        <CheckCircle className="h-3 w-3 text-status-success-text" />
                       ) : (
-                        <XCircle className="h-3 w-3 text-red-600" />
+                        <XCircle className="h-3 w-3 text-status-error-text" />
                       )}
                       <span className="text-xs text-muted-foreground">
                         {formatDistanceToNow(new Date(lastFetch.completedAt), {
@@ -186,7 +186,7 @@ export function AutofetchStatusCard({ chapterId }: AutofetchStatusCardProps) {
             <span className="text-muted-foreground">Schedule</span>
             {status.schedule.isEnabled ? (
               <div className="flex items-center gap-2">
-                <Badge variant="outline" className="bg-green-50 text-green-700 text-xs px-2 py-0">
+                <Badge variant="outline" className="bg-status-success text-status-success-text text-xs px-2 py-0">
                   Enabled
                 </Badge>
                 {status.schedule.nextScheduledAt && (
@@ -199,7 +199,7 @@ export function AutofetchStatusCard({ chapterId }: AutofetchStatusCardProps) {
                 )}
               </div>
             ) : (
-              <Badge variant="outline" className="bg-gray-50 text-gray-600 text-xs px-2 py-0">
+              <Badge variant="outline" className="bg-muted text-muted-foreground text-xs px-2 py-0">
                 Disabled
               </Badge>
             )}

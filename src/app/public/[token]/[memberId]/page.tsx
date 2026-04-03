@@ -8,10 +8,10 @@ import { ArrowLeft } from "lucide-react";
 export const metadata = { robots: "noindex, nofollow" };
 
 const STATUS_STYLES: Record<string, { bg: string; text: string; label: string; glow: string }> = {
-  GREEN: { bg: "bg-emerald-500/15", text: "text-emerald-400", label: "Green", glow: "shadow-emerald-500/10" },
-  AMBER: { bg: "bg-amber-500/15", text: "text-amber-400", label: "Amber", glow: "shadow-amber-500/10" },
-  RED: { bg: "bg-red-500/15", text: "text-red-400", label: "Red", glow: "shadow-red-500/10" },
-  GREY: { bg: "bg-gray-500/15", text: "text-gray-400", label: "Grey", glow: "shadow-gray-500/10" },
+  GREEN: { bg: "bg-traffic-green/15", text: "text-traffic-green", label: "Green", glow: "shadow-traffic-green/10" },
+  AMBER: { bg: "bg-traffic-orange/15", text: "text-traffic-orange", label: "Amber", glow: "shadow-traffic-orange/10" },
+  RED: { bg: "bg-traffic-red/15", text: "text-traffic-red", label: "Red", glow: "shadow-traffic-red/10" },
+  GREY: { bg: "bg-traffic-grey/15", text: "text-traffic-grey", label: "Grey", glow: "shadow-traffic-grey/10" },
 };
 
 export default async function PublicMemberScorePage({
@@ -41,13 +41,13 @@ export default async function PublicMemberScorePage({
       <div className="px-4 py-6 sm:px-6">
         <Link
           href={`/public/${token}`}
-          className="inline-flex items-center gap-1.5 text-sm text-gray-400 hover:text-white transition-colors mb-6"
+          className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors mb-6"
         >
           <ArrowLeft className="h-4 w-4" />
           Back
         </Link>
-        <h1 className="text-2xl font-bold text-white">{memberName}</h1>
-        <p className="text-gray-500 mt-2">No scores available yet.</p>
+        <h1 className="text-2xl font-bold text-foreground">{memberName}</h1>
+        <p className="text-muted-foreground mt-2">No scores available yet.</p>
       </div>
     );
   }
@@ -65,7 +65,7 @@ export default async function PublicMemberScorePage({
       {/* Navigation */}
       <Link
         href={`/public/${token}`}
-        className="inline-flex items-center gap-1.5 text-sm text-gray-400 hover:text-white transition-colors"
+        className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors"
       >
         <ArrowLeft className="h-4 w-4" />
         Back
@@ -76,7 +76,7 @@ export default async function PublicMemberScorePage({
         {/* Score circle */}
         <div className="relative w-16 h-16 lg:w-20 lg:h-20 shrink-0">
           <svg className="w-16 h-16 lg:w-20 lg:h-20 -rotate-90" viewBox="0 0 40 40">
-            <circle cx="20" cy="20" r="17" fill="none" stroke="currentColor" strokeWidth="2.5" className="text-gray-800" />
+            <circle cx="20" cy="20" r="17" fill="none" stroke="currentColor" strokeWidth="2.5" className="text-muted" />
             <circle
               cx="20" cy="20" r="17" fill="none" strokeWidth="2.5"
               strokeDasharray={`${(monthlyScore.totalScore / 100) * 2 * Math.PI * 17} ${2 * Math.PI * 17}`}
@@ -85,13 +85,13 @@ export default async function PublicMemberScorePage({
               stroke="currentColor"
             />
           </svg>
-          <span className="absolute inset-0 flex items-center justify-center text-lg lg:text-xl font-bold text-white">
+          <span className="absolute inset-0 flex items-center justify-center text-lg lg:text-xl font-bold text-foreground">
             {monthlyScore.totalScore}
           </span>
         </div>
 
         <div>
-          <h1 className="text-xl sm:text-2xl lg:text-3xl font-bold text-white tracking-tight">
+          <h1 className="text-xl sm:text-2xl lg:text-3xl font-bold text-foreground tracking-tight">
             {memberName}
           </h1>
           <span className={`inline-flex items-center gap-1.5 mt-1 px-2.5 py-0.5 rounded-full text-xs lg:text-sm font-medium ${config.bg} ${config.text}`}>
@@ -101,13 +101,13 @@ export default async function PublicMemberScorePage({
       </div>
 
       {/* Score Breakdown */}
-      <div className="rounded-2xl bg-gray-900/60 border border-gray-800/50 p-1 lg:p-2">
+      <div className="rounded-2xl bg-card border border-border p-1 lg:p-2">
         <LiveImprovementDashboard monthlyScore={enrichedScore} />
       </div>
 
       {/* Footer */}
       <div className="mt-8 flex flex-col items-center gap-2">
-        <p className="text-[10px] uppercase tracking-widest text-gray-600">Powered by</p>
+        <p className="text-[10px] uppercase tracking-widest text-muted-foreground">Powered by</p>
         <a href="https://technodoc.in" target="_blank" rel="noopener noreferrer">
           <img
             src="/images/TechnoDoc-Logo.png"

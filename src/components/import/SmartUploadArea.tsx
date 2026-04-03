@@ -51,9 +51,9 @@ const REPORT_TYPE_LABELS: Record<BniReportType, string> = {
 };
 
 const REPORT_TYPE_COLORS: Record<BniReportType, string> = {
-  PALMS: "bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200",
-  SLIPS_AUDIT: "bg-purple-100 text-purple-800 dark:bg-purple-900 dark:text-purple-200",
-  SPONSOR: "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200",
+  PALMS: "bg-status-info text-status-info-text",
+  SLIPS_AUDIT: "bg-status-info text-status-info-text",
+  SPONSOR: "bg-status-success text-status-success-text",
 };
 
 type UploadStep = "upload" | "detecting" | "preview" | "importing" | "results";
@@ -166,8 +166,8 @@ export function SmartUploadArea({
       <Card>
         <CardContent className="py-8">
           <div className="text-center">
-            <AlertCircle className="h-12 w-12 mx-auto text-red-500" />
-            <h3 className="mt-4 text-lg font-medium text-red-700 dark:text-red-400">
+            <AlertCircle className="h-12 w-12 mx-auto text-destructive" />
+            <h3 className="mt-4 text-lg font-medium text-status-error-text">
               Error Processing File
             </h3>
             <p className="text-sm text-muted-foreground mt-2">{error}</p>
@@ -206,11 +206,11 @@ export function SmartUploadArea({
 
           {/* File Info */}
           {previewResult.fileInfo && (
-            <div className="p-4 bg-blue-50 dark:bg-blue-950 border border-blue-200 dark:border-blue-800 rounded-lg">
-              <h4 className="font-medium text-blue-800 dark:text-blue-200 mb-2">
+            <div className="p-4 bg-status-info border border-status-info-border rounded-lg">
+              <h4 className="font-medium text-status-info-text mb-2">
                 File Information
               </h4>
-              <div className="grid grid-cols-2 gap-2 text-sm text-blue-700 dark:text-blue-300">
+              <div className="grid grid-cols-2 gap-2 text-sm text-status-info-text">
                 {previewResult.fileInfo.palmsChapterName && (
                   <div>
                     <span className="font-medium">Chapter:</span>{" "}
@@ -241,12 +241,12 @@ export function SmartUploadArea({
 
           {/* Validation Errors */}
           {hasErrors && (
-            <div className="p-4 bg-red-50 dark:bg-red-950 border border-red-200 dark:border-red-800 rounded-lg">
-              <h4 className="font-medium text-red-800 dark:text-red-200 mb-2 flex items-center gap-2">
+            <div className="p-4 bg-status-error border border-status-error-border rounded-lg">
+              <h4 className="font-medium text-status-error-text mb-2 flex items-center gap-2">
                 <AlertCircle className="h-5 w-5" />
                 Validation Errors - Import Blocked
               </h4>
-              <ul className="list-disc list-inside text-sm text-red-700 dark:text-red-300">
+              <ul className="list-disc list-inside text-sm text-status-error-text">
                 {previewResult.validationErrors.map((err, i) => (
                   <li key={i}>{err}</li>
                 ))}
@@ -256,11 +256,11 @@ export function SmartUploadArea({
 
           {/* Warnings */}
           {previewResult.validationWarnings.length > 0 && (
-            <div className="p-4 bg-yellow-50 dark:bg-yellow-950 border border-yellow-200 dark:border-yellow-800 rounded-lg">
-              <h4 className="font-medium text-yellow-800 dark:text-yellow-200 mb-2">
+            <div className="p-4 bg-status-warning border border-status-warning-border rounded-lg">
+              <h4 className="font-medium text-status-warning-text mb-2">
                 Warnings
               </h4>
-              <ul className="list-disc list-inside text-sm text-yellow-700 dark:text-yellow-300">
+              <ul className="list-disc list-inside text-sm text-status-warning-text">
                 {previewResult.validationWarnings.map((warning, i) => (
                   <li key={i}>{warning}</li>
                 ))}
@@ -342,7 +342,7 @@ export function SmartUploadArea({
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
-            <CheckCircle className="h-5 w-5 text-green-500" />
+            <CheckCircle className="h-5 w-5 text-status-success-text" />
             Import Complete
           </CardTitle>
         </CardHeader>

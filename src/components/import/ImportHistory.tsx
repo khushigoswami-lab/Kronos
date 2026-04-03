@@ -71,11 +71,11 @@ export function ImportHistory({ chapterId }: ImportHistoryProps) {
                 </TableCell>
                 <TableCell>{formatMonth(batch.reportMonth)}</TableCell>
                 <TableCell>
-                  <span className="text-green-600">{batch.rowsSuccessful}</span>
+                  <span className="text-status-success-text">{batch.rowsSuccessful}</span>
                   {batch.rowsFailed > 0 && (
                     <>
                       {" / "}
-                      <span className="text-red-600">{batch.rowsFailed}</span>
+                      <span className="text-status-error-text">{batch.rowsFailed}</span>
                     </>
                   )}
                 </TableCell>
@@ -123,13 +123,13 @@ export function ImportHistory({ chapterId }: ImportHistoryProps) {
 function StatusBadge({ status }: { status: "success" | "partial" }) {
   if (status === "success") {
     return (
-      <Badge className="bg-green-100 text-green-800 hover:bg-green-100">
+      <Badge className="bg-status-success text-status-success-text hover:bg-status-success">
         Success
       </Badge>
     );
   }
   return (
-    <Badge className="bg-yellow-100 text-yellow-800 hover:bg-yellow-100">
+    <Badge className="bg-status-warning text-status-warning-text hover:bg-status-warning">
       Partial
     </Badge>
   );

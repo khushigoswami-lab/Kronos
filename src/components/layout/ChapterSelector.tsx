@@ -28,8 +28,8 @@ export function ChapterSelector() {
 
   if (isLoading || isLoadingChapters) {
     return (
-      <div className="px-4 py-3 border-b">
-        <div className="flex items-center gap-2 text-sm text-gray-500">
+      <div className="px-4 py-3 border-b border-sidebar-border">
+        <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <Loader2 className="h-4 w-4 animate-spin" />
           Loading chapters...
         </div>
@@ -38,8 +38,8 @@ export function ChapterSelector() {
   }
 
   return (
-    <div className="px-4 py-3 border-b">
-      <label className="text-xs font-medium text-gray-500 uppercase tracking-wide block mb-2">
+    <div className="px-4 py-3 border-b border-sidebar-border">
+      <label className="text-xs font-medium text-muted-foreground uppercase tracking-wide block mb-2">
         Viewing Chapter
       </label>
       <Select
@@ -51,13 +51,13 @@ export function ChapterSelector() {
       >
         <SelectTrigger className="w-full">
           <div className="flex items-center gap-2">
-            <Building2 className="h-4 w-4 text-gray-400" />
+            <Building2 className="h-4 w-4 text-muted-foreground" />
             <SelectValue placeholder="Select a chapter" />
           </div>
         </SelectTrigger>
         <SelectContent>
           {chapters.length === 0 ? (
-            <div className="px-2 py-4 text-sm text-gray-500 text-center">
+            <div className="px-2 py-4 text-sm text-muted-foreground text-center">
               No chapters available
             </div>
           ) : (

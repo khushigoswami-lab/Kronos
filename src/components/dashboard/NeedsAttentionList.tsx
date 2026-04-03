@@ -20,7 +20,7 @@ export function NeedsAttentionList({
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
-            <AlertTriangle className="h-5 w-5 text-orange-500" />
+            <AlertTriangle className="h-5 w-5 text-status-warning-text" />
             {title}
           </CardTitle>
         </CardHeader>
@@ -37,7 +37,7 @@ export function NeedsAttentionList({
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
-          <AlertTriangle className="h-5 w-5 text-orange-500" />
+          <AlertTriangle className="h-5 w-5 text-status-warning-text" />
           {title}
         </CardTitle>
       </CardHeader>

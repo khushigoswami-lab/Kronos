@@ -11,7 +11,7 @@ export function ImportMappingsTab() {
   if (isLoading) {
     return (
       <div className="flex items-center justify-center py-12">
-        <Loader2 className="h-8 w-8 animate-spin text-gray-400" />
+        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
       </div>
     );
   }
@@ -20,7 +20,7 @@ export function ImportMappingsTab() {
     return (
       <Card>
         <CardContent className="py-8">
-          <p className="text-gray-500 text-center">
+          <p className="text-muted-foreground text-center">
             {isSuperAdmin
               ? "Please select a chapter to view import settings"
               : "No chapter assigned"}
@@ -36,8 +36,8 @@ export function ImportMappingsTab() {
       <Card>
         <CardHeader>
           <div className="flex items-center gap-3">
-            <div className="p-2 bg-green-100 rounded-lg">
-              <Upload className="h-5 w-5 text-green-600" />
+            <div className="p-2 bg-status-success rounded-lg">
+              <Upload className="h-5 w-5 text-status-success-text" />
             </div>
             <div>
               <CardTitle>Data Import Settings</CardTitle>
@@ -48,7 +48,7 @@ export function ImportMappingsTab() {
           </div>
         </CardHeader>
         <CardContent>
-          <p className="text-sm text-gray-600 mb-4">
+          <p className="text-sm text-muted-foreground mb-4">
             The Traffic Lights Report system imports data from BNI report files.
             Below are the expected file formats and column mappings.
           </p>
@@ -60,7 +60,7 @@ export function ImportMappingsTab() {
         <CardHeader>
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
-              <FileSpreadsheet className="h-5 w-5 text-blue-600" />
+              <FileSpreadsheet className="h-5 w-5 text-status-info-text" />
               <div>
                 <CardTitle className="text-lg">PALMS Report</CardTitle>
                 <CardDescription>Required - Primary activity data source</CardDescription>
@@ -71,21 +71,21 @@ export function ImportMappingsTab() {
         </CardHeader>
         <CardContent>
           <div className="space-y-4">
-            <p className="text-sm text-gray-600">
+            <p className="text-sm text-muted-foreground">
               The PALMS (Personal Activity Logging & Measurement System) report from BNI Connect
               contains member attendance, 1-2-1s, CEUs, referrals, and TYFCB data.
             </p>
             <div>
               <h4 className="font-medium mb-2">Expected Columns:</h4>
-              <ul className="text-sm text-gray-600 space-y-1 list-disc list-inside">
-                <li><code className="bg-gray-100 px-1 rounded">First Name</code> - Member first name</li>
-                <li><code className="bg-gray-100 px-1 rounded">Last Name</code> - Member last name</li>
-                <li><code className="bg-gray-100 px-1 rounded">Company</code> - Company name</li>
-                <li><code className="bg-gray-100 px-1 rounded">% Present</code> - Attendance percentage</li>
-                <li><code className="bg-gray-100 px-1 rounded">1-2-1s</code> - One-to-one meetings count</li>
-                <li><code className="bg-gray-100 px-1 rounded">CEUs</code> - Continuing education units</li>
-                <li><code className="bg-gray-100 px-1 rounded">Referrals</code> - Total referrals given</li>
-                <li><code className="bg-gray-100 px-1 rounded">TYFCB ($)</code> - Thank You For Closed Business amount</li>
+              <ul className="text-sm text-muted-foreground space-y-1 list-disc list-inside">
+                <li><code className="bg-muted px-1 rounded">First Name</code> - Member first name</li>
+                <li><code className="bg-muted px-1 rounded">Last Name</code> - Member last name</li>
+                <li><code className="bg-muted px-1 rounded">Company</code> - Company name</li>
+                <li><code className="bg-muted px-1 rounded">% Present</code> - Attendance percentage</li>
+                <li><code className="bg-muted px-1 rounded">1-2-1s</code> - One-to-one meetings count</li>
+                <li><code className="bg-muted px-1 rounded">CEUs</code> - Continuing education units</li>
+                <li><code className="bg-muted px-1 rounded">Referrals</code> - Total referrals given</li>
+                <li><code className="bg-muted px-1 rounded">TYFCB ($)</code> - Thank You For Closed Business amount</li>
               </ul>
             </div>
           </div>
@@ -97,7 +97,7 @@ export function ImportMappingsTab() {
         <CardHeader>
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
-              <FileText className="h-5 w-5 text-purple-600" />
+              <FileText className="h-5 w-5 text-status-info-text" />
               <div>
                 <CardTitle className="text-lg">SLIPS Report</CardTitle>
                 <CardDescription>Optional - Visitor tracking data</CardDescription>
@@ -108,14 +108,14 @@ export function ImportMappingsTab() {
         </CardHeader>
         <CardContent>
           <div className="space-y-4">
-            <p className="text-sm text-gray-600">
+            <p className="text-sm text-muted-foreground">
               The SLIPS report contains visitor invitation data for each member.
             </p>
             <div>
               <h4 className="font-medium mb-2">Expected Columns:</h4>
-              <ul className="text-sm text-gray-600 space-y-1 list-disc list-inside">
-                <li><code className="bg-gray-100 px-1 rounded">Inviting Member Name</code> - Full name of inviting member</li>
-                <li><code className="bg-gray-100 px-1 rounded">Total</code> or row count per member - Visitor count</li>
+              <ul className="text-sm text-muted-foreground space-y-1 list-disc list-inside">
+                <li><code className="bg-muted px-1 rounded">Inviting Member Name</code> - Full name of inviting member</li>
+                <li><code className="bg-muted px-1 rounded">Total</code> or row count per member - Visitor count</li>
               </ul>
             </div>
           </div>
@@ -127,7 +127,7 @@ export function ImportMappingsTab() {
         <CardHeader>
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
-              <FileText className="h-5 w-5 text-orange-600" />
+              <FileText className="h-5 w-5 text-status-warning-text" />
               <div>
                 <CardTitle className="text-lg">Sponsors Report</CardTitle>
                 <CardDescription>Optional - Member sponsorship data</CardDescription>
@@ -138,13 +138,13 @@ export function ImportMappingsTab() {
         </CardHeader>
         <CardContent>
           <div className="space-y-4">
-            <p className="text-sm text-gray-600">
+            <p className="text-sm text-muted-foreground">
               The Sponsors report tracks new member sponsorships.
             </p>
             <div>
               <h4 className="font-medium mb-2">Expected Columns:</h4>
-              <ul className="text-sm text-gray-600 space-y-1 list-disc list-inside">
-                <li><code className="bg-gray-100 px-1 rounded">Sponsor</code> - Full name of sponsoring member</li>
+              <ul className="text-sm text-muted-foreground space-y-1 list-disc list-inside">
+                <li><code className="bg-muted px-1 rounded">Sponsor</code> - Full name of sponsoring member</li>
                 <li>Row count per sponsor determines sponsorship count</li>
               </ul>
             </div>
@@ -158,10 +158,10 @@ export function ImportMappingsTab() {
           <CardTitle className="text-lg">File Format Requirements</CardTitle>
         </CardHeader>
         <CardContent>
-          <ul className="text-sm text-gray-600 space-y-2">
+          <ul className="text-sm text-muted-foreground space-y-2">
             <li className="flex items-start gap-2">
               <span className="font-medium">•</span>
-              <span>Supported formats: <code className="bg-gray-100 px-1 rounded">.xls</code>, <code className="bg-gray-100 px-1 rounded">.xlsx</code></span>
+              <span>Supported formats: <code className="bg-muted px-1 rounded">.xls</code>, <code className="bg-muted px-1 rounded">.xlsx</code></span>
             </li>
             <li className="flex items-start gap-2">
               <span className="font-medium">•</span>

@@ -69,7 +69,7 @@ export function UserForm({
             {...register("firstName")}
           />
           {errors.firstName && (
-            <p className="text-sm text-red-500">{errors.firstName.message}</p>
+            <p className="text-sm text-destructive">{errors.firstName.message}</p>
           )}
         </div>
 
@@ -81,7 +81,7 @@ export function UserForm({
             {...register("lastName")}
           />
           {errors.lastName && (
-            <p className="text-sm text-red-500">{errors.lastName.message}</p>
+            <p className="text-sm text-destructive">{errors.lastName.message}</p>
           )}
         </div>
       </div>
@@ -95,7 +95,7 @@ export function UserForm({
           {...register("email")}
         />
         {errors.email && (
-          <p className="text-sm text-red-500">{errors.email.message}</p>
+          <p className="text-sm text-destructive">{errors.email.message}</p>
         )}
       </div>
 
@@ -117,7 +117,7 @@ export function UserForm({
           </SelectContent>
         </Select>
         {errors.chapterId && (
-          <p className="text-sm text-red-500">{errors.chapterId.message}</p>
+          <p className="text-sm text-destructive">{errors.chapterId.message}</p>
         )}
       </div>
 

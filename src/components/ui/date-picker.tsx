@@ -65,14 +65,14 @@ export function DatePicker({
           type="button"
           disabled={disabled}
           className={cn(
-            "w-full flex items-center gap-2 rounded-lg border border-gray-200 px-3 py-2.5 text-sm text-left transition-all bg-white",
-            "hover:border-gray-300 focus:outline-none focus:ring-2 focus:ring-[#cc0000]/30 focus:border-[#cc0000]/50",
-            disabled && "bg-gray-50 text-gray-500 cursor-not-allowed",
+            "w-full flex items-center gap-2 rounded-lg border border-border px-3 py-2.5 text-sm text-left transition-all bg-card",
+            "hover:border-border focus:outline-none focus:ring-2 focus:ring-ring/30 focus:border-primary/50",
+            disabled && "bg-muted text-muted-foreground cursor-not-allowed",
             className
           )}
         >
-          <CalendarIcon className="h-4 w-4 text-gray-400 shrink-0" />
-          <span className={cn("flex-1", !date && !disabled && "text-gray-400")}>
+          <CalendarIcon className="h-4 w-4 text-muted-foreground shrink-0" />
+          <span className={cn("flex-1", !date && !disabled && "text-muted-foreground")}>
             {date ? formatDisplay(date) : placeholder}
           </span>
           {date && !disabled && (
@@ -82,7 +82,7 @@ export function DatePicker({
                 e.stopPropagation()
                 onChange("")
               }}
-              className="p-0.5 rounded hover:bg-gray-100 text-gray-400 hover:text-gray-600 transition-colors"
+              className="p-0.5 rounded hover:bg-accent text-muted-foreground hover:text-foreground transition-colors"
             >
               <X className="w-3.5 h-3.5" />
             </span>

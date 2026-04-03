@@ -62,7 +62,7 @@ export function ThemeToggle({ showLabel = false, variant = "icon" }: ThemeToggle
       variant="ghost"
       size="icon"
       onClick={toggleTheme}
-      className="relative transition-colors duration-150 hover:bg-gray-100 dark:hover:bg-gray-800"
+      className="relative transition-colors duration-150 hover:bg-accent"
       aria-label={`Switch to ${isDark ? "light" : "dark"} mode`}
     >
       <Sun className="h-5 w-5 rotate-0 scale-100 transition-all dark:-rotate-90 dark:scale-0" aria-hidden="true" />

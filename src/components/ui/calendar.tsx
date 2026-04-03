@@ -91,16 +91,16 @@ export function Calendar({ selected, onSelect, month: controlledMonth, onMonthCh
         <button
           type="button"
           onClick={prevMonth}
-          className="p-1.5 rounded-lg hover:bg-gray-100 transition-colors"
+          className="p-1.5 rounded-lg hover:bg-accent transition-colors"
         >
-          <ChevronLeft className="w-4 h-4 text-gray-600" />
+          <ChevronLeft className="w-4 h-4 text-muted-foreground" />
         </button>
 
         <div className="flex items-center gap-1.5">
           <select
             value={monthIdx}
             onChange={(e) => setMonth(new Date(year, parseInt(e.target.value), 1))}
-            className="text-sm font-semibold text-gray-800 bg-transparent border border-gray-200 rounded-md px-2 py-1 cursor-pointer hover:border-gray-300 focus:outline-none focus:ring-1 focus:ring-[#cc0000]/30 appearance-none"
+            className="text-sm font-semibold text-foreground bg-transparent border border-border rounded-md px-2 py-1 cursor-pointer hover:border-border focus:outline-none focus:ring-1 focus:ring-ring/30 appearance-none"
             style={{ backgroundImage: "none" }}
           >
             {MONTH_NAMES.map((m, i) => (
@@ -110,7 +110,7 @@ export function Calendar({ selected, onSelect, month: controlledMonth, onMonthCh
           <select
             value={year}
             onChange={(e) => setMonth(new Date(parseInt(e.target.value), monthIdx, 1))}
-            className="text-sm font-semibold text-gray-800 bg-transparent border border-gray-200 rounded-md px-2 py-1 cursor-pointer hover:border-gray-300 focus:outline-none focus:ring-1 focus:ring-[#cc0000]/30 appearance-none"
+            className="text-sm font-semibold text-foreground bg-transparent border border-border rounded-md px-2 py-1 cursor-pointer hover:border-border focus:outline-none focus:ring-1 focus:ring-ring/30 appearance-none"
             style={{ backgroundImage: "none" }}
           >
             {years.map((y) => (
@@ -122,16 +122,16 @@ export function Calendar({ selected, onSelect, month: controlledMonth, onMonthCh
         <button
           type="button"
           onClick={nextMonth}
-          className="p-1.5 rounded-lg hover:bg-gray-100 transition-colors"
+          className="p-1.5 rounded-lg hover:bg-accent transition-colors"
         >
-          <ChevronRight className="w-4 h-4 text-gray-600" />
+          <ChevronRight className="w-4 h-4 text-muted-foreground" />
         </button>
       </div>
 
       {/* Day headers */}
       <div className="grid grid-cols-7 mb-1">
         {DAY_NAMES.map((d) => (
-          <div key={d} className="text-center text-xs font-medium text-gray-400 py-1.5">
+          <div key={d} className="text-center text-xs font-medium text-muted-foreground py-1.5">
             {d}
           </div>
         ))}
@@ -150,9 +150,9 @@ export function Calendar({ selected, onSelect, month: controlledMonth, onMonthCh
               onClick={() => onSelect?.(cell.date)}
               className={`
                 h-9 w-full text-sm rounded-lg transition-all duration-100
-                ${!cell.inMonth ? "text-gray-300" : "text-gray-700 hover:bg-[#cc0000]/10 hover:text-[#cc0000]"}
-                ${isSelected ? "!bg-[#cc0000] !text-white font-semibold shadow-sm" : ""}
-                ${isTodayDate && !isSelected ? "font-bold text-[#cc0000] ring-1 ring-[#cc0000]/20" : ""}
+                ${!cell.inMonth ? "text-muted-foreground/50" : "text-foreground hover:bg-primary/10 hover:text-primary"}
+                ${isSelected ? "!bg-primary !text-primary-foreground font-semibold shadow-sm" : ""}
+                ${isTodayDate && !isSelected ? "font-bold text-primary ring-1 ring-ring/20" : ""}
               `}
             >
               {cell.day}

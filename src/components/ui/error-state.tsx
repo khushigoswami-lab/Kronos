@@ -33,11 +33,11 @@ export function ErrorState({
           fullHeight && "min-h-[300px]"
         )}
       >
-        <div className="p-3 bg-red-100 rounded-full mb-4">
-          {icon || <AlertCircle className="h-6 w-6 text-red-600" />}
+        <div className="p-3 bg-status-error rounded-full mb-4">
+          {icon || <AlertCircle className="h-6 w-6 text-status-error-text" />}
         </div>
-        <h3 className="font-semibold text-gray-900 mb-1">{title}</h3>
-        <p className="text-sm text-gray-500 max-w-sm mb-4">{message}</p>
+        <h3 className="font-semibold text-foreground mb-1">{title}</h3>
+        <p className="text-sm text-muted-foreground max-w-sm mb-4">{message}</p>
         {onRetry && (
           <Button variant="outline" onClick={onRetry}>
             <RefreshCw className="h-4 w-4 mr-2" />
@@ -59,14 +59,14 @@ export function InlineError({ message, onRetry, className }: InlineErrorProps) {
   return (
     <div
       className={cn(
-        "bg-red-50 border border-red-200 rounded-lg p-4 flex items-center gap-3",
+        "bg-status-error border border-destructive/20 rounded-lg p-4 flex items-center gap-3",
         className
       )}
     >
-      <AlertCircle className="h-5 w-5 text-red-500 flex-shrink-0" />
+      <AlertCircle className="h-5 w-5 text-destructive flex-shrink-0" />
       <div className="flex-1">
-        <p className="text-red-800 text-sm font-medium">Error</p>
-        <p className="text-red-600 text-sm">{message}</p>
+        <p className="text-status-error-text text-sm font-medium">Error</p>
+        <p className="text-status-error-text text-sm">{message}</p>
       </div>
       {onRetry && (
         <Button variant="outline" size="sm" onClick={onRetry}>

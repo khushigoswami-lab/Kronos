@@ -43,7 +43,7 @@ export function ScoreCell({
   membershipFee,
   currency,
 }: ScoreCellProps) {
-  const isGreyState = color === "#9e9e9e";
+  const isGreyState = color === "#9e9e9e" || color === "var(--traffic-grey)";
 
   // Calculate threshold information if thresholds are provided
   const thresholdInfo = thresholds
@@ -67,7 +67,7 @@ export function ScoreCell({
             {showRaw && (
               <span className={cn(
                 "text-xs tabular-nums",
-                isGreyState ? "text-gray-400" : "text-gray-500"
+                isGreyState ? "text-muted-foreground" : "text-muted-foreground"
               )}>
                 {formatRawValue(rawValue)}
               </span>
@@ -90,13 +90,13 @@ export function ScoreCell({
             {/* Show all remaining tiers */}
             {allRemainingSteps.length > 0 && (
               <div className="border-t pt-2 mt-2 max-h-48 overflow-y-auto">
-                <p className="font-medium mb-1.5 text-green-600 dark:text-green-400">
+                <p className="font-medium mb-1.5 text-status-success-text">
                   🎯 Improvement Opportunities:
                 </p>
                 <ul className="space-y-1">
                   {allRemainingSteps.map((step, index) => (
                     <li key={index} className="text-xs">
-                      • {step.message} <span className="text-green-500 font-medium">+{step.pointsGain}</span>
+                      • {step.message} <span className="text-status-success-text font-medium">+{step.pointsGain}</span>
                     </li>
                   ))}
                 </ul>
@@ -105,14 +105,14 @@ export function ScoreCell({
 
             {/* CEU earning methods hint */}
             {metricLabel === "CEUs" && allRemainingSteps.length > 0 && (
-              <p className="text-xs text-blue-500 mt-1 italic">
+              <p className="text-xs text-status-info-text mt-1 italic">
                 Tip: Multiple ways to earn CEUs
               </p>
             )}
 
             {/* Achievement message if at max */}
             {thresholdInfo && thresholdInfo.isMaxTier && (
-              <p className="text-green-500 mt-1">
+              <p className="text-status-success-text mt-1">
                 🏆 Top Tier Achieved!
               </p>
             )}
@@ -120,7 +120,7 @@ export function ScoreCell({
             {/* No data fallback - only show if no thresholds available */}
             {!thresholdInfo && allRemainingSteps.length === 0 && (
               <div className="space-y-2">
-                <p className="font-semibold text-gray-400">No Data Available</p>
+                <p className="font-semibold text-muted-foreground">No Data Available</p>
                 <p className="text-muted-foreground">
                   This member has no recorded activity for this metric in the selected period.
                 </p>
