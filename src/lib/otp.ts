@@ -50,6 +50,31 @@ export async function sendOtp(
   await sendOtpEmail(email, code, memberName);
 }
 
+/**
+ * Check if OTP is valid without marking it as used.
+ * Used for the pre-check verify endpoint.
+ */
+export async function checkOtp(
+  memberId: string,
+  code: string
+): Promise<boolean> {
+  const codeHash = hashOtp(code);
+
+  const otp = await prisma.profileOtp.findFirst({
+    where: {
+      memberId,
+      codeHash,
+      verified: false,
+      expiresAt: { gt: new Date() },
+    },
+  });
+
+  return !!otp;
+}
+
+/**
+ * Verify OTP and mark as used. Called during actual form submission.
+ */
 export async function verifyOtp(
   memberId: string,
   code: string

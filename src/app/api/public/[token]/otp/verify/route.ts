@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveChapterByToken } from "@/lib/public-token";
-import { verifyOtp } from "@/lib/otp";
+import { checkOtp } from "@/lib/otp";
 
 export async function POST(
   request: NextRequest,
@@ -21,7 +21,7 @@ export async function POST(
     );
   }
 
-  const valid = await verifyOtp(memberId, code);
+  const valid = await checkOtp(memberId, code);
 
   if (!valid) {
     return NextResponse.json(

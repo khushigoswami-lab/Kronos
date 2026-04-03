@@ -1,50 +1,111 @@
 "use client"
 
 import * as React from "react"
-import { ChevronLeft, ChevronRight } from "lucide-react"
 import { DayPicker } from "react-day-picker"
+import { ChevronLeft, ChevronRight } from "lucide-react"
 import { cn } from "@/lib/utils"
 
 function Calendar({
   className,
-  classNames,
-  showOutsideDays = true,
   ...props
 }: React.ComponentProps<typeof DayPicker>) {
   return (
     <DayPicker
-      showOutsideDays={showOutsideDays}
       className={cn("p-3", className)}
-      classNames={{
-        months: "flex flex-col sm:flex-row gap-2",
-        month: "flex flex-col gap-4",
-        month_caption: "flex justify-center pt-1 relative items-center h-7",
-        caption_label: "text-sm font-medium",
-        nav: "flex items-center gap-1",
-        button_previous: "absolute left-1 top-0 inline-flex items-center justify-center rounded-md h-7 w-7 bg-transparent p-0 opacity-50 hover:opacity-100 transition-opacity",
-        button_next: "absolute right-1 top-0 inline-flex items-center justify-center rounded-md h-7 w-7 bg-transparent p-0 opacity-50 hover:opacity-100 transition-opacity",
-        month_grid: "w-full border-collapse",
-        weekdays: "flex",
-        weekday: "text-gray-500 rounded-md w-9 font-normal text-[0.8rem]",
-        week: "flex w-full mt-2",
-        day: "h-9 w-9 text-center text-sm p-0 relative focus-within:relative focus-within:z-20",
-        day_button: cn(
-          "inline-flex items-center justify-center rounded-lg h-9 w-9 p-0 font-normal transition-colors",
-          "hover:bg-[#cc0000]/10 hover:text-[#cc0000]",
-          "focus:outline-none focus:ring-2 focus:ring-[#cc0000]/30"
-        ),
-        selected: "bg-[#cc0000] text-white hover:bg-[#cc0000] hover:text-white focus:bg-[#cc0000] focus:text-white rounded-lg",
-        today: "bg-gray-100 text-gray-900 font-semibold",
-        outside: "text-gray-400 opacity-50",
-        disabled: "text-gray-400 opacity-50",
-        hidden: "invisible",
-        ...classNames,
-      }}
       components={{
         Chevron: ({ orientation }) => {
-          const Icon = orientation === "left" ? ChevronLeft : ChevronRight
-          return <Icon className="h-4 w-4" />
+          return orientation === "left" ? (
+            <ChevronLeft className="h-4 w-4" />
+          ) : (
+            <ChevronRight className="h-4 w-4" />
+          )
         },
+      }}
+      styles={{
+        months: { display: "flex", flexDirection: "column", gap: "0.5rem" },
+        month_caption: {
+          display: "flex",
+          justifyContent: "center",
+          alignItems: "center",
+          height: "2rem",
+          position: "relative",
+        },
+        caption_label: { fontSize: "0.875rem", fontWeight: 500 },
+        nav: { display: "flex", alignItems: "center", gap: "0.25rem" },
+        button_previous: {
+          position: "absolute",
+          left: 0,
+          top: 0,
+          display: "inline-flex",
+          alignItems: "center",
+          justifyContent: "center",
+          width: "2rem",
+          height: "2rem",
+          background: "transparent",
+          border: "none",
+          borderRadius: "0.375rem",
+          cursor: "pointer",
+          opacity: 0.6,
+        },
+        button_next: {
+          position: "absolute",
+          right: 0,
+          top: 0,
+          display: "inline-flex",
+          alignItems: "center",
+          justifyContent: "center",
+          width: "2rem",
+          height: "2rem",
+          background: "transparent",
+          border: "none",
+          borderRadius: "0.375rem",
+          cursor: "pointer",
+          opacity: 0.6,
+        },
+        month_grid: { width: "100%", borderCollapse: "collapse" },
+        weekdays: { display: "flex" },
+        weekday: {
+          width: "2.25rem",
+          fontSize: "0.75rem",
+          fontWeight: 500,
+          color: "#9ca3af",
+          textAlign: "center",
+        },
+        week: { display: "flex", width: "100%", marginTop: "0.25rem" },
+        day: {
+          height: "2.25rem",
+          width: "2.25rem",
+          textAlign: "center",
+          fontSize: "0.875rem",
+          padding: 0,
+        },
+        day_button: {
+          display: "inline-flex",
+          alignItems: "center",
+          justifyContent: "center",
+          width: "2.25rem",
+          height: "2.25rem",
+          borderRadius: "0.5rem",
+          border: "none",
+          background: "transparent",
+          cursor: "pointer",
+          fontSize: "0.875rem",
+          color: "#1f2937",
+          transition: "all 150ms",
+        },
+        today: {
+          fontWeight: 700,
+          color: "#cc0000",
+        },
+        selected: {
+          background: "#cc0000",
+          color: "white",
+          borderRadius: "0.5rem",
+          fontWeight: 600,
+        },
+        outside: { opacity: 0.4 },
+        disabled: { opacity: 0.3, cursor: "default" },
+        range_middle: { background: "#fee2e2", borderRadius: 0 },
       }}
       {...props}
     />
