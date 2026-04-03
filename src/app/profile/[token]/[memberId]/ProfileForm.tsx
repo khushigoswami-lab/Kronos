@@ -18,6 +18,7 @@ import { useRouter } from "next/navigation";
 import { FileUpload } from "./FileUpload";
 import { AddressField } from "./AddressField";
 import { OtpModal } from "./OtpModal";
+import { DatePicker } from "@/components/ui/date-picker";
 
 interface AddressData {
   line1?: string;
@@ -578,11 +579,11 @@ export function ProfileForm({
                     <span className="hidden group-hover:block absolute left-1/2 -translate-x-1/2 bottom-full mb-1 px-2 py-1 text-xs text-white bg-gray-800 rounded whitespace-nowrap z-10">Auto-filled from BNI Connect. To change, contact VP.</span>
                   </span>
                 </label>
-                <input
-                  type="date"
+                <DatePicker
                   value={form.joinDate}
-                  readOnly
-                  className={`${inputClass} bg-gray-50 text-gray-500 cursor-not-allowed`}
+                  onChange={() => {}}
+                  placeholder="Join date"
+                  disabled
                 />
                 <p className="text-[11px] text-gray-400 mt-0.5 sm:hidden">Auto-filled from BNI Connect. To change, contact VP.</p>
               </div>
@@ -761,11 +762,10 @@ export function ProfileForm({
               <label className="block text-sm font-medium text-gray-700 mb-1">
                 Date of Birth
               </label>
-              <input
-                type="date"
+              <DatePicker
                 value={form.dateOfBirth}
-                onChange={(e) => update("dateOfBirth", e.target.value)}
-                className={inputClass}
+                onChange={(val) => update("dateOfBirth", val)}
+                placeholder="Pick a date"
               />
             </div>
 
@@ -826,32 +826,18 @@ export function ProfileForm({
                     <label className="block text-xs font-medium text-gray-600 mb-1">
                       Date of Birth
                     </label>
-                    <input
-                      type="date"
+                    <DatePicker
                       value={form.spouse.dob ?? ""}
-                      onChange={(e) =>
-                        update("spouse", {
-                          ...form.spouse,
-                          dob: e.target.value,
-                        })
-                      }
-                      className={inputClass}
+                      onChange={(val) => update("spouse", { ...form.spouse, dob: val })}
                     />
                   </div>
                   <div>
                     <label className="block text-xs font-medium text-gray-600 mb-1">
                       Marriage Anniversary
                     </label>
-                    <input
-                      type="date"
+                    <DatePicker
                       value={form.spouse.anniversary ?? ""}
-                      onChange={(e) =>
-                        update("spouse", {
-                          ...form.spouse,
-                          anniversary: e.target.value,
-                        })
-                      }
-                      className={inputClass}
+                      onChange={(val) => update("spouse", { ...form.spouse, anniversary: val })}
                     />
                   </div>
                 </div>
@@ -922,15 +908,13 @@ export function ProfileForm({
                       <label className="block text-xs font-medium text-gray-600 mb-1">
                         Date of Birth
                       </label>
-                      <input
-                        type="date"
+                      <DatePicker
                         value={child.dob}
-                        onChange={(e) => {
+                        onChange={(val) => {
                           const updated = [...form.children];
-                          updated[i] = { ...updated[i], dob: e.target.value };
+                          updated[i] = { ...updated[i], dob: val };
                           update("children", updated);
                         }}
-                        className={inputClass}
                       />
                     </div>
                     {form.children.length > 1 && (
@@ -1030,16 +1014,9 @@ export function ProfileForm({
                       <label className="block text-xs font-medium text-gray-600 mb-1">
                         Date of Birth
                       </label>
-                      <input
-                        type="date"
+                      <DatePicker
                         value={form.parents.motherDob ?? ""}
-                        onChange={(e) =>
-                          update("parents", {
-                            ...form.parents,
-                            motherDob: e.target.value,
-                          })
-                        }
-                        className={inputClass}
+                        onChange={(val) => update("parents", { ...form.parents, motherDob: val })}
                       />
                     </div>
                   </div>
@@ -1072,16 +1049,9 @@ export function ProfileForm({
                       <label className="block text-xs font-medium text-gray-600 mb-1">
                         Date of Birth
                       </label>
-                      <input
-                        type="date"
+                      <DatePicker
                         value={form.parents.fatherDob ?? ""}
-                        onChange={(e) =>
-                          update("parents", {
-                            ...form.parents,
-                            fatherDob: e.target.value,
-                          })
-                        }
-                        className={inputClass}
+                        onChange={(val) => update("parents", { ...form.parents, fatherDob: val })}
                       />
                     </div>
                   </div>

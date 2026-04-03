@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useRef } from "react";
-import { Upload, X, Loader2, Image as ImageIcon, Film } from "lucide-react";
+import { Upload, X, Loader2, Image as ImageIcon, Film, Play } from "lucide-react";
 
 type FileCategory = "photo" | "logo" | "video" | "product";
 
@@ -17,6 +17,19 @@ interface FileUploadProps {
   accept?: string;
 }
 
+/**
+ * Convert upload path to serveable URL
+ * /uploads/chapterId/memberId/photo-v1.jpg → /api/uploads/chapterId/memberId/photo-v1.jpg
+ */
+function toServeUrl(uploadPath: string): string {
+  if (!uploadPath) return "";
+  if (uploadPath.startsWith("/api/")) return uploadPath;
+  if (uploadPath.startsWith("/uploads/")) {
+    return `/api${uploadPath}`;
+  }
+  return uploadPath;
+}
+
 export function FileUpload({
   token,
   memberId,
@@ -30,6 +43,7 @@ export function FileUpload({
 }: FileUploadProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [localPreview, setLocalPreview] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const defaultAccept = {
@@ -42,6 +56,10 @@ export function FileUpload({
   async function handleFile(file: File) {
     setError("");
     setLoading(true);
+
+    // Create instant local preview
+    const previewUrl = URL.createObjectURL(file);
+    setLocalPreview(previewUrl);
 
     try {
       const formData = new FormData();
@@ -62,20 +80,27 @@ export function FileUpload({
 
       const { url } = await res.json();
       onChange(url);
+      // Keep local preview until server URL loads
     } catch (err) {
       setError(err instanceof Error ? err.message : "Upload failed");
+      setLocalPreview(null);
     } finally {
       setLoading(false);
     }
   }
 
   function handleRemove() {
+    if (localPreview) {
+      URL.revokeObjectURL(localPreview);
+      setLocalPreview(null);
+    }
     onChange("");
     if (inputRef.current) inputRef.current.value = "";
   }
 
   const isVideo = category === "video";
-  const hasValue = !!value;
+  const hasValue = !!value || !!localPreview;
+  const displayUrl = localPreview || toServeUrl(value);
 
   return (
     <div>
@@ -88,25 +113,49 @@ export function FileUpload({
       {hasValue ? (
         <div className="relative group rounded-xl overflow-hidden border border-gray-200 bg-gray-50">
           {isVideo ? (
-            <div className="flex items-center gap-3 p-4">
-              <Film className="w-8 h-8 text-[#cc0000]/60" />
-              <span className="text-sm text-gray-600 truncate flex-1">
-                Video uploaded
-              </span>
-            </div>
+            <video
+              src={displayUrl}
+              controls
+              className="w-full max-h-64 bg-black"
+              preload="metadata"
+            >
+              Your browser does not support the video tag.
+            </video>
           ) : (
-            <div className="relative aspect-[4/3] max-h-48">
+            <div className="relative aspect-[4/3] max-h-48 bg-white flex items-center justify-center">
               <img
-                src={value}
+                src={displayUrl}
                 alt={label || "Upload"}
-                className="w-full h-full object-contain"
+                className="max-w-full max-h-full object-contain"
+                onLoad={() => {
+                  // Once server image loads, revoke local preview
+                  if (localPreview && value) {
+                    URL.revokeObjectURL(localPreview);
+                    setLocalPreview(null);
+                  }
+                }}
               />
+              {loading && (
+                <div className="absolute inset-0 bg-white/70 flex items-center justify-center">
+                  <Loader2 className="w-6 h-6 text-[#cc0000] animate-spin" />
+                </div>
+              )}
             </div>
           )}
           <button
             type="button"
             onClick={handleRemove}
-            className="absolute top-2 right-2 p-1.5 rounded-full bg-black/60 text-white hover:bg-black/80 transition-colors opacity-0 group-hover:opacity-100"
+            className="absolute top-2 right-2 p-1.5 rounded-full bg-black/60 text-white hover:bg-black/80 transition-colors opacity-0 group-hover:opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
+            style={{ opacity: undefined }}
+            title="Remove"
+          >
+            <X className="w-4 h-4" />
+          </button>
+          {/* Always-visible remove on mobile */}
+          <button
+            type="button"
+            onClick={handleRemove}
+            className="sm:hidden absolute top-2 right-2 p-1.5 rounded-full bg-black/60 text-white"
             title="Remove"
           >
             <X className="w-4 h-4" />
@@ -143,6 +192,7 @@ export function FileUpload({
         onChange={(e) => {
           const file = e.target.files?.[0];
           if (file) handleFile(file);
+          if (inputRef.current) inputRef.current.value = "";
         }}
       />
 
