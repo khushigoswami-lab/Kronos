@@ -360,7 +360,7 @@ export function ProfileForm({
             <img
               src="/images/chapter-logo.png"
               alt="Chapter Logo"
-              className="h-14 sm:h-16 w-auto object-contain"
+              className="h-14 sm:h-16 w-auto object-contain bg-white rounded-lg p-1"
               onError={(e) => {
                 (e.target as HTMLImageElement).style.display = "none";
               }}

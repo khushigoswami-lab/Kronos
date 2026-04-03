@@ -40,7 +40,7 @@ export function MemberSelector({
             <img
               src="/images/chapter-logo.png"
               alt="Chapter Logo"
-              className="h-16 sm:h-20 w-auto object-contain"
+              className="h-16 sm:h-20 w-auto object-contain bg-white rounded-lg p-1"
               onError={(e) => {
                 (e.target as HTMLImageElement).style.display = "none";
               }}

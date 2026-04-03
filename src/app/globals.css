@@ -9,12 +9,26 @@
   --bni-red-dark: #A5101C;
   --bni-grey: #333333;
 
-  /* Traffic Light Colors (theme-independent) */
+  /* Traffic Light Colors (the actual indicator colors — same in both themes) */
   --traffic-green: #4caf50;
   --traffic-yellow: #ffeb3b;
   --traffic-orange: #ff9800;
   --traffic-red: #f44336;
   --traffic-grey: #9e9e9e;
+
+  /* Traffic Light Surfaces — tinted backgrounds for cards/sections */
+  --traffic-green-surface: rgba(76, 175, 80, 0.12);
+  --traffic-green-surface-text: #2E7D32;
+  --traffic-green-surface-border: rgba(76, 175, 80, 0.3);
+  --traffic-orange-surface: rgba(255, 152, 0, 0.12);
+  --traffic-orange-surface-text: #E65100;
+  --traffic-orange-surface-border: rgba(255, 152, 0, 0.3);
+  --traffic-red-surface: rgba(244, 67, 54, 0.12);
+  --traffic-red-surface-text: #C62828;
+  --traffic-red-surface-border: rgba(244, 67, 54, 0.3);
+  --traffic-grey-surface: rgba(158, 158, 158, 0.12);
+  --traffic-grey-surface-text: #616161;
+  --traffic-grey-surface-border: rgba(158, 158, 158, 0.3);
 
   /* Core Tokens — Light */
   --background: #F9FAFB;
@@ -133,6 +147,20 @@
   --sidebar-accent-foreground: #F0F0F2;
   --sidebar-border: rgba(255, 255, 255, 0.1);
   --sidebar-ring: #CF202E;
+
+  /* Traffic Light Surfaces — Dark */
+  --traffic-green-surface: rgba(76, 175, 80, 0.18);
+  --traffic-green-surface-text: #81C784;
+  --traffic-green-surface-border: rgba(76, 175, 80, 0.35);
+  --traffic-orange-surface: rgba(255, 152, 0, 0.18);
+  --traffic-orange-surface-text: #FFB74D;
+  --traffic-orange-surface-border: rgba(255, 152, 0, 0.35);
+  --traffic-red-surface: rgba(244, 67, 54, 0.18);
+  --traffic-red-surface-text: #EF9A9A;
+  --traffic-red-surface-border: rgba(244, 67, 54, 0.35);
+  --traffic-grey-surface: rgba(158, 158, 158, 0.18);
+  --traffic-grey-surface-text: #BDBDBD;
+  --traffic-grey-surface-border: rgba(158, 158, 158, 0.35);
 }
 
 @theme inline {
@@ -151,6 +179,20 @@
   --color-traffic-orange: var(--traffic-orange);
   --color-traffic-red: var(--traffic-red);
   --color-traffic-grey: var(--traffic-grey);
+
+  /* Traffic Light Surfaces (tinted card backgrounds) */
+  --color-traffic-green-surface: var(--traffic-green-surface);
+  --color-traffic-green-surface-text: var(--traffic-green-surface-text);
+  --color-traffic-green-surface-border: var(--traffic-green-surface-border);
+  --color-traffic-orange-surface: var(--traffic-orange-surface);
+  --color-traffic-orange-surface-text: var(--traffic-orange-surface-text);
+  --color-traffic-orange-surface-border: var(--traffic-orange-surface-border);
+  --color-traffic-red-surface: var(--traffic-red-surface);
+  --color-traffic-red-surface-text: var(--traffic-red-surface-text);
+  --color-traffic-red-surface-border: var(--traffic-red-surface-border);
+  --color-traffic-grey-surface: var(--traffic-grey-surface);
+  --color-traffic-grey-surface-text: var(--traffic-grey-surface-text);
+  --color-traffic-grey-surface-border: var(--traffic-grey-surface-border);
 
   /* Sidebar */
   --color-sidebar-ring: var(--sidebar-ring);

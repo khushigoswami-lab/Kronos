@@ -58,29 +58,29 @@ export function SummaryCards({
         <StatusCard
           label="Green"
           count={greenCount}
-          color="text-status-success-text"
-          bgColor="bg-status-success border-status-success-border"
+          color="text-traffic-green-surface-text"
+          bgColor="bg-traffic-green-surface border-traffic-green-surface-border"
           isLoading={isLoading}
         />
         <StatusCard
           label="Amber"
           count={amberCount}
-          color="text-status-warning-text"
-          bgColor="bg-status-warning border-status-warning-border"
+          color="text-traffic-orange-surface-text"
+          bgColor="bg-traffic-orange-surface border-traffic-orange-surface-border"
           isLoading={isLoading}
         />
         <StatusCard
           label="Red"
           count={redCount}
-          color="text-status-error-text"
-          bgColor="bg-status-error border-status-error-border"
+          color="text-traffic-red-surface-text"
+          bgColor="bg-traffic-red-surface border-traffic-red-surface-border"
           isLoading={isLoading}
         />
         <StatusCard
           label="Grey"
           count={greyCount}
-          color="text-foreground"
-          bgColor="bg-muted border-border"
+          color="text-traffic-grey-surface-text"
+          bgColor="bg-traffic-grey-surface border-traffic-grey-surface-border"
           isLoading={isLoading}
         />
       </div>
