@@ -17,24 +17,23 @@ interface SummaryCardsProps {
 interface StatusCardProps {
   label: string;
   count: number;
-  color: string;
-  bgColor: string;
+  bgClass: string;
   isLoading?: boolean;
 }
 
-function StatusCard({ label, count, color, bgColor, isLoading }: StatusCardProps) {
+function StatusCard({ label, count, bgClass, isLoading }: StatusCardProps) {
   return (
-    <Card className={cn("transition-all duration-150 hover:shadow-md", bgColor)}>
+    <Card className={cn("transition-all duration-150 hover:shadow-md border-0", bgClass)}>
       <CardContent className="p-3 text-center">
         {isLoading ? (
           <>
-            <div className="h-8 w-12 bg-muted/50 rounded mx-auto mb-1 animate-pulse" />
-            <div className="h-4 w-16 bg-muted/50 rounded mx-auto animate-pulse" />
+            <div className="h-8 w-12 bg-white/20 rounded mx-auto mb-1 animate-pulse" />
+            <div className="h-4 w-16 bg-white/20 rounded mx-auto animate-pulse" />
           </>
         ) : (
           <>
-            <div className={cn("text-3xl font-bold", color)}>{count}</div>
-            <div className={cn("text-sm font-medium", color)}>{label}</div>
+            <div className="text-3xl font-bold text-white">{count}</div>
+            <div className="text-sm font-medium text-white/90">{label}</div>
           </>
         )}
       </CardContent>
@@ -58,29 +57,25 @@ export function SummaryCards({
         <StatusCard
           label="Green"
           count={greenCount}
-          color="text-traffic-green-surface-text"
-          bgColor="bg-traffic-green-surface border-traffic-green-surface-border"
+          bgClass="bg-traffic-green"
           isLoading={isLoading}
         />
         <StatusCard
           label="Amber"
           count={amberCount}
-          color="text-traffic-orange-surface-text"
-          bgColor="bg-traffic-orange-surface border-traffic-orange-surface-border"
+          bgClass="bg-traffic-orange"
           isLoading={isLoading}
         />
         <StatusCard
           label="Red"
           count={redCount}
-          color="text-traffic-red-surface-text"
-          bgColor="bg-traffic-red-surface border-traffic-red-surface-border"
+          bgClass="bg-traffic-red"
           isLoading={isLoading}
         />
         <StatusCard
           label="Grey"
           count={greyCount}
-          color="text-traffic-grey-surface-text"
-          bgColor="bg-traffic-grey-surface border-traffic-grey-surface-border"
+          bgClass="bg-traffic-grey"
           isLoading={isLoading}
         />
       </div>
