@@ -85,7 +85,7 @@ export function Calendar({ selected, onSelect, month: controlledMonth, onMonthCh
   const years = Array.from({ length: 91 }, (_, i) => 1950 + i)
 
   return (
-    <div className="w-[280px] select-none">
+    <div className="w-full max-w-[280px] select-none">
       {/* Month/Year navigation */}
       <div className="flex items-center justify-between px-1 pb-3">
         <button

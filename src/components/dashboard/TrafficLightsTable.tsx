@@ -201,7 +201,7 @@ const MemberRow = memo(function MemberRow({
           metricLabel="Referrals"
         />
       </TableCell>
-      <TableCell className="text-center">
+      <TableCell className="text-center hidden md:table-cell">
         <ScoreCell
           score={member.metrics.tyfcb.score}
           maxScore={member.metrics.tyfcb.maxScore}
@@ -216,7 +216,7 @@ const MemberRow = memo(function MemberRow({
           currency={member.metrics.tyfcb.currency}
         />
       </TableCell>
-      <TableCell className="text-center">
+      <TableCell className="text-center hidden md:table-cell">
         <ScoreCell
           score={member.metrics.visitor.score}
           maxScore={member.metrics.visitor.maxScore}
@@ -228,7 +228,7 @@ const MemberRow = memo(function MemberRow({
           metricLabel="Visitors"
         />
       </TableCell>
-      <TableCell className="text-center">
+      <TableCell className="text-center hidden md:table-cell">
         <ScoreCell
           score={member.metrics.sponsor.score}
           maxScore={member.metrics.sponsor.maxScore}
@@ -254,9 +254,9 @@ export function TrafficLightsTable({
 }: TrafficLightsTableProps) {
   return (
     <div className="rounded-md border overflow-hidden">
-      {/* Mobile scroll hint */}
-      <div className="lg:hidden px-4 py-2 text-xs text-muted-foreground text-center bg-muted/30 border-b">
-        ← Swipe to view all metrics →
+      {/* Mobile scroll hint — shown below md where columns are hidden */}
+      <div className="md:hidden px-4 py-2 text-xs text-muted-foreground text-center bg-muted/30 border-b">
+        TYFCB, Visitors, Sponsors hidden on mobile — rotate or use desktop
       </div>
       <div className="overflow-x-auto touch-pan-x">
         <Table>
@@ -330,7 +330,7 @@ export function TrafficLightsTable({
                   className="justify-center"
                 />
               </TableHead>
-              <TableHead className="w-[80px] text-center">
+              <TableHead className="w-[80px] text-center hidden md:table-cell">
                 <TableSortHeader
                   label="TYFCB"
                   sortKey="tyfcb"
@@ -340,7 +340,7 @@ export function TrafficLightsTable({
                   className="justify-center"
                 />
               </TableHead>
-              <TableHead className="w-[80px] text-center">
+              <TableHead className="w-[80px] text-center hidden md:table-cell">
                 <TableSortHeader
                   label="Visitors"
                   sortKey="visitor"
@@ -350,7 +350,7 @@ export function TrafficLightsTable({
                   className="justify-center"
                 />
               </TableHead>
-              <TableHead className="w-[80px] text-center">
+              <TableHead className="w-[80px] text-center hidden md:table-cell">
                 <TableSortHeader
                   label="Sponsors"
                   sortKey="sponsor"
