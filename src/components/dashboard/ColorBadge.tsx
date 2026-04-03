@@ -10,6 +10,18 @@ interface ColorBadgeProps {
   statusLabel?: string; // Accessibility: describes the status for screen readers
 }
 
+// Traffic light colors that need white text (dark backgrounds)
+const DARK_BG_COLORS = [
+  "#4caf50", "#ff9800", "#f44336", "#9e9e9e",
+  "var(--traffic-green)", "var(--traffic-orange)", "var(--traffic-red)", "var(--traffic-grey)",
+];
+
+// Yellow/light colors that need dark text
+const LIGHT_BG_COLORS = [
+  "#ffeb3b",
+  "var(--traffic-yellow)",
+];
+
 export function ColorBadge({
   score,
   color,
@@ -23,9 +35,9 @@ export function ColorBadge({
     lg: "min-w-[44px] h-7 text-base",
   };
 
-  // Determine text color based on background brightness
-  const isLightBackground = isLightColor(color);
-  const textColor = isLightBackground ? "text-foreground" : "text-primary-foreground";
+  // Determine text color — white for most traffic light colors, dark for yellow
+  const isLight = LIGHT_BG_COLORS.some(c => color.includes(c)) || isLightHex(color);
+  const textColor = isLight ? "text-black" : "text-white";
 
   return (
     <span
@@ -47,16 +59,16 @@ export function ColorBadge({
   );
 }
 
-function isLightColor(hexColor: string): boolean {
-  // Convert hex to RGB
-  const hex = hexColor.replace("#", "");
+function isLightHex(color: string): boolean {
+  // Only parse actual hex colors
+  if (!color.startsWith("#")) return false;
+  const hex = color.replace("#", "");
+  if (hex.length < 6) return false;
   const r = parseInt(hex.substring(0, 2), 16);
   const g = parseInt(hex.substring(2, 4), 16);
   const b = parseInt(hex.substring(4, 6), 16);
-
-  // Calculate relative luminance
+  if (isNaN(r) || isNaN(g) || isNaN(b)) return false;
   const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-
   return luminance > 0.5;
 }
 

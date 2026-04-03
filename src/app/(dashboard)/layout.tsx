@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import { Sidebar } from "@/components/layout/Sidebar";
-import { ThemeToggle } from "@/components/layout/ThemeToggle";
 import { cn } from "@/lib/utils";
 
 export default function DashboardLayout({
@@ -57,10 +56,6 @@ export default function DashboardLayout({
 
       {/* Main Content */}
       <div className="flex flex-col flex-1 lg:pl-64">
-        {/* Theme Toggle — fixed top-right */}
-        <div className="fixed top-4 right-4 z-30">
-          <ThemeToggle />
-        </div>
         <main className="flex-1 overflow-y-auto p-4 lg:p-6">{children}</main>
       </div>
     </div>

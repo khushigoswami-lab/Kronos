@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import { Sidebar } from "@/components/layout/Sidebar";
-import { ThemeToggle } from "@/components/layout/ThemeToggle";
 import { cn } from "@/lib/utils";
 
 interface AdminLayoutClientProps {
@@ -57,10 +56,6 @@ export function AdminLayoutClient({ children }: AdminLayoutClientProps) {
 
       {/* Main Content */}
       <div className="flex-1 flex flex-col overflow-hidden lg:pl-64">
-        {/* Theme Toggle — fixed top-right */}
-        <div className="fixed top-4 right-4 z-30">
-          <ThemeToggle />
-        </div>
         <main className="flex-1 overflow-y-auto p-4 lg:p-6 bg-background">
           {children}
         </main>

@@ -6,6 +6,7 @@ import { useSession } from "next-auth/react";
 import { cn } from "@/lib/utils";
 import { DASHBOARD_NAV, ADMIN_NAV } from "@/constants/routes";
 import { ChapterSelector } from "./ChapterSelector";
+import { ThemeToggle } from "./ThemeToggle";
 import { UserMenu } from "./UserMenu";
 
 interface SidebarProps {
@@ -102,6 +103,11 @@ export function Sidebar({ onClose }: SidebarProps) {
       <div className="p-4 border-t border-sidebar-border space-y-3">
         {/* User Profile Dropdown */}
         <UserMenu variant="sidebar" />
+
+        {/* Theme Toggle */}
+        <div className="flex justify-center">
+          <ThemeToggle variant="full" />
+        </div>
 
         {/* Version Info */}
         <p className="text-xs text-muted-foreground text-center">
