@@ -6,6 +6,7 @@ import { z } from "zod";
 // Scoring rules and thresholds are loaded dynamically via getScoringRules
 import { getScoringRules } from "@/lib/scoring/calculator";
 import { findMatchingThreshold } from "@/lib/scoring/thresholds";
+import { TRAFFIC_LIGHT_COLORS } from "@/lib/constants/colors";
 
 interface RouteParams {
   params: Promise<{ chapterId: string }>;
@@ -380,5 +381,5 @@ function getMetricColor(value: number, thresholds: { minValue: number; maxValue:
   // Add score placeholder if missing for findMatchingThreshold compatibility
   const thresholdsWithScore = thresholds.map(t => ({ ...t, score: t.score ?? 0 }));
   const threshold = findMatchingThreshold(value, thresholdsWithScore);
-  return threshold?.color || "#9e9e9e";
+  return threshold?.color || TRAFFIC_LIGHT_COLORS.GREY;
 }

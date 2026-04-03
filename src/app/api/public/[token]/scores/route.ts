@@ -5,6 +5,7 @@ import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { getScoringRules } from "@/lib/scoring/calculator";
 import { findMatchingThreshold } from "@/lib/scoring/thresholds";
+import { TRAFFIC_LIGHT_COLORS } from "@/lib/constants/colors";
 
 interface RouteParams {
   params: Promise<{ token: string }>;
@@ -392,5 +393,5 @@ function getSortField(sortBy: string): string {
 function getMetricColor(value: number, thresholds: { minValue: number; maxValue: number | null; color: string; score?: number }[]): string {
   const thresholdsWithScore = thresholds.map(t => ({ ...t, score: t.score ?? 0 }));
   const threshold = findMatchingThreshold(value, thresholdsWithScore);
-  return threshold?.color || "#9e9e9e";
+  return threshold?.color || TRAFFIC_LIGHT_COLORS.GREY;
 }

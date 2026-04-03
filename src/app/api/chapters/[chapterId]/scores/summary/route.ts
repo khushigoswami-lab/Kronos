@@ -10,6 +10,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { ColorStatus } from "@prisma/client";
 import { z } from "zod";
+import { TRAFFIC_LIGHT_COLORS } from "@/lib/constants/colors";
 
 interface RouteParams {
   params: Promise<{ chapterId: string }>;
@@ -520,11 +521,11 @@ function calculateOverallStats(
 }
 
 function colorStatusToHex(status: ColorStatus): string {
-  const colorMap: Record<ColorStatus, string> = {
-    GREEN: "#4caf50",
-    AMBER: "#ff9800",
-    RED: "#f44336",
-    GREY: "#9e9e9e",
+  const colorMap: Record<string, string> = {
+    GREEN: TRAFFIC_LIGHT_COLORS.GREEN,
+    AMBER: TRAFFIC_LIGHT_COLORS.AMBER,
+    RED: TRAFFIC_LIGHT_COLORS.RED,
+    GREY: TRAFFIC_LIGHT_COLORS.GREY,
   };
-  return colorMap[status] || "#9e9e9e";
+  return colorMap[status] || TRAFFIC_LIGHT_COLORS.GREY;
 }

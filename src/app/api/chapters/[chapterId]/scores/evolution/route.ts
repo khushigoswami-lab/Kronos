@@ -11,6 +11,7 @@ import { prisma } from "@/lib/prisma";
 import { ColorStatus } from "@prisma/client";
 import { z } from "zod";
 import { DEFAULT_TOTAL_SCORE_THRESHOLDS } from "@/lib/validations/scoring-rules";
+import { TRAFFIC_LIGHT_COLORS, COLOR_STATUS_HEX } from "@/lib/constants/colors";
 
 interface RouteParams {
   params: Promise<{ chapterId: string }>;
@@ -187,7 +188,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
         } else {
           scoresObj[month] = {
             totalScore: null,
-            color: "#9e9e9e", // Grey for no data
+            color: TRAFFIC_LIGHT_COLORS.GREY, // Grey for no data
           };
         }
       }
@@ -237,7 +238,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       }
 
       // Determine average color
-      const averageColor = average !== null ? getColorForScore(average) : "#9e9e9e";
+      const averageColor = average !== null ? getColorForScore(average) : TRAFFIC_LIGHT_COLORS.GREY;
 
       memberEvolutions.push({
         memberId: member.id,
@@ -340,13 +341,13 @@ function generateMonthRange(startMonth: string, endMonth: string): string[] {
  * Convert ColorStatus enum to hex color
  */
 function colorStatusToHex(status: ColorStatus): string {
-  const colorMap: Record<ColorStatus, string> = {
-    GREEN: "#4caf50",
-    AMBER: "#ff9800",
-    RED: "#f44336",
-    GREY: "#9e9e9e",
+  const colorMap: Record<string, string> = {
+    GREEN: TRAFFIC_LIGHT_COLORS.GREEN,
+    AMBER: TRAFFIC_LIGHT_COLORS.AMBER,
+    RED: TRAFFIC_LIGHT_COLORS.RED,
+    GREY: TRAFFIC_LIGHT_COLORS.GREY,
   };
-  return colorMap[status] || "#9e9e9e";
+  return colorMap[status] || TRAFFIC_LIGHT_COLORS.GREY;
 }
 
 /**
@@ -361,5 +362,5 @@ function getColorForScore(score: number): string {
       return threshold.color;
     }
   }
-  return "#9e9e9e";
+  return TRAFFIC_LIGHT_COLORS.GREY;
 }

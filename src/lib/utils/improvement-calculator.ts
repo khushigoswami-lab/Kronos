@@ -5,6 +5,7 @@ import {
   type MetricName,
   type Threshold,
 } from "@/lib/validations/scoring-rules";
+import { TRAFFIC_LIGHT_COLORS } from "@/lib/constants/colors";
 
 export interface TierInfo {
   minValue: number;
@@ -42,13 +43,13 @@ export interface ImprovementOpportunity {
  */
 function getColorName(color: string): string {
   const colorLower = color?.toLowerCase() || "";
-  if (colorLower.includes("#4caf50") || colorLower.includes("green")) {
+  if (colorLower.includes(TRAFFIC_LIGHT_COLORS.GREEN) || colorLower.includes("green")) {
     return "Green";
-  } else if (colorLower.includes("#ff9800") || colorLower.includes("amber") || colorLower.includes("yellow")) {
+  } else if (colorLower.includes(TRAFFIC_LIGHT_COLORS.AMBER) || colorLower.includes("amber") || colorLower.includes("yellow")) {
     return "Amber";
-  } else if (colorLower.includes("#f44336") || colorLower.includes("red")) {
+  } else if (colorLower.includes(TRAFFIC_LIGHT_COLORS.RED) || colorLower.includes("red")) {
     return "Red";
-  } else if (colorLower.includes("#9e9e9e") || colorLower.includes("grey") || colorLower.includes("gray")) {
+  } else if (colorLower.includes(TRAFFIC_LIGHT_COLORS.GREY) || colorLower.includes("grey") || colorLower.includes("gray")) {
     return "Grey";
   }
   return "Grey";

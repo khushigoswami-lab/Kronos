@@ -1,14 +1,15 @@
 import { Threshold } from "@/lib/validations/scoring-rules";
+import { TRAFFIC_LIGHT_COLORS } from "@/lib/constants/colors";
 
 /**
  * Get the color band name from a color hex code
  */
 export function getColorBandName(color: string): string {
   const colorMap: Record<string, string> = {
-    "#4caf50": "Green",
-    "#ff9800": "Amber",
-    "#f44336": "Red",
-    "#9e9e9e": "Grey",
+    [TRAFFIC_LIGHT_COLORS.GREEN]: "Green",
+    [TRAFFIC_LIGHT_COLORS.AMBER]: "Amber",
+    [TRAFFIC_LIGHT_COLORS.RED]: "Red",
+    [TRAFFIC_LIGHT_COLORS.GREY]: "Grey",
   };
   return colorMap[color.toLowerCase()] || "Unknown";
 }
