@@ -6,7 +6,7 @@ version: "3.8"
 services:
   app:
     # Use built image instead of building each time
-    image: bni-tlr-tracker:latest
+    image: bni-tlr-app:latest
     build:
       context: .
       dockerfile: Dockerfile
@@ -15,7 +15,7 @@ services:
 
     # Production environment variables
     env_file:
-      - .env.production
+      - .env.docker
 
     # Resource limits
     deploy:
@@ -61,7 +61,7 @@ services:
 
     # Production environment
     env_file:
-      - .env.production
+      - .env.docker
 
     # Resource limits
     deploy:
@@ -122,7 +122,7 @@ services:
     restart: always
 
     env_file:
-      - .env.production
+      - .env.docker
 
     environment:
       - WORKER_ID=worker-1
