@@ -1,6 +1,0 @@
-@echo off
-echo Cleaning up port 3000...
-node scripts\kill-port.js 3000
-
-echo Starting development server...
-node --max-old-space-size=4096 node_modules\next\dist\bin\next dev
