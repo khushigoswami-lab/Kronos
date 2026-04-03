@@ -1,8 +1,7 @@
 "use client"
 
 import * as React from "react"
-import { format, parse, isValid } from "date-fns"
-import { CalendarIcon } from "lucide-react"
+import { CalendarIcon, X } from "lucide-react"
 import { Calendar } from "@/components/ui/calendar"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { cn } from "@/lib/utils"
@@ -15,6 +14,33 @@ interface DatePickerProps {
   disabled?: boolean
 }
 
+const MONTH_SHORT = [
+  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
+]
+
+function parseDate(value: string): Date | null {
+  if (!value) return null
+  const parts = value.split("-")
+  if (parts.length !== 3) return null
+  const d = new Date(parseInt(parts[0]), parseInt(parts[1]) - 1, parseInt(parts[2]))
+  return isNaN(d.getTime()) ? null : d
+}
+
+function formatDisplay(date: Date): string {
+  const day = String(date.getDate()).padStart(2, "0")
+  const month = MONTH_SHORT[date.getMonth()]
+  const year = date.getFullYear()
+  return `${day} ${month} ${year}`
+}
+
+function formatValue(date: Date): string {
+  const y = date.getFullYear()
+  const m = String(date.getMonth() + 1).padStart(2, "0")
+  const d = String(date.getDate()).padStart(2, "0")
+  return `${y}-${m}-${d}`
+}
+
 export function DatePicker({
   value,
   onChange,
@@ -23,21 +49,17 @@ export function DatePicker({
   disabled,
 }: DatePickerProps) {
   const [open, setOpen] = React.useState(false)
-  const [month, setMonth] = React.useState<Date | undefined>(undefined)
+  const [month, setMonth] = React.useState<Date>(new Date())
 
-  const date = React.useMemo(() => {
-    if (!value) return undefined
-    const d = parse(value, "yyyy-MM-dd", new Date())
-    return isValid(d) ? d : undefined
-  }, [value])
+  const date = React.useMemo(() => value ? parseDate(value) : null, [value])
 
-  // Sync displayed month with selected date
+  // Sync month view with selected date
   React.useEffect(() => {
     if (date) setMonth(date)
   }, [date])
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open && !disabled} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <button
           type="button"
@@ -46,54 +68,35 @@ export function DatePicker({
             "w-full flex items-center gap-2 rounded-lg border border-gray-200 px-3 py-2.5 text-sm text-left transition-all bg-white",
             "hover:border-gray-300 focus:outline-none focus:ring-2 focus:ring-[#cc0000]/30 focus:border-[#cc0000]/50",
             disabled && "bg-gray-50 text-gray-500 cursor-not-allowed",
-            !date && !disabled && "text-gray-400",
             className
           )}
         >
           <CalendarIcon className="h-4 w-4 text-gray-400 shrink-0" />
-          <span>
-            {date ? format(date, "dd MMM yyyy") : disabled && value ? value : placeholder}
+          <span className={cn("flex-1", !date && !disabled && "text-gray-400")}>
+            {date ? formatDisplay(date) : placeholder}
           </span>
+          {date && !disabled && (
+            <span
+              role="button"
+              onClick={(e) => {
+                e.stopPropagation()
+                onChange("")
+              }}
+              className="p-0.5 rounded hover:bg-gray-100 text-gray-400 hover:text-gray-600 transition-colors"
+            >
+              <X className="w-3.5 h-3.5" />
+            </span>
+          )}
         </button>
       </PopoverTrigger>
-      <PopoverContent className="w-auto p-0" align="start" sideOffset={4}>
-        {/* Month/Year quick navigation */}
-        <div className="flex items-center gap-2 px-3 pt-3 pb-1">
-          <select
-            value={month ? month.getMonth() : new Date().getMonth()}
-            onChange={(e) => {
-              const m = month || new Date()
-              setMonth(new Date(m.getFullYear(), parseInt(e.target.value), 1))
-            }}
-            className="flex-1 text-sm border border-gray-200 rounded-md px-2 py-1 focus:outline-none focus:ring-1 focus:ring-[#cc0000]/30"
-          >
-            {["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"].map((m, i) => (
-              <option key={i} value={i}>{m}</option>
-            ))}
-          </select>
-          <select
-            value={month ? month.getFullYear() : new Date().getFullYear()}
-            onChange={(e) => {
-              const m = month || new Date()
-              setMonth(new Date(parseInt(e.target.value), m.getMonth(), 1))
-            }}
-            className="w-20 text-sm border border-gray-200 rounded-md px-2 py-1 focus:outline-none focus:ring-1 focus:ring-[#cc0000]/30"
-          >
-            {Array.from({ length: 80 }, (_, i) => 1960 + i).map((y) => (
-              <option key={y} value={y}>{y}</option>
-            ))}
-          </select>
-        </div>
+      <PopoverContent className="w-auto p-3" align="start" sideOffset={4}>
         <Calendar
-          mode="single"
-          selected={date}
+          selected={date || undefined}
           month={month}
           onMonthChange={setMonth}
-          onSelect={(day) => {
-            if (day) {
-              onChange(format(day, "yyyy-MM-dd"))
-              setOpen(false)
-            }
+          onSelect={(d) => {
+            onChange(formatValue(d))
+            setOpen(false)
           }}
         />
       </PopoverContent>

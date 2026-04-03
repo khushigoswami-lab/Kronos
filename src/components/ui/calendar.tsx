@@ -1,117 +1,165 @@
 "use client"
 
 import * as React from "react"
-import { DayPicker } from "react-day-picker"
 import { ChevronLeft, ChevronRight } from "lucide-react"
-import { cn } from "@/lib/utils"
 
-function Calendar({
-  className,
-  ...props
-}: React.ComponentProps<typeof DayPicker>) {
-  return (
-    <DayPicker
-      className={cn("p-3", className)}
-      components={{
-        Chevron: ({ orientation }) => {
-          return orientation === "left" ? (
-            <ChevronLeft className="h-4 w-4" />
-          ) : (
-            <ChevronRight className="h-4 w-4" />
-          )
-        },
-      }}
-      styles={{
-        months: { display: "flex", flexDirection: "column", gap: "0.5rem" },
-        month_caption: {
-          display: "flex",
-          justifyContent: "center",
-          alignItems: "center",
-          height: "2rem",
-          position: "relative",
-        },
-        caption_label: { fontSize: "0.875rem", fontWeight: 500 },
-        nav: { display: "flex", alignItems: "center", gap: "0.25rem" },
-        button_previous: {
-          position: "absolute",
-          left: 0,
-          top: 0,
-          display: "inline-flex",
-          alignItems: "center",
-          justifyContent: "center",
-          width: "2rem",
-          height: "2rem",
-          background: "transparent",
-          border: "none",
-          borderRadius: "0.375rem",
-          cursor: "pointer",
-          opacity: 0.6,
-        },
-        button_next: {
-          position: "absolute",
-          right: 0,
-          top: 0,
-          display: "inline-flex",
-          alignItems: "center",
-          justifyContent: "center",
-          width: "2rem",
-          height: "2rem",
-          background: "transparent",
-          border: "none",
-          borderRadius: "0.375rem",
-          cursor: "pointer",
-          opacity: 0.6,
-        },
-        month_grid: { width: "100%", borderCollapse: "collapse" },
-        weekdays: { display: "flex" },
-        weekday: {
-          width: "2.25rem",
-          fontSize: "0.75rem",
-          fontWeight: 500,
-          color: "#9ca3af",
-          textAlign: "center",
-        },
-        week: { display: "flex", width: "100%", marginTop: "0.25rem" },
-        day: {
-          height: "2.25rem",
-          width: "2.25rem",
-          textAlign: "center",
-          fontSize: "0.875rem",
-          padding: 0,
-        },
-        day_button: {
-          display: "inline-flex",
-          alignItems: "center",
-          justifyContent: "center",
-          width: "2.25rem",
-          height: "2.25rem",
-          borderRadius: "0.5rem",
-          border: "none",
-          background: "transparent",
-          cursor: "pointer",
-          fontSize: "0.875rem",
-          color: "#1f2937",
-          transition: "all 150ms",
-        },
-        today: {
-          fontWeight: 700,
-          color: "#cc0000",
-        },
-        selected: {
-          background: "#cc0000",
-          color: "white",
-          borderRadius: "0.5rem",
-          fontWeight: 600,
-        },
-        outside: { opacity: 0.4 },
-        disabled: { opacity: 0.3, cursor: "default" },
-        range_middle: { background: "#fee2e2", borderRadius: 0 },
-      }}
-      {...props}
-    />
-  )
+interface CalendarProps {
+  selected?: Date
+  onSelect?: (date: Date) => void
+  month?: Date
+  onMonthChange?: (date: Date) => void
 }
 
-Calendar.displayName = "Calendar"
+const MONTH_NAMES = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December"
+]
 
-export { Calendar }
+const DAY_NAMES = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"]
+
+function getDaysInMonth(year: number, month: number): number {
+  return new Date(year, month + 1, 0).getDate()
+}
+
+function getFirstDayOfMonth(year: number, month: number): number {
+  return new Date(year, month, 1).getDay()
+}
+
+function isSameDay(a: Date, b: Date): boolean {
+  return a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate()
+}
+
+function isToday(date: Date): boolean {
+  return isSameDay(date, new Date())
+}
+
+export function Calendar({ selected, onSelect, month: controlledMonth, onMonthChange }: CalendarProps) {
+  const [internalMonth, setInternalMonth] = React.useState(
+    controlledMonth || selected || new Date()
+  )
+
+  const displayMonth = controlledMonth || internalMonth
+  const year = displayMonth.getFullYear()
+  const monthIdx = displayMonth.getMonth()
+
+  function setMonth(date: Date) {
+    if (onMonthChange) onMonthChange(date)
+    else setInternalMonth(date)
+  }
+
+  function prevMonth() {
+    setMonth(new Date(year, monthIdx - 1, 1))
+  }
+
+  function nextMonth() {
+    setMonth(new Date(year, monthIdx + 1, 1))
+  }
+
+  const daysInMonth = getDaysInMonth(year, monthIdx)
+  const firstDay = getFirstDayOfMonth(year, monthIdx)
+  const daysInPrevMonth = getDaysInMonth(year, monthIdx - 1)
+
+  // Build calendar grid
+  const cells: { day: number; inMonth: boolean; date: Date }[] = []
+
+  // Previous month trailing days
+  for (let i = firstDay - 1; i >= 0; i--) {
+    const d = daysInPrevMonth - i
+    cells.push({ day: d, inMonth: false, date: new Date(year, monthIdx - 1, d) })
+  }
+
+  // Current month days
+  for (let d = 1; d <= daysInMonth; d++) {
+    cells.push({ day: d, inMonth: true, date: new Date(year, monthIdx, d) })
+  }
+
+  // Next month leading days (fill to 42 cells = 6 rows)
+  const remaining = 42 - cells.length
+  for (let d = 1; d <= remaining; d++) {
+    cells.push({ day: d, inMonth: false, date: new Date(year, monthIdx + 1, d) })
+  }
+
+  // Build year options (1950 - 2040)
+  const years = Array.from({ length: 91 }, (_, i) => 1950 + i)
+
+  return (
+    <div className="w-[280px] select-none">
+      {/* Month/Year navigation */}
+      <div className="flex items-center justify-between px-1 pb-3">
+        <button
+          type="button"
+          onClick={prevMonth}
+          className="p-1.5 rounded-lg hover:bg-gray-100 transition-colors"
+        >
+          <ChevronLeft className="w-4 h-4 text-gray-600" />
+        </button>
+
+        <div className="flex items-center gap-1.5">
+          <select
+            value={monthIdx}
+            onChange={(e) => setMonth(new Date(year, parseInt(e.target.value), 1))}
+            className="text-sm font-semibold text-gray-800 bg-transparent border border-gray-200 rounded-md px-2 py-1 cursor-pointer hover:border-gray-300 focus:outline-none focus:ring-1 focus:ring-[#cc0000]/30 appearance-none"
+            style={{ backgroundImage: "none" }}
+          >
+            {MONTH_NAMES.map((m, i) => (
+              <option key={i} value={i}>{m}</option>
+            ))}
+          </select>
+          <select
+            value={year}
+            onChange={(e) => setMonth(new Date(parseInt(e.target.value), monthIdx, 1))}
+            className="text-sm font-semibold text-gray-800 bg-transparent border border-gray-200 rounded-md px-2 py-1 cursor-pointer hover:border-gray-300 focus:outline-none focus:ring-1 focus:ring-[#cc0000]/30 appearance-none"
+            style={{ backgroundImage: "none" }}
+          >
+            {years.map((y) => (
+              <option key={y} value={y}>{y}</option>
+            ))}
+          </select>
+        </div>
+
+        <button
+          type="button"
+          onClick={nextMonth}
+          className="p-1.5 rounded-lg hover:bg-gray-100 transition-colors"
+        >
+          <ChevronRight className="w-4 h-4 text-gray-600" />
+        </button>
+      </div>
+
+      {/* Day headers */}
+      <div className="grid grid-cols-7 mb-1">
+        {DAY_NAMES.map((d) => (
+          <div key={d} className="text-center text-xs font-medium text-gray-400 py-1.5">
+            {d}
+          </div>
+        ))}
+      </div>
+
+      {/* Day cells */}
+      <div className="grid grid-cols-7">
+        {cells.map((cell, i) => {
+          const isSelected = selected && isSameDay(cell.date, selected)
+          const isTodayDate = isToday(cell.date)
+
+          return (
+            <button
+              key={i}
+              type="button"
+              onClick={() => onSelect?.(cell.date)}
+              className={`
+                h-9 w-full text-sm rounded-lg transition-all duration-100
+                ${!cell.inMonth ? "text-gray-300" : "text-gray-700 hover:bg-[#cc0000]/10 hover:text-[#cc0000]"}
+                ${isSelected ? "!bg-[#cc0000] !text-white font-semibold shadow-sm" : ""}
+                ${isTodayDate && !isSelected ? "font-bold text-[#cc0000] ring-1 ring-[#cc0000]/20" : ""}
+              `}
+            >
+              {cell.day}
+            </button>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
