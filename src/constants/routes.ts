@@ -8,6 +8,7 @@ import {
   Users,
   Shield,
   Building2,
+  Presentation,
   type LucideIcon,
 } from "lucide-react";
 
@@ -56,6 +57,12 @@ export const DASHBOARD_NAV: NavItem[] = [
     href: "/members",
     icon: Users,
     description: "Manage chapter members",
+  },
+  {
+    title: "PPT Builder",
+    href: "/ppt-builder",
+    icon: Presentation,
+    description: "Build and export presentation slides",
   },
   {
     title: "Settings",

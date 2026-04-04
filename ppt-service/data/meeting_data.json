@@ -1,0 +1,86 @@
+{
+  "enabled": {},
+  "last_saved": "2026-04-04T09:36:33.613348",
+  "slides": {
+    "slide_01_welcome": {
+      "date": "3-april-2026"
+    },
+    "slide_02_national_anthem": {
+      "video_path": "C:\\Projects\\radio_inline_project\\bni_ppt_maker\\static\\uploads\\abd2286e_TitleVideo.077ff093.mp4",
+      "_cards": [
+        {}
+      ]
+    },
+    "slide_03_success_story": {
+      "photo": "C:\\Projects\\radio_inline_project\\bni_ppt_maker\\static\\uploads\\f9a0e816_Artboard 8 copy 2@300x.png"
+    },
+    "slide_04_president_announcement_1": {
+      "name": "Mit patel"
+    },
+    "slide_05_title_sponsor": {
+      "photo": "C:\\Projects\\radio_inline_project\\bni_ppt_maker\\static\\uploads\\145b051b_IMG_2232.png",
+      "sponsor_name": "Dhruv shah"
+    },
+    "slide_06_gold_sponsor": {
+      "photo": "C:\\Projects\\radio_inline_project\\bni_ppt_maker\\static\\uploads\\61e06404_IMG_2232.png",
+      "sponsor_name": "chirag PArekh ",
+      "_cards": [
+        {
+          "sponsor_name": "samruddhi pandya",
+          "company_name": "Sam IT solution ",
+          "photo": "C:\\Projects\\radio_inline_project\\bni_ppt_maker\\static\\uploads\\027a5fb4_images.png"
+        },
+        {
+          "sponsor_name": "pooja soni ",
+          "company_name": "PePojja",
+          "photo": "C:\\Projects\\radio_inline_project\\bni_ppt_maker\\static\\uploads\\8df1209e_ChatGPT Image Mar 26, 2026, 10_00_42 AM.png"
+        },
+        {
+          "sponsor_name": "rahul barot",
+          "company_name": "barots intdustry league ",
+          "photo": "C:\\Projects\\radio_inline_project\\bni_ppt_maker\\static\\uploads\\a841106f_IMG_2232.png"
+        },
+        {
+          "sponsor_name": "jay Patel ",
+          "company_name": "Marbal industryy ",
+          "photo": "C:\\Projects\\radio_inline_project\\bni_ppt_maker\\static\\uploads\\ce0cc2c2_TechnoDoc-Logo.png"
+        }
+      ]
+    },
+    "slide_07_silver_sponsors": {
+      "people": [
+        {
+          "name": "abhishek mandhania"
+        },
+        {
+          "name": "gaurang  shah ",
+          "role": "kaushal Patel "
+        },
+        {
+          "name": "kaushal Patel "
+        }
+      ]
+    },
+    "slide_08_chapter_partners": {
+      "people": [
+        {
+          "role": "hisab kitab partner"
+        },
+        {
+          "name": "",
+          "role": "printing partner"
+        },
+        {
+          "role": "Technology PArtner"
+        }
+      ]
+    },
+    "slide_52_weekly_presentation": {
+      "business_type": "TEchnology ",
+      "company": "Sam's solution ",
+      "name": "Samruddhi ",
+      "next_presenter": "vrinda soni ",
+      "photo": "C:\\Projects\\radio_inline_project\\bni_ppt_maker\\static\\uploads\\28978e79_images.png"
+    }
+  }
+}
