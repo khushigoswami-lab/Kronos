@@ -72,6 +72,12 @@ nul
 # Root-level images (test screenshots)
 *.png
 
+# PPT service
+ppt-service/__pycache__/
+ppt-service/*.log
+ppt-service/static/downloads/
+ppt-service/static/uploads/
+
 # Worker - downloaded reports and auth state
 worker/reports/
 worker/*.html
