@@ -24,14 +24,70 @@ Traffic Light Report Tracker for BNI chapters. Scores members on 7 metrics (Atte
 - Multi-chapter support with per-chapter scoring rules
 - File uploads — member photo, company logo, product video/photos
 
+## Getting Started (New Developer)
+
+1. **Clone the repo:**
+   ```bash
+   git clone https://github.com/<org>/GoGreen.git
+   cd GoGreen
+   ```
+
+2. **Install dependencies (app + worker):**
+   ```bash
+   npm install
+   cd worker && npm install && cd ..
+   ```
+
+3. **Set up environment:**
+   ```bash
+   cp .env.example .env
+   # Edit .env — set DATABASE_URL, NEXTAUTH_SECRET, BNI_ENCRYPTION_KEY, WORKER_API_KEY
+   # See .env.example for instructions on generating secrets
+   ```
+
+4. **Set up the database:**
+   ```bash
+   # Start Postgres locally (or use Docker: docker compose up db)
+   npx prisma migrate dev     # Apply migrations
+   npm run db:seed             # Seed default chapters + scoring rules
+   ```
+
+5. **Run the app:**
+   ```bash
+   npm run dev                 # http://localhost:3000
+   ```
+
+6. **Run the worker (optional — only needed for BNI Connect scraping):**
+   ```bash
+   cd worker
+   npx playwright install     # Install browser binaries (first time only)
+   npm run dev                 # Starts the Playwright fetch worker
+   ```
+
+### Email (SMTP)
+
+The app sends OTP emails for member profile verification. In dev, emails won't send unless you configure SMTP env vars:
+
+| Variable | Description |
+|----------|-------------|
+| `SMTP_HOST` | SMTP server (defaults to `smtp.gmail.com`) |
+| `SMTP_PORT` | Port (defaults to `587`) |
+| `SMTP_USER` | SMTP username |
+| `SMTP_PASS` | SMTP password or app password |
+
+Optional for local dev — profile OTP flow just won't send emails.
+
+### Branching & Workflow
+
+- `main` is the production branch — deployed to the live VM
+- Create feature branches off `main`, open PRs for review
+- Don't push directly to `main` if working with others
+
 ## Environments
 
-### Dev (Windows local)
+### Dev (your local machine)
 
-```bash
-npm install
-npm run dev          # http://localhost:3000
-```
+Your local PC is the development environment. Run Next.js directly with `npm run dev` — no Docker needed for dev.
 
 **Env files:**
 - `.env` — base config (DATABASE_URL pointing to local/Docker postgres)
@@ -41,16 +97,21 @@ npm run dev          # http://localhost:3000
 
 ### Prod (Hyper-V VM via Cloudflare Tunnel)
 
+Production runs on a Hyper-V VM on the local network, exposed to the internet through a Cloudflare Tunnel. There is no cloud hosting — the VM *is* the server.
+
 | Item | Value |
 |------|-------|
 | VM | `bni@192.168.2.25` (SSH key auth) |
 | App path | `/home/bni/bni-tlr` |
 | Domain | `kronos.letsdoitsmartly.com` |
+| Tunnel | Cloudflare Tunnel → `localhost:3000` on VM |
 | Containers | `bni-tlr-app` (Next.js), `bni-tlr-db` (Postgres), `bni-tlr-worker` (Playwright) |
+
+**SSH access:** Ask Sasha to add your public key to `bni@192.168.2.25:~/.ssh/authorized_keys`.
 
 **Deploy workflow:**
 ```bash
-# From dev (Windows):
+# From dev:
 git push origin main
 
 # On VM:
