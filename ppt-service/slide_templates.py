@@ -1230,24 +1230,33 @@ def build_weekly_presentation_slide(prs, data=None):
         p.font.bold = True
         p.alignment = PP_ALIGN.CENTER
 
-    # Business type — extract last segment from BNI category path, auto-size
+    # Business type — split at ">" into multiple lines
     biz_type = data.get('business_type', '')
     if biz_type:
-        # "Legal & Accounting > Legal & Accounting (Other) > Company Secretary" → "Company Secretary"
-        biz_display = biz_type.split('>')[-1].strip() if '>' in biz_type else biz_type
-        biz_size = Pt(18) if len(biz_display) <= 25 else Pt(14) if len(biz_display) <= 40 else Pt(12)
+        biz_lines = [part.strip() for part in biz_type.split('>')]
+        line_count = len(biz_lines)
+        biz_size = Pt(14) if line_count <= 2 else Pt(12)
         biz_box = slide.shapes.add_textbox(
-            left=Inches(5.5), top=Inches(2.6),
-            width=Inches(6.0), height=Inches(0.8),
+            left=Inches(5.5), top=Inches(2.5),
+            width=Inches(6.0), height=Inches(1.2),
         )
         tf = biz_box.text_frame
         tf.word_wrap = True
+        # First line
         p = tf.paragraphs[0]
-        p.text = biz_display
+        p.text = biz_lines[0]
         p.font.size = biz_size
         p.font.color.rgb = BLACK
         p.font.bold = True
         p.alignment = PP_ALIGN.CENTER
+        # Remaining lines
+        for line in biz_lines[1:]:
+            p = tf.add_paragraph()
+            p.text = line
+            p.font.size = biz_size
+            p.font.color.rgb = BLACK
+            p.font.bold = True
+            p.alignment = PP_ALIGN.CENTER
 
     # Company name
     company = data.get('company', '')
