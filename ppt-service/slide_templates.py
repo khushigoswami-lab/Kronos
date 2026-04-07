@@ -114,20 +114,7 @@ def _add_bni_logo_top_right(slide):
             top=Inches(0.3),
             width=logo_w, height=logo_h,
         )
-    # "K R O N O S" text under logo
-    txBox = slide.shapes.add_textbox(
-        left=SLIDE_W - Inches(2.2),
-        top=Inches(1.1),
-        width=Inches(2.0),
-        height=Inches(0.4),
-    )
-    tf = txBox.text_frame
-    p = tf.paragraphs[0]
-    p.text = "K R O N O S"
-    p.font.size = Pt(13)
-    p.font.color.rgb = DARK_GRAY
-    p.font.bold = True
-    p.alignment = PP_ALIGN.CENTER
+    # Logo only — no chapter name text
 
 
 def _add_lt_logo_bottom_left(slide):
@@ -575,18 +562,7 @@ def build_welcome_slide(prs, data=None):
             width=center_logo_w, height=center_logo_h,
         )
 
-    # "K R O N O S" under center logo
-    txBox2 = slide.shapes.add_textbox(
-        left=Inches(2.5), top=Inches(4.7),
-        width=Inches(8.333), height=Inches(0.6),
-    )
-    tf2 = txBox2.text_frame
-    p2 = tf2.paragraphs[0]
-    p2.text = "K R O N O S"
-    p2.font.size = Pt(32)
-    p2.font.color.rgb = DARK_GRAY
-    p2.font.bold = True
-    p2.alignment = PP_ALIGN.CENTER
+    # Logo only — no chapter name text on welcome slide
 
     # Date
     date_text = data.get('date', '')
@@ -1309,14 +1285,14 @@ def build_weekly_presentation_slide(prs, data=None):
         _add_video_with_black_bg(slide, video_path, vid_left, vid_top, vid_w, vid_h, autoplay=True)
 
     # ── Countdown timer — ALWAYS added to every weekly presentation slide ──
-    timer_w = Inches(2.0)
-    timer_h = Inches(2.0)
+    timer_w = Inches(1.2)
+    timer_h = Inches(1.2)
     timer_left = SLIDE_W - timer_w - Inches(0.5)
     timer_top = SLIDE_H - timer_h - Inches(0.8)
 
     try:
-        countdown_path = generate_countdown_video(duration=timer, size=300)
-        poster_path = _generate_countdown_poster(duration=timer, size=300)
+        countdown_path = generate_countdown_video(duration=timer, size=180)
+        poster_path = _generate_countdown_poster(duration=timer, size=180)
 
         # Black background for timer
         bg = slide.shapes.add_shape(
