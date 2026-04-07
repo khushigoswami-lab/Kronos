@@ -2074,15 +2074,15 @@ def build_member_stats_slide(prs, data=None):
         p.font.color.rgb = DARK_GRAY
         p.alignment = PP_ALIGN.LEFT
 
-    # Score badge (top right)
+    # Score badge (top right, before BNI logo)
     score = data.get('score', '0')
     color = data.get('color', 'RED')
     score_color = RGBColor(0x22, 0x8B, 0x22) if color == 'GREEN' else RGBColor(0xFF, 0xA5, 0x00) if color == 'ORANGE' else RED
 
     score_circle = slide.shapes.add_shape(
         MSO_SHAPE.OVAL,
-        left=int(Inches(10.5)), top=int(Inches(0.3)),
-        width=int(Inches(1.2)), height=int(Inches(1.2)),
+        left=int(Inches(9.0)), top=int(Inches(0.3)),
+        width=int(Inches(1.0)), height=int(Inches(1.0)),
     )
     score_circle.fill.solid()
     score_circle.fill.fore_color.rgb = score_color

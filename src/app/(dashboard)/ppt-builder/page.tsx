@@ -554,6 +554,58 @@ export default function PPTBuilderPage() {
       {mode === "manual" && (
       <>
 
+      {/* Auto-fill from DB */}
+      <Card>
+        <CardContent className="pt-5 pb-5">
+          <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-center justify-between">
+            <div>
+              <h2 className="text-sm font-semibold text-gray-900 dark:text-white">Quick Fill from Database</h2>
+              <p className="text-xs text-gray-500">Auto-populate weekly presentation cards with all {allNames.length} active members.</p>
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                if (allNames.length === 0) {
+                  toast.error("No members found");
+                  return;
+                }
+                // Find the weekly presentation slide
+                const weeklySlide = meetingConfig.find((s) => s.template === "weekly_presentation");
+                if (!weeklySlide) {
+                  toast.error("Weekly presentation slide not found in config");
+                  return;
+                }
+                // Build cards for all members
+                const memberCards = allNames.map((name, i) => {
+                  const member = autoPreview?.members?.find((m: any) => `${m.firstName} ${m.lastName}` === name);
+                  return {
+                    name,
+                    company: member?.company || "",
+                    business_type: member?.category || "",
+                    photo: "",
+                    timer: "15",
+                    next_presenter: allNames[i + 1] || allNames[0],
+                  };
+                });
+                // Save to meeting data
+                const updated = { ...meetingData };
+                if (!updated.slides[weeklySlide.id]) updated.slides[weeklySlide.id] = {};
+                (updated.slides[weeklySlide.id] as Record<string, unknown>)._cards = memberCards;
+                setMeetingData(updated);
+                // Auto-save
+                api.post("save", updated).then(() => {
+                  toast.success(`${memberCards.length} members auto-filled into weekly presentation`);
+                }).catch(() => toast.error("Save failed"));
+              }}
+            >
+              <Zap className="h-4 w-4 mr-1" />
+              Auto-fill {allNames.length} Members
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+
       {/* STEP 1: Choose Name */}
       <Card className="border-l-4 border-l-bni-red">
         <CardHeader className="pb-3">
