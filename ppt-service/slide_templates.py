@@ -1692,8 +1692,8 @@ def build_i_have_slide(prs, data=None):
 
     for i, item in enumerate(items):
         item_box = slide.shapes.add_textbox(
-            left=Inches(3.0), top=y_start + (i * line_height),
-            width=Inches(7.0), height=Inches(0.7),
+            left=Inches(2.0), top=y_start + (i * line_height),
+            width=Inches(9.333), height=Inches(0.7),
         )
         tf = item_box.text_frame
         p = tf.paragraphs[0]
@@ -1701,7 +1701,7 @@ def build_i_have_slide(prs, data=None):
         p.font.size = Pt(32)
         p.font.color.rgb = BLACK
         p.font.bold = True
-        p.alignment = PP_ALIGN.LEFT
+        p.alignment = PP_ALIGN.CENTER
 
     return slide
 
