@@ -323,6 +323,40 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    // ── Per-member referral & testimonial slides from live DB ──
+    if (latestMonth) {
+      const memberScores = await prisma.monthlyScore.findMany({
+        where: { month: latestMonth.month },
+        include: {
+          member: {
+            select: { firstName: true, lastName: true, company: true, category: true, status: true },
+          },
+        },
+        orderBy: [{ member: { firstName: "asc" } }],
+      });
+
+      const activeScoresForSlides = memberScores.filter((s) => s.member.status === "ACTIVE");
+
+      const memberStatsCards: Record<string, string>[] = activeScoresForSlides.map((s) => ({
+        name: `${s.member.firstName} ${s.member.lastName}`,
+        company: s.member.company || "",
+        referrals: String(Number(s.referralsPerWeek || 0).toFixed(1)),
+        oneToOnes: String(Number(s.oneToOnePerWeek || 0).toFixed(1)),
+        tyfcb: String(Number(s.tyfcbRatio || 0).toFixed(1)),
+        visitors: String(s.visitorCount || 0),
+        sponsors: String(s.sponsorCount || 0),
+        score: String(s.totalScore),
+        color: s.colorStatus || "RED",
+        photo: "",
+      }));
+
+      if (memberStatsCards.length > 0) {
+        slides["slide_53_member_stats"] = {
+          _cards: memberStatsCards,
+        };
+      }
+    }
+
     // ── Weekly Presentation slides — one per member ──
     // If weeklyMembers provided use those, otherwise auto-fill ALL active members from DB
     const weeklyMemberNames: string[] =
@@ -346,7 +380,7 @@ export async function POST(request: NextRequest) {
           company: member?.company || "",
           business_type: member?.category || "",
           photo: "",
-          timer: "30",
+          timer: "15",
           next_presenter: nextMemberName,
         });
       }

@@ -611,6 +611,27 @@ MEETING_SLIDES = [
         ],
     },
 
+    {
+        "id": "slide_53_member_stats",
+        "order": 48,
+        "label": "Member Stats",
+        "section": "Closing",
+        "template": "member_stats",
+        "multi": True,
+        "fields": [
+            {"key": "name", "label": "Member Name", "type": "text"},
+            {"key": "company", "label": "Company", "type": "text"},
+            {"key": "referrals", "label": "Referrals/Week", "type": "text"},
+            {"key": "oneToOnes", "label": "1-2-1s/Week", "type": "text"},
+            {"key": "tyfcb", "label": "TYFCB Ratio", "type": "text"},
+            {"key": "visitors", "label": "Visitors", "type": "text"},
+            {"key": "sponsors", "label": "Sponsors", "type": "text"},
+            {"key": "score", "label": "Total Score", "type": "text"},
+            {"key": "color", "label": "Color Status", "type": "text"},
+            {"key": "photo", "label": "Photo", "type": "photo"},
+        ],
+    },
+
     # ── Post-Weekly Presentation ─────────────────────────────────
     {
         "id": "slide_140_did_we_skip",

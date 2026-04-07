@@ -2023,6 +2023,143 @@ def build_image_slide(prs, data=None):
 #  MASTER BUILDER — builds full PPT from config
 # ═══════════════════════════════════════════════════════════════════
 
+def build_member_stats_slide(prs, data=None):
+    """
+    Per-member stats slide: name + company on top, stat boxes below.
+    data: {
+        'name': 'John Doe',
+        'company': 'Acme Corp',
+        'referrals': '3.5',
+        'oneToOnes': '2.0',
+        'tyfcb': '1.5',
+        'visitors': '4',
+        'sponsors': '1',
+        'score': '85',
+        'color': 'GREEN',
+        'photo': '',
+    }
+    """
+    data = data or {}
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    _add_chrome(slide)
+
+    name = data.get('name', '')
+    company = data.get('company', '')
+
+    # Name
+    name_size = Pt(32) if len(name) <= 20 else Pt(26) if len(name) <= 30 else Pt(20)
+    name_box = slide.shapes.add_textbox(
+        left=Inches(0.5), top=Inches(0.3),
+        width=Inches(10.0), height=Inches(0.7),
+    )
+    tf = name_box.text_frame
+    tf.word_wrap = True
+    p = tf.paragraphs[0]
+    p.text = name
+    p.font.size = name_size
+    p.font.color.rgb = RED
+    p.font.bold = True
+    p.alignment = PP_ALIGN.LEFT
+
+    # Company
+    if company:
+        comp_box = slide.shapes.add_textbox(
+            left=Inches(0.5), top=Inches(0.9),
+            width=Inches(10.0), height=Inches(0.5),
+        )
+        tf = comp_box.text_frame
+        p = tf.paragraphs[0]
+        p.text = company
+        p.font.size = Pt(16)
+        p.font.color.rgb = DARK_GRAY
+        p.alignment = PP_ALIGN.LEFT
+
+    # Score badge (top right)
+    score = data.get('score', '0')
+    color = data.get('color', 'RED')
+    score_color = RGBColor(0x22, 0x8B, 0x22) if color == 'GREEN' else RGBColor(0xFF, 0xA5, 0x00) if color == 'ORANGE' else RED
+
+    score_circle = slide.shapes.add_shape(
+        MSO_SHAPE.OVAL,
+        left=int(Inches(10.5)), top=int(Inches(0.3)),
+        width=int(Inches(1.2)), height=int(Inches(1.2)),
+    )
+    score_circle.fill.solid()
+    score_circle.fill.fore_color.rgb = score_color
+    score_circle.line.fill.background()
+
+    score_tf = score_circle.text_frame
+    score_tf.word_wrap = False
+    sp = score_tf.paragraphs[0]
+    sp.text = score
+    sp.font.size = Pt(28)
+    sp.font.color.rgb = RGBColor(0xFF, 0xFF, 0xFF)
+    sp.font.bold = True
+    sp.alignment = PP_ALIGN.CENTER
+    score_tf.paragraphs[0].space_before = Pt(8)
+
+    # Stat boxes — 2 rows of 3
+    stats = [
+        {'value': data.get('referrals', '0'), 'label': 'Referrals/Week'},
+        {'value': data.get('oneToOnes', '0'), 'label': '1-2-1s/Week'},
+        {'value': data.get('tyfcb', '0'), 'label': 'TYFCB Ratio'},
+        {'value': data.get('visitors', '0'), 'label': 'Visitors'},
+        {'value': data.get('sponsors', '0'), 'label': 'Sponsors'},
+        {'value': score, 'label': 'Total Score'},
+    ]
+
+    cols = 3
+    box_w = Inches(3.5)
+    box_h = Inches(1.8)
+    gap_x = Inches(0.4)
+    gap_y = Inches(0.3)
+    start_left = Inches(0.7)
+    start_top = Inches(1.8)
+
+    for idx, stat in enumerate(stats):
+        col = idx % cols
+        row = idx // cols
+        left = start_left + col * (box_w + gap_x)
+        top = start_top + row * (box_h + gap_y)
+
+        box = slide.shapes.add_shape(
+            MSO_SHAPE.ROUNDED_RECTANGLE,
+            left=int(left), top=int(top),
+            width=int(box_w), height=int(box_h),
+        )
+        box.fill.background()
+        box.line.color.rgb = RGBColor(0xDD, 0xDD, 0xDD)
+        box.line.width = Pt(1.5)
+
+        # Value
+        val_box = slide.shapes.add_textbox(
+            left=int(left + Inches(0.2)), top=int(top + Inches(0.2)),
+            width=int(box_w - Inches(0.4)), height=Inches(0.9),
+        )
+        tf = val_box.text_frame
+        p = tf.paragraphs[0]
+        p.text = str(stat['value'])
+        p.font.size = Pt(36)
+        p.font.color.rgb = RED
+        p.font.bold = True
+        p.alignment = PP_ALIGN.CENTER
+
+        # Label
+        lbl_box = slide.shapes.add_textbox(
+            left=int(left + Inches(0.2)), top=int(top + Inches(1.0)),
+            width=int(box_w - Inches(0.4)), height=Inches(0.6),
+        )
+        tf = lbl_box.text_frame
+        p = tf.paragraphs[0]
+        p.text = stat['label']
+        p.font.size = Pt(14)
+        p.font.color.rgb = DARK_GRAY
+        p.font.bold = True
+        p.alignment = PP_ALIGN.CENTER
+
+    return slide
+
+
 TEMPLATE_MAP = {
     'welcome': build_welcome_slide,
     'video': build_video_slide,
@@ -2045,6 +2182,7 @@ TEMPLATE_MAP = {
     'big_value': build_big_value_slide,
     'core_values': build_core_values_slide,
     'image_slide': build_image_slide,
+    'member_stats': build_member_stats_slide,
 }
 
 
