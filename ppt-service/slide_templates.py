@@ -1213,32 +1213,38 @@ def build_weekly_presentation_slide(prs, data=None):
     photo_top = Inches(1.2)
     _add_rounded_photo(slide, data.get('photo', ''), photo_left, photo_top, photo_w, photo_h)
 
-    # Name (big, bold)
+    # Name (big, bold) — auto-size font for long names
     name = data.get('name', '')
     if name:
+        name_size = Pt(36) if len(name) <= 20 else Pt(28) if len(name) <= 30 else Pt(22)
         name_box = slide.shapes.add_textbox(
             left=Inches(5.5), top=Inches(1.5),
-            width=Inches(6.0), height=Inches(0.8),
+            width=Inches(6.0), height=Inches(1.0),
         )
         tf = name_box.text_frame
+        tf.word_wrap = True
         p = tf.paragraphs[0]
         p.text = name
-        p.font.size = Pt(36)
+        p.font.size = name_size
         p.font.color.rgb = RED
         p.font.bold = True
         p.alignment = PP_ALIGN.CENTER
 
-    # Business type
+    # Business type — extract last segment from BNI category path, auto-size
     biz_type = data.get('business_type', '')
     if biz_type:
+        # "Legal & Accounting > Legal & Accounting (Other) > Company Secretary" → "Company Secretary"
+        biz_display = biz_type.split('>')[-1].strip() if '>' in biz_type else biz_type
+        biz_size = Pt(18) if len(biz_display) <= 25 else Pt(14) if len(biz_display) <= 40 else Pt(12)
         biz_box = slide.shapes.add_textbox(
-            left=Inches(5.5), top=Inches(2.5),
-            width=Inches(6.0), height=Inches(0.6),
+            left=Inches(5.5), top=Inches(2.6),
+            width=Inches(6.0), height=Inches(0.8),
         )
         tf = biz_box.text_frame
+        tf.word_wrap = True
         p = tf.paragraphs[0]
-        p.text = biz_type
-        p.font.size = Pt(22)
+        p.text = biz_display
+        p.font.size = biz_size
         p.font.color.rgb = BLACK
         p.font.bold = True
         p.alignment = PP_ALIGN.CENTER
