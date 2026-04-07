@@ -12,8 +12,6 @@ export async function GET() {
         lastName: true,
         company: true,
         category: true,
-        chapterRole: true,
-        photoUrl: true,
       },
       orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
     });

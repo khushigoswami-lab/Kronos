@@ -14,8 +14,6 @@ interface Member {
   joinDate: string;
   status: "ACTIVE" | "INACTIVE" | "ON_LEAVE";
   bniConnectId: string | null;
-  chapterRole: string | null;
-  photoUrl: string | null;
   createdAt: string;
   updatedAt: string;
 }

@@ -37,16 +37,14 @@ export async function GET() {
         lastName: true,
         company: true,
         category: true,
-        chapterRole: true,
-        photoUrl: true,
       },
       orderBy: [{ firstName: "asc" }],
     });
 
-    // Group members by role
+    // Group members by role (without chapterRole field, all are "Member")
     const byRole: Record<string, typeof members> = {};
     for (const m of members) {
-      const role = m.chapterRole || "Member";
+      const role = "Member";
       if (!byRole[role]) byRole[role] = [];
       byRole[role].push(m);
     }
@@ -67,7 +65,7 @@ export async function GET() {
     if (latestMonth) {
       const scores = await prisma.monthlyScore.findMany({
         where: { month: latestMonth.month },
-        include: { member: { select: { firstName: true, lastName: true, photoUrl: true } } },
+        include: { member: { select: { firstName: true, lastName: true } } },
         orderBy: { totalScore: "desc" },
       });
 
@@ -120,7 +118,7 @@ export async function GET() {
     const greenMembers = latestMonth
       ? await prisma.monthlyScore.findMany({
           where: { month: latestMonth.month, colorStatus: "GREEN" },
-          include: { member: { select: { firstName: true, lastName: true, photoUrl: true } } },
+          include: { member: { select: { firstName: true, lastName: true } } },
           orderBy: { totalScore: "desc" },
         })
       : [];
@@ -132,7 +130,6 @@ export async function GET() {
       greenMembers: greenMembers.map((s) => ({
         name: `${s.member.firstName} ${s.member.lastName}`,
         score: s.totalScore,
-        photoUrl: s.member.photoUrl,
       })),
       latestMonth: latestMonth?.month ?? null,
       roleSlideMap: ROLE_SLIDE_MAP,
@@ -156,14 +153,12 @@ export async function POST(request: NextRequest) {
         lastName: true,
         company: true,
         category: true,
-        chapterRole: true,
-        photoUrl: true,
       },
     });
 
     const byRole: Record<string, typeof members> = {};
     for (const m of members) {
-      const role = m.chapterRole || "Member";
+      const role = "Member";
       if (!byRole[role]) byRole[role] = [];
       byRole[role].push(m);
     }
@@ -179,7 +174,7 @@ export async function POST(request: NextRequest) {
     // President slides (single_person template)
     const president = byRole["President"]?.[0];
     if (president) {
-      const presidentData = { name: fullName(president), photo: president.photoUrl || "" };
+      const presidentData = { name: fullName(president), photo: "" };
       for (const slideId of ROLE_SLIDE_MAP["President"]) {
         slides[slideId] = { ...presidentData };
       }
@@ -188,19 +183,19 @@ export async function POST(request: NextRequest) {
     // VP
     const vp = byRole["Vice President"]?.[0];
     if (vp) {
-      slides["slide_13_vice_president"] = { name: fullName(vp), photo: vp.photoUrl || "" };
+      slides["slide_13_vice_president"] = { name: fullName(vp), photo: "" };
     }
 
     // Secretary Treasurer
     const st = byRole["Secretary Treasurer"]?.[0];
     if (st) {
-      slides["slide_16_secretary_treasurer"] = { name: fullName(st), photo: st.photoUrl || "" };
+      slides["slide_16_secretary_treasurer"] = { name: fullName(st), photo: "" };
     }
 
     // LVH
     const lvh = byRole["LVH"]?.[0];
     if (lvh) {
-      slides["slide_17_lvh"] = { name: fullName(lvh), photo: lvh.photoUrl || "" };
+      slides["slide_17_lvh"] = { name: fullName(lvh), photo: "" };
     }
 
     // Visitor Host Team (grid template — people array)
@@ -210,7 +205,7 @@ export async function POST(request: NextRequest) {
         people: visitorHosts.map((m) => ({
           name: fullName(m),
           role: "Visitor Host",
-          photo: m.photoUrl || "",
+          photo: "",
         })),
       };
     }
@@ -222,8 +217,8 @@ export async function POST(request: NextRequest) {
       const row2 = mc.slice(3, 5);
       slides["slide_14_membership_committee"] = {
         rows: [
-          row1.map((m) => ({ name: fullName(m), role: "Committee Member", photo: m.photoUrl || "" })),
-          row2.map((m) => ({ name: fullName(m), role: "Committee Member", photo: m.photoUrl || "" })),
+          row1.map((m) => ({ name: fullName(m), role: "Committee Member", photo: "" })),
+          row2.map((m) => ({ name: fullName(m), role: "Committee Member", photo: "" })),
         ],
       };
       // Overflow to second committee slide
@@ -232,8 +227,8 @@ export async function POST(request: NextRequest) {
         const row4 = mc.slice(8, 10);
         slides["slide_15_membership_committee_2"] = {
           rows: [
-            row3.map((m) => ({ name: fullName(m), role: "Committee Member", photo: m.photoUrl || "" })),
-            row4.map((m) => ({ name: fullName(m), role: "Committee Member", photo: m.photoUrl || "" })),
+            row3.map((m) => ({ name: fullName(m), role: "Committee Member", photo: "" })),
+            row4.map((m) => ({ name: fullName(m), role: "Committee Member", photo: "" })),
           ],
         };
       }
@@ -246,7 +241,7 @@ export async function POST(request: NextRequest) {
         people: elt.map((m) => ({
           name: fullName(m),
           role: m.company || "",
-          photo: m.photoUrl || "",
+          photo: "",
         })),
       };
     }
@@ -254,7 +249,7 @@ export async function POST(request: NextRequest) {
     // Mentor Coordinator
     const mentorCoord = byRole["Mentor Coordinator"]?.[0];
     if (mentorCoord) {
-      slides["slide_27_mentor_coordinator"] = { name: fullName(mentorCoord), photo: mentorCoord.photoUrl || "" };
+      slides["slide_27_mentor_coordinator"] = { name: fullName(mentorCoord), photo: "" };
     }
 
     // Mentors (grid template)
@@ -264,7 +259,7 @@ export async function POST(request: NextRequest) {
         people: mentors.map((m) => ({
           name: fullName(m),
           role: m.company || "",
-          photo: m.photoUrl || "",
+          photo: "",
         })),
       };
     }
@@ -278,7 +273,7 @@ export async function POST(request: NextRequest) {
     if (latestMonth) {
       const scores = await prisma.monthlyScore.findMany({
         where: { month: latestMonth.month },
-        include: { member: { select: { firstName: true, lastName: true, photoUrl: true } } },
+        include: { member: { select: { firstName: true, lastName: true } } },
         orderBy: { totalScore: "desc" },
       });
 
@@ -291,7 +286,7 @@ export async function POST(request: NextRequest) {
           name: `${top.member.firstName} ${top.member.lastName}`,
           achievement: "Highest Score",
           value: `${top.totalScore} pts`,
-          photo: top.member.photoUrl || "",
+          photo: "",
         });
 
         // Most referrals
@@ -301,7 +296,7 @@ export async function POST(request: NextRequest) {
             name: `${topRef.member.firstName} ${topRef.member.lastName}`,
             achievement: "Most Referrals",
             value: `${Number(topRef.referralsPerWeek).toFixed(1)}/week`,
-            photo: topRef.member.photoUrl || "",
+            photo: "",
           });
         }
 
@@ -313,7 +308,7 @@ export async function POST(request: NextRequest) {
       // Green smiley members
       const greenScores = await prisma.monthlyScore.findMany({
         where: { month: latestMonth.month, colorStatus: "GREEN" },
-        include: { member: { select: { firstName: true, lastName: true, photoUrl: true } } },
+        include: { member: { select: { firstName: true, lastName: true } } },
         orderBy: { totalScore: "desc" },
       });
 
@@ -322,7 +317,7 @@ export async function POST(request: NextRequest) {
           people: greenScores.map((s) => ({
             name: `${s.member.firstName} ${s.member.lastName}`,
             role: `Score: ${s.totalScore}`,
-            photo: s.member.photoUrl || "",
+            photo: "",
           })),
         };
       }
@@ -345,7 +340,7 @@ export async function POST(request: NextRequest) {
           name: memberName,
           company: member?.company || "",
           business_type: member?.category || "",
-          photo: member?.photoUrl || "",
+          photo: "",
           timer: "30",
           next_presenter: nextMemberName,
         });
