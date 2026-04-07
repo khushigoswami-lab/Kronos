@@ -35,6 +35,7 @@ import { PersonListEditor } from "@/components/ppt/PersonListEditor";
 import { VisitorListEditor } from "@/components/ppt/VisitorListEditor";
 import { StatListEditor } from "@/components/ppt/StatListEditor";
 import { MultiPersonEditor } from "@/components/ppt/MultiPersonEditor";
+import { WeeklyPresentationCard } from "@/components/ppt/WeeklyPresentationCard";
 
 // ── Types ────────────────────────────────────────────────────────
 
