@@ -71,6 +71,8 @@ nul
 
 # Root-level images (test screenshots)
 *.png
+!ppt-service/static/assets/*.png
+!ppt-service/static/assets/icons/*.png
 
 # PPT service
 ppt-service/__pycache__/
