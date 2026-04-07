@@ -13,6 +13,7 @@ import { BniReportType, ImportSource, Prisma } from "@prisma/client";
 import { parseHtmlPalmsReport, parseHtmlSponsorReport } from "@/lib/import/html-parser";
 import { MemberMatcher } from "@/lib/import/member-matcher";
 import { normalizeName } from "@/lib/import/fuzzy-match";
+import { recalculateAllScores } from "@/lib/scoring/calculator";
 
 // Internal API key for worker authentication
 const WORKER_API_KEY = process.env.WORKER_API_KEY;
@@ -117,6 +118,13 @@ export async function POST(request: NextRequest) {
           } as Prisma.InputJsonValue,
         },
       });
+
+      // Recalculate scores after PALMS import
+      if (importResult.success) {
+        recalculateAllScores(job.chapterId).catch((err) =>
+          console.error("Score recalculation failed after PALMS:", err)
+        );
+      }
 
       return NextResponse.json({
         success: importResult.success,
@@ -224,6 +232,13 @@ export async function POST(request: NextRequest) {
           } as Prisma.InputJsonValue,
         },
       });
+
+      // Recalculate scores after SLIPS_AUDIT import
+      if (importResult.success) {
+        recalculateAllScores(job.chapterId).catch((err) =>
+          console.error("Score recalculation failed after SLIPS_AUDIT:", err)
+        );
+      }
 
       return NextResponse.json({
         success: importResult.success,
