@@ -31,13 +31,7 @@ export async function POST(request: NextRequest) {
     const filePath = path.join(uploadDir, filename);
     await writeFile(filePath, buffer);
 
-    // Update member in DB
     const photoUrl = `/uploads/members/${filename}`;
-    await prisma.member.update({
-      where: { id: memberId },
-      data: { photoUrl },
-    });
-
     return NextResponse.json({ photoUrl, filename });
   } catch (e) {
     return NextResponse.json({ error: String(e) }, { status: 500 });

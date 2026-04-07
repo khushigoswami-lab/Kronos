@@ -23,9 +23,7 @@ import {
 } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { formatDate } from "@/lib/utils";
-import { Search, Eye, Loader2, AlertCircle, Upload, Camera } from "lucide-react";
-import { useRef } from "react";
-import { toast } from "sonner";
+import { Search, Eye, Loader2, AlertCircle } from "lucide-react";
 
 export default function MembersPage() {
   const { selectedChapterId: chapterId, isSuperAdmin } = useChapterContext();
@@ -34,35 +32,12 @@ export default function MembersPage() {
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(25);
 
-  const { data, isLoading, error, refetch } = useMembers(chapterId ?? null, {
+  const { data, isLoading, error } = useMembers(chapterId ?? null, {
     search: search || undefined,
     status: status === "all" ? undefined : status,
     page,
     limit,
   });
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [uploadingId, setUploadingId] = useState<string | null>(null);
-
-  const handlePhotoUpload = async (memberId: string, file: File) => {
-    setUploadingId(memberId);
-    const fd = new FormData();
-    fd.append("file", file);
-    fd.append("memberId", memberId);
-    try {
-      const res = await fetch("/api/ppt/upload-photo", { method: "POST", body: fd });
-      const data = await res.json();
-      if (data.photoUrl) {
-        toast.success("Photo uploaded");
-        refetch();
-      } else {
-        toast.error(data.error || "Upload failed");
-      }
-    } catch {
-      toast.error("Upload failed");
-    } finally {
-      setUploadingId(null);
-    }
-  };
 
   const getStatusBadgeVariant = (memberStatus: string) => {
     switch (memberStatus) {
@@ -143,10 +118,8 @@ export default function MembersPage() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead className="w-16">Photo</TableHead>
                   <TableHead>Name</TableHead>
-                  <TableHead>Role</TableHead>
-                  <TableHead>Company</TableHead>
+                  <TableHead>Email</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead className="text-right">Actions</TableHead>
                 </TableRow>
@@ -154,54 +127,17 @@ export default function MembersPage() {
               <TableBody>
                 {data?.data.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={6} className="text-center py-8 text-gray-500">
+                    <TableCell colSpan={4} className="text-center py-8 text-muted-foreground">
                       No members found
                     </TableCell>
                   </TableRow>
                 ) : (
                   data?.data.map((member) => (
                     <TableRow key={member.id}>
-                      <TableCell>
-                        <div className="relative w-10 h-10 rounded-full overflow-hidden bg-gray-100 dark:bg-gray-800 flex items-center justify-center group cursor-pointer">
-                          {member.photoUrl ? (
-                            <img
-                              src={member.photoUrl}
-                              alt={`${member.firstName} ${member.lastName}`}
-                              className="w-full h-full object-cover"
-                            />
-                          ) : (
-                            <span className="text-xs font-bold text-gray-400">
-                              {member.firstName[0]}{member.lastName[0]}
-                            </span>
-                          )}
-                          <label className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center cursor-pointer">
-                            <Camera className="h-4 w-4 text-white" />
-                            <input
-                              type="file"
-                              accept="image/*"
-                              className="hidden"
-                              onChange={(e) => {
-                                const f = e.target.files?.[0];
-                                if (f) handlePhotoUpload(member.id, f);
-                              }}
-                            />
-                          </label>
-                          {uploadingId === member.id && (
-                            <div className="absolute inset-0 bg-black/60 flex items-center justify-center">
-                              <Loader2 className="h-4 w-4 text-white animate-spin" />
-                            </div>
-                          )}
-                        </div>
-                      </TableCell>
                       <TableCell className="font-medium">
                         {member.firstName} {member.lastName}
                       </TableCell>
-                      <TableCell className="text-xs text-gray-500">
-                        {member.chapterRole || "—"}
-                      </TableCell>
-                      <TableCell className="text-xs text-gray-500">
-                        {member.company}
-                      </TableCell>
+                      <TableCell className="text-muted-foreground">{member.email}</TableCell>
                       <TableCell>
                         <Badge variant={getStatusBadgeVariant(member.status)}>
                           {member.status.replace("_", " ")}
