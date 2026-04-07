@@ -606,7 +606,7 @@ MEETING_SLIDES = [
             {"key": "company", "label": "Company Name", "type": "text"},
             {"key": "photo", "label": "Photo", "type": "photo"},
             {"key": "video_path", "label": "Video (optional)", "type": "video"},
-            {"key": "timer", "label": "Timer (seconds)", "type": "number", "default": "30"},
+            {"key": "timer", "label": "Timer (seconds)", "type": "number", "default": "15"},
             {"key": "next_presenter", "label": "Next Presenter Name", "type": "text"},
         ],
     },
