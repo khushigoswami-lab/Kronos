@@ -509,36 +509,40 @@ export default function PPTBuilderPage() {
           <Card>
             <CardContent className="pt-5">
               <h2 className="text-sm font-semibold text-gray-900 dark:text-white mb-1">Weekly Presentation Slides</h2>
-              <p className="text-xs text-gray-500 mb-3">Each slide gets one member (name, company, category) + 30s countdown.</p>
+              <p className="text-xs text-gray-500 mb-3">
+                All {allNames.length} active members will get a presentation slide (name, company, category + 30s countdown).
+                Optionally limit to a subset below.
+              </p>
               <div className="flex items-end gap-3 mb-4">
                 <div>
-                  <Label className="text-xs text-gray-500">How many slides?</Label>
+                  <Label className="text-xs text-gray-500">Limit slides (0 = all members)</Label>
                   <Input type="number" className="mt-1 w-32" min={0} max={allNames.length} value={weeklySlideCount}
                     onChange={(e) => {
                       const count = Math.min(parseInt(e.target.value) || 0, allNames.length);
                       setWeeklySlideCount(count);
-                      setWeeklyMembers(allNames.slice(0, count));
-                    }} placeholder="0" />
+                      setWeeklyMembers(count > 0 ? allNames.slice(0, count) : []);
+                    }} placeholder="0 (all)" />
                 </div>
-                <p className="text-xs text-gray-400 pb-2">of {allNames.length} members</p>
+                <p className="text-xs text-gray-400 pb-2">
+                  {weeklySlideCount > 0 ? `${weeklySlideCount} of ${allNames.length} members` : `All ${allNames.length} members`}
+                </p>
               </div>
-              {weeklySlideCount > 0 && weeklyMembers.length > 0 && (
-                <div className="space-y-1 border border-gray-200 dark:border-gray-700 rounded-lg overflow-hidden">
-                  <div className="grid grid-cols-12 gap-2 px-3 py-1.5 bg-gray-50 dark:bg-gray-800/50 text-[10px] text-gray-500 uppercase tracking-wider font-medium">
+              {autoPreview?.members && autoPreview.members.length > 0 && (
+                <div className="space-y-1 border border-gray-200 dark:border-gray-700 rounded-lg overflow-hidden max-h-64 overflow-y-auto">
+                  <div className="grid grid-cols-12 gap-2 px-3 py-1.5 bg-gray-50 dark:bg-gray-800/50 text-[10px] text-gray-500 uppercase tracking-wider font-medium sticky top-0">
                     <div className="col-span-1">#</div>
-                    <div className="col-span-5">Name</div>
-                    <div className="col-span-6">Company</div>
+                    <div className="col-span-4">Name</div>
+                    <div className="col-span-4">Company</div>
+                    <div className="col-span-3">Category</div>
                   </div>
-                  {weeklyMembers.map((name, i) => {
-                    const member = autoPreview?.members?.find((m: any) => `${m.firstName} ${m.lastName}` === name);
-                    return (
-                      <div key={i} className="grid grid-cols-12 gap-2 px-3 py-1.5 text-sm border-t border-gray-100 dark:border-gray-800">
-                        <div className="col-span-1 text-gray-400 text-xs">{i + 1}</div>
-                        <div className="col-span-5 text-gray-900 dark:text-white font-medium">{name}</div>
-                        <div className="col-span-6 text-gray-500 text-xs">{member?.company || "—"}</div>
-                      </div>
-                    );
-                  })}
+                  {(weeklySlideCount > 0 ? autoPreview.members.slice(0, weeklySlideCount) : autoPreview.members).map((m: any, i: number) => (
+                    <div key={i} className="grid grid-cols-12 gap-2 px-3 py-1.5 text-sm border-t border-gray-100 dark:border-gray-800">
+                      <div className="col-span-1 text-gray-400 text-xs">{i + 1}</div>
+                      <div className="col-span-4 text-gray-900 dark:text-white font-medium">{m.firstName} {m.lastName}</div>
+                      <div className="col-span-4 text-gray-500 text-xs">{m.company || "—"}</div>
+                      <div className="col-span-3 text-gray-500 text-xs">{m.category || "—"}</div>
+                    </div>
+                  ))}
                 </div>
               )}
             </CardContent>

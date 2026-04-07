@@ -324,14 +324,19 @@ export async function POST(request: NextRequest) {
     }
 
     // ── Weekly Presentation slides — one per member ──
-    const weeklyMemberNames: string[] = body.weeklyMembers || [];
+    // If weeklyMembers provided use those, otherwise auto-fill ALL active members from DB
+    const weeklyMemberNames: string[] =
+      body.weeklyMembers && body.weeklyMembers.length > 0
+        ? body.weeklyMembers
+        : members.map((m) => fullName(m));
+
     if (weeklyMemberNames.length > 0) {
       const weeklyCards: Record<string, string>[] = [];
 
       for (let i = 0; i < weeklyMemberNames.length; i++) {
         const memberName = weeklyMemberNames[i];
         const member = members.find(
-          (m) => `${m.firstName} ${m.lastName}` === memberName
+          (m) => fullName(m) === memberName
         );
 
         const nextMemberName = weeklyMemberNames[i + 1] || weeklyMemberNames[0];
