@@ -65,6 +65,15 @@ export const updateMemberSchema = z.object({
   bniConnectId: z
     .string()
     .optional(),
+  chapterRole: z
+    .string()
+    .max(50, "Role must be less than 50 characters")
+    .optional()
+    .nullable(),
+  photoUrl: z
+    .string()
+    .optional()
+    .nullable(),
 });
 
 export const memberQuerySchema = z.object({

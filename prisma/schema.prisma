@@ -142,6 +142,8 @@ model Member {
   joinDate     DateTime
   status       MemberStatus @default(ACTIVE)
   bniConnectId String?
+  chapterRole  String?      // e.g. President, Vice President, Secretary Treasurer, LVH, Mentor Coordinator, Visitor Host, Membership Committee, Extended LT, Mentor
+  photoUrl     String?      // member photo URL for PPT generation
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @updatedAt
 

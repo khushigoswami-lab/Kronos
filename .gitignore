@@ -75,6 +75,12 @@ nul
 *.png
 !public/images/*.png
 
+# PPT service
+ppt-service/__pycache__/
+ppt-service/*.log
+ppt-service/static/downloads/
+ppt-service/static/uploads/
+
 # Worker - downloaded reports, auth state, test artifacts
 worker/reports/
 worker/*.html

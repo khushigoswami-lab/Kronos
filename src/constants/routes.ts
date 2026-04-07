@@ -9,6 +9,7 @@ import {
   Shield,
   Building2,
   FileText,
+  Presentation,
   type LucideIcon,
 } from "lucide-react";
 
@@ -63,6 +64,12 @@ export const DASHBOARD_NAV: NavItem[] = [
     href: "/profile-reviews",
     icon: FileText,
     description: "Review member profile submissions",
+  },
+  {
+    title: "PPT Builder",
+    href: "/ppt-builder",
+    icon: Presentation,
+    description: "Build and export presentation slides",
   },
   {
     title: "Settings",

@@ -17,6 +17,9 @@ services:
     env_file:
       - .env.docker
 
+    environment:
+      - PPT_SERVICE_URL=http://ppt-service:5051
+
     # Resource limits
     deploy:
       resources:
@@ -152,6 +155,37 @@ services:
     networks:
       - bni-network
 
+  # BNI PPT Generator - Flask-based PowerPoint service
+  ppt-service:
+    build:
+      context: ./ppt-service
+      dockerfile: Dockerfile
+    container_name: bni-ppt-service
+    restart: always
+
+    volumes:
+      - ppt_uploads:/app/static/uploads
+      - ppt_downloads:/app/static/downloads
+      - ppt_data:/app/data
+
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 1G
+        reservations:
+          cpus: '0.25'
+          memory: 256M
+
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+    networks:
+      - bni-network
+
 networks:
   bni-network:
     driver: bridge
@@ -160,4 +194,10 @@ volumes:
   postgres_data:
     driver: local
   uploads_data:
+    driver: local
+  ppt_uploads:
+    driver: local
+  ppt_downloads:
+    driver: local
+  ppt_data:
     driver: local

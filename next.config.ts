@@ -1,7 +1,13 @@
 import type { NextConfig } from "next";
-import path from "path";
 
 const nextConfig: NextConfig = {
+  // Fix workspace root detection
+  turbopack: {
+    root: process.cwd(),
+    resolveAlias: {
+      tailwindcss: "tailwindcss",
+    },
+  },
   // Output standalone for Docker deployment
   output: "standalone",
 
@@ -56,8 +62,6 @@ const nextConfig: NextConfig = {
     ];
   },
 
-  // Turbopack configuration (Next.js 16+ default)
-  turbopack: {},
 };
 
 export default nextConfig;
