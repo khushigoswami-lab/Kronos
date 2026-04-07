@@ -1,86 +1,342 @@
 {
   "enabled": {},
-  "last_saved": "2026-04-04T09:36:33.613348",
+  "last_saved": "2026-04-06T17:17:08.494775",
   "slides": {
     "slide_01_welcome": {
-      "date": "3-april-2026"
+      "date": "4 April 2026"
     },
     "slide_02_national_anthem": {
-      "video_path": "C:\\Projects\\radio_inline_project\\bni_ppt_maker\\static\\uploads\\abd2286e_TitleVideo.077ff093.mp4",
+      "_cards": [
+        {
+          "video_path": "C:\\Projects\\BNI_Kronos\\ppt-service\\static\\uploads\\6bf2eba2_TitleVideo.077ff093.mp4"
+        }
+      ]
+    },
+    "slide_03_success_story": {
+      "_cards": [
+        {},
+        {}
+      ]
+    },
+    "slide_04_president_announcement_1": {
+      "name": "Mit Patel",
+      "photo": ""
+    },
+    "slide_09_visitor_gifting_partners": {
+      "_cards": [
+        {
+          "people": "[{\"name\":\"\",\"role\":\"\",\"photo\":\"\"},{\"name\":\"\",\"role\":\"\",\"photo\":\"\"},{\"name\":\"\",\"role\":\"\",\"photo\":\"\"},{\"name\":\"\",\"role\":\"\",\"photo\":\"\"},{\"name\":\"\",\"role\":\"\",\"photo\":\"\"},{\"name\":\"\",\"role\":\"\",\"photo\":\"\"},{\"name\":\"\",\"role\":\"\",\"photo\":\"\"},{\"name\":\"\",\"role\":\"\",\"photo\":\"\"}]"
+        }
+      ]
+    },
+    "slide_10_president_announcement_2": {
+      "name": "Mit Patel",
+      "photo": ""
+    },
+    "slide_12_president": {
+      "name": "Mit Patel",
+      "photo": ""
+    },
+    "slide_13_vice_president": {
+      "name": "Samruddhi Pandya",
+      "photo": ""
+    },
+    "slide_14_membership_committee": {
+      "rows": [
+        [
+          {
+            "name": "Ankit Joshi",
+            "photo": "",
+            "role": "Committee Member"
+          },
+          {
+            "name": "Neha Sharma",
+            "photo": "",
+            "role": "Committee Member"
+          },
+          {
+            "name": "Vikram Singh",
+            "photo": "",
+            "role": "Committee Member"
+          }
+        ],
+        []
+      ]
+    },
+    "slide_163_referrals_testimonials": {
+      "_cards": [
+        {
+          "name": "Ankit Joshi",
+          "next_presenter": "Dhruv Shah",
+          "photo": "C:\\Projects\\BNI_Kronos\\ppt-service\\static\\uploads\\b7188112_IMG_2233.png",
+          "timer": "30"
+        }
+      ]
+    },
+    "slide_16_secretary_treasurer": {
+      "name": "Dhruv Shah",
+      "photo": ""
+    },
+    "slide_17_lvh": {
+      "name": "Chirag Parekh",
+      "photo": ""
+    },
+    "slide_18_visitor_host_team": {
+      "people": [
+        {
+          "name": "Rahul Barot",
+          "photo": "",
+          "role": "Visitor Host"
+        },
+        {
+          "name": "Jay Patel",
+          "photo": "",
+          "role": "Visitor Host"
+        },
+        {
+          "name": "Priya Mehta",
+          "photo": "",
+          "role": "Visitor Host"
+        },
+        {
+          "name": "Kiran Desai",
+          "photo": "",
+          "role": "Visitor Host"
+        }
+      ]
+    },
+    "slide_19_president_announcement_3": {
+      "name": "Mit Patel",
+      "photo": ""
+    },
+    "slide_20_extended_lt": {
+      "people": [
+        {
+          "name": "Ravi Kumar",
+          "photo": "",
+          "role": "Kumar Textiles"
+        },
+        {
+          "name": "Deepa Trivedi",
+          "photo": "",
+          "role": "Trivedi Architects"
+        },
+        {
+          "name": "Harsh Agarwal",
+          "photo": "",
+          "role": "Agarwal Foods"
+        }
+      ],
       "_cards": [
         {}
       ]
     },
-    "slide_03_success_story": {
-      "photo": "C:\\Projects\\radio_inline_project\\bni_ppt_maker\\static\\uploads\\f9a0e816_Artboard 8 copy 2@300x.png"
+    "slide_27_mentor_coordinator": {
+      "name": "Pooja Soni",
+      "photo": ""
     },
-    "slide_04_president_announcement_1": {
-      "name": "Mit patel"
-    },
-    "slide_05_title_sponsor": {
-      "photo": "C:\\Projects\\radio_inline_project\\bni_ppt_maker\\static\\uploads\\145b051b_IMG_2232.png",
-      "sponsor_name": "Dhruv shah"
-    },
-    "slide_06_gold_sponsor": {
-      "photo": "C:\\Projects\\radio_inline_project\\bni_ppt_maker\\static\\uploads\\61e06404_IMG_2232.png",
-      "sponsor_name": "chirag PArekh ",
-      "_cards": [
-        {
-          "sponsor_name": "samruddhi pandya",
-          "company_name": "Sam IT solution ",
-          "photo": "C:\\Projects\\radio_inline_project\\bni_ppt_maker\\static\\uploads\\027a5fb4_images.png"
-        },
-        {
-          "sponsor_name": "pooja soni ",
-          "company_name": "PePojja",
-          "photo": "C:\\Projects\\radio_inline_project\\bni_ppt_maker\\static\\uploads\\8df1209e_ChatGPT Image Mar 26, 2026, 10_00_42 AM.png"
-        },
-        {
-          "sponsor_name": "rahul barot",
-          "company_name": "barots intdustry league ",
-          "photo": "C:\\Projects\\radio_inline_project\\bni_ppt_maker\\static\\uploads\\a841106f_IMG_2232.png"
-        },
-        {
-          "sponsor_name": "jay Patel ",
-          "company_name": "Marbal industryy ",
-          "photo": "C:\\Projects\\radio_inline_project\\bni_ppt_maker\\static\\uploads\\ce0cc2c2_TechnoDoc-Logo.png"
-        }
-      ]
-    },
-    "slide_07_silver_sponsors": {
+    "slide_28_mentors": {
       "people": [
         {
-          "name": "abhishek mandhania"
+          "name": "Sneha Patel",
+          "photo": "",
+          "role": "Patel Events"
         },
         {
-          "name": "gaurang  shah ",
-          "role": "kaushal Patel "
+          "name": "Amit Raval",
+          "photo": "",
+          "role": "Raval Motors"
         },
         {
-          "name": "kaushal Patel "
+          "name": "Swati Bhatt",
+          "photo": "",
+          "role": "Bhatt Education"
         }
       ]
     },
-    "slide_08_chapter_partners": {
-      "people": [
-        {
-          "role": "hisab kitab partner"
-        },
-        {
-          "name": "",
-          "role": "printing partner"
-        },
-        {
-          "role": "Technology PArtner"
-        }
-      ]
+    "slide_29_president_announcement_4": {
+      "name": "Mit Patel",
+      "photo": ""
+    },
+    "slide_32_president_announcement_5": {
+      "name": "Mit Patel",
+      "photo": ""
+    },
+    "slide_41_president_announcement_6": {
+      "name": "Mit Patel",
+      "photo": ""
+    },
+    "slide_46_president_announcement_7": {
+      "name": "Mit Patel",
+      "photo": ""
+    },
+    "slide_49_president_announcement_8": {
+      "name": "Mit Patel",
+      "photo": ""
     },
     "slide_52_weekly_presentation": {
-      "business_type": "TEchnology ",
-      "company": "Sam's solution ",
-      "name": "Samruddhi ",
-      "next_presenter": "vrinda soni ",
-      "photo": "C:\\Projects\\radio_inline_project\\bni_ppt_maker\\static\\uploads\\28978e79_images.png"
+      "_cards": [
+        {
+          "business_type": "",
+          "company": "Raval Motors",
+          "name": "Amit Raval",
+          "next_presenter": "Ankit Joshi",
+          "photo": "",
+          "timer": "30"
+        },
+        {
+          "business_type": "",
+          "company": "Joshi Digital",
+          "name": "Ankit Joshi",
+          "next_presenter": "Chirag Parekh",
+          "photo": "",
+          "timer": "30"
+        },
+        {
+          "business_type": "",
+          "company": "Parekh & Co",
+          "name": "Chirag Parekh",
+          "next_presenter": "Deepa Trivedi",
+          "photo": "",
+          "timer": "30"
+        },
+        {
+          "business_type": "",
+          "company": "Trivedi Architects",
+          "name": "Deepa Trivedi",
+          "next_presenter": "Dhruv Shah",
+          "photo": "",
+          "timer": "30"
+        },
+        {
+          "business_type": "",
+          "company": "Shah Enterprises",
+          "name": "Dhruv Shah",
+          "next_presenter": "Harsh Agarwal",
+          "photo": "",
+          "timer": "30"
+        },
+        {
+          "business_type": "",
+          "company": "Agarwal Foods",
+          "name": "Harsh Agarwal",
+          "next_presenter": "Jay Patel",
+          "photo": "",
+          "timer": "30"
+        },
+        {
+          "business_type": "",
+          "company": "Marble Industry",
+          "name": "Jay Patel",
+          "next_presenter": "Kavita Rao",
+          "photo": "",
+          "timer": "30"
+        },
+        {
+          "business_type": "",
+          "company": "Rao Health",
+          "name": "Kavita Rao",
+          "next_presenter": "Kiran Desai",
+          "photo": "",
+          "timer": "30"
+        },
+        {
+          "business_type": "",
+          "company": "Desai Pharma",
+          "name": "Kiran Desai",
+          "next_presenter": "Manish Thakkar",
+          "photo": "",
+          "timer": "30"
+        },
+        {
+          "business_type": "",
+          "company": "Thakkar Real Estate",
+          "name": "Manish Thakkar",
+          "next_presenter": "Mit Patel",
+          "photo": "",
+          "timer": "30"
+        },
+        {
+          "business_type": "",
+          "company": "Patel Industries",
+          "name": "Mit Patel",
+          "next_presenter": "Neha Sharma",
+          "photo": "",
+          "timer": "30"
+        },
+        {
+          "business_type": "",
+          "company": "Sharma Interiors",
+          "name": "Neha Sharma",
+          "next_presenter": "Pooja Soni",
+          "photo": "",
+          "timer": "30"
+        },
+        {
+          "business_type": "",
+          "company": "PePojja",
+          "name": "Pooja Soni",
+          "next_presenter": "Priya Mehta",
+          "photo": "",
+          "timer": "30"
+        },
+        {
+          "business_type": "",
+          "company": "Mehta Legal",
+          "name": "Priya Mehta",
+          "next_presenter": "Rahul Barot",
+          "photo": "",
+          "timer": "30"
+        },
+        {
+          "business_type": "",
+          "company": "Barots Industry League",
+          "name": "Rahul Barot",
+          "next_presenter": "Ravi Kumar",
+          "photo": "",
+          "timer": "30"
+        },
+        {
+          "business_type": "",
+          "company": "Kumar Textiles",
+          "name": "Ravi Kumar",
+          "next_presenter": "Samruddhi Pandya",
+          "photo": "",
+          "timer": "30"
+        },
+        {
+          "business_type": "",
+          "company": "Sam IT Solution",
+          "name": "Samruddhi Pandya",
+          "next_presenter": "Sneha Patel",
+          "photo": "",
+          "timer": "30"
+        },
+        {
+          "business_type": "",
+          "company": "Patel Events",
+          "name": "Sneha Patel",
+          "next_presenter": "Swati Bhatt",
+          "photo": "",
+          "timer": "30"
+        },
+        {
+          "business_type": "",
+          "company": "Bhatt Education",
+          "name": "Swati Bhatt",
+          "next_presenter": "Vikram Singh",
+          "photo": "",
+          "timer": "30"
+        },
+        {
+          "business_type": "",
+          "company": "Singh Logistics",
+          "name": "Vikram Singh",
+          "next_presenter": "Amit Raval",
+          "photo": "",
+          "timer": "30"
+        }
+      ]
     }
   }
 }

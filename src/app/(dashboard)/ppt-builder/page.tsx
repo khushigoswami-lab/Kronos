@@ -26,10 +26,15 @@ import {
   FileText,
   ArrowLeft,
   Upload,
+  Zap,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useChapterContext } from "@/contexts/ChapterContext";
 import { useMembers } from "@/hooks/useMembers";
+import { PersonListEditor } from "@/components/ppt/PersonListEditor";
+import { VisitorListEditor } from "@/components/ppt/VisitorListEditor";
+import { StatListEditor } from "@/components/ppt/StatListEditor";
+import { MultiPersonEditor } from "@/components/ppt/MultiPersonEditor";
 
 // ── Types ────────────────────────────────────────────────────────
 
@@ -92,12 +97,23 @@ const api = {
 
 export default function PPTBuilderPage() {
   const { selectedChapterId } = useChapterContext();
-  const { data: membersData } = useMembers(selectedChapterId, { status: "ACTIVE", limit: 200 });
+  const { data: membersData } = useMembers(selectedChapterId, { status: "ACTIVE", limit: 100 });
 
   const [meetingConfig, setMeetingConfig] = useState<SlideDef[]>([]);
   const [meetingData, setMeetingData] = useState<MeetingData>({ slides: {}, enabled: {} });
+  const [allNames, setAllNames] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  // Mode: "auto" or "manual"
+  const [mode, setMode] = useState<"auto" | "manual">("auto");
+  const [autoPreview, setAutoPreview] = useState<any>(null);
+  const [meetingDate, setMeetingDate] = useState(() => {
+    const d = new Date();
+    return d.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+  });
+  const [weeklySlideCount, setWeeklySlideCount] = useState(0);
+  const [weeklyMembers, setWeeklyMembers] = useState<string[]>([]);
 
   // Step state
   const [selectedName, setSelectedName] = useState("");
@@ -110,12 +126,6 @@ export default function PPTBuilderPage() {
   const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
 
   const selectedSlideDef = meetingConfig.find((s) => s.id === selectedSlideId);
-
-  // Build names list from members
-  const allNames = (membersData?.data ?? [])
-    .map((m) => `${m.firstName} ${m.lastName}`.trim())
-    .filter(Boolean)
-    .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
 
   // ── Init ──
   useEffect(() => {
@@ -130,16 +140,63 @@ export default function PPTBuilderPage() {
         if (!data.slides) data.slides = {};
         if (!data.enabled) data.enabled = {};
         setMeetingData(data);
-      } catch (e) {
+      } catch {
         setError("Failed to connect to PPT service. Make sure the Python PPT service is running on port 5051.");
       } finally {
         setLoading(false);
       }
     }
+
+    async function fetchMembers() {
+      try {
+        const res = await fetch("/api/ppt/members");
+        const data = await res.json();
+        setAllNames(data.names || []);
+      } catch {
+        console.error("Failed to fetch member names");
+      }
+    }
+
+    async function fetchAutoPreview() {
+      try {
+        const res = await fetch("/api/ppt/auto-generate");
+        const data = await res.json();
+        if (!data.error) setAutoPreview(data);
+      } catch {
+        // Silent fail
+      }
+    }
+
     init();
+    fetchMembers();
+    fetchAutoPreview();
   }, []);
 
   // ── Name selection ──
+  // ── Auto Generate ──
+  const handleAutoGenerate = async () => {
+    setGenerating(true);
+    setDownloadUrl(null);
+    try {
+      const res = await fetch("/api/ppt/auto-generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ meetingDate, weeklyMembers }),
+      });
+      const data = await res.json();
+      if (data.error) {
+        toast.error("Error: " + data.error);
+      } else {
+        setDownloadUrl(data.downloadUrl);
+        toast.success(`PPT generated with ${data.slidesGenerated} slides!`);
+      }
+    } catch {
+      toast.error("Auto-generation failed");
+    } finally {
+      setGenerating(false);
+    }
+  };
+
   const handleNameSelect = (val: string) => {
     if (val) {
       setSelectedName(val);
@@ -160,15 +217,24 @@ export default function PPTBuilderPage() {
       setSelectedSlideId(slideId);
       setDownloadUrl(null);
 
+      const slideDef = meetingConfig.find((s) => s.id === slideId);
+      const isPersonSlide = slideDef?.fields.some((f) => f.type === "person_list" || f.type === "committee_rows");
+
       // Load existing cards
       const existing = meetingData.slides[slideId];
       if (existing && Array.isArray((existing as Record<string, unknown>)._cards) && ((existing as Record<string, unknown>)._cards as unknown[]).length > 0) {
-        setCards((existing as Record<string, unknown>)._cards as Record<string, string>[]);
+        const existingCards = (existing as Record<string, unknown>)._cards as Record<string, string>[];
+        if (isPersonSlide) {
+          // Person-list slides use a single card — take only the first one
+          setCards([existingCards[0] || {}]);
+        } else {
+          setCards(existingCards);
+        }
       } else {
         setCards([{}]);
       }
     },
-    [meetingData]
+    [meetingData, meetingConfig]
   );
 
   const resetSlide = () => {
@@ -292,10 +358,23 @@ export default function PPTBuilderPage() {
     })
     .map(([slideId, data]) => {
       const def = meetingConfig.find((s) => s.id === slideId);
+      const hasPersonField = def?.fields.some((f) => f.type === "person_list" || f.type === "committee_rows");
+      let count = ((data as Record<string, unknown>)._cards as unknown[]).length;
+      let peopleCount = 0;
+      if (hasPersonField) {
+        try {
+          const firstCard = ((data as Record<string, unknown>)._cards as Record<string, string>[])[0];
+          const pKey = def?.fields.find((f) => f.type === "person_list" || f.type === "committee_rows")?.key || "people";
+          const people = JSON.parse(firstCard?.[pKey] || "[]");
+          peopleCount = Array.isArray(people) ? people.length : 0;
+        } catch { peopleCount = 0; }
+      }
       return {
         id: slideId,
         label: def?.label ?? slideId,
-        count: ((data as Record<string, unknown>)._cards as unknown[]).length,
+        count,
+        hasPersonField,
+        peopleCount,
       };
     });
 
@@ -347,7 +426,128 @@ export default function PPTBuilderPage() {
             Build your BNI Kronos meeting presentation
           </p>
         </div>
+        {downloadUrl && (
+          <a href={downloadUrl} className="text-sm font-medium text-green-600 hover:underline flex items-center gap-1">
+            <Download className="h-4 w-4" /> Download PPT
+          </a>
+        )}
       </div>
+
+      {/* Mode Toggle */}
+      <div className="flex gap-2">
+        <button
+          onClick={() => setMode("auto")}
+          className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
+            mode === "auto"
+              ? "bg-gray-900 dark:bg-white text-white dark:text-gray-900"
+              : "bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400"
+          }`}
+        >
+          <Zap className="h-4 w-4" /> Auto Generate
+        </button>
+        <button
+          onClick={() => setMode("manual")}
+          className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
+            mode === "manual"
+              ? "bg-gray-900 dark:bg-white text-white dark:text-gray-900"
+              : "bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400"
+          }`}
+        >
+          <LayoutGrid className="h-4 w-4" /> Manual Builder
+        </button>
+      </div>
+
+      {/* ═══ AUTO GENERATE MODE ═══ */}
+      {mode === "auto" && (
+        <div className="space-y-4">
+          {/* Meeting Date + Generate Button */}
+          <Card>
+            <CardContent className="pt-5 pb-5">
+              <div className="flex flex-col sm:flex-row gap-4 items-start sm:items-end">
+                <div className="flex-1">
+                  <Label className="text-xs text-gray-500">Meeting Date</Label>
+                  <Input className="mt-1" value={meetingDate} onChange={(e) => setMeetingDate(e.target.value)} placeholder="7 April 2026" />
+                </div>
+                <Button onClick={handleAutoGenerate} disabled={generating} size="lg">
+                  {generating ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Zap className="h-4 w-4 mr-2" />}
+                  {generating ? "Generating..." : "Auto Generate PPT"}
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Auto-fill Preview */}
+          {autoPreview && (
+            <Card>
+              <CardContent className="pt-5">
+                <h2 className="text-sm font-semibold text-gray-900 dark:text-white mb-3">Auto-fill Preview</h2>
+                <p className="text-xs text-gray-500 mb-4">These slides will be automatically filled from your member database and scores.</p>
+                <div className="space-y-3">
+                  {Object.entries(autoPreview.byRole || {})
+                    .filter(([role]) => role !== "Member")
+                    .map(([role, members]: [string, any]) => (
+                      <div key={role} className="flex items-start gap-3 py-2 border-b border-gray-100 dark:border-gray-800 last:border-b-0">
+                        <Badge variant="secondary" className="text-xs mt-0.5 whitespace-nowrap">{role}</Badge>
+                        <span className="text-sm text-gray-700 dark:text-gray-300">
+                          {members.map((m: any) => `${m.firstName} ${m.lastName}`).join(", ")}
+                        </span>
+                      </div>
+                    ))}
+                  {autoPreview.byRole?.["Member"]?.length > 0 && (
+                    <div className="flex items-start gap-3 py-2">
+                      <Badge variant="outline" className="text-xs mt-0.5">Members</Badge>
+                      <span className="text-sm text-gray-500">{autoPreview.byRole["Member"].length} members without roles</span>
+                    </div>
+                  )}
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Weekly Presentation Slides */}
+          <Card>
+            <CardContent className="pt-5">
+              <h2 className="text-sm font-semibold text-gray-900 dark:text-white mb-1">Weekly Presentation Slides</h2>
+              <p className="text-xs text-gray-500 mb-3">Each slide gets one member (name, company, category) + 30s countdown.</p>
+              <div className="flex items-end gap-3 mb-4">
+                <div>
+                  <Label className="text-xs text-gray-500">How many slides?</Label>
+                  <Input type="number" className="mt-1 w-32" min={0} max={allNames.length} value={weeklySlideCount}
+                    onChange={(e) => {
+                      const count = Math.min(parseInt(e.target.value) || 0, allNames.length);
+                      setWeeklySlideCount(count);
+                      setWeeklyMembers(allNames.slice(0, count));
+                    }} placeholder="0" />
+                </div>
+                <p className="text-xs text-gray-400 pb-2">of {allNames.length} members</p>
+              </div>
+              {weeklySlideCount > 0 && weeklyMembers.length > 0 && (
+                <div className="space-y-1 border border-gray-200 dark:border-gray-700 rounded-lg overflow-hidden">
+                  <div className="grid grid-cols-12 gap-2 px-3 py-1.5 bg-gray-50 dark:bg-gray-800/50 text-[10px] text-gray-500 uppercase tracking-wider font-medium">
+                    <div className="col-span-1">#</div>
+                    <div className="col-span-5">Name</div>
+                    <div className="col-span-6">Company</div>
+                  </div>
+                  {weeklyMembers.map((name, i) => {
+                    const member = autoPreview?.members?.find((m: any) => `${m.firstName} ${m.lastName}` === name);
+                    return (
+                      <div key={i} className="grid grid-cols-12 gap-2 px-3 py-1.5 text-sm border-t border-gray-100 dark:border-gray-800">
+                        <div className="col-span-1 text-gray-400 text-xs">{i + 1}</div>
+                        <div className="col-span-5 text-gray-900 dark:text-white font-medium">{name}</div>
+                        <div className="col-span-6 text-gray-500 text-xs">{member?.company || "—"}</div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {/* ═══ MANUAL BUILDER MODE ═══ */}
+      {mode === "manual" && (
+      <>
 
       {/* STEP 1: Choose Name */}
       <Card className="border-l-4 border-l-bni-red">
@@ -400,105 +600,178 @@ export default function PPTBuilderPage() {
         </CardContent>
       </Card>
 
-      {/* STEP 2: Choose Slide */}
-      <Card className="border-l-4 border-l-bni-red">
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base flex items-center gap-2">
-            <span className="bg-bni-red text-white w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold">
-              2
-            </span>
-            <LayoutGrid className="h-4 w-4" />
-            Choose Slide
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          {/* Section filter tabs */}
-          <div className="flex flex-wrap gap-2">
-            {sections.map((section) => (
-              <button
-                key={section}
-                onClick={() => setSectionFilter(section)}
-                className={`px-3 py-1 rounded-full text-xs font-medium border transition-colors ${
-                  sectionFilter === section
-                    ? "bg-bni-red text-white border-bni-red"
-                    : "bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-700 hover:border-bni-red hover:text-bni-red"
-                }`}
-              >
-                {section}
-              </button>
-            ))}
-          </div>
-
-          {/* Slide grid */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2">
-            {filteredSlides.map((slide) => (
-              <button
-                key={slide.id}
-                onClick={() => selectSlide(slide.id)}
-                className={`text-left p-3 rounded-lg border-2 transition-all ${
-                  selectedSlideId === slide.id
-                    ? "border-bni-red bg-red-50 dark:bg-red-950/20"
-                    : "border-gray-200 dark:border-gray-700 hover:border-bni-red hover:bg-gray-50 dark:hover:bg-gray-800"
-                }`}
-              >
-                <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">
-                  {slide.label}
-                </p>
-                <p className="text-[11px] text-muted-foreground">{slide.template}</p>
-                <p className="text-[10px] text-bni-red uppercase tracking-wider mt-1">
-                  {slide.section}
-                </p>
-              </button>
-            ))}
-          </div>
-
-          {selectedSlideDef && (
-            <div className="bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-800 rounded-lg px-3 py-2 text-sm text-red-700 dark:text-red-300">
-              Selected: <strong>{selectedSlideDef.label}</strong>
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-      {/* STEP 3: Add Cards */}
-      {selectedSlideDef && (
+      {/* STEP 2: Choose Slide / Edit Slide */}
+      {!selectedSlideDef ? (
         <Card className="border-l-4 border-l-bni-red">
           <CardHeader className="pb-3">
             <CardTitle className="text-base flex items-center gap-2">
               <span className="bg-bni-red text-white w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold">
-                3
+                2
               </span>
-              <FileText className="h-4 w-4" />
-              Add Cards to &ldquo;{selectedSlideDef.label}&rdquo;
+              <LayoutGrid className="h-4 w-4" />
+              Choose Slide
             </CardTitle>
-            <p className="text-xs text-muted-foreground">
-              Each card becomes its own slide in the final PPT.
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {/* Section filter tabs */}
+            <div className="flex flex-wrap gap-2">
+              {sections.map((section) => (
+                <button
+                  key={section}
+                  onClick={() => setSectionFilter(section)}
+                  className={`px-3 py-1 rounded-full text-xs font-medium border transition-colors ${
+                    sectionFilter === section
+                      ? "bg-bni-red text-white border-bni-red"
+                      : "bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-700 hover:border-bni-red hover:text-bni-red"
+                  }`}
+                >
+                  {section}
+                </button>
+              ))}
+            </div>
+
+            {/* Slide grid */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2">
+              {filteredSlides.map((slide) => {
+                const slideData = meetingData.slides[slide.id] as Record<string, unknown> | undefined;
+                const hasCards = slideData && Array.isArray(slideData._cards) && (slideData._cards as unknown[]).length > 0;
+                return (
+                  <button
+                    key={slide.id}
+                    onClick={() => selectSlide(slide.id)}
+                    className="text-left p-3 rounded-lg border-2 transition-all border-gray-200 dark:border-gray-700 hover:border-bni-red hover:bg-gray-50 dark:hover:bg-gray-800"
+                  >
+                    <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">
+                      {slide.label}
+                    </p>
+                    <div className="flex items-center justify-between mt-1">
+                      <p className="text-[10px] text-bni-red uppercase tracking-wider">
+                        {slide.section}
+                      </p>
+                      {hasCards && (
+                        <span className="text-[10px] bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400 px-1.5 py-0.5 rounded-full font-medium">
+                          saved
+                        </span>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </CardContent>
+        </Card>
+      ) : (() => {
+        const hasPersonList = selectedSlideDef.fields.some((f) => f.type === "person_list" || f.type === "committee_rows");
+        const isWeekly = selectedSlideDef.template === "weekly_presentation";
+        const isMulti = selectedSlideDef.multi === true;
+        const isGrid = hasPersonList || (isMulti && !isWeekly);
+
+        return (
+        <Card className="border-l-4 border-l-bni-red">
+          <CardHeader className="pb-3">
+            <div className="flex items-center justify-between">
+              <CardTitle className="text-base flex items-center gap-2">
+                <span className="bg-bni-red text-white w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold">
+                  2
+                </span>
+                <FileText className="h-4 w-4" />
+                {selectedSlideDef.label}
+              </CardTitle>
+              <Button variant="outline" size="sm" onClick={resetSlide}>
+                <ArrowLeft className="h-3 w-3 mr-1" />
+                Back to Slides
+              </Button>
+            </div>
+            <p className="text-xs text-muted-foreground mt-1">
+              {isGrid
+                ? "Add members below. Max 10 per slide — extra overflow to new slides automatically."
+                : isWeekly
+                ? "Each person gets their own slide with a countdown timer."
+                : "Fill in the slide details below."}
             </p>
           </CardHeader>
           <CardContent className="space-y-4">
-            {/* Card entries */}
-            {cards.map((card, cardIndex) => (
+            {isGrid ? (
+              hasPersonList ? (
+                <CommitteeEditor
+                  card={cards[0] || {}}
+                  fields={selectedSlideDef.fields}
+                  allNames={allNames}
+                  onUpdate={(key, value) => updateCard(0, key, value)}
+                  onFileUpload={async (file, personIndex, people, fieldKey) => {
+                    const fd = new FormData();
+                    fd.append("file", file);
+                    try {
+                      const res = await fetch("/api/ppt?action=upload", { method: "POST", body: fd });
+                      const data = await res.json();
+                      if (data.path) {
+                        const updated = [...people];
+                        updated[personIndex] = { ...updated[personIndex], photo: data.path };
+                        updateCard(0, fieldKey, JSON.stringify(updated));
+                      }
+                    } catch {
+                      toast.error("Upload failed");
+                    }
+                  }}
+                />
+              ) : (
+                <MultiPersonEditor
+                  people={cards}
+                  fields={selectedSlideDef.fields.filter((f) => f.key !== "title")}
+                  allNames={allNames}
+                  onChange={(updated) => setCards(updated.length > 0 ? updated : [{}])}
+                  onFileUpload={async (file, personIndex, fieldKey) => {
+                    const fd = new FormData();
+                    fd.append("file", file);
+                    try {
+                      const res = await fetch("/api/ppt?action=upload", { method: "POST", body: fd });
+                      const data = await res.json();
+                      if (data.path) {
+                        const updated = [...cards];
+                        updated[personIndex] = { ...updated[personIndex], [fieldKey]: data.path };
+                        setCards(updated);
+                      }
+                    } catch {
+                      toast.error("Upload failed");
+                    }
+                  }}
+                />
+              )
+            ) : isWeekly ? (
+              <>
+                {cards.map((card, cardIndex) => (
+                  <WeeklyPresentationCard
+                    key={cardIndex}
+                    index={cardIndex}
+                    card={card}
+                    allNames={allNames}
+                    onUpdate={updateCard}
+                    onRemove={removeCard}
+                    onFileUpload={handleFileUpload}
+                    canRemove={cards.length > 1}
+                  />
+                ))}
+                <button
+                  onClick={addCard}
+                  className="w-full py-2.5 border border-dashed border-gray-300 dark:border-gray-600 text-gray-500 rounded-lg hover:border-gray-400 dark:hover:border-gray-500 transition-colors text-sm"
+                >
+                  <Plus className="h-4 w-4 inline mr-1" />
+                  Add Another Presenter
+                </button>
+              </>
+            ) : (
               <CardEntry
-                key={cardIndex}
-                index={cardIndex}
-                card={card}
+                index={0}
+                card={cards[0] || {}}
                 fields={selectedSlideDef.fields}
                 selectedName={selectedName}
+                allNames={allNames}
                 onUpdate={updateCard}
                 onRemove={removeCard}
                 onFileUpload={handleFileUpload}
-                canRemove={cards.length > 1}
+                canRemove={false}
               />
-            ))}
-
-            {/* Add card button */}
-            <button
-              onClick={addCard}
-              className="w-full py-3 border-2 border-dashed border-bni-red text-bni-red rounded-lg hover:bg-red-50 dark:hover:bg-red-950/20 transition-colors font-medium text-sm"
-            >
-              <Plus className="h-4 w-4 inline mr-1" />
-              Add Another Card
-            </button>
+            )}
 
             {/* Action buttons */}
             <div className="flex flex-wrap gap-3">
@@ -508,16 +781,13 @@ export default function PPTBuilderPage() {
                 ) : (
                   <Save className="h-4 w-4 mr-2" />
                 )}
-                Save All Cards
-              </Button>
-              <Button variant="outline" onClick={resetSlide}>
-                <ArrowLeft className="h-4 w-4 mr-2" />
-                Pick Different Slide
+                Save Cards
               </Button>
             </div>
           </CardContent>
         </Card>
-      )}
+        );
+      })()}
 
       {/* Summary Panel */}
       <Card className="border-l-4 border-l-green-500">
@@ -541,7 +811,9 @@ export default function PPTBuilderPage() {
                 >
                   <span className="text-sm font-semibold">{s.label}</span>
                   <Badge variant="destructive" className="text-xs">
-                    {s.count} card{s.count > 1 ? "s" : ""}
+                    {s.hasPersonField
+                      ? `${s.peopleCount} member${s.peopleCount !== 1 ? "s" : ""}`
+                      : `${s.count} card${s.count > 1 ? "s" : ""}`}
                   </Badge>
                 </div>
               ))}
@@ -549,6 +821,9 @@ export default function PPTBuilderPage() {
           )}
         </CardContent>
       </Card>
+
+      </>
+      )}
 
       {/* Sticky Bottom Bar */}
       <div className="fixed bottom-0 left-0 right-0 lg:left-64 bg-white dark:bg-gray-900 border-t-2 border-bni-red px-6 py-3 flex items-center justify-center gap-4 z-40">
@@ -584,6 +859,7 @@ interface CardEntryProps {
   card: Record<string, string>;
   fields: SlideField[];
   selectedName: string;
+  allNames: string[];
   onUpdate: (index: number, key: string, value: string) => void;
   onRemove: (index: number) => void;
   onFileUpload: (index: number, key: string, file: File) => void;
@@ -595,6 +871,7 @@ function CardEntry({
   card,
   fields,
   selectedName,
+  allNames,
   onUpdate,
   onRemove,
   onFileUpload,
@@ -625,6 +902,37 @@ function CardEntry({
         const displayValue = isNameField && !value && selectedName ? selectedName : value;
 
         if (field.type === "text") {
+          // Name fields get a member dropdown
+          if (isNameField && allNames.length > 0) {
+            return (
+              <div key={field.key}>
+                <Label className="text-xs text-muted-
+                
+                
+                
+                
+                foreground uppercase tracking-wider">
+                  {field.label}
+                </Label>
+                <Select
+                  value={displayValue || ""}
+                  onValueChange={(v) => onUpdate(index, field.key, v)}
+                >
+                  <SelectTrigger className="mt-1">
+                    <SelectValue placeholder={`Select ${field.label.toLowerCase()}`} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {allNames.map((name) => (
+                      <SelectItem key={name} value={name}>
+                        {name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            );
+          }
+
           return (
             <div key={field.key}>
               <Label className="text-xs text-muted-foreground uppercase tracking-wider">
@@ -709,29 +1017,210 @@ function CardEntry({
           );
         }
 
-        // For complex types (person_list, visitor_list, stat_list, committee_rows)
-        // show a simplified text input for now
-        if (
-          field.type === "person_list" ||
-          field.type === "visitor_list" ||
-          field.type === "stat_list" ||
-          field.type === "committee_rows"
-        ) {
+        if (field.type === "person_list" || field.type === "committee_rows") {
+          let people: { name: string; role?: string; photo?: string }[] = [];
+          try {
+            const raw = card[field.key];
+            if (raw) people = JSON.parse(raw);
+          } catch {
+            people = [];
+          }
+          if (!Array.isArray(people)) people = [];
+
           return (
             <div key={field.key}>
-              <Label className="text-xs text-muted-foreground uppercase tracking-wider">
-                {field.label}
-                <span className="ml-1 text-[10px] normal-case">(use Full Meeting Builder for complex lists)</span>
-              </Label>
-              <p className="mt-1 text-xs text-muted-foreground italic">
-                This field type is managed in the full meeting builder interface.
-              </p>
+              <Label className="text-xs text-gray-500">{field.label}</Label>
+              <div className="mt-1">
+                <PersonListEditor
+                  people={people}
+                  allNames={allNames}
+                  showRole={field.person_fields?.includes("role") ?? true}
+                  onChange={(updated) =>
+                    onUpdate(index, field.key, JSON.stringify(updated))
+                  }
+                  onFileUpload={async (file, personIndex) => {
+                    const fd = new FormData();
+                    fd.append("file", file);
+                    try {
+                      const res = await fetch("/api/ppt?action=upload", { method: "POST", body: fd });
+                      const data = await res.json();
+                      if (data.path) {
+                        const updated = [...people];
+                        updated[personIndex] = { ...updated[personIndex], photo: data.path };
+                        onUpdate(index, field.key, JSON.stringify(updated));
+                      }
+                    } catch {
+                      // silent fail
+                    }
+                  }}
+                />
+              </div>
+            </div>
+          );
+        }
+
+        if (field.type === "visitor_list") {
+          let visitors: { visitor_name: string; invited_by: string }[] = [];
+          try {
+            const raw = card[field.key];
+            if (raw) visitors = JSON.parse(raw);
+          } catch {
+            visitors = [];
+          }
+          if (!Array.isArray(visitors)) visitors = [];
+
+          return (
+            <div key={field.key}>
+              <Label className="text-xs text-gray-500">{field.label}</Label>
+              <div className="mt-1">
+                <VisitorListEditor
+                  visitors={visitors}
+                  allNames={allNames}
+                  onChange={(updated) =>
+                    onUpdate(index, field.key, JSON.stringify(updated))
+                  }
+                />
+              </div>
+            </div>
+          );
+        }
+
+        if (field.type === "stat_list") {
+          let stats: { value: string; label: string }[] = [];
+          try {
+            const raw = card[field.key];
+            if (raw) stats = JSON.parse(raw);
+          } catch {
+            stats = [];
+          }
+          if (!Array.isArray(stats)) stats = [];
+
+          return (
+            <div key={field.key}>
+              <Label className="text-xs text-gray-500">{field.label}</Label>
+              <div className="mt-1">
+                <StatListEditor
+                  stats={stats}
+                  onChange={(updated) =>
+                    onUpdate(index, field.key, JSON.stringify(updated))
+                  }
+                />
+              </div>
             </div>
           );
         }
 
         return null;
       })}
+    </div>
+  );
+}
+
+// ── Committee Editor Component ──────────────────────────────────
+
+interface CommitteeEditorProps {
+  card: Record<string, string>;
+  fields: SlideField[];
+  allNames: string[];
+  onUpdate: (key: string, value: string) => void;
+  onFileUpload: (file: File, personIndex: number, people: { name: string; role?: string; photo?: string }[], fieldKey: string) => void;
+}
+
+function CommitteeEditor({ card, fields, allNames, onUpdate, onFileUpload }: CommitteeEditorProps) {
+  const titleField = fields.find((f) => f.key === "title");
+  const peopleField = fields.find((f) => f.type === "person_list" || f.type === "committee_rows");
+  const fieldKey = peopleField?.key || "people";
+  const perSlide = peopleField?.count ? Math.min(peopleField.count, 10) : 10;
+  const perRow = Math.min(5, perSlide);
+  const showRole = peopleField?.person_fields?.includes("role") ?? false;
+
+  // Parse people from JSON string
+  let people: { name: string; role?: string; photo?: string }[] = [];
+  try {
+    const raw = card[fieldKey];
+    if (raw) people = JSON.parse(raw);
+  } catch {
+    people = [];
+  }
+  if (!Array.isArray(people)) people = [];
+
+  const totalSlides = Math.max(1, Math.ceil(people.length / perSlide));
+
+  return (
+    <div className="space-y-4">
+      {/* Title field */}
+      {titleField && (
+        <div>
+          <Label className="text-xs text-muted-foreground uppercase tracking-wider">
+            {titleField.label}
+          </Label>
+          <Input
+            className="mt-1"
+            placeholder={titleField.placeholder || ""}
+            value={card[titleField.key] ?? titleField.default ?? ""}
+            onChange={(e) => onUpdate(titleField.key, e.target.value)}
+          />
+        </div>
+      )}
+
+      {/* Person list */}
+      <div>
+        <Label className="text-xs text-muted-foreground uppercase tracking-wider">
+          {peopleField?.label || "Members"}
+        </Label>
+        <div className="mt-1">
+          <PersonListEditor
+            people={people}
+            allNames={allNames}
+            showRole={showRole}
+            onChange={(updated) => onUpdate(fieldKey, JSON.stringify(updated))}
+            onFileUpload={(file, personIndex) => onFileUpload(file, personIndex, people, fieldKey)}
+          />
+        </div>
+      </div>
+
+      {/* Layout preview */}
+      {people.length > 0 && (
+        <div className="bg-gray-50 dark:bg-gray-800/50 rounded-lg p-3 space-y-2">
+          <p className="text-xs font-medium text-muted-foreground">Slide Layout Preview</p>
+          {Array.from({ length: totalSlides }, (_, slideIdx) => {
+            const slideMembers = people.slice(slideIdx * perSlide, (slideIdx + 1) * perSlide);
+            const rows: { name: string; role?: string; photo?: string }[][] = [];
+            for (let r = 0; r < slideMembers.length; r += perRow) {
+              rows.push(slideMembers.slice(r, r + perRow));
+            }
+            return (
+              <div key={slideIdx} className="border border-gray-200 dark:border-gray-700 rounded-md p-2">
+                <p className="text-[10px] text-muted-foreground mb-1.5">
+                  Slide {slideIdx + 1}{totalSlides > 1 ? ` of ${totalSlides}` : ""}
+                </p>
+                <div className="space-y-1.5">
+                  {rows.map((row, rowIdx) => (
+                    <div key={rowIdx} className="flex gap-1">
+                      {row.map((p, i) => (
+                        <div
+                          key={i}
+                          className="flex-1 bg-bni-red/10 border border-bni-red/30 rounded px-1.5 py-1 text-center"
+                        >
+                          <p className="text-[10px] font-medium text-gray-900 dark:text-gray-100 truncate">
+                            {p.name || "—"}
+                          </p>
+                          {p.role && (
+                            <p className="text-[9px] text-bni-red truncate">{p.role}</p>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+          <p className="text-[10px] text-muted-foreground">
+            {people.length} member{people.length !== 1 ? "s" : ""} across {totalSlides} slide{totalSlides !== 1 ? "s" : ""} ({perRow} per row, max {perSlide} per slide)
+          </p>
+        </div>
+      )}
     </div>
   );
 }

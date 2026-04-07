@@ -144,6 +144,8 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
         ...(data.joinDate && { joinDate: data.joinDate }),
         ...(data.status && { status: data.status }),
         ...(data.bniConnectId !== undefined && { bniConnectId: data.bniConnectId }),
+        ...(data.chapterRole !== undefined && { chapterRole: data.chapterRole }),
+        ...(data.photoUrl !== undefined && { photoUrl: data.photoUrl }),
       },
     });
 

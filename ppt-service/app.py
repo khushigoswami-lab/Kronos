@@ -97,6 +97,183 @@ def upload():
         return jsonify({'error': str(e)}), 500
 
 
+@app.route('/countdown-video', methods=['POST'])
+def countdown_video():
+    """
+    Create a countdown-overlay video from a photo or video.
+    - Video: trim to duration + overlay countdown timer
+    - Photo: create a video from still image + overlay countdown timer
+    Supports timer style, position, size, shape, bar options.
+    """
+    try:
+        if 'file' not in request.files:
+            return jsonify({'error': 'No file'}), 400
+
+        file = request.files['file']
+        duration = int(request.form.get('duration', 30))
+        ext = file.filename.rsplit('.', 1)[1].lower() if '.' in file.filename else ''
+
+        video_exts = ('mp4', 'avi', 'mov', 'webm', 'mkv')
+        image_exts = ('png', 'jpg', 'jpeg', 'gif', 'bmp', 'webp')
+        if ext not in video_exts + image_exts:
+            return jsonify({'error': f'Unsupported format: {ext}'}), 400
+
+        is_image = ext in image_exts
+
+        # Timer options from form
+        timer_style = request.form.get('timer_style', 'countdown')
+        timer_position = request.form.get('timer_position', 'bottom-right')
+        timer_size = request.form.get('timer_size', 'large')
+        timer_bar = request.form.get('timer_bar', 'yes')
+        timer_shape = request.form.get('timer_shape', 'rectangle')
+        timer_boxsize = request.form.get('timer_boxsize', 'big')
+
+        log.info(f"Countdown video: is_image={is_image}, duration={duration}, style={timer_style}, pos={timer_position}, size={timer_size}, bar={timer_bar}, shape={timer_shape}, boxsize={timer_boxsize}")
+
+        import imageio_ffmpeg
+        ffmpeg_bin = imageio_ffmpeg.get_ffmpeg_exe()
+
+        # Save uploaded file
+        unique_id = uuid.uuid4().hex[:8]
+        orig_name = f"orig_{unique_id}_{file.filename}"
+        orig_path = os.path.join(UPLOADS_DIR, orig_name)
+        file.save(orig_path)
+
+        # Output path
+        output_name = f"countdown_{unique_id}.mp4"
+        output_path = os.path.join(UPLOADS_DIR, output_name)
+
+        # Font size
+        fontsize_map = {'small': 48, 'medium': 90, 'large': 140}
+        fontsize = fontsize_map.get(timer_size, 140)
+
+        # Box size
+        boxsize_map = {'compact': 100, 'normal': 150, 'big': 200, 'huge': 280}
+        box_dim = boxsize_map.get(timer_boxsize, 200)
+
+        # Position config
+        pos_map = {
+            'top-left':     {'bx': '0',               'by': '0'},
+            'top-right':    {'bx': f'iw-{box_dim}',   'by': '0'},
+            'bottom-left':  {'bx': '0',               'by': f'ih-{box_dim}'},
+            'bottom-right': {'bx': f'iw-{box_dim}',   'by': f'ih-{box_dim}'},
+        }
+        pos = pos_map.get(timer_position, pos_map['bottom-right'])
+
+        # Text position centered in box
+        if 'right' in timer_position:
+            tx = f'w-{box_dim}+({box_dim}-tw)/2'
+        else:
+            tx = f'({box_dim}-tw)/2'
+        if 'bottom' in timer_position:
+            ty = f'h-{box_dim}+({box_dim}-th)/2'
+        else:
+            ty = f'({box_dim}-th)/2'
+
+        # Timer text expression
+        if timer_style == 'countdown':
+            text_expr = f"'%{{eif\\:{duration}-t\\:d}}'"
+        elif timer_style == 'countup':
+            text_expr = "'%{eif\\:t\\:d}'"
+        else:
+            text_expr = None
+
+        # Build ffmpeg filters
+        filters = []
+
+        # Progress bar at bottom
+        if timer_bar == 'yes':
+            filters.append(f"drawbox=x=0:y=ih-16:w=iw*(1-t/{duration}):h=16:color=red@0.9:t=fill")
+
+        if text_expr:
+            # Background shape for timer
+            if timer_shape == 'rectangle':
+                filters.append(f"drawbox=x={pos['bx']}:y={pos['by']}:w={box_dim}:h={box_dim}:color=black@0.9:t=fill")
+            elif timer_shape == 'circle':
+                r = box_dim // 2
+                cx = f"iw-{r}" if 'right' in timer_position else str(r)
+                cy = f"ih-{r}" if 'bottom' in timer_position else str(r)
+                filters.append(
+                    f"geq=lum='if(lte((X-({cx}))*(X-({cx}))+(Y-({cy}))*(Y-({cy})),{r}*{r}),16,lum(X,Y))':"
+                    f"cb='if(lte((X-({cx}))*(X-({cx}))+(Y-({cy}))*(Y-({cy})),{r}*{r}),128,cb(X,Y))':"
+                    f"cr='if(lte((X-({cx}))*(X-({cx}))+(Y-({cy}))*(Y-({cy})),{r}*{r}),128,cr(X,Y))'"
+                )
+            elif timer_shape == 'rounded':
+                filters.append(f"drawbox=x={pos['bx']}:y={pos['by']}:w={box_dim}:h={box_dim}:color=black@0.9:t=fill")
+            # 'none' = no background shape
+
+            # Countdown text
+            filters.append(f"drawtext=text={text_expr}:fontsize={fontsize}:fontcolor=white:x={tx}:y={ty}")
+
+        timer_filter = ','.join(filters) if filters else None
+
+        # Build ffmpeg command
+        if is_image:
+            # Image → video: loop the image for duration seconds
+            cmd = [
+                ffmpeg_bin, '-y',
+                '-loop', '1',
+                '-i', orig_path,
+                '-t', str(duration),
+                '-r', '30',
+            ]
+        else:
+            # Video: trim to duration
+            cmd = [
+                ffmpeg_bin, '-y',
+                '-i', orig_path,
+                '-t', str(duration),
+            ]
+
+        if timer_filter:
+            cmd += ['-vf', timer_filter]
+
+        cmd += [
+            '-c:v', 'libx264',
+            '-preset', 'fast',
+            '-pix_fmt', 'yuv420p',
+            '-movflags', '+faststart',
+        ]
+
+        if is_image:
+            # No audio for images
+            cmd += ['-an']
+        else:
+            cmd += ['-c:a', 'aac']
+
+        cmd.append(output_path)
+
+        log.info(f"Running ffmpeg: {' '.join(cmd)}")
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+
+        if result.returncode != 0:
+            log.error(f"ffmpeg failed: {result.stderr}")
+            # Try cleanup
+            if os.path.exists(orig_path):
+                os.remove(orig_path)
+            return jsonify({'error': f'Video processing failed: {result.stderr[:200]}'}), 500
+
+        # Clean up original
+        if os.path.exists(orig_path):
+            os.remove(orig_path)
+
+        file_size = os.path.getsize(output_path)
+        log.info(f"Countdown video created: {output_name} ({file_size} bytes)")
+
+        return jsonify({
+            'filename': output_name,
+            'path': output_path,
+            'url': f'/static/uploads/{output_name}',
+            'duration': duration,
+            'is_image_source': is_image,
+            'file_size': file_size,
+        })
+
+    except Exception as e:
+        log.error(f"Countdown video error: {e}", exc_info=True)
+        return jsonify({'error': str(e)}), 500
+
+
 @app.route('/templates')
 def get_templates():
     """Return available template names."""
@@ -205,11 +382,40 @@ def generate_full():
             template = slide_def['template']
             data = slide_data.get(slide_id, {})
 
-            # Handle multi-card slides (each card becomes its own slide)
+            # Handle multi-card slides
             if '_cards' in data:
                 cards = data['_cards']
-                for card_data in cards:
-                    card = dict(card_data)
+                # Check if this slide has person_list / committee_rows fields
+                person_field = next(
+                    (f for f in slide_def.get('fields', [])
+                     if f.get('type') in ('person_list', 'committee_rows')),
+                    None
+                )
+
+                if person_field:
+                    pkey = person_field['key']
+
+                    if len(cards) == 1:
+                        # New format: single card with JSON-encoded people list
+                        card = dict(cards[0])
+                        if isinstance(card.get(pkey), str):
+                            try:
+                                card[pkey] = json.loads(card[pkey])
+                            except (json.JSONDecodeError, TypeError):
+                                card[pkey] = []
+                    else:
+                        # Old format: multiple cards, each representing a person
+                        # Merge them into a single card with a people list
+                        people = []
+                        for c in cards:
+                            person = {}
+                            for pf in (person_field.get('person_fields') or ['name', 'photo']):
+                                if c.get(pf):
+                                    person[pf] = c[pf]
+                            if person.get('name'):
+                                people.append(person)
+                        card = {pkey: people}
+
                     # Apply defaults
                     for field in slide_def.get('fields', []):
                         key = field['key']
@@ -218,6 +424,17 @@ def generate_full():
                             if default:
                                 card[key] = default
                     slides_config.append({'template': template, 'data': card})
+                else:
+                    # Non-person slides: each card becomes its own slide
+                    for card_data in cards:
+                        card = dict(card_data)
+                        for field in slide_def.get('fields', []):
+                            key = field['key']
+                            if key not in card or not card[key]:
+                                default = field.get('default', '')
+                                if default:
+                                    card[key] = default
+                        slides_config.append({'template': template, 'data': card})
                 continue
 
             # Apply defaults from config

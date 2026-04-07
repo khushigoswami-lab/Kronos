@@ -50,7 +50,7 @@ pull_code() {
 # Function: Build Docker images
 build_images() {
     echo -e "${YELLOW}Building Docker images...${NC}"
-    docker-compose ${COMPOSE_FILES} build --no-cache app
+    docker-compose ${COMPOSE_FILES} build --no-cache app ppt-service
     echo -e "${GREEN}Build complete${NC}"
 }
 

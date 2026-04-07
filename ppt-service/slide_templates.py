@@ -24,6 +24,7 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 ASSETS_DIR = os.path.join(BASE_DIR, 'static', 'assets')
 BNI_LOGO = os.path.join(ASSETS_DIR, 'bni_logo.png')
 LT_LOGO = os.path.join(ASSETS_DIR, 'lt19_logo.png')
+ICONS_DIR = os.path.join(ASSETS_DIR, 'icons')
 
 # ── Brand colors ───────────────────────────────────────────────────
 RED = RGBColor(0xC8, 0x10, 0x2E)
@@ -43,57 +44,45 @@ FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()
 COUNTDOWN_CACHE = {}  # cache generated countdown videos by duration
 
 
-def generate_countdown_video(duration=30, output_dir=None):
+def generate_countdown_video(duration=30, size=400, output_dir=None):
     """
-    Generate a countdown video (e.g., 30s or 60s) with a red circular timer.
-    Returns the path to the generated mp4 file.
-    Caches by duration to avoid regenerating.
+    Generate a prominent countdown video with:
+    - Dark semi-transparent background
+    - Large white countdown number (30 → 0)
+    - Red shrinking progress bar at bottom
+    - Red accent ring around number
+    Caches by (duration, size) to avoid regenerating.
     """
     if output_dir is None:
         output_dir = os.path.join(ASSETS_DIR)
     os.makedirs(output_dir, exist_ok=True)
 
-    output_path = os.path.join(output_dir, f'countdown_{duration}s.mp4')
+    output_path = os.path.join(output_dir, f'countdown_{duration}s_{size}px.mp4')
 
     # Return cached if exists
     if os.path.exists(output_path) and output_path in COUNTDOWN_CACHE:
         return output_path
 
-    # Generate countdown video using ffmpeg
-    # - Transparent-ish dark background
-    # - Big white number counting down
-    # - Red circular progress ring
-    size = 200
-    r = 85  # ring radius
-    cx = size // 2
-    cy = size // 2
-    thickness = 10
-
-    # Build ffmpeg command for countdown
-    # Using lavfi virtual input to generate frames
-    filter_complex = (
-        f"color=c=0x222222:s={size}x{size}:d={duration}:r=30,"
-        # Red circle background ring
-        f"drawbox=x=0:y=0:w={size}:h={size}:color=0x222222@1:t=fill,"
-        # Outer circle (dark red track)
-        f"geq="
-        f"lum='if(between(hypot(X-{cx},Y-{cy}),{r-thickness},{r}),40,lum(X,Y))':"
-        f"cb='if(between(hypot(X-{cx},Y-{cy}),{r-thickness},{r}),128,cb(X,Y))':"
-        f"cr='if(between(hypot(X-{cx},Y-{cy}),{r-thickness},{r}),160,cr(X,Y))',"
-        # Countdown number
-        f"drawtext=text='%{{eif\\:{duration}-t\\:d}}':"
-        f"fontsize=72:fontcolor=white:"
-        f"x=(w-tw)/2:y=(h-th)/2"
-    )
+    fontsize = int(size * 0.45)  # Large countdown number
+    bar_h = max(8, int(size * 0.04))
 
     cmd = [
         FFMPEG, '-y',
         '-f', 'lavfi',
-        '-i', f'color=c=0x222222:s={size}x{size}:d={duration}:r=30',
+        '-i', f'color=c=0x1a1a1a:s={size}x{size}:d={duration}:r=30',
         '-vf', (
+            # Red progress bar at bottom (shrinks over time)
+            f"drawbox=x=0:y={size - bar_h}:w='iw*({duration}-t)/{duration}':h={bar_h}:color=0xCC0000@0.95:t=fill,"
+            # Dark red track bar (full width, behind progress)
+            f"drawbox=x=0:y={size - bar_h}:w=iw:h={bar_h}:color=0x440000@0.5:t=fill,"
+            # Countdown number centered
             f"drawtext=text='%{{eif\\:{duration}-t\\:d}}':"
-            f"fontsize=80:fontcolor=white:x=(w-tw)/2:y=(h-th)/2,"
-            f"drawbox=x=0:y={size-6}:w='iw*({duration}-t)/{duration}':h=6:color=red@0.9:t=fill"
+            f"fontsize={fontsize}:fontcolor=white:"
+            f"x=(w-tw)/2:y=(h-th)/2-{bar_h},"
+            # "seconds" label below number
+            f"drawtext=text='sec':"
+            f"fontsize={int(fontsize * 0.2)}:fontcolor=0x999999:"
+            f"x=(w-tw)/2:y=(h/2)+{int(fontsize * 0.35)}"
         ),
         '-c:v', 'libx264',
         '-preset', 'ultrafast',
@@ -360,12 +349,98 @@ def _add_chrome(slide):
     _add_red_hashtag_bar(slide)
 
 
+def _generate_black_poster(width=640, height=360):
+    """Generate a black PNG image to use as video poster frame."""
+    poster_path = os.path.join(ASSETS_DIR, f'black_poster_{width}x{height}.png')
+    if os.path.exists(poster_path):
+        return poster_path
+    import struct, zlib
+    def create_black_png(w, h, path):
+        def chunk(chunk_type, data):
+            c = chunk_type + data
+            return struct.pack('>I', len(data)) + c + struct.pack('>I', zlib.crc32(c) & 0xFFFFFFFF)
+        raw = b''
+        for y in range(h):
+            raw += b'\x00' + b'\x00\x00\x00' * w
+        compressed = zlib.compress(raw)
+        sig = b'\x89PNG\r\n\x1a\n'
+        ihdr = struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0)
+        with open(path, 'wb') as f:
+            f.write(sig)
+            f.write(chunk(b'IHDR', ihdr))
+            f.write(chunk(b'IDAT', compressed))
+            f.write(chunk(b'IEND', b''))
+    create_black_png(width, height, poster_path)
+    return poster_path
+
+
+def _generate_countdown_poster(duration=30, size=400):
+    """Generate a poster image for countdown: black bg with white number using ffmpeg."""
+    poster_path = os.path.join(ASSETS_DIR, f'countdown_poster_{duration}s_{size}px.png')
+    if os.path.exists(poster_path):
+        return poster_path
+
+    cmd = [
+        FFMPEG, '-y',
+        '-f', 'lavfi',
+        '-i', f'color=c=0x1a1a1a:s={size}x{size}:d=1:r=1',
+        '-vf', (
+            f"drawtext=text='{duration}':"
+            f"fontsize={int(size * 0.45)}:fontcolor=white:"
+            f"x=(w-tw)/2:y=(h-th)/2-10,"
+            f"drawtext=text='sec':"
+            f"fontsize={int(size * 0.09)}:fontcolor=0x999999:"
+            f"x=(w-tw)/2:y=(h/2)+{int(size * 0.2)},"
+            f"drawbox=x=0:y={size-8}:w=iw:h=8:color=0xCC0000@0.95:t=fill"
+        ),
+        '-frames:v', '1',
+        poster_path,
+    ]
+    result = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+    if result.returncode != 0:
+        # Fallback to plain black
+        return _generate_black_poster(size, size)
+    return poster_path
+
+
+def _add_video_with_black_bg(slide, video_path, left, top, width, height, autoplay=False):
+    """
+    Add a video to a slide with a black rectangle background.
+    If video file doesn't exist, just shows the black rectangle.
+    Always uses a black poster frame instead of the speaker icon.
+    """
+    # Always add black rectangle as background
+    bg = slide.shapes.add_shape(
+        MSO_SHAPE.RECTANGLE,
+        left=int(left), top=int(top),
+        width=int(width), height=int(height),
+    )
+    bg.fill.solid()
+    bg.fill.fore_color.rgb = RGBColor(0x00, 0x00, 0x00)
+    bg.line.fill.background()
+
+    if video_path and os.path.exists(video_path):
+        poster_path = _generate_black_poster()
+        movie_shape = slide.shapes.add_movie(
+            video_path,
+            left=int(left), top=int(top),
+            width=int(width), height=int(height),
+            mime_type='video/mp4',
+            poster_frame_image=poster_path,
+        )
+        if autoplay:
+            _set_video_autoplay(slide, movie_shape)
+        return movie_shape
+    return None
+
+
 def _add_title(slide, text, font_size=38, color=RED, top=0.15, bold=True):
     """Add a centered title at the top of the slide."""
+    title_w = SLIDE_W - Inches(1.0)
     txBox = slide.shapes.add_textbox(
         left=Inches(0.5),
         top=Inches(top),
-        width=SLIDE_W - Inches(3.5),
+        width=title_w,
         height=Inches(0.9),
     )
     tf = txBox.text_frame
@@ -550,30 +625,14 @@ def build_video_slide(prs, data=None):
     title = data.get('title', 'National Anthem')
     _add_title(slide, title, font_size=40, color=RED, top=0.15)
 
-    # Video area (black rectangle placeholder or actual video)
+    # Video area (black background + video with black poster)
     video_path = data.get('video_path', '')
     vid_left = Inches(2.0)
     vid_top = Inches(1.3)
     vid_w = Inches(9.333)
     vid_h = Inches(5.0)
 
-    if video_path and os.path.exists(video_path):
-        slide.shapes.add_movie(
-            video_path,
-            left=int(vid_left), top=int(vid_top),
-            width=int(vid_w), height=int(vid_h),
-            mime_type='video/mp4',
-        )
-    else:
-        # Black placeholder
-        ph = slide.shapes.add_shape(
-            MSO_SHAPE.RECTANGLE,
-            left=int(vid_left), top=int(vid_top),
-            width=int(vid_w), height=int(vid_h),
-        )
-        ph.fill.solid()
-        ph.fill.fore_color.rgb = RGBColor(0x00, 0x00, 0x00)
-        ph.line.fill.background()
+    _add_video_with_black_bg(slide, video_path, vid_left, vid_top, vid_w, vid_h, autoplay=True)
 
     return slide
 
@@ -620,125 +679,117 @@ def build_single_person_slide(prs, data=None):
 #  TEMPLATE 4: Multi-Person Row (3 people) — Chapter Partners
 # ═══════════════════════════════════════════════════════════════════
 
-def build_three_person_slide(prs, data=None):
+# ═══════════════════════════════════════════════════════════════════
+#  GENERIC: Person Grid — max 10 per slide, 5 per row, auto-scaling
+# ═══════════════════════════════════════════════════════════════════
+
+def _build_person_grid_slide(prs, title, people, show_role=False, cols=5, max_per_slide=10):
     """
-    Three people in a row with photos and labels.
-    data: {
-        'title': 'Chapter partners',
-        'people': [
-            {'name': 'Name', 'role': 'Hisab Kitab Partner', 'photo': '...'},
-            ...
-        ]
-    }
+    Build one slide with people arranged in a grid.
+    Max 5 per row, max 10 per slide (2 rows of 5).
+    Photos and text auto-scale based on count.
     """
-    data = data or {}
     slide = prs.slides.add_slide(prs.slide_layouts[6])
     _add_chrome(slide)
+    _add_title(slide, title, font_size=38, color=RED, top=0.15)
 
-    title = data.get('title', 'Chapter Partners')
-    _add_title(slide, title, font_size=40, color=RED, top=0.15)
+    count = len(people)
+    if count == 0:
+        return slide
 
-    people = data.get('people', [{}, {}, {}])
-    photo_w = Inches(2.8)
-    photo_h = Inches(3.0)
-    gap = Inches(0.6)
-    total_w = photo_w * 3 + gap * 2
-    start_left = (SLIDE_W - total_w) / 2
-    photo_top = Inches(1.5)
+    num_rows = max(1, -(-count // cols))  # ceil division
 
-    for i, person in enumerate(people[:3]):
-        left = start_left + i * (photo_w + gap)
-        _add_rounded_photo(slide, person.get('photo', ''), left, photo_top, photo_w, photo_h)
+    # Available area: top=1.3" to bottom=~6.8" (before footer), width=~12.5"
+    avail_h = Inches(5.3)   # vertical space for content
+    avail_w = SLIDE_W - Inches(0.8)  # horizontal space
+    start_top = Inches(1.3)
+    label_h = Inches(0.45) if show_role else Inches(0.3)
 
-        # Name + Role below
-        label_lines = []
-        label_sizes = []
-        label_colors = []
-        label_bolds = []
+    # Calculate photo size to fit
+    gap_x = Inches(0.3)
+    gap_y = Inches(0.15)
+    max_photo_w = (avail_w - gap_x * (cols - 1)) / cols
+    max_photo_h = (avail_h - (label_h + gap_y) * num_rows) / num_rows
+    # Keep aspect ratio roughly square-ish, cap size
+    photo_w = min(max_photo_w, Inches(2.4))
+    photo_h = min(max_photo_h, Inches(2.8))
+    # Ensure minimum readable size
+    photo_w = max(photo_w, Inches(1.2))
+    photo_h = max(photo_h, Inches(1.4))
 
+    name_size = 14 if count <= 5 else 12 if count <= 8 else 10
+    role_size = name_size - 2
+
+    row_height = photo_h + label_h + gap_y
+
+    for idx, person in enumerate(people[:max_per_slide]):
+        row = idx // cols
+        col = idx % cols
+        row_count = min(cols, count - row * cols)
+        row_w = photo_w * row_count + gap_x * max(0, row_count - 1)
+        row_left = (SLIDE_W - row_w) / 2
+
+        left = row_left + col * (photo_w + gap_x)
+        top = start_top + row * row_height
+
+        _add_rounded_photo(slide, person.get('photo', ''), left, top, photo_w, photo_h)
+
+        label_lines, label_sizes, label_colors, label_bolds = [], [], [], []
         name = person.get('name', '')
         role = person.get('role', '')
         if name:
             label_lines.append(name)
-            label_sizes.append(16)
+            label_sizes.append(name_size)
             label_colors.append(BLACK)
             label_bolds.append(True)
-        if role:
+        if show_role and role:
             label_lines.append(role)
-            label_sizes.append(14)
+            label_sizes.append(role_size)
             label_colors.append(RED)
             label_bolds.append(True)
-
         if label_lines:
-            _add_multiline_label(slide, label_lines, left, Inches(4.7), photo_w,
+            _add_multiline_label(slide, label_lines, left, top + photo_h + Inches(0.03), photo_w,
                                  font_sizes=label_sizes, colors=label_colors, bolds=label_bolds)
 
     return slide
 
 
-# ═══════════════════════════════════════════════════════════════════
-#  TEMPLATE 5: Multi-Person Row (4 people) — Visitor Gifting
-# ═══════════════════════════════════════════════════════════════════
+def _build_person_slides(prs, title, people, show_role=False, cols=5, max_per_slide=10):
+    """Build multiple slides if people > max_per_slide, otherwise one slide."""
+    slide = None
+    for i in range(0, max(1, len(people)), max_per_slide):
+        chunk = people[i:i + max_per_slide]
+        slide = _build_person_grid_slide(prs, title, chunk, show_role=show_role, cols=cols, max_per_slide=max_per_slide)
+    return slide
+
+
+def build_three_person_slide(prs, data=None):
+    """People grid — originally 3-person, now supports up to 10 per slide."""
+    data = data or {}
+    title = data.get('title', 'Chapter Partners')
+    people = data.get('people', [])
+    show_role = any(p.get('role') for p in people)
+    return _build_person_slides(prs, title, people, show_role=show_role)
+
 
 def build_four_person_slide(prs, data=None):
-    """
-    Four people in a row with photos.
-    data: {
-        'title': 'Visitor Gifting Partners',
-        'people': [ {'name': '...', 'photo': '...'}, ... ]
-    }
-    """
+    """People grid — originally 4-person, now supports up to 10 per slide."""
     data = data or {}
-    slide = prs.slides.add_slide(prs.slide_layouts[6])
-    _add_chrome(slide)
-
     title = data.get('title', 'Visitor Gifting Partners')
-    _add_title(slide, title, font_size=38, color=RED, top=0.15)
-
-    people = data.get('people', [{}, {}, {}, {}])
-    photo_w = Inches(2.4)
-    photo_h = Inches(2.8)
-    gap = Inches(0.5)
-    total_w = photo_w * 4 + gap * 3
-    start_left = (SLIDE_W - total_w) / 2
-    photo_top = Inches(1.5)
-
-    for i, person in enumerate(people[:4]):
-        left = start_left + i * (photo_w + gap)
-        _add_rounded_photo(slide, person.get('photo', ''), left, photo_top, photo_w, photo_h)
-
-        name = person.get('name', '')
-        if name:
-            _add_label(slide, name, left, Inches(4.5), photo_w, font_size=14, color=BLACK)
-
-    return slide
+    people = data.get('people', [])
+    show_role = any(p.get('role') for p in people)
+    return _build_person_slides(prs, title, people, show_role=show_role)
 
 
 # ═══════════════════════════════════════════════════════════════════
 #  TEMPLATE 6: Committee Flow (2 rows with arrows)
 # ═══════════════════════════════════════════════════════════════════
 
-def build_committee_slide(prs, data=None):
-    """
-    Membership Committee style — 2 rows of people with arrow connectors.
-    data: {
-        'title': 'Membership Committee',
-        'rows': [
-            [ {'name': '...', 'role': '1-2-1 Q&Q', 'photo': '...'}, ... ],
-            [ ... ]
-        ]
-    }
-    """
-    data = data or {}
+def _build_single_committee_slide(prs, title, rows, photo_w, photo_h):
+    """Build one committee slide page with up to 2 rows of people."""
     slide = prs.slides.add_slide(prs.slide_layouts[6])
     _add_chrome(slide)
-
-    title = data.get('title', 'Membership Committee')
     _add_title(slide, title, font_size=38, color=RED, top=0.15)
-
-    rows = data.get('rows', [[], []])
-    photo_w = Inches(1.8)
-    photo_h = Inches(2.0)
 
     for row_idx, row_people in enumerate(rows[:2]):
         row_top = Inches(1.5) + row_idx * Inches(2.8)
@@ -763,6 +814,12 @@ def build_committee_slide(prs, data=None):
                 _add_label(slide, role, left - Inches(0.2), row_top + photo_h + Inches(0.05),
                            photo_w + Inches(0.4), font_size=12, color=RED, bold=True)
 
+            # Name below role
+            name = person.get('name', '')
+            if name:
+                _add_label(slide, name, left - Inches(0.2), row_top + photo_h + Inches(0.25),
+                           photo_w + Inches(0.4), font_size=11, color=BLACK, bold=True)
+
             # Arrow to next person
             if i < count - 1:
                 arrow_left = left + photo_w + Inches(0.1)
@@ -779,60 +836,32 @@ def build_committee_slide(prs, data=None):
     return slide
 
 
-# ═══════════════════════════════════════════════════════════════════
-#  TEMPLATE 7: Grid Layout — auto-paginates for any number of people
-# ═══════════════════════════════════════════════════════════════════
+def build_committee_slide(prs, data=None):
+    """
+    Membership Committee — uses generic person grid.
+    Max 10 per slide, 5 per row. Auto-paginates if > 10.
+    data: {
+        'title': 'Membership Committee',
+        'rows': [ [ {'name': '...', 'role': '...', 'photo': '...'}, ... ], ... ]
+    }
+    """
+    data = data or {}
+    title = data.get('title', 'Membership Committee')
 
-def _build_single_grid_slide(prs, title, people, cols=5, max_rows=2):
-    """Build one grid slide page with up to cols*max_rows people."""
-    slide = prs.slides.add_slide(prs.slide_layouts[6])
-    _add_chrome(slide)
-    _add_title(slide, title, font_size=40, color=RED, top=0.15)
+    # Flatten all people from rows
+    all_people = []
+    rows = data.get('rows', [[], []])
+    for row in rows:
+        if isinstance(row, list):
+            all_people.extend([p for p in row if p.get('name') or p.get('photo')])
 
-    photo_w = Inches(1.6)
-    photo_h = Inches(1.8)
-    gap_x = Inches(0.7)
-    gap_y = Inches(0.3)
-    total_row_w = cols * photo_w + (cols - 1) * gap_x
-    start_left = (SLIDE_W - total_row_w) / 2
-
-    for idx, person in enumerate(people):
-        row = idx // cols
-        col = idx % cols
-        left = start_left + col * (photo_w + gap_x)
-        top = Inches(1.3) + row * (photo_h + Inches(1.2) + gap_y)
-
-        _add_rounded_photo(slide, person.get('photo', ''), left, top, photo_w, photo_h)
-
-        role = person.get('role', '')
-        name = person.get('name', '')
-        lines = []
-        sizes = []
-        colors = []
-        bolds = []
-        if role:
-            lines.append(role)
-            sizes.append(10)
-            colors.append(BLACK)
-            bolds.append(True)
-        if name:
-            lines.append(name)
-            sizes.append(10)
-            colors.append(RED)
-            bolds.append(True)
-
-        if lines:
-            _add_multiline_label(slide, lines, left - Inches(0.2), top + photo_h + Inches(0.05),
-                                 photo_w + Inches(0.4),
-                                 font_sizes=sizes, colors=colors, bolds=bolds)
-
-    return slide
+    return _build_person_slides(prs, title, all_people, show_role=True)
 
 
 def build_grid_slide(prs, data=None):
     """
-    Grid of people with role + name labels. Auto-paginates into multiple
-    slides if more than 10 people (2 rows x 5 cols per slide).
+    Grid of people — uses generic person grid.
+    Max 10 per slide, 5 per row. Auto-paginates if > 10.
     data: {
         'title': 'Extended LT',
         'people': [ {'name': '...', 'role': '...', 'photo': '...'}, ... ]
@@ -841,20 +870,9 @@ def build_grid_slide(prs, data=None):
     data = data or {}
     title = data.get('title', 'Extended LT')
     people = data.get('people', [])
-    # Filter out empty entries
     people = [p for p in people if p.get('name') or p.get('photo') or p.get('role')]
-
-    if not people:
-        # Still create one empty slide
-        return _build_single_grid_slide(prs, title, [], cols=5, max_rows=2)
-
-    per_page = 10  # 2 rows x 5 cols
-    slide = None
-    for i in range(0, len(people), per_page):
-        chunk = people[i:i + per_page]
-        slide = _build_single_grid_slide(prs, title, chunk, cols=5, max_rows=2)
-
-    return slide
+    show_role = any(p.get('role') for p in people)
+    return _build_person_slides(prs, title, people, show_role=show_role)
 
 
 # ═══════════════════════════════════════════════════════════════════
@@ -863,11 +881,16 @@ def build_grid_slide(prs, data=None):
 
 def build_stats_slide(prs, data=None):
     """
-    Stats slide with icon-number-label blocks.
+    Stats slide matching BNI Kronos style:
+    - 1st stat: top center (large, hero stat)
+    - 2nd-3rd: middle row (left + right)
+    - 4th-5th: bottom row (left + right)
+    - 6th: extra if needed
+    Each stat has: decorative circle icon placeholder + big value + label
     data: {
         'title': 'Global Stats - Last 12 Months',
         'stats': [
-            {'value': '11,707', 'label': 'Chapters', 'icon': '...'},
+            {'value': '11,707', 'label': 'Chapters'},
             {'value': '76', 'label': 'Countries'},
             ...
         ]
@@ -884,49 +907,141 @@ def build_stats_slide(prs, data=None):
     if not stats:
         return slide
 
-    # Layout: up to 3 per row, 2 rows
-    cols = min(3, len(stats))
-    rows = math.ceil(len(stats) / cols)
-    item_w = Inches(3.5)
-    item_h = Inches(2.0)
-    gap_x = Inches(0.5)
-    gap_y = Inches(0.3)
+    # Layout positions: 1 top center, 2-2 grid below
+    # Each stat block: icon circle (left) + value + label (right)
+    positions = []
+    icon_size = Inches(1.0)
 
-    total_row_w = cols * item_w + (cols - 1) * gap_x
-    start_left = (SLIDE_W - total_row_w) / 2
+    if len(stats) >= 1:
+        # Hero stat — top center
+        positions.append({
+            'icon_left': Inches(4.5), 'icon_top': Inches(1.2),
+            'text_left': Inches(5.6), 'text_top': Inches(1.0),
+            'text_w': Inches(4.0),
+            'value_size': Pt(52), 'label_size': Pt(22),
+            'icon_size': Inches(1.2),
+        })
+    if len(stats) >= 2:
+        # Middle-left
+        positions.append({
+            'icon_left': Inches(1.5), 'icon_top': Inches(2.8),
+            'text_left': Inches(2.7), 'text_top': Inches(2.7),
+            'text_w': Inches(3.5),
+            'value_size': Pt(40), 'label_size': Pt(20),
+            'icon_size': icon_size,
+        })
+    if len(stats) >= 3:
+        # Middle-right
+        positions.append({
+            'icon_left': Inches(7.5), 'icon_top': Inches(2.8),
+            'text_left': Inches(8.7), 'text_top': Inches(2.7),
+            'text_w': Inches(3.5),
+            'value_size': Pt(40), 'label_size': Pt(20),
+            'icon_size': icon_size,
+        })
+    if len(stats) >= 4:
+        # Bottom-left
+        positions.append({
+            'icon_left': Inches(1.5), 'icon_top': Inches(4.5),
+            'text_left': Inches(2.7), 'text_top': Inches(4.4),
+            'text_w': Inches(3.5),
+            'value_size': Pt(40), 'label_size': Pt(20),
+            'icon_size': icon_size,
+        })
+    if len(stats) >= 5:
+        # Bottom-right
+        positions.append({
+            'icon_left': Inches(7.5), 'icon_top': Inches(4.5),
+            'text_left': Inches(8.7), 'text_top': Inches(4.4),
+            'text_w': Inches(3.5),
+            'value_size': Pt(40), 'label_size': Pt(20),
+            'icon_size': icon_size,
+        })
+    if len(stats) >= 6:
+        # Extra center bottom
+        positions.append({
+            'icon_left': Inches(4.5), 'icon_top': Inches(5.5),
+            'text_left': Inches(5.6), 'text_top': Inches(5.4),
+            'text_w': Inches(4.0),
+            'value_size': Pt(36), 'label_size': Pt(18),
+            'icon_size': icon_size,
+        })
 
     for idx, stat in enumerate(stats[:6]):
-        row = idx // cols
-        col = idx % cols
-        left = start_left + col * (item_w + gap_x)
-        top = Inches(1.5) + row * (item_h + gap_y)
+        if idx >= len(positions):
+            break
+        pos = positions[idx]
+
+        # Icon (try to load from icons dir, fallback to circle)
+        icon_s = pos['icon_size']
+        label_text = str(stat.get('label', ''))
+        icon_name = stat.get('icon', '')
+        icon_loaded = False
+
+        # Try icon by explicit name, then by label
+        for try_name in [icon_name, label_text.lower().replace(' ', '_')]:
+            if not try_name:
+                continue
+            icon_path = os.path.join(ICONS_DIR, f'{try_name}_icon.png')
+            if os.path.exists(icon_path):
+                try:
+                    slide.shapes.add_picture(
+                        icon_path,
+                        left=int(pos['icon_left']), top=int(pos['icon_top']),
+                        width=int(icon_s), height=int(icon_s),
+                    )
+                    icon_loaded = True
+                    break
+                except Exception:
+                    pass
+
+        if not icon_loaded:
+            # Fallback: gray circle with first letter
+            circle = slide.shapes.add_shape(
+                MSO_SHAPE.OVAL,
+                left=int(pos['icon_left']), top=int(pos['icon_top']),
+                width=int(icon_s), height=int(icon_s),
+            )
+            circle.fill.solid()
+            circle.fill.fore_color.rgb = RGBColor(0xF5, 0xF5, 0xF5)
+            circle.line.color.rgb = RGBColor(0xDD, 0xDD, 0xDD)
+            circle.line.width = Pt(1.5)
+            tf_icon = circle.text_frame
+            tf_icon.word_wrap = False
+            tf_icon.vertical_anchor = MSO_ANCHOR.MIDDLE
+            p_icon = tf_icon.paragraphs[0]
+            p_icon.text = label_text[0].upper() if label_text else '?'
+            p_icon.font.size = Pt(28)
+            p_icon.font.color.rgb = DARK_GRAY
+            p_icon.font.bold = True
+            p_icon.alignment = PP_ALIGN.CENTER
 
         # Value (big number)
         val_box = slide.shapes.add_textbox(
-            left=int(left), top=int(top),
-            width=int(item_w), height=Inches(0.9),
+            left=int(pos['text_left']), top=int(pos['text_top']),
+            width=int(pos['text_w']), height=Inches(0.7),
         )
         tf = val_box.text_frame
         tf.word_wrap = True
         p = tf.paragraphs[0]
         p.text = str(stat.get('value', ''))
-        p.font.size = Pt(40)
+        p.font.size = pos['value_size']
         p.font.color.rgb = RED
         p.font.bold = True
-        p.alignment = PP_ALIGN.CENTER
+        p.alignment = PP_ALIGN.LEFT
 
-        # Label
+        # Label below value
         lbl_box = slide.shapes.add_textbox(
-            left=int(left), top=int(top + Inches(0.9)),
-            width=int(item_w), height=Inches(0.5),
+            left=int(pos['text_left']), top=int(pos['text_top'] + Inches(0.7)),
+            width=int(pos['text_w']), height=Inches(0.4),
         )
         tf2 = lbl_box.text_frame
         p2 = tf2.paragraphs[0]
-        p2.text = str(stat.get('label', ''))
-        p2.font.size = Pt(20)
+        p2.text = label_text
+        p2.font.size = pos['label_size']
         p2.font.color.rgb = BLACK
         p2.font.bold = True
-        p2.alignment = PP_ALIGN.CENTER
+        p2.alignment = PP_ALIGN.LEFT
 
     return slide
 
@@ -1182,53 +1297,71 @@ def build_weekly_presentation_slide(prs, data=None):
         p.font.color.rgb = DARK_GRAY
         p.alignment = PP_ALIGN.CENTER
 
-    # ── Embedded video (right side, below company) ──
+    timer = int(data.get('timer', 30))
+
+    # ── Video: trim to 30s + countdown overlay baked in ──
     video_path = data.get('video_path', '')
     if video_path and os.path.exists(video_path):
         vid_left = Inches(5.5)
-        vid_top = Inches(4.0)
-        vid_w = Inches(5.5)
-        vid_h = Inches(2.5)
-        slide.shapes.add_movie(
-            video_path,
-            left=int(vid_left), top=int(vid_top),
-            width=int(vid_w), height=int(vid_h),
-            mime_type='video/mp4',
-        )
+        vid_top = Inches(1.5)
+        vid_w = Inches(6.5)
+        vid_h = Inches(4.5)
+        _add_video_with_black_bg(slide, video_path, vid_left, vid_top, vid_w, vid_h, autoplay=True)
 
-    # ── Countdown timer (bottom-right) ──
-    timer = data.get('timer', 30)
-    badge_size = Inches(1.3)
-    badge_left = SLIDE_W - badge_size - Inches(0.5)
-    badge_top = SLIDE_H - badge_size - Inches(0.8)
+    # ── Countdown timer — ALWAYS added to every weekly presentation slide ──
+    timer_w = Inches(2.0)
+    timer_h = Inches(2.0)
+    timer_left = SLIDE_W - timer_w - Inches(0.5)
+    timer_top = SLIDE_H - timer_h - Inches(0.8)
 
     try:
-        countdown_path = generate_countdown_video(duration=timer)
+        countdown_path = generate_countdown_video(duration=timer, size=300)
+        poster_path = _generate_countdown_poster(duration=timer, size=300)
+
+        # Black background for timer
+        bg = slide.shapes.add_shape(
+            MSO_SHAPE.ROUNDED_RECTANGLE,
+            left=int(timer_left), top=int(timer_top),
+            width=int(timer_w), height=int(timer_h),
+        )
+        bg.fill.solid()
+        bg.fill.fore_color.rgb = RGBColor(0x1A, 0x1A, 0x1A)
+        bg.line.fill.background()
+
+        # Embed countdown video with poster showing the number
         movie_shape = slide.shapes.add_movie(
             countdown_path,
-            left=int(badge_left), top=int(badge_top),
-            width=int(badge_size), height=int(badge_size),
+            left=int(timer_left), top=int(timer_top),
+            width=int(timer_w), height=int(timer_h),
             mime_type='video/mp4',
+            poster_frame_image=poster_path,
         )
         _set_video_autoplay(slide, movie_shape)
     except Exception:
-        # Fallback: static badge if video generation fails
+        # Fallback: static dark badge with timer number
         badge = slide.shapes.add_shape(
             MSO_SHAPE.ROUNDED_RECTANGLE,
-            left=int(badge_left), top=int(badge_top),
-            width=int(badge_size), height=int(badge_size),
+            left=int(timer_left), top=int(timer_top),
+            width=int(timer_w), height=int(timer_h),
         )
         badge.fill.solid()
-        badge.fill.fore_color.rgb = RED
+        badge.fill.fore_color.rgb = RGBColor(0x1A, 0x1A, 0x1A)
         badge.line.fill.background()
         tf = badge.text_frame
         tf.word_wrap = False
+        tf.vertical_anchor = MSO_ANCHOR.MIDDLE
         p = tf.paragraphs[0]
         p.text = str(timer)
-        p.font.size = Pt(48)
+        p.font.size = Pt(56)
         p.font.color.rgb = WHITE
         p.font.bold = True
         p.alignment = PP_ALIGN.CENTER
+        # "sec" label
+        p2 = tf.add_paragraph()
+        p2.text = "sec"
+        p2.font.size = Pt(14)
+        p2.font.color.rgb = GRAY
+        p2.alignment = PP_ALIGN.CENTER
 
     return slide
 
@@ -1493,6 +1626,409 @@ def build_visitor_welcome_slide(prs, data=None):
 
 
 # ═══════════════════════════════════════════════════════════════════
+#  TITLE ONLY SLIDE
+# ═══════════════════════════════════════════════════════════════════
+
+def build_title_only_slide(prs, data=None):
+    """
+    Simple slide with just a large centered title.
+    Used for: Did We Skip Anyone, Door Prizes, Golden Mic, Thank You, etc.
+    """
+    data = data or {}
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    _add_chrome(slide)
+
+    title = data.get('title', '')
+    if title:
+        txBox = slide.shapes.add_textbox(
+            left=Inches(1.0), top=Inches(2.0),
+            width=Inches(11.0), height=Inches(2.5),
+        )
+        tf = txBox.text_frame
+        tf.word_wrap = True
+        p = tf.paragraphs[0]
+        p.text = title
+        p.font.size = Pt(48)
+        p.font.color.rgb = RED
+        p.font.bold = True
+        p.alignment = PP_ALIGN.CENTER
+
+    return slide
+
+
+# ═══════════════════════════════════════════════════════════════════
+#  I HAVE SLIDE (static template)
+# ═══════════════════════════════════════════════════════════════════
+
+def build_i_have_slide(prs, data=None):
+    """
+    Static 'I have' slide with blanks for members to fill during meeting:
+    - Done ___ 1-2-1s
+    - ___ Referrals
+    - ___ Testimonials
+    - ___ Visitors
+    - ___ Thank you slips
+    """
+    data = data or {}
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    _add_chrome(slide)
+
+    # Title
+    title_box = slide.shapes.add_textbox(
+        left=Inches(2.0), top=Inches(0.5),
+        width=Inches(9.0), height=Inches(1.0),
+    )
+    tf = title_box.text_frame
+    p = tf.paragraphs[0]
+    p.text = data.get('title', 'I have:')
+    p.font.size = Pt(44)
+    p.font.color.rgb = RED
+    p.font.bold = True
+    p.font.italic = True
+    p.alignment = PP_ALIGN.CENTER
+
+    # Items with blanks
+    items = [
+        "Done ____ 1-2-1s",
+        "____ Referrals",
+        "____ Testimonials",
+        "____ Visitors",
+        "____ Thank you slips",
+    ]
+
+    y_start = Inches(2.0)
+    line_height = Inches(0.9)
+
+    for i, item in enumerate(items):
+        item_box = slide.shapes.add_textbox(
+            left=Inches(3.0), top=y_start + (i * line_height),
+            width=Inches(7.0), height=Inches(0.7),
+        )
+        tf = item_box.text_frame
+        p = tf.paragraphs[0]
+        p.text = item
+        p.font.size = Pt(32)
+        p.font.color.rgb = BLACK
+        p.font.bold = True
+        p.alignment = PP_ALIGN.LEFT
+
+    return slide
+
+
+# ═══════════════════════════════════════════════════════════════════
+#  SPEAKER ROTATION SLIDE
+# ═══════════════════════════════════════════════════════════════════
+
+def build_speaker_rotation_slide(prs, data=None):
+    """
+    Speaker rotation grid: 4 date slots with presenter names.
+    data: {
+        'title': 'Speaker Rotation',
+        'slots': '01-04-2026: Name1 & Name2\\n08-04-2026: Name3 & Name4',
+        'launchpad': 'Dr. Kathan Talsania'
+    }
+    """
+    data = data or {}
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    _add_chrome(slide)
+
+    # Title
+    title_box = slide.shapes.add_textbox(
+        left=Inches(0.5), top=Inches(0.2),
+        width=Inches(10.0), height=Inches(0.8),
+    )
+    tf = title_box.text_frame
+    p = tf.paragraphs[0]
+    p.text = data.get('title', 'Speaker Rotation')
+    p.font.size = Pt(36)
+    p.font.color.rgb = RED
+    p.font.bold = True
+    p.alignment = PP_ALIGN.CENTER
+
+    # Parse slots
+    slots_text = data.get('slots', '')
+    slots = []
+    if slots_text:
+        for line in slots_text.strip().split('\n'):
+            line = line.strip()
+            if ':' in line:
+                date_part, names_part = line.split(':', 1)
+                slots.append({'date': date_part.strip(), 'names': names_part.strip()})
+            elif line:
+                slots.append({'date': '', 'names': line})
+
+    # Layout: 2x2 grid
+    positions = [
+        (Inches(0.8), Inches(1.5)),   # top-left
+        (Inches(7.0), Inches(1.5)),   # top-right
+        (Inches(0.8), Inches(4.0)),   # bottom-left
+        (Inches(7.0), Inches(4.0)),   # bottom-right
+    ]
+    box_w = Inches(5.0)
+
+    for i, slot in enumerate(slots[:4]):
+        if i >= len(positions):
+            break
+        left, top = positions[i]
+
+        # Date badge
+        if slot['date']:
+            date_box = slide.shapes.add_shape(
+                MSO_SHAPE.ROUNDED_RECTANGLE,
+                left=int(left + Inches(0.5)), top=int(top),
+                width=int(Inches(2.5)), height=int(Inches(0.4)),
+            )
+            date_box.fill.solid()
+            date_box.fill.fore_color.rgb = RED
+            date_box.line.fill.background()
+            tf = date_box.text_frame
+            p = tf.paragraphs[0]
+            p.text = slot['date']
+            p.font.size = Pt(14)
+            p.font.color.rgb = WHITE
+            p.font.bold = True
+            p.alignment = PP_ALIGN.CENTER
+
+        # Names
+        names_box = slide.shapes.add_textbox(
+            left=int(left), top=int(top + Inches(0.6)),
+            width=int(box_w), height=int(Inches(1.2)),
+        )
+        tf = names_box.text_frame
+        tf.word_wrap = True
+        p = tf.paragraphs[0]
+        p.text = slot['names']
+        p.font.size = Pt(20)
+        p.font.color.rgb = BLACK
+        p.font.bold = False
+        p.alignment = PP_ALIGN.CENTER
+
+    # Launchpad
+    launchpad = data.get('launchpad', '')
+    if launchpad:
+        lp_box = slide.shapes.add_textbox(
+            left=Inches(5.5), top=Inches(3.5),
+            width=Inches(6.0), height=Inches(0.5),
+        )
+        tf = lp_box.text_frame
+        p = tf.paragraphs[0]
+        p.text = f"Launchpad: {launchpad}"
+        p.font.size = Pt(20)
+        p.font.color.rgb = RED
+        p.font.bold = True
+        p.font.italic = True
+        p.alignment = PP_ALIGN.CENTER
+
+    return slide
+
+
+# ═══════════════════════════════════════════════════════════════════
+#  BIG VALUE SLIDE (Average Value of a Seat style)
+# ═══════════════════════════════════════════════════════════════════
+
+def build_big_value_slide(prs, data=None):
+    """
+    Large centered value with label below. E.g.:
+    ₹ 75,32,000/-
+    Per Annum
+    """
+    data = data or {}
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    _add_chrome(slide)
+
+    title = data.get('title', '')
+    if title:
+        _add_title(slide, title, font_size=36, color=RED, top=0.15, bold=True)
+
+    # Big value
+    value = data.get('value', '')
+    if value:
+        val_box = slide.shapes.add_textbox(
+            left=Inches(1.0), top=Inches(2.0),
+            width=SLIDE_W - Inches(2.0), height=Inches(2.5),
+        )
+        tf = val_box.text_frame
+        tf.word_wrap = True
+        p = tf.paragraphs[0]
+        p.text = value
+        p.font.size = Pt(72)
+        p.font.color.rgb = BLACK
+        p.font.bold = True
+        p.alignment = PP_ALIGN.CENTER
+
+    # Label below
+    label = data.get('label', '')
+    if label:
+        lbl_box = slide.shapes.add_textbox(
+            left=Inches(1.0), top=Inches(4.2),
+            width=SLIDE_W - Inches(2.0), height=Inches(1.0),
+        )
+        tf = lbl_box.text_frame
+        p = tf.paragraphs[0]
+        p.text = label
+        p.font.size = Pt(36)
+        p.font.color.rgb = RED
+        p.font.bold = True
+        p.alignment = PP_ALIGN.CENTER
+
+    return slide
+
+
+# ═══════════════════════════════════════════════════════════════════
+#  CORE VALUES SLIDE (2-column grid with icons)
+# ═══════════════════════════════════════════════════════════════════
+
+def build_core_values_slide(prs, data=None):
+    """
+    Core values in 2-column grid layout with icons.
+    data: {
+        'title': 'Our Core Values',
+        'values': [
+            {'label': 'Givers Gain', 'icon': 'handshake'},
+            {'label': 'Traditions', 'icon': 'gears'},
+            ...
+        ]
+    }
+    """
+    data = data or {}
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    _add_chrome(slide)
+
+    title = data.get('title', 'Our Core Values')
+    _add_title(slide, title, font_size=40, color=RED, top=0.15, bold=True)
+
+    values = data.get('values', [])
+    if not values:
+        # Default BNI core values
+        values = [
+            {'label': 'Givers Gain®', 'icon': 'handshake'},
+            {'label': 'Traditions', 'icon': 'gears'},
+            {'label': 'Building Relationships', 'icon': 'relationships'},
+            {'label': 'Positive Attitude', 'icon': 'positive'},
+            {'label': 'Lifelong Learning', 'icon': 'lightbulb'},
+            {'label': 'Accountability', 'icon': 'checkbox'},
+            {'label': 'Recognition', 'icon': 'trophy'},
+        ]
+
+    # Layout: 2 columns, up to 4 rows
+    icon_size = Inches(0.9)
+    col_left = [Inches(1.0), Inches(7.0)]
+    row_start = Inches(1.5)
+    row_height = Inches(1.4)
+
+    for idx, val in enumerate(values[:8]):
+        col = idx % 2
+        row = idx // 2
+        left = col_left[col]
+        top = row_start + row * row_height
+
+        # Try to load icon
+        icon_name = val.get('icon', '')
+        icon_path = os.path.join(ICONS_DIR, f'{icon_name}_icon.png')
+        if icon_name and os.path.exists(icon_path):
+            try:
+                slide.shapes.add_picture(
+                    icon_path,
+                    left=int(left), top=int(top),
+                    width=int(icon_size), height=int(icon_size),
+                )
+            except Exception:
+                pass
+        else:
+            # Fallback: gray circle with first letter
+            circle = slide.shapes.add_shape(
+                MSO_SHAPE.OVAL,
+                left=int(left), top=int(top),
+                width=int(icon_size), height=int(icon_size),
+            )
+            circle.fill.solid()
+            circle.fill.fore_color.rgb = RGBColor(0xF0, 0xF0, 0xF0)
+            circle.line.color.rgb = RGBColor(0xCC, 0xCC, 0xCC)
+            circle.line.width = Pt(1)
+            tf = circle.text_frame
+            tf.vertical_anchor = MSO_ANCHOR.MIDDLE
+            p = tf.paragraphs[0]
+            label_text = val.get('label', '')
+            p.text = label_text[0].upper() if label_text else '?'
+            p.font.size = Pt(22)
+            p.font.color.rgb = GRAY
+            p.font.bold = True
+            p.alignment = PP_ALIGN.CENTER
+
+        # Label text
+        label_text = val.get('label', '')
+        if label_text:
+            lbl_box = slide.shapes.add_textbox(
+                left=int(left + icon_size + Inches(0.3)),
+                top=int(top + Inches(0.15)),
+                width=Inches(4.0),
+                height=Inches(0.6),
+            )
+            tf = lbl_box.text_frame
+            p = tf.paragraphs[0]
+            p.text = label_text
+            p.font.size = Pt(24)
+            p.font.color.rgb = RED
+            p.font.bold = True
+            p.alignment = PP_ALIGN.LEFT
+
+    return slide
+
+
+# ═══════════════════════════════════════════════════════════════════
+#  IMAGE SLIDE (Purpose & Overview, Education Slot style)
+# ═══════════════════════════════════════════════════════════════════
+
+def build_image_slide(prs, data=None):
+    """
+    Title + centered image slide.
+    data: { 'title': 'Purpose & Overview', 'image': '...' }
+    """
+    data = data or {}
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    _add_chrome(slide)
+
+    title = data.get('title', '')
+    if title:
+        _add_title(slide, title, font_size=40, color=RED, top=0.15, bold=True)
+
+    image_path = data.get('image', '') or data.get('photo', '')
+    if image_path and os.path.exists(image_path):
+        img_w = Inches(8.0)
+        img_h = Inches(5.0)
+        img_left = (SLIDE_W - img_w) / 2
+        img_top = Inches(1.3)
+        try:
+            slide.shapes.add_picture(
+                image_path,
+                left=int(img_left), top=int(img_top),
+                width=int(img_w), height=int(img_h),
+            )
+        except Exception:
+            pass
+    else:
+        # Placeholder
+        ph = slide.shapes.add_shape(
+            MSO_SHAPE.ROUNDED_RECTANGLE,
+            left=int((SLIDE_W - Inches(8.0)) / 2), top=int(Inches(1.5)),
+            width=int(Inches(8.0)), height=int(Inches(4.5)),
+        )
+        ph.fill.solid()
+        ph.fill.fore_color.rgb = RGBColor(0xF5, 0xF5, 0xF5)
+        ph.line.color.rgb = RGBColor(0xDD, 0xDD, 0xDD)
+        ph.line.width = Pt(1)
+        tf = ph.text_frame
+        tf.vertical_anchor = MSO_ANCHOR.MIDDLE
+        p = tf.paragraphs[0]
+        p.text = "No Image"
+        p.font.size = Pt(24)
+        p.font.color.rgb = GRAY
+        p.alignment = PP_ALIGN.CENTER
+
+    return slide
+
+
+# ═══════════════════════════════════════════════════════════════════
 #  MASTER BUILDER — builds full PPT from config
 # ═══════════════════════════════════════════════════════════════════
 
@@ -1512,6 +2048,12 @@ TEMPLATE_MAP = {
     'text_content': build_text_content_slide,
     'champion': build_champion_slide,
     'visitor_welcome': build_visitor_welcome_slide,
+    'title_only': build_title_only_slide,
+    'i_have': build_i_have_slide,
+    'speaker_rotation': build_speaker_rotation_slide,
+    'big_value': build_big_value_slide,
+    'core_values': build_core_values_slide,
+    'image_slide': build_image_slide,
 }
 
 

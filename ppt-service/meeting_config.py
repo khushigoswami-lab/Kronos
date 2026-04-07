@@ -420,11 +420,11 @@ MEETING_SLIDES = [
         "order": 33,
         "label": "Average Value of a Seat",
         "section": "Stats & Education",
-        "template": "stats",
+        "template": "big_value",
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Average Value of a Seat"},
-            {"key": "stats", "label": "Statistics", "type": "stat_list", "count": 6,
-             "stat_fields": ["value", "label"]},
+            {"key": "value", "label": "Amount", "type": "text", "default": "₹ 75,32,000/-"},
+            {"key": "label", "label": "Label", "type": "text", "default": "Per Annum"},
         ],
     },
     {
@@ -445,10 +445,10 @@ MEETING_SLIDES = [
         "order": 35,
         "label": "Purpose and Overview",
         "section": "Stats & Education",
-        "template": "text_content",
+        "template": "image_slide",
         "fields": [
-            {"key": "title", "label": "Title", "type": "text", "default": "Purpose and Overview"},
-            {"key": "content", "label": "Content (one point per line)", "type": "textarea"},
+            {"key": "title", "label": "Title", "type": "text", "default": "Purpose & Overview"},
+            {"key": "image", "label": "Image", "type": "photo"},
         ],
     },
     {
@@ -456,10 +456,9 @@ MEETING_SLIDES = [
         "order": 36,
         "label": "Our Core Values",
         "section": "Stats & Education",
-        "template": "text_content",
+        "template": "core_values",
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Our Core Values"},
-            {"key": "content", "label": "Content (one point per line)", "type": "textarea"},
         ],
     },
     {
@@ -609,6 +608,634 @@ MEETING_SLIDES = [
             {"key": "video_path", "label": "Video (optional)", "type": "video"},
             {"key": "timer", "label": "Timer (seconds)", "type": "number", "default": "30"},
             {"key": "next_presenter", "label": "Next Presenter Name", "type": "text"},
+        ],
+    },
+
+    # ── Post-Weekly Presentation ─────────────────────────────────
+    {
+        "id": "slide_140_did_we_skip",
+        "order": 140,
+        "label": "Did We Skip Anyone?",
+        "section": "Post-Weekly",
+        "template": "title_only",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Did We Skip Anyone?"},
+        ],
+    },
+    {
+        "id": "slide_141_visitor_introduction",
+        "order": 141,
+        "label": "Visitor Introduction",
+        "section": "Post-Weekly",
+        "template": "single_person",
+        "multi": True,
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Visitor Introduction"},
+            {"key": "name", "label": "Visitor Name", "type": "text"},
+            {"key": "subtitle", "label": "Invited By", "type": "text"},
+            {"key": "photo", "label": "Photo", "type": "photo"},
+        ],
+    },
+    {
+        "id": "slide_142_visitors_list",
+        "order": 142,
+        "label": "Visitor's List",
+        "section": "Post-Weekly",
+        "template": "visitor_welcome",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Visitor's List"},
+            {"key": "visitors", "label": "Visitors", "type": "visitor_list", "count": 10,
+             "visitor_fields": ["visitor_name", "invited_by"]},
+        ],
+    },
+    {
+        "id": "slide_143_president_announcement_9",
+        "order": 143,
+        "label": "President Announcement",
+        "section": "Post-Weekly",
+        "template": "single_person",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "President Announcement"},
+            {"key": "name", "label": "President Name", "type": "text"},
+            {"key": "photo", "label": "Photo", "type": "photo"},
+        ],
+    },
+
+    # ── Silver Sponsors Announcements ────────────────────────────
+    {
+        "id": "slide_144_silver_sponsors_announce",
+        "order": 144,
+        "label": "Silver Sponsors",
+        "section": "Sponsor Announcements",
+        "template": "sponsor",
+        "multi": True,
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Silver Sponsor"},
+            {"key": "sponsor_name", "label": "Sponsor Name", "type": "text"},
+            {"key": "company_name", "label": "Company Name", "type": "text"},
+            {"key": "photo", "label": "Sponsor Photo", "type": "photo"},
+            {"key": "logo", "label": "Company Logo", "type": "photo"},
+        ],
+    },
+    {
+        "id": "slide_145_silver_sponsor_video",
+        "order": 145,
+        "label": "Silver Sponsor Video",
+        "section": "Sponsor Announcements",
+        "template": "video",
+        "multi": True,
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Silver Sponsor Video"},
+            {"key": "video_path", "label": "Video File", "type": "video"},
+        ],
+    },
+
+    # ── Vice President's Report ──────────────────────────────────
+    {
+        "id": "slide_150_vp_report_title",
+        "order": 150,
+        "label": "Vice President's Report",
+        "section": "VP Report",
+        "template": "title_only",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Vice President's Report"},
+        ],
+    },
+    {
+        "id": "slide_151_referral_stats",
+        "order": 151,
+        "label": "Referrals",
+        "section": "VP Report",
+        "template": "stats",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Referrals"},
+            {"key": "stats", "label": "Statistics", "type": "stat_list", "count": 6,
+             "stat_fields": ["value", "label"]},
+        ],
+    },
+    {
+        "id": "slide_152_tyfcb_stats",
+        "order": 152,
+        "label": "TYFCB",
+        "section": "VP Report",
+        "template": "stats",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "TYFCB (Thank You For Closed Business)"},
+            {"key": "stats", "label": "Statistics", "type": "stat_list", "count": 6,
+             "stat_fields": ["value", "label"]},
+        ],
+    },
+    {
+        "id": "slide_153_avg_value_1",
+        "order": 153,
+        "label": "Average Value",
+        "section": "VP Report",
+        "template": "stats",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Average Value"},
+            {"key": "stats", "label": "Statistics", "type": "stat_list", "count": 6,
+             "stat_fields": ["value", "label"]},
+        ],
+    },
+    {
+        "id": "slide_154_avg_value_2",
+        "order": 154,
+        "label": "Average Value (cont.)",
+        "section": "VP Report",
+        "template": "stats",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Average Value"},
+            {"key": "stats", "label": "Statistics", "type": "stat_list", "count": 6,
+             "stat_fields": ["value", "label"]},
+        ],
+    },
+    {
+        "id": "slide_155_total_visitor",
+        "order": 155,
+        "label": "Total Visitors",
+        "section": "VP Report",
+        "template": "stats",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Total Visitors"},
+            {"key": "stats", "label": "Statistics", "type": "stat_list", "count": 6,
+             "stat_fields": ["value", "label"]},
+        ],
+    },
+    {
+        "id": "slide_156_referral_last_month",
+        "order": 156,
+        "label": "Referrals Passed Last Month",
+        "section": "VP Report",
+        "template": "stats",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Referrals Passed in Last Month"},
+            {"key": "stats", "label": "Statistics", "type": "stat_list", "count": 6,
+             "stat_fields": ["value", "label"]},
+        ],
+    },
+    {
+        "id": "slide_157_top5_vacant",
+        "order": 157,
+        "label": "Top 5 Vacant Categories",
+        "section": "VP Report",
+        "template": "text_content",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Top 5 Vacant Categories"},
+            {"key": "content", "label": "Categories (one per line)", "type": "textarea"},
+        ],
+    },
+
+    # ── Secretary Treasurer's Report ─────────────────────────────
+    {
+        "id": "slide_158_st_report",
+        "order": 158,
+        "label": "Secretary Treasurer's Report",
+        "section": "ST Report",
+        "template": "title_only",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Secretary Treasurer's Report"},
+        ],
+    },
+
+    # ── Speaker Rotation ─────────────────────────────────────────
+    {
+        "id": "slide_159_speaker_rotation",
+        "order": 159,
+        "label": "Speaker Rotation",
+        "section": "Speaker Rotation",
+        "template": "speaker_rotation",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Speaker Rotation"},
+            {"key": "slots", "label": "Rotation Slots (4 weeks)", "type": "textarea",
+             "placeholder": "01-04-2026: Name1 & Name2\n08-04-2026: Name3 & Name4"},
+            {"key": "launchpad", "label": "Launchpad By", "type": "text"},
+        ],
+    },
+    {
+        "id": "slide_160_feature_presentor_1",
+        "order": 160,
+        "label": "Feature Presentor 1",
+        "section": "Speaker Rotation",
+        "template": "single_person",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Feature Presentor"},
+            {"key": "name", "label": "Presenter Name", "type": "text"},
+            {"key": "photo", "label": "Photo", "type": "photo"},
+        ],
+    },
+    {
+        "id": "slide_160b_presentation_1",
+        "order": 160.1,
+        "label": "Presentation 1",
+        "section": "Speaker Rotation",
+        "template": "video",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Presentation"},
+            {"key": "video_path", "label": "Video / Photo", "type": "video"},
+        ],
+    },
+    {
+        "id": "slide_161_feature_presentor_2",
+        "order": 161,
+        "label": "Feature Presentor 2",
+        "section": "Speaker Rotation",
+        "template": "single_person",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Feature Presentor"},
+            {"key": "name", "label": "Presenter Name", "type": "text"},
+            {"key": "photo", "label": "Photo", "type": "photo"},
+        ],
+    },
+    {
+        "id": "slide_161b_presentation_2",
+        "order": 161.1,
+        "label": "Presentation 2",
+        "section": "Speaker Rotation",
+        "template": "video",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Presentation"},
+            {"key": "video_path", "label": "Video / Photo", "type": "video"},
+        ],
+    },
+    {
+        "id": "slide_161c_launchpad_by",
+        "order": 161.2,
+        "label": "Launch Pad By",
+        "section": "Speaker Rotation",
+        "template": "single_person",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Launch Pad By"},
+            {"key": "name", "label": "Name", "type": "text"},
+            {"key": "photo", "label": "Photo", "type": "photo"},
+        ],
+    },
+    {
+        "id": "slide_161d_launchpad_presentation",
+        "order": 161.3,
+        "label": "Launch Pad Presentation",
+        "section": "Speaker Rotation",
+        "template": "video",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Launch Pad Presentation"},
+            {"key": "video_path", "label": "Video / Photo", "type": "video"},
+        ],
+    },
+
+    # ── President Announcement (mid-meeting) ─────────────────────
+    {
+        "id": "slide_162_president_announcement_10",
+        "order": 162,
+        "label": "President Announcement",
+        "section": "Referrals & Testimonials",
+        "template": "single_person",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "President Announcement"},
+            {"key": "name", "label": "President Name", "type": "text"},
+            {"key": "photo", "label": "Photo", "type": "photo"},
+        ],
+    },
+
+    # ── Referrals & Testimonials ─────────────────────────────────
+    {
+        "id": "slide_163_referrals_testimonials",
+        "order": 163,
+        "label": "Referrals & Testimonials",
+        "section": "Referrals & Testimonials",
+        "template": "weekly_presentation",
+        "multi": True,
+        "fields": [
+            {"key": "name", "label": "Presenter Name", "type": "text"},
+            {"key": "business_type", "label": "Business Type", "type": "text"},
+            {"key": "company", "label": "Company Name", "type": "text"},
+            {"key": "photo", "label": "Photo", "type": "photo"},
+            {"key": "video_path", "label": "Video (optional)", "type": "video"},
+            {"key": "timer", "label": "Timer (seconds)", "type": "number", "default": "15"},
+            {"key": "next_presenter", "label": "Next Presenter Name", "type": "text"},
+        ],
+    },
+
+    # ── I Have (single static slide) ─────────────────────────────
+    {
+        "id": "slide_164_i_have",
+        "order": 164,
+        "label": "I Have",
+        "section": "I Have",
+        "template": "i_have",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "I have:"},
+        ],
+    },
+
+    # ── Power Slot ───────────────────────────────────────────────
+    {
+        "id": "slide_200_power_slot",
+        "order": 200,
+        "label": "Power Slot",
+        "section": "I Have",
+        "template": "grid",
+        "multi": True,
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Power Slot"},
+            {"key": "people", "label": "Presenters", "type": "person_list", "count": 8,
+             "person_fields": ["name", "role", "photo"]},
+            {"key": "next_presenter", "label": "Next Presenter", "type": "text"},
+        ],
+    },
+
+    # ── VP Announcement & Reports ────────────────────────────────
+    {
+        "id": "slide_250_vp_announcement",
+        "order": 250,
+        "label": "Vice President Announcement",
+        "section": "Reports & Closing",
+        "template": "single_person",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Vice President Announcement"},
+            {"key": "name", "label": "VP Name", "type": "text"},
+            {"key": "photo", "label": "Photo", "type": "photo"},
+        ],
+    },
+    {
+        "id": "slide_251_president_announcement_11",
+        "order": 251,
+        "label": "President Announcement",
+        "section": "Reports & Closing",
+        "template": "single_person",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "President Announcement"},
+            {"key": "name", "label": "President Name", "type": "text"},
+            {"key": "photo", "label": "Photo", "type": "photo"},
+        ],
+    },
+    {
+        "id": "slide_252_visitor_experience",
+        "order": 252,
+        "label": "Visitor's Experience Sharing",
+        "section": "Reports & Closing",
+        "template": "title_only",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Visitor's Experience Sharing"},
+        ],
+    },
+
+    # ── ST Report Details ────────────────────────────────────────
+    {
+        "id": "slide_253_st_report_renewals",
+        "order": 253,
+        "label": "Upcoming Renewals List",
+        "section": "ST Report Details",
+        "template": "text_content",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Upcoming Renewals List"},
+            {"key": "content", "label": "Renewals (one per line)", "type": "textarea"},
+        ],
+    },
+    {
+        "id": "slide_254_total_annual_investment",
+        "order": 254,
+        "label": "Total Annual Investment",
+        "section": "ST Report Details",
+        "template": "stats",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Total Annual Investment"},
+            {"key": "stats", "label": "Statistics", "type": "stat_list", "count": 4,
+             "stat_fields": ["value", "label"]},
+        ],
+    },
+    {
+        "id": "slide_255_inclusions",
+        "order": 255,
+        "label": "Inclusions in Experience Fees",
+        "section": "ST Report Details",
+        "template": "text_content",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Inclusions in Experience Fees"},
+            {"key": "content", "label": "Content (one per line)", "type": "textarea"},
+        ],
+    },
+    {
+        "id": "slide_256_total_monthly_investment",
+        "order": 256,
+        "label": "Total Monthly Investment",
+        "section": "ST Report Details",
+        "template": "stats",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Total Monthly Investment"},
+            {"key": "stats", "label": "Statistics", "type": "stat_list", "count": 4,
+             "stat_fields": ["value", "label"]},
+        ],
+    },
+
+    # ── Announcements ────────────────────────────────────────────
+    {
+        "id": "slide_258_president_announcement_12",
+        "order": 258,
+        "label": "President Announcement",
+        "section": "Announcements",
+        "template": "single_person",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "President Announcement"},
+            {"key": "name", "label": "President Name", "type": "text"},
+            {"key": "photo", "label": "Photo", "type": "photo"},
+        ],
+    },
+    {
+        "id": "slide_259_training_announcement",
+        "order": 259,
+        "label": "Training Announcement",
+        "section": "Announcements",
+        "template": "title_only",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Training Announcement"},
+        ],
+    },
+    {
+        "id": "slide_260_latest_training_list",
+        "order": 260,
+        "label": "Latest Training List",
+        "section": "Announcements",
+        "template": "text_content",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Latest Training List"},
+            {"key": "content", "label": "Training Details", "type": "textarea"},
+        ],
+    },
+    {
+        "id": "slide_261_event_announcement",
+        "order": 261,
+        "label": "Event Announcement",
+        "section": "Announcements",
+        "template": "title_only",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Event Announcement"},
+        ],
+    },
+    {
+        "id": "slide_262_latest_event",
+        "order": 262,
+        "label": "Latest Event",
+        "section": "Announcements",
+        "template": "text_content",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Latest Event"},
+            {"key": "content", "label": "Event Details", "type": "textarea"},
+        ],
+    },
+    {
+        "id": "slide_263_symposium_announcement",
+        "order": 263,
+        "label": "Symposium Announcement",
+        "section": "Announcements",
+        "template": "title_only",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Symposium Announcement"},
+        ],
+    },
+    {
+        "id": "slide_264_st_report_2",
+        "order": 264,
+        "label": "Secretary Treasurer's Report",
+        "section": "Announcements",
+        "template": "title_only",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Secretary Treasurer's Report"},
+        ],
+    },
+    {
+        "id": "slide_265_vp_report_2",
+        "order": 265,
+        "label": "Vice President's Report",
+        "section": "Announcements",
+        "template": "title_only",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Vice President's Report"},
+        ],
+    },
+
+    # ── Weekly Stats ─────────────────────────────────────────────
+    {
+        "id": "slide_266_121_this_week",
+        "order": 266,
+        "label": "Total 1-2-1s This Week",
+        "section": "Weekly Stats",
+        "template": "stats",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Total Number of 1-2-1 This Week"},
+            {"key": "stats", "label": "Statistics", "type": "stat_list", "count": 6,
+             "stat_fields": ["value", "label"]},
+        ],
+    },
+    {
+        "id": "slide_267_referrals_this_week",
+        "order": 267,
+        "label": "Total Referrals This Week",
+        "section": "Weekly Stats",
+        "template": "stats",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Total Number of Referrals This Week"},
+            {"key": "stats", "label": "Statistics", "type": "stat_list", "count": 6,
+             "stat_fields": ["value", "label"]},
+        ],
+    },
+    {
+        "id": "slide_268_tyfcb_this_week",
+        "order": 268,
+        "label": "Total TYFCB This Week",
+        "section": "Weekly Stats",
+        "template": "stats",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Total Number of TYFCB This Week"},
+            {"key": "stats", "label": "Statistics", "type": "stat_list", "count": 6,
+             "stat_fields": ["value", "label"]},
+        ],
+    },
+    {
+        "id": "slide_269_visitors_this_week",
+        "order": 269,
+        "label": "Total Visitors This Week",
+        "section": "Weekly Stats",
+        "template": "stats",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Total Number of Visitors This Week"},
+            {"key": "stats", "label": "Statistics", "type": "stat_list", "count": 6,
+             "stat_fields": ["value", "label"]},
+        ],
+    },
+    {
+        "id": "slide_270_membership_this_week",
+        "order": 270,
+        "label": "Membership Added This Week",
+        "section": "Weekly Stats",
+        "template": "stats",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Membership Added This Week"},
+            {"key": "stats", "label": "Statistics", "type": "stat_list", "count": 6,
+             "stat_fields": ["value", "label"]},
+        ],
+    },
+
+    # ── Final Closing ────────────────────────────────────────────
+    {
+        "id": "slide_272_door_prizes",
+        "order": 272,
+        "label": "Door Prizes",
+        "section": "Final Closing",
+        "template": "title_only",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Door Prizes"},
+        ],
+    },
+    {
+        "id": "slide_273_dress_to_impress",
+        "order": 273,
+        "label": "Dress to Impress",
+        "section": "Final Closing",
+        "template": "title_only",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Dress to Impress"},
+        ],
+    },
+    {
+        "id": "slide_274_golden_mic",
+        "order": 274,
+        "label": "Golden Mic",
+        "section": "Final Closing",
+        "template": "title_only",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Golden Mic"},
+        ],
+    },
+    {
+        "id": "slide_275_president_announcement_13",
+        "order": 275,
+        "label": "President Announcement",
+        "section": "Final Closing",
+        "template": "single_person",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "President Announcement"},
+            {"key": "name", "label": "President Name", "type": "text"},
+            {"key": "photo", "label": "Photo", "type": "photo"},
+        ],
+    },
+    {
+        "id": "slide_276_positive_quote",
+        "order": 276,
+        "label": "Positive Quote",
+        "section": "Final Closing",
+        "template": "text_content",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Positive Quote"},
+            {"key": "content", "label": "Quote", "type": "textarea"},
+        ],
+    },
+    {
+        "id": "slide_277_thank_you",
+        "order": 277,
+        "label": "Thank You",
+        "section": "Final Closing",
+        "template": "title_only",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Thank You"},
         ],
     },
 ]

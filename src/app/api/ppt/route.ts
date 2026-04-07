@@ -27,9 +27,10 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const action = request.nextUrl.searchParams.get("action");
 
-  if (action === "upload") {
+  if (action === "upload" || action === "countdown-video") {
     const formData = await request.formData();
-    const res = await fetch(`${PPT_SERVICE_URL}/upload`, {
+    const endpoint = action === "countdown-video" ? "/countdown-video" : "/upload";
+    const res = await fetch(`${PPT_SERVICE_URL}${endpoint}`, {
       method: "POST",
       body: formData,
     });
