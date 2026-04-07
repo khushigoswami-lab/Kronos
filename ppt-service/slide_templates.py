@@ -2087,9 +2087,8 @@ def build_member_stats_slide(prs, data=None):
 
     for idx, stat in enumerate(stats):
         col = idx % cols
-        row = idx // cols
         left = start_left + col * (box_w + gap_x)
-        top = start_top + row * (box_h + gap_y)
+        top = start_top
 
         box = slide.shapes.add_shape(
             MSO_SHAPE.ROUNDED_RECTANGLE,
