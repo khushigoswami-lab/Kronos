@@ -115,6 +115,9 @@ export default function PPTBuilderPage() {
   });
   const [weeklySlideCount, setWeeklySlideCount] = useState(0);
   const [weeklyMembers, setWeeklyMembers] = useState<string[]>([]);
+  const [seatingInfo, setSeatingInfo] = useState<{ fileName?: string; uploadedAt?: string; totalSeats?: number } | null>(null);
+  const [uploadingSeating, setUploadingSeating] = useState(false);
+  const seatingInputRef = useRef<HTMLInputElement | null>(null);
 
   // Step state
   const [selectedName, setSelectedName] = useState("");
@@ -168,9 +171,18 @@ export default function PPTBuilderPage() {
       }
     }
 
+    async function fetchSeatingInfo() {
+      try {
+        const res = await fetch("/api/ppt/seating-arrangement");
+        const data = await res.json();
+        if (data.uploadedAt) setSeatingInfo(data);
+      } catch { /* silent */ }
+    }
+
     init();
     fetchMembers();
     fetchAutoPreview();
+    fetchSeatingInfo();
   }, []);
 
   // ── Name selection ──
@@ -505,13 +517,98 @@ export default function PPTBuilderPage() {
             </Card>
           )}
 
+          {/* Seating Arrangement Upload */}
+          <Card>
+            <CardContent className="pt-5 pb-5">
+              <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-center justify-between">
+                <div>
+                  <h2 className="text-sm font-semibold text-gray-900 dark:text-white">Seating Arrangement</h2>
+                  <p className="text-xs text-gray-500 mt-0.5">
+                    Upload the monthly seating arrangement Excel file to order weekly presentation slides by seat number.
+                  </p>
+                  {seatingInfo?.uploadedAt && (
+                    <p className="text-xs text-green-600 mt-1 flex items-center gap-1">
+                      <CheckCircle2 className="h-3 w-3" />
+                      {seatingInfo.fileName} — {seatingInfo.totalSeats} seats — uploaded {new Date(seatingInfo.uploadedAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}
+                    </p>
+                  )}
+                  {!seatingInfo?.uploadedAt && (
+                    <p className="text-xs text-amber-600 mt-1">No seating file uploaded — slides will use alphabetical order.</p>
+                  )}
+                </div>
+                <div className="flex gap-2">
+                  <input
+                    type="file"
+                    accept=".xlsx,.xls"
+                    ref={seatingInputRef}
+                    className="hidden"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      setUploadingSeating(true);
+                      try {
+                        const fd = new FormData();
+                        fd.append("file", file);
+                        const res = await fetch("/api/ppt/seating-arrangement", { method: "POST", body: fd });
+                        const data = await res.json();
+                        if (data.error) {
+                          toast.error(data.error);
+                        } else {
+                          setSeatingInfo(data);
+                          toast.success(`Seating arrangement loaded: ${data.totalSeats} seats from ${data.fileName}`);
+                          // Refresh auto preview to reflect new order
+                          const previewRes = await fetch("/api/ppt/auto-generate");
+                          const previewData = await previewRes.json();
+                          if (!previewData.error) setAutoPreview(previewData);
+                        }
+                      } catch {
+                        toast.error("Failed to upload seating file");
+                      } finally {
+                        setUploadingSeating(false);
+                        if (seatingInputRef.current) seatingInputRef.current.value = "";
+                      }
+                    }}
+                  />
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => seatingInputRef.current?.click()}
+                    disabled={uploadingSeating}
+                  >
+                    {uploadingSeating ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <Upload className="h-4 w-4 mr-1" />}
+                    {seatingInfo?.uploadedAt ? "Replace File" : "Upload Excel"}
+                  </Button>
+                  {seatingInfo?.uploadedAt && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="text-red-500 hover:text-red-600"
+                      onClick={async () => {
+                        await fetch("/api/ppt/seating-arrangement", { method: "DELETE" });
+                        setSeatingInfo(null);
+                        toast.success("Seating arrangement removed — using alphabetical order");
+                        const previewRes = await fetch("/api/ppt/auto-generate");
+                        const previewData = await previewRes.json();
+                        if (!previewData.error) setAutoPreview(previewData);
+                      }}
+                    >
+                      <Trash2 className="h-4 w-4 mr-1" /> Remove
+                    </Button>
+                  )}
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
           {/* Weekly Presentation Slides */}
           <Card>
             <CardContent className="pt-5">
               <h2 className="text-sm font-semibold text-gray-900 dark:text-white mb-1">Weekly Presentation Slides</h2>
               <p className="text-xs text-gray-500 mb-3">
-                All {allNames.length} active members will get a presentation slide (name, company, category + 30s countdown).
-                Optionally limit to a subset below.
+                {seatingInfo?.uploadedAt
+                  ? `${allNames.length} active members ordered by seating arrangement (${seatingInfo.totalSeats} seats).`
+                  : `All ${allNames.length} active members will get a presentation slide (name, company, category + 30s countdown).`}
+                {" "}Optionally limit to a subset below.
               </p>
               <div className="flex items-end gap-3 mb-4">
                 <div>
