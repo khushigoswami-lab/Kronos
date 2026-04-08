@@ -23,6 +23,8 @@ jobs:
 
           echo "Running migrations..."
           node_modules/.bin/prisma migrate deploy || echo "Migrations skipped"
+          echo "Pushing schema changes..."
+          node_modules/.bin/prisma db push --accept-data-loss || echo "Schema push skipped"
 
           echo "Rebuilding containers..."
           docker compose down
