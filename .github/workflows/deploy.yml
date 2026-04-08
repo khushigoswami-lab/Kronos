@@ -22,9 +22,22 @@ jobs:
           git reset --hard origin/main
 
           echo "Running migrations..."
-          node_modules/.bin/prisma migrate deploy || echo "Migrations skipped"
-          echo "Pushing schema changes..."
-          node_modules/.bin/prisma db push --accept-data-loss || echo "Schema push skipped"
+          node_modules/.bin/prisma migrate deploy || echo "Migrations skipped (no local prisma)"
+
+          echo "Creating SeatingArrangement table if not exists..."
+          docker exec bni-tlr-db-1 psql -U bni_user bni_tlr -c "
+            CREATE TABLE IF NOT EXISTS \"SeatingArrangement\" (
+              \"id\" TEXT NOT NULL,
+              \"chapterId\" TEXT NOT NULL,
+              \"seat\" INTEGER NOT NULL,
+              \"memberName\" TEXT NOT NULL,
+              \"fileName\" TEXT NOT NULL,
+              \"uploadedAt\" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+              CONSTRAINT \"SeatingArrangement_pkey\" PRIMARY KEY (\"id\")
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS \"SeatingArrangement_chapterId_seat_key\" ON \"SeatingArrangement\"(\"chapterId\", \"seat\");
+            CREATE INDEX IF NOT EXISTS \"SeatingArrangement_chapterId_seat_idx\" ON \"SeatingArrangement\"(\"chapterId\", \"seat\");
+          " || echo "Table creation skipped (db may not be running yet)"
 
           echo "Rebuilding containers..."
           docker compose down
