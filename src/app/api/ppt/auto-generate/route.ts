@@ -380,10 +380,11 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // ── Per-member referral & testimonial slides from live DB ──
-    if (latestMonth) {
-      const memberScores = await prisma.monthlyScore.findMany({
-        where: { month: latestMonth.month },
+    // ── Per-member stats from Slips Draft (current week only: referrals, 1-2-1s, CEUs) ──
+    {
+      const currentMonth = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, "0")}`;
+      const rawActivityData = await prisma.rawActivityData.findMany({
+        where: { reportMonth: currentMonth, reportType: "MONTHLY" },
         include: {
           member: {
             select: { firstName: true, lastName: true, company: true, category: true, status: true },
@@ -392,20 +393,22 @@ export async function POST(request: NextRequest) {
         orderBy: [{ member: { firstName: "asc" } }],
       });
 
-      const activeScoresForSlides = memberScores.filter((s) => s.member.status === "ACTIVE");
+      const activeData = rawActivityData.filter((r) => r.member.status === "ACTIVE");
 
-      const memberStatsCards: Record<string, string>[] = activeScoresForSlides.map((s) => ({
-        name: `${s.member.firstName} ${s.member.lastName}`,
-        company: s.member.company || "",
-        referrals: String(Number(s.referralsPerWeek || 0).toFixed(1)),
-        oneToOnes: String(Number(s.oneToOnePerWeek || 0).toFixed(1)),
-        tyfcb: String(Number(s.tyfcbRatio || 0).toFixed(1)),
-        visitors: String(s.visitorCount || 0),
-        sponsors: String(s.sponsorCount || 0),
-        score: String(s.totalScore),
-        color: s.colorStatus || "RED",
-        photo: "",
-      }));
+      const memberStatsCards: Record<string, string>[] = activeData.map((r) => {
+        // Extract slipsDraft from rawRowData
+        const rawRow = r.rawRowData as Record<string, unknown> | null;
+        const slipsDraft = rawRow?.slipsDraft as Record<string, number> | null;
+
+        return {
+          name: `${r.member.firstName} ${r.member.lastName}`,
+          company: r.member.company || "",
+          referrals: String(slipsDraft?.referralsGiven ?? 0),
+          oneToOnes: String(slipsDraft?.oneToOnes ?? 0),
+          ceus: String(slipsDraft?.ceus ?? 0),
+          photo: "",
+        };
+      });
 
       if (memberStatsCards.length > 0) {
         slides["slide_53_member_stats"] = {

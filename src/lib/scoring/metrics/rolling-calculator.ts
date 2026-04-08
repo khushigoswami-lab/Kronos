@@ -52,21 +52,14 @@ const METRIC_CONFIGS: Record<MetricType, MetricConfig> = {
 
 /**
  * Calculate the denominator (total meetings in 6-month rolling period).
- * Uses HYBRID approach:
- * - Past months: actual totalMeetings from PALMS data (handles mid-period joiners)
- * - Current month: calendar-based optimistic count (for projection)
+ * Always uses calendar-based meeting count (total Wednesdays per month).
+ * No optimism/pessimism — denominator is fixed.
  */
 export function calculateRollingDenominator(input: RollingMetricInput): number {
   let total = 0;
 
   for (const monthData of input.monthlyData) {
-    if (monthData.isCurrentMonth) {
-      // Current month: use calendar-based optimistic count
-      total += input.currentMonthTotalMeetings;
-    } else {
-      // Past months: use actual PALMS totalMeetings
-      total += monthData.totalMeetingsFromData;
-    }
+    total += monthData.meetingsInMonth;
   }
 
   return total;
@@ -99,9 +92,10 @@ export function calculateRollingNumerator(
 
       if (monthData.isCurrentMonth) {
         // Current month: actual attendance + remaining meetings assumed attended
+        // Use totalMeetingsFromData (PALMS + Slips) to know how many meetings are already accounted for
         const remainingMeetings = Math.max(
           0,
-          input.currentMonthTotalMeetings - input.currentMonthMeetingsHeld
+          monthData.meetingsInMonth - monthData.totalMeetingsFromData
         );
         total += activityValue + remainingMeetings;
       } else {

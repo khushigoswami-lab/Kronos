@@ -2025,17 +2025,14 @@ def build_image_slide(prs, data=None):
 
 def build_member_stats_slide(prs, data=None):
     """
-    Per-member stats slide: name + company on top, stat boxes below.
+    Per-member stats slide: name + company on top, 3 stat boxes below.
+    Shows current week's Slips Draft data only.
     data: {
         'name': 'John Doe',
         'company': 'Acme Corp',
-        'referrals': '3.5',
-        'oneToOnes': '2.0',
-        'tyfcb': '1.5',
-        'visitors': '4',
-        'sponsors': '1',
-        'score': '85',
-        'color': 'GREEN',
+        'referrals': '4',
+        'oneToOnes': '2',
+        'ceus': '0',
         'photo': '',
     }
     """
@@ -2074,53 +2071,24 @@ def build_member_stats_slide(prs, data=None):
         p.font.color.rgb = DARK_GRAY
         p.alignment = PP_ALIGN.LEFT
 
-    # Score badge (top right, before BNI logo)
-    score = data.get('score', '0')
-    color = data.get('color', 'RED')
-    score_color = RGBColor(0x22, 0x8B, 0x22) if color == 'GREEN' else RGBColor(0xFF, 0xA5, 0x00) if color == 'ORANGE' else RED
-
-    score_circle = slide.shapes.add_shape(
-        MSO_SHAPE.OVAL,
-        left=int(Inches(9.0)), top=int(Inches(0.3)),
-        width=int(Inches(1.0)), height=int(Inches(1.0)),
-    )
-    score_circle.fill.solid()
-    score_circle.fill.fore_color.rgb = score_color
-    score_circle.line.fill.background()
-
-    score_tf = score_circle.text_frame
-    score_tf.word_wrap = False
-    sp = score_tf.paragraphs[0]
-    sp.text = score
-    sp.font.size = Pt(28)
-    sp.font.color.rgb = RGBColor(0xFF, 0xFF, 0xFF)
-    sp.font.bold = True
-    sp.alignment = PP_ALIGN.CENTER
-    score_tf.paragraphs[0].space_before = Pt(8)
-
-    # Stat boxes — 2 rows of 3
+    # Stat boxes — 1 row of 3 (Slips Draft: Referrals, 1-2-1s, CEUs)
     stats = [
-        {'value': data.get('referrals', '0'), 'label': 'Referrals/Week'},
-        {'value': data.get('oneToOnes', '0'), 'label': '1-2-1s/Week'},
-        {'value': data.get('tyfcb', '0'), 'label': 'TYFCB Ratio'},
-        {'value': data.get('visitors', '0'), 'label': 'Visitors'},
-        {'value': data.get('sponsors', '0'), 'label': 'Sponsors'},
-        {'value': score, 'label': 'Total Score'},
+        {'value': data.get('referrals', '0'), 'label': 'Referrals'},
+        {'value': data.get('oneToOnes', '0'), 'label': '1-2-1s'},
+        {'value': data.get('ceus', '0'), 'label': 'CEUs'},
     ]
 
     cols = 3
     box_w = Inches(3.5)
-    box_h = Inches(1.8)
+    box_h = Inches(2.5)
     gap_x = Inches(0.4)
-    gap_y = Inches(0.3)
     start_left = Inches(0.7)
-    start_top = Inches(1.8)
+    start_top = Inches(2.0)
 
     for idx, stat in enumerate(stats):
         col = idx % cols
-        row = idx // cols
         left = start_left + col * (box_w + gap_x)
-        top = start_top + row * (box_h + gap_y)
+        top = start_top
 
         box = slide.shapes.add_shape(
             MSO_SHAPE.ROUNDED_RECTANGLE,
