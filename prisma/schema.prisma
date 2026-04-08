@@ -398,3 +398,20 @@ model BniFetchSchedule {
 
   @@index([isEnabled, nextScheduledAt])
 }
+
+// ============================================
+// SEATING ARRANGEMENT FOR PPT
+// ============================================
+
+// Stores the monthly seating arrangement (uploaded from Excel)
+model SeatingArrangement {
+  id         String   @id @default(uuid())
+  chapterId  String
+  seat       Int      // Seat number (1, 2, 3, ... 85+)
+  memberName String   // Member full name from the Excel file
+  fileName   String   // Original uploaded file name
+  uploadedAt DateTime @default(now())
+
+  @@unique([chapterId, seat])
+  @@index([chapterId, seat])
+}

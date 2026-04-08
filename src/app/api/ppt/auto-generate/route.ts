@@ -3,6 +3,23 @@ import { prisma } from "@/lib/prisma";
 
 const PPT_SERVICE_URL = process.env.PPT_SERVICE_URL || "http://127.0.0.1:5051";
 
+/** Load seating order from DB if available, returns sorted member names or null */
+async function loadSeatingOrder(): Promise<string[] | null> {
+  try {
+    const rows = await prisma.seatingArrangement.findMany({
+      where: { chapterId: "default" },
+      orderBy: { seat: "asc" },
+      select: { memberName: true },
+    });
+    if (rows.length > 0) {
+      return rows.map((r) => r.memberName);
+    }
+  } catch {
+    // No seating data — fall back to alphabetical
+  }
+  return null;
+}
+
 // Role → slide mapping
 const ROLE_SLIDE_MAP: Record<string, string[]> = {
   President: [
@@ -123,8 +140,47 @@ export async function GET() {
         })
       : [];
 
+    // Re-order members by seating arrangement if available
+    const seatingOrder = await loadSeatingOrder();
+    let orderedMembers = members;
+
+    if (seatingOrder) {
+      const membersByName = new Map(
+        members.map((m) => [`${m.firstName} ${m.lastName}`, m])
+      );
+      // Place members in seating order, then append any not in the seating file
+      const ordered: typeof members = [];
+      const matched = new Set<string>();
+      for (const seatName of seatingOrder) {
+        // Try exact match first, then case-insensitive
+        let member = membersByName.get(seatName);
+        if (!member) {
+          const lower = seatName.toLowerCase();
+          for (const [key, val] of membersByName) {
+            if (key.toLowerCase() === lower) {
+              member = val;
+              break;
+            }
+          }
+        }
+        if (member) {
+          const fullName = `${member.firstName} ${member.lastName}`;
+          if (!matched.has(fullName)) {
+            ordered.push(member);
+            matched.add(fullName);
+          }
+        }
+      }
+      // Append members not found in seating arrangement
+      for (const m of members) {
+        const fn = `${m.firstName} ${m.lastName}`;
+        if (!matched.has(fn)) ordered.push(m);
+      }
+      orderedMembers = ordered;
+    }
+
     return NextResponse.json({
-      members,
+      members: orderedMembers,
       byRole,
       champions,
       greenMembers: greenMembers.map((s) => ({
@@ -133,6 +189,7 @@ export async function GET() {
       })),
       latestMonth: latestMonth?.month ?? null,
       roleSlideMap: ROLE_SLIDE_MAP,
+      seatingOrder: seatingOrder ? true : false,
     });
   } catch (e) {
     return NextResponse.json({ error: String(e) }, { status: 500 });
@@ -358,11 +415,33 @@ export async function POST(request: NextRequest) {
     }
 
     // ── Weekly Presentation slides — one per member ──
-    // If weeklyMembers provided use those, otherwise auto-fill ALL active members from DB
-    const weeklyMemberNames: string[] =
-      body.weeklyMembers && body.weeklyMembers.length > 0
-        ? body.weeklyMembers
-        : members.map((m) => fullName(m));
+    // Priority: 1) explicit weeklyMembers from request, 2) seating arrangement, 3) alphabetical
+    const seatingOrder = await loadSeatingOrder();
+    let weeklyMemberNames: string[];
+
+    if (body.weeklyMembers && body.weeklyMembers.length > 0) {
+      weeklyMemberNames = body.weeklyMembers;
+    } else if (seatingOrder) {
+      // Match seating names to DB members (case-insensitive)
+      const membersByName = new Map(members.map((m) => [fullName(m).toLowerCase(), fullName(m)]));
+      const ordered: string[] = [];
+      const matched = new Set<string>();
+      for (const seatName of seatingOrder) {
+        const dbName = membersByName.get(seatName.toLowerCase());
+        if (dbName && !matched.has(dbName)) {
+          ordered.push(dbName);
+          matched.add(dbName);
+        }
+      }
+      // Append any members not in seating file
+      for (const m of members) {
+        const fn = fullName(m);
+        if (!matched.has(fn)) ordered.push(fn);
+      }
+      weeklyMemberNames = ordered;
+    } else {
+      weeklyMemberNames = members.map((m) => fullName(m));
+    }
 
     if (weeklyMemberNames.length > 0) {
       const weeklyCards: Record<string, string>[] = [];
