@@ -72,6 +72,8 @@ enum BniReportType {
   PALMS
   SPONSOR
   SLIPS_AUDIT
+  CHAPTER_ROSTER
+  MEMBER_TRAINING
 }
 
 model User {
@@ -273,6 +275,7 @@ model BniCredential {
   isValidated       Boolean   @default(false)
   lastValidatedAt   DateTime?
   validationError   String?
+  validationStatus  String?   // INITIALIZING, LOGGING_IN, VERIFYING_ACCESS, COMPLETED, etc.
 
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
