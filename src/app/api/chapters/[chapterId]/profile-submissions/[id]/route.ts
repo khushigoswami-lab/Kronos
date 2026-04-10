@@ -29,9 +29,11 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     return NextResponse.json({ error: "Submission not found" }, { status: 404 });
   }
 
-  const currentProfile = await prisma.memberProfile.findUnique({
-    where: { memberId: submission.memberId },
-  });
+  const currentProfile = submission.memberId
+    ? await prisma.memberProfile.findUnique({
+        where: { memberId: submission.memberId },
+      })
+    : null;
 
   return NextResponse.json({
     data: submission,
