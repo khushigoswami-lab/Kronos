@@ -111,7 +111,7 @@ export default function PPTBuilderPage() {
   const [autoPreview, setAutoPreview] = useState<any>(null);
   const [meetingDate, setMeetingDate] = useState(() => {
     const d = new Date();
-    return d.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+    return `${d.getDate()} - ${d.toLocaleDateString("en-GB", { month: "long" })} - ${d.getFullYear()}`;
   });
   const [weeklySlideCount, setWeeklySlideCount] = useState(0);
   const [weeklyMembers, setWeeklyMembers] = useState<string[]>([]);
@@ -316,6 +316,19 @@ export default function PPTBuilderPage() {
     });
 
     (updated.slides[selectedSlideId] as Record<string, unknown>)._cards = filledCards;
+
+    // Recurring groups: "set once, apply everywhere"
+    const currentSlideDef = meetingConfig.find((s) => s.id === selectedSlideId);
+    const recurringGroup = (currentSlideDef as any)?.recurring_group;
+    if (recurringGroup && filledCards.length > 0) {
+      const groupSlides = meetingConfig.filter((s) => (s as any).recurring_group === recurringGroup);
+      for (const gs of groupSlides) {
+        if (gs.id !== selectedSlideId) {
+          (updated.slides[gs.id] as Record<string, unknown>) = { _cards: [...filledCards] };
+        }
+      }
+    }
+
     setMeetingData(updated);
 
     try {
@@ -479,7 +492,24 @@ export default function PPTBuilderPage() {
               <div className="flex flex-col sm:flex-row gap-4 items-start sm:items-end">
                 <div className="flex-1">
                   <Label className="text-xs text-gray-500">Meeting Date</Label>
-                  <Input className="mt-1" value={meetingDate} onChange={(e) => setMeetingDate(e.target.value)} placeholder="7 April 2026" />
+                  <Input
+                    type="date"
+                    className="mt-1"
+                    value={(() => {
+                      // Convert display format back to YYYY-MM-DD for the date picker
+                      try {
+                        const d = new Date(meetingDate);
+                        if (!isNaN(d.getTime())) return d.toISOString().split("T")[0];
+                      } catch {}
+                      return "";
+                    })()}
+                    onChange={(e) => {
+                      const d = new Date(e.target.value + "T00:00:00");
+                      if (!isNaN(d.getTime())) {
+                        setMeetingDate(d.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }));
+                      }
+                    }}
+                  />
                 </div>
                 <Button onClick={handleAutoGenerate} disabled={generating} size="lg">
                   {generating ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Zap className="h-4 w-4 mr-2" />}
@@ -651,13 +681,97 @@ export default function PPTBuilderPage() {
       {mode === "manual" && (
       <>
 
+      {/* Seating Arrangement Upload (Manual Builder) */}
+      <Card>
+        <CardContent className="pt-5 pb-5">
+          <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-center justify-between">
+            <div>
+              <h2 className="text-sm font-semibold text-gray-900 dark:text-white">Seating Arrangement</h2>
+              <p className="text-xs text-gray-500 mt-0.5">
+                Upload the monthly seating arrangement Excel file to order weekly presentation slides by seat number.
+              </p>
+              {seatingInfo?.uploadedAt && (
+                <p className="text-xs text-green-600 mt-1 flex items-center gap-1">
+                  <CheckCircle2 className="h-3 w-3" />
+                  {seatingInfo.fileName} — {seatingInfo.totalSeats} seats — uploaded {new Date(seatingInfo.uploadedAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}
+                </p>
+              )}
+              {!seatingInfo?.uploadedAt && (
+                <p className="text-xs text-amber-600 mt-1">No seating file uploaded — slides will use alphabetical order.</p>
+              )}
+            </div>
+            <div className="flex gap-2">
+              <input
+                type="file"
+                accept=".xlsx,.xls"
+                className="hidden"
+                ref={seatingInputRef}
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  setUploadingSeating(true);
+                  try {
+                    const fd = new FormData();
+                    fd.append("file", file);
+                    const res = await fetch("/api/ppt/seating-arrangement", { method: "POST", body: fd });
+                    const data = await res.json();
+                    if (data.error) {
+                      toast.error(data.error);
+                    } else {
+                      setSeatingInfo(data);
+                      toast.success(`Seating arrangement loaded: ${data.totalSeats} seats from ${data.fileName}`);
+                      // Refresh member names to reflect new seating order
+                      const membersRes = await fetch("/api/ppt/members");
+                      const membersData = await membersRes.json();
+                      setAllNames(membersData.names || []);
+                    }
+                  } catch {
+                    toast.error("Failed to upload seating file");
+                  } finally {
+                    setUploadingSeating(false);
+                    if (seatingInputRef.current) seatingInputRef.current.value = "";
+                  }
+                }}
+              />
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => seatingInputRef.current?.click()}
+                disabled={uploadingSeating}
+              >
+                {uploadingSeating ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <Upload className="h-4 w-4 mr-1" />}
+                {seatingInfo?.uploadedAt ? "Replace File" : "Upload Excel"}
+              </Button>
+              {seatingInfo?.uploadedAt && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="text-red-500 hover:text-red-600"
+                  onClick={async () => {
+                    await fetch("/api/ppt/seating-arrangement", { method: "DELETE" });
+                    setSeatingInfo(null);
+                    toast.success("Seating arrangement removed — using alphabetical order");
+                    // Refresh member names to revert to alphabetical
+                    const membersRes = await fetch("/api/ppt/members");
+                    const membersData = await membersRes.json();
+                    setAllNames(membersData.names || []);
+                  }}
+                >
+                  <Trash2 className="h-4 w-4 mr-1" /> Remove
+                </Button>
+              )}
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
       {/* Auto-fill from DB */}
       <Card>
         <CardContent className="pt-5 pb-5">
           <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-center justify-between">
             <div>
               <h2 className="text-sm font-semibold text-gray-900 dark:text-white">Quick Fill from Database</h2>
-              <p className="text-xs text-gray-500">Auto-populate weekly presentation cards with all {allNames.length} active members.</p>
+              <p className="text-xs text-gray-500">Auto-populate weekly presentation cards with all {allNames.length} active members{seatingInfo?.uploadedAt ? " (ordered by seating arrangement)" : ""}.</p>
             </div>
             <Button
               size="sm"
@@ -676,12 +790,15 @@ export default function PPTBuilderPage() {
                 // Build cards for all members
                 const memberCards = allNames.map((name, i) => {
                   const member = autoPreview?.members?.find((m: any) => `${m.firstName} ${m.lastName}` === name);
+                  const profile = member?.profile;
                   return {
                     name,
-                    company: member?.company || "",
-                    business_type: member?.category || "",
-                    photo: "",
-                    timer: "15",
+                    company: profile?.companyName || member?.company || "",
+                    business_type: profile?.presentingCategory || member?.category || "",
+                    photo: profile?.memberPhotoUrl || "",
+                    company_logo: profile?.companyLogoUrl || "",
+                    video_path: profile?.productServiceVideo || "",
+                    timer: "30",
                     next_presenter: allNames[i + 1] || allNames[0],
                   };
                 });

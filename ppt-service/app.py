@@ -371,16 +371,47 @@ def generate_full():
             all_slides.append(cs)
         all_slides.sort(key=lambda s: s.get('order', 999))
 
+        # ── Recurring groups: "set once, apply everywhere" ──
+        # For each recurring_group, find the first slide with data and copy to all others
+        recurring_groups = {}
+        for slide_def in all_slides:
+            group = slide_def.get('recurring_group')
+            if group:
+                if group not in recurring_groups:
+                    recurring_groups[group] = []
+                recurring_groups[group].append(slide_def['id'])
+
+        for group, slide_ids in recurring_groups.items():
+            # Find the first slide in this group that has user data
+            source_data = None
+            for sid in slide_ids:
+                d = slide_data.get(sid, {})
+                if not isinstance(d, dict):
+                    continue
+                if d and any(v for k, v in d.items() if k not in ('title',)):
+                    source_data = d
+                    break
+            # Copy source data to all slides in the group
+            if source_data:
+                for sid in slide_ids:
+                    existing = slide_data.get(sid, {})
+                    if not isinstance(existing, dict):
+                        slide_data[sid] = dict(source_data)
+                    elif not any(v for k, v in existing.items() if k not in ('title',)):
+                        slide_data[sid] = dict(source_data)
+
         slides_config = []
         for slide_def in all_slides:
             slide_id = slide_def['id']
 
             # Skip disabled slides
-            if enabled and not enabled.get(slide_id, True):
+            if isinstance(enabled, dict) and not enabled.get(slide_id, True):
                 continue
 
             template = slide_def['template']
             data = slide_data.get(slide_id, {})
+            if not isinstance(data, dict):
+                data = {}
 
             # Handle multi-card slides
             if '_cards' in data:
@@ -474,8 +505,10 @@ def generate_full():
         })
 
     except Exception as e:
-        log.error(f"Full generation failed: {e}", exc_info=True)
-        return jsonify({'error': str(e)}), 500
+        import traceback
+        tb = traceback.format_exc()
+        log.error(f"Full generation failed: {e}\n{tb}")
+        return jsonify({'error': str(e), 'traceback': tb}), 500
 
 
 if __name__ == '__main__':

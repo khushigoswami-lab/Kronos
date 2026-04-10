@@ -72,8 +72,6 @@ enum BniReportType {
   PALMS
   SPONSOR
   SLIPS_AUDIT
-  CHAPTER_ROSTER
-  MEMBER_TRAINING
 }
 
 model User {
@@ -93,7 +91,6 @@ model User {
   updatedAt            DateTime    @updatedAt
 
   importBatches ImportBatch[]
-  profileReviews ProfileSubmission[]
 
   @@index([email])
   @@index([chapterId])
@@ -109,7 +106,6 @@ model Chapter {
   meetingDay    MeetingDay    @default(WEDNESDAY)
   status        ChapterStatus @default(ACTIVE)
   settings      Json          @default("{}")
-  publicToken   String?       @unique
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
 
@@ -145,88 +141,13 @@ model Member {
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @updatedAt
 
-  rawActivityData    RawActivityData[]
-  monthlyScores      MonthlyScore[]
-  profile            MemberProfile?
-  profileSubmissions ProfileSubmission[]
-  profileOtps        ProfileOtp[]
+  rawActivityData RawActivityData[]
+  monthlyScores   MonthlyScore[]
+  profile         MemberProfile?
 
   @@unique([chapterId, email])
   @@index([chapterId])
   @@index([status])
-}
-
-enum MaritalStatus {
-  MARRIED
-  UNMARRIED
-}
-
-enum ProfileSubmissionStatus {
-  PENDING
-  APPROVED
-  REJECTED
-}
-
-model MemberProfile {
-  id                  String         @id @default(uuid())
-  memberId            String         @unique
-  member              Member         @relation(fields: [memberId], references: [id], onDelete: Cascade)
-  displayFirstName    String
-  displayLastName     String
-  phone               String?
-  email               String?
-  bniCategory         String?
-  presentingCategory  String?
-  joinDate            DateTime?
-  productsServices    String?
-  businessDescription String?
-  officeAddress       Json?
-  companyLogoUrl      String?
-  videoUrl            String?
-  productPhotos       String[]       @default([])
-  photoUrl            String?
-  dateOfBirth         DateTime?
-  maritalStatus       MaritalStatus?
-  spouse              Json?
-  children            Json?
-  parents             Json?
-  residenceAddress    Json?
-  createdAt           DateTime       @default(now())
-  updatedAt           DateTime       @updatedAt
-
-  @@index([memberId])
-}
-
-model ProfileSubmission {
-  id            String                    @id @default(uuid())
-  memberId      String
-  member        Member                    @relation(fields: [memberId], references: [id], onDelete: Cascade)
-  data          Json
-  files         Json?
-  status        ProfileSubmissionStatus   @default(PENDING)
-  diff          Json?
-  reviewedBy    String?
-  reviewer      User?                     @relation(fields: [reviewedBy], references: [id])
-  reviewedAt    DateTime?
-  rejectReason  String?
-  createdAt     DateTime                  @default(now())
-
-  @@index([memberId])
-  @@index([status])
-  @@index([createdAt])
-}
-
-model ProfileOtp {
-  id        String   @id @default(uuid())
-  memberId  String
-  member    Member   @relation(fields: [memberId], references: [id], onDelete: Cascade)
-  codeHash  String
-  expiresAt DateTime
-  verified  Boolean  @default(false)
-  email     String
-  createdAt DateTime @default(now())
-
-  @@index([memberId, createdAt])
 }
 
 model RawActivityData {
@@ -352,7 +273,6 @@ model BniCredential {
   isValidated       Boolean   @default(false)
   lastValidatedAt   DateTime?
   validationError   String?
-  validationStatus  String?   // Real-time status: INITIALIZING, LOGGING_IN, VERIFYING_ACCESS, COMPLETED, FAILED, RETRYING_N
 
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
@@ -478,6 +398,101 @@ model BniFetchSchedule {
   updatedAt           DateTime  @updatedAt
 
   @@index([isEnabled, nextScheduledAt])
+}
+
+// ============================================
+// MEMBER PROFILE & PROFILE SUBMISSIONS
+// ============================================
+
+enum ProfileSubmissionStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+// Stores the current approved rich profile data for each member
+model MemberProfile {
+  id                  String    @id @default(uuid())
+  memberId            String    @unique
+  member              Member    @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  profileToken        String    @unique @default(uuid()) // Used in /profile/[token] URL
+
+  // BNI Details section
+  nameAsPerBniConnect String?   // Dropdown - linked member name
+  memberPhotoUrl      String?   // "If you want to change it in PPT then you can upload it here"
+  displayFirstName    String?
+  displayLastName     String?
+  companyName         String?
+  phoneNumber         String?
+  email               String?
+  joinDate            DateTime?
+  bniCategory         String?   // e.g. "Computer & Programming > IT Consultants > IT Consultants"
+  presentingCategory  String?   // e.g. "Web Development, Ayurveda"
+  productsServices    String?   // Textarea - list of products/services
+  businessDescription String?   // Textarea - short bio
+
+  // Office Address (structured)
+  officeAddressLine1  String?   // Flat / Floor No., Building Name
+  officeAddressLine2  String?   // Landmark, Street
+  officeArea          String?   // Area / Locality
+  officeCity          String?
+  officeState         String?
+  officeCountry       String?
+
+  // Company Logo (JPEG, PNG, WebP, SVG - Max 5 MB)
+  companyLogoUrl      String?
+
+  // Video for Products / Services (MP4, WebM, MOV - Max 100 MB)
+  productServiceVideo String?
+
+  // Photos for Products / Services (JPEG, PNG, WebP, GIF - Max 10 MB each, Up to 8 images)
+  productPhotos       Json?     // Array of photo URLs
+
+  // Personal Details section
+  dateOfBirth         DateTime?
+  maritalStatus       String?   // "Married" | "Unmarried"
+  hasChildren         Boolean?  // Yes / No toggle
+  childrenDetails     String?
+  hasParents          Boolean?  // Yes / No toggle
+  parentsDetails      String?
+
+  // Residence Address (structured)
+  residenceAddressLine1 String? // Flat / Floor No., Building Name
+  residenceAddressLine2 String? // Landmark, Street
+  residenceArea         String? // Area / Locality
+  residenceCity         String?
+  residenceState        String?
+  residenceCountry      String?
+
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  submissions         ProfileSubmission[]
+
+  @@index([profileToken])
+  @@index([memberId])
+}
+
+// Stores submitted profile changes pending admin review
+model ProfileSubmission {
+  id                  String                  @id @default(uuid())
+  memberProfileId     String
+  memberProfile       MemberProfile           @relation(fields: [memberProfileId], references: [id], onDelete: Cascade)
+
+  // All submitted fields stored as JSON (only changed fields)
+  submittedData       Json                    // { field: newValue, ... }
+  status              ProfileSubmissionStatus  @default(PENDING)
+
+  // Review info
+  reviewedBy          String?
+  reviewedAt          DateTime?
+  reviewNote          String?
+
+  submittedAt         DateTime  @default(now())
+
+  @@index([memberProfileId])
+  @@index([status])
+  @@index([submittedAt])
 }
 
 // ============================================

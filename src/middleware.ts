@@ -76,6 +76,6 @@ export const config = {
      * - favicon.ico (favicon file)
      * - public files
      */
-    "/((?!api/auth|api/internal|api/health|api/ppt|_next/static|_next/image|favicon.ico|.*\\..*|$).*)",
+    "/((?!api/auth|api/internal|api/health|api/ppt|api/profile|profile|_next/static|_next/image|favicon.ico|.*\\..*|$).*)",
   ],
 };

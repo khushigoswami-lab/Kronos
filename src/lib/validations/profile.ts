@@ -1,63 +1,56 @@
 import { z } from "zod";
 
-const addressSchema = z.object({
-  line1: z.string().optional(),
-  line2: z.string().optional(),
-  area: z.string().optional(),
-  city: z.string().optional(),
-  state: z.string().optional(),
-  country: z.string().optional(),
-  lat: z.number().optional(),
-  lng: z.number().optional(),
-}).optional();
-
-const spouseSchema = z.object({
-  name: z.string().optional(),
-  dob: z.string().optional(),
-  anniversary: z.string().optional(),
-}).optional();
-
-const childSchema = z.object({
-  name: z.string().min(1, "Child name is required"),
-  dob: z.string().optional(),
-});
-
-const parentsSchema = z.object({
-  motherName: z.string().optional(),
-  motherDob: z.string().optional(),
-  fatherName: z.string().optional(),
-  fatherDob: z.string().optional(),
-}).optional();
-
+// Schema for the public profile form submission
 export const profileSubmissionSchema = z.object({
   // BNI Details
-  displayFirstName: z.string().min(1, "Display first name is required").max(50),
-  displayLastName: z.string().min(1, "Display last name is required").max(50),
-  companyName: z.string().min(1, "Company name is required").max(100),
-  phone: z.string().max(20).optional(),
-  email: z.string().email().optional().or(z.literal("")),
-  bniCategory: z.string().max(100).optional(),
-  presentingCategory: z.string().min(1, "Presenting category is required").max(100),
+  displayFirstName: z.string().min(1, "First name is required"),
+  displayLastName: z.string().min(1, "Last name is required"),
+  companyName: z.string().min(1, "Company name is required"),
+  phoneNumber: z.string().optional(),
+  email: z.string().email("Invalid email").optional(),
   joinDate: z.string().optional(),
-  productsServices: z.string().max(2000).optional(),
-  businessDescription: z.string().max(2000).optional(),
-  officeAddress: addressSchema,
+  bniCategory: z.string().optional(),
+  presentingCategory: z.string().min(1, "Presenting category is required"),
+  productsServices: z.string().optional(),
+  businessDescription: z.string().optional(),
 
-  // File URLs (set by server after upload)
-  photoUrl: z.string().optional(),
+  // Office Address
+  officeAddressLine1: z.string().optional(),
+  officeAddressLine2: z.string().optional(),
+  officeArea: z.string().optional(),
+  officeCity: z.string().optional(),
+  officeState: z.string().optional(),
+  officeCountry: z.string().optional(),
+
+  // Media URLs (set by upload handlers)
+  memberPhotoUrl: z.string().optional(),
   companyLogoUrl: z.string().optional(),
-  videoUrl: z.string().optional(),
-  productPhotos: z.array(z.string()).max(8).optional(),
+  productServiceVideo: z.string().optional(),
+  productPhotos: z.array(z.string()).optional(),
 
   // Personal Details
   dateOfBirth: z.string().optional(),
-  maritalStatus: z.enum(["MARRIED", "UNMARRIED"]).optional(),
-  spouse: spouseSchema,
+  maritalStatus: z.enum(["Married", "Unmarried"]).optional(),
   hasChildren: z.boolean().optional(),
-  children: z.array(childSchema).optional(),
-  hasParentsDetails: z.boolean().optional(),
-  parents: parentsSchema,
-  residenceAddress: addressSchema,
+  childrenDetails: z.string().optional(),
+  hasParents: z.boolean().optional(),
+  parentsDetails: z.string().optional(),
+
+  // Residence Address
+  residenceAddressLine1: z.string().optional(),
+  residenceAddressLine2: z.string().optional(),
+  residenceArea: z.string().optional(),
+  residenceCity: z.string().optional(),
+  residenceState: z.string().optional(),
+  residenceCountry: z.string().optional(),
 });
 
 export type ProfileSubmissionInput = z.infer<typeof profileSubmissionSchema>;
+
+// Schema for admin reviewing a submission
+export const reviewSubmissionSchema = z.object({
+  status: z.enum(["APPROVED", "REJECTED"]),
+  reviewNote: z.string().optional(),
+});
+
+export type ReviewSubmissionInput = z.infer<typeof reviewSubmissionSchema>;
