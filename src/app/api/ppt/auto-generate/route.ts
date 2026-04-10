@@ -20,27 +20,28 @@ async function loadSeatingOrder(): Promise<string[] | null> {
   return null;
 }
 
-// Role → slide mapping
+// Role → slide mapping (IDs match PLAN.md meeting flow order)
 const ROLE_SLIDE_MAP: Record<string, string[]> = {
   President: [
     "slide_04_president_announcement_1",
     "slide_10_president_announcement_2",
-    "slide_12_president",
-    "slide_19_president_announcement_3",
-    "slide_29_president_announcement_4",
-    "slide_32_president_announcement_5",
-    "slide_41_president_announcement_6",
-    "slide_46_president_announcement_7",
-    "slide_49_president_announcement_8",
+    "slide_16_president_announcement_3",
+    "slide_24_president_announcement_4",
+    "slide_27_president_announcement_5",
+    "slide_36_president_announcement_6",
+    "slide_38_president_announcement_7",
+    "slide_41_president_announcement_8",
+    "slide_48_president_announcement_9",
+    "slide_64_president_announcement_10",
+    "slide_68_president_announcement_11",
+    "slide_75_president_announcement_12",
+    "slide_91_president_announcement_13",
   ],
-  "Vice President": ["slide_13_vice_president"],
-  "Secretary Treasurer": ["slide_16_secretary_treasurer"],
-  LVH: ["slide_17_lvh"],
-  "Visitor Host": ["slide_18_visitor_host_team"],
-  "Membership Committee": ["slide_14_membership_committee", "slide_15_membership_committee_2"],
-  "Extended LT": ["slide_20_extended_lt"],
-  "Mentor Coordinator": ["slide_27_mentor_coordinator"],
-  Mentor: ["slide_28_mentors"],
+  "Visitor Host": ["slide_15_visitor_host_members"],
+  "Membership Committee": ["slide_12_membership_committee"],
+  "Extended LT": ["slide_17_extended_lt"],
+  "Mentor Coordinator": ["slide_22_mentor_coordinator"],
+  Mentor: ["slide_23_mentors"],
 };
 
 // GET /api/ppt/auto-generate — preview what will be auto-filled
@@ -54,6 +55,16 @@ export async function GET() {
         lastName: true,
         company: true,
         category: true,
+        profile: {
+          select: {
+            memberPhotoUrl: true,
+            companyLogoUrl: true,
+            companyName: true,
+            presentingCategory: true,
+            bniCategory: true,
+            productServiceVideo: true,
+          },
+        },
       },
       orderBy: [{ firstName: "asc" }],
     });
@@ -200,9 +211,10 @@ export async function GET() {
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    const meetingDate = body.meetingDate || new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+    const now = new Date();
+    const meetingDate = body.meetingDate || `${now.getDate()} - ${now.toLocaleDateString("en-GB", { month: "long" })} - ${now.getFullYear()}`;
 
-    // Fetch all active members with roles
+    // Fetch all active members with profile data
     const members = await prisma.member.findMany({
       where: { status: "ACTIVE" },
       select: {
@@ -210,6 +222,16 @@ export async function POST(request: NextRequest) {
         lastName: true,
         company: true,
         category: true,
+        profile: {
+          select: {
+            memberPhotoUrl: true,
+            companyLogoUrl: true,
+            companyName: true,
+            presentingCategory: true,
+            bniCategory: true,
+            productServiceVideo: true,
+          },
+        },
       },
     });
 
@@ -240,25 +262,25 @@ export async function POST(request: NextRequest) {
     // VP
     const vp = byRole["Vice President"]?.[0];
     if (vp) {
-      slides["slide_13_vice_president"] = { name: fullName(vp), photo: "" };
+      slides["slide_11_leadership_team"] = { name: fullName(vp), photo: "" };
     }
 
     // Secretary Treasurer
     const st = byRole["Secretary Treasurer"]?.[0];
     if (st) {
-      slides["slide_16_secretary_treasurer"] = { name: fullName(st), photo: "" };
+      slides["slide_11_leadership_team_st"] = { name: fullName(st), photo: "" };
     }
 
     // LVH
     const lvh = byRole["LVH"]?.[0];
     if (lvh) {
-      slides["slide_17_lvh"] = { name: fullName(lvh), photo: "" };
+      slides["slide_11_leadership_team_lvh"] = { name: fullName(lvh), photo: "" };
     }
 
     // Visitor Host Team (grid template — people array)
     const visitorHosts = byRole["Visitor Host"] || [];
     if (visitorHosts.length > 0) {
-      slides["slide_18_visitor_host_team"] = {
+      slides["slide_15_visitor_host_members"] = {
         people: visitorHosts.map((m) => ({
           name: fullName(m),
           role: "Visitor Host",
@@ -270,31 +292,21 @@ export async function POST(request: NextRequest) {
     // Membership Committee (committee template — rows)
     const mc = byRole["Membership Committee"] || [];
     if (mc.length > 0) {
+      // All committee members in one slide (auto-paginates if > 6)
       const row1 = mc.slice(0, 3);
-      const row2 = mc.slice(3, 5);
-      slides["slide_14_membership_committee"] = {
+      const row2 = mc.slice(3, 6);
+      slides["slide_12_membership_committee"] = {
         rows: [
           row1.map((m) => ({ name: fullName(m), role: "Committee Member", photo: "" })),
           row2.map((m) => ({ name: fullName(m), role: "Committee Member", photo: "" })),
         ],
       };
-      // Overflow to second committee slide
-      if (mc.length > 5) {
-        const row3 = mc.slice(5, 8);
-        const row4 = mc.slice(8, 10);
-        slides["slide_15_membership_committee_2"] = {
-          rows: [
-            row3.map((m) => ({ name: fullName(m), role: "Committee Member", photo: "" })),
-            row4.map((m) => ({ name: fullName(m), role: "Committee Member", photo: "" })),
-          ],
-        };
-      }
     }
 
     // Extended LT (grid template)
     const elt = byRole["Extended LT"] || [];
     if (elt.length > 0) {
-      slides["slide_20_extended_lt"] = {
+      slides["slide_17_extended_lt"] = {
         people: elt.map((m) => ({
           name: fullName(m),
           role: m.company || "",
@@ -306,13 +318,13 @@ export async function POST(request: NextRequest) {
     // Mentor Coordinator
     const mentorCoord = byRole["Mentor Coordinator"]?.[0];
     if (mentorCoord) {
-      slides["slide_27_mentor_coordinator"] = { name: fullName(mentorCoord), photo: "" };
+      slides["slide_22_mentor_coordinator"] = { name: fullName(mentorCoord), photo: "" };
     }
 
     // Mentors (grid template)
     const mentors = byRole["Mentor"] || [];
     if (mentors.length > 0) {
-      slides["slide_28_mentors"] = {
+      slides["slide_23_mentors"] = {
         people: mentors.map((m) => ({
           name: fullName(m),
           role: m.company || "",
@@ -358,7 +370,7 @@ export async function POST(request: NextRequest) {
         }
 
         if (championCards.length > 0) {
-          slides["slide_42_champions"] = { _cards: championCards };
+          slides["slide_37_champions"] = { _cards: championCards };
         }
       }
 
@@ -370,7 +382,7 @@ export async function POST(request: NextRequest) {
       });
 
       if (greenScores.length > 0) {
-        slides["slide_26_green_smiley"] = {
+        slides["slide_21_green_smiley"] = {
           people: greenScores.map((s) => ({
             name: `${s.member.firstName} ${s.member.lastName}`,
             role: `Score: ${s.totalScore}`,
@@ -408,7 +420,7 @@ export async function POST(request: NextRequest) {
       }));
 
       if (memberStatsCards.length > 0) {
-        slides["slide_53_member_stats"] = {
+        slides["slide_46b_member_stats"] = {
           _cards: memberStatsCards,
         };
       }
@@ -451,21 +463,52 @@ export async function POST(request: NextRequest) {
         const member = members.find(
           (m) => fullName(m) === memberName
         );
+        const profile = member?.profile;
 
         const nextMemberName = weeklyMemberNames[i + 1] || weeklyMemberNames[0];
 
         weeklyCards.push({
           name: memberName,
-          company: member?.company || "",
-          business_type: member?.category || "",
-          photo: "",
+          company: profile?.companyName || member?.company || "",
+          business_type: profile?.presentingCategory || member?.category || "",
+          photo: profile?.memberPhotoUrl || "",
+          company_logo: profile?.companyLogoUrl || "",
+          video_path: profile?.productServiceVideo || "",
+          timer: "30",
+          next_presenter: nextMemberName,
+        });
+      }
+
+      slides["slide_46_weekly_presentation"] = {
+        _cards: weeklyCards,
+      };
+
+      // ── Referrals & Testimonials slides — same members, 15s timer ──
+      const rtCards: Record<string, string>[] = [];
+
+      for (let i = 0; i < weeklyMemberNames.length; i++) {
+        const memberName = weeklyMemberNames[i];
+        const member = members.find(
+          (m) => fullName(m) === memberName
+        );
+        const profile = member?.profile;
+
+        const nextMemberName = weeklyMemberNames[i + 1] || weeklyMemberNames[0];
+
+        rtCards.push({
+          name: memberName,
+          company: profile?.companyName || member?.company || "",
+          business_type: profile?.presentingCategory || member?.category || "",
+          photo: profile?.memberPhotoUrl || "",
+          company_logo: profile?.companyLogoUrl || "",
+          video_path: profile?.productServiceVideo || "",
           timer: "15",
           next_presenter: nextMemberName,
         });
       }
 
-      slides["slide_52_weekly_presentation"] = {
-        _cards: weeklyCards,
+      slides["slide_66_referrals_testimonials"] = {
+        _cards: rtCards,
       };
     }
 
@@ -489,26 +532,26 @@ export async function POST(request: NextRequest) {
         const totalSp = activeScores.reduce((sum, s) => sum + (s.sponsorCount || 0), 0);
 
         // VP Report slides
-        slides["slide_151_referral_stats"] = {
+        slides["slide_53_referral_stats"] = {
           stats: [
             { value: totalRef.toFixed(1), label: "Total Referrals/Week" },
             { value: (totalRef / total).toFixed(2), label: "Avg Referrals/Member" },
             { value: String(total), label: "Active Members" },
           ],
         };
-        slides["slide_152_tyfcb_stats"] = {
+        slides["slide_54_tyfcb_stats"] = {
           stats: [
             { value: totalTyfcb.toFixed(1), label: "Total TYFCB Ratio" },
             { value: (totalTyfcb / total).toFixed(2), label: "Avg TYFCB/Member" },
           ],
         };
-        slides["slide_155_total_visitor"] = {
+        slides["slide_57_total_visitors"] = {
           stats: [
             { value: String(totalVis), label: "Total Visitors" },
             { value: (totalVis / total).toFixed(1), label: "Avg Visitors/Member" },
           ],
         };
-        slides["slide_156_referral_last_month"] = {
+        slides["slide_58_referral_last_month"] = {
           stats: [
             { value: totalRef.toFixed(0), label: "Referrals Passed" },
             { value: String(total), label: "Active Members" },
@@ -516,25 +559,25 @@ export async function POST(request: NextRequest) {
         };
 
         // Weekly Stats slides
-        slides["slide_266_121_this_week"] = {
+        slides["slide_83_121_this_week"] = {
           stats: [
             { value: total121.toFixed(0), label: "Total 1-2-1s" },
             { value: (total121 / total).toFixed(1), label: "Per Member" },
           ],
         };
-        slides["slide_267_referrals_this_week"] = {
+        slides["slide_84_referrals_this_week"] = {
           stats: [
             { value: totalRef.toFixed(0), label: "Total Referrals" },
             { value: (totalRef / total).toFixed(1), label: "Per Member" },
           ],
         };
-        slides["slide_268_tyfcb_this_week"] = {
+        slides["slide_85_tyfcb_this_week"] = {
           stats: [{ value: totalTyfcb.toFixed(0), label: "Total TYFCB" }],
         };
-        slides["slide_269_visitors_this_week"] = {
+        slides["slide_86_visitors_this_week"] = {
           stats: [{ value: String(totalVis), label: "Total Visitors" }],
         };
-        slides["slide_270_membership_this_week"] = {
+        slides["slide_87_membership_this_week"] = {
           stats: [
             { value: String(total), label: "Active Members" },
             { value: String(greenCt), label: "Green Members" },

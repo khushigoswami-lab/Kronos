@@ -12,6 +12,16 @@ export async function GET() {
         lastName: true,
         company: true,
         category: true,
+        profile: {
+          select: {
+            memberPhotoUrl: true,
+            companyLogoUrl: true,
+            companyName: true,
+            presentingCategory: true,
+            bniCategory: true,
+            productServiceVideo: true,
+          },
+        },
       },
       orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
     });

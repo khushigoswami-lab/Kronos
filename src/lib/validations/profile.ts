@@ -1,0 +1,56 @@
+import { z } from "zod";
+
+// Schema for the public profile form submission
+export const profileSubmissionSchema = z.object({
+  // BNI Details
+  displayFirstName: z.string().min(1, "First name is required"),
+  displayLastName: z.string().min(1, "Last name is required"),
+  companyName: z.string().min(1, "Company name is required"),
+  phoneNumber: z.string().optional(),
+  email: z.string().email("Invalid email").optional(),
+  joinDate: z.string().optional(),
+  bniCategory: z.string().optional(),
+  presentingCategory: z.string().min(1, "Presenting category is required"),
+  productsServices: z.string().optional(),
+  businessDescription: z.string().optional(),
+
+  // Office Address
+  officeAddressLine1: z.string().optional(),
+  officeAddressLine2: z.string().optional(),
+  officeArea: z.string().optional(),
+  officeCity: z.string().optional(),
+  officeState: z.string().optional(),
+  officeCountry: z.string().optional(),
+
+  // Media URLs (set by upload handlers)
+  memberPhotoUrl: z.string().optional(),
+  companyLogoUrl: z.string().optional(),
+  productServiceVideo: z.string().optional(),
+  productPhotos: z.array(z.string()).optional(),
+
+  // Personal Details
+  dateOfBirth: z.string().optional(),
+  maritalStatus: z.enum(["Married", "Unmarried"]).optional(),
+  hasChildren: z.boolean().optional(),
+  childrenDetails: z.string().optional(),
+  hasParents: z.boolean().optional(),
+  parentsDetails: z.string().optional(),
+
+  // Residence Address
+  residenceAddressLine1: z.string().optional(),
+  residenceAddressLine2: z.string().optional(),
+  residenceArea: z.string().optional(),
+  residenceCity: z.string().optional(),
+  residenceState: z.string().optional(),
+  residenceCountry: z.string().optional(),
+});
+
+export type ProfileSubmissionInput = z.infer<typeof profileSubmissionSchema>;
+
+// Schema for admin reviewing a submission
+export const reviewSubmissionSchema = z.object({
+  status: z.enum(["APPROVED", "REJECTED"]),
+  reviewNote: z.string().optional(),
+});
+
+export type ReviewSubmissionInput = z.infer<typeof reviewSubmissionSchema>;
