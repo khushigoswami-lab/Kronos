@@ -92,7 +92,8 @@ model User {
   createdAt            DateTime    @default(now())
   updatedAt            DateTime    @updatedAt
 
-  importBatches ImportBatch[]
+  importBatches      ImportBatch[]
+  reviewedSubmissions ProfileSubmission[]
 
   @@index([email])
   @@index([chapterId])
@@ -143,9 +144,10 @@ model Member {
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @updatedAt
 
-  rawActivityData RawActivityData[]
-  monthlyScores   MonthlyScore[]
-  profile         MemberProfile?
+  rawActivityData    RawActivityData[]
+  monthlyScores      MonthlyScore[]
+  profile            MemberProfile?
+  profileSubmissions ProfileSubmission[]
 
   @@unique([chapterId, email])
   @@index([chapterId])
@@ -481,6 +483,8 @@ model ProfileSubmission {
   id                  String                  @id @default(uuid())
   memberProfileId     String
   memberProfile       MemberProfile           @relation(fields: [memberProfileId], references: [id], onDelete: Cascade)
+  memberId            String?
+  member              Member?                 @relation(fields: [memberId], references: [id], onDelete: Cascade)
 
   // All submitted fields stored as JSON (only changed fields)
   submittedData       Json                    // { field: newValue, ... }
@@ -488,12 +492,14 @@ model ProfileSubmission {
 
   // Review info
   reviewedBy          String?
+  reviewer            User?                   @relation(fields: [reviewedBy], references: [id])
   reviewedAt          DateTime?
   reviewNote          String?
 
   submittedAt         DateTime  @default(now())
 
   @@index([memberProfileId])
+  @@index([memberId])
   @@index([status])
   @@index([submittedAt])
 }
