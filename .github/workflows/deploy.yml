@@ -24,7 +24,7 @@ jobs:
           echo "Running migrations..."
           node_modules/.bin/prisma migrate deploy || echo "Migrations skipped (no local prisma)"
 
-          echo "Creating SeatingArrangement table if not exists..."
+          echo "Syncing database schema..."
           docker exec bni-tlr-db-1 psql -U bni_user bni_tlr -c "
             CREATE TABLE IF NOT EXISTS \"SeatingArrangement\" (
               \"id\" TEXT NOT NULL,
@@ -37,7 +37,47 @@ jobs:
             );
             CREATE UNIQUE INDEX IF NOT EXISTS \"SeatingArrangement_chapterId_seat_key\" ON \"SeatingArrangement\"(\"chapterId\", \"seat\");
             CREATE INDEX IF NOT EXISTS \"SeatingArrangement_chapterId_seat_idx\" ON \"SeatingArrangement\"(\"chapterId\", \"seat\");
-          " || echo "Table creation skipped (db may not be running yet)"
+
+            DO \$\$ BEGIN
+              CREATE TYPE \"ProfileSubmissionStatus\" AS ENUM ('PENDING', 'APPROVED', 'REJECTED');
+            EXCEPTION WHEN duplicate_object THEN NULL; END \$\$;
+
+            CREATE TABLE IF NOT EXISTS \"MemberProfile\" (
+              \"id\" TEXT NOT NULL, \"memberId\" TEXT NOT NULL, \"profileToken\" TEXT NOT NULL,
+              \"nameAsPerBniConnect\" TEXT, \"memberPhotoUrl\" TEXT, \"displayFirstName\" TEXT,
+              \"displayLastName\" TEXT, \"companyName\" TEXT, \"phoneNumber\" TEXT, \"email\" TEXT,
+              \"joinDate\" TIMESTAMP(3), \"bniCategory\" TEXT, \"presentingCategory\" TEXT,
+              \"productsServices\" TEXT, \"businessDescription\" TEXT,
+              \"officeAddressLine1\" TEXT, \"officeAddressLine2\" TEXT, \"officeArea\" TEXT,
+              \"officeCity\" TEXT, \"officeState\" TEXT, \"officeCountry\" TEXT,
+              \"companyLogoUrl\" TEXT, \"productServiceVideo\" TEXT, \"productPhotos\" JSONB,
+              \"dateOfBirth\" TIMESTAMP(3), \"maritalStatus\" TEXT, \"hasChildren\" BOOLEAN,
+              \"childrenDetails\" TEXT, \"hasParents\" BOOLEAN, \"parentsDetails\" TEXT,
+              \"residenceAddressLine1\" TEXT, \"residenceAddressLine2\" TEXT, \"residenceArea\" TEXT,
+              \"residenceCity\" TEXT, \"residenceState\" TEXT, \"residenceCountry\" TEXT,
+              \"createdAt\" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+              \"updatedAt\" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+              CONSTRAINT \"MemberProfile_pkey\" PRIMARY KEY (\"id\")
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS \"MemberProfile_memberId_key\" ON \"MemberProfile\"(\"memberId\");
+            CREATE UNIQUE INDEX IF NOT EXISTS \"MemberProfile_profileToken_key\" ON \"MemberProfile\"(\"profileToken\");
+            CREATE INDEX IF NOT EXISTS \"MemberProfile_profileToken_idx\" ON \"MemberProfile\"(\"profileToken\");
+            CREATE INDEX IF NOT EXISTS \"MemberProfile_memberId_idx\" ON \"MemberProfile\"(\"memberId\");
+            ALTER TABLE \"MemberProfile\" ADD CONSTRAINT \"MemberProfile_memberId_fkey\" FOREIGN KEY (\"memberId\") REFERENCES \"Member\"(\"id\") ON DELETE CASCADE ON UPDATE CASCADE;
+
+            CREATE TABLE IF NOT EXISTS \"ProfileSubmission\" (
+              \"id\" TEXT NOT NULL, \"memberProfileId\" TEXT NOT NULL,
+              \"submittedData\" JSONB NOT NULL,
+              \"status\" \"ProfileSubmissionStatus\" NOT NULL DEFAULT 'PENDING',
+              \"reviewedBy\" TEXT, \"reviewedAt\" TIMESTAMP(3), \"reviewNote\" TEXT,
+              \"submittedAt\" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+              CONSTRAINT \"ProfileSubmission_pkey\" PRIMARY KEY (\"id\")
+            );
+            CREATE INDEX IF NOT EXISTS \"ProfileSubmission_memberProfileId_idx\" ON \"ProfileSubmission\"(\"memberProfileId\");
+            CREATE INDEX IF NOT EXISTS \"ProfileSubmission_status_idx\" ON \"ProfileSubmission\"(\"status\");
+            CREATE INDEX IF NOT EXISTS \"ProfileSubmission_submittedAt_idx\" ON \"ProfileSubmission\"(\"submittedAt\");
+            ALTER TABLE \"ProfileSubmission\" ADD CONSTRAINT \"ProfileSubmission_memberProfileId_fkey\" FOREIGN KEY (\"memberProfileId\") REFERENCES \"MemberProfile\"(\"id\") ON DELETE CASCADE ON UPDATE CASCADE;
+          " || echo "Schema sync skipped (db may not be running yet)"
 
           echo "Rebuilding containers..."
           docker compose down
