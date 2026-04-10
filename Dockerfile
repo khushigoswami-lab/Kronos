@@ -18,6 +18,8 @@ WORKDIR /app
 # Copy package files and install ALL dependencies (including devDependencies)
 COPY package.json package-lock.json* ./
 RUN npm ci
+# Ensure lightningcss native binary is available for Alpine/musl
+RUN npm install lightningcss-linux-x64-musl 2>/dev/null || true
 
 # Copy source code
 COPY . .
