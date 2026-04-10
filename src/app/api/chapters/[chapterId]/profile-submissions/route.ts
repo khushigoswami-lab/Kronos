@@ -1,0 +1,40 @@
+import { NextRequest, NextResponse } from "next/server";
+import { auth } from "@/lib/auth";
+import { prisma } from "@/lib/prisma";
+
+export async function GET(
+  request: NextRequest,
+  { params }: { params: Promise<{ chapterId: string }> }
+) {
+  const session = await auth();
+  const { chapterId } = await params;
+
+  if (!session?.user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  if (session.user.role !== "SUPER_ADMIN" && session.user.chapterId !== chapterId) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
+  const { searchParams } = new URL(request.url);
+  const status = searchParams.get("status") as "PENDING" | "APPROVED" | "REJECTED" | null;
+
+  const submissions = await prisma.profileSubmission.findMany({
+    where: {
+      member: { chapterId },
+      ...(status && { status }),
+    },
+    include: {
+      member: { select: { id: true, firstName: true, lastName: true, company: true } },
+      reviewer: { select: { firstName: true, lastName: true } },
+    },
+    orderBy: { createdAt: "desc" },
+  });
+
+  const pendingCount = await prisma.profileSubmission.count({
+    where: { member: { chapterId }, status: "PENDING" },
+  });
+
+  return NextResponse.json({ data: submissions, pendingCount });
+}
