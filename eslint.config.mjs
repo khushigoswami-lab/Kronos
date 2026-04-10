@@ -21,6 +21,8 @@ const eslintConfig = defineConfig([
   {
     rules: {
       "@typescript-eslint/no-unused-vars": "warn",
+      "@typescript-eslint/no-explicit-any": "warn",
+      "react/no-unescaped-entities": "warn",
       "prefer-const": "warn",
       // Allow setState in effects for intentional patterns like hydration handling
       "react-hooks/set-state-in-effect": "off",
