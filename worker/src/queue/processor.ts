@@ -117,6 +117,8 @@ export async function processJob(
       SPONSOR: 1,
       SLIPS_AUDIT: 2,
       PALMS: 3,
+      CHAPTER_ROSTER: 4,
+      MEMBER_TRAINING: 5,
     };
     const sortedReportTypes = [...job.reportTypes].sort(
       (a, b) => reportTypeOrder[a] - reportTypeOrder[b]
