@@ -121,6 +121,7 @@ model Chapter {
   meetingDay    MeetingDay    @default(WEDNESDAY)
   status        ChapterStatus @default(ACTIVE)
   settings      Json          @default("{}")
+  publicToken   String?       @unique
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
 
