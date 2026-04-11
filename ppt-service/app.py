@@ -6,6 +6,7 @@ Run on a separate port from the main radio_inline app.
 import os
 import uuid
 import json
+import time
 import tempfile
 import logging
 
@@ -34,14 +35,35 @@ os.makedirs(DATA_DIR, exist_ok=True)
 MEETING_DATA_FILE = os.path.join(DATA_DIR, 'meeting_data.json')
 
 
+def cleanup_old_downloads(max_age_seconds: int = 86400) -> None:
+    """Delete PPTX files in DOWNLOADS_DIR older than max_age_seconds (default 24 h)."""
+    try:
+        now = time.time()
+        for fname in os.listdir(DOWNLOADS_DIR):
+            if not fname.endswith('.pptx'):
+                continue
+            fpath = os.path.join(DOWNLOADS_DIR, fname)
+            if os.path.isfile(fpath) and (now - os.path.getmtime(fpath)) > max_age_seconds:
+                os.remove(fpath)
+                log.info(f"Cleaned up old download: {fname}")
+    except Exception as e:
+        log.warning(f"Cleanup failed (non-fatal): {e}")
+
+
 @app.route('/')
 def index():
-    return render_template('index.html', templates=list(TEMPLATE_MAP.keys()))
+    return jsonify({'status': 'ok', 'service': 'BNI PPT Maker', 'templates': list(TEMPLATE_MAP.keys())})
+
+
+@app.route('/health')
+def health():
+    return jsonify({'status': 'ok'})
 
 
 @app.route('/generate', methods=['POST'])
 def generate():
     """Generate PPT from JSON slide configs."""
+    cleanup_old_downloads()
     try:
         payload = request.get_json()
         if not payload or 'slides' not in payload:
@@ -70,27 +92,63 @@ def generate():
         return jsonify({'error': str(e)}), 500
 
 
+VIDEO_MAX_DURATION = 30  # seconds — trim any longer video to this length
+
 @app.route('/upload', methods=['POST'])
 def upload():
-    """Upload a photo/video asset."""
+    """Upload a photo/video asset. Videos longer than 30 s are trimmed automatically."""
     try:
         if 'file' not in request.files:
             return jsonify({'error': 'No file'}), 400
 
         file = request.files['file']
         ext = file.filename.rsplit('.', 1)[1].lower() if '.' in file.filename else ''
-        allowed = ('png', 'jpg', 'jpeg', 'gif', 'mp4', 'avi', 'mov', 'webm')
+        video_exts = ('mp4', 'avi', 'mov', 'webm')
+        allowed = ('png', 'jpg', 'jpeg', 'gif') + video_exts
         if ext not in allowed:
             return jsonify({'error': f'Unsupported: {ext}'}), 400
 
-        unique_name = f"{uuid.uuid4().hex[:8]}_{file.filename}"
+        unique_id = uuid.uuid4().hex[:8]
+        unique_name = f"{unique_id}_{file.filename}"
         save_path = os.path.join(UPLOADS_DIR, unique_name)
         file.save(save_path)
+
+        trimmed = False
+        if ext in video_exts:
+            try:
+                import imageio_ffmpeg, subprocess
+
+                ffmpeg_bin = imageio_ffmpeg.get_ffmpeg_exe()
+                trimmed_name = f"trimmed_{unique_id}_{file.filename}"
+                trimmed_path = os.path.join(UPLOADS_DIR, trimmed_name)
+
+                # Always apply -t 30. If video is already ≤30 s ffmpeg copies it
+                # fully with no quality loss. If longer, it trims to 30 s.
+                trim_cmd = [
+                    ffmpeg_bin, '-y',
+                    '-i', save_path,
+                    '-t', str(VIDEO_MAX_DURATION),
+                    '-c', 'copy',
+                    trimmed_path,
+                ]
+                result = subprocess.run(trim_cmd, capture_output=True, timeout=120)
+                if result.returncode == 0 and os.path.exists(trimmed_path):
+                    os.remove(save_path)
+                    os.rename(trimmed_path, save_path)
+                    trimmed = True
+                    log.info(f"Video processed (max {VIDEO_MAX_DURATION}s): {unique_name}")
+                else:
+                    log.warning(f"ffmpeg trim returned {result.returncode}, keeping original")
+                    if os.path.exists(trimmed_path):
+                        os.remove(trimmed_path)
+            except Exception as trim_err:
+                log.warning(f"Video trim failed (using original): {trim_err}")
 
         return jsonify({
             'filename': unique_name,
             'path': save_path,
             'url': f'/static/uploads/{unique_name}',
+            'trimmed': trimmed,
         })
 
     except Exception as e:
@@ -359,6 +417,7 @@ def save_meeting_data():
 @app.route('/generate-full', methods=['POST'])
 def generate_full():
     """Generate full meeting PPT from saved data."""
+    cleanup_old_downloads()
     try:
         payload = request.get_json() or {}
         slide_data = payload.get('slides', {})

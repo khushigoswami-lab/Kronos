@@ -1,5 +1,31 @@
 import { z } from "zod";
 
+export const CHAPTER_ROLES = [
+  "PRESIDENT",
+  "VICE_PRESIDENT",
+  "SECRETARY_TREASURER",
+  "LVH",
+  "VISITOR_HOST",
+  "MEMBERSHIP_COMMITTEE",
+  "EXTENDED_LT",
+  "MENTOR_COORDINATOR",
+  "MENTOR",
+] as const;
+
+export type ChapterRole = (typeof CHAPTER_ROLES)[number];
+
+export const CHAPTER_ROLE_LABELS: Record<ChapterRole, string> = {
+  PRESIDENT: "President",
+  VICE_PRESIDENT: "Vice President",
+  SECRETARY_TREASURER: "Secretary Treasurer",
+  LVH: "LVH",
+  VISITOR_HOST: "Visitor Host",
+  MEMBERSHIP_COMMITTEE: "Membership Committee",
+  EXTENDED_LT: "Extended LT",
+  MENTOR_COORDINATOR: "Mentor Coordinator",
+  MENTOR: "Mentor",
+};
+
 export const createMemberSchema = z.object({
   firstName: z
     .string()
@@ -24,6 +50,10 @@ export const createMemberSchema = z.object({
     .string()
     .or(z.date())
     .transform((val) => typeof val === "string" ? new Date(val) : val),
+  chapterRole: z
+    .enum(CHAPTER_ROLES)
+    .nullable()
+    .optional(),
   bniConnectId: z
     .string()
     .optional(),
@@ -61,6 +91,10 @@ export const updateMemberSchema = z.object({
     .optional(),
   status: z
     .enum(["ACTIVE", "INACTIVE", "ON_LEAVE"])
+    .optional(),
+  chapterRole: z
+    .enum(CHAPTER_ROLES)
+    .nullable()
     .optional(),
   bniConnectId: z
     .string()

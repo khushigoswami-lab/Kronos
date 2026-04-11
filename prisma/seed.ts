@@ -43,6 +43,8 @@ const defaultScoringRules = [
   {
     metricName: "referrals",
     maxScore: 25,
+
+    
     weight: 25,
     measurementPeriod: "weekly",
     thresholds: [

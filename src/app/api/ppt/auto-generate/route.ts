@@ -1,7 +1,27 @@
+import path from "path";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 
 const PPT_SERVICE_URL = process.env.PPT_SERVICE_URL || "http://127.0.0.1:5051";
+
+/** Normalize a name for matching: lowercase + collapse all whitespace */
+function normalizeName(name: string): string {
+  return name.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+/**
+ * Resolve a photo URL to an absolute filesystem path the ppt-service can open.
+ * - Relative Next.js public paths (/uploads/...) → absolute path under public/
+ * - Already-absolute paths (from ppt-service /upload endpoint) → unchanged
+ * - Empty / nullish → empty string
+ */
+function resolvePhotoPath(photoUrl: string | null | undefined): string {
+  if (!photoUrl) return "";
+  if (photoUrl.startsWith("/uploads/") || photoUrl.startsWith("/member-photos/")) {
+    return path.join(process.cwd(), "public", photoUrl);
+  }
+  return photoUrl;
+}
 
 /** Load seating order from DB if available, returns sorted member names or null */
 async function loadSeatingOrder(): Promise<string[] | null> {
@@ -20,6 +40,19 @@ async function loadSeatingOrder(): Promise<string[] | null> {
   return null;
 }
 
+// DB enum → display name mapping
+const ROLE_ENUM_TO_LABEL: Record<string, string> = {
+  PRESIDENT: "President",
+  VICE_PRESIDENT: "Vice President",
+  SECRETARY_TREASURER: "Secretary Treasurer",
+  LVH: "LVH",
+  VISITOR_HOST: "Visitor Host",
+  MEMBERSHIP_COMMITTEE: "Membership Committee",
+  EXTENDED_LT: "Extended LT",
+  MENTOR_COORDINATOR: "Mentor Coordinator",
+  MENTOR: "Mentor",
+};
+
 // Role → slide mapping (IDs match PLAN.md meeting flow order)
 const ROLE_SLIDE_MAP: Record<string, string[]> = {
   President: [
@@ -37,6 +70,9 @@ const ROLE_SLIDE_MAP: Record<string, string[]> = {
     "slide_75_president_announcement_12",
     "slide_91_president_announcement_13",
   ],
+  "Vice President": ["slide_11_leadership_team"],
+  "Secretary Treasurer": ["slide_13_leadership_team_2", "slide_81_st_announcement"],
+  LVH: ["slide_14_visitor_host_lead"],
   "Visitor Host": ["slide_15_visitor_host_members"],
   "Membership Committee": ["slide_12_membership_committee"],
   "Extended LT": ["slide_17_extended_lt"],
@@ -55,6 +91,7 @@ export async function GET() {
         lastName: true,
         company: true,
         category: true,
+        chapterRole: true,
         profile: {
           select: {
             memberPhotoUrl: true,
@@ -69,10 +106,10 @@ export async function GET() {
       orderBy: [{ firstName: "asc" }],
     });
 
-    // Group members by role (without chapterRole field, all are "Member")
+    // Group members by their chapter role
     const byRole: Record<string, typeof members> = {};
     for (const m of members) {
-      const role = "Member";
+      const role = m.chapterRole ? (ROLE_ENUM_TO_LABEL[m.chapterRole] || "Member") : "Member";
       if (!byRole[role]) byRole[role] = [];
       byRole[role].push(m);
     }
@@ -155,31 +192,25 @@ export async function GET() {
     const seatingOrder = await loadSeatingOrder();
     let orderedMembers = members;
 
+    const unmatchedSeats: string[] = [];
+
     if (seatingOrder) {
-      const membersByName = new Map(
-        members.map((m) => [`${m.firstName} ${m.lastName}`, m])
+      // Build normalized → member map for robust matching
+      const membersByNorm = new Map(
+        members.map((m) => [normalizeName(`${m.firstName} ${m.lastName}`), m])
       );
-      // Place members in seating order, then append any not in the seating file
       const ordered: typeof members = [];
       const matched = new Set<string>();
       for (const seatName of seatingOrder) {
-        // Try exact match first, then case-insensitive
-        let member = membersByName.get(seatName);
-        if (!member) {
-          const lower = seatName.toLowerCase();
-          for (const [key, val] of membersByName) {
-            if (key.toLowerCase() === lower) {
-              member = val;
-              break;
-            }
-          }
-        }
+        const member = membersByNorm.get(normalizeName(seatName));
         if (member) {
-          const fullName = `${member.firstName} ${member.lastName}`;
-          if (!matched.has(fullName)) {
+          const fn = `${member.firstName} ${member.lastName}`;
+          if (!matched.has(fn)) {
             ordered.push(member);
-            matched.add(fullName);
+            matched.add(fn);
           }
+        } else {
+          unmatchedSeats.push(seatName);
         }
       }
       // Append members not found in seating arrangement
@@ -201,6 +232,7 @@ export async function GET() {
       latestMonth: latestMonth?.month ?? null,
       roleSlideMap: ROLE_SLIDE_MAP,
       seatingOrder: seatingOrder ? true : false,
+      unmatchedSeats,
     });
   } catch (e) {
     return NextResponse.json({ error: String(e) }, { status: 500 });
@@ -222,6 +254,7 @@ export async function POST(request: NextRequest) {
         lastName: true,
         company: true,
         category: true,
+        chapterRole: true,
         profile: {
           select: {
             memberPhotoUrl: true,
@@ -237,7 +270,7 @@ export async function POST(request: NextRequest) {
 
     const byRole: Record<string, typeof members> = {};
     for (const m of members) {
-      const role = "Member";
+      const role = m.chapterRole ? (ROLE_ENUM_TO_LABEL[m.chapterRole] || "Member") : "Member";
       if (!byRole[role]) byRole[role] = [];
       byRole[role].push(m);
     }
@@ -262,19 +295,20 @@ export async function POST(request: NextRequest) {
     // VP
     const vp = byRole["Vice President"]?.[0];
     if (vp) {
-      slides["slide_11_leadership_team"] = { name: fullName(vp), photo: "" };
+      slides["slide_11_leadership_team"] = { name: fullName(vp), subtitle: "Vice President", photo: "" };
     }
 
-    // Secretary Treasurer
+    // Secretary Treasurer — leadership team slot + dedicated announcement slide
     const st = byRole["Secretary Treasurer"]?.[0];
     if (st) {
-      slides["slide_11_leadership_team_st"] = { name: fullName(st), photo: "" };
+      slides["slide_13_leadership_team_2"] = { name: fullName(st), subtitle: "Secretary Treasurer", photo: "" };
+      slides["slide_81_st_announcement"] = { name: fullName(st), photo: "" };
     }
 
-    // LVH
+    // LVH — Visitor Host Lead slot
     const lvh = byRole["LVH"]?.[0];
     if (lvh) {
-      slides["slide_11_leadership_team_lvh"] = { name: fullName(lvh), photo: "" };
+      slides["slide_14_visitor_host_lead"] = { name: fullName(lvh), subtitle: "Lead", photo: "" };
     }
 
     // Visitor Host Team (grid template — people array)
@@ -434,12 +468,12 @@ export async function POST(request: NextRequest) {
     if (body.weeklyMembers && body.weeklyMembers.length > 0) {
       weeklyMemberNames = body.weeklyMembers;
     } else if (seatingOrder) {
-      // Match seating names to DB members (case-insensitive)
-      const membersByName = new Map(members.map((m) => [fullName(m).toLowerCase(), fullName(m)]));
+      // Match seating names to DB members using normalized comparison
+      const membersByNorm = new Map(members.map((m) => [normalizeName(fullName(m)), fullName(m)]));
       const ordered: string[] = [];
       const matched = new Set<string>();
       for (const seatName of seatingOrder) {
-        const dbName = membersByName.get(seatName.toLowerCase());
+        const dbName = membersByNorm.get(normalizeName(seatName));
         if (dbName && !matched.has(dbName)) {
           ordered.push(dbName);
           matched.add(dbName);
@@ -471,8 +505,8 @@ export async function POST(request: NextRequest) {
           name: memberName,
           company: profile?.companyName || member?.company || "",
           business_type: profile?.presentingCategory || member?.category || "",
-          photo: profile?.memberPhotoUrl || "",
-          company_logo: profile?.companyLogoUrl || "",
+          photo: resolvePhotoPath(profile?.memberPhotoUrl),
+          company_logo: resolvePhotoPath(profile?.companyLogoUrl),
           video_path: profile?.productServiceVideo || "",
           timer: "30",
           next_presenter: nextMemberName,
@@ -484,14 +518,42 @@ export async function POST(request: NextRequest) {
       };
 
       // ── Referrals & Testimonials slides — same members, 15s timer ──
+      // Fetch latest Slips Audit data per member for this week's stats
+      const latestSlips = await prisma.rawActivityData.findFirst({
+        where: { reportType: "SLIPS_AUDIT" },
+        orderBy: { reportMonth: "desc" },
+        select: { reportMonth: true },
+      });
+
+      const slipsMap = new Map<string, { referralsGiven: number; oneToOnes: number; ceus: number }>();
+      if (latestSlips) {
+        const slipsRows = await prisma.rawActivityData.findMany({
+          where: { reportType: "SLIPS_AUDIT", reportMonth: latestSlips.reportMonth },
+          select: {
+            memberId: true,
+            referralsGiven: true,
+            oneToOnes: true,
+            ceus: true,
+            member: { select: { firstName: true, lastName: true } },
+          },
+        });
+        for (const row of slipsRows) {
+          const name = `${row.member.firstName} ${row.member.lastName}`;
+          slipsMap.set(normalizeName(name), {
+            referralsGiven: row.referralsGiven,
+            oneToOnes: row.oneToOnes,
+            ceus: Number(row.ceus),
+          });
+        }
+      }
+
       const rtCards: Record<string, string>[] = [];
 
       for (let i = 0; i < weeklyMemberNames.length; i++) {
         const memberName = weeklyMemberNames[i];
-        const member = members.find(
-          (m) => fullName(m) === memberName
-        );
+        const member = members.find((m) => fullName(m) === memberName);
         const profile = member?.profile;
+        const slips = slipsMap.get(normalizeName(memberName));
 
         const nextMemberName = weeklyMemberNames[i + 1] || weeklyMemberNames[0];
 
@@ -499,11 +561,14 @@ export async function POST(request: NextRequest) {
           name: memberName,
           company: profile?.companyName || member?.company || "",
           business_type: profile?.presentingCategory || member?.category || "",
-          photo: profile?.memberPhotoUrl || "",
-          company_logo: profile?.companyLogoUrl || "",
+          photo: resolvePhotoPath(profile?.memberPhotoUrl),
+          company_logo: resolvePhotoPath(profile?.companyLogoUrl),
           video_path: profile?.productServiceVideo || "",
           timer: "15",
           next_presenter: nextMemberName,
+          referrals: slips ? String(slips.referralsGiven) : "—",
+          one_to_ones: slips ? String(slips.oneToOnes) : "—",
+          ceus: slips ? String(slips.ceus) : "—",
         });
       }
 
@@ -526,8 +591,6 @@ export async function POST(request: NextRequest) {
         const totalTyfcb = activeScores.reduce((sum, s) => sum + Number(s.tyfcbRatio || 0), 0);
         const totalVis = activeScores.reduce((sum, s) => sum + (s.visitorCount || 0), 0);
         const total121 = activeScores.reduce((sum, s) => sum + Number(s.oneToOnePerWeek || 0), 0);
-        const avgAtt = activeScores.reduce((sum, s) => sum + Number(s.attendanceRate || 0), 0) / total;
-        const avgScore = activeScores.reduce((sum, s) => sum + s.totalScore, 0) / total;
         const greenCt = activeScores.filter((s) => s.colorStatus === "GREEN").length;
         const totalSp = activeScores.reduce((sum, s) => sum + (s.sponsorCount || 0), 0);
 

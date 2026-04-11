@@ -1001,7 +1001,7 @@ MEETING_SLIDES = [
         "order": 66,
         "label": "Referrals & Testimonials",
         "section": "Referrals & Testimonials",
-        "template": "weekly_presentation",
+        "template": "referrals_testimonials",
         "multi": True,
         "fields": [
             {"key": "name", "label": "Presenter Name", "type": "text"},
@@ -1011,6 +1011,9 @@ MEETING_SLIDES = [
             {"key": "video_path", "label": "Video (optional)", "type": "video"},
             {"key": "timer", "label": "Timer (seconds)", "type": "number", "default": "15"},
             {"key": "next_presenter", "label": "Next Presenter Name", "type": "text"},
+            {"key": "referrals", "label": "Referrals (this week)", "type": "text"},
+            {"key": "one_to_ones", "label": "1-2-1s (this week)", "type": "text"},
+            {"key": "ceus", "label": "CEUs (this week)", "type": "text"},
         ],
     },
 

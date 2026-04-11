@@ -25,6 +25,7 @@ interface PersonListEditorProps {
   allNames: string[];
   showRole?: boolean;
   onFileUpload: (file: File, personIndex: number) => void;
+  memberPhotoMap?: Record<string, string>;
 }
 
 export function PersonListEditor({
@@ -33,6 +34,7 @@ export function PersonListEditor({
   allNames,
   showRole = true,
   onFileUpload,
+  memberPhotoMap,
 }: PersonListEditorProps) {
   const fileInputRefs = useRef<Record<number, HTMLInputElement | null>>({});
 
@@ -65,7 +67,13 @@ export function PersonListEditor({
           <div className="flex-1 min-w-0">
             <Select
               value={person.name || ""}
-              onValueChange={(v) => updatePerson(i, "name", v)}
+              onValueChange={(v) => {
+                updatePerson(i, "name", v);
+                // Auto-fill photo from DB if not already set
+                if (memberPhotoMap && memberPhotoMap[v] && !person.photo) {
+                  updatePerson(i, "photo", memberPhotoMap[v]);
+                }
+              }}
             >
               <SelectTrigger className="h-8 text-xs">
                 <SelectValue placeholder="Select name" />
