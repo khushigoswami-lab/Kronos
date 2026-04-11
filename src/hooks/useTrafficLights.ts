@@ -42,6 +42,7 @@ interface UseTrafficLightsParams {
   sortOrder: "asc" | "desc";
   page: number;
   limit: number;
+  refetchInterval?: number | false;
 }
 
 async function fetchTrafficLights(
@@ -82,6 +83,7 @@ export function useTrafficLights(params: UseTrafficLightsParams) {
     ],
     queryFn: () => fetchTrafficLights(params),
     enabled: !!params.chapterId && !!params.startMonth && !!params.endMonth,
+    refetchInterval: params.refetchInterval,
   });
 }
 

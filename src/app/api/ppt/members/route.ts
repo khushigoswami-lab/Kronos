@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 
+/** Normalize a name for matching: lowercase + collapse all whitespace */
+function normalizeName(name: string): string {
+  return name.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
 // GET /api/ppt/members — fetch all active member names, roles, photos for PPT builder
 export async function GET() {
   try {
@@ -12,6 +17,7 @@ export async function GET() {
         lastName: true,
         company: true,
         category: true,
+        chapterRole: true,
         profile: {
           select: {
             memberPhotoUrl: true,
@@ -29,6 +35,7 @@ export async function GET() {
     // Try to order by seating arrangement from DB
     let names: string[];
     let usedSeatingOrder = false;
+    const unmatchedSeats: string[] = [];
 
     const seatingRows = await prisma.seatingArrangement.findMany({
       where: { chapterId: "default" },
@@ -38,20 +45,28 @@ export async function GET() {
 
     if (seatingRows.length > 0) {
       const seatNames = seatingRows.map((r) => r.memberName);
+
+      // Build normalized → canonical name map
       const memberNameMap = new Map(
-        members.map((m) => [`${m.firstName} ${m.lastName}`.trim().toLowerCase(), `${m.firstName} ${m.lastName}`.trim()])
+        members.map((m) => {
+          const canonical = `${m.firstName} ${m.lastName}`.trim();
+          return [normalizeName(canonical), canonical];
+        })
       );
 
       const ordered: string[] = [];
       const matched = new Set<string>();
+
       for (const seatName of seatNames) {
-        const dbName = memberNameMap.get(seatName.toLowerCase());
+        const dbName = memberNameMap.get(normalizeName(seatName));
         if (dbName && !matched.has(dbName)) {
           ordered.push(dbName);
           matched.add(dbName);
+        } else if (!dbName) {
+          unmatchedSeats.push(seatName);
         }
       }
-      // Append members not in seating file
+      // Append members not found in seating file (at end, alphabetically)
       for (const m of members) {
         const fn = `${m.firstName} ${m.lastName}`.trim();
         if (!matched.has(fn)) ordered.push(fn);
@@ -62,8 +77,8 @@ export async function GET() {
       names = members.map((m) => `${m.firstName} ${m.lastName}`.trim()).filter(Boolean);
     }
 
-    return NextResponse.json({ names, members, usedSeatingOrder });
+    return NextResponse.json({ names, members, usedSeatingOrder, unmatchedSeats });
   } catch (e) {
-    return NextResponse.json({ names: [], members: [], error: String(e) }, { status: 500 });
+    return NextResponse.json({ names: [], members: [], unmatchedSeats: [], error: String(e) }, { status: 500 });
   }
 }

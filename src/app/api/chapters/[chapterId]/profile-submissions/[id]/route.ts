@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 type RouteParams = { params: Promise<{ chapterId: string; id: string }> };
 
 // GET submission detail with current profile for comparison
-export async function GET(request: NextRequest, { params }: RouteParams) {
+export async function GET(_request: NextRequest, { params }: RouteParams) {
   const session = await auth();
   const { chapterId, id } = await params;
 
@@ -18,26 +18,27 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
   }
 
   const submission = await prisma.profileSubmission.findFirst({
-    where: { id, member: { chapterId } },
+    where: { id },
     include: {
-      member: { select: { id: true, firstName: true, lastName: true, company: true } },
-      reviewer: { select: { firstName: true, lastName: true } },
+      memberProfile: {
+        include: {
+          member: { select: { id: true, firstName: true, lastName: true, company: true, chapterId: true } },
+        },
+      },
     },
   });
 
-  if (!submission) {
+  if (!submission || submission.memberProfile.member.chapterId !== chapterId) {
     return NextResponse.json({ error: "Submission not found" }, { status: 404 });
   }
 
-  const currentProfile = submission.memberId
-    ? await prisma.memberProfile.findUnique({
-        where: { memberId: submission.memberId },
-      })
-    : null;
-
   return NextResponse.json({
-    data: submission,
-    currentProfile: currentProfile || null,
+    data: {
+      ...submission,
+      member: submission.memberProfile.member,
+      reviewer: submission.reviewedBy ? { id: submission.reviewedBy } : null,
+    },
+    currentProfile: submission.memberProfile,
   });
 }
 
@@ -62,7 +63,10 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
   }
 
   const submission = await prisma.profileSubmission.findFirst({
-    where: { id, member: { chapterId }, status: "PENDING" },
+    where: { id, status: "PENDING" },
+    include: {
+      memberProfile: { select: { memberId: true } },
+    },
   });
 
   if (!submission) {
@@ -82,57 +86,45 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     return NextResponse.json({ data: updated });
   }
 
-  // Approve: write data to MemberProfile via upsert in a transaction
-  const profileData = submission.data as any;
+  // Approve: write submitted data to MemberProfile
+  const profileData = submission.submittedData as Record<string, unknown>;
+  const memberId = submission.memberProfile.memberId;
+
+  // Build update object from submitted fields (only include non-null values)
+  const profileUpdate: Record<string, unknown> = {};
+  const allowedFields = [
+    "displayFirstName", "displayLastName", "companyName", "phoneNumber", "email",
+    "bniCategory", "presentingCategory", "productsServices", "businessDescription",
+    "officeAddressLine1", "officeAddressLine2", "officeArea", "officeCity", "officeState", "officeCountry",
+    "companyLogoUrl", "memberPhotoUrl", "productServiceVideo", "productPhotos",
+    "maritalStatus", "childrenDetails", "parentsDetails",
+    "residenceAddressLine1", "residenceAddressLine2", "residenceArea", "residenceCity", "residenceState", "residenceCountry",
+  ];
+
+  for (const field of allowedFields) {
+    if (field in profileData) {
+      profileUpdate[field] = profileData[field];
+    }
+  }
+
+  // Handle date fields separately
+  if (profileData.joinDate) {
+    profileUpdate.joinDate = new Date(profileData.joinDate as string);
+  }
+  if (profileData.dateOfBirth) {
+    profileUpdate.dateOfBirth = new Date(profileData.dateOfBirth as string);
+  }
+  if ("hasChildren" in profileData) {
+    profileUpdate.hasChildren = profileData.hasChildren === true || profileData.hasChildren === "true";
+  }
+  if ("hasParents" in profileData) {
+    profileUpdate.hasParents = profileData.hasParents === true || profileData.hasParents === "true";
+  }
 
   await prisma.$transaction([
-    prisma.memberProfile.upsert({
-      where: { memberId: submission.memberId },
-      create: {
-        memberId: submission.memberId,
-        displayFirstName: profileData.displayFirstName,
-        displayLastName: profileData.displayLastName,
-        phone: profileData.phone || null,
-        email: profileData.email || null,
-        bniCategory: profileData.bniCategory || null,
-        presentingCategory: profileData.presentingCategory || null,
-        joinDate: profileData.joinDate ? new Date(profileData.joinDate) : null,
-        productsServices: profileData.productsServices || null,
-        businessDescription: profileData.businessDescription || null,
-        officeAddress: profileData.officeAddress || undefined,
-        photoUrl: profileData.photoUrl || null,
-        companyLogoUrl: profileData.companyLogoUrl || null,
-        videoUrl: profileData.videoUrl || null,
-        productPhotos: profileData.productPhotos || [],
-        dateOfBirth: profileData.dateOfBirth ? new Date(profileData.dateOfBirth) : null,
-        maritalStatus: profileData.maritalStatus || null,
-        spouse: profileData.spouse || undefined,
-        children: profileData.children || undefined,
-        parents: profileData.parents || undefined,
-        residenceAddress: profileData.residenceAddress || undefined,
-      },
-      update: {
-        displayFirstName: profileData.displayFirstName,
-        displayLastName: profileData.displayLastName,
-        phone: profileData.phone || null,
-        email: profileData.email || null,
-        bniCategory: profileData.bniCategory || null,
-        presentingCategory: profileData.presentingCategory || null,
-        joinDate: profileData.joinDate ? new Date(profileData.joinDate) : null,
-        productsServices: profileData.productsServices || null,
-        businessDescription: profileData.businessDescription || null,
-        officeAddress: profileData.officeAddress || undefined,
-        photoUrl: profileData.photoUrl || null,
-        companyLogoUrl: profileData.companyLogoUrl || null,
-        videoUrl: profileData.videoUrl || null,
-        productPhotos: profileData.productPhotos || [],
-        dateOfBirth: profileData.dateOfBirth ? new Date(profileData.dateOfBirth) : null,
-        maritalStatus: profileData.maritalStatus || null,
-        spouse: profileData.spouse || undefined,
-        children: profileData.children || undefined,
-        parents: profileData.parents || undefined,
-        residenceAddress: profileData.residenceAddress || undefined,
-      },
+    prisma.memberProfile.update({
+      where: { memberId },
+      data: profileUpdate,
     }),
     prisma.profileSubmission.update({
       where: { id },

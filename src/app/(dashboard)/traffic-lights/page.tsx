@@ -18,7 +18,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { AlertCircle, ChevronLeft, ChevronRight } from "lucide-react";
+import { AlertCircle, ChevronLeft, ChevronRight, Radio } from "lucide-react";
 
 // Lazy load the modal - it's not needed on initial render
 const MemberImprovementModal = dynamic(
@@ -34,6 +34,9 @@ function TrafficLightsContent() {
   const [limit, setLimit] = useState(25);
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
   const [hasAppliedSmartDefaults, setHasAppliedSmartDefaults] = useState(false);
+  const [liveMode, setLiveMode] = useState(false);
+  const [countdown, setCountdown] = useState(30);
+  const LIVE_INTERVAL = 30_000; // 30 seconds
 
   // Get available data range for smart defaults
   const { data: dataRangeInfo } = useDataRange(selectedChapterId);
@@ -70,6 +73,22 @@ function TrafficLightsContent() {
     }
   }, [dataRangeInfo, dateRange.endMonth, hasAppliedSmartDefaults, setCustomRange]);
 
+  // Countdown ticker for live mode
+  useEffect(() => {
+    if (!liveMode) {
+      setCountdown(30);
+      return;
+    }
+    setCountdown(30);
+    const tick = setInterval(() => {
+      setCountdown((c) => {
+        if (c <= 1) return 30;
+        return c - 1;
+      });
+    }, 1000);
+    return () => clearInterval(tick);
+  }, [liveMode]);
+
   const { data, isLoading, error, refetch } = useTrafficLights({
     chapterId: selectedChapterId,
     startMonth: dateRange.startMonth,
@@ -78,6 +97,7 @@ function TrafficLightsContent() {
     sortOrder,
     page,
     limit,
+    refetchInterval: liveMode ? LIVE_INTERVAL : false,
   });
 
   const handleSort = (newSortBy: string, newSortOrder: "asc" | "desc") => {
@@ -121,14 +141,25 @@ function TrafficLightsContent() {
           </span>
         </div>
 
-        <DateRangeFilter
-          dateRange={dateRange}
-          preset={preset}
-          onPresetChange={setPreset}
-          onCustomRangeChange={setCustomRange}
-          availableMonths={getAvailableMonths(24)}
-          showInlineDateRange={false}
-        />
+        <div className="flex items-center gap-2">
+          <Button
+            variant={liveMode ? "default" : "outline"}
+            size="sm"
+            onClick={() => setLiveMode((v) => !v)}
+            className={liveMode ? "bg-green-600 hover:bg-green-700 text-white gap-1.5" : "gap-1.5"}
+          >
+            <Radio className={`h-3.5 w-3.5 ${liveMode ? "animate-pulse" : ""}`} />
+            {liveMode ? `Live (${countdown}s)` : "Live"}
+          </Button>
+          <DateRangeFilter
+            dateRange={dateRange}
+            preset={preset}
+            onPresetChange={setPreset}
+            onCustomRangeChange={setCustomRange}
+            availableMonths={getAvailableMonths(24)}
+            showInlineDateRange={false}
+          />
+        </div>
       </div>
 
       {/* Error State */}

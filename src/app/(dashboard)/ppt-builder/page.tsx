@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -27,6 +27,8 @@ import {
   ArrowLeft,
   Upload,
   Zap,
+  RefreshCw,
+  UserPlus,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useChapterContext } from "@/contexts/ChapterContext";
@@ -103,6 +105,30 @@ export default function PPTBuilderPage() {
   const [meetingConfig, setMeetingConfig] = useState<SlideDef[]>([]);
   const [meetingData, setMeetingData] = useState<MeetingData>({ slides: {}, enabled: {} });
   const [allNames, setAllNames] = useState<string[]>([]);
+  const [membersList, setMembersList] = useState<any[]>([]);
+
+  /** name → photo URL — used by PersonListEditor / MultiPersonEditor to auto-fill photos */
+  const memberPhotoMap = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const m of membersList) {
+      const fullName = `${m.firstName} ${m.lastName}`.trim();
+      if (m.profile?.memberPhotoUrl) map[fullName] = m.profile.memberPhotoUrl;
+    }
+    return map;
+  }, [membersList]);
+
+  /** Re-fetch member list from DB — call this after adding a new member */
+  const refreshMembers = useCallback(async () => {
+    try {
+      const res = await fetch("/api/ppt/members");
+      const data = await res.json();
+      setAllNames(data.names || []);
+      setMembersList(data.members || []);
+    } catch {
+      console.error("Failed to refresh member names");
+    }
+  }, []);
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -116,6 +142,7 @@ export default function PPTBuilderPage() {
   const [weeklySlideCount, setWeeklySlideCount] = useState(0);
   const [weeklyMembers, setWeeklyMembers] = useState<string[]>([]);
   const [seatingInfo, setSeatingInfo] = useState<{ fileName?: string; uploadedAt?: string; totalSeats?: number } | null>(null);
+  const [unmatchedSeats, setUnmatchedSeats] = useState<string[]>([]);
   const [uploadingSeating, setUploadingSeating] = useState(false);
   const seatingInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -156,6 +183,7 @@ export default function PPTBuilderPage() {
         const res = await fetch("/api/ppt/members");
         const data = await res.json();
         setAllNames(data.names || []);
+        setMembersList(data.members || []);
       } catch {
         console.error("Failed to fetch member names");
       }
@@ -165,7 +193,10 @@ export default function PPTBuilderPage() {
       try {
         const res = await fetch("/api/ppt/auto-generate");
         const data = await res.json();
-        if (!data.error) setAutoPreview(data);
+        if (!data.error) {
+          setAutoPreview(data);
+          setUnmatchedSeats(data.unmatchedSeats || []);
+        }
       } catch {
         // Silent fail
       }
@@ -214,6 +245,21 @@ export default function PPTBuilderPage() {
     if (val) {
       setSelectedName(val);
       setNameInput("");
+      // Auto-fill profile fields into the current card if a slide is already selected
+      if (selectedSlideDef) {
+        const member = membersList.find((m) => `${m.firstName} ${m.lastName}`.trim() === val);
+        if (member) {
+          const fieldKeys = new Set(selectedSlideDef.fields.map((f) => f.key));
+          setCards((prev) => {
+            const card = { ...prev[0] };
+            if (fieldKeys.has("photo") && !card.photo) card.photo = member.profile?.memberPhotoUrl || "";
+            if (fieldKeys.has("company_logo") && !card.company_logo) card.company_logo = member.profile?.companyLogoUrl || "";
+            if (fieldKeys.has("company") && !card.company) card.company = member.profile?.companyName || member.company || "";
+            if (fieldKeys.has("business_type") && !card.business_type) card.business_type = member.profile?.presentingCategory || member.category || "";
+            return [card, ...prev.slice(1)];
+          });
+        }
+      }
     }
   };
 
@@ -525,6 +571,14 @@ export default function PPTBuilderPage() {
               <CardContent className="pt-5">
                 <h2 className="text-sm font-semibold text-gray-900 dark:text-white mb-3">Auto-fill Preview</h2>
                 <p className="text-xs text-gray-500 mb-4">These slides will be automatically filled from your member database and scores.</p>
+                {!autoPreview.latestMonth && (
+                  <div className="mb-4 p-3 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded-lg">
+                    <p className="text-xs font-semibold text-amber-700 dark:text-amber-400">No monthly score data found</p>
+                    <p className="text-xs text-amber-600 dark:text-amber-500 mt-0.5">
+                      11 stat slides (referrals, TYFCB, visitors, weekly stats, champions) will be blank. Import or calculate monthly scores first.
+                    </p>
+                  </div>
+                )}
                 <div className="space-y-3">
                   {Object.entries(autoPreview.byRole || {})
                     .filter(([role]) => role !== "Member")
@@ -565,6 +619,16 @@ export default function PPTBuilderPage() {
                   {!seatingInfo?.uploadedAt && (
                     <p className="text-xs text-amber-600 mt-1">No seating file uploaded — slides will use alphabetical order.</p>
                   )}
+                  {unmatchedSeats.length > 0 && (
+                    <div className="mt-2 p-2 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded-md">
+                      <p className="text-xs font-medium text-amber-700 dark:text-amber-400">
+                        {unmatchedSeats.length} name{unmatchedSeats.length !== 1 ? "s" : ""} in seating file didn&apos;t match any active member:
+                      </p>
+                      <p className="text-xs text-amber-600 dark:text-amber-500 mt-0.5 leading-relaxed">
+                        {unmatchedSeats.join(" · ")}
+                      </p>
+                    </div>
+                  )}
                 </div>
                 <div className="flex gap-2">
                   <input
@@ -586,10 +650,13 @@ export default function PPTBuilderPage() {
                         } else {
                           setSeatingInfo(data);
                           toast.success(`Seating arrangement loaded: ${data.totalSeats} seats from ${data.fileName}`);
-                          // Refresh auto preview to reflect new order
+                          // Refresh auto preview to reflect new order + unmatched names
                           const previewRes = await fetch("/api/ppt/auto-generate");
                           const previewData = await previewRes.json();
-                          if (!previewData.error) setAutoPreview(previewData);
+                          if (!previewData.error) {
+                            setAutoPreview(previewData);
+                            setUnmatchedSeats(previewData.unmatchedSeats || []);
+                          }
                         }
                       } catch {
                         toast.error("Failed to upload seating file");
@@ -638,7 +705,7 @@ export default function PPTBuilderPage() {
                 {seatingInfo?.uploadedAt
                   ? `${allNames.length} active members ordered by seating arrangement (${seatingInfo.totalSeats} seats).`
                   : `All ${allNames.length} active members will get a presentation slide (name, company, category + 30s countdown).`}
-                {" "}Optionally limit to a subset below.
+                {" "}New members added to the system are <span className="font-medium text-green-600">automatically included</span> — just click Auto Generate PPT.
               </p>
               <div className="flex items-end gap-3 mb-4">
                 <div>
@@ -768,54 +835,140 @@ export default function PPTBuilderPage() {
       {/* Auto-fill from DB */}
       <Card>
         <CardContent className="pt-5 pb-5">
-          <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-center justify-between">
-            <div>
-              <h2 className="text-sm font-semibold text-gray-900 dark:text-white">Quick Fill from Database</h2>
-              <p className="text-xs text-gray-500">Auto-populate weekly presentation cards with all {allNames.length} active members{seatingInfo?.uploadedAt ? " (ordered by seating arrangement)" : ""}.</p>
+          <div className="flex flex-col gap-3">
+            <div className="flex flex-col sm:flex-row gap-2 items-start sm:items-center justify-between">
+              <div>
+                <h2 className="text-sm font-semibold text-gray-900 dark:text-white">Quick Fill from Database</h2>
+                <p className="text-xs text-gray-500 mt-0.5">
+                  {allNames.length} active members loaded
+                  {seatingInfo?.uploadedAt ? " (ordered by seating arrangement)" : ""}.
+                  {" "}New members added to the system will appear after refreshing.
+                </p>
+              </div>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="text-gray-500 hover:text-gray-700 flex-shrink-0"
+                onClick={async () => {
+                  await refreshMembers();
+                  toast.success("Member list refreshed");
+                }}
+              >
+                <RefreshCw className="h-3.5 w-3.5 mr-1" />
+                Refresh List
+              </Button>
             </div>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                if (allNames.length === 0) {
-                  toast.error("No members found");
-                  return;
+
+            <div className="flex flex-wrap gap-2">
+              {/* Sync only new/missing members */}
+              {(() => {
+                const weeklyTemplateSlides = meetingConfig.filter((s) => s.template === "weekly_presentation");
+                const existingNames = new Set<string>();
+                for (const slide of weeklyTemplateSlides) {
+                  const slideCards = ((meetingData.slides[slide.id] as Record<string, unknown>)?._cards as Record<string, string>[] | undefined);
+                  if (slideCards) {
+                    for (const c of slideCards) {
+                      if (c.name) existingNames.add(c.name);
+                    }
+                  }
                 }
-                // Find the weekly presentation slide
-                const weeklySlide = meetingConfig.find((s) => s.template === "weekly_presentation");
-                if (!weeklySlide) {
-                  toast.error("Weekly presentation slide not found in config");
-                  return;
-                }
-                // Build cards for all members
-                const memberCards = allNames.map((name, i) => {
-                  const member = autoPreview?.members?.find((m: any) => `${m.firstName} ${m.lastName}` === name);
-                  const profile = member?.profile;
-                  return {
-                    name,
-                    company: profile?.companyName || member?.company || "",
-                    business_type: profile?.presentingCategory || member?.category || "",
-                    photo: profile?.memberPhotoUrl || "",
-                    company_logo: profile?.companyLogoUrl || "",
-                    video_path: profile?.productServiceVideo || "",
-                    timer: "30",
-                    next_presenter: allNames[i + 1] || allNames[0],
-                  };
-                });
-                // Save to meeting data
-                const updated = { ...meetingData };
-                if (!updated.slides[weeklySlide.id]) updated.slides[weeklySlide.id] = {};
-                (updated.slides[weeklySlide.id] as Record<string, unknown>)._cards = memberCards;
-                setMeetingData(updated);
-                // Auto-save
-                api.post("save", updated).then(() => {
-                  toast.success(`${memberCards.length} members auto-filled into weekly presentation`);
-                }).catch(() => toast.error("Save failed"));
-              }}
-            >
-              <Zap className="h-4 w-4 mr-1" />
-              Auto-fill {allNames.length} Members
-            </Button>
+                const newMembers = allNames.filter((n) => !existingNames.has(n));
+                if (newMembers.length === 0) return null;
+                return (
+                  <Button
+                    size="sm"
+                    className="bg-green-600 hover:bg-green-700 text-white"
+                    onClick={() => {
+                      if (weeklyTemplateSlides.length === 0) {
+                        toast.error("Weekly presentation slide not found in config");
+                        return;
+                      }
+                      const updated = { ...meetingData };
+                      for (const slide of weeklyTemplateSlides) {
+                        const isRnT = slide.id.toLowerCase().includes("referral") || slide.id.toLowerCase().includes("testimonial");
+                        const timer = isRnT ? "15" : "30";
+                        const existingCards: Record<string, string>[] = (((updated.slides[slide.id] as Record<string, unknown>)?._cards) as Record<string, string>[] | undefined) || [];
+                        const allCards = [...existingCards];
+                        for (const name of newMembers) {
+                          const member = membersList.find((m: any) => `${m.firstName} ${m.lastName}`.trim() === name);
+                          const profile = member?.profile;
+                          allCards.push({
+                            name,
+                            company: profile?.companyName || member?.company || "",
+                            business_type: profile?.presentingCategory || member?.category || "",
+                            photo: profile?.memberPhotoUrl || "",
+                            company_logo: profile?.companyLogoUrl || "",
+                            video_path: profile?.productServiceVideo || "",
+                            timer,
+                            next_presenter: "",
+                          });
+                        }
+                        // Recalculate next_presenter chain for all cards
+                        for (let idx = 0; idx < allCards.length; idx++) {
+                          allCards[idx] = { ...allCards[idx], next_presenter: allCards[(idx + 1) % allCards.length]?.name || "" };
+                        }
+                        if (!updated.slides[slide.id]) updated.slides[slide.id] = {};
+                        (updated.slides[slide.id] as Record<string, unknown>)._cards = allCards;
+                      }
+                      setMeetingData(updated);
+                      api.post("save", updated).then(() => {
+                        toast.success(`${newMembers.length} new member(s) added to Weekly + R&T slides: ${newMembers.join(", ")}`);
+                      }).catch(() => toast.error("Save failed"));
+                    }}
+                  >
+                    <UserPlus className="h-4 w-4 mr-1" />
+                    Sync {newMembers.length} New Member{newMembers.length !== 1 ? "s" : ""}
+                  </Button>
+                );
+              })()}
+
+              {/* Replace-all button */}
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  if (allNames.length === 0) {
+                    toast.error("No members found");
+                    return;
+                  }
+                  const weeklySlides = meetingConfig.filter((s) => s.template === "weekly_presentation");
+                  if (weeklySlides.length === 0) {
+                    toast.error("Weekly presentation slide not found in config");
+                    return;
+                  }
+                  const updated = { ...meetingData };
+                  let filledSlides = 0;
+                  for (const slide of weeklySlides) {
+                    const isRnT = slide.id.toLowerCase().includes("referral") || slide.id.toLowerCase().includes("testimonial");
+                    const timer = isRnT ? "15" : "30";
+                    const memberCards = allNames.map((name, i) => {
+                      const member = membersList.find((m: any) => `${m.firstName} ${m.lastName}`.trim() === name);
+                      const profile = member?.profile;
+                      return {
+                        name,
+                        company: profile?.companyName || member?.company || "",
+                        business_type: profile?.presentingCategory || member?.category || "",
+                        photo: profile?.memberPhotoUrl || "",
+                        company_logo: profile?.companyLogoUrl || "",
+                        video_path: profile?.productServiceVideo || "",
+                        timer,
+                        next_presenter: allNames[i + 1] || allNames[0],
+                      };
+                    });
+                    if (!updated.slides[slide.id]) updated.slides[slide.id] = {};
+                    (updated.slides[slide.id] as Record<string, unknown>)._cards = memberCards;
+                    filledSlides++;
+                  }
+                  setMeetingData(updated);
+                  api.post("save", updated).then(() => {
+                    toast.success(`${allNames.length} members filled into ${filledSlides} slide section(s) — Weekly + R&T`);
+                  }).catch(() => toast.error("Save failed"));
+                }}
+              >
+                <Zap className="h-4 w-4 mr-1" />
+                Refill All {allNames.length} Members
+              </Button>
+            </div>
           </div>
         </CardContent>
       </Card>
@@ -968,6 +1121,7 @@ export default function PPTBuilderPage() {
                   card={cards[0] || {}}
                   fields={selectedSlideDef.fields}
                   allNames={allNames}
+                  memberPhotoMap={memberPhotoMap}
                   onUpdate={(key, value) => updateCard(0, key, value)}
                   onFileUpload={async (file, personIndex, people, fieldKey) => {
                     const fd = new FormData();
@@ -979,6 +1133,8 @@ export default function PPTBuilderPage() {
                         const updated = [...people];
                         updated[personIndex] = { ...updated[personIndex], photo: data.path };
                         updateCard(0, fieldKey, JSON.stringify(updated));
+                      } else if (data.error) {
+                        toast.error(data.error);
                       }
                     } catch {
                       toast.error("Upload failed");
@@ -990,6 +1146,7 @@ export default function PPTBuilderPage() {
                   people={cards}
                   fields={selectedSlideDef.fields.filter((f) => f.key !== "title")}
                   allNames={allNames}
+                  memberPhotoMap={memberPhotoMap}
                   onChange={(updated) => setCards(updated.length > 0 ? updated : [{}])}
                   onFileUpload={async (file, personIndex, fieldKey) => {
                     const fd = new FormData();
@@ -1001,6 +1158,8 @@ export default function PPTBuilderPage() {
                         const updated = [...cards];
                         updated[personIndex] = { ...updated[personIndex], [fieldKey]: data.path };
                         setCards(updated);
+                      } else if (data.error) {
+                        toast.error(data.error);
                       }
                     } catch {
                       toast.error("Upload failed");
@@ -1037,6 +1196,7 @@ export default function PPTBuilderPage() {
                 fields={selectedSlideDef.fields}
                 selectedName={selectedName}
                 allNames={allNames}
+                memberPhotoMap={memberPhotoMap}
                 onUpdate={updateCard}
                 onRemove={removeCard}
                 onFileUpload={handleFileUpload}
@@ -1135,6 +1295,7 @@ interface CardEntryProps {
   onRemove: (index: number) => void;
   onFileUpload: (index: number, key: string, file: File) => void;
   canRemove: boolean;
+  memberPhotoMap?: Record<string, string>;
 }
 
 function CardEntry({
@@ -1147,6 +1308,7 @@ function CardEntry({
   onRemove,
   onFileUpload,
   canRemove,
+  memberPhotoMap,
 }: CardEntryProps) {
   const fileInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
 
@@ -1306,6 +1468,7 @@ function CardEntry({
                   people={people}
                   allNames={allNames}
                   showRole={field.person_fields?.includes("role") ?? true}
+                  memberPhotoMap={memberPhotoMap}
                   onChange={(updated) =>
                     onUpdate(index, field.key, JSON.stringify(updated))
                   }
@@ -1319,9 +1482,11 @@ function CardEntry({
                         const updated = [...people];
                         updated[personIndex] = { ...updated[personIndex], photo: data.path };
                         onUpdate(index, field.key, JSON.stringify(updated));
+                      } else if (data.error) {
+                        toast.error(data.error);
                       }
                     } catch {
-                      // silent fail
+                      toast.error("Upload failed");
                     }
                   }}
                 />
@@ -1395,9 +1560,10 @@ interface CommitteeEditorProps {
   allNames: string[];
   onUpdate: (key: string, value: string) => void;
   onFileUpload: (file: File, personIndex: number, people: { name: string; role?: string; photo?: string }[], fieldKey: string) => void;
+  memberPhotoMap?: Record<string, string>;
 }
 
-function CommitteeEditor({ card, fields, allNames, onUpdate, onFileUpload }: CommitteeEditorProps) {
+function CommitteeEditor({ card, fields, allNames, onUpdate, onFileUpload, memberPhotoMap }: CommitteeEditorProps) {
   const titleField = fields.find((f) => f.key === "title");
   const peopleField = fields.find((f) => f.type === "person_list" || f.type === "committee_rows");
   const fieldKey = peopleField?.key || "people";
@@ -1444,6 +1610,7 @@ function CommitteeEditor({ card, fields, allNames, onUpdate, onFileUpload }: Com
             people={people}
             allNames={allNames}
             showRole={showRole}
+            memberPhotoMap={memberPhotoMap}
             onChange={(updated) => onUpdate(fieldKey, JSON.stringify(updated))}
             onFileUpload={(file, personIndex) => onFileUpload(file, personIndex, people, fieldKey)}
           />

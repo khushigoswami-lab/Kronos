@@ -59,6 +59,18 @@ enum MeetingDay {
   SATURDAY
 }
 
+enum ChapterRole {
+  PRESIDENT
+  VICE_PRESIDENT
+  SECRETARY_TREASURER
+  LVH
+  VISITOR_HOST
+  MEMBERSHIP_COMMITTEE
+  EXTENDED_LT
+  MENTOR_COORDINATOR
+  MENTOR
+}
+
 // BNI Automation Enums
 enum BniFetchJobStatus {
   PENDING
@@ -140,6 +152,7 @@ model Member {
   category     String
   joinDate     DateTime
   status       MemberStatus @default(ACTIVE)
+  chapterRole  ChapterRole?
   bniConnectId String?
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @updatedAt
@@ -495,6 +508,7 @@ model ProfileSubmission {
   reviewer            User?                   @relation(fields: [reviewedBy], references: [id])
   reviewedAt          DateTime?
   reviewNote          String?
+  rejectReason        String?
 
   submittedAt         DateTime  @default(now())
 

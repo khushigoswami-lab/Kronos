@@ -31,6 +31,7 @@ interface MultiPersonEditorProps {
   allNames: string[];
   onChange: (people: PersonCard[]) => void;
   onFileUpload: (file: File, personIndex: number, fieldKey: string) => void;
+  memberPhotoMap?: Record<string, string>;
 }
 
 export function MultiPersonEditor({
@@ -39,6 +40,7 @@ export function MultiPersonEditor({
   allNames,
   onChange,
   onFileUpload,
+  memberPhotoMap,
 }: MultiPersonEditorProps) {
   const fileInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
 
@@ -109,7 +111,13 @@ export function MultiPersonEditor({
             <div key={f.key} className="flex-1 min-w-0">
               <Select
                 value={person[f.key] || ""}
-                onValueChange={(v) => updatePerson(i, f.key, v)}
+                onValueChange={(v) => {
+                  updatePerson(i, f.key, v);
+                  // Auto-fill photo from DB if name field and photo not yet set
+                  if (f.key === "name" && memberPhotoMap && memberPhotoMap[v] && !person.photo) {
+                    updatePerson(i, "photo", memberPhotoMap[v]);
+                  }
+                }}
               >
                 <SelectTrigger className="h-8 text-xs">
                   <SelectValue placeholder={f.label} />

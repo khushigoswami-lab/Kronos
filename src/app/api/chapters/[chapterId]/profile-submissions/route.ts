@@ -29,7 +29,7 @@ export async function GET(
       member: { select: { id: true, firstName: true, lastName: true, company: true } },
       reviewer: { select: { firstName: true, lastName: true } },
     },
-    orderBy: { createdAt: "desc" },
+    orderBy: { submittedAt: "desc" },
   });
 
   const pendingCount = await prisma.profileSubmission.count({
