@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveChapterByToken } from "@/lib/public-token";
 import { prisma } from "@/lib/prisma";
+import { Prisma } from "@prisma/client";
 import { profileSubmissionSchema } from "@/lib/validations/profile";
 import { verifyOtp } from "@/lib/otp";
 
@@ -186,7 +187,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     data: {
       memberProfileId: memberProfile.id,
       memberId,
-      submittedData: parsed.data as Record<string, unknown>,
+      submittedData: parsed.data as unknown as Prisma.InputJsonValue,
       status: "PENDING",
     },
   });
