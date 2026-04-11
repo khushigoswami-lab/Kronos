@@ -271,7 +271,7 @@ export async function POST(request: NextRequest) {
             memberId,
             displayFirstName: firstName,
             displayLastName: lastName,
-            phone: data.phone || null,
+            phoneNumber: data.phone || null,
             email: data.email || null,
             bniCategory: data.category || null,
           },

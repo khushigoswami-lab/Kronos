@@ -32,6 +32,7 @@ enum MemberStatus {
 enum ReportType {
   MONTHLY
   CURRENT_MONTH
+  SLIPS_AUDIT
 }
 
 enum ImportSource {
@@ -162,6 +163,7 @@ model Member {
   monthlyScores      MonthlyScore[]
   profile            MemberProfile?
   profileSubmissions ProfileSubmission[]
+  profileOtps        ProfileOtp[]
 
   @@unique([chapterId, email])
   @@index([chapterId])
@@ -534,4 +536,18 @@ model SeatingArrangement {
 
   @@unique([chapterId, seat])
   @@index([chapterId, seat])
+}
+
+// OTP for member profile verification
+model ProfileOtp {
+  id        String   @id @default(uuid())
+  memberId  String
+  member    Member   @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  codeHash  String
+  email     String
+  verified  Boolean  @default(false)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([memberId])
 }
