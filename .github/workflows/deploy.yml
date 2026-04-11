@@ -76,7 +76,43 @@ jobs:
             CREATE INDEX IF NOT EXISTS \"ProfileSubmission_memberProfileId_idx\" ON \"ProfileSubmission\"(\"memberProfileId\");
             CREATE INDEX IF NOT EXISTS \"ProfileSubmission_status_idx\" ON \"ProfileSubmission\"(\"status\");
             CREATE INDEX IF NOT EXISTS \"ProfileSubmission_submittedAt_idx\" ON \"ProfileSubmission\"(\"submittedAt\");
-            ALTER TABLE \"ProfileSubmission\" ADD CONSTRAINT \"ProfileSubmission_memberProfileId_fkey\" FOREIGN KEY (\"memberProfileId\") REFERENCES \"MemberProfile\"(\"id\") ON DELETE CASCADE ON UPDATE CASCADE;
+            DO \$\$ BEGIN
+              ALTER TABLE \"ProfileSubmission\" ADD CONSTRAINT \"ProfileSubmission_memberProfileId_fkey\" FOREIGN KEY (\"memberProfileId\") REFERENCES \"MemberProfile\"(\"id\") ON DELETE CASCADE ON UPDATE CASCADE;
+            EXCEPTION WHEN duplicate_object THEN NULL; END \$\$;
+
+            -- Add columns missing from initial schema
+            ALTER TABLE \"ProfileSubmission\" ADD COLUMN IF NOT EXISTS \"memberId\" TEXT;
+            ALTER TABLE \"ProfileSubmission\" ADD COLUMN IF NOT EXISTS \"rejectReason\" TEXT;
+            ALTER TABLE \"Chapter\" ADD COLUMN IF NOT EXISTS \"publicToken\" TEXT;
+            CREATE UNIQUE INDEX IF NOT EXISTS \"Chapter_publicToken_key\" ON \"Chapter\"(\"publicToken\");
+            CREATE INDEX IF NOT EXISTS \"ProfileSubmission_memberId_idx\" ON \"ProfileSubmission\"(\"memberId\");
+            DO \$\$ BEGIN
+              ALTER TABLE \"ProfileSubmission\" ADD CONSTRAINT \"ProfileSubmission_memberId_fkey\" FOREIGN KEY (\"memberId\") REFERENCES \"Member\"(\"id\") ON DELETE CASCADE ON UPDATE CASCADE;
+            EXCEPTION WHEN duplicate_object THEN NULL; END \$\$;
+            DO \$\$ BEGIN
+              ALTER TABLE \"ProfileSubmission\" ADD CONSTRAINT \"ProfileSubmission_reviewedBy_fkey\" FOREIGN KEY (\"reviewedBy\") REFERENCES \"User\"(\"id\");
+            EXCEPTION WHEN duplicate_object THEN NULL; END \$\$;
+
+            -- Add missing enum values
+            DO \$\$ BEGIN
+              ALTER TYPE \"ReportType\" ADD VALUE 'SLIPS_AUDIT';
+            EXCEPTION WHEN duplicate_object THEN NULL; END \$\$;
+
+            -- Create ProfileOtp table
+            CREATE TABLE IF NOT EXISTS \"ProfileOtp\" (
+              \"id\" TEXT NOT NULL,
+              \"memberId\" TEXT NOT NULL,
+              \"codeHash\" TEXT NOT NULL,
+              \"email\" TEXT NOT NULL,
+              \"verified\" BOOLEAN NOT NULL DEFAULT false,
+              \"expiresAt\" TIMESTAMP(3) NOT NULL,
+              \"createdAt\" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+              CONSTRAINT \"ProfileOtp_pkey\" PRIMARY KEY (\"id\")
+            );
+            CREATE INDEX IF NOT EXISTS \"ProfileOtp_memberId_idx\" ON \"ProfileOtp\"(\"memberId\");
+            DO \$\$ BEGIN
+              ALTER TABLE \"ProfileOtp\" ADD CONSTRAINT \"ProfileOtp_memberId_fkey\" FOREIGN KEY (\"memberId\") REFERENCES \"Member\"(\"id\") ON DELETE CASCADE ON UPDATE CASCADE;
+            EXCEPTION WHEN duplicate_object THEN NULL; END \$\$;
           " || echo "Schema sync skipped (db may not be running yet)"
 
           echo "Rebuilding containers..."
