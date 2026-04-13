@@ -520,32 +520,34 @@ export async function POST(request: NextRequest) {
       };
 
       // ── Referrals & Testimonials slides — same members, 15s timer ──
-      // Fetch latest Slips Audit data per member for this week's stats
-      const latestSlips = await prisma.rawActivityData.findFirst({
-        where: { reportType: "SLIPS_AUDIT" },
+      // Fetch this week's stats from slipsDraft inside MONTHLY rawRowData
+      const latestMonth = await prisma.rawActivityData.findFirst({
+        where: { reportType: "MONTHLY" },
         orderBy: { reportMonth: "desc" },
         select: { reportMonth: true },
       });
 
       const slipsMap = new Map<string, { referralsGiven: number; oneToOnes: number; ceus: number }>();
-      if (latestSlips) {
-        const slipsRows = await prisma.rawActivityData.findMany({
-          where: { reportType: "SLIPS_AUDIT", reportMonth: latestSlips.reportMonth },
+      if (latestMonth) {
+        const rows = await prisma.rawActivityData.findMany({
+          where: { reportType: "MONTHLY", reportMonth: latestMonth.reportMonth },
           select: {
             memberId: true,
-            referralsGiven: true,
-            oneToOnes: true,
-            ceus: true,
+            rawRowData: true,
             member: { select: { firstName: true, lastName: true } },
           },
         });
-        for (const row of slipsRows) {
-          const name = `${row.member.firstName} ${row.member.lastName}`;
-          slipsMap.set(normalizeName(name), {
-            referralsGiven: row.referralsGiven,
-            oneToOnes: row.oneToOnes,
-            ceus: Number(row.ceus),
-          });
+        for (const row of rows) {
+          const rawData = row.rawRowData as Record<string, unknown> | null;
+          const slipsDraft = rawData?.slipsDraft as Record<string, number> | undefined;
+          if (slipsDraft) {
+            const name = `${row.member.firstName} ${row.member.lastName}`;
+            slipsMap.set(normalizeName(name), {
+              referralsGiven: slipsDraft.referralsGiven ?? 0,
+              oneToOnes: slipsDraft.oneToOnes ?? 0,
+              ceus: slipsDraft.ceus ?? 0,
+            });
+          }
         }
       }
 
