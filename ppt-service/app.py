@@ -555,12 +555,13 @@ def generate_full():
         filename = f'BNI_Kronos_Meeting_{unique_id}.pptx'
         output_path = os.path.join(DOWNLOADS_DIR, filename)
 
-        build_full_presentation(slides_config, output_path)
+        prs = build_full_presentation(slides_config, output_path)
 
-        log.info(f"Full meeting PPT generated: {filename}")
+        log.info(f"Full meeting PPT generated: {filename} ({len(prs.slides)} slides)")
         return jsonify({
             'url': f'/static/downloads/{filename}',
             'filename': filename,
+            'slides_count': len(prs.slides),
         })
 
     except Exception as e:

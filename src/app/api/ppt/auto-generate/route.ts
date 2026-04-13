@@ -685,7 +685,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       ...genData,
       downloadUrl: `/api/ppt/download?file=${genData.filename}`,
-      slidesGenerated: Object.keys(slides).length,
+      slidesGenerated: genData.slides_count || Object.keys(slides).length,
       autoFilledRoles: Object.keys(byRole).filter((r) => r !== "Member"),
     });
   } catch (e) {
