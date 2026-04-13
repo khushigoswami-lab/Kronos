@@ -23,9 +23,11 @@ import {
   calculateRollingMetricScore,
 } from "./metrics";
 import {
-  getMeetingCounts,
   MeetingDay,
   getRolling6MonthMeetingData,
+  meetingDayToNumber,
+  countWeekdaysInRange,
+  getMonthDateRange,
 } from "./meeting-days";
 
 /**
@@ -186,7 +188,8 @@ export interface EnhancedRollingData extends RollingData {
 export async function getRolling6MonthActivityData(
   memberId: string,
   targetMonth: string,
-  meetingDay: MeetingDay
+  meetingDay: MeetingDay,
+  joinDate?: Date
 ): Promise<EnhancedRollingData> {
   const months = getRolling6Months(targetMonth);
 
@@ -200,24 +203,50 @@ export async function getRolling6MonthActivityData(
 
   // Get meeting data for each month
   const meetingData = getRolling6MonthMeetingData(months, meetingDay);
+  const dayNumber = meetingDayToNumber(meetingDay);
 
-  // Build per-month activity data
-  const monthlyActivityData: MonthActivityData[] = months.map((month) => {
-    const rawData = data.find((d) => d.reportMonth === month);
-    const meetingInfo = meetingData.perMonthData.find((m) => m.month === month);
+  // Build per-month activity data, skipping weeks before joinDate
+  const monthlyActivityData: MonthActivityData[] = months
+    .map((month) => {
+      const rawData = data.find((d) => d.reportMonth === month);
+      const meetingInfo = meetingData.perMonthData.find((m) => m.month === month);
 
-    return {
-      month,
-      isCurrentMonth: meetingInfo?.isCurrentMonth ?? false,
-      attendanceCount: rawData?.attendanceCount ?? 0,
-      totalMeetingsFromData: rawData?.totalMeetings ?? 0,
-      meetingsHeld: meetingInfo?.meetingsHeldSoFar ?? 0,
-      meetingsInMonth: meetingInfo?.optimisticMeetings ?? 0,
-      oneToOnes: rawData?.oneToOnes ?? 0,
-      ceus: Number(rawData?.ceus ?? 0),
-      referralsGiven: rawData?.referralsGiven ?? 0,
-    };
-  });
+      let meetingsInMonth = meetingInfo?.optimisticMeetings ?? 0;
+      let meetingsHeld = meetingInfo?.meetingsHeldSoFar ?? 0;
+
+      if (joinDate) {
+        const { start, end } = getMonthDateRange(month);
+        const joinNorm = new Date(joinDate);
+        joinNorm.setHours(0, 0, 0, 0);
+
+        if (joinNorm > end) {
+          // Member hadn't joined yet this month — skip entirely
+          return null;
+        }
+
+        if (joinNorm > start) {
+          // Member joined mid-month — only count Wednesdays from joinDate onward
+          meetingsInMonth = countWeekdaysInRange(joinNorm, end, dayNumber);
+          const today = new Date();
+          today.setHours(0, 0, 0, 0);
+          const effectiveEnd = today < end ? today : end;
+          meetingsHeld = countWeekdaysInRange(joinNorm, effectiveEnd, dayNumber);
+        }
+      }
+
+      return {
+        month,
+        isCurrentMonth: meetingInfo?.isCurrentMonth ?? false,
+        attendanceCount: rawData?.attendanceCount ?? 0,
+        totalMeetingsFromData: rawData?.totalMeetings ?? 0,
+        meetingsHeld,
+        meetingsInMonth,
+        oneToOnes: rawData?.oneToOnes ?? 0,
+        ceus: Number(rawData?.ceus ?? 0),
+        referralsGiven: rawData?.referralsGiven ?? 0,
+      };
+    })
+    .filter((d): d is MonthActivityData => d !== null);
 
   return {
     // Existing rolling data fields
@@ -256,6 +285,12 @@ export async function calculateMemberScore(
   const membershipFee = Number(chapter.membershipFee);
   const meetingDay = chapter.meetingDay;
 
+  // Get member's join date to exclude weeks before they joined
+  const member = await prisma.member.findUnique({
+    where: { id: memberId },
+    select: { joinDate: true },
+  });
+
   // Get scoring rules
   const rules = await getScoringRules(chapterId);
 
@@ -264,7 +299,8 @@ export async function calculateMemberScore(
   const rollingActivityData = await getRolling6MonthActivityData(
     memberId,
     targetMonth,
-    meetingDay
+    meetingDay,
+    member?.joinDate ?? undefined
   );
 
   // If no data for any month, return null (will result in GREY status)
@@ -272,18 +308,20 @@ export async function calculateMemberScore(
     return null;
   }
 
-  // Get meeting data for the 6-month period
-  const meetingData = getRolling6MonthMeetingData(months, meetingDay);
-  const currentMonthInfo = meetingData.perMonthData.find(
-    (m) => m.isCurrentMonth
+  // Derive meeting totals from the (joinDate-adjusted) monthly activity data
+  const activityData = rollingActivityData.monthlyActivityData;
+  const totalMeetingsInPeriod = activityData.reduce(
+    (sum, m) => sum + m.meetingsInMonth,
+    0
   );
+  const currentMonthActivity = activityData.find((m) => m.isCurrentMonth);
 
   // Build unified input for all 4 TLR metrics
   const rollingMetricInput: RollingMetricInput = {
-    monthlyData: rollingActivityData.monthlyActivityData,
-    totalMeetingsInPeriod: meetingData.totalOptimisticMeetings,
-    currentMonthMeetingsHeld: currentMonthInfo?.meetingsHeldSoFar ?? 0,
-    currentMonthTotalMeetings: currentMonthInfo?.optimisticMeetings ?? 0,
+    monthlyData: activityData,
+    totalMeetingsInPeriod,
+    currentMonthMeetingsHeld: currentMonthActivity?.meetingsHeld ?? 0,
+    currentMonthTotalMeetings: currentMonthActivity?.meetingsInMonth ?? 0,
   };
 
   // Calculate TLR metrics using unified function
