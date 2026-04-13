@@ -256,7 +256,7 @@ export async function POST(request: NextRequest) {
 
       // Upsert MemberProfile with phone, email, category from BNI Connect
       const profileUpdate: Record<string, unknown> = {};
-      if (data.phone) profileUpdate.phone = data.phone;
+      if (data.phone) profileUpdate.phoneNumber = data.phone;
       if (data.email) profileUpdate.email = data.email;
       if (data.category) profileUpdate.bniCategory = data.category;
 
