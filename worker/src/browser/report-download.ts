@@ -32,6 +32,9 @@ export async function downloadPalmsReport(
     // ================================================
     await longDelay();
 
+    // Dismiss any open dialogs from previous reports
+    await dismissOpenDialogs(page);
+
     // Click the Reports menu icon (4th item in navigation)
     logger.debug("Clicking Reports menu");
     await page.locator("li:nth-child(4) > .MuiBox-root > svg").click();
@@ -486,6 +489,9 @@ export async function downloadSponsorReport(
     // ================================================
     await longDelay();
 
+    // Dismiss any open dialogs from previous reports
+    await dismissOpenDialogs(page);
+
     // Click the Reports menu icon (4th item in navigation)
     logger.debug("Clicking Reports menu");
     await page.locator("li:nth-child(4) > .MuiBox-root > svg").click();
@@ -697,10 +703,39 @@ export async function downloadSponsorReport(
 }
 
 /**
+ * Helper: Dismiss any open MUI dialogs that may block navigation
+ */
+async function dismissOpenDialogs(page: Page): Promise<void> {
+  try {
+    // Check for open MUI dialogs and close them
+    const dialog = page.locator(".MuiDialog-root");
+    if (await dialog.isVisible({ timeout: 1000 }).catch(() => false)) {
+      logger.debug("Found open dialog, dismissing");
+      // Try Close button first
+      const closeBtn = page.getByRole("button", { name: "Close" });
+      if (await closeBtn.isVisible({ timeout: 500 }).catch(() => false)) {
+        await closeBtn.click();
+        await mediumDelay();
+      } else {
+        // Press Escape as fallback
+        await page.keyboard.press("Escape");
+        await mediumDelay();
+      }
+    }
+  } catch {
+    // Ignore — no dialog to dismiss
+  }
+}
+
+/**
  * Helper: Navigate to Reports > Chapter tab
  */
 async function navigateToChapterReports(page: Page): Promise<void> {
   await longDelay();
+
+  // Dismiss any open dialogs/iframes from previous reports
+  await dismissOpenDialogs(page);
+
   logger.debug("Clicking Reports menu");
   await page.locator("li:nth-child(4) > .MuiBox-root > svg").click();
   await mediumDelay();
@@ -717,13 +752,25 @@ async function extractMemberTableFromIframe(page: Page): Promise<string> {
   await page.waitForSelector("iframe", { timeout: 60000 });
   await longDelay();
 
-  const iframeElement = await page.locator("iframe").elementHandle();
+  // Find the report iframe (inside MUI dialog, not header iframes)
+  const dialogIframe = page.locator(".MuiDialog-root iframe");
+  const iframeElement = await dialogIframe.elementHandle({ timeout: 10000 })
+    .catch(() => null) || await page.locator("iframe").elementHandle();
   if (!iframeElement) throw new Error("Could not find iframe element");
 
   const frame = await iframeElement.contentFrame();
   if (!frame) throw new Error("Could not access iframe content");
 
-  await frame.waitForSelector("table", { timeout: 30000 });
+  // Wait for a table with actual data (not the __header_blanker table)
+  await frame.waitForFunction(
+    () => {
+      const tables = document.querySelectorAll("table");
+      return Array.from(tables).some(
+        (t) => !t.id.includes("blanker") && t.querySelectorAll("td").length > 10
+      );
+    },
+    { timeout: 45000 }
+  );
   await mediumDelay();
 
   // Find the table with member data by checking for known column headers
