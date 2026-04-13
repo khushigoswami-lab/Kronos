@@ -105,10 +105,19 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       endMonth = query.endMonth;
       year = parseInt(startMonth.split("-")[0], 10);
     } else {
-      // Default to current year
-      year = new Date().getFullYear();
-      startMonth = `${year}-01`;
-      endMonth = `${year}-12`;
+      // Default to rolling 6 months ending at current month
+      const now = new Date();
+      year = now.getFullYear();
+      const currentMonth = now.getMonth() + 1; // 1-based
+      endMonth = `${year}-${String(currentMonth).padStart(2, "0")}`;
+      // Go back 5 months for a 6-month window
+      let startMo = currentMonth - 5;
+      let startYr = year;
+      while (startMo <= 0) {
+        startMo += 12;
+        startYr--;
+      }
+      startMonth = `${startYr}-${String(startMo).padStart(2, "0")}`;
     }
 
     // Generate list of months in range

@@ -1,8 +1,7 @@
 "use client";
 
-import { useState, useEffect, memo } from "react";
+import { useState, memo } from "react";
 import { useEvolution, type MemberEvolution } from "@/hooks/useEvolution";
-import { useDataRange } from "@/hooks/useDataRange";
 import { EvolutionCell, AverageCell } from "./EvolutionCell";
 import { TrendIndicator } from "./TrendIndicator";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -25,34 +24,20 @@ type SortBy = "name" | "average";
 type SortOrder = "asc" | "desc";
 
 export function EvolutionGrid({ chapterId }: EvolutionGridProps) {
-  const currentYear = new Date().getFullYear();
-  const [year, setYear] = useState<number | null>(null);
   const [sortBy, setSortBy] = useState<SortBy>("average");
   const [sortOrder, setSortOrder] = useState<SortOrder>("desc");
 
-  // Fetch available data range to determine smart defaults
-  const { data: dataRange, isLoading: isLoadingRange } = useDataRange(chapterId);
-
-  // Set year to latest year with data once loaded
-  useEffect(() => {
-    if (dataRange?.latestYear && year === null) {
-      setYear(dataRange.latestYear);
-    } else if (!isLoadingRange && year === null) {
-      setYear(currentYear);
-    }
-  }, [dataRange, year, currentYear, isLoadingRange]);
-
+  // No year param — API returns rolling 6 months by default
   const { data, isLoading, error } = useEvolution({
     chapterId,
-    year: year ?? currentYear,
     sortBy,
     sortOrder,
   });
 
   // Format month header (e.g., "2024-01" -> "Jan")
   const formatMonthHeader = (monthStr: string) => {
-    const [, mo] = monthStr.split("-");
-    const date = new Date(2024, parseInt(mo) - 1, 1);
+    const [yr, mo] = monthStr.split("-");
+    const date = new Date(parseInt(yr), parseInt(mo) - 1, 1);
     return date.toLocaleDateString("en-US", { month: "short" });
   };
 
@@ -60,12 +45,7 @@ export function EvolutionGrid({ chapterId }: EvolutionGridProps) {
     setSortOrder((prev) => (prev === "asc" ? "desc" : "asc"));
   };
 
-  // Use years from data range if available, otherwise fall back to last 5 years
-  const years = dataRange?.yearsWithData?.length
-    ? dataRange.yearsWithData
-    : Array.from({ length: 5 }, (_, i) => currentYear - i);
-
-  if (isLoading || isLoadingRange || year === null) {
+  if (isLoading) {
     return <EvolutionGridSkeleton />;
   }
 
@@ -86,7 +66,7 @@ export function EvolutionGrid({ chapterId }: EvolutionGridProps) {
       <Card>
         <CardContent className="py-8">
           <div className="text-center text-muted-foreground">
-            No score data available for {year}
+            No score data available
           </div>
         </CardContent>
       </Card>
@@ -99,19 +79,6 @@ export function EvolutionGrid({ chapterId }: EvolutionGridProps) {
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <CardTitle>Score Evolution</CardTitle>
           <div className="flex items-center gap-2">
-            <Select value={String(year)} onValueChange={(v) => setYear(parseInt(v))}>
-              <SelectTrigger className="w-[100px]">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {years.map((y) => (
-                  <SelectItem key={y} value={String(y)}>
-                    {y}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-
             <Select value={sortBy} onValueChange={(v) => setSortBy(v as SortBy)}>
               <SelectTrigger className="w-[120px]">
                 <SelectValue />
@@ -257,7 +224,7 @@ function EvolutionGridSkeleton() {
               <Skeleton className="h-10 w-[180px]" />
               <Skeleton className="h-10 w-12" />
               <Skeleton className="h-6 w-6" />
-              {Array.from({ length: 12 }).map((_, j) => (
+              {Array.from({ length: 6 }).map((_, j) => (
                 <Skeleton key={j} className="h-10 w-10" />
               ))}
             </div>
