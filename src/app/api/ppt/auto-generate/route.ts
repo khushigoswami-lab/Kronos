@@ -425,42 +425,7 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // ── Per-member stats from Slips Draft (current week only: referrals, 1-2-1s, CEUs) ──
-    {
-      const currentMonth = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, "0")}`;
-      const rawActivityData = await prisma.rawActivityData.findMany({
-        where: { reportMonth: currentMonth, reportType: "MONTHLY" },
-        include: {
-          member: {
-            select: { firstName: true, lastName: true, company: true, category: true, status: true },
-          },
-        },
-        orderBy: [{ member: { firstName: "asc" } }],
-      });
 
-      const activeData = rawActivityData.filter((r) => r.member.status === "ACTIVE");
-
-      const memberStatsCards: Record<string, string>[] = activeData.map((r) => {
-        // Extract slipsDraft from rawRowData
-        const rawRow = r.rawRowData as Record<string, unknown> | null;
-        const slipsDraft = rawRow?.slipsDraft as Record<string, number> | null;
-
-        return {
-          name: `${r.member.firstName} ${r.member.lastName}`,
-          company: r.member.company || "",
-          referrals: String(slipsDraft?.referralsGiven ?? 0),
-          oneToOnes: String(slipsDraft?.oneToOnes ?? 0),
-          ceus: String(slipsDraft?.ceus ?? 0),
-          photo: "",
-        };
-      });
-
-      if (memberStatsCards.length > 0) {
-        slides["slide_46b_member_stats"] = {
-          _cards: memberStatsCards,
-        };
-      }
-    }
 
     // ── Weekly Presentation slides — one per member ──
     // Priority: 1) explicit weeklyMembers from request, 2) seating arrangement, 3) alphabetical
