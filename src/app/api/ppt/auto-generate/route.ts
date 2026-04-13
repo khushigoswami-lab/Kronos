@@ -27,7 +27,6 @@ function resolvePhotoPath(photoUrl: string | null | undefined): string {
 async function loadSeatingOrder(): Promise<string[] | null> {
   try {
     const rows = await prisma.seatingArrangement.findMany({
-      where: { chapterId: "default" },
       orderBy: { seat: "asc" },
       select: { memberName: true },
     });
