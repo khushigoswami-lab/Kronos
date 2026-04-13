@@ -50,13 +50,13 @@ jobs:
 
           # ProfileSubmission table
           $DB "CREATE TABLE IF NOT EXISTS \"ProfileSubmission\" (\"id\" TEXT NOT NULL, \"memberProfileId\" TEXT NOT NULL, \"memberId\" TEXT, \"submittedData\" JSONB NOT NULL, \"status\" \"ProfileSubmissionStatus\" NOT NULL DEFAULT 'PENDING', \"reviewedBy\" TEXT, \"reviewedAt\" TIMESTAMP(3), \"reviewNote\" TEXT, \"rejectReason\" TEXT, \"submittedAt\" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP, CONSTRAINT \"ProfileSubmission_pkey\" PRIMARY KEY (\"id\"));" || true
-          $DB "CREATE INDEX IF NOT EXISTS \"ProfileSubmission_memberProfileId_idx\" ON \"ProfileSubmission\"(\"memberProfileId\");" || true
-          $DB "CREATE INDEX IF NOT EXISTS \"ProfileSubmission_status_idx\" ON \"ProfileSubmission\"(\"status\");" || true
-          $DB "CREATE INDEX IF NOT EXISTS \"ProfileSubmission_submittedAt_idx\" ON \"ProfileSubmission\"(\"submittedAt\");" || true
           $DB "ALTER TABLE \"ProfileSubmission\" ADD COLUMN IF NOT EXISTS \"memberProfileId\" TEXT;" || true
           $DB "ALTER TABLE \"ProfileSubmission\" ADD COLUMN IF NOT EXISTS \"submittedAt\" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP;" || true
           $DB "ALTER TABLE \"ProfileSubmission\" ADD COLUMN IF NOT EXISTS \"memberId\" TEXT;" || true
           $DB "ALTER TABLE \"ProfileSubmission\" ADD COLUMN IF NOT EXISTS \"rejectReason\" TEXT;" || true
+          $DB "CREATE INDEX IF NOT EXISTS \"ProfileSubmission_memberProfileId_idx\" ON \"ProfileSubmission\"(\"memberProfileId\");" || true
+          $DB "CREATE INDEX IF NOT EXISTS \"ProfileSubmission_status_idx\" ON \"ProfileSubmission\"(\"status\");" || true
+          $DB "CREATE INDEX IF NOT EXISTS \"ProfileSubmission_submittedAt_idx\" ON \"ProfileSubmission\"(\"submittedAt\");" || true
           $DB "CREATE INDEX IF NOT EXISTS \"ProfileSubmission_memberId_idx\" ON \"ProfileSubmission\"(\"memberId\");" || true
           $DB "DO \$\$ BEGIN ALTER TABLE \"ProfileSubmission\" ADD CONSTRAINT \"ProfileSubmission_memberProfileId_fkey\" FOREIGN KEY (\"memberProfileId\") REFERENCES \"MemberProfile\"(\"id\") ON DELETE CASCADE ON UPDATE CASCADE; EXCEPTION WHEN duplicate_object THEN NULL; END \$\$;" || true
           $DB "DO \$\$ BEGIN ALTER TABLE \"ProfileSubmission\" ADD CONSTRAINT \"ProfileSubmission_memberId_fkey\" FOREIGN KEY (\"memberId\") REFERENCES \"Member\"(\"id\") ON DELETE CASCADE ON UPDATE CASCADE; EXCEPTION WHEN duplicate_object THEN NULL; END \$\$;" || true
