@@ -24,96 +24,52 @@ jobs:
           echo "Running migrations..."
           node_modules/.bin/prisma migrate deploy || echo "Migrations skipped (no local prisma)"
 
-          echo "Syncing database schema..."
-          docker exec bni-tlr-db-1 psql -U bni_user bni_tlr -c "
-            CREATE TABLE IF NOT EXISTS \"SeatingArrangement\" (
-              \"id\" TEXT NOT NULL,
-              \"chapterId\" TEXT NOT NULL,
-              \"seat\" INTEGER NOT NULL,
-              \"memberName\" TEXT NOT NULL,
-              \"fileName\" TEXT NOT NULL,
-              \"uploadedAt\" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-              CONSTRAINT \"SeatingArrangement_pkey\" PRIMARY KEY (\"id\")
-            );
-            CREATE UNIQUE INDEX IF NOT EXISTS \"SeatingArrangement_chapterId_seat_key\" ON \"SeatingArrangement\"(\"chapterId\", \"seat\");
-            CREATE INDEX IF NOT EXISTS \"SeatingArrangement_chapterId_seat_idx\" ON \"SeatingArrangement\"(\"chapterId\", \"seat\");
+          echo "Syncing database schema (each statement is independent)..."
+          DB="docker exec bni-tlr-db-1 psql -U bni_user bni_tlr -c"
 
-            DO \$\$ BEGIN
-              CREATE TYPE \"ProfileSubmissionStatus\" AS ENUM ('PENDING', 'APPROVED', 'REJECTED');
-            EXCEPTION WHEN duplicate_object THEN NULL; END \$\$;
+          # SeatingArrangement
+          $DB "CREATE TABLE IF NOT EXISTS \"SeatingArrangement\" (\"id\" TEXT NOT NULL, \"chapterId\" TEXT NOT NULL, \"seat\" INTEGER NOT NULL, \"memberName\" TEXT NOT NULL, \"fileName\" TEXT NOT NULL, \"uploadedAt\" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP, CONSTRAINT \"SeatingArrangement_pkey\" PRIMARY KEY (\"id\"));" || true
+          $DB "CREATE UNIQUE INDEX IF NOT EXISTS \"SeatingArrangement_chapterId_seat_key\" ON \"SeatingArrangement\"(\"chapterId\", \"seat\");" || true
+          $DB "CREATE INDEX IF NOT EXISTS \"SeatingArrangement_chapterId_seat_idx\" ON \"SeatingArrangement\"(\"chapterId\", \"seat\");" || true
 
-            CREATE TABLE IF NOT EXISTS \"MemberProfile\" (
-              \"id\" TEXT NOT NULL, \"memberId\" TEXT NOT NULL, \"profileToken\" TEXT NOT NULL,
-              \"nameAsPerBniConnect\" TEXT, \"memberPhotoUrl\" TEXT, \"displayFirstName\" TEXT,
-              \"displayLastName\" TEXT, \"companyName\" TEXT, \"phoneNumber\" TEXT, \"email\" TEXT,
-              \"joinDate\" TIMESTAMP(3), \"bniCategory\" TEXT, \"presentingCategory\" TEXT,
-              \"productsServices\" TEXT, \"businessDescription\" TEXT,
-              \"officeAddressLine1\" TEXT, \"officeAddressLine2\" TEXT, \"officeArea\" TEXT,
-              \"officeCity\" TEXT, \"officeState\" TEXT, \"officeCountry\" TEXT,
-              \"companyLogoUrl\" TEXT, \"productServiceVideo\" TEXT, \"productPhotos\" JSONB,
-              \"dateOfBirth\" TIMESTAMP(3), \"maritalStatus\" TEXT, \"hasChildren\" BOOLEAN,
-              \"childrenDetails\" TEXT, \"hasParents\" BOOLEAN, \"parentsDetails\" TEXT,
-              \"residenceAddressLine1\" TEXT, \"residenceAddressLine2\" TEXT, \"residenceArea\" TEXT,
-              \"residenceCity\" TEXT, \"residenceState\" TEXT, \"residenceCountry\" TEXT,
-              \"createdAt\" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-              \"updatedAt\" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-              CONSTRAINT \"MemberProfile_pkey\" PRIMARY KEY (\"id\")
-            );
-            CREATE UNIQUE INDEX IF NOT EXISTS \"MemberProfile_memberId_key\" ON \"MemberProfile\"(\"memberId\");
-            CREATE UNIQUE INDEX IF NOT EXISTS \"MemberProfile_profileToken_key\" ON \"MemberProfile\"(\"profileToken\");
-            CREATE INDEX IF NOT EXISTS \"MemberProfile_profileToken_idx\" ON \"MemberProfile\"(\"profileToken\");
-            CREATE INDEX IF NOT EXISTS \"MemberProfile_memberId_idx\" ON \"MemberProfile\"(\"memberId\");
-            ALTER TABLE \"MemberProfile\" ADD CONSTRAINT \"MemberProfile_memberId_fkey\" FOREIGN KEY (\"memberId\") REFERENCES \"Member\"(\"id\") ON DELETE CASCADE ON UPDATE CASCADE;
+          # Enums
+          $DB "DO \$\$ BEGIN CREATE TYPE \"ProfileSubmissionStatus\" AS ENUM ('PENDING', 'APPROVED', 'REJECTED'); EXCEPTION WHEN duplicate_object THEN NULL; END \$\$;" || true
+          $DB "DO \$\$ BEGIN ALTER TYPE \"ReportType\" ADD VALUE 'SLIPS_AUDIT'; EXCEPTION WHEN duplicate_object THEN NULL; END \$\$;" || true
 
-            CREATE TABLE IF NOT EXISTS \"ProfileSubmission\" (
-              \"id\" TEXT NOT NULL, \"memberProfileId\" TEXT NOT NULL,
-              \"submittedData\" JSONB NOT NULL,
-              \"status\" \"ProfileSubmissionStatus\" NOT NULL DEFAULT 'PENDING',
-              \"reviewedBy\" TEXT, \"reviewedAt\" TIMESTAMP(3), \"reviewNote\" TEXT,
-              \"submittedAt\" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-              CONSTRAINT \"ProfileSubmission_pkey\" PRIMARY KEY (\"id\")
-            );
-            CREATE INDEX IF NOT EXISTS \"ProfileSubmission_memberProfileId_idx\" ON \"ProfileSubmission\"(\"memberProfileId\");
-            CREATE INDEX IF NOT EXISTS \"ProfileSubmission_status_idx\" ON \"ProfileSubmission\"(\"status\");
-            CREATE INDEX IF NOT EXISTS \"ProfileSubmission_submittedAt_idx\" ON \"ProfileSubmission\"(\"submittedAt\");
-            DO \$\$ BEGIN
-              ALTER TABLE \"ProfileSubmission\" ADD CONSTRAINT \"ProfileSubmission_memberProfileId_fkey\" FOREIGN KEY (\"memberProfileId\") REFERENCES \"MemberProfile\"(\"id\") ON DELETE CASCADE ON UPDATE CASCADE;
-            EXCEPTION WHEN duplicate_object THEN NULL; END \$\$;
+          # MemberProfile table
+          $DB "CREATE TABLE IF NOT EXISTS \"MemberProfile\" (\"id\" TEXT NOT NULL, \"memberId\" TEXT NOT NULL, \"profileToken\" TEXT, \"nameAsPerBniConnect\" TEXT, \"memberPhotoUrl\" TEXT, \"displayFirstName\" TEXT, \"displayLastName\" TEXT, \"companyName\" TEXT, \"phoneNumber\" TEXT, \"email\" TEXT, \"joinDate\" TIMESTAMP(3), \"bniCategory\" TEXT, \"presentingCategory\" TEXT, \"productsServices\" TEXT, \"businessDescription\" TEXT, \"officeAddressLine1\" TEXT, \"officeAddressLine2\" TEXT, \"officeArea\" TEXT, \"officeCity\" TEXT, \"officeState\" TEXT, \"officeCountry\" TEXT, \"companyLogoUrl\" TEXT, \"productServiceVideo\" TEXT, \"productPhotos\" JSONB, \"dateOfBirth\" TIMESTAMP(3), \"maritalStatus\" TEXT, \"hasChildren\" BOOLEAN, \"childrenDetails\" TEXT, \"hasParents\" BOOLEAN, \"parentsDetails\" TEXT, \"residenceAddressLine1\" TEXT, \"residenceAddressLine2\" TEXT, \"residenceArea\" TEXT, \"residenceCity\" TEXT, \"residenceState\" TEXT, \"residenceCountry\" TEXT, \"createdAt\" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP, \"updatedAt\" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP, CONSTRAINT \"MemberProfile_pkey\" PRIMARY KEY (\"id\"));" || true
+          $DB "CREATE UNIQUE INDEX IF NOT EXISTS \"MemberProfile_memberId_key\" ON \"MemberProfile\"(\"memberId\");" || true
+          $DB "CREATE INDEX IF NOT EXISTS \"MemberProfile_memberId_idx\" ON \"MemberProfile\"(\"memberId\");" || true
+          $DB "DO \$\$ BEGIN ALTER TABLE \"MemberProfile\" ADD CONSTRAINT \"MemberProfile_memberId_fkey\" FOREIGN KEY (\"memberId\") REFERENCES \"Member\"(\"id\") ON DELETE CASCADE ON UPDATE CASCADE; EXCEPTION WHEN duplicate_object THEN NULL; END \$\$;" || true
 
-            -- Add columns missing from initial schema
-            ALTER TABLE \"ProfileSubmission\" ADD COLUMN IF NOT EXISTS \"memberId\" TEXT;
-            ALTER TABLE \"ProfileSubmission\" ADD COLUMN IF NOT EXISTS \"rejectReason\" TEXT;
-            ALTER TABLE \"Chapter\" ADD COLUMN IF NOT EXISTS \"publicToken\" TEXT;
-            CREATE UNIQUE INDEX IF NOT EXISTS \"Chapter_publicToken_key\" ON \"Chapter\"(\"publicToken\");
-            CREATE INDEX IF NOT EXISTS \"ProfileSubmission_memberId_idx\" ON \"ProfileSubmission\"(\"memberId\");
-            DO \$\$ BEGIN
-              ALTER TABLE \"ProfileSubmission\" ADD CONSTRAINT \"ProfileSubmission_memberId_fkey\" FOREIGN KEY (\"memberId\") REFERENCES \"Member\"(\"id\") ON DELETE CASCADE ON UPDATE CASCADE;
-            EXCEPTION WHEN duplicate_object THEN NULL; END \$\$;
-            DO \$\$ BEGIN
-              ALTER TABLE \"ProfileSubmission\" ADD CONSTRAINT \"ProfileSubmission_reviewedBy_fkey\" FOREIGN KEY (\"reviewedBy\") REFERENCES \"User\"(\"id\");
-            EXCEPTION WHEN duplicate_object THEN NULL; END \$\$;
+          # MemberProfile.profileToken column (add if missing, populate, index)
+          $DB "ALTER TABLE \"MemberProfile\" ADD COLUMN IF NOT EXISTS \"profileToken\" TEXT;" || true
+          $DB "UPDATE \"MemberProfile\" SET \"profileToken\" = gen_random_uuid()::text WHERE \"profileToken\" IS NULL;" || true
+          $DB "CREATE UNIQUE INDEX IF NOT EXISTS \"MemberProfile_profileToken_key\" ON \"MemberProfile\"(\"profileToken\");" || true
+          $DB "CREATE INDEX IF NOT EXISTS \"MemberProfile_profileToken_idx\" ON \"MemberProfile\"(\"profileToken\");" || true
 
-            -- Add missing enum values
-            DO \$\$ BEGIN
-              ALTER TYPE \"ReportType\" ADD VALUE 'SLIPS_AUDIT';
-            EXCEPTION WHEN duplicate_object THEN NULL; END \$\$;
+          # ProfileSubmission table
+          $DB "CREATE TABLE IF NOT EXISTS \"ProfileSubmission\" (\"id\" TEXT NOT NULL, \"memberProfileId\" TEXT NOT NULL, \"memberId\" TEXT, \"submittedData\" JSONB NOT NULL, \"status\" \"ProfileSubmissionStatus\" NOT NULL DEFAULT 'PENDING', \"reviewedBy\" TEXT, \"reviewedAt\" TIMESTAMP(3), \"reviewNote\" TEXT, \"rejectReason\" TEXT, \"submittedAt\" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP, CONSTRAINT \"ProfileSubmission_pkey\" PRIMARY KEY (\"id\"));" || true
+          $DB "CREATE INDEX IF NOT EXISTS \"ProfileSubmission_memberProfileId_idx\" ON \"ProfileSubmission\"(\"memberProfileId\");" || true
+          $DB "CREATE INDEX IF NOT EXISTS \"ProfileSubmission_status_idx\" ON \"ProfileSubmission\"(\"status\");" || true
+          $DB "CREATE INDEX IF NOT EXISTS \"ProfileSubmission_submittedAt_idx\" ON \"ProfileSubmission\"(\"submittedAt\");" || true
+          $DB "ALTER TABLE \"ProfileSubmission\" ADD COLUMN IF NOT EXISTS \"memberId\" TEXT;" || true
+          $DB "ALTER TABLE \"ProfileSubmission\" ADD COLUMN IF NOT EXISTS \"rejectReason\" TEXT;" || true
+          $DB "CREATE INDEX IF NOT EXISTS \"ProfileSubmission_memberId_idx\" ON \"ProfileSubmission\"(\"memberId\");" || true
+          $DB "DO \$\$ BEGIN ALTER TABLE \"ProfileSubmission\" ADD CONSTRAINT \"ProfileSubmission_memberProfileId_fkey\" FOREIGN KEY (\"memberProfileId\") REFERENCES \"MemberProfile\"(\"id\") ON DELETE CASCADE ON UPDATE CASCADE; EXCEPTION WHEN duplicate_object THEN NULL; END \$\$;" || true
+          $DB "DO \$\$ BEGIN ALTER TABLE \"ProfileSubmission\" ADD CONSTRAINT \"ProfileSubmission_memberId_fkey\" FOREIGN KEY (\"memberId\") REFERENCES \"Member\"(\"id\") ON DELETE CASCADE ON UPDATE CASCADE; EXCEPTION WHEN duplicate_object THEN NULL; END \$\$;" || true
+          $DB "DO \$\$ BEGIN ALTER TABLE \"ProfileSubmission\" ADD CONSTRAINT \"ProfileSubmission_reviewedBy_fkey\" FOREIGN KEY (\"reviewedBy\") REFERENCES \"User\"(\"id\"); EXCEPTION WHEN duplicate_object THEN NULL; END \$\$;" || true
 
-            -- Create ProfileOtp table
-            CREATE TABLE IF NOT EXISTS \"ProfileOtp\" (
-              \"id\" TEXT NOT NULL,
-              \"memberId\" TEXT NOT NULL,
-              \"codeHash\" TEXT NOT NULL,
-              \"email\" TEXT NOT NULL,
-              \"verified\" BOOLEAN NOT NULL DEFAULT false,
-              \"expiresAt\" TIMESTAMP(3) NOT NULL,
-              \"createdAt\" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-              CONSTRAINT \"ProfileOtp_pkey\" PRIMARY KEY (\"id\")
-            );
-            CREATE INDEX IF NOT EXISTS \"ProfileOtp_memberId_idx\" ON \"ProfileOtp\"(\"memberId\");
-            DO \$\$ BEGIN
-              ALTER TABLE \"ProfileOtp\" ADD CONSTRAINT \"ProfileOtp_memberId_fkey\" FOREIGN KEY (\"memberId\") REFERENCES \"Member\"(\"id\") ON DELETE CASCADE ON UPDATE CASCADE;
-            EXCEPTION WHEN duplicate_object THEN NULL; END \$\$;
-          " || echo "Schema sync skipped (db may not be running yet)"
+          # Chapter.publicToken column
+          $DB "ALTER TABLE \"Chapter\" ADD COLUMN IF NOT EXISTS \"publicToken\" TEXT;" || true
+          $DB "CREATE UNIQUE INDEX IF NOT EXISTS \"Chapter_publicToken_key\" ON \"Chapter\"(\"publicToken\");" || true
+
+          # ProfileOtp table
+          $DB "CREATE TABLE IF NOT EXISTS \"ProfileOtp\" (\"id\" TEXT NOT NULL, \"memberId\" TEXT NOT NULL, \"codeHash\" TEXT NOT NULL, \"email\" TEXT NOT NULL, \"verified\" BOOLEAN NOT NULL DEFAULT false, \"expiresAt\" TIMESTAMP(3) NOT NULL, \"createdAt\" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP, CONSTRAINT \"ProfileOtp_pkey\" PRIMARY KEY (\"id\"));" || true
+          $DB "CREATE INDEX IF NOT EXISTS \"ProfileOtp_memberId_idx\" ON \"ProfileOtp\"(\"memberId\");" || true
+          $DB "DO \$\$ BEGIN ALTER TABLE \"ProfileOtp\" ADD CONSTRAINT \"ProfileOtp_memberId_fkey\" FOREIGN KEY (\"memberId\") REFERENCES \"Member\"(\"id\") ON DELETE CASCADE ON UPDATE CASCADE; EXCEPTION WHEN duplicate_object THEN NULL; END \$\$;" || true
+
+          echo "Schema sync complete."
 
           echo "Rebuilding containers..."
           docker compose down
