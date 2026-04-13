@@ -74,9 +74,10 @@ jobs:
           # Member table - add columns that may be missing from initial setup
           $DB "ALTER TABLE \"Member\" ADD COLUMN IF NOT EXISTS \"chapterRole\" TEXT;" || true
           $DB "ALTER TABLE \"Member\" ADD COLUMN IF NOT EXISTS \"bniConnectId\" TEXT;" || true
-          $DB "DO \$\$ BEGIN ALTER TYPE \"ChapterRole\" ADD VALUE IF NOT EXISTS 'EXTENDED_LT'; EXCEPTION WHEN duplicate_object THEN NULL; END \$\$;" || true
-          $DB "DO \$\$ BEGIN ALTER TYPE \"ChapterRole\" ADD VALUE IF NOT EXISTS 'MENTOR_COORDINATOR'; EXCEPTION WHEN duplicate_object THEN NULL; END \$\$;" || true
-          $DB "DO \$\$ BEGIN ALTER TYPE \"ChapterRole\" ADD VALUE IF NOT EXISTS 'MENTOR'; EXCEPTION WHEN duplicate_object THEN NULL; END \$\$;" || true
+
+          # ChapterRole enum - create if missing, then alter Member.chapterRole to use it
+          $DB "DO \$\$ BEGIN CREATE TYPE \"ChapterRole\" AS ENUM ('PRESIDENT','VICE_PRESIDENT','SECRETARY_TREASURER','LVH','VISITOR_HOST','MEMBERSHIP_COMMITTEE','EXTENDED_LT','MENTOR_COORDINATOR','MENTOR'); EXCEPTION WHEN duplicate_object THEN NULL; END \$\$;" || true
+          $DB "DO \$\$ BEGIN ALTER TABLE \"Member\" ALTER COLUMN \"chapterRole\" TYPE \"ChapterRole\" USING \"chapterRole\"::\"ChapterRole\"; EXCEPTION WHEN others THEN NULL; END \$\$;" || true
 
           echo "Verifying DB schema..."
           $DB "SELECT column_name, data_type, is_nullable FROM information_schema.columns WHERE table_name = 'Member' ORDER BY ordinal_position;" || true
