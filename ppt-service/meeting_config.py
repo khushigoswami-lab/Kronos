@@ -665,24 +665,6 @@ MEETING_SLIDES = [
         ],
     },
 
-    # 46.1. Member Stats (auto-generated per member)
-    {
-        "id": "slide_46b_member_stats",
-        "order": 46.1,
-        "label": "Member Stats",
-        "section": "Weekly Presentation",
-        "template": "member_stats",
-        "multi": True,
-        "fields": [
-            {"key": "name", "label": "Member Name", "type": "text"},
-            {"key": "company", "label": "Company", "type": "text"},
-            {"key": "referrals", "label": "Referrals", "type": "text"},
-            {"key": "oneToOnes", "label": "1-2-1s", "type": "text"},
-            {"key": "ceus", "label": "CEUs", "type": "text"},
-            {"key": "photo", "label": "Photo", "type": "photo"},
-        ],
-    },
-
     # 47. Did We Skip Anyone (two-part: black title + red subtitle per PLAN.md)
     {
         "id": "slide_47_did_we_skip",

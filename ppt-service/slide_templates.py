@@ -18,6 +18,31 @@ from pptx.util import Inches, Pt, Emu
 from pptx.dml.color import RGBColor
 from pptx.enum.text import PP_ALIGN, MSO_ANCHOR
 from pptx.enum.shapes import MSO_SHAPE
+
+
+def title_case(text: str) -> str:
+    """Capitalize first letter of each word, preserving abbreviations like 'CA', 'Dr.'."""
+    if not text:
+        return text
+    words = text.split()
+    result = []
+    for w in words:
+        # Preserve all-caps words (2+ chars) like 'CA', 'LVH', 'IT'
+        if len(w) >= 2 and w.isupper() and not w.endswith('.'):
+            result.append(w)
+        else:
+            result.append(w[0].upper() + w[1:] if len(w) > 0 else w)
+    return ' '.join(result)
+
+
+def fit_font_size(text: str, max_pt: int, thresholds: list[tuple[int, int]] | None = None) -> Pt:
+    """Return a font size that fits the text length. thresholds: [(max_chars, pt_size), ...]"""
+    if thresholds is None:
+        thresholds = [(18, max_pt), (24, max_pt - 8), (30, max_pt - 14), (40, max_pt - 18)]
+    for max_chars, pt in thresholds:
+        if len(text) <= max_chars:
+            return Pt(pt)
+    return Pt(thresholds[-1][1])
 from pptx.oxml.ns import qn
 
 # ── Paths ──────────────────────────────────────────────────────────
@@ -1368,6 +1393,12 @@ def build_weekly_presentation_slide(prs, data=None):
     }
     """
     data = data or {}
+    # Title-case all text fields for consistent capitalization
+    for key in ('name', 'business_type', 'company', 'next_presenter'):
+        val = data.get(key, '')
+        if val and isinstance(val, str):
+            data[key] = title_case(val)
+
     timer = int(data.get('timer', 30))
     video_path = data.get('video_path', '')
     _is_url = video_path and (video_path.startswith('http://') or video_path.startswith('https://'))
@@ -1590,12 +1621,12 @@ def build_weekly_presentation_slide(prs, data=None):
             tf.word_wrap = True
             p = tf.paragraphs[0]
             p.text = short_biz
-            p.font.size = Pt(32)
+            p.font.size = fit_font_size(short_biz, 32, [(20, 32), (30, 26), (45, 22), (60, 18)])
             p.font.color.rgb = BLACK
             p.font.bold = True
             p.alignment = PP_ALIGN.CENTER
 
-        # Company name — Red, Bold, 36pt
+        # Company name — Red, Bold
         company = data.get('company', '')
         if company:
             comp_box = slide.shapes.add_textbox(
@@ -1606,22 +1637,23 @@ def build_weekly_presentation_slide(prs, data=None):
             tf.word_wrap = True
             p = tf.paragraphs[0]
             p.text = company
-            p.font.size = Pt(36)
+            p.font.size = fit_font_size(company, 36, [(20, 36), (30, 30), (45, 24), (60, 20)])
             p.font.color.rgb = RED
             p.font.bold = True
             p.alignment = PP_ALIGN.CENTER
 
-        # Next presenter — Black, Bold, 28pt
+        # Next presenter — Black, Bold
         next_pres = data.get('next_presenter', '')
         if next_pres:
+            full_next = f"Next Presenter \u2013 {next_pres}"
             next_box = slide.shapes.add_textbox(
                 left=Inches(5.0), top=Inches(4.65),
                 width=Inches(7.0), height=Inches(0.65),
             )
             tf = next_box.text_frame
             p = tf.paragraphs[0]
-            p.text = f"Next Presenter \u2013 {next_pres}"
-            p.font.size = Pt(28)
+            p.text = full_next
+            p.font.size = fit_font_size(full_next, 28, [(30, 28), (40, 24), (50, 20)])
             p.font.color.rgb = BLACK
             p.font.bold = True
             p.alignment = PP_ALIGN.CENTER
@@ -1662,6 +1694,12 @@ def build_referrals_testimonials_slide(prs, data=None):
     }
     """
     data = data or {}
+    # Title-case all text fields for consistent capitalization
+    for key in ('name', 'business_type', 'company', 'next_presenter'):
+        val = data.get(key, '')
+        if val and isinstance(val, str):
+            data[key] = title_case(val)
+
     timer = int(data.get('timer', 15))
     video_path = data.get('video_path', '')
     _is_url = video_path and (video_path.startswith('http://') or video_path.startswith('https://'))
@@ -1919,7 +1957,7 @@ def build_referrals_testimonials_slide(prs, data=None):
             tf.word_wrap = True
             p = tf.paragraphs[0]
             p.text = short_biz
-            p.font.size = Pt(28)
+            p.font.size = fit_font_size(short_biz, 28, [(20, 28), (30, 24), (45, 20), (60, 16)])
             p.font.color.rgb = BLACK
             p.font.bold = True
             p.alignment = PP_ALIGN.LEFT
@@ -1935,7 +1973,7 @@ def build_referrals_testimonials_slide(prs, data=None):
             tf.word_wrap = True
             p = tf.paragraphs[0]
             p.text = company
-            p.font.size = Pt(32)
+            p.font.size = fit_font_size(company, 32, [(20, 32), (30, 26), (45, 22), (60, 18)])
             p.font.color.rgb = RED
             p.font.bold = True
             p.alignment = PP_ALIGN.LEFT
