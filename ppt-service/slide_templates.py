@@ -1862,7 +1862,7 @@ def build_referrals_testimonials_slide(prs, data=None):
             p.alignment = PP_ALIGN.CENTER
 
     else:
-        # ═══ PHOTO MODE — photo left, info + stats right ═══
+        # ═══ PHOTO MODE — photo left, name/business center, stats column right ═══
         _add_chrome(slide)
 
         # Small title top-left
@@ -1884,13 +1884,19 @@ def build_referrals_testimonials_slide(prs, data=None):
         photo_top = Inches(1.2)
         _add_rounded_photo(slide, data.get('photo', ''), photo_left, photo_top, photo_w, photo_h)
 
-        # Name — Red, Bold (shifted up slightly)
+        # Right side layout: name/business in center column, stats stacked on far right
+        info_left = Inches(5.0)
+        info_width = Inches(5.2)
+        stat_col_left = Inches(10.5)
+        stat_col_width = Inches(2.5)
+
+        # Name — Red, Bold
         name = data.get('name', '')
         if name:
             name_size = Pt(44) if len(name) <= 18 else Pt(36) if len(name) <= 24 else Pt(30) if len(name) <= 30 else Pt(26)
             name_box = slide.shapes.add_textbox(
-                left=Inches(5.0), top=Inches(1.2),
-                width=Inches(7.8), height=Inches(1.0),
+                left=int(info_left), top=int(Inches(1.2)),
+                width=int(info_width), height=int(Inches(1.0)),
             )
             tf = name_box.text_frame
             tf.word_wrap = True
@@ -1899,15 +1905,15 @@ def build_referrals_testimonials_slide(prs, data=None):
             p.font.size = name_size
             p.font.color.rgb = RED
             p.font.bold = True
-            p.alignment = PP_ALIGN.CENTER
+            p.alignment = PP_ALIGN.LEFT
 
         # Business type — Black, Bold
         biz_type = data.get('business_type', '')
         if biz_type:
             short_biz = biz_type.split('>')[-1].strip() if '>' in biz_type else biz_type
             biz_box = slide.shapes.add_textbox(
-                left=Inches(5.0), top=Inches(2.3),
-                width=Inches(7.8), height=Inches(0.7),
+                left=int(info_left), top=int(Inches(2.3)),
+                width=int(info_width), height=int(Inches(0.7)),
             )
             tf = biz_box.text_frame
             tf.word_wrap = True
@@ -1916,14 +1922,14 @@ def build_referrals_testimonials_slide(prs, data=None):
             p.font.size = Pt(28)
             p.font.color.rgb = BLACK
             p.font.bold = True
-            p.alignment = PP_ALIGN.CENTER
+            p.alignment = PP_ALIGN.LEFT
 
         # Company name — Red, Bold
         company = data.get('company', '')
         if company:
             comp_box = slide.shapes.add_textbox(
-                left=Inches(5.0), top=Inches(3.1),
-                width=Inches(7.8), height=Inches(0.75),
+                left=int(info_left), top=int(Inches(3.1)),
+                width=int(info_width), height=int(Inches(0.75)),
             )
             tf = comp_box.text_frame
             tf.word_wrap = True
@@ -1932,14 +1938,14 @@ def build_referrals_testimonials_slide(prs, data=None):
             p.font.size = Pt(32)
             p.font.color.rgb = RED
             p.font.bold = True
-            p.alignment = PP_ALIGN.CENTER
+            p.alignment = PP_ALIGN.LEFT
 
-        # Next presenter (before stats row)
+        # Next presenter
         next_pres = data.get('next_presenter', '')
         if next_pres:
             next_box = slide.shapes.add_textbox(
-                left=Inches(5.0), top=Inches(4.15),
-                width=Inches(7.8), height=Inches(0.6),
+                left=int(info_left), top=int(Inches(4.15)),
+                width=int(info_width), height=int(Inches(0.6)),
             )
             tf = next_box.text_frame
             p = tf.paragraphs[0]
@@ -1947,23 +1953,21 @@ def build_referrals_testimonials_slide(prs, data=None):
             p.font.size = Pt(24)
             p.font.color.rgb = BLACK
             p.font.bold = True
-            p.alignment = PP_ALIGN.CENTER
+            p.alignment = PP_ALIGN.LEFT
 
-        # ── Stat boxes below Next Presenter: Referrals | 1-2-1s | CEUs (this week) ──
+        # ── Stats stacked vertically on the right column ──
         stat_data = [
             (data.get('referrals', '—'), 'Referrals'),
             (data.get('one_to_ones', '—'), '1-2-1s'),
             (data.get('ceus', '—'), 'CEUs'),
         ]
-        box_w = Inches(2.2)
-        box_h = Inches(1.0)
-        box_top = Inches(4.9)
-        right_start = Inches(5.0)
-        right_width = Inches(8.33)
-        gap = (right_width - 3 * box_w) / 4  # even spacing including edges
+        box_w = stat_col_width
+        box_h = Inches(1.15)
+        box_gap = Inches(0.15)
+        box_start_top = Inches(1.2)
         for i, (val, lbl) in enumerate(stat_data):
-            bx = right_start + gap + i * (box_w + gap)
-            _draw_stat_box(slide, bx, box_top, box_w, box_h, val, lbl)
+            bx_top = box_start_top + i * (box_h + box_gap)
+            _draw_stat_box(slide, stat_col_left, bx_top, box_w, box_h, val, lbl)
 
         # Countdown timer — bottom-right
         timer_w = Inches(1.2)
