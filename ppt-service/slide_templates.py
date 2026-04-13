@@ -1393,12 +1393,6 @@ def build_weekly_presentation_slide(prs, data=None):
     }
     """
     data = data or {}
-    # Title-case all text fields for consistent capitalization
-    for key in ('name', 'business_type', 'company', 'next_presenter'):
-        val = data.get(key, '')
-        if val and isinstance(val, str):
-            data[key] = title_case(val)
-
     timer = int(data.get('timer', 30))
     video_path = data.get('video_path', '')
     _is_url = video_path and (video_path.startswith('http://') or video_path.startswith('https://'))
@@ -1694,12 +1688,6 @@ def build_referrals_testimonials_slide(prs, data=None):
     }
     """
     data = data or {}
-    # Title-case all text fields for consistent capitalization
-    for key in ('name', 'business_type', 'company', 'next_presenter'):
-        val = data.get(key, '')
-        if val and isinstance(val, str):
-            data[key] = title_case(val)
-
     timer = int(data.get('timer', 15))
     video_path = data.get('video_path', '')
     _is_url = video_path and (video_path.startswith('http://') or video_path.startswith('https://'))
@@ -3051,9 +3039,27 @@ def build_full_presentation(slides_config, output_path=None):
     prs.slide_width = SLIDE_W
     prs.slide_height = SLIDE_H
 
+    # Keys containing person names that should be title-cased
+    NAME_KEYS = {'name', 'sponsor_name', 'next_presenter', 'company', 'business_type', 'subtitle'}
+
     for slide_cfg in slides_config:
         template_name = slide_cfg.get('template', 'welcome')
         data = slide_cfg.get('data', {})
+
+        # Title-case name fields across all slides
+        for key in NAME_KEYS:
+            val = data.get(key)
+            if val and isinstance(val, str):
+                data[key] = title_case(val)
+        # Also handle person lists (grid, committee, etc.)
+        if 'people' in data and isinstance(data['people'], list):
+            for person in data['people']:
+                if isinstance(person, dict):
+                    for key in NAME_KEYS:
+                        val = person.get(key)
+                        if val and isinstance(val, str):
+                            person[key] = title_case(val)
+
         builder_fn = TEMPLATE_MAP.get(template_name)
         if builder_fn:
             builder_fn(prs, data)
