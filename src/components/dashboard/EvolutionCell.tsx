@@ -60,7 +60,7 @@ export function EvolutionCell({ score, color, month, className }: EvolutionCellP
           <div className="text-xs">
             <div className="font-medium">{formatMonthFull(month)}</div>
             {hasScore ? (
-              <div>Score: {score.toFixed(1)}</div>
+              <div>Score: {Math.round(score)}</div>
             ) : (
               <div className="text-muted-foreground">No data</div>
             )}
@@ -97,7 +97,7 @@ export function AverageCell({ average, color, className }: AverageCellProps) {
                 textShadow: hasAverage ? "0 1px 2px rgba(0,0,0,0.3)" : "none",
               }}
             >
-              {hasAverage ? average.toFixed(1) : "—"}
+              {hasAverage ? Math.round(average) : "—"}
             </span>
           </div>
         </TooltipTrigger>
@@ -105,7 +105,7 @@ export function AverageCell({ average, color, className }: AverageCellProps) {
           <div className="text-xs">
             <div className="font-medium">Average Score</div>
             {hasAverage ? (
-              <div>{average.toFixed(1)} points</div>
+              <div>{Math.round(average)} points</div>
             ) : (
               <div className="text-muted-foreground">No data</div>
             )}

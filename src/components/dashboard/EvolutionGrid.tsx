@@ -99,7 +99,7 @@ export function EvolutionGrid({ chapterId }: EvolutionGridProps) {
         <div className="flex flex-wrap gap-2 sm:gap-4 mt-4 text-xs sm:text-sm">
           <div className="flex items-center gap-1 sm:gap-2">
             <span className="text-muted-foreground">Chapter Avg:</span>
-            <span className="font-medium">{data.summary.chapterAverage.toFixed(1)}</span>
+            <span className="font-medium">{Math.round(data.summary.chapterAverage)}</span>
           </div>
           <div className="flex items-center gap-1 sm:gap-2">
             <TrendIndicator trend="improving" />

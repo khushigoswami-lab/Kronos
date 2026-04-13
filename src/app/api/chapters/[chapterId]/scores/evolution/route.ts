@@ -204,7 +204,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
 
       // Calculate average (excluding null months)
       const average = scoreValues.length > 0
-        ? Math.round((scoreValues.reduce((a, b) => a + b, 0) / scoreValues.length) * 10) / 10
+        ? Math.round(scoreValues.reduce((a, b) => a + b, 0) / scoreValues.length)
         : null;
 
       // Calculate trend (compare first half vs second half)
@@ -220,17 +220,17 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
         .filter((s): s is number => s !== undefined);
 
       const firstHalfAvg = firstHalfScores.length > 0
-        ? Math.round((firstHalfScores.reduce((a, b) => a + b, 0) / firstHalfScores.length) * 10) / 10
+        ? Math.round(firstHalfScores.reduce((a, b) => a + b, 0) / firstHalfScores.length)
         : null;
       const secondHalfAvg = secondHalfScores.length > 0
-        ? Math.round((secondHalfScores.reduce((a, b) => a + b, 0) / secondHalfScores.length) * 10) / 10
+        ? Math.round(secondHalfScores.reduce((a, b) => a + b, 0) / secondHalfScores.length)
         : null;
 
       let trend: TrendType = "stable";
       let change: number | null = null;
 
       if (firstHalfAvg !== null && secondHalfAvg !== null && firstHalfAvg > 0) {
-        change = Math.round((secondHalfAvg - firstHalfAvg) * 10) / 10;
+        change = secondHalfAvg - firstHalfAvg;
         const percentChange = (change / firstHalfAvg) * 100;
 
         if (percentChange > 5) {
@@ -280,7 +280,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
 
     // Calculate chapter average
     const chapterAverage = totalChapterMonths > 0
-      ? Math.round((totalChapterScore / totalChapterMonths) * 10) / 10
+      ? Math.round(totalChapterScore / totalChapterMonths)
       : 0;
 
     const summary: EvolutionSummary = {
