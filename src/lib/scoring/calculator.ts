@@ -25,9 +25,6 @@ import {
 import {
   MeetingDay,
   getRolling6MonthMeetingData,
-  meetingDayToNumber,
-  countWeekdaysInRange,
-  getMonthDateRange,
 } from "./meeting-days";
 
 /**
@@ -188,8 +185,7 @@ export interface EnhancedRollingData extends RollingData {
 export async function getRolling6MonthActivityData(
   memberId: string,
   targetMonth: string,
-  meetingDay: MeetingDay,
-  joinDate?: Date
+  meetingDay: MeetingDay
 ): Promise<EnhancedRollingData> {
   const months = getRolling6Months(targetMonth);
 
@@ -203,50 +199,32 @@ export async function getRolling6MonthActivityData(
 
   // Get meeting data for each month
   const meetingData = getRolling6MonthMeetingData(months, meetingDay);
-  const dayNumber = meetingDayToNumber(meetingDay);
 
-  // Build per-month activity data, skipping weeks before joinDate
-  const monthlyActivityData: MonthActivityData[] = months
-    .map((month) => {
-      const rawData = data.find((d) => d.reportMonth === month);
-      const meetingInfo = meetingData.perMonthData.find((m) => m.month === month);
+  // Build per-month activity data
+  // Past months: use totalMeetings from PALMS data (actual meetings held)
+  // Current month: use calendar Wednesdays (optimistic projection)
+  // Months with no data: totalMeetings = 0, naturally skipped in denominator
+  const monthlyActivityData: MonthActivityData[] = months.map((month) => {
+    const rawData = data.find((d) => d.reportMonth === month);
+    const meetingInfo = meetingData.perMonthData.find((m) => m.month === month);
+    const isCurrentMonth = meetingInfo?.isCurrentMonth ?? false;
 
-      let meetingsInMonth = meetingInfo?.optimisticMeetings ?? 0;
-      let meetingsHeld = meetingInfo?.meetingsHeldSoFar ?? 0;
-
-      if (joinDate) {
-        const { start, end } = getMonthDateRange(month);
-        const joinNorm = new Date(joinDate);
-        joinNorm.setHours(0, 0, 0, 0);
-
-        if (joinNorm > end) {
-          // Member hadn't joined yet this month — skip entirely
-          return null;
-        }
-
-        if (joinNorm > start) {
-          // Member joined mid-month — only count Wednesdays from joinDate onward
-          meetingsInMonth = countWeekdaysInRange(joinNorm, end, dayNumber);
-          const today = new Date();
-          today.setHours(0, 0, 0, 0);
-          const effectiveEnd = today < end ? today : end;
-          meetingsHeld = countWeekdaysInRange(joinNorm, effectiveEnd, dayNumber);
-        }
-      }
-
-      return {
-        month,
-        isCurrentMonth: meetingInfo?.isCurrentMonth ?? false,
-        attendanceCount: rawData?.attendanceCount ?? 0,
-        totalMeetingsFromData: rawData?.totalMeetings ?? 0,
-        meetingsHeld,
-        meetingsInMonth,
-        oneToOnes: rawData?.oneToOnes ?? 0,
-        ceus: Number(rawData?.ceus ?? 0),
-        referralsGiven: rawData?.referralsGiven ?? 0,
-      };
-    })
-    .filter((d): d is MonthActivityData => d !== null);
+    return {
+      month,
+      isCurrentMonth,
+      attendanceCount: rawData?.attendanceCount ?? 0,
+      totalMeetingsFromData: rawData?.totalMeetings ?? 0,
+      meetingsHeld: meetingInfo?.meetingsHeldSoFar ?? 0,
+      // Past months: PALMS totalMeetings is the source of truth (handles holidays, late joiners)
+      // Current month: calendar Wednesdays for optimistic projection
+      meetingsInMonth: isCurrentMonth
+        ? (meetingInfo?.optimisticMeetings ?? 0)
+        : (rawData?.totalMeetings ?? 0),
+      oneToOnes: rawData?.oneToOnes ?? 0,
+      ceus: Number(rawData?.ceus ?? 0),
+      referralsGiven: rawData?.referralsGiven ?? 0,
+    };
+  });
 
   return {
     // Existing rolling data fields
@@ -285,12 +263,6 @@ export async function calculateMemberScore(
   const membershipFee = Number(chapter.membershipFee);
   const meetingDay = chapter.meetingDay;
 
-  // Get member's join date to exclude weeks before they joined
-  const member = await prisma.member.findUnique({
-    where: { id: memberId },
-    select: { joinDate: true },
-  });
-
   // Get scoring rules
   const rules = await getScoringRules(chapterId);
 
@@ -299,8 +271,7 @@ export async function calculateMemberScore(
   const rollingActivityData = await getRolling6MonthActivityData(
     memberId,
     targetMonth,
-    meetingDay,
-    member?.joinDate ?? undefined
+    meetingDay
   );
 
   // If no data for any month, return null (will result in GREY status)
