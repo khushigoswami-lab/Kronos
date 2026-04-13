@@ -42,6 +42,12 @@ jobs:
           $DB "CREATE INDEX IF NOT EXISTS \"MemberProfile_memberId_idx\" ON \"MemberProfile\"(\"memberId\");" || true
           $DB "DO \$\$ BEGIN ALTER TABLE \"MemberProfile\" ADD CONSTRAINT \"MemberProfile_memberId_fkey\" FOREIGN KEY (\"memberId\") REFERENCES \"Member\"(\"id\") ON DELETE CASCADE ON UPDATE CASCADE; EXCEPTION WHEN duplicate_object THEN NULL; END \$\$;" || true
 
+          # MemberProfile - add columns that may be missing from older deployments
+          $DB "ALTER TABLE \"MemberProfile\" ADD COLUMN IF NOT EXISTS \"memberPhotoUrl\" TEXT;" || true
+          $DB "ALTER TABLE \"MemberProfile\" ADD COLUMN IF NOT EXISTS \"companyLogoUrl\" TEXT;" || true
+          $DB "ALTER TABLE \"MemberProfile\" ADD COLUMN IF NOT EXISTS \"productServiceVideo\" TEXT;" || true
+          $DB "ALTER TABLE \"MemberProfile\" ADD COLUMN IF NOT EXISTS \"productPhotos\" JSONB;" || true
+
           # MemberProfile.profileToken column (add if missing, populate, index)
           $DB "ALTER TABLE \"MemberProfile\" ADD COLUMN IF NOT EXISTS \"profileToken\" TEXT;" || true
           $DB "UPDATE \"MemberProfile\" SET \"profileToken\" = gen_random_uuid()::text WHERE \"profileToken\" IS NULL;" || true
@@ -90,8 +96,6 @@ jobs:
 
           echo "Rebuilding containers..."
           docker compose down
-          echo "Cleaning docker build cache..."
-          docker builder prune -f || echo "Builder prune skipped"
           docker compose up -d --build
 
           echo "Waiting for health check..."
