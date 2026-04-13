@@ -10,6 +10,7 @@ import {
   Building2,
   FileText,
   Presentation,
+  Crown,
   type LucideIcon,
 } from "lucide-react";
 
@@ -64,6 +65,12 @@ export const DASHBOARD_NAV: NavItem[] = [
     href: "/profile-reviews",
     icon: FileText,
     description: "Review member profile submissions",
+  },
+  {
+    title: "Designations",
+    href: "/designations",
+    icon: Crown,
+    description: "Assign chapter roles and designations",
   },
   {
     title: "PPT Builder",

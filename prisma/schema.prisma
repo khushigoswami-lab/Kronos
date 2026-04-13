@@ -138,6 +138,7 @@ model Chapter {
   bniFetchJobs     BniFetchJob[]
   bniFetchHistory  BniFetchHistory[]
   bniFetchSchedule BniFetchSchedule?
+  designations     ChapterDesignation[]
 
   @@index([slug])
   @@index([status])
@@ -164,6 +165,7 @@ model Member {
   profile            MemberProfile?
   profileSubmissions ProfileSubmission[]
   profileOtps        ProfileOtp[]
+  designations       ChapterDesignation[]
 
   @@unique([chapterId, email])
   @@index([chapterId])
@@ -519,6 +521,28 @@ model ProfileSubmission {
   @@index([memberId])
   @@index([status])
   @@index([submittedAt])
+}
+
+// ============================================
+// CHAPTER DESIGNATIONS (many-to-many roles)
+// ============================================
+
+// Stores role assignments: multiple members per role, multiple roles per member
+model ChapterDesignation {
+  id         String      @id @default(uuid())
+  chapterId  String
+  chapter    Chapter     @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  memberId   String
+  member     Member      @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  role       ChapterRole
+  isPrimary  Boolean     @default(false) // Primary holder shown on PPT slides
+  order      Int         @default(0)     // Display order within a role group
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+
+  @@unique([chapterId, memberId, role])
+  @@index([chapterId, role])
+  @@index([memberId])
 }
 
 // ============================================
