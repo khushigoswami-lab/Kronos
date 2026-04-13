@@ -53,6 +53,8 @@ jobs:
           $DB "CREATE INDEX IF NOT EXISTS \"ProfileSubmission_memberProfileId_idx\" ON \"ProfileSubmission\"(\"memberProfileId\");" || true
           $DB "CREATE INDEX IF NOT EXISTS \"ProfileSubmission_status_idx\" ON \"ProfileSubmission\"(\"status\");" || true
           $DB "CREATE INDEX IF NOT EXISTS \"ProfileSubmission_submittedAt_idx\" ON \"ProfileSubmission\"(\"submittedAt\");" || true
+          $DB "ALTER TABLE \"ProfileSubmission\" ADD COLUMN IF NOT EXISTS \"memberProfileId\" TEXT;" || true
+          $DB "ALTER TABLE \"ProfileSubmission\" ADD COLUMN IF NOT EXISTS \"submittedAt\" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP;" || true
           $DB "ALTER TABLE \"ProfileSubmission\" ADD COLUMN IF NOT EXISTS \"memberId\" TEXT;" || true
           $DB "ALTER TABLE \"ProfileSubmission\" ADD COLUMN IF NOT EXISTS \"rejectReason\" TEXT;" || true
           $DB "CREATE INDEX IF NOT EXISTS \"ProfileSubmission_memberId_idx\" ON \"ProfileSubmission\"(\"memberId\");" || true
