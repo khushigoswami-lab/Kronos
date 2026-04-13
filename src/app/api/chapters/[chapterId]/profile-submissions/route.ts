@@ -20,21 +20,29 @@ export async function GET(
   const { searchParams } = new URL(request.url);
   const status = searchParams.get("status") as "PENDING" | "APPROVED" | "REJECTED" | null;
 
-  const submissions = await prisma.profileSubmission.findMany({
-    where: {
-      member: { chapterId },
-      ...(status && { status }),
-    },
-    include: {
-      member: { select: { id: true, firstName: true, lastName: true, company: true } },
-      reviewer: { select: { firstName: true, lastName: true } },
-    },
-    orderBy: { submittedAt: "desc" },
-  });
+  try {
+    const submissions = await prisma.profileSubmission.findMany({
+      where: {
+        member: { chapterId },
+        ...(status && { status }),
+      },
+      include: {
+        member: { select: { id: true, firstName: true, lastName: true, company: true } },
+        reviewer: { select: { firstName: true, lastName: true } },
+      },
+      orderBy: { submittedAt: "desc" },
+    });
 
-  const pendingCount = await prisma.profileSubmission.count({
-    where: { member: { chapterId }, status: "PENDING" },
-  });
+    const pendingCount = await prisma.profileSubmission.count({
+      where: { member: { chapterId }, status: "PENDING" },
+    });
 
-  return NextResponse.json({ data: submissions, pendingCount });
+    return NextResponse.json({ data: submissions, pendingCount });
+  } catch (error) {
+    console.error("Error fetching profile submissions:", error);
+    return NextResponse.json(
+      { error: "Internal server error", details: String(error) },
+      { status: 500 }
+    );
+  }
 }

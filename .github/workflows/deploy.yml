@@ -71,6 +71,17 @@ jobs:
           $DB "CREATE INDEX IF NOT EXISTS \"ProfileOtp_memberId_idx\" ON \"ProfileOtp\"(\"memberId\");" || true
           $DB "DO \$\$ BEGIN ALTER TABLE \"ProfileOtp\" ADD CONSTRAINT \"ProfileOtp_memberId_fkey\" FOREIGN KEY (\"memberId\") REFERENCES \"Member\"(\"id\") ON DELETE CASCADE ON UPDATE CASCADE; EXCEPTION WHEN duplicate_object THEN NULL; END \$\$;" || true
 
+          # Member table - add columns that may be missing from initial setup
+          $DB "ALTER TABLE \"Member\" ADD COLUMN IF NOT EXISTS \"chapterRole\" TEXT;" || true
+          $DB "ALTER TABLE \"Member\" ADD COLUMN IF NOT EXISTS \"bniConnectId\" TEXT;" || true
+          $DB "DO \$\$ BEGIN ALTER TYPE \"ChapterRole\" ADD VALUE IF NOT EXISTS 'EXTENDED_LT'; EXCEPTION WHEN duplicate_object THEN NULL; END \$\$;" || true
+          $DB "DO \$\$ BEGIN ALTER TYPE \"ChapterRole\" ADD VALUE IF NOT EXISTS 'MENTOR_COORDINATOR'; EXCEPTION WHEN duplicate_object THEN NULL; END \$\$;" || true
+          $DB "DO \$\$ BEGIN ALTER TYPE \"ChapterRole\" ADD VALUE IF NOT EXISTS 'MENTOR'; EXCEPTION WHEN duplicate_object THEN NULL; END \$\$;" || true
+
+          echo "Verifying DB schema..."
+          $DB "SELECT column_name, data_type, is_nullable FROM information_schema.columns WHERE table_name = 'Member' ORDER BY ordinal_position;" || true
+          $DB "SELECT column_name, data_type, is_nullable FROM information_schema.columns WHERE table_name = 'ProfileSubmission' ORDER BY ordinal_position;" || true
+
           echo "Schema sync complete."
 
           echo "Rebuilding containers..."
@@ -87,6 +98,10 @@ jobs:
 
           echo "Testing app response..."
           curl -s -o /dev/null -w '%{http_code}' http://localhost:3000/login
+
+          echo ""
+          echo "Testing DB connectivity via health endpoint..."
+          curl -s http://localhost:3000/api/health || echo "Health check failed"
 
       - name: Notify success
         if: success()
