@@ -2,7 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import * as XLSX from "xlsx";
 
-const DEFAULT_CHAPTER_ID = "default";
+// Use the first chapter found — single-chapter deployment
+async function getChapterId(): Promise<string> {
+  const chapter = await prisma.chapter.findFirst({ where: { status: "ACTIVE" }, select: { id: true } });
+  return chapter?.id ?? "default";
+}
 
 interface SeatingEntry {
   seat: number;
@@ -73,8 +77,9 @@ function parseSeatingExcel(buffer: Buffer): SeatingEntry[] {
 // GET /api/ppt/seating-arrangement — return current seating order from DB
 export async function GET() {
   try {
+    const chapterId = await getChapterId();
     const rows = await prisma.seatingArrangement.findMany({
-      where: { chapterId: DEFAULT_CHAPTER_ID },
+      where: { chapterId },
       orderBy: { seat: "asc" },
     });
 
@@ -117,16 +122,17 @@ export async function POST(request: NextRequest) {
     }
 
     const now = new Date();
+    const chapterId = await getChapterId();
 
     // Delete old seating data and insert new in a transaction
     await prisma.$transaction([
       prisma.seatingArrangement.deleteMany({
-        where: { chapterId: DEFAULT_CHAPTER_ID },
+        where: { chapterId },
       }),
       ...entries.map((entry) =>
         prisma.seatingArrangement.create({
           data: {
-            chapterId: DEFAULT_CHAPTER_ID,
+            chapterId,
             seat: entry.seat,
             memberName: entry.name,
             fileName: file.name,
@@ -150,8 +156,9 @@ export async function POST(request: NextRequest) {
 // DELETE /api/ppt/seating-arrangement — remove seating order (revert to alphabetical)
 export async function DELETE() {
   try {
+    const chapterId = await getChapterId();
     await prisma.seatingArrangement.deleteMany({
-      where: { chapterId: DEFAULT_CHAPTER_ID },
+      where: { chapterId },
     });
     return NextResponse.json({ success: true });
   } catch {
