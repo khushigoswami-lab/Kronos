@@ -35,6 +35,20 @@ export function formatPercentage(value: number): string {
   return `${value.toFixed(1)}%`;
 }
 
+const KEEP_UPPER = new Set(["CA", "CS", "LVH", "LT", "VP", "ST", "BNI", "IT", "HR"]);
+
+/** Normalize name casing: "ANKUSH DHARIKAR" → "Ankush Dharikar", preserves Dr./CA/CS */
+export function titleCaseName(text: string): string {
+  if (!text) return text;
+  return text.split(/\s+/).map((w) => {
+    const stripped = w.replace(/\.$/, "");
+    if (KEEP_UPPER.has(stripped.toUpperCase())) return stripped.toUpperCase() + (w.endsWith(".") ? "." : "");
+    if (["Dr.", "DR.", "dr.", "Dr", "DR"].includes(w)) return "Dr.";
+    if (w.length === 1) return w.toUpperCase();
+    return w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
+  }).join(" ");
+}
+
 export function slugify(text: string): string {
   return text
     .toLowerCase()

@@ -14,6 +14,7 @@ import { parseHtmlPalmsReport, parseHtmlSponsorReport } from "@/lib/import/html-
 import { MemberMatcher } from "@/lib/import/member-matcher";
 import { normalizeName } from "@/lib/import/fuzzy-match";
 import { recalculateAllScores } from "@/lib/scoring/calculator";
+import { titleCaseName } from "@/lib/utils";
 
 // Internal API key for worker authentication
 const WORKER_API_KEY = process.env.WORKER_API_KEY;
@@ -315,8 +316,8 @@ async function processPalmsHtml(
     const newMember = await prisma.member.create({
       data: {
         chapterId,
-        firstName: palmsRow.firstName,
-        lastName: palmsRow.lastName || "",
+        firstName: titleCaseName(palmsRow.firstName),
+        lastName: titleCaseName(palmsRow.lastName || ""),
         email: `${normalizeName(palmsRow.firstName)}.${normalizeName(palmsRow.lastName || "unknown")}@kronos.bni`.replace(/\s+/g, ""),
         company: "TBD",
         category: "TBD",
@@ -621,8 +622,8 @@ async function processSlipsAuditHtml(
     const newMember = await prisma.member.create({
       data: {
         chapterId,
-        firstName: row.firstName,
-        lastName: row.lastName || "",
+        firstName: titleCaseName(row.firstName),
+        lastName: titleCaseName(row.lastName || ""),
         email: `${normalizeName(row.firstName)}.${normalizeName(row.lastName || "unknown")}@kronos.bni`.replace(/\s+/g, ""),
         company: "TBD",
         category: "TBD",

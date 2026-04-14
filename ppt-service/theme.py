@@ -22,17 +22,24 @@ from pptx.oxml.ns import qn
 
 
 def title_case(text: str) -> str:
-    """Capitalize first letter of each word, preserving abbreviations like 'CA', 'Dr.'."""
+    """Normalize name casing: First letter capital, rest lowercase.
+    Preserves known prefixes: Dr., CA, CS, LVH, LT, VP, ST.
+    Single-letter words stay uppercase (middle initials)."""
     if not text:
         return text
+    KEEP_UPPER = {'CA', 'CS', 'LVH', 'LT', 'VP', 'ST', 'BNI', 'IT', 'HR'}
     words = text.split()
     result = []
     for w in words:
-        # Preserve all-caps words (2+ chars) like 'CA', 'LVH', 'IT'
-        if len(w) >= 2 and w.isupper() and not w.endswith('.'):
-            result.append(w)
+        stripped = w.rstrip('.')
+        if stripped.upper() in KEEP_UPPER:
+            result.append(stripped.upper() + ('.' if w.endswith('.') else ''))
+        elif w in ('Dr.', 'DR.', 'dr.', 'Dr', 'DR'):
+            result.append('Dr.')
+        elif len(w) == 1:
+            result.append(w.upper())
         else:
-            result.append(w[0].upper() + w[1:] if len(w) > 0 else w)
+            result.append(w[0].upper() + w[1:].lower())
     return ' '.join(result)
 
 
