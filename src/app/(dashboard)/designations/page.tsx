@@ -50,6 +50,7 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { PPT_SLIDES, SLIDE_LABEL_MAP } from "@/lib/ppt-slides";
 
 // --- Types ---
 
@@ -620,21 +621,8 @@ function RoleEditDialog({ role, chapterId, onClose }: RoleEditDialogProps) {
     onClose();
   };
 
-  const addSlideMapping = () => {
-    setSlideMappings((prev) => [
-      ...prev,
-      { slideTemplateKey: "single_person", slideId: "", displayOrder: prev.length + 1 },
-    ]);
-  };
-
   const removeSlideMapping = (index: number) => {
     setSlideMappings((prev) => prev.filter((_, i) => i !== index));
-  };
-
-  const updateSlideMapping = (index: number, field: string, value: string | number) => {
-    setSlideMappings((prev) =>
-      prev.map((m, i) => (i === index ? { ...m, [field]: value } : m))
-    );
   };
 
   const isPending = updateRole.isPending || updateSlides.isPending;
@@ -692,52 +680,36 @@ function RoleEditDialog({ role, chapterId, onClose }: RoleEditDialogProps) {
             </CollapsibleTrigger>
             <CollapsibleContent>
               <div className="space-y-3 pt-2 pl-1">
-                {slideMappings.map((mapping, index) => (
-                  <div key={index} className="flex items-end gap-2">
-                    <div className="space-y-1 flex-1">
-                      <Label className="text-xs">Template</Label>
-                      <Select
-                        value={mapping.slideTemplateKey}
-                        onValueChange={(v) => updateSlideMapping(index, "slideTemplateKey", v)}
-                      >
-                        <SelectTrigger className="h-8 text-xs">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {SLIDE_TEMPLATE_OPTIONS.map((opt) => (
-                            <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div className="space-y-1 flex-1">
-                      <Label className="text-xs">Slide ID</Label>
-                      <Input
-                        className="h-8 text-xs"
-                        value={mapping.slideId}
-                        onChange={(e) => updateSlideMapping(index, "slideId", e.target.value)}
-                        placeholder="e.g. slide_01"
-                      />
-                    </div>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => removeSlideMapping(index)}
-                      className="h-8 w-8 p-0 text-muted-foreground hover:text-destructive shrink-0"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </Button>
+                {slideMappings.length > 0 && (
+                  <div className="space-y-2">
+                    <Label className="text-xs text-muted-foreground">Linked Slides</Label>
+                    {slideMappings.map((mapping, index) => (
+                      <div key={index} className="flex items-center gap-2 px-3 py-2 rounded-md bg-muted/50 text-sm">
+                        <div className="flex-1 min-w-0">
+                          <span className="font-medium">{SLIDE_LABEL_MAP.get(mapping.slideId) || mapping.slideId}</span>
+                          <span className="text-xs text-muted-foreground ml-2">({mapping.slideTemplateKey})</span>
+                        </div>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => removeSlideMapping(index)}
+                          className="h-6 w-6 p-0 text-muted-foreground hover:text-destructive shrink-0"
+                        >
+                          <X className="h-3 w-3" />
+                        </Button>
+                      </div>
+                    ))}
                   </div>
-                ))}
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={addSlideMapping}
-                  className="gap-1 text-xs h-7"
-                >
-                  <Plus className="h-3 w-3" />
-                  Add Slide Position
-                </Button>
+                )}
+                <SlideAdder
+                  existingSlideIds={slideMappings.map((m) => m.slideId)}
+                  onAdd={(slideId, templateKey) => {
+                    setSlideMappings((prev) => [
+                      ...prev,
+                      { slideTemplateKey: templateKey, slideId, displayOrder: prev.length + 1 },
+                    ]);
+                  }}
+                />
               </div>
             </CollapsibleContent>
           </Collapsible>
@@ -763,6 +735,115 @@ function RoleEditDialog({ role, chapterId, onClose }: RoleEditDialogProps) {
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+// --- SlideAdder Component ---
+
+interface SlideAdderProps {
+  existingSlideIds: string[];
+  onAdd: (slideId: string, templateKey: string) => void;
+}
+
+function SlideAdder({ existingSlideIds, onAdd }: SlideAdderProps) {
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const [selectedSlide, setSelectedSlide] = useState<string | null>(null);
+  const [templateKey, setTemplateKey] = useState("single_person");
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const existingSet = new Set(existingSlideIds);
+  const availableSlides = PPT_SLIDES.filter((s) => !existingSet.has(s.id));
+
+  const filtered = useMemo(() => {
+    if (!search.trim()) return availableSlides;
+    const q = search.toLowerCase();
+    return availableSlides.filter(
+      (s) => s.label.toLowerCase().includes(q) || s.id.toLowerCase().includes(q)
+    );
+  }, [availableSlides, search]);
+
+  const handleAdd = () => {
+    if (selectedSlide) {
+      onAdd(selectedSlide, templateKey);
+      setSelectedSlide(null);
+      setSearch("");
+      setOpen(false);
+    }
+  };
+
+  return (
+    <div className="space-y-2">
+      <Popover open={open} onOpenChange={(o) => { setOpen(o); if (o) setTimeout(() => inputRef.current?.focus(), 50); }}>
+        <PopoverTrigger asChild>
+          <Button variant="outline" size="sm" className="gap-1 text-xs h-7 w-full justify-start font-normal">
+            <Plus className="h-3 w-3" />
+            {selectedSlide ? (SLIDE_LABEL_MAP.get(selectedSlide) || selectedSlide) : "Link a slide..."}
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent className="w-[360px] p-0" align="start">
+          <div className="flex items-center border-b px-3 py-2">
+            <Search className="h-4 w-4 text-muted-foreground mr-2 shrink-0" />
+            <input
+              ref={inputRef}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search slides..."
+              className="flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+            />
+            {search && (
+              <button onClick={() => setSearch("")} className="text-muted-foreground hover:text-foreground">
+                <X className="h-3 w-3" />
+              </button>
+            )}
+          </div>
+          <div className="max-h-[250px] overflow-y-auto">
+            {filtered.length === 0 ? (
+              <p className="text-sm text-muted-foreground text-center py-4">No slides available</p>
+            ) : (
+              filtered.map((s) => (
+                <button
+                  key={s.id}
+                  onClick={() => {
+                    setSelectedSlide(s.id);
+                    setOpen(false);
+                  }}
+                  className={cn(
+                    "w-full text-left px-3 py-2 text-sm hover:bg-accent transition-colors cursor-pointer",
+                    selectedSlide === s.id && "bg-accent"
+                  )}
+                >
+                  <span className="font-medium">{s.label}</span>
+                  <span className="text-xs text-muted-foreground ml-2 block">{s.id}</span>
+                </button>
+              ))
+            )}
+          </div>
+        </PopoverContent>
+      </Popover>
+
+      {selectedSlide && (
+        <div className="flex items-end gap-2">
+          <div className="space-y-1 flex-1">
+            <Label className="text-xs">Template</Label>
+            <Select value={templateKey} onValueChange={setTemplateKey}>
+              <SelectTrigger className="h-8 text-xs">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {SLIDE_TEMPLATE_OPTIONS.map((opt) => (
+                  <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <Button size="sm" onClick={handleAdd} className="h-8 text-xs gap-1">
+            <Plus className="h-3 w-3" />
+            Link
+          </Button>
+        </div>
+      )}
+    </div>
   );
 }
 
