@@ -1,0 +1,48 @@
+import { NextRequest, NextResponse } from "next/server";
+import { auth } from "@/lib/auth";
+import { prisma } from "@/lib/prisma";
+import { z } from "zod";
+
+interface RouteParams {
+  params: Promise<{ chapterId: string }>;
+}
+
+const reorderSchema = z.object({
+  orderedIds: z.array(z.string().uuid()),
+});
+
+// PUT /api/chapters/:chapterId/role-definitions/reorder
+export async function PUT(request: NextRequest, { params }: RouteParams) {
+  try {
+    const session = await auth();
+    const { chapterId } = await params;
+
+    if (!session?.user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    if (session.user.role === "CHAPTER_ADMIN" && session.user.chapterId !== chapterId) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
+    const body = await request.json();
+    const parsed = reorderSchema.parse(body);
+
+    await prisma.$transaction(
+      parsed.orderedIds.map((id, index) =>
+        prisma.roleDefinition.update({
+          where: { id },
+          data: { displayOrder: index },
+        })
+      )
+    );
+
+    return NextResponse.json({ success: true });
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      return NextResponse.json({ error: "Validation error", details: error.flatten() }, { status: 400 });
+    }
+    console.error("Error reordering role definitions:", error);
+    return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+  }
+}
