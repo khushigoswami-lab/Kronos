@@ -176,7 +176,11 @@ def build_side_by_side_slide(prs, data=None):
 def _build_person_grid_slide(prs, title, people, show_role=False, cols=5, max_per_slide=10, title_color=None):
     """
     Build one slide with people arranged in a grid.
-    Photos and text auto-scale based on count.
+    Photo sizes and row splits match the BNI 13april reference:
+      1: 3.62x4.87 (1 row)    5: 1.70x2.13 (3+2)    9: 1.20x1.50 (5+4)
+      2: 3.03x3.54 (1 row)    6: 1.43x1.78 (3+3)   10: 1.20x1.50 (5+5)
+      3: 2.20x2.80 (1 row)    7: 1.40x1.78 (4+3)
+      4: 1.70x2.13 (1 row)    8: 1.22x1.53 (4+4)
     """
     slide = prs.slides.add_slide(prs.slide_layouts[11])
     _add_bg(slide)
@@ -186,60 +190,71 @@ def _build_person_grid_slide(prs, title, people, show_role=False, cols=5, max_pe
     if count == 0:
         return slide
 
-    num_rows = max(1, -(-count // cols))  # ceil division
+    # Fixed photo sizes + row splits per count (from 13april reference)
+    SIZING = {
+        1: {'pw': 3.62, 'ph': 4.87, 'rows': [1]},
+        2: {'pw': 3.03, 'ph': 3.54, 'rows': [2]},
+        3: {'pw': 2.20, 'ph': 2.80, 'rows': [3]},
+        4: {'pw': 1.70, 'ph': 2.13, 'rows': [4]},
+        5: {'pw': 1.70, 'ph': 2.13, 'rows': [3, 2]},
+        6: {'pw': 1.43, 'ph': 1.78, 'rows': [3, 3]},
+        7: {'pw': 1.40, 'ph': 1.78, 'rows': [4, 3]},
+        8: {'pw': 1.22, 'ph': 1.53, 'rows': [4, 4]},
+        9: {'pw': 1.20, 'ph': 1.50, 'rows': [5, 4]},
+        10: {'pw': 1.20, 'ph': 1.50, 'rows': [5, 5]},
+    }
 
-    # Available area: below title to before footer
-    avail_h = Inches(4.8)   # vertical space for content
-    avail_w = SLIDE_W - Inches(0.8)  # horizontal space
-    start_top = Inches(1.40)  # gap below title
-    label_h = Inches(0.45) if show_role else Inches(0.3)
+    sizing = SIZING.get(min(count, 10), SIZING[10])
+    photo_w = Inches(sizing['pw'])
+    photo_h = Inches(sizing['ph'])
+    row_splits = sizing['rows']
 
-    # Calculate photo size
-    gap_x = Inches(0.4)   # horizontal gap
-    gap_y = Inches(0.4)   # vertical gap
-    max_photo_w = (avail_w - gap_x * (cols - 1)) / cols
-    max_photo_h = (avail_h - (label_h + gap_y) * num_rows) / num_rows
-    # Cap to ~2.5 x 3
-    photo_w = min(max_photo_w, Inches(2.5))
-    photo_h = min(max_photo_h, Inches(3.0))
-    # Ensure minimum readable size
-    photo_w = max(photo_w, Inches(1.2))
-    photo_h = max(photo_h, Inches(1.4))
+    start_top = Inches(1.50)
+    gap_x = Inches(0.4)
+    label_h = Inches(0.50) if show_role else Inches(0.35)
 
-    # Name: Red, bold, scale down for large grids
-    name_size = 20 if count <= 5 else 16 if count <= 8 else 14
-    role_size = min(name_size - 2, 16)
+    # Vertical spacing: distribute rows evenly in available area (1.50" to ~6.30")
+    avail_h = Inches(4.80)
+    row_height = photo_h + label_h
+    total_rows_h = row_height * len(row_splits)
+    gap_y = (avail_h - total_rows_h) / max(1, len(row_splits))
+    gap_y = max(gap_y, Inches(0.15))  # minimum gap
 
-    row_height = photo_h + label_h + gap_y
+    name_size = 20 if count <= 4 else 16 if count <= 6 else 14 if count <= 8 else 12
+    role_size = min(name_size - 2, 14)
 
-    for idx, person in enumerate(people[:max_per_slide]):
-        row = idx // cols
-        col = idx % cols
-        row_count = min(cols, count - row * cols)
+    idx = 0
+    for row_idx, row_count in enumerate(row_splits):
+        row_top = start_top + row_idx * (row_height + gap_y)
         row_w = photo_w * row_count + gap_x * max(0, row_count - 1)
         row_left = (SLIDE_W - row_w) / 2
 
-        left = row_left + col * (photo_w + gap_x)
-        top = start_top + row * row_height
+        for col in range(row_count):
+            if idx >= count:
+                break
+            person = people[idx]
+            left = row_left + col * (photo_w + gap_x)
+            top = row_top
 
-        _add_rounded_photo(slide, person.get('photo', ''), left, top, photo_w, photo_h)
+            _add_rounded_photo(slide, person.get('photo', ''), left, top, photo_w, photo_h)
 
-        label_lines, label_sizes, label_colors, label_bolds = [], [], [], []
-        name = person.get('name', '')
-        role = person.get('role', '')
-        if name:
-            label_lines.append(name)
-            label_sizes.append(name_size)
-            label_colors.append(RED)
-            label_bolds.append(True)
-        if show_role and role:
-            label_lines.append(role)
-            label_sizes.append(role_size)
-            label_colors.append(GRAY)
-            label_bolds.append(False)
-        if label_lines:
-            _add_multiline_label(slide, label_lines, left, top + photo_h + Inches(0.03), photo_w,
-                                 font_sizes=label_sizes, colors=label_colors, bolds=label_bolds)
+            label_lines, label_sizes, label_colors, label_bolds = [], [], [], []
+            name = person.get('name', '')
+            role = person.get('role', '')
+            if name:
+                label_lines.append(name)
+                label_sizes.append(name_size)
+                label_colors.append(RED)
+                label_bolds.append(True)
+            if show_role and role:
+                label_lines.append(role)
+                label_sizes.append(role_size)
+                label_colors.append(GRAY)
+                label_bolds.append(False)
+            if label_lines:
+                _add_multiline_label(slide, label_lines, left, top + photo_h + Inches(0.03), photo_w,
+                                     font_sizes=label_sizes, colors=label_colors, bolds=label_bolds)
+            idx += 1
 
     return slide
 
