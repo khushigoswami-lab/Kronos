@@ -17,7 +17,6 @@ export async function GET() {
         lastName: true,
         company: true,
         category: true,
-        chapterRole: true,
         profile: {
           select: {
             memberPhotoUrl: true,
