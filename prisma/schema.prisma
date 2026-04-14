@@ -72,6 +72,12 @@ enum ChapterRole {
   MENTOR
 }
 
+enum RoleFrequency {
+  WEEKLY
+  MONTHLY
+  TENURE
+}
+
 // BNI Automation Enums
 enum BniFetchJobStatus {
   PENDING
@@ -139,6 +145,7 @@ model Chapter {
   bniFetchHistory  BniFetchHistory[]
   bniFetchSchedule BniFetchSchedule?
   designations     ChapterDesignation[]
+  roleDefinitions  RoleDefinition[]
 
   @@index([slug])
   @@index([status])
@@ -527,21 +534,57 @@ model ProfileSubmission {
 // CHAPTER DESIGNATIONS (many-to-many roles)
 // ============================================
 
+// DB-driven role definitions per chapter
+model RoleDefinition {
+  id             String           @id @default(uuid())
+  chapterId      String
+  chapter        Chapter          @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  name           String
+  slug           String
+  allowMultiple  Boolean          @default(false)
+  frequency      RoleFrequency    @default(TENURE)
+  displayOrder   Int              @default(0)
+  isActive       Boolean          @default(true)
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  designations   ChapterDesignation[]
+  slideMappings  RoleSlideMapping[]
+
+  @@unique([chapterId, slug])
+  @@index([chapterId, isActive])
+}
+
+// Maps role definitions to PPT slide templates
+model RoleSlideMapping {
+  id               String         @id @default(uuid())
+  roleDefinitionId String
+  roleDefinition   RoleDefinition @relation(fields: [roleDefinitionId], references: [id], onDelete: Cascade)
+  slideTemplateKey String
+  slideId          String
+  displayOrder     Int            @default(0)
+  createdAt        DateTime       @default(now())
+
+  @@unique([roleDefinitionId, slideId])
+  @@index([roleDefinitionId])
+}
+
 // Stores role assignments: multiple members per role, multiple roles per member
 model ChapterDesignation {
-  id         String      @id @default(uuid())
-  chapterId  String
-  chapter    Chapter     @relation(fields: [chapterId], references: [id], onDelete: Cascade)
-  memberId   String
-  member     Member      @relation(fields: [memberId], references: [id], onDelete: Cascade)
-  role       ChapterRole
-  isPrimary  Boolean     @default(false) // Primary holder shown on PPT slides
-  order      Int         @default(0)     // Display order within a role group
-  createdAt  DateTime    @default(now())
-  updatedAt  DateTime    @updatedAt
+  id               String          @id @default(uuid())
+  chapterId        String
+  chapter          Chapter         @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  roleDefinitionId String
+  roleDefinition   RoleDefinition  @relation(fields: [roleDefinitionId], references: [id], onDelete: Cascade)
+  memberId         String
+  member           Member          @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  isPrimary        Boolean         @default(false)
+  order            Int             @default(0)
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
 
-  @@unique([chapterId, memberId, role])
-  @@index([chapterId, role])
+  @@unique([chapterId, roleDefinitionId, memberId])
+  @@index([chapterId, roleDefinitionId])
   @@index([memberId])
 }
 
