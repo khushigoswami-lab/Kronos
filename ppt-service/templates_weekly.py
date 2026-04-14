@@ -1,0 +1,686 @@
+"""Weekly presentation and referral/testimonial slide templates."""
+import os
+
+from pptx.util import Inches, Pt
+from pptx.dml.color import RGBColor
+from pptx.enum.text import PP_ALIGN, MSO_ANCHOR
+from pptx.enum.shapes import MSO_SHAPE
+
+from theme import (
+    RED, DARK_RED, BLACK, WHITE, GRAY, DARK_GRAY,
+    SLIDE_W, SLIDE_H, BNI_LOGO,
+    _add_bg, _add_rounded_photo,
+    _add_video_with_black_bg, _set_video_autoplay,
+    generate_countdown_video, _generate_countdown_poster,
+    fit_font_size,
+)
+
+
+def _add_countdown_timer(slide, timer, left, top, width, height):
+    """Add countdown timer (video or static fallback) at the given position."""
+    try:
+        countdown_path = generate_countdown_video(duration=timer, size=180)
+        poster_path = _generate_countdown_poster(duration=timer, size=180)
+
+        # Black background for timer
+        bg = slide.shapes.add_shape(
+            MSO_SHAPE.ROUNDED_RECTANGLE,
+            left=int(left), top=int(top),
+            width=int(width), height=int(height),
+        )
+        bg.fill.solid()
+        bg.fill.fore_color.rgb = RGBColor(0x1A, 0x1A, 0x1A)
+        bg.line.fill.background()
+
+        # Embed countdown video with poster showing the number
+        movie_shape = slide.shapes.add_movie(
+            countdown_path,
+            left=int(left), top=int(top),
+            width=int(width), height=int(height),
+            mime_type='video/mp4',
+            poster_frame_image=poster_path,
+        )
+        _set_video_autoplay(slide, movie_shape)
+    except Exception:
+        # Fallback: static dark badge with timer number
+        badge = slide.shapes.add_shape(
+            MSO_SHAPE.ROUNDED_RECTANGLE,
+            left=int(left), top=int(top),
+            width=int(width), height=int(height),
+        )
+        badge.fill.solid()
+        badge.fill.fore_color.rgb = RGBColor(0x1A, 0x1A, 0x1A)
+        badge.line.fill.background()
+        tf = badge.text_frame
+        tf.word_wrap = False
+        tf.vertical_anchor = MSO_ANCHOR.MIDDLE
+        p = tf.paragraphs[0]
+        p.text = str(timer)
+        p.font.size = Pt(56)
+        p.font.color.rgb = WHITE
+        p.font.bold = True
+        p.alignment = PP_ALIGN.CENTER
+        p2 = tf.add_paragraph()
+        p2.text = "sec"
+        p2.font.size = Pt(14)
+        p2.font.color.rgb = GRAY
+        p2.alignment = PP_ALIGN.CENTER
+
+
+def build_weekly_presentation_slide(prs, data=None):
+    """
+    Member weekly presentation slide with two layouts:
+    - PHOTO MODE (no video): photo left, name + business right, timer badge
+    - VIDEO MODE (video uploaded): dark sidebar left, video fills right ~80%
+    data: {
+        'title': 'Weekly Presentation',
+        'name': 'Stavan Pandya',
+        'business_type': 'Retail Loan',
+        'company': 'Moneymine Professional Services Pvt.Ltd',
+        'photo': '...',
+        'company_logo': '...' (optional),
+        'timer': 30,
+        'next_presenter': 'Vipul Prajapati',
+        'video_path': '' (optional)
+    }
+    """
+    data = data or {}
+    timer = int(data.get('timer', 30))
+    video_path = data.get('video_path', '')
+    _is_url = video_path and (video_path.startswith('http://') or video_path.startswith('https://'))
+    has_video = video_path and not _is_url and os.path.exists(video_path)
+
+    slide = prs.slides.add_slide(prs.slide_layouts[11])
+
+    if has_video:
+        # === VIDEO MODE LAYOUT ===
+        LEFT_W = Inches(5.0)
+        BOTTOM_H = Inches(0.85)
+
+        # Left panel background (light gray)
+        panel = slide.shapes.add_shape(
+            MSO_SHAPE.RECTANGLE,
+            left=0, top=0,
+            width=int(LEFT_W), height=int(SLIDE_H),
+        )
+        panel.fill.solid()
+        panel.fill.fore_color.rgb = RGBColor(0xF7, 0xF7, 0xF7)
+        panel.line.fill.background()
+
+        # BNI Kronos logo (top center of left panel)
+        if os.path.exists(BNI_LOGO):
+            logo_w = Inches(2.2)
+            logo_h = Inches(1.15)
+            slide.shapes.add_picture(
+                BNI_LOGO,
+                left=int((LEFT_W - logo_w) / 2),
+                top=int(Inches(0.2)),
+                width=logo_w, height=logo_h,
+            )
+
+        # Member photo (large, centered below logo)
+        photo_w = Inches(3.4)
+        photo_h = Inches(3.1)
+        photo_left = int((LEFT_W - photo_w) / 2)
+        photo_top = int(Inches(1.5))
+        photo_path = data.get('photo', '')
+        if photo_path and os.path.exists(photo_path):
+            slide.shapes.add_picture(
+                photo_path,
+                left=photo_left, top=photo_top,
+                width=photo_w, height=photo_h,
+            )
+        else:
+            ph = slide.shapes.add_shape(
+                MSO_SHAPE.RECTANGLE,
+                left=photo_left, top=photo_top,
+                width=int(photo_w), height=int(photo_h),
+            )
+            ph.fill.solid()
+            ph.fill.fore_color.rgb = RGBColor(0xCC, 0xCC, 0xCC)
+            ph.line.fill.background()
+
+        # Member name (red, bold)
+        name = data.get('name', '')
+        if name:
+            name_size = Pt(22) if len(name) <= 18 else Pt(18) if len(name) <= 24 else Pt(15)
+            name_box = slide.shapes.add_textbox(
+                left=int(Inches(0.15)), top=int(Inches(4.75)),
+                width=int(LEFT_W - Inches(0.3)), height=int(Inches(0.6)),
+            )
+            tf = name_box.text_frame
+            tf.word_wrap = True
+            p = tf.paragraphs[0]
+            p.text = name
+            p.font.size = name_size
+            p.font.color.rgb = RED
+            p.font.bold = True
+            p.alignment = PP_ALIGN.CENTER
+
+        # Company logo (if available) or company name text
+        company_logo = data.get('company_logo', '')
+        company = data.get('company', '')
+        if company_logo and os.path.exists(company_logo):
+            clogo_w = Inches(2.6)
+            clogo_h = Inches(0.9)
+            slide.shapes.add_picture(
+                company_logo,
+                left=int((LEFT_W - clogo_w) / 2),
+                top=int(Inches(5.45)),
+                width=clogo_w, height=clogo_h,
+            )
+        elif company:
+            comp_box = slide.shapes.add_textbox(
+                left=int(Inches(0.15)), top=int(Inches(5.45)),
+                width=int(LEFT_W - Inches(0.3)), height=int(Inches(0.5)),
+            )
+            tf = comp_box.text_frame
+            tf.word_wrap = True
+            p = tf.paragraphs[0]
+            p.text = company
+            p.font.size = Pt(13)
+            p.font.color.rgb = DARK_GRAY
+            p.font.bold = False
+            p.alignment = PP_ALIGN.CENTER
+
+        # Category label at bottom of left panel (red pill)
+        biz_type = data.get('business_type', '')
+        if biz_type:
+            short_cat = biz_type.split('>')[-1].strip() if '>' in biz_type else biz_type
+            cat_label_h = Inches(0.55)
+            cat_label_top = int(SLIDE_H - cat_label_h - Inches(0.15))
+            cat_bg = slide.shapes.add_shape(
+                MSO_SHAPE.RECTANGLE,
+                left=int(Inches(0.15)), top=cat_label_top,
+                width=int(LEFT_W - Inches(0.3)), height=int(cat_label_h),
+            )
+            cat_bg.fill.solid()
+            cat_bg.fill.fore_color.rgb = RED
+            cat_bg.line.fill.background()
+
+            cat_box = slide.shapes.add_textbox(
+                left=int(Inches(0.15)), top=cat_label_top,
+                width=int(LEFT_W - Inches(0.3)), height=int(cat_label_h),
+            )
+            tf = cat_box.text_frame
+            tf.vertical_anchor = MSO_ANCHOR.MIDDLE
+            p = tf.paragraphs[0]
+            p.text = f"Category:  {short_cat}"
+            p.font.size = Pt(14)
+            p.font.color.rgb = WHITE
+            p.font.bold = True
+            p.alignment = PP_ALIGN.CENTER
+
+        # Video fills right panel (full height minus bottom bar)
+        vid_left = int(LEFT_W)
+        vid_w = int(SLIDE_W - LEFT_W)
+        vid_h = int(SLIDE_H - BOTTOM_H)
+        _add_video_with_black_bg(slide, video_path, vid_left, 0, vid_w, vid_h, autoplay=True)
+
+        # Bottom bar (right side only): red background
+        bottom_top = int(SLIDE_H - BOTTOM_H)
+        red_bar = slide.shapes.add_shape(
+            MSO_SHAPE.RECTANGLE,
+            left=int(LEFT_W), top=bottom_top,
+            width=int(SLIDE_W - LEFT_W), height=int(BOTTOM_H),
+        )
+        red_bar.fill.solid()
+        red_bar.fill.fore_color.rgb = RED
+        red_bar.line.fill.background()
+
+        # Timer badge (right side of red bar)
+        timer_w = Inches(0.75)
+        timer_h = Inches(0.65)
+        timer_left = int(SLIDE_W - timer_w - Inches(0.2))
+        timer_top = int(bottom_top + (BOTTOM_H - timer_h) / 2)
+        _add_countdown_timer(slide, timer, timer_left, timer_top, timer_w, timer_h)
+
+        # "Next Presenter" text (left portion of red bar)
+        next_pres = data.get('next_presenter', '')
+        if next_pres:
+            next_box = slide.shapes.add_textbox(
+                left=int(LEFT_W), top=bottom_top,
+                width=int(SLIDE_W - LEFT_W - timer_w - Inches(0.4)), height=int(BOTTOM_H),
+            )
+            tf = next_box.text_frame
+            tf.vertical_anchor = MSO_ANCHOR.MIDDLE
+            p = tf.paragraphs[0]
+            p.text = f"Next Presenter \u2013 {next_pres}"
+            p.font.size = Pt(18)
+            p.font.color.rgb = WHITE
+            p.font.bold = True
+            p.alignment = PP_ALIGN.CENTER
+
+    else:
+        # === PHOTO MODE LAYOUT (no video) ===
+        _add_bg(slide)
+
+        # Small title top-left
+        txBox = slide.shapes.add_textbox(
+            left=Inches(0.5), top=Inches(0.2),
+            width=Inches(4.0), height=Inches(0.5),
+        )
+        tf = txBox.text_frame
+        p = tf.paragraphs[0]
+        p.text = data.get('title', 'Weekly Presentation')
+        p.font.size = Pt(18)
+        p.font.color.rgb = DARK_GRAY
+        p.alignment = PP_ALIGN.LEFT
+
+        # Photo on left
+        photo_w = Inches(3.8)
+        photo_h = Inches(4.2)
+        photo_left = Inches(0.8)
+        photo_top = Inches(1.2)
+        _add_rounded_photo(slide, data.get('photo', ''), photo_left, photo_top, photo_w, photo_h)
+
+        # Name -- Red, Bold, 48pt (scale down for very long names)
+        name = data.get('name', '')
+        if name:
+            name_size = Pt(48) if len(name) <= 18 else Pt(40) if len(name) <= 24 else Pt(34) if len(name) <= 30 else Pt(28)
+            name_box = slide.shapes.add_textbox(
+                left=Inches(5.0), top=Inches(1.4),
+                width=Inches(7.0), height=Inches(1.1),
+            )
+            tf = name_box.text_frame
+            tf.word_wrap = True
+            p = tf.paragraphs[0]
+            p.text = name
+            p.font.size = name_size
+            p.font.color.rgb = RED
+            p.font.bold = True
+            p.alignment = PP_ALIGN.CENTER
+
+        # Business type -- Black, Bold, 32pt
+        biz_type = data.get('business_type', '')
+        if biz_type:
+            short_biz = biz_type.split('>')[-1].strip() if '>' in biz_type else biz_type
+            biz_box = slide.shapes.add_textbox(
+                left=Inches(5.0), top=Inches(2.65),
+                width=Inches(7.0), height=Inches(0.8),
+            )
+            tf = biz_box.text_frame
+            tf.word_wrap = True
+            p = tf.paragraphs[0]
+            p.text = short_biz
+            p.font.size = fit_font_size(short_biz, 32, [(20, 32), (30, 26), (45, 22), (60, 18)])
+            p.font.color.rgb = BLACK
+            p.font.bold = True
+            p.alignment = PP_ALIGN.CENTER
+
+        # Company name -- Red, Bold
+        company = data.get('company', '')
+        if company:
+            comp_box = slide.shapes.add_textbox(
+                left=Inches(5.0), top=Inches(3.6),
+                width=Inches(7.0), height=Inches(0.85),
+            )
+            tf = comp_box.text_frame
+            tf.word_wrap = True
+            p = tf.paragraphs[0]
+            p.text = company
+            p.font.size = fit_font_size(company, 36, [(20, 36), (30, 30), (45, 24), (60, 20)])
+            p.font.color.rgb = RED
+            p.font.bold = True
+            p.alignment = PP_ALIGN.CENTER
+
+        # Next presenter -- Black, Bold
+        next_pres = data.get('next_presenter', '')
+        if next_pres:
+            full_next = f"Next Presenter \u2013 {next_pres}"
+            next_box = slide.shapes.add_textbox(
+                left=Inches(5.0), top=Inches(4.65),
+                width=Inches(7.0), height=Inches(0.65),
+            )
+            tf = next_box.text_frame
+            p = tf.paragraphs[0]
+            p.text = full_next
+            p.font.size = fit_font_size(full_next, 28, [(30, 28), (40, 24), (50, 20)])
+            p.font.color.rgb = BLACK
+            p.font.bold = True
+            p.alignment = PP_ALIGN.CENTER
+
+        # Countdown timer -- bottom-right
+        timer_w = Inches(1.2)
+        timer_h = Inches(1.2)
+        timer_left = SLIDE_W - timer_w - Inches(0.5)
+        timer_top = SLIDE_H - timer_h - Inches(0.8)
+        _add_countdown_timer(slide, timer, timer_left, timer_top, timer_w, timer_h)
+
+    return slide
+
+
+def build_referrals_testimonials_slide(prs, data=None):
+    """
+    Member Referrals & Testimonials slide -- extends weekly_presentation
+    with three stat boxes (this week from Slips Audit): Referrals, 1-2-1s, CEUs.
+
+    data: {
+        'name': 'Gaurang Shah',
+        'business_type': 'Finance',
+        'company': 'Acme Corp',
+        'photo': '...',
+        'video_path': '' (optional),
+        'timer': 15,
+        'next_presenter': 'Ravi Patel',
+        'referrals': '3',
+        'one_to_ones': '2',
+        'ceus': '1',
+    }
+    """
+    data = data or {}
+    timer = int(data.get('timer', 15))
+    video_path = data.get('video_path', '')
+    _is_url = video_path and (video_path.startswith('http://') or video_path.startswith('https://'))
+    has_video = video_path and not _is_url and os.path.exists(video_path)
+
+    # --- helper to draw one stat box ---
+    def _draw_stat_box(slide, left, top, width, height, value, label):
+        # Light background
+        bg = slide.shapes.add_shape(
+            MSO_SHAPE.ROUNDED_RECTANGLE,
+            left=int(left), top=int(top),
+            width=int(width), height=int(height),
+        )
+        bg.fill.solid()
+        bg.fill.fore_color.rgb = RGBColor(0xF2, 0xF2, 0xF2)
+        bg.line.color.rgb = RGBColor(0xDD, 0xDD, 0xDD)
+        bg.line.width = Pt(0.75)
+
+        # Value text
+        val_box = slide.shapes.add_textbox(
+            left=int(left), top=int(top + Inches(0.06)),
+            width=int(width), height=int(Inches(0.55)),
+        )
+        tf = val_box.text_frame
+        tf.vertical_anchor = MSO_ANCHOR.MIDDLE
+        p = tf.paragraphs[0]
+        p.text = str(value) if value else '\u2014'
+        p.font.size = Pt(26)
+        p.font.color.rgb = RED
+        p.font.bold = True
+        p.alignment = PP_ALIGN.CENTER
+
+        # Label text
+        lbl_box = slide.shapes.add_textbox(
+            left=int(left), top=int(top + Inches(0.6)),
+            width=int(width), height=int(Inches(0.32)),
+        )
+        tf2 = lbl_box.text_frame
+        p2 = tf2.paragraphs[0]
+        p2.text = label
+        p2.font.size = Pt(11)
+        p2.font.color.rgb = DARK_GRAY
+        p2.font.bold = False
+        p2.alignment = PP_ALIGN.CENTER
+
+    slide = prs.slides.add_slide(prs.slide_layouts[11])
+
+    if has_video:
+        # === VIDEO MODE -- same as weekly_presentation but with stats in left panel ===
+        LEFT_W = Inches(5.0)
+        BOTTOM_H = Inches(0.85)
+
+        # Left panel background
+        panel = slide.shapes.add_shape(
+            MSO_SHAPE.RECTANGLE,
+            left=0, top=0,
+            width=int(LEFT_W), height=int(SLIDE_H),
+        )
+        panel.fill.solid()
+        panel.fill.fore_color.rgb = RGBColor(0xF7, 0xF7, 0xF7)
+        panel.line.fill.background()
+
+        # BNI logo
+        if os.path.exists(BNI_LOGO):
+            logo_w = Inches(2.2)
+            logo_h = Inches(1.0)
+            slide.shapes.add_picture(
+                BNI_LOGO,
+                left=int((LEFT_W - logo_w) / 2),
+                top=int(Inches(0.15)),
+                width=logo_w, height=logo_h,
+            )
+
+        # Member photo
+        photo_w = Inches(2.8)
+        photo_h = Inches(2.5)
+        photo_left = int((LEFT_W - photo_w) / 2)
+        photo_top = int(Inches(1.25))
+        photo_path = data.get('photo', '')
+        if photo_path and os.path.exists(photo_path):
+            slide.shapes.add_picture(photo_path, left=photo_left, top=photo_top, width=photo_w, height=photo_h)
+        else:
+            ph = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, left=photo_left, top=photo_top, width=int(photo_w), height=int(photo_h))
+            ph.fill.solid()
+            ph.fill.fore_color.rgb = RGBColor(0xCC, 0xCC, 0xCC)
+            ph.line.fill.background()
+
+        # Member name
+        name = data.get('name', '')
+        if name:
+            name_size = Pt(20) if len(name) <= 18 else Pt(16) if len(name) <= 24 else Pt(13)
+            name_box = slide.shapes.add_textbox(
+                left=int(Inches(0.1)), top=int(Inches(3.85)),
+                width=int(LEFT_W - Inches(0.2)), height=int(Inches(0.5)),
+            )
+            tf = name_box.text_frame
+            tf.word_wrap = True
+            p = tf.paragraphs[0]
+            p.text = name
+            p.font.size = name_size
+            p.font.color.rgb = RED
+            p.font.bold = True
+            p.alignment = PP_ALIGN.CENTER
+
+        # Company
+        company = data.get('company', '')
+        if company:
+            comp_box = slide.shapes.add_textbox(
+                left=int(Inches(0.1)), top=int(Inches(4.4)),
+                width=int(LEFT_W - Inches(0.2)), height=int(Inches(0.4)),
+            )
+            tf = comp_box.text_frame
+            tf.word_wrap = True
+            p = tf.paragraphs[0]
+            p.text = company
+            p.font.size = Pt(11)
+            p.font.color.rgb = DARK_GRAY
+            p.alignment = PP_ALIGN.CENTER
+
+        # Stat boxes -- 3 across in left panel
+        stat_data = [
+            (data.get('referrals', '\u2014'), 'Referrals'),
+            (data.get('one_to_ones', '\u2014'), '1-2-1s'),
+            (data.get('ceus', '\u2014'), 'CEUs'),
+        ]
+        box_w = Inches(1.5)
+        box_h = Inches(0.95)
+        box_top = Inches(4.9)
+        total_w = 3 * box_w + 2 * Inches(0.05)
+        box_start_x = (LEFT_W - total_w) / 2
+        for i, (val, lbl) in enumerate(stat_data):
+            bx = box_start_x + i * (box_w + Inches(0.05))
+            _draw_stat_box(slide, bx, box_top, box_w, box_h, val, lbl)
+
+        # Category label
+        biz_type = data.get('business_type', '')
+        if biz_type:
+            short_cat = biz_type.split('>')[-1].strip() if '>' in biz_type else biz_type
+            cat_label_h = Inches(0.45)
+            cat_label_top = int(SLIDE_H - cat_label_h - Inches(0.08))
+            cat_bg = slide.shapes.add_shape(
+                MSO_SHAPE.RECTANGLE,
+                left=int(Inches(0.1)), top=cat_label_top,
+                width=int(LEFT_W - Inches(0.2)), height=int(cat_label_h),
+            )
+            cat_bg.fill.solid()
+            cat_bg.fill.fore_color.rgb = RED
+            cat_bg.line.fill.background()
+            cat_box = slide.shapes.add_textbox(
+                left=int(Inches(0.1)), top=cat_label_top,
+                width=int(LEFT_W - Inches(0.2)), height=int(cat_label_h),
+            )
+            tf = cat_box.text_frame
+            tf.vertical_anchor = MSO_ANCHOR.MIDDLE
+            p = tf.paragraphs[0]
+            p.text = f"Category:  {short_cat}"
+            p.font.size = Pt(12)
+            p.font.color.rgb = WHITE
+            p.font.bold = True
+            p.alignment = PP_ALIGN.CENTER
+
+        # Video fills right panel
+        vid_left = int(LEFT_W)
+        vid_w = int(SLIDE_W - LEFT_W)
+        vid_h = int(SLIDE_H - BOTTOM_H)
+        _add_video_with_black_bg(slide, video_path, vid_left, 0, vid_w, vid_h, autoplay=True)
+
+        # Bottom bar
+        bottom_top = int(SLIDE_H - BOTTOM_H)
+        red_bar = slide.shapes.add_shape(
+            MSO_SHAPE.RECTANGLE,
+            left=int(LEFT_W), top=bottom_top,
+            width=int(SLIDE_W - LEFT_W), height=int(BOTTOM_H),
+        )
+        red_bar.fill.solid()
+        red_bar.fill.fore_color.rgb = RED
+        red_bar.line.fill.background()
+
+        timer_w = Inches(0.75)
+        timer_h = Inches(0.65)
+        timer_left = int(SLIDE_W - timer_w - Inches(0.2))
+        timer_top = int(bottom_top + (BOTTOM_H - timer_h) / 2)
+        _add_countdown_timer(slide, timer, timer_left, timer_top, timer_w, timer_h)
+
+        next_pres = data.get('next_presenter', '')
+        if next_pres:
+            next_box = slide.shapes.add_textbox(
+                left=int(LEFT_W), top=bottom_top,
+                width=int(SLIDE_W - LEFT_W - timer_w - Inches(0.4)), height=int(BOTTOM_H),
+            )
+            tf = next_box.text_frame
+            tf.vertical_anchor = MSO_ANCHOR.MIDDLE
+            p = tf.paragraphs[0]
+            p.text = f"Next Presenter \u2013 {next_pres}"
+            p.font.size = Pt(18)
+            p.font.color.rgb = WHITE
+            p.font.bold = True
+            p.alignment = PP_ALIGN.CENTER
+
+    else:
+        # === PHOTO MODE -- photo left, name/business center, stats column right ===
+        _add_bg(slide)
+
+        # Small title top-left
+        txBox = slide.shapes.add_textbox(
+            left=Inches(0.5), top=Inches(0.2),
+            width=Inches(4.0), height=Inches(0.5),
+        )
+        tf = txBox.text_frame
+        p = tf.paragraphs[0]
+        p.text = data.get('title', 'Referrals & Testimonials')
+        p.font.size = Pt(18)
+        p.font.color.rgb = DARK_GRAY
+        p.alignment = PP_ALIGN.LEFT
+
+        # Photo on left (same as weekly_presentation)
+        photo_w = Inches(3.8)
+        photo_h = Inches(4.2)
+        photo_left = Inches(0.8)
+        photo_top = Inches(1.2)
+        _add_rounded_photo(slide, data.get('photo', ''), photo_left, photo_top, photo_w, photo_h)
+
+        # Right side layout
+        info_left = Inches(5.0)
+        info_width = Inches(5.2)
+        stat_col_left = Inches(10.5)
+        stat_col_width = Inches(2.5)
+
+        # Name -- Red, Bold
+        name = data.get('name', '')
+        if name:
+            name_size = Pt(44) if len(name) <= 18 else Pt(36) if len(name) <= 24 else Pt(30) if len(name) <= 30 else Pt(26)
+            name_box = slide.shapes.add_textbox(
+                left=int(info_left), top=int(Inches(1.2)),
+                width=int(info_width), height=int(Inches(1.0)),
+            )
+            tf = name_box.text_frame
+            tf.word_wrap = True
+            p = tf.paragraphs[0]
+            p.text = name
+            p.font.size = name_size
+            p.font.color.rgb = RED
+            p.font.bold = True
+            p.alignment = PP_ALIGN.LEFT
+
+        # Business type -- Black, Bold
+        biz_type = data.get('business_type', '')
+        if biz_type:
+            short_biz = biz_type.split('>')[-1].strip() if '>' in biz_type else biz_type
+            biz_box = slide.shapes.add_textbox(
+                left=int(info_left), top=int(Inches(2.3)),
+                width=int(info_width), height=int(Inches(0.7)),
+            )
+            tf = biz_box.text_frame
+            tf.word_wrap = True
+            p = tf.paragraphs[0]
+            p.text = short_biz
+            p.font.size = fit_font_size(short_biz, 28, [(20, 28), (30, 24), (45, 20), (60, 16)])
+            p.font.color.rgb = BLACK
+            p.font.bold = True
+            p.alignment = PP_ALIGN.LEFT
+
+        # Company name -- Red, Bold
+        company = data.get('company', '')
+        if company:
+            comp_box = slide.shapes.add_textbox(
+                left=int(info_left), top=int(Inches(3.1)),
+                width=int(info_width), height=int(Inches(0.75)),
+            )
+            tf = comp_box.text_frame
+            tf.word_wrap = True
+            p = tf.paragraphs[0]
+            p.text = company
+            p.font.size = fit_font_size(company, 32, [(20, 32), (30, 26), (45, 22), (60, 18)])
+            p.font.color.rgb = RED
+            p.font.bold = True
+            p.alignment = PP_ALIGN.LEFT
+
+        # Next presenter
+        next_pres = data.get('next_presenter', '')
+        if next_pres:
+            next_box = slide.shapes.add_textbox(
+                left=int(info_left), top=int(Inches(4.15)),
+                width=int(info_width), height=int(Inches(0.6)),
+            )
+            tf = next_box.text_frame
+            p = tf.paragraphs[0]
+            p.text = f"Next Presenter \u2013 {next_pres}"
+            p.font.size = Pt(24)
+            p.font.color.rgb = BLACK
+            p.font.bold = True
+            p.alignment = PP_ALIGN.LEFT
+
+        # Stats stacked vertically on the right column
+        stat_data = [
+            (data.get('referrals', '\u2014'), 'Referrals'),
+            (data.get('one_to_ones', '\u2014'), '1-2-1s'),
+            (data.get('ceus', '\u2014'), 'CEUs'),
+        ]
+        box_w = stat_col_width
+        box_h = Inches(1.15)
+        box_gap = Inches(0.15)
+        box_start_top = Inches(1.2)
+        for i, (val, lbl) in enumerate(stat_data):
+            bx_top = box_start_top + i * (box_h + box_gap)
+            _draw_stat_box(slide, stat_col_left, bx_top, box_w, box_h, val, lbl)
+
+        # Countdown timer -- bottom-right
+        timer_w = Inches(1.2)
+        timer_h = Inches(1.2)
+        timer_left = SLIDE_W - timer_w - Inches(0.5)
+        timer_top = SLIDE_H - timer_h - Inches(0.8)
+        _add_countdown_timer(slide, timer, timer_left, timer_top, timer_w, timer_h)
+
+    return slide

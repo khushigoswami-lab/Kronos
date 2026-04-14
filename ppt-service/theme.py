@@ -1,0 +1,574 @@
+"""
+BNI Kronos PPT Maker — Theme, Constants & Helpers
+Shared across all slide template modules.
+"""
+
+import os
+import io
+import json
+import math
+import subprocess
+import tempfile
+from datetime import datetime
+
+import imageio_ffmpeg
+
+from pptx import Presentation
+from pptx.util import Inches, Pt, Emu
+from pptx.dml.color import RGBColor
+from pptx.enum.text import PP_ALIGN, MSO_ANCHOR
+from pptx.enum.shapes import MSO_SHAPE
+from pptx.oxml.ns import qn
+
+
+def title_case(text: str) -> str:
+    """Capitalize first letter of each word, preserving abbreviations like 'CA', 'Dr.'."""
+    if not text:
+        return text
+    words = text.split()
+    result = []
+    for w in words:
+        # Preserve all-caps words (2+ chars) like 'CA', 'LVH', 'IT'
+        if len(w) >= 2 and w.isupper() and not w.endswith('.'):
+            result.append(w)
+        else:
+            result.append(w[0].upper() + w[1:] if len(w) > 0 else w)
+    return ' '.join(result)
+
+
+def fit_font_size(text: str, max_pt: int, thresholds: list[tuple[int, int]] | None = None) -> Pt:
+    """Return a font size that fits the text length. thresholds: [(max_chars, pt_size), ...]"""
+    if thresholds is None:
+        thresholds = [(18, max_pt), (24, max_pt - 8), (30, max_pt - 14), (40, max_pt - 18)]
+    for max_chars, pt in thresholds:
+        if len(text) <= max_chars:
+            return Pt(pt)
+    return Pt(thresholds[-1][1])
+
+
+# ── Paths ──────────────────────────────────────────────────────────
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+ASSETS_DIR = os.path.join(BASE_DIR, 'static', 'assets')
+BNI_LOGO = os.path.join(ASSETS_DIR, 'bni_logo.png')
+LT_LOGO = os.path.join(ASSETS_DIR, 'lt19_logo.png')
+ICONS_DIR = os.path.join(ASSETS_DIR, 'icons')
+
+THEME_PATH = os.path.join(ASSETS_DIR, 'kronos_theme.pptx')
+THEME_BG = os.path.join(ASSETS_DIR, 'theme_background.jpeg')
+
+# ── Brand colors ───────────────────────────────────────────────────
+RED = RGBColor(0xC8, 0x10, 0x2E)
+DARK_RED = RGBColor(0xB0, 0x0E, 0x28)
+WHITE = RGBColor(0xFF, 0xFF, 0xFF)
+BLACK = RGBColor(0x22, 0x22, 0x22)
+DARK_GRAY = RGBColor(0x33, 0x33, 0x33)
+GRAY = RGBColor(0x66, 0x66, 0x66)
+
+# ── Slide dimensions (16:9 widescreen) ─────────────────────────────
+SLIDE_W = Inches(13.333)
+SLIDE_H = Inches(7.5)
+
+HASHTAG_TEXT = "#KronosFirst  #OneKronos100Possibilities  #BondingtoBusiness"
+
+FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()
+COUNTDOWN_CACHE = {}  # cache generated countdown videos by duration
+
+
+def generate_countdown_video(duration=30, size=400, output_dir=None):
+    """
+    Generate a prominent countdown video with:
+    - Dark semi-transparent background
+    - Large white countdown number (30 -> 0)
+    - Red shrinking progress bar at bottom
+    - Red accent ring around number
+    Caches by (duration, size) to avoid regenerating.
+    """
+    if output_dir is None:
+        output_dir = os.path.join(ASSETS_DIR)
+    os.makedirs(output_dir, exist_ok=True)
+
+    output_path = os.path.join(output_dir, f'countdown_{duration}s_{size}px.mp4')
+
+    # Return cached if exists
+    if os.path.exists(output_path) and output_path in COUNTDOWN_CACHE:
+        return output_path
+
+    fontsize = int(size * 0.45)  # Large countdown number
+    bar_h = max(8, int(size * 0.04))
+
+    cmd = [
+        FFMPEG, '-y',
+        '-f', 'lavfi',
+        '-i', f'color=c=0x1a1a1a:s={size}x{size}:d={duration}:r=30',
+        '-vf', (
+            # Red progress bar at bottom (shrinks over time)
+            f"drawbox=x=0:y={size - bar_h}:w='iw*({duration}-t)/{duration}':h={bar_h}:color=0xCC0000@0.95:t=fill,"
+            # Dark red track bar (full width, behind progress)
+            f"drawbox=x=0:y={size - bar_h}:w=iw:h={bar_h}:color=0x440000@0.5:t=fill,"
+            # Countdown number centered
+            f"drawtext=text='%{{eif\\:{duration}-t\\:d}}':"
+            f"fontsize={fontsize}:fontcolor=white:"
+            f"x=(w-tw)/2:y=(h-th)/2-{bar_h},"
+            # "seconds" label below number
+            f"drawtext=text='sec':"
+            f"fontsize={int(fontsize * 0.2)}:fontcolor=0x999999:"
+            f"x=(w-tw)/2:y=(h/2)+{int(fontsize * 0.35)}"
+        ),
+        '-c:v', 'libx264',
+        '-preset', 'ultrafast',
+        '-pix_fmt', 'yuv420p',
+        '-t', str(duration),
+        output_path,
+    ]
+
+    result = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+    if result.returncode != 0:
+        raise RuntimeError(f"Countdown video generation failed: {result.stderr}")
+
+    COUNTDOWN_CACHE[output_path] = True
+    return output_path
+
+
+# ═══════════════════════════════════════════════════════════════════
+#  COMMON CHROME — legacy (kept for backward compat)
+# ═══════════════════════════════════════════════════════════════════
+
+def _add_bni_logo_top_right(slide):
+    """BNI logo in top-right corner."""
+    logo_w = Inches(1.6)
+    logo_h = Inches(0.85)
+    if os.path.exists(BNI_LOGO):
+        slide.shapes.add_picture(
+            BNI_LOGO,
+            left=SLIDE_W - logo_w - Inches(0.4),
+            top=Inches(0.3),
+            width=logo_w, height=logo_h,
+        )
+    # Logo only -- no chapter name text
+
+
+def _add_lt_logo_bottom_left(slide):
+    """LT logo in bottom-left corner, overlapping the red bar. Matches original BNI slides."""
+    lt_w = Inches(1.3)
+    lt_h = Inches(1.3)
+    if os.path.exists(LT_LOGO):
+        # Logo bottom edge aligns with slide bottom, overlapping the red hashtag bar
+        slide.shapes.add_picture(
+            LT_LOGO,
+            left=Inches(0.1),
+            top=SLIDE_H - lt_h,
+            width=lt_w, height=lt_h,
+        )
+
+
+def _add_red_hashtag_bar(slide):
+    """Red bar at bottom with hashtags."""
+    bar_h = Inches(0.55)
+    bar_top = SLIDE_H - bar_h
+    shape = slide.shapes.add_shape(
+        MSO_SHAPE.RECTANGLE,
+        left=Inches(1.5),
+        top=bar_top,
+        width=SLIDE_W - Inches(1.5),
+        height=bar_h,
+    )
+    shape.fill.solid()
+    shape.fill.fore_color.rgb = RED
+    shape.line.fill.background()
+
+    tf = shape.text_frame
+    tf.word_wrap = True
+    p = tf.paragraphs[0]
+    p.text = HASHTAG_TEXT
+    p.font.size = Pt(18)
+    p.font.color.rgb = WHITE
+    p.font.bold = True
+    p.font.italic = True
+    p.alignment = PP_ALIGN.CENTER
+
+
+def _set_video_autoplay(slide, movie_shape):
+    """
+    Set a video shape to auto-play when the slide appears in presentation mode.
+    Uses the exact PowerPoint OOXML timing structure.
+    """
+    from lxml import etree
+
+    sp_id = str(movie_shape.shape_id)
+    sld = slide._element
+
+    # The timing XML that PowerPoint uses for "play automatically"
+    timing_xml = f'''<p:timing xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"
+                               xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+      <p:tnLst>
+        <p:par>
+          <p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot">
+            <p:childTnLst>
+              <p:seq concurrent="1" nextAc="seek">
+                <p:cTn id="2" restart="whenNotActive" fill="hold" evtFilter="cancelBubble" nodeType="interactiveSeq">
+                  <p:stCondLst>
+                    <p:cond evt="onClick" delay="0">
+                      <p:tgtEl>
+                        <p:spTgt spid="{sp_id}"/>
+                      </p:tgtEl>
+                    </p:cond>
+                  </p:stCondLst>
+                  <p:endSync evt="end" delay="0">
+                    <p:rtn val="all"/>
+                  </p:endSync>
+                  <p:childTnLst>
+                    <p:par>
+                      <p:cTn id="3" fill="hold">
+                        <p:stCondLst>
+                          <p:cond delay="0"/>
+                        </p:stCondLst>
+                        <p:childTnLst>
+                          <p:par>
+                            <p:cTn id="4" fill="hold">
+                              <p:stCondLst>
+                                <p:cond delay="0"/>
+                              </p:stCondLst>
+                              <p:childTnLst>
+                                <p:cmd type="call" cmd="togglePause">
+                                  <p:cBhvr>
+                                    <p:cTn id="5" dur="1" fill="hold"/>
+                                    <p:tgtEl>
+                                      <p:spTgt spid="{sp_id}"/>
+                                    </p:tgtEl>
+                                  </p:cBhvr>
+                                </p:cmd>
+                              </p:childTnLst>
+                            </p:cTn>
+                          </p:par>
+                        </p:childTnLst>
+                      </p:cTn>
+                    </p:par>
+                  </p:childTnLst>
+                </p:cTn>
+                <p:prevCondLst>
+                  <p:cond evt="onPrev" delay="0">
+                    <p:tgtEl>
+                      <p:sldTgt/>
+                    </p:tgtEl>
+                  </p:cond>
+                </p:prevCondLst>
+                <p:nextCondLst>
+                  <p:cond evt="onNext" delay="0">
+                    <p:tgtEl>
+                      <p:sldTgt/>
+                    </p:tgtEl>
+                  </p:cond>
+                </p:nextCondLst>
+              </p:seq>
+              <p:video>
+                <p:cMediaNode vol="0">
+                  <p:cTn id="6" fill="hold" display="0">
+                    <p:stCondLst>
+                      <p:cond delay="indefinite"/>
+                    </p:stCondLst>
+                  </p:cTn>
+                  <p:tgtEl>
+                    <p:spTgt spid="{sp_id}"/>
+                  </p:tgtEl>
+                </p:cMediaNode>
+              </p:video>
+            </p:childTnLst>
+          </p:cTn>
+        </p:par>
+      </p:tnLst>
+    </p:timing>'''
+
+    # Replace with auto-start version (fullDur triggers on slide load)
+    timing_xml_auto = f'''<p:timing xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"
+                               xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+      <p:tnLst>
+        <p:par>
+          <p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot">
+            <p:childTnLst>
+              <p:seq concurrent="1" nextAc="seek">
+                <p:cTn id="2" dur="indefinite" nodeType="mainSeq">
+                  <p:childTnLst>
+                    <p:par>
+                      <p:cTn id="3" fill="hold">
+                        <p:stCondLst>
+                          <p:cond delay="0"/>
+                        </p:stCondLst>
+                        <p:childTnLst>
+                          <p:par>
+                            <p:cTn id="4" fill="hold">
+                              <p:stCondLst>
+                                <p:cond delay="0"/>
+                              </p:stCondLst>
+                              <p:childTnLst>
+                                <p:cmd type="call" cmd="playFrom(0)">
+                                  <p:cBhvr>
+                                    <p:cTn id="5" dur="1" fill="hold"/>
+                                    <p:tgtEl>
+                                      <p:spTgt spid="{sp_id}"/>
+                                    </p:tgtEl>
+                                  </p:cBhvr>
+                                </p:cmd>
+                              </p:childTnLst>
+                            </p:cTn>
+                          </p:par>
+                        </p:childTnLst>
+                      </p:cTn>
+                    </p:par>
+                  </p:childTnLst>
+                </p:cTn>
+                <p:prevCondLst>
+                  <p:cond evt="onPrev" delay="0">
+                    <p:tgtEl>
+                      <p:sldTgt/>
+                    </p:tgtEl>
+                  </p:cond>
+                </p:prevCondLst>
+                <p:nextCondLst>
+                  <p:cond evt="onNext" delay="0">
+                    <p:tgtEl>
+                      <p:sldTgt/>
+                    </p:tgtEl>
+                  </p:cond>
+                </p:nextCondLst>
+              </p:seq>
+              <p:video>
+                <p:cMediaNode>
+                  <p:cTn id="6" fill="hold" display="0">
+                    <p:stCondLst>
+                      <p:cond delay="0"/>
+                    </p:stCondLst>
+                  </p:cTn>
+                  <p:tgtEl>
+                    <p:spTgt spid="{sp_id}"/>
+                  </p:tgtEl>
+                </p:cMediaNode>
+              </p:video>
+            </p:childTnLst>
+          </p:cTn>
+        </p:par>
+      </p:tnLst>
+    </p:timing>'''
+
+    # Remove existing timing if any
+    existing_timing = sld.find(qn('p:timing'))
+    if existing_timing is not None:
+        sld.remove(existing_timing)
+
+    # Parse and append the auto-play timing XML
+    timing_el = etree.fromstring(timing_xml_auto)
+    sld.append(timing_el)
+
+
+def _add_chrome(slide):
+    """Add all common BNI chrome to a slide (legacy, kept for backward compat)."""
+    _add_bni_logo_top_right(slide)
+    _add_lt_logo_bottom_left(slide)
+    _add_red_hashtag_bar(slide)
+
+
+def _add_bg(slide):
+    """Add the radiating lines background image behind all content."""
+    if os.path.exists(THEME_BG):
+        pic = slide.shapes.add_picture(
+            THEME_BG,
+            left=0, top=0,
+            width=SLIDE_W, height=SLIDE_H,
+        )
+        # Send to back
+        sp_tree = slide.shapes._spTree
+        sp_tree.insert(2, pic._element)
+
+
+def _generate_black_poster(width=640, height=360):
+    """Generate a black PNG image to use as video poster frame."""
+    poster_path = os.path.join(ASSETS_DIR, f'black_poster_{width}x{height}.png')
+    if os.path.exists(poster_path):
+        return poster_path
+    import struct, zlib
+    def create_black_png(w, h, path):
+        def chunk(chunk_type, data):
+            c = chunk_type + data
+            return struct.pack('>I', len(data)) + c + struct.pack('>I', zlib.crc32(c) & 0xFFFFFFFF)
+        raw = b''
+        for y in range(h):
+            raw += b'\x00' + b'\x00\x00\x00' * w
+        compressed = zlib.compress(raw)
+        sig = b'\x89PNG\r\n\x1a\n'
+        ihdr = struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0)
+        with open(path, 'wb') as f:
+            f.write(sig)
+            f.write(chunk(b'IHDR', ihdr))
+            f.write(chunk(b'IDAT', compressed))
+            f.write(chunk(b'IEND', b''))
+    create_black_png(width, height, poster_path)
+    return poster_path
+
+
+def _generate_countdown_poster(duration=30, size=400):
+    """Generate a poster image for countdown: black bg with white number using ffmpeg."""
+    poster_path = os.path.join(ASSETS_DIR, f'countdown_poster_{duration}s_{size}px.png')
+    if os.path.exists(poster_path):
+        return poster_path
+
+    cmd = [
+        FFMPEG, '-y',
+        '-f', 'lavfi',
+        '-i', f'color=c=0x1a1a1a:s={size}x{size}:d=1:r=1',
+        '-vf', (
+            f"drawtext=text='{duration}':"
+            f"fontsize={int(size * 0.45)}:fontcolor=white:"
+            f"x=(w-tw)/2:y=(h-th)/2-10,"
+            f"drawtext=text='sec':"
+            f"fontsize={int(size * 0.09)}:fontcolor=0x999999:"
+            f"x=(w-tw)/2:y=(h/2)+{int(size * 0.2)},"
+            f"drawbox=x=0:y={size-8}:w=iw:h=8:color=0xCC0000@0.95:t=fill"
+        ),
+        '-frames:v', '1',
+        poster_path,
+    ]
+    result = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+    if result.returncode != 0:
+        # Fallback to plain black
+        return _generate_black_poster(size, size)
+    return poster_path
+
+
+def _add_video_with_black_bg(slide, video_path, left, top, width, height, autoplay=False):
+    """
+    Add a video to a slide with a black rectangle background.
+    If video file doesn't exist, just shows the black rectangle.
+    Always uses a black poster frame instead of the speaker icon.
+    """
+    # Always add black rectangle as background
+    bg = slide.shapes.add_shape(
+        MSO_SHAPE.RECTANGLE,
+        left=int(left), top=int(top),
+        width=int(width), height=int(height),
+    )
+    bg.fill.solid()
+    bg.fill.fore_color.rgb = RGBColor(0x00, 0x00, 0x00)
+    bg.line.fill.background()
+
+    is_url = video_path and (video_path.startswith('http://') or video_path.startswith('https://'))
+    if is_url:
+        # URL-hosted videos cannot be embedded directly -- skip silently
+        return None
+    if video_path and os.path.exists(video_path):
+        poster_path = _generate_black_poster()
+        movie_shape = slide.shapes.add_movie(
+            video_path,
+            left=int(left), top=int(top),
+            width=int(width), height=int(height),
+            mime_type='video/mp4',
+            poster_frame_image=poster_path,
+        )
+        if autoplay:
+            _set_video_autoplay(slide, movie_shape)
+        return movie_shape
+    return None
+
+
+def _add_title(slide, text, font_size=38, color=RED, top=0.80, bold=True, italic=False):
+    """Add a centered title at the top of the slide."""
+    title_w = SLIDE_W - Inches(1.0)
+    txBox = slide.shapes.add_textbox(
+        left=Inches(0.5),
+        top=Inches(top),
+        width=title_w,
+        height=Inches(0.9),
+    )
+    tf = txBox.text_frame
+    tf.word_wrap = True
+    p = tf.paragraphs[0]
+    p.text = text
+    p.font.size = Pt(font_size)
+    p.font.color.rgb = color
+    p.font.bold = bold
+    p.font.italic = italic
+    p.alignment = PP_ALIGN.CENTER
+    return txBox
+
+
+def _add_rounded_photo(slide, image_path, left, top, width, height, border_color=None):
+    """Add a photo with pill-shaped (roundRect adj=50000) crop and light gray border."""
+    from lxml import etree
+    if image_path and os.path.exists(image_path):
+        pic = slide.shapes.add_picture(
+            image_path,
+            left=int(left), top=int(top),
+            width=int(width), height=int(height),
+        )
+        spPr = pic._element.spPr
+        for child in list(spPr):
+            if child.tag.endswith('prstGeom'):
+                spPr.remove(child)
+        prstGeom = etree.SubElement(spPr, qn('a:prstGeom'))
+        prstGeom.set('prst', 'roundRect')
+        avLst = etree.SubElement(prstGeom, qn('a:avLst'))
+        gd = etree.SubElement(avLst, qn('a:gd'))
+        gd.set('name', 'adj')
+        gd.set('fmla', 'val 50000')
+        ln = etree.SubElement(spPr, qn('a:ln'))
+        ln.set('w', '25400')
+        solidFill = etree.SubElement(ln, qn('a:solidFill'))
+        srgbClr = etree.SubElement(solidFill, qn('a:srgbClr'))
+        srgbClr.set('val', 'BFBFBF')
+    else:
+        ph = slide.shapes.add_shape(
+            MSO_SHAPE.ROUNDED_RECTANGLE,
+            left=int(left), top=int(top),
+            width=int(width), height=int(height),
+        )
+        ph.adjustments[0] = 0.5
+        ph.fill.solid()
+        ph.fill.fore_color.rgb = RGBColor(0xDD, 0xDD, 0xDD)
+        ph.line.color.rgb = RGBColor(0xBF, 0xBF, 0xBF)
+        ph.line.width = Pt(2)
+        tf = ph.text_frame
+        tf.word_wrap = True
+        p = tf.paragraphs[0]
+        p.text = "No Photo"
+        p.font.size = Pt(12)
+        p.font.color.rgb = GRAY
+        p.alignment = PP_ALIGN.CENTER
+
+
+def _add_label(slide, text, left, top, width, font_size=16, color=BLACK, bold=True, align=PP_ALIGN.CENTER):
+    """Add a text label."""
+    txBox = slide.shapes.add_textbox(
+        left=int(left), top=int(top),
+        width=int(width), height=Inches(0.5),
+    )
+    tf = txBox.text_frame
+    tf.word_wrap = True
+    p = tf.paragraphs[0]
+    p.text = text
+    p.font.size = Pt(font_size)
+    p.font.color.rgb = color
+    p.font.bold = bold
+    p.alignment = align
+    return txBox
+
+
+def _add_multiline_label(slide, lines, left, top, width, font_sizes=None, colors=None, bolds=None, align=PP_ALIGN.CENTER):
+    """Add a multi-line text label with per-line formatting."""
+    height = Inches(0.35 * len(lines))
+    txBox = slide.shapes.add_textbox(
+        left=int(left), top=int(top),
+        width=int(width), height=int(height),
+    )
+    tf = txBox.text_frame
+    tf.word_wrap = True
+
+    for i, line_text in enumerate(lines):
+        if i == 0:
+            p = tf.paragraphs[0]
+        else:
+            p = tf.add_paragraph()
+        p.text = line_text
+        p.font.size = Pt((font_sizes or [14])[min(i, len(font_sizes or [14]) - 1)])
+        p.font.color.rgb = (colors or [BLACK])[min(i, len(colors or [BLACK]) - 1)]
+        p.font.bold = (bolds or [True])[min(i, len(bolds or [True]) - 1)]
+        p.alignment = align
+
+    return txBox

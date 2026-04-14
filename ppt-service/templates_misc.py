@@ -1,0 +1,776 @@
+"""Miscellaneous slide templates."""
+import os
+
+from pptx.util import Inches, Pt
+from pptx.dml.color import RGBColor
+from pptx.enum.text import PP_ALIGN, MSO_ANCHOR
+from pptx.enum.shapes import MSO_SHAPE
+
+from theme import (
+    RED, DARK_RED, BLACK, WHITE, GRAY, DARK_GRAY,
+    SLIDE_W, SLIDE_H, ICONS_DIR,
+    _add_bg, _add_rounded_photo, _add_title, _add_label,
+)
+
+
+def build_visitor_welcome_slide(prs, data=None):
+    """
+    Welcome visitors slide -- a table of visitor names paired with their hosts.
+    data: {
+        'title': 'Welcome Visitors',
+        'visitors': [
+            {'visitor_name': 'John', 'invited_by': 'Mike'},
+            ...
+        ]
+    }
+    """
+    data = data or {}
+    slide = prs.slides.add_slide(prs.slide_layouts[11])
+    _add_bg(slide)
+
+    title = data.get('title', 'Welcome Visitors')
+    _add_title(slide, title, font_size=40, color=RED, top=0.80)
+
+    visitors = data.get('visitors', [])
+    visitors = [v for v in visitors if v.get('visitor_name')]
+
+    if not visitors:
+        return slide
+
+    # Table layout
+    table_left = Inches(1.5)
+    table_top = Inches(1.5)
+    table_w = Inches(10.333)
+    row_h = Inches(0.55)
+    cols = 3  # #, Visitor Name, Invited By
+
+    rows = len(visitors) + 1  # +1 for header
+    table_shape = slide.shapes.add_table(rows, cols, int(table_left), int(table_top),
+                                          int(table_w), int(row_h * rows))
+    table = table_shape.table
+
+    # Column widths
+    table.columns[0].width = Inches(1.0)
+    table.columns[1].width = Inches(5.0)
+    table.columns[2].width = Inches(4.333)
+
+    # Header row
+    headers = ['#', 'Visitor Name', 'Invited By']
+    for col_idx, header in enumerate(headers):
+        cell = table.cell(0, col_idx)
+        cell.text = header
+        for paragraph in cell.text_frame.paragraphs:
+            paragraph.font.size = Pt(16)
+            paragraph.font.bold = True
+            paragraph.font.color.rgb = WHITE
+            paragraph.alignment = PP_ALIGN.CENTER
+        cell.fill.solid()
+        cell.fill.fore_color.rgb = RED
+
+    # Data rows
+    for row_idx, visitor in enumerate(visitors):
+        row = row_idx + 1
+        table.cell(row, 0).text = str(row_idx + 1)
+        table.cell(row, 1).text = visitor.get('visitor_name', '')
+        table.cell(row, 2).text = visitor.get('invited_by', '')
+
+        for col_idx in range(cols):
+            cell = table.cell(row, col_idx)
+            for paragraph in cell.text_frame.paragraphs:
+                paragraph.font.size = Pt(14)
+                paragraph.font.color.rgb = BLACK
+                paragraph.alignment = PP_ALIGN.CENTER
+            if row % 2 == 0:
+                cell.fill.solid()
+                cell.fill.fore_color.rgb = RGBColor(0xF5, 0xF5, 0xF5)
+
+    return slide
+
+
+def build_title_only_slide(prs, data=None):
+    """
+    Simple slide with a large centered title + optional subtitle.
+    Supports title_color override and subtitle with different color.
+    """
+    data = data or {}
+    slide = prs.slides.add_slide(prs.slide_layouts[11])
+    _add_bg(slide)
+
+    title = data.get('title', '')
+    tc_str = data.get('title_color', '')
+    title_color = BLACK if tc_str == 'black' else RED
+    subtitle = data.get('subtitle', '')
+
+    if title:
+        top_pos = Inches(1.5) if not subtitle else Inches(0.8)
+        txBox = slide.shapes.add_textbox(
+            left=Inches(1.0), top=top_pos,
+            width=Inches(11.0), height=Inches(1.5),
+        )
+        tf = txBox.text_frame
+        tf.word_wrap = True
+        tf.vertical_anchor = MSO_ANCHOR.MIDDLE
+        p = tf.paragraphs[0]
+        p.text = title
+        p.font.size = Pt(40)
+        p.font.color.rgb = title_color
+        p.font.bold = True
+        p.alignment = PP_ALIGN.CENTER
+
+    if subtitle:
+        sc_str = data.get('subtitle_color', '')
+        sub_color = BLACK if sc_str == 'black' else RED
+        sub_box = slide.shapes.add_textbox(
+            left=Inches(1.0), top=Inches(2.5),
+            width=Inches(11.0), height=Inches(1.5),
+        )
+        tf2 = sub_box.text_frame
+        tf2.word_wrap = True
+        tf2.vertical_anchor = MSO_ANCHOR.MIDDLE
+        p2 = tf2.paragraphs[0]
+        p2.text = subtitle
+        p2.font.size = Pt(38)
+        p2.font.color.rgb = sub_color
+        p2.font.bold = True
+        p2.alignment = PP_ALIGN.CENTER
+
+    return slide
+
+
+def build_i_have_slide(prs, data=None):
+    """
+    Static 'I have' slide with blanks for members to fill during meeting.
+    """
+    data = data or {}
+    slide = prs.slides.add_slide(prs.slide_layouts[11])
+    _add_bg(slide)
+
+    # Title: "Referrals & Testimonials" (black, bold)
+    _add_title(slide, "Referrals & Testimonials", font_size=38, color=BLACK, top=0.80, bold=True)
+
+    # Subtitle: "I have:" (red, bold)
+    sub_box = slide.shapes.add_textbox(
+        left=Inches(2.0), top=Inches(1.0),
+        width=Inches(9.0), height=Inches(0.7),
+    )
+    tf = sub_box.text_frame
+    p = tf.paragraphs[0]
+    p.text = "I have:"
+    p.font.size = Pt(36)
+    p.font.color.rgb = RED
+    p.font.bold = True
+    p.alignment = PP_ALIGN.CENTER
+
+    # Items with blanks
+    items = [
+        "Done ____ 1-2-1s",
+        "____ Referrals",
+        "____ Testimonials",
+        "____ Visitors",
+        "____ Thank you slips",
+    ]
+
+    y_start = Inches(2.2)
+    line_height = Inches(0.85)
+
+    for i, item in enumerate(items):
+        item_box = slide.shapes.add_textbox(
+            left=Inches(2.0), top=y_start + (i * line_height),
+            width=Inches(9.333), height=Inches(0.7),
+        )
+        tf = item_box.text_frame
+        p = tf.paragraphs[0]
+        p.text = item
+        p.font.size = Pt(32)
+        p.font.color.rgb = BLACK
+        p.font.bold = True
+        p.alignment = PP_ALIGN.CENTER
+
+    return slide
+
+
+def build_speaker_rotation_slide(prs, data=None):
+    """
+    Speaker rotation grid: 4 date slots with presenter names.
+    data: {
+        'title': 'Speaker Rotation',
+        'slots': '01-04-2026: Name1 & Name2\\n08-04-2026: Name3 & Name4',
+        'launchpad': 'Dr. Kathan Talsania'
+    }
+    """
+    data = data or {}
+    slide = prs.slides.add_slide(prs.slide_layouts[11])
+    _add_bg(slide)
+
+    # Title
+    title_box = slide.shapes.add_textbox(
+        left=Inches(0.5), top=Inches(0.2),
+        width=Inches(10.0), height=Inches(0.8),
+    )
+    tf = title_box.text_frame
+    p = tf.paragraphs[0]
+    p.text = data.get('title', 'Speaker Rotation')
+    p.font.size = Pt(36)
+    p.font.color.rgb = RED
+    p.font.bold = True
+    p.alignment = PP_ALIGN.CENTER
+
+    # Parse slots
+    slots_text = data.get('slots', '')
+    slots = []
+    if slots_text:
+        for line in slots_text.strip().split('\n'):
+            line = line.strip()
+            if ':' in line:
+                date_part, names_part = line.split(':', 1)
+                slots.append({'date': date_part.strip(), 'names': names_part.strip()})
+            elif line:
+                slots.append({'date': '', 'names': line})
+
+    # Layout: 2x2 grid
+    positions = [
+        (Inches(0.8), Inches(1.5)),   # top-left
+        (Inches(7.0), Inches(1.5)),   # top-right
+        (Inches(0.8), Inches(4.0)),   # bottom-left
+        (Inches(7.0), Inches(4.0)),   # bottom-right
+    ]
+    box_w = Inches(5.0)
+
+    for i, slot in enumerate(slots[:4]):
+        if i >= len(positions):
+            break
+        left, top = positions[i]
+
+        # Date badge
+        if slot['date']:
+            date_box = slide.shapes.add_shape(
+                MSO_SHAPE.ROUNDED_RECTANGLE,
+                left=int(left + Inches(0.5)), top=int(top),
+                width=int(Inches(2.5)), height=int(Inches(0.4)),
+            )
+            date_box.fill.solid()
+            date_box.fill.fore_color.rgb = RED
+            date_box.line.fill.background()
+            tf = date_box.text_frame
+            p = tf.paragraphs[0]
+            p.text = slot['date']
+            p.font.size = Pt(14)
+            p.font.color.rgb = WHITE
+            p.font.bold = True
+            p.alignment = PP_ALIGN.CENTER
+
+        # Names
+        names_box = slide.shapes.add_textbox(
+            left=int(left), top=int(top + Inches(0.6)),
+            width=int(box_w), height=int(Inches(1.2)),
+        )
+        tf = names_box.text_frame
+        tf.word_wrap = True
+        p = tf.paragraphs[0]
+        p.text = slot['names']
+        p.font.size = Pt(20)
+        p.font.color.rgb = BLACK
+        p.font.bold = False
+        p.alignment = PP_ALIGN.CENTER
+
+    # Launchpad
+    launchpad = data.get('launchpad', '')
+    if launchpad:
+        lp_box = slide.shapes.add_textbox(
+            left=Inches(5.5), top=Inches(3.5),
+            width=Inches(6.0), height=Inches(0.5),
+        )
+        tf = lp_box.text_frame
+        p = tf.paragraphs[0]
+        p.text = f"Launchpad: {launchpad}"
+        p.font.size = Pt(20)
+        p.font.color.rgb = RED
+        p.font.bold = True
+        p.font.italic = True
+        p.alignment = PP_ALIGN.CENTER
+
+    return slide
+
+
+def build_big_value_slide(prs, data=None):
+    """
+    Large centered value with label below.
+    """
+    data = data or {}
+    slide = prs.slides.add_slide(prs.slide_layouts[11])
+    _add_bg(slide)
+
+    title = data.get('title', '')
+    if title:
+        _add_title(slide, title, font_size=38, color=RED, top=0.80, bold=True, italic=True)
+
+    # Big value
+    value = data.get('value', '')
+    if value:
+        val_box = slide.shapes.add_textbox(
+            left=Inches(1.0), top=Inches(2.0),
+            width=SLIDE_W - Inches(2.0), height=Inches(2.5),
+        )
+        tf = val_box.text_frame
+        tf.word_wrap = True
+        p = tf.paragraphs[0]
+        p.text = value
+        p.font.size = Pt(72)
+        p.font.color.rgb = BLACK
+        p.font.bold = True
+        p.alignment = PP_ALIGN.CENTER
+
+    # Label below
+    label = data.get('label', '')
+    if label:
+        lbl_box = slide.shapes.add_textbox(
+            left=Inches(1.0), top=Inches(4.2),
+            width=SLIDE_W - Inches(2.0), height=Inches(1.0),
+        )
+        tf = lbl_box.text_frame
+        p = tf.paragraphs[0]
+        p.text = label
+        p.font.size = Pt(36)
+        p.font.color.rgb = RED
+        p.font.bold = True
+        p.alignment = PP_ALIGN.CENTER
+
+    return slide
+
+
+def build_core_values_slide(prs, data=None):
+    """
+    Core values in 2-column grid layout with icons.
+    data: {
+        'title': 'Our Core Values',
+        'values': [
+            {'label': 'Givers Gain', 'icon': 'handshake'},
+            ...
+        ]
+    }
+    """
+    data = data or {}
+    slide = prs.slides.add_slide(prs.slide_layouts[11])
+    _add_bg(slide)
+
+    title = data.get('title', 'Our Core Values')
+    _add_title(slide, title, font_size=38, color=RED, top=0.80, bold=True, italic=True)
+
+    values = data.get('values', [])
+    if not values:
+        # Default BNI core values
+        values = [
+            {'label': 'Givers Gain\u00ae', 'icon': 'handshake'},
+            {'label': 'Traditions', 'icon': 'gears'},
+            {'label': 'Building Relationships', 'icon': 'relationships'},
+            {'label': 'Positive Attitude', 'icon': 'positive'},
+            {'label': 'Lifelong Learning', 'icon': 'lightbulb'},
+            {'label': 'Accountability', 'icon': 'checkbox'},
+            {'label': 'Recognition', 'icon': 'trophy'},
+        ]
+
+    # Layout: 2 columns, up to 4 rows
+    icon_size = Inches(0.9)
+    col_left = [Inches(1.0), Inches(7.0)]
+    row_start = Inches(1.5)
+    row_height = Inches(1.4)
+
+    for idx, val in enumerate(values[:8]):
+        col = idx % 2
+        row = idx // 2
+        left = col_left[col]
+        top = row_start + row * row_height
+
+        # Try to load icon
+        icon_name = val.get('icon', '')
+        icon_path = os.path.join(ICONS_DIR, f'{icon_name}_icon.png')
+        if icon_name and os.path.exists(icon_path):
+            try:
+                slide.shapes.add_picture(
+                    icon_path,
+                    left=int(left), top=int(top),
+                    width=int(icon_size), height=int(icon_size),
+                )
+            except Exception:
+                pass
+        else:
+            # Fallback: gray circle with first letter
+            circle = slide.shapes.add_shape(
+                MSO_SHAPE.OVAL,
+                left=int(left), top=int(top),
+                width=int(icon_size), height=int(icon_size),
+            )
+            circle.fill.solid()
+            circle.fill.fore_color.rgb = RGBColor(0xF0, 0xF0, 0xF0)
+            circle.line.color.rgb = RGBColor(0xCC, 0xCC, 0xCC)
+            circle.line.width = Pt(1)
+            tf = circle.text_frame
+            tf.vertical_anchor = MSO_ANCHOR.MIDDLE
+            p = tf.paragraphs[0]
+            label_text = val.get('label', '')
+            p.text = label_text[0].upper() if label_text else '?'
+            p.font.size = Pt(22)
+            p.font.color.rgb = GRAY
+            p.font.bold = True
+            p.alignment = PP_ALIGN.CENTER
+
+        # Label text
+        label_text = val.get('label', '')
+        if label_text:
+            lbl_box = slide.shapes.add_textbox(
+                left=int(left + icon_size + Inches(0.3)),
+                top=int(top + Inches(0.15)),
+                width=Inches(4.0),
+                height=Inches(0.6),
+            )
+            tf = lbl_box.text_frame
+            p = tf.paragraphs[0]
+            p.text = label_text
+            p.font.size = Pt(24)
+            p.font.color.rgb = RED
+            p.font.bold = True
+            p.alignment = PP_ALIGN.LEFT
+
+    return slide
+
+
+def build_image_slide(prs, data=None):
+    """
+    Title + centered image slide.
+    data: { 'title': 'Purpose & Overview', 'image': '...' }
+    """
+    data = data or {}
+    slide = prs.slides.add_slide(prs.slide_layouts[11])
+    _add_bg(slide)
+
+    title = data.get('title', '')
+    tc_str = data.get('title_color', '')
+    title_color = BLACK if tc_str == 'black' else RED
+    italic = str(data.get('italic_title', '')).lower() in ('true', '1', 'yes')
+    if title:
+        _add_title(slide, title, font_size=38, color=title_color, top=0.80, bold=True, italic=italic)
+
+    image_path = data.get('image', '') or data.get('photo', '')
+    if image_path and os.path.exists(image_path):
+        img_w = Inches(8.0)
+        img_h = Inches(5.0)
+        img_left = (SLIDE_W - img_w) / 2
+        img_top = Inches(1.3)
+        try:
+            slide.shapes.add_picture(
+                image_path,
+                left=int(img_left), top=int(img_top),
+                width=int(img_w), height=int(img_h),
+            )
+        except Exception:
+            pass
+    else:
+        # Placeholder
+        ph = slide.shapes.add_shape(
+            MSO_SHAPE.ROUNDED_RECTANGLE,
+            left=int((SLIDE_W - Inches(8.0)) / 2), top=int(Inches(1.5)),
+            width=int(Inches(8.0)), height=int(Inches(4.5)),
+        )
+        ph.fill.solid()
+        ph.fill.fore_color.rgb = RGBColor(0xF5, 0xF5, 0xF5)
+        ph.line.color.rgb = RGBColor(0xDD, 0xDD, 0xDD)
+        ph.line.width = Pt(1)
+        tf = ph.text_frame
+        tf.vertical_anchor = MSO_ANCHOR.MIDDLE
+        p = tf.paragraphs[0]
+        p.text = "No Image"
+        p.font.size = Pt(24)
+        p.font.color.rgb = GRAY
+        p.alignment = PP_ALIGN.CENTER
+
+    return slide
+
+
+def build_member_stats_slide(prs, data=None):
+    """
+    Per-member stats slide: name + company on top, 3 stat boxes below.
+    data: {
+        'name': 'John Doe',
+        'company': 'Acme Corp',
+        'referrals': '4',
+        'oneToOnes': '2',
+        'ceus': '0',
+        'photo': '',
+    }
+    """
+    data = data or {}
+    slide = prs.slides.add_slide(prs.slide_layouts[11])
+    _add_bg(slide)
+
+    name = data.get('name', '')
+    company = data.get('company', '')
+
+    # Name -- Red, bold, 22pt
+    name_box = slide.shapes.add_textbox(
+        left=Inches(0.5), top=Inches(0.80),
+        width=Inches(10.0), height=Inches(0.7),
+    )
+    tf = name_box.text_frame
+    tf.word_wrap = True
+    p = tf.paragraphs[0]
+    p.text = name
+    p.font.size = Pt(22)
+    p.font.color.rgb = RED
+    p.font.bold = True
+    p.alignment = PP_ALIGN.LEFT
+
+    # Company -- Gray subtitle
+    if company:
+        comp_box = slide.shapes.add_textbox(
+            left=Inches(0.5), top=Inches(0.8),
+            width=Inches(10.0), height=Inches(0.5),
+        )
+        tf = comp_box.text_frame
+        p = tf.paragraphs[0]
+        p.text = company
+        p.font.size = Pt(16)
+        p.font.color.rgb = GRAY
+        p.alignment = PP_ALIGN.LEFT
+
+    # Stat boxes -- 1 row of 3
+    stats = [
+        {'value': data.get('referrals', '0'), 'label': 'Referrals'},
+        {'value': data.get('oneToOnes', '0'), 'label': '1-2-1s'},
+        {'value': data.get('ceus', '0'), 'label': 'CEUs'},
+    ]
+
+    cols = 3
+    box_w = Inches(3.5)
+    box_h = Inches(2.5)
+    gap_x = Inches(0.4)
+    start_left = Inches(0.7)
+    start_top = Inches(2.0)
+
+    for idx, stat in enumerate(stats):
+        col = idx % cols
+        left = start_left + col * (box_w + gap_x)
+        top = start_top
+
+        box = slide.shapes.add_shape(
+            MSO_SHAPE.ROUNDED_RECTANGLE,
+            left=int(left), top=int(top),
+            width=int(box_w), height=int(box_h),
+        )
+        box.fill.background()
+        box.line.color.rgb = RGBColor(0xDD, 0xDD, 0xDD)
+        box.line.width = Pt(1.5)
+
+        # Value
+        val_box = slide.shapes.add_textbox(
+            left=int(left + Inches(0.2)), top=int(top + Inches(0.2)),
+            width=int(box_w - Inches(0.4)), height=Inches(0.9),
+        )
+        tf = val_box.text_frame
+        p = tf.paragraphs[0]
+        p.text = str(stat['value'])
+        p.font.size = Pt(36)
+        p.font.color.rgb = RED
+        p.font.bold = True
+        p.alignment = PP_ALIGN.CENTER
+
+        # Label
+        lbl_box = slide.shapes.add_textbox(
+            left=int(left + Inches(0.2)), top=int(top + Inches(1.0)),
+            width=int(box_w - Inches(0.4)), height=Inches(0.6),
+        )
+        tf = lbl_box.text_frame
+        p = tf.paragraphs[0]
+        p.text = stat['label']
+        p.font.size = Pt(14)
+        p.font.color.rgb = DARK_GRAY
+        p.font.bold = True
+        p.alignment = PP_ALIGN.CENTER
+
+    return slide
+
+
+def build_renewal_columns_slide(prs, data=None):
+    """
+    3-column layout for Secretary Treasurer Upcoming Renewals.
+    data: {
+        'title': 'Secretary Treasurer\\'s Report',
+        'subtitle': 'Upcoming Renewals:',
+        'col1_header': 'Members who Renewed',
+        'col1_names': 'Name1\\nName2\\nName3',
+        'col2_header': 'Renewal for April',
+        'col2_names': 'Name4\\nName5',
+        'col3_header': 'Renewal for May',
+        'col3_names': 'Name6\\nName7',
+    }
+    """
+    data = data or {}
+    slide = prs.slides.add_slide(prs.slide_layouts[11])
+    _add_bg(slide)
+
+    title = data.get('title', "Secretary Treasurer's Report")
+    _add_title(slide, title, font_size=36, color=RED, top=0.80, bold=True)
+
+    # Subtitle
+    subtitle = data.get('subtitle', 'Upcoming Renewals:')
+    sub_box = slide.shapes.add_textbox(
+        left=Inches(0.8), top=Inches(1.1),
+        width=SLIDE_W - Inches(1.6), height=Inches(0.5),
+    )
+    tf = sub_box.text_frame
+    p = tf.paragraphs[0]
+    p.text = subtitle
+    p.font.size = Pt(24)
+    p.font.color.rgb = BLACK
+    p.font.bold = True
+
+    # 3 columns
+    col_w = Inches(3.6)
+    col_gap = Inches(0.5)
+    total_w = 3 * col_w + 2 * col_gap
+    start_left = int((SLIDE_W - total_w) / 2)
+    col_top = Inches(1.9)
+    col_height = Inches(4.5)
+
+    columns = [
+        (data.get('col1_header', 'Members who Renewed'), data.get('col1_names', ''), RGBColor(0x22, 0x8B, 0x22)),
+        (data.get('col2_header', 'Renewal for Month'), data.get('col2_names', ''), BLACK),
+        (data.get('col3_header', 'Renewal for Month'), data.get('col3_names', ''), BLACK),
+    ]
+
+    for i, (header, names_str, name_color) in enumerate(columns):
+        left = int(start_left + i * (col_w + col_gap))
+
+        # Column border box
+        box = slide.shapes.add_shape(
+            MSO_SHAPE.ROUNDED_RECTANGLE,
+            left=left, top=int(col_top),
+            width=int(col_w), height=int(col_height),
+        )
+        box.fill.background()
+        box.line.color.rgb = RED
+        box.line.width = Pt(2)
+
+        # Header
+        hdr_box = slide.shapes.add_textbox(
+            left=left + Inches(0.2), top=int(col_top + Inches(0.15)),
+            width=int(col_w - Inches(0.4)), height=Inches(0.5),
+        )
+        tf = hdr_box.text_frame
+        p = tf.paragraphs[0]
+        p.text = header
+        p.font.size = Pt(18)
+        p.font.color.rgb = RED
+        p.font.bold = True
+        p.alignment = PP_ALIGN.CENTER
+
+        # Names list
+        if isinstance(names_str, str):
+            names = [n.strip() for n in names_str.split('\n') if n.strip()]
+        else:
+            names = names_str or []
+
+        names_box = slide.shapes.add_textbox(
+            left=left + Inches(0.3), top=int(col_top + Inches(0.7)),
+            width=int(col_w - Inches(0.6)), height=int(col_height - Inches(1.0)),
+        )
+        tf = names_box.text_frame
+        tf.word_wrap = True
+        for j, name in enumerate(names):
+            p = tf.paragraphs[0] if j == 0 else tf.add_paragraph()
+            p.text = name
+            p.font.size = Pt(16)
+            p.font.color.rgb = name_color
+            p.font.bold = True
+            p.space_after = Pt(4)
+
+    return slide
+
+
+def build_investment_card_slide(prs, data=None):
+    """
+    2-card side-by-side layout for Total Annual Investment.
+    data: {
+        'title': 'TOTAL ANNUAL INVESTMENT',
+        'left_header': 'For New Members',
+        'left_items': 'Annual Membership Fees: INR 25,000\\n...',
+        'right_header': 'For Renewing Members',
+        'right_items': 'Annual Membership Fees: INR 20,000\\n...',
+    }
+    """
+    data = data or {}
+    slide = prs.slides.add_slide(prs.slide_layouts[11])
+    _add_bg(slide)
+
+    title = data.get('title', 'TOTAL ANNUAL INVESTMENT')
+    _add_title(slide, title, font_size=38, color=RED, top=0.80, bold=True)
+
+    # Two cards side by side
+    card_w = Inches(5.5)
+    card_gap = Inches(0.6)
+    total_w = 2 * card_w + card_gap
+    start_left = int((SLIDE_W - total_w) / 2)
+    card_top = Inches(1.6)
+    card_height = Inches(4.5)
+
+    cards = [
+        (data.get('left_header', 'For New Members'), data.get('left_items', '')),
+        (data.get('right_header', 'For Renewing Members'), data.get('right_items', '')),
+    ]
+
+    for i, (header, items_str) in enumerate(cards):
+        left = int(start_left + i * (card_w + card_gap))
+
+        # Card background
+        box = slide.shapes.add_shape(
+            MSO_SHAPE.ROUNDED_RECTANGLE,
+            left=left, top=int(card_top),
+            width=int(card_w), height=int(card_height),
+        )
+        box.fill.solid()
+        box.fill.fore_color.rgb = RGBColor(0xF8, 0xF8, 0xF8)
+        box.line.color.rgb = RED
+        box.line.width = Pt(2)
+
+        # Card header with red background
+        hdr_box = slide.shapes.add_shape(
+            MSO_SHAPE.ROUNDED_RECTANGLE,
+            left=left + Inches(0.3), top=int(card_top + Inches(0.25)),
+            width=int(card_w - Inches(0.6)), height=Inches(0.6),
+        )
+        hdr_box.fill.solid()
+        hdr_box.fill.fore_color.rgb = RED
+        hdr_box.line.fill.background()
+
+        hdr_txt = slide.shapes.add_textbox(
+            left=left + Inches(0.3), top=int(card_top + Inches(0.3)),
+            width=int(card_w - Inches(0.6)), height=Inches(0.5),
+        )
+        tf = hdr_txt.text_frame
+        p = tf.paragraphs[0]
+        p.text = header
+        p.font.size = Pt(20)
+        p.font.color.rgb = WHITE
+        p.font.bold = True
+        p.alignment = PP_ALIGN.CENTER
+
+        # Items list
+        if isinstance(items_str, str):
+            items = [ln.strip() for ln in items_str.split('\n') if ln.strip()]
+        else:
+            items = items_str or []
+
+        items_box = slide.shapes.add_textbox(
+            left=left + Inches(0.5), top=int(card_top + Inches(1.2)),
+            width=int(card_w - Inches(1.0)), height=int(card_height - Inches(1.6)),
+        )
+        tf = items_box.text_frame
+        tf.word_wrap = True
+        for j, item in enumerate(items):
+            p = tf.paragraphs[0] if j == 0 else tf.add_paragraph()
+            p.text = item
+            p.font.size = Pt(18)
+            p.font.color.rgb = BLACK
+            p.font.bold = True
+            p.space_after = Pt(8)
+
+    return slide

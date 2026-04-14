@@ -1,0 +1,561 @@
+"""Content slide templates: welcome, video, stats, ethics, sponsor, champion, text."""
+import os
+import json
+from datetime import datetime
+
+from pptx.util import Inches, Pt
+from pptx.dml.color import RGBColor
+from pptx.enum.text import PP_ALIGN, MSO_ANCHOR
+from pptx.enum.shapes import MSO_SHAPE
+
+from theme import (
+    RED, DARK_RED, BLACK, WHITE, GRAY, DARK_GRAY,
+    SLIDE_W, SLIDE_H, BNI_LOGO, ICONS_DIR,
+    _add_bg, _add_rounded_photo, _add_title, _add_label,
+    _add_video_with_black_bg, fit_font_size,
+)
+
+
+def build_welcome_slide(prs, data=None):
+    """
+    Welcome slide with center BNI logo, KRONOS text, and date.
+    data: { 'date': '25- March - 2026' } (optional, auto-generates if missing)
+    """
+    data = data or {}
+    slide = prs.slides.add_slide(prs.slide_layouts[11])
+
+    _add_bg(slide)
+
+    # "WELCOME TO" -- centered, black
+    txBox = slide.shapes.add_textbox(
+        left=Inches(2.5), top=Inches(0.80),
+        width=Inches(8.333), height=Inches(0.8),
+    )
+    tf = txBox.text_frame
+    p = tf.paragraphs[0]
+    p.text = "WELCOME TO"
+    p.font.size = Pt(40)
+    p.font.color.rgb = BLACK
+    p.alignment = PP_ALIGN.CENTER
+
+    # Center BNI logo
+    center_logo_w = Inches(4.5)
+    center_logo_h = Inches(2.4)
+    if os.path.exists(BNI_LOGO):
+        slide.shapes.add_picture(
+            BNI_LOGO,
+            left=int((SLIDE_W - center_logo_w) / 2),
+            top=Inches(1.5),
+            width=center_logo_w, height=center_logo_h,
+        )
+
+    # Date below logo
+    date_text = data.get('date', '')
+    if not date_text:
+        now = datetime.now()
+        date_text = f"{now.day} - {now.strftime('%B')} - {now.year}"
+
+    txBox3 = slide.shapes.add_textbox(
+        left=Inches(2.5), top=Inches(4.4),
+        width=Inches(8.333), height=Inches(0.7),
+    )
+    tf3 = txBox3.text_frame
+    p3 = tf3.paragraphs[0]
+    p3.text = date_text
+    p3.font.size = Pt(32)
+    p3.font.color.rgb = BLACK
+    p3.font.bold = True
+    p3.alignment = PP_ALIGN.CENTER
+
+    return slide
+
+
+def build_video_slide(prs, data=None):
+    """
+    Video slide with title and embedded video placeholder.
+    data: { 'title': 'National Anthem', 'video_path': '...' }
+    """
+    data = data or {}
+    slide = prs.slides.add_slide(prs.slide_layouts[11])
+    _add_bg(slide)
+
+    title = data.get('title', '')
+    if title:
+        _add_title(slide, title, font_size=40, color=RED, top=0.80)
+
+    # Video area
+    video_path = data.get('video_path', '')
+    vid_left = Inches(0.5) if not title else Inches(2.0)
+    vid_top = Inches(0.3) if not title else Inches(1.3)
+    vid_w = Inches(12.333) if not title else Inches(9.333)
+    vid_h = Inches(6.5) if not title else Inches(5.0)
+
+    _add_video_with_black_bg(slide, video_path, vid_left, vid_top, vid_w, vid_h, autoplay=True)
+
+    return slide
+
+
+def build_stats_slide(prs, data=None):
+    """
+    Stats slide matching BNI Kronos style.
+    data: {
+        'title': 'Global Stats - Last 12 Months',
+        'stats': [
+            {'value': '11,707', 'label': 'Chapters'},
+            ...
+        ]
+    }
+    """
+    data = data or {}
+    slide = prs.slides.add_slide(prs.slide_layouts[11])
+    _add_bg(slide)
+
+    title = data.get('title', 'Global Stats')
+    _add_title(slide, title, font_size=38, color=RED, top=0.80)
+
+    stats = data.get('stats', [])
+    if isinstance(stats, str):
+        try:
+            stats = json.loads(stats)
+        except (json.JSONDecodeError, TypeError):
+            stats = []
+    if not stats:
+        return slide
+
+    # Layout positions: 1 top center, 2-2 grid below
+    positions = []
+    icon_size = Inches(1.0)
+
+    if len(stats) >= 1:
+        # Hero stat -- top center
+        positions.append({
+            'icon_left': Inches(4.5), 'icon_top': Inches(1.2),
+            'text_left': Inches(5.6), 'text_top': Inches(1.0),
+            'text_w': Inches(4.0),
+            'value_size': Pt(52), 'label_size': Pt(22),
+            'icon_size': Inches(1.2),
+        })
+    if len(stats) >= 2:
+        positions.append({
+            'icon_left': Inches(1.5), 'icon_top': Inches(2.8),
+            'text_left': Inches(2.7), 'text_top': Inches(2.7),
+            'text_w': Inches(3.5),
+            'value_size': Pt(40), 'label_size': Pt(20),
+            'icon_size': icon_size,
+        })
+    if len(stats) >= 3:
+        positions.append({
+            'icon_left': Inches(7.5), 'icon_top': Inches(2.8),
+            'text_left': Inches(8.7), 'text_top': Inches(2.7),
+            'text_w': Inches(3.5),
+            'value_size': Pt(40), 'label_size': Pt(20),
+            'icon_size': icon_size,
+        })
+    if len(stats) >= 4:
+        positions.append({
+            'icon_left': Inches(1.5), 'icon_top': Inches(4.5),
+            'text_left': Inches(2.7), 'text_top': Inches(4.4),
+            'text_w': Inches(3.5),
+            'value_size': Pt(40), 'label_size': Pt(20),
+            'icon_size': icon_size,
+        })
+    if len(stats) >= 5:
+        positions.append({
+            'icon_left': Inches(7.5), 'icon_top': Inches(4.5),
+            'text_left': Inches(8.7), 'text_top': Inches(4.4),
+            'text_w': Inches(3.5),
+            'value_size': Pt(40), 'label_size': Pt(20),
+            'icon_size': icon_size,
+        })
+    if len(stats) >= 6:
+        positions.append({
+            'icon_left': Inches(4.5), 'icon_top': Inches(5.5),
+            'text_left': Inches(5.6), 'text_top': Inches(5.4),
+            'text_w': Inches(4.0),
+            'value_size': Pt(36), 'label_size': Pt(18),
+            'icon_size': icon_size,
+        })
+
+    for idx, stat in enumerate(stats[:6]):
+        if idx >= len(positions):
+            break
+        pos = positions[idx]
+
+        # Icon (try to load from icons dir, fallback to circle)
+        icon_s = pos['icon_size']
+        label_text = str(stat.get('label', ''))
+        icon_name = stat.get('icon', '')
+        icon_loaded = False
+
+        for try_name in [icon_name, label_text.lower().replace(' ', '_')]:
+            if not try_name:
+                continue
+            icon_path = os.path.join(ICONS_DIR, f'{try_name}_icon.png')
+            if os.path.exists(icon_path):
+                try:
+                    slide.shapes.add_picture(
+                        icon_path,
+                        left=int(pos['icon_left']), top=int(pos['icon_top']),
+                        width=int(icon_s), height=int(icon_s),
+                    )
+                    icon_loaded = True
+                    break
+                except Exception:
+                    pass
+
+        if not icon_loaded:
+            circle = slide.shapes.add_shape(
+                MSO_SHAPE.OVAL,
+                left=int(pos['icon_left']), top=int(pos['icon_top']),
+                width=int(icon_s), height=int(icon_s),
+            )
+            circle.fill.solid()
+            circle.fill.fore_color.rgb = RGBColor(0xF5, 0xF5, 0xF5)
+            circle.line.color.rgb = RGBColor(0xDD, 0xDD, 0xDD)
+            circle.line.width = Pt(1.5)
+            tf_icon = circle.text_frame
+            tf_icon.word_wrap = False
+            tf_icon.vertical_anchor = MSO_ANCHOR.MIDDLE
+            p_icon = tf_icon.paragraphs[0]
+            p_icon.text = label_text[0].upper() if label_text else '?'
+            p_icon.font.size = Pt(28)
+            p_icon.font.color.rgb = DARK_GRAY
+            p_icon.font.bold = True
+            p_icon.alignment = PP_ALIGN.CENTER
+
+        # Value (big number)
+        val_box = slide.shapes.add_textbox(
+            left=int(pos['text_left']), top=int(pos['text_top']),
+            width=int(pos['text_w']), height=Inches(0.7),
+        )
+        tf = val_box.text_frame
+        tf.word_wrap = True
+        p = tf.paragraphs[0]
+        p.text = str(stat.get('value', ''))
+        p.font.size = pos['value_size']
+        p.font.color.rgb = RED
+        p.font.bold = True
+        p.alignment = PP_ALIGN.LEFT
+
+        # Label below value
+        lbl_box = slide.shapes.add_textbox(
+            left=int(pos['text_left']), top=int(pos['text_top'] + Inches(0.7)),
+            width=int(pos['text_w']), height=Inches(0.4),
+        )
+        tf2 = lbl_box.text_frame
+        p2 = tf2.paragraphs[0]
+        p2.text = label_text
+        p2.font.size = pos['label_size']
+        p2.font.color.rgb = BLACK
+        p2.font.bold = True
+        p2.alignment = PP_ALIGN.LEFT
+
+    return slide
+
+
+def build_person_stats_slide(prs, data=None):
+    """
+    Photo on left, stat boxes on right (e.g., Ahmedabad Region Stats).
+    data: {
+        'title': 'Ahmedabad Region Stats (Till Date)',
+        'photo': '...',
+        'stats': [
+            {'value': '3090+', 'label': 'Members'},
+            ...
+        ]
+    }
+    """
+    data = data or {}
+    slide = prs.slides.add_slide(prs.slide_layouts[11])
+    _add_bg(slide)
+
+    title = data.get('title', 'Region Stats')
+    _add_title(slide, title, font_size=38, color=RED, top=0.80, italic=True)
+
+    # Photo on left
+    photo_w = Inches(2.5)
+    photo_h = Inches(3.0)
+    photo_left = Inches(1.0)
+    photo_top = Inches(1.5)
+    _add_rounded_photo(slide, data.get('photo', ''), photo_left, photo_top, photo_w, photo_h)
+
+    # Stat boxes on right
+    stats = data.get('stats', [])
+    if isinstance(stats, str):
+        try:
+            stats = json.loads(stats)
+        except (json.JSONDecodeError, TypeError):
+            stats = []
+    box_left = Inches(5.0)
+    box_w = Inches(4.5)
+    box_h = Inches(1.2)
+    gap = Inches(0.3)
+
+    for idx, stat in enumerate(stats[:4]):
+        top = Inches(1.5) + idx * (box_h + gap)
+
+        # Box border
+        box = slide.shapes.add_shape(
+            MSO_SHAPE.ROUNDED_RECTANGLE,
+            left=int(box_left), top=int(top),
+            width=int(box_w), height=int(box_h),
+        )
+        box.fill.background()
+        box.line.color.rgb = RGBColor(0xCC, 0xCC, 0xCC)
+        box.line.width = Pt(1.5)
+
+        # Value + Label inside
+        val_box = slide.shapes.add_textbox(
+            left=int(box_left + Inches(0.3)), top=int(top + Inches(0.1)),
+            width=int(box_w - Inches(0.6)), height=Inches(0.6),
+        )
+        tf = val_box.text_frame
+        p = tf.paragraphs[0]
+        p.text = str(stat.get('value', ''))
+        p.font.size = Pt(32)
+        p.font.color.rgb = RED
+        p.font.bold = True
+        p.alignment = PP_ALIGN.CENTER
+
+        lbl_box = slide.shapes.add_textbox(
+            left=int(box_left + Inches(0.3)), top=int(top + Inches(0.6)),
+            width=int(box_w - Inches(0.6)), height=Inches(0.4),
+        )
+        tf2 = lbl_box.text_frame
+        p2 = tf2.paragraphs[0]
+        p2.text = str(stat.get('label', ''))
+        p2.font.size = Pt(18)
+        p2.font.color.rgb = BLACK
+        p2.font.bold = False
+        p2.alignment = PP_ALIGN.CENTER
+
+    return slide
+
+
+def build_ethics_slide(prs, data=None):
+    """
+    Bullet list with red diagonal stripe icons.
+    data: {
+        'title': 'BNI Code of Ethics',
+        'items': [ 'I will provide the quality of services...', ... ],
+        'footnote': '*(Professional standards...)'
+    }
+    """
+    data = data or {}
+    slide = prs.slides.add_slide(prs.slide_layouts[11])
+    _add_bg(slide)
+
+    title = data.get('title', 'BNI Code of Ethics')
+    _add_title(slide, title, font_size=40, color=RED, top=0.80)
+
+    items = data.get('items', [])
+    start_top = Inches(1.4)
+    item_height = Inches(0.7)
+
+    for idx, item_text in enumerate(items):
+        top = start_top + idx * item_height
+
+        # Red diagonal stripe icon
+        icon = slide.shapes.add_shape(
+            MSO_SHAPE.PARALLELOGRAM,
+            left=Inches(0.5), top=int(top + Inches(0.05)),
+            width=Inches(0.8), height=Inches(0.4),
+        )
+        icon.fill.solid()
+        icon.fill.fore_color.rgb = RED
+        icon.line.fill.background()
+
+        # Text
+        txBox = slide.shapes.add_textbox(
+            left=Inches(1.6), top=int(top),
+            width=SLIDE_W - Inches(4.0), height=Inches(0.5),
+        )
+        tf = txBox.text_frame
+        tf.word_wrap = True
+        p = tf.paragraphs[0]
+        p.text = item_text
+        p.font.size = Pt(18)
+        p.font.color.rgb = BLACK
+        p.alignment = PP_ALIGN.LEFT
+
+    # Footnote
+    footnote = data.get('footnote', '')
+    if footnote:
+        fn_top = start_top + len(items) * item_height + Inches(0.2)
+        txBox = slide.shapes.add_textbox(
+            left=Inches(1.6), top=int(fn_top),
+            width=SLIDE_W - Inches(4.0), height=Inches(0.4),
+        )
+        tf = txBox.text_frame
+        p = tf.paragraphs[0]
+        p.text = footnote
+        p.font.size = Pt(11)
+        p.font.color.rgb = GRAY
+        p.font.italic = True
+
+    return slide
+
+
+def build_text_content_slide(prs, data=None):
+    """
+    General content slide with title and bullet points.
+    data: {
+        'title': 'Purpose and Overview',
+        'content': 'Point 1\\nPoint 2\\nPoint 3',
+    }
+    """
+    data = data or {}
+    slide = prs.slides.add_slide(prs.slide_layouts[11])
+    _add_bg(slide)
+
+    title = data.get('title', 'Content')
+    _add_title(slide, title, font_size=40, color=RED, top=0.80)
+
+    content = data.get('content', '')
+    if isinstance(content, str):
+        items = [line.strip() for line in content.split('\n') if line.strip()]
+    else:
+        items = content
+
+    start_top = Inches(1.4)
+    item_height = Inches(0.65)
+
+    for idx, item_text in enumerate(items):
+        top = start_top + idx * item_height
+
+        # Red bullet circle
+        bullet = slide.shapes.add_shape(
+            MSO_SHAPE.OVAL,
+            left=Inches(1.0), top=int(top + Inches(0.12)),
+            width=Inches(0.25), height=Inches(0.25),
+        )
+        bullet.fill.solid()
+        bullet.fill.fore_color.rgb = RED
+        bullet.line.fill.background()
+
+        # Text
+        txBox = slide.shapes.add_textbox(
+            left=Inches(1.6), top=int(top),
+            width=SLIDE_W - Inches(3.5), height=Inches(0.5),
+        )
+        tf = txBox.text_frame
+        tf.word_wrap = True
+        p = tf.paragraphs[0]
+        p.text = item_text
+        p.font.size = Pt(20)
+        p.font.color.rgb = BLACK
+        p.alignment = PP_ALIGN.LEFT
+
+    return slide
+
+
+def build_sponsor_slide(prs, data=None):
+    """
+    Sponsor slide with company logo, person photo, and branding.
+    data: {
+        'title': 'Title Sponsor',
+        'sponsor_name': 'Name',
+        'company_name': 'Company',
+        'photo': '...',
+        'logo': '...',
+    }
+    """
+    data = data or {}
+    slide = prs.slides.add_slide(prs.slide_layouts[11])
+    _add_bg(slide)
+
+    title = data.get('title', 'Sponsor')
+    _add_title(slide, title, font_size=40, color=RED, top=0.80)
+
+    # Company logo (centered, top area)
+    logo_path = data.get('logo', '')
+    logo_w = Inches(4.0)
+    logo_h = Inches(2.0)
+    if logo_path and os.path.exists(logo_path):
+        slide.shapes.add_picture(
+            logo_path,
+            left=int((SLIDE_W - logo_w) / 2),
+            top=Inches(1.2),
+            width=int(logo_w), height=int(logo_h),
+        )
+
+    # Person photo (centered, below logo)
+    photo_w = Inches(2.5)
+    photo_h = Inches(3.0)
+    photo_left = (SLIDE_W - photo_w) / 2
+    photo_top = Inches(3.4)
+    _add_rounded_photo(slide, data.get('photo', ''), photo_left, photo_top, photo_w, photo_h)
+
+    # Sponsor name
+    sponsor_name = data.get('sponsor_name', '')
+    if sponsor_name:
+        _add_label(slide, sponsor_name, Inches(2.5), Inches(6.5), Inches(8.333),
+                   font_size=22, color=RED, bold=True)
+
+    # Company name
+    company_name = data.get('company_name', '')
+    if company_name:
+        _add_label(slide, company_name, Inches(2.5), Inches(6.9), Inches(8.333),
+                   font_size=16, color=GRAY, bold=True)
+
+    return slide
+
+
+def build_champion_slide(prs, data=None):
+    """
+    Champion slide: dark arrow banner LEFT with category, photo RIGHT.
+    data: {
+        'title': 'Champion of the Month',
+        'name': 'John Doe',
+        'achievement': 'Referral Champion',
+        'value': '25',
+        'photo': '...',
+    }
+    """
+    data = data or {}
+    slide = prs.slides.add_slide(prs.slide_layouts[11])
+    _add_bg(slide)
+
+    title = data.get('title', 'Champion of the Month')
+    _add_title(slide, title, font_size=38, color=RED, top=0.80)
+
+    # LEFT: Dark arrow banner with achievement category
+    achievement = data.get('achievement', '')
+    banner_left = Inches(0.8)
+    banner_top = Inches(2.0)
+    banner_w = Inches(5.5)
+    banner_h = Inches(2.5)
+
+    # Dark gray arrow shape
+    arrow = slide.shapes.add_shape(
+        MSO_SHAPE.CHEVRON,
+        left=int(banner_left), top=int(banner_top),
+        width=int(banner_w), height=int(banner_h),
+    )
+    arrow.fill.solid()
+    arrow.fill.fore_color.rgb = DARK_GRAY
+    arrow.line.fill.background()
+    tf = arrow.text_frame
+    tf.word_wrap = True
+    tf.vertical_anchor = MSO_ANCHOR.MIDDLE
+    p = tf.paragraphs[0]
+    p.text = achievement or 'Champion'
+    p.font.size = Pt(28)
+    p.font.color.rgb = WHITE
+    p.font.bold = True
+    p.alignment = PP_ALIGN.CENTER
+
+    # RIGHT: Photo with border
+    photo_w = Inches(3.5)
+    photo_h = Inches(4.0)
+    photo_left = Inches(7.5)
+    photo_top = Inches(1.5)
+    _add_rounded_photo(slide, data.get('photo', ''), photo_left, photo_top, photo_w, photo_h)
+
+    # Name below photo
+    name = data.get('name', '')
+    if name:
+        _add_label(slide, name, Inches(7.0), Inches(5.7), Inches(4.5),
+                   font_size=22, color=RED, bold=True)
+
+    return slide
