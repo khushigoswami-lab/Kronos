@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { createChapterSchema, chapterQuerySchema } from "@/lib/validations/chapter";
 import { slugify } from "@/lib/utils";
 import { Prisma } from "@prisma/client";
+import { seedDefaultRoles } from "@/lib/seedRoleDefaults";
 
 // GET /api/chapters - List all chapters (super_admin only)
 export async function GET(request: NextRequest) {
@@ -104,23 +105,29 @@ export async function POST(request: NextRequest) {
       slug = `${slug}-${Date.now().toString(36)}`;
     }
 
-    const chapter = await prisma.chapter.create({
-      data: {
-        name: data.name,
-        slug,
-        membershipFee: data.membershipFee,
-        currency: data.currency,
-        timezone: data.timezone,
-        settings: (data.settings || {}) as Prisma.InputJsonValue,
-      },
-      include: {
-        _count: {
-          select: {
-            members: true,
-            users: true,
+    const chapter = await prisma.$transaction(async (tx) => {
+      const created = await tx.chapter.create({
+        data: {
+          name: data.name,
+          slug,
+          membershipFee: data.membershipFee,
+          currency: data.currency,
+          timezone: data.timezone,
+          settings: (data.settings || {}) as Prisma.InputJsonValue,
+        },
+        include: {
+          _count: {
+            select: {
+              members: true,
+              users: true,
+            },
           },
         },
-      },
+      });
+
+      await seedDefaultRoles(tx, created.id);
+
+      return created;
     });
 
     return NextResponse.json({ data: chapter }, { status: 201 });

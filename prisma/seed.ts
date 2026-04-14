@@ -1,5 +1,6 @@
 import { PrismaClient, UserRole, UserStatus, ChapterStatus, MemberStatus } from "@prisma/client";
 import * as bcrypt from "bcrypt";
+import { seedDefaultRoles } from "../src/lib/seedRoleDefaults";
 
 const prisma = new PrismaClient();
 
@@ -177,6 +178,18 @@ async function main() {
     });
 
     console.log(`  Created/found demo chapter: ${demoChapter.name}`);
+
+    // Seed default roles for the demo chapter
+    const existingRoles = await prisma.roleDefinition.count({
+      where: { chapterId: demoChapter.id },
+    });
+
+    if (existingRoles === 0) {
+      await seedDefaultRoles(prisma, demoChapter.id);
+      console.log(`  Seeded default roles for demo chapter`);
+    } else {
+      console.log(`  Default roles already exist for demo chapter (${existingRoles} roles)`);
+    }
 
     // Create Chapter Admin for demo
     const chapterAdminEmail = "chapter-admin@bnitlr.local";
