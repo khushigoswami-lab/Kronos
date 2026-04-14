@@ -1,25 +1,25 @@
 "use client";
 
-import { useState, useMemo, useCallback } from "react";
+import { useState, useMemo, useCallback, useRef, useEffect } from "react";
 import { useChapterContext } from "@/contexts/ChapterContext";
 import { useDesignations, useSaveDesignations, ROLE_CONFIG, ROLE_GROUPS, type Designation } from "@/hooks/useDesignations";
 import { useMembers } from "@/hooks/useMembers";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import {
   AlertCircle,
+  ChevronDown,
   Crown,
   Loader2,
   Plus,
   Save,
+  Search,
   Star,
   Trash2,
   Users,
@@ -306,38 +306,95 @@ function RoleSection({ role, assignments, members, onAdd, onRemove, onTogglePrim
           </div>
         ))}
 
-        {/* Add member dropdown */}
+        {/* Add member — searchable dropdown */}
         {addingMember && (
-          <div className="flex items-center gap-2">
-            <Select
-              onValueChange={(memberId) => {
-                onAdd(role, memberId);
-                setAddingMember(false);
-              }}
-            >
-              <SelectTrigger className="h-8 text-sm">
-                <SelectValue placeholder="Select a member..." />
-              </SelectTrigger>
-              <SelectContent>
-                {availableMembers.map((m) => (
-                  <SelectItem key={m.id} value={m.id}>
-                    {m.name}
-                    <span className="text-muted-foreground ml-2 text-xs">— {m.company}</span>
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setAddingMember(false)}
-              className="h-8 w-8 p-0"
-            >
-              <X className="h-4 w-4" />
-            </Button>
-          </div>
+          <MemberSearchSelect
+            members={availableMembers}
+            onSelect={(memberId) => {
+              onAdd(role, memberId);
+              setAddingMember(false);
+            }}
+            onCancel={() => setAddingMember(false)}
+          />
         )}
       </div>
+    </div>
+  );
+}
+
+interface MemberSearchSelectProps {
+  members: { id: string; name: string; company: string }[];
+  onSelect: (memberId: string) => void;
+  onCancel: () => void;
+}
+
+function MemberSearchSelect({ members, onSelect, onCancel }: MemberSearchSelectProps) {
+  const [search, setSearch] = useState("");
+  const [open, setOpen] = useState(true);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    // Auto-focus the search input
+    setTimeout(() => inputRef.current?.focus(), 50);
+  }, []);
+
+  const filtered = useMemo(() => {
+    if (!search.trim()) return members;
+    const q = search.toLowerCase();
+    return members.filter(
+      (m) => m.name.toLowerCase().includes(q) || m.company.toLowerCase().includes(q)
+    );
+  }, [members, search]);
+
+  return (
+    <div className="flex items-center gap-2">
+      <Popover open={open} onOpenChange={(o) => { if (!o) onCancel(); }}>
+        <PopoverTrigger asChild>
+          <Button variant="outline" size="sm" className="h-8 w-full justify-between text-sm font-normal">
+            <span className="text-muted-foreground">Search members...</span>
+            <ChevronDown className="h-3 w-3 opacity-50" />
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent className="w-[320px] p-0" align="start">
+          <div className="flex items-center border-b px-3 py-2">
+            <Search className="h-4 w-4 text-muted-foreground mr-2 shrink-0" />
+            <input
+              ref={inputRef}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Type to search..."
+              className="flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+            />
+            {search && (
+              <button onClick={() => setSearch("")} className="text-muted-foreground hover:text-foreground">
+                <X className="h-3 w-3" />
+              </button>
+            )}
+          </div>
+          <div className="max-h-[250px] overflow-y-auto">
+            {filtered.length === 0 ? (
+              <p className="text-sm text-muted-foreground text-center py-4">No members found</p>
+            ) : (
+              filtered.map((m) => (
+                <button
+                  key={m.id}
+                  onClick={() => {
+                    onSelect(m.id);
+                    setOpen(false);
+                  }}
+                  className="w-full text-left px-3 py-2 text-sm hover:bg-accent transition-colors cursor-pointer flex items-center justify-between"
+                >
+                  <span className="font-medium">{m.name}</span>
+                  <span className="text-xs text-muted-foreground truncate ml-2 max-w-[120px]">{m.company}</span>
+                </button>
+              ))
+            )}
+          </div>
+        </PopoverContent>
+      </Popover>
+      <Button variant="ghost" size="sm" onClick={onCancel} className="h-8 w-8 p-0 shrink-0">
+        <X className="h-4 w-4" />
+      </Button>
     </div>
   );
 }
