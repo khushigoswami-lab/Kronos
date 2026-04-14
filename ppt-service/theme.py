@@ -70,6 +70,7 @@ WHITE = RGBColor(0xFF, 0xFF, 0xFF)
 BLACK = RGBColor(0x22, 0x22, 0x22)
 DARK_GRAY = RGBColor(0x33, 0x33, 0x33)
 GRAY = RGBColor(0x66, 0x66, 0x66)
+NEXT_GRAY = RGBColor(0x55, 0x55, 0x55)   # darker gray for "Next Presenter" lines
 
 # ── Slide dimensions (16:9 widescreen) ─────────────────────────────
 SLIDE_W = Inches(13.333)

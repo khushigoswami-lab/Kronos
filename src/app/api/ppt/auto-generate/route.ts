@@ -4,9 +4,9 @@ import { prisma } from "@/lib/prisma";
 
 const PPT_SERVICE_URL = process.env.PPT_SERVICE_URL || "http://127.0.0.1:5051";
 
-/** Normalize a name for matching: lowercase + collapse all whitespace */
+/** Normalize a name for matching: dots→spaces, collapse whitespace, lowercase */
 function normalizeName(name: string): string {
-  return name.trim().replace(/\s+/g, " ").toLowerCase();
+  return name.trim().replace(/\./g, " ").replace(/\s+/g, " ").toLowerCase();
 }
 
 /**

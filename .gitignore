@@ -100,3 +100,7 @@ scripts/copy-missing-photos.js
 scripts/gen-evolution-sql.js
 scripts/seed-photo-urls.js
 test-output.pptx
+BNI_Members/
+photos-v2/
+/PPT/
+/docs/plans/

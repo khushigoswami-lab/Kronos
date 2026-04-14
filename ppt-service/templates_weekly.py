@@ -7,7 +7,7 @@ from pptx.enum.text import PP_ALIGN, MSO_ANCHOR
 from pptx.enum.shapes import MSO_SHAPE
 
 from theme import (
-    RED, DARK_RED, BLACK, WHITE, GRAY, DARK_GRAY,
+    RED, DARK_RED, BLACK, WHITE, GRAY, DARK_GRAY, NEXT_GRAY,
     SLIDE_W, SLIDE_H, BNI_LOGO,
     _add_bg, _add_rounded_photo,
     _add_video_with_black_bg, _set_video_autoplay,
@@ -255,49 +255,60 @@ def build_weekly_presentation_slide(prs, data=None):
         # === PHOTO MODE LAYOUT (no video) ===
         _add_bg(slide)
 
-        # Small title top-left
+        # Title — centered, RED, bold, Calibri
         txBox = slide.shapes.add_textbox(
-            left=Inches(0.5), top=Inches(0.2),
-            width=Inches(4.0), height=Inches(0.5),
+            left=Inches(3.0), top=Inches(0.55),
+            width=Inches(7.0), height=Inches(0.75),
         )
         tf = txBox.text_frame
+        tf.word_wrap = True
         p = tf.paragraphs[0]
         p.text = data.get('title', 'Weekly Presentation')
-        p.font.size = Pt(18)
-        p.font.color.rgb = DARK_GRAY
-        p.alignment = PP_ALIGN.LEFT
+        p.font.size = Pt(48)
+        p.font.color.rgb = RED
+        p.font.bold = True
+        p.font.name = 'Calibri'
+        p.alignment = PP_ALIGN.CENTER
 
-        # Photo on left
+        # Photo on left — pill-shaped
         photo_w = Inches(3.8)
-        photo_h = Inches(4.2)
-        photo_left = Inches(0.8)
-        photo_top = Inches(1.2)
+        photo_h = Inches(4.5)
+        photo_left = Inches(0.55)
+        photo_top = Inches(1.5)
         _add_rounded_photo(slide, data.get('photo', ''), photo_left, photo_top, photo_w, photo_h)
 
-        # Name -- Red, Bold, 48pt (scale down for very long names)
+        # ── Right column — vertical stack with guaranteed gaps ──
+        COL_LEFT = Inches(5.0)
+        COL_W = Inches(7.5)
+
+        # Name — RED, bold, Calibri
         name = data.get('name', '')
+        NAME_TOP = Inches(1.6)
+        NAME_H = Inches(1.1)
         if name:
-            name_size = Pt(48) if len(name) <= 18 else Pt(40) if len(name) <= 24 else Pt(34) if len(name) <= 30 else Pt(28)
             name_box = slide.shapes.add_textbox(
-                left=Inches(5.0), top=Inches(1.4),
-                width=Inches(7.0), height=Inches(1.1),
+                left=int(COL_LEFT), top=int(NAME_TOP),
+                width=int(COL_W), height=int(NAME_H),
             )
             tf = name_box.text_frame
             tf.word_wrap = True
             p = tf.paragraphs[0]
             p.text = name
-            p.font.size = name_size
+            p.font.size = fit_font_size(name, 44, [(18, 44), (24, 38), (30, 32), (40, 28)])
             p.font.color.rgb = RED
             p.font.bold = True
+            p.font.name = 'Calibri'
             p.alignment = PP_ALIGN.CENTER
 
-        # Business type -- Black, Bold, 32pt
+        # Category / Business Type — BLACK, bold, Calibri
         biz_type = data.get('business_type', '')
+        CAT_TOP = Inches(2.85)
+        CAT_H = Inches(0.8)
         if biz_type:
             short_biz = biz_type.split('>')[-1].strip() if '>' in biz_type else biz_type
             biz_box = slide.shapes.add_textbox(
-                left=Inches(5.0), top=Inches(2.65),
-                width=Inches(7.0), height=Inches(0.8),
+                left=int(COL_LEFT), top=int(CAT_TOP),
+                width=int(COL_W), height=int(CAT_H),
             )
             tf = biz_box.text_frame
             tf.word_wrap = True
@@ -306,41 +317,49 @@ def build_weekly_presentation_slide(prs, data=None):
             p.font.size = fit_font_size(short_biz, 32, [(20, 32), (30, 26), (45, 22), (60, 18)])
             p.font.color.rgb = BLACK
             p.font.bold = True
+            p.font.name = 'Calibri'
             p.alignment = PP_ALIGN.CENTER
 
-        # Company name -- Red, Bold
+        # Company — RED, bold, Calibri
         company = data.get('company', '')
+        COMP_TOP = Inches(3.80)
+        COMP_H = Inches(0.85)
         if company:
             comp_box = slide.shapes.add_textbox(
-                left=Inches(5.0), top=Inches(3.6),
-                width=Inches(7.0), height=Inches(0.85),
+                left=int(COL_LEFT), top=int(COMP_TOP),
+                width=int(COL_W), height=int(COMP_H),
             )
             tf = comp_box.text_frame
             tf.word_wrap = True
             p = tf.paragraphs[0]
             p.text = company
-            p.font.size = fit_font_size(company, 36, [(20, 36), (30, 30), (45, 24), (60, 20)])
+            p.font.size = fit_font_size(company, 28, [(20, 28), (30, 24), (45, 20), (60, 17)])
             p.font.color.rgb = RED
             p.font.bold = True
+            p.font.name = 'Calibri'
             p.alignment = PP_ALIGN.CENTER
 
-        # Next presenter -- Black, Bold
+        # Next Presenter — darker gray, NOT bold, Calibri
         next_pres = data.get('next_presenter', '')
+        NEXT_TOP = Inches(4.80)
+        NEXT_H = Inches(0.65)
         if next_pres:
             full_next = f"Next Presenter \u2013 {next_pres}"
             next_box = slide.shapes.add_textbox(
-                left=Inches(5.0), top=Inches(4.65),
-                width=Inches(7.0), height=Inches(0.65),
+                left=int(COL_LEFT), top=int(NEXT_TOP),
+                width=int(COL_W), height=int(NEXT_H),
             )
             tf = next_box.text_frame
+            tf.word_wrap = True
             p = tf.paragraphs[0]
             p.text = full_next
-            p.font.size = fit_font_size(full_next, 28, [(30, 28), (40, 24), (50, 20)])
-            p.font.color.rgb = BLACK
-            p.font.bold = True
+            p.font.size = fit_font_size(full_next, 24, [(30, 24), (40, 20), (50, 17)])
+            p.font.color.rgb = NEXT_GRAY
+            p.font.bold = False
+            p.font.name = 'Calibri'
             p.alignment = PP_ALIGN.CENTER
 
-        # Countdown timer -- bottom-right
+        # Countdown timer — bottom-right
         timer_w = Inches(1.2)
         timer_h = Inches(1.2)
         timer_left = SLIDE_W - timer_w - Inches(0.5)
@@ -376,16 +395,14 @@ def build_referrals_testimonials_slide(prs, data=None):
 
     # --- helper to draw one stat box ---
     def _draw_stat_box(slide, left, top, width, height, value, label):
-        # Light background
+        # Transparent background (no fill, no border)
         bg = slide.shapes.add_shape(
             MSO_SHAPE.ROUNDED_RECTANGLE,
             left=int(left), top=int(top),
             width=int(width), height=int(height),
         )
-        bg.fill.solid()
-        bg.fill.fore_color.rgb = RGBColor(0xF2, 0xF2, 0xF2)
-        bg.line.color.rgb = RGBColor(0xDD, 0xDD, 0xDD)
-        bg.line.width = Pt(0.75)
+        bg.fill.background()          # transparent
+        bg.line.fill.background()     # no border
 
         # Value text
         val_box = slide.shapes.add_textbox(
@@ -395,10 +412,11 @@ def build_referrals_testimonials_slide(prs, data=None):
         tf = val_box.text_frame
         tf.vertical_anchor = MSO_ANCHOR.MIDDLE
         p = tf.paragraphs[0]
-        p.text = str(value) if value else '\u2014'
-        p.font.size = Pt(26)
+        p.text = str(value) if value is not None and value != '' else '\u2014'
+        p.font.size = Pt(28)
         p.font.color.rgb = RED
         p.font.bold = True
+        p.font.name = 'Calibri'
         p.alignment = PP_ALIGN.CENTER
 
         # Label text
@@ -409,8 +427,9 @@ def build_referrals_testimonials_slide(prs, data=None):
         tf2 = lbl_box.text_frame
         p2 = tf2.paragraphs[0]
         p2.text = label
-        p2.font.size = Pt(11)
+        p2.font.size = Pt(12)
         p2.font.color.rgb = DARK_GRAY
+        p2.font.name = 'Calibri'
         p2.font.bold = False
         p2.alignment = PP_ALIGN.CENTER
 
@@ -569,58 +588,65 @@ def build_referrals_testimonials_slide(prs, data=None):
             p.alignment = PP_ALIGN.CENTER
 
     else:
-        # === PHOTO MODE -- photo left, name/business center, stats column right ===
+        # === PHOTO MODE — photo left, name/business center, stats right ===
         _add_bg(slide)
 
-        # Small title top-left
+        # Title — centered, RED, bold, Calibri
         txBox = slide.shapes.add_textbox(
-            left=Inches(0.5), top=Inches(0.2),
-            width=Inches(4.0), height=Inches(0.5),
+            left=Inches(3.0), top=Inches(0.55),
+            width=Inches(7.0), height=Inches(0.75),
         )
         tf = txBox.text_frame
+        tf.word_wrap = True
         p = tf.paragraphs[0]
         p.text = data.get('title', 'Referrals & Testimonials')
-        p.font.size = Pt(18)
-        p.font.color.rgb = DARK_GRAY
-        p.alignment = PP_ALIGN.LEFT
+        p.font.size = Pt(48)
+        p.font.color.rgb = RED
+        p.font.bold = True
+        p.font.name = 'Calibri'
+        p.alignment = PP_ALIGN.CENTER
 
-        # Photo on left (same as weekly_presentation)
+        # Photo on left — pill-shaped
         photo_w = Inches(3.8)
-        photo_h = Inches(4.2)
-        photo_left = Inches(0.8)
-        photo_top = Inches(1.2)
+        photo_h = Inches(4.5)
+        photo_left = Inches(0.55)
+        photo_top = Inches(1.5)
         _add_rounded_photo(slide, data.get('photo', ''), photo_left, photo_top, photo_w, photo_h)
 
-        # Right side layout
-        info_left = Inches(5.0)
-        info_width = Inches(5.2)
-        stat_col_left = Inches(10.5)
-        stat_col_width = Inches(2.5)
+        # ── Right column — vertical stack with guaranteed gaps ──
+        COL_LEFT = Inches(5.0)
+        COL_W = Inches(5.2)
+        STAT_LEFT = Inches(10.5)
+        STAT_W = Inches(2.5)
 
-        # Name -- Red, Bold
+        # Name — RED, bold, Calibri
         name = data.get('name', '')
+        NAME_TOP = Inches(1.6)
+        NAME_H = Inches(1.0)
         if name:
-            name_size = Pt(44) if len(name) <= 18 else Pt(36) if len(name) <= 24 else Pt(30) if len(name) <= 30 else Pt(26)
             name_box = slide.shapes.add_textbox(
-                left=int(info_left), top=int(Inches(1.2)),
-                width=int(info_width), height=int(Inches(1.0)),
+                left=int(COL_LEFT), top=int(NAME_TOP),
+                width=int(COL_W), height=int(NAME_H),
             )
             tf = name_box.text_frame
             tf.word_wrap = True
             p = tf.paragraphs[0]
             p.text = name
-            p.font.size = name_size
+            p.font.size = fit_font_size(name, 44, [(18, 44), (24, 38), (30, 32), (40, 28)])
             p.font.color.rgb = RED
             p.font.bold = True
+            p.font.name = 'Calibri'
             p.alignment = PP_ALIGN.LEFT
 
-        # Business type -- Black, Bold
+        # Category / Business Type — BLACK, bold, Calibri
         biz_type = data.get('business_type', '')
+        CAT_TOP = Inches(2.75)
+        CAT_H = Inches(0.7)
         if biz_type:
             short_biz = biz_type.split('>')[-1].strip() if '>' in biz_type else biz_type
             biz_box = slide.shapes.add_textbox(
-                left=int(info_left), top=int(Inches(2.3)),
-                width=int(info_width), height=int(Inches(0.7)),
+                left=int(COL_LEFT), top=int(CAT_TOP),
+                width=int(COL_W), height=int(CAT_H),
             )
             tf = biz_box.text_frame
             tf.word_wrap = True
@@ -629,37 +655,46 @@ def build_referrals_testimonials_slide(prs, data=None):
             p.font.size = fit_font_size(short_biz, 28, [(20, 28), (30, 24), (45, 20), (60, 16)])
             p.font.color.rgb = BLACK
             p.font.bold = True
+            p.font.name = 'Calibri'
             p.alignment = PP_ALIGN.LEFT
 
-        # Company name -- Red, Bold
+        # Company — RED, bold, Calibri
         company = data.get('company', '')
+        COMP_TOP = Inches(3.60)
+        COMP_H = Inches(0.75)
         if company:
             comp_box = slide.shapes.add_textbox(
-                left=int(info_left), top=int(Inches(3.1)),
-                width=int(info_width), height=int(Inches(0.75)),
+                left=int(COL_LEFT), top=int(COMP_TOP),
+                width=int(COL_W), height=int(COMP_H),
             )
             tf = comp_box.text_frame
             tf.word_wrap = True
             p = tf.paragraphs[0]
             p.text = company
-            p.font.size = fit_font_size(company, 32, [(20, 32), (30, 26), (45, 22), (60, 18)])
+            p.font.size = fit_font_size(company, 26, [(20, 26), (30, 22), (45, 18), (60, 15)])
             p.font.color.rgb = RED
             p.font.bold = True
+            p.font.name = 'Calibri'
             p.alignment = PP_ALIGN.LEFT
 
-        # Next presenter
+        # Next Presenter — darker gray, NOT bold, Calibri
         next_pres = data.get('next_presenter', '')
+        NEXT_TOP = Inches(4.50)
+        NEXT_H = Inches(0.6)
         if next_pres:
+            full_next = f"Next Presenter \u2013 {next_pres}"
             next_box = slide.shapes.add_textbox(
-                left=int(info_left), top=int(Inches(4.15)),
-                width=int(info_width), height=int(Inches(0.6)),
+                left=int(COL_LEFT), top=int(NEXT_TOP),
+                width=int(COL_W), height=int(NEXT_H),
             )
             tf = next_box.text_frame
+            tf.word_wrap = True
             p = tf.paragraphs[0]
-            p.text = f"Next Presenter \u2013 {next_pres}"
-            p.font.size = Pt(24)
-            p.font.color.rgb = BLACK
-            p.font.bold = True
+            p.text = full_next
+            p.font.size = fit_font_size(full_next, 22, [(30, 22), (40, 18), (50, 15)])
+            p.font.color.rgb = NEXT_GRAY
+            p.font.bold = False
+            p.font.name = 'Calibri'
             p.alignment = PP_ALIGN.LEFT
 
         # Stats stacked vertically on the right column
@@ -668,15 +703,15 @@ def build_referrals_testimonials_slide(prs, data=None):
             (data.get('one_to_ones', '\u2014'), '1-2-1s'),
             (data.get('ceus', '\u2014'), 'CEUs'),
         ]
-        box_w = stat_col_width
+        box_w = STAT_W
         box_h = Inches(1.15)
         box_gap = Inches(0.15)
-        box_start_top = Inches(1.2)
+        box_start_top = Inches(1.5)
         for i, (val, lbl) in enumerate(stat_data):
             bx_top = box_start_top + i * (box_h + box_gap)
-            _draw_stat_box(slide, stat_col_left, bx_top, box_w, box_h, val, lbl)
+            _draw_stat_box(slide, STAT_LEFT, bx_top, box_w, box_h, val, lbl)
 
-        # Countdown timer -- bottom-right
+        # Countdown timer — bottom-right
         timer_w = Inches(1.2)
         timer_h = Inches(1.2)
         timer_left = SLIDE_W - timer_w - Inches(0.5)

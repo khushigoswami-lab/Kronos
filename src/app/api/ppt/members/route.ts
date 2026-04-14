@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 
-/** Normalize a name for matching: lowercase + collapse all whitespace */
+/** Normalize a name for matching: dots→spaces, collapse whitespace, lowercase */
 function normalizeName(name: string): string {
-  return name.trim().replace(/\s+/g, " ").toLowerCase();
+  return name.trim().replace(/\./g, " ").replace(/\s+/g, " ").toLowerCase();
 }
 
 // GET /api/ppt/members — fetch all active member names, roles, photos for PPT builder
