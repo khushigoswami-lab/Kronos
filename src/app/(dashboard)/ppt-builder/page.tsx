@@ -5,6 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { DatePicker } from "@/components/ui/date-picker";
 import {
   Select,
   SelectContent,
@@ -137,7 +138,7 @@ export default function PPTBuilderPage() {
   const [autoPreview, setAutoPreview] = useState<any>(null);
   const [meetingDate, setMeetingDate] = useState(() => {
     const d = new Date();
-    return `${d.getDate()} - ${d.toLocaleDateString("en-GB", { month: "long" })} - ${d.getFullYear()}`;
+    return d.toISOString().split("T")[0]; // YYYY-MM-DD
   });
   const [weeklySlideCount, setWeeklySlideCount] = useState(0);
   const [weeklyMembers, setWeeklyMembers] = useState<string[]>([]);
@@ -225,7 +226,10 @@ export default function PPTBuilderPage() {
       const res = await fetch("/api/ppt/auto-generate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ meetingDate, weeklyMembers }),
+        body: JSON.stringify({
+          meetingDate: new Date(meetingDate + "T00:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }),
+          weeklyMembers,
+        }),
       });
       const data = await res.json();
       if (data.error) {
@@ -538,23 +542,11 @@ export default function PPTBuilderPage() {
               <div className="flex flex-col sm:flex-row gap-4 items-start sm:items-end">
                 <div className="flex-1">
                   <Label className="text-xs text-gray-500">Meeting Date</Label>
-                  <Input
-                    type="date"
+                  <DatePicker
+                    value={meetingDate}
+                    onChange={setMeetingDate}
+                    placeholder="Select meeting date"
                     className="mt-1"
-                    value={(() => {
-                      // Convert display format back to YYYY-MM-DD for the date picker
-                      try {
-                        const d = new Date(meetingDate);
-                        if (!isNaN(d.getTime())) return d.toISOString().split("T")[0];
-                      } catch {}
-                      return "";
-                    })()}
-                    onChange={(e) => {
-                      const d = new Date(e.target.value + "T00:00:00");
-                      if (!isNaN(d.getTime())) {
-                        setMeetingDate(d.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }));
-                      }
-                    }}
                   />
                 </div>
                 <Button onClick={handleAutoGenerate} disabled={generating} size="lg">

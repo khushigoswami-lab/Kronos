@@ -31,7 +31,7 @@ function formatDisplay(date: Date): string {
   const day = String(date.getDate()).padStart(2, "0")
   const month = MONTH_SHORT[date.getMonth()]
   const year = date.getFullYear()
-  return `${day} ${month} ${year}`
+  return `${day}-${month}-${year}`
 }
 
 function formatValue(date: Date): string {
