@@ -1,0 +1,108 @@
+"use client";
+
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+
+export interface SlideMapping {
+  id: string;
+  slideTemplateKey: string;
+  slideId: string;
+  displayOrder: number;
+}
+
+export interface RoleDefinition {
+  id: string;
+  chapterId: string;
+  name: string;
+  slug: string;
+  allowMultiple: boolean;
+  frequency: "WEEKLY" | "MONTHLY" | "TENURE";
+  displayOrder: number;
+  isActive: boolean;
+  assigneeCount: number;
+  lastUpdated: string;
+  slideMappings: SlideMapping[];
+}
+
+export function useRoleDefinitions(chapterId: string | null) {
+  return useQuery({
+    queryKey: ["role-definitions", chapterId],
+    queryFn: async () => {
+      const res = await fetch(`/api/chapters/${chapterId}/role-definitions`);
+      if (!res.ok) throw new Error("Failed to fetch role definitions");
+      return res.json() as Promise<{ data: RoleDefinition[] }>;
+    },
+    enabled: !!chapterId,
+  });
+}
+
+export function useCreateRole(chapterId: string | null) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (data: { name: string; allowMultiple: boolean; frequency: string }) => {
+      const res = await fetch(`/api/chapters/${chapterId}/role-definitions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+      });
+      if (!res.ok) throw new Error("Failed to create role");
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["role-definitions", chapterId] });
+    },
+  });
+}
+
+export function useUpdateRole(chapterId: string | null) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ roleId, ...data }: { roleId: string; name?: string; allowMultiple?: boolean; frequency?: string; isActive?: boolean }) => {
+      const res = await fetch(`/api/chapters/${chapterId}/role-definitions/${roleId}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+      });
+      if (!res.ok) throw new Error("Failed to update role");
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["role-definitions", chapterId] });
+    },
+  });
+}
+
+export function useReorderRoles(chapterId: string | null) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (orderedIds: string[]) => {
+      const res = await fetch(`/api/chapters/${chapterId}/role-definitions/reorder`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ orderedIds }),
+      });
+      if (!res.ok) throw new Error("Failed to reorder roles");
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["role-definitions", chapterId] });
+    },
+  });
+}
+
+export function useUpdateSlideMappings(chapterId: string | null) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ roleId, mappings }: { roleId: string; mappings: { slideTemplateKey: string; slideId: string; displayOrder: number }[] }) => {
+      const res = await fetch(`/api/chapters/${chapterId}/role-definitions/${roleId}/slide-mappings`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mappings }),
+      });
+      if (!res.ok) throw new Error("Failed to update slide mappings");
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["role-definitions", chapterId] });
+    },
+  });
+}

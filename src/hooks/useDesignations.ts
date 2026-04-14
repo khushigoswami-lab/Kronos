@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { ChapterRole } from "@prisma/client";
+import type { RoleDefinition } from "./useRoleDefinitions";
 
 interface MemberInfo {
   id: string;
@@ -14,11 +14,12 @@ interface MemberInfo {
 export interface Designation {
   id: string;
   chapterId: string;
+  roleDefinitionId: string;
   memberId: string;
-  role: ChapterRole;
   isPrimary: boolean;
   order: number;
   member: MemberInfo;
+  roleDefinition: Pick<RoleDefinition, "id" | "name" | "slug" | "allowMultiple" | "frequency" | "displayOrder">;
 }
 
 interface DesignationsResponse {
@@ -46,7 +47,7 @@ export function useSaveDesignations() {
       assignments,
     }: {
       chapterId: string;
-      assignments: { memberId: string; role: ChapterRole; isPrimary: boolean }[];
+      assignments: { roleDefinitionId: string; memberId: string; isPrimary: boolean }[];
     }) => {
       const res = await fetch(`/api/chapters/${chapterId}/designations`, {
         method: "POST",
@@ -64,25 +65,3 @@ export function useSaveDesignations() {
     },
   });
 }
-
-// Role display info
-export const ROLE_CONFIG: Record<
-  ChapterRole,
-  { label: string; description: string; allowMultiple: boolean; group: "leadership" | "team" | "support" }
-> = {
-  PRESIDENT: { label: "President", description: "Chapter president", allowMultiple: false, group: "leadership" },
-  VICE_PRESIDENT: { label: "Vice President", description: "Chapter vice president", allowMultiple: false, group: "leadership" },
-  SECRETARY_TREASURER: { label: "Secretary / Treasurer", description: "Chapter secretary and treasurer", allowMultiple: false, group: "leadership" },
-  LVH: { label: "LVH", description: "Lunch / Venue Host", allowMultiple: true, group: "team" },
-  VISITOR_HOST: { label: "Visitor Host", description: "Visitor host team members", allowMultiple: true, group: "team" },
-  MEMBERSHIP_COMMITTEE: { label: "Membership Committee", description: "Membership committee members", allowMultiple: true, group: "team" },
-  EXTENDED_LT: { label: "Extended LT", description: "Extended leadership team", allowMultiple: true, group: "team" },
-  MENTOR_COORDINATOR: { label: "Mentor Coordinator", description: "Coordinates mentoring program", allowMultiple: false, group: "support" },
-  MENTOR: { label: "Mentor", description: "Chapter mentors", allowMultiple: true, group: "support" },
-};
-
-export const ROLE_GROUPS = [
-  { key: "leadership" as const, label: "Leadership Team", roles: ["PRESIDENT", "VICE_PRESIDENT", "SECRETARY_TREASURER"] as ChapterRole[] },
-  { key: "team" as const, label: "Teams & Committees", roles: ["LVH", "VISITOR_HOST", "MEMBERSHIP_COMMITTEE", "EXTENDED_LT"] as ChapterRole[] },
-  { key: "support" as const, label: "Mentoring", roles: ["MENTOR_COORDINATOR", "MENTOR"] as ChapterRole[] },
-];

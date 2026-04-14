@@ -2,41 +2,106 @@
 
 import { useState, useMemo, useCallback, useRef, useEffect } from "react";
 import { useChapterContext } from "@/contexts/ChapterContext";
-import { useDesignations, useSaveDesignations, ROLE_CONFIG, ROLE_GROUPS, type Designation } from "@/hooks/useDesignations";
+import { useDesignations, useSaveDesignations, type Designation } from "@/hooks/useDesignations";
+import { useRoleDefinitions, useCreateRole, useUpdateRole, useUpdateSlideMappings, type RoleDefinition } from "@/hooks/useRoleDefinitions";
 import { useMembers } from "@/hooks/useMembers";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
 import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from "@/components/ui/dialog";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
   AlertCircle,
   ChevronDown,
   Crown,
+  GripVertical,
   Loader2,
   Plus,
   Save,
   Search,
+  Settings,
   Star,
-  Trash2,
   Users,
   X,
 } from "lucide-react";
-import { ChapterRole } from "@prisma/client";
 import { cn } from "@/lib/utils";
 
+// --- Types ---
+
 interface RoleAssignment {
+  roleDefinitionId: string;
   memberId: string;
-  role: ChapterRole;
   isPrimary: boolean;
   memberName: string;
 }
 
+// --- Constants ---
+
+const FREQUENCY_GROUPS = [
+  { key: "WEEKLY" as const, label: "Review Weekly", description: "These roles typically change each meeting", color: "text-amber-500", bgColor: "bg-amber-500" },
+  { key: "MONTHLY" as const, label: "Review Monthly", description: "Check these at the start of each month", color: "text-blue-500", bgColor: "bg-blue-500" },
+  { key: "TENURE" as const, label: "Tenure Roles", description: "Fixed for the current leadership term", color: "text-green-500", bgColor: "bg-green-500" },
+];
+
+const SLIDE_TEMPLATE_OPTIONS = [
+  { value: "single_person", label: "Single Person" },
+  { value: "side_by_side", label: "Side by Side" },
+  { value: "grid", label: "Grid" },
+  { value: "committee", label: "Committee" },
+];
+
+// --- Helpers ---
+
+function needsReview(frequency: string, lastUpdated: string): boolean {
+  const days = (Date.now() - new Date(lastUpdated).getTime()) / (1000 * 60 * 60 * 24);
+  if (frequency === "WEEKLY") return days > 7;
+  if (frequency === "MONTHLY") return days > 30;
+  return false;
+}
+
+function timeAgo(dateStr: string): string {
+  const seconds = Math.floor((Date.now() - new Date(dateStr).getTime()) / 1000);
+  if (seconds < 60) return "just now";
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  if (days < 30) return `${days}d ago`;
+  const months = Math.floor(days / 30);
+  return `${months}mo ago`;
+}
+
+// --- Page Component ---
+
 export default function DesignationsPage() {
   const { selectedChapterId } = useChapterContext();
+  const { data: rolesData, isLoading: loadingRoles } = useRoleDefinitions(selectedChapterId);
   const { data: designationsData, isLoading: loadingDesignations } = useDesignations(selectedChapterId);
   const { data: membersData, isLoading: loadingMembers } = useMembers(selectedChapterId, { status: "ACTIVE", limit: 200 });
   const saveMutation = useSaveDesignations();
@@ -44,12 +109,17 @@ export default function DesignationsPage() {
   const [assignments, setAssignments] = useState<RoleAssignment[]>([]);
   const [initialized, setInitialized] = useState(false);
   const [hasChanges, setHasChanges] = useState(false);
+  const [manageRolesOpen, setManageRolesOpen] = useState(false);
+  const [editingRole, setEditingRole] = useState<RoleDefinition | null>(null);
+  const [creatingRole, setCreatingRole] = useState(false);
+
+  const roleDefinitions = useMemo(() => rolesData?.data ?? [], [rolesData]);
 
   // Initialize local state from server data
   if (designationsData && !initialized) {
     const initial: RoleAssignment[] = designationsData.data.map((d: Designation) => ({
+      roleDefinitionId: d.roleDefinitionId,
       memberId: d.memberId,
-      role: d.role,
       isPrimary: d.isPrimary,
       memberName: `${d.member.firstName} ${d.member.lastName}`,
     }));
@@ -69,37 +139,35 @@ export default function DesignationsPage() {
       .sort((a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name));
   }, [membersData]);
 
-  const getAssignmentsForRole = useCallback((role: ChapterRole) => {
-    return assignments.filter((a) => a.role === role);
+  const getAssignmentsForRole = useCallback((roleDefId: string) => {
+    return assignments.filter((a) => a.roleDefinitionId === roleDefId);
   }, [assignments]);
 
-  const addMemberToRole = useCallback((role: ChapterRole, memberId: string) => {
+  const addMemberToRole = useCallback((roleDefId: string, memberId: string) => {
     const member = members.find((m: { id: string }) => m.id === memberId);
     if (!member) return;
 
-    // Check if already assigned to this role
-    if (assignments.some((a) => a.memberId === memberId && a.role === role)) return;
+    if (assignments.some((a) => a.memberId === memberId && a.roleDefinitionId === roleDefId)) return;
 
-    const roleConfig = ROLE_CONFIG[role];
-    const existing = getAssignmentsForRole(role);
+    const role = roleDefinitions.find((r) => r.id === roleDefId);
+    const existing = getAssignmentsForRole(roleDefId);
 
     setAssignments((prev) => [
       ...prev,
       {
+        roleDefinitionId: roleDefId,
         memberId,
-        role,
-        isPrimary: existing.length === 0 || !roleConfig.allowMultiple,
+        isPrimary: existing.length === 0 || !(role?.allowMultiple),
         memberName: member.name,
       },
     ]);
     setHasChanges(true);
-  }, [members, assignments, getAssignmentsForRole]);
+  }, [members, assignments, roleDefinitions, getAssignmentsForRole]);
 
-  const removeMemberFromRole = useCallback((memberId: string, role: ChapterRole) => {
+  const removeMemberFromRole = useCallback((memberId: string, roleDefId: string) => {
     setAssignments((prev) => {
-      const filtered = prev.filter((a) => !(a.memberId === memberId && a.role === role));
-      // If we removed the primary, promote the first remaining
-      const roleMembers = filtered.filter((a) => a.role === role);
+      const filtered = prev.filter((a) => !(a.memberId === memberId && a.roleDefinitionId === roleDefId));
+      const roleMembers = filtered.filter((a) => a.roleDefinitionId === roleDefId);
       if (roleMembers.length > 0 && !roleMembers.some((a) => a.isPrimary)) {
         roleMembers[0].isPrimary = true;
       }
@@ -108,10 +176,10 @@ export default function DesignationsPage() {
     setHasChanges(true);
   }, []);
 
-  const togglePrimary = useCallback((memberId: string, role: ChapterRole) => {
+  const togglePrimary = useCallback((memberId: string, roleDefId: string) => {
     setAssignments((prev) =>
       prev.map((a) => {
-        if (a.role !== role) return a;
+        if (a.roleDefinitionId !== roleDefId) return a;
         return { ...a, isPrimary: a.memberId === memberId };
       })
     );
@@ -123,8 +191,8 @@ export default function DesignationsPage() {
     await saveMutation.mutateAsync({
       chapterId: selectedChapterId,
       assignments: assignments.map((a) => ({
+        roleDefinitionId: a.roleDefinitionId,
         memberId: a.memberId,
-        role: a.role,
         isPrimary: a.isPrimary,
       })),
     });
@@ -141,7 +209,7 @@ export default function DesignationsPage() {
     );
   }
 
-  if (loadingDesignations || loadingMembers) {
+  if (loadingDesignations || loadingMembers || loadingRoles) {
     return (
       <div className="flex items-center justify-center py-12">
         <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
@@ -196,54 +264,156 @@ export default function DesignationsPage() {
         )}
       </div>
 
-      {/* Role groups */}
-      {ROLE_GROUPS.map((group) => (
-        <Card key={group.key}>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-lg">{group.label}</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            {group.roles.map((role) => (
-              <RoleSection
-                key={role}
-                role={role}
-                assignments={getAssignmentsForRole(role)}
-                members={members}
-                onAdd={addMemberToRole}
-                onRemove={removeMemberFromRole}
-                onTogglePrimary={togglePrimary}
-              />
-            ))}
-          </CardContent>
+      {/* Role groups by frequency */}
+      {FREQUENCY_GROUPS.map((group) => {
+        const groupRoles = roleDefinitions.filter((r) => r.frequency === group.key && r.isActive);
+        if (groupRoles.length === 0) return null;
+
+        return (
+          <Card key={group.key}>
+            <CardHeader className="pb-3">
+              <div className="flex items-center gap-2">
+                <span className={cn("h-2.5 w-2.5 rounded-full", group.bgColor)} />
+                <CardTitle className="text-lg">{group.label}</CardTitle>
+              </div>
+              <p className="text-sm text-muted-foreground">{group.description}</p>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {groupRoles
+                .sort((a, b) => a.displayOrder - b.displayOrder)
+                .map((role) => (
+                  <RoleSection
+                    key={role.id}
+                    role={role}
+                    assignments={getAssignmentsForRole(role.id)}
+                    members={members}
+                    onAdd={addMemberToRole}
+                    onRemove={removeMemberFromRole}
+                    onTogglePrimary={togglePrimary}
+                  />
+                ))}
+            </CardContent>
+          </Card>
+        );
+      })}
+
+      {/* Manage Roles */}
+      <Collapsible open={manageRolesOpen} onOpenChange={setManageRolesOpen}>
+        <Card>
+          <CollapsibleTrigger asChild>
+            <CardHeader className="cursor-pointer hover:bg-muted/50 transition-colors">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Settings className="h-5 w-5 text-muted-foreground" />
+                  <CardTitle className="text-lg">Manage Roles</CardTitle>
+                </div>
+                <ChevronDown className={cn("h-5 w-5 text-muted-foreground transition-transform", manageRolesOpen && "rotate-180")} />
+              </div>
+            </CardHeader>
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            <CardContent className="pt-0">
+              <div className="space-y-2">
+                {roleDefinitions
+                  .sort((a, b) => a.displayOrder - b.displayOrder)
+                  .map((role) => (
+                    <div
+                      key={role.id}
+                      className={cn(
+                        "flex items-center justify-between px-3 py-2.5 rounded-md border",
+                        !role.isActive && "opacity-50"
+                      )}
+                    >
+                      <div className="flex items-center gap-3">
+                        <GripVertical className="h-4 w-4 text-muted-foreground cursor-grab" />
+                        <span className="font-medium text-sm">{role.name}</span>
+                        {role.allowMultiple && (
+                          <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4">Multi</Badge>
+                        )}
+                        <Badge variant="secondary" className="text-[10px] px-1.5 py-0 h-4">
+                          {role.frequency.toLowerCase()}
+                        </Badge>
+                        {!role.isActive && (
+                          <Badge variant="destructive" className="text-[10px] px-1.5 py-0 h-4">Inactive</Badge>
+                        )}
+                      </div>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setEditingRole(role)}
+                        className="h-7 text-xs"
+                      >
+                        Edit
+                      </Button>
+                    </div>
+                  ))}
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setCreatingRole(true)}
+                className="mt-4 gap-1"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Add New Role
+              </Button>
+            </CardContent>
+          </CollapsibleContent>
         </Card>
-      ))}
+      </Collapsible>
+
+      {/* Edit Role Dialog */}
+      {editingRole && (
+        <RoleEditDialog
+          role={editingRole}
+          chapterId={selectedChapterId}
+          onClose={() => setEditingRole(null)}
+        />
+      )}
+
+      {/* Create Role Dialog */}
+      {creatingRole && (
+        <RoleCreateDialog
+          chapterId={selectedChapterId}
+          onClose={() => setCreatingRole(false)}
+        />
+      )}
     </div>
   );
 }
 
+// --- RoleSection Component ---
+
 interface RoleSectionProps {
-  role: ChapterRole;
+  role: RoleDefinition;
   assignments: RoleAssignment[];
   members: { id: string; name: string; company: string }[];
-  onAdd: (role: ChapterRole, memberId: string) => void;
-  onRemove: (memberId: string, role: ChapterRole) => void;
-  onTogglePrimary: (memberId: string, role: ChapterRole) => void;
+  onAdd: (roleDefId: string, memberId: string) => void;
+  onRemove: (memberId: string, roleDefId: string) => void;
+  onTogglePrimary: (memberId: string, roleDefId: string) => void;
 }
 
 function RoleSection({ role, assignments, members, onAdd, onRemove, onTogglePrimary }: RoleSectionProps) {
-  const config = ROLE_CONFIG[role];
   const [addingMember, setAddingMember] = useState(false);
   const assignedIds = new Set(assignments.map((a) => a.memberId));
   const availableMembers = members.filter((m) => !assignedIds.has(m.id));
 
-  const canAdd = config.allowMultiple || assignments.length === 0;
+  const canAdd = role.allowMultiple || assignments.length === 0;
+  const review = needsReview(role.frequency, role.lastUpdated);
 
   return (
     <div className="border rounded-lg p-4">
       <div className="flex items-center justify-between mb-3">
-        <div>
-          <h3 className="font-medium text-sm text-foreground">{config.label}</h3>
-          <p className="text-xs text-muted-foreground">{config.description}</p>
+        <div className="flex items-center gap-2 flex-wrap">
+          <h3 className="font-medium text-sm text-foreground">{role.name}</h3>
+          <span className="text-xs text-muted-foreground">
+            updated {timeAgo(role.lastUpdated)}
+          </span>
+          {review && (
+            <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4 border-amber-500 text-amber-600">
+              Needs review
+            </Badge>
+          )}
         </div>
         {canAdd && (
           <Button
@@ -258,7 +428,6 @@ function RoleSection({ role, assignments, members, onAdd, onRemove, onTogglePrim
         )}
       </div>
 
-      {/* Assigned members */}
       {assignments.length === 0 && !addingMember && (
         <p className="text-xs text-muted-foreground italic">No one assigned</p>
       )}
@@ -278,16 +447,16 @@ function RoleSection({ role, assignments, members, onAdd, onRemove, onTogglePrim
                 <Star className="h-3.5 w-3.5 text-primary fill-primary" />
               )}
               <span className="font-medium">{a.memberName}</span>
-              {a.isPrimary && config.allowMultiple && (
+              {a.isPrimary && role.allowMultiple && (
                 <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4">Primary</Badge>
               )}
             </div>
             <div className="flex items-center gap-1">
-              {config.allowMultiple && !a.isPrimary && assignments.length > 1 && (
+              {role.allowMultiple && !a.isPrimary && assignments.length > 1 && (
                 <Button
                   variant="ghost"
                   size="sm"
-                  onClick={() => onTogglePrimary(a.memberId, role)}
+                  onClick={() => onTogglePrimary(a.memberId, role.id)}
                   className="h-6 w-6 p-0 text-muted-foreground hover:text-primary"
                   title="Set as primary"
                 >
@@ -297,7 +466,7 @@ function RoleSection({ role, assignments, members, onAdd, onRemove, onTogglePrim
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={() => onRemove(a.memberId, role)}
+                onClick={() => onRemove(a.memberId, role.id)}
                 className="h-6 w-6 p-0 text-muted-foreground hover:text-destructive"
               >
                 <X className="h-3 w-3" />
@@ -306,12 +475,11 @@ function RoleSection({ role, assignments, members, onAdd, onRemove, onTogglePrim
           </div>
         ))}
 
-        {/* Add member — searchable dropdown */}
         {addingMember && (
           <MemberSearchSelect
             members={availableMembers}
             onSelect={(memberId) => {
-              onAdd(role, memberId);
+              onAdd(role.id, memberId);
               setAddingMember(false);
             }}
             onCancel={() => setAddingMember(false)}
@@ -321,6 +489,8 @@ function RoleSection({ role, assignments, members, onAdd, onRemove, onTogglePrim
     </div>
   );
 }
+
+// --- MemberSearchSelect Component ---
 
 interface MemberSearchSelectProps {
   members: { id: string; name: string; company: string }[];
@@ -334,7 +504,6 @@ function MemberSearchSelect({ members, onSelect, onCancel }: MemberSearchSelectP
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    // Auto-focus the search input
     setTimeout(() => inputRef.current?.focus(), 50);
   }, []);
 
@@ -396,5 +565,277 @@ function MemberSearchSelect({ members, onSelect, onCancel }: MemberSearchSelectP
         <X className="h-4 w-4" />
       </Button>
     </div>
+  );
+}
+
+// --- Role Edit Dialog ---
+
+interface RoleEditDialogProps {
+  role: RoleDefinition;
+  chapterId: string;
+  onClose: () => void;
+}
+
+function RoleEditDialog({ role, chapterId, onClose }: RoleEditDialogProps) {
+  const updateRole = useUpdateRole(chapterId);
+  const updateSlides = useUpdateSlideMappings(chapterId);
+
+  const [name, setName] = useState(role.name);
+  const [allowMultiple, setAllowMultiple] = useState(role.allowMultiple);
+  const [frequency, setFrequency] = useState(role.frequency);
+  const [slideSettingsOpen, setSlideSettingsOpen] = useState(false);
+  const [slideMappings, setSlideMappings] = useState(
+    role.slideMappings.map((m) => ({
+      slideTemplateKey: m.slideTemplateKey,
+      slideId: m.slideId,
+      displayOrder: m.displayOrder,
+    }))
+  );
+
+  const handleSave = async () => {
+    await updateRole.mutateAsync({
+      roleId: role.id,
+      name,
+      allowMultiple,
+      frequency,
+    });
+    if (JSON.stringify(slideMappings) !== JSON.stringify(role.slideMappings.map((m) => ({ slideTemplateKey: m.slideTemplateKey, slideId: m.slideId, displayOrder: m.displayOrder })))) {
+      await updateSlides.mutateAsync({
+        roleId: role.id,
+        mappings: slideMappings,
+      });
+    }
+    onClose();
+  };
+
+  const handleDeactivate = async () => {
+    await updateRole.mutateAsync({
+      roleId: role.id,
+      isActive: !role.isActive,
+    });
+    onClose();
+  };
+
+  const addSlideMapping = () => {
+    setSlideMappings((prev) => [
+      ...prev,
+      { slideTemplateKey: "single_person", slideId: "", displayOrder: prev.length + 1 },
+    ]);
+  };
+
+  const removeSlideMapping = (index: number) => {
+    setSlideMappings((prev) => prev.filter((_, i) => i !== index));
+  };
+
+  const updateSlideMapping = (index: number, field: string, value: string | number) => {
+    setSlideMappings((prev) =>
+      prev.map((m, i) => (i === index ? { ...m, [field]: value } : m))
+    );
+  };
+
+  const isPending = updateRole.isPending || updateSlides.isPending;
+
+  return (
+    <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Edit Role: {role.name}</DialogTitle>
+        </DialogHeader>
+
+        <div className="space-y-4 py-2">
+          <div className="space-y-2">
+            <Label htmlFor="role-name">Role Name</Label>
+            <Input
+              id="role-name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Enter role name"
+            />
+          </div>
+
+          <div className="flex items-center gap-2">
+            <Checkbox
+              id="allow-multiple"
+              checked={allowMultiple}
+              onCheckedChange={(checked) => setAllowMultiple(checked === true)}
+            />
+            <Label htmlFor="allow-multiple" className="text-sm font-normal">
+              Allow multiple members in this role
+            </Label>
+          </div>
+
+          <div className="space-y-2">
+            <Label>Frequency</Label>
+            <Select value={frequency} onValueChange={(v) => setFrequency(v as "WEEKLY" | "MONTHLY" | "TENURE")}>
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="WEEKLY">Weekly</SelectItem>
+                <SelectItem value="MONTHLY">Monthly</SelectItem>
+                <SelectItem value="TENURE">Tenure</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+
+          {/* Slide Settings */}
+          <Collapsible open={slideSettingsOpen} onOpenChange={setSlideSettingsOpen}>
+            <CollapsibleTrigger asChild>
+              <Button variant="ghost" size="sm" className="gap-1 text-xs text-muted-foreground px-0">
+                <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", slideSettingsOpen && "rotate-180")} />
+                Advanced: Slide Settings
+              </Button>
+            </CollapsibleTrigger>
+            <CollapsibleContent>
+              <div className="space-y-3 pt-2 pl-1">
+                {slideMappings.map((mapping, index) => (
+                  <div key={index} className="flex items-end gap-2">
+                    <div className="space-y-1 flex-1">
+                      <Label className="text-xs">Template</Label>
+                      <Select
+                        value={mapping.slideTemplateKey}
+                        onValueChange={(v) => updateSlideMapping(index, "slideTemplateKey", v)}
+                      >
+                        <SelectTrigger className="h-8 text-xs">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {SLIDE_TEMPLATE_OPTIONS.map((opt) => (
+                            <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-1 flex-1">
+                      <Label className="text-xs">Slide ID</Label>
+                      <Input
+                        className="h-8 text-xs"
+                        value={mapping.slideId}
+                        onChange={(e) => updateSlideMapping(index, "slideId", e.target.value)}
+                        placeholder="e.g. slide_01"
+                      />
+                    </div>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => removeSlideMapping(index)}
+                      className="h-8 w-8 p-0 text-muted-foreground hover:text-destructive shrink-0"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
+                ))}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={addSlideMapping}
+                  className="gap-1 text-xs h-7"
+                >
+                  <Plus className="h-3 w-3" />
+                  Add Slide Position
+                </Button>
+              </div>
+            </CollapsibleContent>
+          </Collapsible>
+        </div>
+
+        <DialogFooter className="flex-col sm:flex-row gap-2">
+          <Button
+            variant="destructive"
+            size="sm"
+            onClick={handleDeactivate}
+            disabled={isPending}
+            className="mr-auto"
+          >
+            {role.isActive ? "Deactivate" : "Reactivate"}
+          </Button>
+          <Button variant="outline" onClick={onClose} disabled={isPending}>
+            Cancel
+          </Button>
+          <Button onClick={handleSave} disabled={isPending || !name.trim()} className="gap-1">
+            {isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+            Save
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// --- Role Create Dialog ---
+
+interface RoleCreateDialogProps {
+  chapterId: string;
+  onClose: () => void;
+}
+
+function RoleCreateDialog({ chapterId, onClose }: RoleCreateDialogProps) {
+  const createRole = useCreateRole(chapterId);
+
+  const [name, setName] = useState("");
+  const [allowMultiple, setAllowMultiple] = useState(false);
+  const [frequency, setFrequency] = useState<string>("WEEKLY");
+
+  const handleCreate = async () => {
+    await createRole.mutateAsync({ name, allowMultiple, frequency });
+    onClose();
+  };
+
+  return (
+    <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Add New Role</DialogTitle>
+        </DialogHeader>
+
+        <div className="space-y-4 py-2">
+          <div className="space-y-2">
+            <Label htmlFor="new-role-name">Role Name</Label>
+            <Input
+              id="new-role-name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Enter role name"
+              autoFocus
+            />
+          </div>
+
+          <div className="flex items-center gap-2">
+            <Checkbox
+              id="new-allow-multiple"
+              checked={allowMultiple}
+              onCheckedChange={(checked) => setAllowMultiple(checked === true)}
+            />
+            <Label htmlFor="new-allow-multiple" className="text-sm font-normal">
+              Allow multiple members in this role
+            </Label>
+          </div>
+
+          <div className="space-y-2">
+            <Label>Frequency</Label>
+            <Select value={frequency} onValueChange={setFrequency}>
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="WEEKLY">Weekly</SelectItem>
+                <SelectItem value="MONTHLY">Monthly</SelectItem>
+                <SelectItem value="TENURE">Tenure</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose} disabled={createRole.isPending}>
+            Cancel
+          </Button>
+          <Button onClick={handleCreate} disabled={createRole.isPending || !name.trim()} className="gap-1">
+            {createRole.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+            Create Role
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
