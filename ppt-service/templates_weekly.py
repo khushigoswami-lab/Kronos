@@ -11,60 +11,37 @@ from theme import (
     SLIDE_W, SLIDE_H, BNI_LOGO,
     _add_bg, _add_rounded_photo,
     _add_video_with_black_bg, _set_video_autoplay,
-    generate_countdown_video, _generate_countdown_poster,
     fit_font_size,
 )
 
 
-def _add_countdown_timer(slide, timer, left, top, width, height):
-    """Add countdown timer (video or static fallback) at the given position."""
-    try:
-        countdown_path = generate_countdown_video(duration=timer, size=180)
-        poster_path = _generate_countdown_poster(duration=timer, size=180)
+def _add_countdown_badge(slide, timer, left, top, width, height):
+    """Add a themed countdown badge — RED rounded pill with white number."""
+    # Red rounded pill background
+    badge = slide.shapes.add_shape(
+        MSO_SHAPE.ROUNDED_RECTANGLE,
+        left=int(left), top=int(top),
+        width=int(width), height=int(height),
+    )
+    badge.fill.solid()
+    badge.fill.fore_color.rgb = RED
+    # White border for contrast
+    badge.line.color.rgb = WHITE
+    badge.line.width = Pt(2)
+    # Rounded corners
+    badge.adjustments[0] = 0.16667
 
-        # Black background for timer
-        bg = slide.shapes.add_shape(
-            MSO_SHAPE.ROUNDED_RECTANGLE,
-            left=int(left), top=int(top),
-            width=int(width), height=int(height),
-        )
-        bg.fill.solid()
-        bg.fill.fore_color.rgb = RGBColor(0x1A, 0x1A, 0x1A)
-        bg.line.fill.background()
-
-        # Embed countdown video with poster showing the number
-        movie_shape = slide.shapes.add_movie(
-            countdown_path,
-            left=int(left), top=int(top),
-            width=int(width), height=int(height),
-            mime_type='video/mp4',
-            poster_frame_image=poster_path,
-        )
-        _set_video_autoplay(slide, movie_shape)
-    except Exception:
-        # Fallback: static dark badge with timer number
-        badge = slide.shapes.add_shape(
-            MSO_SHAPE.ROUNDED_RECTANGLE,
-            left=int(left), top=int(top),
-            width=int(width), height=int(height),
-        )
-        badge.fill.solid()
-        badge.fill.fore_color.rgb = RGBColor(0x1A, 0x1A, 0x1A)
-        badge.line.fill.background()
-        tf = badge.text_frame
-        tf.word_wrap = False
-        tf.vertical_anchor = MSO_ANCHOR.MIDDLE
-        p = tf.paragraphs[0]
-        p.text = str(timer)
-        p.font.size = Pt(56)
-        p.font.color.rgb = WHITE
-        p.font.bold = True
-        p.alignment = PP_ALIGN.CENTER
-        p2 = tf.add_paragraph()
-        p2.text = "sec"
-        p2.font.size = Pt(14)
-        p2.font.color.rgb = GRAY
-        p2.alignment = PP_ALIGN.CENTER
+    # Timer number — white, bold, Calibri, centered
+    tf = badge.text_frame
+    tf.word_wrap = False
+    tf.vertical_anchor = MSO_ANCHOR.MIDDLE
+    p = tf.paragraphs[0]
+    p.text = str(timer)
+    p.font.size = Pt(44)
+    p.font.color.rgb = WHITE
+    p.font.bold = True
+    p.font.name = 'Calibri'
+    p.alignment = PP_ALIGN.CENTER
 
 
 def build_weekly_presentation_slide(prs, data=None):
@@ -233,7 +210,7 @@ def build_weekly_presentation_slide(prs, data=None):
         timer_h = Inches(0.65)
         timer_left = int(SLIDE_W - timer_w - Inches(0.2))
         timer_top = int(bottom_top + (BOTTOM_H - timer_h) / 2)
-        _add_countdown_timer(slide, timer, timer_left, timer_top, timer_w, timer_h)
+        _add_countdown_badge(slide, timer, timer_left, timer_top, timer_w, timer_h)
 
         # "Next Presenter" text (left portion of red bar)
         next_pres = data.get('next_presenter', '')
@@ -359,12 +336,12 @@ def build_weekly_presentation_slide(prs, data=None):
             p.font.name = 'Calibri'
             p.alignment = PP_ALIGN.CENTER
 
-        # Countdown timer — bottom-right
-        timer_w = Inches(1.2)
-        timer_h = Inches(1.2)
-        timer_left = SLIDE_W - timer_w - Inches(0.5)
-        timer_top = SLIDE_H - timer_h - Inches(0.8)
-        _add_countdown_timer(slide, timer, timer_left, timer_top, timer_w, timer_h)
+        # Countdown badge — bottom footer area, themed RED pill
+        timer_w = Inches(1.6)
+        timer_h = Inches(0.8)
+        timer_left = Inches(5.0)
+        timer_top = Inches(5.7)
+        _add_countdown_badge(slide, timer, timer_left, timer_top, timer_w, timer_h)
 
     return slide
 
@@ -413,7 +390,7 @@ def build_referrals_testimonials_slide(prs, data=None):
         tf.vertical_anchor = MSO_ANCHOR.MIDDLE
         p = tf.paragraphs[0]
         p.text = str(value) if value is not None and value != '' else '\u2014'
-        p.font.size = Pt(28)
+        p.font.size = Pt(38)
         p.font.color.rgb = RED
         p.font.bold = True
         p.font.name = 'Calibri'
@@ -427,7 +404,7 @@ def build_referrals_testimonials_slide(prs, data=None):
         tf2 = lbl_box.text_frame
         p2 = tf2.paragraphs[0]
         p2.text = label
-        p2.font.size = Pt(12)
+        p2.font.size = Pt(14)
         p2.font.color.rgb = DARK_GRAY
         p2.font.name = 'Calibri'
         p2.font.bold = False
@@ -570,7 +547,7 @@ def build_referrals_testimonials_slide(prs, data=None):
         timer_h = Inches(0.65)
         timer_left = int(SLIDE_W - timer_w - Inches(0.2))
         timer_top = int(bottom_top + (BOTTOM_H - timer_h) / 2)
-        _add_countdown_timer(slide, timer, timer_left, timer_top, timer_w, timer_h)
+        _add_countdown_badge(slide, timer, timer_left, timer_top, timer_w, timer_h)
 
         next_pres = data.get('next_presenter', '')
         if next_pres:
@@ -615,9 +592,9 @@ def build_referrals_testimonials_slide(prs, data=None):
 
         # ── Right column — vertical stack with guaranteed gaps ──
         COL_LEFT = Inches(5.0)
-        COL_W = Inches(5.2)
-        STAT_LEFT = Inches(10.5)
-        STAT_W = Inches(2.5)
+        COL_W = Inches(4.5)
+        STAT_LEFT = Inches(9.8)
+        STAT_W = Inches(3.0)
 
         # Name — RED, bold, Calibri
         name = data.get('name', '')
@@ -711,11 +688,11 @@ def build_referrals_testimonials_slide(prs, data=None):
             bx_top = box_start_top + i * (box_h + box_gap)
             _draw_stat_box(slide, STAT_LEFT, bx_top, box_w, box_h, val, lbl)
 
-        # Countdown timer — bottom-right
-        timer_w = Inches(1.2)
-        timer_h = Inches(1.2)
-        timer_left = SLIDE_W - timer_w - Inches(0.5)
-        timer_top = SLIDE_H - timer_h - Inches(0.8)
-        _add_countdown_timer(slide, timer, timer_left, timer_top, timer_w, timer_h)
+        # Countdown badge — bottom footer area, themed RED pill
+        timer_w = Inches(1.6)
+        timer_h = Inches(0.8)
+        timer_left = Inches(5.0)
+        timer_top = Inches(5.7)
+        _add_countdown_badge(slide, timer, timer_left, timer_top, timer_w, timer_h)
 
     return slide
