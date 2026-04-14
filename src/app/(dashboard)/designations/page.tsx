@@ -629,12 +629,12 @@ function RoleEditDialog({ role, chapterId, onClose }: RoleEditDialogProps) {
 
   return (
     <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
-      <DialogContent>
+      <DialogContent className="max-h-[85vh] flex flex-col">
         <DialogHeader>
           <DialogTitle>Edit Role: {role.name}</DialogTitle>
         </DialogHeader>
 
-        <div className="space-y-4 py-2">
+        <div className="space-y-4 py-2 overflow-y-auto flex-1 min-h-0">
           <div className="space-y-2">
             <Label htmlFor="role-name">Role Name</Label>
             <Input
@@ -675,30 +675,35 @@ function RoleEditDialog({ role, chapterId, onClose }: RoleEditDialogProps) {
             <CollapsibleTrigger asChild>
               <Button variant="ghost" size="sm" className="gap-1 text-xs text-muted-foreground px-0">
                 <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", slideSettingsOpen && "rotate-180")} />
-                Advanced: Slide Settings
+                Slide Settings
+                {slideMappings.length > 0 && (
+                  <Badge variant="secondary" className="text-[10px] px-1.5 py-0 h-4 ml-1">{slideMappings.length} linked</Badge>
+                )}
               </Button>
             </CollapsibleTrigger>
             <CollapsibleContent>
               <div className="space-y-3 pt-2 pl-1">
                 {slideMappings.length > 0 && (
-                  <div className="space-y-2">
+                  <div className="space-y-1">
                     <Label className="text-xs text-muted-foreground">Linked Slides</Label>
-                    {slideMappings.map((mapping, index) => (
-                      <div key={index} className="flex items-center gap-2 px-3 py-2 rounded-md bg-muted/50 text-sm">
-                        <div className="flex-1 min-w-0">
-                          <span className="font-medium">{SLIDE_LABEL_MAP.get(mapping.slideId) || mapping.slideId}</span>
-                          <span className="text-xs text-muted-foreground ml-2">({mapping.slideTemplateKey})</span>
+                    <div className="max-h-[200px] overflow-y-auto space-y-1 rounded-md border border-border/50 p-1">
+                      {slideMappings.map((mapping, index) => (
+                        <div key={index} className="flex items-center gap-2 px-2 py-1.5 rounded text-xs hover:bg-muted/50 group">
+                          <div className="flex-1 min-w-0 truncate">
+                            <span className="font-medium">{SLIDE_LABEL_MAP.get(mapping.slideId) || mapping.slideId}</span>
+                            <span className="text-muted-foreground ml-1.5">({mapping.slideTemplateKey})</span>
+                          </div>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => removeSlideMapping(index)}
+                            className="h-5 w-5 p-0 text-muted-foreground hover:text-destructive shrink-0 opacity-0 group-hover:opacity-100 transition-opacity"
+                          >
+                            <X className="h-3 w-3" />
+                          </Button>
                         </div>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => removeSlideMapping(index)}
-                          className="h-6 w-6 p-0 text-muted-foreground hover:text-destructive shrink-0"
-                        >
-                          <X className="h-3 w-3" />
-                        </Button>
-                      </div>
-                    ))}
+                      ))}
+                    </div>
                   </div>
                 )}
                 <SlideAdder
@@ -715,7 +720,7 @@ function RoleEditDialog({ role, chapterId, onClose }: RoleEditDialogProps) {
           </Collapsible>
         </div>
 
-        <DialogFooter className="flex-col sm:flex-row gap-2">
+        <DialogFooter className="flex-col sm:flex-row gap-2 border-t pt-4 shrink-0">
           <Button
             variant="destructive"
             size="sm"
