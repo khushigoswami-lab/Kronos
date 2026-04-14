@@ -105,7 +105,7 @@ export default function DesignationsPage() {
   const { selectedChapterId } = useChapterContext();
   const { data: rolesData, isLoading: loadingRoles } = useRoleDefinitions(selectedChapterId);
   const { data: designationsData, isLoading: loadingDesignations } = useDesignations(selectedChapterId);
-  const { data: membersData, isLoading: loadingMembers } = useMembers(selectedChapterId, { status: "ACTIVE", limit: 200 });
+  const { data: membersData, isLoading: loadingMembers } = useMembers(selectedChapterId, { status: "ACTIVE", limit: 100 });
   const saveMutation = useSaveDesignations();
 
   const [assignments, setAssignments] = useState<RoleAssignment[]>([]);
