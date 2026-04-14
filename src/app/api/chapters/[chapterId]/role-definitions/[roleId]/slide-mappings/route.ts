@@ -41,6 +41,14 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
+    // Verify role belongs to this chapter
+    const role = await prisma.roleDefinition.findFirst({
+      where: { id: roleId, chapterId },
+    });
+    if (!role) {
+      return NextResponse.json({ error: "Role not found" }, { status: 404 });
+    }
+
     const mappings = await prisma.roleSlideMapping.findMany({
       where: { roleDefinitionId: roleId },
       orderBy: { displayOrder: "asc" },
@@ -71,6 +79,14 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
       session.user.chapterId !== chapterId
     ) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
+    // Verify role belongs to this chapter
+    const role = await prisma.roleDefinition.findFirst({
+      where: { id: roleId, chapterId },
+    });
+    if (!role) {
+      return NextResponse.json({ error: "Role not found" }, { status: 404 });
     }
 
     const body = await request.json();

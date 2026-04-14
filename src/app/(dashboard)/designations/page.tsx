@@ -77,14 +77,16 @@ const SLIDE_TEMPLATE_OPTIONS = [
 
 // --- Helpers ---
 
-function needsReview(frequency: string, lastUpdated: string): boolean {
+function needsReview(frequency: string, lastUpdated: string | null): boolean {
+  if (!lastUpdated) return false;
   const days = (Date.now() - new Date(lastUpdated).getTime()) / (1000 * 60 * 60 * 24);
   if (frequency === "WEEKLY") return days > 7;
   if (frequency === "MONTHLY") return days > 30;
   return false;
 }
 
-function timeAgo(dateStr: string): string {
+function timeAgo(dateStr: string | null): string {
+  if (!dateStr) return "never";
   const seconds = Math.floor((Date.now() - new Date(dateStr).getTime()) / 1000);
   if (seconds < 60) return "just now";
   const minutes = Math.floor(seconds / 60);
@@ -116,16 +118,18 @@ export default function DesignationsPage() {
   const roleDefinitions = useMemo(() => rolesData?.data ?? [], [rolesData]);
 
   // Initialize local state from server data
-  if (designationsData && !initialized) {
-    const initial: RoleAssignment[] = designationsData.data.map((d: Designation) => ({
-      roleDefinitionId: d.roleDefinitionId,
-      memberId: d.memberId,
-      isPrimary: d.isPrimary,
-      memberName: `${d.member.firstName} ${d.member.lastName}`,
-    }));
-    setAssignments(initial);
-    setInitialized(true);
-  }
+  useEffect(() => {
+    if (designationsData && !initialized) {
+      const initial: RoleAssignment[] = designationsData.data.map((d: Designation) => ({
+        roleDefinitionId: d.roleDefinitionId,
+        memberId: d.memberId,
+        isPrimary: d.isPrimary,
+        memberName: `${d.member.firstName} ${d.member.lastName}`,
+      }));
+      setAssignments(initial);
+      setInitialized(true);
+    }
+  }, [designationsData, initialized]);
 
   const members = useMemo(() => {
     if (!membersData?.data) return [];

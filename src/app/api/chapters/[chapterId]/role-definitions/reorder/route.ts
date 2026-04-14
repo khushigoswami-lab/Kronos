@@ -28,6 +28,14 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     const body = await request.json();
     const parsed = reorderSchema.parse(body);
 
+    // Verify all role IDs belong to this chapter
+    const count = await prisma.roleDefinition.count({
+      where: { id: { in: parsed.orderedIds }, chapterId },
+    });
+    if (count !== parsed.orderedIds.length) {
+      return NextResponse.json({ error: "Invalid role IDs for this chapter" }, { status: 400 });
+    }
+
     await prisma.$transaction(
       parsed.orderedIds.map((id, index) =>
         prisma.roleDefinition.update({

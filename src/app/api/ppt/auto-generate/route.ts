@@ -119,11 +119,11 @@ export async function GET() {
       orderBy: [{ firstName: "asc" }],
     });
 
-    // Fetch designations with role definitions
+    // Fetch designations with role definitions — match by member ID, not name
     const designations = await prisma.chapterDesignation.findMany({
       where: { chapterId },
       include: {
-        member: { select: { firstName: true, lastName: true, company: true } },
+        member: { select: { id: true, firstName: true, lastName: true, company: true } },
         roleDefinition: {
           select: { name: true, slug: true, displayOrder: true },
         },
@@ -131,14 +131,13 @@ export async function GET() {
       orderBy: [{ roleDefinition: { displayOrder: "asc" } }, { isPrimary: "desc" }, { order: "asc" }],
     });
 
-    // Build byRole from designations
+    // Build byRole from designations using member ID for reliable matching
+    const membersById = new Map(members.map((m) => [m.id, m]));
     const byRole: Record<string, typeof members> = {};
     for (const d of designations) {
       const roleName = d.roleDefinition.name;
       if (!byRole[roleName]) byRole[roleName] = [];
-      const member = members.find(
-        (m) => `${m.firstName} ${m.lastName}` === `${d.member.firstName} ${d.member.lastName}`
-      );
+      const member = membersById.get(d.member.id);
       if (member) byRole[roleName].push(member);
     }
 
