@@ -530,11 +530,20 @@ def _add_rounded_photo(slide, image_path, left, top, width, height, border_color
         gd = etree.SubElement(avLst, qn('a:gd'))
         gd.set('name', 'adj')
         gd.set('fmla', 'val 50000')
+        # White fill with shade (matches 13april reference — adds subtle depth)
+        solidFill = etree.SubElement(spPr, qn('a:solidFill'))
+        srgbClr = etree.SubElement(solidFill, qn('a:srgbClr'))
+        srgbClr.set('val', 'FFFFFF')
+        shade = etree.SubElement(srgbClr, qn('a:shade'))
+        shade.set('val', '85000')
+        # 2pt light gray border
         ln = etree.SubElement(spPr, qn('a:ln'))
         ln.set('w', '25400')
-        solidFill = etree.SubElement(ln, qn('a:solidFill'))
-        srgbClr = etree.SubElement(solidFill, qn('a:srgbClr'))
-        srgbClr.set('val', 'BFBFBF')
+        lnFill = etree.SubElement(ln, qn('a:solidFill'))
+        lnClr = etree.SubElement(lnFill, qn('a:srgbClr'))
+        lnClr.set('val', 'BFBFBF')
+        # Empty effects list (matches reference)
+        etree.SubElement(spPr, qn('a:effectLst'))
     else:
         ph = slide.shapes.add_shape(
             MSO_SHAPE.ROUNDED_RECTANGLE,
