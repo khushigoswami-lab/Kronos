@@ -67,13 +67,6 @@ def build_full_presentation(slides_config, output_path=None):
     prs.slide_width = SLIDE_W
     prs.slide_height = SLIDE_H
 
-    # Remove the blank slide that comes from the theme template
-    if prs.slides and len(prs.slides) > 0:
-        rId = prs.slides._sldIdLst[0].get('{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id')
-        if rId:
-            prs.part.drop_rel(rId)
-            prs.slides._sldIdLst.remove(prs.slides._sldIdLst[0])
-
     NAME_KEYS = {'name', 'sponsor_name', 'next_presenter', 'company', 'business_type', 'subtitle'}
 
     for slide_cfg in slides_config:
@@ -115,6 +108,7 @@ def build_full_presentation(slides_config, output_path=None):
 
     if output_path:
         prs.save(output_path)
+        return prs
     else:
         buf = io.BytesIO()
         prs.save(buf)
