@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { ChapterRole } from "@prisma/client";
 import { z } from "zod";
 
 interface RouteParams {
@@ -10,7 +9,7 @@ interface RouteParams {
 
 const assignSchema = z.object({
   memberId: z.string().uuid(),
-  role: z.nativeEnum(ChapterRole),
+  roleDefinitionId: z.string().uuid(),
   isPrimary: z.boolean().default(false),
 });
 
@@ -35,6 +34,16 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     const designations = await prisma.chapterDesignation.findMany({
       where: { chapterId },
       include: {
+        roleDefinition: {
+          select: {
+            id: true,
+            name: true,
+            slug: true,
+            allowMultiple: true,
+            frequency: true,
+            displayOrder: true,
+          },
+        },
         member: {
           select: {
             id: true,
@@ -45,14 +54,18 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
           },
         },
       },
-      orderBy: [{ role: "asc" }, { isPrimary: "desc" }, { order: "asc" }],
+      orderBy: [
+        { roleDefinition: { displayOrder: "asc" } },
+        { isPrimary: "desc" },
+        { order: "asc" },
+      ],
     });
 
-    // Group by role for easier frontend consumption
+    // Group by roleDefinitionId for easier frontend consumption
     const byRole: Record<string, typeof designations> = {};
     for (const d of designations) {
-      if (!byRole[d.role]) byRole[d.role] = [];
-      byRole[d.role].push(d);
+      if (!byRole[d.roleDefinitionId]) byRole[d.roleDefinitionId] = [];
+      byRole[d.roleDefinitionId].push(d);
     }
 
     return NextResponse.json({ data: designations, byRole });
@@ -92,7 +105,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
             data: parsed.assignments.map((a, i) => ({
               chapterId,
               memberId: a.memberId,
-              role: a.role,
+              roleDefinitionId: a.roleDefinitionId,
               isPrimary: a.isPrimary,
               order: i,
             })),
@@ -108,22 +121,32 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
 
     const designation = await prisma.chapterDesignation.upsert({
       where: {
-        chapterId_memberId_role: {
+        chapterId_roleDefinitionId_memberId: {
           chapterId,
+          roleDefinitionId: parsed.roleDefinitionId,
           memberId: parsed.memberId,
-          role: parsed.role,
         },
       },
       create: {
         chapterId,
         memberId: parsed.memberId,
-        role: parsed.role,
+        roleDefinitionId: parsed.roleDefinitionId,
         isPrimary: parsed.isPrimary,
       },
       update: {
         isPrimary: parsed.isPrimary,
       },
       include: {
+        roleDefinition: {
+          select: {
+            id: true,
+            name: true,
+            slug: true,
+            allowMultiple: true,
+            frequency: true,
+            displayOrder: true,
+          },
+        },
         member: {
           select: { id: true, firstName: true, lastName: true, company: true },
         },
@@ -141,7 +164,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
 }
 
 // DELETE /api/chapters/:chapterId/designations
-// Body: { memberId, role }
+// Body: { designationId }
 export async function DELETE(request: NextRequest, { params }: RouteParams) {
   try {
     const session = await auth();
@@ -152,15 +175,16 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
     }
 
     const body = await request.json();
-    const { memberId, role } = body;
+    const { designationId } = body;
 
-    if (!memberId || !role) {
-      return NextResponse.json({ error: "memberId and role required" }, { status: 400 });
+    if (!designationId) {
+      return NextResponse.json({ error: "designationId required" }, { status: 400 });
     }
 
     await prisma.chapterDesignation.delete({
       where: {
-        chapterId_memberId_role: { chapterId, memberId, role },
+        id: designationId,
+        chapterId,
       },
     });
 
