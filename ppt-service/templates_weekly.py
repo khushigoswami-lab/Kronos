@@ -11,37 +11,122 @@ from theme import (
     SLIDE_W, SLIDE_H, BNI_LOGO,
     _add_bg, _add_rounded_photo,
     _add_video_with_black_bg, _set_video_autoplay,
+    generate_countdown_video, _generate_countdown_poster,
     fit_font_size,
 )
 
 
 def _add_countdown_badge(slide, timer, left, top, width, height):
-    """Add a themed countdown badge — RED rounded pill with white number."""
-    # Red rounded pill background
-    badge = slide.shapes.add_shape(
-        MSO_SHAPE.ROUNDED_RECTANGLE,
-        left=int(left), top=int(top),
-        width=int(width), height=int(height),
-    )
-    badge.fill.solid()
-    badge.fill.fore_color.rgb = RED
-    # White border for contrast
-    badge.line.color.rgb = WHITE
-    badge.line.width = Pt(2)
-    # Rounded corners
-    badge.adjustments[0] = 0.16667
+    """Add countdown badge — square video with countdown.
+    Video auto-plays on slide entry, stays at 0, doesn't block navigation."""
+    from lxml import etree
 
-    # Timer number — white, bold, Calibri, centered
-    tf = badge.text_frame
-    tf.word_wrap = False
-    tf.vertical_anchor = MSO_ANCHOR.MIDDLE
-    p = tf.paragraphs[0]
-    p.text = str(timer)
-    p.font.size = Pt(44)
-    p.font.color.rgb = WHITE
-    p.font.bold = True
-    p.font.name = 'Calibri'
-    p.alignment = PP_ALIGN.CENTER
+    try:
+        countdown_path = generate_countdown_video(duration=timer, size=240)
+        poster_path = _generate_countdown_poster(duration=timer, size=240)
+
+        # Embed countdown video
+        movie_shape = slide.shapes.add_movie(
+            countdown_path,
+            left=int(left), top=int(top),
+            width=int(width), height=int(height),
+            mime_type='video/mp4',
+            poster_frame_image=poster_path,
+        )
+
+        # Navigation-safe autoplay: plays on slide entry, prev/next still work,
+        # does NOT auto-advance — stays at 0 until presenter clicks next.
+        sp_id = str(movie_shape.shape_id)
+        sld = slide._element
+
+        # Timing XML: auto-play video on slide entry.
+        # No prevCondLst/nextCondLst — lets PowerPoint handle naturally:
+        #   1st back press = stops timer (rewinds animation step)
+        #   2nd back press = goes to previous slide
+        #   Forward = next slide
+        # <p:video> media node with fill="hold" keeps last frame (0) visible
+        timing_xml = f'''<p:timing xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">
+  <p:tnLst>
+    <p:par>
+      <p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot">
+        <p:childTnLst>
+          <p:seq concurrent="1" nextAc="seek">
+            <p:cTn id="2" dur="indefinite" nodeType="mainSeq">
+              <p:childTnLst>
+                <p:par>
+                  <p:cTn id="3" fill="hold">
+                    <p:stCondLst>
+                      <p:cond delay="0"/>
+                    </p:stCondLst>
+                    <p:childTnLst>
+                      <p:par>
+                        <p:cTn id="4" fill="hold">
+                          <p:stCondLst>
+                            <p:cond delay="0"/>
+                          </p:stCondLst>
+                          <p:childTnLst>
+                            <p:cmd type="call" cmd="playFrom(0)">
+                              <p:cBhvr>
+                                <p:cTn id="5" dur="1" fill="hold"/>
+                                <p:tgtEl>
+                                  <p:spTgt spid="{sp_id}"/>
+                                </p:tgtEl>
+                              </p:cBhvr>
+                            </p:cmd>
+                          </p:childTnLst>
+                        </p:cTn>
+                      </p:par>
+                    </p:childTnLst>
+                  </p:cTn>
+                </p:par>
+              </p:childTnLst>
+            </p:cTn>
+          </p:seq>
+          <p:video>
+            <p:cMediaNode showWhenStopped="1">
+              <p:cTn id="6" fill="hold" display="0">
+                <p:stCondLst>
+                  <p:cond delay="indefinite"/>
+                </p:stCondLst>
+              </p:cTn>
+              <p:tgtEl>
+                <p:spTgt spid="{sp_id}"/>
+              </p:tgtEl>
+            </p:cMediaNode>
+          </p:video>
+        </p:childTnLst>
+      </p:cTn>
+    </p:par>
+  </p:tnLst>
+</p:timing>'''
+
+        # Remove existing timing, add navigation-safe version
+        existing = sld.find('{http://schemas.openxmlformats.org/presentationml/2006/main}timing')
+        if existing is not None:
+            sld.remove(existing)
+        sld.append(etree.fromstring(timing_xml))
+
+    except Exception:
+        # Fallback: static black oval badge
+        badge = slide.shapes.add_shape(
+            MSO_SHAPE.ROUNDED_RECTANGLE,
+            left=int(left), top=int(top),
+            width=int(width), height=int(height),
+        )
+        badge.fill.solid()
+        badge.fill.fore_color.rgb = RGBColor(0x00, 0x00, 0x00)
+        badge.line.fill.background()
+        badge.adjustments[0] = 0.5
+        tf = badge.text_frame
+        tf.word_wrap = False
+        tf.vertical_anchor = MSO_ANCHOR.MIDDLE
+        p = tf.paragraphs[0]
+        p.text = str(timer)
+        p.font.size = Pt(44)
+        p.font.color.rgb = WHITE
+        p.font.bold = True
+        p.font.name = 'Calibri'
+        p.alignment = PP_ALIGN.CENTER
 
 
 def build_weekly_presentation_slide(prs, data=None):
@@ -336,11 +421,11 @@ def build_weekly_presentation_slide(prs, data=None):
             p.font.name = 'Calibri'
             p.alignment = PP_ALIGN.CENTER
 
-        # Countdown badge — bottom footer area, themed RED pill
-        timer_w = Inches(1.6)
-        timer_h = Inches(0.8)
-        timer_left = Inches(5.0)
-        timer_top = Inches(5.7)
+        # Countdown badge — very bottom, between LT19 logo and right edge
+        timer_w = Inches(1.3)
+        timer_h = Inches(1.3)
+        timer_left = Inches(10.2)
+        timer_top = SLIDE_H - timer_h
         _add_countdown_badge(slide, timer, timer_left, timer_top, timer_w, timer_h)
 
     return slide
@@ -688,11 +773,11 @@ def build_referrals_testimonials_slide(prs, data=None):
             bx_top = box_start_top + i * (box_h + box_gap)
             _draw_stat_box(slide, STAT_LEFT, bx_top, box_w, box_h, val, lbl)
 
-        # Countdown badge — bottom footer area, themed RED pill
-        timer_w = Inches(1.6)
-        timer_h = Inches(0.8)
-        timer_left = Inches(5.0)
-        timer_top = Inches(5.7)
+        # Countdown badge — very bottom, between LT19 logo and right edge
+        timer_w = Inches(1.3)
+        timer_h = Inches(1.3)
+        timer_left = Inches(10.2)
+        timer_top = SLIDE_H - timer_h
         _add_countdown_badge(slide, timer, timer_left, timer_top, timer_w, timer_h)
 
     return slide

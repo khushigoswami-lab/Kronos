@@ -231,14 +231,37 @@ export async function GET() {
       }
     }
 
-    // Green smiley members
-    const greenMembers = latestMonth
-      ? await prisma.monthlyScore.findMany({
-          where: { month: latestMonth.month, colorStatus: "GREEN" },
-          include: { member: { select: { firstName: true, lastName: true } } },
-          orderBy: { totalScore: "desc" },
-        })
-      : [];
+    // Green smiley members — GREEN in all 3 previous months
+    const greenMembers = await (async () => {
+      // Get the 3 most recent months with scores (excluding current if partial)
+      const recentMonths = await prisma.monthlyScore.findMany({
+        where: { chapterId },
+        select: { month: true },
+        distinct: ["month"],
+        orderBy: { month: "desc" },
+        take: 3,
+      });
+      if (recentMonths.length < 3) return [];
+      const monthList = recentMonths.map((m) => m.month);
+
+      // Find members GREEN in ALL 3 months
+      const greenScores = await prisma.monthlyScore.findMany({
+        where: { month: { in: monthList }, colorStatus: "GREEN", chapterId },
+        select: { memberId: true, totalScore: true, month: true,
+                  member: { select: { firstName: true, lastName: true } } },
+      });
+      const countByMember = new Map<string, { count: number; totalScore: number; member: { firstName: string; lastName: string } }>();
+      for (const s of greenScores) {
+        const entry = countByMember.get(s.memberId) || { count: 0, totalScore: 0, member: s.member };
+        entry.count++;
+        entry.totalScore = Math.max(entry.totalScore, s.totalScore);
+        countByMember.set(s.memberId, entry);
+      }
+      return [...countByMember.entries()]
+        .filter(([, v]) => v.count === 3)
+        .sort((a, b) => b[1].totalScore - a[1].totalScore)
+        .map(([memberId, v]) => ({ memberId, totalScore: v.totalScore, member: v.member }));
+    })();
 
     // Re-order members by seating arrangement if available
     const seatingOrder = await loadSeatingOrder();
@@ -408,21 +431,41 @@ export async function POST(request: NextRequest) {
         }
       }
 
-      // Green smiley members
-      const greenScores = await prisma.monthlyScore.findMany({
-        where: { month: latestMonth.month, colorStatus: "GREEN" },
-        include: { member: { select: { firstName: true, lastName: true } } },
-        orderBy: { totalScore: "desc" },
+      // Green smiley members — GREEN in all 3 previous months
+      const prev3Months = await prisma.monthlyScore.findMany({
+        where: { chapterId },
+        select: { month: true },
+        distinct: ["month"],
+        orderBy: { month: "desc" },
+        take: 3,
       });
+      if (prev3Months.length === 3) {
+        const monthList = prev3Months.map((m) => m.month);
+        const greenAll = await prisma.monthlyScore.findMany({
+          where: { month: { in: monthList }, colorStatus: "GREEN", chapterId },
+          select: { memberId: true, totalScore: true,
+                    member: { select: { firstName: true, lastName: true } } },
+        });
+        const countMap = new Map<string, { count: number; score: number; member: { firstName: string; lastName: string } }>();
+        for (const s of greenAll) {
+          const e = countMap.get(s.memberId) || { count: 0, score: 0, member: s.member };
+          e.count++;
+          e.score = Math.max(e.score, s.totalScore);
+          countMap.set(s.memberId, e);
+        }
+        const greenMembers = [...countMap.entries()]
+          .filter(([, v]) => v.count === 3)
+          .sort((a, b) => b[1].score - a[1].score);
 
-      if (greenScores.length > 0) {
-        slides["slide_21_green_smiley"] = {
-          people: greenScores.map((s) => ({
-            name: `${s.member.firstName} ${s.member.lastName}`,
-            role: `Score: ${s.totalScore}`,
-            photo: "",
-          })),
-        };
+        if (greenMembers.length > 0) {
+          slides["slide_21_green_smiley"] = {
+            people: greenMembers.map(([, v]) => ({
+              name: `${v.member.firstName} ${v.member.lastName}`,
+              role: `Score: ${v.score}`,
+              photo: "",
+            })),
+          };
+        }
       }
     }
 

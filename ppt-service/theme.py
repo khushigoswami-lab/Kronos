@@ -101,26 +101,17 @@ def generate_countdown_video(duration=30, size=400, output_dir=None):
     if os.path.exists(output_path) and output_path in COUNTDOWN_CACHE:
         return output_path
 
-    fontsize = int(size * 0.45)  # Large countdown number
-    bar_h = max(8, int(size * 0.04))
+    fontsize = int(size * 0.7)  # Large number filling the box
 
     cmd = [
         FFMPEG, '-y',
         '-f', 'lavfi',
-        '-i', f'color=c=0x1a1a1a:s={size}x{size}:d={duration}:r=30',
+        '-i', f'color=c=0x000000:s={size}x{size}:d={duration}:r=30',
         '-vf', (
-            # Red progress bar at bottom (shrinks over time)
-            f"drawbox=x=0:y={size - bar_h}:w='iw*({duration}-t)/{duration}':h={bar_h}:color=0xCC0000@0.95:t=fill,"
-            # Dark red track bar (full width, behind progress)
-            f"drawbox=x=0:y={size - bar_h}:w=iw:h={bar_h}:color=0x440000@0.5:t=fill,"
-            # Countdown number centered
+            # Countdown number centered, large, no red bar
             f"drawtext=text='%{{eif\\:{duration}-t\\:d}}':"
             f"fontsize={fontsize}:fontcolor=white:"
-            f"x=(w-tw)/2:y=(h-th)/2-{bar_h},"
-            # "seconds" label below number
-            f"drawtext=text='sec':"
-            f"fontsize={int(fontsize * 0.2)}:fontcolor=0x999999:"
-            f"x=(w-tw)/2:y=(h/2)+{int(fontsize * 0.35)}"
+            f"x=(w-tw)/2:y=(h-th)/2"
         ),
         '-c:v', 'libx264',
         '-preset', 'ultrafast',
@@ -443,15 +434,11 @@ def _generate_countdown_poster(duration=30, size=400):
     cmd = [
         FFMPEG, '-y',
         '-f', 'lavfi',
-        '-i', f'color=c=0x1a1a1a:s={size}x{size}:d=1:r=1',
+        '-i', f'color=c=0x000000:s={size}x{size}:d=1:r=1',
         '-vf', (
             f"drawtext=text='{duration}':"
-            f"fontsize={int(size * 0.45)}:fontcolor=white:"
-            f"x=(w-tw)/2:y=(h-th)/2-10,"
-            f"drawtext=text='sec':"
-            f"fontsize={int(size * 0.09)}:fontcolor=0x999999:"
-            f"x=(w-tw)/2:y=(h/2)+{int(size * 0.2)},"
-            f"drawbox=x=0:y={size-8}:w=iw:h=8:color=0xCC0000@0.95:t=fill"
+            f"fontsize={int(size * 0.7)}:fontcolor=white:"
+            f"x=(w-tw)/2:y=(h-th)/2"
         ),
         '-frames:v', '1',
         poster_path,
