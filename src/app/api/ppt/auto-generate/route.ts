@@ -39,49 +39,64 @@ async function loadSeatingOrder(): Promise<string[] | null> {
   return null;
 }
 
-// DB enum → display name mapping
-const ROLE_ENUM_TO_LABEL: Record<string, string> = {
-  PRESIDENT: "President",
-  VICE_PRESIDENT: "Vice President",
-  SECRETARY_TREASURER: "Secretary Treasurer",
-  LVH: "LVH",
-  VISITOR_HOST: "Visitor Host",
-  MEMBERSHIP_COMMITTEE: "Membership Committee",
-  EXTENDED_LT: "Extended LT",
-  MENTOR_COORDINATOR: "Mentor Coordinator",
-  MENTOR: "Mentor",
-};
+/** Use the first active chapter — single-chapter deployment */
+async function getChapterId(): Promise<string> {
+  const chapter = await prisma.chapter.findFirst({ where: { status: "ACTIVE" }, select: { id: true } });
+  return chapter?.id ?? "default";
+}
 
-// Role → slide mapping (IDs match PLAN.md meeting flow order)
-const ROLE_SLIDE_MAP: Record<string, string[]> = {
-  President: [
-    "slide_04_president_announcement_1",
-    "slide_10_president_announcement_2",
-    "slide_16_president_announcement_3",
-    "slide_24_president_announcement_4",
-    "slide_27_president_announcement_5",
-    "slide_36_president_announcement_6",
-    "slide_38_president_announcement_7",
-    "slide_41_president_announcement_8",
-    "slide_48_president_announcement_9",
-    "slide_64_president_announcement_10",
-    "slide_68_president_announcement_11",
-    "slide_75_president_announcement_12",
-    "slide_91_president_announcement_13",
-  ],
-  "Vice President": ["slide_11_leadership_team"],
-  "Secretary Treasurer": ["slide_13_leadership_team_2", "slide_81_st_announcement"],
-  LVH: ["slide_14_visitor_host_lead"],
-  "Visitor Host": ["slide_15_visitor_host_members"],
-  "Membership Committee": ["slide_12_membership_committee"],
-  "Extended LT": ["slide_17_extended_lt"],
-  "Mentor Coordinator": ["slide_22_mentor_coordinator"],
-  Mentor: ["slide_23_mentors"],
-};
+type SlideData = Record<string, unknown>;
+
+function buildSlideData(
+  templateKey: string,
+  members: { firstName: string; lastName: string; company: string; category: string; profile: { memberPhotoUrl: string | null; companyLogoUrl?: string | null; companyName?: string | null; presentingCategory?: string | null; bniCategory?: string | null; productServiceVideo?: string | null } | null }[],
+  roleName: string
+): SlideData {
+  const fullName = (m: { firstName: string; lastName: string }) => `${m.firstName} ${m.lastName}`;
+  const photo = (m: { profile: { memberPhotoUrl: string | null } | null }) =>
+    resolvePhotoPath(m.profile?.memberPhotoUrl);
+
+  switch (templateKey) {
+    case "single_person": {
+      const m = members[0];
+      return m ? { name: fullName(m), photo: photo(m) } : {};
+    }
+    case "side_by_side": {
+      const m = members[0];
+      return m ? { name: fullName(m), subtitle: roleName, photo: photo(m) } : {};
+    }
+    case "grid": {
+      return {
+        people: members.map((m) => ({
+          name: fullName(m),
+          role: m.company || "",
+          photo: photo(m),
+        })),
+      };
+    }
+    case "committee": {
+      const rows: Record<string, string>[][] = [];
+      for (let i = 0; i < members.length; i += 3) {
+        rows.push(
+          members.slice(i, i + 3).map((m) => ({
+            name: fullName(m),
+            role: "Committee Member",
+            photo: photo(m),
+          }))
+        );
+      }
+      return { rows };
+    }
+    default:
+      return {};
+  }
+}
 
 // GET /api/ppt/auto-generate — preview what will be auto-filled
 export async function GET() {
   try {
+    const chapterId = await getChapterId();
+
     const members = await prisma.member.findMany({
       where: { status: "ACTIVE" },
       select: {
@@ -90,7 +105,6 @@ export async function GET() {
         lastName: true,
         company: true,
         category: true,
-        chapterRole: true,
         profile: {
           select: {
             memberPhotoUrl: true,
@@ -105,12 +119,40 @@ export async function GET() {
       orderBy: [{ firstName: "asc" }],
     });
 
-    // Group members by their chapter role
+    // Fetch designations with role definitions
+    const designations = await prisma.chapterDesignation.findMany({
+      where: { chapterId },
+      include: {
+        member: { select: { firstName: true, lastName: true, company: true } },
+        roleDefinition: {
+          select: { name: true, slug: true, displayOrder: true },
+        },
+      },
+      orderBy: [{ roleDefinition: { displayOrder: "asc" } }, { isPrimary: "desc" }, { order: "asc" }],
+    });
+
+    // Build byRole from designations
     const byRole: Record<string, typeof members> = {};
-    for (const m of members) {
-      const role = m.chapterRole ? (ROLE_ENUM_TO_LABEL[m.chapterRole] || "Member") : "Member";
-      if (!byRole[role]) byRole[role] = [];
-      byRole[role].push(m);
+    for (const d of designations) {
+      const roleName = d.roleDefinition.name;
+      if (!byRole[roleName]) byRole[roleName] = [];
+      const member = members.find(
+        (m) => `${m.firstName} ${m.lastName}` === `${d.member.firstName} ${d.member.lastName}`
+      );
+      if (member) byRole[roleName].push(member);
+    }
+
+    // Build roleSlideMap dynamically from DB
+    const roleDefs = await prisma.roleDefinition.findMany({
+      where: { chapterId, isActive: true },
+      include: { slideMappings: { orderBy: { displayOrder: "asc" } } },
+      orderBy: { displayOrder: "asc" },
+    });
+    const roleSlideMap: Record<string, string[]> = {};
+    for (const rd of roleDefs) {
+      if (rd.slideMappings.length > 0) {
+        roleSlideMap[rd.name] = rd.slideMappings.map((sm) => sm.slideId);
+      }
     }
 
     // Get latest scores for champions
@@ -229,7 +271,7 @@ export async function GET() {
         score: s.totalScore,
       })),
       latestMonth: latestMonth?.month ?? null,
-      roleSlideMap: ROLE_SLIDE_MAP,
+      roleSlideMap,
       seatingOrder: seatingOrder ? true : false,
       unmatchedSeats,
     });
@@ -245,6 +287,8 @@ export async function POST(request: NextRequest) {
     const now = new Date();
     const meetingDate = body.meetingDate || `${now.getDate()} - ${now.toLocaleDateString("en-GB", { month: "long" })} - ${now.getFullYear()}`;
 
+    const chapterId = await getChapterId();
+
     // Fetch all active members with profile data
     const members = await prisma.member.findMany({
       where: { status: "ACTIVE" },
@@ -253,7 +297,6 @@ export async function POST(request: NextRequest) {
         lastName: true,
         company: true,
         category: true,
-        chapterRole: true,
         profile: {
           select: {
             memberPhotoUrl: true,
@@ -267,13 +310,6 @@ export async function POST(request: NextRequest) {
       },
     });
 
-    const byRole: Record<string, typeof members> = {};
-    for (const m of members) {
-      const role = m.chapterRole ? (ROLE_ENUM_TO_LABEL[m.chapterRole] || "Member") : "Member";
-      if (!byRole[role]) byRole[role] = [];
-      byRole[role].push(m);
-    }
-
     const fullName = (m: { firstName: string; lastName: string }) => `${m.firstName} ${m.lastName}`;
 
     // Build slide data
@@ -282,88 +318,42 @@ export async function POST(request: NextRequest) {
     // Welcome slide
     slides["slide_01_welcome"] = { date: meetingDate };
 
-    // President slides (single_person template)
-    const president = byRole["President"]?.[0];
-    if (president) {
-      const presidentData = { name: fullName(president), photo: "" };
-      for (const slideId of ROLE_SLIDE_MAP["President"]) {
-        slides[slideId] = { ...presidentData };
+    // Fetch designations with role definitions and slide mappings
+    const roleDesignations = await prisma.chapterDesignation.findMany({
+      where: { chapterId },
+      include: {
+        member: {
+          select: {
+            firstName: true, lastName: true, company: true, category: true,
+            profile: { select: { memberPhotoUrl: true, companyLogoUrl: true, companyName: true, presentingCategory: true, bniCategory: true, productServiceVideo: true } },
+          },
+        },
+        roleDefinition: {
+          include: { slideMappings: { orderBy: { displayOrder: "asc" } } },
+        },
+      },
+      orderBy: [{ roleDefinition: { displayOrder: "asc" } }, { isPrimary: "desc" }, { order: "asc" }],
+    });
+
+    // Group by role definition
+    const byRoleDef = new Map<string, { role: typeof roleDesignations[0]["roleDefinition"]; members: typeof roleDesignations[0]["member"][] }>();
+    for (const d of roleDesignations) {
+      const key = d.roleDefinitionId;
+      if (!byRoleDef.has(key)) {
+        byRoleDef.set(key, { role: d.roleDefinition, members: [] });
       }
+      byRoleDef.get(key)!.members.push(d.member);
     }
 
-    // VP
-    const vp = byRole["Vice President"]?.[0];
-    if (vp) {
-      slides["slide_11_leadership_team"] = { name: fullName(vp), subtitle: "Vice President", photo: "" };
-    }
-
-    // Secretary Treasurer — leadership team slot + dedicated announcement slide
-    const st = byRole["Secretary Treasurer"]?.[0];
-    if (st) {
-      slides["slide_13_leadership_team_2"] = { name: fullName(st), subtitle: "Secretary Treasurer", photo: "" };
-      slides["slide_81_st_announcement"] = { name: fullName(st), photo: "" };
-    }
-
-    // LVH — Visitor Host Lead slot
-    const lvh = byRole["LVH"]?.[0];
-    if (lvh) {
-      slides["slide_14_visitor_host_lead"] = { name: fullName(lvh), subtitle: "Lead", photo: "" };
-    }
-
-    // Visitor Host Team (grid template — people array)
-    const visitorHosts = byRole["Visitor Host"] || [];
-    if (visitorHosts.length > 0) {
-      slides["slide_15_visitor_host_members"] = {
-        people: visitorHosts.map((m) => ({
-          name: fullName(m),
-          role: "Visitor Host",
-          photo: "",
-        })),
-      };
-    }
-
-    // Membership Committee (committee template — rows)
-    const mc = byRole["Membership Committee"] || [];
-    if (mc.length > 0) {
-      // All committee members in one slide (auto-paginates if > 6)
-      const row1 = mc.slice(0, 3);
-      const row2 = mc.slice(3, 6);
-      slides["slide_12_membership_committee"] = {
-        rows: [
-          row1.map((m) => ({ name: fullName(m), role: "Committee Member", photo: "" })),
-          row2.map((m) => ({ name: fullName(m), role: "Committee Member", photo: "" })),
-        ],
-      };
-    }
-
-    // Extended LT (grid template)
-    const elt = byRole["Extended LT"] || [];
-    if (elt.length > 0) {
-      slides["slide_17_extended_lt"] = {
-        people: elt.map((m) => ({
-          name: fullName(m),
-          role: m.company || "",
-          photo: "",
-        })),
-      };
-    }
-
-    // Mentor Coordinator
-    const mentorCoord = byRole["Mentor Coordinator"]?.[0];
-    if (mentorCoord) {
-      slides["slide_22_mentor_coordinator"] = { name: fullName(mentorCoord), photo: "" };
-    }
-
-    // Mentors (grid template)
-    const mentors = byRole["Mentor"] || [];
-    if (mentors.length > 0) {
-      slides["slide_23_mentors"] = {
-        people: mentors.map((m) => ({
-          name: fullName(m),
-          role: m.company || "",
-          photo: "",
-        })),
-      };
+    // Build slides dynamically from mappings
+    const autoFilledRoles: string[] = [];
+    for (const [, { role, members: roleMembers }] of byRoleDef) {
+      if (role.slideMappings.length > 0) {
+        autoFilledRoles.push(role.name);
+      }
+      for (const mapping of role.slideMappings) {
+        slides[mapping.slideId] = buildSlideData(mapping.slideTemplateKey, roleMembers, role.name);
+      }
     }
 
     // Champions from scores
@@ -651,7 +641,7 @@ export async function POST(request: NextRequest) {
       ...genData,
       downloadUrl: `/api/ppt/download?file=${genData.filename}`,
       slidesGenerated: genData.slides_count || Object.keys(slides).length,
-      autoFilledRoles: Object.keys(byRole).filter((r) => r !== "Member"),
+      autoFilledRoles,
     });
   } catch (e) {
     return NextResponse.json({ error: String(e) }, { status: 500 });
