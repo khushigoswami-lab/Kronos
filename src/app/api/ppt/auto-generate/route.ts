@@ -61,12 +61,24 @@ function buildSlideData(
       const m = members[0];
       return m ? { name: fullName(m), photo: photo(m) } : {};
     }
+    case "multi_person": {
+      return {
+        title: roleName,
+        people: members.map((m) => ({
+          name: fullName(m),
+          role: m.company || "",
+          photo: photo(m),
+        })),
+      };
+    }
+    // Legacy templates — still supported for backward compat
     case "side_by_side": {
       const m = members[0];
       return m ? { name: fullName(m), subtitle: roleName, photo: photo(m) } : {};
     }
     case "grid": {
       return {
+        title: roleName,
         people: members.map((m) => ({
           name: fullName(m),
           role: m.company || "",

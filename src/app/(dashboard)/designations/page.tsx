@@ -71,9 +71,7 @@ const FREQUENCY_GROUPS = [
 
 const SLIDE_TEMPLATE_OPTIONS = [
   { value: "single_person", label: "Single Person" },
-  { value: "side_by_side", label: "Side by Side" },
-  { value: "grid", label: "Grid" },
-  { value: "committee", label: "Committee" },
+  { value: "multi_person", label: "Multi Person" },
 ];
 
 // --- Helpers ---
@@ -85,6 +83,14 @@ function needsReview(frequency: string, lastUpdated: string | null): boolean {
   if (frequency === "MONTHLY") return days > 30;
   return false;
 }
+
+const TEMPLATE_LABELS: Record<string, string> = {
+  single_person: "Single Person",
+  multi_person: "Multi Person",
+  side_by_side: "Side by Side",
+  grid: "Grid",
+  committee: "Committee",
+};
 
 function timeAgo(dateStr: string | null): string {
   if (!dateStr) return "never";
@@ -691,7 +697,7 @@ function RoleEditDialog({ role, chapterId, onClose }: RoleEditDialogProps) {
                         <div key={index} className="flex items-center gap-2 px-2 py-1.5 rounded text-xs hover:bg-muted/50 group">
                           <div className="flex-1 min-w-0 truncate">
                             <span className="font-medium">{SLIDE_LABEL_MAP.get(mapping.slideId) || mapping.slideId}</span>
-                            <span className="text-muted-foreground ml-1.5">({mapping.slideTemplateKey})</span>
+                            <span className="text-muted-foreground ml-1.5">({TEMPLATE_LABELS[mapping.slideTemplateKey] || mapping.slideTemplateKey})</span>
                           </div>
                           <Button
                             variant="ghost"

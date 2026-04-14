@@ -9,6 +9,8 @@ interface RouteParams {
 
 const ALLOWED_TEMPLATES = [
   "single_person",
+  "multi_person",
+  // Legacy (kept for backward compat with existing data)
   "side_by_side",
   "grid",
   "committee",

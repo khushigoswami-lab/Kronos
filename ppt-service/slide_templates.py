@@ -870,6 +870,51 @@ def _build_person_slides(prs, title, people, show_role=False, cols=5, max_per_sl
     return slide
 
 
+def build_multi_person_slide(prs, data=None):
+    """
+    Auto-layout multi-person slide with balanced pagination.
+    Max 8 per slide, cols=4. Auto-splits into multiple slides if > 8.
+    Balanced distribution: 9 → 5+4, 13 → 7+6, 17 → 6+6+5.
+    data: {
+        'title': 'Silver Club Members',
+        'people': [ {'name': '...', 'role': '...', 'photo': '...'}, ... ],
+        'title_color': 'black',  # optional
+    }
+    """
+    import math
+    data = data or {}
+    title = data.get('title', '')
+    people = data.get('people', [])
+    people = [p for p in people if p.get('name') or p.get('photo') or p.get('role')]
+    show_role = any(p.get('role') for p in people)
+    tc_str = data.get('title_color', '')
+    title_color = BLACK if tc_str == 'black' else None
+
+    max_per_slide = 8
+    count = len(people)
+
+    if count == 0:
+        return _build_person_grid_slide(prs, title, [], show_role=False, cols=4, max_per_slide=8, title_color=title_color)
+
+    # Calculate balanced split
+    num_slides = math.ceil(count / max_per_slide)
+    base_size = count // num_slides
+    remainder = count % num_slides
+
+    # Build balanced chunks: first `remainder` chunks get base_size+1, rest get base_size
+    chunks = []
+    idx = 0
+    for i in range(num_slides):
+        chunk_size = base_size + (1 if i < remainder else 0)
+        chunks.append(people[idx:idx + chunk_size])
+        idx += chunk_size
+
+    slide = None
+    for chunk in chunks:
+        slide = _build_person_grid_slide(prs, title, chunk, show_role=show_role, cols=4, max_per_slide=8, title_color=title_color)
+    return slide
+
+
 def build_three_person_slide(prs, data=None):
     """People grid — originally 3-person, now supports up to 10 per slide."""
     data = data or {}
@@ -3004,6 +3049,7 @@ TEMPLATE_MAP = {
     'four_person': build_four_person_slide,
     'committee': build_committee_slide,
     'grid': build_grid_slide,
+    'multi_person': build_multi_person_slide,
     'stats': build_stats_slide,
     'person_stats': build_person_stats_slide,
     'ethics': build_ethics_slide,
