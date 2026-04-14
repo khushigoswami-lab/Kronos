@@ -368,31 +368,26 @@ def _add_chrome(slide):
 
 def _add_bg(slide):
     """Set the radiating lines as the slide background image fill.
-    This sits behind layout shapes (top/bottom bars) so they remain visible."""
+    This sits behind layout shapes (top/bottom bars) so they remain visible.
+    Structure: p:sld > p:cSld > p:bg (before p:spTree)"""
     if not os.path.exists(THEME_BG):
         return
     from lxml import etree
 
     # Add the image as a relationship on the slide part
-    with open(THEME_BG, 'rb') as f:
-        image_blob = f.read()
-    from pptx.opc.constants import RELATIONSHIP_TYPE as RT
     image_part, rId = slide.part.get_or_add_image_part(THEME_BG)
 
-    # Build background XML with image fill
-    bg = slide.background
-    cSld = slide.element  # p:cSld (slide element)
-    # Find or create p:bg element
-    nsmap = {'p': 'http://schemas.openxmlformats.org/presentationml/2006/main',
-             'a': 'http://schemas.openxmlformats.org/drawingml/2006/main',
-             'r': 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'}
+    # Get p:cSld element (NOT p:sld)
+    cSld = slide.element.find(qn('p:cSld'))
+    if cSld is None:
+        return
 
-    # Remove existing background if any
-    existing_bg = cSld.find('.//p:bg', nsmap)
+    # Remove existing p:bg if any
+    existing_bg = cSld.find(qn('p:bg'))
     if existing_bg is not None:
         cSld.remove(existing_bg)
 
-    # Create background with blipFill (image fill)
+    # Create p:bg with blipFill (image fill)
     bg_elem = etree.SubElement(cSld, qn('p:bg'))
     bgPr = etree.SubElement(bg_elem, qn('p:bgPr'))
     blipFill = etree.SubElement(bgPr, qn('a:blipFill'))
@@ -402,7 +397,7 @@ def _add_bg(slide):
     etree.SubElement(stretch, qn('a:fillRect'))
     etree.SubElement(bgPr, qn('a:effectLst'))
 
-    # Move bg to be the first child of cSld (before spTree)
+    # Move p:bg to first child of p:cSld (before p:spTree)
     cSld.insert(0, bg_elem)
 
 
