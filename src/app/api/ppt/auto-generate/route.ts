@@ -59,7 +59,7 @@ function buildSlideData(
   switch (templateKey) {
     case "single_person": {
       const m = members[0];
-      return m ? { name: fullName(m), photo: photo(m) } : {};
+      return m ? { name: fullName(m), subtitle: roleName, photo: photo(m), no_title: "true" } : {};
     }
     case "multi_person": {
       return {
