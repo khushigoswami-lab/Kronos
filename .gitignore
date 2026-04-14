@@ -91,3 +91,12 @@ worker/auth.json
 worker/dist/
 worker/node_modules/
 worker/test-output/
+
+# Dev-only data files (not needed in prod)
+Evolution.csv
+*.xlsx
+photos/
+scripts/copy-missing-photos.js
+scripts/gen-evolution-sql.js
+scripts/seed-photo-urls.js
+test-output.pptx
