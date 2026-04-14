@@ -38,7 +38,7 @@ interface RoleAssignment {
 export default function DesignationsPage() {
   const { selectedChapterId } = useChapterContext();
   const { data: designationsData, isLoading: loadingDesignations } = useDesignations(selectedChapterId);
-  const { data: membersData, isLoading: loadingMembers } = useMembers(selectedChapterId);
+  const { data: membersData, isLoading: loadingMembers } = useMembers(selectedChapterId, { status: "ACTIVE", limit: 200 });
   const saveMutation = useSaveDesignations();
 
   const [assignments, setAssignments] = useState<RoleAssignment[]>([]);
