@@ -1,7 +1,7 @@
 # GitLab CI/CD Pipeline — BNI TLR Tracker
 #
 # Required CI/CD Variables (set in GitLab > Settings > CI/CD > Variables):
-#   DEPLOY_SSH_KEY      — SSH private key for connecting to the app VM
+#   DEPLOY_SSH_KEY      — SSH private key for connecting to the app VM (file type)
 #   DEPLOY_HOST         — App VM Tailscale IP address
 #   DEPLOY_USER         — SSH user on the app VM (bni)
 #   ROLLBACK_TAG        — (optional) image tag to rollback to; if unset,
@@ -52,7 +52,8 @@ deploy:
     url: https://kronos.letsdoitsmartly.com
   before_script:
     - eval $(ssh-agent -s)
-    - echo "$DEPLOY_SSH_KEY" | tr -d '\r' | ssh-add -
+    - chmod 600 "$DEPLOY_SSH_KEY"
+    - ssh-add "$DEPLOY_SSH_KEY"
     - mkdir -p ~/.ssh && chmod 700 ~/.ssh
   script:
     - ssh -o StrictHostKeyChecking=no $DEPLOY_USER@$DEPLOY_HOST
@@ -76,7 +77,8 @@ rollback:
     url: https://kronos.letsdoitsmartly.com
   before_script:
     - eval $(ssh-agent -s)
-    - echo "$DEPLOY_SSH_KEY" | tr -d '\r' | ssh-add -
+    - chmod 600 "$DEPLOY_SSH_KEY"
+    - ssh-add "$DEPLOY_SSH_KEY"
     - mkdir -p ~/.ssh && chmod 700 ~/.ssh
   script:
     - ssh -o StrictHostKeyChecking=no $DEPLOY_USER@$DEPLOY_HOST
