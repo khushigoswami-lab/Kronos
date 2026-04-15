@@ -78,17 +78,63 @@ log_info "Pulling images for tag $IMAGE_TAG..."
 docker compose $COMPOSE_FILES pull app ppt-service bni-worker
 log_info "Images pulled successfully"
 
-# -- Step 7: Rolling restart app --------------------------------------------
-log_info "Rolling back app container..."
+# -- Step 7: Rolling restart app (scale up, wait healthy, remove old) -------
+log_info "Scaling app to 2 instances (old + new)..."
 # shellcheck disable=SC2086
-docker compose $COMPOSE_FILES up -d --no-deps --wait app
-log_info "App container rolled back and healthy"
+docker compose $COMPOSE_FILES up -d --no-deps --scale app=2 --no-recreate app
 
-# -- Step 8: Rolling restart ppt-service ------------------------------------
-log_info "Rolling back ppt-service container..."
+NEW_HEALTHY=false
+for attempt in $(seq 1 60); do
+    HEALTHY_COUNT=$(docker compose $COMPOSE_FILES ps app --format json 2>/dev/null \
+        | grep -c '"healthy"' || echo "0")
+    if [[ "$HEALTHY_COUNT" -ge 2 ]]; then
+        NEW_HEALTHY=true
+        log_info "Both app containers healthy after ${attempt}s"
+        break
+    fi
+    sleep 1
+done
+if [[ "$NEW_HEALTHY" != "true" ]]; then
+    log_warn "New app container not healthy after 60s — forcing scale down"
+fi
+
 # shellcheck disable=SC2086
-docker compose $COMPOSE_FILES up -d --no-deps --wait ppt-service
-log_info "ppt-service container rolled back and healthy"
+OLD_CONTAINER=$(docker compose $COMPOSE_FILES ps -q app | head -1)
+if [[ -n "$OLD_CONTAINER" ]]; then
+    log_info "Stopping old app container $OLD_CONTAINER..."
+    docker stop "$OLD_CONTAINER" > /dev/null 2>&1
+    docker rm "$OLD_CONTAINER" > /dev/null 2>&1
+    log_info "Old app container removed"
+fi
+
+# -- Step 8: Rolling restart ppt-service (same pattern) ---------------------
+log_info "Scaling ppt-service to 2 instances..."
+# shellcheck disable=SC2086
+docker compose $COMPOSE_FILES up -d --no-deps --scale ppt-service=2 --no-recreate ppt-service
+
+PPT_HEALTHY=false
+for attempt in $(seq 1 30); do
+    HEALTHY_COUNT=$(docker compose $COMPOSE_FILES ps ppt-service --format json 2>/dev/null \
+        | grep -c '"healthy"' || echo "0")
+    if [[ "$HEALTHY_COUNT" -ge 2 ]]; then
+        PPT_HEALTHY=true
+        log_info "Both ppt-service containers healthy after ${attempt}s"
+        break
+    fi
+    sleep 1
+done
+if [[ "$PPT_HEALTHY" != "true" ]]; then
+    log_warn "New ppt-service not healthy after 30s — forcing scale down"
+fi
+
+# shellcheck disable=SC2086
+OLD_PPT=$(docker compose $COMPOSE_FILES ps -q ppt-service | head -1)
+if [[ -n "$OLD_PPT" ]]; then
+    log_info "Stopping old ppt-service $OLD_PPT..."
+    docker stop "$OLD_PPT" > /dev/null 2>&1
+    docker rm "$OLD_PPT" > /dev/null 2>&1
+    log_info "Old ppt-service removed"
+fi
 
 # -- Step 9: Graceful restart worker ----------------------------------------
 log_info "Rolling back bni-worker (SIGTERM -> graceful shutdown -> new start)..."

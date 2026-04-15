@@ -89,17 +89,69 @@ log_info "Running Prisma migrations via temp container..."
 docker compose $COMPOSE_FILES run --rm --no-deps app npx prisma migrate deploy
 log_info "Prisma migrations complete"
 
-# -- Step 9: Rolling update app ---------------------------------------------
-log_info "Updating app container (Traefik retry middleware handles 502s)..."
+# -- Step 9: Rolling update app (true zero-downtime via scale) ---------------
+log_info "Scaling app to 2 instances (old + new)..."
 # shellcheck disable=SC2086
-docker compose $COMPOSE_FILES up -d --no-deps --wait app
-log_info "App container updated and healthy"
+docker compose $COMPOSE_FILES up -d --no-deps --scale app=2 --no-recreate app
+log_info "Waiting for new app container to become healthy..."
 
-# -- Step 10: Rolling update ppt-service ------------------------------------
-log_info "Updating ppt-service container..."
+# Wait for the new container to pass its health check
+NEW_HEALTHY=false
+for attempt in $(seq 1 60); do
+    # Count healthy app containers
+    HEALTHY_COUNT=$(docker compose $COMPOSE_FILES ps app --format json 2>/dev/null \
+        | grep -c '"healthy"' || echo "0")
+    if [[ "$HEALTHY_COUNT" -ge 2 ]]; then
+        NEW_HEALTHY=true
+        log_info "Both app containers healthy after ${attempt}s"
+        break
+    fi
+    sleep 1
+done
+
+if [[ "$NEW_HEALTHY" != "true" ]]; then
+    log_warn "New app container not healthy after 60s — forcing scale down anyway"
+fi
+
+# Identify and stop the OLD container (first one started = oldest)
 # shellcheck disable=SC2086
-docker compose $COMPOSE_FILES up -d --no-deps --wait ppt-service
-log_info "ppt-service container updated and healthy"
+OLD_CONTAINER=$(docker compose $COMPOSE_FILES ps -q app | head -1)
+if [[ -n "$OLD_CONTAINER" ]]; then
+    log_info "Stopping old app container $OLD_CONTAINER..."
+    docker stop "$OLD_CONTAINER" > /dev/null 2>&1
+    docker rm "$OLD_CONTAINER" > /dev/null 2>&1
+    log_info "Old app container removed — traffic now served by new container only"
+fi
+
+# -- Step 10: Rolling update ppt-service (same scale pattern) ----------------
+log_info "Scaling ppt-service to 2 instances..."
+# shellcheck disable=SC2086
+docker compose $COMPOSE_FILES up -d --no-deps --scale ppt-service=2 --no-recreate ppt-service
+
+PPT_HEALTHY=false
+for attempt in $(seq 1 30); do
+    HEALTHY_COUNT=$(docker compose $COMPOSE_FILES ps ppt-service --format json 2>/dev/null \
+        | grep -c '"healthy"' || echo "0")
+    if [[ "$HEALTHY_COUNT" -ge 2 ]]; then
+        PPT_HEALTHY=true
+        log_info "Both ppt-service containers healthy after ${attempt}s"
+        break
+    fi
+    sleep 1
+done
+
+if [[ "$PPT_HEALTHY" != "true" ]]; then
+    log_warn "New ppt-service container not healthy after 30s — forcing scale down"
+fi
+
+# shellcheck disable=SC2086
+OLD_PPT=$(docker compose $COMPOSE_FILES ps -q ppt-service | head -1)
+if [[ -n "$OLD_PPT" ]]; then
+    log_info "Stopping old ppt-service container $OLD_PPT..."
+    docker stop "$OLD_PPT" > /dev/null 2>&1
+    docker rm "$OLD_PPT" > /dev/null 2>&1
+    log_info "Old ppt-service removed"
+fi
 
 # -- Step 11: Graceful restart worker ---------------------------------------
 log_info "Restarting bni-worker (SIGTERM -> graceful shutdown -> new start)..."
