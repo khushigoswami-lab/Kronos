@@ -53,6 +53,7 @@ deploy:
     url: https://kronos.letsdoitsmartly.com
   before_script:
     - apk add --no-cache openssh-client
+    - sed -i 's/\r$//' "$DEPLOY_SSH_KEY"
     - chmod 600 "$DEPLOY_SSH_KEY"
     - mkdir -p ~/.ssh && chmod 700 ~/.ssh
   script:
@@ -78,6 +79,7 @@ rollback:
     url: https://kronos.letsdoitsmartly.com
   before_script:
     - apk add --no-cache openssh-client
+    - sed -i 's/\r$//' "$DEPLOY_SSH_KEY"
     - chmod 600 "$DEPLOY_SSH_KEY"
     - mkdir -p ~/.ssh && chmod 700 ~/.ssh
   script:
