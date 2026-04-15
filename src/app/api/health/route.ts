@@ -23,7 +23,7 @@ export async function GET(request: Request) {
       })
     }
 
-    return NextResponse.json({ status: 'ok', db: 'connected' })
+    return NextResponse.json({ status: 'ok', db: 'connected', version: process.env.IMAGE_TAG || 'dev' })
   } catch (err) {
     return NextResponse.json(
       { status: 'error', db: 'error', error: String(err) },

@@ -36,9 +36,11 @@ FROM node:20-alpine AS runner
 RUN apk add --no-cache libc6-compat openssl
 WORKDIR /app
 
+ARG IMAGE_TAG=dev
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV UPLOAD_DIR=/app/uploads
+ENV IMAGE_TAG=$IMAGE_TAG
 
 # Create non-root user for security
 RUN addgroup --system --gid 1001 nodejs
