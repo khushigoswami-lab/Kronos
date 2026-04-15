@@ -56,7 +56,7 @@ deploy:
     - mkdir -p ~/.ssh && chmod 700 ~/.ssh
   script:
     - ssh -o StrictHostKeyChecking=no $DEPLOY_USER@$DEPLOY_HOST
-        "cd ~/bni-tlr && git pull origin main &&
+        "cd ~/bni-tlr && git pull gitlab main &&
         CI_REGISTRY=$CI_REGISTRY
         CI_REGISTRY_USER=$CI_REGISTRY_USER
         CI_REGISTRY_PASSWORD=$CI_REGISTRY_PASSWORD
