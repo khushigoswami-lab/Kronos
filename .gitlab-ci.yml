@@ -51,12 +51,10 @@ deploy:
     name: production
     url: https://kronos.letsdoitsmartly.com
   before_script:
-    - eval $(ssh-agent -s)
     - chmod 600 "$DEPLOY_SSH_KEY"
-    - ssh-add "$DEPLOY_SSH_KEY"
     - mkdir -p ~/.ssh && chmod 700 ~/.ssh
   script:
-    - ssh -o StrictHostKeyChecking=no $DEPLOY_USER@$DEPLOY_HOST
+    - ssh -i "$DEPLOY_SSH_KEY" -o StrictHostKeyChecking=no $DEPLOY_USER@$DEPLOY_HOST
         "cd ~/bni-tlr && git pull gitlab main &&
         CI_REGISTRY=$CI_REGISTRY
         CI_REGISTRY_USER=$CI_REGISTRY_USER
@@ -76,12 +74,10 @@ rollback:
     name: production
     url: https://kronos.letsdoitsmartly.com
   before_script:
-    - eval $(ssh-agent -s)
     - chmod 600 "$DEPLOY_SSH_KEY"
-    - ssh-add "$DEPLOY_SSH_KEY"
     - mkdir -p ~/.ssh && chmod 700 ~/.ssh
   script:
-    - ssh -o StrictHostKeyChecking=no $DEPLOY_USER@$DEPLOY_HOST
+    - ssh -i "$DEPLOY_SSH_KEY" -o StrictHostKeyChecking=no $DEPLOY_USER@$DEPLOY_HOST
         "cd ~/bni-tlr &&
         CI_REGISTRY=$CI_REGISTRY
         CI_REGISTRY_USER=$CI_REGISTRY_USER
