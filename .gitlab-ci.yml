@@ -1,0 +1,88 @@
+# GitLab CI/CD Pipeline — BNI TLR Tracker
+#
+# Required CI/CD Variables (set in GitLab > Settings > CI/CD > Variables):
+#   DEPLOY_SSH_KEY      — SSH private key for connecting to the app VM
+#   DEPLOY_HOST         — App VM Tailscale IP address
+#   DEPLOY_USER         — SSH user on the app VM (bni)
+#   ROLLBACK_TAG        — (optional) image tag to rollback to; if unset,
+#                          rollback.sh reads .last-deploy-tag.prev
+#
+# Auto-provided by GitLab (no manual setup needed):
+#   CI_REGISTRY, CI_REGISTRY_USER, CI_REGISTRY_PASSWORD
+
+stages:
+  - build
+  - deploy
+
+variables:
+  CI_REGISTRY_IMAGE: $CI_REGISTRY/$CI_PROJECT_PATH
+
+# Build all 3 service images and push to GitLab container registry
+build:
+  stage: build
+  tags:
+    - docker
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+  script:
+    - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+    # App (Next.js)
+    - docker build -t $CI_REGISTRY_IMAGE/app:$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/app:latest .
+    - docker push $CI_REGISTRY_IMAGE/app:$CI_COMMIT_SHORT_SHA
+    - docker push $CI_REGISTRY_IMAGE/app:latest
+    # PPT service
+    - docker build -t $CI_REGISTRY_IMAGE/ppt-service:$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/ppt-service:latest ./ppt-service
+    - docker push $CI_REGISTRY_IMAGE/ppt-service:$CI_COMMIT_SHORT_SHA
+    - docker push $CI_REGISTRY_IMAGE/ppt-service:latest
+    # Worker (Dockerfile at worker/Dockerfile, context is project root)
+    - docker build -t $CI_REGISTRY_IMAGE/worker:$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/worker:latest -f worker/Dockerfile .
+    - docker push $CI_REGISTRY_IMAGE/worker:$CI_COMMIT_SHORT_SHA
+    - docker push $CI_REGISTRY_IMAGE/worker:latest
+
+# Deploy to production via SSH (manual trigger)
+deploy:
+  stage: deploy
+  tags:
+    - docker
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+      when: manual
+  environment:
+    name: production
+    url: https://kronos.letsdoitsmartly.com
+  before_script:
+    - eval $(ssh-agent -s)
+    - echo "$DEPLOY_SSH_KEY" | tr -d '\r' | ssh-add -
+    - mkdir -p ~/.ssh && chmod 700 ~/.ssh
+  script:
+    - ssh -o StrictHostKeyChecking=no $DEPLOY_USER@$DEPLOY_HOST
+        "cd ~/bni-tlr && git pull origin main &&
+        CI_REGISTRY=$CI_REGISTRY
+        CI_REGISTRY_USER=$CI_REGISTRY_USER
+        CI_REGISTRY_PASSWORD=$CI_REGISTRY_PASSWORD
+        CI_REGISTRY_IMAGE=$CI_REGISTRY_IMAGE
+        ./scripts/deploy-zero-downtime.sh $CI_COMMIT_SHORT_SHA"
+
+# Manual rollback job
+rollback:
+  stage: deploy
+  tags:
+    - docker
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+      when: manual
+  environment:
+    name: production
+    url: https://kronos.letsdoitsmartly.com
+  before_script:
+    - eval $(ssh-agent -s)
+    - echo "$DEPLOY_SSH_KEY" | tr -d '\r' | ssh-add -
+    - mkdir -p ~/.ssh && chmod 700 ~/.ssh
+  script:
+    - ssh -o StrictHostKeyChecking=no $DEPLOY_USER@$DEPLOY_HOST
+        "cd ~/bni-tlr &&
+        CI_REGISTRY=$CI_REGISTRY
+        CI_REGISTRY_USER=$CI_REGISTRY_USER
+        CI_REGISTRY_PASSWORD=$CI_REGISTRY_PASSWORD
+        CI_REGISTRY_IMAGE=$CI_REGISTRY_IMAGE
+        ./scripts/rollback.sh ${ROLLBACK_TAG:-}"

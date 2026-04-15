@@ -1,3 +1,6 @@
+# DEPRECATED: This workflow will be removed once GitLab CE migration is complete.
+# New deploys use .gitlab-ci.yml via the GitLab runner (zero-downtime via Traefik).
+# DO NOT re-enable push trigger — the old docker compose down/up breaks the Traefik setup.
 name: Deploy to Production
 
 on:

@@ -1,0 +1,33 @@
+# Traefik reverse proxy overlay
+# Usage: docker compose -f docker-compose.yml -f docker-compose.traefik.yml up -d
+#
+# Traefik listens on port 80 and routes traffic to the app container based on
+# Docker labels. Cloudflare Tunnel targets http://localhost:80 (via systemd service).
+# Traefik is never restarted during deploys — only app/worker/ppt-service roll.
+
+services:
+  traefik:
+    image: traefik:v2.11
+    command:
+      - "--providers.docker=true"
+      - "--providers.docker.exposedbydefault=false"
+      - "--entrypoints.web.address=:80"
+      - "--ping=true"
+      - "--log.level=INFO"
+    ports:
+      - "80:80"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - bni-network
+    healthcheck:
+      test: ["CMD", "traefik", "healthcheck", "--ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+
+networks:
+  bni-network:
+    driver: bridge

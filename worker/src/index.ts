@@ -10,9 +10,18 @@ import { claimNextJob, releaseStaleJobs } from "./queue/poller";
 import { processJob, handleJobResult } from "./queue/processor";
 import { evaluateSchedules } from "./queue/scheduler";
 import { BrowserManager } from "./browser/manager";
+import { createShutdownHandler } from "./shutdown-handler";
 
 const browserManager = new BrowserManager();
-let isShuttingDown = false;
+let currentJobPromise: Promise<unknown> | null = null;
+
+const shutdownHandler = createShutdownHandler({
+  getCurrentJobPromise: () => currentJobPromise,
+  browserCleanup: () => browserManager.cleanup(),
+  dbDisconnect: () => prisma.$disconnect(),
+  logger,
+  exit: (code) => process.exit(code),
+});
 
 async function main(): Promise<void> {
   logger.info("BNI Fetch Worker starting", {
@@ -24,7 +33,7 @@ async function main(): Promise<void> {
   await browserManager.initialize();
 
   // Main polling loop
-  while (!isShuttingDown) {
+  while (!shutdownHandler.isShuttingDown) {
     try {
       // Release any stale jobs (from crashed workers)
       await releaseStaleJobs();
@@ -43,8 +52,11 @@ async function main(): Promise<void> {
           reportTypes: job.reportTypes,
         });
 
-        // Process the job
-        const result = await processJob(job, browserManager);
+        // Process the job — track promise so shutdown can wait for completion
+        const jobPromise = processJob(job, browserManager);
+        currentJobPromise = jobPromise;
+        const result = await jobPromise;
+        currentJobPromise = null;
 
         // Handle the result (complete or reschedule)
         await handleJobResult(job, result);
@@ -56,6 +68,7 @@ async function main(): Promise<void> {
         await sleep(config.pollIntervalMs);
       }
     } catch (error) {
+      currentJobPromise = null;
       logger.error("Error in main loop", {
         error: error instanceof Error ? error.message : String(error),
       });
@@ -77,32 +90,14 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function shutdown(): Promise<void> {
-  if (isShuttingDown) {
-    return;
-  }
-
-  isShuttingDown = true;
-  logger.info("Shutting down worker");
-
-  // Clean up browser
-  await browserManager.cleanup();
-
-  // Disconnect from database
-  await prisma.$disconnect();
-
-  logger.info("Worker shutdown complete");
-  process.exit(0);
-}
-
 // Handle shutdown signals
-process.on("SIGTERM", shutdown);
-process.on("SIGINT", shutdown);
+process.on("SIGTERM", shutdownHandler.shutdown);
+process.on("SIGINT", shutdownHandler.shutdown);
 
 // Handle uncaught errors
 process.on("uncaughtException", (error) => {
   logger.error("Uncaught exception", { error: error.message, stack: error.stack });
-  shutdown();
+  shutdownHandler.shutdown();
 });
 
 process.on("unhandledRejection", (reason) => {

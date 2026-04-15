@@ -1,16 +1,10 @@
 # Production overrides for docker-compose.yml
-# Usage: docker-compose -f docker-compose.yml -f docker-compose.prod.yml up -d
-
-version: "3.8"
+# Usage: docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.traefik.yml up -d
 
 services:
   app:
-    # Use built image instead of building each time
-    image: bni-tlr-app:latest
-    build:
-      context: .
-      dockerfile: Dockerfile
-    container_name: bni-tlr-app
+    # Use pre-built image from registry
+    image: ${CI_REGISTRY_IMAGE:-bni-tlr}/app:${IMAGE_TAG:-latest}
     restart: always
 
     # Production environment variables
@@ -37,9 +31,9 @@ services:
         max-size: "10m"
         max-file: "3"
 
-    # Health check (already in Dockerfile, but can override)
+    # Health check
     healthcheck:
-      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:3000/api/auth/session"]
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:3000/api/health"]
       interval: 30s
       timeout: 10s
       start_period: 40s
@@ -54,7 +48,6 @@ services:
       - bni-network
 
   db:
-    container_name: bni-tlr-db
     restart: always
 
     # Expose port only to localhost (not to external network)
@@ -118,10 +111,7 @@ services:
 
   # BNI Fetch Worker - Playwright-based report downloader
   bni-worker:
-    build:
-      context: .
-      dockerfile: worker/Dockerfile
-    container_name: bni-tlr-worker
+    image: ${CI_REGISTRY_IMAGE:-bni-tlr}/worker:${IMAGE_TAG:-latest}
     restart: always
 
     env_file:
@@ -157,16 +147,14 @@ services:
 
   # BNI PPT Generator - Flask-based PowerPoint service
   ppt-service:
-    build:
-      context: ./ppt-service
-      dockerfile: Dockerfile
-    container_name: bni-ppt-service
+    image: ${CI_REGISTRY_IMAGE:-bni-tlr}/ppt-service:${IMAGE_TAG:-latest}
     restart: always
 
     volumes:
       - ppt_uploads:/app/static/uploads
       - ppt_downloads:/app/static/downloads
       - ppt_data:/app/data
+      - member_photos:/app/public/uploads/members
 
     deploy:
       resources:
@@ -200,4 +188,6 @@ volumes:
   ppt_downloads:
     driver: local
   ppt_data:
+    driver: local
+  member_photos:
     driver: local
