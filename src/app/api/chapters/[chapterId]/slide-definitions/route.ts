@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { seedDefaultSlides } from "@/lib/seedRoleDefaults";
 import { z } from "zod";
 
 interface RouteParams {
@@ -43,6 +44,12 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     if (slideType) where.slideType = slideType;
     if (section) where.section = section;
     if (enabledOnly) where.isEnabled = true;
+
+    // Lazy-seed: if this chapter has no slide definitions yet, seed defaults
+    const count = await prisma.slideDefinition.count({ where: { chapterId } });
+    if (count === 0) {
+      await seedDefaultSlides(prisma, chapterId);
+    }
 
     const slides = await prisma.slideDefinition.findMany({
       where,
