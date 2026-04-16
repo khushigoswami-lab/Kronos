@@ -74,32 +74,6 @@ const TYPE_CONFIG = {
   STATIC: { label: "Static", icon: FileText, color: "text-slate-500", bg: "bg-slate-500/10" },
 } as const;
 
-const TEMPLATE_OPTIONS = [
-  { value: "single_person", label: "Single Person" },
-  { value: "multi_person", label: "Multi Person" },
-  { value: "grid", label: "Grid" },
-  { value: "committee", label: "Committee" },
-  { value: "side_by_side", label: "Side by Side" },
-  { value: "stats", label: "Stats" },
-  { value: "video", label: "Video" },
-  { value: "title_only", label: "Title Only" },
-  { value: "image_slide", label: "Image Slide" },
-  { value: "text_content", label: "Text Content" },
-  { value: "welcome", label: "Welcome" },
-  { value: "weekly_presentation", label: "Weekly Presentation" },
-  { value: "champion", label: "Champion" },
-  { value: "big_value", label: "Big Value" },
-  { value: "core_values", label: "Core Values" },
-  { value: "ethics", label: "Ethics" },
-  { value: "visitor_welcome", label: "Visitor Welcome" },
-  { value: "renewal_columns", label: "Renewal Columns" },
-  { value: "investment_card", label: "Investment Card" },
-  { value: "speaker_rotation", label: "Speaker Rotation" },
-  { value: "i_have", label: "I Have" },
-  { value: "person_stats", label: "Person Stats" },
-  { value: "referrals_testimonials", label: "Referrals & Testimonials" },
-];
-
 // ── Sortable Slide Item ──
 
 interface SortableSlideProps {
@@ -153,10 +127,7 @@ function SortableSlide({ slide, onToggle, onDelete, isPending }: SortableSlidePr
             </Badge>
           )}
         </div>
-        <div className="flex items-center gap-2 mt-0.5">
-          <span className={cn("text-[10px] font-medium", typeConfig.color)}>{typeConfig.label}</span>
-          <span className="text-[10px] text-muted-foreground">{slide.templateKey}</span>
-        </div>
+        <span className={cn("text-[10px] font-medium mt-0.5", typeConfig.color)}>{typeConfig.label}</span>
       </div>
 
       <div className="flex items-center gap-1.5 shrink-0">
@@ -241,7 +212,9 @@ function AddSlideDialog({ open, onClose, onAdd, sections, isPending }: AddSlideD
   const [label, setLabel] = useState("");
   const [slideType, setSlideType] = useState("STATIC");
   const [section, setSection] = useState(sections[0] || "");
-  const [templateKey, setTemplateKey] = useState("title_only");
+
+  // Auto-pick template based on type
+  const templateKey = slideType === "DESIGNATION" ? "single_person" : "title_only";
 
   const handleAdd = () => {
     if (!label.trim()) return;
@@ -284,17 +257,6 @@ function AddSlideDialog({ open, onClose, onAdd, sections, isPending }: AddSlideD
                 </SelectContent>
               </Select>
             </div>
-          </div>
-          <div className="space-y-2">
-            <Label>Template</Label>
-            <Select value={templateKey} onValueChange={setTemplateKey}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                {TEMPLATE_OPTIONS.map((t) => (
-                  <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
           </div>
         </div>
         <DialogFooter>
