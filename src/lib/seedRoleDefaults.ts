@@ -1,4 +1,5 @@
-import { Prisma, RoleFrequency } from "@prisma/client";
+import { Prisma, RoleFrequency, SlideType } from "@prisma/client";
+import { SLIDE_CATALOG } from "./ppt-slides";
 
 interface DefaultRole {
   name: string;
@@ -89,5 +90,59 @@ export async function seedDefaultRoles(prisma: PrismaTransactionClient, chapterI
         })),
       });
     }
+  }
+}
+
+/**
+ * Seed default slides from SLIDE_CATALOG into SlideDefinition for a chapter.
+ * On first run: creates all slides.
+ * On subsequent runs: adds any NEW slides from catalog that don't exist yet (appended at end).
+ * Never removes or modifies existing slides (preserves chapter customization).
+ */
+export async function seedDefaultSlides(prisma: PrismaTransactionClient, chapterId: string) {
+  const existing = await prisma.slideDefinition.findMany({
+    where: { chapterId },
+    select: { slideKey: true, displayOrder: true },
+  });
+
+  if (existing.length === 0) {
+    // First time: create all slides
+    await prisma.slideDefinition.createMany({
+      data: SLIDE_CATALOG.map((slide, index) => ({
+        chapterId,
+        slideKey: slide.id,
+        label: slide.label,
+        slideType: slide.type as SlideType,
+        section: slide.section,
+        templateKey: slide.templateKey,
+        displayOrder: index + 1,
+        isEnabled: true,
+        isCustom: false,
+        config: {},
+      })),
+    });
+    return;
+  }
+
+  // Sync: add any new slides that aren't in the chapter yet
+  const existingKeys = new Set(existing.map((s) => s.slideKey));
+  const maxOrder = Math.max(...existing.map((s) => s.displayOrder), 0);
+  const newSlides = SLIDE_CATALOG.filter((s) => !existingKeys.has(s.id));
+
+  if (newSlides.length > 0) {
+    await prisma.slideDefinition.createMany({
+      data: newSlides.map((slide, index) => ({
+        chapterId,
+        slideKey: slide.id,
+        label: slide.label,
+        slideType: slide.type as SlideType,
+        section: slide.section,
+        templateKey: slide.templateKey,
+        displayOrder: maxOrder + index + 1,
+        isEnabled: false, // New slides start disabled — chapter opts in
+        isCustom: false,
+        config: {},
+      })),
+    });
   }
 }

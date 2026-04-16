@@ -306,12 +306,21 @@ async function processPalmsHtml(
   const palmsMatch = matcher.matchFromPalms(palmsData.members);
 
   // Auto-create members for unmatched names
+  // GUARD: reject obviously invalid names (error messages parsed as member data)
+  const INVALID_NAME_PATTERNS = ["no matching records", "error", "not found", "no data", "no results"];
   let membersCreated = 0;
   for (const unmatched of palmsMatch.unmatched) {
     const palmsRow = palmsData.members.find(
       (m) => normalizeName(m.fullName) === normalizeName(unmatched.inputName)
     );
     if (!palmsRow || !palmsRow.firstName) continue;
+
+    // Skip names that look like error messages
+    const nameToCheck = (palmsRow.fullName || `${palmsRow.firstName} ${palmsRow.lastName}`).toLowerCase();
+    if (INVALID_NAME_PATTERNS.some((p) => nameToCheck.includes(p))) {
+      console.warn(`[GUARD] Skipping invalid member name: "${palmsRow.fullName}"`);
+      continue;
+    }
 
     const newMember = await prisma.member.create({
       data: {
@@ -654,6 +663,19 @@ async function processSlipsAuditHtml(
   let activatedCount = 0;
   let deactivatedCount = 0;
 
+  // GUARD: If the report matched fewer than 50% of current active members,
+  // the report is likely bad (e.g., BNI Connect returned "No Matching Records Found").
+  // Skip deactivation to prevent mass data loss.
+  const currentActiveCount = allMembers.filter((m) => m.status === "ACTIVE").length;
+  const skipDeactivation = currentActiveCount > 5 && matchedMemberIds.size < currentActiveCount * 0.5;
+
+  if (skipDeactivation) {
+    console.warn(
+      `[GUARD] Report matched only ${matchedMemberIds.size}/${currentActiveCount} active members. ` +
+      `Skipping deactivation to prevent mass data loss. Report may be invalid.`
+    );
+  }
+
   for (const member of allMembers) {
     if (matchedMemberIds.has(member.id)) {
       if (member.status !== "ACTIVE") {
@@ -663,7 +685,7 @@ async function processSlipsAuditHtml(
         });
         activatedCount++;
       }
-    } else {
+    } else if (!skipDeactivation) {
       if (member.status === "ACTIVE") {
         await prisma.member.update({
           where: { id: member.id },

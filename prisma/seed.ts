@@ -1,6 +1,6 @@
-import { PrismaClient, UserRole, UserStatus, ChapterStatus, MemberStatus } from "@prisma/client";
+import { PrismaClient, UserRole, UserStatus } from "@prisma/client";
 import * as bcrypt from "bcrypt";
-import { seedDefaultRoles } from "../src/lib/seedRoleDefaults";
+import { seedDefaultSlides } from "../src/lib/seedRoleDefaults";
 
 const prisma = new PrismaClient();
 
@@ -156,100 +156,12 @@ async function main() {
     }
   }
 
-  // Create Demo Chapter (optional, for development)
-  if (process.env.CREATE_DEMO_DATA === "true") {
-    console.log("\nCreating demo chapter and members...");
-
-    const demoChapter = await prisma.chapter.upsert({
-      where: { slug: "demo-chapter" },
-      update: {},
-      create: {
-        name: "Demo Chapter",
-        slug: "demo-chapter",
-        membershipFee: 1000,
-        currency: "USD",
-        timezone: "America/New_York",
-        status: ChapterStatus.ACTIVE,
-        settings: {
-          meetingDay: "Wednesday",
-          meetingTime: "07:00",
-        },
-      },
-    });
-
-    console.log(`  Created/found demo chapter: ${demoChapter.name}`);
-
-    // Seed default roles for the demo chapter
-    const existingRoles = await prisma.roleDefinition.count({
-      where: { chapterId: demoChapter.id },
-    });
-
-    if (existingRoles === 0) {
-      await seedDefaultRoles(prisma, demoChapter.id);
-      console.log(`  Seeded default roles for demo chapter`);
-    } else {
-      console.log(`  Default roles already exist for demo chapter (${existingRoles} roles)`);
-    }
-
-    // Create Chapter Admin for demo
-    const chapterAdminEmail = "chapter-admin@bnitlr.local";
-    const existingChapterAdmin = await prisma.user.findUnique({
-      where: { email: chapterAdminEmail },
-    });
-
-    if (!existingChapterAdmin) {
-      const passwordHash = await bcrypt.hash("chapter123", 12);
-
-      const chapterAdmin = await prisma.user.create({
-        data: {
-          email: chapterAdminEmail,
-          passwordHash,
-          role: UserRole.CHAPTER_ADMIN,
-          chapterId: demoChapter.id,
-          firstName: "Chapter",
-          lastName: "Admin",
-          status: UserStatus.ACTIVE,
-        },
-      });
-
-      console.log(`  Created Chapter Admin: ${chapterAdmin.email}`);
-    }
-
-    // Create sample members
-    const sampleMembers = [
-      { firstName: "John", lastName: "Smith", company: "Smith Consulting", category: "Business Consulting" },
-      { firstName: "Jane", lastName: "Doe", company: "Doe Marketing", category: "Marketing" },
-      { firstName: "Robert", lastName: "Johnson", company: "RJ Accounting", category: "Accounting" },
-      { firstName: "Emily", lastName: "Williams", company: "Williams Insurance", category: "Insurance" },
-      { firstName: "Michael", lastName: "Brown", company: "Brown IT Services", category: "IT Services" },
-    ];
-
-    for (const member of sampleMembers) {
-      const email = `${member.firstName.toLowerCase()}.${member.lastName.toLowerCase()}@example.com`;
-
-      await prisma.member.upsert({
-        where: {
-          chapterId_email: {
-            chapterId: demoChapter.id,
-            email,
-          },
-        },
-        update: {},
-        create: {
-          chapterId: demoChapter.id,
-          firstName: member.firstName,
-          lastName: member.lastName,
-          email,
-          company: member.company,
-          category: member.category,
-          joinDate: new Date("2024-01-01"),
-          status: MemberStatus.ACTIVE,
-        },
-      });
-    }
-
-    console.log(`  Created ${sampleMembers.length} sample members`);
+  // Seed slide definitions for ALL existing chapters (one-time backfill)
+  const allChapters = await prisma.chapter.findMany({ select: { id: true, name: true } });
+  for (const chapter of allChapters) {
+    await seedDefaultSlides(prisma, chapter.id);
   }
+  console.log(`  Seeded slide definitions for ${allChapters.length} chapter(s)`);
 
   console.log("\nDatabase seed completed successfully!");
 }

@@ -11,6 +11,7 @@ import {
   FileText,
   Presentation,
   Crown,
+  SlidersHorizontal,
   type LucideIcon,
 } from "lucide-react";
 
@@ -71,6 +72,12 @@ export const DASHBOARD_NAV: NavItem[] = [
     href: "/designations",
     icon: Crown,
     description: "Assign chapter roles and designations",
+  },
+  {
+    title: "Slide Manager",
+    href: "/slide-manager",
+    icon: SlidersHorizontal,
+    description: "Configure meeting slide order and visibility",
   },
   {
     title: "PPT Builder",

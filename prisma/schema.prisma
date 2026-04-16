@@ -78,6 +78,19 @@ enum RoleFrequency {
   TENURE
 }
 
+enum SlideType {
+  STATIC        // Fixed content, rarely changes (phones silent, core values)
+  DATA_DRIVEN   // Populated from DB each meeting (welcome date, stats)
+  DESIGNATION   // Auto-filled from role assignments (president, sponsors)
+  RULES_BASED   // Calculated from scoring thresholds (clubs, green smiley)
+}
+
+enum SlideDisplayMode {
+  ROLE_TITLE    // Show role name as subtitle (e.g., "President")
+  COMPANY_INFO  // Show company + category (e.g., "ABC Corp - Insurance")
+  MEMBER_NAME   // Show just the member's full name
+}
+
 // BNI Automation Enums
 enum BniFetchJobStatus {
   PENDING
@@ -144,8 +157,9 @@ model Chapter {
   bniFetchJobs     BniFetchJob[]
   bniFetchHistory  BniFetchHistory[]
   bniFetchSchedule BniFetchSchedule?
-  designations     ChapterDesignation[]
-  roleDefinitions  RoleDefinition[]
+  designations      ChapterDesignation[]
+  roleDefinitions   RoleDefinition[]
+  slideDefinitions  SlideDefinition[]
 
   @@index([slug])
   @@index([status])
@@ -557,13 +571,14 @@ model RoleDefinition {
 
 // Maps role definitions to PPT slide templates
 model RoleSlideMapping {
-  id               String         @id @default(uuid())
+  id               String           @id @default(uuid())
   roleDefinitionId String
-  roleDefinition   RoleDefinition @relation(fields: [roleDefinitionId], references: [id], onDelete: Cascade)
+  roleDefinition   RoleDefinition   @relation(fields: [roleDefinitionId], references: [id], onDelete: Cascade)
   slideTemplateKey String
   slideId          String
-  displayOrder     Int            @default(0)
-  createdAt        DateTime       @default(now())
+  displayOrder     Int              @default(0)
+  displayMode      SlideDisplayMode @default(ROLE_TITLE)
+  createdAt        DateTime         @default(now())
 
   @@unique([roleDefinitionId, slideId])
   @@index([roleDefinitionId])
@@ -603,6 +618,32 @@ model SeatingArrangement {
 
   @@unique([chapterId, seat])
   @@index([chapterId, seat])
+}
+
+// ============================================
+// SLIDE DEFINITIONS (DB-driven slide catalog)
+// ============================================
+
+// Per-chapter slide catalog — allows dynamic add/remove/reorder of slides
+model SlideDefinition {
+  id           String    @id @default(uuid())
+  chapterId    String
+  chapter      Chapter   @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  slideKey     String    // e.g., "slide_01_welcome" or "slide_custom_abc123"
+  label        String    // Human-readable name
+  slideType    SlideType
+  section      String    // "Opening", "Announcements & Sponsors", etc.
+  templateKey  String    // Python service template: "welcome", "single_person", "grid", etc.
+  displayOrder Int       @default(0)
+  isEnabled    Boolean   @default(true)
+  isCustom     Boolean   @default(false)
+  config       Json      @default("{}")
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@unique([chapterId, slideKey])
+  @@index([chapterId, slideType])
+  @@index([chapterId, displayOrder])
 }
 
 // OTP for member profile verification

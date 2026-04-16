@@ -1,110 +1,230 @@
 /**
- * PPT slide catalog — extracted from ppt-service/meeting_config.py
- * Each entry maps a slide ID to its human-readable label.
- * Update this when the PPT template changes.
+ * PPT slide catalog — typed, classified version of the meeting slide deck.
+ * Each entry maps a slide ID to its metadata including type, section, and template.
+ * The SLIDE_CATALOG is the source of truth for seeding SlideDefinition rows.
+ *
+ * Backward-compatible: PPT_SLIDES and SLIDE_LABEL_MAP are re-exported.
  */
-export const PPT_SLIDES: { id: string; label: string }[] = [
-  { id: "slide_01_welcome", label: "Welcome Slide" },
-  { id: "slide_02_national_anthem", label: "National Anthem" },
-  { id: "slide_03_success_story", label: "Success Story" },
-  { id: "slide_04_president_announcement_1", label: "President Announcement 1" },
-  { id: "slide_05_title_sponsor", label: "Title Sponsor" },
-  { id: "slide_06_gold_sponsor", label: "Gold Sponsor" },
-  { id: "slide_07_silver_sponsors", label: "Silver Sponsors" },
-  { id: "slide_08_chapter_partners", label: "Chapter Partners" },
-  { id: "slide_09_visitor_gifting_partners", label: "Visitor Gifting Partners" },
-  { id: "slide_10_president_announcement_2", label: "President Announcement 2" },
-  { id: "slide_11_leadership_team", label: "Leadership Team" },
-  { id: "slide_12_membership_committee", label: "Membership Committee" },
-  { id: "slide_13_leadership_team_2", label: "Leadership Team 2" },
-  { id: "slide_14_visitor_host_lead", label: "Visitor Host Team - Lead" },
-  { id: "slide_15_visitor_host_members", label: "Visitor Host Team - Members" },
-  { id: "slide_16_president_announcement_3", label: "President Announcement 3" },
-  { id: "slide_17_extended_lt", label: "Extended LT" },
-  { id: "slide_18_silver_club", label: "Silver Club Members" },
-  { id: "slide_19_vilfredo_club", label: "Vilfredo Club Members" },
-  { id: "slide_20_double_diamond_club", label: "Double Diamond Club Members" },
-  { id: "slide_21_green_smiley", label: "Green Smiley Members" },
-  { id: "slide_22_mentor_coordinator", label: "Mentor Coordinator" },
-  { id: "slide_23_mentors", label: "Mentors" },
-  { id: "slide_24_president_announcement_4", label: "President Announcement 4" },
-  { id: "slide_25_title_sponsor_2", label: "Title Sponsor 2" },
-  { id: "slide_26_video", label: "Video Slide" },
-  { id: "slide_27_president_announcement_5", label: "President Announcement 5" },
-  { id: "slide_28_global_stats", label: "Global Stats" },
-  { id: "slide_29_india_stats", label: "India Stats" },
-  { id: "slide_30_avg_value_seat", label: "Average Value of a Seat" },
-  { id: "slide_31_ahmedabad_stats", label: "Ahmedabad Region Stats" },
-  { id: "slide_32_purpose_overview", label: "Purpose & Overview" },
-  { id: "slide_33_core_values", label: "Our Core Values" },
-  { id: "slide_34_education_slot", label: "Education Slot" },
-  { id: "slide_35_networking_education", label: "Networking Education" },
-  { id: "slide_36_president_announcement_6", label: "President Announcement 6" },
-  { id: "slide_37_champions", label: "Champions of the Month" },
-  { id: "slide_38_president_announcement_7", label: "President Announcement 7" },
-  { id: "slide_39_gold_sponsor_2", label: "Gold Sponsor 2" },
-  { id: "slide_40_gold_sponsor_video", label: "Gold Sponsor Video" },
-  { id: "slide_41_president_announcement_8", label: "President Announcement 8" },
-  { id: "slide_42_new_induction_title", label: "New Induction" },
-  { id: "slide_43_new_induction_member", label: "New Induction Member" },
-  { id: "slide_44_code_of_ethics", label: "BNI Code of Ethics" },
-  { id: "slide_45_weekly_presentation_title", label: "Weekly Presentation" },
-  { id: "slide_46_weekly_presentation", label: "Weekly Presentation Member Slides" },
-  { id: "slide_47_did_we_skip", label: "Did We Skip Anyone?" },
-  { id: "slide_48_president_announcement_9", label: "President Announcement 9" },
-  { id: "slide_49_silver_sponsor_announce", label: "Silver Sponsors Announce" },
-  { id: "slide_49b_silver_sponsor_video", label: "Silver Sponsor Video" },
-  { id: "slide_50_visitor_introductions", label: "Visitor Introductions" },
-  { id: "slide_51_welcome_visitors", label: "Welcome Visitors" },
-  { id: "slide_52_vp_report_title", label: "VP Report" },
-  { id: "slide_53_referral_stats", label: "VP Report - Total Referrals" },
-  { id: "slide_54_tyfcb_stats", label: "VP Report - Total Business Done" },
-  { id: "slide_55_avg_value_referral", label: "VP Report - Avg Value Referral" },
-  { id: "slide_56_avg_3month_referrals", label: "VP Report - Avg 3 Month Referrals" },
-  { id: "slide_57_total_visitors", label: "VP Report - Total Visitors" },
-  { id: "slide_58_referral_last_month", label: "VP Report - Referrals Last Month" },
-  { id: "slide_59_top5_vacant", label: "Top 5 Vacant Categories" },
-  { id: "slide_60_st_report", label: "Secretary Treasurer Report" },
-  { id: "slide_61_speaker_rotation", label: "Speaker Rotation" },
-  { id: "slide_62_feature_presentor_1", label: "Feature Presentation 1" },
-  { id: "slide_62b_presentation_1", label: "Presentation 1" },
-  { id: "slide_62c_feature_presentor_2", label: "Feature Presentation 2" },
-  { id: "slide_62d_presentation_2", label: "Presentation 2" },
-  { id: "slide_63_launchpad", label: "Launch Pad" },
-  { id: "slide_63b_launchpad_presentation", label: "Launch Pad Presentation" },
-  { id: "slide_64_president_announcement_10", label: "President Announcement 10" },
-  { id: "slide_65_i_have", label: "Referrals & Testimonials - I Have" },
-  { id: "slide_66_referrals_testimonials", label: "Referrals & Testimonials" },
-  { id: "slide_66b_power_slot", label: "Power Slot" },
-  { id: "slide_67_vp_announcement", label: "VP Announcement" },
-  { id: "slide_68_president_announcement_11", label: "President Announcement 11" },
-  { id: "slide_69_welcome_visitors_2", label: "Welcome Visitors 2" },
-  { id: "slide_69b_visitor_experience", label: "Visitor Experience Sharing" },
-  { id: "slide_70_st_report_2", label: "Secretary Treasurer Report 2" },
-  { id: "slide_71_st_renewals", label: "Upcoming Renewals" },
-  { id: "slide_72_total_annual_investment", label: "Total Annual Investment" },
-  { id: "slide_73_inclusions", label: "Inclusions in Experience Fees" },
-  { id: "slide_74_total_monthly_investment", label: "Total Monthly Investment" },
-  { id: "slide_75_president_announcement_12", label: "President Announcement 12" },
-  { id: "slide_76_training_announcement", label: "Training Announcement" },
-  { id: "slide_77_training_event_detail", label: "Training Event Detail" },
-  { id: "slide_78_event_announcement", label: "Event Announcement" },
-  { id: "slide_79_event_detail", label: "Event Detail" },
-  { id: "slide_80_symposium_announcement", label: "Symposium Announcement" },
-  { id: "slide_81_st_announcement", label: "Secretary Treasurer Announcement" },
-  { id: "slide_82_vp_report_2", label: "VP Report 2" },
-  { id: "slide_83_121_this_week", label: "Total 1-2-1s This Week" },
-  { id: "slide_84_referrals_this_week", label: "Total Referrals This Week" },
-  { id: "slide_85_tyfcb_this_week", label: "Total TYFCB This Week" },
-  { id: "slide_86_visitors_this_week", label: "Total Visitors This Week" },
-  { id: "slide_87_membership_this_week", label: "Membership Added This Week" },
-  { id: "slide_88_door_prizes", label: "Door Prizes" },
-  { id: "slide_89_dress_to_impress", label: "Dress to Impress" },
-  { id: "slide_90_golden_mic", label: "Golden Mic" },
-  { id: "slide_91_president_announcement_13", label: "President Announcement 13" },
-  { id: "slide_92_positive_quote", label: "Positive Quote" },
-  { id: "slide_93_thank_you", label: "Thank You" },
+
+export type SlideType = "STATIC" | "DATA_DRIVEN" | "DESIGNATION" | "RULES_BASED";
+
+export interface SlideSpec {
+  id: string;
+  label: string;
+  type: SlideType;
+  section: string;
+  templateKey: string;
+}
+
+export const SLIDE_CATALOG: SlideSpec[] = [
+  // ══════════════════════════════════════════════════════════════
+  // Opening
+  // ══════════════════════════════════════════════════════════════
+  { id: "slide_01_welcome", label: "Welcome Slide", type: "DATA_DRIVEN", section: "Opening", templateKey: "welcome" },
+  { id: "slide_02_national_anthem", label: "National Anthem", type: "DATA_DRIVEN", section: "Opening", templateKey: "video" },
+  { id: "slide_02b_phones_silent", label: "Please Keep Phones on Silent", type: "STATIC", section: "Opening", templateKey: "title_only" },
+  { id: "slide_03_success_story", label: "Success Story", type: "DESIGNATION", section: "Opening", templateKey: "grid" },
+
+  // ══════════════════════════════════════════════════════════════
+  // Announcements & Sponsors
+  // ══════════════════════════════════════════════════════════════
+  { id: "slide_04_president_announcement_1", label: "President Announcement", type: "DESIGNATION", section: "Announcements & Sponsors", templateKey: "single_person" },
+  { id: "slide_05_title_sponsor", label: "Title Sponsor", type: "DESIGNATION", section: "Announcements & Sponsors", templateKey: "single_person" },
+  { id: "slide_05b_title_sponsor_video", label: "Title Sponsor Video", type: "DATA_DRIVEN", section: "Announcements & Sponsors", templateKey: "video" },
+  { id: "slide_06_gold_sponsor", label: "Gold Sponsor", type: "DESIGNATION", section: "Announcements & Sponsors", templateKey: "grid" },
+  { id: "slide_07_silver_sponsors", label: "Silver Sponsors", type: "DESIGNATION", section: "Announcements & Sponsors", templateKey: "grid" },
+  { id: "slide_08_chapter_partners", label: "Chapter Partners", type: "DESIGNATION", section: "Announcements & Sponsors", templateKey: "grid" },
+  { id: "slide_09_visitor_gifting_partners", label: "Visitor Gifting Partners", type: "DESIGNATION", section: "Announcements & Sponsors", templateKey: "grid" },
+
+  // ══════════════════════════════════════════════════════════════
+  // Leadership Team
+  // ══════════════════════════════════════════════════════════════
+  { id: "slide_10_president_announcement_2", label: "President Announcement", type: "DESIGNATION", section: "Leadership Team", templateKey: "single_person" },
+  { id: "slide_11_leadership_team", label: "Leadership Team", type: "DESIGNATION", section: "Leadership Team", templateKey: "side_by_side" },
+  { id: "slide_12_membership_committee", label: "Membership Committee", type: "DESIGNATION", section: "Leadership Team", templateKey: "committee" },
+  { id: "slide_13_leadership_team_2", label: "Leadership Team", type: "DESIGNATION", section: "Leadership Team", templateKey: "side_by_side" },
+  { id: "slide_14_visitor_host_lead", label: "Visitor Host Team \u2014 Lead", type: "DESIGNATION", section: "Leadership Team", templateKey: "side_by_side" },
+  { id: "slide_15_visitor_host_members", label: "Visitor Host Team \u2014 Members", type: "DESIGNATION", section: "Leadership Team", templateKey: "grid" },
+
+  // ══════════════════════════════════════════════════════════════
+  // Extended LT & Recognition
+  // ══════════════════════════════════════════════════════════════
+  { id: "slide_16_president_announcement_3", label: "President Announcement", type: "DESIGNATION", section: "Extended LT", templateKey: "single_person" },
+  { id: "slide_17_extended_lt", label: "Extended LT", type: "DESIGNATION", section: "Extended LT", templateKey: "grid" },
+  { id: "slide_17b_notable_networker", label: "Notable Networker", type: "DESIGNATION", section: "Extended LT", templateKey: "single_person" },
+
+  // ══════════════════════════════════════════════════════════════
+  // Clubs & Recognition
+  // ══════════════════════════════════════════════════════════════
+  { id: "slide_18_silver_club", label: "Silver Club Members", type: "RULES_BASED", section: "Clubs & Recognition", templateKey: "grid" },
+  { id: "slide_19_vilfredo_club", label: "Vilfredo Club Members", type: "RULES_BASED", section: "Clubs & Recognition", templateKey: "grid" },
+  { id: "slide_20_double_diamond_club", label: "Double Diamond Club Members", type: "RULES_BASED", section: "Clubs & Recognition", templateKey: "grid" },
+  { id: "slide_21_green_smiley", label: "Green Smiley Members", type: "RULES_BASED", section: "Clubs & Recognition", templateKey: "grid" },
+  { id: "slide_21b_5_consecutive_months", label: "5 Consecutive Green Months", type: "DATA_DRIVEN", section: "Clubs & Recognition", templateKey: "grid" },
+  { id: "slide_21c_one_plus", label: "One Plus", type: "DATA_DRIVEN", section: "Clubs & Recognition", templateKey: "grid" },
+
+  // ══════════════════════════════════════════════════════════════
+  // Mentors
+  // ══════════════════════════════════════════════════════════════
+  { id: "slide_22_mentor_coordinator", label: "Mentor Coordinator", type: "DESIGNATION", section: "Mentors", templateKey: "grid" },
+  { id: "slide_23_mentors", label: "Mentors", type: "DESIGNATION", section: "Mentors", templateKey: "grid" },
+
+  // ══════════════════════════════════════════════════════════════
+  // Sponsor Break
+  // ══════════════════════════════════════════════════════════════
+  { id: "slide_24_president_announcement_4", label: "President Announcement", type: "DESIGNATION", section: "Sponsor Break", templateKey: "single_person" },
+  { id: "slide_25_title_sponsor_2", label: "Title Sponsor", type: "DESIGNATION", section: "Sponsor Break", templateKey: "single_person" },
+  { id: "slide_26_video", label: "Video Slide", type: "DATA_DRIVEN", section: "Sponsor Break", templateKey: "video" },
+
+  // ══════════════════════════════════════════════════════════════
+  // Stats & Education
+  // ══════════════════════════════════════════════════════════════
+  { id: "slide_27_president_announcement_5", label: "President Announcement", type: "DESIGNATION", section: "Stats & Education", templateKey: "single_person" },
+  { id: "slide_28_global_stats", label: "Global Stats \u2014 Last 12 Months", type: "DATA_DRIVEN", section: "Stats & Education", templateKey: "stats" },
+  { id: "slide_29_india_stats", label: "India Stats \u2014 Last 12 Months", type: "DATA_DRIVEN", section: "Stats & Education", templateKey: "stats" },
+  { id: "slide_30_avg_value_seat", label: "Average Value of a Seat", type: "DATA_DRIVEN", section: "Stats & Education", templateKey: "big_value" },
+  { id: "slide_31_ahmedabad_stats", label: "Ahmedabad Region Stats", type: "DATA_DRIVEN", section: "Stats & Education", templateKey: "person_stats" },
+  { id: "slide_32_purpose_overview", label: "Purpose & Overview", type: "STATIC", section: "Stats & Education", templateKey: "image_slide" },
+  { id: "slide_33_core_values", label: "Our Core Values", type: "STATIC", section: "Stats & Education", templateKey: "core_values" },
+  { id: "slide_34_education_slot", label: "Education Slot", type: "STATIC", section: "Stats & Education", templateKey: "image_slide" },
+  { id: "slide_35_networking_education", label: "Networking Education", type: "DESIGNATION", section: "Stats & Education", templateKey: "single_person" },
+
+  // ══════════════════════════════════════════════════════════════
+  // Champions
+  // ══════════════════════════════════════════════════════════════
+  { id: "slide_36_president_announcement_6", label: "President Announcement", type: "DESIGNATION", section: "Champions", templateKey: "single_person" },
+  { id: "slide_37_champions", label: "Champions of the Month", type: "RULES_BASED", section: "Champions", templateKey: "champion" },
+
+  // ══════════════════════════════════════════════════════════════
+  // Closing
+  // ══════════════════════════════════════════════════════════════
+  { id: "slide_38_president_announcement_7", label: "President Announcement", type: "DESIGNATION", section: "Closing", templateKey: "single_person" },
+  { id: "slide_39_gold_sponsor_2", label: "Gold Sponsor", type: "DESIGNATION", section: "Closing", templateKey: "grid" },
+  { id: "slide_40_gold_sponsor_video", label: "Gold Sponsor Video", type: "DATA_DRIVEN", section: "Closing", templateKey: "video" },
+  { id: "slide_41_president_announcement_8", label: "President Announcement", type: "DESIGNATION", section: "Closing", templateKey: "single_person" },
+  { id: "slide_42_new_induction_title", label: "New Induction", type: "DATA_DRIVEN", section: "Closing", templateKey: "title_only" },
+  { id: "slide_43_new_induction_member", label: "New Induction Member", type: "DATA_DRIVEN", section: "Closing", templateKey: "single_person" },
+  { id: "slide_44_code_of_ethics", label: "BNI Code of Ethics", type: "STATIC", section: "Closing", templateKey: "ethics" },
+
+  // ══════════════════════════════════════════════════════════════
+  // Weekly Presentation
+  // ══════════════════════════════════════════════════════════════
+  { id: "slide_45_weekly_presentation_title", label: "Weekly Presentation", type: "STATIC", section: "Weekly Presentation", templateKey: "title_only" },
+  { id: "slide_46_weekly_presentation", label: "Weekly Presentation Member Slides", type: "RULES_BASED", section: "Weekly Presentation", templateKey: "weekly_presentation" },
+  { id: "slide_47_did_we_skip", label: "Did We Skip Anyone?", type: "STATIC", section: "Weekly Presentation", templateKey: "title_only" },
+
+  // ══════════════════════════════════════════════════════════════
+  // Post-Weekly
+  // ══════════════════════════════════════════════════════════════
+  { id: "slide_48_president_announcement_9", label: "President Announcement", type: "DESIGNATION", section: "Post-Weekly", templateKey: "single_person" },
+  { id: "slide_49_silver_sponsor_announce", label: "Silver Sponsors", type: "DESIGNATION", section: "Post-Weekly", templateKey: "grid" },
+  { id: "slide_49b_silver_sponsor_video", label: "Silver Sponsor Video", type: "DATA_DRIVEN", section: "Post-Weekly", templateKey: "video" },
+  { id: "slide_50_visitor_introductions", label: "Visitor Introductions", type: "STATIC", section: "Post-Weekly", templateKey: "image_slide" },
+  { id: "slide_51_welcome_visitors", label: "Welcome Visitors", type: "DATA_DRIVEN", section: "Post-Weekly", templateKey: "visitor_welcome" },
+
+  // ══════════════════════════════════════════════════════════════
+  // VP Report
+  // ══════════════════════════════════════════════════════════════
+  { id: "slide_52_vp_report_title", label: "Vice President\u2019s Report", type: "STATIC", section: "VP Report", templateKey: "title_only" },
+  { id: "slide_53_referral_stats", label: "VP Report \u2014 Total Referrals", type: "DATA_DRIVEN", section: "VP Report", templateKey: "stats" },
+  { id: "slide_54_tyfcb_stats", label: "VP Report \u2014 Total Business Done", type: "DATA_DRIVEN", section: "VP Report", templateKey: "stats" },
+  { id: "slide_55_avg_value_referral", label: "VP Report \u2014 Avg Value Referral", type: "DATA_DRIVEN", section: "VP Report", templateKey: "stats" },
+  { id: "slide_56_avg_3month_referrals", label: "VP Report \u2014 Avg 3 Month Referrals", type: "DATA_DRIVEN", section: "VP Report", templateKey: "stats" },
+  { id: "slide_57_total_visitors", label: "VP Report \u2014 Total Visitors", type: "DATA_DRIVEN", section: "VP Report", templateKey: "stats" },
+  { id: "slide_58_referral_last_month", label: "Referral Passed Last Month", type: "RULES_BASED", section: "VP Report", templateKey: "stats" },
+  { id: "slide_59_top5_vacant", label: "Top 5 Vacant Categories", type: "DATA_DRIVEN", section: "VP Report", templateKey: "text_content" },
+
+  // ══════════════════════════════════════════════════════════════
+  // ST Report & Speaker Rotation
+  // ══════════════════════════════════════════════════════════════
+  { id: "slide_60_st_report", label: "Secretary Treasurer\u2019s Report", type: "STATIC", section: "ST Report", templateKey: "title_only" },
+  { id: "slide_61_speaker_rotation", label: "Speaker Rotation", type: "DATA_DRIVEN", section: "Speaker Rotation", templateKey: "speaker_rotation" },
+  { id: "slide_62_feature_presentor_1", label: "Feature Presentation 1", type: "DESIGNATION", section: "Speaker Rotation", templateKey: "image_slide" },
+  { id: "slide_62b_presentation_1", label: "Presentation 1", type: "DATA_DRIVEN", section: "Speaker Rotation", templateKey: "video" },
+  { id: "slide_62c_feature_presentor_2", label: "Feature Presentation 2", type: "DESIGNATION", section: "Speaker Rotation", templateKey: "image_slide" },
+  { id: "slide_62d_presentation_2", label: "Presentation 2", type: "DATA_DRIVEN", section: "Speaker Rotation", templateKey: "video" },
+  { id: "slide_63_launchpad", label: "Launch Pad", type: "DESIGNATION", section: "Speaker Rotation", templateKey: "image_slide" },
+  { id: "slide_63b_launchpad_presentation", label: "Launch Pad Presentation", type: "DATA_DRIVEN", section: "Speaker Rotation", templateKey: "video" },
+
+  // ══════════════════════════════════════════════════════════════
+  // Referrals & Testimonials
+  // ══════════════════════════════════════════════════════════════
+  { id: "slide_64_president_announcement_10", label: "President Announcement", type: "DESIGNATION", section: "Referrals & Testimonials", templateKey: "single_person" },
+  { id: "slide_65_i_have", label: "Referrals & Testimonials \u2014 I Have", type: "STATIC", section: "Referrals & Testimonials", templateKey: "i_have" },
+  { id: "slide_65b_member_i_haves", label: "Member I Haves", type: "RULES_BASED", section: "Referrals & Testimonials", templateKey: "grid" },
+  { id: "slide_66_referrals_testimonials", label: "Referrals & Testimonials", type: "STATIC", section: "Referrals & Testimonials", templateKey: "title_only" },
+  { id: "slide_66b_power_slot", label: "Power Slot", type: "DATA_DRIVEN", section: "Referrals & Testimonials", templateKey: "grid" },
+
+  // ══════════════════════════════════════════════════════════════
+  // Reports & Closing
+  // ══════════════════════════════════════════════════════════════
+  { id: "slide_67_vp_announcement", label: "Vice President Announcement", type: "STATIC", section: "Reports & Closing", templateKey: "single_person" },
+  { id: "slide_68_president_announcement_11", label: "President Announcement", type: "DESIGNATION", section: "Reports & Closing", templateKey: "single_person" },
+  { id: "slide_69_welcome_visitors_2", label: "Welcome Visitors", type: "DATA_DRIVEN", section: "Reports & Closing", templateKey: "visitor_welcome" },
+  { id: "slide_69b_visitor_experience", label: "Visitor\u2019s Experience Sharing", type: "DATA_DRIVEN", section: "Reports & Closing", templateKey: "title_only" },
+
+  // ══════════════════════════════════════════════════════════════
+  // ST Report Details
+  // ══════════════════════════════════════════════════════════════
+  { id: "slide_70_st_report_2", label: "Secretary Treasurer\u2019s Report", type: "DESIGNATION", section: "ST Report Details", templateKey: "title_only" },
+  { id: "slide_71_st_renewals", label: "Upcoming Renewals", type: "DATA_DRIVEN", section: "ST Report Details", templateKey: "renewal_columns" },
+  { id: "slide_72_total_annual_investment", label: "Total Annual Investment", type: "STATIC", section: "ST Report Details", templateKey: "investment_card" },
+  { id: "slide_73_inclusions", label: "Inclusions in Experience Fees", type: "STATIC", section: "ST Report Details", templateKey: "text_content" },
+  { id: "slide_74_total_monthly_investment", label: "Total Monthly Investment", type: "DATA_DRIVEN", section: "ST Report Details", templateKey: "big_value" },
+
+  // ══════════════════════════════════════════════════════════════
+  // Announcements
+  // ══════════════════════════════════════════════════════════════
+  { id: "slide_75_president_announcement_12", label: "President Announcement", type: "DESIGNATION", section: "Announcements", templateKey: "single_person" },
+  { id: "slide_76_training_announcement", label: "Training Announcement", type: "DESIGNATION", section: "Announcements", templateKey: "grid" },
+  { id: "slide_77_training_event_detail", label: "Training Event Detail", type: "DATA_DRIVEN", section: "Announcements", templateKey: "image_slide" },
+  { id: "slide_78_event_announcement", label: "Event Announcement", type: "DATA_DRIVEN", section: "Announcements", templateKey: "grid" },
+  { id: "slide_79_event_detail", label: "Event Detail", type: "DATA_DRIVEN", section: "Announcements", templateKey: "image_slide" },
+  { id: "slide_80_symposium_announcement", label: "Symposium Announcement", type: "DESIGNATION", section: "Announcements", templateKey: "grid" },
+  { id: "slide_81_st_announcement", label: "Secretary Treasurer Announcement", type: "DESIGNATION", section: "Announcements", templateKey: "single_person" },
+
+  // ══════════════════════════════════════════════════════════════
+  // Weekly Stats
+  // ══════════════════════════════════════════════════════════════
+  { id: "slide_82_vp_report_2", label: "Vice President\u2019s Report", type: "STATIC", section: "Weekly Stats", templateKey: "title_only" },
+  { id: "slide_83_121_this_week", label: "Total 1-2-1s This Week", type: "RULES_BASED", section: "Weekly Stats", templateKey: "stats" },
+  { id: "slide_84_referrals_this_week", label: "Total Referrals This Week", type: "RULES_BASED", section: "Weekly Stats", templateKey: "stats" },
+  { id: "slide_85_tyfcb_this_week", label: "Total TYFCB This Week", type: "RULES_BASED", section: "Weekly Stats", templateKey: "stats" },
+  { id: "slide_86_visitors_this_week", label: "Total Visitors This Week", type: "RULES_BASED", section: "Weekly Stats", templateKey: "stats" },
+  { id: "slide_87_membership_this_week", label: "Membership Added This Week", type: "DATA_DRIVEN", section: "Weekly Stats", templateKey: "stats" },
+
+  // ══════════════════════════════════════════════════════════════
+  // Final Closing
+  // ══════════════════════════════════════════════════════════════
+  { id: "slide_88_door_prizes", label: "Door Prizes", type: "DATA_DRIVEN", section: "Final Closing", templateKey: "image_slide" },
+  { id: "slide_89_dress_to_impress", label: "Dress to Impress", type: "DATA_DRIVEN", section: "Final Closing", templateKey: "image_slide" },
+  { id: "slide_90_golden_mic", label: "Golden Mic", type: "DATA_DRIVEN", section: "Final Closing", templateKey: "image_slide" },
+  { id: "slide_91_president_announcement_13", label: "President Announcement", type: "DESIGNATION", section: "Final Closing", templateKey: "single_person" },
+  { id: "slide_92_positive_quote", label: "Positive Quote", type: "DATA_DRIVEN", section: "Final Closing", templateKey: "text_content" },
+  { id: "slide_93_thank_you", label: "Thank You", type: "STATIC", section: "Final Closing", templateKey: "title_only" },
 ];
+
+// ── Backward-compatible re-exports ──────────────────────────────
+
+/** Flat list of { id, label } for existing consumers */
+export const PPT_SLIDES: { id: string; label: string }[] = SLIDE_CATALOG.map((s) => ({
+  id: s.id,
+  label: s.label,
+}));
 
 /** Lookup: slide ID → label */
 export const SLIDE_LABEL_MAP = new Map(PPT_SLIDES.map((s) => [s.id, s.label]));
+
+// ── New lookup helpers ──────────────────────────────────────────
+
+/** Lookup: slide ID → full spec */
+export const SLIDE_SPEC_MAP = new Map(SLIDE_CATALOG.map((s) => [s.id, s]));
+
+/** Filter slides by type */
+export const getSlidesByType = (type: SlideType) => SLIDE_CATALOG.filter((s) => s.type === type);
+
+/** Filter slides by section */
+export const getSlidesBySection = (section: string) => SLIDE_CATALOG.filter((s) => s.section === section);
+
+/** All unique section names in order */
+export const SLIDE_SECTIONS = [...new Set(SLIDE_CATALOG.map((s) => s.section))];

@@ -2,11 +2,14 @@
 
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 
+export type SlideDisplayMode = "ROLE_TITLE" | "COMPANY_INFO" | "MEMBER_NAME";
+
 export interface SlideMapping {
   id: string;
   slideTemplateKey: string;
   slideId: string;
   displayOrder: number;
+  displayMode: SlideDisplayMode;
 }
 
 export interface RoleDefinition {
@@ -92,7 +95,7 @@ export function useReorderRoles(chapterId: string | null) {
 export function useUpdateSlideMappings(chapterId: string | null) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({ roleId, mappings }: { roleId: string; mappings: { slideTemplateKey: string; slideId: string; displayOrder: number }[] }) => {
+    mutationFn: async ({ roleId, mappings }: { roleId: string; mappings: { slideTemplateKey: string; slideId: string; displayOrder: number; displayMode?: SlideDisplayMode }[] }) => {
       const res = await fetch(`/api/chapters/${chapterId}/role-definitions/${roleId}/slide-mappings`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
