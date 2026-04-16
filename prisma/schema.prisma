@@ -577,7 +577,7 @@ model RoleSlideMapping {
   slideTemplateKey String
   slideId          String
   displayOrder     Int              @default(0)
-  displayMode      SlideDisplayMode @default(ROLE_TITLE)
+  displayMode      SlideDisplayMode @default(COMPANY_INFO)
   createdAt        DateTime         @default(now())
 
   @@unique([roleDefinitionId, slideId])

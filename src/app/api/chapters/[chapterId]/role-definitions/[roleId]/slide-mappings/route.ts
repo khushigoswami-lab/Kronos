@@ -22,7 +22,7 @@ const mappingSchema = z.object({
       slideTemplateKey: z.enum(ALLOWED_TEMPLATES),
       slideId: z.string().min(1),
       displayOrder: z.number().int().min(0).default(0),
-      displayMode: z.enum(["ROLE_TITLE", "COMPANY_INFO", "MEMBER_NAME"]).default("ROLE_TITLE"),
+      displayMode: z.enum(["ROLE_TITLE", "COMPANY_INFO", "MEMBER_NAME"]).default("COMPANY_INFO"),
     })
   ),
 });

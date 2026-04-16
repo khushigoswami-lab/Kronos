@@ -66,7 +66,7 @@ export function buildSlideData(
   templateKey: string,
   members: MemberForSlide[],
   roleName: string,
-  displayMode: DisplayMode = "ROLE_TITLE"
+  displayMode: DisplayMode = "COMPANY_INFO"
 ): SlideData {
   const photo = (m: MemberForSlide) => resolvePhotoPath(m.profile?.memberPhotoUrl);
 

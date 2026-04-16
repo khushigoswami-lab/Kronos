@@ -59,7 +59,7 @@ export async function buildDesignationSlides(
         mapping.slideTemplateKey,
         roleMembers,
         role.name,
-        (mapping.displayMode as DisplayMode) || "ROLE_TITLE"
+        (mapping.displayMode as DisplayMode) || "COMPANY_INFO"
       );
     }
   }
