@@ -406,87 +406,141 @@ interface RoleSectionProps {
 
 function RoleSection({ role, assignments, members, onAdd, onRemove, onTogglePrimary }: RoleSectionProps) {
   const [addingMember, setAddingMember] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const assignedIds = new Set(assignments.map((a) => a.memberId));
   const availableMembers = members.filter((m) => !assignedIds.has(m.id));
 
   const canAdd = role.allowMultiple || assignments.length === 0;
   const review = needsReview(role.frequency, role.lastUpdated);
+  const COMPACT_THRESHOLD = 3;
+  const isCompact = assignments.length >= COMPACT_THRESHOLD && !expanded;
 
   return (
     <div className="border rounded-lg p-4">
-      <div className="flex items-center justify-between mb-3">
+      <div className="flex items-center justify-between mb-2">
         <div className="flex items-center gap-2 flex-wrap">
           <h3 className="font-medium text-sm text-foreground">{role.name}</h3>
-          <span className="text-xs text-muted-foreground">
-            updated {timeAgo(role.lastUpdated)}
-          </span>
+          {assignments.length > 0 && (
+            <Badge variant="secondary" className="text-[10px] px-1.5 py-0 h-4">
+              {assignments.length} {assignments.length === 1 ? "member" : "members"}
+            </Badge>
+          )}
+          {role.slideMappings.length > 0 && (
+            <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4 text-muted-foreground">
+              {role.slideMappings.length} {role.slideMappings.length === 1 ? "slide" : "slides"}
+            </Badge>
+          )}
           {review && (
             <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4 border-amber-500 text-amber-600">
               Needs review
             </Badge>
           )}
         </div>
-        {canAdd && (
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => setAddingMember(true)}
-            className="gap-1 text-xs h-7"
-          >
-            <Plus className="h-3 w-3" />
-            Add
-          </Button>
-        )}
+        <div className="flex items-center gap-1">
+          <span className="text-[10px] text-muted-foreground mr-1">
+            {timeAgo(role.lastUpdated)}
+          </span>
+          {canAdd && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setAddingMember(true)}
+              className="gap-1 text-xs h-7"
+            >
+              <Plus className="h-3 w-3" />
+              Add
+            </Button>
+          )}
+        </div>
       </div>
 
       {assignments.length === 0 && !addingMember && (
         <p className="text-xs text-muted-foreground italic">No one assigned</p>
       )}
 
-      <div className="space-y-2">
-        {assignments.map((a) => (
-          <div
-            key={a.memberId}
-            className={cn(
-              "flex items-center justify-between px-3 py-2 rounded-md text-sm",
-              "bg-muted/50 border border-transparent",
-              a.isPrimary && "border-primary/30 bg-primary/5"
-            )}
-          >
-            <div className="flex items-center gap-2">
-              {a.isPrimary && (
-                <Star className="h-3.5 w-3.5 text-primary fill-primary" />
+      {/* Compact chip view for 3+ members */}
+      {isCompact && (
+        <button
+          onClick={() => setExpanded(true)}
+          className="flex items-center gap-1.5 flex-wrap cursor-pointer w-full text-left"
+        >
+          {assignments.slice(0, 2).map((a) => (
+            <span
+              key={a.memberId}
+              className={cn(
+                "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs",
+                "bg-muted/70 border",
+                a.isPrimary && "border-primary/30 bg-primary/5"
               )}
-              <span className="font-medium">{a.memberName}</span>
-              {a.isPrimary && role.allowMultiple && (
-                <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4">Primary</Badge>
+            >
+              {a.isPrimary && <Star className="h-2.5 w-2.5 text-primary fill-primary" />}
+              {a.memberName}
+            </span>
+          ))}
+          <span className="text-xs text-primary hover:underline">
+            +{assignments.length - 2} more
+          </span>
+        </button>
+      )}
+
+      {/* Expanded member list */}
+      {!isCompact && (
+        <div className="space-y-1.5">
+          {assignments.map((a) => (
+            <div
+              key={a.memberId}
+              className={cn(
+                "flex items-center justify-between px-3 py-1.5 rounded-md text-sm",
+                "bg-muted/50 border border-transparent",
+                a.isPrimary && "border-primary/30 bg-primary/5"
               )}
-            </div>
-            <div className="flex items-center gap-1">
-              {role.allowMultiple && !a.isPrimary && assignments.length > 1 && (
+            >
+              <div className="flex items-center gap-2">
+                {a.isPrimary && (
+                  <Star className="h-3.5 w-3.5 text-primary fill-primary" />
+                )}
+                <span className="font-medium text-sm">{a.memberName}</span>
+                {a.isPrimary && role.allowMultiple && (
+                  <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4">Primary</Badge>
+                )}
+              </div>
+              <div className="flex items-center gap-1">
+                {role.allowMultiple && !a.isPrimary && assignments.length > 1 && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => onTogglePrimary(a.memberId, role.id)}
+                    className="h-6 w-6 p-0 text-muted-foreground hover:text-primary"
+                    title="Set as primary"
+                  >
+                    <Star className="h-3 w-3" />
+                  </Button>
+                )}
                 <Button
                   variant="ghost"
                   size="sm"
-                  onClick={() => onTogglePrimary(a.memberId, role.id)}
-                  className="h-6 w-6 p-0 text-muted-foreground hover:text-primary"
-                  title="Set as primary"
+                  onClick={() => onRemove(a.memberId, role.id)}
+                  className="h-6 w-6 p-0 text-muted-foreground hover:text-destructive"
                 >
-                  <Star className="h-3 w-3" />
+                  <X className="h-3 w-3" />
                 </Button>
-              )}
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => onRemove(a.memberId, role.id)}
-                className="h-6 w-6 p-0 text-muted-foreground hover:text-destructive"
-              >
-                <X className="h-3 w-3" />
-              </Button>
+              </div>
             </div>
-          </div>
-        ))}
+          ))}
 
-        {addingMember && (
+          {assignments.length >= COMPACT_THRESHOLD && (
+            <button
+              onClick={() => setExpanded(false)}
+              className="text-xs text-muted-foreground hover:text-foreground cursor-pointer px-1"
+            >
+              Collapse
+            </button>
+          )}
+        </div>
+      )}
+
+      {addingMember && (
+        <div className="mt-2">
           <MemberSearchSelect
             members={availableMembers}
             onSelect={(memberId) => {
@@ -495,8 +549,8 @@ function RoleSection({ role, assignments, members, onAdd, onRemove, onTogglePrim
             }}
             onCancel={() => setAddingMember(false)}
           />
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -600,7 +654,7 @@ function RoleEditDialog({ role, chapterId, onClose }: RoleEditDialogProps) {
       slideTemplateKey: m.slideTemplateKey,
       slideId: m.slideId,
       displayOrder: m.displayOrder,
-      displayMode: m.displayMode || "ROLE_TITLE" as "ROLE_TITLE" | "COMPANY_INFO" | "MEMBER_NAME",
+      displayMode: m.displayMode || "COMPANY_INFO" as "ROLE_TITLE" | "COMPANY_INFO" | "MEMBER_NAME",
     }))
   );
 
@@ -737,7 +791,7 @@ function RoleEditDialog({ role, chapterId, onClose }: RoleEditDialogProps) {
                   onAdd={(slideId, templateKey) => {
                     setSlideMappings((prev) => [
                       ...prev,
-                      { slideTemplateKey: templateKey, slideId, displayOrder: prev.length + 1, displayMode: "ROLE_TITLE" as const },
+                      { slideTemplateKey: templateKey, slideId, displayOrder: prev.length + 1, displayMode: "COMPANY_INFO" as const },
                     ]);
                   }}
                 />
@@ -887,24 +941,55 @@ interface RoleCreateDialogProps {
 
 function RoleCreateDialog({ chapterId, onClose }: RoleCreateDialogProps) {
   const createRole = useCreateRole(chapterId);
+  const updateSlides = useUpdateSlideMappings(chapterId);
 
   const [name, setName] = useState("");
   const [allowMultiple, setAllowMultiple] = useState(false);
   const [frequency, setFrequency] = useState<string>("WEEKLY");
+  const [slideMappings, setSlideMappings] = useState<{ slideTemplateKey: string; slideId: string; displayOrder: number; displayMode: "ROLE_TITLE" | "COMPANY_INFO" | "MEMBER_NAME" }[]>([]);
+
+  // Auto-suggest slides when name changes
+  const suggestedSlides = useMemo(() => {
+    if (!name.trim()) return [];
+    const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+    const existingIds = new Set(slideMappings.map((m) => m.slideId));
+    return PPT_SLIDES.filter((s) => {
+      if (existingIds.has(s.id)) return false;
+      const slideSlug = s.id.replace(/^slide_\d+[a-z]?_/, "").replace(/_\d+$/, "");
+      return slideSlug.includes(slug) || slug.includes(slideSlug) || s.label.toLowerCase().includes(name.toLowerCase());
+    });
+  }, [name, slideMappings]);
 
   const handleCreate = async () => {
-    await createRole.mutateAsync({ name, allowMultiple, frequency });
+    const result = await createRole.mutateAsync({ name, allowMultiple, frequency });
+    // Link slides if any were added
+    if (slideMappings.length > 0 && result?.data?.id) {
+      await updateSlides.mutateAsync({ roleId: result.data.id, mappings: slideMappings });
+    }
     onClose();
   };
 
+  const addSuggestedSlide = (slideId: string) => {
+    setSlideMappings((prev) => [
+      ...prev,
+      { slideTemplateKey: "single_person", slideId, displayOrder: prev.length + 1, displayMode: "COMPANY_INFO" },
+    ]);
+  };
+
+  const removeSlide = (index: number) => {
+    setSlideMappings((prev) => prev.filter((_, i) => i !== index));
+  };
+
+  const isPending = createRole.isPending || updateSlides.isPending;
+
   return (
     <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
-      <DialogContent>
+      <DialogContent className="max-h-[85vh] flex flex-col">
         <DialogHeader>
           <DialogTitle>Add New Role</DialogTitle>
         </DialogHeader>
 
-        <div className="space-y-4 py-2">
+        <div className="space-y-4 py-2 overflow-y-auto flex-1 min-h-0">
           <div className="space-y-2">
             <Label htmlFor="new-role-name">Role Name</Label>
             <Input
@@ -940,13 +1025,62 @@ function RoleCreateDialog({ chapterId, onClose }: RoleCreateDialogProps) {
               </SelectContent>
             </Select>
           </div>
+
+          {/* Linked slides */}
+          {slideMappings.length > 0 && (
+            <div className="space-y-2">
+              <Label className="text-xs text-muted-foreground">Linked Slides</Label>
+              <div className="space-y-1">
+                {slideMappings.map((m, index) => (
+                  <div key={m.slideId} className="flex items-center gap-2 px-2 py-1 rounded text-xs bg-muted/50">
+                    <span className="flex-1 truncate font-medium">{SLIDE_LABEL_MAP.get(m.slideId) || m.slideId}</span>
+                    <Button variant="ghost" size="sm" onClick={() => removeSlide(index)} className="h-5 w-5 p-0 text-muted-foreground hover:text-destructive">
+                      <X className="h-3 w-3" />
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Auto-suggested slides */}
+          {suggestedSlides.length > 0 && (
+            <div className="space-y-2">
+              <Label className="text-xs text-muted-foreground">
+                Suggested Slides ({suggestedSlides.length} match{suggestedSlides.length !== 1 ? "es" : ""})
+              </Label>
+              <div className="max-h-[120px] overflow-y-auto space-y-1 rounded-md border border-dashed border-border/50 p-1">
+                {suggestedSlides.slice(0, 10).map((s) => (
+                  <button
+                    key={s.id}
+                    onClick={() => addSuggestedSlide(s.id)}
+                    className="w-full text-left px-2 py-1 rounded text-xs hover:bg-accent transition-colors cursor-pointer flex items-center gap-2"
+                  >
+                    <Plus className="h-3 w-3 text-muted-foreground shrink-0" />
+                    <span className="font-medium truncate">{s.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Manual slide adder */}
+          <SlideAdder
+            existingSlideIds={slideMappings.map((m) => m.slideId)}
+            onAdd={(slideId, templateKey) => {
+              setSlideMappings((prev) => [
+                ...prev,
+                { slideTemplateKey: templateKey, slideId, displayOrder: prev.length + 1, displayMode: "COMPANY_INFO" },
+              ]);
+            }}
+          />
         </div>
 
         <DialogFooter>
-          <Button variant="outline" onClick={onClose} disabled={createRole.isPending}>
+          <Button variant="outline" onClick={onClose} disabled={isPending}>
             Cancel
           </Button>
-          <Button onClick={handleCreate} disabled={createRole.isPending || !name.trim()} className="gap-1">
+          <Button onClick={handleCreate} disabled={isPending || !name.trim()} className="gap-1">
             {createRole.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
             Create Role
           </Button>
