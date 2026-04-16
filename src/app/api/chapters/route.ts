@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { createChapterSchema, chapterQuerySchema } from "@/lib/validations/chapter";
 import { slugify } from "@/lib/utils";
 import { Prisma } from "@prisma/client";
-import { seedDefaultRoles } from "@/lib/seedRoleDefaults";
+import { seedDefaultRoles, seedDefaultSlides } from "@/lib/seedRoleDefaults";
 
 // GET /api/chapters - List all chapters (super_admin only)
 export async function GET(request: NextRequest) {
@@ -126,6 +126,7 @@ export async function POST(request: NextRequest) {
       });
 
       await seedDefaultRoles(tx, created.id);
+      await seedDefaultSlides(tx, created.id);
 
       return created;
     });

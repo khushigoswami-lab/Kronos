@@ -600,6 +600,7 @@ function RoleEditDialog({ role, chapterId, onClose }: RoleEditDialogProps) {
       slideTemplateKey: m.slideTemplateKey,
       slideId: m.slideId,
       displayOrder: m.displayOrder,
+      displayMode: m.displayMode || "ROLE_TITLE" as "ROLE_TITLE" | "COMPANY_INFO" | "MEMBER_NAME",
     }))
   );
 
@@ -610,7 +611,7 @@ function RoleEditDialog({ role, chapterId, onClose }: RoleEditDialogProps) {
       allowMultiple,
       frequency,
     });
-    if (JSON.stringify(slideMappings) !== JSON.stringify(role.slideMappings.map((m) => ({ slideTemplateKey: m.slideTemplateKey, slideId: m.slideId, displayOrder: m.displayOrder })))) {
+    if (JSON.stringify(slideMappings) !== JSON.stringify(role.slideMappings.map((m) => ({ slideTemplateKey: m.slideTemplateKey, slideId: m.slideId, displayOrder: m.displayOrder, displayMode: m.displayMode || "ROLE_TITLE" })))) {
       await updateSlides.mutateAsync({
         roleId: role.id,
         mappings: slideMappings,
@@ -695,9 +696,28 @@ function RoleEditDialog({ role, chapterId, onClose }: RoleEditDialogProps) {
                     <div className="max-h-[200px] overflow-y-auto space-y-1 rounded-md border border-border/50 p-1">
                       {slideMappings.map((mapping, index) => (
                         <div key={index} className="flex items-center gap-2 px-2 py-1.5 rounded text-xs hover:bg-muted/50 group">
-                          <div className="flex-1 min-w-0 truncate">
-                            <span className="font-medium">{SLIDE_LABEL_MAP.get(mapping.slideId) || mapping.slideId}</span>
-                            <span className="text-muted-foreground ml-1.5">({TEMPLATE_LABELS[mapping.slideTemplateKey] || mapping.slideTemplateKey})</span>
+                          <div className="flex-1 min-w-0">
+                            <div className="truncate">
+                              <span className="font-medium">{SLIDE_LABEL_MAP.get(mapping.slideId) || mapping.slideId}</span>
+                              <span className="text-muted-foreground ml-1.5">({TEMPLATE_LABELS[mapping.slideTemplateKey] || mapping.slideTemplateKey})</span>
+                            </div>
+                            <Select
+                              value={mapping.displayMode}
+                              onValueChange={(v) => {
+                                setSlideMappings((prev) =>
+                                  prev.map((m, i) => i === index ? { ...m, displayMode: v as "ROLE_TITLE" | "COMPANY_INFO" | "MEMBER_NAME" } : m)
+                                );
+                              }}
+                            >
+                              <SelectTrigger className="h-6 text-[10px] mt-1 w-[160px]">
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="ROLE_TITLE">Show Role Title</SelectItem>
+                                <SelectItem value="COMPANY_INFO">Show Company Info</SelectItem>
+                                <SelectItem value="MEMBER_NAME">Show Member Name</SelectItem>
+                              </SelectContent>
+                            </Select>
                           </div>
                           <Button
                             variant="ghost"
@@ -717,7 +737,7 @@ function RoleEditDialog({ role, chapterId, onClose }: RoleEditDialogProps) {
                   onAdd={(slideId, templateKey) => {
                     setSlideMappings((prev) => [
                       ...prev,
-                      { slideTemplateKey: templateKey, slideId, displayOrder: prev.length + 1 },
+                      { slideTemplateKey: templateKey, slideId, displayOrder: prev.length + 1, displayMode: "ROLE_TITLE" as const },
                     ]);
                   }}
                 />

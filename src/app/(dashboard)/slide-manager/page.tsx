@@ -1,0 +1,610 @@
+"use client";
+
+import { useState, useMemo, useCallback } from "react";
+import { useChapterContext } from "@/contexts/ChapterContext";
+import {
+  useSlideDefinitions,
+  useUpdateSlide,
+  useReorderSlides,
+  useCreateSlide,
+  useDeleteSlide,
+  type SlideDefinition,
+} from "@/hooks/useSlideDefinitions";
+import {
+  DndContext,
+  closestCenter,
+  KeyboardSensor,
+  PointerSensor,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from "@dnd-kit/core";
+import {
+  SortableContext,
+  sortableKeyboardCoordinates,
+  useSortable,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from "@/components/ui/dialog";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  ChevronDown,
+  ChevronRight,
+  GripVertical,
+  Loader2,
+  Plus,
+  Save,
+  Search,
+  Trash2,
+  Eye,
+  EyeOff,
+  LayoutGrid,
+  Database,
+  Crown,
+  Calculator,
+  FileText,
+} from "lucide-react";
+import { cn } from "@/lib/utils";
+
+// ── Constants ──
+
+const TYPE_CONFIG = {
+  DESIGNATION: { label: "Designation", icon: Crown, color: "text-purple-500", bg: "bg-purple-500/10" },
+  RULES_BASED: { label: "Rules Based", icon: Calculator, color: "text-amber-500", bg: "bg-amber-500/10" },
+  DATA_DRIVEN: { label: "Data Driven", icon: Database, color: "text-blue-500", bg: "bg-blue-500/10" },
+  STATIC: { label: "Static", icon: FileText, color: "text-slate-500", bg: "bg-slate-500/10" },
+} as const;
+
+const TEMPLATE_OPTIONS = [
+  { value: "single_person", label: "Single Person" },
+  { value: "multi_person", label: "Multi Person" },
+  { value: "grid", label: "Grid" },
+  { value: "committee", label: "Committee" },
+  { value: "side_by_side", label: "Side by Side" },
+  { value: "stats", label: "Stats" },
+  { value: "video", label: "Video" },
+  { value: "title_only", label: "Title Only" },
+  { value: "image_slide", label: "Image Slide" },
+  { value: "text_content", label: "Text Content" },
+  { value: "welcome", label: "Welcome" },
+  { value: "weekly_presentation", label: "Weekly Presentation" },
+  { value: "champion", label: "Champion" },
+  { value: "big_value", label: "Big Value" },
+  { value: "core_values", label: "Core Values" },
+  { value: "ethics", label: "Ethics" },
+  { value: "visitor_welcome", label: "Visitor Welcome" },
+  { value: "renewal_columns", label: "Renewal Columns" },
+  { value: "investment_card", label: "Investment Card" },
+  { value: "speaker_rotation", label: "Speaker Rotation" },
+  { value: "i_have", label: "I Have" },
+  { value: "person_stats", label: "Person Stats" },
+  { value: "referrals_testimonials", label: "Referrals & Testimonials" },
+];
+
+// ── Sortable Slide Item ──
+
+interface SortableSlideProps {
+  slide: SlideDefinition;
+  onToggle: (id: string, enabled: boolean) => void;
+  onDelete: (id: string) => void;
+  isPending: boolean;
+}
+
+function SortableSlide({ slide, onToggle, onDelete, isPending }: SortableSlideProps) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: slide.id });
+
+  const style = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+  };
+
+  const typeConfig = TYPE_CONFIG[slide.slideType];
+  const TypeIcon = typeConfig.icon;
+
+  return (
+    <div
+      ref={setNodeRef}
+      style={style}
+      className={cn(
+        "flex items-center gap-3 px-3 py-2.5 rounded-lg border bg-card transition-all",
+        isDragging && "opacity-50 shadow-lg z-50 ring-2 ring-primary",
+        !slide.isEnabled && "opacity-60"
+      )}
+    >
+      <button
+        className="cursor-grab active:cursor-grabbing text-muted-foreground hover:text-foreground touch-none"
+        {...attributes}
+        {...listeners}
+      >
+        <GripVertical className="h-4 w-4" />
+      </button>
+
+      <div className={cn("flex items-center justify-center w-7 h-7 rounded-md shrink-0", typeConfig.bg)}>
+        <TypeIcon className={cn("h-3.5 w-3.5", typeConfig.color)} />
+      </div>
+
+      <div className="flex-1 min-w-0">
+        <div className="flex items-center gap-2">
+          <span className={cn("text-sm font-medium truncate", !slide.isEnabled && "line-through text-muted-foreground")}>
+            {slide.label}
+          </span>
+          {slide.isCustom && (
+            <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4 shrink-0">
+              Custom
+            </Badge>
+          )}
+        </div>
+        <div className="flex items-center gap-2 mt-0.5">
+          <span className={cn("text-[10px] font-medium", typeConfig.color)}>{typeConfig.label}</span>
+          <span className="text-[10px] text-muted-foreground">{slide.templateKey}</span>
+        </div>
+      </div>
+
+      <div className="flex items-center gap-1.5 shrink-0">
+        <Switch
+          checked={slide.isEnabled}
+          onCheckedChange={(checked: boolean) => onToggle(slide.id, checked)}
+          disabled={isPending}
+          className="scale-75"
+        />
+        {slide.isCustom && (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => onDelete(slide.id)}
+            disabled={isPending}
+            className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ── Section Group ──
+
+interface SectionGroupProps {
+  section: string;
+  slides: SlideDefinition[];
+  onToggle: (id: string, enabled: boolean) => void;
+  onDelete: (id: string) => void;
+  isPending: boolean;
+}
+
+function SectionGroup({ section, slides, onToggle, onDelete, isPending }: SectionGroupProps) {
+  const [collapsed, setCollapsed] = useState(false);
+  const enabledCount = slides.filter((s) => s.isEnabled).length;
+
+  return (
+    <div className="space-y-1">
+      <button
+        onClick={() => setCollapsed(!collapsed)}
+        className="flex items-center gap-2 w-full px-2 py-1.5 rounded-md hover:bg-muted/50 cursor-pointer transition-colors"
+      >
+        {collapsed ? <ChevronRight className="h-4 w-4 text-muted-foreground" /> : <ChevronDown className="h-4 w-4 text-muted-foreground" />}
+        <span className="text-sm font-semibold">{section}</span>
+        <Badge variant="secondary" className="text-[10px] px-1.5 py-0 h-4 ml-auto">
+          {enabledCount}/{slides.length}
+        </Badge>
+      </button>
+      {!collapsed && (
+        <div className="space-y-1 pl-2">
+          <SortableContext items={slides.map((s) => s.id)} strategy={verticalListSortingStrategy}>
+            {slides.map((slide) => (
+              <SortableSlide
+                key={slide.id}
+                slide={slide}
+                onToggle={onToggle}
+                onDelete={onDelete}
+                isPending={isPending}
+              />
+            ))}
+          </SortableContext>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Add Slide Dialog ──
+
+interface AddSlideDialogProps {
+  open: boolean;
+  onClose: () => void;
+  onAdd: (data: { label: string; slideType: string; section: string; templateKey: string }) => void;
+  sections: string[];
+  isPending: boolean;
+}
+
+function AddSlideDialog({ open, onClose, onAdd, sections, isPending }: AddSlideDialogProps) {
+  const [label, setLabel] = useState("");
+  const [slideType, setSlideType] = useState("STATIC");
+  const [section, setSection] = useState(sections[0] || "");
+  const [templateKey, setTemplateKey] = useState("title_only");
+
+  const handleAdd = () => {
+    if (!label.trim()) return;
+    onAdd({ label: label.trim(), slideType, section, templateKey });
+    setLabel("");
+    onClose();
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Add Custom Slide</DialogTitle>
+        </DialogHeader>
+        <div className="space-y-4 py-2">
+          <div className="space-y-2">
+            <Label>Slide Name</Label>
+            <Input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="e.g., Special Announcement" />
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <Label>Type</Label>
+              <Select value={slideType} onValueChange={setSlideType}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {Object.entries(TYPE_CONFIG).map(([key, cfg]) => (
+                    <SelectItem key={key} value={key}>{cfg.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label>Section</Label>
+              <Select value={section} onValueChange={setSection}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {sections.map((s) => (
+                    <SelectItem key={s} value={s}>{s}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          <div className="space-y-2">
+            <Label>Template</Label>
+            <Select value={templateKey} onValueChange={setTemplateKey}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {TEMPLATE_OPTIONS.map((t) => (
+                  <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>Cancel</Button>
+          <Button onClick={handleAdd} disabled={!label.trim() || isPending}>
+            {isPending && <Loader2 className="h-4 w-4 animate-spin mr-1" />}
+            Add Slide
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// ── Main Page ──
+
+export default function SlideManagerPage() {
+  const { selectedChapterId } = useChapterContext();
+  const { data, isLoading } = useSlideDefinitions(selectedChapterId, false);
+  const updateSlide = useUpdateSlide(selectedChapterId);
+  const reorderSlides = useReorderSlides(selectedChapterId);
+  const createSlide = useCreateSlide(selectedChapterId);
+  const deleteSlide = useDeleteSlide(selectedChapterId);
+
+  const [search, setSearch] = useState("");
+  const [typeFilter, setTypeFilter] = useState<string>("all");
+  const [showDisabled, setShowDisabled] = useState(true);
+  const [addDialogOpen, setAddDialogOpen] = useState(false);
+  const [localSlides, setLocalSlides] = useState<SlideDefinition[] | null>(null);
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+
+  // Use local state for drag-and-drop (save on explicit action)
+  const slides = localSlides ?? data?.data ?? [];
+  const sections = data?.sections ?? [];
+
+  // Sync from server when data changes and no local edits
+  const serverSlides = data?.data;
+  if (serverSlides && !localSlides && !hasUnsavedChanges) {
+    // Will be used on next render via slides variable
+  }
+
+  // Initialize local state from server
+  const initLocalState = useCallback(() => {
+    if (serverSlides) {
+      setLocalSlides([...serverSlides]);
+    }
+  }, [serverSlides]);
+
+  // If we don't have local state yet and server data arrived, initialize
+  if (!localSlides && serverSlides) {
+    setLocalSlides([...serverSlides]);
+  }
+
+  // Filtered and grouped slides
+  const filteredSlides = useMemo(() => {
+    let filtered = slides;
+    if (search) {
+      const q = search.toLowerCase();
+      filtered = filtered.filter((s) =>
+        s.label.toLowerCase().includes(q) || s.section.toLowerCase().includes(q) || s.slideKey.toLowerCase().includes(q)
+      );
+    }
+    if (typeFilter !== "all") {
+      filtered = filtered.filter((s) => s.slideType === typeFilter);
+    }
+    if (!showDisabled) {
+      filtered = filtered.filter((s) => s.isEnabled);
+    }
+    return filtered;
+  }, [slides, search, typeFilter, showDisabled]);
+
+  // Group by section preserving order
+  const groupedSlides = useMemo(() => {
+    const groups: { section: string; slides: SlideDefinition[] }[] = [];
+    const sectionMap = new Map<string, SlideDefinition[]>();
+
+    for (const slide of filteredSlides) {
+      if (!sectionMap.has(slide.section)) {
+        sectionMap.set(slide.section, []);
+        groups.push({ section: slide.section, slides: sectionMap.get(slide.section)! });
+      }
+      sectionMap.get(slide.section)!.push(slide);
+    }
+    return groups;
+  }, [filteredSlides]);
+
+  // Stats
+  const totalEnabled = slides.filter((s) => s.isEnabled).length;
+  const totalSlides = slides.length;
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
+  );
+
+  const handleDragEnd = (event: DragEndEvent) => {
+    const { active, over } = event;
+    if (!over || active.id === over.id || !localSlides) return;
+
+    const oldIndex = localSlides.findIndex((s) => s.id === active.id);
+    const newIndex = localSlides.findIndex((s) => s.id === over.id);
+
+    if (oldIndex === -1 || newIndex === -1) return;
+
+    const updated = [...localSlides];
+    const [moved] = updated.splice(oldIndex, 1);
+    updated.splice(newIndex, 0, moved);
+
+    // Update display order
+    const reordered = updated.map((s, i) => ({ ...s, displayOrder: i + 1 }));
+    setLocalSlides(reordered);
+    setHasUnsavedChanges(true);
+  };
+
+  const handleToggle = (slideId: string, enabled: boolean) => {
+    if (!localSlides) return;
+    setLocalSlides(localSlides.map((s) => s.id === slideId ? { ...s, isEnabled: enabled } : s));
+    setHasUnsavedChanges(true);
+  };
+
+  const handleDelete = async (slideId: string) => {
+    try {
+      await deleteSlide.mutateAsync(slideId);
+      if (localSlides) {
+        setLocalSlides(localSlides.filter((s) => s.id !== slideId));
+      }
+    } catch {
+      // Error handled by mutation
+    }
+  };
+
+  const handleSave = async () => {
+    if (!localSlides) return;
+
+    try {
+      // Save order
+      await reorderSlides.mutateAsync(localSlides.map((s) => s.id));
+
+      // Save enable/disable changes
+      const original = data?.data ?? [];
+      const originalMap = new Map(original.map((s) => [s.id, s]));
+      const togglePromises = localSlides
+        .filter((s) => {
+          const orig = originalMap.get(s.id);
+          return orig && orig.isEnabled !== s.isEnabled;
+        })
+        .map((s) => updateSlide.mutateAsync({ slideId: s.id, isEnabled: s.isEnabled }));
+
+      await Promise.all(togglePromises);
+      setHasUnsavedChanges(false);
+    } catch {
+      // Error handled by mutation
+    }
+  };
+
+  const handleDiscard = () => {
+    initLocalState();
+    setHasUnsavedChanges(false);
+  };
+
+  const handleAddSlide = async (slideData: { label: string; slideType: string; section: string; templateKey: string }) => {
+    await createSlide.mutateAsync(slideData);
+    // After creating, reset local state to pick up new slide from server
+    setLocalSlides(null);
+    setHasUnsavedChanges(false);
+  };
+
+  const isPending = updateSlide.isPending || reorderSlides.isPending || deleteSlide.isPending;
+
+  if (isLoading) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6 max-w-4xl">
+      {/* Header */}
+      <div className="flex items-start justify-between">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">Slide Manager</h1>
+          <p className="text-sm text-muted-foreground mt-1">
+            Manage your meeting presentation slides. Drag to reorder, toggle to enable/disable.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button variant="outline" size="sm" onClick={() => setAddDialogOpen(true)} className="gap-1.5">
+            <Plus className="h-4 w-4" />
+            Add Slide
+          </Button>
+          {hasUnsavedChanges && (
+            <>
+              <Button variant="ghost" size="sm" onClick={handleDiscard} disabled={isPending}>
+                Discard
+              </Button>
+              <Button size="sm" onClick={handleSave} disabled={isPending} className="gap-1.5">
+                {isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                Save Changes
+              </Button>
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* Stats Bar */}
+      <div className="flex items-center gap-4 text-sm">
+        <div className="flex items-center gap-1.5">
+          <Eye className="h-4 w-4 text-emerald-500" />
+          <span className="font-medium">{totalEnabled}</span>
+          <span className="text-muted-foreground">active</span>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <EyeOff className="h-4 w-4 text-muted-foreground" />
+          <span className="font-medium">{totalSlides - totalEnabled}</span>
+          <span className="text-muted-foreground">disabled</span>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <LayoutGrid className="h-4 w-4 text-muted-foreground" />
+          <span className="font-medium">{totalSlides}</span>
+          <span className="text-muted-foreground">total</span>
+        </div>
+        {hasUnsavedChanges && (
+          <Badge variant="secondary" className="bg-amber-500/10 text-amber-600 border-amber-500/20">
+            Unsaved changes
+          </Badge>
+        )}
+      </div>
+
+      {/* Filters */}
+      <Card>
+        <CardContent className="pt-4 pb-3">
+          <div className="flex items-center gap-3">
+            <div className="relative flex-1 max-w-xs">
+              <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+              <Input
+                placeholder="Search slides..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="pl-9 h-9"
+              />
+            </div>
+            <Select value={typeFilter} onValueChange={setTypeFilter}>
+              <SelectTrigger className="w-[160px] h-9">
+                <SelectValue placeholder="All types" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Types</SelectItem>
+                {Object.entries(TYPE_CONFIG).map(([key, cfg]) => (
+                  <SelectItem key={key} value={key}>{cfg.label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <div className="flex items-center gap-2 ml-auto">
+              <Label htmlFor="show-disabled" className="text-xs text-muted-foreground cursor-pointer">
+                Show disabled
+              </Label>
+              <Switch
+                id="show-disabled"
+                checked={showDisabled}
+                onCheckedChange={setShowDisabled}
+                className="scale-75"
+              />
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Slide List */}
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-base">Meeting Slides</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <DndContext
+            sensors={sensors}
+            collisionDetection={closestCenter}
+            onDragEnd={handleDragEnd}
+          >
+            <div className="space-y-4">
+              {groupedSlides.map(({ section, slides: sectionSlides }) => (
+                <SectionGroup
+                  key={section}
+                  section={section}
+                  slides={sectionSlides}
+                  onToggle={handleToggle}
+                  onDelete={handleDelete}
+                  isPending={isPending}
+                />
+              ))}
+              {groupedSlides.length === 0 && (
+                <div className="text-center py-12 text-muted-foreground">
+                  <LayoutGrid className="h-8 w-8 mx-auto mb-2 opacity-50" />
+                  <p className="text-sm">No slides match your filters</p>
+                </div>
+              )}
+            </div>
+          </DndContext>
+        </CardContent>
+      </Card>
+
+      {/* Add Slide Dialog */}
+      <AddSlideDialog
+        open={addDialogOpen}
+        onClose={() => setAddDialogOpen(false)}
+        onAdd={handleAddSlide}
+        sections={sections}
+        isPending={createSlide.isPending}
+      />
+    </div>
+  );
+}
