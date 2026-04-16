@@ -11,7 +11,10 @@ Traffic Light Report Tracker for BNI chapters. Scores members on 7 metrics (Atte
 - **UI:** Tailwind CSS 4 + shadcn/ui, Recharts
 - **Auth:** NextAuth v5
 - **Automation:** Playwright worker (BNI Connect report scraping)
-- **Deployment:** Docker Compose + Cloudflare Tunnel
+- **PPT:** Python Flask service (PowerPoint generation)
+- **CI/CD:** GitLab CE (self-hosted) + Docker Compose
+- **Deploy:** Zero-downtime via Traefik + auto-rollback
+- **Hosting:** Hyper-V VM + Cloudflare Tunnel
 
 ## Features
 
@@ -26,10 +29,10 @@ Traffic Light Report Tracker for BNI chapters. Scores members on 7 metrics (Atte
 
 ## Getting Started (New Developer)
 
-1. **Clone the repo:**
+1. **Clone the repo from GitLab:**
    ```bash
-   git clone https://github.com/<org>/GoGreen.git
-   cd GoGreen
+   git clone git@192.168.2.30:tds/kronos.git
+   cd kronos
    ```
 
 2. **Install dependencies (app + worker):**
@@ -77,11 +80,24 @@ The app sends OTP emails for member profile verification. In dev, emails won't s
 
 Optional for local dev — profile OTP flow just won't send emails.
 
-### Branching & Workflow
+### Development Workflow
 
-- `main` is the production branch — deployed to the live VM
-- Create feature branches off `main`, open PRs for review
-- Don't push directly to `main` if working with others
+```
+feature branch → push → MR pipeline → merge → build + deploy (automatic)
+```
+
+1. Create a branch: `git checkout -b feat/my-feature`
+2. Push to GitLab: `git push gitlab feat/my-feature`
+3. Create a Merge Request on GitLab (`https://192.168.2.30`)
+4. MR pipeline runs automatically: lint, typecheck, build-verify, SAST, secret detection
+5. Get approval (when team is onboarded), then merge
+6. Main pipeline builds Docker images and deploys to production automatically (zero-downtime)
+7. If deploy fails, auto-rollback kicks in — no manual intervention needed
+
+**Rules:**
+- `main` is protected — no direct push, merge via MR only
+- Deploy is automatic on merge to main — no manual trigger needed
+- Rollback: trigger manually from GitLab CI/CD → Pipelines, or SSH to VM and run `./scripts/rollback.sh`
 
 ## Environments
 
@@ -95,57 +111,18 @@ Your local PC is the development environment. Run Next.js directly with `npm run
 - `.env.docker` — used by `docker compose up` for local Docker dev
 - `.env.example` — template (committed to git)
 
-### Prod (Hyper-V VM via Cloudflare Tunnel)
-
-Production runs on a Hyper-V VM on the local network, exposed to the internet through a Cloudflare Tunnel. There is no cloud hosting — the VM *is* the server.
+### Prod (Hyper-V VMs)
 
 | Item | Value |
 |------|-------|
-| VM | `bni@192.168.2.25` (SSH key auth) |
-| App path | `/home/bni/bni-tlr` |
-| Domain | `kronos.letsdoitsmartly.com` |
-| Tunnel | Cloudflare Tunnel → `localhost:3000` on VM |
-| Containers | `bni-tlr-app` (Next.js), `bni-tlr-db` (Postgres), `bni-tlr-worker` (Playwright) |
+| **GitLab** | `192.168.2.30` (CI/CD, registry, runner) |
+| **App VM** | `bni@192.168.2.25` (SSH key auth) |
+| **App path** | `/home/bni/bni-tlr` |
+| **Domain** | `kronos.letsdoitsmartly.com` (Cloudflare Tunnel) |
+| **Containers** | app (Next.js), db (Postgres), ppt-service (Flask), bni-worker (Playwright), traefik |
 
-**SSH access:** Ask Sasha to add your public key to `bni@192.168.2.25:~/.ssh/authorized_keys`.
-
-**Deploy workflow:**
-```bash
-# From dev:
-git push origin main
-
-# On VM:
-ssh bni@192.168.2.25
-cd /home/bni/bni-tlr
-git pull origin main
-docker compose build app
-docker compose up -d app
-```
-
-**Env files on prod:**
-- `.env` — base config
-- `.env.docker` — full config with SMTP, encryption keys (used by docker compose)
-
-**Docker commands:**
-```bash
-docker compose ps                    # Check container status
-docker compose logs -f app           # Follow app logs
-docker compose logs -f bni-worker    # Follow worker logs
-docker compose restart app           # Restart app
-docker compose build app && docker compose up -d app  # Rebuild + deploy
-```
-
-**Database:**
-```bash
-# Backup
-docker compose exec db pg_dump -U bni_user bni_tlr > backup.sql
-
-# Restore
-docker compose exec -T db psql -U bni_user bni_tlr < backup.sql
-
-# Prisma migrations (run inside Docker)
-docker compose run --rm app npx prisma migrate deploy
-```
+Deployment is fully automatic — merge to `main` triggers build + deploy.
+See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for operations details.
 
 ## Project Structure
 

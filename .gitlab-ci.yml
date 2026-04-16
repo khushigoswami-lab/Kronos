@@ -155,9 +155,10 @@ ai-code-review:
   script:
     - node scripts/ai-review.mjs
 
-# --- Deploy stage (main only, manual) ---
+# --- Deploy stage (main only, automatic) ---
 
-# Deploy to production via SSH
+# Deploy to production via SSH (auto-triggers after successful build on main)
+# Zero-downtime deploy with auto-rollback if smoke test fails
 deploy:
   stage: deploy
   image: alpine:latest
@@ -165,7 +166,6 @@ deploy:
     - docker
   rules:
     - if: $CI_COMMIT_BRANCH == "main"
-      when: manual
   environment:
     name: production
     url: https://kronos.letsdoitsmartly.com
