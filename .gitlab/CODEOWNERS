@@ -1,0 +1,4 @@
+* @sasha
+/docker-compose*.yml @sasha
+/.gitlab-ci.yml @sasha
+/prisma/ @sasha
