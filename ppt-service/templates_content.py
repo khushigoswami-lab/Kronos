@@ -81,7 +81,7 @@ def build_video_slide(prs, data=None):
 
     title = data.get('title', '')
     if title:
-        _add_title(slide, title, font_size=40, color=RED, top=0.80)
+        _add_title(slide, title, font_size=40, color=RED, top=0.35)
 
     # Video area
     video_path = data.get('video_path', '')
@@ -111,7 +111,7 @@ def build_stats_slide(prs, data=None):
     _add_bg(slide)
 
     title = data.get('title', 'Global Stats')
-    _add_title(slide, title, font_size=38, color=RED, top=0.80)
+    _add_title(slide, title, font_size=38, color=RED, top=0.35)
 
     stats = data.get('stats', [])
     if isinstance(stats, str):
@@ -270,7 +270,7 @@ def build_person_stats_slide(prs, data=None):
     _add_bg(slide)
 
     title = data.get('title', 'Region Stats')
-    _add_title(slide, title, font_size=38, color=RED, top=0.80, italic=True)
+    _add_title(slide, title, font_size=38, color=RED, top=0.35, italic=True)
 
     # Photo on left
     photo_w = Inches(2.5)
@@ -346,7 +346,7 @@ def build_ethics_slide(prs, data=None):
     _add_bg(slide)
 
     title = data.get('title', 'BNI Code of Ethics')
-    _add_title(slide, title, font_size=40, color=RED, top=0.80)
+    _add_title(slide, title, font_size=40, color=RED, top=0.35)
 
     items = data.get('items', [])
     start_top = Inches(1.4)
@@ -409,7 +409,7 @@ def build_text_content_slide(prs, data=None):
     _add_bg(slide)
 
     title = data.get('title', 'Content')
-    _add_title(slide, title, font_size=40, color=RED, top=0.80)
+    _add_title(slide, title, font_size=40, color=RED, top=0.35)
 
     content = data.get('content', '')
     if isinstance(content, str):
@@ -465,7 +465,7 @@ def build_sponsor_slide(prs, data=None):
     _add_bg(slide)
 
     title = data.get('title', 'Sponsor')
-    _add_title(slide, title, font_size=40, color=RED, top=0.80)
+    _add_title(slide, title, font_size=40, color=RED, top=0.35)
 
     # Company logo (centered, top area)
     logo_path = data.get('logo', '')
@@ -517,7 +517,7 @@ def build_champion_slide(prs, data=None):
     _add_bg(slide)
 
     title = data.get('title', 'Champion of the Month')
-    _add_title(slide, title, font_size=38, color=RED, top=0.80)
+    _add_title(slide, title, font_size=38, color=RED, top=0.35)
 
     # LEFT: Dark arrow banner with achievement category
     achievement = data.get('achievement', '')

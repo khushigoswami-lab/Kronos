@@ -25,7 +25,7 @@ def build_single_person_slide(prs, data=None):
     italic = str(data.get('italic_title', '')).lower() in ('true', '1', 'yes')
     no_title = str(data.get('no_title', '')).lower() in ('true', '1', 'yes')
     if title and not no_title:
-        _add_title(slide, title, font_size=40, color=RED, top=0.80, italic=italic)
+        _add_title(slide, title, font_size=40, color=RED, top=0.35, italic=italic)
 
     # Photo LEFT at (0.63", 1.32"), size 3.62" x 4.87"
     photo_w = Inches(3.62)
@@ -184,7 +184,7 @@ def _build_person_grid_slide(prs, title, people, show_role=False, cols=5, max_pe
     """
     slide = prs.slides.add_slide(prs.slide_layouts[11])
     _add_bg(slide)
-    _add_title(slide, title, font_size=38, color=title_color or RED, top=0.80)
+    _add_title(slide, title, font_size=38, color=title_color or RED, top=0.35)
 
     count = len(people)
     if count == 0:
@@ -272,27 +272,35 @@ def _build_person_grid_slide(prs, title, people, show_role=False, cols=5, max_pe
 # 13april reference for photo sizes; x/y starts and row widths derive from
 # the Task 2 spec table.
 _MULTI_PERSON_LAYOUT = {
+    # Layout 11's slide master has a FOOTER IMAGE at y=6.41" (1.09" tall)
+    # and a HEADER IMAGE at y=0.27" (0.94" tall). Body zone for cards is
+    # 1.35" to 6.31" (usable 4.96"). Title lives at y=0.35" overlapping the
+    # header image (renders on top). Count 5 uses count-6 photo sizes
+    # because 1.70x2.13 doesn't fit the tighter body zone.
     #       pw    ph    rows   row_widths        row_x_starts    row_y_starts
-    2:  dict(pw=3.03, ph=3.54, rows=[2],    row_widths=[6.46],        row_xs=[3.44],      row_ys=[2.06]),
-    3:  dict(pw=2.20, ph=2.80, rows=[3],    row_widths=[7.40],        row_xs=[2.97],      row_ys=[2.43]),
-    4:  dict(pw=1.70, ph=2.13, rows=[4],    row_widths=[8.00],        row_xs=[2.67],      row_ys=[2.76]),
-    5:  dict(pw=1.70, ph=2.13, rows=[3, 2], row_widths=[5.90, 3.80],  row_xs=[3.72, 4.77], row_ys=[1.50, 4.32]),
-    6:  dict(pw=1.43, ph=1.78, rows=[3, 3], row_widths=[5.09, 5.09],  row_xs=[4.12, 4.12], row_ys=[1.52, 4.30]),
-    7:  dict(pw=1.40, ph=1.78, rows=[4, 3], row_widths=[6.80, 5.00],  row_xs=[3.27, 4.17], row_ys=[1.52, 4.30]),
-    8:  dict(pw=1.22, ph=1.53, rows=[4, 4], row_widths=[6.08, 6.08],  row_xs=[3.63, 3.63], row_ys=[1.82, 4.24]),
-    9:  dict(pw=1.20, ph=1.50, rows=[5, 4], row_widths=[7.40, 5.80],  row_xs=[2.97, 3.77], row_ys=[1.85, 4.24]),
-    10: dict(pw=1.20, ph=1.50, rows=[5, 5], row_widths=[7.40, 7.40],  row_xs=[2.97, 2.97], row_ys=[1.85, 4.24]),
+    2:  dict(pw=3.03, ph=3.54, rows=[2],    row_widths=[6.46],        row_xs=[3.44],      row_ys=[1.66]),
+    3:  dict(pw=2.20, ph=2.80, rows=[3],    row_widths=[7.40],        row_xs=[2.97],      row_ys=[2.03]),
+    4:  dict(pw=1.70, ph=2.13, rows=[4],    row_widths=[8.00],        row_xs=[2.67],      row_ys=[2.36]),
+    5:  dict(pw=1.43, ph=1.78, rows=[3, 2], row_widths=[5.09, 3.26],  row_xs=[4.12, 5.04], row_ys=[1.42, 3.90]),
+    6:  dict(pw=1.43, ph=1.78, rows=[3, 3], row_widths=[5.09, 5.09],  row_xs=[4.12, 4.12], row_ys=[1.42, 3.90]),
+    7:  dict(pw=1.40, ph=1.78, rows=[4, 3], row_widths=[6.80, 5.00],  row_xs=[3.27, 4.17], row_ys=[1.42, 3.90]),
+    8:  dict(pw=1.22, ph=1.53, rows=[4, 4], row_widths=[6.08, 6.08],  row_xs=[3.63, 3.63], row_ys=[1.67, 3.90]),
+    9:  dict(pw=1.20, ph=1.50, rows=[5, 4], row_widths=[7.40, 5.80],  row_xs=[2.97, 3.77], row_ys=[1.70, 3.90]),
+    10: dict(pw=1.20, ph=1.50, rows=[5, 5], row_widths=[7.40, 7.40],  row_xs=[2.97, 2.97], row_ys=[1.70, 3.90]),
 }
 
-# Body zone bottom (inches). Title occupies ~0.80-1.50; cards live 1.50-7.10.
-_MULTI_PERSON_BODY_BOTTOM = 7.10
+# Layout 11's footer image starts at y=6.41". Body bottom set 0.10" above
+# that image edge so cards never intrude into the footer chrome.
+_MULTI_PERSON_BODY_BOTTOM = 6.31
 # Gap between photo and text block (inches).
 _MULTI_PERSON_TEXT_GAP = 0.10
 
 
 def _multi_person_text_reserve(count: int) -> float:
-    """Text-block reserve T (inches) below each photo."""
-    return 0.85 if count <= 4 else 0.55
+    """Text-block reserve T (inches) below each photo. Tightened from
+    0.85/0.55 to 0.70/0.45 to fit the smaller 4.96" body zone (layout 11's
+    footer image cuts off at 6.31")."""
+    return 0.70 if count <= 4 else 0.45
 
 
 def _multi_person_font_sizes(count: int):
@@ -368,7 +376,9 @@ def _build_multi_person_rows(prs, title, people, title_color=None):
 
     slide = prs.slides.add_slide(prs.slide_layouts[11])
     _add_bg(slide)
-    _add_title(slide, title, font_size=38, color=title_color or RED, top=0.80)
+    # Title moved up to y=0.35" so it overlaps the header image (rendered
+    # on top) instead of pushing body cards into the footer chrome.
+    _add_title(slide, title, font_size=36, color=title_color or RED, top=0.35)
 
     if count == 0:
         return slide
@@ -490,7 +500,7 @@ def _build_single_committee_slide(prs, title, rows, photo_w, photo_h):
     """Build one committee slide page with up to 2 rows of people."""
     slide = prs.slides.add_slide(prs.slide_layouts[11])
     _add_bg(slide)
-    _add_title(slide, title, font_size=38, color=RED, top=0.80)
+    _add_title(slide, title, font_size=38, color=RED, top=0.35)
 
     for row_idx, row_people in enumerate(rows[:2]):
         row_top = Inches(1.5) + row_idx * Inches(2.8)
