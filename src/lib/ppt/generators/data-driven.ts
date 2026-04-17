@@ -49,31 +49,6 @@ export async function buildDataDrivenSlides(
   }
 
   if (weeklyMemberNames.length > 0) {
-    // Weekly presentation cards (30s timer)
-    const weeklyCards: Record<string, string>[] = [];
-    for (let i = 0; i < weeklyMemberNames.length; i++) {
-      const memberName = weeklyMemberNames[i];
-      const member = members.find((m) => fullName(m) === memberName);
-      const profile = member?.profile;
-      const nextMemberName = weeklyMemberNames[i + 1] || weeklyMemberNames[0];
-
-      weeklyCards.push({
-        name: memberName,
-        company: profile?.companyName || member?.company || "",
-        business_type: resolveCategorySubtitle({
-          presentingCategory: profile?.presentingCategory,
-          bniCategory: profile?.bniCategory,
-          memberCategory: member?.category,
-        }),
-        photo: resolvePhotoPath(profile?.memberPhotoUrl),
-        company_logo: resolvePhotoPath(profile?.companyLogoUrl),
-        video_path: profile?.productServiceVideo || "",
-        timer: "30",
-        next_presenter: nextMemberName,
-      });
-    }
-    slides["slide_46_weekly_presentation"] = { _cards: weeklyCards };
-
     // ── Referrals & Testimonials (15s timer + slips data) ──
     const latestRaw = await prisma.rawActivityData.findFirst({
       where: { reportType: "MONTHLY" },

@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { SlideData, resolvePhotoPath } from "../types";
+import { SlideData, MemberForSlide, resolvePhotoPath, fullName, normalizeName } from "../types";
 import { resolveCategorySubtitle } from "../resolve-category-subtitle";
 import { filterConsecutiveGreenMembers } from "../rules/consecutive-green-members";
 
@@ -37,12 +37,44 @@ const CLUB_TIERS = [
 ] as const;
 
 /**
- * Build rules-based slides: champions, green smiley, club tiers.
+ * Build rules-based slides: weekly presentation, champions, green smiley, club tiers.
  */
 export async function buildRulesBasedSlides(
   slides: Record<string, SlideData>,
-  chapterId: string
+  chapterId: string,
+  members: MemberForSlide[],
+  body: { meetingDate?: string; weeklyMembers?: string[] }
 ): Promise<void> {
+  // ── Weekly Presentation slides ──
+  const seatingOrder = await loadSeatingOrder();
+  const weeklyMemberNames = resolveWeeklyMemberOrder(members, body, seatingOrder ?? undefined);
+
+  if (weeklyMemberNames.length > 0) {
+    const weeklyCards: Record<string, string>[] = [];
+    for (let i = 0; i < weeklyMemberNames.length; i++) {
+      const memberName = weeklyMemberNames[i];
+      const member = members.find((m) => fullName(m) === memberName);
+      const profile = member?.profile;
+      const nextMemberName = weeklyMemberNames[i + 1] || weeklyMemberNames[0];
+
+      weeklyCards.push({
+        name: memberName,
+        company: profile?.companyName || member?.company || "",
+        business_type: resolveCategorySubtitle({
+          presentingCategory: profile?.presentingCategory,
+          bniCategory: profile?.bniCategory,
+          memberCategory: member?.category,
+        }),
+        photo: resolvePhotoPath(profile?.memberPhotoUrl),
+        company_logo: resolvePhotoPath(profile?.companyLogoUrl),
+        video_path: profile?.productServiceVideo || "",
+        timer: "30",
+        next_presenter: nextMemberName,
+      });
+    }
+    slides["slide_46_weekly_presentation"] = { _cards: weeklyCards };
+  }
+
   const latestMonth = await prisma.monthlyScore.findFirst({
     orderBy: { month: "desc" },
     select: { month: true },
@@ -234,4 +266,54 @@ async function buildConsecutiveGreenSlide(
       photo: resolvePhotoPath(q.member.profile?.memberPhotoUrl),
     })),
   };
+}
+
+/**
+ * Resolve the ordered sequence of member names for the weekly presentation.
+ * Priority: explicit `body.weeklyMembers` → seating order (matched by normalized name,
+ * with unmatched members appended) → alphabetical members list.
+ * Shared by slide_46 (and, after Task 6, slide_66).
+ */
+function resolveWeeklyMemberOrder(
+  members: MemberForSlide[],
+  body: { weeklyMembers?: string[] },
+  seatingOrder: string[] | undefined
+): string[] {
+  if (body.weeklyMembers && body.weeklyMembers.length > 0) {
+    return body.weeklyMembers;
+  }
+  if (seatingOrder) {
+    const membersByNorm = new Map(members.map((m) => [normalizeName(fullName(m)), fullName(m)]));
+    const ordered: string[] = [];
+    const matched = new Set<string>();
+    for (const seatName of seatingOrder) {
+      const dbName = membersByNorm.get(normalizeName(seatName));
+      if (dbName && !matched.has(dbName)) {
+        ordered.push(dbName);
+        matched.add(dbName);
+      }
+    }
+    for (const m of members) {
+      const fn = fullName(m);
+      if (!matched.has(fn)) ordered.push(fn);
+    }
+    return ordered;
+  }
+  return members.map((m) => fullName(m));
+}
+
+/** Load seating order from DB if available */
+async function loadSeatingOrder(): Promise<string[] | null> {
+  try {
+    const rows = await prisma.seatingArrangement.findMany({
+      orderBy: { seat: "asc" },
+      select: { memberName: true },
+    });
+    if (rows.length > 0) {
+      return rows.map((r) => r.memberName);
+    }
+  } catch {
+    // No seating data — fall back to alphabetical
+  }
+  return null;
 }

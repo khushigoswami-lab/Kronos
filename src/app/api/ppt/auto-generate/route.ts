@@ -242,10 +242,10 @@ export async function POST(request: NextRequest) {
     // 1. Designation-based slides (roles → people on slides)
     const autoFilledRoles = await buildDesignationSlides(slides, chapterId);
 
-    // 2. Rules-based slides (champions, green smiley, clubs)
-    await buildRulesBasedSlides(slides, chapterId);
+    // 2. Rules-based slides (weekly presentation, champions, green smiley, clubs)
+    await buildRulesBasedSlides(slides, chapterId, members as MemberForSlide[], body);
 
-    // 3. Data-driven slides (welcome, weekly presentation, referrals, stats)
+    // 3. Data-driven slides (welcome, referrals, stats)
     await buildDataDrivenSlides(slides, members as MemberForSlide[], body, chapterId);
 
     // 4. Merge with any manual overrides from the request body
