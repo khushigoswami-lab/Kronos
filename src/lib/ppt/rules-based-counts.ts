@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { filterConsecutiveGreenMembers } from "./rules/consecutive-green-members";
 
 /**
  * Counts that drive the three rules-based slides. Used by the slide-health
@@ -10,6 +11,8 @@ import { prisma } from "@/lib/prisma";
  *   filter — matches the generator).
  * - `greenSmiley` requires the member to be GREEN in 3 consecutive months
  *   EXCLUDING the current (latest) month, scoped to `chapterId`.
+ * - `fiveConsecutiveGreen` requires the member to be GREEN in 5 consecutive
+ *   months EXCLUDING the current (latest) month, scoped to `chapterId`.
  * - `clubTierMembers` counts members in `RawActivityData` (MONTHLY, latest
  *   month, chapter-scoped) whose `rawRowData.lifetimeSponsorships >= 4`.
  */
@@ -17,9 +20,37 @@ export type RulesBasedCounts = {
   latestMonth: string | null;
   champions: number; // slide_37_champions
   greenSmiley: number; // slide_21_green_smiley
+  fiveConsecutiveGreen: number; // slide_21b_5_consecutive_months
   clubTierMembers: number; // slide_18_club_recognition (members with >=4 lifetime)
   clubTierNote: string; // human reason when zero (e.g., "lifetimeSponsorships absent in raw data")
 };
+
+async function countConsecutiveGreen(
+  chapterId: string,
+  currentMonth: string,
+  requiredMonths: number
+): Promise<number> {
+  const previousMonths = await prisma.monthlyScore.findMany({
+    where: { chapterId, month: { lt: currentMonth } },
+    select: { month: true },
+    distinct: ["month"],
+    orderBy: { month: "desc" },
+    take: requiredMonths,
+  });
+  if (previousMonths.length !== requiredMonths) return 0;
+  const greenRows = await prisma.monthlyScore.findMany({
+    where: {
+      chapterId,
+      colorStatus: "GREEN",
+      month: { in: previousMonths.map((m) => m.month) },
+    },
+    select: { memberId: true, totalScore: true },
+  });
+  return filterConsecutiveGreenMembers(
+    greenRows.map((r) => ({ memberId: r.memberId, totalScore: r.totalScore, member: {} })),
+    requiredMonths
+  ).length;
+}
 
 export async function loadRulesBasedCounts(chapterId: string): Promise<RulesBasedCounts> {
   const latestMonth = await prisma.monthlyScore.findFirst({
@@ -31,6 +62,7 @@ export async function loadRulesBasedCounts(chapterId: string): Promise<RulesBase
       latestMonth: null,
       champions: 0,
       greenSmiley: 0,
+      fiveConsecutiveGreen: 0,
       clubTierMembers: 0,
       clubTierNote: "No monthly score data yet",
     };
@@ -38,27 +70,8 @@ export async function loadRulesBasedCounts(chapterId: string): Promise<RulesBase
 
   const champions = await prisma.monthlyScore.count({ where: { month: latestMonth.month } });
 
-  // Green smiley: GREEN in the 3 months before current
-  const previousMonths = await prisma.monthlyScore.findMany({
-    where: { chapterId, month: { lt: latestMonth.month } },
-    select: { month: true },
-    distinct: ["month"],
-    orderBy: { month: "desc" },
-    take: 3,
-  });
-  let greenSmiley = 0;
-  if (previousMonths.length === 3) {
-    const monthList = previousMonths.map((m) => m.month);
-    const greens = await prisma.monthlyScore.findMany({
-      where: { chapterId, month: { in: monthList }, colorStatus: "GREEN" },
-      select: { memberId: true },
-    });
-    const countByMember = new Map<string, number>();
-    for (const g of greens) {
-      countByMember.set(g.memberId, (countByMember.get(g.memberId) ?? 0) + 1);
-    }
-    for (const n of countByMember.values()) if (n === 3) greenSmiley++;
-  }
+  const greenSmiley = await countConsecutiveGreen(chapterId, latestMonth.month, 3);
+  const fiveConsecutiveGreen = await countConsecutiveGreen(chapterId, latestMonth.month, 5);
 
   // Club tier: members with lifetimeSponsorships >= 4
   const rawRows = await prisma.rawActivityData.findMany({
@@ -85,6 +98,7 @@ export async function loadRulesBasedCounts(chapterId: string): Promise<RulesBase
     latestMonth: latestMonth.month,
     champions,
     greenSmiley,
+    fiveConsecutiveGreen,
     clubTierMembers,
     clubTierNote,
   };

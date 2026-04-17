@@ -4,6 +4,7 @@
 const RULES_BASED_MAP = {
   slide_37_champions: (c) => ({ count: c.champions ?? 0, note: c.champions ? "" : "No monthly scores available" }),
   slide_21_green_smiley: (c) => ({ count: c.greenSmiley ?? 0, note: c.greenSmiley ? "" : "No members green in 3 prior months" }),
+  slide_21b_5_consecutive_months: (c) => ({ count: c.fiveConsecutiveGreen ?? 0, note: c.fiveConsecutiveGreen ? "" : "No members green in 5 prior months" }),
   slide_18_club_recognition: (c) => ({ count: c.clubTierMembers ?? 0, note: c.clubTierNote ?? "" }),
 };
 
