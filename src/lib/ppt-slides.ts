@@ -56,7 +56,9 @@ export const SLIDE_CATALOG: SlideSpec[] = [
   // ══════════════════════════════════════════════════════════════
   // Clubs & Recognition
   // ══════════════════════════════════════════════════════════════
-  { id: "slide_18_club_recognition", label: "Club Recognition (Auto: Silver/Gold/Vilfredo/Diamond)", type: "RULES_BASED", section: "Clubs & Recognition", templateKey: "grid" },
+  { id: "slide_18_silver_club", label: "Silver Club Members (≥4 lifetime sponsors)", type: "RULES_BASED", section: "Clubs & Recognition", templateKey: "grid" },
+  { id: "slide_19_vilfredo_club", label: "Vilfredo Club Members (≥8 lifetime sponsors)", type: "RULES_BASED", section: "Clubs & Recognition", templateKey: "grid" },
+  { id: "slide_20_double_diamond_club", label: "Double Diamond Club Members (≥12 lifetime sponsors)", type: "RULES_BASED", section: "Clubs & Recognition", templateKey: "grid" },
   { id: "slide_21_green_smiley", label: "Green Smiley Members", type: "RULES_BASED", section: "Clubs & Recognition", templateKey: "grid" },
   { id: "slide_21b_5_consecutive_months", label: "5 Consecutive Green Months", type: "RULES_BASED", section: "Clubs & Recognition", templateKey: "grid" },
   { id: "slide_21c_one_plus", label: "One Plus", type: "DATA_DRIVEN", section: "Clubs & Recognition", templateKey: "grid" },

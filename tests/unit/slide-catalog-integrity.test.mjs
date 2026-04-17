@@ -34,6 +34,19 @@ test("all weekly-stat RULES_BASED slides still present", () => {
   }
 });
 
+test("slide_18_club_recognition is removed (replaced by 3 per-tier slides)", () => {
+  assert.equal(SLIDE_SPEC_MAP.has("slide_18_club_recognition"), false);
+});
+
+test("individual club tier slides are RULES_BASED and present", () => {
+  for (const id of ["slide_18_silver_club", "slide_19_vilfredo_club", "slide_20_double_diamond_club"]) {
+    const spec = SLIDE_SPEC_MAP.get(id);
+    assert.ok(spec, `${id} missing from catalog`);
+    assert.equal(spec.type, "RULES_BASED", `${id} should be RULES_BASED`);
+    assert.equal(spec.templateKey, "grid", `${id} should use grid template`);
+  }
+});
+
 test("no slide has duplicate id", () => {
   const ids = SLIDE_CATALOG.map((s) => s.id);
   assert.equal(new Set(ids).size, ids.length);
