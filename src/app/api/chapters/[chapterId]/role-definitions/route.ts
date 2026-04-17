@@ -11,6 +11,8 @@ const createRoleSchema = z.object({
   name: z.string().min(1).max(100),
   allowMultiple: z.boolean(),
   frequency: z.enum(["WEEKLY", "MONTHLY", "TENURE"]),
+  maxPerSlide: z.number().int().min(1).max(50).optional(),
+  displayMode: z.enum(["ROLE_TITLE", "COMPANY_INFO", "MEMBER_NAME"]).optional(),
 });
 
 function slugify(name: string): string {
@@ -34,8 +36,11 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
+    const { searchParams } = new URL(request.url);
+    const includeInactive = searchParams.get("includeInactive") === "true";
+
     const roles = await prisma.roleDefinition.findMany({
-      where: { chapterId, isActive: true },
+      where: includeInactive ? { chapterId } : { chapterId, isActive: true },
       include: {
         _count: { select: { designations: true } },
         designations: { select: { updatedAt: true }, orderBy: { updatedAt: "desc" }, take: 1 },
@@ -88,6 +93,22 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
 
     const displayOrder = (maxOrder._max.displayOrder ?? -1) + 1;
 
+    // Resolve the final maxPerSlide for the new role.
+    // Priority: explicit request body > chapter.settings.maxPerSlide > schema default (8).
+    // We only pass maxPerSlide to Prisma if we have a concrete value; otherwise we let
+    // the schema default apply by omitting the field entirely.
+    let resolvedMaxPerSlide: number | undefined = parsed.maxPerSlide;
+    if (resolvedMaxPerSlide === undefined) {
+      const chapter = await prisma.chapter.findUnique({
+        where: { id: chapterId },
+        select: { settings: true },
+      });
+      const settings = (chapter?.settings ?? {}) as Record<string, unknown>;
+      if (typeof settings.maxPerSlide === "number") {
+        resolvedMaxPerSlide = settings.maxPerSlide;
+      }
+    }
+
     const role = await prisma.roleDefinition.create({
       data: {
         chapterId,
@@ -96,6 +117,8 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         allowMultiple: parsed.allowMultiple,
         frequency: parsed.frequency,
         displayOrder,
+        ...(resolvedMaxPerSlide !== undefined ? { maxPerSlide: resolvedMaxPerSlide } : {}),
+        ...(parsed.displayMode !== undefined ? { displayMode: parsed.displayMode } : {}),
       },
     });
 

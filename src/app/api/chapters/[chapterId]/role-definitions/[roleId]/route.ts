@@ -12,6 +12,8 @@ const updateRoleSchema = z.object({
   allowMultiple: z.boolean().optional(),
   frequency: z.enum(["WEEKLY", "MONTHLY", "TENURE"]).optional(),
   isActive: z.boolean().optional(),
+  maxPerSlide: z.number().int().min(1).max(50).optional(),
+  displayMode: z.enum(["ROLE_TITLE", "COMPANY_INFO", "MEMBER_NAME"]).optional(),
 });
 
 // GET /api/chapters/:chapterId/role-definitions/:roleId
@@ -97,6 +99,45 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Validation error", details: error.flatten() }, { status: 400 });
     }
     console.error("Error updating role definition:", error);
+    return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+  }
+}
+
+// DELETE /api/chapters/:chapterId/role-definitions/:roleId
+// Permanently removes a role definition; only allowed when inactive to prevent losing active assignments silently.
+export async function DELETE(request: NextRequest, { params }: RouteParams) {
+  try {
+    const session = await auth();
+    const { chapterId, roleId } = await params;
+
+    if (!session?.user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    if (session.user.role === "CHAPTER_ADMIN" && session.user.chapterId !== chapterId) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
+    const existing = await prisma.roleDefinition.findFirst({
+      where: { id: roleId, chapterId },
+    });
+
+    if (!existing) {
+      return NextResponse.json({ error: "Role definition not found" }, { status: 404 });
+    }
+
+    if (existing.isActive) {
+      return NextResponse.json(
+        { error: "Deactivate the role before deleting it" },
+        { status: 409 }
+      );
+    }
+
+    await prisma.roleDefinition.delete({ where: { id: roleId } });
+
+    return NextResponse.json({ success: true });
+  } catch (error) {
+    console.error("Error deleting role definition:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
 }

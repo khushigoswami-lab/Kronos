@@ -16,10 +16,11 @@ export interface Designation {
   chapterId: string;
   roleDefinitionId: string;
   memberId: string;
+  title: string | null;
   isPrimary: boolean;
   order: number;
   member: MemberInfo;
-  roleDefinition: Pick<RoleDefinition, "id" | "name" | "slug" | "allowMultiple" | "frequency" | "displayOrder">;
+  roleDefinition: Pick<RoleDefinition, "id" | "name" | "slug" | "allowMultiple" | "frequency" | "displayOrder" | "maxPerSlide" | "displayMode">;
 }
 
 interface DesignationsResponse {
@@ -47,7 +48,7 @@ export function useSaveDesignations() {
       assignments,
     }: {
       chapterId: string;
-      assignments: { roleDefinitionId: string; memberId: string; isPrimary: boolean }[];
+      assignments: { roleDefinitionId: string; memberId: string; isPrimary: boolean; title?: string | null }[];
     }) => {
       const res = await fetch(`/api/chapters/${chapterId}/designations`, {
         method: "POST",

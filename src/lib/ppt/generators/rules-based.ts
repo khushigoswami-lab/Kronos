@@ -1,5 +1,19 @@
 import { prisma } from "@/lib/prisma";
-import { SlideData } from "../types";
+import { SlideData, resolvePhotoPath } from "../types";
+
+// Subtitle for rules-based slides (no role assignment). Shows "{company} - {category}"
+// with graceful fallback to Member fields when MemberProfile is blank.
+// NOTE: score/count display is intentionally NOT included here — that's a
+// pending product decision (see memory/project_rules_based_slide_subtitle.md).
+function companySubtitle(member: {
+  company: string;
+  category: string;
+  profile: { companyName?: string | null; presentingCategory?: string | null } | null;
+}): string {
+  const company = member.profile?.companyName || member.company || "";
+  const category = member.profile?.presentingCategory || member.category || "";
+  return [company, category].filter(Boolean).join(" - ");
+}
 
 /**
  * Club tier thresholds — members fall into their HIGHEST qualifying tier only.
@@ -33,7 +47,14 @@ export async function buildRulesBasedSlides(
   // ── Champions of the Month ──
   const scores = await prisma.monthlyScore.findMany({
     where: { month: latestMonth.month },
-    include: { member: { select: { firstName: true, lastName: true } } },
+    include: {
+      member: {
+        select: {
+          firstName: true, lastName: true, company: true, category: true,
+          profile: { select: { memberPhotoUrl: true, companyName: true, presentingCategory: true } },
+        },
+      },
+    },
     orderBy: { totalScore: "desc" },
   });
 
@@ -45,7 +66,8 @@ export async function buildRulesBasedSlides(
       name: `${top.member.firstName} ${top.member.lastName}`,
       achievement: "Highest Score",
       value: `${top.totalScore} pts`,
-      photo: "",
+      photo: resolvePhotoPath(top.member.profile?.memberPhotoUrl),
+      company: companySubtitle(top.member),
     });
 
     const topRef = [...scores].sort((a, b) => Number(b.referralsPerWeek) - Number(a.referralsPerWeek))[0];
@@ -54,7 +76,8 @@ export async function buildRulesBasedSlides(
         name: `${topRef.member.firstName} ${topRef.member.lastName}`,
         achievement: "Most Referrals",
         value: `${Number(topRef.referralsPerWeek).toFixed(1)}/week`,
-        photo: "",
+        photo: resolvePhotoPath(topRef.member.profile?.memberPhotoUrl),
+        company: companySubtitle(topRef.member),
       });
     }
 
@@ -82,10 +105,16 @@ export async function buildRulesBasedSlides(
       where: { month: { in: monthList }, colorStatus: "GREEN", chapterId },
       select: {
         memberId: true, totalScore: true,
-        member: { select: { firstName: true, lastName: true } },
+        member: {
+          select: {
+            firstName: true, lastName: true, company: true, category: true,
+            profile: { select: { memberPhotoUrl: true, companyName: true, presentingCategory: true } },
+          },
+        },
       },
     });
-    const countMap = new Map<string, { count: number; score: number; member: { firstName: string; lastName: string } }>();
+    type GreenMember = typeof greenAll[0]["member"];
+    const countMap = new Map<string, { count: number; score: number; member: GreenMember }>();
     for (const s of greenAll) {
       const e = countMap.get(s.memberId) || { count: 0, score: 0, member: s.member };
       e.count++;
@@ -100,8 +129,8 @@ export async function buildRulesBasedSlides(
       slides["slide_21_green_smiley"] = {
         people: greenMembers.map(([, v]) => ({
           name: `${v.member.firstName} ${v.member.lastName}`,
-          role: `Score: ${v.score}`,
-          photo: "",
+          role: companySubtitle(v.member),
+          photo: resolvePhotoPath(v.member.profile?.memberPhotoUrl),
         })),
       };
     }
@@ -114,17 +143,19 @@ export async function buildRulesBasedSlides(
     select: {
       memberId: true,
       rawRowData: true,
-      member: { select: { firstName: true, lastName: true, profile: { select: { memberPhotoUrl: true } } } },
+      member: {
+        select: {
+          firstName: true, lastName: true, company: true, category: true,
+          profile: { select: { memberPhotoUrl: true, companyName: true, presentingCategory: true } },
+        },
+      },
     },
   });
 
+  type ClubMember = { memberId: string; name: string; subtitle: string; count: number; photo: string };
+
   // Build lifetime count per member
-  const memberLifetimeCounts: {
-    memberId: string;
-    name: string;
-    count: number;
-    photo: string;
-  }[] = [];
+  const memberLifetimeCounts: ClubMember[] = [];
 
   for (const row of latestRawData) {
     const rawData = row.rawRowData as Record<string, unknown> | null;
@@ -133,14 +164,15 @@ export async function buildRulesBasedSlides(
       memberLifetimeCounts.push({
         memberId: row.memberId,
         name: `${row.member.firstName} ${row.member.lastName}`,
+        subtitle: companySubtitle(row.member),
         count: lifetime,
-        photo: row.member.profile?.memberPhotoUrl || "",
+        photo: resolvePhotoPath(row.member.profile?.memberPhotoUrl),
       });
     }
   }
 
   // Assign each member to their HIGHEST tier only
-  const tierMembers = new Map<string, typeof memberLifetimeCounts>();
+  const tierMembers = new Map<string, ClubMember[]>();
 
   for (const member of memberLifetimeCounts) {
     for (const tier of CLUB_TIERS) {
@@ -167,7 +199,7 @@ export async function buildRulesBasedSlides(
           .sort((a, b) => b.count - a.count)
           .map((m) => ({
             name: m.name,
-            role: `${m.count} Sponsors`,
+            role: m.subtitle,
             photo: m.photo,
           })),
       });

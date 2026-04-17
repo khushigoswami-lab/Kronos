@@ -21,16 +21,20 @@ export interface RoleDefinition {
   frequency: "WEEKLY" | "MONTHLY" | "TENURE";
   displayOrder: number;
   isActive: boolean;
+  maxPerSlide: number;
+  displayMode: SlideDisplayMode;
   assigneeCount: number;
   lastUpdated: string;
   slideMappings: SlideMapping[];
 }
 
-export function useRoleDefinitions(chapterId: string | null) {
+export function useRoleDefinitions(chapterId: string | null, options?: { includeInactive?: boolean }) {
+  const includeInactive = options?.includeInactive ?? false;
   return useQuery({
-    queryKey: ["role-definitions", chapterId],
+    queryKey: ["role-definitions", chapterId, includeInactive],
     queryFn: async () => {
-      const res = await fetch(`/api/chapters/${chapterId}/role-definitions`);
+      const qs = includeInactive ? "?includeInactive=true" : "";
+      const res = await fetch(`/api/chapters/${chapterId}/role-definitions${qs}`);
       if (!res.ok) throw new Error("Failed to fetch role definitions");
       return res.json() as Promise<{ data: RoleDefinition[] }>;
     },
@@ -41,7 +45,7 @@ export function useRoleDefinitions(chapterId: string | null) {
 export function useCreateRole(chapterId: string | null) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (data: { name: string; allowMultiple: boolean; frequency: string }) => {
+    mutationFn: async (data: { name: string; allowMultiple: boolean; frequency: string; maxPerSlide?: number; displayMode?: SlideDisplayMode }) => {
       const res = await fetch(`/api/chapters/${chapterId}/role-definitions`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -59,7 +63,7 @@ export function useCreateRole(chapterId: string | null) {
 export function useUpdateRole(chapterId: string | null) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({ roleId, ...data }: { roleId: string; name?: string; allowMultiple?: boolean; frequency?: string; isActive?: boolean }) => {
+    mutationFn: async ({ roleId, ...data }: { roleId: string; name?: string; allowMultiple?: boolean; frequency?: string; isActive?: boolean; maxPerSlide?: number; displayMode?: SlideDisplayMode }) => {
       const res = await fetch(`/api/chapters/${chapterId}/role-definitions/${roleId}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
@@ -70,6 +74,26 @@ export function useUpdateRole(chapterId: string | null) {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["role-definitions", chapterId] });
+    },
+  });
+}
+
+export function useDeleteRole(chapterId: string | null) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (roleId: string) => {
+      const res = await fetch(`/api/chapters/${chapterId}/role-definitions/${roleId}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || "Failed to delete role");
+      }
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["role-definitions", chapterId] });
+      queryClient.invalidateQueries({ queryKey: ["designations", chapterId] });
     },
   });
 }

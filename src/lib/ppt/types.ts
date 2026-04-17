@@ -1,4 +1,5 @@
 import path from "path";
+import { resolveRoleSubtitle } from "./resolve-role-subtitle";
 
 export type SlideData = Record<string, unknown>;
 export type DisplayMode = "ROLE_TITLE" | "COMPANY_INFO" | "MEMBER_NAME";
@@ -8,6 +9,10 @@ export interface MemberForSlide {
   lastName: string;
   company: string;
   category: string;
+  // Per-assignment sub-role label (e.g. "Go Green Coordinator" inside the
+  // parent "Membership Committee" role). Only consulted when displayMode
+  // is ROLE_TITLE. Null/empty falls back to the role name.
+  subRoleTitle?: string | null;
   profile: {
     memberPhotoUrl: string | null;
     companyLogoUrl?: string | null;
@@ -49,7 +54,7 @@ export function resolveSubtitle(
 ): string {
   switch (displayMode) {
     case "ROLE_TITLE":
-      return roleName;
+      return resolveRoleSubtitle(roleName, member.subRoleTitle);
     case "COMPANY_INFO":
       return [
         member.profile?.companyName || member.company,
