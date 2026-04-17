@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Search, ChevronRight, Trophy } from "lucide-react";
+import { Search, ChevronRight, Trophy, TrendingUp, TrendingDown, Minus, Info } from "lucide-react";
+import { ThemeToggle } from "@/components/layout/ThemeToggle";
 
 interface MemberScore {
   rank: number;
@@ -10,6 +11,7 @@ interface MemberScore {
   name: string;
   totalScore: number;
   colorStatus: string;
+  previousScore: number | null;
 }
 
 const STATUS_CONFIG: Record<string, { bg: string; ring: string; text: string; label: string }> = {
@@ -23,6 +25,42 @@ function formatMonth(month: string): string {
   const [year, m] = month.split("-");
   const date = new Date(Number(year), Number(m) - 1);
   return date.toLocaleDateString("en-US", { month: "long", year: "numeric" });
+}
+
+function formatMonthShort(month: string): string {
+  const [year, m] = month.split("-");
+  const date = new Date(Number(year), Number(m) - 1);
+  const short = date.toLocaleDateString("en-US", { month: "short" });
+  return `${short} '${year.slice(2)}`;
+}
+
+function TrendIndicator({ current, previous }: { current: number; previous: number | null }) {
+  if (previous === null) return null;
+
+  const diff = current - previous;
+
+  if (diff > 0) {
+    return (
+      <span className="flex items-center gap-0.5 text-[10px] font-medium text-traffic-green">
+        <TrendingUp className="w-3 h-3" />
+        +{diff}
+      </span>
+    );
+  }
+  if (diff < 0) {
+    return (
+      <span className="flex items-center gap-0.5 text-[10px] font-medium text-traffic-red">
+        <TrendingDown className="w-3 h-3" />
+        {diff}
+      </span>
+    );
+  }
+  return (
+    <span className="flex items-center gap-0.5 text-[10px] font-medium text-muted-foreground">
+      <Minus className="w-3 h-3" />
+      0
+    </span>
+  );
 }
 
 function ScoreCircle({ score, colorStatus }: { score: number; colorStatus: string }) {
@@ -81,11 +119,13 @@ function RankBadge({ rank }: { rank: number }) {
 export function PublicScoreBoard({
   chapterName,
   month,
+  earliestMonth,
   members,
   token,
 }: {
   chapterName: string;
   month: string;
+  earliestMonth: string;
   members: MemberScore[];
   token: string;
 }) {
@@ -112,7 +152,11 @@ export function PublicScoreBoard({
               <h1 className="text-2xl sm:text-3xl font-bold text-foreground tracking-tight">
                 {chapterName}
               </h1>
-              <p className="text-sm text-muted-foreground mt-0.5">{formatMonth(month)}</p>
+              <p className="text-sm text-muted-foreground mt-0.5">
+                {earliestMonth !== month
+                  ? `${formatMonthShort(earliestMonth)} \u2013 ${formatMonthShort(month)}`
+                  : formatMonth(month)}
+              </p>
             </div>
             <div className="flex items-center gap-2.5 text-xs">
               <span className="text-muted-foreground font-medium">{members.length}</span>
@@ -133,6 +177,7 @@ export function PublicScoreBoard({
                 <span className="w-2 h-2 rounded-full bg-traffic-grey" />
                 <span className="text-muted-foreground">{summary.grey}</span>
               </span>
+              <ThemeToggle />
             </div>
           </div>
 
@@ -147,6 +192,11 @@ export function PublicScoreBoard({
               className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-muted border border-border text-foreground text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring/50 focus:border-primary/50 transition-all"
             />
           </div>
+
+          <p className="flex items-start gap-1.5 mt-2 text-[11px] text-muted-foreground leading-tight">
+            <Info className="w-3.5 h-3.5 shrink-0 mt-px" />
+            Scores include projected attendance for the upcoming meeting. Actual scores may vary based on attendance.
+          </p>
         </div>
       </div>
 
@@ -164,6 +214,7 @@ export function PublicScoreBoard({
             >
               <RankBadge rank={member.rank} />
               <ScoreCircle score={member.totalScore} colorStatus={member.colorStatus} />
+              <TrendIndicator current={member.totalScore} previous={member.previousScore} />
               <div className="flex-1 min-w-0">
                 <p className="text-sm lg:text-base font-medium text-foreground truncate">
                   {member.name}

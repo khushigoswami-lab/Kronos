@@ -29,6 +29,29 @@ export default async function PublicScoreBoardPage({
     );
   }
 
+  const earliestScore = await prisma.monthlyScore.findFirst({
+    where: { chapterId: chapter.id },
+    orderBy: { month: "asc" },
+    select: { month: true },
+  });
+
+  const previousMonth = await prisma.monthlyScore.findFirst({
+    where: { chapterId: chapter.id, month: { lt: latestScore.month } },
+    orderBy: { month: "desc" },
+    select: { month: true },
+  });
+
+  let previousScoreMap: Record<string, number> = {};
+  if (previousMonth) {
+    const prevScores = await prisma.monthlyScore.findMany({
+      where: { chapterId: chapter.id, month: previousMonth.month },
+      select: { memberId: true, totalScore: true },
+    });
+    previousScoreMap = Object.fromEntries(
+      prevScores.map((s) => [s.memberId, s.totalScore])
+    );
+  }
+
   const scores = await prisma.monthlyScore.findMany({
     where: {
       chapterId: chapter.id,
@@ -47,12 +70,14 @@ export default async function PublicScoreBoardPage({
     name: `${score.member.firstName} ${score.member.lastName}`.trim(),
     totalScore: score.totalScore,
     colorStatus: score.colorStatus,
+    previousScore: previousScoreMap[score.member.id] ?? null,
   }));
 
   return (
     <PublicScoreBoard
       chapterName={chapter.name}
       month={latestScore.month}
+      earliestMonth={earliestScore?.month || latestScore.month}
       members={members}
       token={token}
     />
