@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { SlideData, MemberForSlide, resolvePhotoPath, fullName, normalizeName } from "../types";
 import { resolveCategorySubtitle } from "../resolve-category-subtitle";
 import { filterConsecutiveGreenMembers } from "../rules/consecutive-green-members";
+import { previousCalendarMonth } from "../rules/previous-calendar-month";
 
 // Subtitle for rules-based slides (no role assignment). Shows "{company} - {category}"
 // with graceful fallback to Member fields when MemberProfile is blank.
@@ -133,16 +134,33 @@ export async function buildRulesBasedSlides(
     slides["slide_66_referrals_testimonials"] = { _cards: rtCards };
   }
 
-  // ── Weekly stat sums (slide_58 + 83-86) — pure SUM aggregations from MonthlyScore ──
+  // ── slide_58: previous-calendar-month PALMS referralsGiven sum (ACTIVE members) ──
+  const prevMonth = previousCalendarMonth();
+
+  const palmsRows = await prisma.rawActivityData.findMany({
+    where: {
+      chapterId,
+      reportType: "MONTHLY",
+      reportMonth: prevMonth,
+      member: { status: "ACTIVE" },
+    },
+    select: { referralsGiven: true },
+  });
+
+  if (palmsRows.length > 0) {
+    const totalReferrals = palmsRows.reduce((sum, r) => sum + r.referralsGiven, 0);
+    slides["slide_58_referral_last_month"] = {
+      stats: [
+        { value: String(totalReferrals), label: "Referrals Passed" },
+        { value: String(palmsRows.length), label: "Active Members" },
+      ],
+    };
+  }
+
+  // ── Weekly stat sums (slides 83-86) — pure SUM aggregations from MonthlyScore ──
   const totals = await loadWeeklyTotals();
   if (totals) {
     const { total, totalRef, totalTyfcb, totalVis, total121 } = totals;
-    slides["slide_58_referral_last_month"] = {
-      stats: [
-        { value: totalRef.toFixed(0), label: "Referrals Passed" },
-        { value: String(total), label: "Active Members" },
-      ],
-    };
     slides["slide_83_121_this_week"] = {
       stats: [
         { value: total121.toFixed(0), label: "Total 1-2-1s" },
