@@ -157,24 +157,51 @@ export async function buildRulesBasedSlides(
     };
   }
 
-  // ── Weekly stat sums (slides 83-86) — pure SUM aggregations from MonthlyScore ──
-  const totals = await loadWeeklyTotals();
-  if (totals) {
-    const { total, totalRef, totalTyfcb, totalVis, total121 } = totals;
+  // ── Weekly stat sums (slides 83-86) — latest SLIPS_AUDIT snapshot per ACTIVE member ──
+  const activeIds = (
+    await prisma.member.findMany({
+      where: { chapterId, status: "ACTIVE" },
+      select: { id: true },
+    })
+  ).map((m) => m.id);
+
+  const slipsRows = await prisma.rawActivityData.findMany({
+    where: { chapterId, reportType: "SLIPS_AUDIT", memberId: { in: activeIds } },
+    orderBy: { importedAt: "desc" },
+    select: {
+      memberId: true,
+      referralsGiven: true,
+      oneToOnes: true,
+      visitorsInvited: true,
+      tyfcbValue: true,
+      importedAt: true,
+    },
+  });
+  const latestByMember = new Map<string, (typeof slipsRows)[number]>();
+  for (const r of slipsRows) if (!latestByMember.has(r.memberId)) latestByMember.set(r.memberId, r);
+  const latest = [...latestByMember.values()];
+
+  const inr = (n: number) =>
+    new Intl.NumberFormat("en-IN", {
+      style: "currency",
+      currency: "INR",
+      maximumFractionDigits: 0,
+    }).format(n);
+
+  if (latest.length > 0) {
+    const total121 = latest.reduce((s, r) => s + r.oneToOnes, 0);
+    const totalRef = latest.reduce((s, r) => s + r.referralsGiven, 0);
+    const totalTyfcb = latest.reduce((s, r) => s + Number(r.tyfcbValue), 0);
+    const totalVis = latest.reduce((s, r) => s + r.visitorsInvited, 0);
+
     slides["slide_83_121_this_week"] = {
-      stats: [
-        { value: total121.toFixed(0), label: "Total 1-2-1s" },
-        { value: (total121 / total).toFixed(1), label: "Per Member" },
-      ],
+      stats: [{ value: String(total121), label: "Total 1-2-1s" }],
     };
     slides["slide_84_referrals_this_week"] = {
-      stats: [
-        { value: totalRef.toFixed(0), label: "Total Referrals" },
-        { value: (totalRef / total).toFixed(1), label: "Per Member" },
-      ],
+      stats: [{ value: String(totalRef), label: "Total Referrals" }],
     };
     slides["slide_85_tyfcb_this_week"] = {
-      stats: [{ value: totalTyfcb.toFixed(0), label: "Total TYFCB" }],
+      stats: [{ value: inr(totalTyfcb), label: "Total TYFCB" }],
     };
     slides["slide_86_visitors_this_week"] = {
       stats: [{ value: String(totalVis), label: "Total Visitors" }],
@@ -406,38 +433,6 @@ function resolveWeeklyMemberOrder(
     return ordered;
   }
   return members.map((m) => fullName(m));
-}
-
-/**
- * Load weekly stat totals (active members + sums) from the latest MonthlyScore month.
- * Used by slide_58 + slide_83-86. DRY violation vs. data-driven.ts is accepted per plan
- * (Tasks 11/12 will swap this source to PALMS/SLIPS_AUDIT).
- */
-async function loadWeeklyTotals(): Promise<null | {
-  total: number;
-  totalRef: number;
-  totalTyfcb: number;
-  totalVis: number;
-  total121: number;
-}> {
-  const latestMonth = await prisma.monthlyScore.findFirst({
-    orderBy: { month: "desc" },
-    select: { month: true },
-  });
-  if (!latestMonth) return null;
-  const allScores = await prisma.monthlyScore.findMany({
-    where: { month: latestMonth.month },
-    include: { member: { select: { status: true } } },
-  });
-  const active = allScores.filter((s) => s.member.status === "ACTIVE");
-  if (active.length === 0) return null;
-  return {
-    total: active.length,
-    totalRef: active.reduce((sum, s) => sum + Number(s.referralsPerWeek || 0), 0),
-    totalTyfcb: active.reduce((sum, s) => sum + Number(s.tyfcbRatio || 0), 0),
-    totalVis: active.reduce((sum, s) => sum + (s.visitorCount || 0), 0),
-    total121: active.reduce((sum, s) => sum + Number(s.oneToOnePerWeek || 0), 0),
-  };
 }
 
 /** Load seating order from DB if available */
