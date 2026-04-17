@@ -34,7 +34,7 @@ export function computeSlideStatus(input) {
 
   if (type === "RULES_BASED") {
     const fn = RULES_BASED_MAP[slideId];
-    if (!fn) return { status: "OK" }; // Unknown rules-based slide — treat as OK
+    if (!fn) return { status: "OK" };
     const { count, note } = fn(rulesBasedCounts);
     if (count === 0) return { status: "NO_DATA", issue: note || "Generator would produce no rows" };
     return { status: "OK" };

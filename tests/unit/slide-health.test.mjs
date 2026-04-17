@@ -83,3 +83,20 @@ test("STATIC slide → always OK", () => {
   const r = computeSlideStatus(slide({ type: "STATIC", mappings: [] }));
   assert.equal(r.status, "OK");
 });
+
+test("RULES_BASED slide_21 green smiley with 0 → NO_DATA", () => {
+  const r = computeSlideStatus(slide({
+    slideId: "slide_21_green_smiley", type: "RULES_BASED",
+    rulesBasedCounts: { greenSmiley: 0 },
+  }));
+  assert.equal(r.status, "NO_DATA");
+  assert.match(r.issue, /3 prior months/);
+});
+
+test("RULES_BASED unknown slide id → OK (no map entry)", () => {
+  const r = computeSlideStatus(slide({
+    slideId: "slide_99_brand_new", type: "RULES_BASED",
+    rulesBasedCounts: {},
+  }));
+  assert.equal(r.status, "OK");
+});
