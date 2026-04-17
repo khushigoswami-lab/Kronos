@@ -428,10 +428,9 @@ async function processPalmsHtml(
       },
     });
 
-    const slipsDraft = existing?.rawRowData &&
-      typeof existing.rawRowData === "object" &&
-      (existing.rawRowData as Record<string, unknown>).slipsDraft
-      ? (existing.rawRowData as Record<string, unknown>).slipsDraft as Record<string, number>
+    const existingRaw = (existing?.rawRowData as Record<string, unknown> | null) ?? {};
+    const slipsDraft = existingRaw.slipsDraft
+      ? (existingRaw.slipsDraft as Record<string, number>)
       : null;
 
     // Final values = PALMS base + SLIPS draft (if available)
@@ -439,6 +438,10 @@ async function processPalmsHtml(
     const finalTotalMeetings = totalMeetings + (slipsDraft?.totalMeetings ?? 0);
     const finalAttendanceRate = finalTotalMeetings > 0
       ? (finalAttendanceCount / finalTotalMeetings) * 100 : 0;
+
+    // Preserve any existing rawRowData keys (e.g. lifetimeSponsorships set by
+    // SPONSOR) — only override the palmsBase + slipsDraft slots we own here.
+    const mergedRaw = { ...existingRaw, palmsBase, slipsDraft } as Prisma.InputJsonValue;
 
     await prisma.rawActivityData.upsert({
       where: {
@@ -468,7 +471,7 @@ async function processPalmsHtml(
         source: ImportSource.BNI_AUTOMATION,
         importBatchId: importBatch.id,
         importedBy: resolveImportUser(userId),
-        rawRowData: { palmsBase, slipsDraft } as Prisma.InputJsonValue,
+        rawRowData: mergedRaw,
       },
       update: {
         attendanceRate: new Prisma.Decimal(finalAttendanceRate),
@@ -484,7 +487,7 @@ async function processPalmsHtml(
         source: ImportSource.BNI_AUTOMATION,
         importBatchId: importBatch.id,
         importedBy: resolveImportUser(userId),
-        rawRowData: { palmsBase, slipsDraft } as Prisma.InputJsonValue,
+        rawRowData: mergedRaw,
       },
     });
 
@@ -834,11 +837,11 @@ async function processSlipsAuditHtml(
       },
     });
 
-    // Extract PALMS base from existing row (if available)
-    const palmsBase = existing?.rawRowData &&
-      typeof existing.rawRowData === "object" &&
-      (existing.rawRowData as Record<string, unknown>).palmsBase
-      ? (existing.rawRowData as Record<string, unknown>).palmsBase as Record<string, number>
+    // Extract PALMS base + preserve all existing keys (e.g., lifetimeSponsorships
+    // set by SPONSOR) so we don't overwrite sibling data when we rewrite rawRowData.
+    const existingRaw = (existing?.rawRowData as Record<string, unknown> | null) ?? {};
+    const palmsBase = existingRaw.palmsBase
+      ? (existingRaw.palmsBase as Record<string, number>)
       : null;
 
     if (palmsBase) {
@@ -869,7 +872,7 @@ async function processSlipsAuditHtml(
           source: ImportSource.BNI_AUTOMATION,
           importBatchId: importBatch.id,
           importedBy: resolveImportUser(userId),
-          rawRowData: { palmsBase, slipsDraft } as Prisma.InputJsonValue,
+          rawRowData: { ...existingRaw, palmsBase, slipsDraft } as Prisma.InputJsonValue,
         },
       });
     } else if (existing) {
@@ -912,7 +915,7 @@ async function processSlipsAuditHtml(
           source: ImportSource.BNI_AUTOMATION,
           importBatchId: importBatch.id,
           importedBy: resolveImportUser(userId),
-          rawRowData: { palmsBase: legacyPalmsBase, slipsDraft } as Prisma.InputJsonValue,
+          rawRowData: { ...existingRaw, palmsBase: legacyPalmsBase, slipsDraft } as Prisma.InputJsonValue,
         },
       });
     } else {
