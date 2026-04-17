@@ -1,5 +1,6 @@
 import path from "path";
 import { resolveRoleSubtitle } from "./resolve-role-subtitle";
+import { resolveCategorySubtitle } from "./resolve-category-subtitle";
 
 export type SlideData = Record<string, unknown>;
 export type DisplayMode = "ROLE_TITLE" | "COMPANY_INFO" | "MEMBER_NAME";
@@ -20,6 +21,10 @@ export interface MemberForSlide {
     presentingCategory?: string | null;
     bniCategory?: string | null;
     productServiceVideo?: string | null;
+    // Author-controlled display names — preferred on slides. Fall back to
+    // Member.firstName/lastName (the BNI-Connect form) when blank.
+    displayFirstName?: string | null;
+    displayLastName?: string | null;
   } | null;
 }
 
@@ -38,8 +43,17 @@ export function resolvePhotoPath(photoUrl: string | null | undefined): string {
   return photoUrl;
 }
 
-export function fullName(m: { firstName: string; lastName: string }): string {
-  return `${m.firstName} ${m.lastName}`;
+/**
+ * Name to render on a slide. Prefers the author-entered Display Names (from
+ * MemberProfile), falls back to Member.firstName/lastName (the BNI-Connect
+ * form) when Display Names aren't set. Accepts callers that pass a minimal
+ * `{firstName, lastName}` shape too (e.g. MonthlyScore queries).
+ */
+export function fullName(m: MemberForSlide | { firstName: string; lastName: string }): string {
+  const profile = "profile" in m ? m.profile : null;
+  const first = profile?.displayFirstName?.trim() || m.firstName;
+  const last = profile?.displayLastName?.trim() || m.lastName;
+  return `${first} ${last}`;
 }
 
 /** Normalize a name for matching: dots→spaces, collapse whitespace, lowercase */
@@ -55,11 +69,17 @@ export function resolveSubtitle(
   switch (displayMode) {
     case "ROLE_TITLE":
       return resolveRoleSubtitle(roleName, member.subRoleTitle);
-    case "COMPANY_INFO":
+    case "COMPANY_INFO": {
+      const category = resolveCategorySubtitle({
+        presentingCategory: member.profile?.presentingCategory,
+        bniCategory: member.profile?.bniCategory,
+        memberCategory: member.category,
+      });
       return [
         member.profile?.companyName || member.company,
-        member.profile?.presentingCategory || member.category,
+        category,
       ].filter(Boolean).join(" - ");
+    }
     case "MEMBER_NAME":
       return `${member.firstName} ${member.lastName}`;
     default:

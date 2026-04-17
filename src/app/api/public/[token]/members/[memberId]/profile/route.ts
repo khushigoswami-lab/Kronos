@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import { profileSubmissionSchema } from "@/lib/validations/profile";
 import { verifyOtp } from "@/lib/otp";
+import { titleCaseName } from "@/lib/utils";
 
 type RouteParams = { params: Promise<{ token: string; memberId: string }> };
 
@@ -124,6 +125,11 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       { status: 400 }
     );
   }
+
+  // Normalize Display Names to our convention (caps / Dr. / CA spacing),
+  // preserving the author's spelling. See src/lib/utils/title-case-name.mjs.
+  parsed.data.displayFirstName = titleCaseName(parsed.data.displayFirstName);
+  parsed.data.displayLastName = titleCaseName(parsed.data.displayLastName);
 
   // Compute diff against current profile
   const currentProfile = await prisma.memberProfile.findUnique({

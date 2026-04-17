@@ -29,6 +29,7 @@ export async function buildDesignationSlides(
             select: {
               memberPhotoUrl: true, companyLogoUrl: true, companyName: true,
               presentingCategory: true, bniCategory: true, productServiceVideo: true,
+              displayFirstName: true, displayLastName: true,
             },
           },
         },

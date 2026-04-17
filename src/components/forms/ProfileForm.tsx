@@ -454,9 +454,9 @@ export function ProfileForm({
             />
           </div>
 
-          {/* Presenting Category */}
+          {/* Display Category */}
           <div className="space-y-2">
-            <Label htmlFor="presentingCategory">Presenting Category <span className="text-red-500">*</span></Label>
+            <Label htmlFor="presentingCategory">Display Category <span className="text-red-500">*</span></Label>
             <Input
               id="presentingCategory"
               placeholder="What do you want to showcase? e.g. Web Development, Ayurveda"

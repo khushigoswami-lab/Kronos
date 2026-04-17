@@ -9,6 +9,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { z } from "zod";
+import { titleCaseName } from "@/lib/utils";
 
 const WORKER_API_KEY = process.env.WORKER_API_KEY;
 
@@ -269,8 +270,9 @@ export async function POST(request: NextRequest) {
           where: { memberId },
           create: {
             memberId,
-            displayFirstName: firstName,
-            displayLastName: lastName,
+            // Normalize display names on create — user convention applies even for BNI-sourced data.
+            displayFirstName: titleCaseName(firstName),
+            displayLastName: titleCaseName(lastName),
             phoneNumber: data.phone || null,
             email: data.email || null,
             bniCategory: data.category || null,

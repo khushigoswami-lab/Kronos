@@ -25,6 +25,8 @@ export async function GET() {
             presentingCategory: true,
             bniCategory: true,
             productServiceVideo: true,
+            displayFirstName: true,
+            displayLastName: true,
           },
         },
       },

@@ -18,7 +18,7 @@ const FIELD_LABELS: Record<string, string> = {
   email: "Email",
   joinDate: "Join Date",
   bniCategory: "BNI Category",
-  presentingCategory: "Presenting Category",
+  presentingCategory: "Display Category",
   productsServices: "Products / Services",
   businessDescription: "Business Description",
   officeAddressLine1: "Office Address Line 1",

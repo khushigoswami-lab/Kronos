@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { titleCaseName } from "@/lib/utils";
 
 type RouteParams = { params: Promise<{ chapterId: string; id: string }> };
 
@@ -105,6 +106,14 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     if (field in profileData) {
       profileUpdate[field] = profileData[field];
     }
+  }
+
+  // Normalize Display Names to our casing/title convention before save.
+  if (typeof profileUpdate.displayFirstName === "string") {
+    profileUpdate.displayFirstName = titleCaseName(profileUpdate.displayFirstName);
+  }
+  if (typeof profileUpdate.displayLastName === "string") {
+    profileUpdate.displayLastName = titleCaseName(profileUpdate.displayLastName);
   }
 
   // Handle date fields separately
