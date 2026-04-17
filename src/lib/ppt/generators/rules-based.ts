@@ -26,16 +26,19 @@ function companySubtitle(member: {
 /**
  * Club tier thresholds — members fall into their HIGHEST qualifying tier only.
  * Ordered from highest to lowest so we can break on first match.
- * All tiers are auto-generated under "slide_18_club_recognition" —
- * one slide per populated tier, empty tiers are skipped.
+ *
+ * Each tier maps to a distinct Python slide ID in ppt-service/meeting_config.py.
+ * Tiers without a Python slide config are skipped at render time (e.g. Gold/
+ * 3-Diamonds/4-Diamonds aren't in Python yet — members promoted there will
+ * simply not appear until the Python side adds configs).
  */
 const CLUB_TIERS = [
-  { min: 24, label: "4 Diamonds Club" },
-  { min: 18, label: "3 Diamonds Club" },
-  { min: 12, label: "Double Diamond Club" },
-  { min: 8, label: "Vilfredo Club" },
-  { min: 6, label: "Gold Club" },
-  { min: 4, label: "Silver Club" },
+  { min: 24, label: "4 Diamonds Club", slideKey: null },
+  { min: 18, label: "3 Diamonds Club", slideKey: null },
+  { min: 12, label: "Double Diamond Club", slideKey: "slide_20_double_diamond_club" },
+  { min: 8, label: "Vilfredo Club", slideKey: "slide_19_vilfredo_club" },
+  { min: 6, label: "Gold Club", slideKey: null },
+  { min: 4, label: "Silver Club", slideKey: "slide_18_silver_club" },
 ] as const;
 
 /**
@@ -354,28 +357,30 @@ export async function buildRulesBasedSlides(
     }
   }
 
-  // Generate one card per populated tier under the single club recognition slide
-  // Empty tiers are skipped — only tiers with qualifying members get a slide
-  const clubCards: Record<string, unknown>[] = [];
-
+  // Emit one slide per populated tier, keyed by the Python-side slide ID.
+  // Empty tiers are skipped; tiers without a Python slide config (Gold,
+  // 3-Diamonds, 4-Diamonds) are skipped with a one-time console warning so
+  // their members aren't silently lost.
   for (const tier of CLUB_TIERS) {
     const tierMembersList = tierMembers.get(tier.label);
-    if (tierMembersList && tierMembersList.length > 0) {
-      clubCards.push({
-        title: tier.label,
-        people: tierMembersList
-          .sort((a, b) => b.count - a.count)
-          .map((m) => ({
-            name: m.name,
-            role: m.subtitle,
-            photo: m.photo,
-          })),
-      });
+    if (!tierMembersList || tierMembersList.length === 0) continue;
+    if (!tier.slideKey) {
+      console.warn(
+        `[ppt/rules-based] ${tierMembersList.length} member(s) qualify for "${tier.label}" ` +
+          `but no Python slide config exists — add one in ppt-service/meeting_config.py to render.`
+      );
+      continue;
     }
-  }
-
-  if (clubCards.length > 0) {
-    slides["slide_18_club_recognition"] = { _cards: clubCards };
+    slides[tier.slideKey] = {
+      title: `${tier.label} Members`,
+      people: tierMembersList
+        .sort((a, b) => b.count - a.count)
+        .map((m) => ({
+          name: m.name,
+          role: m.subtitle,
+          photo: m.photo,
+        })),
+    };
   }
 }
 

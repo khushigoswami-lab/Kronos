@@ -12,7 +12,18 @@ const RULES_BASED_MAP = {
   },
   slide_21_green_smiley: (c) => ({ count: c.greenSmiley ?? 0, note: c.greenSmiley ? "" : "No members green in 3 prior months" }),
   slide_21b_5_consecutive_months: (c) => ({ count: c.fiveConsecutiveGreen ?? 0, note: c.fiveConsecutiveGreen ? "" : "No members green in 5 prior months" }),
-  slide_18_club_recognition: (c) => ({ count: c.clubTierMembers ?? 0, note: c.clubTierNote ?? "" }),
+  slide_18_silver_club: (c) => ({
+    count: c.silverClubMembers ?? 0,
+    note: (c.silverClubMembers ?? 0) === 0 ? (c.clubTierNote || "No members in 4-7 lifetime sponsorships range") : "",
+  }),
+  slide_19_vilfredo_club: (c) => ({
+    count: c.vilfredoClubMembers ?? 0,
+    note: (c.vilfredoClubMembers ?? 0) === 0 ? (c.clubTierNote || "No members in 8-11 lifetime sponsorships range") : "",
+  }),
+  slide_20_double_diamond_club: (c) => ({
+    count: c.doubleDiamondClubMembers ?? 0,
+    note: (c.doubleDiamondClubMembers ?? 0) === 0 ? (c.clubTierNote || "No members with ≥12 lifetime sponsorships") : "",
+  }),
   slide_58_referral_last_month: (c) => ({
     count: c.palmsReferralsLastMonth ?? 0,
     note: c.palmsReferralsLastMonth ? "" : "No PALMS referrals for previous calendar month",

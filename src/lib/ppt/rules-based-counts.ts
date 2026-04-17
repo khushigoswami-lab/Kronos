@@ -28,8 +28,10 @@ export type RulesBasedCounts = {
   latestMonth: string | null;
   greenSmiley: number; // slide_21_green_smiley
   fiveConsecutiveGreen: number; // slide_21b_5_consecutive_months
-  clubTierMembers: number; // slide_18_club_recognition (members with >=4 lifetime)
-  clubTierNote: string; // human reason when zero (e.g., "lifetimeSponsorships absent in raw data")
+  silverClubMembers: number; // slide_18_silver_club (4-7 lifetime sponsorships)
+  vilfredoClubMembers: number; // slide_19_vilfredo_club (8-11 lifetime sponsorships)
+  doubleDiamondClubMembers: number; // slide_20_double_diamond_club (>=12 lifetime sponsorships)
+  clubTierNote: string; // human reason when ALL club tiers are zero (e.g., "lifetimeSponsorships absent in raw data")
   palmsReferralsLastMonth: number; // slide_58_referral_last_month
   oneToOnesThisWeek: number; // slide_83_121_this_week
   referralsThisWeek: number; // slide_84_referrals_this_week
@@ -78,7 +80,9 @@ export async function loadRulesBasedCounts(chapterId: string): Promise<RulesBase
       latestMonth: null,
       greenSmiley: 0,
       fiveConsecutiveGreen: 0,
-      clubTierMembers: 0,
+      silverClubMembers: 0,
+      vilfredoClubMembers: 0,
+      doubleDiamondClubMembers: 0,
       clubTierNote: "No monthly score data yet",
       palmsReferralsLastMonth: 0,
       oneToOnesThisWeek: 0,
@@ -95,21 +99,27 @@ export async function loadRulesBasedCounts(chapterId: string): Promise<RulesBase
   const greenSmiley = await countConsecutiveGreen(chapterId, latestMonth.month, 3);
   const fiveConsecutiveGreen = await countConsecutiveGreen(chapterId, latestMonth.month, 5);
 
-  // Club tier: members with lifetimeSponsorships >= 4
+  // Club tiers: count members per tier by lifetimeSponsorships range.
+  // Each tier is HIGHEST-tier-only (member in 12+ counts only for Double Diamond).
   const rawRows = await prisma.rawActivityData.findMany({
     where: { chapterId, reportMonth: latestMonth.month, reportType: "MONTHLY" },
     select: { rawRowData: true },
   });
-  let clubTierMembers = 0;
+  let silverClubMembers = 0;
+  let vilfredoClubMembers = 0;
+  let doubleDiamondClubMembers = 0;
   let rowsWithKey = 0;
   for (const row of rawRows) {
     const rd = row.rawRowData as Record<string, unknown> | null;
     if (rd && "lifetimeSponsorships" in rd) rowsWithKey++;
     const v = Number(rd?.lifetimeSponsorships ?? 0);
-    if (v >= 4) clubTierMembers++;
+    if (v >= 12) doubleDiamondClubMembers++;
+    else if (v >= 8) vilfredoClubMembers++;
+    else if (v >= 4) silverClubMembers++;
   }
+  const totalTierMembers = silverClubMembers + vilfredoClubMembers + doubleDiamondClubMembers;
   let clubTierNote = "";
-  if (clubTierMembers === 0) {
+  if (totalTierMembers === 0) {
     if (rawRows.length === 0) clubTierNote = `No MONTHLY raw data for ${latestMonth.month}`;
     else if (rowsWithKey === 0)
       clubTierNote = "lifetimeSponsorships key absent in raw data — re-run worker fetch";
@@ -192,7 +202,9 @@ export async function loadRulesBasedCounts(chapterId: string): Promise<RulesBase
     latestMonth: latestMonth.month,
     greenSmiley,
     fiveConsecutiveGreen,
-    clubTierMembers,
+    silverClubMembers,
+    vilfredoClubMembers,
+    doubleDiamondClubMembers,
     clubTierNote,
     palmsReferralsLastMonth,
     oneToOnesThisWeek,

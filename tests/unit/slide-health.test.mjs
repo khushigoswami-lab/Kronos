@@ -52,21 +52,57 @@ test("DATA_DRIVEN with no mappings → OK", () => {
   assert.equal(r.status, "OK");
 });
 
-test("RULES_BASED slide_18 with 0 club members → NO_DATA with specific note", () => {
+test("RULES_BASED slide_18_silver_club with 0 silver members → NO_DATA with aggregate note", () => {
   const r = computeSlideStatus(slide({
-    slideId: "slide_18_club_recognition",
+    slideId: "slide_18_silver_club",
     type: "RULES_BASED",
-    rulesBasedCounts: { clubTierMembers: 0, clubTierNote: "lifetimeSponsorships key absent" },
+    rulesBasedCounts: { silverClubMembers: 0, clubTierNote: "lifetimeSponsorships key absent" },
   }));
   assert.equal(r.status, "NO_DATA");
   assert.match(r.issue, /lifetimeSponsorships key absent/);
 });
 
-test("RULES_BASED slide_18 with members → OK", () => {
+test("RULES_BASED slide_18_silver_club with silver members → OK", () => {
   const r = computeSlideStatus(slide({
-    slideId: "slide_18_club_recognition",
+    slideId: "slide_18_silver_club",
     type: "RULES_BASED",
-    rulesBasedCounts: { clubTierMembers: 5, clubTierNote: "" },
+    rulesBasedCounts: { silverClubMembers: 6, clubTierNote: "" },
+  }));
+  assert.equal(r.status, "OK");
+});
+
+test("RULES_BASED slide_19_vilfredo_club with 0 → NO_DATA", () => {
+  const r = computeSlideStatus(slide({
+    slideId: "slide_19_vilfredo_club",
+    type: "RULES_BASED",
+    rulesBasedCounts: { vilfredoClubMembers: 0 },
+  }));
+  assert.equal(r.status, "NO_DATA");
+});
+
+test("RULES_BASED slide_19_vilfredo_club with members → OK", () => {
+  const r = computeSlideStatus(slide({
+    slideId: "slide_19_vilfredo_club",
+    type: "RULES_BASED",
+    rulesBasedCounts: { vilfredoClubMembers: 5 },
+  }));
+  assert.equal(r.status, "OK");
+});
+
+test("RULES_BASED slide_20_double_diamond_club with 0 → NO_DATA", () => {
+  const r = computeSlideStatus(slide({
+    slideId: "slide_20_double_diamond_club",
+    type: "RULES_BASED",
+    rulesBasedCounts: { doubleDiamondClubMembers: 0 },
+  }));
+  assert.equal(r.status, "NO_DATA");
+});
+
+test("RULES_BASED slide_20_double_diamond_club with members → OK", () => {
+  const r = computeSlideStatus(slide({
+    slideId: "slide_20_double_diamond_club",
+    type: "RULES_BASED",
+    rulesBasedCounts: { doubleDiamondClubMembers: 2 },
   }));
   assert.equal(r.status, "OK");
 });

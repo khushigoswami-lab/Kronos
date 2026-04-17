@@ -315,6 +315,18 @@ MEETING_SLIDES = [
              "person_fields": ["name", "role", "photo"]},
         ],
     },
+    {
+        "id": "slide_21b_5_consecutive_months",
+        "order": 21.5,
+        "label": "5 Consecutive Green Months",
+        "section": "Clubs & Recognition",
+        "template": "grid",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "5 Consecutive Green Months"},
+            {"key": "people", "label": "Members", "type": "person_list", "count": 8,
+             "person_fields": ["name", "role", "photo"]},
+        ],
+    },
 
     # ══════════════════════════════════════════════════════════════
     # 22-23. Mentors
