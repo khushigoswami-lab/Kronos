@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useMemo, useCallback } from "react";
+import Link from "next/link";
 import { useChapterContext } from "@/contexts/ChapterContext";
 import {
   useSlideDefinitions,
@@ -10,6 +11,10 @@ import {
   useDeleteSlide,
   type SlideDefinition,
 } from "@/hooks/useSlideDefinitions";
+import { useSlideHealth } from "@/hooks/useSlideHealth";
+import type { SlideHealthRow } from "@/lib/ppt/slide-health";
+import { SlideHealthPill } from "./SlideHealthPill";
+import { SlideHealthBanner } from "./SlideHealthBanner";
 import {
   DndContext,
   closestCenter,
@@ -62,6 +67,7 @@ import {
   Crown,
   Calculator,
   FileText,
+  Users,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -81,9 +87,10 @@ interface SortableSlideProps {
   onToggle: (id: string, enabled: boolean) => void;
   onDelete: (id: string) => void;
   isPending: boolean;
+  health?: SlideHealthRow;
 }
 
-function SortableSlide({ slide, onToggle, onDelete, isPending }: SortableSlideProps) {
+function SortableSlide({ slide, onToggle, onDelete, isPending, health }: SortableSlideProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: slide.id });
 
   const style = {
@@ -93,10 +100,14 @@ function SortableSlide({ slide, onToggle, onDelete, isPending }: SortableSlidePr
 
   const typeConfig = TYPE_CONFIG[slide.slideType];
   const TypeIcon = typeConfig.icon;
+  const linkedRole = health?.linkedRole;
+  const showHealthPill = health && health.status !== "OK";
+  const hasHealthExtras = Boolean(showHealthPill || linkedRole);
 
   return (
     <div
       ref={setNodeRef}
+      id={`slide-${slide.slideKey}`}
       style={style}
       className={cn(
         "flex items-center gap-3 px-3 py-2.5 rounded-lg border bg-card transition-all",
@@ -117,7 +128,7 @@ function SortableSlide({ slide, onToggle, onDelete, isPending }: SortableSlidePr
       </div>
 
       <div className="flex-1 min-w-0">
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           <span className={cn("text-sm font-medium truncate", !slide.isEnabled && "line-through text-muted-foreground")}>
             {slide.label}
           </span>
@@ -129,6 +140,30 @@ function SortableSlide({ slide, onToggle, onDelete, isPending }: SortableSlidePr
         </div>
         <span className={cn("text-[10px] font-medium mt-0.5", typeConfig.color)}>{typeConfig.label}</span>
       </div>
+
+      {hasHealthExtras && (
+        <div className="flex flex-col lg:flex-row gap-1 lg:gap-2 lg:items-center shrink-0 max-w-[55%] lg:max-w-none">
+          {showHealthPill && (
+            <SlideHealthPill status={health!.status} issue={health!.issue} />
+          )}
+          {linkedRole && (
+            <Link
+              href={`/designations?highlight=${linkedRole.id}`}
+              aria-label={`Go to role ${linkedRole.name} in Designations`}
+              className="cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 rounded-md"
+            >
+              <Badge
+                variant="secondary"
+                className="h-6 gap-1 font-medium hover:bg-secondary/60 transition-colors duration-200"
+              >
+                <Users className="h-3 w-3" aria-hidden="true" />
+                <span className="truncate max-w-[10rem]">{linkedRole.name}</span>
+                <span className="text-muted-foreground">· {linkedRole.memberCount}</span>
+              </Badge>
+            </Link>
+          )}
+        </div>
+      )}
 
       <div className="flex items-center gap-1.5 shrink-0">
         <Switch
@@ -161,9 +196,10 @@ interface SectionGroupProps {
   onToggle: (id: string, enabled: boolean) => void;
   onDelete: (id: string) => void;
   isPending: boolean;
+  healthBySlide: Map<string, SlideHealthRow>;
 }
 
-function SectionGroup({ section, slides, onToggle, onDelete, isPending }: SectionGroupProps) {
+function SectionGroup({ section, slides, onToggle, onDelete, isPending, healthBySlide }: SectionGroupProps) {
   const [collapsed, setCollapsed] = useState(false);
   const enabledCount = slides.filter((s) => s.isEnabled).length;
 
@@ -189,6 +225,7 @@ function SectionGroup({ section, slides, onToggle, onDelete, isPending }: Sectio
                 onToggle={onToggle}
                 onDelete={onDelete}
                 isPending={isPending}
+                health={healthBySlide.get(slide.slideKey)}
               />
             ))}
           </SortableContext>
@@ -276,10 +313,23 @@ function AddSlideDialog({ open, onClose, onAdd, sections, isPending }: AddSlideD
 export default function SlideManagerPage() {
   const { selectedChapterId } = useChapterContext();
   const { data, isLoading } = useSlideDefinitions(selectedChapterId, false);
+  const { data: health } = useSlideHealth();
   const updateSlide = useUpdateSlide(selectedChapterId);
   const reorderSlides = useReorderSlides(selectedChapterId);
   const createSlide = useCreateSlide(selectedChapterId);
   const deleteSlide = useDeleteSlide(selectedChapterId);
+
+  const healthBySlide = useMemo(
+    () => new Map((health?.rows ?? []).map((r) => [r.slideId, r])),
+    [health]
+  );
+
+  const handleScrollToFirstIssue = useCallback(() => {
+    const firstIssue = (health?.rows ?? []).find((r) => r.status !== "OK");
+    if (!firstIssue) return;
+    const el = document.getElementById(`slide-${firstIssue.slideId}`);
+    if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [health]);
 
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState<string>("all");
@@ -487,6 +537,9 @@ export default function SlideManagerPage() {
         )}
       </div>
 
+      {/* Slide Health Banner */}
+      <SlideHealthBanner rows={health?.rows ?? []} onScrollToFirst={handleScrollToFirstIssue} />
+
       {/* Filters */}
       <Card>
         <CardContent className="pt-4 pb-3">
@@ -546,6 +599,7 @@ export default function SlideManagerPage() {
                   onToggle={handleToggle}
                   onDelete={handleDelete}
                   isPending={isPending}
+                  healthBySlide={healthBySlide}
                 />
               ))}
               {groupedSlides.length === 0 && (
