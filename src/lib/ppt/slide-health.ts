@@ -1,4 +1,5 @@
 import { computeSlideStatus as _computeSlideStatus } from "./slide-health.mjs";
+import type { RulesBasedCounts } from "./rules-based-counts";
 
 export type SlideHealthStatus =
   | "OK" | "UNMAPPED" | "EMPTY_ROLE" | "NO_DATA" | "CONFLICT" | "INVALID_MAPPING";
@@ -17,12 +18,7 @@ export interface SlideStatusInput {
   slideId: string;
   type: SlideHealthRow["type"];
   mappings?: Array<{ roleId: string; roleName: string; memberCount: number }>;
-  rulesBasedCounts?: {
-    champions?: number;
-    greenSmiley?: number;
-    clubTierMembers?: number;
-    clubTierNote?: string;
-  };
+  rulesBasedCounts?: Partial<RulesBasedCounts>;
 }
 
 export type SlideStatusResult = Pick<SlideHealthRow, "status" | "linkedRole" | "issue">;
