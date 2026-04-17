@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/prisma";
+import { SLIDE_SPEC_MAP } from "@/lib/ppt-slides";
 import { SlideData, DisplayMode, buildSlideData } from "../types";
 import { distributeEvenly } from "./distribute-evenly";
-import { resolveTemplateKey } from "../slide-template-lookup";
 
 // Re-export so callers can import the algorithm from the designation module
 // (handy for tests and for future consumers that already import from here).
@@ -68,12 +68,9 @@ export async function buildDesignationSlides(
       autoFilledRoles.push(role.name);
     }
     for (const mapping of role.slideMappings) {
-      // Template key comes from the catalog (SLIDE_CATALOG), not from the DB.
-      // RoleSlideMapping.slideTemplateKey is stale in prod (single_person/
-      // multi_person) while the catalog has moved to grid/side_by_side/
-      // committee/image_slide. The catalog is the single source of truth.
-      // Skip mappings whose slideId is no longer in the catalog.
-      const templateKey = resolveTemplateKey(mapping.slideId);
+      // Catalog is the single source of truth; RoleSlideMapping.slideTemplateKey
+      // in prod is stale. Skip mappings whose slideId is no longer in the catalog.
+      const templateKey = SLIDE_SPEC_MAP.get(mapping.slideId)?.templateKey;
       if (!templateKey) continue;
 
       // Role-level displayMode is the authoritative source of truth.
