@@ -696,8 +696,10 @@ def build_referrals_testimonials_slide(prs, data=None):
         # ── Right column — 4 stacked fields, no-overlap layout ──
         # Same spec as build_weekly_presentation_slide PHOTO MODE.
         COL_LEFT = Inches(5.0)
-        COL_W = Inches(4.5)
-        # Stat column shifted 0.5" left (was 9.8") → widens center column by 0.5".
+        # COL_W narrowed to 4.0" so text at left=5.0" extends to 9.0", leaving
+        # 0.3" gap before stat column at 9.3". Prevents text box from visually
+        # colliding with stats when long company or category names wrap.
+        COL_W = Inches(4.0)
         STAT_LEFT = Inches(9.3)
         STAT_W = Inches(3.0)
 

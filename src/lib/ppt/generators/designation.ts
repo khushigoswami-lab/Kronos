@@ -8,8 +8,9 @@ import { distributeEvenly } from "./distribute-evenly";
 export { distributeEvenly };
 
 // Templates that render a list of members and therefore support overflow
-// splitting across multiple slides.
-const MULTI_MEMBER_TEMPLATES = new Set<string>(["multi_person", "grid"]);
+// splitting across multiple slides. `grid` / `committee` retired 2026-04-18;
+// all configs migrated to `multi_person`.
+const MULTI_MEMBER_TEMPLATES = new Set<string>(["multi_person"]);
 
 /**
  * Build slides for all designation-based roles.

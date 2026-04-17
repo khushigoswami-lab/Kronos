@@ -113,29 +113,6 @@ export function buildSlideData(
       const m = members[0];
       return m ? { name: fullName(m), subtitle: resolveSubtitle(m, roleName, displayMode), photo: photo(m) } : {};
     }
-    case "grid": {
-      return {
-        title: roleName,
-        people: members.map((m) => ({
-          name: fullName(m),
-          role: resolveSubtitle(m, roleName, displayMode),
-          photo: photo(m),
-        })),
-      };
-    }
-    case "committee": {
-      const rows: Record<string, string>[][] = [];
-      for (let i = 0; i < members.length; i += 3) {
-        rows.push(
-          members.slice(i, i + 3).map((m) => ({
-            name: fullName(m),
-            role: resolveSubtitle(m, "Committee Member", displayMode),
-            photo: photo(m),
-          }))
-        );
-      }
-      return { rows };
-    }
     default:
       return {};
   }

@@ -110,7 +110,7 @@ const DISPLAY_MODE_OPTIONS: { value: SlideDisplayMode; label: string }[] = [
   { value: "ROLE_TITLE", label: "Role Title" },
 ];
 
-const MULTI_SLIDE_TEMPLATES = new Set(["multi_person", "grid"]);
+const MULTI_SLIDE_TEMPLATES = new Set(["multi_person"]);
 
 // --- Helpers ---
 
