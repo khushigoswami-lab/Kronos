@@ -125,7 +125,7 @@ check-approvals:
     - apk add --no-cache curl jq
   script:
     - |
-      APPROVALS=$(curl -s --header "PRIVATE-TOKEN: ${APPROVAL_CHECK_TOKEN}" \
+      APPROVALS=$(curl -sk --header "PRIVATE-TOKEN: ${APPROVAL_CHECK_TOKEN}" \
         "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/merge_requests/${CI_MERGE_REQUEST_IID}/approvals")
       APPROVED_COUNT=$(echo "$APPROVALS" | jq '.approved_by | length')
       REQUIRED=1

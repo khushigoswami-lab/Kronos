@@ -4,6 +4,7 @@ Run on a separate port from the main radio_inline app.
 """
 
 import os
+import re
 import uuid
 import json
 import time
@@ -48,6 +49,23 @@ def cleanup_old_downloads(max_age_seconds: int = 86400) -> None:
                 log.info(f"Cleaned up old download: {fname}")
     except Exception as e:
         log.warning(f"Cleanup failed (non-fatal): {e}")
+
+
+# Overflow chunks emitted by Node's distributeEvenly() are keyed
+# f"{baseSlideId}__{n}" (n starting at 2). Python must render them
+# alongside the base slide; meeting_config.py only knows the base IDs.
+OVERFLOW_KEY_RE = re.compile(r'^(?P<base>.+)__(?P<idx>\d+)$')
+
+
+def _collect_overflow_keys(slide_data, base_id):
+    """Return overflow keys for base_id sorted by chunk index ascending."""
+    matches = []
+    for key in slide_data.keys():
+        m = OVERFLOW_KEY_RE.match(key)
+        if m and m.group('base') == base_id:
+            matches.append((int(m.group('idx')), key))
+    matches.sort(key=lambda x: x[0])
+    return [k for _, k in matches]
 
 
 @app.route('/')
@@ -463,61 +481,56 @@ def generate_full():
         for slide_def in all_slides:
             slide_id = slide_def['id']
 
-            # Skip disabled slides
+            # Skip disabled slides (overflow chunks inherit the base's enabled state)
             if isinstance(enabled, dict) and not enabled.get(slide_id, True):
                 continue
 
             template = slide_def['template']
-            data = slide_data.get(slide_id, {})
-            if not isinstance(data, dict):
-                data = {}
 
-            # Handle multi-card slides
-            if '_cards' in data:
-                cards = data['_cards']
-                # Check if this slide has person_list / committee_rows fields
-                person_field = next(
-                    (f for f in slide_def.get('fields', [])
-                     if f.get('type') in ('person_list', 'committee_rows')),
-                    None
-                )
+            # Render base slide + any overflow chunks (__2, __3, …) emitted by
+            # Node's distributeEvenly for roles whose assigned members exceed
+            # maxPerSlide. Each chunk goes through the same processing as the base.
+            rendered_ids = [slide_id] + _collect_overflow_keys(slide_data, slide_id)
+            for render_id in rendered_ids:
+                data = slide_data.get(render_id, {})
+                if not isinstance(data, dict):
+                    data = {}
 
-                if person_field:
-                    pkey = person_field['key']
+                # Handle multi-card slides
+                if '_cards' in data:
+                    cards = data['_cards']
+                    # Check if this slide has person_list / committee_rows fields
+                    person_field = next(
+                        (f for f in slide_def.get('fields', [])
+                         if f.get('type') in ('person_list', 'committee_rows')),
+                        None
+                    )
 
-                    if len(cards) == 1:
-                        # New format: single card with JSON-encoded people list
-                        card = dict(cards[0])
-                        if isinstance(card.get(pkey), str):
-                            try:
-                                card[pkey] = json.loads(card[pkey])
-                            except (json.JSONDecodeError, TypeError):
-                                card[pkey] = []
-                    else:
-                        # Old format: multiple cards, each representing a person
-                        # Merge them into a single card with a people list
-                        people = []
-                        for c in cards:
-                            person = {}
-                            for pf in (person_field.get('person_fields') or ['name', 'photo']):
-                                if c.get(pf):
-                                    person[pf] = c[pf]
-                            if person.get('name'):
-                                people.append(person)
-                        card = {pkey: people}
+                    if person_field:
+                        pkey = person_field['key']
 
-                    # Apply defaults
-                    for field in slide_def.get('fields', []):
-                        key = field['key']
-                        if key not in card or not card[key]:
-                            default = field.get('default', '')
-                            if default:
-                                card[key] = default
-                    slides_config.append({'template': template, 'data': card})
-                else:
-                    # Non-person slides: each card becomes its own slide
-                    for card_data in cards:
-                        card = dict(card_data)
+                        if len(cards) == 1:
+                            # New format: single card with JSON-encoded people list
+                            card = dict(cards[0])
+                            if isinstance(card.get(pkey), str):
+                                try:
+                                    card[pkey] = json.loads(card[pkey])
+                                except (json.JSONDecodeError, TypeError):
+                                    card[pkey] = []
+                        else:
+                            # Old format: multiple cards, each representing a person
+                            # Merge them into a single card with a people list
+                            people = []
+                            for c in cards:
+                                person = {}
+                                for pf in (person_field.get('person_fields') or ['name', 'photo']):
+                                    if c.get(pf):
+                                        person[pf] = c[pf]
+                                if person.get('name'):
+                                    people.append(person)
+                            card = {pkey: people}
+
+                        # Apply defaults
                         for field in slide_def.get('fields', []):
                             key = field['key']
                             if key not in card or not card[key]:
@@ -525,26 +538,37 @@ def generate_full():
                                 if default:
                                     card[key] = default
                         slides_config.append({'template': template, 'data': card})
-                continue
+                    else:
+                        # Non-person slides: each card becomes its own slide
+                        for card_data in cards:
+                            card = dict(card_data)
+                            for field in slide_def.get('fields', []):
+                                key = field['key']
+                                if key not in card or not card[key]:
+                                    default = field.get('default', '')
+                                    if default:
+                                        card[key] = default
+                            slides_config.append({'template': template, 'data': card})
+                    continue
 
-            # Apply defaults from config
-            for field in slide_def.get('fields', []):
-                key = field['key']
-                if key not in data or not data[key]:
-                    default = field.get('default', '')
-                    if default:
-                        data[key] = default
+                # Apply defaults from config
+                for field in slide_def.get('fields', []):
+                    key = field['key']
+                    if key not in data or not data[key]:
+                        default = field.get('default', '')
+                        if default:
+                            data[key] = default
 
-            # Convert textarea content for text_content template
-            if template == 'text_content' and 'content' in data and isinstance(data['content'], str):
-                # Keep as string, the template handles splitting
-                pass
+                # Convert textarea content for text_content template
+                if template == 'text_content' and 'content' in data and isinstance(data['content'], str):
+                    # Keep as string, the template handles splitting
+                    pass
 
-            # Convert textarea items for ethics template
-            if template == 'ethics' and 'items' in data and isinstance(data['items'], str):
-                data['items'] = [line.strip() for line in data['items'].split('\n') if line.strip()]
+                # Convert textarea items for ethics template
+                if template == 'ethics' and 'items' in data and isinstance(data['items'], str):
+                    data['items'] = [line.strip() for line in data['items'].split('\n') if line.strip()]
 
-            slides_config.append({'template': template, 'data': data})
+                slides_config.append({'template': template, 'data': data})
 
         if not slides_config:
             return jsonify({'error': 'No slides to generate'}), 400
