@@ -9,6 +9,7 @@ import {
   useUpdateRole,
   useDeleteRole,
   useUpdateSlideMappings,
+  isConflictError,
   type RoleDefinition,
   type SlideDisplayMode,
 } from "@/hooks/useRoleDefinitions";
@@ -101,11 +102,6 @@ const FREQUENCY_GROUPS = [
   { key: "WEEKLY" as const, label: "Review Weekly", description: "These roles typically change each meeting", color: "text-amber-500", bgColor: "bg-amber-500" },
   { key: "MONTHLY" as const, label: "Review Monthly", description: "Check these at the start of each month", color: "text-blue-500", bgColor: "bg-blue-500" },
   { key: "TENURE" as const, label: "Tenure Roles", description: "Fixed for the current leadership term", color: "text-green-500", bgColor: "bg-green-500" },
-];
-
-const SLIDE_TEMPLATE_OPTIONS = [
-  { value: "single_person", label: "Single Person" },
-  { value: "multi_person", label: "Multi Person" },
 ];
 
 // Name always shows; the subtitle is either the company line or the role title.
@@ -1192,11 +1188,19 @@ function RoleEditDialog({ role, chapterId, onClose, onRequestDelete }: RoleEditD
           mappings: slideMappings,
         });
       } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        if (msg.includes("conflict")) {
-          toast.error("This slide is now linked to another role. Refresh to see latest.");
+        if (isConflictError(err)) {
+          const conflictBody = err.body as
+            | { conflictSlide?: string; owningRole?: { name?: string } | null }
+            | null;
+          const slideLabel = conflictBody?.conflictSlide
+            ? (SLIDE_LABEL_MAP.get(conflictBody.conflictSlide) ?? conflictBody.conflictSlide)
+            : "this slide";
+          const owningRoleName = conflictBody?.owningRole?.name ?? "another role";
+          toast.error(
+            `Slide "${slideLabel}" is now linked to "${owningRoleName}". Refresh to see latest.`
+          );
         } else {
-          toast.error("Failed to update slide mappings");
+          toast.error(err instanceof Error ? err.message : "Failed to save slide mappings");
         }
         return;
       }
@@ -1358,7 +1362,7 @@ function RoleEditDialog({ role, chapterId, onClose, onRequestDelete }: RoleEditD
 
 interface SlideAdderProps {
   existingSlideIds: string[];
-  onAdd: (slideId: string, templateKey: string) => void;
+  onAdd: (slideId: string) => void;
   /**
    * When editing an existing role, pass its id. Slides linked to this role are hidden
    * (they are already in `existingSlideIds`); slides linked to OTHER roles are shown
@@ -1379,7 +1383,6 @@ function SlideAdder({ existingSlideIds, onAdd, currentRoleId = null }: SlideAdde
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [selectedSlide, setSelectedSlide] = useState<string | null>(null);
-  const [templateKey, setTemplateKey] = useState("single_person");
   const inputRef = useRef<HTMLInputElement>(null);
 
   const { data: health } = useSlideHealth();
@@ -1421,7 +1424,7 @@ function SlideAdder({ existingSlideIds, onAdd, currentRoleId = null }: SlideAdde
 
   const handleAdd = () => {
     if (selectedSlide) {
-      onAdd(selectedSlide, templateKey);
+      onAdd(selectedSlide);
       setSelectedSlide(null);
       setSearch("");
       setOpen(false);
@@ -1503,20 +1506,7 @@ function SlideAdder({ existingSlideIds, onAdd, currentRoleId = null }: SlideAdde
       </Popover>
 
       {selectedSlide && (
-        <div className="flex items-end gap-2">
-          <div className="space-y-1 flex-1">
-            <Label className="text-xs">Template</Label>
-            <Select value={templateKey} onValueChange={setTemplateKey}>
-              <SelectTrigger className="h-8 text-xs">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {SLIDE_TEMPLATE_OPTIONS.map((opt) => (
-                  <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+        <div className="flex justify-end">
           <Button size="sm" onClick={handleAdd} className="h-8 text-xs gap-1">
             <Plus className="h-3 w-3" />
             Link
@@ -1579,11 +1569,19 @@ function RoleCreateDialog({ chapterId, onClose }: RoleCreateDialogProps) {
       try {
         await updateSlides.mutateAsync({ roleId: result.data.id, mappings: slideMappings });
       } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        if (msg.includes("conflict")) {
-          toast.error("This slide is now linked to another role. Refresh to see latest.");
+        if (isConflictError(err)) {
+          const conflictBody = err.body as
+            | { conflictSlide?: string; owningRole?: { name?: string } | null }
+            | null;
+          const slideLabel = conflictBody?.conflictSlide
+            ? (SLIDE_LABEL_MAP.get(conflictBody.conflictSlide) ?? conflictBody.conflictSlide)
+            : "this slide";
+          const owningRoleName = conflictBody?.owningRole?.name ?? "another role";
+          toast.error(
+            `Slide "${slideLabel}" is now linked to "${owningRoleName}". Refresh to see latest.`
+          );
         } else {
-          toast.error("Failed to update slide mappings");
+          toast.error(err instanceof Error ? err.message : "Failed to save slide mappings");
         }
         return;
       }
