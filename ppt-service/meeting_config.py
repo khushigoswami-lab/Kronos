@@ -40,7 +40,7 @@ MEETING_SLIDES = [
         "order": 3,
         "label": "Success Story",
         "section": "Opening",
-        "template": "grid",
+        "template": "multi_person",
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Success Story"},
             {"key": "people", "label": "Members", "type": "person_list", "count": 8,
@@ -86,7 +86,7 @@ MEETING_SLIDES = [
         "order": 6,
         "label": "Gold Sponsor",
         "section": "Announcements & Sponsors",
-        "template": "grid",
+        "template": "multi_person",
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Gold Sponsor"},
             {"key": "people", "label": "Members", "type": "person_list", "count": 8,
@@ -100,7 +100,7 @@ MEETING_SLIDES = [
         "order": 7,
         "label": "Silver Sponsors",
         "section": "Announcements & Sponsors",
-        "template": "grid",
+        "template": "multi_person",
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Silver Sponsors"},
             {"key": "people", "label": "Members", "type": "person_list", "count": 8,
@@ -114,7 +114,7 @@ MEETING_SLIDES = [
         "order": 8,
         "label": "Chapter Partners",
         "section": "Announcements & Sponsors",
-        "template": "grid",
+        "template": "multi_person",
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Chapter Partners"},
             {"key": "people", "label": "Partners", "type": "person_list", "count": 8,
@@ -128,7 +128,7 @@ MEETING_SLIDES = [
         "order": 9,
         "label": "Visitor Gifting Partners",
         "section": "Announcements & Sponsors",
-        "template": "grid",
+        "template": "multi_person",
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Visitor Gifting Partners"},
             {"key": "people", "label": "Partners", "type": "person_list", "count": 8,
@@ -176,7 +176,7 @@ MEETING_SLIDES = [
         "order": 12,
         "label": "Membership Committee",
         "section": "Leadership Team",
-        "template": "committee",
+        "template": "multi_person",
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Membership Committee"},
             {"key": "rows", "label": "Committee Rows", "type": "committee_rows",
@@ -224,7 +224,7 @@ MEETING_SLIDES = [
         "order": 15,
         "label": "Visitor Host Team — Members",
         "section": "Leadership Team",
-        "template": "grid",
+        "template": "multi_person",
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Visitor Host Team"},
             {"key": "people", "label": "Team Members", "type": "person_list", "count": 7,
@@ -255,7 +255,7 @@ MEETING_SLIDES = [
         "order": 17,
         "label": "Extended LT",
         "section": "Extended LT",
-        "template": "grid",
+        "template": "multi_person",
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Extended LT"},
             {"key": "title_color", "label": "", "type": "hidden", "default": "black"},
@@ -272,7 +272,7 @@ MEETING_SLIDES = [
         "order": 18,
         "label": "Silver Club Members",
         "section": "Clubs & Recognition",
-        "template": "grid",
+        "template": "multi_person",
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Silver Club Members"},
             {"key": "people", "label": "Members", "type": "person_list", "count": 8,
@@ -284,7 +284,7 @@ MEETING_SLIDES = [
         "order": 19,
         "label": "Vilfredo Club Members",
         "section": "Clubs & Recognition",
-        "template": "grid",
+        "template": "multi_person",
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Vilfredo Club Members"},
             {"key": "people", "label": "Members", "type": "person_list", "count": 8,
@@ -296,7 +296,7 @@ MEETING_SLIDES = [
         "order": 20,
         "label": "Double Diamond Club Members",
         "section": "Clubs & Recognition",
-        "template": "grid",
+        "template": "multi_person",
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Double Diamond Club Members"},
             {"key": "people", "label": "Members", "type": "person_list", "count": 8,
@@ -308,7 +308,7 @@ MEETING_SLIDES = [
         "order": 21,
         "label": "Green Smiley Members",
         "section": "Clubs & Recognition",
-        "template": "grid",
+        "template": "multi_person",
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Green Smiley Members"},
             {"key": "people", "label": "Members", "type": "person_list", "count": 8,
@@ -320,7 +320,7 @@ MEETING_SLIDES = [
         "order": 21.5,
         "label": "5 Consecutive Green Months",
         "section": "Clubs & Recognition",
-        "template": "grid",
+        "template": "multi_person",
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "5 Consecutive Green Months"},
             {"key": "people", "label": "Members", "type": "person_list", "count": 8,
@@ -336,7 +336,7 @@ MEETING_SLIDES = [
         "order": 22,
         "label": "Mentor Coordinator",
         "section": "Mentors",
-        "template": "grid",
+        "template": "multi_person",
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Mentor Coordinator"},
             {"key": "people", "label": "Members", "type": "person_list", "count": 8,
@@ -348,7 +348,7 @@ MEETING_SLIDES = [
         "order": 23,
         "label": "Mentors",
         "section": "Mentors",
-        "template": "grid",
+        "template": "multi_person",
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Mentors"},
             {"key": "people", "label": "Mentors", "type": "person_list", "count": 8,
@@ -567,7 +567,7 @@ MEETING_SLIDES = [
         "order": 39,
         "label": "Gold Sponsor",
         "section": "Closing",
-        "template": "grid",
+        "template": "multi_person",
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Gold Sponsor"},
             {"key": "people", "label": "Members", "type": "person_list", "count": 8,
@@ -714,7 +714,7 @@ MEETING_SLIDES = [
         "order": 49,
         "label": "Silver Sponsors",
         "section": "Post-Weekly",
-        "template": "grid",
+        "template": "multi_person",
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Silver Sponsors"},
             {"key": "people", "label": "Members", "type": "person_list", "count": 8,
@@ -1013,7 +1013,7 @@ MEETING_SLIDES = [
         "order": 66.1,
         "label": "Power Slot",
         "section": "Referrals & Testimonials",
-        "template": "grid",
+        "template": "multi_person",
         "multi": True,
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Power Slot"},
@@ -1170,7 +1170,7 @@ MEETING_SLIDES = [
         "order": 76,
         "label": "Training Announcement",
         "section": "Announcements",
-        "template": "grid",
+        "template": "multi_person",
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Training Announcement"},
             {"key": "people", "label": "Members", "type": "person_list", "count": 8,
@@ -1193,7 +1193,7 @@ MEETING_SLIDES = [
         "order": 78,
         "label": "Event Announcement",
         "section": "Announcements",
-        "template": "grid",
+        "template": "multi_person",
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Event Announcement"},
             {"key": "people", "label": "Members", "type": "person_list", "count": 8,
@@ -1216,7 +1216,7 @@ MEETING_SLIDES = [
         "order": 80,
         "label": "Symposium Announcement",
         "section": "Announcements",
-        "template": "grid",
+        "template": "multi_person",
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Symposium Announcement"},
             {"key": "people", "label": "Members", "type": "person_list", "count": 8,

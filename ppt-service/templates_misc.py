@@ -512,6 +512,11 @@ def build_member_stats_slide(prs, data=None):
     )
     tf = name_box.text_frame
     tf.word_wrap = True
+    tf.vertical_anchor = MSO_ANCHOR.TOP
+    tf.margin_left = 0
+    tf.margin_right = 0
+    tf.margin_top = 0
+    tf.margin_bottom = 0
     p = tf.paragraphs[0]
     p.text = name
     p.font.size = Pt(22)
@@ -519,13 +524,19 @@ def build_member_stats_slide(prs, data=None):
     p.font.bold = True
     p.alignment = PP_ALIGN.LEFT
 
-    # Company -- Gray subtitle
+    # Company -- Gray subtitle (positioned 0.05" below name's 0.70" height)
     if company:
         comp_box = slide.shapes.add_textbox(
-            left=Inches(0.5), top=Inches(0.8),
+            left=Inches(0.5), top=Inches(1.55),
             width=Inches(10.0), height=Inches(0.5),
         )
         tf = comp_box.text_frame
+        tf.word_wrap = True
+        tf.vertical_anchor = MSO_ANCHOR.TOP
+        tf.margin_left = 0
+        tf.margin_right = 0
+        tf.margin_top = 0
+        tf.margin_bottom = 0
         p = tf.paragraphs[0]
         p.text = company
         p.font.size = Pt(16)
@@ -544,7 +555,8 @@ def build_member_stats_slide(prs, data=None):
     box_h = Inches(2.5)
     gap_x = Inches(0.4)
     start_left = Inches(0.7)
-    start_top = Inches(2.0)
+    # 1.55" comp top + 0.50" comp height + 0.10" safety + extra = 2.20"
+    start_top = Inches(2.20)
 
     for idx, stat in enumerate(stats):
         col = idx % cols

@@ -23,7 +23,7 @@ export const SLIDE_CATALOG: SlideSpec[] = [
   { id: "slide_01_welcome", label: "Welcome Slide", type: "DATA_DRIVEN", section: "Opening", templateKey: "welcome" },
   { id: "slide_02_national_anthem", label: "National Anthem", type: "DATA_DRIVEN", section: "Opening", templateKey: "video" },
   { id: "slide_02b_phones_silent", label: "Please Keep Phones on Silent", type: "DATA_DRIVEN", section: "Opening", templateKey: "title_only" },
-  { id: "slide_03_success_story", label: "Success Story", type: "DESIGNATION", section: "Opening", templateKey: "grid" },
+  { id: "slide_03_success_story", label: "Success Story", type: "DESIGNATION", section: "Opening", templateKey: "multi_person" },
 
   // ══════════════════════════════════════════════════════════════
   // Announcements & Sponsors
@@ -31,43 +31,43 @@ export const SLIDE_CATALOG: SlideSpec[] = [
   { id: "slide_04_president_announcement_1", label: "President Announcement", type: "DESIGNATION", section: "Announcements & Sponsors", templateKey: "single_person" },
   { id: "slide_05_title_sponsor", label: "Title Sponsor", type: "DESIGNATION", section: "Announcements & Sponsors", templateKey: "single_person" },
   { id: "slide_05b_title_sponsor_video", label: "Title Sponsor Video", type: "DATA_DRIVEN", section: "Announcements & Sponsors", templateKey: "video" },
-  { id: "slide_06_gold_sponsor", label: "Gold Sponsor", type: "DESIGNATION", section: "Announcements & Sponsors", templateKey: "grid" },
-  { id: "slide_07_silver_sponsors", label: "Silver Sponsors", type: "DESIGNATION", section: "Announcements & Sponsors", templateKey: "grid" },
-  { id: "slide_08_chapter_partners", label: "Chapter Partners", type: "DESIGNATION", section: "Announcements & Sponsors", templateKey: "grid" },
-  { id: "slide_09_visitor_gifting_partners", label: "Visitor Gifting Partners", type: "DESIGNATION", section: "Announcements & Sponsors", templateKey: "grid" },
+  { id: "slide_06_gold_sponsor", label: "Gold Sponsor", type: "DESIGNATION", section: "Announcements & Sponsors", templateKey: "multi_person" },
+  { id: "slide_07_silver_sponsors", label: "Silver Sponsors", type: "DESIGNATION", section: "Announcements & Sponsors", templateKey: "multi_person" },
+  { id: "slide_08_chapter_partners", label: "Chapter Partners", type: "DESIGNATION", section: "Announcements & Sponsors", templateKey: "multi_person" },
+  { id: "slide_09_visitor_gifting_partners", label: "Visitor Gifting Partners", type: "DESIGNATION", section: "Announcements & Sponsors", templateKey: "multi_person" },
 
   // ══════════════════════════════════════════════════════════════
   // Leadership Team
   // ══════════════════════════════════════════════════════════════
   { id: "slide_10_president_announcement_2", label: "President Announcement", type: "DESIGNATION", section: "Leadership Team", templateKey: "single_person" },
   { id: "slide_11_leadership_team", label: "Leadership Team", type: "DESIGNATION", section: "Leadership Team", templateKey: "side_by_side" },
-  { id: "slide_12_membership_committee", label: "Membership Committee", type: "DESIGNATION", section: "Leadership Team", templateKey: "committee" },
+  { id: "slide_12_membership_committee", label: "Membership Committee", type: "DESIGNATION", section: "Leadership Team", templateKey: "multi_person" },
   { id: "slide_13_leadership_team_2", label: "Leadership Team", type: "DESIGNATION", section: "Leadership Team", templateKey: "side_by_side" },
   { id: "slide_14_visitor_host_lead", label: "Visitor Host Team \u2014 Lead", type: "DESIGNATION", section: "Leadership Team", templateKey: "side_by_side" },
-  { id: "slide_15_visitor_host_members", label: "Visitor Host Team \u2014 Members", type: "DESIGNATION", section: "Leadership Team", templateKey: "grid" },
+  { id: "slide_15_visitor_host_members", label: "Visitor Host Team \u2014 Members", type: "DESIGNATION", section: "Leadership Team", templateKey: "multi_person" },
 
   // ══════════════════════════════════════════════════════════════
   // Extended LT & Recognition
   // ══════════════════════════════════════════════════════════════
   { id: "slide_16_president_announcement_3", label: "President Announcement", type: "DESIGNATION", section: "Extended LT", templateKey: "single_person" },
-  { id: "slide_17_extended_lt", label: "Extended LT", type: "DESIGNATION", section: "Extended LT", templateKey: "grid" },
+  { id: "slide_17_extended_lt", label: "Extended LT", type: "DESIGNATION", section: "Extended LT", templateKey: "multi_person" },
   { id: "slide_17b_notable_networker", label: "Notable Networker", type: "DESIGNATION", section: "Extended LT", templateKey: "single_person" },
 
   // ══════════════════════════════════════════════════════════════
   // Clubs & Recognition
   // ══════════════════════════════════════════════════════════════
-  { id: "slide_18_silver_club", label: "Silver Club Members (≥4 lifetime sponsors)", type: "RULES_BASED", section: "Clubs & Recognition", templateKey: "grid" },
-  { id: "slide_19_vilfredo_club", label: "Vilfredo Club Members (≥8 lifetime sponsors)", type: "RULES_BASED", section: "Clubs & Recognition", templateKey: "grid" },
-  { id: "slide_20_double_diamond_club", label: "Double Diamond Club Members (≥12 lifetime sponsors)", type: "RULES_BASED", section: "Clubs & Recognition", templateKey: "grid" },
-  { id: "slide_21_green_smiley", label: "Green Smiley Members", type: "RULES_BASED", section: "Clubs & Recognition", templateKey: "grid" },
-  { id: "slide_21b_5_consecutive_months", label: "5 Consecutive Green Months", type: "RULES_BASED", section: "Clubs & Recognition", templateKey: "grid" },
-  { id: "slide_21c_one_plus", label: "One Plus", type: "DATA_DRIVEN", section: "Clubs & Recognition", templateKey: "grid" },
+  { id: "slide_18_silver_club", label: "Silver Club Members (≥4 lifetime sponsors)", type: "RULES_BASED", section: "Clubs & Recognition", templateKey: "multi_person" },
+  { id: "slide_19_vilfredo_club", label: "Vilfredo Club Members (≥8 lifetime sponsors)", type: "RULES_BASED", section: "Clubs & Recognition", templateKey: "multi_person" },
+  { id: "slide_20_double_diamond_club", label: "Double Diamond Club Members (≥12 lifetime sponsors)", type: "RULES_BASED", section: "Clubs & Recognition", templateKey: "multi_person" },
+  { id: "slide_21_green_smiley", label: "Green Smiley Members", type: "RULES_BASED", section: "Clubs & Recognition", templateKey: "multi_person" },
+  { id: "slide_21b_5_consecutive_months", label: "5 Consecutive Green Months", type: "RULES_BASED", section: "Clubs & Recognition", templateKey: "multi_person" },
+  { id: "slide_21c_one_plus", label: "One Plus", type: "DATA_DRIVEN", section: "Clubs & Recognition", templateKey: "multi_person" },
 
   // ══════════════════════════════════════════════════════════════
   // Mentors
   // ══════════════════════════════════════════════════════════════
-  { id: "slide_22_mentor_coordinator", label: "Mentor Coordinator", type: "DESIGNATION", section: "Mentors", templateKey: "grid" },
-  { id: "slide_23_mentors", label: "Mentors", type: "DESIGNATION", section: "Mentors", templateKey: "grid" },
+  { id: "slide_22_mentor_coordinator", label: "Mentor Coordinator", type: "DESIGNATION", section: "Mentors", templateKey: "multi_person" },
+  { id: "slide_23_mentors", label: "Mentors", type: "DESIGNATION", section: "Mentors", templateKey: "multi_person" },
 
   // ══════════════════════════════════════════════════════════════
   // Sponsor Break
@@ -99,7 +99,7 @@ export const SLIDE_CATALOG: SlideSpec[] = [
   // Closing
   // ══════════════════════════════════════════════════════════════
   { id: "slide_38_president_announcement_7", label: "President Announcement", type: "DESIGNATION", section: "Closing", templateKey: "single_person" },
-  { id: "slide_39_gold_sponsor_2", label: "Gold Sponsor", type: "DESIGNATION", section: "Closing", templateKey: "grid" },
+  { id: "slide_39_gold_sponsor_2", label: "Gold Sponsor", type: "DESIGNATION", section: "Closing", templateKey: "multi_person" },
   { id: "slide_40_gold_sponsor_video", label: "Gold Sponsor Video", type: "DATA_DRIVEN", section: "Closing", templateKey: "video" },
   { id: "slide_41_president_announcement_8", label: "President Announcement", type: "DESIGNATION", section: "Closing", templateKey: "single_person" },
   { id: "slide_42_new_induction_title", label: "New Induction", type: "DATA_DRIVEN", section: "Closing", templateKey: "title_only" },
@@ -117,7 +117,7 @@ export const SLIDE_CATALOG: SlideSpec[] = [
   // Post-Weekly
   // ══════════════════════════════════════════════════════════════
   { id: "slide_48_president_announcement_9", label: "President Announcement", type: "DESIGNATION", section: "Post-Weekly", templateKey: "single_person" },
-  { id: "slide_49_silver_sponsor_announce", label: "Silver Sponsors", type: "DESIGNATION", section: "Post-Weekly", templateKey: "grid" },
+  { id: "slide_49_silver_sponsor_announce", label: "Silver Sponsors", type: "DESIGNATION", section: "Post-Weekly", templateKey: "multi_person" },
   { id: "slide_49b_silver_sponsor_video", label: "Silver Sponsor Video", type: "DATA_DRIVEN", section: "Post-Weekly", templateKey: "video" },
   { id: "slide_50_visitor_introductions", label: "Visitor Introductions", type: "DATA_DRIVEN", section: "Post-Weekly", templateKey: "image_slide" },
   { id: "slide_51_welcome_visitors", label: "Welcome Visitors", type: "DATA_DRIVEN", section: "Post-Weekly", templateKey: "visitor_welcome" },
@@ -152,7 +152,7 @@ export const SLIDE_CATALOG: SlideSpec[] = [
   { id: "slide_64_president_announcement_10", label: "President Announcement", type: "DESIGNATION", section: "Referrals & Testimonials", templateKey: "single_person" },
   { id: "slide_65_i_have", label: "Referrals & Testimonials \u2014 I Have", type: "DATA_DRIVEN", section: "Referrals & Testimonials", templateKey: "i_have" },
   { id: "slide_66_referrals_testimonials", label: "Referrals & Testimonials", type: "RULES_BASED", section: "Referrals & Testimonials", templateKey: "referrals_testimonials" },
-  { id: "slide_66b_power_slot", label: "Power Slot", type: "DATA_DRIVEN", section: "Referrals & Testimonials", templateKey: "grid" },
+  { id: "slide_66b_power_slot", label: "Power Slot", type: "DATA_DRIVEN", section: "Referrals & Testimonials", templateKey: "multi_person" },
 
   // ══════════════════════════════════════════════════════════════
   // Reports & Closing
@@ -175,11 +175,11 @@ export const SLIDE_CATALOG: SlideSpec[] = [
   // Announcements
   // ══════════════════════════════════════════════════════════════
   { id: "slide_75_president_announcement_12", label: "President Announcement", type: "DESIGNATION", section: "Announcements", templateKey: "single_person" },
-  { id: "slide_76_training_announcement", label: "Training Announcement", type: "DESIGNATION", section: "Announcements", templateKey: "grid" },
+  { id: "slide_76_training_announcement", label: "Training Announcement", type: "DESIGNATION", section: "Announcements", templateKey: "multi_person" },
   { id: "slide_77_training_event_detail", label: "Training Event Detail", type: "DATA_DRIVEN", section: "Announcements", templateKey: "image_slide" },
-  { id: "slide_78_event_announcement", label: "Event Announcement", type: "DATA_DRIVEN", section: "Announcements", templateKey: "grid" },
+  { id: "slide_78_event_announcement", label: "Event Announcement", type: "DATA_DRIVEN", section: "Announcements", templateKey: "multi_person" },
   { id: "slide_79_event_detail", label: "Event Detail", type: "DATA_DRIVEN", section: "Announcements", templateKey: "image_slide" },
-  { id: "slide_80_symposium_announcement", label: "Symposium Announcement", type: "DESIGNATION", section: "Announcements", templateKey: "grid" },
+  { id: "slide_80_symposium_announcement", label: "Symposium Announcement", type: "DESIGNATION", section: "Announcements", templateKey: "multi_person" },
   { id: "slide_81_st_announcement", label: "Secretary Treasurer Announcement", type: "DESIGNATION", section: "Announcements", templateKey: "single_person" },
 
   // ══════════════════════════════════════════════════════════════

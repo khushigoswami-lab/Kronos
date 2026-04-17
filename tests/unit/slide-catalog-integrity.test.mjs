@@ -43,8 +43,16 @@ test("individual club tier slides are RULES_BASED and present", () => {
     const spec = SLIDE_SPEC_MAP.get(id);
     assert.ok(spec, `${id} missing from catalog`);
     assert.equal(spec.type, "RULES_BASED", `${id} should be RULES_BASED`);
-    assert.equal(spec.templateKey, "grid", `${id} should use grid template`);
+    assert.equal(spec.templateKey, "multi_person", `${id} should use multi_person template`);
   }
+});
+
+test("no slide in catalog uses retired template keys (grid/committee/three_person/four_person)", () => {
+  const RETIRED = new Set(["grid", "committee", "three_person", "four_person"]);
+  const offenders = SLIDE_CATALOG
+    .filter((s) => RETIRED.has(s.templateKey))
+    .map((s) => `${s.id} uses "${s.templateKey}"`);
+  assert.deepEqual(offenders, [], `Retired template keys found: ${offenders.join(", ")}`);
 });
 
 test("no slide has duplicate id", () => {

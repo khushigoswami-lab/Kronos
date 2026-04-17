@@ -1,6 +1,6 @@
 import path from "path";
-import { resolveRoleSubtitle } from "./resolve-role-subtitle";
-import { resolveCategorySubtitle } from "./resolve-category-subtitle";
+import { resolveRoleSubtitle } from "./resolve-role-subtitle.mjs";
+import { resolveCategorySubtitle } from "./resolve-category-subtitle.mjs";
 
 export type SlideData = Record<string, unknown>;
 export type DisplayMode = "ROLE_TITLE" | "COMPANY_INFO" | "MEMBER_NAME";
@@ -70,15 +70,14 @@ export function resolveSubtitle(
     case "ROLE_TITLE":
       return resolveRoleSubtitle(roleName, member.subRoleTitle);
     case "COMPANY_INFO": {
-      const category = resolveCategorySubtitle({
+      const company = (member.profile?.companyName || member.company || "").trim();
+      if (company) return company;
+      // Fallback: if no company, show category so the card has something
+      return resolveCategorySubtitle({
         presentingCategory: member.profile?.presentingCategory,
         bniCategory: member.profile?.bniCategory,
         memberCategory: member.category,
       });
-      return [
-        member.profile?.companyName || member.company,
-        category,
-      ].filter(Boolean).join(" - ");
     }
     case "MEMBER_NAME":
       return `${member.firstName} ${member.lastName}`;
@@ -113,29 +112,6 @@ export function buildSlideData(
     case "side_by_side": {
       const m = members[0];
       return m ? { name: fullName(m), subtitle: resolveSubtitle(m, roleName, displayMode), photo: photo(m) } : {};
-    }
-    case "grid": {
-      return {
-        title: roleName,
-        people: members.map((m) => ({
-          name: fullName(m),
-          role: resolveSubtitle(m, roleName, displayMode),
-          photo: photo(m),
-        })),
-      };
-    }
-    case "committee": {
-      const rows: Record<string, string>[][] = [];
-      for (let i = 0; i < members.length; i += 3) {
-        rows.push(
-          members.slice(i, i + 3).map((m) => ({
-            name: fullName(m),
-            role: resolveSubtitle(m, "Committee Member", displayMode),
-            photo: photo(m),
-          }))
-        );
-      }
-      return { rows };
     }
     default:
       return {};

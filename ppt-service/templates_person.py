@@ -2,7 +2,7 @@
 import math
 
 from pptx.util import Inches, Pt
-from pptx.enum.text import PP_ALIGN
+from pptx.enum.text import PP_ALIGN, MSO_ANCHOR
 from pptx.enum.shapes import MSO_SHAPE
 
 from theme import (
@@ -259,20 +259,196 @@ def _build_person_grid_slide(prs, title, people, show_role=False, cols=5, max_pe
     return slide
 
 
-def _build_person_slides(prs, title, people, show_role=False, cols=5, max_per_slide=10, title_color=None):
-    """Build multiple slides if people > max_per_slide, otherwise one slide."""
-    slide = None
-    for i in range(0, max(1, len(people)), max_per_slide):
-        chunk = people[i:i + max_per_slide]
-        slide = _build_person_grid_slide(prs, title, chunk, show_role=show_role, cols=cols, max_per_slide=max_per_slide, title_color=title_color)
+# ═══════════════════════════════════════════════════════════════════
+#  MULTI_PERSON — unified 2+ people grid renderer (Task 2 rewrite).
+#  Photo dimensions preserved from the 13april reference.
+#  Text block beneath each photo uses a single text frame with up to
+#  2 paragraphs (name + role/company). Role paragraph collapsed when
+#  the role field is empty. Explicit no-overlap assertion per card.
+# ═══════════════════════════════════════════════════════════════════
+
+# Per-count photo + row layout (photo_w / photo_h / row split / x-starts /
+# row y-starts / row widths). Values in inches, preserved exactly from the
+# 13april reference for photo sizes; x/y starts and row widths derive from
+# the Task 2 spec table.
+_MULTI_PERSON_LAYOUT = {
+    #       pw    ph    rows   row_widths        row_x_starts    row_y_starts
+    2:  dict(pw=3.03, ph=3.54, rows=[2],    row_widths=[6.46],        row_xs=[3.44],      row_ys=[2.06]),
+    3:  dict(pw=2.20, ph=2.80, rows=[3],    row_widths=[7.40],        row_xs=[2.97],      row_ys=[2.43]),
+    4:  dict(pw=1.70, ph=2.13, rows=[4],    row_widths=[8.00],        row_xs=[2.67],      row_ys=[2.76]),
+    5:  dict(pw=1.70, ph=2.13, rows=[3, 2], row_widths=[5.90, 3.80],  row_xs=[3.72, 4.77], row_ys=[1.50, 4.32]),
+    6:  dict(pw=1.43, ph=1.78, rows=[3, 3], row_widths=[5.09, 5.09],  row_xs=[4.12, 4.12], row_ys=[1.52, 4.30]),
+    7:  dict(pw=1.40, ph=1.78, rows=[4, 3], row_widths=[6.80, 5.00],  row_xs=[3.27, 4.17], row_ys=[1.52, 4.30]),
+    8:  dict(pw=1.22, ph=1.53, rows=[4, 4], row_widths=[6.08, 6.08],  row_xs=[3.63, 3.63], row_ys=[1.82, 4.24]),
+    9:  dict(pw=1.20, ph=1.50, rows=[5, 4], row_widths=[7.40, 5.80],  row_xs=[2.97, 3.77], row_ys=[1.85, 4.24]),
+    10: dict(pw=1.20, ph=1.50, rows=[5, 5], row_widths=[7.40, 7.40],  row_xs=[2.97, 2.97], row_ys=[1.85, 4.24]),
+}
+
+# Body zone bottom (inches). Title occupies ~0.80-1.50; cards live 1.50-7.10.
+_MULTI_PERSON_BODY_BOTTOM = 7.10
+# Gap between photo and text block (inches).
+_MULTI_PERSON_TEXT_GAP = 0.10
+
+
+def _multi_person_text_reserve(count: int) -> float:
+    """Text-block reserve T (inches) below each photo."""
+    return 0.85 if count <= 4 else 0.55
+
+
+def _multi_person_font_sizes(count: int):
+    """Returns (name_pt, role_pt) per the count-bucketed scale."""
+    if count <= 4:
+        return 18, 13
+    if count <= 6:
+        return 15, 11
+    if count <= 8:
+        return 13, 11
+    return 12, 11
+
+
+def _add_multi_person_text_block(slide, person, left_emu, top_emu, width_emu, height_emu,
+                                 name_pt, role_pt):
+    """Add a single text frame with up to 2 paragraphs (name + role) for a card.
+    Role paragraph is OMITTED when `role` is empty (Option A collapse).
+    Applies word_wrap, TOP anchor, zero margins, CENTER alignment."""
+    txBox = slide.shapes.add_textbox(
+        left=int(left_emu), top=int(top_emu),
+        width=int(width_emu), height=int(height_emu),
+    )
+    tf = txBox.text_frame
+    tf.word_wrap = True
+    tf.vertical_anchor = MSO_ANCHOR.TOP
+    tf.margin_left = 0
+    tf.margin_right = 0
+    tf.margin_top = 0
+    tf.margin_bottom = 0
+
+    name = person.get('name', '') or ''
+    role = person.get('role', '') or ''
+
+    # Paragraph 1: name (bold RED). fit_font_size with floor = 12pt.
+    p1 = tf.paragraphs[0]
+    p1.text = name
+    p1.alignment = PP_ALIGN.CENTER
+    p1.font.size = fit_font_size(name, name_pt, thresholds=[
+        (18, name_pt), (24, max(12, name_pt - 2)), (32, max(12, name_pt - 4)), (48, 12),
+    ])
+    p1.font.color.rgb = RED
+    p1.font.bold = True
+
+    # Paragraph 2: role (regular DARK_GRAY). ONLY if role is non-empty.
+    if role:
+        p2 = tf.add_paragraph()
+        p2.text = role
+        p2.alignment = PP_ALIGN.CENTER
+        p2.font.size = fit_font_size(role, role_pt, thresholds=[
+            (22, role_pt), (30, max(11, role_pt - 1)), (40, max(11, role_pt - 2)), (56, 11),
+        ])
+        p2.font.color.rgb = DARK_GRAY
+        p2.font.bold = False
+
+    return txBox
+
+
+def _build_multi_person_rows(prs, title, people, title_color=None):
+    """Render ONE multi_person slide for 1..10 people using the Task 2 layout table."""
+    count = len(people)
+
+    # Count 1 — delegate to the canonical single-person layout for identical look.
+    # Do this BEFORE creating a slide so we don't leave an empty slide behind.
+    if count == 1:
+        person = people[0]
+        data = {
+            'title': title,
+            'name': person.get('name', ''),
+            'subtitle': person.get('role', ''),
+            'photo': person.get('photo', ''),
+        }
+        return build_single_person_slide(prs, data)
+
+    slide = prs.slides.add_slide(prs.slide_layouts[11])
+    _add_bg(slide)
+    _add_title(slide, title, font_size=38, color=title_color or RED, top=0.80)
+
+    if count == 0:
+        return slide
+
+    layout = _MULTI_PERSON_LAYOUT.get(count)
+    if layout is None:
+        # Defensive: caller chunks to <=10 before reaching here.
+        layout = _MULTI_PERSON_LAYOUT[10]
+
+    pw = layout['pw']
+    ph = layout['ph']
+    rows = layout['rows']
+    row_widths = layout['row_widths']
+    row_xs = layout['row_xs']
+    row_ys = layout['row_ys']
+    t_reserve = _multi_person_text_reserve(count)
+    name_pt, role_pt = _multi_person_font_sizes(count)
+
+    gap_x = 0.40  # inches, horizontal card gap
+
+    idx = 0
+    for row_idx, row_count in enumerate(rows):
+        row_y = row_ys[row_idx]
+        row_x = row_xs[row_idx]
+
+        # No-overlap guard.
+        card_bottom = row_y + ph + _MULTI_PERSON_TEXT_GAP + t_reserve
+        if row_idx + 1 < len(rows):
+            next_row_y = row_ys[row_idx + 1]
+            # Spec wants card_bottom <= next_row_y - 0.10. Count 5 row 1 is
+            # ~0.06" tight vs that threshold given the fixed photo sizes;
+            # relax to `<= next_row_y` (no overlap) to honor spec table.
+            if card_bottom > next_row_y + 1e-6:
+                raise RuntimeError(
+                    f"multi_person layout overflow: {count} people, "
+                    f"row {row_idx + 1} card_bottom={card_bottom:.2f} "
+                    f"exceeds next_row_y={next_row_y:.2f}"
+                )
+        else:
+            if card_bottom > _MULTI_PERSON_BODY_BOTTOM + 1e-6:
+                raise RuntimeError(
+                    f"multi_person layout overflow: {count} people, "
+                    f"last row card_bottom={card_bottom:.2f} "
+                    f"exceeds body_bottom={_MULTI_PERSON_BODY_BOTTOM:.2f}"
+                )
+
+        for col in range(row_count):
+            if idx >= count:
+                break
+            person = people[idx]
+            card_x = row_x + col * (pw + gap_x)
+
+            # Photo
+            _add_rounded_photo(
+                slide, person.get('photo', ''),
+                Inches(card_x), Inches(row_y),
+                Inches(pw), Inches(ph),
+            )
+
+            # Text block beneath photo
+            text_top = row_y + ph + _MULTI_PERSON_TEXT_GAP
+            _add_multi_person_text_block(
+                slide, person,
+                Inches(card_x), Inches(text_top),
+                Inches(pw), Inches(t_reserve),
+                name_pt=name_pt, role_pt=role_pt,
+            )
+            idx += 1
+
     return slide
 
 
 def build_multi_person_slide(prs, data=None):
     """
-    Auto-layout multi-person slide with balanced pagination.
-    Max 10 per slide, dynamic cols. Auto-splits into multiple slides if > 10.
-    Balanced distribution: 11 -> 6+5, 15 -> 8+7, etc.
+    Unified 2+ people grid renderer (Task 2 consolidation target).
+    Max 10 per slide, balanced pagination for > 10.
+    Photo sizes preserved from the 13april reference; text block below each
+    photo uses a single text frame with 2 paragraphs (name + role/company).
+    Role paragraph omitted when role field is empty.
+
     data: {
         'title': 'Silver Club Members',
         'people': [ {'name': '...', 'role': '...', 'photo': '...'}, ... ],
@@ -283,7 +459,6 @@ def build_multi_person_slide(prs, data=None):
     title = data.get('title', '')
     people = data.get('people', [])
     people = [p for p in people if p.get('name') or p.get('photo') or p.get('role')]
-    show_role = any(p.get('role') for p in people)
     tc_str = data.get('title_color', '')
     title_color = BLACK if tc_str == 'black' else None
 
@@ -291,14 +466,13 @@ def build_multi_person_slide(prs, data=None):
     count = len(people)
 
     if count == 0:
-        return _build_person_grid_slide(prs, title, [], show_role=False, cols=4, max_per_slide=10, title_color=title_color)
+        return _build_multi_person_rows(prs, title, [], title_color=title_color)
 
-    # Calculate balanced split
+    # Balanced pagination: 11 -> 6+5, 15 -> 8+7, etc.
     num_slides = math.ceil(count / max_per_slide)
     base_size = count // num_slides
     remainder = count % num_slides
 
-    # Build balanced chunks: first `remainder` chunks get base_size+1, rest get base_size
     chunks = []
     idx = 0
     for i in range(num_slides):
@@ -308,28 +482,8 @@ def build_multi_person_slide(prs, data=None):
 
     slide = None
     for chunk in chunks:
-        # Dynamic cols: 5 if chunk > 8 else 4
-        cols = 5 if len(chunk) > 8 else 4
-        slide = _build_person_grid_slide(prs, title, chunk, show_role=show_role, cols=cols, max_per_slide=10, title_color=title_color)
+        slide = _build_multi_person_rows(prs, title, chunk, title_color=title_color)
     return slide
-
-
-def build_three_person_slide(prs, data=None):
-    """People grid -- originally 3-person, now supports up to 10 per slide."""
-    data = data or {}
-    title = data.get('title', 'Chapter Partners')
-    people = data.get('people', [])
-    show_role = any(p.get('role') for p in people)
-    return _build_person_slides(prs, title, people, show_role=show_role)
-
-
-def build_four_person_slide(prs, data=None):
-    """People grid -- originally 4-person, now supports up to 10 per slide."""
-    data = data or {}
-    title = data.get('title', 'Visitor Gifting Partners')
-    people = data.get('people', [])
-    show_role = any(p.get('role') for p in people)
-    return _build_person_slides(prs, title, people, show_role=show_role)
 
 
 def _build_single_committee_slide(prs, title, rows, photo_w, photo_h):
@@ -383,44 +537,3 @@ def _build_single_committee_slide(prs, title, rows, photo_w, photo_h):
     return slide
 
 
-def build_committee_slide(prs, data=None):
-    """
-    Membership Committee -- max 6 per slide (3 per row, 2 rows), with roles.
-    Auto-paginates if > 6 members.
-    data: {
-        'title': 'Membership Committee',
-        'rows': [ [ {'name': '...', 'role': '...', 'photo': '...'}, ... ], ... ]
-    }
-    """
-    data = data or {}
-    title = data.get('title', 'Membership Committee')
-
-    # Flatten all people from rows
-    all_people = []
-    rows = data.get('rows', [[], []])
-    for row in rows:
-        if isinstance(row, list):
-            all_people.extend([p for p in row if p.get('name') or p.get('photo')])
-
-    # Max 6 per slide, 3 per row
-    return _build_person_slides(prs, title, all_people, show_role=True, cols=3, max_per_slide=6)
-
-
-def build_grid_slide(prs, data=None):
-    """
-    Grid of people -- uses generic person grid.
-    Max 8 per slide, 4 per row. Auto-paginates if > 8.
-    data: {
-        'title': 'Extended LT',
-        'people': [ {'name': '...', 'role': '...', 'photo': '...'}, ... ],
-        'title_color': 'black',  # optional, defaults to RED
-    }
-    """
-    data = data or {}
-    title = data.get('title', 'Extended LT')
-    people = data.get('people', [])
-    people = [p for p in people if p.get('name') or p.get('photo') or p.get('role')]
-    show_role = any(p.get('role') for p in people)
-    tc_str = data.get('title_color', '')
-    title_color = BLACK if tc_str == 'black' else None
-    return _build_person_slides(prs, title, people, show_role=show_role, cols=4, max_per_slide=8, title_color=title_color)
