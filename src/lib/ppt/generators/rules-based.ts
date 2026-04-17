@@ -3,6 +3,7 @@ import { SlideData, MemberForSlide, resolvePhotoPath, fullName, normalizeName } 
 import { resolveCategorySubtitle } from "../resolve-category-subtitle";
 import { filterConsecutiveGreenMembers } from "../rules/consecutive-green-members";
 import { previousCalendarMonth } from "../rules/previous-calendar-month";
+import { topByMetric } from "../rules/top-by-metric";
 
 // Subtitle for rules-based slides (no role assignment). Shows "{company} - {category}"
 // with graceful fallback to Member fields when MemberProfile is blank.
@@ -218,46 +219,69 @@ export async function buildRulesBasedSlides(
   // TODO: When we extract card-building logic, reuse loadRulesBasedCounts from
   // ../rules-based-counts to guarantee health diagnostic matches generator output.
 
-  // ── Champions of the Month ──
-  const scores = await prisma.monthlyScore.findMany({
-    where: { month: latestMonth.month },
-    include: {
+  // ── Champions of the Month — 4 auto-generated PALMS-based category slides ──
+  // Source: previous calendar month PALMS, ACTIVE members only.
+  // Categories: Most Referrals, Most 1-2-1s, Most Visitors, Most TYFCB.
+  // Skip a category if the top value is 0. Ties: join all tied names with " & "
+  // (Python champion template renders a single `name` field, not a people array).
+  const champRows = await prisma.rawActivityData.findMany({
+    where: {
+      chapterId,
+      reportType: "MONTHLY",
+      reportMonth: prevMonth,
+      member: { status: "ACTIVE" },
+    },
+    select: {
+      memberId: true,
+      referralsGiven: true,
+      oneToOnes: true,
+      visitorsInvited: true,
+      tyfcbValue: true,
       member: {
         select: {
           firstName: true, lastName: true, company: true, category: true,
-          profile: { select: { memberPhotoUrl: true, companyName: true, presentingCategory: true, bniCategory: true, displayFirstName: true, displayLastName: true } },
+          profile: {
+            select: {
+              memberPhotoUrl: true, companyName: true, presentingCategory: true,
+              bniCategory: true, displayFirstName: true, displayLastName: true,
+            },
+          },
         },
       },
     },
-    orderBy: { totalScore: "desc" },
   });
 
-  if (scores.length > 0) {
-    const championCards: Record<string, string>[] = [];
+  const categories: Array<{
+    label: string;
+    value: (r: (typeof champRows)[number]) => number;
+    format: (n: number) => string;
+  }> = [
+    { label: "Most Referrals", value: (r) => r.referralsGiven, format: (n) => String(n) },
+    { label: "Most 1-2-1s", value: (r) => r.oneToOnes, format: (n) => String(n) },
+    { label: "Most Visitors", value: (r) => r.visitorsInvited, format: (n) => String(n) },
+    { label: "Most TYFCB", value: (r) => Number(r.tyfcbValue), format: inr },
+  ];
 
-    const top = scores[0];
+  const championCards: Record<string, unknown>[] = [];
+  for (const cat of categories) {
+    const top = topByMetric(
+      champRows.map((r) => ({ memberId: r.memberId, value: cat.value(r), member: r.member }))
+    );
+    if (top.length === 0) continue; // skip empty (all zero or no rows)
+
+    const names = top.map((t) => `${t.member.firstName} ${t.member.lastName}`).join(" & ");
+    const firstWinner = top[0];
     championCards.push({
-      name: `${top.member.firstName} ${top.member.lastName}`,
-      achievement: "Highest Score",
-      value: `${top.totalScore} pts`,
-      photo: resolvePhotoPath(top.member.profile?.memberPhotoUrl),
-      company: companySubtitle(top.member),
+      name: names,
+      achievement: cat.label,
+      value: cat.format(top[0].value),
+      photo: resolvePhotoPath(firstWinner.member.profile?.memberPhotoUrl),
+      company: companySubtitle(firstWinner.member),
     });
+  }
 
-    const topRef = [...scores].sort((a, b) => Number(b.referralsPerWeek) - Number(a.referralsPerWeek))[0];
-    if (topRef && Number(topRef.referralsPerWeek) > 0) {
-      championCards.push({
-        name: `${topRef.member.firstName} ${topRef.member.lastName}`,
-        achievement: "Most Referrals",
-        value: `${Number(topRef.referralsPerWeek).toFixed(1)}/week`,
-        photo: resolvePhotoPath(topRef.member.profile?.memberPhotoUrl),
-        company: companySubtitle(topRef.member),
-      });
-    }
-
-    if (championCards.length > 0) {
-      slides["slide_37_champions"] = { _cards: championCards };
-    }
+  if (championCards.length > 0) {
+    slides["slide_37_champions"] = { _cards: championCards };
   }
 
   // ── Green Smiley Members — GREEN in 3 consecutive months EXCLUDING current month ──
