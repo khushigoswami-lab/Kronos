@@ -71,12 +71,113 @@ test("RULES_BASED slide_18 with members → OK", () => {
   assert.equal(r.status, "OK");
 });
 
-test("RULES_BASED slide_37 champions with 0 scores → NO_DATA", () => {
+test("RULES_BASED slide_37 champions with all 4 categories zero → NO_DATA", () => {
   const r = computeSlideStatus(slide({
     slideId: "slide_37_champions", type: "RULES_BASED",
-    rulesBasedCounts: { champions: 0, clubTierMembers: 0 },
+    rulesBasedCounts: {
+      championMostReferrals: 0,
+      championMost121s: 0,
+      championMostVisitors: 0,
+      championMostTyfcb: 0,
+    },
   }));
   assert.equal(r.status, "NO_DATA");
+  assert.match(r.issue, /PALMS champion data/);
+});
+
+test("RULES_BASED slide_37 champions with any category > 0 → OK", () => {
+  const r = computeSlideStatus(slide({
+    slideId: "slide_37_champions", type: "RULES_BASED",
+    rulesBasedCounts: {
+      championMostReferrals: 0,
+      championMost121s: 2,
+      championMostVisitors: 0,
+      championMostTyfcb: 0,
+    },
+  }));
+  assert.equal(r.status, "OK");
+});
+
+test("RULES_BASED slide_58 palms referrals last month with 0 → NO_DATA", () => {
+  const r = computeSlideStatus(slide({
+    slideId: "slide_58_referral_last_month", type: "RULES_BASED",
+    rulesBasedCounts: { palmsReferralsLastMonth: 0 },
+  }));
+  assert.equal(r.status, "NO_DATA");
+  assert.match(r.issue, /previous calendar month/);
+});
+
+test("RULES_BASED slide_58 palms referrals last month with total > 0 → OK", () => {
+  const r = computeSlideStatus(slide({
+    slideId: "slide_58_referral_last_month", type: "RULES_BASED",
+    rulesBasedCounts: { palmsReferralsLastMonth: 42 },
+  }));
+  assert.equal(r.status, "OK");
+});
+
+test("RULES_BASED slide_83 1-2-1s this week with 0 → NO_DATA", () => {
+  const r = computeSlideStatus(slide({
+    slideId: "slide_83_121_this_week", type: "RULES_BASED",
+    rulesBasedCounts: { oneToOnesThisWeek: 0 },
+  }));
+  assert.equal(r.status, "NO_DATA");
+  assert.match(r.issue, /SLIPS_AUDIT/);
+});
+
+test("RULES_BASED slide_83 1-2-1s this week with total > 0 → OK", () => {
+  const r = computeSlideStatus(slide({
+    slideId: "slide_83_121_this_week", type: "RULES_BASED",
+    rulesBasedCounts: { oneToOnesThisWeek: 7 },
+  }));
+  assert.equal(r.status, "OK");
+});
+
+test("RULES_BASED slide_84 referrals this week with 0 → NO_DATA", () => {
+  const r = computeSlideStatus(slide({
+    slideId: "slide_84_referrals_this_week", type: "RULES_BASED",
+    rulesBasedCounts: { referralsThisWeek: 0 },
+  }));
+  assert.equal(r.status, "NO_DATA");
+});
+
+test("RULES_BASED slide_84 referrals this week with total > 0 → OK", () => {
+  const r = computeSlideStatus(slide({
+    slideId: "slide_84_referrals_this_week", type: "RULES_BASED",
+    rulesBasedCounts: { referralsThisWeek: 15 },
+  }));
+  assert.equal(r.status, "OK");
+});
+
+test("RULES_BASED slide_85 tyfcb this week with 0 → NO_DATA", () => {
+  const r = computeSlideStatus(slide({
+    slideId: "slide_85_tyfcb_this_week", type: "RULES_BASED",
+    rulesBasedCounts: { tyfcbThisWeek: 0 },
+  }));
+  assert.equal(r.status, "NO_DATA");
+});
+
+test("RULES_BASED slide_85 tyfcb this week with total > 0 → OK", () => {
+  const r = computeSlideStatus(slide({
+    slideId: "slide_85_tyfcb_this_week", type: "RULES_BASED",
+    rulesBasedCounts: { tyfcbThisWeek: 250000 },
+  }));
+  assert.equal(r.status, "OK");
+});
+
+test("RULES_BASED slide_86 visitors this week with 0 → NO_DATA", () => {
+  const r = computeSlideStatus(slide({
+    slideId: "slide_86_visitors_this_week", type: "RULES_BASED",
+    rulesBasedCounts: { visitorsThisWeek: 0 },
+  }));
+  assert.equal(r.status, "NO_DATA");
+});
+
+test("RULES_BASED slide_86 visitors this week with total > 0 → OK", () => {
+  const r = computeSlideStatus(slide({
+    slideId: "slide_86_visitors_this_week", type: "RULES_BASED",
+    rulesBasedCounts: { visitorsThisWeek: 3 },
+  }));
+  assert.equal(r.status, "OK");
 });
 
 test("STATIC slide → always OK", () => {
@@ -91,6 +192,23 @@ test("RULES_BASED slide_21 green smiley with 0 → NO_DATA", () => {
   }));
   assert.equal(r.status, "NO_DATA");
   assert.match(r.issue, /3 prior months/);
+});
+
+test("RULES_BASED slide_21b 5 consecutive months with 0 → NO_DATA", () => {
+  const r = computeSlideStatus(slide({
+    slideId: "slide_21b_5_consecutive_months", type: "RULES_BASED",
+    rulesBasedCounts: { fiveConsecutiveGreen: 0 },
+  }));
+  assert.equal(r.status, "NO_DATA");
+  assert.match(r.issue, /5 prior months/);
+});
+
+test("RULES_BASED slide_21b 5 consecutive months with members → OK", () => {
+  const r = computeSlideStatus(slide({
+    slideId: "slide_21b_5_consecutive_months", type: "RULES_BASED",
+    rulesBasedCounts: { fiveConsecutiveGreen: 2 },
+  }));
+  assert.equal(r.status, "OK");
 });
 
 test("RULES_BASED unknown slide id → OK (no map entry)", () => {

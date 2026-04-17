@@ -2,9 +2,37 @@
 // Inputs come from the health endpoint which loads them once per request.
 
 const RULES_BASED_MAP = {
-  slide_37_champions: (c) => ({ count: c.champions ?? 0, note: c.champions ? "" : "No monthly scores available" }),
+  slide_37_champions: (c) => {
+    const total =
+      (c.championMostReferrals ?? 0) +
+      (c.championMost121s ?? 0) +
+      (c.championMostVisitors ?? 0) +
+      (c.championMostTyfcb ?? 0);
+    return { count: total, note: total ? "" : "No PALMS champion data for previous month" };
+  },
   slide_21_green_smiley: (c) => ({ count: c.greenSmiley ?? 0, note: c.greenSmiley ? "" : "No members green in 3 prior months" }),
+  slide_21b_5_consecutive_months: (c) => ({ count: c.fiveConsecutiveGreen ?? 0, note: c.fiveConsecutiveGreen ? "" : "No members green in 5 prior months" }),
   slide_18_club_recognition: (c) => ({ count: c.clubTierMembers ?? 0, note: c.clubTierNote ?? "" }),
+  slide_58_referral_last_month: (c) => ({
+    count: c.palmsReferralsLastMonth ?? 0,
+    note: c.palmsReferralsLastMonth ? "" : "No PALMS referrals for previous calendar month",
+  }),
+  slide_83_121_this_week: (c) => ({
+    count: c.oneToOnesThisWeek ?? 0,
+    note: c.oneToOnesThisWeek ? "" : "No SLIPS_AUDIT 1-2-1s data",
+  }),
+  slide_84_referrals_this_week: (c) => ({
+    count: c.referralsThisWeek ?? 0,
+    note: c.referralsThisWeek ? "" : "No SLIPS_AUDIT referrals data",
+  }),
+  slide_85_tyfcb_this_week: (c) => ({
+    count: c.tyfcbThisWeek ?? 0,
+    note: c.tyfcbThisWeek ? "" : "No SLIPS_AUDIT TYFCB data",
+  }),
+  slide_86_visitors_this_week: (c) => ({
+    count: c.visitorsThisWeek ?? 0,
+    note: c.visitorsThisWeek ? "" : "No SLIPS_AUDIT visitors data",
+  }),
 };
 
 export function computeSlideStatus(input) {

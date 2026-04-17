@@ -1,6 +1,9 @@
 import { prisma } from "@/lib/prisma";
-import { SlideData, resolvePhotoPath } from "../types";
+import { SlideData, MemberForSlide, resolvePhotoPath, fullName, normalizeName } from "../types";
 import { resolveCategorySubtitle } from "../resolve-category-subtitle";
+import { filterConsecutiveGreenMembers } from "../rules/consecutive-green-members";
+import { previousCalendarMonth } from "../rules/previous-calendar-month";
+import { topByMetric } from "../rules/top-by-metric";
 
 // Subtitle for rules-based slides (no role assignment). Shows "{company} - {category}"
 // with graceful fallback to Member fields when MemberProfile is blank.
@@ -36,12 +39,176 @@ const CLUB_TIERS = [
 ] as const;
 
 /**
- * Build rules-based slides: champions, green smiley, club tiers.
+ * Build rules-based slides: weekly presentation, champions, green smiley, club tiers.
  */
 export async function buildRulesBasedSlides(
   slides: Record<string, SlideData>,
-  chapterId: string
+  chapterId: string,
+  members: MemberForSlide[],
+  body: { meetingDate?: string; weeklyMembers?: string[] }
 ): Promise<void> {
+  // ── Weekly Presentation slides ──
+  const seatingOrder = await loadSeatingOrder();
+  const weeklyMemberNames = resolveWeeklyMemberOrder(members, body, seatingOrder ?? undefined);
+
+  if (weeklyMemberNames.length > 0) {
+    const weeklyCards: Record<string, string>[] = [];
+    for (let i = 0; i < weeklyMemberNames.length; i++) {
+      const memberName = weeklyMemberNames[i];
+      const member = members.find((m) => fullName(m) === memberName);
+      const profile = member?.profile;
+      const nextMemberName = weeklyMemberNames[i + 1] || weeklyMemberNames[0];
+
+      weeklyCards.push({
+        name: memberName,
+        company: profile?.companyName || member?.company || "",
+        business_type: resolveCategorySubtitle({
+          presentingCategory: profile?.presentingCategory,
+          bniCategory: profile?.bniCategory,
+          memberCategory: member?.category,
+        }),
+        photo: resolvePhotoPath(profile?.memberPhotoUrl),
+        company_logo: resolvePhotoPath(profile?.companyLogoUrl),
+        video_path: profile?.productServiceVideo || "",
+        timer: "30",
+        next_presenter: nextMemberName,
+      });
+    }
+    slides["slide_46_weekly_presentation"] = { _cards: weeklyCards };
+
+    // ── Referrals & Testimonials (15s timer + slips data) ──
+    const latestRaw = await prisma.rawActivityData.findFirst({
+      where: { reportType: "MONTHLY" },
+      orderBy: { reportMonth: "desc" },
+      select: { reportMonth: true },
+    });
+
+    const slipsMap = new Map<string, { referralsGiven: number; oneToOnes: number; ceus: number }>();
+    if (latestRaw) {
+      const rows = await prisma.rawActivityData.findMany({
+        where: { reportType: "MONTHLY", reportMonth: latestRaw.reportMonth },
+        select: {
+          rawRowData: true,
+          member: { select: { firstName: true, lastName: true } },
+        },
+      });
+      for (const row of rows) {
+        const rawData = row.rawRowData as Record<string, unknown> | null;
+        const slipsDraft = rawData?.slipsDraft as Record<string, number> | undefined;
+        if (slipsDraft) {
+          const name = `${row.member.firstName} ${row.member.lastName}`;
+          slipsMap.set(normalizeName(name), {
+            referralsGiven: slipsDraft.referralsGiven ?? 0,
+            oneToOnes: slipsDraft.oneToOnes ?? 0,
+            ceus: slipsDraft.ceus ?? 0,
+          });
+        }
+      }
+    }
+
+    const rtCards: Record<string, string>[] = [];
+    for (let i = 0; i < weeklyMemberNames.length; i++) {
+      const memberName = weeklyMemberNames[i];
+      const member = members.find((m) => fullName(m) === memberName);
+      const profile = member?.profile;
+      const slips = slipsMap.get(normalizeName(memberName));
+      const nextMemberName = weeklyMemberNames[i + 1] || weeklyMemberNames[0];
+
+      rtCards.push({
+        name: memberName,
+        company: profile?.companyName || member?.company || "",
+        business_type: resolveCategorySubtitle({
+          presentingCategory: profile?.presentingCategory,
+          bniCategory: profile?.bniCategory,
+          memberCategory: member?.category,
+        }),
+        photo: resolvePhotoPath(profile?.memberPhotoUrl),
+        company_logo: resolvePhotoPath(profile?.companyLogoUrl),
+        video_path: profile?.productServiceVideo || "",
+        timer: "15",
+        next_presenter: nextMemberName,
+        referrals: slips ? String(slips.referralsGiven) : "\u2014",
+        one_to_ones: slips ? String(slips.oneToOnes) : "\u2014",
+        ceus: slips ? String(slips.ceus) : "\u2014",
+      });
+    }
+    slides["slide_66_referrals_testimonials"] = { _cards: rtCards };
+  }
+
+  // ── slide_58: previous-calendar-month PALMS referralsGiven sum (ACTIVE members) ──
+  const prevMonth = previousCalendarMonth();
+
+  const palmsRows = await prisma.rawActivityData.findMany({
+    where: {
+      chapterId,
+      reportType: "MONTHLY",
+      reportMonth: prevMonth,
+      member: { status: "ACTIVE" },
+    },
+    select: { referralsGiven: true },
+  });
+
+  if (palmsRows.length > 0) {
+    const totalReferrals = palmsRows.reduce((sum, r) => sum + r.referralsGiven, 0);
+    slides["slide_58_referral_last_month"] = {
+      stats: [
+        { value: String(totalReferrals), label: "Referrals Passed" },
+        { value: String(palmsRows.length), label: "Active Members" },
+      ],
+    };
+  }
+
+  // ── Weekly stat sums (slides 83-86) — latest SLIPS_AUDIT snapshot per ACTIVE member ──
+  const activeIds = (
+    await prisma.member.findMany({
+      where: { chapterId, status: "ACTIVE" },
+      select: { id: true },
+    })
+  ).map((m) => m.id);
+
+  const slipsRows = await prisma.rawActivityData.findMany({
+    where: { chapterId, reportType: "SLIPS_AUDIT", memberId: { in: activeIds } },
+    orderBy: { importedAt: "desc" },
+    select: {
+      memberId: true,
+      referralsGiven: true,
+      oneToOnes: true,
+      visitorsInvited: true,
+      tyfcbValue: true,
+      importedAt: true,
+    },
+  });
+  const latestByMember = new Map<string, (typeof slipsRows)[number]>();
+  for (const r of slipsRows) if (!latestByMember.has(r.memberId)) latestByMember.set(r.memberId, r);
+  const latest = [...latestByMember.values()];
+
+  const inr = (n: number) =>
+    new Intl.NumberFormat("en-IN", {
+      style: "currency",
+      currency: "INR",
+      maximumFractionDigits: 0,
+    }).format(n);
+
+  if (latest.length > 0) {
+    const total121 = latest.reduce((s, r) => s + r.oneToOnes, 0);
+    const totalRef = latest.reduce((s, r) => s + r.referralsGiven, 0);
+    const totalTyfcb = latest.reduce((s, r) => s + Number(r.tyfcbValue), 0);
+    const totalVis = latest.reduce((s, r) => s + r.visitorsInvited, 0);
+
+    slides["slide_83_121_this_week"] = {
+      stats: [{ value: String(total121), label: "Total 1-2-1s" }],
+    };
+    slides["slide_84_referrals_this_week"] = {
+      stats: [{ value: String(totalRef), label: "Total Referrals" }],
+    };
+    slides["slide_85_tyfcb_this_week"] = {
+      stats: [{ value: inr(totalTyfcb), label: "Total TYFCB" }],
+    };
+    slides["slide_86_visitors_this_week"] = {
+      stats: [{ value: String(totalVis), label: "Total Visitors" }],
+    };
+  }
+
   const latestMonth = await prisma.monthlyScore.findFirst({
     orderBy: { month: "desc" },
     select: { month: true },
@@ -52,97 +219,82 @@ export async function buildRulesBasedSlides(
   // TODO: When we extract card-building logic, reuse loadRulesBasedCounts from
   // ../rules-based-counts to guarantee health diagnostic matches generator output.
 
-  // ── Champions of the Month ──
-  const scores = await prisma.monthlyScore.findMany({
-    where: { month: latestMonth.month },
-    include: {
+  // ── Champions of the Month — 4 auto-generated PALMS-based category slides ──
+  // Source: previous calendar month PALMS, ACTIVE members only.
+  // Categories: Most Referrals, Most 1-2-1s, Most Visitors, Most TYFCB.
+  // Skip a category if the top value is 0. Ties: join all tied names with " & "
+  // (Python champion template renders a single `name` field, not a people array).
+  const champRows = await prisma.rawActivityData.findMany({
+    where: {
+      chapterId,
+      reportType: "MONTHLY",
+      reportMonth: prevMonth,
+      member: { status: "ACTIVE" },
+    },
+    select: {
+      memberId: true,
+      referralsGiven: true,
+      oneToOnes: true,
+      visitorsInvited: true,
+      tyfcbValue: true,
       member: {
         select: {
           firstName: true, lastName: true, company: true, category: true,
-          profile: { select: { memberPhotoUrl: true, companyName: true, presentingCategory: true, bniCategory: true, displayFirstName: true, displayLastName: true } },
-        },
-      },
-    },
-    orderBy: { totalScore: "desc" },
-  });
-
-  if (scores.length > 0) {
-    const championCards: Record<string, string>[] = [];
-
-    const top = scores[0];
-    championCards.push({
-      name: `${top.member.firstName} ${top.member.lastName}`,
-      achievement: "Highest Score",
-      value: `${top.totalScore} pts`,
-      photo: resolvePhotoPath(top.member.profile?.memberPhotoUrl),
-      company: companySubtitle(top.member),
-    });
-
-    const topRef = [...scores].sort((a, b) => Number(b.referralsPerWeek) - Number(a.referralsPerWeek))[0];
-    if (topRef && Number(topRef.referralsPerWeek) > 0) {
-      championCards.push({
-        name: `${topRef.member.firstName} ${topRef.member.lastName}`,
-        achievement: "Most Referrals",
-        value: `${Number(topRef.referralsPerWeek).toFixed(1)}/week`,
-        photo: resolvePhotoPath(topRef.member.profile?.memberPhotoUrl),
-        company: companySubtitle(topRef.member),
-      });
-    }
-
-    if (championCards.length > 0) {
-      slides["slide_37_champions"] = { _cards: championCards };
-    }
-  }
-
-  // ── Green Smiley Members — GREEN in 3 consecutive months EXCLUDING current month ──
-  const currentMonth = latestMonth.month; // e.g., "2026-04"
-  const previousMonths = await prisma.monthlyScore.findMany({
-    where: {
-      chapterId,
-      month: { lt: currentMonth }, // Exclude current month
-    },
-    select: { month: true },
-    distinct: ["month"],
-    orderBy: { month: "desc" },
-    take: 3,
-  });
-
-  if (previousMonths.length === 3) {
-    const monthList = previousMonths.map((m) => m.month);
-    const greenAll = await prisma.monthlyScore.findMany({
-      where: { month: { in: monthList }, colorStatus: "GREEN", chapterId },
-      select: {
-        memberId: true, totalScore: true,
-        member: {
-          select: {
-            firstName: true, lastName: true, company: true, category: true,
-            profile: { select: { memberPhotoUrl: true, companyName: true, presentingCategory: true, bniCategory: true, displayFirstName: true, displayLastName: true } },
+          profile: {
+            select: {
+              memberPhotoUrl: true, companyName: true, presentingCategory: true,
+              bniCategory: true, displayFirstName: true, displayLastName: true,
+            },
           },
         },
       },
-    });
-    type GreenMember = typeof greenAll[0]["member"];
-    const countMap = new Map<string, { count: number; score: number; member: GreenMember }>();
-    for (const s of greenAll) {
-      const e = countMap.get(s.memberId) || { count: 0, score: 0, member: s.member };
-      e.count++;
-      e.score = Math.max(e.score, s.totalScore);
-      countMap.set(s.memberId, e);
-    }
-    const greenMembers = [...countMap.entries()]
-      .filter(([, v]) => v.count === 3)
-      .sort((a, b) => b[1].score - a[1].score);
+    },
+  });
 
-    if (greenMembers.length > 0) {
-      slides["slide_21_green_smiley"] = {
-        people: greenMembers.map(([, v]) => ({
-          name: `${v.member.firstName} ${v.member.lastName}`,
-          role: companySubtitle(v.member),
-          photo: resolvePhotoPath(v.member.profile?.memberPhotoUrl),
-        })),
-      };
-    }
+  const categories: Array<{
+    label: string;
+    value: (r: (typeof champRows)[number]) => number;
+    format: (n: number) => string;
+  }> = [
+    { label: "Most Referrals", value: (r) => r.referralsGiven, format: (n) => String(n) },
+    { label: "Most 1-2-1s", value: (r) => r.oneToOnes, format: (n) => String(n) },
+    { label: "Most Visitors", value: (r) => r.visitorsInvited, format: (n) => String(n) },
+    { label: "Most TYFCB", value: (r) => Number(r.tyfcbValue), format: inr },
+  ];
+
+  const championCards: Record<string, unknown>[] = [];
+  for (const cat of categories) {
+    const top = topByMetric(
+      champRows.map((r) => ({ memberId: r.memberId, value: cat.value(r), member: r.member }))
+    );
+    if (top.length === 0) continue; // skip empty (all zero or no rows)
+
+    const names = top.map((t) => `${t.member.firstName} ${t.member.lastName}`).join(" & ");
+    const firstWinner = top[0];
+    championCards.push({
+      name: names,
+      achievement: cat.label,
+      value: cat.format(top[0].value),
+      photo: resolvePhotoPath(firstWinner.member.profile?.memberPhotoUrl),
+      company: companySubtitle(firstWinner.member),
+    });
   }
+
+  if (championCards.length > 0) {
+    slides["slide_37_champions"] = { _cards: championCards };
+  }
+
+  // ── Green Smiley Members — GREEN in 3 consecutive months EXCLUDING current month ──
+  await buildConsecutiveGreenSlide(slides, chapterId, latestMonth.month, {
+    slideKey: "slide_21_green_smiley",
+    requiredMonths: 3,
+  });
+
+  // ── 5 Consecutive Green Months — same rule, threshold=5 ──
+  await buildConsecutiveGreenSlide(slides, chapterId, latestMonth.month, {
+    slideKey: "slide_21b_5_consecutive_months",
+    requiredMonths: 5,
+  });
 
   // ── Club Tiers (Silver/Gold/Vilfredo/Diamond) from lifetime sponsor data ──
   // Read lifetimeSponsorships from rawRowData of the latest RawActivityData per member
@@ -217,4 +369,108 @@ export async function buildRulesBasedSlides(
   if (clubCards.length > 0) {
     slides["slide_18_club_recognition"] = { _cards: clubCards };
   }
+}
+
+async function buildConsecutiveGreenSlide(
+  slides: Record<string, SlideData>,
+  chapterId: string,
+  currentMonth: string,
+  opts: { slideKey: string; requiredMonths: number }
+): Promise<void> {
+  const previousMonths = await prisma.monthlyScore.findMany({
+    where: { chapterId, month: { lt: currentMonth } },
+    select: { month: true },
+    distinct: ["month"],
+    orderBy: { month: "desc" },
+    take: opts.requiredMonths,
+  });
+  if (previousMonths.length !== opts.requiredMonths) return;
+
+  const monthList = previousMonths.map((m) => m.month);
+  const greenRows = await prisma.monthlyScore.findMany({
+    where: { chapterId, month: { in: monthList }, colorStatus: "GREEN" },
+    select: {
+      memberId: true,
+      totalScore: true,
+      member: {
+        select: {
+          firstName: true, lastName: true, company: true, category: true,
+          profile: {
+            select: {
+              memberPhotoUrl: true, companyName: true, presentingCategory: true,
+              bniCategory: true, displayFirstName: true, displayLastName: true,
+            },
+          },
+        },
+      },
+    },
+  });
+
+  const qualifying = filterConsecutiveGreenMembers(
+    greenRows.map((r) => ({
+      memberId: r.memberId,
+      totalScore: r.totalScore,
+      member: r.member,
+    })),
+    opts.requiredMonths
+  );
+  if (qualifying.length === 0) return;
+
+  slides[opts.slideKey] = {
+    people: qualifying.map((q) => ({
+      name: `${q.member.firstName} ${q.member.lastName}`,
+      role: companySubtitle(q.member),
+      photo: resolvePhotoPath(q.member.profile?.memberPhotoUrl),
+    })),
+  };
+}
+
+/**
+ * Resolve the ordered sequence of member names for the weekly presentation.
+ * Priority: explicit `body.weeklyMembers` → seating order (matched by normalized name,
+ * with unmatched members appended) → alphabetical members list.
+ * Shared by slide_46 and slide_66.
+ */
+function resolveWeeklyMemberOrder(
+  members: MemberForSlide[],
+  body: { weeklyMembers?: string[] },
+  seatingOrder: string[] | undefined
+): string[] {
+  if (body.weeklyMembers && body.weeklyMembers.length > 0) {
+    return body.weeklyMembers;
+  }
+  if (seatingOrder) {
+    const membersByNorm = new Map(members.map((m) => [normalizeName(fullName(m)), fullName(m)]));
+    const ordered: string[] = [];
+    const matched = new Set<string>();
+    for (const seatName of seatingOrder) {
+      const dbName = membersByNorm.get(normalizeName(seatName));
+      if (dbName && !matched.has(dbName)) {
+        ordered.push(dbName);
+        matched.add(dbName);
+      }
+    }
+    for (const m of members) {
+      const fn = fullName(m);
+      if (!matched.has(fn)) ordered.push(fn);
+    }
+    return ordered;
+  }
+  return members.map((m) => fullName(m));
+}
+
+/** Load seating order from DB if available */
+async function loadSeatingOrder(): Promise<string[] | null> {
+  try {
+    const rows = await prisma.seatingArrangement.findMany({
+      orderBy: { seat: "asc" },
+      select: { memberName: true },
+    });
+    if (rows.length > 0) {
+      return rows.map((r) => r.memberName);
+    }
+  } catch {
+    // No seating data — fall back to alphabetical
+  }
+  return null;
 }
