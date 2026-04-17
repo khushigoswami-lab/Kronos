@@ -576,13 +576,11 @@ model RoleSlideMapping {
   id               String           @id @default(uuid())
   roleDefinitionId String
   roleDefinition   RoleDefinition   @relation(fields: [roleDefinitionId], references: [id], onDelete: Cascade)
-  slideTemplateKey String
-  slideId          String
+  slideId          String           @unique
   displayOrder     Int              @default(0)
   displayMode      SlideDisplayMode @default(COMPANY_INFO)
   createdAt        DateTime         @default(now())
 
-  @@unique([roleDefinitionId, slideId])
   @@index([roleDefinitionId])
 }
 

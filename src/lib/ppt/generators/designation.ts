@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { SLIDE_SPEC_MAP } from "@/lib/ppt-slides";
 import { SlideData, DisplayMode, buildSlideData } from "../types";
 import { distributeEvenly } from "./distribute-evenly";
 
@@ -67,6 +68,11 @@ export async function buildDesignationSlides(
       autoFilledRoles.push(role.name);
     }
     for (const mapping of role.slideMappings) {
+      // Catalog is the single source of truth; RoleSlideMapping.slideTemplateKey
+      // in prod is stale. Skip mappings whose slideId is no longer in the catalog.
+      const templateKey = SLIDE_SPEC_MAP.get(mapping.slideId)?.templateKey;
+      if (!templateKey) continue;
+
       // Role-level displayMode is the authoritative source of truth.
       // Slide-mapping-level displayMode is retained as a legacy fallback
       // for records where the role-level field is somehow unset.
@@ -74,7 +80,7 @@ export async function buildDesignationSlides(
         (role.displayMode as DisplayMode) ||
         (mapping.displayMode as DisplayMode) ||
         "COMPANY_INFO";
-      const supportsSplit = MULTI_MEMBER_TEMPLATES.has(mapping.slideTemplateKey);
+      const supportsSplit = MULTI_MEMBER_TEMPLATES.has(templateKey);
 
       if (supportsSplit && roleMembers.length > role.maxPerSlide) {
         // Overflow: distribute members evenly across derived slide IDs.
@@ -87,7 +93,7 @@ export async function buildDesignationSlides(
           offset += size;
           const slideKey = index === 0 ? mapping.slideId : `${mapping.slideId}__${index + 1}`;
           slides[slideKey] = buildSlideData(
-            mapping.slideTemplateKey,
+            templateKey,
             chunk,
             role.name,
             displayMode
@@ -97,7 +103,7 @@ export async function buildDesignationSlides(
         // Single-slide templates (single_person, side_by_side, committee)
         // or multi-member templates that fit within maxPerSlide.
         slides[mapping.slideId] = buildSlideData(
-          mapping.slideTemplateKey,
+          templateKey,
           roleMembers,
           role.name,
           displayMode

@@ -49,6 +49,9 @@ export async function buildRulesBasedSlides(
 
   if (!latestMonth) return;
 
+  // TODO: When we extract card-building logic, reuse loadRulesBasedCounts from
+  // ../rules-based-counts to guarantee health diagnostic matches generator output.
+
   // ── Champions of the Month ──
   const scores = await prisma.monthlyScore.findMany({
     where: { month: latestMonth.month },

@@ -9,6 +9,7 @@ import {
   useUpdateRole,
   useDeleteRole,
   useUpdateSlideMappings,
+  isConflictError,
   type RoleDefinition,
   type SlideDisplayMode,
 } from "@/hooks/useRoleDefinitions";
@@ -61,7 +62,8 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { PPT_SLIDES, SLIDE_LABEL_MAP } from "@/lib/ppt-slides";
+import { PPT_SLIDES, SLIDE_CATALOG, SLIDE_LABEL_MAP, SLIDE_SPEC_MAP } from "@/lib/ppt-slides";
+import { useSlideHealth } from "@/hooks/useSlideHealth";
 import { sortRolesForManage } from "@/lib/designations/sort-roles-for-manage";
 import { summarizeAssignments } from "@/lib/designations/summarize-assignments";
 import { findDuplicateAssignments } from "@/lib/designations/find-duplicate-assignments";
@@ -100,11 +102,6 @@ const FREQUENCY_GROUPS = [
   { key: "WEEKLY" as const, label: "Review Weekly", description: "These roles typically change each meeting", color: "text-amber-500", bgColor: "bg-amber-500" },
   { key: "MONTHLY" as const, label: "Review Monthly", description: "Check these at the start of each month", color: "text-blue-500", bgColor: "bg-blue-500" },
   { key: "TENURE" as const, label: "Tenure Roles", description: "Fixed for the current leadership term", color: "text-green-500", bgColor: "bg-green-500" },
-];
-
-const SLIDE_TEMPLATE_OPTIONS = [
-  { value: "single_person", label: "Single Person" },
-  { value: "multi_person", label: "Multi Person" },
 ];
 
 // Name always shows; the subtitle is either the company line or the role title.
@@ -595,7 +592,7 @@ function RoleSection({ role, chapterId, assignments, members, justAddedClientId,
   const roleHasDuplicates = duplicateInRoleCount > 0;
 
   const showDisplayMode = role.slideMappings.length > 0;
-  const hasMultiSlide = role.slideMappings.some((m) => MULTI_SLIDE_TEMPLATES.has(m.slideTemplateKey));
+  const hasMultiSlide = role.slideMappings.some((m) => MULTI_SLIDE_TEMPLATES.has(SLIDE_SPEC_MAP.get(m.slideId)?.templateKey ?? ""));
   const showMaxPerSlide = role.allowMultiple && hasMultiSlide;
 
   const sensors = useSensors(
@@ -1139,6 +1136,7 @@ interface RoleEditDialogProps {
 function RoleEditDialog({ role, chapterId, onClose, onRequestDelete }: RoleEditDialogProps) {
   const updateRole = useUpdateRole(chapterId);
   const updateSlides = useUpdateSlideMappings(chapterId);
+  const { data: health } = useSlideHealth();
 
   const [name, setName] = useState(role.name);
   const [allowMultiple, setAllowMultiple] = useState(role.allowMultiple);
@@ -1146,7 +1144,6 @@ function RoleEditDialog({ role, chapterId, onClose, onRequestDelete }: RoleEditD
   const [slideSettingsOpen, setSlideSettingsOpen] = useState(false);
   const [slideMappings, setSlideMappings] = useState(
     role.slideMappings.map((m) => ({
-      slideTemplateKey: m.slideTemplateKey,
       slideId: m.slideId,
       displayOrder: m.displayOrder,
     }))
@@ -1154,7 +1151,6 @@ function RoleEditDialog({ role, chapterId, onClose, onRequestDelete }: RoleEditD
 
   const originalMappings = useMemo(
     () => role.slideMappings.map((m) => ({
-      slideTemplateKey: m.slideTemplateKey,
       slideId: m.slideId,
       displayOrder: m.displayOrder,
     })),
@@ -1172,14 +1168,42 @@ function RoleEditDialog({ role, chapterId, onClose, onRequestDelete }: RoleEditD
       slideMappings.length !== originalMappings.length ||
       slideMappings.some((m, i) =>
         m.slideId !== originalMappings[i].slideId ||
-        m.slideTemplateKey !== originalMappings[i].slideTemplateKey ||
         m.displayOrder !== originalMappings[i].displayOrder
       );
     if (mappingsChanged) {
-      await updateSlides.mutateAsync({
-        roleId: role.id,
-        mappings: slideMappings,
+      // Pre-check exclusivity against latest slide-health: if any mapping is
+      // already owned by a different role, abort with a conflict toast so the
+      // admin can refresh. Server enforces the same rule (409) as a backstop.
+      const conflict = slideMappings.find((m) => {
+        const row = health?.rows?.find((r) => r.slideId === m.slideId);
+        return row?.linkedRole && row.linkedRole.id !== role.id;
       });
+      if (conflict) {
+        toast.error("This slide is now linked to another role. Refresh to see latest.");
+        return;
+      }
+      try {
+        await updateSlides.mutateAsync({
+          roleId: role.id,
+          mappings: slideMappings,
+        });
+      } catch (err) {
+        if (isConflictError(err)) {
+          const conflictBody = err.body as
+            | { conflictSlide?: string; owningRole?: { name?: string } | null }
+            | null;
+          const slideLabel = conflictBody?.conflictSlide
+            ? (SLIDE_LABEL_MAP.get(conflictBody.conflictSlide) ?? conflictBody.conflictSlide)
+            : "this slide";
+          const owningRoleName = conflictBody?.owningRole?.name ?? "another role";
+          toast.error(
+            `Slide "${slideLabel}" is now linked to "${owningRoleName}". Refresh to see latest.`
+          );
+        } else {
+          toast.error(err instanceof Error ? err.message : "Failed to save slide mappings");
+        }
+        return;
+      }
     }
     onClose();
   };
@@ -1266,7 +1290,7 @@ function RoleEditDialog({ role, chapterId, onClose, onRequestDelete }: RoleEditD
                           <div className="flex-1 min-w-0">
                             <div className="truncate">
                               <span className="font-medium">{SLIDE_LABEL_MAP.get(mapping.slideId) || mapping.slideId}</span>
-                              <span className="text-muted-foreground ml-1.5">({TEMPLATE_LABELS[mapping.slideTemplateKey] || mapping.slideTemplateKey})</span>
+                              <span className="text-muted-foreground ml-1.5">({(() => { const tk = SLIDE_SPEC_MAP.get(mapping.slideId)?.templateKey ?? ""; return TEMPLATE_LABELS[tk] || tk; })()})</span>
                             </div>
                           </div>
                           <Button
@@ -1285,10 +1309,11 @@ function RoleEditDialog({ role, chapterId, onClose, onRequestDelete }: RoleEditD
                 )}
                 <SlideAdder
                   existingSlideIds={slideMappings.map((m) => m.slideId)}
-                  onAdd={(slideId, templateKey) => {
+                  currentRoleId={role.id}
+                  onAdd={(slideId) => {
                     setSlideMappings((prev) => [
                       ...prev,
-                      { slideTemplateKey: templateKey, slideId, displayOrder: prev.length + 1 },
+                      { slideId, displayOrder: prev.length + 1 },
                     ]);
                   }}
                 />
@@ -1337,20 +1362,57 @@ function RoleEditDialog({ role, chapterId, onClose, onRequestDelete }: RoleEditD
 
 interface SlideAdderProps {
   existingSlideIds: string[];
-  onAdd: (slideId: string, templateKey: string) => void;
+  onAdd: (slideId: string) => void;
+  /**
+   * When editing an existing role, pass its id. Slides linked to this role are hidden
+   * (they are already in `existingSlideIds`); slides linked to OTHER roles are shown
+   * but disabled (greyed out) so admins can see the conflict.
+   * When creating a new role, pass `null` — every slide linked elsewhere is disabled.
+   */
+  currentRoleId?: string | null;
 }
 
-function SlideAdder({ existingSlideIds, onAdd }: SlideAdderProps) {
+interface SlideCandidate {
+  id: string;
+  label: string;
+  disabled: boolean;
+  owningRoleName: string | null;
+}
+
+function SlideAdder({ existingSlideIds, onAdd, currentRoleId = null }: SlideAdderProps) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [selectedSlide, setSelectedSlide] = useState<string | null>(null);
-  const [templateKey, setTemplateKey] = useState("single_person");
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const availableSlides = useMemo(() => {
+  const { data: health } = useSlideHealth();
+
+  // Only DESIGNATION slides may be linked to a role (enforced server-side in
+  // src/app/api/chapters/[chapterId]/role-definitions/[roleId]/slide-mappings/route.ts).
+  const designationSlides = useMemo(
+    () => SLIDE_CATALOG.filter((s) => s.type === "DESIGNATION"),
+    []
+  );
+
+  const availableSlides: SlideCandidate[] = useMemo(() => {
     const existingSet = new Set(existingSlideIds);
-    return PPT_SLIDES.filter((s) => !existingSet.has(s.id));
-  }, [existingSlideIds]);
+    const healthBySlide = new Map((health?.rows ?? []).map((r) => [r.slideId, r]));
+    return designationSlides
+      // Hide slides already linked to THIS role (existing behavior).
+      .filter((s) => !existingSet.has(s.id))
+      .map((s) => {
+        const row = healthBySlide.get(s.id);
+        const linkedRole = row?.linkedRole ?? null;
+        // Disable if linked to a DIFFERENT role (one-role-per-slide exclusivity).
+        const disabled = !!linkedRole && linkedRole.id !== currentRoleId;
+        return {
+          id: s.id,
+          label: s.label,
+          disabled,
+          owningRoleName: disabled ? linkedRole?.name ?? null : null,
+        };
+      });
+  }, [existingSlideIds, designationSlides, health?.rows, currentRoleId]);
 
   const filtered = useMemo(() => {
     if (!search.trim()) return availableSlides;
@@ -1362,7 +1424,7 @@ function SlideAdder({ existingSlideIds, onAdd }: SlideAdderProps) {
 
   const handleAdd = () => {
     if (selectedSlide) {
-      onAdd(selectedSlide, templateKey);
+      onAdd(selectedSlide);
       setSelectedSlide(null);
       setSearch("");
       setOpen(false);
@@ -1404,42 +1466,47 @@ function SlideAdder({ existingSlideIds, onAdd }: SlideAdderProps) {
             {filtered.length === 0 ? (
               <p className="text-sm text-muted-foreground text-center py-4">No slides available</p>
             ) : (
-              filtered.map((s) => (
-                <button
-                  key={s.id}
-                  onClick={() => {
-                    setSelectedSlide(s.id);
-                    setOpen(false);
-                  }}
-                  className={cn(
-                    "w-full text-left px-3 py-2 text-sm hover:bg-accent transition-colors cursor-pointer",
-                    selectedSlide === s.id && "bg-accent"
-                  )}
-                >
-                  <span className="font-medium">{s.label}</span>
-                  <span className="text-xs text-muted-foreground ml-2 block">{s.id}</span>
-                </button>
-              ))
+              filtered.map((s) => {
+                if (s.disabled) {
+                  return (
+                    <div
+                      key={s.id}
+                      aria-disabled="true"
+                      aria-label={`${s.label}, already linked to ${s.owningRoleName ?? "another role"}, not selectable`}
+                      className="w-full text-left px-3 py-2 text-sm opacity-40 cursor-not-allowed pointer-events-none"
+                    >
+                      <span className="font-medium">{s.label}</span>
+                      <span className="text-xs text-muted-foreground ml-2">
+                        {s.owningRoleName ? `— linked to ${s.owningRoleName}` : "— linked to another role"}
+                      </span>
+                      <span className="text-xs text-muted-foreground ml-2 block">{s.id}</span>
+                    </div>
+                  );
+                }
+                return (
+                  <button
+                    key={s.id}
+                    onClick={() => {
+                      setSelectedSlide(s.id);
+                      setOpen(false);
+                    }}
+                    className={cn(
+                      "w-full text-left px-3 py-2 text-sm hover:bg-accent transition-colors cursor-pointer",
+                      selectedSlide === s.id && "bg-accent"
+                    )}
+                  >
+                    <span className="font-medium">{s.label}</span>
+                    <span className="text-xs text-muted-foreground ml-2 block">{s.id}</span>
+                  </button>
+                );
+              })
             )}
           </div>
         </PopoverContent>
       </Popover>
 
       {selectedSlide && (
-        <div className="flex items-end gap-2">
-          <div className="space-y-1 flex-1">
-            <Label className="text-xs">Template</Label>
-            <Select value={templateKey} onValueChange={setTemplateKey}>
-              <SelectTrigger className="h-8 text-xs">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {SLIDE_TEMPLATE_OPTIONS.map((opt) => (
-                  <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+        <div className="flex justify-end">
           <Button size="sm" onClick={handleAdd} className="h-8 text-xs gap-1">
             <Plus className="h-3 w-3" />
             Link
@@ -1460,29 +1527,64 @@ interface RoleCreateDialogProps {
 function RoleCreateDialog({ chapterId, onClose }: RoleCreateDialogProps) {
   const createRole = useCreateRole(chapterId);
   const updateSlides = useUpdateSlideMappings(chapterId);
+  const { data: health } = useSlideHealth();
 
   const [name, setName] = useState("");
   const [allowMultiple, setAllowMultiple] = useState(false);
   const [frequency, setFrequency] = useState<string>("WEEKLY");
-  const [slideMappings, setSlideMappings] = useState<{ slideTemplateKey: string; slideId: string; displayOrder: number }[]>([]);
+  const [slideMappings, setSlideMappings] = useState<{ slideId: string; displayOrder: number }[]>([]);
 
-  // Auto-suggest slides when name changes
+  // Auto-suggest slides when name changes — DESIGNATION slides only, and
+  // exclude any already linked to another role.
   const suggestedSlides = useMemo(() => {
     if (!name.trim()) return [];
     const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
     const existingIds = new Set(slideMappings.map((m) => m.slideId));
-    return PPT_SLIDES.filter((s) => {
+    const linkedElsewhere = new Set(
+      (health?.rows ?? [])
+        .filter((r) => r.linkedRole)
+        .map((r) => r.slideId)
+    );
+    return SLIDE_CATALOG.filter((s) => s.type === "DESIGNATION").filter((s) => {
       if (existingIds.has(s.id)) return false;
+      if (linkedElsewhere.has(s.id)) return false;
       const slideSlug = s.id.replace(/^slide_\d+[a-z]?_/, "").replace(/_\d+$/, "");
       return slideSlug.includes(slug) || slug.includes(slideSlug) || s.label.toLowerCase().includes(name.toLowerCase());
     });
-  }, [name, slideMappings]);
+  }, [name, slideMappings, health?.rows]);
 
   const handleCreate = async () => {
+    // New role has no id yet, so any slide linked to ANY other role conflicts.
+    const conflict = slideMappings.find((m) => {
+      const row = health?.rows?.find((r) => r.slideId === m.slideId);
+      return !!row?.linkedRole;
+    });
+    if (conflict) {
+      toast.error("This slide is now linked to another role. Refresh to see latest.");
+      return;
+    }
     const result = await createRole.mutateAsync({ name, allowMultiple, frequency });
     // Link slides if any were added
     if (slideMappings.length > 0 && result?.data?.id) {
-      await updateSlides.mutateAsync({ roleId: result.data.id, mappings: slideMappings });
+      try {
+        await updateSlides.mutateAsync({ roleId: result.data.id, mappings: slideMappings });
+      } catch (err) {
+        if (isConflictError(err)) {
+          const conflictBody = err.body as
+            | { conflictSlide?: string; owningRole?: { name?: string } | null }
+            | null;
+          const slideLabel = conflictBody?.conflictSlide
+            ? (SLIDE_LABEL_MAP.get(conflictBody.conflictSlide) ?? conflictBody.conflictSlide)
+            : "this slide";
+          const owningRoleName = conflictBody?.owningRole?.name ?? "another role";
+          toast.error(
+            `Slide "${slideLabel}" is now linked to "${owningRoleName}". Refresh to see latest.`
+          );
+        } else {
+          toast.error(err instanceof Error ? err.message : "Failed to save slide mappings");
+        }
+        return;
+      }
     }
     onClose();
   };
@@ -1490,7 +1592,7 @@ function RoleCreateDialog({ chapterId, onClose }: RoleCreateDialogProps) {
   const addSuggestedSlide = (slideId: string) => {
     setSlideMappings((prev) => [
       ...prev,
-      { slideTemplateKey: "single_person", slideId, displayOrder: prev.length + 1 },
+      { slideId, displayOrder: prev.length + 1 },
     ]);
   };
 
@@ -1591,10 +1693,11 @@ function RoleCreateDialog({ chapterId, onClose }: RoleCreateDialogProps) {
           {/* Manual slide adder */}
           <SlideAdder
             existingSlideIds={slideMappings.map((m) => m.slideId)}
-            onAdd={(slideId, templateKey) => {
+            currentRoleId={null}
+            onAdd={(slideId) => {
               setSlideMappings((prev) => [
                 ...prev,
-                { slideTemplateKey: templateKey, slideId, displayOrder: prev.length + 1 },
+                { slideId, displayOrder: prev.length + 1 },
               ]);
             }}
           />

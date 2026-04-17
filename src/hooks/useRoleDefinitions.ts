@@ -2,11 +2,30 @@
 
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 
+/**
+ * ApiError carries the HTTP status and parsed response body so callers can
+ * branch on structured error data (e.g. the 409 conflict body returned by
+ * slide-mappings: `{ error: "conflict", conflictSlide, owningRole }`).
+ */
+export class ApiError extends Error {
+  readonly status: number;
+  readonly body: unknown;
+  constructor(message: string, status: number, body: unknown) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.body = body;
+  }
+}
+
+export function isConflictError(err: unknown): err is ApiError {
+  return err instanceof ApiError && err.status === 409;
+}
+
 export type SlideDisplayMode = "ROLE_TITLE" | "COMPANY_INFO" | "MEMBER_NAME";
 
 export interface SlideMapping {
   id: string;
-  slideTemplateKey: string;
   slideId: string;
   displayOrder: number;
   displayMode: SlideDisplayMode;
@@ -119,13 +138,23 @@ export function useReorderRoles(chapterId: string | null) {
 export function useUpdateSlideMappings(chapterId: string | null) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({ roleId, mappings }: { roleId: string; mappings: { slideTemplateKey: string; slideId: string; displayOrder: number; displayMode?: SlideDisplayMode }[] }) => {
+    mutationFn: async ({ roleId, mappings }: { roleId: string; mappings: { slideId: string; displayOrder: number; displayMode?: SlideDisplayMode }[] }) => {
       const res = await fetch(`/api/chapters/${chapterId}/role-definitions/${roleId}/slide-mappings`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ mappings }),
       });
-      if (!res.ok) throw new Error("Failed to update slide mappings");
+      if (!res.ok) {
+        let body: unknown = null;
+        try {
+          body = await res.json();
+        } catch {
+          // non-JSON error body (e.g. HTML error page) — leave body as null
+        }
+        const serverMessage = (body as { error?: string } | null)?.error;
+        const message = serverMessage ?? `Failed to update slide mappings (${res.status})`;
+        throw new ApiError(message, res.status, body);
+      }
       return res.json();
     },
     onSuccess: () => {
