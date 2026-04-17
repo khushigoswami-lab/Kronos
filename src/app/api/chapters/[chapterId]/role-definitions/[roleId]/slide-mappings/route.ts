@@ -2,24 +2,25 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { z } from "zod";
+import { SLIDE_SPEC_MAP, type SlideType } from "@/lib/ppt-slides";
+import { canRoleLinkToSlide } from "@/lib/ppt/designation-slide-validation";
 
 interface RouteParams {
   params: Promise<{ chapterId: string; roleId: string }>;
 }
 
-const ALLOWED_TEMPLATES = [
-  "single_person",
-  "multi_person",
-  // Legacy (kept for backward compat with existing data)
-  "side_by_side",
-  "grid",
-  "committee",
-] as const;
+class HttpError extends Error {
+  constructor(
+    public status: number,
+    public body: Record<string, unknown>
+  ) {
+    super(JSON.stringify(body));
+  }
+}
 
 const mappingSchema = z.object({
   mappings: z.array(
     z.object({
-      slideTemplateKey: z.enum(ALLOWED_TEMPLATES),
       slideId: z.string().min(1),
       displayOrder: z.number().int().min(0).default(0),
       displayMode: z.enum(["ROLE_TITLE", "COMPANY_INFO", "MEMBER_NAME"]).default("COMPANY_INFO"),
@@ -96,6 +97,37 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     const parsed = mappingSchema.parse(body);
 
     await prisma.$transaction(async (tx) => {
+      // Enforce: (1) only DESIGNATION slides may be linked to roles,
+      //         (2) each slide can be linked to at most one role (exclusivity).
+      for (const m of parsed.mappings) {
+        const spec = SLIDE_SPEC_MAP.get(m.slideId);
+        const slideType: SlideType | undefined = spec?.type;
+
+        const v = canRoleLinkToSlide({ slideType });
+        if (!v.ok) {
+          throw new HttpError(400, {
+            error: v.reason,
+            slideId: m.slideId,
+          });
+        }
+
+        // Use findFirst (works both before and after the @unique migration).
+        const owner = await tx.roleSlideMapping.findFirst({
+          where: { slideId: m.slideId },
+        });
+        if (owner && owner.roleDefinitionId !== roleId) {
+          const ownerRole = await tx.roleDefinition.findUnique({
+            where: { id: owner.roleDefinitionId },
+            select: { id: true, name: true },
+          });
+          throw new HttpError(409, {
+            error: "conflict",
+            conflictSlide: m.slideId,
+            owningRole: ownerRole,
+          });
+        }
+      }
+
       await tx.roleSlideMapping.deleteMany({
         where: { roleDefinitionId: roleId },
       });
@@ -104,7 +136,9 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
         await tx.roleSlideMapping.createMany({
           data: parsed.mappings.map((m) => ({
             roleDefinitionId: roleId,
-            slideTemplateKey: m.slideTemplateKey,
+            // Derive templateKey from the catalog — do not trust the client.
+            slideTemplateKey:
+              SLIDE_SPEC_MAP.get(m.slideId)?.templateKey ?? "single_person",
             slideId: m.slideId,
             displayOrder: m.displayOrder,
             displayMode: m.displayMode,
@@ -115,6 +149,9 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
 
     return NextResponse.json({ success: true });
   } catch (error) {
+    if (error instanceof HttpError) {
+      return NextResponse.json(error.body, { status: error.status });
+    }
     if (error instanceof z.ZodError) {
       return NextResponse.json(
         { error: "Validation error", details: error.flatten() },
