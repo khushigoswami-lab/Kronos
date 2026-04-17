@@ -115,6 +115,8 @@ def _fingerprint(
 
 
 def _trim_video(src: str, timer: int, out: Path) -> None:
+    # -f mp4 is mandatory: the tmp filename ends in .mp4.tmp, which ffmpeg
+    # can't map back to a container format via extension.
     cmd = [
         FFMPEG, "-y",
         "-ss", "0",
@@ -123,6 +125,7 @@ def _trim_video(src: str, timer: int, out: Path) -> None:
         "-c:v", "libx264", "-preset", "fast", "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "128k",
         "-movflags", "+faststart",
+        "-f", "mp4",
         str(out),
     ]
     _run(cmd)
@@ -139,6 +142,7 @@ def _stitch_photos(photos: list, timer: int, out: Path) -> None:
             "-c:v", "libx264", "-preset", "fast", "-pix_fmt", "yuv420p",
             "-an",
             "-movflags", "+faststart",
+            "-f", "mp4",
             str(out),
         ]
         _run(cmd)
@@ -170,6 +174,7 @@ def _stitch_photos(photos: list, timer: int, out: Path) -> None:
         "-c:v", "libx264", "-preset", "fast", "-pix_fmt", "yuv420p",
         "-an",
         "-movflags", "+faststart",
+        "-f", "mp4",
         str(out),
     ])
     _run(cmd)
