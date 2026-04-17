@@ -1,19 +1,20 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import {
   Sheet,
   SheetContent,
   SheetHeader,
   SheetTitle,
   SheetFooter,
-  SheetDescription,
 } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useSchemaForSlide } from "@/hooks/useSlideSchemas";
-import type { SlideDefinition } from "@/hooks/useSlideDefinitions";
+import {
+  useUpdateSlide,
+  type SlideDefinition,
+} from "@/hooks/useSlideDefinitions";
 import { DynamicField } from "./fields";
 
 interface Props {
@@ -31,24 +32,25 @@ export function SlideContentPanel({
   onOpenChange,
   onSaved,
 }: Props) {
-  const queryClient = useQueryClient();
   const { schema, isLoading: schemaLoading, error: schemaError } =
     useSchemaForSlide(slide?.slideKey);
+  const updateSlide = useUpdateSlide(chapterId);
   const [draft, setDraft] = useState<Record<string, unknown>>({});
   const [dirty, setDirty] = useState(false);
-  const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
-  // Reset draft when the open slide changes
+  const saving = updateSlide.isPending;
+
+  // Reset draft when the open slide changes OR when the panel reopens
   useEffect(() => {
-    if (slide) {
+    if (slide && open) {
       const config = (slide.config as Record<string, unknown>) ?? {};
       setDraft(config);
       setDirty(false);
       setSaveError(null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [slide?.id]);
+  }, [slide?.id, open]);
 
   const handleFieldChange = useCallback((key: string, value: unknown) => {
     setDraft((d) => ({ ...d, [key]: value }));
@@ -57,41 +59,26 @@ export function SlideContentPanel({
 
   async function handleSave() {
     if (!slide) return;
-    setSaving(true);
     setSaveError(null);
+    // Include hidden field defaults so they pass through to Python
+    const payload: Record<string, unknown> = { ...draft };
+    if (schema) {
+      for (const f of schema.fields) {
+        if (
+          f.type === "hidden" &&
+          payload[f.key] === undefined &&
+          f.default !== undefined
+        ) {
+          payload[f.key] = f.default;
+        }
+      }
+    }
     try {
-      // Include hidden field defaults so they pass through to Python
-      const payload: Record<string, unknown> = { ...draft };
-      if (schema) {
-        for (const f of schema.fields) {
-          if (
-            f.type === "hidden" &&
-            payload[f.key] === undefined &&
-            f.default !== undefined
-          ) {
-            payload[f.key] = f.default;
-          }
-        }
-      }
-      const r = await fetch(
-        `/api/chapters/${chapterId}/slide-definitions/${slide.id}`,
-        {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ config: payload }),
-        }
-      );
-      if (!r.ok) {
-        const text = await r.text();
-        throw new Error(text || `Save failed (${r.status})`);
-      }
-      await queryClient.invalidateQueries({ queryKey: ["slide-definitions"] });
+      await updateSlide.mutateAsync({ slideId: slide.id, config: payload });
       onSaved?.();
       onOpenChange(false);
     } catch (e) {
       setSaveError(e instanceof Error ? e.message : "Save failed");
-    } finally {
-      setSaving(false);
     }
   }
 
@@ -105,10 +92,10 @@ export function SlideContentPanel({
           <>
             <SheetHeader>
               <SheetTitle>{slide.label}</SheetTitle>
-              <SheetDescription className="flex gap-2 items-center text-xs">
+              <div className="flex gap-2 items-center text-xs mt-1">
                 <Badge variant="outline">{slide.templateKey}</Badge>
                 {dirty && <Badge variant="secondary">Unsaved</Badge>}
-              </SheetDescription>
+              </div>
             </SheetHeader>
             <div className="px-4 py-6 space-y-6">
               {schemaLoading && (
