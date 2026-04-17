@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { Prisma } from "@prisma/client";
 import { z } from "zod";
 
 interface RouteParams {
@@ -11,6 +12,7 @@ const assignSchema = z.object({
   memberId: z.string().uuid(),
   roleDefinitionId: z.string().uuid(),
   isPrimary: z.boolean().default(false),
+  title: z.string().trim().max(120).nullable().optional(),
 });
 
 const bulkSchema = z.object({
@@ -42,6 +44,8 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
             allowMultiple: true,
             frequency: true,
             displayOrder: true,
+            maxPerSlide: true,
+            displayMode: true,
           },
         },
         member: {
@@ -56,8 +60,8 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       },
       orderBy: [
         { roleDefinition: { displayOrder: "asc" } },
-        { isPrimary: "desc" },
         { order: "asc" },
+        { isPrimary: "desc" },
       ],
     });
 
@@ -108,6 +112,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
               roleDefinitionId: a.roleDefinitionId,
               isPrimary: a.isPrimary,
               order: i,
+              title: a.title ?? null,
             })),
           });
         }
@@ -116,47 +121,65 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ success: true, count: parsed.assignments.length });
     }
 
-    // Single assignment
+    // Single assignment — manual findFirst + update/create (compound unique index is expression-based)
     const parsed = assignSchema.parse(body);
 
-    const designation = await prisma.chapterDesignation.upsert({
+    const existing = await prisma.chapterDesignation.findFirst({
       where: {
-        chapterId_roleDefinitionId_memberId: {
-          chapterId,
-          roleDefinitionId: parsed.roleDefinitionId,
-          memberId: parsed.memberId,
-        },
-      },
-      create: {
         chapterId,
-        memberId: parsed.memberId,
         roleDefinitionId: parsed.roleDefinitionId,
-        isPrimary: parsed.isPrimary,
-      },
-      update: {
-        isPrimary: parsed.isPrimary,
-      },
-      include: {
-        roleDefinition: {
-          select: {
-            id: true,
-            name: true,
-            slug: true,
-            allowMultiple: true,
-            frequency: true,
-            displayOrder: true,
-          },
-        },
-        member: {
-          select: { id: true, firstName: true, lastName: true, company: true },
-        },
+        memberId: parsed.memberId,
+        title: parsed.title ?? null,
       },
     });
+
+    const designation = existing
+      ? await prisma.chapterDesignation.update({
+          where: { id: existing.id },
+          data: { isPrimary: parsed.isPrimary, title: parsed.title ?? null },
+          include: {
+            roleDefinition: {
+              select: {
+                id: true, name: true, slug: true, allowMultiple: true,
+                frequency: true, displayOrder: true, maxPerSlide: true, displayMode: true,
+              },
+            },
+            member: { select: { id: true, firstName: true, lastName: true, company: true } },
+          },
+        })
+      : await prisma.chapterDesignation.create({
+          data: {
+            chapterId,
+            memberId: parsed.memberId,
+            roleDefinitionId: parsed.roleDefinitionId,
+            isPrimary: parsed.isPrimary,
+            title: parsed.title ?? null,
+          },
+          include: {
+            roleDefinition: {
+              select: {
+                id: true, name: true, slug: true, allowMultiple: true,
+                frequency: true, displayOrder: true, maxPerSlide: true, displayMode: true,
+              },
+            },
+            member: { select: { id: true, firstName: true, lastName: true, company: true } },
+          },
+        });
 
     return NextResponse.json({ data: designation });
   } catch (error) {
     if (error instanceof z.ZodError) {
       return NextResponse.json({ error: "Validation error", details: error.flatten() }, { status: 400 });
+    }
+    // P2002 = unique constraint violation. In practice this only fires when two
+    // assignments for the same (chapter, role, member) share a normalized title.
+    // The UI should block this before save; if it still reaches us, surface a
+    // meaningful message instead of a generic 500.
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      return NextResponse.json(
+        { error: "Two assignments share the same member and sub-role. Give each a distinct sub-role title." },
+        { status: 409 },
+      );
     }
     console.error("Error saving designation:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });

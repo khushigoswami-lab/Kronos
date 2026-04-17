@@ -559,6 +559,8 @@ model RoleDefinition {
   frequency      RoleFrequency    @default(TENURE)
   displayOrder   Int              @default(0)
   isActive       Boolean          @default(true)
+  maxPerSlide    Int              @default(8)
+  displayMode    SlideDisplayMode @default(COMPANY_INFO)
   createdAt      DateTime         @default(now())
   updatedAt      DateTime         @updatedAt
 
@@ -584,7 +586,10 @@ model RoleSlideMapping {
   @@index([roleDefinitionId])
 }
 
-// Stores role assignments: multiple members per role, multiple roles per member
+// Stores role assignments: multiple members per role, multiple roles per member.
+// Same member can appear twice in the same role with different `title` sub-labels.
+// Unique constraint enforced by expression-based index: (chapterId, roleDefinitionId, memberId, COALESCE(title, ''))
+// See migration 20260417_designation_improvements. Prisma cannot model expression indexes.
 model ChapterDesignation {
   id               String          @id @default(uuid())
   chapterId        String
@@ -593,12 +598,12 @@ model ChapterDesignation {
   roleDefinition   RoleDefinition  @relation(fields: [roleDefinitionId], references: [id], onDelete: Cascade)
   memberId         String
   member           Member          @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  title            String?
   isPrimary        Boolean         @default(false)
   order            Int             @default(0)
   createdAt        DateTime        @default(now())
   updatedAt        DateTime        @updatedAt
 
-  @@unique([chapterId, roleDefinitionId, memberId])
   @@index([chapterId, roleDefinitionId])
   @@index([memberId])
 }
