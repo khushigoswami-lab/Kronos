@@ -485,7 +485,7 @@ def _add_video_with_black_bg(slide, video_path, left, top, width, height, autopl
     return None
 
 
-def _add_title(slide, text, font_size=38, color=RED, top=0.80, bold=True, italic=False):
+def _add_title(slide, text, font_size=38, color=RED, top=0.35, bold=True, italic=False):
     """Add a centered title at the top of the slide."""
     title_w = SLIDE_W - Inches(1.0)
     txBox = slide.shapes.add_textbox(
