@@ -1,28 +1,44 @@
 import { prisma } from "@/lib/prisma";
 import { filterConsecutiveGreenMembers } from "./rules/consecutive-green-members";
+import { previousCalendarMonth } from "./rules/previous-calendar-month";
+import { topByMetric } from "./rules/top-by-metric";
 
 /**
- * Counts that drive the three rules-based slides. Used by the slide-health
+ * Counts that drive the rules-based slides. Used by the slide-health
  * diagnostic endpoint to report why a slide renders blank.
  *
  * Query semantics match `./generators/rules-based.ts` exactly:
  * - `latestMonth` is picked across ALL chapters (no chapter filter).
- * - `champions` counts MonthlyScore rows for that latest month (no chapter
- *   filter — matches the generator).
  * - `greenSmiley` requires the member to be GREEN in 3 consecutive months
  *   EXCLUDING the current (latest) month, scoped to `chapterId`.
  * - `fiveConsecutiveGreen` requires the member to be GREEN in 5 consecutive
  *   months EXCLUDING the current (latest) month, scoped to `chapterId`.
  * - `clubTierMembers` counts members in `RawActivityData` (MONTHLY, latest
  *   month, chapter-scoped) whose `rawRowData.lifetimeSponsorships >= 4`.
+ * - `palmsReferralsLastMonth` sums referralsGiven from PALMS rows for the
+ *   previous calendar month (ACTIVE members only).
+ * - `oneToOnesThisWeek`, `referralsThisWeek`, `tyfcbThisWeek`,
+ *   `visitorsThisWeek` sum the respective metric from the latest SLIPS_AUDIT
+ *   row per ACTIVE member.
+ * - `championMostReferrals`, `championMost121s`, `championMostVisitors`,
+ *   `championMostTyfcb` count tied winners for each PALMS champion category
+ *   (0 if all zero or no PALMS data).
  */
 export type RulesBasedCounts = {
   latestMonth: string | null;
-  champions: number; // slide_37_champions
   greenSmiley: number; // slide_21_green_smiley
   fiveConsecutiveGreen: number; // slide_21b_5_consecutive_months
   clubTierMembers: number; // slide_18_club_recognition (members with >=4 lifetime)
   clubTierNote: string; // human reason when zero (e.g., "lifetimeSponsorships absent in raw data")
+  palmsReferralsLastMonth: number; // slide_58_referral_last_month
+  oneToOnesThisWeek: number; // slide_83_121_this_week
+  referralsThisWeek: number; // slide_84_referrals_this_week
+  tyfcbThisWeek: number; // slide_85_tyfcb_this_week (raw rupee value)
+  visitorsThisWeek: number; // slide_86_visitors_this_week
+  championMostReferrals: number; // slide_37_champions (Most Referrals tied winners)
+  championMost121s: number; // slide_37_champions (Most 1-2-1s tied winners)
+  championMostVisitors: number; // slide_37_champions (Most Visitors tied winners)
+  championMostTyfcb: number; // slide_37_champions (Most TYFCB tied winners)
 };
 
 async function countConsecutiveGreen(
@@ -60,15 +76,21 @@ export async function loadRulesBasedCounts(chapterId: string): Promise<RulesBase
   if (!latestMonth) {
     return {
       latestMonth: null,
-      champions: 0,
       greenSmiley: 0,
       fiveConsecutiveGreen: 0,
       clubTierMembers: 0,
       clubTierNote: "No monthly score data yet",
+      palmsReferralsLastMonth: 0,
+      oneToOnesThisWeek: 0,
+      referralsThisWeek: 0,
+      tyfcbThisWeek: 0,
+      visitorsThisWeek: 0,
+      championMostReferrals: 0,
+      championMost121s: 0,
+      championMostVisitors: 0,
+      championMostTyfcb: 0,
     };
   }
-
-  const champions = await prisma.monthlyScore.count({ where: { month: latestMonth.month } });
 
   const greenSmiley = await countConsecutiveGreen(chapterId, latestMonth.month, 3);
   const fiveConsecutiveGreen = await countConsecutiveGreen(chapterId, latestMonth.month, 5);
@@ -94,12 +116,92 @@ export async function loadRulesBasedCounts(chapterId: string): Promise<RulesBase
     else clubTierNote = `No members with ≥4 lifetime sponsorships in ${latestMonth.month}`;
   }
 
+  // ── slide_58: previous-calendar-month PALMS referralsGiven sum (ACTIVE members) ──
+  const prevMonth = previousCalendarMonth();
+  const palmsRows = await prisma.rawActivityData.findMany({
+    where: {
+      chapterId,
+      reportType: "MONTHLY",
+      reportMonth: prevMonth,
+      member: { status: "ACTIVE" },
+    },
+    select: { referralsGiven: true },
+  });
+  const palmsReferralsLastMonth = palmsRows.reduce((sum, r) => sum + r.referralsGiven, 0);
+
+  // ── Weekly stat sums (slides 83-86) — latest SLIPS_AUDIT snapshot per ACTIVE member ──
+  const activeIds = (
+    await prisma.member.findMany({
+      where: { chapterId, status: "ACTIVE" },
+      select: { id: true },
+    })
+  ).map((m) => m.id);
+
+  const slipsRows = await prisma.rawActivityData.findMany({
+    where: { chapterId, reportType: "SLIPS_AUDIT", memberId: { in: activeIds } },
+    orderBy: { importedAt: "desc" },
+    select: {
+      memberId: true,
+      referralsGiven: true,
+      oneToOnes: true,
+      visitorsInvited: true,
+      tyfcbValue: true,
+      importedAt: true,
+    },
+  });
+  const latestByMember = new Map<string, (typeof slipsRows)[number]>();
+  for (const r of slipsRows) if (!latestByMember.has(r.memberId)) latestByMember.set(r.memberId, r);
+  const latestSlips = [...latestByMember.values()];
+
+  const oneToOnesThisWeek = latestSlips.reduce((s, r) => s + r.oneToOnes, 0);
+  const referralsThisWeek = latestSlips.reduce((s, r) => s + r.referralsGiven, 0);
+  const tyfcbThisWeek = latestSlips.reduce((s, r) => s + Number(r.tyfcbValue), 0);
+  const visitorsThisWeek = latestSlips.reduce((s, r) => s + r.visitorsInvited, 0);
+
+  // ── slide_37 champions — 4 PALMS categories, count tied winners each ──
+  const champRows = await prisma.rawActivityData.findMany({
+    where: {
+      chapterId,
+      reportType: "MONTHLY",
+      reportMonth: prevMonth,
+      member: { status: "ACTIVE" },
+    },
+    select: {
+      memberId: true,
+      referralsGiven: true,
+      oneToOnes: true,
+      visitorsInvited: true,
+      tyfcbValue: true,
+    },
+  });
+
+  const championMostReferrals = topByMetric(
+    champRows.map((r) => ({ memberId: r.memberId, value: r.referralsGiven, member: {} }))
+  ).length;
+  const championMost121s = topByMetric(
+    champRows.map((r) => ({ memberId: r.memberId, value: r.oneToOnes, member: {} }))
+  ).length;
+  const championMostVisitors = topByMetric(
+    champRows.map((r) => ({ memberId: r.memberId, value: r.visitorsInvited, member: {} }))
+  ).length;
+  const championMostTyfcb = topByMetric(
+    champRows.map((r) => ({ memberId: r.memberId, value: Number(r.tyfcbValue), member: {} }))
+  ).length;
+
   return {
     latestMonth: latestMonth.month,
-    champions,
     greenSmiley,
     fiveConsecutiveGreen,
     clubTierMembers,
     clubTierNote,
+    palmsReferralsLastMonth,
+    oneToOnesThisWeek,
+    referralsThisWeek,
+    tyfcbThisWeek,
+    visitorsThisWeek,
+    championMostReferrals,
+    championMost121s,
+    championMostVisitors,
+    championMostTyfcb,
   };
 }
