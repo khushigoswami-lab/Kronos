@@ -195,15 +195,23 @@ export async function buildRulesBasedSlides(
     const totalTyfcb = latest.reduce((s, r) => s + Number(r.tyfcbValue), 0);
     const totalVis = latest.reduce((s, r) => s + r.visitorsInvited, 0);
 
-    slides["slide_83_121_this_week"] = {
-      stats: [{ value: String(total121), label: "Total 1-2-1s" }],
-    };
-    slides["slide_84_referrals_this_week"] = {
-      stats: [{ value: String(totalRef), label: "Total Referrals" }],
-    };
-    slides["slide_85_tyfcb_this_week"] = {
-      stats: [{ value: inr(totalTyfcb), label: "Total TYFCB" }],
-    };
+    // Slides 83/84/85 skip when the specific metric is 0. Slide 86 always emits
+    // because visitors aren't in slip transactions (stay 0 until manually edited).
+    if (total121 > 0) {
+      slides["slide_83_121_this_week"] = {
+        stats: [{ value: String(total121), label: "Total 1-2-1s" }],
+      };
+    }
+    if (totalRef > 0) {
+      slides["slide_84_referrals_this_week"] = {
+        stats: [{ value: String(totalRef), label: "Total Referrals" }],
+      };
+    }
+    if (totalTyfcb > 0) {
+      slides["slide_85_tyfcb_this_week"] = {
+        stats: [{ value: inr(totalTyfcb), label: "Total TYFCB" }],
+      };
+    }
     slides["slide_86_visitors_this_week"] = {
       stats: [{ value: String(totalVis), label: "Total Visitors" }],
     };

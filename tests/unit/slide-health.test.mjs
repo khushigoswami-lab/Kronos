@@ -164,15 +164,27 @@ test("RULES_BASED slide_85 tyfcb this week with total > 0 → OK", () => {
   assert.equal(r.status, "OK");
 });
 
-test("RULES_BASED slide_86 visitors this week with 0 → NO_DATA", () => {
+test("RULES_BASED slide_86 visitors this week with no SLIPS data at all → NO_DATA", () => {
   const r = computeSlideStatus(slide({
     slideId: "slide_86_visitors_this_week", type: "RULES_BASED",
-    rulesBasedCounts: { visitorsThisWeek: 0 },
+    rulesBasedCounts: {
+      visitorsThisWeek: 0, oneToOnesThisWeek: 0, referralsThisWeek: 0, tyfcbThisWeek: 0,
+    },
   }));
   assert.equal(r.status, "NO_DATA");
 });
 
-test("RULES_BASED slide_86 visitors this week with total > 0 → OK", () => {
+test("RULES_BASED slide_86 visitors=0 but other SLIPS metrics present → OK (slide still emits)", () => {
+  const r = computeSlideStatus(slide({
+    slideId: "slide_86_visitors_this_week", type: "RULES_BASED",
+    rulesBasedCounts: {
+      visitorsThisWeek: 0, oneToOnesThisWeek: 5, referralsThisWeek: 10, tyfcbThisWeek: 0,
+    },
+  }));
+  assert.equal(r.status, "OK");
+});
+
+test("RULES_BASED slide_86 visitors>0 → OK", () => {
   const r = computeSlideStatus(slide({
     slideId: "slide_86_visitors_this_week", type: "RULES_BASED",
     rulesBasedCounts: { visitorsThisWeek: 3 },

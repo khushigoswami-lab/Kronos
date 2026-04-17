@@ -29,10 +29,21 @@ const RULES_BASED_MAP = {
     count: c.tyfcbThisWeek ?? 0,
     note: c.tyfcbThisWeek ? "" : "No SLIPS_AUDIT TYFCB data",
   }),
-  slide_86_visitors_this_week: (c) => ({
-    count: c.visitorsThisWeek ?? 0,
-    note: c.visitorsThisWeek ? "" : "No SLIPS_AUDIT visitors data",
-  }),
+  slide_86_visitors_this_week: (c) => {
+    // Slide always emits when any slip data exists (visitors aren't in slip
+    // transactions, so the value will usually be 0 — users can edit manually).
+    // OK whenever the chapter has SLIPS_AUDIT rows at all (inferred from other
+    // metrics having any non-zero total).
+    const slipsPresent =
+      (c.oneToOnesThisWeek ?? 0) +
+      (c.referralsThisWeek ?? 0) +
+      (c.tyfcbThisWeek ?? 0) +
+      (c.visitorsThisWeek ?? 0);
+    return {
+      count: slipsPresent,
+      note: slipsPresent ? "" : "No SLIPS_AUDIT data — slide will not render",
+    };
+  },
 };
 
 export function computeSlideStatus(input) {
