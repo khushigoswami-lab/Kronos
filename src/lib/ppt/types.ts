@@ -6,6 +6,7 @@ export type SlideData = Record<string, unknown>;
 export type DisplayMode = "ROLE_TITLE" | "COMPANY_INFO" | "MEMBER_NAME";
 
 export interface MemberForSlide {
+  id?: string;
   firstName: string;
   lastName: string;
   company: string;
@@ -21,6 +22,7 @@ export interface MemberForSlide {
     presentingCategory?: string | null;
     bniCategory?: string | null;
     productServiceVideo?: string | null;
+    productPhotos?: string[] | null;
     // Author-controlled display names — preferred on slides. Fall back to
     // Member.firstName/lastName (the BNI-Connect form) when blank.
     displayFirstName?: string | null;
@@ -41,6 +43,20 @@ export function resolvePhotoPath(photoUrl: string | null | undefined): string {
     return path.join(process.cwd(), "public", photoUrl);
   }
   return photoUrl;
+}
+
+/**
+ * Resolve a member-uploaded media URL (video or product photo) to an absolute
+ * filesystem path. Same shape as resolvePhotoPath — the profile upload dir is
+ * a shared docker volume mounted into ppt-service, so the paths line up across
+ * containers.
+ */
+export function resolveUploadPath(url: string | null | undefined): string {
+  if (!url) return "";
+  if (url.startsWith("/uploads/")) {
+    return path.join(process.cwd(), "public", url);
+  }
+  return url;
 }
 
 /**
