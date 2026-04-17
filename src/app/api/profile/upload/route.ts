@@ -7,28 +7,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { writeFile, mkdir } from "fs/promises";
 import path from "path";
 import { randomUUID } from "crypto";
+import { profileUploadConfig, type ProfileUploadKind } from "@/lib/validations/profile-uploads";
 
-const IMAGE_TYPES = ["jpg", "jpeg", "png", "webp", "gif", "svg"];
-const VIDEO_TYPES = ["mp4", "webm", "mov"];
-
-const MAX_IMAGE_SIZE = 10 * 1024 * 1024; // 10 MB
-const MAX_LOGO_SIZE = 5 * 1024 * 1024; // 5 MB
-const MAX_VIDEO_SIZE = 100 * 1024 * 1024; // 100 MB
-
-type UploadType = "member-photo" | "company-logo" | "product-video" | "product-photo";
-
-function getConfig(type: UploadType) {
-  switch (type) {
-    case "member-photo":
-      return { allowedExts: IMAGE_TYPES, maxSize: MAX_IMAGE_SIZE, folder: "profile/photos" };
-    case "company-logo":
-      return { allowedExts: IMAGE_TYPES, maxSize: MAX_LOGO_SIZE, folder: "profile/logos" };
-    case "product-video":
-      return { allowedExts: VIDEO_TYPES, maxSize: MAX_VIDEO_SIZE, folder: "profile/videos" };
-    case "product-photo":
-      return { allowedExts: IMAGE_TYPES, maxSize: MAX_IMAGE_SIZE, folder: "profile/products" };
-  }
-}
+type UploadType = ProfileUploadKind;
 
 export async function POST(request: NextRequest) {
   try {
@@ -44,7 +25,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const config = getConfig(type);
+    const config = profileUploadConfig(type);
     if (!config) {
       return NextResponse.json({ error: "Invalid upload type" }, { status: 400 });
     }
