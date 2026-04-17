@@ -1,0 +1,36 @@
+import type { PythonFieldDef } from "@/lib/ppt/slide-schemas";
+
+export type { PythonFieldDef };
+
+/**
+ * Common props every field component receives. The parent panel (Task 10)
+ * fetches the per-slide schema and renders one component per field, threading
+ * value/onChange and the routing identifiers needed for uploads.
+ */
+export interface FieldProps<T = unknown> {
+  field: PythonFieldDef;
+  value: T | undefined;
+  onChange: (value: T) => void;
+  /** Validation message from parent. Rendered as red text below the input. */
+  error?: string;
+  /** Chapter id — included in the upload URL. */
+  chapterId: string;
+  /** Slide id — included in the upload URL. */
+  slideId: string;
+  /** Disable inputs while parent is saving. */
+  disabled?: boolean;
+}
+
+/** Item shape for stat_list field type. Both value/label kept as strings to
+ *  preserve Indian formatting like "53,882cr" and "3,56,436". */
+export interface StatItem {
+  value: string;
+  label: string;
+  icon?: string;
+}
+
+/** Item shape for person_list field type. */
+export interface PersonItem {
+  name: string;
+  photo: string;
+}
