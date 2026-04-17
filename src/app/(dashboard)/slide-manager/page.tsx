@@ -15,6 +15,7 @@ import { useSlideHealth } from "@/hooks/useSlideHealth";
 import type { SlideHealthRow } from "@/lib/ppt/slide-health";
 import { SlideHealthPill } from "./SlideHealthPill";
 import { SlideHealthBanner } from "./SlideHealthBanner";
+import { SlideContentPanel } from "./SlideContentPanel";
 import {
   DndContext,
   closestCenter,
@@ -68,6 +69,7 @@ import {
   Calculator,
   FileText,
   Users,
+  Pencil,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -86,11 +88,12 @@ interface SortableSlideProps {
   slide: SlideDefinition;
   onToggle: (id: string, enabled: boolean) => void;
   onDelete: (id: string) => void;
+  onEditContent: (slide: SlideDefinition) => void;
   isPending: boolean;
   health?: SlideHealthRow;
 }
 
-function SortableSlide({ slide, onToggle, onDelete, isPending, health }: SortableSlideProps) {
+function SortableSlide({ slide, onToggle, onDelete, onEditContent, isPending, health }: SortableSlideProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: slide.id });
 
   const style = {
@@ -103,6 +106,8 @@ function SortableSlide({ slide, onToggle, onDelete, isPending, health }: Sortabl
   const linkedRole = health?.linkedRole;
   const showHealthPill = health && health.status !== "OK";
   const hasHealthExtras = Boolean(showHealthPill || linkedRole);
+  const isDataDriven = slide.slideType === "DATA_DRIVEN";
+  const hasContent = isDataDriven && Object.keys(slide.config ?? {}).length > 0;
 
   return (
     <div
@@ -137,6 +142,23 @@ function SortableSlide({ slide, onToggle, onDelete, isPending, health }: Sortabl
               Custom
             </Badge>
           )}
+          {isDataDriven && (
+            hasContent ? (
+              <Badge
+                variant="outline"
+                className="text-[10px] px-1.5 py-0 h-4 shrink-0 border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+              >
+                Content set
+              </Badge>
+            ) : (
+              <Badge
+                variant="outline"
+                className="text-[10px] px-1.5 py-0 h-4 shrink-0 border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400"
+              >
+                Needs content
+              </Badge>
+            )
+          )}
         </div>
         <span className={cn("text-[10px] font-medium mt-0.5", typeConfig.color)}>{typeConfig.label}</span>
       </div>
@@ -166,6 +188,19 @@ function SortableSlide({ slide, onToggle, onDelete, isPending, health }: Sortabl
       )}
 
       <div className="flex items-center gap-1.5 shrink-0">
+        {isDataDriven && (
+          <Button
+            variant="ghost"
+            size="sm"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={() => onEditContent(slide)}
+            disabled={isPending}
+            aria-label={`Edit content for ${slide.label}`}
+            className="h-11 w-11 sm:h-7 sm:w-7 p-0 cursor-pointer text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          >
+            <Pencil className="h-3.5 w-3.5" />
+          </Button>
+        )}
         <Switch
           checked={slide.isEnabled}
           onCheckedChange={(checked: boolean) => onToggle(slide.id, checked)}
@@ -195,11 +230,12 @@ interface SectionGroupProps {
   slides: SlideDefinition[];
   onToggle: (id: string, enabled: boolean) => void;
   onDelete: (id: string) => void;
+  onEditContent: (slide: SlideDefinition) => void;
   isPending: boolean;
   healthBySlide: Map<string, SlideHealthRow>;
 }
 
-function SectionGroup({ section, slides, onToggle, onDelete, isPending, healthBySlide }: SectionGroupProps) {
+function SectionGroup({ section, slides, onToggle, onDelete, onEditContent, isPending, healthBySlide }: SectionGroupProps) {
   const [collapsed, setCollapsed] = useState(false);
   const enabledCount = slides.filter((s) => s.isEnabled).length;
 
@@ -224,6 +260,7 @@ function SectionGroup({ section, slides, onToggle, onDelete, isPending, healthBy
                 slide={slide}
                 onToggle={onToggle}
                 onDelete={onDelete}
+                onEditContent={onEditContent}
                 isPending={isPending}
                 health={healthBySlide.get(slide.slideKey)}
               />
@@ -337,6 +374,7 @@ export default function SlideManagerPage() {
   const [addDialogOpen, setAddDialogOpen] = useState(false);
   const [localSlides, setLocalSlides] = useState<SlideDefinition[] | null>(null);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const [contentSlide, setContentSlide] = useState<SlideDefinition | null>(null);
 
   // Use local state for drag-and-drop (save on explicit action)
   const slides = localSlides ?? data?.data ?? [];
@@ -598,6 +636,7 @@ export default function SlideManagerPage() {
                   slides={sectionSlides}
                   onToggle={handleToggle}
                   onDelete={handleDelete}
+                  onEditContent={setContentSlide}
                   isPending={isPending}
                   healthBySlide={healthBySlide}
                 />
@@ -620,6 +659,14 @@ export default function SlideManagerPage() {
         onAdd={handleAddSlide}
         sections={sections}
         isPending={createSlide.isPending}
+      />
+
+      {/* Slide Content Editor Panel */}
+      <SlideContentPanel
+        slide={contentSlide}
+        chapterId={selectedChapterId ?? ""}
+        open={!!contentSlide}
+        onOpenChange={(open) => !open && setContentSlide(null)}
       />
     </div>
   );
