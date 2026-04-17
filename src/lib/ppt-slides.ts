@@ -58,7 +58,7 @@ export const SLIDE_CATALOG: SlideSpec[] = [
   // ══════════════════════════════════════════════════════════════
   { id: "slide_18_club_recognition", label: "Club Recognition (Auto: Silver/Gold/Vilfredo/Diamond)", type: "RULES_BASED", section: "Clubs & Recognition", templateKey: "grid" },
   { id: "slide_21_green_smiley", label: "Green Smiley Members", type: "RULES_BASED", section: "Clubs & Recognition", templateKey: "grid" },
-  { id: "slide_21b_5_consecutive_months", label: "5 Consecutive Green Months", type: "DATA_DRIVEN", section: "Clubs & Recognition", templateKey: "grid" },
+  { id: "slide_21b_5_consecutive_months", label: "5 Consecutive Green Months", type: "RULES_BASED", section: "Clubs & Recognition", templateKey: "grid" },
   { id: "slide_21c_one_plus", label: "One Plus", type: "DATA_DRIVEN", section: "Clubs & Recognition", templateKey: "grid" },
 
   // ══════════════════════════════════════════════════════════════
@@ -149,8 +149,7 @@ export const SLIDE_CATALOG: SlideSpec[] = [
   // ══════════════════════════════════════════════════════════════
   { id: "slide_64_president_announcement_10", label: "President Announcement", type: "DESIGNATION", section: "Referrals & Testimonials", templateKey: "single_person" },
   { id: "slide_65_i_have", label: "Referrals & Testimonials \u2014 I Have", type: "DATA_DRIVEN", section: "Referrals & Testimonials", templateKey: "i_have" },
-  { id: "slide_65b_member_i_haves", label: "Member I Haves", type: "RULES_BASED", section: "Referrals & Testimonials", templateKey: "grid" },
-  { id: "slide_66_referrals_testimonials", label: "Referrals & Testimonials", type: "DATA_DRIVEN", section: "Referrals & Testimonials", templateKey: "title_only" },
+  { id: "slide_66_referrals_testimonials", label: "Referrals & Testimonials", type: "RULES_BASED", section: "Referrals & Testimonials", templateKey: "referrals_testimonials" },
   { id: "slide_66b_power_slot", label: "Power Slot", type: "DATA_DRIVEN", section: "Referrals & Testimonials", templateKey: "grid" },
 
   // ══════════════════════════════════════════════════════════════
