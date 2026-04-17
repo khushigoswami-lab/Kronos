@@ -2,8 +2,20 @@ import { prisma } from "@/lib/prisma";
 import { SlideData } from "../types";
 
 /**
- * Build rules-based slides: champions, green smiley, club members.
- * These are calculated from scoring thresholds.
+ * Club tier thresholds — members fall into their HIGHEST qualifying tier only.
+ * Ordered from highest to lowest so we can break on first match.
+ */
+const CLUB_TIERS = [
+  { min: 24, label: "4 Diamonds Club", slideKey: "slide_club_4_diamonds" },
+  { min: 18, label: "3 Diamonds Club", slideKey: "slide_club_3_diamonds" },
+  { min: 12, label: "Double Diamond Club", slideKey: "slide_20_double_diamond_club" },
+  { min: 8, label: "Vilfredo Club", slideKey: "slide_19_vilfredo_club" },
+  { min: 6, label: "Gold Club", slideKey: "slide_club_gold" },
+  { min: 4, label: "Silver Club", slideKey: "slide_18_silver_club" },
+] as const;
+
+/**
+ * Build rules-based slides: champions, green smiley, club tiers.
  */
 export async function buildRulesBasedSlides(
   slides: Record<string, SlideData>,
@@ -16,7 +28,7 @@ export async function buildRulesBasedSlides(
 
   if (!latestMonth) return;
 
-  // ── Champions ──
+  // ── Champions of the Month ──
   const scores = await prisma.monthlyScore.findMany({
     where: { month: latestMonth.month },
     include: { member: { select: { firstName: true, lastName: true } } },
@@ -49,17 +61,21 @@ export async function buildRulesBasedSlides(
     }
   }
 
-  // ── Green Smiley Members ──
-  const prev3Months = await prisma.monthlyScore.findMany({
-    where: { chapterId },
+  // ── Green Smiley Members — GREEN in 3 consecutive months EXCLUDING current month ──
+  const currentMonth = latestMonth.month; // e.g., "2026-04"
+  const previousMonths = await prisma.monthlyScore.findMany({
+    where: {
+      chapterId,
+      month: { lt: currentMonth }, // Exclude current month
+    },
     select: { month: true },
     distinct: ["month"],
     orderBy: { month: "desc" },
     take: 3,
   });
 
-  if (prev3Months.length === 3) {
-    const monthList = prev3Months.map((m) => m.month);
+  if (previousMonths.length === 3) {
+    const monthList = previousMonths.map((m) => m.month);
     const greenAll = await prisma.monthlyScore.findMany({
       where: { month: { in: monthList }, colorStatus: "GREEN", chapterId },
       select: {
@@ -85,6 +101,70 @@ export async function buildRulesBasedSlides(
           role: `Score: ${v.score}`,
           photo: "",
         })),
+      };
+    }
+  }
+
+  // ── Club Tiers (Silver/Gold/Vilfredo/Diamond) from lifetime sponsor data ──
+  // Read lifetimeSponsorships from rawRowData of the latest RawActivityData per member
+  const latestRawData = await prisma.rawActivityData.findMany({
+    where: { chapterId, reportMonth: latestMonth.month, reportType: "MONTHLY" },
+    select: {
+      memberId: true,
+      rawRowData: true,
+      member: { select: { firstName: true, lastName: true, profile: { select: { memberPhotoUrl: true } } } },
+    },
+  });
+
+  // Build lifetime count per member
+  const memberLifetimeCounts: {
+    memberId: string;
+    name: string;
+    count: number;
+    photo: string;
+  }[] = [];
+
+  for (const row of latestRawData) {
+    const rawData = row.rawRowData as Record<string, unknown> | null;
+    const lifetime = (rawData?.lifetimeSponsorships as number) || 0;
+    if (lifetime >= 4) { // Minimum for any tier
+      memberLifetimeCounts.push({
+        memberId: row.memberId,
+        name: `${row.member.firstName} ${row.member.lastName}`,
+        count: lifetime,
+        photo: row.member.profile?.memberPhotoUrl || "",
+      });
+    }
+  }
+
+  // Assign each member to their HIGHEST tier only
+  const tierMembers = new Map<string, typeof memberLifetimeCounts>();
+
+  for (const member of memberLifetimeCounts) {
+    for (const tier of CLUB_TIERS) {
+      if (member.count >= tier.min) {
+        if (!tierMembers.has(tier.label)) {
+          tierMembers.set(tier.label, []);
+        }
+        tierMembers.get(tier.label)!.push(member);
+        break; // Highest tier only
+      }
+    }
+  }
+
+  // Generate one slide per populated tier (skip empty tiers)
+  for (const tier of CLUB_TIERS) {
+    const members = tierMembers.get(tier.label);
+    if (members && members.length > 0) {
+      slides[tier.slideKey] = {
+        title: tier.label,
+        people: members
+          .sort((a, b) => b.count - a.count)
+          .map((m) => ({
+            name: m.name,
+            role: `${m.count} Sponsors`,
+            photo: m.photo,
+          })),
       };
     }
   }
