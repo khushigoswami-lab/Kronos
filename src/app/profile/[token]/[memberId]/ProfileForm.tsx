@@ -244,7 +244,7 @@ export function ProfileForm({
       return;
     }
     if (!form.presentingCategory.trim()) {
-      setError("Presenting Category is required");
+      setError("Display Category is required");
       return;
     }
     setError("");
@@ -608,10 +608,10 @@ export function ProfileForm({
               <p className="text-[11px] text-muted-foreground mt-0.5 sm:hidden">Auto-filled from BNI Connect. To change, contact VP.</p>
             </div>
 
-            {/* Presenting Category (editable, full width) */}
+            {/* Display Category (editable, full width) — author-entered subtitle shown on PPT slides */}
             <div>
               <label className="block text-sm font-medium text-foreground mb-1">
-                Presenting Category <span className="text-primary">*</span>
+                Display Category <span className="text-primary">*</span>
               </label>
               <input
                 type="text"

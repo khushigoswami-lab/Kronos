@@ -1,0 +1,59 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { titleCaseName } from "../../src/lib/utils/title-case-name.mjs";
+
+test("uppercase full name → title case", () => {
+  assert.equal(titleCaseName("ANKUSH DHARIKAR"), "Ankush Dharikar");
+});
+
+test("lowercase full name → title case", () => {
+  assert.equal(titleCaseName("ankush dharikar"), "Ankush Dharikar");
+});
+
+test("Dr with dot and space stays as Dr.", () => {
+  assert.equal(titleCaseName("Dr. Ronak Patel"), "Dr. Ronak Patel");
+});
+
+test("Dr without dot gets a dot", () => {
+  assert.equal(titleCaseName("Dr Keyur Akbari"), "Dr. Keyur Akbari");
+});
+
+test("Dr.Name with no space gets a space inserted", () => {
+  assert.equal(titleCaseName("Dr.Binny Chauhan"), "Dr. Binny Chauhan");
+});
+
+test("all-caps Dr.NAME normalizes fully", () => {
+  assert.equal(titleCaseName("DR.BINNY CHAUHAN"), "Dr. Binny Chauhan");
+});
+
+test("CA prefix stays all-caps, no dot", () => {
+  assert.equal(titleCaseName("ca saharsh gandhi"), "CA Saharsh Gandhi");
+});
+
+test("CS prefix no space gets spaced", () => {
+  assert.equal(titleCaseName("CSjaymeen trivedi"), "CS Jaymeen Trivedi");
+});
+
+test("title with trailing dot after CA is dropped (convention: no dot)", () => {
+  assert.equal(titleCaseName("CA.Saharsh Gandhi"), "CA Saharsh Gandhi");
+});
+
+test("preserves author spelling — Virral stays Virral", () => {
+  assert.equal(titleCaseName("Virral Shah"), "Virral Shah");
+});
+
+test("preserves author spelling — Dhrumell stays Dhrumell", () => {
+  assert.equal(titleCaseName("Dhrumell Shah"), "Dhrumell Shah");
+});
+
+test("empty string returns empty string", () => {
+  assert.equal(titleCaseName(""), "");
+});
+
+test("single word title-case", () => {
+  assert.equal(titleCaseName("gaurang"), "Gaurang");
+});
+
+test("extra whitespace collapses", () => {
+  assert.equal(titleCaseName("  Dr.   ronak    patel  "), "Dr. Ronak Patel");
+});

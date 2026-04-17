@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { SlideData, resolvePhotoPath } from "../types";
+import { resolveCategorySubtitle } from "../resolve-category-subtitle";
 
 // Subtitle for rules-based slides (no role assignment). Shows "{company} - {category}"
 // with graceful fallback to Member fields when MemberProfile is blank.
@@ -8,10 +9,14 @@ import { SlideData, resolvePhotoPath } from "../types";
 function companySubtitle(member: {
   company: string;
   category: string;
-  profile: { companyName?: string | null; presentingCategory?: string | null } | null;
+  profile: { companyName?: string | null; presentingCategory?: string | null; bniCategory?: string | null } | null;
 }): string {
   const company = member.profile?.companyName || member.company || "";
-  const category = member.profile?.presentingCategory || member.category || "";
+  const category = resolveCategorySubtitle({
+    presentingCategory: member.profile?.presentingCategory,
+    bniCategory: member.profile?.bniCategory,
+    memberCategory: member.category,
+  });
   return [company, category].filter(Boolean).join(" - ");
 }
 
@@ -51,7 +56,7 @@ export async function buildRulesBasedSlides(
       member: {
         select: {
           firstName: true, lastName: true, company: true, category: true,
-          profile: { select: { memberPhotoUrl: true, companyName: true, presentingCategory: true } },
+          profile: { select: { memberPhotoUrl: true, companyName: true, presentingCategory: true, bniCategory: true, displayFirstName: true, displayLastName: true } },
         },
       },
     },
@@ -108,7 +113,7 @@ export async function buildRulesBasedSlides(
         member: {
           select: {
             firstName: true, lastName: true, company: true, category: true,
-            profile: { select: { memberPhotoUrl: true, companyName: true, presentingCategory: true } },
+            profile: { select: { memberPhotoUrl: true, companyName: true, presentingCategory: true, bniCategory: true, displayFirstName: true, displayLastName: true } },
           },
         },
       },
@@ -146,7 +151,7 @@ export async function buildRulesBasedSlides(
       member: {
         select: {
           firstName: true, lastName: true, company: true, category: true,
-          profile: { select: { memberPhotoUrl: true, companyName: true, presentingCategory: true } },
+          profile: { select: { memberPhotoUrl: true, companyName: true, presentingCategory: true, bniCategory: true, displayFirstName: true, displayLastName: true } },
         },
       },
     },

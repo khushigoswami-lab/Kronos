@@ -33,6 +33,8 @@ const MEMBER_SELECT = {
       presentingCategory: true,
       bniCategory: true,
       productServiceVideo: true,
+      displayFirstName: true,
+      displayLastName: true,
     },
   },
 } as const;

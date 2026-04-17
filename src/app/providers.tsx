@@ -35,7 +35,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
         >
           <ChapterProvider>
             {children}
-            <Toaster position="top-right" richColors />
+            <Toaster position="bottom-right" richColors />
           </ChapterProvider>
         </ThemeProvider>
       </QueryClientProvider>

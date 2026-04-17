@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { SlideData, MemberForSlide, resolvePhotoPath, fullName, normalizeName } from "../types";
+import { resolveCategorySubtitle } from "../resolve-category-subtitle";
 
 /**
  * Build data-driven slides: welcome, weekly presentation, referrals & testimonials,
@@ -59,7 +60,11 @@ export async function buildDataDrivenSlides(
       weeklyCards.push({
         name: memberName,
         company: profile?.companyName || member?.company || "",
-        business_type: profile?.presentingCategory || member?.category || "",
+        business_type: resolveCategorySubtitle({
+          presentingCategory: profile?.presentingCategory,
+          bniCategory: profile?.bniCategory,
+          memberCategory: member?.category,
+        }),
         photo: resolvePhotoPath(profile?.memberPhotoUrl),
         company_logo: resolvePhotoPath(profile?.companyLogoUrl),
         video_path: profile?.productServiceVideo || "",
@@ -110,7 +115,11 @@ export async function buildDataDrivenSlides(
       rtCards.push({
         name: memberName,
         company: profile?.companyName || member?.company || "",
-        business_type: profile?.presentingCategory || member?.category || "",
+        business_type: resolveCategorySubtitle({
+          presentingCategory: profile?.presentingCategory,
+          bniCategory: profile?.bniCategory,
+          memberCategory: member?.category,
+        }),
         photo: resolvePhotoPath(profile?.memberPhotoUrl),
         company_logo: resolvePhotoPath(profile?.companyLogoUrl),
         video_path: profile?.productServiceVideo || "",
