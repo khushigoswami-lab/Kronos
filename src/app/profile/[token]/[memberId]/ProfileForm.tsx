@@ -173,7 +173,7 @@ export function ProfileForm({
         displayFirstName: data.displayFirstName || "",
         displayLastName: data.displayLastName || "",
         companyName: data.companyName || "",
-        phone: data.phone || "",
+        phone: data.phoneNumber || data.phone || "",
         email: data.email || "",
         bniCategory: data.bniCategory || "",
         presentingCategory: data.presentingCategory || "",
