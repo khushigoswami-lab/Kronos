@@ -35,6 +35,17 @@ os.makedirs(DATA_DIR, exist_ok=True)
 
 MEETING_DATA_FILE = os.path.join(DATA_DIR, 'meeting_data.json')
 
+# Templates whose slides are fully data-driven (rendered from user-supplied
+# field values via meeting_config.MEETING_SLIDES). The /slide-schemas endpoint
+# only exposes these so the frontend editor doesn't try to render schemas for
+# templates that are layout-only or not wired up for inline editing.
+DATA_DRIVEN_TEMPLATES = {
+    "welcome", "video", "image_slide", "stats", "person_stats",
+    "big_value", "core_values", "ethics", "text_content", "title_only",
+    "visitor_welcome", "single_person", "multi_person", "i_have",
+    "speaker_rotation",
+}
+
 
 def cleanup_old_downloads(max_age_seconds: int = 86400) -> None:
     """Delete PPTX files in DOWNLOADS_DIR older than max_age_seconds (default 24 h)."""
@@ -402,6 +413,30 @@ def quick_add_names():
 def meeting_config():
     """Return the full 52-slide meeting config."""
     return jsonify({'slides': MEETING_SLIDES})
+
+
+@app.route('/slide-schemas')
+def slide_schemas():
+    """Return the data-driven subset of slide schemas for the frontend editor.
+
+    Filters MEETING_SLIDES to only those slides whose template is in
+    DATA_DRIVEN_TEMPLATES, and projects a fixed set of top-level keys so the
+    response is stable for the Next.js proxy at /api/ppt/slide-schemas.
+    """
+    data = []
+    for s in MEETING_SLIDES:
+        if s.get('template') not in DATA_DRIVEN_TEMPLATES:
+            continue
+        data.append({
+            'id': s['id'],
+            'label': s['label'],
+            'section': s.get('section', ''),
+            'template': s['template'],
+            'fields': s.get('fields', []),
+            'multi': s.get('multi', False),
+            'recurring_group': s.get('recurring_group', None),
+        })
+    return jsonify({'data': data})
 
 
 @app.route('/meeting-data', methods=['GET'])
