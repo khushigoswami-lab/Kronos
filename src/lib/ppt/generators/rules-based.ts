@@ -5,22 +5,22 @@ import { filterConsecutiveGreenMembers } from "../rules/consecutive-green-member
 import { previousCalendarMonth } from "../rules/previous-calendar-month";
 import { topByMetric } from "../rules/top-by-metric";
 
-// Subtitle for rules-based slides (no role assignment). Shows "{company} - {category}"
-// with graceful fallback to Member fields when MemberProfile is blank.
-// NOTE: score/count display is intentionally NOT included here — that's a
-// pending product decision (see memory/project_rules_based_slide_subtitle.md).
-function companySubtitle(member: {
+// Line-2 label for rules-based slides: returns the company name. Falls back
+// to the resolved category when company is blank so cards still have a
+// visible subtitle. Never joins company + category — that was the old bug
+// (slides rendered "Acme Inc - Construction" on one line).
+function companyLine(member: {
   company: string;
   category: string;
   profile: { companyName?: string | null; presentingCategory?: string | null; bniCategory?: string | null } | null;
 }): string {
-  const company = member.profile?.companyName || member.company || "";
-  const category = resolveCategorySubtitle({
+  const company = (member.profile?.companyName || member.company || "").trim();
+  if (company) return company;
+  return resolveCategorySubtitle({
     presentingCategory: member.profile?.presentingCategory,
     bniCategory: member.profile?.bniCategory,
     memberCategory: member.category,
   });
-  return [company, category].filter(Boolean).join(" - ");
 }
 
 /**
@@ -287,7 +287,7 @@ export async function buildRulesBasedSlides(
       achievement: cat.label,
       value: cat.format(top[0].value),
       photo: resolvePhotoPath(firstWinner.member.profile?.memberPhotoUrl),
-      company: companySubtitle(firstWinner.member),
+      company: companyLine(firstWinner.member),
     });
   }
 
@@ -335,7 +335,7 @@ export async function buildRulesBasedSlides(
       memberLifetimeCounts.push({
         memberId: row.memberId,
         name: `${row.member.firstName} ${row.member.lastName}`,
-        subtitle: companySubtitle(row.member),
+        subtitle: companyLine(row.member),
         count: lifetime,
         photo: resolvePhotoPath(row.member.profile?.memberPhotoUrl),
       });
@@ -432,7 +432,7 @@ async function buildConsecutiveGreenSlide(
   slides[opts.slideKey] = {
     people: qualifying.map((q) => ({
       name: `${q.member.firstName} ${q.member.lastName}`,
-      role: companySubtitle(q.member),
+      role: companyLine(q.member),
       photo: resolvePhotoPath(q.member.profile?.memberPhotoUrl),
     })),
   };
