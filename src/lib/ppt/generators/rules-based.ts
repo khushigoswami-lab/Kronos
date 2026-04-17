@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { SlideData, MemberForSlide, resolvePhotoPath, resolveUploadPath, fullName, normalizeName } from "../types";
+import { SlideData, MemberForSlide, resolvePhotoPath, fullName, normalizeName } from "../types";
 import { resolveCategorySubtitle } from "../resolve-category-subtitle";
 import { filterConsecutiveGreenMembers } from "../rules/consecutive-green-members";
 import { previousCalendarMonth } from "../rules/previous-calendar-month";
@@ -55,7 +55,7 @@ export async function buildRulesBasedSlides(
   const weeklyMemberNames = resolveWeeklyMemberOrder(members, body, seatingOrder ?? undefined);
 
   if (weeklyMemberNames.length > 0) {
-    const weeklyCards: Record<string, unknown>[] = [];
+    const weeklyCards: Record<string, string>[] = [];
     for (let i = 0; i < weeklyMemberNames.length; i++) {
       const memberName = weeklyMemberNames[i];
       const member = members.find((m) => fullName(m) === memberName);
@@ -63,7 +63,6 @@ export async function buildRulesBasedSlides(
       const nextMemberName = weeklyMemberNames[i + 1] || weeklyMemberNames[0];
 
       weeklyCards.push({
-        member_id: member?.id ?? "",
         name: memberName,
         company: profile?.companyName || member?.company || "",
         business_type: resolveCategorySubtitle({
@@ -73,11 +72,7 @@ export async function buildRulesBasedSlides(
         }),
         photo: resolvePhotoPath(profile?.memberPhotoUrl),
         company_logo: resolvePhotoPath(profile?.companyLogoUrl),
-        video_path: resolveUploadPath(profile?.productServiceVideo),
-        productServiceVideo: resolveUploadPath(profile?.productServiceVideo),
-        productPhotos: Array.isArray(profile?.productPhotos)
-          ? (profile!.productPhotos as string[]).map(resolveUploadPath).filter(Boolean)
-          : [],
+        video_path: profile?.productServiceVideo || "",
         timer: "30",
         next_presenter: nextMemberName,
       });
@@ -114,7 +109,7 @@ export async function buildRulesBasedSlides(
       }
     }
 
-    const rtCards: Record<string, unknown>[] = [];
+    const rtCards: Record<string, string>[] = [];
     for (let i = 0; i < weeklyMemberNames.length; i++) {
       const memberName = weeklyMemberNames[i];
       const member = members.find((m) => fullName(m) === memberName);
@@ -123,7 +118,6 @@ export async function buildRulesBasedSlides(
       const nextMemberName = weeklyMemberNames[i + 1] || weeklyMemberNames[0];
 
       rtCards.push({
-        member_id: member?.id ?? "",
         name: memberName,
         company: profile?.companyName || member?.company || "",
         business_type: resolveCategorySubtitle({
@@ -133,11 +127,7 @@ export async function buildRulesBasedSlides(
         }),
         photo: resolvePhotoPath(profile?.memberPhotoUrl),
         company_logo: resolvePhotoPath(profile?.companyLogoUrl),
-        video_path: resolveUploadPath(profile?.productServiceVideo),
-        productServiceVideo: resolveUploadPath(profile?.productServiceVideo),
-        productPhotos: Array.isArray(profile?.productPhotos)
-          ? (profile!.productPhotos as string[]).map(resolveUploadPath).filter(Boolean)
-          : [],
+        video_path: profile?.productServiceVideo || "",
         timer: "15",
         next_presenter: nextMemberName,
         referrals: slips ? String(slips.referralsGiven) : "\u2014",
