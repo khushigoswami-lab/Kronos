@@ -8,6 +8,7 @@ import {
   FIELD_KEY_PATTERN,
   validateUpload,
   buildFilename,
+  isSafePathSegment,
 } from "../../src/lib/uploads/slide-content-upload.mjs";
 
 const ONE_MB = 1024 * 1024;
@@ -185,4 +186,22 @@ test("FIELD_KEY_PATTERN matches alnum/underscore/hyphen only", () => {
   assert.equal(FIELD_KEY_PATTERN.test("a.b"), false);
   assert.equal(FIELD_KEY_PATTERN.test("a/b"), false);
   assert.equal(FIELD_KEY_PATTERN.test(""), false);
+});
+
+test("rejects 0-byte file with 400", () => {
+  const r = validateUpload({ mime: "image/png", size: 0, fileName: "x.png", fieldKey: "asset" });
+  assert.strictEqual(r.ok, false);
+  assert.strictEqual(r.status, 400);
+});
+
+test("isSafePathSegment accepts simple ids", () => {
+  assert.strictEqual(isSafePathSegment("abc123"), true);
+  assert.strictEqual(isSafePathSegment("slide_01_welcome"), true);
+  assert.strictEqual(isSafePathSegment("ckxyz-abc"), true);
+});
+
+test("isSafePathSegment rejects path traversal attempts", () => {
+  for (const bad of ["..", "../etc", "a/b", "a\\b", ".", "", "with space", "a.b"]) {
+    assert.strictEqual(isSafePathSegment(bad), false, `should reject: ${bad}`);
+  }
 });

@@ -9,6 +9,13 @@ export const VIDEO_MAX_BYTES = 200 * 1024 * 1024; // 200 MB
 
 export const FIELD_KEY_PATTERN = /^[a-zA-Z0-9_-]+$/;
 
+// Same character set as FIELD_KEY_PATTERN — used to validate chapterId/slideId
+// dynamic-route segments before they're used in filesystem paths.
+export const PATH_SEGMENT_PATTERN = /^[a-zA-Z0-9_-]+$/;
+export function isSafePathSegment(s) {
+  return typeof s === "string" && PATH_SEGMENT_PATTERN.test(s);
+}
+
 /**
  * Extract a lowercased file extension from a filename, or "bin" if none.
  */
@@ -42,6 +49,10 @@ export function validateUpload({ mime, size, fileName, fieldKey }) {
       status: 400,
       error: "Invalid fieldKey: must match ^[a-zA-Z0-9_-]+$",
     };
+  }
+
+  if (typeof size !== "number" || size <= 0) {
+    return { ok: false, status: 400, error: "File is empty or size is invalid" };
   }
 
   // MIME → category

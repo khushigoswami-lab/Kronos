@@ -15,7 +15,7 @@ import { writeFile, mkdir } from "fs/promises";
 import path from "path";
 import { randomUUID } from "crypto";
 import { auth } from "@/lib/auth";
-import { validateUpload, buildFilename } from "@/lib/uploads/slide-content-upload";
+import { validateUpload, buildFilename, isSafePathSegment } from "@/lib/uploads/slide-content-upload";
 
 interface RouteParams {
   params: Promise<{ chapterId: string; slideId: string }>;
@@ -32,6 +32,10 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
 
     if (session.user.role === "CHAPTER_ADMIN" && session.user.chapterId !== chapterId) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
+    if (!isSafePathSegment(chapterId) || !isSafePathSegment(slideId)) {
+      return NextResponse.json({ error: "Invalid path segment" }, { status: 400 });
     }
 
     const formData = await request.formData();

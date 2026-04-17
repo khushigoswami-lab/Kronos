@@ -4,8 +4,10 @@ import {
   IMAGE_MAX_BYTES as _IMAGE_MAX_BYTES,
   VIDEO_MAX_BYTES as _VIDEO_MAX_BYTES,
   FIELD_KEY_PATTERN as _FIELD_KEY_PATTERN,
+  PATH_SEGMENT_PATTERN as _PATH_SEGMENT_PATTERN,
   validateUpload as _validateUpload,
   buildFilename as _buildFilename,
+  isSafePathSegment as _isSafePathSegment,
 } from "./slide-content-upload.mjs";
 
 export const IMAGE_MIMES: readonly string[] = _IMAGE_MIMES;
@@ -13,6 +15,11 @@ export const VIDEO_MIMES: readonly string[] = _VIDEO_MIMES;
 export const IMAGE_MAX_BYTES: number = _IMAGE_MAX_BYTES;
 export const VIDEO_MAX_BYTES: number = _VIDEO_MAX_BYTES;
 export const FIELD_KEY_PATTERN: RegExp = _FIELD_KEY_PATTERN;
+export const PATH_SEGMENT_PATTERN: RegExp = _PATH_SEGMENT_PATTERN;
+
+export function isSafePathSegment(s: unknown): boolean {
+  return _isSafePathSegment(s) as boolean;
+}
 
 export type UploadCategory = "image" | "video";
 
