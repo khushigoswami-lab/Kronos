@@ -4,14 +4,16 @@ import { SlideData } from "../types";
 /**
  * Club tier thresholds — members fall into their HIGHEST qualifying tier only.
  * Ordered from highest to lowest so we can break on first match.
+ * All tiers are auto-generated under "slide_18_club_recognition" —
+ * one slide per populated tier, empty tiers are skipped.
  */
 const CLUB_TIERS = [
-  { min: 24, label: "4 Diamonds Club", slideKey: "slide_club_4_diamonds" },
-  { min: 18, label: "3 Diamonds Club", slideKey: "slide_club_3_diamonds" },
-  { min: 12, label: "Double Diamond Club", slideKey: "slide_20_double_diamond_club" },
-  { min: 8, label: "Vilfredo Club", slideKey: "slide_19_vilfredo_club" },
-  { min: 6, label: "Gold Club", slideKey: "slide_club_gold" },
-  { min: 4, label: "Silver Club", slideKey: "slide_18_silver_club" },
+  { min: 24, label: "4 Diamonds Club" },
+  { min: 18, label: "3 Diamonds Club" },
+  { min: 12, label: "Double Diamond Club" },
+  { min: 8, label: "Vilfredo Club" },
+  { min: 6, label: "Gold Club" },
+  { min: 4, label: "Silver Club" },
 ] as const;
 
 /**
@@ -152,20 +154,27 @@ export async function buildRulesBasedSlides(
     }
   }
 
-  // Generate one slide per populated tier (skip empty tiers)
+  // Generate one card per populated tier under the single club recognition slide
+  // Empty tiers are skipped — only tiers with qualifying members get a slide
+  const clubCards: Record<string, unknown>[] = [];
+
   for (const tier of CLUB_TIERS) {
-    const members = tierMembers.get(tier.label);
-    if (members && members.length > 0) {
-      slides[tier.slideKey] = {
+    const tierMembersList = tierMembers.get(tier.label);
+    if (tierMembersList && tierMembersList.length > 0) {
+      clubCards.push({
         title: tier.label,
-        people: members
+        people: tierMembersList
           .sort((a, b) => b.count - a.count)
           .map((m) => ({
             name: m.name,
             role: `${m.count} Sponsors`,
             photo: m.photo,
           })),
-      };
+      });
     }
+  }
+
+  if (clubCards.length > 0) {
+    slides["slide_18_club_recognition"] = { _cards: clubCards };
   }
 }
