@@ -73,6 +73,64 @@ export async function buildRulesBasedSlides(
       });
     }
     slides["slide_46_weekly_presentation"] = { _cards: weeklyCards };
+
+    // ── Referrals & Testimonials (15s timer + slips data) ──
+    const latestRaw = await prisma.rawActivityData.findFirst({
+      where: { reportType: "MONTHLY" },
+      orderBy: { reportMonth: "desc" },
+      select: { reportMonth: true },
+    });
+
+    const slipsMap = new Map<string, { referralsGiven: number; oneToOnes: number; ceus: number }>();
+    if (latestRaw) {
+      const rows = await prisma.rawActivityData.findMany({
+        where: { reportType: "MONTHLY", reportMonth: latestRaw.reportMonth },
+        select: {
+          rawRowData: true,
+          member: { select: { firstName: true, lastName: true } },
+        },
+      });
+      for (const row of rows) {
+        const rawData = row.rawRowData as Record<string, unknown> | null;
+        const slipsDraft = rawData?.slipsDraft as Record<string, number> | undefined;
+        if (slipsDraft) {
+          const name = `${row.member.firstName} ${row.member.lastName}`;
+          slipsMap.set(normalizeName(name), {
+            referralsGiven: slipsDraft.referralsGiven ?? 0,
+            oneToOnes: slipsDraft.oneToOnes ?? 0,
+            ceus: slipsDraft.ceus ?? 0,
+          });
+        }
+      }
+    }
+
+    const rtCards: Record<string, string>[] = [];
+    for (let i = 0; i < weeklyMemberNames.length; i++) {
+      const memberName = weeklyMemberNames[i];
+      const member = members.find((m) => fullName(m) === memberName);
+      const profile = member?.profile;
+      const slips = slipsMap.get(normalizeName(memberName));
+      const nextMemberName = weeklyMemberNames[i + 1] || weeklyMemberNames[0];
+
+      rtCards.push({
+        name: memberName,
+        company: profile?.companyName || member?.company || "",
+        business_type: resolveCategorySubtitle({
+          presentingCategory: profile?.presentingCategory,
+          bniCategory: profile?.bniCategory,
+          memberCategory: member?.category,
+        }),
+        photo: resolvePhotoPath(profile?.memberPhotoUrl),
+        company_logo: resolvePhotoPath(profile?.companyLogoUrl),
+        video_path: profile?.productServiceVideo || "",
+        timer: "15",
+        next_presenter: nextMemberName,
+        referrals: slips ? String(slips.referralsGiven) : "\u2014",
+        one_to_ones: slips ? String(slips.oneToOnes) : "\u2014",
+        ceus: slips ? String(slips.ceus) : "\u2014",
+      });
+    }
+    slides["slide_66_referrals_testimonials"] = { _cards: rtCards };
   }
 
   const latestMonth = await prisma.monthlyScore.findFirst({
@@ -272,7 +330,7 @@ async function buildConsecutiveGreenSlide(
  * Resolve the ordered sequence of member names for the weekly presentation.
  * Priority: explicit `body.weeklyMembers` → seating order (matched by normalized name,
  * with unmatched members appended) → alphabetical members list.
- * Shared by slide_46 (and, after Task 6, slide_66).
+ * Shared by slide_46 and slide_66.
  */
 function resolveWeeklyMemberOrder(
   members: MemberForSlide[],
