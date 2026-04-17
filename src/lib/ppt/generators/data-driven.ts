@@ -52,7 +52,7 @@ async function buildStatsSlides(
   const totalRef = activeScores.reduce((sum, s) => sum + Number(s.referralsPerWeek || 0), 0);
   const totalTyfcb = activeScores.reduce((sum, s) => sum + Number(s.tyfcbRatio || 0), 0);
   const totalVis = activeScores.reduce((sum, s) => sum + (s.visitorCount || 0), 0);
-  const total121 = activeScores.reduce((sum, s) => sum + Number(s.oneToOnePerWeek || 0), 0);
+  // total121 removed with slide_83 relocation to rules-based.ts.
   const greenCt = activeScores.filter((s) => s.colorStatus === "GREEN").length;
   const totalSp = activeScores.reduce((sum, s) => sum + (s.sponsorCount || 0), 0);
 
@@ -76,32 +76,10 @@ async function buildStatsSlides(
       { value: (totalVis / total).toFixed(1), label: "Avg Visitors/Member" },
     ],
   };
-  slides["slide_58_referral_last_month"] = {
-    stats: [
-      { value: totalRef.toFixed(0), label: "Referrals Passed" },
-      { value: String(total), label: "Active Members" },
-    ],
-  };
 
-  // Weekly Stats slides
-  slides["slide_83_121_this_week"] = {
-    stats: [
-      { value: total121.toFixed(0), label: "Total 1-2-1s" },
-      { value: (total121 / total).toFixed(1), label: "Per Member" },
-    ],
-  };
-  slides["slide_84_referrals_this_week"] = {
-    stats: [
-      { value: totalRef.toFixed(0), label: "Total Referrals" },
-      { value: (totalRef / total).toFixed(1), label: "Per Member" },
-    ],
-  };
-  slides["slide_85_tyfcb_this_week"] = {
-    stats: [{ value: totalTyfcb.toFixed(0), label: "Total TYFCB" }],
-  };
-  slides["slide_86_visitors_this_week"] = {
-    stats: [{ value: String(totalVis), label: "Total Visitors" }],
-  };
+  // NOTE: slide_58 + slide_83-86 relocated to rules-based.ts (pure SUM aggregations).
+  // slide_87 stays here (future VP-input composition of active/green/sponsors).
+
   slides["slide_87_membership_this_week"] = {
     stats: [
       { value: String(total), label: "Active Members" },

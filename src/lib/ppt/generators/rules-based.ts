@@ -133,6 +133,36 @@ export async function buildRulesBasedSlides(
     slides["slide_66_referrals_testimonials"] = { _cards: rtCards };
   }
 
+  // ── Weekly stat sums (slide_58 + 83-86) — pure SUM aggregations from MonthlyScore ──
+  const totals = await loadWeeklyTotals();
+  if (totals) {
+    const { total, totalRef, totalTyfcb, totalVis, total121 } = totals;
+    slides["slide_58_referral_last_month"] = {
+      stats: [
+        { value: totalRef.toFixed(0), label: "Referrals Passed" },
+        { value: String(total), label: "Active Members" },
+      ],
+    };
+    slides["slide_83_121_this_week"] = {
+      stats: [
+        { value: total121.toFixed(0), label: "Total 1-2-1s" },
+        { value: (total121 / total).toFixed(1), label: "Per Member" },
+      ],
+    };
+    slides["slide_84_referrals_this_week"] = {
+      stats: [
+        { value: totalRef.toFixed(0), label: "Total Referrals" },
+        { value: (totalRef / total).toFixed(1), label: "Per Member" },
+      ],
+    };
+    slides["slide_85_tyfcb_this_week"] = {
+      stats: [{ value: totalTyfcb.toFixed(0), label: "Total TYFCB" }],
+    };
+    slides["slide_86_visitors_this_week"] = {
+      stats: [{ value: String(totalVis), label: "Total Visitors" }],
+    };
+  }
+
   const latestMonth = await prisma.monthlyScore.findFirst({
     orderBy: { month: "desc" },
     select: { month: true },
@@ -358,6 +388,38 @@ function resolveWeeklyMemberOrder(
     return ordered;
   }
   return members.map((m) => fullName(m));
+}
+
+/**
+ * Load weekly stat totals (active members + sums) from the latest MonthlyScore month.
+ * Used by slide_58 + slide_83-86. DRY violation vs. data-driven.ts is accepted per plan
+ * (Tasks 11/12 will swap this source to PALMS/SLIPS_AUDIT).
+ */
+async function loadWeeklyTotals(): Promise<null | {
+  total: number;
+  totalRef: number;
+  totalTyfcb: number;
+  totalVis: number;
+  total121: number;
+}> {
+  const latestMonth = await prisma.monthlyScore.findFirst({
+    orderBy: { month: "desc" },
+    select: { month: true },
+  });
+  if (!latestMonth) return null;
+  const allScores = await prisma.monthlyScore.findMany({
+    where: { month: latestMonth.month },
+    include: { member: { select: { status: true } } },
+  });
+  const active = allScores.filter((s) => s.member.status === "ACTIVE");
+  if (active.length === 0) return null;
+  return {
+    total: active.length,
+    totalRef: active.reduce((sum, s) => sum + Number(s.referralsPerWeek || 0), 0),
+    totalTyfcb: active.reduce((sum, s) => sum + Number(s.tyfcbRatio || 0), 0),
+    totalVis: active.reduce((sum, s) => sum + (s.visitorCount || 0), 0),
+    total121: active.reduce((sum, s) => sum + Number(s.oneToOnePerWeek || 0), 0),
+  };
 }
 
 /** Load seating order from DB if available */
