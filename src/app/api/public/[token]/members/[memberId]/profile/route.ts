@@ -57,7 +57,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       email: profile.email,
       bniCategory: profile.bniCategory,
       presentingCategory: profile.presentingCategory,
-      joinDate: profile.joinDate?.toISOString().split("T")[0],
+      joinDate: (profile.joinDate || member.joinDate)?.toISOString().split("T")[0],
       productsServices: profile.productsServices,
       businessDescription: profile.businessDescription,
       officeAddressLine1: profile.officeAddressLine1,

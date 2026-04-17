@@ -29,11 +29,10 @@ export default async function PublicScoreBoardPage({
     );
   }
 
-  const earliestScore = await prisma.monthlyScore.findFirst({
-    where: { chapterId: chapter.id },
-    orderBy: { month: "asc" },
-    select: { month: true },
-  });
+  // Calculate rolling 6-month scoring window start (past 5 + current month)
+  const [latestYear, latestMon] = latestScore.month.split("-").map(Number);
+  const windowStart = new Date(latestYear, latestMon - 6, 1); // 5 months back
+  const scoringStartMonth = `${windowStart.getFullYear()}-${String(windowStart.getMonth() + 1).padStart(2, "0")}`;
 
   const previousMonth = await prisma.monthlyScore.findFirst({
     where: { chapterId: chapter.id, month: { lt: latestScore.month } },
@@ -77,7 +76,7 @@ export default async function PublicScoreBoardPage({
     <PublicScoreBoard
       chapterName={chapter.name}
       month={latestScore.month}
-      earliestMonth={earliestScore?.month || latestScore.month}
+      earliestMonth={scoringStartMonth}
       members={members}
       token={token}
     />

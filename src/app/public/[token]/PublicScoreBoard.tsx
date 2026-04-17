@@ -38,28 +38,16 @@ function TrendIndicator({ current, previous }: { current: number; previous: numb
   if (previous === null) return null;
 
   const diff = current - previous;
+  const color = diff > 0 ? "text-traffic-green" : diff < 0 ? "text-traffic-red" : "text-muted-foreground";
+  const Icon = diff > 0 ? TrendingUp : diff < 0 ? TrendingDown : Minus;
+  const diffText = diff > 0 ? `+${diff}` : diff < 0 ? `${diff}` : "0";
 
-  if (diff > 0) {
-    return (
-      <span className="flex items-center gap-0.5 text-[10px] font-medium text-traffic-green">
-        <TrendingUp className="w-3 h-3" />
-        +{diff}
-      </span>
-    );
-  }
-  if (diff < 0) {
-    return (
-      <span className="flex items-center gap-0.5 text-[10px] font-medium text-traffic-red">
-        <TrendingDown className="w-3 h-3" />
-        {diff}
-      </span>
-    );
-  }
   return (
-    <span className="flex items-center gap-0.5 text-[10px] font-medium text-muted-foreground">
-      <Minus className="w-3 h-3" />
-      0
-    </span>
+    <div className="flex flex-col items-center shrink-0 w-10">
+      <span className="text-[10px] text-muted-foreground tabular-nums">{previous}</span>
+      <Icon className={`w-3 h-3 ${color}`} />
+      <span className={`text-[10px] font-semibold tabular-nums ${color}`}>{diffText}</span>
+    </div>
   );
 }
 
@@ -195,7 +183,7 @@ export function PublicScoreBoard({
 
           <p className="flex items-start gap-1.5 mt-2 text-[11px] text-muted-foreground leading-tight">
             <Info className="w-3.5 h-3.5 shrink-0 mt-px" />
-            Scores include projected attendance for the upcoming meeting. Actual scores may vary based on attendance.
+            Attendance for the next meeting is assumed as present. If you are absent, your score may change.
           </p>
         </div>
       </div>
