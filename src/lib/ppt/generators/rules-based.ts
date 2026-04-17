@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { SlideData, resolvePhotoPath } from "../types";
 import { resolveCategorySubtitle } from "../resolve-category-subtitle";
+import { filterConsecutiveGreenMembers } from "../rules/consecutive-green-members";
 
 // Subtitle for rules-based slides (no role assignment). Shows "{company} - {category}"
 // with graceful fallback to Member fields when MemberProfile is blank.
@@ -95,54 +96,10 @@ export async function buildRulesBasedSlides(
   }
 
   // ── Green Smiley Members — GREEN in 3 consecutive months EXCLUDING current month ──
-  const currentMonth = latestMonth.month; // e.g., "2026-04"
-  const previousMonths = await prisma.monthlyScore.findMany({
-    where: {
-      chapterId,
-      month: { lt: currentMonth }, // Exclude current month
-    },
-    select: { month: true },
-    distinct: ["month"],
-    orderBy: { month: "desc" },
-    take: 3,
+  await buildConsecutiveGreenSlide(slides, chapterId, latestMonth.month, {
+    slideKey: "slide_21_green_smiley",
+    requiredMonths: 3,
   });
-
-  if (previousMonths.length === 3) {
-    const monthList = previousMonths.map((m) => m.month);
-    const greenAll = await prisma.monthlyScore.findMany({
-      where: { month: { in: monthList }, colorStatus: "GREEN", chapterId },
-      select: {
-        memberId: true, totalScore: true,
-        member: {
-          select: {
-            firstName: true, lastName: true, company: true, category: true,
-            profile: { select: { memberPhotoUrl: true, companyName: true, presentingCategory: true, bniCategory: true, displayFirstName: true, displayLastName: true } },
-          },
-        },
-      },
-    });
-    type GreenMember = typeof greenAll[0]["member"];
-    const countMap = new Map<string, { count: number; score: number; member: GreenMember }>();
-    for (const s of greenAll) {
-      const e = countMap.get(s.memberId) || { count: 0, score: 0, member: s.member };
-      e.count++;
-      e.score = Math.max(e.score, s.totalScore);
-      countMap.set(s.memberId, e);
-    }
-    const greenMembers = [...countMap.entries()]
-      .filter(([, v]) => v.count === 3)
-      .sort((a, b) => b[1].score - a[1].score);
-
-    if (greenMembers.length > 0) {
-      slides["slide_21_green_smiley"] = {
-        people: greenMembers.map(([, v]) => ({
-          name: `${v.member.firstName} ${v.member.lastName}`,
-          role: companySubtitle(v.member),
-          photo: resolvePhotoPath(v.member.profile?.memberPhotoUrl),
-        })),
-      };
-    }
-  }
 
   // ── Club Tiers (Silver/Gold/Vilfredo/Diamond) from lifetime sponsor data ──
   // Read lifetimeSponsorships from rawRowData of the latest RawActivityData per member
@@ -217,4 +174,58 @@ export async function buildRulesBasedSlides(
   if (clubCards.length > 0) {
     slides["slide_18_club_recognition"] = { _cards: clubCards };
   }
+}
+
+async function buildConsecutiveGreenSlide(
+  slides: Record<string, SlideData>,
+  chapterId: string,
+  currentMonth: string,
+  opts: { slideKey: string; requiredMonths: number }
+): Promise<void> {
+  const previousMonths = await prisma.monthlyScore.findMany({
+    where: { chapterId, month: { lt: currentMonth } },
+    select: { month: true },
+    distinct: ["month"],
+    orderBy: { month: "desc" },
+    take: opts.requiredMonths,
+  });
+  if (previousMonths.length !== opts.requiredMonths) return;
+
+  const monthList = previousMonths.map((m) => m.month);
+  const greenRows = await prisma.monthlyScore.findMany({
+    where: { chapterId, month: { in: monthList }, colorStatus: "GREEN" },
+    select: {
+      memberId: true,
+      totalScore: true,
+      member: {
+        select: {
+          firstName: true, lastName: true, company: true, category: true,
+          profile: {
+            select: {
+              memberPhotoUrl: true, companyName: true, presentingCategory: true,
+              bniCategory: true, displayFirstName: true, displayLastName: true,
+            },
+          },
+        },
+      },
+    },
+  });
+
+  const qualifying = filterConsecutiveGreenMembers(
+    greenRows.map((r) => ({
+      memberId: r.memberId,
+      totalScore: r.totalScore,
+      member: r.member,
+    })),
+    opts.requiredMonths
+  );
+  if (qualifying.length === 0) return;
+
+  slides[opts.slideKey] = {
+    people: qualifying.map((q) => ({
+      name: `${q.member.firstName} ${q.member.lastName}`,
+      role: companySubtitle(q.member),
+      photo: resolvePhotoPath(q.member.profile?.memberPhotoUrl),
+    })),
+  };
 }
