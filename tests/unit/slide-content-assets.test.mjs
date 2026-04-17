@@ -178,6 +178,23 @@ test("deleteAssetFiles swallows ENOENT gracefully (counted as skipped)", async (
   assert.equal(result.skipped[0], "/uploads/slide-content/c/s/missing.png");
 });
 
+test("deleteAssetFiles refuses paths that try to escape publicDir via ..", async () => {
+  const calls = [];
+  const fsImpl = { unlink: async (p) => { calls.push(p); } };
+  const result = await deleteAssetFiles(
+    [
+      "/uploads/slide-content/../../../etc/passwd",
+      "/uploads/slide-content/c1/s1/../../../tmp/x",
+      "/uploads/slide-content/c1/s1/ok.png",
+    ],
+    { publicDir: "/var/app/public", fsImpl }
+  );
+  assert.strictEqual(calls.length, 1, "only the legit path should reach unlink");
+  assert.ok(calls[0].endsWith("ok.png"), `expected ok.png, got ${calls[0]}`);
+  assert.strictEqual(result.failed.length, 2);
+  assert.ok(result.failed.every((f) => f.error.toLowerCase().includes("refused") || f.error.toLowerCase().includes("outside")));
+});
+
 test("deleteAssetFiles reports other errors in failed[] (EACCES)", async () => {
   const { fsImpl } = makeMockFs({
     unlinkImpl: () => {

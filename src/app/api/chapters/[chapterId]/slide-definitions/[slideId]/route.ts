@@ -86,9 +86,13 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
       validated.config !== undefined ? validated.config : oldConfig;
     const orphans = diffAssetPaths(oldConfig, nextConfig);
     if (orphans.length > 0) {
-      void deleteAssetFiles(orphans).catch((err) =>
-        console.error("Slide content cleanup failed:", err)
-      );
+      void deleteAssetFiles(orphans)
+        .then((result) => {
+          if (result.failed.length > 0) {
+            console.error("Slide content cleanup had failures (PUT):", result.failed);
+          }
+        })
+        .catch((err) => console.error("Slide content cleanup threw (PUT):", err));
     }
 
     return NextResponse.json({ data: slide });

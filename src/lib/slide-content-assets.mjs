@@ -80,6 +80,12 @@ export async function deleteAssetFiles(paths, options = {}) {
     typeof options.publicDir === "string"
       ? options.publicDir
       : path.join(process.cwd(), "public");
+  const publicDirAbs = path.resolve(publicDir);
+  // The directory the URL prefix resolves to on disk. Any unlink target must
+  // stay strictly under this — not just under publicDir — otherwise a path
+  // like /uploads/slide-content/.. /.. /etc/passwd or
+  // /uploads/slide-content/x/../../tmp/y would escape the slide-content tree.
+  const assetRootAbs = path.resolve(publicDirAbs, ASSET_PREFIX.slice(1));
 
   const fsImpl = options.fsImpl ?? (await import("node:fs/promises"));
 
@@ -91,9 +97,16 @@ export async function deleteAssetFiles(paths, options = {}) {
       });
       continue;
     }
-    // Strip leading slash so path.join doesn't treat it as absolute on POSIX.
-    const rel = p.slice(1);
-    const abs = path.join(publicDir, rel);
+    // Strip leading slash; we treat the URL path as relative to publicDir.
+    const abs = path.resolve(publicDirAbs, p.slice(1));
+    // Defense in depth: even with the prefix check above, segments like ".."
+    // can be normalized away by path.resolve and escape the slide-content
+    // tree. Reject any path that does not stay strictly under assetRootAbs.
+    const rel = path.relative(assetRootAbs, abs);
+    if (rel.startsWith("..") || path.isAbsolute(rel)) {
+      failed.push({ path: p, error: "Refused: resolves outside publicDir" });
+      continue;
+    }
     try {
       await fsImpl.unlink(abs);
       deleted.push(p);
