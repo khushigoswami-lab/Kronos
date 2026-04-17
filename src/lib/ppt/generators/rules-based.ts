@@ -101,6 +101,12 @@ export async function buildRulesBasedSlides(
     requiredMonths: 3,
   });
 
+  // ── 5 Consecutive Green Months — same rule, threshold=5 ──
+  await buildConsecutiveGreenSlide(slides, chapterId, latestMonth.month, {
+    slideKey: "slide_21b_5_consecutive_months",
+    requiredMonths: 5,
+  });
+
   // ── Club Tiers (Silver/Gold/Vilfredo/Diamond) from lifetime sponsor data ──
   // Read lifetimeSponsorships from rawRowData of the latest RawActivityData per member
   const latestRawData = await prisma.rawActivityData.findMany({
