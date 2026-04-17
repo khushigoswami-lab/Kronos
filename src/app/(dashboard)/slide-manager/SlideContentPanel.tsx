@@ -104,8 +104,8 @@ export function SlideContentPanel({
                 </div>
               )}
               {schemaError && (
-                <div className="text-sm text-red-600">
-                  Could not load schema: {String(schemaError)}
+                <div className="text-sm text-destructive">
+                  Could not load schema: {schemaError instanceof Error ? schemaError.message : String(schemaError)}
                 </div>
               )}
               {!schemaLoading && !schemaError && !schema && (
@@ -128,7 +128,7 @@ export function SlideContentPanel({
                   />
                 ))}
               {saveError && (
-                <div className="text-sm text-red-600 border border-red-200 bg-red-50 rounded p-2">
+                <div className="text-sm text-destructive border border-destructive/30 bg-destructive/10 rounded p-2">
                   {saveError}
                 </div>
               )}

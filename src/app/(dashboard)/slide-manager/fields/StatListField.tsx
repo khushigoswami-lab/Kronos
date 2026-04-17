@@ -67,7 +67,7 @@ function SortableStatRow({
       <button
         type="button"
         aria-label={`Reorder stat ${index + 1}`}
-        className="cursor-grab active:cursor-grabbing text-muted-foreground hover:text-foreground touch-none flex items-center justify-center min-h-[44px] min-w-[24px] sm:min-h-0 sm:min-w-0"
+        className="cursor-grab active:cursor-grabbing text-muted-foreground hover:text-foreground touch-none flex items-center justify-center min-h-[44px] min-w-[24px] sm:min-h-0 sm:min-w-0 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         disabled={disabled}
         {...attributes}
         {...listeners}
