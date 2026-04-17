@@ -259,15 +259,6 @@ def _build_person_grid_slide(prs, title, people, show_role=False, cols=5, max_pe
     return slide
 
 
-def _build_person_slides(prs, title, people, show_role=False, cols=5, max_per_slide=10, title_color=None):
-    """Build multiple slides if people > max_per_slide, otherwise one slide."""
-    slide = None
-    for i in range(0, max(1, len(people)), max_per_slide):
-        chunk = people[i:i + max_per_slide]
-        slide = _build_person_grid_slide(prs, title, chunk, show_role=show_role, cols=cols, max_per_slide=max_per_slide, title_color=title_color)
-    return slide
-
-
 # ═══════════════════════════════════════════════════════════════════
 #  MULTI_PERSON — unified 2+ people grid renderer (Task 2 rewrite).
 #  Photo dimensions preserved from the 13april reference.
@@ -360,12 +351,7 @@ def _add_multi_person_text_block(slide, person, left_emu, top_emu, width_emu, he
 
 
 def _build_multi_person_rows(prs, title, people, title_color=None):
-    """Render ONE multi_person slide for 1..10 people using the Task 2 layout table.
-
-    Dedicated to multi_person — DO NOT share with committee / grid / three_person /
-    four_person (they still use `_build_person_slides` / `_build_person_grid_slide`
-    in this MR; Task 4 migrates them).
-    """
+    """Render ONE multi_person slide for 1..10 people using the Task 2 layout table."""
     count = len(people)
 
     # Count 1 — delegate to the canonical single-person layout for identical look.
@@ -500,24 +486,6 @@ def build_multi_person_slide(prs, data=None):
     return slide
 
 
-def build_three_person_slide(prs, data=None):
-    """People grid -- originally 3-person, now supports up to 10 per slide."""
-    data = data or {}
-    title = data.get('title', 'Chapter Partners')
-    people = data.get('people', [])
-    show_role = any(p.get('role') for p in people)
-    return _build_person_slides(prs, title, people, show_role=show_role)
-
-
-def build_four_person_slide(prs, data=None):
-    """People grid -- originally 4-person, now supports up to 10 per slide."""
-    data = data or {}
-    title = data.get('title', 'Visitor Gifting Partners')
-    people = data.get('people', [])
-    show_role = any(p.get('role') for p in people)
-    return _build_person_slides(prs, title, people, show_role=show_role)
-
-
 def _build_single_committee_slide(prs, title, rows, photo_w, photo_h):
     """Build one committee slide page with up to 2 rows of people."""
     slide = prs.slides.add_slide(prs.slide_layouts[11])
@@ -569,44 +537,3 @@ def _build_single_committee_slide(prs, title, rows, photo_w, photo_h):
     return slide
 
 
-def build_committee_slide(prs, data=None):
-    """
-    Membership Committee -- max 6 per slide (3 per row, 2 rows), with roles.
-    Auto-paginates if > 6 members.
-    data: {
-        'title': 'Membership Committee',
-        'rows': [ [ {'name': '...', 'role': '...', 'photo': '...'}, ... ], ... ]
-    }
-    """
-    data = data or {}
-    title = data.get('title', 'Membership Committee')
-
-    # Flatten all people from rows
-    all_people = []
-    rows = data.get('rows', [[], []])
-    for row in rows:
-        if isinstance(row, list):
-            all_people.extend([p for p in row if p.get('name') or p.get('photo')])
-
-    # Max 6 per slide, 3 per row
-    return _build_person_slides(prs, title, all_people, show_role=True, cols=3, max_per_slide=6)
-
-
-def build_grid_slide(prs, data=None):
-    """
-    Grid of people -- uses generic person grid.
-    Max 8 per slide, 4 per row. Auto-paginates if > 8.
-    data: {
-        'title': 'Extended LT',
-        'people': [ {'name': '...', 'role': '...', 'photo': '...'}, ... ],
-        'title_color': 'black',  # optional, defaults to RED
-    }
-    """
-    data = data or {}
-    title = data.get('title', 'Extended LT')
-    people = data.get('people', [])
-    people = [p for p in people if p.get('name') or p.get('photo') or p.get('role')]
-    show_role = any(p.get('role') for p in people)
-    tc_str = data.get('title_color', '')
-    title_color = BLACK if tc_str == 'black' else None
-    return _build_person_slides(prs, title, people, show_role=show_role, cols=4, max_per_slide=8, title_color=title_color)
