@@ -2,7 +2,7 @@
 import math
 
 from pptx.util import Inches, Pt
-from pptx.enum.text import PP_ALIGN, MSO_ANCHOR
+from pptx.enum.text import PP_ALIGN, MSO_ANCHOR, MSO_AUTO_SIZE
 from pptx.enum.shapes import MSO_SHAPE
 
 from theme import (
@@ -318,13 +318,22 @@ def _add_multi_person_text_block(slide, person, left_emu, top_emu, width_emu, he
                                  name_pt, role_pt):
     """Add a single text frame with up to 2 paragraphs (name + role) for a card.
     Role paragraph is OMITTED when `role` is empty (Option A collapse).
-    Applies word_wrap, TOP anchor, zero margins, CENTER alignment."""
+
+    Key defenses against row-to-row text overlap at long names/companies:
+      - auto_size = NONE  → text frame STAYS at declared height; long text
+        that would otherwise grow the frame into the next row is clipped
+        instead. python-pptx default is TEXT_TO_SHAPE which grows the frame.
+      - aggressive fit_font_size ladder with a low floor → short text keeps
+        its intended size; long text shrinks meaningfully instead of
+        wrapping to 3-4 lines.
+    """
     txBox = slide.shapes.add_textbox(
         left=int(left_emu), top=int(top_emu),
         width=int(width_emu), height=int(height_emu),
     )
     tf = txBox.text_frame
     tf.word_wrap = True
+    tf.auto_size = MSO_AUTO_SIZE.NONE  # CRITICAL: prevent frame growth past declared height
     tf.vertical_anchor = MSO_ANCHOR.TOP
     tf.margin_left = 0
     tf.margin_right = 0
@@ -334,23 +343,35 @@ def _add_multi_person_text_block(slide, person, left_emu, top_emu, width_emu, he
     name = person.get('name', '') or ''
     role = person.get('role', '') or ''
 
-    # Paragraph 1: name (bold RED). fit_font_size with floor = 12pt.
+    # Paragraph 1: name (bold RED). Aggressive taper — long names shrink
+    # rather than wrap to 2-3 lines that would clip. Floor = 9pt.
     p1 = tf.paragraphs[0]
     p1.text = name
     p1.alignment = PP_ALIGN.CENTER
     p1.font.size = fit_font_size(name, name_pt, thresholds=[
-        (18, name_pt), (24, max(12, name_pt - 2)), (32, max(12, name_pt - 4)), (48, 12),
+        (14, name_pt),
+        (20, max(9, name_pt - 2)),
+        (28, max(9, name_pt - 4)),
+        (40, max(9, name_pt - 6)),
+        (56, 9),
     ])
     p1.font.color.rgb = RED
     p1.font.bold = True
 
-    # Paragraph 2: role (regular DARK_GRAY). ONLY if role is non-empty.
+    # Paragraph 2: role/company (regular DARK_GRAY). ONLY if non-empty.
+    # Floor = 8pt so long company names like "DIVINE PROJECTS & THE DIVINE
+    # STUDIOS" fit on one line in a 1.43"-wide count-6 card without
+    # wrapping to 3 lines and colliding with the row below.
     if role:
         p2 = tf.add_paragraph()
         p2.text = role
         p2.alignment = PP_ALIGN.CENTER
         p2.font.size = fit_font_size(role, role_pt, thresholds=[
-            (22, role_pt), (30, max(11, role_pt - 1)), (40, max(11, role_pt - 2)), (56, 11),
+            (16, role_pt),
+            (24, max(8, role_pt - 1)),
+            (32, max(8, role_pt - 3)),
+            (48, max(8, role_pt - 5)),
+            (64, 8),
         ])
         p2.font.color.rgb = DARK_GRAY
         p2.font.bold = False
@@ -438,12 +459,27 @@ def _build_multi_person_rows(prs, title, people, title_color=None):
                 Inches(pw), Inches(ph),
             )
 
-            # Text block beneath photo
+            # Text block beneath photo — widened 0.15" each side (capped to
+            # the inter-card horizontal gap of 0.40" so neighbour text
+            # boxes still don't overlap). Gives tight cards an extra 0.30"
+            # of line width for long company names to fit on one line
+            # instead of wrapping into the row below.
+            text_extra = 0.15
+            text_left = card_x - text_extra
+            text_width = pw + 2 * text_extra
+            # Guard against running past slide edges on the outermost cards.
+            if text_left < 0.20:
+                text_left = 0.20
+                text_width = pw + (card_x - text_left) + text_extra
+            slide_right_limit = 13.333 - 0.20
+            if text_left + text_width > slide_right_limit:
+                text_width = slide_right_limit - text_left
+
             text_top = row_y + ph + _MULTI_PERSON_TEXT_GAP
             _add_multi_person_text_block(
                 slide, person,
-                Inches(card_x), Inches(text_top),
-                Inches(pw), Inches(t_reserve),
+                Inches(text_left), Inches(text_top),
+                Inches(text_width), Inches(t_reserve),
                 name_pt=name_pt, role_pt=role_pt,
             )
             idx += 1
