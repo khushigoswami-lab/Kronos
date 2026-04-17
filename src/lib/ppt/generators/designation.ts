@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { SlideData, DisplayMode, buildSlideData } from "../types";
 import { distributeEvenly } from "./distribute-evenly";
+import { resolveTemplateKey } from "../slide-template-lookup";
 
 // Re-export so callers can import the algorithm from the designation module
 // (handy for tests and for future consumers that already import from here).
@@ -67,6 +68,14 @@ export async function buildDesignationSlides(
       autoFilledRoles.push(role.name);
     }
     for (const mapping of role.slideMappings) {
+      // Template key comes from the catalog (SLIDE_CATALOG), not from the DB.
+      // RoleSlideMapping.slideTemplateKey is stale in prod (single_person/
+      // multi_person) while the catalog has moved to grid/side_by_side/
+      // committee/image_slide. The catalog is the single source of truth.
+      // Skip mappings whose slideId is no longer in the catalog.
+      const templateKey = resolveTemplateKey(mapping.slideId);
+      if (!templateKey) continue;
+
       // Role-level displayMode is the authoritative source of truth.
       // Slide-mapping-level displayMode is retained as a legacy fallback
       // for records where the role-level field is somehow unset.
@@ -74,7 +83,7 @@ export async function buildDesignationSlides(
         (role.displayMode as DisplayMode) ||
         (mapping.displayMode as DisplayMode) ||
         "COMPANY_INFO";
-      const supportsSplit = MULTI_MEMBER_TEMPLATES.has(mapping.slideTemplateKey);
+      const supportsSplit = MULTI_MEMBER_TEMPLATES.has(templateKey);
 
       if (supportsSplit && roleMembers.length > role.maxPerSlide) {
         // Overflow: distribute members evenly across derived slide IDs.
@@ -87,7 +96,7 @@ export async function buildDesignationSlides(
           offset += size;
           const slideKey = index === 0 ? mapping.slideId : `${mapping.slideId}__${index + 1}`;
           slides[slideKey] = buildSlideData(
-            mapping.slideTemplateKey,
+            templateKey,
             chunk,
             role.name,
             displayMode
@@ -97,7 +106,7 @@ export async function buildDesignationSlides(
         // Single-slide templates (single_person, side_by_side, committee)
         // or multi-member templates that fit within maxPerSlide.
         slides[mapping.slideId] = buildSlideData(
-          mapping.slideTemplateKey,
+          templateKey,
           roleMembers,
           role.name,
           displayMode
