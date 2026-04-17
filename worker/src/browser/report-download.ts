@@ -270,6 +270,46 @@ async function setDateRange(page: Page, reportMonth: string): Promise<void> {
 }
 
 /**
+ * Set the Sponsor report date range to lifetime: 01/01/2010 → today.
+ * This gives us full sponsorship history for club tier calculation (PPT)
+ * while still allowing date-based filtering for monthly scoring.
+ */
+async function setSponsorLifetimeDateRange(page: Page): Promise<void> {
+  const startDateStr = "01/01/2010";
+  const now = new Date();
+  const dd = String(now.getDate()).padStart(2, "0");
+  const mm = String(now.getMonth() + 1).padStart(2, "0");
+  const yyyy = now.getFullYear();
+  const endDateStr = `${dd}/${mm}/${yyyy}`;
+
+  logger.debug("Setting sponsor lifetime date range", { startDateStr, endDateStr });
+
+  // Set End Date FIRST (to avoid validation: end must be >= start)
+  const endInput = page.locator('input[name="endDate"]');
+  await endInput.click();
+  await shortDelay();
+  await endInput.click({ clickCount: 3 });
+  await shortDelay();
+  await endInput.fill(endDateStr);
+  await shortDelay();
+  await page.keyboard.press("Tab");
+  await mediumDelay();
+
+  // Set Start Date SECOND
+  const startInput = page.locator('input[name="startDate"]');
+  await startInput.click();
+  await shortDelay();
+  await startInput.click({ clickCount: 3 });
+  await shortDelay();
+  await startInput.fill(startDateStr);
+  await shortDelay();
+  await page.keyboard.press("Tab");
+  await mediumDelay();
+
+  logger.debug("Sponsor lifetime date range set", { start: startDateStr, end: endDateStr });
+}
+
+/**
  * Get Slips Audit report from BNI Connect Global
  * This is the weekly meeting slip data (Draft until finalized)
  *
@@ -518,16 +558,12 @@ export async function downloadSponsorReport(
     await longDelay();
 
     // ================================================
-    // STEP 3: Set date range
+    // STEP 3: Set date range — lifetime (01/01/2010 to today)
+    // Always fetches full history so we can:
+    // - Calculate lifetime club tiers (Silver/Gold/Vilfredo/Diamond) for PPT
+    // - Filter by applicationDate for monthly scoring
     // ================================================
-    if (reportMonth) {
-      await setDateRange(page, reportMonth);
-    } else {
-      // Use current month
-      const now = new Date();
-      const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-      await setDateRange(page, currentMonth);
-    }
+    await setSponsorLifetimeDateRange(page);
 
     await mediumDelay();
 

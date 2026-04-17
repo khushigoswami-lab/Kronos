@@ -517,18 +517,45 @@ async function processSponsorHtml(
 
   const matcher = new MemberMatcher(members);
 
-  // Build sponsor lookup map (normalized name -> sponsorship count)
-  const sponsorLookup = new Map<string, number>();
-  for (const agg of sponsorData.aggregatedByMember) {
-    sponsorLookup.set(normalizeName(agg.sponsorName), agg.sponsorshipsInPeriod);
+  // Calculate the rolling 6-month scoring window (past 5 months + current month)
+  const now = new Date();
+  const sixMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 5, 1);
+
+  // Parse applicationDate from individual records to count within scoring window
+  function parseAppDate(dateStr: string): Date | null {
+    // Formats: DD/MM/YYYY or DD/MM/YY
+    const match = dateStr.match(/(\d{1,2})\/(\d{1,2})\/(\d{2,4})/);
+    if (!match) return null;
+    const day = parseInt(match[1], 10);
+    const month = parseInt(match[2], 10) - 1;
+    let year = parseInt(match[3], 10);
+    if (year < 100) year += 2000;
+    return new Date(year, month, day);
   }
 
-  // Match sponsors to members and update their sponsorship data
+  // Build per-sponsor counts: lifetime (from aggregated) and rolling 6-month (from records)
+  const sponsorLifetime = new Map<string, number>();
+  const sponsorRolling = new Map<string, number>();
+
+  // Lifetime counts from aggregated data
+  for (const agg of sponsorData.aggregatedByMember) {
+    sponsorLifetime.set(normalizeName(agg.sponsorName), agg.totalSponsored);
+  }
+
+  // Rolling 6-month counts from individual records filtered by applicationDate
+  for (const record of sponsorData.records) {
+    const appDate = parseAppDate(record.applicationDate || "");
+    if (appDate && appDate >= sixMonthsAgo) {
+      const key = normalizeName(record.sponsorName);
+      sponsorRolling.set(key, (sponsorRolling.get(key) || 0) + 1);
+    }
+  }
+
+  // Match sponsors to members and update their data
   let membersUpdated = 0;
   const unmatchedSponsors: string[] = [];
 
-  for (const [normalizedName, sponsorshipCount] of sponsorLookup.entries()) {
-    // Try to match this sponsor name to a member
+  for (const [normalizedName, lifetimeCount] of sponsorLifetime.entries()) {
     const sponsorName = sponsorData.aggregatedByMember.find(
       (a) => normalizeName(a.sponsorName) === normalizedName
     )?.sponsorName || normalizedName;
@@ -540,7 +567,10 @@ async function processSponsorHtml(
       continue;
     }
 
-    // Update the RawActivityData for this member
+    // Use rolling 6-month count for scoring (RawActivityData.sponsorships)
+    const rollingCount = sponsorRolling.get(normalizedName) || 0;
+
+    // Update scoring data with rolling 6-month count
     await prisma.rawActivityData.updateMany({
       where: {
         memberId: matchResult.memberId,
@@ -548,9 +578,24 @@ async function processSponsorHtml(
         reportType: "MONTHLY",
       },
       data: {
-        sponsorships: sponsorshipCount,
+        sponsorships: rollingCount,
       },
     });
+
+    // Merge lifetime count into rawRowData without overwriting existing fields
+    const existing = await prisma.rawActivityData.findFirst({
+      where: { memberId: matchResult.memberId, reportMonth, reportType: "MONTHLY" },
+      select: { id: true, rawRowData: true },
+    });
+    if (existing) {
+      const currentRaw = (existing.rawRowData as Record<string, unknown>) || {};
+      await prisma.rawActivityData.update({
+        where: { id: existing.id },
+        data: {
+          rawRowData: { ...currentRaw, lifetimeSponsorships: lifetimeCount },
+        },
+      });
+    }
 
     membersUpdated++;
   }
