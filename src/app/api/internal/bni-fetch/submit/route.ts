@@ -322,28 +322,48 @@ async function processPalmsHtml(
       continue;
     }
 
-    const newMember = await prisma.member.create({
-      data: {
-        chapterId,
-        firstName: titleCaseName(palmsRow.firstName),
-        lastName: titleCaseName(palmsRow.lastName || ""),
-        email: `${normalizeName(palmsRow.firstName)}.${normalizeName(palmsRow.lastName || "unknown")}@kronos.bni`.replace(/\s+/g, ""),
-        company: "TBD",
-        category: "TBD",
-        joinDate: new Date(`${reportMonth}-01`),
-        status: "ACTIVE",
-      },
+    // Adopt-by-email: an existing member may have been created with this
+    // generated email on a prior import even though the name didn't fuzzy-match
+    // now (e.g., "Jinal Shah" vs stored "Jinal M. Shah"). Reuse the existing row
+    // instead of crashing on the (chapterId, email) unique constraint.
+    const email = `${normalizeName(palmsRow.firstName)}.${normalizeName(palmsRow.lastName || "unknown")}@kronos.bni`.replace(/\s+/g, "");
+    const existingByEmail = await prisma.member.findUnique({
+      where: { chapterId_email: { chapterId, email } },
+      select: { id: true, firstName: true, lastName: true },
     });
+
+    let resolvedMemberId: string;
+    if (existingByEmail) {
+      resolvedMemberId = existingByEmail.id;
+      console.warn(
+        `[AUTO-CREATE] Adopted existing member for "${palmsRow.fullName}" via email ` +
+          `${email} (stored name: ${existingByEmail.firstName} ${existingByEmail.lastName})`
+      );
+    } else {
+      const newMember = await prisma.member.create({
+        data: {
+          chapterId,
+          firstName: titleCaseName(palmsRow.firstName),
+          lastName: titleCaseName(palmsRow.lastName || ""),
+          email,
+          company: "TBD",
+          category: "TBD",
+          joinDate: new Date(`${reportMonth}-01`),
+          status: "ACTIVE",
+        },
+      });
+      resolvedMemberId = newMember.id;
+      membersCreated++;
+    }
 
     // Add to matched list so their data gets imported below
     palmsMatch.matched.push({
       inputName: unmatched.inputName,
-      memberId: newMember.id,
+      memberId: resolvedMemberId,
       memberName: `${palmsRow.firstName} ${palmsRow.lastName}`.trim(),
       confidence: "exact",
       score: 100,
     });
-    membersCreated++;
   }
 
   const importBatch = await prisma.importBatch.create({
@@ -673,27 +693,46 @@ async function processSlipsAuditHtml(
     );
     if (!row || !row.firstName) continue;
 
-    const newMember = await prisma.member.create({
-      data: {
-        chapterId,
-        firstName: titleCaseName(row.firstName),
-        lastName: titleCaseName(row.lastName || ""),
-        email: `${normalizeName(row.firstName)}.${normalizeName(row.lastName || "unknown")}@kronos.bni`.replace(/\s+/g, ""),
-        company: "TBD",
-        category: "TBD",
-        joinDate: new Date(`${meetingMonth}-01`),
-        status: "ACTIVE",
-      },
+    // Adopt-by-email: reuse existing member when the generated email collides
+    // (happens when name didn't fuzzy-match but a prior import already created
+    // this person with the same email). Prevents P2002 crashes.
+    const email = `${normalizeName(row.firstName)}.${normalizeName(row.lastName || "unknown")}@kronos.bni`.replace(/\s+/g, "");
+    const existingByEmail = await prisma.member.findUnique({
+      where: { chapterId_email: { chapterId, email } },
+      select: { id: true, firstName: true, lastName: true },
     });
+
+    let resolvedMemberId: string;
+    if (existingByEmail) {
+      resolvedMemberId = existingByEmail.id;
+      console.warn(
+        `[AUTO-CREATE] Adopted existing member for "${row.fullName}" via email ` +
+          `${email} (stored name: ${existingByEmail.firstName} ${existingByEmail.lastName})`
+      );
+    } else {
+      const newMember = await prisma.member.create({
+        data: {
+          chapterId,
+          firstName: titleCaseName(row.firstName),
+          lastName: titleCaseName(row.lastName || ""),
+          email,
+          company: "TBD",
+          category: "TBD",
+          joinDate: new Date(`${meetingMonth}-01`),
+          status: "ACTIVE",
+        },
+      });
+      resolvedMemberId = newMember.id;
+      membersCreated++;
+    }
 
     slipsMatch.matched.push({
       inputName: unmatched.inputName,
-      memberId: newMember.id,
+      memberId: resolvedMemberId,
       memberName: `${row.firstName} ${row.lastName}`.trim(),
       confidence: "exact",
       score: 100,
     });
-    membersCreated++;
   }
 
   // Collect matched member IDs — these are the active roster
@@ -904,6 +943,61 @@ async function processSlipsAuditHtml(
         },
       });
     }
+
+    // Persist a separate SLIPS_AUDIT row (raw weekly slip values only, not
+    // merged with PALMS). slide_83/84/85/86 + rules-based-counts read from
+    // reportType=SLIPS_AUDIT rows. Weekly re-imports within the same month
+    // upsert; month rollover creates a new row. Visitors stay 0 in slip
+    // transactions (users can manually edit slide_86).
+    await prisma.rawActivityData.upsert({
+      where: {
+        memberId_reportMonth_reportType: {
+          memberId: match.memberId,
+          reportMonth: meetingMonth,
+          reportType: "SLIPS_AUDIT",
+        },
+      },
+      create: {
+        memberId: match.memberId,
+        chapterId,
+        reportMonth: meetingMonth,
+        reportType: "SLIPS_AUDIT",
+        attendanceRate: new Prisma.Decimal(0),
+        attendanceCount: 0,
+        totalMeetings: 0,
+        referralsGiven,
+        referralsReceived: 0,
+        oneToOnes: row.oneToOnes,
+        weeksInPeriod: 1,
+        ceus: new Prisma.Decimal(row.ceus),
+        visitorsInvited: row.visitors,
+        tyfcbValue: new Prisma.Decimal(row.tyfcbValue),
+        sponsorships: 0,
+        source: ImportSource.BNI_AUTOMATION,
+        importBatchId: importBatch.id,
+        importedBy: resolveImportUser(userId),
+        rawRowData: {
+          slipsDateRange: slipsData.metadata
+            ? { dateFrom: slipsData.metadata.dateFrom, dateTo: slipsData.metadata.dateTo }
+            : null,
+        } as Prisma.InputJsonValue,
+      },
+      update: {
+        referralsGiven,
+        oneToOnes: row.oneToOnes,
+        ceus: new Prisma.Decimal(row.ceus),
+        visitorsInvited: row.visitors,
+        tyfcbValue: new Prisma.Decimal(row.tyfcbValue),
+        source: ImportSource.BNI_AUTOMATION,
+        importBatchId: importBatch.id,
+        importedBy: resolveImportUser(userId),
+        rawRowData: {
+          slipsDateRange: slipsData.metadata
+            ? { dateFrom: slipsData.metadata.dateFrom, dateTo: slipsData.metadata.dateTo }
+            : null,
+        } as Prisma.InputJsonValue,
+      },
+    });
   }
 
   return {
