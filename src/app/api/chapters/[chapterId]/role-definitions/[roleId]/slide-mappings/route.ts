@@ -136,9 +136,6 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
         await tx.roleSlideMapping.createMany({
           data: parsed.mappings.map((m) => ({
             roleDefinitionId: roleId,
-            // Derive templateKey from the catalog — do not trust the client.
-            slideTemplateKey:
-              SLIDE_SPEC_MAP.get(m.slideId)?.templateKey ?? "single_person",
             slideId: m.slideId,
             displayOrder: m.displayOrder,
             displayMode: m.displayMode,

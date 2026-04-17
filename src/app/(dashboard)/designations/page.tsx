@@ -61,7 +61,7 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { PPT_SLIDES, SLIDE_CATALOG, SLIDE_LABEL_MAP } from "@/lib/ppt-slides";
+import { PPT_SLIDES, SLIDE_CATALOG, SLIDE_LABEL_MAP, SLIDE_SPEC_MAP } from "@/lib/ppt-slides";
 import { useSlideHealth } from "@/hooks/useSlideHealth";
 import { sortRolesForManage } from "@/lib/designations/sort-roles-for-manage";
 import { summarizeAssignments } from "@/lib/designations/summarize-assignments";
@@ -596,7 +596,7 @@ function RoleSection({ role, chapterId, assignments, members, justAddedClientId,
   const roleHasDuplicates = duplicateInRoleCount > 0;
 
   const showDisplayMode = role.slideMappings.length > 0;
-  const hasMultiSlide = role.slideMappings.some((m) => MULTI_SLIDE_TEMPLATES.has(m.slideTemplateKey));
+  const hasMultiSlide = role.slideMappings.some((m) => MULTI_SLIDE_TEMPLATES.has(SLIDE_SPEC_MAP.get(m.slideId)?.templateKey ?? ""));
   const showMaxPerSlide = role.allowMultiple && hasMultiSlide;
 
   const sensors = useSensors(
@@ -1148,7 +1148,6 @@ function RoleEditDialog({ role, chapterId, onClose, onRequestDelete }: RoleEditD
   const [slideSettingsOpen, setSlideSettingsOpen] = useState(false);
   const [slideMappings, setSlideMappings] = useState(
     role.slideMappings.map((m) => ({
-      slideTemplateKey: m.slideTemplateKey,
       slideId: m.slideId,
       displayOrder: m.displayOrder,
     }))
@@ -1156,7 +1155,6 @@ function RoleEditDialog({ role, chapterId, onClose, onRequestDelete }: RoleEditD
 
   const originalMappings = useMemo(
     () => role.slideMappings.map((m) => ({
-      slideTemplateKey: m.slideTemplateKey,
       slideId: m.slideId,
       displayOrder: m.displayOrder,
     })),
@@ -1174,7 +1172,6 @@ function RoleEditDialog({ role, chapterId, onClose, onRequestDelete }: RoleEditD
       slideMappings.length !== originalMappings.length ||
       slideMappings.some((m, i) =>
         m.slideId !== originalMappings[i].slideId ||
-        m.slideTemplateKey !== originalMappings[i].slideTemplateKey ||
         m.displayOrder !== originalMappings[i].displayOrder
       );
     if (mappingsChanged) {
@@ -1289,7 +1286,7 @@ function RoleEditDialog({ role, chapterId, onClose, onRequestDelete }: RoleEditD
                           <div className="flex-1 min-w-0">
                             <div className="truncate">
                               <span className="font-medium">{SLIDE_LABEL_MAP.get(mapping.slideId) || mapping.slideId}</span>
-                              <span className="text-muted-foreground ml-1.5">({TEMPLATE_LABELS[mapping.slideTemplateKey] || mapping.slideTemplateKey})</span>
+                              <span className="text-muted-foreground ml-1.5">({(() => { const tk = SLIDE_SPEC_MAP.get(mapping.slideId)?.templateKey ?? ""; return TEMPLATE_LABELS[tk] || tk; })()})</span>
                             </div>
                           </div>
                           <Button
@@ -1309,10 +1306,10 @@ function RoleEditDialog({ role, chapterId, onClose, onRequestDelete }: RoleEditD
                 <SlideAdder
                   existingSlideIds={slideMappings.map((m) => m.slideId)}
                   currentRoleId={role.id}
-                  onAdd={(slideId, templateKey) => {
+                  onAdd={(slideId) => {
                     setSlideMappings((prev) => [
                       ...prev,
-                      { slideTemplateKey: templateKey, slideId, displayOrder: prev.length + 1 },
+                      { slideId, displayOrder: prev.length + 1 },
                     ]);
                   }}
                 />
@@ -1545,7 +1542,7 @@ function RoleCreateDialog({ chapterId, onClose }: RoleCreateDialogProps) {
   const [name, setName] = useState("");
   const [allowMultiple, setAllowMultiple] = useState(false);
   const [frequency, setFrequency] = useState<string>("WEEKLY");
-  const [slideMappings, setSlideMappings] = useState<{ slideTemplateKey: string; slideId: string; displayOrder: number }[]>([]);
+  const [slideMappings, setSlideMappings] = useState<{ slideId: string; displayOrder: number }[]>([]);
 
   // Auto-suggest slides when name changes — DESIGNATION slides only, and
   // exclude any already linked to another role.
@@ -1597,7 +1594,7 @@ function RoleCreateDialog({ chapterId, onClose }: RoleCreateDialogProps) {
   const addSuggestedSlide = (slideId: string) => {
     setSlideMappings((prev) => [
       ...prev,
-      { slideTemplateKey: "single_person", slideId, displayOrder: prev.length + 1 },
+      { slideId, displayOrder: prev.length + 1 },
     ]);
   };
 
@@ -1699,10 +1696,10 @@ function RoleCreateDialog({ chapterId, onClose }: RoleCreateDialogProps) {
           <SlideAdder
             existingSlideIds={slideMappings.map((m) => m.slideId)}
             currentRoleId={null}
-            onAdd={(slideId, templateKey) => {
+            onAdd={(slideId) => {
               setSlideMappings((prev) => [
                 ...prev,
-                { slideTemplateKey: templateKey, slideId, displayOrder: prev.length + 1 },
+                { slideId, displayOrder: prev.length + 1 },
               ]);
             }}
           />
