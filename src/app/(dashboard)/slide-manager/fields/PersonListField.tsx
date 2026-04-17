@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -75,8 +75,8 @@ function SortablePersonRow({
       const result = await uploadFile({
         chapterId,
         slideId,
-        // Per-row fieldKey so cleanup can identify orphans per person.
-        fieldKey: `${fieldKey}-${index}-photo`,
+        // Stable per-row id so cleanup can identify orphans regardless of reorder
+        fieldKey: `${fieldKey}-${person._rowId}-photo`,
         file,
       });
       onUpdate(index, { photo: result.fileUrl });
@@ -198,14 +198,24 @@ export function PersonListField({
   const headingId = useId();
   const max = field.count ?? DEFAULT_MAX;
 
-  const people: PersonItem[] = value ?? [];
+  // Ensure each row has a stable client-generated _rowId so dnd-kit / React
+  // keys survive reorder without remounting (which would collapse focus / IME).
+  // _rowId flows through onChange and gets persisted in JSON config — that's
+  // fine, it's just a string field.
+  const people: PersonItem[] = useMemo(
+    () =>
+      (value ?? []).map((p) =>
+        p._rowId ? p : { ...p, _rowId: crypto.randomUUID() }
+      ),
+    [value]
+  );
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
   );
 
-  const rowIds = people.map((_, i) => `person-${i}`);
+  const rowIds = people.map((p) => p._rowId as string);
 
   const update = (i: number, patch: Partial<PersonItem>) => {
     onChange(people.map((p, idx) => (idx === i ? { ...p, ...patch } : p)));
@@ -217,7 +227,7 @@ export function PersonListField({
 
   const add = () => {
     if (people.length >= max) return;
-    onChange([...people, { name: "", photo: "" }]);
+    onChange([...people, { name: "", photo: "", _rowId: crypto.randomUUID() }]);
   };
 
   const handleDragEnd = (event: DragEndEvent) => {

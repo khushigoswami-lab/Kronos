@@ -65,8 +65,9 @@ export function uploadFileWithProgress({
     xhr.open("POST", url, true);
 
     xhr.upload.onprogress = (e) => {
-      if (onProgress && e.lengthComputable) {
-        onProgress(Math.round((e.loaded / e.total) * 100));
+      if (onProgress && e.lengthComputable && e.total > 0) {
+        const pct = Math.min(100, Math.round((e.loaded / e.total) * 100));
+        onProgress(pct);
       }
     };
 

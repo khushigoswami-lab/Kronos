@@ -27,10 +27,14 @@ export interface StatItem {
   value: string;
   label: string;
   icon?: string;
+  /** Stable client-side id for reorder (not persisted server-side). */
+  _rowId?: string;
 }
 
 /** Item shape for person_list field type. */
 export interface PersonItem {
   name: string;
   photo: string;
+  /** Stable client-side id for reorder (not persisted server-side). */
+  _rowId?: string;
 }

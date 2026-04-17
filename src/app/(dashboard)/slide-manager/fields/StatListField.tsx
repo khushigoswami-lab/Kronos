@@ -1,6 +1,6 @@
 "use client";
 
-import { useId } from "react";
+import { useId, useMemo } from "react";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -117,16 +117,24 @@ export function StatListField({
   const headingId = useId();
   const max = field.count ?? DEFAULT_MAX;
 
-  // Empty state: show one empty row by default so user doesn't have to click Add.
-  const stats: StatItem[] = value && value.length > 0 ? value : [{ value: "", label: "" }];
+  // Ensure each row has a stable client-generated _rowId so dnd-kit / React
+  // keys survive reorder without remounting (which would collapse focus / IME).
+  // _rowId flows through onChange and gets persisted in JSON config — that's
+  // fine, it's just a string field.
+  const stats: StatItem[] = useMemo(
+    () =>
+      (value ?? []).map((s) =>
+        s._rowId ? s : { ...s, _rowId: crypto.randomUUID() }
+      ),
+    [value]
+  );
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
   );
 
-  // Stable row ids (index-based — fine because list mutations always go through onChange).
-  const rowIds = stats.map((_, i) => `stat-${i}`);
+  const rowIds = stats.map((s) => s._rowId as string);
 
   const update = (i: number, patch: Partial<StatItem>) => {
     onChange(stats.map((s, idx) => (idx === i ? { ...s, ...patch } : s)));
@@ -139,7 +147,7 @@ export function StatListField({
 
   const add = () => {
     if (stats.length >= max) return;
-    onChange([...stats, { value: "", label: "" }]);
+    onChange([...stats, { value: "", label: "", _rowId: crypto.randomUUID() }]);
   };
 
   const handleDragEnd = (event: DragEndEvent) => {
@@ -165,6 +173,11 @@ export function StatListField({
       </div>
 
       <div role="group" aria-labelledby={headingId} className="space-y-2">
+        {stats.length === 0 && (
+          <p className="text-xs text-muted-foreground rounded-md border border-dashed border-input p-3 text-center">
+            No stats added yet.
+          </p>
+        )}
         <DndContext
           sensors={sensors}
           collisionDetection={closestCenter}
