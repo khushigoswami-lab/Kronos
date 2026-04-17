@@ -478,6 +478,61 @@ export async function processImport(input: ProcessorInput): Promise<ImportResult
       },
     });
 
+    // Persist SLIPS_AUDIT row separately (raw weekly slip values, not merged
+    // with PALMS). slide_83/84/85/86 read these; rules-based-counts mirrors them.
+    // Upsert keyed by (memberId, reportMonth, SLIPS_AUDIT) — weekly re-imports
+    // within the same month overwrite; month rollover creates a new row.
+    if (slipsRow) {
+      await prisma.rawActivityData.upsert({
+        where: {
+          memberId_reportMonth_reportType: {
+            memberId: match.memberId,
+            reportMonth: input.reportMonth,
+            reportType: ReportType.SLIPS_AUDIT,
+          },
+        },
+        create: {
+          memberId: match.memberId,
+          chapterId: input.chapterId,
+          reportMonth: input.reportMonth,
+          reportType: ReportType.SLIPS_AUDIT,
+          attendanceRate: new Prisma.Decimal(0),
+          attendanceCount: 0,
+          totalMeetings: 0,
+          referralsGiven: slipsRow.referralsGiven,
+          referralsReceived: 0,
+          oneToOnes: slipsRow.oneToOnes,
+          weeksInPeriod: 1,
+          ceus: new Prisma.Decimal(slipsRow.ceus),
+          visitorsInvited: 0,
+          tyfcbValue: new Prisma.Decimal(slipsRow.tyfcbReceived),
+          sponsorships: 0,
+          source: ImportSource.CSV_UPLOAD,
+          importBatchId: importBatch.id,
+          importedBy: input.userId,
+          rawRowData: {
+            slipsDateRange: slipsData?.metadata
+              ? { dateFrom: slipsData.metadata.dateFrom, dateTo: slipsData.metadata.dateTo }
+              : undefined,
+          } as Prisma.InputJsonValue,
+        },
+        update: {
+          referralsGiven: slipsRow.referralsGiven,
+          oneToOnes: slipsRow.oneToOnes,
+          ceus: new Prisma.Decimal(slipsRow.ceus),
+          tyfcbValue: new Prisma.Decimal(slipsRow.tyfcbReceived),
+          source: ImportSource.CSV_UPLOAD,
+          importBatchId: importBatch.id,
+          importedBy: input.userId,
+          rawRowData: {
+            slipsDateRange: slipsData?.metadata
+              ? { dateFrom: slipsData.metadata.dateFrom, dateTo: slipsData.metadata.dateTo }
+              : undefined,
+          } as Prisma.InputJsonValue,
+        },
+      });
+    }
+
     fromPalms++;
     if (sponsorCount > 0) sponsorsUpdated++;
   }
