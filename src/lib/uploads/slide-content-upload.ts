@@ -10,6 +10,7 @@ import {
   validateUpload as _validateUpload,
   buildFilename as _buildFilename,
   isSafePathSegment as _isSafePathSegment,
+  shouldTranscodeUpload as _shouldTranscodeUpload,
 } from "./slide-content-upload.mjs";
 
 export const IMAGE_MIMES: readonly string[] = _IMAGE_MIMES;
@@ -50,4 +51,8 @@ export interface BuildFilenameInput {
 
 export function buildFilename(input: BuildFilenameInput): string {
   return _buildFilename(input) as string;
+}
+
+export function shouldTranscodeUpload(category: UploadCategory): boolean {
+  return _shouldTranscodeUpload(category) as boolean;
 }

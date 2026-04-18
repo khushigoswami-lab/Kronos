@@ -172,6 +172,107 @@ def upload():
         return jsonify({'error': str(e)}), 500
 
 
+# In the container the next.js public dir is bind-mounted at /app/public.
+# In local dev it lives next to ppt-service in the repo. Override via env
+# when neither default applies.
+SLIDE_CONTENT_ROOT = os.environ.get(
+    'SLIDE_CONTENT_ROOT',
+    '/app/public/uploads/slide-content'
+    if os.path.isdir('/app/public/uploads/slide-content')
+    else os.path.realpath(
+        os.path.join(os.path.dirname(__file__), '..', 'public', 'uploads', 'slide-content')
+    ),
+)
+
+
+@app.route('/transcode-video', methods=['POST'])
+def transcode_video():
+    """Re-encode a slide-content video in place using H.264 CRF 23 + AAC 128k.
+
+    Body: {"path": "/app/public/uploads/slide-content/.../file.mp4"}
+
+    Path safety: the absolute realpath must live under SLIDE_CONTENT_ROOT.
+    Without this guard a caller could pass /etc/passwd and we'd happily
+    truncate it.
+
+    The output replaces the input atomically only when it's smaller. If the
+    re-encode produces a larger file (already-tiny clip, weird codec) we
+    keep the original — never destroy data.
+    """
+    try:
+        payload = request.get_json(silent=True) or {}
+        src = payload.get('path', '')
+        if not isinstance(src, str) or not src:
+            return jsonify({'error': 'path required'}), 400
+
+        if not os.path.exists(src):
+            return jsonify({'error': f'file not found: {src}'}), 404
+
+        # Path-injection guard: the absolute realpath must be inside the
+        # slide-content root after any symlink resolution.
+        abs_src = os.path.realpath(src)
+        safe_root = os.path.realpath(SLIDE_CONTENT_ROOT)
+        if not abs_src.startswith(safe_root + os.sep):
+            return jsonify({'error': 'path outside upload root'}), 403
+
+        original_size = os.path.getsize(abs_src)
+
+        import imageio_ffmpeg, subprocess
+        ffmpeg_bin = imageio_ffmpeg.get_ffmpeg_exe()
+        tmp_out = abs_src + '.transcoded.mp4'
+
+        cmd = [
+            ffmpeg_bin, '-y',
+            '-i', abs_src,
+            '-c:v', 'libx264', '-preset', 'medium', '-crf', '23',
+            '-maxrate', '5M', '-bufsize', '10M',
+            '-c:a', 'aac', '-b:a', '128k',
+            '-movflags', '+faststart',
+            tmp_out,
+        ]
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+        if result.returncode != 0:
+            if os.path.exists(tmp_out):
+                os.remove(tmp_out)
+            log.error(f'ffmpeg transcode failed: {result.stderr[-500:]}')
+            return jsonify({
+                'error': 'transcode failed',
+                'stderr_tail': result.stderr[-500:],
+            }), 500
+
+        new_size = os.path.getsize(tmp_out)
+        if new_size >= original_size:
+            os.remove(tmp_out)
+            log.info(
+                f'Skipping swap — re-encode not smaller '
+                f'({new_size} >= {original_size}): {abs_src}'
+            )
+            return jsonify({
+                'transcoded': False,
+                'reason': 'transcoded size not smaller than original',
+                'original_size': original_size,
+                'new_size': new_size,
+            })
+
+        # Atomic in-place replace.
+        os.replace(tmp_out, abs_src)
+        reduction_pct = round((1 - new_size / original_size) * 100, 1)
+        log.info(
+            f'Transcoded {abs_src}: {original_size} -> {new_size} '
+            f'({reduction_pct}% smaller)'
+        )
+        return jsonify({
+            'transcoded': True,
+            'original_size': original_size,
+            'new_size': new_size,
+            'reduction_pct': reduction_pct,
+        })
+
+    except Exception as e:
+        log.error(f'Transcode endpoint failed: {e}', exc_info=True)
+        return jsonify({'error': str(e)}), 500
+
+
 @app.route('/countdown-video', methods=['POST'])
 def countdown_video():
     """
