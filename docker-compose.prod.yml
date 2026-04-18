@@ -42,6 +42,7 @@ services:
     # Uploaded files
     volumes:
       - uploads_data:/app/uploads
+      - slide_content:/app/public/uploads/slide-content
 
     # Network configuration
     networks:
@@ -155,6 +156,7 @@ services:
       - ppt_downloads:/app/static/downloads
       - ppt_data:/app/data
       - member_photos:/app/public/uploads/members
+      - slide_content:/app/public/uploads/slide-content
       - profile_uploads:/app/public/uploads/profile
 
     deploy:
@@ -193,4 +195,6 @@ volumes:
   member_photos:
     driver: local
   profile_uploads:
+    driver: local
+  slide_content:
     driver: local
