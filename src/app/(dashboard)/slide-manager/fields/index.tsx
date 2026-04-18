@@ -5,6 +5,7 @@ import { TextField } from "./TextField";
 import { TextareaField } from "./TextareaField";
 import { ImageUploadField } from "./ImageUploadField";
 import { VideoUploadField } from "./VideoUploadField";
+import { PptxUploadField } from "./PptxUploadField";
 import { StatListField } from "./StatListField";
 import { PersonListField } from "./PersonListField";
 
@@ -16,6 +17,8 @@ export function DynamicField(props: FieldProps) {
       return <TextareaField {...(props as FieldProps<string>)} />;
     case "video":
       return <VideoUploadField {...(props as FieldProps<string>)} />;
+    case "pptx":
+      return <PptxUploadField {...(props as FieldProps<string>)} />;
     case "photo":
     case "image":
       return <ImageUploadField {...(props as FieldProps<string>)} />;
@@ -39,6 +42,7 @@ export { TextField } from "./TextField";
 export { TextareaField } from "./TextareaField";
 export { ImageUploadField } from "./ImageUploadField";
 export { VideoUploadField } from "./VideoUploadField";
+export { PptxUploadField } from "./PptxUploadField";
 export { StatListField } from "./StatListField";
 export { PersonListField } from "./PersonListField";
 export { uploadFile, uploadFileWithProgress } from "./upload";

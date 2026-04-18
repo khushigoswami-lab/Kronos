@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import path from "path";
 import { prisma } from "@/lib/prisma";
 import {
   buildDesignationSlides,
@@ -11,6 +12,29 @@ import {
 import type { SlideData, MemberForSlide } from "@/lib/ppt";
 
 const PPT_SERVICE_URL = process.env.PPT_SERVICE_URL || "http://127.0.0.1:5051";
+
+/**
+ * Recursively walk a JSON value; rewrite any string starting with /uploads/
+ * or /member-photos/ to an absolute filesystem path so Python can open it.
+ * Mirrors resolveAssetPaths in /api/ppt/route.ts.
+ */
+function resolveAssetPathsDeep(value: unknown): unknown {
+  if (typeof value === "string") {
+    if (value.startsWith("/uploads/") || value.startsWith("/member-photos/")) {
+      return path.join(process.cwd(), "public", value);
+    }
+    return value;
+  }
+  if (Array.isArray(value)) return value.map(resolveAssetPathsDeep);
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      out[k] = resolveAssetPathsDeep(v);
+    }
+    return out;
+  }
+  return value;
+}
 
 /** Use the first active chapter — single-chapter deployment */
 async function getChapterId(): Promise<string> {
@@ -247,6 +271,32 @@ export async function POST(request: NextRequest) {
 
     // 3. Data-driven slides (welcome, referrals, stats)
     await buildDataDrivenSlides(slides, members as MemberForSlide[], body, chapterId);
+
+    // 3.5. Per-slide content from SlideDefinition.config — set via the slide-manager
+    //      "Edit Content" panel. Merges on top of generator output so user-saved
+    //      values (e.g. National Anthem video_path, Code of Ethics body) win over
+    //      empty defaults. body.slides (step 4) still overrides everything.
+    const slideDefsWithContent = await prisma.slideDefinition.findMany({
+      where: { chapterId, isEnabled: true },
+      select: { slideKey: true, config: true },
+    });
+    for (const def of slideDefsWithContent) {
+      const cfg = def.config;
+      if (
+        cfg &&
+        typeof cfg === "object" &&
+        !Array.isArray(cfg) &&
+        Object.keys(cfg as Record<string, unknown>).length > 0
+      ) {
+        // Resolve any /uploads/... or /member-photos/... strings to absolute
+        // filesystem paths so Python's os.path.exists() can find them.
+        const resolved = resolveAssetPathsDeep(cfg) as Record<string, unknown>;
+        slides[def.slideKey] = {
+          ...(slides[def.slideKey] || {}),
+          ...resolved,
+        };
+      }
+    }
 
     // 4. Merge with any manual overrides from the request body
     const manualSlides = body.slides || {};

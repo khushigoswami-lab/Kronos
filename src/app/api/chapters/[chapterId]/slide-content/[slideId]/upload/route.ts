@@ -17,6 +17,11 @@ import { randomUUID } from "crypto";
 import { auth } from "@/lib/auth";
 import { validateUpload, buildFilename, isSafePathSegment } from "@/lib/uploads/slide-content-upload";
 
+// Allow large .pptx streams to finish; default route duration on some runtimes
+// would otherwise cut off a 250 MB multipart upload mid-transfer.
+export const runtime = "nodejs";
+export const maxDuration = 300;
+
 interface RouteParams {
   params: Promise<{ chapterId: string; slideId: string }>;
 }

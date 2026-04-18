@@ -140,9 +140,9 @@ export const SLIDE_CATALOG: SlideSpec[] = [
   { id: "slide_60_st_report", label: "Secretary Treasurer\u2019s Report", type: "DATA_DRIVEN", section: "ST Report", templateKey: "title_only" },
   { id: "slide_61_speaker_rotation", label: "Speaker Rotation", type: "DATA_DRIVEN", section: "Speaker Rotation", templateKey: "speaker_rotation" },
   { id: "slide_62_feature_presentor_1", label: "Feature Presentation 1", type: "DESIGNATION", section: "Speaker Rotation", templateKey: "image_slide" },
-  { id: "slide_62b_presentation_1", label: "Presentation 1", type: "DATA_DRIVEN", section: "Speaker Rotation", templateKey: "video" },
+  { id: "slide_62b_presentation_1", label: "Presentation 1", type: "DATA_DRIVEN", section: "Speaker Rotation", templateKey: "external_pptx" },
   { id: "slide_62c_feature_presentor_2", label: "Feature Presentation 2", type: "DESIGNATION", section: "Speaker Rotation", templateKey: "image_slide" },
-  { id: "slide_62d_presentation_2", label: "Presentation 2", type: "DATA_DRIVEN", section: "Speaker Rotation", templateKey: "video" },
+  { id: "slide_62d_presentation_2", label: "Presentation 2", type: "DATA_DRIVEN", section: "Speaker Rotation", templateKey: "external_pptx" },
   { id: "slide_63_launchpad", label: "Launch Pad", type: "DESIGNATION", section: "Speaker Rotation", templateKey: "image_slide" },
   { id: "slide_63b_launchpad_presentation", label: "Launch Pad Presentation", type: "DATA_DRIVEN", section: "Speaker Rotation", templateKey: "video" },
 

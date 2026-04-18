@@ -402,16 +402,48 @@ export default function PPTBuilderPage() {
     setDownloadUrl(null);
 
     try {
-      const payload = { ...meetingData };
-      const data = await api.post("generate-full", payload);
+      // generate-bundle returns either a .pptx (no external links) or a .zip
+      // (member decks bundled alongside). Response body is the file itself,
+      // not JSON — we convert to a blob URL for download.
+      const res = await fetch(`/api/ppt/generate-bundle`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...meetingData }),
+      });
 
-      if (data.error) {
-        toast.error("Error: " + data.error);
-      } else {
-        const filename = data.filename;
-        setDownloadUrl(`/api/ppt/download?file=${filename}`);
-        toast.success("PPT generated!");
+      if (!res.ok) {
+        let detail = "";
+        try {
+          const j = await res.json();
+          detail = j.error || JSON.stringify(j);
+        } catch {
+          detail = `HTTP ${res.status}`;
+        }
+        toast.error("Error: " + detail);
+        return;
       }
+
+      const disposition = res.headers.get("Content-Disposition") || "";
+      const filenameMatch = /filename="?([^";]+)"?/.exec(disposition);
+      const filename = filenameMatch?.[1] || "BNI_Kronos_Meeting.pptx";
+
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      // Replace any prior object URL so we don't leak.
+      setDownloadUrl((prev) => {
+        if (prev?.startsWith("blob:")) URL.revokeObjectURL(prev);
+        return url;
+      });
+
+      // Force download immediately — same UX as clicking the link.
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+
+      toast.success("PPT generated!");
     } catch {
       toast.error("Generation failed");
     } finally {
