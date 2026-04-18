@@ -16,6 +16,7 @@ services:
     volumes:
       - member_photos:/app/public/uploads/members
       - profile_uploads:/app/public/uploads/profile
+      - slide_content:/app/public/uploads/slide-content
     depends_on:
       db:
         condition: service_healthy
@@ -105,6 +106,7 @@ services:
       - ppt_data:/app/data
       - member_photos:/app/public/uploads/members
       - profile_uploads:/app/public/uploads/profile
+      - slide_content:/app/public/uploads/slide-content
     healthcheck:
       test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://localhost:5051/health || exit 1"]
       interval: 10s
@@ -126,3 +128,4 @@ volumes:
   ppt_data:
   member_photos:
   profile_uploads:
+  slide_content:
