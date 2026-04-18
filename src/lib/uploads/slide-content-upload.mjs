@@ -5,7 +5,7 @@ export const IMAGE_MIMES = ["image/jpeg", "image/png", "image/webp", "image/gif"
 export const VIDEO_MIMES = ["video/mp4", "video/webm", "video/quicktime"];
 
 export const IMAGE_MAX_BYTES = 10 * 1024 * 1024; // 10 MB
-export const VIDEO_MAX_BYTES = 200 * 1024 * 1024; // 200 MB
+export const VIDEO_MAX_BYTES = 600 * 1024 * 1024; // 600 MB (covers high-res anthem-style videos up to ~485 MB observed in real meeting decks)
 
 export const FIELD_KEY_PATTERN = /^[a-zA-Z0-9_-]+$/;
 

@@ -29,7 +29,7 @@ def build_visitor_welcome_slide(prs, data=None):
     _add_bg(slide)
 
     title = data.get('title', 'Welcome Visitors')
-    _add_title(slide, title, font_size=40, color=RED, top=0.35)
+    _add_title(slide, title, font_size=40, color=RED, top=0.15)
 
     visitors = data.get('visitors', [])
     visitors = [v for v in visitors if v.get('visitor_name')]
@@ -146,7 +146,7 @@ def build_i_have_slide(prs, data=None):
     _add_bg(slide)
 
     # Title: "Referrals & Testimonials" (black, bold)
-    _add_title(slide, "Referrals & Testimonials", font_size=38, color=BLACK, top=0.35, bold=True)
+    _add_title(slide, "Referrals & Testimonials", font_size=38, color=BLACK, top=0.15, bold=True)
 
     # Subtitle: "I have:" (red, bold)
     sub_box = slide.shapes.add_textbox(
@@ -302,7 +302,7 @@ def build_big_value_slide(prs, data=None):
 
     title = data.get('title', '')
     if title:
-        _add_title(slide, title, font_size=38, color=RED, top=0.35, bold=True, italic=True)
+        _add_title(slide, title, font_size=38, color=RED, top=0.15, bold=True, italic=True)
 
     # Big value
     value = data.get('value', '')
@@ -354,7 +354,7 @@ def build_core_values_slide(prs, data=None):
     _add_bg(slide)
 
     title = data.get('title', 'Our Core Values')
-    _add_title(slide, title, font_size=38, color=RED, top=0.35, bold=True, italic=True)
+    _add_title(slide, title, font_size=38, color=RED, top=0.15, bold=True, italic=True)
 
     values = data.get('values', [])
     if not values:
@@ -448,7 +448,7 @@ def build_image_slide(prs, data=None):
     title_color = BLACK if tc_str == 'black' else RED
     italic = str(data.get('italic_title', '')).lower() in ('true', '1', 'yes')
     if title:
-        _add_title(slide, title, font_size=38, color=title_color, top=0.35, bold=True, italic=italic)
+        _add_title(slide, title, font_size=38, color=title_color, top=0.15, bold=True, italic=italic)
 
     image_path = data.get('image', '') or data.get('photo', '')
     if image_path and os.path.exists(image_path):
@@ -620,7 +620,7 @@ def build_renewal_columns_slide(prs, data=None):
     _add_bg(slide)
 
     title = data.get('title', "Secretary Treasurer's Report")
-    _add_title(slide, title, font_size=36, color=RED, top=0.35, bold=True)
+    _add_title(slide, title, font_size=36, color=RED, top=0.15, bold=True)
 
     # Subtitle
     subtitle = data.get('subtitle', 'Upcoming Renewals:')
@@ -714,7 +714,7 @@ def build_investment_card_slide(prs, data=None):
     _add_bg(slide)
 
     title = data.get('title', 'TOTAL ANNUAL INVESTMENT')
-    _add_title(slide, title, font_size=38, color=RED, top=0.35, bold=True)
+    _add_title(slide, title, font_size=38, color=RED, top=0.15, bold=True)
 
     # Two cards side by side
     card_w = Inches(5.5)
