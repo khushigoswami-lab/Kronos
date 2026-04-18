@@ -1,0 +1,207 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  IMAGE_MIMES,
+  VIDEO_MIMES,
+  IMAGE_MAX_BYTES,
+  VIDEO_MAX_BYTES,
+  FIELD_KEY_PATTERN,
+  validateUpload,
+  buildFilename,
+  isSafePathSegment,
+} from "../../src/lib/uploads/slide-content-upload.mjs";
+
+const ONE_MB = 1024 * 1024;
+
+// --- validateUpload: accepts each image MIME under 10 MB ---
+for (const mime of IMAGE_MIMES) {
+  test(`validateUpload accepts image MIME ${mime} under 10 MB`, () => {
+    const result = validateUpload({
+      mime,
+      size: 5 * ONE_MB,
+      fileName: "photo.JPG",
+      fieldKey: "logo",
+    });
+    assert.equal(result.ok, true);
+    assert.equal(result.category, "image");
+    assert.equal(result.maxBytes, IMAGE_MAX_BYTES);
+    assert.equal(result.ext, "jpg");
+  });
+}
+
+// --- validateUpload: accepts each video MIME under 200 MB ---
+for (const mime of VIDEO_MIMES) {
+  test(`validateUpload accepts video MIME ${mime} under 200 MB`, () => {
+    const result = validateUpload({
+      mime,
+      size: 50 * ONE_MB,
+      fileName: "clip.MP4",
+      fieldKey: "video_intro",
+    });
+    assert.equal(result.ok, true);
+    assert.equal(result.category, "video");
+    assert.equal(result.maxBytes, VIDEO_MAX_BYTES);
+    assert.equal(result.ext, "mp4");
+  });
+}
+
+// --- validateUpload: rejects unknown MIME with 415 ---
+test("validateUpload rejects unknown MIME with 415", () => {
+  const result = validateUpload({
+    mime: "application/pdf",
+    size: 1024,
+    fileName: "doc.pdf",
+    fieldKey: "doc",
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 415);
+  assert.ok(result.error);
+});
+
+// --- validateUpload: rejects oversize image with 413 ---
+test("validateUpload rejects oversize image (>10 MB) with 413", () => {
+  const result = validateUpload({
+    mime: "image/jpeg",
+    size: IMAGE_MAX_BYTES + 1,
+    fileName: "huge.jpg",
+    fieldKey: "logo",
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 413);
+  assert.ok(result.error);
+});
+
+// --- validateUpload: rejects oversize video with 413 ---
+test("validateUpload rejects oversize video (>200 MB) with 413", () => {
+  const result = validateUpload({
+    mime: "video/mp4",
+    size: VIDEO_MAX_BYTES + 1,
+    fileName: "huge.mp4",
+    fieldKey: "video",
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 413);
+  assert.ok(result.error);
+});
+
+// --- validateUpload: rejects missing file (mime undefined) with 400 ---
+test("validateUpload rejects missing file (mime undefined) with 400", () => {
+  const result = validateUpload({
+    mime: undefined,
+    size: undefined,
+    fileName: undefined,
+    fieldKey: "logo",
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 400);
+  assert.ok(result.error);
+});
+
+test("validateUpload rejects empty mime string with 400", () => {
+  const result = validateUpload({
+    mime: "",
+    size: 100,
+    fileName: "x.jpg",
+    fieldKey: "logo",
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 400);
+});
+
+// --- validateUpload: rejects bad fieldKey with 400 ---
+for (const badKey of ["../../etc/passwd", "with space", "with/slash", "dot.in.key", "back\\slash", ""]) {
+  test(`validateUpload rejects bad fieldKey ${JSON.stringify(badKey)} with 400`, () => {
+    const result = validateUpload({
+      mime: "image/jpeg",
+      size: 1024,
+      fileName: "x.jpg",
+      fieldKey: badKey,
+    });
+    assert.equal(result.ok, false);
+    assert.equal(result.status, 400);
+    assert.ok(result.error);
+  });
+}
+
+// --- validateUpload: accepts good fieldKey ---
+for (const goodKey of ["asset", "company_logo", "video-intro", "FieldKey42", "a", "A_b-C_1"]) {
+  test(`validateUpload accepts good fieldKey ${JSON.stringify(goodKey)}`, () => {
+    const result = validateUpload({
+      mime: "image/png",
+      size: 1024,
+      fileName: "x.png",
+      fieldKey: goodKey,
+    });
+    assert.equal(result.ok, true);
+    assert.equal(result.ext, "png");
+  });
+}
+
+// --- validateUpload: defaults extension to "bin" when filename has no extension ---
+test("validateUpload uses 'bin' when filename has no extension", () => {
+  const result = validateUpload({
+    mime: "image/png",
+    size: 1024,
+    fileName: "noext",
+    fieldKey: "asset",
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.ext, "bin");
+});
+
+test("validateUpload uses 'bin' when filename is missing", () => {
+  const result = validateUpload({
+    mime: "image/png",
+    size: 1024,
+    fileName: undefined,
+    fieldKey: "asset",
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.ext, "bin");
+});
+
+// --- buildFilename: shape + lowercased extension ---
+test("buildFilename produces correct shape and lowercases extension", () => {
+  const filename = buildFilename({
+    fieldKey: "logo",
+    ext: "JPG",
+    uuid: "11111111-1111-1111-1111-111111111111",
+  });
+  assert.equal(filename, "logo-11111111-1111-1111-1111-111111111111.jpg");
+});
+
+test("buildFilename keeps already-lowercase extension", () => {
+  const filename = buildFilename({
+    fieldKey: "video_intro",
+    ext: "mp4",
+    uuid: "abcdefab-cdef-abcd-efab-cdefabcdefab",
+  });
+  assert.equal(filename, "video_intro-abcdefab-cdef-abcd-efab-cdefabcdefab.mp4");
+});
+
+// --- FIELD_KEY_PATTERN sanity ---
+test("FIELD_KEY_PATTERN matches alnum/underscore/hyphen only", () => {
+  assert.ok(FIELD_KEY_PATTERN.test("a"));
+  assert.ok(FIELD_KEY_PATTERN.test("A_b-1"));
+  assert.equal(FIELD_KEY_PATTERN.test("a.b"), false);
+  assert.equal(FIELD_KEY_PATTERN.test("a/b"), false);
+  assert.equal(FIELD_KEY_PATTERN.test(""), false);
+});
+
+test("rejects 0-byte file with 400", () => {
+  const r = validateUpload({ mime: "image/png", size: 0, fileName: "x.png", fieldKey: "asset" });
+  assert.strictEqual(r.ok, false);
+  assert.strictEqual(r.status, 400);
+});
+
+test("isSafePathSegment accepts simple ids", () => {
+  assert.strictEqual(isSafePathSegment("abc123"), true);
+  assert.strictEqual(isSafePathSegment("slide_01_welcome"), true);
+  assert.strictEqual(isSafePathSegment("ckxyz-abc"), true);
+});
+
+test("isSafePathSegment rejects path traversal attempts", () => {
+  for (const bad of ["..", "../etc", "a/b", "a\\b", ".", "", "with space", "a.b"]) {
+    assert.strictEqual(isSafePathSegment(bad), false, `should reject: ${bad}`);
+  }
+});

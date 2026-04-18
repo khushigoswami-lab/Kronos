@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import {
+  collectAssetPaths,
+  deleteAssetFiles,
+  diffAssetPaths,
+} from "@/lib/slide-content-assets";
 import { z } from "zod";
 
 interface RouteParams {
@@ -67,10 +72,28 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     const body = await request.json();
     const validated = updateSlideSchema.parse(body);
 
+    const oldConfig = existing.config;
+
     const slide = await prisma.slideDefinition.update({
       where: { id: slideId },
       data: validated,
     });
+
+    // Fire-and-forget: delete any asset files that were replaced or removed
+    // by this update. Awaiting would penalize the response for filesystem I/O
+    // that's purely cleanup; logging is enough for debugging if it fails.
+    const nextConfig =
+      validated.config !== undefined ? validated.config : oldConfig;
+    const orphans = diffAssetPaths(oldConfig, nextConfig);
+    if (orphans.length > 0) {
+      void deleteAssetFiles(orphans)
+        .then((result) => {
+          if (result.failed.length > 0) {
+            console.error("Slide content cleanup had failures (PUT):", result.failed);
+          }
+        })
+        .catch((err) => console.error("Slide content cleanup threw (PUT):", err));
+    }
 
     return NextResponse.json({ data: slide });
   } catch (error) {
@@ -106,6 +129,21 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
         { error: "Cannot delete default slides. Disable them instead." },
         { status: 400 }
       );
+    }
+
+    // Delete asset files BEFORE the row goes away. Awaited (unlike PUT) so
+    // that if cleanup fails we don't lose the row reference to the orphans.
+    // If the Prisma delete below then fails, the user can retry — the file
+    // cleanup is idempotent (ENOENT is treated as already-cleaned).
+    const assetPaths = collectAssetPaths(existing.config);
+    if (assetPaths.length > 0) {
+      const result = await deleteAssetFiles(assetPaths);
+      if (result.failed.length > 0) {
+        console.error(
+          "Slide content cleanup had failures during delete:",
+          result.failed
+        );
+      }
     }
 
     await prisma.slideDefinition.delete({ where: { id: slideId } });

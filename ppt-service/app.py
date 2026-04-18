@@ -35,7 +35,6 @@ os.makedirs(DATA_DIR, exist_ok=True)
 
 MEETING_DATA_FILE = os.path.join(DATA_DIR, 'meeting_data.json')
 
-
 def cleanup_old_downloads(max_age_seconds: int = 86400) -> None:
     """Delete PPTX files in DOWNLOADS_DIR older than max_age_seconds (default 24 h)."""
     try:
@@ -402,6 +401,29 @@ def quick_add_names():
 def meeting_config():
     """Return the full 52-slide meeting config."""
     return jsonify({'slides': MEETING_SLIDES})
+
+
+@app.route('/slide-schemas')
+def slide_schemas():
+    """Return field schemas for every slide in MEETING_SLIDES.
+
+    Filtering by slideType (DATA_DRIVEN vs DESIGNATION vs RULES_BASED) lives
+    in src/lib/ppt-slides.ts on the Next.js side and is the frontend's
+    responsibility — Python doesn't carry that classification.
+    """
+    data = [
+        {
+            'id': s['id'],
+            'label': s['label'],
+            'section': s.get('section', ''),
+            'template': s['template'],
+            'fields': s.get('fields', []),
+            'multi': s.get('multi', False),
+            'recurring_group': s.get('recurring_group', None),
+        }
+        for s in MEETING_SLIDES
+    ]
+    return jsonify({'data': data})
 
 
 @app.route('/meeting-data', methods=['GET'])
