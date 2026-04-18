@@ -14,6 +14,23 @@ from theme import (
     generate_countdown_video, _generate_countdown_poster,
     fit_font_size,
 )
+from member_intro_media import prepare_intro_media
+
+_INTRO_CACHE_DIR = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), 'static', 'assets', 'members'
+)
+
+
+def _resolve_intro(data, timer):
+    """Pick video_path from uploaded member media (trim/stitch) or fall through."""
+    intro = prepare_intro_media(
+        member_id=str(data.get('member_id') or data.get('name') or 'unknown'),
+        product_service_video=data.get('productServiceVideo') or None,
+        product_photos=data.get('productPhotos') or [],
+        timer_seconds=timer,
+        cache_dir=_INTRO_CACHE_DIR,
+    )
+    return str(intro) if intro else ''
 
 
 def _add_countdown_badge(slide, timer, left, top, width, height):
@@ -148,7 +165,8 @@ def build_weekly_presentation_slide(prs, data=None):
     """
     data = data or {}
     timer = int(data.get('timer', 30))
-    video_path = data.get('video_path', '')
+    intro_path = _resolve_intro(data, timer)
+    video_path = intro_path or data.get('video_path', '')
     _is_url = video_path and (video_path.startswith('http://') or video_path.startswith('https://'))
     has_video = video_path and not _is_url and os.path.exists(video_path)
 
@@ -469,7 +487,8 @@ def build_referrals_testimonials_slide(prs, data=None):
     """
     data = data or {}
     timer = int(data.get('timer', 15))
-    video_path = data.get('video_path', '')
+    intro_path = _resolve_intro(data, timer)
+    video_path = intro_path or data.get('video_path', '')
     _is_url = video_path and (video_path.startswith('http://') or video_path.startswith('https://'))
     has_video = video_path and not _is_url and os.path.exists(video_path)
 

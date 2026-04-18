@@ -15,6 +15,7 @@ services:
       - PPT_SERVICE_URL=http://ppt-service:5051
     volumes:
       - member_photos:/app/public/uploads/members
+      - profile_uploads:/app/public/uploads/profile
     depends_on:
       db:
         condition: service_healthy
@@ -103,6 +104,7 @@ services:
       - ppt_downloads:/app/static/downloads
       - ppt_data:/app/data
       - member_photos:/app/public/uploads/members
+      - profile_uploads:/app/public/uploads/profile
     healthcheck:
       test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://localhost:5051/health || exit 1"]
       interval: 10s
@@ -123,3 +125,4 @@ volumes:
   ppt_downloads:
   ppt_data:
   member_photos:
+  profile_uploads:

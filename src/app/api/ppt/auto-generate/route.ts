@@ -33,6 +33,7 @@ const MEMBER_SELECT = {
       presentingCategory: true,
       bniCategory: true,
       productServiceVideo: true,
+      productPhotos: true,
       displayFirstName: true,
       displayLastName: true,
     },
