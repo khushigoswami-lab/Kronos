@@ -231,13 +231,41 @@ export default function PPTBuilderPage() {
           weeklyMembers,
         }),
       });
-      const data = await res.json();
-      if (data.error) {
-        toast.error("Error: " + data.error);
-      } else {
-        setDownloadUrl(data.downloadUrl);
-        toast.success(`PPT generated with ${data.slidesGenerated} slides!`);
+
+      if (!res.ok) {
+        let detail = "";
+        try {
+          const j = await res.json();
+          detail = j.error || JSON.stringify(j);
+        } catch {
+          detail = `HTTP ${res.status}`;
+        }
+        toast.error("Error: " + detail);
+        return;
       }
+
+      // Response is binary (zip when external_pptx slides have uploads, pptx otherwise).
+      // Metadata the UI uses rides on custom headers.
+      const disposition = res.headers.get("Content-Disposition") || "";
+      const filenameMatch = /filename="?([^";]+)"?/.exec(disposition);
+      const filename = filenameMatch?.[1] || "BNI_Kronos_Meeting.pptx";
+      const slidesGenerated = Number(res.headers.get("X-Slides-Generated")) || 0;
+
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      setDownloadUrl((prev) => {
+        if (prev?.startsWith("blob:")) URL.revokeObjectURL(prev);
+        return url;
+      });
+
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+
+      toast.success(`PPT generated with ${slidesGenerated} slides!`);
     } catch {
       toast.error("Auto-generation failed");
     } finally {

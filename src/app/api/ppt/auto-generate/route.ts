@@ -1,40 +1,22 @@
 import { NextRequest, NextResponse } from "next/server";
-import path from "path";
 import { prisma } from "@/lib/prisma";
 import {
   buildDesignationSlides,
   buildRulesBasedSlides,
   buildDataDrivenSlides,
-  resolvePhotoPath,
-  fullName,
   normalizeName,
 } from "@/lib/ppt";
 import type { SlideData, MemberForSlide } from "@/lib/ppt";
+import {
+  buildBundleResponse,
+  prepareExternalPptxPayload,
+  resolveAssetPathsDeep,
+} from "@/lib/ppt/bundle";
 
 const PPT_SERVICE_URL = process.env.PPT_SERVICE_URL || "http://127.0.0.1:5051";
 
-/**
- * Recursively walk a JSON value; rewrite any string starting with /uploads/
- * or /member-photos/ to an absolute filesystem path so Python can open it.
- * Mirrors resolveAssetPaths in /api/ppt/route.ts.
- */
-function resolveAssetPathsDeep(value: unknown): unknown {
-  if (typeof value === "string") {
-    if (value.startsWith("/uploads/") || value.startsWith("/member-photos/")) {
-      return path.join(process.cwd(), "public", value);
-    }
-    return value;
-  }
-  if (Array.isArray(value)) return value.map(resolveAssetPathsDeep);
-  if (value && typeof value === "object") {
-    const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      out[k] = resolveAssetPathsDeep(v);
-    }
-    return out;
-  }
-  return value;
-}
+export const runtime = "nodejs";
+export const maxDuration = 300;
 
 /** Use the first active chapter — single-chapter deployment */
 async function getChapterId(): Promise<string> {
@@ -277,6 +259,10 @@ export async function POST(request: NextRequest) {
     //      "Edit Content" panel. Merges on top of generator output so user-saved
     //      values (e.g. National Anthem video_path, Code of Ethics body) win over
     //      empty defaults. body.slides (step 4) still overrides everything.
+    //
+    //      Important: DO NOT resolve /uploads paths yet. prepareExternalPptxPayload
+    //      below needs to see the /uploads/ prefix to identify external-pptx
+    //      slides; resolveAssetPathsDeep runs after that, just before forwarding.
     const slideDefsWithContent = await prisma.slideDefinition.findMany({
       where: { chapterId, isEnabled: true },
       select: { slideKey: true, config: true },
@@ -289,12 +275,9 @@ export async function POST(request: NextRequest) {
         !Array.isArray(cfg) &&
         Object.keys(cfg as Record<string, unknown>).length > 0
       ) {
-        // Resolve any /uploads/... or /member-photos/... strings to absolute
-        // filesystem paths so Python's os.path.exists() can find them.
-        const resolved = resolveAssetPathsDeep(cfg) as Record<string, unknown>;
         slides[def.slideKey] = {
           ...(slides[def.slideKey] || {}),
-          ...resolved,
+          ...(cfg as Record<string, unknown>),
         };
       }
     }
@@ -307,32 +290,60 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // Save meeting data
     const meetingData = { slides, enabled: body.enabled || {} };
+
+    // Detect external_pptx slides and bake relative hyperlinks; collect the
+    // slug → source-path map for the zip bundler. Mutates meetingData.slides in place.
+    const externalMap = prepareExternalPptxPayload(meetingData);
+
+    // Save the pre-resolve version (human-readable /uploads paths preserved;
+    // pptx_rel_target now baked) so ppt-builder can read it back unchanged.
     await fetch(`${PPT_SERVICE_URL}/meeting-data`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(meetingData),
     });
 
-    // Generate the PPT
+    // For the generate call, rewrite /uploads/... → absolute filesystem paths
+    // so Python can open the files.
+    const resolvedMeetingData = resolveAssetPathsDeep(meetingData);
+
     const genRes = await fetch(`${PPT_SERVICE_URL}/generate-full`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(meetingData),
+      body: JSON.stringify(resolvedMeetingData),
     });
-    const genData = await genRes.json();
+    const genData = (await genRes.json()) as { filename?: string; error?: string; slides_count?: number };
 
-    if (genData.error) {
-      return NextResponse.json({ error: genData.error }, { status: 500 });
+    if (genData.error || !genData.filename || !genData.filename.endsWith(".pptx")) {
+      return NextResponse.json(
+        { error: genData.error || "ppt-service did not return a .pptx filename" },
+        { status: 500 },
+      );
     }
 
-    return NextResponse.json({
-      ...genData,
-      downloadUrl: `/api/ppt/download?file=${genData.filename}`,
-      slidesGenerated: genData.slides_count || Object.keys(slides).length,
-      autoFilledRoles,
-    });
+    // Fetch the generated deck and return a bundle (zip if external slides, pptx otherwise).
+    const mainRes = await fetch(`${PPT_SERVICE_URL}/static/downloads/${genData.filename}`);
+    if (!mainRes.ok) {
+      return NextResponse.json(
+        { error: `Failed to fetch generated pptx (${mainRes.status})` },
+        { status: 502 },
+      );
+    }
+    const mainBuf = Buffer.from(await mainRes.arrayBuffer());
+    const response = await buildBundleResponse(genData.filename, mainBuf, externalMap);
+
+    // Pass back metadata the UI uses for its toast. Clients read these as
+    // custom response headers; missing values fall back gracefully on the client.
+    const slidesGenerated = genData.slides_count ?? Object.keys(slides).length;
+    response.headers.set("X-Slides-Generated", String(slidesGenerated));
+    response.headers.set(
+      "X-Auto-Filled-Roles",
+      encodeURIComponent(JSON.stringify(autoFilledRoles)),
+    );
+    response.headers.set("X-Has-Bundle", Object.keys(externalMap).length > 0 ? "1" : "0");
+
+    return response;
   } catch (e) {
     return NextResponse.json({ error: String(e) }, { status: 500 });
   }
