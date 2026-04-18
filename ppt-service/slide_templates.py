@@ -17,6 +17,7 @@ from templates_content import (
     build_welcome_slide, build_video_slide, build_stats_slide,
     build_person_stats_slide, build_ethics_slide,
     build_text_content_slide, build_sponsor_slide, build_champion_slide,
+    build_external_pptx_slide,
 )
 from templates_weekly import (
     build_weekly_presentation_slide, build_referrals_testimonials_slide,
@@ -32,6 +33,7 @@ from templates_misc import (
 TEMPLATE_MAP = {
     'welcome': build_welcome_slide,
     'video': build_video_slide,
+    'external_pptx': build_external_pptx_slide,
     'single_person': build_single_person_slide,
     'side_by_side': build_side_by_side_slide,
     'multi_person': build_multi_person_slide,

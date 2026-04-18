@@ -29,9 +29,9 @@ for (const mime of IMAGE_MIMES) {
   });
 }
 
-// --- validateUpload: accepts each video MIME under 200 MB ---
+// --- validateUpload: accepts each video MIME under the video size cap ---
 for (const mime of VIDEO_MIMES) {
-  test(`validateUpload accepts video MIME ${mime} under 200 MB`, () => {
+  test(`validateUpload accepts video MIME ${mime} under cap`, () => {
     const result = validateUpload({
       mime,
       size: 50 * ONE_MB,
@@ -72,7 +72,7 @@ test("validateUpload rejects oversize image (>10 MB) with 413", () => {
 });
 
 // --- validateUpload: rejects oversize video with 413 ---
-test("validateUpload rejects oversize video (>200 MB) with 413", () => {
+test("validateUpload rejects oversize video (>cap) with 413", () => {
   const result = validateUpload({
     mime: "video/mp4",
     size: VIDEO_MAX_BYTES + 1,

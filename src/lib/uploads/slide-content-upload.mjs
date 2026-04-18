@@ -3,9 +3,13 @@
 
 export const IMAGE_MIMES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
 export const VIDEO_MIMES = ["video/mp4", "video/webm", "video/quicktime"];
+export const PPTX_MIMES = [
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+];
 
 export const IMAGE_MAX_BYTES = 10 * 1024 * 1024; // 10 MB
-export const VIDEO_MAX_BYTES = 200 * 1024 * 1024; // 200 MB
+export const VIDEO_MAX_BYTES = 600 * 1024 * 1024; // 600 MB (covers high-res anthem-style videos up to ~485 MB observed in real meeting decks)
+export const PPTX_MAX_BYTES = 250 * 1024 * 1024; // 250 MB (member decks with embedded video)
 
 export const FIELD_KEY_PATTERN = /^[a-zA-Z0-9_-]+$/;
 
@@ -55,15 +59,26 @@ export function validateUpload({ mime, size, fileName, fieldKey }) {
     return { ok: false, status: 400, error: "File is empty or size is invalid" };
   }
 
-  // MIME → category
+  // MIME → category. .pptx is special: browsers inconsistently send either
+  // the proper openxml mime or application/octet-stream, so we also accept
+  // octet-stream when the filename ends in .pptx (extension guard).
   let category;
   let maxBytes;
+  const looksLikePptx =
+    PPTX_MIMES.includes(mime) ||
+    (mime === "application/octet-stream" &&
+      typeof fileName === "string" &&
+      fileName.toLowerCase().endsWith(".pptx"));
+
   if (IMAGE_MIMES.includes(mime)) {
     category = "image";
     maxBytes = IMAGE_MAX_BYTES;
   } else if (VIDEO_MIMES.includes(mime)) {
     category = "video";
     maxBytes = VIDEO_MAX_BYTES;
+  } else if (looksLikePptx) {
+    category = "pptx";
+    maxBytes = PPTX_MAX_BYTES;
   } else {
     return {
       ok: false,

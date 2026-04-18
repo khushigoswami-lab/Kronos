@@ -902,10 +902,10 @@ MEETING_SLIDES = [
         "order": 62.1,
         "label": "Presentation 1",
         "section": "Speaker Rotation",
-        "template": "video",
+        "template": "external_pptx",
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Presentation"},
-            {"key": "video_path", "label": "Video / Photo", "type": "video"},
+            {"key": "pptx_path", "label": "Presentation File (.pptx)", "type": "pptx"},
         ],
     },
     {
@@ -924,10 +924,10 @@ MEETING_SLIDES = [
         "order": 62.3,
         "label": "Presentation 2",
         "section": "Speaker Rotation",
-        "template": "video",
+        "template": "external_pptx",
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Presentation"},
-            {"key": "video_path", "label": "Video / Photo", "type": "video"},
+            {"key": "pptx_path", "label": "Presentation File (.pptx)", "type": "pptx"},
         ],
     },
 

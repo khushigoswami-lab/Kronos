@@ -82,6 +82,20 @@ ppt-service/__pycache__/
 ppt-service/*.log
 ppt-service/static/downloads/
 ppt-service/static/uploads/
+# Auto-generated countdown video cache (created at runtime)
+ppt-service/static/assets/countdown_*.mp4
+ppt-service/static/assets/countdown_poster_*.png
+
+# User-uploaded slide content + member photos (never commit chapter data)
+/public/uploads/
+
+# Local-only scratch / scripts
+.scratch/
+scripts/pptx-hyperlink-poc/__pycache__/
+scripts/pptx-hyperlink-poc/output/
+
+# Source PPT decks dropped at the repo root for reference (not source-of-truth)
+/*.pptx
 
 # Worker - downloaded reports, auth state, test artifacts
 worker/reports/

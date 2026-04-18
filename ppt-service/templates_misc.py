@@ -10,6 +10,7 @@ from theme import (
     RED, DARK_RED, BLACK, WHITE, GRAY, DARK_GRAY,
     SLIDE_W, SLIDE_H, ICONS_DIR,
     _add_bg, _add_rounded_photo, _add_title, _add_label,
+    _image_aspect,
 )
 
 
@@ -29,7 +30,7 @@ def build_visitor_welcome_slide(prs, data=None):
     _add_bg(slide)
 
     title = data.get('title', 'Welcome Visitors')
-    _add_title(slide, title, font_size=40, color=RED, top=0.35)
+    _add_title(slide, title, font_size=40, color=RED, top=0.15)
 
     visitors = data.get('visitors', [])
     visitors = [v for v in visitors if v.get('visitor_name')]
@@ -146,7 +147,7 @@ def build_i_have_slide(prs, data=None):
     _add_bg(slide)
 
     # Title: "Referrals & Testimonials" (black, bold)
-    _add_title(slide, "Referrals & Testimonials", font_size=38, color=BLACK, top=0.35, bold=True)
+    _add_title(slide, "Referrals & Testimonials", font_size=38, color=BLACK, top=0.15, bold=True)
 
     # Subtitle: "I have:" (red, bold)
     sub_box = slide.shapes.add_textbox(
@@ -302,7 +303,7 @@ def build_big_value_slide(prs, data=None):
 
     title = data.get('title', '')
     if title:
-        _add_title(slide, title, font_size=38, color=RED, top=0.35, bold=True, italic=True)
+        _add_title(slide, title, font_size=38, color=RED, top=0.15, bold=True, italic=True)
 
     # Big value
     value = data.get('value', '')
@@ -340,11 +341,15 @@ def build_big_value_slide(prs, data=None):
 
 def build_core_values_slide(prs, data=None):
     """
-    Core values in 2-column grid layout with icons.
+    Core values in 2-column grid + centered 7th. Layout matches source deck
+    (BNI Kronos 15-Apr-2026, slide 040). Each value can supply an absolute
+    `icon_path` (extracted from source pptx); falls back to ICONS_DIR by name.
+
     data: {
         'title': 'Our Core Values',
         'values': [
-            {'label': 'Givers Gain', 'icon': 'handshake'},
+            {'label': 'Givers Gain®', 'icon_path': '/abs/path/to/icon.png'},
+            {'label': 'Traditions', 'icon': 'gears'},  # legacy: name lookup
             ...
         ]
     }
@@ -354,11 +359,10 @@ def build_core_values_slide(prs, data=None):
     _add_bg(slide)
 
     title = data.get('title', 'Our Core Values')
-    _add_title(slide, title, font_size=38, color=RED, top=0.35, bold=True, italic=True)
+    _add_title(slide, title, font_size=38, color=RED, top=0.15, bold=True, italic=True)
 
     values = data.get('values', [])
     if not values:
-        # Default BNI core values
         values = [
             {'label': 'Givers Gain\u00ae', 'icon': 'handshake'},
             {'label': 'Traditions', 'icon': 'gears'},
@@ -369,35 +373,54 @@ def build_core_values_slide(prs, data=None):
             {'label': 'Recognition', 'icon': 'trophy'},
         ]
 
-    # Layout: 2 columns, up to 4 rows
-    icon_size = Inches(0.9)
-    col_left = [Inches(1.0), Inches(7.0)]
-    row_start = Inches(1.5)
-    row_height = Inches(1.4)
+    # Source coordinates (in inches) — measured from the BNI Kronos 15-Apr deck.
+    icon_size = Inches(1.0)
+    label_gap = Inches(0.3)        # icon -> label horizontal gap
+    label_width = Inches(4.6)
+    label_v_offset = Inches(0.20)  # vertical center adjustment for label text
+    col_left = [Inches(0.95), Inches(7.03)]
+    row_tops = [Inches(1.20), Inches(2.42), Inches(3.79)]
+    row4_centered_top = Inches(5.33)
 
-    for idx, val in enumerate(values[:8]):
-        col = idx % 2
-        row = idx // 2
-        left = col_left[col]
-        top = row_start + row * row_height
-
-        # Try to load icon
-        icon_name = val.get('icon', '')
-        icon_path = os.path.join(ICONS_DIR, f'{icon_name}_icon.png')
-        if icon_name and os.path.exists(icon_path):
+    def render_one(val, icon_left, label_left, top):
+        icon_path = val.get('icon_path', '')
+        rendered = False
+        if icon_path and os.path.exists(icon_path):
             try:
+                # Preserve source aspect inside the 1×1" cell so non-square
+                # icons aren't squashed.
+                src_aspect = _image_aspect(icon_path) or 1.0
+                if src_aspect >= 1.0:
+                    w_emu = icon_size
+                    h_emu = int(icon_size / src_aspect)
+                else:
+                    h_emu = icon_size
+                    w_emu = int(icon_size * src_aspect)
+                # Centre within the original 1×1 cell
+                offset_x = (icon_size - w_emu) / 2
+                offset_y = (icon_size - h_emu) / 2
                 slide.shapes.add_picture(
                     icon_path,
-                    left=int(left), top=int(top),
-                    width=int(icon_size), height=int(icon_size),
+                    left=int(icon_left + offset_x), top=int(top + offset_y),
+                    width=int(w_emu), height=int(h_emu),
                 )
+                rendered = True
             except Exception:
                 pass
-        else:
-            # Fallback: gray circle with first letter
+        if not rendered:
+            named = os.path.join(ICONS_DIR, f"{val.get('icon', '')}_icon.png") if val.get('icon') else ''
+            if named and os.path.exists(named):
+                try:
+                    slide.shapes.add_picture(
+                        named, left=int(icon_left), top=int(top),
+                        width=int(icon_size), height=int(icon_size),
+                    )
+                    rendered = True
+                except Exception:
+                    pass
+        if not rendered:
             circle = slide.shapes.add_shape(
-                MSO_SHAPE.OVAL,
-                left=int(left), top=int(top),
+                MSO_SHAPE.OVAL, left=int(icon_left), top=int(top),
                 width=int(icon_size), height=int(icon_size),
             )
             circle.fill.solid()
@@ -407,29 +430,42 @@ def build_core_values_slide(prs, data=None):
             tf = circle.text_frame
             tf.vertical_anchor = MSO_ANCHOR.MIDDLE
             p = tf.paragraphs[0]
-            label_text = val.get('label', '')
-            p.text = label_text[0].upper() if label_text else '?'
-            p.font.size = Pt(22)
-            p.font.color.rgb = GRAY
-            p.font.bold = True
+            lt = val.get('label', '')
+            p.text = lt[0].upper() if lt else '?'
+            p.font.size = Pt(22); p.font.color.rgb = GRAY; p.font.bold = True
             p.alignment = PP_ALIGN.CENTER
 
-        # Label text
         label_text = val.get('label', '')
         if label_text:
-            lbl_box = slide.shapes.add_textbox(
-                left=int(left + icon_size + Inches(0.3)),
-                top=int(top + Inches(0.15)),
-                width=Inches(4.0),
-                height=Inches(0.6),
+            lbl = slide.shapes.add_textbox(
+                left=int(label_left), top=int(top + label_v_offset),
+                width=int(label_width), height=Inches(0.6),
             )
-            tf = lbl_box.text_frame
+            tf = lbl.text_frame
             p = tf.paragraphs[0]
             p.text = label_text
-            p.font.size = Pt(24)
+            p.font.size = Pt(28)
             p.font.color.rgb = RED
             p.font.bold = True
             p.alignment = PP_ALIGN.LEFT
+
+    # Pairs: items 0..5 across 3 rows, 2 columns
+    for row in range(min(3, (len(values) + 1) // 2)):
+        for col in range(2):
+            idx = row * 2 + col
+            if idx >= len(values) or idx >= 6:
+                continue
+            icon_left = col_left[col]
+            label_left = icon_left + icon_size + label_gap
+            render_one(values[idx], icon_left, label_left, row_tops[row])
+
+    # 7th item: centered in row 4 (matches source slide 040)
+    if len(values) >= 7:
+        v = values[6]
+        total_w = icon_size + label_gap + label_width
+        icon_left = (SLIDE_W - total_w) // 2
+        label_left = icon_left + icon_size + label_gap
+        render_one(v, icon_left, label_left, row4_centered_top)
 
     return slide
 
@@ -448,14 +484,25 @@ def build_image_slide(prs, data=None):
     title_color = BLACK if tc_str == 'black' else RED
     italic = str(data.get('italic_title', '')).lower() in ('true', '1', 'yes')
     if title:
-        _add_title(slide, title, font_size=38, color=title_color, top=0.35, bold=True, italic=italic)
+        _add_title(slide, title, font_size=38, color=title_color, top=0.15, bold=True, italic=italic)
 
     image_path = data.get('image', '') or data.get('photo', '')
     if image_path and os.path.exists(image_path):
-        img_w = Inches(8.0)
-        img_h = Inches(5.0)
+        # Fit-without-distort inside a max box that clears the title above
+        # and the footer banner below (T 6.40").
+        max_w = Inches(9.0)
+        max_h = Inches(5.0)
+        max_top = Inches(1.30)
+        src_aspect = _image_aspect(image_path) or (max_w / max_h)
+        if src_aspect >= max_w / max_h:
+            img_w = max_w
+            img_h = int(max_w / src_aspect)
+        else:
+            img_h = max_h
+            img_w = int(max_h * src_aspect)
         img_left = (SLIDE_W - img_w) / 2
-        img_top = Inches(1.3)
+        # Centre vertically within the body zone too
+        img_top = max_top + (max_h - img_h) / 2
         try:
             slide.shapes.add_picture(
                 image_path,
@@ -620,7 +667,7 @@ def build_renewal_columns_slide(prs, data=None):
     _add_bg(slide)
 
     title = data.get('title', "Secretary Treasurer's Report")
-    _add_title(slide, title, font_size=36, color=RED, top=0.35, bold=True)
+    _add_title(slide, title, font_size=36, color=RED, top=0.15, bold=True)
 
     # Subtitle
     subtitle = data.get('subtitle', 'Upcoming Renewals:')
@@ -635,19 +682,26 @@ def build_renewal_columns_slide(prs, data=None):
     p.font.color.rgb = BLACK
     p.font.bold = True
 
-    # 3 columns
+    # Up to 3 columns — width and start_left recomputed below from the
+    # actual non-empty column count.
     col_w = Inches(3.6)
     col_gap = Inches(0.5)
-    total_w = 3 * col_w + 2 * col_gap
-    start_left = int((SLIDE_W - total_w) / 2)
     col_top = Inches(1.9)
     col_height = Inches(4.5)
 
-    columns = [
-        (data.get('col1_header', 'Members who Renewed'), data.get('col1_names', ''), RGBColor(0x22, 0x8B, 0x22)),
-        (data.get('col2_header', 'Renewal for Month'), data.get('col2_names', ''), BLACK),
-        (data.get('col3_header', 'Renewal for Month'), data.get('col3_names', ''), BLACK),
+    raw_columns = [
+        (data.get('col1_header', ''), data.get('col1_names', ''), RGBColor(0x22, 0x8B, 0x22)),
+        (data.get('col2_header', ''), data.get('col2_names', ''), BLACK),
+        (data.get('col3_header', ''), data.get('col3_names', ''), BLACK),
     ]
+    # Skip columns with no header AND no names — keeps the layout from
+    # rendering empty bordered boxes when the chapter only has 1-2 categories.
+    columns = [c for c in raw_columns if (c[0] or '').strip() or (c[1] or '').strip()]
+    if not columns:
+        columns = raw_columns  # fall back to defaults so something renders
+    n = len(columns)
+    total_w = n * col_w + (n - 1) * col_gap
+    start_left = int((SLIDE_W - total_w) / 2)
 
     for i, (header, names_str, name_color) in enumerate(columns):
         left = int(start_left + i * (col_w + col_gap))
@@ -714,7 +768,7 @@ def build_investment_card_slide(prs, data=None):
     _add_bg(slide)
 
     title = data.get('title', 'TOTAL ANNUAL INVESTMENT')
-    _add_title(slide, title, font_size=38, color=RED, top=0.35, bold=True)
+    _add_title(slide, title, font_size=38, color=RED, top=0.15, bold=True)
 
     # Two cards side by side
     card_w = Inches(5.5)

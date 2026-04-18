@@ -78,6 +78,35 @@ SLIDE_H = Inches(7.5)
 
 HASHTAG_TEXT = "#KronosFirst  #OneKronos100Possibilities  #BondingtoBusiness"
 
+
+def _image_aspect(path):
+    """Return width/height of a PNG or JPEG without importing PIL.
+    Returns None on parse failure or unsupported format."""
+    import struct
+    try:
+        with open(path, "rb") as f:
+            head = f.read(30)
+            if head[:8] == b"\x89PNG\r\n\x1a\n":
+                w, h = struct.unpack(">II", head[16:24])
+                return w / h
+            if head[:2] == b"\xff\xd8":
+                f.seek(2)
+                while True:
+                    marker = f.read(2)
+                    if len(marker) < 2 or marker[0] != 0xFF:
+                        return None
+                    seg = marker[1]
+                    if 0xC0 <= seg <= 0xCF and seg not in (0xC4, 0xC8, 0xCC):
+                        f.read(3)
+                        h_ = int.from_bytes(f.read(2), "big")
+                        w_ = int.from_bytes(f.read(2), "big")
+                        return w_ / h_ if h_ else None
+                    size = int.from_bytes(f.read(2), "big")
+                    f.read(size - 2)
+    except Exception:
+        return None
+    return None
+
 FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()
 COUNTDOWN_CACHE = {}  # cache generated countdown videos by duration
 
@@ -483,6 +512,34 @@ def _add_video_with_black_bg(slide, video_path, left, top, width, height, autopl
             _set_video_autoplay(slide, movie_shape)
         return movie_shape
     return None
+
+
+def _add_pptx_hyperlink(shape, relative_target):
+    """Attach an external-presentation hyperlink to a shape.
+
+    Uses a raw OPC rel with ``TargetMode=External`` plus an
+    ``action="ppaction://hlinkpres"`` attribute on ``<a:hlinkClick>``. That is
+    the exact OOXML PowerPoint writes when you use
+    *Insert -> Action -> Hyperlink to -> Other PowerPoint Presentation*:
+    clicking the shape in slideshow mode launches the target deck in slideshow
+    and returns to the caller when the child ends.
+
+    ``relative_target`` must be a forward-slash relative path like
+    ``"./presentations/presentation-1.pptx"`` — absolute paths will not survive
+    the trip across machines.
+    """
+    from lxml import etree
+    slide_part = shape.part
+    rel_id = slide_part.relate_to(
+        relative_target,
+        reltype="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink",
+        is_external=True,
+    )
+    nvSpPr = shape._element.find(qn("p:nvSpPr"))
+    cNvPr = nvSpPr.find(qn("p:cNvPr"))
+    hlink = etree.SubElement(cNvPr, qn("a:hlinkClick"))
+    hlink.set(qn("r:id"), rel_id)
+    hlink.set("action", "ppaction://hlinkpres")
 
 
 def _add_title(slide, text, font_size=38, color=RED, top=0.35, bold=True, italic=False):

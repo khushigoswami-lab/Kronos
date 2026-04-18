@@ -1,8 +1,10 @@
 import {
   IMAGE_MIMES as _IMAGE_MIMES,
   VIDEO_MIMES as _VIDEO_MIMES,
+  PPTX_MIMES as _PPTX_MIMES,
   IMAGE_MAX_BYTES as _IMAGE_MAX_BYTES,
   VIDEO_MAX_BYTES as _VIDEO_MAX_BYTES,
+  PPTX_MAX_BYTES as _PPTX_MAX_BYTES,
   FIELD_KEY_PATTERN as _FIELD_KEY_PATTERN,
   PATH_SEGMENT_PATTERN as _PATH_SEGMENT_PATTERN,
   validateUpload as _validateUpload,
@@ -12,8 +14,10 @@ import {
 
 export const IMAGE_MIMES: readonly string[] = _IMAGE_MIMES;
 export const VIDEO_MIMES: readonly string[] = _VIDEO_MIMES;
+export const PPTX_MIMES: readonly string[] = _PPTX_MIMES;
 export const IMAGE_MAX_BYTES: number = _IMAGE_MAX_BYTES;
 export const VIDEO_MAX_BYTES: number = _VIDEO_MAX_BYTES;
+export const PPTX_MAX_BYTES: number = _PPTX_MAX_BYTES;
 export const FIELD_KEY_PATTERN: RegExp = _FIELD_KEY_PATTERN;
 export const PATH_SEGMENT_PATTERN: RegExp = _PATH_SEGMENT_PATTERN;
 
@@ -21,7 +25,7 @@ export function isSafePathSegment(s: unknown): boolean {
   return _isSafePathSegment(s) as boolean;
 }
 
-export type UploadCategory = "image" | "video";
+export type UploadCategory = "image" | "video" | "pptx";
 
 export interface ValidateUploadInput {
   mime?: string;

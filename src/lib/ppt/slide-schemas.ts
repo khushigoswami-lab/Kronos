@@ -16,6 +16,7 @@ export interface PythonFieldDef {
     | "text"
     | "textarea"
     | "video"
+    | "pptx"
     | "photo"
     | "image"
     | "stat_list"

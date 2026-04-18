@@ -12,7 +12,7 @@ from theme import (
     RED, DARK_RED, BLACK, WHITE, GRAY, DARK_GRAY,
     SLIDE_W, SLIDE_H, BNI_LOGO, ICONS_DIR,
     _add_bg, _add_rounded_photo, _add_title, _add_label,
-    _add_video_with_black_bg, fit_font_size,
+    _add_video_with_black_bg, _add_pptx_hyperlink, fit_font_size,
 )
 
 
@@ -81,16 +81,95 @@ def build_video_slide(prs, data=None):
 
     title = data.get('title', '')
     if title:
-        _add_title(slide, title, font_size=40, color=RED, top=0.35)
+        # top=0.15 (was 0.35) — title sits closer to top edge so it doesn't
+        # collide with the video frame below. Title textbox height is 0.9",
+        # so title now occupies 0.15"-1.05" instead of 0.35"-1.25".
+        _add_title(slide, title, font_size=40, color=RED, top=0.15)
 
     # Video area
     video_path = data.get('video_path', '')
     vid_left = Inches(0.5) if not title else Inches(2.0)
-    vid_top = Inches(0.3) if not title else Inches(1.3)
+    # vid_top=1.35 (was 1.3) — small bump down to leave a clean ~0.3" gap
+    # below the title before the video frame starts.
+    vid_top = Inches(0.3) if not title else Inches(1.35)
     vid_w = Inches(12.333) if not title else Inches(9.333)
-    vid_h = Inches(6.5) if not title else Inches(5.0)
+    # Without a title, the layout 11 footer banner (T 6.41-7.50) eats anything
+    # past 6.40", so the video can only be 6.0" tall starting at T=0.3.
+    vid_h = Inches(6.0) if not title else Inches(5.0)
 
     _add_video_with_black_bg(slide, video_path, vid_left, vid_top, vid_w, vid_h, autoplay=True)
+
+    return slide
+
+
+def build_external_pptx_slide(prs, data=None):
+    """Presentation slide that hands off to a member's own .pptx via hyperlink.
+
+    In slideshow mode, clicking the red button launches the member's deck in
+    slideshow and returns to this presentation when the child ends. The click
+    target is baked as a relative path so the generated file + the member
+    decks must ship together (typically as a zip bundle).
+
+    data keys:
+        title (str): display title, default "Presentation".
+        pptx_path (str): absolute path to the uploaded .pptx (optional, used
+            only to derive ``pptx_rel_target`` when that is not provided).
+        pptx_rel_target (str): relative path baked into the hyperlink, e.g.
+            ``"./presentations/presentation-1.pptx"``. If omitted, derived
+            from ``os.path.basename(pptx_path)``.
+    """
+    data = data or {}
+    slide = prs.slides.add_slide(prs.slide_layouts[11])
+    _add_bg(slide)
+
+    title = data.get('title') or 'Presentation'
+    _add_title(slide, title, font_size=44, color=RED, top=0.5)
+
+    pptx_rel_target = data.get('pptx_rel_target') or ''
+    if not pptx_rel_target:
+        pptx_path = data.get('pptx_path') or ''
+        if pptx_path:
+            pptx_rel_target = f"./presentations/{os.path.basename(pptx_path)}"
+
+    btn_w = Inches(8.0)
+    btn_h = Inches(3.5)
+    btn_left = int((SLIDE_W - btn_w) / 2)
+    btn_top = Inches(2.2)
+    btn = slide.shapes.add_shape(
+        MSO_SHAPE.ROUNDED_RECTANGLE,
+        left=btn_left, top=btn_top,
+        width=int(btn_w), height=int(btn_h),
+    )
+    btn.fill.solid()
+    if pptx_rel_target:
+        btn.fill.fore_color.rgb = RED
+        btn_label = "\u25B6  Start Presentation"
+    else:
+        btn.fill.fore_color.rgb = GRAY
+        btn_label = "No presentation uploaded"
+    btn.line.fill.background()
+
+    tf = btn.text_frame
+    tf.word_wrap = True
+    tf.margin_left = Inches(0.2)
+    tf.margin_right = Inches(0.2)
+    tf.vertical_anchor = MSO_ANCHOR.MIDDLE
+    p = tf.paragraphs[0]
+    p.text = btn_label
+    p.font.size = Pt(48)
+    p.font.bold = True
+    p.font.color.rgb = WHITE
+    p.alignment = PP_ALIGN.CENTER
+
+    if pptx_rel_target:
+        _add_pptx_hyperlink(btn, pptx_rel_target)
+
+    _add_label(
+        slide,
+        "Click to play in slideshow mode",
+        left=Inches(0.5), top=Inches(6.0), width=SLIDE_W - Inches(1.0),
+        font_size=14, color=GRAY, bold=False,
+    )
 
     return slide
 
@@ -111,7 +190,7 @@ def build_stats_slide(prs, data=None):
     _add_bg(slide)
 
     title = data.get('title', 'Global Stats')
-    _add_title(slide, title, font_size=38, color=RED, top=0.35)
+    _add_title(slide, title, font_size=38, color=RED, top=0.15)
 
     stats = data.get('stats', [])
     if isinstance(stats, str):
@@ -270,7 +349,7 @@ def build_person_stats_slide(prs, data=None):
     _add_bg(slide)
 
     title = data.get('title', 'Region Stats')
-    _add_title(slide, title, font_size=38, color=RED, top=0.35, italic=True)
+    _add_title(slide, title, font_size=38, color=RED, top=0.15, italic=True)
 
     # Photo on left
     photo_w = Inches(2.5)
@@ -346,9 +425,11 @@ def build_ethics_slide(prs, data=None):
     _add_bg(slide)
 
     title = data.get('title', 'BNI Code of Ethics')
-    _add_title(slide, title, font_size=40, color=RED, top=0.35)
+    _add_title(slide, title, font_size=40, color=RED, top=0.15)
 
     items = data.get('items', [])
+    if isinstance(items, str):
+        items = [line.strip() for line in items.split('\n') if line.strip()]
     start_top = Inches(1.4)
     item_height = Inches(0.7)
 
@@ -409,7 +490,7 @@ def build_text_content_slide(prs, data=None):
     _add_bg(slide)
 
     title = data.get('title', 'Content')
-    _add_title(slide, title, font_size=40, color=RED, top=0.35)
+    _add_title(slide, title, font_size=40, color=RED, top=0.15)
 
     content = data.get('content', '')
     if isinstance(content, str):
@@ -465,7 +546,7 @@ def build_sponsor_slide(prs, data=None):
     _add_bg(slide)
 
     title = data.get('title', 'Sponsor')
-    _add_title(slide, title, font_size=40, color=RED, top=0.35)
+    _add_title(slide, title, font_size=40, color=RED, top=0.15)
 
     # Company logo (centered, top area)
     logo_path = data.get('logo', '')
@@ -517,7 +598,7 @@ def build_champion_slide(prs, data=None):
     _add_bg(slide)
 
     title = data.get('title', 'Champion of the Month')
-    _add_title(slide, title, font_size=38, color=RED, top=0.35)
+    _add_title(slide, title, font_size=38, color=RED, top=0.15)
 
     # LEFT: Dark arrow banner with achievement category
     achievement = data.get('achievement', '')
