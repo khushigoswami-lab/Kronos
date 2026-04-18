@@ -15,11 +15,14 @@ services:
       - PPT_SERVICE_URL=http://ppt-service:5051
 
     # Resource limits
+    # 2GB → 4GB hotfix (2026-04-18): cgroup OOM-killer fired on next-server
+    # at RSS 1.96GB while bundling a 485MB-video meeting deck via the
+    # generate-bundle archiver path. New peak measured ~1.83GB.
     deploy:
       resources:
         limits:
           cpus: '2.0'
-          memory: 2G
+          memory: 4G
         reservations:
           cpus: '0.5'
           memory: 512M
@@ -159,11 +162,15 @@ services:
       - slide_content:/app/public/uploads/slide-content
       - profile_uploads:/app/public/uploads/profile
 
+    # 1GB → 3GB hotfix (2026-04-18): python-pptx loads the entire embedded
+    # video into memory while building the .pptx zip; the 485MB anthem video
+    # pushed RSS to 1.01GB and the cgroup OOM-killer fired. New peak is
+    # ~1.83GB processing the same video.
     deploy:
       resources:
         limits:
           cpus: '1.0'
-          memory: 1G
+          memory: 3G
         reservations:
           cpus: '0.25'
           memory: 256M
