@@ -109,3 +109,15 @@ export function buildFilename({ fieldKey, ext, uuid }) {
   const safeExt = (typeof ext === "string" && ext.length > 0 ? ext : "bin").toLowerCase();
   return `${fieldKey}-${uuid}.${safeExt}`;
 }
+
+/**
+ * Should an upload of this category be sent to ppt-service for re-encoding?
+ *
+ * Videos always — anthems and sponsor reels arrive at mastering bitrate
+ * (50+ Mbps) and we need them around 5 Mbps for meeting playback. Images
+ * are already light. .pptx files are arbitrary bytes — re-encoding makes
+ * no sense.
+ */
+export function shouldTranscodeUpload(category) {
+  return category === "video";
+}

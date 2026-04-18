@@ -9,6 +9,7 @@ import {
   validateUpload,
   buildFilename,
   isSafePathSegment,
+  shouldTranscodeUpload,
 } from "../../src/lib/uploads/slide-content-upload.mjs";
 
 const ONE_MB = 1024 * 1024;
@@ -204,4 +205,13 @@ test("isSafePathSegment rejects path traversal attempts", () => {
   for (const bad of ["..", "../etc", "a/b", "a\\b", ".", "", "with space", "a.b"]) {
     assert.strictEqual(isSafePathSegment(bad), false, `should reject: ${bad}`);
   }
+});
+
+test("shouldTranscodeUpload returns true only for video", () => {
+  assert.strictEqual(shouldTranscodeUpload("video"), true);
+  assert.strictEqual(shouldTranscodeUpload("image"), false);
+  assert.strictEqual(shouldTranscodeUpload("pptx"), false);
+  // Defensive: anything unexpected is "no" so we don't run ffmpeg on a stray category.
+  assert.strictEqual(shouldTranscodeUpload("audio"), false);
+  assert.strictEqual(shouldTranscodeUpload(undefined), false);
 });

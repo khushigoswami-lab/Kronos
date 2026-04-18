@@ -11,11 +11,18 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { writeFile, mkdir } from "fs/promises";
+import { writeFile, mkdir, stat } from "fs/promises";
 import path from "path";
 import { randomUUID } from "crypto";
 import { auth } from "@/lib/auth";
-import { validateUpload, buildFilename, isSafePathSegment } from "@/lib/uploads/slide-content-upload";
+import {
+  validateUpload,
+  buildFilename,
+  isSafePathSegment,
+  shouldTranscodeUpload,
+} from "@/lib/uploads/slide-content-upload";
+
+const PPT_SERVICE_URL = process.env.PPT_SERVICE_URL || "http://127.0.0.1:5051";
 
 // Allow large .pptx streams to finish; default route duration on some runtimes
 // would otherwise cut off a 250 MB multipart upload mid-transfer.
@@ -79,10 +86,43 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
 
     const fileUrl = `/${path.posix.join(relDir, filename)}`;
 
+    // Re-encode raw camera/export videos so a 60-second 1080p clip doesn't
+    // ship as a 500 MB attachment. ppt-service has ffmpeg via imageio_ffmpeg
+    // and shares the slide-content named volume with this app, so it can
+    // overwrite the file in-place at the same path. Failures don't block
+    // the upload — the original is still served.
+    let transcodedSize: number | null = null;
+    if (shouldTranscodeUpload(validation.category)) {
+      try {
+        const res = await fetch(`${PPT_SERVICE_URL}/transcode-video`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ path: filePath }),
+        });
+        if (res.ok) {
+          const body = (await res.json()) as { transcoded?: boolean; new_size?: number };
+          if (body.transcoded && typeof body.new_size === "number") {
+            transcodedSize = body.new_size;
+          }
+        } else {
+          console.warn(`Transcode call returned ${res.status} for ${filePath}`);
+        }
+      } catch (err) {
+        console.warn(`Transcode call failed for ${filePath}:`, err);
+      }
+    }
+
+    // Re-stat the file so the response reports the actual size on disk
+    // rather than the pre-transcode upload size.
+    const finalSize =
+      transcodedSize ?? (await stat(filePath).then((s) => s.size).catch(() => file.size));
+
     return NextResponse.json({
       fileUrl,
       filename,
-      size: file.size,
+      size: finalSize,
+      originalSize: file.size,
+      transcoded: transcodedSize !== null,
     });
   } catch (error) {
     console.error("Error uploading slide-content file:", error);
