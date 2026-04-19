@@ -305,28 +305,43 @@ def build_big_value_slide(prs, data=None):
     if title:
         _add_title(slide, title, font_size=38, color=RED, top=0.15, bold=True, italic=True)
 
-    # Big value
+    # Accept either top-level {value, label} or {stats: [{value, label}, …]} shape.
+    # The latter lets upstream Node code that emits stats arrays reuse this template
+    # without reshaping their payload.
     value = data.get('value', '')
+    label = data.get('label', '')
+    if not value and isinstance(data.get('stats'), list) and data['stats']:
+        value = str(data['stats'][0].get('value', ''))
+        label = str(data['stats'][0].get('label', ''))
+
     if value:
+        val_str = str(value)
+        # Auto-scale to match April reference: 200pt for short ("116"), 140pt
+        # for medium (~"1,23,456"), 100pt for long TYFCB-style ("1,14,48,808").
+        if len(val_str) <= 6:
+            val_size = Pt(200)
+        elif len(val_str) <= 10:
+            val_size = Pt(140)
+        else:
+            val_size = Pt(100)
         val_box = slide.shapes.add_textbox(
-            left=Inches(1.0), top=Inches(2.0),
-            width=SLIDE_W - Inches(2.0), height=Inches(2.5),
+            left=Inches(0.5), top=Inches(1.8),
+            width=SLIDE_W - Inches(1.0), height=Inches(3.3),
         )
         tf = val_box.text_frame
         tf.word_wrap = True
+        tf.vertical_anchor = MSO_ANCHOR.MIDDLE
         p = tf.paragraphs[0]
-        p.text = value
-        p.font.size = Pt(72)
+        p.text = val_str
+        p.font.size = val_size
         p.font.color.rgb = BLACK
         p.font.bold = True
         p.alignment = PP_ALIGN.CENTER
 
-    # Label below
-    label = data.get('label', '')
     if label:
         lbl_box = slide.shapes.add_textbox(
-            left=Inches(1.0), top=Inches(4.2),
-            width=SLIDE_W - Inches(2.0), height=Inches(1.0),
+            left=Inches(1.0), top=Inches(5.2),
+            width=SLIDE_W - Inches(2.0), height=Inches(0.9),
         )
         tf = lbl_box.text_frame
         p = tf.paragraphs[0]
