@@ -325,10 +325,10 @@ def build_person_stats_slide(prs, data=None):
     _add_title(slide, title, font_size=38, color=RED, top=0.15, italic=True)
 
     # Photo on left
-    photo_w = Inches(2.5)
-    photo_h = Inches(3.0)
-    photo_left = Inches(1.0)
-    photo_top = Inches(1.5)
+    photo_w = Inches(4.0)
+    photo_h = Inches(4.0)
+    photo_left = Inches(0.75)
+    photo_top = Inches(1.35)
     _add_rounded_photo(slide, data.get('photo', ''), photo_left, photo_top, photo_w, photo_h)
 
     # Stat boxes on right
