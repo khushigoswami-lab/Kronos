@@ -23,6 +23,35 @@ log_info()  { echo -e "${GREEN}[$(date '+%Y-%m-%d %H:%M:%S')] [INFO]${NC}  $*"; 
 log_warn()  { echo -e "${YELLOW}[$(date '+%Y-%m-%d %H:%M:%S')] [WARN]${NC}  $*"; }
 log_error() { echo -e "${RED}[$(date '+%Y-%m-%d %H:%M:%S')] [ERROR]${NC} $*"; }
 
+# -- Pre-deploy free-space gate ---------------------------------------------
+# Refuses to deploy when root partition is > 80% full. Converts silent
+# disk-full outages (Postgres PANICs on WAL checkpoint, app stuck 503)
+# into a loud pipeline failure where ops can see it immediately.
+#
+# Bypass with FORCE_DEPLOY=1 for the rare case where this is a known-safe
+# deploy that absolutely must ship before cleanup.
+check_free_space() {
+    local pct
+    pct=$(df --output=pcent / | tail -1 | tr -d ' %' || echo '?')
+    log_info "Pre-deploy disk check: root partition is ${pct}% full"
+
+    if ! [[ "$pct" =~ ^[0-9]+$ ]]; then
+        log_warn "Could not parse df output — skipping free-space gate"
+        return 0
+    fi
+
+    if (( pct >= 80 )); then
+        if [[ "${FORCE_DEPLOY:-}" == "1" ]]; then
+            log_warn "Disk is ${pct}% full — proceeding because FORCE_DEPLOY=1"
+            return 0
+        fi
+        log_error "Disk is ${pct}% full (threshold 80%). Aborting deploy."
+        log_error "Run: ./scripts/deploy/docker-cleanup.sh on the VM, or set FORCE_DEPLOY=1 to bypass."
+        exit 1
+    fi
+}
+check_free_space
+
 # -- Step 1: Validate IMAGE_TAG argument ------------------------------------
 IMAGE_TAG="${1:-}"
 if [[ -z "$IMAGE_TAG" ]]; then

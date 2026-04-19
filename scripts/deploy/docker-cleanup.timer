@@ -1,0 +1,13 @@
+[Unit]
+Description=Weekly docker image + build-cache cleanup (runs docker-cleanup.service)
+
+[Timer]
+# Sunday 03:00 local — after the overnight quiet period, before Monday morning.
+OnCalendar=Sun 03:00
+# Persistent=true catches up on a missed run after reboot / downtime; the next
+# boot triggers the service if the last run is older than the calendar slot.
+Persistent=true
+Unit=docker-cleanup.service
+
+[Install]
+WantedBy=timers.target

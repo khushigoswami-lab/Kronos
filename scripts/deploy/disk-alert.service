@@ -1,0 +1,15 @@
+[Unit]
+Description=Hourly disk-usage alert (80/90/95 thresholds)
+After=docker.service
+
+[Service]
+Type=oneshot
+# Needs to be root to touch /etc/motd.d and potentially run docker commands.
+User=root
+WorkingDirectory=/home/bni/bni-tlr
+ExecStart=/home/bni/bni-tlr/scripts/deploy/disk-alert.sh
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
