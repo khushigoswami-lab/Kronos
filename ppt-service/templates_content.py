@@ -88,14 +88,13 @@ def build_video_slide(prs, data=None):
 
     # Video area
     video_path = data.get('video_path', '')
-    vid_left = Inches(0.5) if not title else Inches(2.0)
-    # vid_top=1.35 (was 1.3) — small bump down to leave a clean ~0.3" gap
-    # below the title before the video frame starts.
-    vid_top = Inches(0.3) if not title else Inches(1.35)
-    vid_w = Inches(12.333) if not title else Inches(9.333)
-    # Without a title, the layout 11 footer banner (T 6.41-7.50) eats anything
-    # past 6.40", so the video can only be 6.0" tall starting at T=0.3.
-    vid_h = Inches(6.0) if not title else Inches(5.0)
+    # Inset regardless of title — leaves clear margin above the top bar
+    # (y≤1.21") and below the bottom bar (y≥6.41") so the theme frame
+    # remains visible through the whole video playback.
+    if title:
+        vid_left, vid_top, vid_w, vid_h = Inches(2.0), Inches(1.35), Inches(9.333), Inches(5.0)
+    else:
+        vid_left, vid_top, vid_w, vid_h = Inches(1.17), Inches(1.30), Inches(11.0), Inches(5.0)
 
     _add_video_with_black_bg(slide, video_path, vid_left, vid_top, vid_w, vid_h, autoplay=True)
 
