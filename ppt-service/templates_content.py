@@ -260,47 +260,21 @@ def build_stats_slide(prs, data=None):
             break
         pos = positions[idx]
 
-        # Icon (try to load from icons dir, fallback to circle)
-        icon_s = pos['icon_size']
+        # Icon: strict lookup by explicit `icon` key. If missing or not found,
+        # skip the icon entirely (no letter-circle fallback).
         label_text = str(stat.get('label', ''))
-        icon_name = stat.get('icon', '')
-        icon_loaded = False
-
-        for try_name in [icon_name, label_text.lower().replace(' ', '_')]:
-            if not try_name:
-                continue
-            icon_path = os.path.join(ICONS_DIR, f'{try_name}_icon.png')
+        icon_name = stat.get('icon', '') or ''
+        if icon_name:
+            icon_path = os.path.join(ICONS_DIR, f'{icon_name}_icon.png')
             if os.path.exists(icon_path):
                 try:
                     slide.shapes.add_picture(
                         icon_path,
                         left=int(pos['icon_left']), top=int(pos['icon_top']),
-                        width=int(icon_s), height=int(icon_s),
+                        width=int(pos['icon_size']), height=int(pos['icon_size']),
                     )
-                    icon_loaded = True
-                    break
                 except Exception:
                     pass
-
-        if not icon_loaded:
-            circle = slide.shapes.add_shape(
-                MSO_SHAPE.OVAL,
-                left=int(pos['icon_left']), top=int(pos['icon_top']),
-                width=int(icon_s), height=int(icon_s),
-            )
-            circle.fill.solid()
-            circle.fill.fore_color.rgb = RGBColor(0xF5, 0xF5, 0xF5)
-            circle.line.color.rgb = RGBColor(0xDD, 0xDD, 0xDD)
-            circle.line.width = Pt(1.5)
-            tf_icon = circle.text_frame
-            tf_icon.word_wrap = False
-            tf_icon.vertical_anchor = MSO_ANCHOR.MIDDLE
-            p_icon = tf_icon.paragraphs[0]
-            p_icon.text = label_text[0].upper() if label_text else '?'
-            p_icon.font.size = Pt(28)
-            p_icon.font.color.rgb = DARK_GRAY
-            p_icon.font.bold = True
-            p_icon.alignment = PP_ALIGN.CENTER
 
         # Value (big number)
         val_box = slide.shapes.add_textbox(
