@@ -77,6 +77,37 @@ def build_single_person_slide(prs, data=None):
         p.font.bold = True
         p.alignment = PP_ALIGN.LEFT
 
+    # Optional company line (22pt, dark gray) at y=5.30"
+    company = data.get('company', '')
+    if company:
+        co_box = slide.shapes.add_textbox(
+            left=int(Inches(4.79)), top=int(Inches(5.30)),
+            width=int(Inches(7.5)), height=Inches(0.6),
+        )
+        tf = co_box.text_frame
+        tf.word_wrap = True
+        p = tf.paragraphs[0]
+        p.text = company
+        p.font.size = Pt(22)
+        p.font.color.rgb = DARK_GRAY
+        p.alignment = PP_ALIGN.LEFT
+
+    # Optional category line (18pt, gray italic) at y=5.95"
+    category = data.get('category', '')
+    if category:
+        cat_box = slide.shapes.add_textbox(
+            left=int(Inches(4.79)), top=int(Inches(5.95)),
+            width=int(Inches(7.5)), height=Inches(0.5),
+        )
+        tf = cat_box.text_frame
+        tf.word_wrap = True
+        p = tf.paragraphs[0]
+        p.text = category
+        p.font.size = Pt(18)
+        p.font.color.rgb = GRAY
+        p.font.italic = True
+        p.alignment = PP_ALIGN.LEFT
+
     return slide
 
 
@@ -583,3 +614,21 @@ def _build_single_committee_slide(prs, title, rows, photo_w, photo_h):
     return slide
 
 
+def build_presenter_card_slide(prs, data=None):
+    """Feature Presentation / Launch Pad: photo LEFT, name/company/category RIGHT.
+
+    Thin wrapper over ``build_single_person_slide`` that suppresses the role
+    ``subtitle`` line (presenter cards use company + category instead) and
+    forwards photo/name/company/category through unchanged.
+    """
+    data = data or {}
+    return build_single_person_slide(prs, {
+        'title': data.get('title', 'Feature Presentation'),
+        'title_color': data.get('title_color', ''),
+        'italic_title': data.get('italic_title', ''),
+        'name': data.get('name', ''),
+        'subtitle': '',  # no role line — company/category take that space
+        'company': data.get('company', ''),
+        'category': data.get('category', ''),
+        'photo': data.get('photo', ''),
+    })
