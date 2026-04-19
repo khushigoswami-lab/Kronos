@@ -97,6 +97,125 @@ const api = {
   },
 };
 
+// ── Progress helpers ─────────────────────────────────────────────
+// The PPT generate endpoints take 20-40s on a full chapter deck (Python renders
+// all enabled slides, then the bundle streams a ~270 MB zip). A plain "Generating…"
+// spinner during that feels indistinguishable from a hang, so these helpers
+// surface phase + elapsed time + byte counter instead.
+
+function formatElapsed(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+function formatBytes(n: number): string {
+  if (n <= 0) return "";
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/**
+ * Read a fetch Response body chunk-by-chunk, calling `onBytes` after each
+ * chunk so callers can drive a progress indicator. Returns the final Blob.
+ * Used by both generate paths so neither blocks on `await res.blob()` (which
+ * gives no visibility while the ~270 MB zip is streaming back).
+ */
+async function streamBinaryToBlob(
+  res: Response,
+  onBytes: (received: number) => void,
+): Promise<Blob> {
+  if (!res.body) return res.blob();
+  const reader = res.body.getReader();
+  const parts: BlobPart[] = [];
+  let received = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (value) {
+      // Copy into a fresh ArrayBuffer so BlobPart's type narrowing is satisfied;
+      // slice() returns ArrayBuffer, not the SharedArrayBuffer-ish ArrayBufferLike
+      // that the raw Uint8Array carries.
+      parts.push(
+        value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength),
+      );
+      received += value.byteLength;
+      onBytes(received);
+    }
+  }
+  return new Blob(parts, {
+    type: res.headers.get("Content-Type") || undefined,
+  });
+}
+
+interface GenerateCallbacks {
+  onPhase: (phase: string) => void;
+  onBytes: (bytes: number) => void;
+}
+
+interface GenerateResult {
+  filename: string;
+  slidesGenerated: number;
+  hasBundle: boolean;
+  /** Blob URL of the generated file. Caller stores this as a fallback
+   *  download link so a blocked auto-click (popup-blocker, headless tab)
+   *  can still be recovered by clicking the visible link. Caller is
+   *  responsible for revoking when a new generate starts. */
+  blobUrl: string;
+}
+
+/**
+ * POST to a binary-returning generate endpoint, stream the response with
+ * progress callbacks, then trigger a browser download via blob URL.
+ * Both Auto-Generate and the manual Generate button route through this.
+ * Returns the blob URL so the caller can also surface it as a visible
+ * fallback link, in case the auto-click gets blocked by the browser.
+ */
+async function downloadGeneratedDeck(
+  url: string,
+  body: unknown,
+  fallbackFilename: string,
+  { onPhase, onBytes }: GenerateCallbacks,
+): Promise<GenerateResult> {
+  onPhase("Rendering slides");
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+
+  if (!res.ok) {
+    let detail = "";
+    try {
+      const j = await res.json();
+      detail = j.error || JSON.stringify(j);
+    } catch {
+      detail = `HTTP ${res.status}`;
+    }
+    throw new Error(detail);
+  }
+
+  const disposition = res.headers.get("Content-Disposition") || "";
+  const filenameMatch = /filename="?([^";]+)"?/.exec(disposition);
+  const filename = filenameMatch?.[1] || fallbackFilename;
+  const slidesGenerated = Number(res.headers.get("X-Slides-Generated")) || 0;
+  const hasBundle = res.headers.get("X-Has-Bundle") === "1";
+
+  onPhase(hasBundle ? "Downloading bundle" : "Downloading");
+  const blob = await streamBinaryToBlob(res, onBytes);
+
+  onPhase("Starting download");
+  const blobUrl = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = blobUrl;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+
+  return { filename, slidesGenerated, hasBundle, blobUrl };
+}
+
 // ── Main Component ───────────────────────────────────────────────
 
 export default function PPTBuilderPage() {
@@ -156,6 +275,26 @@ export default function PPTBuilderPage() {
   const [generating, setGenerating] = useState(false);
   const [saving, setSaving] = useState(false);
   const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
+
+  // Generate-progress state: surfaces phase + elapsed + bytes under the button
+  // so a 30-40s generate doesn't look like a hang.
+  const [genPhase, setGenPhase] = useState("");
+  const [genStartMs, setGenStartMs] = useState<number | null>(null);
+  const [genBytes, setGenBytes] = useState(0);
+  const [nowTick, setNowTick] = useState(0);
+  useEffect(() => {
+    if (!generating || genStartMs === null) return;
+    const id = setInterval(() => setNowTick(Date.now()), 500);
+    return () => clearInterval(id);
+  }, [generating, genStartMs]);
+  const genElapsedMs =
+    generating && genStartMs !== null ? Math.max(nowTick, Date.now()) - genStartMs : 0;
+
+  const resetGenerateProgress = () => {
+    setGenPhase("");
+    setGenStartMs(null);
+    setGenBytes(0);
+  };
 
   const selectedSlideDef = meetingConfig.find((s) => s.id === selectedSlideId);
 
@@ -222,54 +361,36 @@ export default function PPTBuilderPage() {
   const handleAutoGenerate = async () => {
     setGenerating(true);
     setDownloadUrl(null);
+    setGenStartMs(Date.now());
+    setGenBytes(0);
+    setGenPhase("Preparing");
     try {
-      const res = await fetch("/api/ppt/auto-generate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          meetingDate: new Date(meetingDate + "T00:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }),
+      const result = await downloadGeneratedDeck(
+        "/api/ppt/auto-generate",
+        {
+          meetingDate: new Date(meetingDate + "T00:00:00").toLocaleDateString("en-GB", {
+            day: "numeric",
+            month: "long",
+            year: "numeric",
+          }),
           weeklyMembers,
-        }),
-      });
-
-      if (!res.ok) {
-        let detail = "";
-        try {
-          const j = await res.json();
-          detail = j.error || JSON.stringify(j);
-        } catch {
-          detail = `HTTP ${res.status}`;
-        }
-        toast.error("Error: " + detail);
-        return;
-      }
-
-      // Response is binary (zip when external_pptx slides have uploads, pptx otherwise).
-      // Metadata the UI uses rides on custom headers.
-      const disposition = res.headers.get("Content-Disposition") || "";
-      const filenameMatch = /filename="?([^";]+)"?/.exec(disposition);
-      const filename = filenameMatch?.[1] || "BNI_Kronos_Meeting.pptx";
-      const slidesGenerated = Number(res.headers.get("X-Slides-Generated")) || 0;
-
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
+        },
+        "BNI_Kronos_Meeting.pptx",
+        { onPhase: setGenPhase, onBytes: setGenBytes },
+      );
+      // Also expose the blob as a visible fallback link in case the auto-click
+      // got silently suppressed by the browser. Revoke the previous URL so we
+      // don't leak memory across back-to-back generates.
       setDownloadUrl((prev) => {
         if (prev?.startsWith("blob:")) URL.revokeObjectURL(prev);
-        return url;
+        return result.blobUrl;
       });
-
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-
-      toast.success(`PPT generated with ${slidesGenerated} slides!`);
-    } catch {
-      toast.error("Auto-generation failed");
+      toast.success(`PPT generated with ${result.slidesGenerated} slides!`);
+    } catch (e) {
+      toast.error("Error: " + (e instanceof Error ? e.message : "Auto-generation failed"));
     } finally {
       setGenerating(false);
+      resetGenerateProgress();
     }
   };
 
@@ -428,54 +549,26 @@ export default function PPTBuilderPage() {
 
     setGenerating(true);
     setDownloadUrl(null);
-
+    setGenStartMs(Date.now());
+    setGenBytes(0);
+    setGenPhase("Preparing");
     try {
-      // generate-bundle returns either a .pptx (no external links) or a .zip
-      // (member decks bundled alongside). Response body is the file itself,
-      // not JSON — we convert to a blob URL for download.
-      const res = await fetch(`/api/ppt/generate-bundle`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...meetingData }),
-      });
-
-      if (!res.ok) {
-        let detail = "";
-        try {
-          const j = await res.json();
-          detail = j.error || JSON.stringify(j);
-        } catch {
-          detail = `HTTP ${res.status}`;
-        }
-        toast.error("Error: " + detail);
-        return;
-      }
-
-      const disposition = res.headers.get("Content-Disposition") || "";
-      const filenameMatch = /filename="?([^";]+)"?/.exec(disposition);
-      const filename = filenameMatch?.[1] || "BNI_Kronos_Meeting.pptx";
-
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      // Replace any prior object URL so we don't leak.
+      const result = await downloadGeneratedDeck(
+        "/api/ppt/generate-bundle",
+        { ...meetingData },
+        "BNI_Kronos_Meeting.pptx",
+        { onPhase: setGenPhase, onBytes: setGenBytes },
+      );
       setDownloadUrl((prev) => {
         if (prev?.startsWith("blob:")) URL.revokeObjectURL(prev);
-        return url;
+        return result.blobUrl;
       });
-
-      // Force download immediately — same UX as clicking the link.
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-
       toast.success("PPT generated!");
-    } catch {
-      toast.error("Generation failed");
+    } catch (e) {
+      toast.error("Error: " + (e instanceof Error ? e.message : "Generation failed"));
     } finally {
       setGenerating(false);
+      resetGenerateProgress();
     }
   };
 
@@ -609,10 +702,18 @@ export default function PPTBuilderPage() {
                     className="mt-1"
                   />
                 </div>
-                <Button onClick={handleAutoGenerate} disabled={generating} size="lg">
-                  {generating ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Zap className="h-4 w-4 mr-2" />}
-                  {generating ? "Generating..." : "Auto Generate PPT"}
-                </Button>
+                <div className="flex flex-col gap-1">
+                  <Button onClick={handleAutoGenerate} disabled={generating} size="lg">
+                    {generating ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Zap className="h-4 w-4 mr-2" />}
+                    {generating ? "Generating..." : "Auto Generate PPT"}
+                  </Button>
+                  {generating && (
+                    <p className="text-xs text-muted-foreground tabular-nums">
+                      {genPhase || "Working"} · {formatElapsed(genElapsedMs)}
+                      {genBytes > 0 ? ` · ${formatBytes(genBytes)} received` : ""}
+                    </p>
+                  )}
+                </div>
               </div>
             </CardContent>
           </Card>
@@ -1314,14 +1415,22 @@ export default function PPTBuilderPage() {
           {totalCards} card{totalCards !== 1 ? "s" : ""} across {summary.length} slide
           {summary.length !== 1 ? "s" : ""}
         </span>
-        <Button onClick={generatePPT} disabled={generating} size="lg">
-          {generating ? (
-            <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-          ) : (
-            <Download className="h-4 w-4 mr-2" />
+        <div className="flex items-center gap-3">
+          <Button onClick={generatePPT} disabled={generating} size="lg">
+            {generating ? (
+              <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+            ) : (
+              <Download className="h-4 w-4 mr-2" />
+            )}
+            {generating ? "Generating..." : "Save & Generate PPT"}
+          </Button>
+          {generating && (
+            <span className="text-xs text-muted-foreground tabular-nums">
+              {genPhase || "Working"} · {formatElapsed(genElapsedMs)}
+              {genBytes > 0 ? ` · ${formatBytes(genBytes)} received` : ""}
+            </span>
           )}
-          {generating ? "Generating..." : "Save & Generate PPT"}
-        </Button>
+        </div>
         {downloadUrl && (
           <a
             href={downloadUrl}
