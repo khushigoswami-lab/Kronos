@@ -15,7 +15,18 @@ from theme import (
 def build_single_person_slide(prs, data=None):
     """
     Single person with photo LEFT and name/role RIGHT (13april layout).
-    data: { 'title': 'President Announcement', 'name': 'Mit Patel', 'subtitle': 'President', 'photo': '...' }
+
+    data keys:
+        title (str): slide title (red by default)
+        title_color (str): set to 'black' to override (else RED)
+        italic_title (str): 'true' to italicise the title
+        no_title (str): 'true' to suppress the title entirely
+        name (str): presenter name, rendered in red bold 28pt
+        subtitle (str): role line above the name (e.g., 'President'); the red
+            accent line under the role is only drawn when subtitle is non-empty
+        photo (str): absolute path to member photo
+        company (str, optional): rendered 22pt DARK_GRAY under the name
+        category (str, optional): rendered 18pt GRAY italic under company
     """
     data = data or {}
     slide = prs.slides.add_slide(prs.slide_layouts[11])
@@ -24,8 +35,10 @@ def build_single_person_slide(prs, data=None):
     title = data.get('title', 'Announcement')
     italic = str(data.get('italic_title', '')).lower() in ('true', '1', 'yes')
     no_title = str(data.get('no_title', '')).lower() in ('true', '1', 'yes')
+    tc_str = str(data.get('title_color', '')).lower()
+    title_color = BLACK if tc_str == 'black' else RED
     if title and not no_title:
-        _add_title(slide, title, font_size=40, color=RED, top=0.35, italic=italic)
+        _add_title(slide, title, font_size=40, color=title_color, top=0.35, italic=italic)
 
     # Photo LEFT at (0.63", 1.32"), size 3.62" x 4.87"
     photo_w = Inches(3.62)
@@ -34,7 +47,8 @@ def build_single_person_slide(prs, data=None):
     photo_top = Inches(1.32)
     _add_rounded_photo(slide, data.get('photo', ''), photo_left, photo_top, photo_w, photo_h)
 
-    # Role title RIGHT at (4.79", 2.85")
+    # Role title RIGHT at (4.79", 2.85") — accent line below is tied to the
+    # presence of a subtitle; presenter_card passes subtitle='' to suppress both.
     subtitle = data.get('subtitle', '')
     if subtitle:
         role_box = slide.shapes.add_textbox(
@@ -50,26 +64,30 @@ def build_single_person_slide(prs, data=None):
         p.font.bold = True
         p.alignment = PP_ALIGN.LEFT
 
-    # Red accent line at (4.90", 4.50"), 0.84" x 0.05"
-    from pptx.dml.color import RGBColor
-    accent = slide.shapes.add_shape(
-        MSO_SHAPE.RECTANGLE,
-        left=int(Inches(4.90)), top=int(Inches(4.50)),
-        width=int(Inches(0.84)), height=int(Inches(0.05)),
-    )
-    accent.fill.solid()
-    accent.fill.fore_color.rgb = RED
-    accent.line.fill.background()
+        # Red accent line at (4.90", 4.50"), 0.84" x 0.05" — only drawn when
+        # there is a subtitle above it; otherwise it would be a floating tick.
+        accent = slide.shapes.add_shape(
+            MSO_SHAPE.RECTANGLE,
+            left=int(Inches(4.90)), top=int(Inches(4.50)),
+            width=int(Inches(0.84)), height=int(Inches(0.05)),
+        )
+        accent.fill.solid()
+        accent.fill.fore_color.rgb = RED
+        accent.line.fill.background()
 
-    # Name RIGHT at (4.79", 4.62")
+    # Name RIGHT at (4.79", 4.62"). Height clamped to 0.60" (not 1.00") so
+    # long names that wrap cannot push the second line down into the company
+    # row at y=5.30". auto_size=NONE prevents python-pptx's default
+    # TEXT_TO_SHAPE from growing the frame past the declared height.
     name = data.get('name', '')
     if name:
         name_box = slide.shapes.add_textbox(
             left=int(Inches(4.79)), top=int(Inches(4.62)),
-            width=int(Inches(7.5)), height=Inches(1.0),
+            width=int(Inches(7.5)), height=Inches(0.60),
         )
         tf = name_box.text_frame
         tf.word_wrap = True
+        tf.auto_size = MSO_AUTO_SIZE.NONE
         p = tf.paragraphs[0]
         p.text = name
         p.font.size = Pt(28)
