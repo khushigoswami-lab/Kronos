@@ -164,10 +164,9 @@ export async function buildRulesBasedSlides(
   if (palmsRows.length > 0) {
     const totalReferrals = palmsRows.reduce((sum, r) => sum + r.referralsGiven, 0);
     slides["slide_58_referral_last_month"] = {
-      stats: [
-        { value: String(totalReferrals), label: "Referrals Passed" },
-        { value: String(palmsRows.length), label: "Active Members" },
-      ],
+      title: "Referral Passed Last Month",
+      value: String(totalReferrals),
+      label: `${palmsRows.length} Active Members`,
     };
   }
 
@@ -212,21 +211,29 @@ export async function buildRulesBasedSlides(
     // because visitors aren't in slip transactions (stay 0 until manually edited).
     if (total121 > 0) {
       slides["slide_83_121_this_week"] = {
-        stats: [{ value: String(total121), label: "Total 1-2-1s" }],
+        title: "Total Number of 1-2-1 This Week",
+        value: String(total121),
+        label: "",
       };
     }
     if (totalRef > 0) {
       slides["slide_84_referrals_this_week"] = {
-        stats: [{ value: String(totalRef), label: "Total Referrals" }],
+        title: "Total Number of Referrals This Week",
+        value: String(totalRef),
+        label: "",
       };
     }
     if (totalTyfcb > 0) {
       slides["slide_85_tyfcb_this_week"] = {
-        stats: [{ value: inr(totalTyfcb), label: "Total TYFCB" }],
+        title: "Total Number of TYFCB This Week",
+        value: inr(totalTyfcb),
+        label: "",
       };
     }
     slides["slide_86_visitors_this_week"] = {
-      stats: [{ value: String(totalVis), label: "Total Visitors" }],
+      title: "Total Number of Visitors This Week",
+      value: String(totalVis),
+      label: "",
     };
   }
 
@@ -309,12 +316,6 @@ export async function buildRulesBasedSlides(
   await buildConsecutiveGreenSlide(slides, chapterId, latestMonth.month, {
     slideKey: "slide_21_green_smiley",
     requiredMonths: 3,
-  });
-
-  // ── 5 Consecutive Green Months — same rule, threshold=5 ──
-  await buildConsecutiveGreenSlide(slides, chapterId, latestMonth.month, {
-    slideKey: "slide_21b_5_consecutive_months",
-    requiredMonths: 5,
   });
 
   // ── Club Tiers (Silver/Gold/Vilfredo/Diamond) from lifetime sponsor data ──
