@@ -11,7 +11,6 @@
 import path from "path";
 import { createReadStream } from "fs";
 import { access } from "fs/promises";
-import { Readable } from "stream";
 import archiver from "archiver";
 
 type SlideConfig = Record<string, unknown>;
@@ -95,17 +94,60 @@ export async function buildBundleResponse(
 
   const archive = archiver("zip", { zlib: { level: 6 } });
   archive.on("warning", (err) => console.warn("[ppt-bundle] archive warning:", err));
-  archive.on("error", (err) => console.error("[ppt-bundle] archive error:", err));
 
-  archive.append(mainBuf, { name: "main.pptx" });
-  for (const [slug, absPath] of Object.entries(resolved)) {
-    archive.append(createReadStream(absPath), { name: `presentations/${slug}.pptx` });
-  }
-  archive.finalize();
+  // Wire archiver → Web ReadableStream via its own events. `Readable.toWeb(archive)`
+  // turns out to be flaky in this runtime: the conversion closes the web stream
+  // controller before archiver has finished emitting, producing
+  // "Invalid state: Controller is already closed" + a ResponseAborted at the
+  // client. Driving the web stream from archiver events directly avoids the
+  // conversion-layer lifecycle mismatch and handles client-abort cleanly.
+  let closed = false;
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      archive.on("data", (chunk: Buffer) => {
+        if (closed) return;
+        try {
+          controller.enqueue(new Uint8Array(chunk));
+        } catch {
+          closed = true;
+          archive.destroy();
+        }
+      });
+      archive.on("end", () => {
+        if (closed) return;
+        closed = true;
+        try {
+          controller.close();
+        } catch { /* already closed by cancel() */ }
+      });
+      archive.on("error", (err: Error) => {
+        if (closed) return;
+        closed = true;
+        console.error("[ppt-bundle] archive error:", err);
+        try {
+          controller.error(err);
+        } catch { /* already closed */ }
+      });
+
+      archive.append(mainBuf, { name: "main.pptx" });
+      for (const [slug, absPath] of Object.entries(resolved)) {
+        archive.append(createReadStream(absPath), { name: `presentations/${slug}.pptx` });
+      }
+      archive.finalize().catch((err) => {
+        if (closed) return;
+        closed = true;
+        console.error("[ppt-bundle] finalize error:", err);
+        try { controller.error(err); } catch { /* already closed */ }
+      });
+    },
+    cancel() {
+      closed = true;
+      archive.destroy();
+    },
+  });
 
   const zipName = filename.replace(/\.pptx$/, ".zip");
-  const webStream = Readable.toWeb(archive as unknown as Readable);
-  return new Response(webStream as unknown as BodyInit, {
+  return new Response(stream as unknown as BodyInit, {
     headers: {
       "Content-Type": "application/zip",
       "Content-Disposition": `attachment; filename="${zipName}"`,
