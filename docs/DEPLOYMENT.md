@@ -141,6 +141,74 @@ docker compose run --rm app npx prisma migrate deploy
 
 ---
 
+## Disk-full Guardrails
+
+Background: prod root partition (48 GB) filled to 100% twice in 48 hours
+(2026-04-17, 2026-04-19) as deploys accumulated images + build cache. Postgres
+crashed both times. The guardrails below make that failure mode near-impossible.
+
+### One-time install on the App VM
+
+After the guardrails PR is merged, SSH to the VM, pull the latest repo, and
+enable the two systemd timers:
+
+```bash
+ssh bni@192.168.2.25
+cd ~/bni-tlr
+git pull gitlab main
+
+# Scripts must be executable (git should preserve the exec bit; chmod if not)
+chmod +x scripts/deploy/docker-cleanup.sh scripts/deploy/disk-alert.sh
+
+# Install the systemd units
+sudo cp scripts/deploy/docker-cleanup.service  /etc/systemd/system/
+sudo cp scripts/deploy/docker-cleanup.timer    /etc/systemd/system/
+sudo cp scripts/deploy/disk-alert.service      /etc/systemd/system/
+sudo cp scripts/deploy/disk-alert.timer        /etc/systemd/system/
+sudo systemctl daemon-reload
+
+# Enable + start both timers
+sudo systemctl enable --now docker-cleanup.timer
+sudo systemctl enable --now disk-alert.timer
+
+# Confirm scheduled
+systemctl list-timers | grep -E 'docker-cleanup|disk-alert'
+
+# Optional: configure Slack-compatible alert webhook (falls back to motd if unset)
+sudo mkdir -p /etc/bni-tlr
+sudo tee /etc/bni-tlr/disk-alert.env > /dev/null <<EOF
+DISK_ALERT_WEBHOOK_URL=https://hooks.slack.com/services/XXX/YYY/ZZZ
+EOF
+sudo chmod 600 /etc/bni-tlr/disk-alert.env
+
+# Trigger each once to verify
+sudo systemctl start docker-cleanup.service
+journalctl -u docker-cleanup.service -n 20
+sudo systemctl start disk-alert.service
+journalctl -u disk-alert.service -n 10
+```
+
+### What each piece does
+
+| Layer | File | Purpose |
+|---|---|---|
+| **Prevention** | `scripts/deploy/docker-cleanup.sh` | Weekly (Sun 03:00 local). Prunes images untagged > 7d, caps build cache at 2 GB, drops stopped containers > 24h. |
+| **Early signal** | `scripts/deploy/disk-alert.sh` | Hourly. Warn at 80%, critical at 90%, destructive auto-prune at 95%. Webhook (if configured) + motd banner fallback. |
+| **Deploy gate** | `scripts/deploy-zero-downtime.sh` `check_free_space()` | Refuses deploy when `/` ≥ 80%. `FORCE_DEPLOY=1` bypass for genuine emergencies. |
+
+### Registry retention (optional, one-time, no code)
+
+GitLab CE accumulates every image from every MR in its container registry. Set
+a retention policy under:
+
+```
+Admin → Settings → Packages and registries → Container Registry → Cleanup policy
+Keep the N most recent tags: 10
+Remove tags older than: 30 days
+```
+
+---
+
 ## Cloudflare Tunnel
 
 ```bash

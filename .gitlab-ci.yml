@@ -175,6 +175,11 @@ deploy:
     - chmod 600 "$DEPLOY_SSH_KEY"
     - mkdir -p ~/.ssh && chmod 700 ~/.ssh
   script:
+    # Log disk usage in every deploy so accumulation trend is visible in CI
+    # history without needing to SSH. The deploy script itself also refuses
+    # if > 80% full — this is just the forward-looking breadcrumb.
+    - ssh -i "$DEPLOY_SSH_KEY" -o StrictHostKeyChecking=no $DEPLOY_USER@$DEPLOY_HOST
+        "echo '--- pre-deploy disk ---' && df -h / /var/lib/docker 2>/dev/null | tail -2"
     - ssh -i "$DEPLOY_SSH_KEY" -o StrictHostKeyChecking=no $DEPLOY_USER@$DEPLOY_HOST
         "cd ~/bni-tlr && git pull gitlab main &&
         CI_REGISTRY=$CI_REGISTRY

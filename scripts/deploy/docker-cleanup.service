@@ -1,0 +1,16 @@
+[Unit]
+Description=Weekly docker image + build-cache cleanup
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+User=bni
+Group=docker
+WorkingDirectory=/home/bni/bni-tlr
+ExecStart=/home/bni/bni-tlr/scripts/deploy/docker-cleanup.sh
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
