@@ -108,13 +108,6 @@ function formatElapsed(ms: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
-function formatBytes(n: number): string {
-  if (n <= 0) return "";
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`;
-  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
-}
-
 /**
  * Read a fetch Response body chunk-by-chunk, calling `onBytes` after each
  * chunk so callers can drive a progress indicator. Returns the final Blob.
@@ -123,8 +116,16 @@ function formatBytes(n: number): string {
  */
 async function streamBinaryToBlob(
   res: Response,
-  onBytes: (received: number) => void,
+  onBytes: (received: number, expected: number) => void,
 ): Promise<Blob> {
+  // Prefer real Content-Length; fall back to server-provided estimate.
+  // X-Expected-Bytes is emitted by the zip bundle route (which streams via
+  // Transfer-Encoding: chunked and therefore has no Content-Length).
+  const expected =
+    Number(res.headers.get("Content-Length")) ||
+    Number(res.headers.get("X-Expected-Bytes")) ||
+    0;
+
   if (!res.body) return res.blob();
   const reader = res.body.getReader();
   const parts: BlobPart[] = [];
@@ -140,7 +141,7 @@ async function streamBinaryToBlob(
         value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength),
       );
       received += value.byteLength;
-      onBytes(received);
+      onBytes(received, expected);
     }
   }
   return new Blob(parts, {
@@ -150,7 +151,7 @@ async function streamBinaryToBlob(
 
 interface GenerateCallbacks {
   onPhase: (phase: string) => void;
-  onBytes: (bytes: number) => void;
+  onBytes: (received: number, expected: number) => void;
 }
 
 interface GenerateResult {
@@ -280,7 +281,9 @@ export default function PPTBuilderPage() {
   // so a 30-40s generate doesn't look like a hang.
   const [genPhase, setGenPhase] = useState("");
   const [genStartMs, setGenStartMs] = useState<number | null>(null);
+  const [genDownloadStartMs, setGenDownloadStartMs] = useState<number | null>(null);
   const [genBytes, setGenBytes] = useState(0);
+  const [genExpected, setGenExpected] = useState(0);
   const [nowTick, setNowTick] = useState(0);
   useEffect(() => {
     if (!generating || genStartMs === null) return;
@@ -290,10 +293,54 @@ export default function PPTBuilderPage() {
   const genElapsedMs =
     generating && genStartMs !== null ? Math.max(nowTick, Date.now()) - genStartMs : 0;
 
+  // Handler for streaming byte progress. Captures the moment the first byte
+  // arrives so ETA is computed over download time alone (excluding the
+  // backend-render wait, which has different per-second behavior).
+  const handleGenBytes = useCallback(
+    (received: number, expected: number) => {
+      setGenBytes(received);
+      if (expected > 0) setGenExpected(expected);
+      setGenDownloadStartMs((prev) => (prev === null ? Date.now() : prev));
+    },
+    [],
+  );
+
+  // Pretty progress line: "Downloading bundle · 0:24 · 47.3 / 270.1 MB (18%) · ~1:38 left"
+  const genStatusLine = (() => {
+    if (!generating) return "";
+    const phase = genPhase || "Working";
+    const elapsed = formatElapsed(genElapsedMs);
+    if (genBytes === 0) return `${phase} · ${elapsed}`;
+
+    const mb = (genBytes / (1024 * 1024)).toFixed(1);
+    if (!genExpected || genExpected <= genBytes) {
+      return `${phase} · ${elapsed} · ${mb} MB received`;
+    }
+
+    const totalMb = (genExpected / (1024 * 1024)).toFixed(1);
+    const pct = Math.max(1, Math.min(99, Math.floor((genBytes / genExpected) * 100)));
+
+    // ETA from download-only rate. Needs a few seconds of data to stabilize,
+    // so we don't surface an ETA until we've seen >=1 second of download and
+    // a meaningful fraction of bytes.
+    let etaFragment = "";
+    if (genDownloadStartMs !== null) {
+      const dlElapsedMs = Date.now() - genDownloadStartMs;
+      if (dlElapsedMs > 1500 && genBytes > 512 * 1024) {
+        const bytesPerMs = genBytes / dlElapsedMs;
+        const remainingMs = Math.max(0, (genExpected - genBytes) / bytesPerMs);
+        etaFragment = ` · ~${formatElapsed(remainingMs)} left`;
+      }
+    }
+    return `${phase} · ${elapsed} · ${mb} / ${totalMb} MB (${pct}%)${etaFragment}`;
+  })();
+
   const resetGenerateProgress = () => {
     setGenPhase("");
     setGenStartMs(null);
+    setGenDownloadStartMs(null);
     setGenBytes(0);
+    setGenExpected(0);
   };
 
   const selectedSlideDef = meetingConfig.find((s) => s.id === selectedSlideId);
@@ -376,7 +423,7 @@ export default function PPTBuilderPage() {
           weeklyMembers,
         },
         "BNI_Kronos_Meeting.pptx",
-        { onPhase: setGenPhase, onBytes: setGenBytes },
+        { onPhase: setGenPhase, onBytes: handleGenBytes },
       );
       // Also expose the blob as a visible fallback link in case the auto-click
       // got silently suppressed by the browser. Revoke the previous URL so we
@@ -557,7 +604,7 @@ export default function PPTBuilderPage() {
         "/api/ppt/generate-bundle",
         { ...meetingData },
         "BNI_Kronos_Meeting.pptx",
-        { onPhase: setGenPhase, onBytes: setGenBytes },
+        { onPhase: setGenPhase, onBytes: handleGenBytes },
       );
       setDownloadUrl((prev) => {
         if (prev?.startsWith("blob:")) URL.revokeObjectURL(prev);
@@ -708,10 +755,7 @@ export default function PPTBuilderPage() {
                     {generating ? "Generating..." : "Auto Generate PPT"}
                   </Button>
                   {generating && (
-                    <p className="text-xs text-muted-foreground tabular-nums">
-                      {genPhase || "Working"} · {formatElapsed(genElapsedMs)}
-                      {genBytes > 0 ? ` · ${formatBytes(genBytes)} received` : ""}
-                    </p>
+                    <p className="text-xs text-muted-foreground tabular-nums">{genStatusLine}</p>
                   )}
                 </div>
               </div>
@@ -1425,10 +1469,7 @@ export default function PPTBuilderPage() {
             {generating ? "Generating..." : "Save & Generate PPT"}
           </Button>
           {generating && (
-            <span className="text-xs text-muted-foreground tabular-nums">
-              {genPhase || "Working"} · {formatElapsed(genElapsedMs)}
-              {genBytes > 0 ? ` · ${formatBytes(genBytes)} received` : ""}
-            </span>
+            <span className="text-xs text-muted-foreground tabular-nums">{genStatusLine}</span>
           )}
         </div>
         {downloadUrl && (
