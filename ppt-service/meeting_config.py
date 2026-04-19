@@ -320,11 +320,11 @@ MEETING_SLIDES = [
         "order": 21.5,
         "label": "5 Consecutive Green Months",
         "section": "Clubs & Recognition",
-        "template": "multi_person",
+        "template": "big_value",
         "fields": [
-            {"key": "title", "label": "Title", "type": "text", "default": "5 Consecutive Green Months"},
-            {"key": "people", "label": "Members", "type": "person_list", "count": 8,
-             "person_fields": ["name", "role", "photo"]},
+            {"key": "title", "label": "Title", "type": "text", "default": "5 Consecutive Months"},
+            {"key": "value", "label": "Count", "type": "text", "default": "100"},
+            {"key": "label", "label": "Label", "type": "text", "default": ""},
         ],
     },
 
@@ -421,9 +421,16 @@ MEETING_SLIDES = [
         "section": "Stats & Education",
         "template": "stats",
         "fields": [
-            {"key": "title", "label": "Title", "type": "text", "default": "Global Stats - Last 12 Months"},
-            {"key": "stats", "label": "Statistics", "type": "stat_list", "count": 6,
-             "stat_fields": ["value", "label"]},
+            {"key": "title", "label": "Title", "type": "text", "default": "Global Stats \u2014 Last 12 Months"},
+            {"key": "stats", "label": "Statistics", "type": "stat_list", "count": 5,
+             "stat_fields": ["value", "label", "icon"],
+             "defaults": [
+                 {"value": "11,718", "label": "Chapters", "icon": "chapters"},
+                 {"value": "76", "label": "Countries", "icon": "countries"},
+                 {"value": "3,56,436", "label": "Members", "icon": "members"},
+                 {"value": "17.7 Million", "label": "Referrals", "icon": "referrals_gray"},
+                 {"value": "27 Billion", "label": "Business", "icon": "business_gray"},
+             ]},
         ],
     },
     {
@@ -433,9 +440,16 @@ MEETING_SLIDES = [
         "section": "Stats & Education",
         "template": "stats",
         "fields": [
-            {"key": "title", "label": "Title", "type": "text", "default": "India Stats - Last 12 Months"},
-            {"key": "stats", "label": "Statistics", "type": "stat_list", "count": 6,
-             "stat_fields": ["value", "label"]},
+            {"key": "title", "label": "Title", "type": "text", "default": "India Stats \u2014 Last 12 Months"},
+            {"key": "stats", "label": "Statistics", "type": "stat_list", "count": 5,
+             "stat_fields": ["value", "label", "icon"],
+             "defaults": [
+                 {"value": "1,487", "label": "Chapters", "icon": "chapters"},
+                 {"value": "142", "label": "Cities", "icon": "cities"},
+                 {"value": "72,364", "label": "Indian Members", "icon": "members"},
+                 {"value": "3,83,305", "label": "Referrals", "icon": "referrals"},
+                 {"value": "\u20b95,371 cr.", "label": "Business", "icon": "business"},
+             ]},
         ],
     },
     {
@@ -458,7 +472,7 @@ MEETING_SLIDES = [
         "template": "person_stats",
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Ahmedabad Region Stats (Till Date)"},
-            {"key": "photo", "label": "Photo", "type": "photo"},
+            {"key": "photo", "label": "Photo", "type": "photo", "default": "static/assets/ahmedabad_ed.jpg"},
             {"key": "stats", "label": "Statistics", "type": "stat_list", "count": 4,
              "stat_fields": ["value", "label"]},
         ],
@@ -779,11 +793,11 @@ MEETING_SLIDES = [
         "order": 53,
         "label": "VP Report — Total Referral Passed Till Date",
         "section": "VP Report",
-        "template": "stats",
+        "template": "big_value",
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Total Referral Passed Till Date"},
-            {"key": "stats", "label": "Statistics", "type": "stat_list", "count": 6,
-             "stat_fields": ["value", "label"]},
+            {"key": "value", "label": "Value", "type": "text", "default": ""},
+            {"key": "label", "label": "Label", "type": "text", "default": ""},
         ],
     },
     {
@@ -791,11 +805,11 @@ MEETING_SLIDES = [
         "order": 54,
         "label": "VP Report — Total Business Done",
         "section": "VP Report",
-        "template": "stats",
+        "template": "big_value",
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Total Business Done (TYFCB)"},
-            {"key": "stats", "label": "Statistics", "type": "stat_list", "count": 6,
-             "stat_fields": ["value", "label"]},
+            {"key": "value", "label": "Value", "type": "text", "default": ""},
+            {"key": "label", "label": "Label", "type": "text", "default": ""},
         ],
     },
     {
@@ -803,11 +817,11 @@ MEETING_SLIDES = [
         "order": 55,
         "label": "VP Report — Average Value of one Referral",
         "section": "VP Report",
-        "template": "stats",
+        "template": "big_value",
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Average Value of one Referral"},
-            {"key": "stats", "label": "Statistics", "type": "stat_list", "count": 6,
-             "stat_fields": ["value", "label"]},
+            {"key": "value", "label": "Value", "type": "text", "default": ""},
+            {"key": "label", "label": "Label", "type": "text", "default": ""},
         ],
     },
     {
@@ -815,11 +829,11 @@ MEETING_SLIDES = [
         "order": 56,
         "label": "VP Report — Average 3 Months Referrals",
         "section": "VP Report",
-        "template": "stats",
+        "template": "big_value",
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Average 3 Months Referrals"},
-            {"key": "stats", "label": "Statistics", "type": "stat_list", "count": 6,
-             "stat_fields": ["value", "label"]},
+            {"key": "value", "label": "Value", "type": "text", "default": ""},
+            {"key": "label", "label": "Label", "type": "text", "default": ""},
         ],
     },
     {
@@ -827,11 +841,11 @@ MEETING_SLIDES = [
         "order": 57,
         "label": "VP Report — Total Visitors Till Date",
         "section": "VP Report",
-        "template": "stats",
+        "template": "big_value",
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Total Visitors Till Date"},
-            {"key": "stats", "label": "Statistics", "type": "stat_list", "count": 6,
-             "stat_fields": ["value", "label"]},
+            {"key": "value", "label": "Value", "type": "text", "default": ""},
+            {"key": "label", "label": "Label", "type": "text", "default": ""},
         ],
     },
     {
@@ -839,11 +853,11 @@ MEETING_SLIDES = [
         "order": 58,
         "label": "VP Report — Referral Passed Last Month",
         "section": "VP Report",
-        "template": "stats",
+        "template": "big_value",
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Referral Passed Last Month"},
-            {"key": "stats", "label": "Statistics", "type": "stat_list", "count": 6,
-             "stat_fields": ["value", "label"]},
+            {"key": "value", "label": "Value", "type": "text", "default": ""},
+            {"key": "label", "label": "Label", "type": "text", "default": ""},
         ],
     },
     {
@@ -879,8 +893,8 @@ MEETING_SLIDES = [
         "template": "speaker_rotation",
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Speaker Rotation"},
-            {"key": "slots", "label": "Rotation Slots (4 weeks)", "type": "textarea",
-             "placeholder": "01-04-2026: Name1 & Name2\n08-04-2026: Name3 & Name4"},
+            {"key": "slot_list", "label": "Rotation Slots (4 weeks)", "type": "slot_list", "count": 4,
+             "slot_fields": ["date", "names", "team_label"]},
             {"key": "launchpad", "label": "Launchpad By", "type": "text"},
         ],
     },
@@ -891,10 +905,13 @@ MEETING_SLIDES = [
         "order": 62,
         "label": "Feature Presentation 1",
         "section": "Speaker Rotation",
-        "template": "image_slide",
+        "template": "presenter_card",
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Feature Presentation"},
-            {"key": "image", "label": "Image", "type": "photo"},
+            {"key": "name", "label": "Presenter Name", "type": "text"},
+            {"key": "company", "label": "Company", "type": "text"},
+            {"key": "category", "label": "Category", "type": "text"},
+            {"key": "photo", "label": "Photo", "type": "photo"},
         ],
     },
     {
@@ -913,10 +930,13 @@ MEETING_SLIDES = [
         "order": 62.2,
         "label": "Feature Presentation 2",
         "section": "Speaker Rotation",
-        "template": "image_slide",
+        "template": "presenter_card",
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Feature Presentation"},
-            {"key": "image", "label": "Image", "type": "photo"},
+            {"key": "name", "label": "Presenter Name", "type": "text"},
+            {"key": "company", "label": "Company", "type": "text"},
+            {"key": "category", "label": "Category", "type": "text"},
+            {"key": "photo", "label": "Photo", "type": "photo"},
         ],
     },
     {
@@ -937,11 +957,14 @@ MEETING_SLIDES = [
         "order": 63,
         "label": "Launch Pad",
         "section": "Speaker Rotation",
-        "template": "image_slide",
+        "template": "presenter_card",
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Launch Pad"},
             {"key": "title_color", "label": "", "type": "hidden", "default": "black"},
-            {"key": "image", "label": "Image", "type": "photo"},
+            {"key": "name", "label": "Presenter Name", "type": "text"},
+            {"key": "company", "label": "Company", "type": "text"},
+            {"key": "category", "label": "Category", "type": "text"},
+            {"key": "photo", "label": "Photo", "type": "photo"},
         ],
     },
     {
@@ -1186,6 +1209,7 @@ MEETING_SLIDES = [
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Training Event Detail"},
             {"key": "image", "label": "Event Image", "type": "photo"},
+            {"key": "full_slide", "label": "", "type": "hidden", "default": "true"},
         ],
     },
     {
@@ -1255,11 +1279,11 @@ MEETING_SLIDES = [
         "order": 83,
         "label": "Total 1-2-1s This Week",
         "section": "Weekly Stats",
-        "template": "stats",
+        "template": "big_value",
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Total Number of 1-2-1 This Week"},
-            {"key": "stats", "label": "Statistics", "type": "stat_list", "count": 6,
-             "stat_fields": ["value", "label"]},
+            {"key": "value", "label": "Value", "type": "text", "default": ""},
+            {"key": "label", "label": "Label", "type": "text", "default": ""},
         ],
     },
     {
@@ -1267,11 +1291,11 @@ MEETING_SLIDES = [
         "order": 84,
         "label": "Total Referrals This Week",
         "section": "Weekly Stats",
-        "template": "stats",
+        "template": "big_value",
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Total Number of Referrals This Week"},
-            {"key": "stats", "label": "Statistics", "type": "stat_list", "count": 6,
-             "stat_fields": ["value", "label"]},
+            {"key": "value", "label": "Value", "type": "text", "default": ""},
+            {"key": "label", "label": "Label", "type": "text", "default": ""},
         ],
     },
     {
@@ -1279,11 +1303,11 @@ MEETING_SLIDES = [
         "order": 85,
         "label": "Total TYFCB This Week",
         "section": "Weekly Stats",
-        "template": "stats",
+        "template": "big_value",
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Total Number of TYFCB This Week"},
-            {"key": "stats", "label": "Statistics", "type": "stat_list", "count": 6,
-             "stat_fields": ["value", "label"]},
+            {"key": "value", "label": "Value", "type": "text", "default": ""},
+            {"key": "label", "label": "Label", "type": "text", "default": ""},
         ],
     },
     {
@@ -1291,11 +1315,11 @@ MEETING_SLIDES = [
         "order": 86,
         "label": "Total Visitors This Week",
         "section": "Weekly Stats",
-        "template": "stats",
+        "template": "big_value",
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Total Number of Visitors This Week"},
-            {"key": "stats", "label": "Statistics", "type": "stat_list", "count": 6,
-             "stat_fields": ["value", "label"]},
+            {"key": "value", "label": "Value", "type": "text", "default": ""},
+            {"key": "label", "label": "Label", "type": "text", "default": ""},
         ],
     },
     {
@@ -1303,11 +1327,11 @@ MEETING_SLIDES = [
         "order": 87,
         "label": "Membership Added This Week",
         "section": "Weekly Stats",
-        "template": "stats",
+        "template": "big_value",
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Membership Added This Week"},
-            {"key": "stats", "label": "Statistics", "type": "stat_list", "count": 6,
-             "stat_fields": ["value", "label"]},
+            {"key": "value", "label": "Value", "type": "text", "default": ""},
+            {"key": "label", "label": "Label", "type": "text", "default": ""},
         ],
     },
 
