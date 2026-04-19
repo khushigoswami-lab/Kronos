@@ -494,6 +494,28 @@ def build_image_slide(prs, data=None):
     slide = prs.slides.add_slide(prs.slide_layouts[11])
     _add_bg(slide)
 
+    full_slide = str(data.get('full_slide', '')).lower() in ('true', '1', 'yes')
+    if full_slide:
+        image_path = data.get('image', '') or data.get('photo', '')
+        if image_path and os.path.exists(image_path):
+            max_w = Inches(7.0)
+            max_h = Inches(7.0)
+            src_aspect = _image_aspect(image_path) or 1.0
+            if src_aspect >= 1:
+                img_w = max_w
+                img_h = int(max_w / src_aspect)
+            else:
+                img_h = max_h
+                img_w = int(max_h * src_aspect)
+            img_left = (SLIDE_W - img_w) / 2
+            img_top = Inches(0.25) + (max_h - img_h) / 2
+            slide.shapes.add_picture(
+                image_path,
+                left=int(img_left), top=int(img_top),
+                width=int(img_w), height=int(img_h),
+            )
+        return slide
+
     title = data.get('title', '')
     tc_str = data.get('title_color', '')
     title_color = BLACK if tc_str == 'black' else RED
