@@ -10,7 +10,7 @@
 
 import path from "path";
 import { createReadStream } from "fs";
-import { access } from "fs/promises";
+import { stat } from "fs/promises";
 import archiver from "archiver";
 
 type SlideConfig = Record<string, unknown>;
@@ -46,12 +46,13 @@ export function prepareExternalPptxPayload(body: unknown): Record<string, string
   return externalMap;
 }
 
-async function fileExists(p: string): Promise<boolean> {
+/** stat.size if the file exists, else null — used for bundle-size estimation. */
+async function fileSize(p: string): Promise<number | null> {
   try {
-    await access(p);
-    return true;
+    const s = await stat(p);
+    return s.size;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -69,12 +70,16 @@ export async function buildBundleResponse(
   mainBuf: Buffer,
   externalMap: Record<string, string>,
 ): Promise<Response> {
-  // Filter to only entries whose source file exists on disk. Missing files
-  // leave a dangling link in the main deck but don't abort the bundle.
-  const resolved: Record<string, string> = {};
+  // Filter to only entries whose source file exists on disk, stat-ing each so
+  // we can emit a total-size estimate for the client's progress bar. Missing
+  // files leave a dangling link in the main deck but don't abort the bundle.
+  const resolved: Record<string, { absPath: string; size: number }> = {};
+  let totalSourceBytes = mainBuf.byteLength;
   for (const [slug, absPath] of Object.entries(externalMap)) {
-    if (await fileExists(absPath)) {
-      resolved[slug] = absPath;
+    const size = await fileSize(absPath);
+    if (size !== null) {
+      resolved[slug] = { absPath, size };
+      totalSourceBytes += size;
     } else {
       console.warn(
         `[ppt-bundle] external pptx missing at ${absPath} — main deck will have a dangling link for slide ${slug}`,
@@ -88,9 +93,19 @@ export async function buildBundleResponse(
         "Content-Type":
           "application/vnd.openxmlformats-officedocument.presentationml.presentation",
         "Content-Disposition": `attachment; filename="${filename}"`,
+        "Content-Length": String(mainBuf.byteLength),
       },
     });
   }
+
+  // Estimate the final zip size for the client progress bar. pptx files are
+  // already zip containers internally, so zlib level 6 usually achieves
+  // single-digit-percent compression over the raw source total. Plus ~300
+  // bytes of zip central-directory overhead per entry. The client uses this
+  // as `X-Expected-Bytes` to render a %; a small over/under is fine — the
+  // bar just gets slightly off near 100%.
+  const estimatedBundleBytes =
+    totalSourceBytes + (Object.keys(resolved).length + 1) * 300;
 
   const archive = archiver("zip", { zlib: { level: 6 } });
   archive.on("warning", (err) => console.warn("[ppt-bundle] archive warning:", err));
@@ -130,8 +145,8 @@ export async function buildBundleResponse(
       });
 
       archive.append(mainBuf, { name: "main.pptx" });
-      for (const [slug, absPath] of Object.entries(resolved)) {
-        archive.append(createReadStream(absPath), { name: `presentations/${slug}.pptx` });
+      for (const [slug, info] of Object.entries(resolved)) {
+        archive.append(createReadStream(info.absPath), { name: `presentations/${slug}.pptx` });
       }
       archive.finalize().catch((err) => {
         if (closed) return;
@@ -151,6 +166,7 @@ export async function buildBundleResponse(
     headers: {
       "Content-Type": "application/zip",
       "Content-Disposition": `attachment; filename="${zipName}"`,
+      "X-Expected-Bytes": String(estimatedBundleBytes),
     },
   });
 }
