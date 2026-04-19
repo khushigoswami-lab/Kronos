@@ -216,17 +216,24 @@ def build_speaker_rotation_slide(prs, data=None):
     p.font.bold = True
     p.alignment = PP_ALIGN.CENTER
 
-    # Parse slots
-    slots_text = data.get('slots', '')
+    # Prefer structured slot_list; fall back to the legacy textarea `slots` field.
+    slots_raw = data.get('slot_list') or data.get('slots') or ''
     slots = []
-    if slots_text:
-        for line in slots_text.strip().split('\n'):
+    if isinstance(slots_raw, list):
+        for s in slots_raw[:4]:
+            slots.append({
+                'date': str(s.get('date', '')).strip(),
+                'names': str(s.get('names', '')).strip(),
+                'team_label': str(s.get('team_label', '')).strip(),
+            })
+    else:
+        for line in str(slots_raw).strip().split('\n'):
             line = line.strip()
             if ':' in line:
                 date_part, names_part = line.split(':', 1)
-                slots.append({'date': date_part.strip(), 'names': names_part.strip()})
+                slots.append({'date': date_part.strip(), 'names': names_part.strip(), 'team_label': ''})
             elif line:
-                slots.append({'date': '', 'names': line})
+                slots.append({'date': '', 'names': line, 'team_label': ''})
 
     # Layout: 2x2 grid
     positions = [
@@ -273,6 +280,21 @@ def build_speaker_rotation_slide(prs, data=None):
         p.font.color.rgb = BLACK
         p.font.bold = False
         p.alignment = PP_ALIGN.CENTER
+
+        # Optional team label below the names (e.g., "Power Team" in April slide163)
+        if slot.get('team_label'):
+            team_box = slide.shapes.add_textbox(
+                left=int(left), top=int(top + Inches(1.9)),
+                width=int(box_w), height=int(Inches(0.4)),
+            )
+            tf = team_box.text_frame
+            p = tf.paragraphs[0]
+            p.text = slot['team_label']
+            p.font.size = Pt(16)
+            p.font.color.rgb = RED
+            p.font.italic = True
+            p.font.bold = True
+            p.alignment = PP_ALIGN.CENTER
 
     # Launchpad
     launchpad = data.get('launchpad', '')
