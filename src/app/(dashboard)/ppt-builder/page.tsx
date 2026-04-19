@@ -157,12 +157,19 @@ interface GenerateResult {
   filename: string;
   slidesGenerated: number;
   hasBundle: boolean;
+  /** Blob URL of the generated file. Caller stores this as a fallback
+   *  download link so a blocked auto-click (popup-blocker, headless tab)
+   *  can still be recovered by clicking the visible link. Caller is
+   *  responsible for revoking when a new generate starts. */
+  blobUrl: string;
 }
 
 /**
  * POST to a binary-returning generate endpoint, stream the response with
  * progress callbacks, then trigger a browser download via blob URL.
  * Both Auto-Generate and the manual Generate button route through this.
+ * Returns the blob URL so the caller can also surface it as a visible
+ * fallback link, in case the auto-click gets blocked by the browser.
  */
 async function downloadGeneratedDeck(
   url: string,
@@ -198,17 +205,15 @@ async function downloadGeneratedDeck(
   const blob = await streamBinaryToBlob(res, onBytes);
 
   onPhase("Starting download");
-  const objUrl = URL.createObjectURL(blob);
+  const blobUrl = URL.createObjectURL(blob);
   const a = document.createElement("a");
-  a.href = objUrl;
+  a.href = blobUrl;
   a.download = filename;
   document.body.appendChild(a);
   a.click();
   a.remove();
-  // Revoke after a beat so the browser has a chance to latch the download.
-  setTimeout(() => URL.revokeObjectURL(objUrl), 30_000);
 
-  return { filename, slidesGenerated, hasBundle };
+  return { filename, slidesGenerated, hasBundle, blobUrl };
 }
 
 // ── Main Component ───────────────────────────────────────────────
@@ -373,6 +378,13 @@ export default function PPTBuilderPage() {
         "BNI_Kronos_Meeting.pptx",
         { onPhase: setGenPhase, onBytes: setGenBytes },
       );
+      // Also expose the blob as a visible fallback link in case the auto-click
+      // got silently suppressed by the browser. Revoke the previous URL so we
+      // don't leak memory across back-to-back generates.
+      setDownloadUrl((prev) => {
+        if (prev?.startsWith("blob:")) URL.revokeObjectURL(prev);
+        return result.blobUrl;
+      });
       toast.success(`PPT generated with ${result.slidesGenerated} slides!`);
     } catch (e) {
       toast.error("Error: " + (e instanceof Error ? e.message : "Auto-generation failed"));
@@ -541,12 +553,16 @@ export default function PPTBuilderPage() {
     setGenBytes(0);
     setGenPhase("Preparing");
     try {
-      await downloadGeneratedDeck(
+      const result = await downloadGeneratedDeck(
         "/api/ppt/generate-bundle",
         { ...meetingData },
         "BNI_Kronos_Meeting.pptx",
         { onPhase: setGenPhase, onBytes: setGenBytes },
       );
+      setDownloadUrl((prev) => {
+        if (prev?.startsWith("blob:")) URL.revokeObjectURL(prev);
+        return result.blobUrl;
+      });
       toast.success("PPT generated!");
     } catch (e) {
       toast.error("Error: " + (e instanceof Error ? e.message : "Generation failed"));
