@@ -316,26 +316,33 @@ def _build_person_grid_slide(prs, title, people, show_role=False, cols=5, max_pe
 #  the role field is empty. Explicit no-overlap assertion per card.
 # ═══════════════════════════════════════════════════════════════════
 
-# Per-count photo + row layout (photo_w / photo_h / row split / x-starts /
-# row y-starts / row widths). Values in inches, preserved exactly from the
-# 13april reference for photo sizes; x/y starts and row widths derive from
-# the Task 2 spec table.
+# Per-count photo + row layout. Values in inches.
+#
+# Photo sizes (pw, ph) preserved from the 13april reference — user prefers
+# big gaps over big photos. Row y-positions preserved as well (they respect
+# the 1.35"-6.31" body zone between layout 11's header/footer images).
+#
+# Horizontal distribution redistributed Apr 2026: outer cards pulled to
+# ~0.50" slide margins; gap_x grows to fill the remaining width of the row.
+# This replaces the previous center-clustered layout (3-8" empty margins).
+#
+# Math: usable_width = slide_width(13.333) - 2 * side_margin(0.50) = 12.33".
+# For a row of k cards with photo_width pw:
+#   gap_x = (12.33 - k * pw) / (k - 1)
+# Asymmetric counts (5, 7, 9) give their SHORTER row the same gap_x and
+# center it under the longer row (row_x computed by (13.333 - span) / 2).
+#
+#       pw    ph     rows     row_widths          row_xs            row_ys        gap_x
 _MULTI_PERSON_LAYOUT = {
-    # Layout 11's slide master has a FOOTER IMAGE at y=6.41" (1.09" tall)
-    # and a HEADER IMAGE at y=0.27" (0.94" tall). Body zone for cards is
-    # 1.35" to 6.31" (usable 4.96"). Title lives at y=0.35" overlapping the
-    # header image (renders on top). Count 5 uses count-6 photo sizes
-    # because 1.70x2.13 doesn't fit the tighter body zone.
-    #       pw    ph    rows   row_widths        row_x_starts    row_y_starts
-    2:  dict(pw=3.03, ph=3.54, rows=[2],    row_widths=[6.46],        row_xs=[3.44],      row_ys=[1.66]),
-    3:  dict(pw=2.20, ph=2.80, rows=[3],    row_widths=[7.40],        row_xs=[2.97],      row_ys=[2.03]),
-    4:  dict(pw=1.70, ph=2.13, rows=[4],    row_widths=[8.00],        row_xs=[2.67],      row_ys=[2.36]),
-    5:  dict(pw=1.43, ph=1.78, rows=[3, 2], row_widths=[5.09, 3.26],  row_xs=[4.12, 5.04], row_ys=[1.42, 3.90]),
-    6:  dict(pw=1.43, ph=1.78, rows=[3, 3], row_widths=[5.09, 5.09],  row_xs=[4.12, 4.12], row_ys=[1.42, 3.90]),
-    7:  dict(pw=1.40, ph=1.78, rows=[4, 3], row_widths=[6.80, 5.00],  row_xs=[3.27, 4.17], row_ys=[1.42, 3.90]),
-    8:  dict(pw=1.22, ph=1.53, rows=[4, 4], row_widths=[6.08, 6.08],  row_xs=[3.63, 3.63], row_ys=[1.67, 3.90]),
-    9:  dict(pw=1.20, ph=1.50, rows=[5, 4], row_widths=[7.40, 5.80],  row_xs=[2.97, 3.77], row_ys=[1.70, 3.90]),
-    10: dict(pw=1.20, ph=1.50, rows=[5, 5], row_widths=[7.40, 7.40],  row_xs=[2.97, 2.97], row_ys=[1.70, 3.90]),
+    2:  dict(pw=3.03, ph=3.54, rows=[2],    row_widths=[12.33],       row_xs=[0.50],         row_ys=[1.66], gap_x=6.27),
+    3:  dict(pw=2.20, ph=2.80, rows=[3],    row_widths=[12.33],       row_xs=[0.50],         row_ys=[2.03], gap_x=2.865),
+    4:  dict(pw=1.70, ph=2.13, rows=[4],    row_widths=[12.33],       row_xs=[0.50],         row_ys=[2.36], gap_x=1.843),
+    5:  dict(pw=1.43, ph=1.78, rows=[3, 2], row_widths=[12.33, 6.88], row_xs=[0.50, 3.23],   row_ys=[1.42, 3.90], gap_x=4.02),
+    6:  dict(pw=1.43, ph=1.78, rows=[3, 3], row_widths=[12.33, 12.33], row_xs=[0.50, 0.50],  row_ys=[1.42, 3.90], gap_x=4.02),
+    7:  dict(pw=1.40, ph=1.78, rows=[4, 3], row_widths=[12.33, 8.69], row_xs=[0.50, 2.32],   row_ys=[1.42, 3.90], gap_x=2.243),
+    8:  dict(pw=1.22, ph=1.53, rows=[4, 4], row_widths=[12.33, 12.33], row_xs=[0.50, 0.50],  row_ys=[1.67, 3.90], gap_x=2.483),
+    9:  dict(pw=1.20, ph=1.50, rows=[5, 4], row_widths=[12.33, 9.55], row_xs=[0.50, 1.89],   row_ys=[1.70, 3.90], gap_x=1.583),
+    10: dict(pw=1.20, ph=1.50, rows=[5, 5], row_widths=[12.33, 12.33], row_xs=[0.50, 0.50],  row_ys=[1.70, 3.90], gap_x=1.583),
 }
 
 # Layout 11's footer image starts at y=6.41". Body bottom set 0.10" above
@@ -467,7 +474,9 @@ def _build_multi_person_rows(prs, title, people, title_color=None):
     t_reserve = _multi_person_text_reserve(count)
     name_pt, role_pt = _multi_person_font_sizes(count)
 
-    gap_x = 0.40  # inches, horizontal card gap
+    # Per-count horizontal gap (set in _MULTI_PERSON_LAYOUT). Falls back to
+    # the original 0.40" only if a layout dict omits the key (defensive).
+    gap_x = layout.get('gap_x', 0.40)
 
     idx = 0
     for row_idx, row_count in enumerate(rows):
