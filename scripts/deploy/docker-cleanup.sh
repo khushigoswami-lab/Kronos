@@ -36,7 +36,9 @@ else
 fi
 
 # Cap BuildKit build cache at 2 GB. Anything older evicted.
-if docker builder prune -f --keep-storage 2g; then
+# --reserved-space replaces the deprecated --keep-storage in newer Docker builds;
+# semantics are identical (keep at least N of cache).
+if docker builder prune -f --reserved-space 2g; then
     echo "[docker-cleanup] builder prune OK"
 else
     echo "[docker-cleanup] builder prune returned non-zero (continuing)"
