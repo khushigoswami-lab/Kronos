@@ -318,31 +318,38 @@ def _build_person_grid_slide(prs, title, people, show_role=False, cols=5, max_pe
 
 # Per-count photo + row layout. Values in inches.
 #
-# Photo sizes (pw, ph) preserved from the 13april reference — user prefers
-# big gaps over big photos. Row y-positions preserved as well (they respect
-# the 1.35"-6.31" body zone between layout 11's header/footer images).
+# Photo sizes (pw, ph) and row y-positions preserved from the 13april
+# reference (they respect the 1.35"-6.31" body zone between layout 11's
+# header/footer images).
 #
-# Horizontal distribution redistributed Apr 2026: outer cards pulled to
-# ~0.50" slide margins; gap_x grows to fill the remaining width of the row.
-# This replaces the previous center-clustered layout (3-8" empty margins).
+# Horizontal distribution tuned F11 (Apr 2026): moderate margins in the
+# 1.5"-2.1" range — more generous than the previous full-width Task 8
+# layout (0.50" margins made low counts read as "two cards floating in
+# opposite corners") and tighter than the original corner-clustered
+# layout (2.7"-4.1" margins made rows feel squeezed into a narrow band).
 #
-# Math: usable_width = slide_width(13.333) - 2 * side_margin(0.50) = 12.33".
-# For a row of k cards with photo_width pw:
-#   gap_x = (12.33 - k * pw) / (k - 1)
-# Asymmetric counts (5, 7, 9) give their SHORTER row the same gap_x and
-# center it under the longer row (row_x computed by (13.333 - span) / 2).
+# Design targets (per UX guidance for ceremonial business decks):
+#   - side margins ≈ 11-16% of slide width (1.50"-2.10")
+#   - gap_x in the 0.4-1.8× pw range — bigger photos tolerate bigger gaps
+#   - primary row symmetric: left_margin == right_margin (±0.02")
+#   - asymmetric counts (5, 7, 9) center their shorter row under the primary
 #
-#       pw    ph     rows     row_widths          row_xs            row_ys        gap_x
+# Math (symmetric primary row): given desired margin M,
+#   gap_x = (13.333 - 2M - n*pw) / (n - 1)
+#   row_x = M
+# Secondary row center: row_x = (13.333 - span) / 2
+#
+#       pw    ph     rows     row_xs                  row_ys              gap_x
 _MULTI_PERSON_LAYOUT = {
-    2:  dict(pw=3.03, ph=3.54, rows=[2],    row_widths=[12.33],       row_xs=[0.50],         row_ys=[1.66], gap_x=6.27),
-    3:  dict(pw=2.20, ph=2.80, rows=[3],    row_widths=[12.33],       row_xs=[0.50],         row_ys=[2.03], gap_x=2.865),
-    4:  dict(pw=1.70, ph=2.13, rows=[4],    row_widths=[12.33],       row_xs=[0.50],         row_ys=[2.36], gap_x=1.843),
-    5:  dict(pw=1.43, ph=1.78, rows=[3, 2], row_widths=[12.33, 6.88], row_xs=[0.50, 3.23],   row_ys=[1.42, 3.90], gap_x=4.02),
-    6:  dict(pw=1.43, ph=1.78, rows=[3, 3], row_widths=[12.33, 12.33], row_xs=[0.50, 0.50],  row_ys=[1.42, 3.90], gap_x=4.02),
-    7:  dict(pw=1.40, ph=1.78, rows=[4, 3], row_widths=[12.33, 8.69], row_xs=[0.50, 2.32],   row_ys=[1.42, 3.90], gap_x=2.243),
-    8:  dict(pw=1.22, ph=1.53, rows=[4, 4], row_widths=[12.33, 12.33], row_xs=[0.50, 0.50],  row_ys=[1.67, 3.90], gap_x=2.483),
-    9:  dict(pw=1.20, ph=1.50, rows=[5, 4], row_widths=[12.33, 9.55], row_xs=[0.50, 1.89],   row_ys=[1.70, 3.90], gap_x=1.583),
-    10: dict(pw=1.20, ph=1.50, rows=[5, 5], row_widths=[12.33, 12.33], row_xs=[0.50, 0.50],  row_ys=[1.70, 3.90], gap_x=1.583),
+    2:  dict(pw=3.03, ph=3.54, rows=[2],    row_xs=[2.00],            row_ys=[1.66],       gap_x=3.273),
+    3:  dict(pw=2.20, ph=2.80, rows=[3],    row_xs=[2.00],            row_ys=[2.03],       gap_x=1.367),
+    4:  dict(pw=1.70, ph=2.13, rows=[4],    row_xs=[1.90],            row_ys=[2.36],       gap_x=0.911),
+    5:  dict(pw=1.43, ph=1.78, rows=[3, 2], row_xs=[1.90, 3.9255],    row_ys=[1.42, 3.90], gap_x=2.622),
+    6:  dict(pw=1.43, ph=1.78, rows=[3, 3], row_xs=[1.90, 1.90],      row_ys=[1.42, 3.90], gap_x=2.622),
+    7:  dict(pw=1.40, ph=1.78, rows=[4, 3], row_xs=[1.70, 3.1225],    row_ys=[1.42, 3.90], gap_x=1.444),
+    8:  dict(pw=1.22, ph=1.53, rows=[4, 4], row_xs=[1.70, 1.70],      row_ys=[1.67, 3.90], gap_x=1.684),
+    9:  dict(pw=1.20, ph=1.50, rows=[5, 4], row_xs=[1.60, 2.717],     row_ys=[1.70, 3.90], gap_x=1.033),
+    10: dict(pw=1.20, ph=1.50, rows=[5, 5], row_xs=[1.60, 1.60],      row_ys=[1.70, 3.90], gap_x=1.033),
 }
 
 # Layout 11's footer image starts at y=6.41". Body bottom set 0.10" above
@@ -661,9 +668,10 @@ def build_presenter_card_slide(prs, data=None):
 
 
 def _validate_multi_person_layout_invariants():
-    """Cheap module-load sanity check: for every count, verify primary row
-    fills the usable 12.33" width with ~0.50" margins, shorter rows are
-    centered, and vertical budget isn't exceeded. Raises at import if the
+    """Cheap module-load sanity check: for every count, verify the primary
+    row sits in the moderate-margin zone (0.80"-3.00"), is symmetric
+    (left_margin == right_margin within ±0.02), shorter rows are centered,
+    and vertical budget isn't exceeded. Raises at import if the
     _MULTI_PERSON_LAYOUT table drifts (e.g. someone edits gap_x without
     updating row_xs)."""
     SLIDE_W = 13.333
@@ -674,10 +682,15 @@ def _validate_multi_person_layout_invariants():
         row_xs = layout['row_xs']
         row_ys = layout['row_ys']
         gap_x = layout['gap_x']
-        # Primary row: starts at ~0.50, ends at ~12.83 (margins on both sides ≈ 0.50)
-        right_0 = row_xs[0] + (rows[0] - 1) * (pw + gap_x) + pw
-        assert abs(row_xs[0] - 0.50) < 0.02, f'n={n}: left margin {row_xs[0]} != 0.50'
-        assert abs(SLIDE_W - right_0 - 0.50) < 0.02, f'n={n}: right margin {SLIDE_W - right_0} != 0.50'
+        # Primary row: moderate margin (neither corner-hugging nor center-crammed)
+        # and symmetric (left margin == right margin).
+        right_edge = row_xs[0] + (rows[0] - 1) * (pw + gap_x) + pw
+        left_margin = row_xs[0]
+        right_margin = SLIDE_W - right_edge
+        assert 0.80 <= left_margin <= 3.00, \
+            f'n={n}: left margin {left_margin:.3f} outside [0.80, 3.00]'
+        assert abs(left_margin - right_margin) < 0.02, \
+            f'n={n}: asymmetric primary row (left={left_margin:.3f}, right={right_margin:.3f})'
         # Shorter second row: centered under the primary
         if len(rows) == 2 and rows[1] < rows[0]:
             span_1 = (rows[1] - 1) * (pw + gap_x) + pw
