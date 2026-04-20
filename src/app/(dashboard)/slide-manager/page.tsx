@@ -9,6 +9,7 @@ import {
   useReorderSlides,
   useCreateSlide,
   useDeleteSlide,
+  useCloneSlide,
   type SlideDefinition,
 } from "@/hooks/useSlideDefinitions";
 import { useSlideHealth } from "@/hooks/useSlideHealth";
@@ -57,6 +58,7 @@ import {
 import {
   ChevronDown,
   ChevronRight,
+  Copy,
   GripVertical,
   Loader2,
   Plus,
@@ -90,12 +92,14 @@ interface SortableSlideProps {
   slide: SlideDefinition;
   onToggle: (id: string, enabled: boolean) => void;
   onDelete: (id: string) => void;
+  onClone: (id: string) => void;
   onEditContent: (slide: SlideDefinition) => void;
   isPending: boolean;
+  isCloning: boolean;
   health?: SlideHealthRow;
 }
 
-function SortableSlide({ slide, onToggle, onDelete, onEditContent, isPending, health }: SortableSlideProps) {
+function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, isPending, isCloning, health }: SortableSlideProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: slide.id,
     data: { section: slide.section },
@@ -120,7 +124,7 @@ function SortableSlide({ slide, onToggle, onDelete, onEditContent, isPending, he
       id={`slide-${slide.slideKey}`}
       style={style}
       className={cn(
-        "flex items-center gap-3 px-3 py-2.5 rounded-lg border bg-card transition-all",
+        "group flex items-center gap-3 px-3 py-2.5 rounded-lg border bg-card transition-all",
         isDragging && "opacity-50 shadow-lg z-50 ring-2 ring-primary",
         !slide.isEnabled && "opacity-60"
       )}
@@ -206,6 +210,20 @@ function SortableSlide({ slide, onToggle, onDelete, onEditContent, isPending, he
             <Pencil className="h-3.5 w-3.5" />
           </Button>
         )}
+        <Button
+          variant="ghost"
+          size="sm"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            onClone(slide.id);
+          }}
+          disabled={isPending || isCloning}
+          aria-label="Clone slide"
+          className="h-7 w-7 p-0 cursor-pointer text-muted-foreground hover:text-foreground opacity-0 group-hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 motion-safe:transition-opacity"
+        >
+          <Copy className="h-3.5 w-3.5" />
+        </Button>
         <Switch
           checked={slide.isEnabled}
           onCheckedChange={(checked: boolean) => onToggle(slide.id, checked)}
@@ -235,12 +253,14 @@ interface SectionGroupProps {
   slides: SlideDefinition[];
   onToggle: (id: string, enabled: boolean) => void;
   onDelete: (id: string) => void;
+  onClone: (id: string) => void;
   onEditContent: (slide: SlideDefinition) => void;
   isPending: boolean;
+  isCloning: boolean;
   healthBySlide: Map<string, SlideHealthRow>;
 }
 
-function SectionGroup({ section, slides, onToggle, onDelete, onEditContent, isPending, healthBySlide }: SectionGroupProps) {
+function SectionGroup({ section, slides, onToggle, onDelete, onClone, onEditContent, isPending, isCloning, healthBySlide }: SectionGroupProps) {
   const [collapsed, setCollapsed] = useState(false);
   const enabledCount = slides.filter((s) => s.isEnabled).length;
   const { active } = useDndContext();
@@ -278,8 +298,10 @@ function SectionGroup({ section, slides, onToggle, onDelete, onEditContent, isPe
                 slide={slide}
                 onToggle={onToggle}
                 onDelete={onDelete}
+                onClone={onClone}
                 onEditContent={onEditContent}
                 isPending={isPending}
+                isCloning={isCloning}
                 health={healthBySlide.get(slide.slideKey)}
               />
             ))}
@@ -373,6 +395,7 @@ export default function SlideManagerPage() {
   const reorderSlides = useReorderSlides(selectedChapterId);
   const createSlide = useCreateSlide(selectedChapterId);
   const deleteSlide = useDeleteSlide(selectedChapterId);
+  const cloneSlide = useCloneSlide(selectedChapterId);
 
   const healthBySlide = useMemo(
     () => new Map((health?.rows ?? []).map((r) => [r.slideId, r])),
@@ -562,6 +585,17 @@ export default function SlideManagerPage() {
     setHasUnsavedChanges(false);
   };
 
+  const handleClone = async (slideId: string) => {
+    try {
+      await cloneSlide.mutateAsync(slideId);
+      // After cloning, reset local state to pick up the new slide from server
+      setLocalSlides(null);
+      setHasUnsavedChanges(false);
+    } catch {
+      // Error handled by mutation
+    }
+  };
+
   const isPending = updateSlide.isPending || reorderSlides.isPending || deleteSlide.isPending;
 
   if (isLoading) {
@@ -686,8 +720,10 @@ export default function SlideManagerPage() {
                   slides={sectionSlides}
                   onToggle={handleToggle}
                   onDelete={handleDelete}
+                  onClone={handleClone}
                   onEditContent={setContentSlide}
                   isPending={isPending}
+                  isCloning={cloneSlide.isPending}
                   healthBySlide={healthBySlide}
                 />
               ))}
