@@ -15,12 +15,15 @@ export interface PythonFieldDef {
   type:
     | "text"
     | "textarea"
+    | "number"
     | "video"
     | "pptx"
     | "photo"
     | "image"
     | "stat_list"
     | "person_list"
+    | "visitor_list"
+    | "slot_list"
     | "hidden";
   /** Initial value if the user hasn't entered one. */
   default?: string;

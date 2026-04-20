@@ -169,6 +169,9 @@ MEETING_SLIDES = [
     },
 
     # 12. Membership Committee
+    # NOTE: field key changed from `rows`/committee_rows to `people`/person_list —
+    # the `multi_person` template consumes `people`, and `committee_rows` was a
+    # dead-end type (no UI or Python consumer). See Task D.
     {
         "id": "slide_12_membership_committee",
         "order": 12,
@@ -177,8 +180,8 @@ MEETING_SLIDES = [
         "template": "multi_person",
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Membership Committee"},
-            {"key": "rows", "label": "Committee Rows", "type": "committee_rows",
-             "row_counts": [3, 2], "person_fields": ["name", "role", "photo"]},
+            {"key": "people", "label": "Members", "type": "person_list", "count": 5,
+             "person_fields": ["name", "role", "photo"]},
         ],
     },
 
