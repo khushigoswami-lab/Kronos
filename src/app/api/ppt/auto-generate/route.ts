@@ -424,7 +424,13 @@ export async function POST(request: NextRequest) {
       );
     }
     const mainBuf = Buffer.from(await mainRes.arrayBuffer());
-    const response = await buildBundleResponse(genData.filename, mainBuf, externalMap);
+
+    // Build a human-friendly download filename: `BNI_Kronos_Meeting_YYYY-MM-DD_HH-MM-SS.pptx`
+    // using the server's current time. Server-side file keeps its uuid suffix
+    // so concurrent /generate-full requests don't collide on disk; the
+    // browser save dialog uses this friendlier name via Content-Disposition.
+    const downloadFilename = buildDownloadFilename();
+    const response = await buildBundleResponse(downloadFilename, mainBuf, externalMap);
 
     // Pass back metadata the UI uses for its toast. Clients read these as
     // custom response headers; missing values fall back gracefully on the client.
@@ -440,6 +446,19 @@ export async function POST(request: NextRequest) {
   } catch (e) {
     return NextResponse.json({ error: String(e) }, { status: 500 });
   }
+}
+
+/**
+ * Format current local time into a filename-safe ISO-like string:
+ * `YYYY-MM-DD_HH-MM-SS`. Colons replaced with dashes (Windows-safe).
+ * Each generation gets a unique filename — user can re-download during
+ * testing without the browser silently overwriting the previous file.
+ */
+export function buildDownloadFilename(now: Date = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const ymd = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  const hms = `${pad(now.getHours())}-${pad(now.getMinutes())}-${pad(now.getSeconds())}`;
+  return `BNI_Kronos_Meeting_${ymd}_${hms}.pptx`;
 }
 
 /** Load seating order from DB if available */
