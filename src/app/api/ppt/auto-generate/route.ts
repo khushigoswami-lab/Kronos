@@ -13,6 +13,7 @@ import {
   resolveAssetPathsDeep,
 } from "@/lib/ppt/bundle";
 import { SLIDE_SPEC_MAP } from "@/lib/ppt-slides";
+import { applySlideStyleOverrides } from "@/lib/ppt/slide-style-overrides";
 
 // Fields that the designation generator owns — config must not override these
 // for DESIGNATION slides. Keeping them in config causes stale data after role
@@ -356,7 +357,11 @@ export async function POST(request: NextRequest) {
       };
     }
 
-    // 4. Propagate meeting date from /ppt-builder picker into slide_01_welcome.
+    // 4a. Apply per-slide style overrides (data-driven font/layout knobs for
+    //     specific slide_ids; future theme builder will replace this static map).
+    applySlideStyleOverrides(slides);
+
+    // 4b. Propagate meeting date from /ppt-builder picker into slide_01_welcome.
     //    Picker always wins over saved SlideDefinition.config for the date field.
     if (typeof body.meetingDate === "string" && body.meetingDate.trim()) {
       slides["slide_01_welcome"] = {
