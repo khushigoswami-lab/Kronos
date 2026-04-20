@@ -69,9 +69,11 @@ export async function buildDesignationSlides(
       autoFilledRoles.push(role.name);
     }
     for (const mapping of role.slideMappings) {
-      // Catalog is the single source of truth; RoleSlideMapping.slideTemplateKey
-      // in prod is stale. Skip mappings whose slideId is no longer in the catalog.
-      const templateKey = SLIDE_SPEC_MAP.get(mapping.slideId)?.templateKey;
+      // Per-mapping templateKey override wins over catalog. When the override
+      // is null, fall back to SLIDE_SPEC_MAP (catalog is the default source of
+      // truth). Skip mappings with no override and no catalog entry.
+      const templateKey =
+        mapping.templateKey ?? SLIDE_SPEC_MAP.get(mapping.slideId)?.templateKey;
       if (!templateKey) continue;
 
       // Role-level displayMode is the authoritative source of truth.
