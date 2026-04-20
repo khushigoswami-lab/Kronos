@@ -219,6 +219,16 @@ def build_speaker_rotation_slide(prs, data=None):
     # Prefer structured slot_list; fall back to the legacy textarea `slots` field.
     slots_raw = data.get('slot_list') or data.get('slots') or ''
     slots = []
+    import sys
+    # Warn on silent truncation — 4-slot grid is the hard UI limit
+    _over = 0
+    if isinstance(slots_raw, list):
+        _over = max(0, len(slots_raw) - 4)
+    elif isinstance(slots_raw, str) and slots_raw.strip():
+        _over = max(0, len([l for l in slots_raw.strip().split('\n') if l.strip()]) - 4)
+    if _over:
+        print(f'[speaker_rotation] truncating {_over} extra slot(s) beyond the 4-slot grid',
+              file=sys.stderr, flush=True)
     if isinstance(slots_raw, list):
         for s in slots_raw[:4]:
             slots.append({
