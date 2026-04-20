@@ -280,6 +280,20 @@ MEETING_SLIDES = [
         ],
     },
 
+    # 17c. Please Keep Phones on Silent (static image card — user-uploaded)
+    {
+        "id": "slide_17c_phones_on_silent",
+        "order": 17.6,
+        "label": "Please Keep Phones on Silent",
+        "section": "Extended LT",
+        "template": "image_slide",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "hidden", "default": ""},
+            {"key": "full_slide", "label": "", "type": "hidden", "default": "true"},
+            {"key": "image", "label": "Image", "type": "photo"},
+        ],
+    },
+
     # ══════════════════════════════════════════════════════════════
     # 18-21. Clubs & Recognition
     # ══════════════════════════════════════════════════════════════

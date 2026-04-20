@@ -52,6 +52,7 @@ export const SLIDE_CATALOG: SlideSpec[] = [
   { id: "slide_16_president_announcement_3", label: "President Announcement", type: "DESIGNATION", section: "Extended LT", templateKey: "single_person" },
   { id: "slide_17_extended_lt", label: "Extended LT", type: "DESIGNATION", section: "Extended LT", templateKey: "multi_person" },
   { id: "slide_17b_notable_networker", label: "Notable Networker", type: "DESIGNATION", section: "Extended LT", templateKey: "single_person" },
+  { id: "slide_17c_phones_on_silent", label: "Please Keep Phones on Silent", type: "DATA_DRIVEN", section: "Extended LT", templateKey: "image_slide" },
 
   // ══════════════════════════════════════════════════════════════
   // Clubs & Recognition
