@@ -1,5 +1,6 @@
 """Miscellaneous slide templates."""
 import os
+import re
 
 from pptx.util import Inches, Pt
 from pptx.dml.color import RGBColor
@@ -237,12 +238,30 @@ def build_speaker_rotation_slide(prs, data=None):
                 'team_label': str(s.get('team_label', '')).strip(),
             })
     else:
+        # Legacy textarea format. Two accepted per-line shapes:
+        #   "DD-MM-YYYY: names"          (colon-separated — original)
+        #   "DD-MM-YYYY  names"          (whitespace-separated — current UI)
+        # A line with JUST the date is also valid (empty names).
+        _DATE_PREFIX = re.compile(r'^\s*(\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4})\b(.*)$')
         for line in str(slots_raw).strip().split('\n'):
             line = line.strip()
+            if not line:
+                continue
             if ':' in line:
                 date_part, names_part = line.split(':', 1)
                 slots.append({'date': date_part.strip(), 'names': names_part.strip(), 'team_label': ''})
-            elif line:
+                continue
+            m = _DATE_PREFIX.match(line)
+            if m:
+                date_part, rest = m.group(1), m.group(2).strip()
+                # Extract (Power Team) or similar parenthetical as team_label
+                team = ''
+                tm = re.search(r'\(([^)]+)\)\s*$', rest)
+                if tm:
+                    team = tm.group(1).strip()
+                    rest = rest[:tm.start()].strip()
+                slots.append({'date': date_part, 'names': rest, 'team_label': team})
+            else:
                 slots.append({'date': '', 'names': line, 'team_label': ''})
 
     # Layout: 2x2 grid
