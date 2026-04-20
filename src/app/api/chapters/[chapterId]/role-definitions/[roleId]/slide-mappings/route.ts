@@ -24,6 +24,11 @@ const mappingSchema = z.object({
       slideId: z.string().min(1),
       displayOrder: z.number().int().min(0).default(0),
       displayMode: z.enum(["ROLE_TITLE", "COMPANY_INFO", "MEMBER_NAME"]).default("COMPANY_INFO"),
+      // Per-mapping template override. Null / omitted = use SLIDE_SPEC_MAP
+      // catalog value in the generator (e.g. "multi_person" for
+      // slide_11_leadership_team). Set to "single_person" / "multi_person"
+      // etc. to override per role-slide mapping.
+      templateKey: z.string().min(1).nullable().optional(),
     })
   ),
 });
@@ -139,6 +144,7 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
             slideId: m.slideId,
             displayOrder: m.displayOrder,
             displayMode: m.displayMode,
+            templateKey: m.templateKey ?? null,
           })),
         });
       }
