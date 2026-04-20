@@ -69,12 +69,21 @@ export async function buildDesignationSlides(
       autoFilledRoles.push(role.name);
     }
     for (const mapping of role.slideMappings) {
-      // Per-mapping templateKey override wins over catalog. When the override
-      // is null, fall back to SLIDE_SPEC_MAP (catalog is the default source of
-      // truth). Skip mappings with no override and no catalog entry.
+      // Per-mapping templateKey is the source of truth for DESIGNATION slides.
+      // The catalog no longer carries a default templateKey for DESIGNATION
+      // entries, so `SLIDE_SPEC_MAP.get(slideId)?.templateKey` will return
+      // undefined for those — the fallback only helps if somehow a DESIGNATION
+      // slide temporarily has a catalog value (e.g. during migration). If
+      // neither is set, warn and skip the mapping.
       const templateKey =
         mapping.templateKey ?? SLIDE_SPEC_MAP.get(mapping.slideId)?.templateKey;
-      if (!templateKey) continue;
+      if (!templateKey) {
+        console.warn(
+          `[designation] No templateKey for slide ${mapping.slideId} — skipping. ` +
+            `Set RoleSlideMapping.templateKey via the designations UI.`
+        );
+        continue;
+      }
 
       // Role-level displayMode is the authoritative source of truth.
       // Slide-mapping-level displayMode is retained as a legacy fallback
