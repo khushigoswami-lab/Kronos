@@ -543,11 +543,14 @@ def build_image_slide(prs, data=None):
                 img_w = int(max_h * src_aspect)
             img_left = (SLIDE_W - img_w) / 2
             img_top = Inches(0.25) + (max_h - img_h) / 2
-            slide.shapes.add_picture(
-                image_path,
-                left=int(img_left), top=int(img_top),
-                width=int(img_w), height=int(img_h),
-            )
+            try:
+                slide.shapes.add_picture(
+                    image_path,
+                    left=int(img_left), top=int(img_top),
+                    width=int(img_w), height=int(img_h),
+                )
+            except Exception:
+                pass
         return slide
 
     title = data.get('title', '')
