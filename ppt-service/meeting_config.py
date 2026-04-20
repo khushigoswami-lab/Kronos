@@ -529,19 +529,6 @@ MEETING_SLIDES = [
         ],
     },
 
-    # 34. Education Slot (title + large image per PLAN.md)
-    {
-        "id": "slide_34_education_slot",
-        "order": 34,
-        "label": "Education Slot",
-        "section": "Stats & Education",
-        "template": "image_slide",
-        "fields": [
-            {"key": "title", "label": "Title", "type": "text", "default": "Education Slot"},
-            {"key": "image", "label": "Image", "type": "photo"},
-        ],
-    },
-
     # 35. Networking Education (italic title per PLAN.md)
     {
         "id": "slide_35_networking_education",

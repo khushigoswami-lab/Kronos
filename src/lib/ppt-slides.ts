@@ -86,7 +86,6 @@ export const SLIDE_CATALOG: SlideSpec[] = [
   { id: "slide_31_ahmedabad_stats", label: "Ahmedabad Region Stats", type: "DATA_DRIVEN", section: "Stats & Education", templateKey: "person_stats" },
   { id: "slide_32_purpose_overview", label: "Purpose & Overview", type: "DATA_DRIVEN", section: "Stats & Education", templateKey: "image_slide" },
   { id: "slide_33_core_values", label: "Our Core Values", type: "DATA_DRIVEN", section: "Stats & Education", templateKey: "core_values" },
-  { id: "slide_34_education_slot", label: "Education Slot", type: "DATA_DRIVEN", section: "Stats & Education", templateKey: "image_slide" },
   { id: "slide_35_networking_education", label: "Networking Education", type: "DESIGNATION", section: "Stats & Education", templateKey: "single_person" },
 
   // ══════════════════════════════════════════════════════════════
