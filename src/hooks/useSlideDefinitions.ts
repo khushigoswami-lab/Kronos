@@ -108,3 +108,19 @@ export function useReorderSlides(chapterId: string | null) {
     },
   });
 }
+
+export function useCloneSlide(chapterId: string | null) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (slideId: string) => {
+      const res = await fetch(`/api/chapters/${chapterId}/slide-definitions/${slideId}/clone`, {
+        method: "POST",
+      });
+      if (!res.ok) throw new Error("Failed to clone slide");
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["slide-definitions", chapterId] });
+    },
+  });
+}
