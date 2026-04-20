@@ -1,7 +1,7 @@
 // Pure status computation for a single slide. No I/O.
 // Inputs come from the health endpoint which loads them once per request.
 
-const RULES_BASED_MAP = {
+export const RULES_BASED_MAP = {
   slide_37_champions: (c) => {
     const total =
       (c.championMostReferrals ?? 0) +

@@ -141,6 +141,30 @@ test("positions follow the display order of the input list", () => {
   });
 });
 
+// ── Rules-based zero-count fallback ─────────────────────────────────────────
+//
+// RULES_BASED slides (e.g. slide_21_green_smiley) don't render anything when
+// the underlying data has zero qualifiers. The TS wrapper passes 0 for those
+// counts; this test locks in that the pure function emits the sentinel
+// {start: 0, end: 0} and continues numbering siblings without gaps.
+
+test("zero-count rule-based slides get {start: 0, end: 0}", () => {
+  const defs = [
+    { slideKey: "slide_01", isEnabled: true, slideType: "STATIC" },
+    { slideKey: "slide_21_green_smiley", isEnabled: true, slideType: "RULES_BASED" }, // count=0
+    { slideKey: "slide_02", isEnabled: true, slideType: "STATIC" },
+  ];
+  const counts = {
+    slide_01: 1,
+    slide_21_green_smiley: 0,
+    slide_02: 1,
+  };
+  const r = computeSlideNumberingPure(defs, counts);
+  assert.deepEqual(r["slide_01"], { start: 1, end: 1 });
+  assert.deepEqual(r["slide_21_green_smiley"], { start: 0, end: 0 });
+  assert.deepEqual(r["slide_02"], { start: 2, end: 2 }); // skipped the zero one
+});
+
 // ── Realistic mixed scenario ────────────────────────────────────────────────
 
 test("realistic mixed: static + overflowing designation + per-member data-driven", () => {
