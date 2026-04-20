@@ -287,17 +287,23 @@ export async function POST(request: NextRequest) {
       const cfgObj = cfg as Record<string, unknown>;
       if (Object.keys(cfgObj).length === 0) continue;
 
-      // For DESIGNATION slides, drop role-managed keys from the config before merging,
-      // so the generator's fresh role-derived values win. This fixes the bug where
-      // toggling a role's displayMode (e.g. Company Info → Role Title) didn't show up
-      // in regenerated decks because a previously saved config was overriding the
-      // authoritative role-derived fields.
+      // For DESIGNATION slides, drop role-managed keys from the config ONLY when the
+      // generator has already produced a value for that key (meaning a role is mapped
+      // and was the authoritative source). If no role is mapped to the slide, the
+      // saved config is the only source — keep it verbatim. This fixes:
+      //   - role displayMode change flows through on regeneration (role-owned wins)
+      //   - manually-populated DESIGNATION slides without a role link still render
       const spec = SLIDE_SPEC_MAP.get(def.slideKey);
       let effectiveCfg: Record<string, unknown> = cfgObj;
       if (spec?.type === "DESIGNATION") {
+        const generatorOutput = slides[def.slideKey] || {};
         effectiveCfg = {};
         for (const [k, v] of Object.entries(cfgObj)) {
-          if (!ROLE_MANAGED_KEYS.has(k)) effectiveCfg[k] = v;
+          const isRoleManaged = ROLE_MANAGED_KEYS.has(k);
+          const generatorProvided = k in generatorOutput;
+          // Skip the key only if it's role-managed AND generator has a value for it.
+          if (isRoleManaged && generatorProvided) continue;
+          effectiveCfg[k] = v;
         }
       }
 
