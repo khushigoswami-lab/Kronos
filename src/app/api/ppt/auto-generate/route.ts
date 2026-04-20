@@ -12,6 +12,20 @@ import {
   prepareExternalPptxPayload,
   resolveAssetPathsDeep,
 } from "@/lib/ppt/bundle";
+import { SLIDE_SPEC_MAP } from "@/lib/ppt-slides";
+
+// Fields that the designation generator owns — config must not override these
+// for DESIGNATION slides. Keeping them in config causes stale data after role
+// displayMode/member changes.
+const ROLE_MANAGED_KEYS = new Set([
+  "name",
+  "subtitle",
+  "photo",
+  "people",
+  "rows",
+  "company",
+  "category",
+]);
 
 const PPT_SERVICE_URL = process.env.PPT_SERVICE_URL || "http://127.0.0.1:5051";
 
@@ -269,17 +283,28 @@ export async function POST(request: NextRequest) {
     });
     for (const def of slideDefsWithContent) {
       const cfg = def.config;
-      if (
-        cfg &&
-        typeof cfg === "object" &&
-        !Array.isArray(cfg) &&
-        Object.keys(cfg as Record<string, unknown>).length > 0
-      ) {
-        slides[def.slideKey] = {
-          ...(slides[def.slideKey] || {}),
-          ...(cfg as Record<string, unknown>),
-        };
+      if (!cfg || typeof cfg !== "object" || Array.isArray(cfg)) continue;
+      const cfgObj = cfg as Record<string, unknown>;
+      if (Object.keys(cfgObj).length === 0) continue;
+
+      // For DESIGNATION slides, drop role-managed keys from the config before merging,
+      // so the generator's fresh role-derived values win. This fixes the bug where
+      // toggling a role's displayMode (e.g. Company Info → Role Title) didn't show up
+      // in regenerated decks because a previously saved config was overriding the
+      // authoritative role-derived fields.
+      const spec = SLIDE_SPEC_MAP.get(def.slideKey);
+      let effectiveCfg: Record<string, unknown> = cfgObj;
+      if (spec?.type === "DESIGNATION") {
+        effectiveCfg = {};
+        for (const [k, v] of Object.entries(cfgObj)) {
+          if (!ROLE_MANAGED_KEYS.has(k)) effectiveCfg[k] = v;
+        }
       }
+
+      slides[def.slideKey] = {
+        ...(slides[def.slideKey] || {}),
+        ...effectiveCfg,
+      };
     }
 
     // 4. Merge with any manual overrides from the request body
