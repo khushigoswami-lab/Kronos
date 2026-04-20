@@ -67,6 +67,8 @@ import { useSlideHealth } from "@/hooks/useSlideHealth";
 import { sortRolesForManage } from "@/lib/designations/sort-roles-for-manage";
 import { summarizeAssignments } from "@/lib/designations/summarize-assignments";
 import { findDuplicateAssignments } from "@/lib/designations/find-duplicate-assignments";
+import { countAssignmentChanges } from "@/lib/designations/count-assignment-changes";
+import { UnsavedChangesBar } from "@/components/layout/UnsavedChangesBar";
 import { toast } from "sonner";
 import {
   DndContext,
@@ -176,6 +178,11 @@ export default function DesignationsPage() {
   const saveMutation = useSaveDesignations();
 
   const [assignments, setAssignments] = useState<RoleAssignment[]>([]);
+  // Snapshot of the last-known-saved state. Used to compute the unsaved-change
+  // count shown in the sticky save bar — i.e. "3 unsaved changes" (adds +
+  // removes + retitles vs. this baseline). Seeded from the server on mount
+  // and refreshed in handleSave after a successful write.
+  const [baselineAssignments, setBaselineAssignments] = useState<RoleAssignment[]>([]);
   const [initialized, setInitialized] = useState(false);
   const [hasChanges, setHasChanges] = useState(false);
   const [manageRolesOpen, setManageRolesOpen] = useState(false);
@@ -199,6 +206,7 @@ export default function DesignationsPage() {
         title: d.title,
       }));
       setAssignments(initial);
+      setBaselineAssignments(initial);
       setInitialized(true);
     }
   }, [designationsData, initialized]);
@@ -311,11 +319,23 @@ export default function DesignationsPage() {
         })),
       });
       setHasChanges(false);
+      // Refresh the baseline so the change-count reads zero until the user's
+      // next edit. Without this the sticky bar's counter would persist even
+      // though the DB is now in sync.
+      setBaselineAssignments(assignments);
       toast.success("Designations saved");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to save designations");
     }
   };
+
+  // Derived change count for the sticky save bar label. Runs over a small
+  // list (tens of rows at most) so memoization is fine; uses the pure diff
+  // helper in src/lib/designations/count-assignment-changes.mjs.
+  const changeCount = useMemo(
+    () => countAssignmentChanges(baselineAssignments, assignments),
+    [baselineAssignments, assignments],
+  );
 
   if (!selectedChapterId) {
     return (
@@ -336,9 +356,31 @@ export default function DesignationsPage() {
   }
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+    <div
+      className={cn(
+        "space-y-6",
+        // Reserve space for the sticky save bar so its fixed position doesn't
+        // obscure the first row of content while dirty.
+        // Mobile (<sm): bar is bottom-fixed ~72px, pad the bottom.
+        // Tablet+ (sm:): bar is top-fixed 56px, pad the top.
+        hasChanges && "pb-24 sm:pb-0 sm:pt-20",
+      )}
+    >
+      {/* Sticky "Unsaved Changes" save bar — mounts nothing in the clean state
+          so the normal page flow is unchanged, and slides in when there are
+          unsaved edits. Keyboard Ctrl/Cmd+S + beforeunload guard live inside
+          the component (only active while hasChanges=true). */}
+      <UnsavedChangesBar
+        hasChanges={hasChanges}
+        changeCount={changeCount}
+        isSaving={saveMutation.isPending}
+        canSave={!hasDuplicates}
+        disabledReason={hasDuplicates ? "Resolve duplicate sub-roles before saving" : undefined}
+        onSave={handleSave}
+      />
+
+      {/* Header (Save button removed — lives in the sticky bar now) */}
+      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
             <Crown className="h-6 w-6" />
@@ -348,22 +390,9 @@ export default function DesignationsPage() {
             Assign chapter roles and leadership positions. These feed into PPT slides automatically.
           </p>
         </div>
-        <Button
-          onClick={handleSave}
-          disabled={!hasChanges || saveMutation.isPending || hasDuplicates}
-          className="gap-2"
-          title={hasDuplicates ? "Resolve duplicate sub-roles before saving" : undefined}
-        >
-          {saveMutation.isPending ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
-          ) : (
-            <Save className="h-4 w-4" />
-          )}
-          Save Changes
-        </Button>
       </div>
 
-      {/* Summary badges */}
+      {/* Summary badges (unsaved-changes badge moved into the sticky bar) */}
       <div className="flex flex-wrap gap-2">
         {assignments.length > 0 && (
           <Badge variant="secondary" className="gap-1">
@@ -374,11 +403,6 @@ export default function DesignationsPage() {
         {assignments.length > 0 && (
           <Badge variant="secondary" className="gap-1">
             {assignments.length} total assignments
-          </Badge>
-        )}
-        {hasChanges && (
-          <Badge variant="default" className="gap-1 bg-amber-500 hover:bg-amber-600">
-            Unsaved changes
           </Badge>
         )}
         {hasDuplicates && (
