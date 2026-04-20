@@ -10,10 +10,13 @@ export default defineConfig({
     },
   },
   test: {
+    // jsdom for component tests that touch the DOM; node tests stay on
+    // `node --test` via `npm run test:node` so we don't fork the existing
+    // suite. Pick up *.test.{ts,tsx} and *.spec.{ts,tsx} under src/.
     environment: "jsdom",
     globals: true,
     setupFiles: ["./vitest.setup.ts"],
-    include: ["src/**/*.test.{ts,tsx}"],
+    include: ["src/**/*.{test,spec}.{ts,tsx}"],
     exclude: ["node_modules", ".next", "tests/**"],
     css: false,
   },

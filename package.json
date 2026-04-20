@@ -26,6 +26,9 @@
     "db:reset": "prisma migrate reset",
     "db:seed": "npx ts-node -O \"{\\\"module\\\":\\\"commonjs\\\"}\" prisma/seed.ts",
     "db:studio": "prisma studio",
+    "test:unit": "vitest run",
+    "test:unit:watch": "vitest",
+    "test:node": "node --test tests/unit/**/*.test.mjs",
     "test:settings": "playwright test tests/settings-all-tabs.spec.ts --project=chromium",
     "test:settings-old": "playwright test tests/settings-profile-tab.spec.ts tests/settings-bni-automation.spec.ts --project=chromium",
     "test:bni-fetch": "playwright test tests/bni-per-chapter-fetching.spec.ts --project=chromium",
@@ -35,9 +38,7 @@
     "fetch-report:json": "npm run fetch-report -- --format=json",
     "fetch-report:csv": "npm run fetch-report -- --format=csv",
     "fetch-report:week": "npm run fetch-report -- --days=7",
-    "fetch-report:verbose": "npm run fetch-report -- --verbose",
-    "test:unit": "vitest run",
-    "test:unit:watch": "vitest"
+    "fetch-report:verbose": "npm run fetch-report -- --verbose"
   },
   "dependencies": {
     "@dnd-kit/core": "6.3.1",
