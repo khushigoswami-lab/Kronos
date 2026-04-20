@@ -354,8 +354,10 @@ def build_big_value_slide(prs, data=None):
             val_size = Pt(200)
         elif len(val_str) <= 10:
             val_size = Pt(140)
-        else:
+        elif len(val_str) <= 14:
             val_size = Pt(100)
+        else:
+            val_size = Pt(72)
         val_box = slide.shapes.add_textbox(
             left=Inches(0.5), top=Inches(1.8),
             width=SLIDE_W - Inches(1.0), height=Inches(3.3),
