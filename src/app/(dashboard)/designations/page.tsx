@@ -53,7 +53,6 @@ import {
   Loader2,
   Plus,
   RotateCcw,
-  Save,
   Search,
   Settings,
   Trash2,
@@ -302,7 +301,11 @@ export default function DesignationsPage() {
   );
   const hasDuplicates = duplicateClientIds.size > 0;
 
-  const handleSave = async () => {
+  // Wrapped in useCallback so its identity is stable across renders. The
+  // sticky save bar's keydown useEffect depends on `onSave`; without this
+  // every keystroke in the form would tear down + reattach the global
+  // listener (narrow race where Ctrl/Cmd+S could briefly be no-op).
+  const handleSave = useCallback(async () => {
     if (!selectedChapterId) return;
     if (hasDuplicates) {
       toast.error("Some members are assigned twice with the same sub-role. Type a distinct sub-role for each highlighted row.");
@@ -327,7 +330,7 @@ export default function DesignationsPage() {
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to save designations");
     }
-  };
+  }, [selectedChapterId, hasDuplicates, saveMutation, assignments]);
 
   // Derived change count for the sticky save bar label. Runs over a small
   // list (tens of rows at most) so memoization is fine; uses the pure diff

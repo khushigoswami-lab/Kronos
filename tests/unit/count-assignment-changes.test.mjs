@@ -19,6 +19,13 @@ const mk = (roleDefinitionId, memberId, title = null) => ({
   title,
 });
 
+test("no changes when both baseline and current are empty", () => {
+  // Edge case: a chapter that starts with zero designations and the user
+  // hasn't touched anything yet. The sticky save bar should never appear,
+  // so the count must be 0.
+  assert.equal(countAssignmentChanges([], []), 0);
+});
+
 test("no changes when baseline and current are identical", () => {
   const base = [mk("r1", "m1", "Lead"), mk("r2", "m2", null)];
   const curr = [mk("r1", "m1", "Lead"), mk("r2", "m2", null)];
