@@ -7,6 +7,7 @@ import os
 import io
 import json
 import math
+import re
 import subprocess
 import tempfile
 from datetime import datetime
@@ -21,14 +22,24 @@ from pptx.enum.shapes import MSO_SHAPE
 from pptx.oxml.ns import qn
 
 
+_TITLE_GLUE_RE = re.compile(
+    r'\b(Dr\.?|DR\.?|dr\.?|CA\.?|CS\.?|LVH\.?|LT\.?|VP\.?|ST\.?|BNI\.?|IT\.?|HR\.?)([A-Za-z])'
+)
+
+
 def title_case(text: str) -> str:
     """Normalize name casing: First letter capital, rest lowercase.
-    Preserves known prefixes: Dr., CA, CS, LVH, LT, VP, ST.
-    Single-letter words stay uppercase (middle initials)."""
+    Preserves known prefixes: Dr., CA, CS, LVH, LT, VP, ST, BNI, IT, HR.
+    Single-letter words stay uppercase (middle initials).
+    Mirrors src/lib/utils/title-case-name.mjs so Node and Python agree.
+    """
     if not text:
         return text
+    # Insert a missing space between a prefix and the name: "Dr.Binny" -> "Dr. Binny".
+    spaced = _TITLE_GLUE_RE.sub(lambda m: f'{m.group(1)} {m.group(2)}', text.strip())
+    spaced = re.sub(r'\s+', ' ', spaced)
     KEEP_UPPER = {'CA', 'CS', 'LVH', 'LT', 'VP', 'ST', 'BNI', 'IT', 'HR'}
-    words = text.split()
+    words = spaced.split()
     result = []
     for w in words:
         stripped = w.rstrip('.')
@@ -563,9 +574,56 @@ def _add_title(slide, text, font_size=38, color=RED, top=0.35, bold=True, italic
     return txBox
 
 
-def _add_rounded_photo(slide, image_path, left, top, width, height, border_color=None):
-    """Add a photo with pill-shaped (roundRect adj=50000) crop and light gray border."""
+def _add_rounded_photo(
+    slide, image_path, left, top, width, height,
+    border_color=None, ring_color_hex=None, ring_pt=2,
+):
+    """Add a photo with pill-shaped (roundRect adj=50000) crop and a border.
+
+    By default (ring_color_hex=None) renders the legacy 2pt #BFBFBF grey
+    border — zero behavior change for existing callers.
+
+    When ring_color_hex is provided, the border is drawn in that color at
+    ring_pt thickness (default 3 used by callers that opt in). Expected
+    format is a 6-digit hex string with an optional leading ``#``
+    (e.g. "#4caf50" or "4CAF50"). Malformed values (wrong length, non-hex
+    characters) fall back to the legacy 2pt #BFBFBF grey "no ring" border.
+    Used by weekly_presentation / referrals_testimonials main photos to show
+    the member's previous-month score color.
+    """
     from lxml import etree
+
+    # Resolve ring color / width. When ring_color_hex is given AND parses
+    # successfully, use it at the caller's ring_pt (typically 3pt).
+    # Otherwise fall back to the legacy 2pt #BFBFBF grey border — this is
+    # the documented "no ring" contract, so a malformed hex must not break
+    # slide rendering.
+    ring_rgb = None
+    line_hex_xml = None
+    line_width_emu = None
+    line_width_pt = None
+    if ring_color_hex:
+        hex_clean = ring_color_hex.lstrip('#').upper()
+        try:
+            if len(hex_clean) != 6:
+                raise ValueError(f"expected 6 hex chars, got {len(hex_clean)}")
+            r = int(hex_clean[0:2], 16)
+            g = int(hex_clean[2:4], 16)
+            b = int(hex_clean[4:6], 16)
+            ring_rgb = RGBColor(r, g, b)
+            line_hex_xml = hex_clean
+            line_width_emu = int(Pt(ring_pt))
+            line_width_pt = ring_pt
+        except (ValueError, TypeError):
+            # Malformed hex → fall through to legacy grey below
+            ring_rgb = None
+
+    if ring_rgb is None:
+        ring_rgb = RGBColor(0xBF, 0xBF, 0xBF)
+        line_hex_xml = 'BFBFBF'
+        line_width_emu = 25400  # 2pt
+        line_width_pt = 2
+
     if image_path and os.path.exists(image_path):
         pic = slide.shapes.add_picture(
             image_path,
@@ -588,12 +646,12 @@ def _add_rounded_photo(slide, image_path, left, top, width, height, border_color
         srgbClr.set('val', 'FFFFFF')
         shade = etree.SubElement(srgbClr, qn('a:shade'))
         shade.set('val', '85000')
-        # 2pt light gray border
+        # Border: colored ring when ring_color_hex given, else 2pt #BFBFBF
         ln = etree.SubElement(spPr, qn('a:ln'))
-        ln.set('w', '25400')
+        ln.set('w', str(line_width_emu))
         lnFill = etree.SubElement(ln, qn('a:solidFill'))
         lnClr = etree.SubElement(lnFill, qn('a:srgbClr'))
-        lnClr.set('val', 'BFBFBF')
+        lnClr.set('val', line_hex_xml)
         # Empty effects list (matches reference)
         etree.SubElement(spPr, qn('a:effectLst'))
     else:
@@ -605,8 +663,8 @@ def _add_rounded_photo(slide, image_path, left, top, width, height, border_color
         ph.adjustments[0] = 0.5
         ph.fill.solid()
         ph.fill.fore_color.rgb = RGBColor(0xDD, 0xDD, 0xDD)
-        ph.line.color.rgb = RGBColor(0xBF, 0xBF, 0xBF)
-        ph.line.width = Pt(2)
+        ph.line.color.rgb = ring_rgb
+        ph.line.width = Pt(line_width_pt)
         tf = ph.text_frame
         tf.word_wrap = True
         p = tf.paragraphs[0]

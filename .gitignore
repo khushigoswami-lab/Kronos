@@ -68,6 +68,9 @@ next-env.d.ts
 # Claude settings
 .claude/
 
+# Git worktrees (claude parallel workflow)
+.worktrees/
+
 # Windows reserved names
 nul
 

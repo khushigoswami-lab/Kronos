@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { seedDefaultSlides } from "@/lib/seedRoleDefaults";
+import { fetchSlideNumbering } from "@/lib/ppt/slide-numbering";
 import { z } from "zod";
 
 interface RouteParams {
@@ -59,7 +60,21 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     // Get unique sections in order
     const sections = [...new Set(slides.map((s) => s.section))];
 
-    return NextResponse.json({ data: slides, sections });
+    // Compute rendered-slide numbering against the full (unfiltered) list so
+    // positions reflect the final deck — not the currently filtered view.
+    // A separate read is necessary when filters are active; in the common
+    // unfiltered case we reuse `slides`.
+    const hasFilters = Boolean(slideType || section) || enabledOnly;
+    const allForNumbering = hasFilters
+      ? await prisma.slideDefinition.findMany({
+          where: { chapterId },
+          orderBy: { displayOrder: "asc" },
+          select: { slideKey: true, slideType: true, templateKey: true, isEnabled: true },
+        })
+      : slides;
+    const numbering = await fetchSlideNumbering(chapterId, allForNumbering);
+
+    return NextResponse.json({ data: slides, sections, numbering });
   } catch (error) {
     console.error("Error fetching slide definitions:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });

@@ -4,6 +4,7 @@ import { resolveCategorySubtitle } from "../resolve-category-subtitle";
 import { filterConsecutiveGreenMembers } from "../rules/consecutive-green-members";
 import { previousCalendarMonth } from "../rules/previous-calendar-month";
 import { topByMetric } from "../rules/top-by-metric";
+import { colorStatusToHex, prevMonthKeyFromMeetingDate } from "../rules/photo-ring-color";
 
 // Line-2 label for rules-based slides: returns the company name. Falls back
 // to the resolved category when company is blank so cards still have a
@@ -55,12 +56,31 @@ export async function buildRulesBasedSlides(
   const weeklyMemberNames = resolveWeeklyMemberOrder(members, body, seatingOrder ?? undefined);
 
   if (weeklyMemberNames.length > 0) {
+    // Build a memberId → photo_ring_color hex lookup for the PREVIOUS-month
+    // MonthlyScore of every presenting member. Absent score ⇒ null (renders
+    // the legacy 2pt #BFBFBF grey border on the main photo).
+    const weeklyMemberIds = weeklyMemberNames
+      .map((n) => members.find((m) => fullName(m) === n)?.id)
+      .filter((v): v is string => Boolean(v));
+    const ringPrevMonth = prevMonthKeyFromMeetingDate(body.meetingDate);
+    const ringScoreRows = weeklyMemberIds.length > 0
+      ? await prisma.monthlyScore.findMany({
+          where: { memberId: { in: weeklyMemberIds }, month: ringPrevMonth },
+          select: { memberId: true, colorStatus: true },
+        })
+      : [];
+    const ringColorByMemberId = new Map<string, string | null>();
+    for (const r of ringScoreRows) {
+      ringColorByMemberId.set(r.memberId, colorStatusToHex(r.colorStatus));
+    }
+
     const weeklyCards: Record<string, unknown>[] = [];
     for (let i = 0; i < weeklyMemberNames.length; i++) {
       const memberName = weeklyMemberNames[i];
       const member = members.find((m) => fullName(m) === memberName);
       const profile = member?.profile;
       const nextMemberName = weeklyMemberNames[i + 1] || weeklyMemberNames[0];
+      const ringColor = member?.id ? ringColorByMemberId.get(member.id) ?? null : null;
 
       weeklyCards.push({
         member_id: member?.id ?? "",
@@ -80,6 +100,7 @@ export async function buildRulesBasedSlides(
           : [],
         timer: "30",
         next_presenter: nextMemberName,
+        photo_ring_color: ringColor,
       });
     }
     slides["slide_46_weekly_presentation"] = { _cards: weeklyCards };
@@ -121,6 +142,7 @@ export async function buildRulesBasedSlides(
       const profile = member?.profile;
       const slips = slipsMap.get(normalizeName(memberName));
       const nextMemberName = weeklyMemberNames[i + 1] || weeklyMemberNames[0];
+      const ringColor = member?.id ? ringColorByMemberId.get(member.id) ?? null : null;
 
       rtCards.push({
         member_id: member?.id ?? "",
@@ -143,6 +165,7 @@ export async function buildRulesBasedSlides(
         referrals: slips ? String(slips.referralsGiven) : "\u2014",
         one_to_ones: slips ? String(slips.oneToOnes) : "\u2014",
         ceus: slips ? String(slips.ceus) : "\u2014",
+        photo_ring_color: ringColor,
       });
     }
     slides["slide_66_referrals_testimonials"] = { _cards: rtCards };
@@ -164,10 +187,9 @@ export async function buildRulesBasedSlides(
   if (palmsRows.length > 0) {
     const totalReferrals = palmsRows.reduce((sum, r) => sum + r.referralsGiven, 0);
     slides["slide_58_referral_last_month"] = {
-      stats: [
-        { value: String(totalReferrals), label: "Referrals Passed" },
-        { value: String(palmsRows.length), label: "Active Members" },
-      ],
+      title: "Referral Passed Last Month",
+      value: String(totalReferrals),
+      label: `${palmsRows.length} Active Members`,
     };
   }
 
@@ -212,21 +234,29 @@ export async function buildRulesBasedSlides(
     // because visitors aren't in slip transactions (stay 0 until manually edited).
     if (total121 > 0) {
       slides["slide_83_121_this_week"] = {
-        stats: [{ value: String(total121), label: "Total 1-2-1s" }],
+        title: "Total Number of 1-2-1 This Week",
+        value: String(total121),
+        label: "",
       };
     }
     if (totalRef > 0) {
       slides["slide_84_referrals_this_week"] = {
-        stats: [{ value: String(totalRef), label: "Total Referrals" }],
+        title: "Total Number of Referrals This Week",
+        value: String(totalRef),
+        label: "",
       };
     }
     if (totalTyfcb > 0) {
       slides["slide_85_tyfcb_this_week"] = {
-        stats: [{ value: inr(totalTyfcb), label: "Total TYFCB" }],
+        title: "Total Number of TYFCB This Week",
+        value: inr(totalTyfcb),
+        label: "",
       };
     }
     slides["slide_86_visitors_this_week"] = {
-      stats: [{ value: String(totalVis), label: "Total Visitors" }],
+      title: "Total Number of Visitors This Week",
+      value: String(totalVis),
+      label: "",
     };
   }
 
@@ -309,12 +339,6 @@ export async function buildRulesBasedSlides(
   await buildConsecutiveGreenSlide(slides, chapterId, latestMonth.month, {
     slideKey: "slide_21_green_smiley",
     requiredMonths: 3,
-  });
-
-  // ── 5 Consecutive Green Months — same rule, threshold=5 ──
-  await buildConsecutiveGreenSlide(slides, chapterId, latestMonth.month, {
-    slideKey: "slide_21b_5_consecutive_months",
-    requiredMonths: 5,
   });
 
   // ── Club Tiers (Silver/Gold/Vilfredo/Diamond) from lifetime sponsor data ──

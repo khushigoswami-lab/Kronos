@@ -58,33 +58,26 @@ async function buildStatsSlides(
 
   // VP Report slides
   slides["slide_53_referral_stats"] = {
-    stats: [
-      { value: totalRef.toFixed(1), label: "Total Referrals/Week" },
-      { value: (totalRef / total).toFixed(2), label: "Avg Referrals/Member" },
-      { value: String(total), label: "Active Members" },
-    ],
+    title: "Total Referral Passed Till Date",
+    value: totalRef.toFixed(0),
+    label: "Referrals/Week",
   };
   slides["slide_54_tyfcb_stats"] = {
-    stats: [
-      { value: totalTyfcb.toFixed(1), label: "Total TYFCB Ratio" },
-      { value: (totalTyfcb / total).toFixed(2), label: "Avg TYFCB/Member" },
-    ],
+    title: "Total Business Done",
+    value: totalTyfcb.toFixed(1),
+    label: "TYFCB Ratio",
   };
   slides["slide_57_total_visitors"] = {
-    stats: [
-      { value: String(totalVis), label: "Total Visitors" },
-      { value: (totalVis / total).toFixed(1), label: "Avg Visitors/Member" },
-    ],
+    title: "Total Visitors Till Date",
+    value: String(totalVis),
+    label: "Visitors",
   };
 
   // NOTE: slide_58 + slide_83-86 relocated to rules-based.ts (pure SUM aggregations).
-  // slide_87 stays here (future VP-input composition of active/green/sponsors).
 
   slides["slide_87_membership_this_week"] = {
-    stats: [
-      { value: String(total), label: "Active Members" },
-      { value: String(greenCt), label: "Green Members" },
-      { value: String(totalSp), label: "Sponsors" },
-    ],
+    title: "Membership Added This Week",
+    value: String(total),
+    label: `${greenCt} Green • ${totalSp} Sponsors`,
   };
 }

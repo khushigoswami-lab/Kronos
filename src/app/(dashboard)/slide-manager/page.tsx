@@ -9,7 +9,9 @@ import {
   useReorderSlides,
   useCreateSlide,
   useDeleteSlide,
+  useCloneSlide,
   type SlideDefinition,
+  type SlideRange,
 } from "@/hooks/useSlideDefinitions";
 import { useSlideHealth } from "@/hooks/useSlideHealth";
 import type { SlideHealthRow } from "@/lib/ppt/slide-health";
@@ -18,9 +20,11 @@ import { SlideHealthBanner } from "./SlideHealthBanner";
 import { SlideContentPanel } from "./SlideContentPanel";
 import {
   DndContext,
-  closestCenter,
+  closestCorners,
   KeyboardSensor,
   PointerSensor,
+  useDndContext,
+  useDroppable,
   useSensor,
   useSensors,
   type DragEndEvent,
@@ -55,6 +59,7 @@ import {
 import {
   ChevronDown,
   ChevronRight,
+  Copy,
   GripVertical,
   Loader2,
   Plus,
@@ -88,13 +93,27 @@ interface SortableSlideProps {
   slide: SlideDefinition;
   onToggle: (id: string, enabled: boolean) => void;
   onDelete: (id: string) => void;
+  onClone: (id: string) => void;
   onEditContent: (slide: SlideDefinition) => void;
   isPending: boolean;
+  isCloning: boolean;
   health?: SlideHealthRow;
+  range?: SlideRange;
 }
 
-function SortableSlide({ slide, onToggle, onDelete, onEditContent, isPending, health }: SortableSlideProps) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: slide.id });
+// Format a slide range as "Slide 9" / "Slides 22-24" using an en-dash.
+// Returns null for ranges that shouldn't be displayed (zero or invalid).
+function formatSlideRange(range: SlideRange | undefined): string | null {
+  if (!range || range.start <= 0) return null;
+  if (range.start === range.end) return `Slide ${range.start}`;
+  return `Slides ${range.start}\u2013${range.end}`;
+}
+
+function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, isPending, isCloning, health, range }: SortableSlideProps) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id: slide.id,
+    data: { section: slide.section },
+  });
 
   const style = {
     transform: CSS.Transform.toString(transform),
@@ -115,7 +134,7 @@ function SortableSlide({ slide, onToggle, onDelete, onEditContent, isPending, he
       id={`slide-${slide.slideKey}`}
       style={style}
       className={cn(
-        "flex items-center gap-3 px-3 py-2.5 rounded-lg border bg-card transition-all",
+        "group flex items-center gap-3 px-3 py-2.5 rounded-lg border bg-card transition-all",
         isDragging && "opacity-50 shadow-lg z-50 ring-2 ring-primary",
         !slide.isEnabled && "opacity-60"
       )}
@@ -187,6 +206,37 @@ function SortableSlide({ slide, onToggle, onDelete, onEditContent, isPending, he
         </div>
       )}
 
+      {/* Rendered slide position indicator. Sits just before the actions
+          cluster so the eye can scan left→right (handle → title → meta →
+          position → actions). Tabular numerals keep digits column-aligned
+          across rows; em-dash for rows that produce no rendered slides. */}
+      {(() => {
+        const label = formatSlideRange(range);
+        if (label) {
+          return (
+            <span
+              className="hidden sm:inline-block shrink-0 text-[11px] tabular-nums text-muted-foreground min-w-[5.5rem] text-right"
+              title={`Position in generated PPT: ${label}`}
+            >
+              {label}
+            </span>
+          );
+        }
+        // Show em-dash for disabled / zero-count so rows stay aligned.
+        if (range && range.start === 0) {
+          return (
+            <span
+              aria-hidden="true"
+              className="hidden sm:inline-block shrink-0 text-[11px] tabular-nums text-muted-foreground/50 min-w-[5.5rem] text-right"
+              title={slide.isEnabled ? "No rendered slides (empty data)" : "Disabled — not rendered"}
+            >
+              &mdash;
+            </span>
+          );
+        }
+        return null;
+      })()}
+
       <div className="flex items-center gap-1.5 shrink-0">
         {isDataDriven && (
           <Button
@@ -201,6 +251,20 @@ function SortableSlide({ slide, onToggle, onDelete, onEditContent, isPending, he
             <Pencil className="h-3.5 w-3.5" />
           </Button>
         )}
+        <Button
+          variant="ghost"
+          size="sm"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            onClone(slide.id);
+          }}
+          disabled={isPending || isCloning}
+          aria-label="Clone slide"
+          className="h-7 w-7 p-0 cursor-pointer text-muted-foreground hover:text-foreground opacity-0 group-hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 motion-safe:transition-opacity"
+        >
+          <Copy className="h-3.5 w-3.5" />
+        </Button>
         <Switch
           checked={slide.isEnabled}
           onCheckedChange={(checked: boolean) => onToggle(slide.id, checked)}
@@ -230,14 +294,23 @@ interface SectionGroupProps {
   slides: SlideDefinition[];
   onToggle: (id: string, enabled: boolean) => void;
   onDelete: (id: string) => void;
+  onClone: (id: string) => void;
   onEditContent: (slide: SlideDefinition) => void;
   isPending: boolean;
+  isCloning: boolean;
   healthBySlide: Map<string, SlideHealthRow>;
+  numbering: Record<string, SlideRange>;
 }
 
-function SectionGroup({ section, slides, onToggle, onDelete, onEditContent, isPending, healthBySlide }: SectionGroupProps) {
+function SectionGroup({ section, slides, onToggle, onDelete, onClone, onEditContent, isPending, isCloning, healthBySlide, numbering }: SectionGroupProps) {
   const [collapsed, setCollapsed] = useState(false);
   const enabledCount = slides.filter((s) => s.isEnabled).length;
+  const { active } = useDndContext();
+  const isDragActive = active !== null;
+  const { setNodeRef, isOver } = useDroppable({
+    id: `section:${section}`,
+    data: { section },
+  });
 
   return (
     <div className="space-y-1">
@@ -252,7 +325,14 @@ function SectionGroup({ section, slides, onToggle, onDelete, onEditContent, isPe
         </Badge>
       </button>
       {!collapsed && (
-        <div className="space-y-1 pl-2">
+        <div
+          ref={setNodeRef}
+          className={cn(
+            "space-y-1 pl-2 rounded-md border border-transparent bg-transparent motion-safe:transition-[background-color,border-color] motion-safe:duration-150 motion-safe:ease-out p-1 min-h-[2.5rem]",
+            isDragActive && "border-dashed border-primary/40 bg-primary/5",
+            isDragActive && isOver && "border-solid border-primary bg-primary/10"
+          )}
+        >
           <SortableContext items={slides.map((s) => s.id)} strategy={verticalListSortingStrategy}>
             {slides.map((slide) => (
               <SortableSlide
@@ -260,9 +340,12 @@ function SectionGroup({ section, slides, onToggle, onDelete, onEditContent, isPe
                 slide={slide}
                 onToggle={onToggle}
                 onDelete={onDelete}
+                onClone={onClone}
                 onEditContent={onEditContent}
                 isPending={isPending}
+                isCloning={isCloning}
                 health={healthBySlide.get(slide.slideKey)}
+                range={numbering[slide.slideKey]}
               />
             ))}
           </SortableContext>
@@ -274,10 +357,56 @@ function SectionGroup({ section, slides, onToggle, onDelete, onEditContent, isPe
 
 // ── Add Slide Dialog ──
 
+// Template options available when the picker is shown (STATIC slides only).
+// Order is frequency-based: image_slide is the most common case (announcements,
+// logos, full-bleed artwork like "Please Keep Phones on Silent"), so it's
+// first and set as the default. DATA_DRIVEN/RULES_BASED are rule-coupled and
+// DESIGNATION picks its template in the Designations editor — for those types
+// the picker is hidden and templateKey defaults to a safe value.
+const TEMPLATE_OPTIONS = [
+  {
+    value: "image_slide",
+    label: "Image slide",
+    description: "Full-bleed image (logos, announcements, custom artwork)",
+  },
+  {
+    value: "title_only",
+    label: "Title only",
+    description: "Centered title card, no image",
+  },
+  {
+    value: "text_content",
+    label: "Bullet list",
+    description: "Title with bullet points",
+  },
+  {
+    value: "big_value",
+    label: "Big number",
+    description: "Single large metric or value",
+  },
+] as const;
+
+type TemplateKey = (typeof TEMPLATE_OPTIONS)[number]["value"];
+
+// slideTypes where the user chooses the template in this dialog.
+// DESIGNATION: multi_person vs single_person is set per-role in the
+//              Designations editor, so we hide here and send "".
+// DATA_DRIVEN / RULES_BASED: the template is tied to the rule — default to
+//              title_only and hide (admins editing these know the coupling).
+function showsTemplatePicker(slideType: string): boolean {
+  return slideType === "STATIC";
+}
+
 interface AddSlideDialogProps {
   open: boolean;
   onClose: () => void;
-  onAdd: (data: { label: string; slideType: string; section: string; templateKey: string }) => void;
+  onAdd: (data: {
+    label: string;
+    slideType: string;
+    section: string;
+    templateKey: string;
+    config?: Record<string, unknown>;
+  }) => void;
   sections: string[];
   isPending: boolean;
 }
@@ -286,14 +415,36 @@ function AddSlideDialog({ open, onClose, onAdd, sections, isPending }: AddSlideD
   const [label, setLabel] = useState("");
   const [slideType, setSlideType] = useState("STATIC");
   const [section, setSection] = useState(sections[0] || "");
+  const [templateKey, setTemplateKey] = useState<TemplateKey>("image_slide");
 
-  // Auto-pick template based on type
-  const templateKey = slideType === "DESIGNATION" ? "single_person" : "title_only";
+  const pickerVisible = showsTemplatePicker(slideType);
 
   const handleAdd = () => {
     if (!label.trim()) return;
-    onAdd({ label: label.trim(), slideType, section, templateKey });
+    // For non-STATIC types, templateKey is set elsewhere (DESIGNATION) or
+    // coupled to the rule (DATA_DRIVEN/RULES_BASED). Send "" for DESIGNATION
+    // per the recent API change; title_only is a safe default for the others.
+    let outTemplateKey: string = templateKey;
+    if (slideType === "DESIGNATION") {
+      outTemplateKey = "";
+    } else if (!pickerVisible) {
+      outTemplateKey = "title_only";
+    }
+
+    // image_slide default: stamp full_slide=true so the uploaded image fills
+    // the whole slide (matches the "Please Keep Phones on Silent" use case).
+    const config: Record<string, unknown> | undefined =
+      outTemplateKey === "image_slide" ? { full_slide: "true" } : undefined;
+
+    onAdd({
+      label: label.trim(),
+      slideType,
+      section,
+      templateKey: outTemplateKey,
+      config,
+    });
     setLabel("");
+    setTemplateKey("image_slide");
     onClose();
   };
 
@@ -332,6 +483,30 @@ function AddSlideDialog({ open, onClose, onAdd, sections, isPending }: AddSlideD
               </Select>
             </div>
           </div>
+          {pickerVisible && (
+            <div className="space-y-2">
+              <Label>Template</Label>
+              <Select
+                value={templateKey}
+                onValueChange={(v) => setTemplateKey(v as TemplateKey)}
+              >
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {TEMPLATE_OPTIONS.map((opt) => (
+                    <SelectItem key={opt.value} value={opt.value}>
+                      <div className="flex flex-col">
+                        <span className="font-medium">{opt.label}</span>
+                        <span className="text-xs text-muted-foreground">{opt.description}</span>
+                      </div>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">
+                Determines how the slide renders. Upload an image in Slide Content after creating.
+              </p>
+            </div>
+          )}
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>Cancel</Button>
@@ -355,6 +530,7 @@ export default function SlideManagerPage() {
   const reorderSlides = useReorderSlides(selectedChapterId);
   const createSlide = useCreateSlide(selectedChapterId);
   const deleteSlide = useDeleteSlide(selectedChapterId);
+  const cloneSlide = useCloneSlide(selectedChapterId);
 
   const healthBySlide = useMemo(
     () => new Map((health?.rows ?? []).map((r) => [r.slideId, r])),
@@ -379,6 +555,7 @@ export default function SlideManagerPage() {
   // Use local state for drag-and-drop (save on explicit action)
   const slides = localSlides ?? data?.data ?? [];
   const sections = data?.sections ?? [];
+  const numbering = data?.numbering ?? {};
 
   // Sync from server when data changes and no local edits
   const serverSlides = data?.data;
@@ -442,16 +619,42 @@ export default function SlideManagerPage() {
 
   const handleDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
-    if (!over || active.id === over.id || !localSlides) return;
+    if (!over || !localSlides) return;
 
     const oldIndex = localSlides.findIndex((s) => s.id === active.id);
-    const newIndex = localSlides.findIndex((s) => s.id === over.id);
+    if (oldIndex === -1) return;
 
-    if (oldIndex === -1 || newIndex === -1) return;
+    // Resolve drop target: either an item (SortableItem id) or a section
+    // container (id prefixed with "section:").
+    let targetSection: string;
+    let newIndex: number;
+    const overId = String(over.id);
+
+    if (overId.startsWith("section:")) {
+      targetSection = overId.slice("section:".length);
+      // Append at the end of that section.
+      const lastIndexInSection = localSlides
+        .map((s, i) => ({ section: s.section, i }))
+        .filter((e) => e.section === targetSection)
+        .map((e) => e.i)
+        .pop();
+      newIndex = lastIndexInSection !== undefined ? lastIndexInSection + 1 : localSlides.length;
+      if (newIndex > oldIndex) newIndex--; // account for removal
+    } else {
+      if (active.id === over.id) return;
+      const dstSlide = localSlides.find((s) => s.id === over.id);
+      if (!dstSlide) return;
+      targetSection = dstSlide.section;
+      newIndex = localSlides.findIndex((s) => s.id === over.id);
+    }
+
+    if (newIndex === -1) return;
+    if (oldIndex === newIndex && localSlides[oldIndex].section === targetSection) return;
 
     const updated = [...localSlides];
     const [moved] = updated.splice(oldIndex, 1);
-    updated.splice(newIndex, 0, moved);
+    const movedWithSection = { ...moved, section: targetSection };
+    updated.splice(newIndex, 0, movedWithSection);
 
     // Update display order
     const reordered = updated.map((s, i) => ({ ...s, displayOrder: i + 1 }));
@@ -483,17 +686,23 @@ export default function SlideManagerPage() {
       // Save order
       await reorderSlides.mutateAsync(localSlides.map((s) => s.id));
 
-      // Save enable/disable changes
+      // Save enable/disable + section changes
       const original = data?.data ?? [];
       const originalMap = new Map(original.map((s) => [s.id, s]));
-      const togglePromises = localSlides
+      const updates = localSlides
         .filter((s) => {
           const orig = originalMap.get(s.id);
-          return orig && orig.isEnabled !== s.isEnabled;
+          return orig && (orig.isEnabled !== s.isEnabled || orig.section !== s.section);
         })
-        .map((s) => updateSlide.mutateAsync({ slideId: s.id, isEnabled: s.isEnabled }));
+        .map((s) =>
+          updateSlide.mutateAsync({
+            slideId: s.id,
+            isEnabled: s.isEnabled,
+            section: s.section,
+          })
+        );
 
-      await Promise.all(togglePromises);
+      await Promise.all(updates);
       setHasUnsavedChanges(false);
     } catch {
       // Error handled by mutation
@@ -505,11 +714,22 @@ export default function SlideManagerPage() {
     setHasUnsavedChanges(false);
   };
 
-  const handleAddSlide = async (slideData: { label: string; slideType: string; section: string; templateKey: string }) => {
+  const handleAddSlide = async (slideData: { label: string; slideType: string; section: string; templateKey: string; config?: Record<string, unknown> }) => {
     await createSlide.mutateAsync(slideData);
     // After creating, reset local state to pick up new slide from server
     setLocalSlides(null);
     setHasUnsavedChanges(false);
+  };
+
+  const handleClone = async (slideId: string) => {
+    try {
+      await cloneSlide.mutateAsync(slideId);
+      // After cloning, reset local state to pick up the new slide from server
+      setLocalSlides(null);
+      setHasUnsavedChanges(false);
+    } catch {
+      // Error handled by mutation
+    }
   };
 
   const isPending = updateSlide.isPending || reorderSlides.isPending || deleteSlide.isPending;
@@ -625,7 +845,7 @@ export default function SlideManagerPage() {
         <CardContent>
           <DndContext
             sensors={sensors}
-            collisionDetection={closestCenter}
+            collisionDetection={closestCorners}
             onDragEnd={handleDragEnd}
           >
             <div className="space-y-4">
@@ -636,9 +856,12 @@ export default function SlideManagerPage() {
                   slides={sectionSlides}
                   onToggle={handleToggle}
                   onDelete={handleDelete}
+                  onClone={handleClone}
                   onEditContent={setContentSlide}
                   isPending={isPending}
+                  isCloning={cloneSlide.isPending}
                   healthBySlide={healthBySlide}
+                  numbering={numbering}
                 />
               ))}
               {groupedSlides.length === 0 && (

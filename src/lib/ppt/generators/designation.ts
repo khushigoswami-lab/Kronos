@@ -1,20 +1,29 @@
 import { prisma } from "@/lib/prisma";
 import { SLIDE_SPEC_MAP } from "@/lib/ppt-slides";
-import { SlideData, DisplayMode, buildSlideData } from "../types";
+import { SlideData, DisplayMode, buildSlideData, resolveUploadPath } from "../types";
 import { distributeEvenly } from "./distribute-evenly";
+import {
+  buildDesignationSlidesCore,
+  SINGLE_MEMBER_TEMPLATES,
+  MULTI_MEMBER_TEMPLATES,
+  SPONSOR_SEQUENCE_TEMPLATES,
+} from "./designation-core.mjs";
 
-// Re-export so callers can import the algorithm from the designation module
+// Re-export so callers can import helpers from the designation module
 // (handy for tests and for future consumers that already import from here).
-export { distributeEvenly };
-
-// Templates that render a list of members and therefore support overflow
-// splitting across multiple slides. `grid` / `committee` retired 2026-04-18;
-// all configs migrated to `multi_person`.
-const MULTI_MEMBER_TEMPLATES = new Set<string>(["multi_person"]);
+export {
+  distributeEvenly,
+  SINGLE_MEMBER_TEMPLATES,
+  MULTI_MEMBER_TEMPLATES,
+  SPONSOR_SEQUENCE_TEMPLATES,
+};
 
 /**
  * Build slides for all designation-based roles.
- * Reads ChapterDesignation + RoleDefinition + RoleSlideMapping from DB.
+ * Reads ChapterDesignation + RoleDefinition + RoleSlideMapping from DB,
+ * groups them, then delegates split/expand logic to `buildDesignationSlidesCore`
+ * (a pure .mjs module — see that file for split semantics).
+ *
  * Returns the auto-filled role names for UI feedback.
  */
 export async function buildDesignationSlides(
@@ -62,56 +71,23 @@ export async function buildDesignationSlides(
     byRoleDef.get(key)!.members.push({ ...d.member, subRoleTitle: d.title });
   }
 
-  // Build slides dynamically from mappings
-  const autoFilledRoles: string[] = [];
-  for (const [, { role, members: roleMembers }] of byRoleDef) {
-    if (role.slideMappings.length > 0) {
-      autoFilledRoles.push(role.name);
-    }
-    for (const mapping of role.slideMappings) {
-      // Catalog is the single source of truth; RoleSlideMapping.slideTemplateKey
-      // in prod is stale. Skip mappings whose slideId is no longer in the catalog.
-      const templateKey = SLIDE_SPEC_MAP.get(mapping.slideId)?.templateKey;
-      if (!templateKey) continue;
-
-      // Role-level displayMode is the authoritative source of truth.
-      // Slide-mapping-level displayMode is retained as a legacy fallback
-      // for records where the role-level field is somehow unset.
-      const displayMode =
-        (role.displayMode as DisplayMode) ||
-        (mapping.displayMode as DisplayMode) ||
-        "COMPANY_INFO";
-      const supportsSplit = MULTI_MEMBER_TEMPLATES.has(templateKey);
-
-      if (supportsSplit && roleMembers.length > role.maxPerSlide) {
-        // Overflow: distribute members evenly across derived slide IDs.
-        // First chunk keeps the original slideId (preserves backward compat
-        // for roles that don't overflow); subsequent chunks use `__2`, `__3`, …
-        const chunkSizes = distributeEvenly(roleMembers.length, role.maxPerSlide);
-        let offset = 0;
-        chunkSizes.forEach((size, index) => {
-          const chunk = roleMembers.slice(offset, offset + size);
-          offset += size;
-          const slideKey = index === 0 ? mapping.slideId : `${mapping.slideId}__${index + 1}`;
-          slides[slideKey] = buildSlideData(
-            templateKey,
-            chunk,
-            role.name,
-            displayMode
-          );
-        });
-      } else {
-        // Single-slide templates (single_person, side_by_side, committee)
-        // or multi-member templates that fit within maxPerSlide.
-        slides[mapping.slideId] = buildSlideData(
+  // Delegate to the pure core. `buildSlideData` is typed with DisplayMode but
+  // the core is plain JS — the cast is safe because the core only ever passes
+  // our own groups back into the injected helpers.
+  return buildDesignationSlidesCore(
+    slides as Record<string, unknown>,
+    Array.from(byRoleDef.values()),
+    {
+      buildSlideData: (templateKey: string, members: unknown[], roleName: string, displayMode: string) =>
+        buildSlideData(
           templateKey,
-          roleMembers,
-          role.name,
-          displayMode
-        );
-      }
+          members as Parameters<typeof buildSlideData>[1],
+          roleName,
+          displayMode as DisplayMode
+        ),
+      resolveUploadPath,
+      lookupCatalogTemplateKey: (slideId: string) =>
+        SLIDE_SPEC_MAP.get(slideId)?.templateKey,
     }
-  }
-
-  return autoFilledRoles;
+  );
 }

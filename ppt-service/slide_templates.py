@@ -11,7 +11,7 @@ from theme import SLIDE_W, SLIDE_H, THEME_PATH, title_case
 # Import all template builders
 from templates_person import (
     build_single_person_slide, build_side_by_side_slide,
-    build_multi_person_slide,
+    build_multi_person_slide, build_presenter_card_slide,
 )
 from templates_content import (
     build_welcome_slide, build_video_slide, build_stats_slide,
@@ -29,6 +29,7 @@ from templates_misc import (
     build_image_slide, build_member_stats_slide,
     build_renewal_columns_slide, build_investment_card_slide,
 )
+from templates_sponsors import build_sponsor_unit
 
 TEMPLATE_MAP = {
     'welcome': build_welcome_slide,
@@ -37,6 +38,7 @@ TEMPLATE_MAP = {
     'single_person': build_single_person_slide,
     'side_by_side': build_side_by_side_slide,
     'multi_person': build_multi_person_slide,
+    'presenter_card': build_presenter_card_slide,
     'stats': build_stats_slide,
     'person_stats': build_person_stats_slide,
     'ethics': build_ethics_slide,
@@ -55,6 +57,7 @@ TEMPLATE_MAP = {
     'member_stats': build_member_stats_slide,
     'renewal_columns': build_renewal_columns_slide,
     'investment_card': build_investment_card_slide,
+    'sponsor_video_sequence': build_sponsor_unit,
 }
 
 

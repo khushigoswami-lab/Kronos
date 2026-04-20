@@ -121,7 +121,11 @@ export async function seedDefaultSlides(prisma: PrismaTransactionClient, chapter
         label: slide.label,
         slideType: slide.type as SlideType,
         section: slide.section,
-        templateKey: slide.templateKey,
+        // DESIGNATION slides have no catalog templateKey — they derive it
+        // from RoleSlideMapping.templateKey. Store "" here to keep the DB
+        // column NOT NULL happy; the generator never reads this for
+        // DESIGNATION rows (it uses the mapping-level value).
+        templateKey: slide.templateKey ?? "",
         displayOrder: index + 1,
         isEnabled: true,
         isCustom: false,
@@ -144,7 +148,11 @@ export async function seedDefaultSlides(prisma: PrismaTransactionClient, chapter
         label: slide.label,
         slideType: slide.type as SlideType,
         section: slide.section,
-        templateKey: slide.templateKey,
+        // DESIGNATION slides have no catalog templateKey — they derive it
+        // from RoleSlideMapping.templateKey. Store "" here to keep the DB
+        // column NOT NULL happy; the generator never reads this for
+        // DESIGNATION rows (it uses the mapping-level value).
+        templateKey: slide.templateKey ?? "",
         displayOrder: maxOrder + index + 1,
         isEnabled: false, // New slides start disabled — chapter opts in
         isCustom: false,

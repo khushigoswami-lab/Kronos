@@ -12,6 +12,20 @@ import {
   prepareExternalPptxPayload,
   resolveAssetPathsDeep,
 } from "@/lib/ppt/bundle";
+import { SLIDE_SPEC_MAP } from "@/lib/ppt-slides";
+
+// Fields that the designation generator owns — config must not override these
+// for DESIGNATION slides. Keeping them in config causes stale data after role
+// displayMode/member changes.
+const ROLE_MANAGED_KEYS = new Set([
+  "name",
+  "subtitle",
+  "photo",
+  "people",
+  "rows",
+  "company",
+  "category",
+]);
 
 const PPT_SERVICE_URL = process.env.PPT_SERVICE_URL || "http://127.0.0.1:5051";
 
@@ -267,22 +281,91 @@ export async function POST(request: NextRequest) {
       where: { chapterId, isEnabled: true },
       select: { slideKey: true, config: true },
     });
+
+    // User-saved slide order from the slide-manager "Reorder" UI. We fetch ALL
+    // slides (not just enabled) so the Python side has a stable full-catalog
+    // order — `enabled` filters out disabled ones later.
+    //
+    // Also pull the fields Python needs to render user-created custom slides
+    // (which are NOT in meeting_config.MEETING_SLIDES). `isCustom=true` is set
+    // by the POST /slide-definitions handler and by the clone endpoint.
+    const allSlideDefs = await prisma.slideDefinition.findMany({
+      where: { chapterId },
+      orderBy: { displayOrder: "asc" },
+      select: {
+        slideKey: true,
+        templateKey: true,
+        label: true,
+        section: true,
+        isCustom: true,
+      },
+    });
+    const slideOrder = allSlideDefs.map((d) => d.slideKey);
+
+    // Custom slides (created via slide-manager UI) aren't in MEETING_SLIDES
+    // on the Python side, so ppt-service wouldn't iterate over them without
+    // this hint. Pass enough metadata for Python to synthesise a slide_def.
+    // `fields` is intentionally a generic superset so the common templates
+    // (image_slide, title_only, big_value, text_content) can pull what they
+    // need from slide_data. See meeting_config.py for the full field schema.
+    const customSlideDefs = allSlideDefs
+      .filter((d) => d.isCustom)
+      .map((d) => ({
+        id: d.slideKey,
+        template: d.templateKey || "title_only",
+        label: d.label,
+        section: d.section,
+        fields: [
+          { key: "title", type: "text", default: "" },
+          { key: "image", type: "photo" },
+          { key: "video_path", type: "video" },
+          { key: "full_slide", type: "hidden", default: "" },
+          { key: "value", type: "text", default: "" },
+          { key: "label", type: "text", default: "" },
+        ],
+      }));
     for (const def of slideDefsWithContent) {
       const cfg = def.config;
-      if (
-        cfg &&
-        typeof cfg === "object" &&
-        !Array.isArray(cfg) &&
-        Object.keys(cfg as Record<string, unknown>).length > 0
-      ) {
-        slides[def.slideKey] = {
-          ...(slides[def.slideKey] || {}),
-          ...(cfg as Record<string, unknown>),
-        };
+      if (!cfg || typeof cfg !== "object" || Array.isArray(cfg)) continue;
+      const cfgObj = cfg as Record<string, unknown>;
+      if (Object.keys(cfgObj).length === 0) continue;
+
+      // For DESIGNATION slides, drop role-managed keys from the config ONLY when the
+      // generator has already produced a value for that key (meaning a role is mapped
+      // and was the authoritative source). If no role is mapped to the slide, the
+      // saved config is the only source — keep it verbatim. This fixes:
+      //   - role displayMode change flows through on regeneration (role-owned wins)
+      //   - manually-populated DESIGNATION slides without a role link still render
+      const spec = SLIDE_SPEC_MAP.get(def.slideKey);
+      let effectiveCfg: Record<string, unknown> = cfgObj;
+      if (spec?.type === "DESIGNATION") {
+        const generatorOutput = slides[def.slideKey] || {};
+        effectiveCfg = {};
+        for (const [k, v] of Object.entries(cfgObj)) {
+          const isRoleManaged = ROLE_MANAGED_KEYS.has(k);
+          const generatorProvided = k in generatorOutput;
+          // Skip the key only if it's role-managed AND generator has a value for it.
+          if (isRoleManaged && generatorProvided) continue;
+          effectiveCfg[k] = v;
+        }
       }
+
+      slides[def.slideKey] = {
+        ...(slides[def.slideKey] || {}),
+        ...effectiveCfg,
+      };
     }
 
-    // 4. Merge with any manual overrides from the request body
+    // 4. Propagate meeting date from /ppt-builder picker into slide_01_welcome.
+    //    Picker always wins over saved SlideDefinition.config for the date field.
+    if (typeof body.meetingDate === "string" && body.meetingDate.trim()) {
+      slides["slide_01_welcome"] = {
+        ...(slides["slide_01_welcome"] || {}),
+        date: body.meetingDate.trim(),
+      };
+    }
+
+    // 5. Merge with any manual overrides from the request body
     const manualSlides = body.slides || {};
     for (const [slideId, data] of Object.entries(manualSlides)) {
       if (data && Object.keys(data as Record<string, unknown>).length > 0) {
@@ -290,7 +373,12 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const meetingData = { slides, enabled: body.enabled || {} };
+    const meetingData = {
+      slides,
+      enabled: body.enabled || {},
+      slide_order: slideOrder,
+      custom_slide_defs: customSlideDefs,
+    };
 
     // Detect external_pptx slides and bake relative hyperlinks; collect the
     // slug → source-path map for the zip bundler. Mutates meetingData.slides in place.

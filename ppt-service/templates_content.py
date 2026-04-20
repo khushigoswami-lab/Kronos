@@ -88,14 +88,13 @@ def build_video_slide(prs, data=None):
 
     # Video area
     video_path = data.get('video_path', '')
-    vid_left = Inches(0.5) if not title else Inches(2.0)
-    # vid_top=1.35 (was 1.3) — small bump down to leave a clean ~0.3" gap
-    # below the title before the video frame starts.
-    vid_top = Inches(0.3) if not title else Inches(1.35)
-    vid_w = Inches(12.333) if not title else Inches(9.333)
-    # Without a title, the layout 11 footer banner (T 6.41-7.50) eats anything
-    # past 6.40", so the video can only be 6.0" tall starting at T=0.3.
-    vid_h = Inches(6.0) if not title else Inches(5.0)
+    # Inset regardless of title — leaves clear margin above the top bar
+    # (y≤1.21") and below the bottom bar (y≥6.41") so the theme frame
+    # remains visible through the whole video playback.
+    if title:
+        vid_left, vid_top, vid_w, vid_h = Inches(2.0), Inches(1.35), Inches(9.333), Inches(5.0)
+    else:
+        vid_left, vid_top, vid_w, vid_h = Inches(1.17), Inches(1.30), Inches(11.0), Inches(5.0)
 
     _add_video_with_black_bg(slide, video_path, vid_left, vid_top, vid_w, vid_h, autoplay=True)
 
@@ -260,47 +259,21 @@ def build_stats_slide(prs, data=None):
             break
         pos = positions[idx]
 
-        # Icon (try to load from icons dir, fallback to circle)
-        icon_s = pos['icon_size']
+        # Icon: strict lookup by explicit `icon` key. If missing or not found,
+        # skip the icon entirely (no letter-circle fallback).
         label_text = str(stat.get('label', ''))
-        icon_name = stat.get('icon', '')
-        icon_loaded = False
-
-        for try_name in [icon_name, label_text.lower().replace(' ', '_')]:
-            if not try_name:
-                continue
-            icon_path = os.path.join(ICONS_DIR, f'{try_name}_icon.png')
+        icon_name = stat.get('icon', '') or ''
+        if icon_name:
+            icon_path = os.path.join(ICONS_DIR, f'{icon_name}_icon.png')
             if os.path.exists(icon_path):
                 try:
                     slide.shapes.add_picture(
                         icon_path,
                         left=int(pos['icon_left']), top=int(pos['icon_top']),
-                        width=int(icon_s), height=int(icon_s),
+                        width=int(pos['icon_size']), height=int(pos['icon_size']),
                     )
-                    icon_loaded = True
-                    break
                 except Exception:
                     pass
-
-        if not icon_loaded:
-            circle = slide.shapes.add_shape(
-                MSO_SHAPE.OVAL,
-                left=int(pos['icon_left']), top=int(pos['icon_top']),
-                width=int(icon_s), height=int(icon_s),
-            )
-            circle.fill.solid()
-            circle.fill.fore_color.rgb = RGBColor(0xF5, 0xF5, 0xF5)
-            circle.line.color.rgb = RGBColor(0xDD, 0xDD, 0xDD)
-            circle.line.width = Pt(1.5)
-            tf_icon = circle.text_frame
-            tf_icon.word_wrap = False
-            tf_icon.vertical_anchor = MSO_ANCHOR.MIDDLE
-            p_icon = tf_icon.paragraphs[0]
-            p_icon.text = label_text[0].upper() if label_text else '?'
-            p_icon.font.size = Pt(28)
-            p_icon.font.color.rgb = DARK_GRAY
-            p_icon.font.bold = True
-            p_icon.alignment = PP_ALIGN.CENTER
 
         # Value (big number)
         val_box = slide.shapes.add_textbox(
@@ -352,10 +325,10 @@ def build_person_stats_slide(prs, data=None):
     _add_title(slide, title, font_size=38, color=RED, top=0.15, italic=True)
 
     # Photo on left
-    photo_w = Inches(2.5)
-    photo_h = Inches(3.0)
-    photo_left = Inches(1.0)
-    photo_top = Inches(1.5)
+    photo_w = Inches(4.0)
+    photo_h = Inches(4.0)
+    photo_left = Inches(0.75)
+    photo_top = Inches(1.35)
     _add_rounded_photo(slide, data.get('photo', ''), photo_left, photo_top, photo_w, photo_h)
 
     # Stat boxes on right

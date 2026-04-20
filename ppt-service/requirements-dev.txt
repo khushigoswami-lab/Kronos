@@ -1,0 +1,8 @@
+# Development / test-only dependencies for the ppt-service.
+# Install alongside prod deps with:
+#   pip install -r requirements.txt -r requirements-dev.txt
+# The Dockerfile intentionally installs ONLY requirements.txt so tests
+# do not ship in the production image.
+-r requirements.txt
+
+pytest==8.3.4

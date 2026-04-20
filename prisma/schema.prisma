@@ -79,16 +79,16 @@ enum RoleFrequency {
 }
 
 enum SlideType {
-  STATIC        // Fixed content, rarely changes (phones silent, core values)
-  DATA_DRIVEN   // Populated from DB each meeting (welcome date, stats)
-  DESIGNATION   // Auto-filled from role assignments (president, sponsors)
-  RULES_BASED   // Calculated from scoring thresholds (clubs, green smiley)
+  STATIC // Fixed content, rarely changes (phones silent, core values)
+  DATA_DRIVEN // Populated from DB each meeting (welcome date, stats)
+  DESIGNATION // Auto-filled from role assignments (president, sponsors)
+  RULES_BASED // Calculated from scoring thresholds (clubs, green smiley)
 }
 
 enum SlideDisplayMode {
-  ROLE_TITLE    // Show role name as subtitle (e.g., "President")
-  COMPANY_INFO  // Show company + category (e.g., "ABC Corp - Insurance")
-  MEMBER_NAME   // Show just the member's full name
+  ROLE_TITLE // Show role name as subtitle (e.g., "President")
+  COMPANY_INFO // Show company + category (e.g., "ABC Corp - Insurance")
+  MEMBER_NAME // Show just the member's full name
 }
 
 // BNI Automation Enums
@@ -109,22 +109,22 @@ enum BniReportType {
 }
 
 model User {
-  id                   String      @id @default(uuid())
-  email                String      @unique
+  id                   String     @id @default(uuid())
+  email                String     @unique
   passwordHash         String
   role                 UserRole
   chapterId            String?
-  chapter              Chapter?    @relation(fields: [chapterId], references: [id])
+  chapter              Chapter?   @relation(fields: [chapterId], references: [id])
   firstName            String
   lastName             String
-  status               UserStatus  @default(ACTIVE)
+  status               UserStatus @default(ACTIVE)
   lastLoginAt          DateTime?
   passwordResetToken   String?
   passwordResetExpires DateTime?
-  createdAt            DateTime    @default(now())
-  updatedAt            DateTime    @updatedAt
+  createdAt            DateTime   @default(now())
+  updatedAt            DateTime   @updatedAt
 
-  importBatches      ImportBatch[]
+  importBatches       ImportBatch[]
   reviewedSubmissions ProfileSubmission[]
 
   @@index([email])
@@ -157,9 +157,9 @@ model Chapter {
   bniFetchJobs     BniFetchJob[]
   bniFetchHistory  BniFetchHistory[]
   bniFetchSchedule BniFetchSchedule?
-  designations      ChapterDesignation[]
-  roleDefinitions   RoleDefinition[]
-  slideDefinitions  SlideDefinition[]
+  designations     ChapterDesignation[]
+  roleDefinitions  RoleDefinition[]
+  slideDefinitions SlideDefinition[]
 
   @@index([slug])
   @@index([status])
@@ -199,7 +199,7 @@ model RawActivityData {
   member            Member       @relation(fields: [memberId], references: [id], onDelete: Cascade)
   chapterId         String
   chapter           Chapter      @relation(fields: [chapterId], references: [id], onDelete: Cascade)
-  reportMonth       String       // "2025-01" format
+  reportMonth       String // "2025-01" format
   reportType        ReportType
   attendanceRate    Decimal
   attendanceCount   Int
@@ -231,7 +231,7 @@ model MonthlyScore {
   member              Member      @relation(fields: [memberId], references: [id], onDelete: Cascade)
   chapterId           String
   chapter             Chapter     @relation(fields: [chapterId], references: [id], onDelete: Cascade)
-  month               String      // "2025-01" format
+  month               String // "2025-01" format
   attendanceScore     Int
   attendanceRate      Decimal
   oneToOneScore       Int
@@ -265,7 +265,7 @@ model ScoringRule {
   thresholds        Json
   maxScore          Int
   weight            Decimal  @default(0)
-  measurementPeriod String   // "weekly" or "rolling_6_months"
+  measurementPeriod String // "weekly" or "rolling_6_months"
   isActive          Boolean  @default(true)
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
@@ -290,8 +290,8 @@ model ImportBatch {
   importedByUser User       @relation(fields: [importedBy], references: [id])
   importedAt     DateTime   @default(now())
 
-  rawActivityData  RawActivityData[]
-  bniFetchHistory  BniFetchHistory[]
+  rawActivityData RawActivityData[]
+  bniFetchHistory BniFetchHistory[]
 
   @@index([chapterId])
   @@index([importedAt])
@@ -303,60 +303,60 @@ model ImportBatch {
 
 // Store encrypted BNI credentials per chapter
 model BniCredential {
-  id                String    @id @default(uuid())
-  chapterId         String    @unique
-  chapter           Chapter   @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  id        String  @id @default(uuid())
+  chapterId String  @unique
+  chapter   Chapter @relation(fields: [chapterId], references: [id], onDelete: Cascade)
 
   // Encrypted using AES-256-GCM with per-record IV
-  encryptedUsername String    // Base64 encoded ciphertext
-  encryptedPassword String    // Base64 encoded ciphertext
-  iv                String    // Initialization vector (unique per record)
+  encryptedUsername String // Base64 encoded ciphertext
+  encryptedPassword String // Base64 encoded ciphertext
+  iv                String // Initialization vector (unique per record)
 
   // Validation status
-  isValidated       Boolean   @default(false)
-  lastValidatedAt   DateTime?
-  validationError   String?
-  validationStatus  String?   // INITIALIZING, LOGGING_IN, VERIFYING_ACCESS, COMPLETED, etc.
+  isValidated      Boolean   @default(false)
+  lastValidatedAt  DateTime?
+  validationError  String?
+  validationStatus String? // INITIALIZING, LOGGING_IN, VERIFYING_ACCESS, COMPLETED, etc.
 
-  createdAt         DateTime  @default(now())
-  updatedAt         DateTime  @updatedAt
-  createdBy         String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String
 
   @@index([chapterId])
 }
 
 // PostgreSQL-based job queue for fetch operations
 model BniFetchJob {
-  id            String            @id @default(uuid())
-  chapterId     String
-  chapter       Chapter           @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  id        String  @id @default(uuid())
+  chapterId String
+  chapter   Chapter @relation(fields: [chapterId], references: [id], onDelete: Cascade)
 
   // Job configuration
-  reportTypes   BniReportType[]   // Which reports to fetch
-  reportMonth   String?           // Optional: specific month (YYYY-MM), null = current
-  priority      Int               @default(0)  // Higher = more urgent
+  reportTypes BniReportType[] // Which reports to fetch
+  reportMonth String? // Optional: specific month (YYYY-MM), null = current
+  priority    Int             @default(0) // Higher = more urgent
 
   // Status tracking
-  status        BniFetchJobStatus @default(PENDING)
-  attempts      Int               @default(0)
-  maxAttempts   Int               @default(3)
-  lastError     String?
+  status      BniFetchJobStatus @default(PENDING)
+  attempts    Int               @default(0)
+  maxAttempts Int               @default(3)
+  lastError   String?
 
   // Timing
-  scheduledFor  DateTime          @default(now())
-  startedAt     DateTime?
-  completedAt   DateTime?
-  lockedAt      DateTime?         // For worker claiming
-  lockedBy      String?           // Worker instance ID
+  scheduledFor DateTime  @default(now())
+  startedAt    DateTime?
+  completedAt  DateTime?
+  lockedAt     DateTime? // For worker claiming
+  lockedBy     String? // Worker instance ID
 
   // Results
-  resultData    Json?             // Fetch results, file paths, etc.
+  resultData Json? // Fetch results, file paths, etc.
 
   // Audit
-  createdAt     DateTime          @default(now())
-  updatedAt     DateTime          @updatedAt
-  triggeredBy   String            // User ID or "SYSTEM" for cron
-  triggerType   String            // "MANUAL" or "SCHEDULED"
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  triggeredBy String // User ID or "SYSTEM" for cron
+  triggerType String // "MANUAL" or "SCHEDULED"
 
   @@index([status, scheduledFor])
   @@index([chapterId, status])
@@ -365,35 +365,35 @@ model BniFetchJob {
 
 // Fetch history for audit trail and status display
 model BniFetchHistory {
-  id            String         @id @default(uuid())
-  chapterId     String
-  chapter       Chapter        @relation(fields: [chapterId], references: [id], onDelete: Cascade)
-  jobId         String?
+  id        String  @id @default(uuid())
+  chapterId String
+  chapter   Chapter @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  jobId     String?
 
   // What was fetched
-  reportType    BniReportType
-  reportMonth   String         // YYYY-MM format
+  reportType  BniReportType
+  reportMonth String // YYYY-MM format
 
   // Results
-  success       Boolean
-  errorMessage  String?
-  fileSize      Int?           // Downloaded file size in bytes
-  recordsFound  Int?           // Number of records in scraped report
-  recordsImported Int?         // Number of records successfully imported
+  success         Boolean
+  errorMessage    String?
+  fileSize        Int? // Downloaded file size in bytes
+  recordsFound    Int? // Number of records in scraped report
+  recordsImported Int? // Number of records successfully imported
 
   // Timing
-  startedAt     DateTime?
-  completedAt   DateTime?
-  durationMs    Int?
+  startedAt   DateTime?
+  completedAt DateTime?
+  durationMs  Int?
 
   // Imported data reference
   importBatchId String?
-  importBatch   ImportBatch?   @relation(fields: [importBatchId], references: [id])
+  importBatch   ImportBatch? @relation(fields: [importBatchId], references: [id])
 
   // Additional metadata
-  metadata      Json?
+  metadata Json?
 
-  createdAt     DateTime       @default(now())
+  createdAt DateTime @default(now())
 
   @@index([chapterId, reportType])
   @@index([chapterId, createdAt])
@@ -401,45 +401,45 @@ model BniFetchHistory {
 
 // Schedule configuration per chapter
 model BniFetchSchedule {
-  id                  String    @id @default(uuid())
-  chapterId           String    @unique
-  chapter             Chapter   @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  id        String  @id @default(uuid())
+  chapterId String  @unique
+  chapter   Chapter @relation(fields: [chapterId], references: [id], onDelete: Cascade)
 
   // Schedule configuration
-  isEnabled           Boolean   @default(false)
+  isEnabled Boolean @default(false)
 
   // NEW: Meeting-day-based scheduling (recommended)
-  useMeetingDayScheduling  Boolean  @default(false)  // Feature flag to enable meeting-day scheduling
-  frequencyConfig          Json?    // Custom frequency overrides per phase (optional)
-  lastSchedulingPhase      String?  // Track which phase we scheduled from
+  useMeetingDayScheduling Boolean @default(false) // Feature flag to enable meeting-day scheduling
+  frequencyConfig         Json? // Custom frequency overrides per phase (optional)
+  lastSchedulingPhase     String? // Track which phase we scheduled from
 
   // LEGACY: Cron-based scheduling (kept for backward compatibility)
   // Frequency settings (cron expressions)
   // Early month (days 1-7): less frequent
-  earlyMonthCron      String    @default("0 6 1-7 * *")   // 6 AM daily on days 1-7
+  earlyMonthCron String @default("0 6 1-7 * *") // 6 AM daily on days 1-7
 
   // Mid month (days 8-24): standard frequency
-  midMonthCron        String    @default("0 6 8-24 * *")  // 6 AM daily on days 8-24
+  midMonthCron String @default("0 6 8-24 * *") // 6 AM daily on days 8-24
 
   // Last week (days 25-31): more frequent
-  lateMonthCron       String    @default("0 6,18 25-31 * *") // 6 AM and 6 PM on days 25-31
+  lateMonthCron String @default("0 6,18 25-31 * *") // 6 AM and 6 PM on days 25-31
 
   // Which reports to fetch automatically
-  autoFetchPalms      Boolean   @default(true)
-  autoFetchSponsor    Boolean   @default(true)
-  autoFetchSlipsAudit Boolean   @default(true)
+  autoFetchPalms      Boolean @default(true)
+  autoFetchSponsor    Boolean @default(true)
+  autoFetchSlipsAudit Boolean @default(true)
 
   // Auto-import fetched reports
-  autoImportReports   Boolean   @default(true)
+  autoImportReports Boolean @default(true)
 
   // Timezone for cron evaluation
-  timezone            String    @default("UTC")
+  timezone String @default("UTC")
 
-  lastScheduledAt     DateTime?
-  nextScheduledAt     DateTime?
+  lastScheduledAt DateTime?
+  nextScheduledAt DateTime?
 
-  createdAt           DateTime  @default(now())
-  updatedAt           DateTime  @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([isEnabled, nextScheduledAt])
 }
@@ -456,49 +456,49 @@ enum ProfileSubmissionStatus {
 
 // Stores the current approved rich profile data for each member
 model MemberProfile {
-  id                  String    @id @default(uuid())
-  memberId            String    @unique
-  member              Member    @relation(fields: [memberId], references: [id], onDelete: Cascade)
-  profileToken        String    @unique @default(uuid()) // Used in /profile/[token] URL
+  id           String @id @default(uuid())
+  memberId     String @unique
+  member       Member @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  profileToken String @unique @default(uuid()) // Used in /profile/[token] URL
 
   // BNI Details section
-  nameAsPerBniConnect String?   // Dropdown - linked member name
-  memberPhotoUrl      String?   // "If you want to change it in PPT then you can upload it here"
+  nameAsPerBniConnect String? // Dropdown - linked member name
+  memberPhotoUrl      String? // "If you want to change it in PPT then you can upload it here"
   displayFirstName    String?
   displayLastName     String?
   companyName         String?
   phoneNumber         String?
   email               String?
   joinDate            DateTime?
-  bniCategory         String?   // e.g. "Computer & Programming > IT Consultants > IT Consultants"
-  presentingCategory  String?   // e.g. "Web Development, Ayurveda"
-  productsServices    String?   // Textarea - list of products/services
-  businessDescription String?   // Textarea - short bio
+  bniCategory         String? // e.g. "Computer & Programming > IT Consultants > IT Consultants"
+  presentingCategory  String? // e.g. "Web Development, Ayurveda"
+  productsServices    String? // Textarea - list of products/services
+  businessDescription String? // Textarea - short bio
 
   // Office Address (structured)
-  officeAddressLine1  String?   // Flat / Floor No., Building Name
-  officeAddressLine2  String?   // Landmark, Street
-  officeArea          String?   // Area / Locality
-  officeCity          String?
-  officeState         String?
-  officeCountry       String?
+  officeAddressLine1 String? // Flat / Floor No., Building Name
+  officeAddressLine2 String? // Landmark, Street
+  officeArea         String? // Area / Locality
+  officeCity         String?
+  officeState        String?
+  officeCountry      String?
 
   // Company Logo (JPEG, PNG, WebP, SVG - Max 5 MB)
-  companyLogoUrl      String?
+  companyLogoUrl String?
 
   // Video for Products / Services (MP4, WebM, MOV - Max 100 MB)
   productServiceVideo String?
 
   // Photos for Products / Services (JPEG, PNG, WebP, GIF - Max 10 MB each, Up to 8 images)
-  productPhotos       Json?     // Array of photo URLs
+  productPhotos Json? // Array of photo URLs
 
   // Personal Details section
-  dateOfBirth         DateTime?
-  maritalStatus       String?   // "Married" | "Unmarried"
-  hasChildren         Boolean?  // Yes / No toggle
-  childrenDetails     String?
-  hasParents          Boolean?  // Yes / No toggle
-  parentsDetails      String?
+  dateOfBirth     DateTime?
+  maritalStatus   String? // "Married" | "Unmarried"
+  hasChildren     Boolean? // Yes / No toggle
+  childrenDetails String?
+  hasParents      Boolean? // Yes / No toggle
+  parentsDetails  String?
 
   // Residence Address (structured)
   residenceAddressLine1 String? // Flat / Floor No., Building Name
@@ -508,10 +508,10 @@ model MemberProfile {
   residenceState        String?
   residenceCountry      String?
 
-  createdAt           DateTime  @default(now())
-  updatedAt           DateTime  @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  submissions         ProfileSubmission[]
+  submissions ProfileSubmission[]
 
   @@index([profileToken])
   @@index([memberId])
@@ -519,24 +519,24 @@ model MemberProfile {
 
 // Stores submitted profile changes pending admin review
 model ProfileSubmission {
-  id                  String                  @id @default(uuid())
-  memberProfileId     String
-  memberProfile       MemberProfile           @relation(fields: [memberProfileId], references: [id], onDelete: Cascade)
-  memberId            String?
-  member              Member?                 @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  id              String        @id @default(uuid())
+  memberProfileId String
+  memberProfile   MemberProfile @relation(fields: [memberProfileId], references: [id], onDelete: Cascade)
+  memberId        String?
+  member          Member?       @relation(fields: [memberId], references: [id], onDelete: Cascade)
 
   // All submitted fields stored as JSON (only changed fields)
-  submittedData       Json                    // { field: newValue, ... }
-  status              ProfileSubmissionStatus  @default(PENDING)
+  submittedData Json // { field: newValue, ... }
+  status        ProfileSubmissionStatus @default(PENDING)
 
   // Review info
-  reviewedBy          String?
-  reviewer            User?                   @relation(fields: [reviewedBy], references: [id])
-  reviewedAt          DateTime?
-  reviewNote          String?
-  rejectReason        String?
+  reviewedBy   String?
+  reviewer     User?     @relation(fields: [reviewedBy], references: [id])
+  reviewedAt   DateTime?
+  reviewNote   String?
+  rejectReason String?
 
-  submittedAt         DateTime  @default(now())
+  submittedAt DateTime @default(now())
 
   @@index([memberProfileId])
   @@index([memberId])
@@ -550,22 +550,22 @@ model ProfileSubmission {
 
 // DB-driven role definitions per chapter
 model RoleDefinition {
-  id             String           @id @default(uuid())
-  chapterId      String
-  chapter        Chapter          @relation(fields: [chapterId], references: [id], onDelete: Cascade)
-  name           String
-  slug           String
-  allowMultiple  Boolean          @default(false)
-  frequency      RoleFrequency    @default(TENURE)
-  displayOrder   Int              @default(0)
-  isActive       Boolean          @default(true)
-  maxPerSlide    Int              @default(8)
-  displayMode    SlideDisplayMode @default(COMPANY_INFO)
-  createdAt      DateTime         @default(now())
-  updatedAt      DateTime         @updatedAt
+  id            String           @id @default(uuid())
+  chapterId     String
+  chapter       Chapter          @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  name          String
+  slug          String
+  allowMultiple Boolean          @default(false)
+  frequency     RoleFrequency    @default(TENURE)
+  displayOrder  Int              @default(0)
+  isActive      Boolean          @default(true)
+  maxPerSlide   Int              @default(8)
+  displayMode   SlideDisplayMode @default(COMPANY_INFO)
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
 
-  designations   ChapterDesignation[]
-  slideMappings  RoleSlideMapping[]
+  designations  ChapterDesignation[]
+  slideMappings RoleSlideMapping[]
 
   @@unique([chapterId, slug])
   @@index([chapterId, isActive])
@@ -579,6 +579,7 @@ model RoleSlideMapping {
   slideId          String           @unique
   displayOrder     Int              @default(0)
   displayMode      SlideDisplayMode @default(COMPANY_INFO)
+  templateKey      String? // Per-mapping override; null = use SLIDE_SPEC_MAP catalog value
   createdAt        DateTime         @default(now())
 
   @@index([roleDefinitionId])
@@ -589,18 +590,18 @@ model RoleSlideMapping {
 // Unique constraint enforced by expression-based index: (chapterId, roleDefinitionId, memberId, COALESCE(title, ''))
 // See migration 20260417_designation_improvements. Prisma cannot model expression indexes.
 model ChapterDesignation {
-  id               String          @id @default(uuid())
+  id               String         @id @default(uuid())
   chapterId        String
-  chapter          Chapter         @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  chapter          Chapter        @relation(fields: [chapterId], references: [id], onDelete: Cascade)
   roleDefinitionId String
-  roleDefinition   RoleDefinition  @relation(fields: [roleDefinitionId], references: [id], onDelete: Cascade)
+  roleDefinition   RoleDefinition @relation(fields: [roleDefinitionId], references: [id], onDelete: Cascade)
   memberId         String
-  member           Member          @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  member           Member         @relation(fields: [memberId], references: [id], onDelete: Cascade)
   title            String?
-  isPrimary        Boolean         @default(false)
-  order            Int             @default(0)
-  createdAt        DateTime        @default(now())
-  updatedAt        DateTime        @updatedAt
+  isPrimary        Boolean        @default(false)
+  order            Int            @default(0)
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
 
   @@index([chapterId, roleDefinitionId])
   @@index([memberId])
@@ -614,9 +615,9 @@ model ChapterDesignation {
 model SeatingArrangement {
   id         String   @id @default(uuid())
   chapterId  String
-  seat       Int      // Seat number (1, 2, 3, ... 85+)
-  memberName String   // Member full name from the Excel file
-  fileName   String   // Original uploaded file name
+  seat       Int // Seat number (1, 2, 3, ... 85+)
+  memberName String // Member full name from the Excel file
+  fileName   String // Original uploaded file name
   uploadedAt DateTime @default(now())
 
   @@unique([chapterId, seat])
@@ -632,11 +633,11 @@ model SlideDefinition {
   id           String    @id @default(uuid())
   chapterId    String
   chapter      Chapter   @relation(fields: [chapterId], references: [id], onDelete: Cascade)
-  slideKey     String    // e.g., "slide_01_welcome" or "slide_custom_abc123"
-  label        String    // Human-readable name
+  slideKey     String // e.g., "slide_01_welcome" or "slide_custom_abc123"
+  label        String // Human-readable name
   slideType    SlideType
-  section      String    // "Opening", "Announcements & Sponsors", etc.
-  templateKey  String    // Python service template: "welcome", "single_person", "grid", etc.
+  section      String // "Opening", "Announcements & Sponsors", etc.
+  templateKey  String // Python service template: "welcome", "single_person", "grid", etc.
   displayOrder Int       @default(0)
   isEnabled    Boolean   @default(true)
   isCustom     Boolean   @default(false)

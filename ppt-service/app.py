@@ -569,7 +569,39 @@ def generate_full():
         all_slides = list(MEETING_SLIDES)
         for cs in custom_slides:
             all_slides.append(cs)
-        all_slides.sort(key=lambda s: s.get('order', 999))
+
+        # Custom slides created via the slide-manager UI aren't in MEETING_SLIDES.
+        # The Node layer sends them as `custom_slide_defs` (slideKey → template/
+        # label/section/fields) so we can synthesise a slide_def and render them.
+        # Without this, user-added slides silently drop from the deck.
+        custom_defs = payload.get('custom_slide_defs', []) if isinstance(payload, dict) else []
+        if isinstance(custom_defs, list):
+            known_ids = {s['id'] for s in all_slides}
+            for cd in custom_defs:
+                if not isinstance(cd, dict):
+                    continue
+                cid = cd.get('id')
+                if not cid or cid in known_ids:
+                    continue
+                all_slides.append({
+                    'id': cid,
+                    'label': cd.get('label', cid),
+                    'section': cd.get('section', 'Custom'),
+                    'template': cd.get('template') or 'title_only',
+                    'fields': cd.get('fields', []),
+                    'order': 10_000,  # falls back via slide_order logic below
+                })
+
+        # Prefer user's saved order from SlideDefinition.displayOrder (passed as
+        # slide_order list). Slides not in slide_order fall back to MEETING_SLIDES.order
+        # positioned after all known ones.
+        slide_order = payload.get('slide_order', []) if isinstance(payload, dict) else []
+        if isinstance(slide_order, list) and slide_order:
+            order_index = {sid: i for i, sid in enumerate(slide_order)}
+            # Slides not in slide_order go last, sorted by their config 'order' field
+            all_slides.sort(key=lambda s: (order_index.get(s['id'], 10_000 + s.get('order', 999))))
+        else:
+            all_slides.sort(key=lambda s: s.get('order', 999))
 
         # ── Recurring groups: "set once, apply everywhere" ──
         # For each recurring_group, find the first slide with data and copy to all others
@@ -660,6 +692,12 @@ def generate_full():
                                 default = field.get('default', '')
                                 if default:
                                     card[key] = default
+                            # list-form defaults (stat_list, person_list, slot_list): if caller didn't
+                            # supply the list, fall back to the config-declared defaults array.
+                            if field.get('type') in ('stat_list', 'person_list', 'slot_list'):
+                                defaults_list = field.get('defaults')
+                                if defaults_list and not card.get(key):
+                                    card[key] = list(defaults_list)
                         slides_config.append({'template': template, 'data': card})
                     else:
                         # Non-person slides: each card becomes its own slide
@@ -671,6 +709,12 @@ def generate_full():
                                     default = field.get('default', '')
                                     if default:
                                         card[key] = default
+                                # list-form defaults (stat_list, person_list, slot_list): if caller didn't
+                                # supply the list, fall back to the config-declared defaults array.
+                                if field.get('type') in ('stat_list', 'person_list', 'slot_list'):
+                                    defaults_list = field.get('defaults')
+                                    if defaults_list and not card.get(key):
+                                        card[key] = list(defaults_list)
                             slides_config.append({'template': template, 'data': card})
                     continue
 
@@ -681,6 +725,12 @@ def generate_full():
                         default = field.get('default', '')
                         if default:
                             data[key] = default
+                    # list-form defaults (stat_list, person_list, slot_list): if caller didn't
+                    # supply the list, fall back to the config-declared defaults array.
+                    if field.get('type') in ('stat_list', 'person_list', 'slot_list'):
+                        defaults_list = field.get('defaults')
+                        if defaults_list and not data.get(key):
+                            data[key] = list(defaults_list)
 
                 # Convert textarea content for text_content template
                 if template == 'text_content' and 'content' in data and isinstance(data['content'], str):

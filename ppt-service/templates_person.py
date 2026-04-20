@@ -2,6 +2,7 @@
 import math
 
 from pptx.util import Inches, Pt
+from pptx.dml.color import RGBColor
 from pptx.enum.text import PP_ALIGN, MSO_ANCHOR, MSO_AUTO_SIZE
 from pptx.enum.shapes import MSO_SHAPE
 
@@ -12,10 +13,105 @@ from theme import (
 )
 
 
+def _resolve_color(value, default):
+    """Resolve a color override value (hex string like '#222222' / '222222',
+    or a name like 'black' / 'red', or an RGBColor) to an RGBColor.
+
+    Returns `default` when value is None or an empty string.
+    """
+    if value is None or value == '':
+        return default
+    if isinstance(value, RGBColor):
+        return value
+    if isinstance(value, str):
+        s = value.strip().lower()
+        if s in ('black',):
+            return BLACK
+        if s in ('red',):
+            return RED
+        if s in ('darkred', 'dark_red', 'dark-red'):
+            return DARK_RED
+        if s in ('white',):
+            return WHITE
+        if s in ('gray', 'grey'):
+            return GRAY
+        if s in ('darkgray', 'dark_gray', 'dark-gray', 'darkgrey'):
+            return DARK_GRAY
+        # Strip leading '#' if present
+        hex_str = value.strip()
+        if hex_str.startswith('#'):
+            hex_str = hex_str[1:]
+        if len(hex_str) == 6:
+            try:
+                return RGBColor(
+                    int(hex_str[0:2], 16),
+                    int(hex_str[2:4], 16),
+                    int(hex_str[4:6], 16),
+                )
+            except ValueError:
+                return default
+    return default
+
+
+def _coerce_bool(value, default=False):
+    """Coerce a string/bool override to Python bool."""
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        return value
+    return str(value).lower() in ('true', '1', 'yes')
+
+
+def _coerce_float(value, default):
+    """Coerce a numeric override (int/float/str) to float. Empty/None -> default."""
+    if value is None or value == '':
+        return default
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _coerce_int(value, default):
+    """Coerce a numeric override to int. Empty/None -> default."""
+    if value is None or value == '':
+        return default
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
 def build_single_person_slide(prs, data=None):
     """
-    Single person with photo LEFT and name/role RIGHT (13april layout).
-    data: { 'title': 'President Announcement', 'name': 'Mit Patel', 'subtitle': 'President', 'photo': '...' }
+    Single person with photo LEFT and name/role RIGHT.
+
+    Two right-column layouts are supported, gated on whether the card carries
+    business info (company OR category):
+
+    1. Top-weighted (new, when company OR category present):
+       - Photo at (0.55", 1.50"), 3.8" x 4.5"
+       - Right column starts at x=5.0", width 7.5"
+       - ROLE_TITLE mode (role key passed): Role / Name / Category / Company
+         at y=1.55 / 2.40 / 3.45 / 4.25 (heights 0.75 / 0.95 / 0.70 / 0.80)
+       - COMPANY_INFO / MEMBER_NAME mode (no role): Name / Category / Company
+         at y=1.55 / 2.60 / 3.40 (heights 0.95 / 0.70 / 0.80)
+
+    2. Legacy bottom-weighted (preserved, when BOTH company and category are
+       empty): subtitle above the name at y=4.62" with the red accent line.
+       Used by Launch Pad / plain presenter cards where only the name matters.
+
+    data keys:
+        title (str): slide title (red by default)
+        title_color (str): set to 'black' to override (else RED)
+        italic_title (str): 'true' to italicise the title
+        no_title (str): 'true' to suppress the title entirely
+        name (str): presenter name (red bold, fit ladder 44 → 9)
+        role (str, preferred): role line for ROLE_TITLE mode — wins over subtitle
+        subtitle (str): legacy alias for role (backward-compat)
+        company (str): optional; triggers top-weighted layout when present
+        category (str): optional; triggers top-weighted layout when present
+        photo (str): absolute path to member photo
     """
     data = data or {}
     slide = prs.slides.add_slide(prs.slide_layouts[11])
@@ -24,9 +120,104 @@ def build_single_person_slide(prs, data=None):
     title = data.get('title', 'Announcement')
     italic = str(data.get('italic_title', '')).lower() in ('true', '1', 'yes')
     no_title = str(data.get('no_title', '')).lower() in ('true', '1', 'yes')
+    tc_str = str(data.get('title_color', '')).lower()
+    title_color = BLACK if tc_str == 'black' else RED
     if title and not no_title:
-        _add_title(slide, title, font_size=40, color=RED, top=0.35, italic=italic)
+        _add_title(slide, title, font_size=40, color=title_color, top=0.35, italic=italic)
 
+    company = (data.get('company', '') or '').strip()
+    category = (data.get('category', '') or '').strip()
+    # Prefer `role` (new explicit key) over legacy `subtitle`.
+    role = (data.get('role', '') or '').strip()
+    subtitle = (data.get('subtitle', '') or '').strip()
+    role_for_top = role if role else ''  # top-weighted role row only fires on explicit `role`
+    legacy_subtitle = role if role else subtitle
+
+    top_weighted = bool(company) or bool(category)
+
+    if top_weighted:
+        # ── New top-weighted layout ─────────────────────────────────
+        # Photo LEFT at (0.55", 1.50"), size 3.8" x 4.5"
+        photo_w = Inches(3.8)
+        photo_h = Inches(4.5)
+        photo_left = Inches(0.55)
+        photo_top = Inches(1.50)
+        _add_rounded_photo(slide, data.get('photo', ''), photo_left, photo_top, photo_w, photo_h)
+
+        col_left = Inches(5.0)
+        col_width = Inches(7.5)
+
+        def _add_row(text, y_in, h_in, *, size, color, bold, floor_thresholds=None):
+            """Helper — auto_size=NONE + word_wrap + fit_font_size ladder."""
+            if not text:
+                return
+            box = slide.shapes.add_textbox(
+                left=int(col_left), top=int(Inches(y_in)),
+                width=int(col_width), height=int(Inches(h_in)),
+            )
+            tf = box.text_frame
+            tf.word_wrap = True
+            tf.auto_size = MSO_AUTO_SIZE.NONE
+            tf.margin_left = 0
+            tf.margin_right = 0
+            tf.margin_top = 0
+            tf.margin_bottom = 0
+            p = tf.paragraphs[0]
+            p.text = text
+            p.font.size = fit_font_size(text, size, thresholds=floor_thresholds)
+            p.font.color.rgb = color
+            p.font.bold = bold
+            p.alignment = PP_ALIGN.LEFT
+
+        if role_for_top:
+            # ROLE_TITLE mode — four rows.
+            # Role y=1.55 h=0.75 28pt BLACK bold
+            _add_row(
+                role_for_top, 1.55, 0.75,
+                size=28, color=BLACK, bold=True,
+                floor_thresholds=[(20, 28), (30, 24), (45, 20), (60, 17), (80, 15), (100, 14)],
+            )
+            # Name y=2.40 h=0.95 44pt RED bold (floor 9)
+            _add_row(
+                data.get('name', ''), 2.40, 0.95,
+                size=44, color=RED, bold=True,
+                floor_thresholds=[(18, 44), (24, 38), (30, 32), (40, 26), (60, 22), (80, 18), (110, 12), (140, 9)],
+            )
+            # Category y=3.45 h=0.70 28pt BLACK bold (floor 14)
+            _add_row(
+                category, 3.45, 0.70,
+                size=28, color=BLACK, bold=True,
+                floor_thresholds=[(20, 28), (30, 24), (45, 20), (60, 17), (80, 15), (100, 14)],
+            )
+            # Company y=4.25 h=0.80 24pt RED regular (floor 14)
+            _add_row(
+                company, 4.25, 0.80,
+                size=24, color=RED, bold=False,
+                floor_thresholds=[(25, 24), (40, 20), (55, 18), (70, 16), (90, 15), (120, 14)],
+            )
+        else:
+            # COMPANY_INFO / MEMBER_NAME — three rows, Name at top.
+            # Name y=1.55 h=0.95 44pt RED bold
+            _add_row(
+                data.get('name', ''), 1.55, 0.95,
+                size=44, color=RED, bold=True,
+                floor_thresholds=[(18, 44), (24, 38), (30, 32), (40, 26), (60, 22), (80, 18), (110, 12), (140, 9)],
+            )
+            # Category y=2.60 h=0.70 28pt BLACK bold
+            _add_row(
+                category, 2.60, 0.70,
+                size=28, color=BLACK, bold=True,
+                floor_thresholds=[(20, 28), (30, 24), (45, 20), (60, 17), (80, 15), (100, 14)],
+            )
+            # Company y=3.40 h=0.80 24pt RED regular
+            _add_row(
+                company, 3.40, 0.80,
+                size=24, color=RED, bold=False,
+                floor_thresholds=[(25, 24), (40, 20), (55, 18), (70, 16), (90, 15), (120, 14)],
+            )
+        return slide
+
+    # ── Legacy bottom-weighted layout (unchanged) ───────────────────
     # Photo LEFT at (0.63", 1.32"), size 3.62" x 4.87"
     photo_w = Inches(3.62)
     photo_h = Inches(4.87)
@@ -34,9 +225,7 @@ def build_single_person_slide(prs, data=None):
     photo_top = Inches(1.32)
     _add_rounded_photo(slide, data.get('photo', ''), photo_left, photo_top, photo_w, photo_h)
 
-    # Role title RIGHT at (4.79", 2.85")
-    subtitle = data.get('subtitle', '')
-    if subtitle:
+    if legacy_subtitle:
         role_box = slide.shapes.add_textbox(
             left=int(Inches(4.79)), top=int(Inches(2.85)),
             width=int(Inches(7.5)), height=Inches(1.2),
@@ -44,32 +233,31 @@ def build_single_person_slide(prs, data=None):
         tf = role_box.text_frame
         tf.word_wrap = True
         p = tf.paragraphs[0]
-        p.text = subtitle
+        p.text = legacy_subtitle
         p.font.size = Pt(32)
         p.font.color.rgb = BLACK
         p.font.bold = True
         p.alignment = PP_ALIGN.LEFT
 
-    # Red accent line at (4.90", 4.50"), 0.84" x 0.05"
-    from pptx.dml.color import RGBColor
-    accent = slide.shapes.add_shape(
-        MSO_SHAPE.RECTANGLE,
-        left=int(Inches(4.90)), top=int(Inches(4.50)),
-        width=int(Inches(0.84)), height=int(Inches(0.05)),
-    )
-    accent.fill.solid()
-    accent.fill.fore_color.rgb = RED
-    accent.line.fill.background()
+        # Red accent line at (4.90", 4.50") — only drawn when subtitle present.
+        accent = slide.shapes.add_shape(
+            MSO_SHAPE.RECTANGLE,
+            left=int(Inches(4.90)), top=int(Inches(4.50)),
+            width=int(Inches(0.84)), height=int(Inches(0.05)),
+        )
+        accent.fill.solid()
+        accent.fill.fore_color.rgb = RED
+        accent.line.fill.background()
 
-    # Name RIGHT at (4.79", 4.62")
     name = data.get('name', '')
     if name:
         name_box = slide.shapes.add_textbox(
             left=int(Inches(4.79)), top=int(Inches(4.62)),
-            width=int(Inches(7.5)), height=Inches(1.0),
+            width=int(Inches(7.5)), height=Inches(0.60),
         )
         tf = name_box.text_frame
         tf.word_wrap = True
+        tf.auto_size = MSO_AUTO_SIZE.NONE
         p = tf.paragraphs[0]
         p.text = name
         p.font.size = Pt(28)
@@ -267,26 +455,40 @@ def _build_person_grid_slide(prs, title, people, show_role=False, cols=5, max_pe
 #  the role field is empty. Explicit no-overlap assertion per card.
 # ═══════════════════════════════════════════════════════════════════
 
-# Per-count photo + row layout (photo_w / photo_h / row split / x-starts /
-# row y-starts / row widths). Values in inches, preserved exactly from the
-# 13april reference for photo sizes; x/y starts and row widths derive from
-# the Task 2 spec table.
+# Per-count photo + row layout. Values in inches.
+#
+# Photo sizes (pw, ph) and row y-positions preserved from the 13april
+# reference (they respect the 1.35"-6.31" body zone between layout 11's
+# header/footer images).
+#
+# Horizontal distribution tuned F11 (Apr 2026): moderate margins in the
+# 1.5"-2.1" range — more generous than the previous full-width Task 8
+# layout (0.50" margins made low counts read as "two cards floating in
+# opposite corners") and tighter than the original corner-clustered
+# layout (2.7"-4.1" margins made rows feel squeezed into a narrow band).
+#
+# Design targets (per UX guidance for ceremonial business decks):
+#   - side margins ≈ 11-16% of slide width (1.50"-2.10")
+#   - gap_x in the 0.4-1.8× pw range — bigger photos tolerate bigger gaps
+#   - primary row symmetric: left_margin == right_margin (±0.02")
+#   - asymmetric counts (5, 7, 9) center their shorter row under the primary
+#
+# Math (symmetric primary row): given desired margin M,
+#   gap_x = (13.333 - 2M - n*pw) / (n - 1)
+#   row_x = M
+# Secondary row center: row_x = (13.333 - span) / 2
+#
+#       pw    ph     rows     row_xs                  row_ys              gap_x
 _MULTI_PERSON_LAYOUT = {
-    # Layout 11's slide master has a FOOTER IMAGE at y=6.41" (1.09" tall)
-    # and a HEADER IMAGE at y=0.27" (0.94" tall). Body zone for cards is
-    # 1.35" to 6.31" (usable 4.96"). Title lives at y=0.35" overlapping the
-    # header image (renders on top). Count 5 uses count-6 photo sizes
-    # because 1.70x2.13 doesn't fit the tighter body zone.
-    #       pw    ph    rows   row_widths        row_x_starts    row_y_starts
-    2:  dict(pw=3.03, ph=3.54, rows=[2],    row_widths=[6.46],        row_xs=[3.44],      row_ys=[1.66]),
-    3:  dict(pw=2.20, ph=2.80, rows=[3],    row_widths=[7.40],        row_xs=[2.97],      row_ys=[2.03]),
-    4:  dict(pw=1.70, ph=2.13, rows=[4],    row_widths=[8.00],        row_xs=[2.67],      row_ys=[2.36]),
-    5:  dict(pw=1.43, ph=1.78, rows=[3, 2], row_widths=[5.09, 3.26],  row_xs=[4.12, 5.04], row_ys=[1.42, 3.90]),
-    6:  dict(pw=1.43, ph=1.78, rows=[3, 3], row_widths=[5.09, 5.09],  row_xs=[4.12, 4.12], row_ys=[1.42, 3.90]),
-    7:  dict(pw=1.40, ph=1.78, rows=[4, 3], row_widths=[6.80, 5.00],  row_xs=[3.27, 4.17], row_ys=[1.42, 3.90]),
-    8:  dict(pw=1.22, ph=1.53, rows=[4, 4], row_widths=[6.08, 6.08],  row_xs=[3.63, 3.63], row_ys=[1.67, 3.90]),
-    9:  dict(pw=1.20, ph=1.50, rows=[5, 4], row_widths=[7.40, 5.80],  row_xs=[2.97, 3.77], row_ys=[1.70, 3.90]),
-    10: dict(pw=1.20, ph=1.50, rows=[5, 5], row_widths=[7.40, 7.40],  row_xs=[2.97, 2.97], row_ys=[1.70, 3.90]),
+    2:  dict(pw=3.03, ph=3.54, rows=[2],    row_xs=[2.00],            row_ys=[1.66],       gap_x=3.273),
+    3:  dict(pw=2.20, ph=2.80, rows=[3],    row_xs=[2.00],            row_ys=[2.03],       gap_x=1.367),
+    4:  dict(pw=1.70, ph=2.13, rows=[4],    row_xs=[1.90],            row_ys=[2.36],       gap_x=0.911),
+    5:  dict(pw=1.43, ph=1.78, rows=[3, 2], row_xs=[1.90, 3.9255],    row_ys=[1.42, 3.90], gap_x=2.622),
+    6:  dict(pw=1.43, ph=1.78, rows=[3, 3], row_xs=[1.90, 1.90],      row_ys=[1.42, 3.90], gap_x=2.622),
+    7:  dict(pw=1.40, ph=1.78, rows=[4, 3], row_xs=[1.70, 3.1225],    row_ys=[1.42, 3.90], gap_x=1.444),
+    8:  dict(pw=1.22, ph=1.53, rows=[4, 4], row_xs=[1.70, 1.70],      row_ys=[1.67, 3.90], gap_x=1.684),
+    9:  dict(pw=1.20, ph=1.50, rows=[5, 4], row_xs=[1.60, 2.717],     row_ys=[1.70, 3.90], gap_x=1.033),
+    10: dict(pw=1.20, ph=1.50, rows=[5, 5], row_xs=[1.60, 1.60],      row_ys=[1.70, 3.90], gap_x=1.033),
 }
 
 # Layout 11's footer image starts at y=6.41". Body bottom set 0.10" above
@@ -315,9 +517,15 @@ def _multi_person_font_sizes(count: int):
 
 
 def _add_multi_person_text_block(slide, person, left_emu, top_emu, width_emu, height_emu,
-                                 name_pt, role_pt):
+                                 name_pt, role_pt,
+                                 role_color=None, role_bold=False):
     """Add a single text frame with up to 2 paragraphs (name + role) for a card.
     Role paragraph is OMITTED when `role` is empty (Option A collapse).
+
+    Per-slide overrides (optional):
+      - name_pt / role_pt: explicit font sizes (bypass count-bucketed defaults).
+      - role_color: RGBColor for the role paragraph (defaults to DARK_GRAY).
+      - role_bold: whether the role paragraph is bold (defaults to False).
 
     Key defenses against row-to-row text overlap at long names/companies:
       - auto_size = NONE  → text frame STAYS at declared height; long text
@@ -358,11 +566,9 @@ def _add_multi_person_text_block(slide, person, left_emu, top_emu, width_emu, he
     p1.font.color.rgb = RED
     p1.font.bold = True
 
-    # Paragraph 2: role/company (regular DARK_GRAY). ONLY if non-empty.
-    # Floor = 8pt so long company names like "DIVINE PROJECTS & THE DIVINE
-    # STUDIOS" fit on one line in a 1.43"-wide count-6 card without
-    # wrapping to 3 lines and colliding with the row below.
+    # Paragraph 2: role/company (regular DARK_GRAY by default).
     if role:
+        effective_role_color = role_color if role_color is not None else DARK_GRAY
         p2 = tf.add_paragraph()
         p2.text = role
         p2.alignment = PP_ALIGN.CENTER
@@ -373,14 +579,26 @@ def _add_multi_person_text_block(slide, person, left_emu, top_emu, width_emu, he
             (48, max(8, role_pt - 5)),
             (64, 8),
         ])
-        p2.font.color.rgb = DARK_GRAY
-        p2.font.bold = False
+        p2.font.color.rgb = effective_role_color
+        p2.font.bold = bool(role_bold)
 
     return txBox
 
 
-def _build_multi_person_rows(prs, title, people, title_color=None):
-    """Render ONE multi_person slide for 1..10 people using the Task 2 layout table."""
+def _build_multi_person_rows(prs, title, people, title_color=None,
+                             name_pt_override=None, role_pt_override=None,
+                             role_color_override=None, role_bold_override=None,
+                             t_reserve_override=None, ph_override=None):
+    """Render ONE multi_person slide for 1..10 people using the Task 2 layout table.
+
+    Optional per-slide overrides (used by slide_12 Membership Committee and
+    slide_17 Extended LT to render role text in 14pt BLACK bold matching name):
+      - name_pt_override / role_pt_override: bypass count-bucketed font sizes.
+      - role_color_override: RGBColor for role paragraph.
+      - role_bold_override: bool.
+      - t_reserve_override: text-block reserve height in inches.
+      - ph_override: photo height in inches.
+    """
     count = len(people)
 
     # Count 1 — delegate to the canonical single-person layout for identical look.
@@ -410,15 +628,24 @@ def _build_multi_person_rows(prs, title, people, title_color=None):
         layout = _MULTI_PERSON_LAYOUT[10]
 
     pw = layout['pw']
-    ph = layout['ph']
+    # Apply ph override (e.g. slide_12 uses 1.70", slide_17 uses 1.45" to
+    # shrink the photo so the bold role text fits within the body budget).
+    ph = ph_override if ph_override is not None else layout['ph']
     rows = layout['rows']
-    row_widths = layout['row_widths']
     row_xs = layout['row_xs']
     row_ys = layout['row_ys']
-    t_reserve = _multi_person_text_reserve(count)
-    name_pt, role_pt = _multi_person_font_sizes(count)
+    default_name_pt, default_role_pt = _multi_person_font_sizes(count)
+    name_pt = name_pt_override if name_pt_override is not None else default_name_pt
+    role_pt = role_pt_override if role_pt_override is not None else default_role_pt
+    t_reserve = (
+        t_reserve_override
+        if t_reserve_override is not None
+        else _multi_person_text_reserve(count)
+    )
 
-    gap_x = 0.40  # inches, horizontal card gap
+    # Per-count horizontal gap (set in _MULTI_PERSON_LAYOUT). Falls back to
+    # the original 0.40" only if a layout dict omits the key (defensive).
+    gap_x = layout.get('gap_x', 0.40)
 
     idx = 0
     for row_idx, row_count in enumerate(rows):
@@ -481,6 +708,8 @@ def _build_multi_person_rows(prs, title, people, title_color=None):
                 Inches(text_left), Inches(text_top),
                 Inches(text_width), Inches(t_reserve),
                 name_pt=name_pt, role_pt=role_pt,
+                role_color=role_color_override,
+                role_bold=bool(role_bold_override) if role_bold_override is not None else False,
             )
             idx += 1
 
@@ -499,14 +728,34 @@ def build_multi_person_slide(prs, data=None):
         'title': 'Silver Club Members',
         'people': [ {'name': '...', 'role': '...', 'photo': '...'}, ... ],
         'title_color': 'black',  # optional
+        # Optional per-slide overrides (used by slide_12 Membership Committee
+        # and slide_17 Extended LT — default behavior unchanged when absent):
+        'name_pt': 14,             # int, forces a specific name font size
+        'role_pt': 14,             # int, forces a specific role font size
+        'role_color': '#222222',   # hex string or 'black'/'red'/etc
+        'role_bold': True,         # bool or 'true'/'false'
+        't_reserve': 0.55,         # float (inches), text-block reserve height
+        'ph_override': 1.70,       # float (inches), overrides photo height
     }
     """
     data = data or {}
     title = data.get('title', '')
     people = data.get('people', [])
     people = [p for p in people if p.get('name') or p.get('photo') or p.get('role')]
-    tc_str = data.get('title_color', '')
+    tc_str = str(data.get('title_color', '')).lower()
     title_color = BLACK if tc_str == 'black' else None
+
+    # Optional per-slide overrides. All fall through to the count-bucketed
+    # defaults when absent so existing callers are untouched.
+    name_pt_override = _coerce_int(data.get('name_pt'), None)
+    role_pt_override = _coerce_int(data.get('role_pt'), None)
+    role_color_override = _resolve_color(data.get('role_color'), None)
+    role_bold_raw = data.get('role_bold')
+    role_bold_override = (
+        _coerce_bool(role_bold_raw, False) if role_bold_raw is not None else None
+    )
+    t_reserve_override = _coerce_float(data.get('t_reserve'), None)
+    ph_override = _coerce_float(data.get('ph_override'), None)
 
     max_per_slide = 10
     count = len(people)
@@ -528,58 +777,75 @@ def build_multi_person_slide(prs, data=None):
 
     slide = None
     for chunk in chunks:
-        slide = _build_multi_person_rows(prs, title, chunk, title_color=title_color)
+        slide = _build_multi_person_rows(
+            prs, title, chunk, title_color=title_color,
+            name_pt_override=name_pt_override,
+            role_pt_override=role_pt_override,
+            role_color_override=role_color_override,
+            role_bold_override=role_bold_override,
+            t_reserve_override=t_reserve_override,
+            ph_override=ph_override,
+        )
     return slide
 
 
-def _build_single_committee_slide(prs, title, rows, photo_w, photo_h):
-    """Build one committee slide page with up to 2 rows of people."""
-    slide = prs.slides.add_slide(prs.slide_layouts[11])
-    _add_bg(slide)
-    _add_title(slide, title, font_size=38, color=RED, top=0.35)
+def build_presenter_card_slide(prs, data=None):
+    """Feature Presentation / Launch Pad: photo LEFT, name/company/category RIGHT.
 
-    for row_idx, row_people in enumerate(rows[:2]):
-        row_top = Inches(1.5) + row_idx * Inches(2.8)
-        count = len(row_people)
-        if count == 0:
-            continue
-
-        # Calculate spacing
-        arrow_w = Inches(1.8)
-        item_w = photo_w
-        total_items_w = count * item_w + (count - 1) * arrow_w
-        start_left = (SLIDE_W - total_items_w) / 2
-
-        for i, person in enumerate(row_people):
-            left = start_left + i * (item_w + arrow_w)
-
-            _add_rounded_photo(slide, person.get('photo', ''), left, row_top, photo_w, photo_h)
-
-            # Role label below photo
-            role = person.get('role', '')
-            if role:
-                _add_label(slide, role, left - Inches(0.2), row_top + photo_h + Inches(0.05),
-                           photo_w + Inches(0.4), font_size=12, color=RED, bold=True)
-
-            # Name below role
-            name = person.get('name', '')
-            if name:
-                _add_label(slide, name, left - Inches(0.2), row_top + photo_h + Inches(0.25),
-                           photo_w + Inches(0.4), font_size=11, color=BLACK, bold=True)
-
-            # Arrow to next person
-            if i < count - 1:
-                arrow_left = left + photo_w + Inches(0.1)
-                arrow_top = row_top + photo_h / 2 - Inches(0.2)
-                arrow = slide.shapes.add_shape(
-                    MSO_SHAPE.RIGHT_ARROW,
-                    left=int(arrow_left), top=int(arrow_top),
-                    width=int(arrow_w - Inches(0.3)), height=Inches(0.4),
-                )
-                arrow.fill.solid()
-                arrow.fill.fore_color.rgb = DARK_RED
-                arrow.line.fill.background()
-
-    return slide
+    Thin wrapper over ``build_single_person_slide`` that suppresses the role
+    ``subtitle`` line (presenter cards use company + category instead) and
+    forwards photo/name/company/category through unchanged.
+    """
+    data = data or {}
+    return build_single_person_slide(prs, {
+        'title': data.get('title', 'Feature Presentation'),
+        'title_color': data.get('title_color', ''),
+        'italic_title': data.get('italic_title', ''),
+        'name': data.get('name', ''),
+        'subtitle': '',  # no role line — company/category take that space
+        'company': data.get('company', ''),
+        'category': data.get('category', ''),
+        'photo': data.get('photo', ''),
+    })
 
 
+def _validate_multi_person_layout_invariants():
+    """Cheap module-load sanity check: for every count, verify the primary
+    row sits in the moderate-margin zone (0.80"-3.00"), is symmetric
+    (left_margin == right_margin within ±0.02), shorter rows are centered,
+    and vertical budget isn't exceeded. Raises at import if the
+    _MULTI_PERSON_LAYOUT table drifts (e.g. someone edits gap_x without
+    updating row_xs)."""
+    SLIDE_W = 13.333
+    for n, layout in _MULTI_PERSON_LAYOUT.items():
+        pw = layout['pw']
+        ph = layout['ph']
+        rows = layout['rows']
+        row_xs = layout['row_xs']
+        row_ys = layout['row_ys']
+        gap_x = layout['gap_x']
+        # Primary row: moderate margin (neither corner-hugging nor center-crammed)
+        # and symmetric (left margin == right margin).
+        right_edge = row_xs[0] + (rows[0] - 1) * (pw + gap_x) + pw
+        left_margin = row_xs[0]
+        right_margin = SLIDE_W - right_edge
+        assert 0.80 <= left_margin <= 3.00, \
+            f'n={n}: left margin {left_margin:.3f} outside [0.80, 3.00]'
+        assert abs(left_margin - right_margin) < 0.02, \
+            f'n={n}: asymmetric primary row (left={left_margin:.3f}, right={right_margin:.3f})'
+        # Shorter second row: centered under the primary
+        if len(rows) == 2 and rows[1] < rows[0]:
+            span_1 = (rows[1] - 1) * (pw + gap_x) + pw
+            expected_x = (SLIDE_W - span_1) / 2
+            assert abs(row_xs[1] - expected_x) < 0.02, \
+                f'n={n}: shorter row not centered (got {row_xs[1]}, want {expected_x:.3f})'
+        # Vertical safety
+        t_reserve = _multi_person_text_reserve(n)
+        for ri, y in enumerate(row_ys):
+            bot = y + ph + _MULTI_PERSON_TEXT_GAP + t_reserve
+            limit = row_ys[ri + 1] if ri + 1 < len(row_ys) else _MULTI_PERSON_BODY_BOTTOM
+            assert bot <= limit + 1e-6, \
+                f'n={n}: row {ri} bottom {bot:.3f} > limit {limit:.3f}'
+
+
+_validate_multi_person_layout_invariants()

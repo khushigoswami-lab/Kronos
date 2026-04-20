@@ -1,5 +1,6 @@
 """Miscellaneous slide templates."""
 import os
+import re
 
 from pptx.util import Inches, Pt
 from pptx.dml.color import RGBColor
@@ -98,7 +99,7 @@ def build_title_only_slide(prs, data=None):
     _add_bg(slide)
 
     title = data.get('title', '')
-    tc_str = data.get('title_color', '')
+    tc_str = str(data.get('title_color', '')).lower()
     title_color = BLACK if tc_str == 'black' else RED
     subtitle = data.get('subtitle', '')
 
@@ -216,17 +217,52 @@ def build_speaker_rotation_slide(prs, data=None):
     p.font.bold = True
     p.alignment = PP_ALIGN.CENTER
 
-    # Parse slots
-    slots_text = data.get('slots', '')
+    # Prefer structured slot_list; fall back to the legacy textarea `slots` field.
+    slots_raw = data.get('slot_list') or data.get('slots') or ''
     slots = []
-    if slots_text:
-        for line in slots_text.strip().split('\n'):
+    import sys
+    # Warn on silent truncation — 4-slot grid is the hard UI limit
+    _over = 0
+    if isinstance(slots_raw, list):
+        _over = max(0, len(slots_raw) - 4)
+    elif isinstance(slots_raw, str) and slots_raw.strip():
+        _over = max(0, len([l for l in slots_raw.strip().split('\n') if l.strip()]) - 4)
+    if _over:
+        print(f'[speaker_rotation] truncating {_over} extra slot(s) beyond the 4-slot grid',
+              file=sys.stderr, flush=True)
+    if isinstance(slots_raw, list):
+        for s in slots_raw[:4]:
+            slots.append({
+                'date': str(s.get('date', '')).strip(),
+                'names': str(s.get('names', '')).strip(),
+                'team_label': str(s.get('team_label', '')).strip(),
+            })
+    else:
+        # Legacy textarea format. Two accepted per-line shapes:
+        #   "DD-MM-YYYY: names"          (colon-separated — original)
+        #   "DD-MM-YYYY  names"          (whitespace-separated — current UI)
+        # A line with JUST the date is also valid (empty names).
+        _DATE_PREFIX = re.compile(r'^\s*(\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4})\b(.*)$')
+        for line in str(slots_raw).strip().split('\n'):
             line = line.strip()
+            if not line:
+                continue
             if ':' in line:
                 date_part, names_part = line.split(':', 1)
-                slots.append({'date': date_part.strip(), 'names': names_part.strip()})
-            elif line:
-                slots.append({'date': '', 'names': line})
+                slots.append({'date': date_part.strip(), 'names': names_part.strip(), 'team_label': ''})
+                continue
+            m = _DATE_PREFIX.match(line)
+            if m:
+                date_part, rest = m.group(1), m.group(2).strip()
+                # Extract (Power Team) or similar parenthetical as team_label
+                team = ''
+                tm = re.search(r'\(([^)]+)\)\s*$', rest)
+                if tm:
+                    team = tm.group(1).strip()
+                    rest = rest[:tm.start()].strip()
+                slots.append({'date': date_part, 'names': rest, 'team_label': team})
+            else:
+                slots.append({'date': '', 'names': line, 'team_label': ''})
 
     # Layout: 2x2 grid
     positions = [
@@ -274,6 +310,21 @@ def build_speaker_rotation_slide(prs, data=None):
         p.font.bold = False
         p.alignment = PP_ALIGN.CENTER
 
+        # Optional team label below the names (e.g., "Power Team" in April slide163)
+        if slot.get('team_label'):
+            team_box = slide.shapes.add_textbox(
+                left=int(left), top=int(top + Inches(1.9)),
+                width=int(box_w), height=int(Inches(0.4)),
+            )
+            tf = team_box.text_frame
+            p = tf.paragraphs[0]
+            p.text = slot['team_label']
+            p.font.size = Pt(16)
+            p.font.color.rgb = RED
+            p.font.italic = True
+            p.font.bold = True
+            p.alignment = PP_ALIGN.CENTER
+
     # Launchpad
     launchpad = data.get('launchpad', '')
     if launchpad:
@@ -305,28 +356,45 @@ def build_big_value_slide(prs, data=None):
     if title:
         _add_title(slide, title, font_size=38, color=RED, top=0.15, bold=True, italic=True)
 
-    # Big value
+    # Accept either top-level {value, label} or {stats: [{value, label}, …]} shape.
+    # The latter lets upstream Node code that emits stats arrays reuse this template
+    # without reshaping their payload.
     value = data.get('value', '')
+    label = data.get('label', '')
+    if not value and isinstance(data.get('stats'), list) and data['stats']:
+        value = str(data['stats'][0].get('value', ''))
+        label = str(data['stats'][0].get('label', ''))
+
     if value:
+        val_str = str(value)
+        # Auto-scale to match April reference: 200pt for short ("116"), 140pt
+        # for medium (~"1,23,456"), 100pt for long TYFCB-style ("1,14,48,808").
+        if len(val_str) <= 6:
+            val_size = Pt(200)
+        elif len(val_str) <= 10:
+            val_size = Pt(140)
+        elif len(val_str) <= 14:
+            val_size = Pt(100)
+        else:
+            val_size = Pt(72)
         val_box = slide.shapes.add_textbox(
-            left=Inches(1.0), top=Inches(2.0),
-            width=SLIDE_W - Inches(2.0), height=Inches(2.5),
+            left=Inches(0.5), top=Inches(1.8),
+            width=SLIDE_W - Inches(1.0), height=Inches(3.3),
         )
         tf = val_box.text_frame
         tf.word_wrap = True
+        tf.vertical_anchor = MSO_ANCHOR.MIDDLE
         p = tf.paragraphs[0]
-        p.text = value
-        p.font.size = Pt(72)
+        p.text = val_str
+        p.font.size = val_size
         p.font.color.rgb = BLACK
         p.font.bold = True
         p.alignment = PP_ALIGN.CENTER
 
-    # Label below
-    label = data.get('label', '')
     if label:
         lbl_box = slide.shapes.add_textbox(
-            left=Inches(1.0), top=Inches(4.2),
-            width=SLIDE_W - Inches(2.0), height=Inches(1.0),
+            left=Inches(1.0), top=Inches(5.2),
+            width=SLIDE_W - Inches(2.0), height=Inches(0.9),
         )
         tf = lbl_box.text_frame
         p = tf.paragraphs[0]
@@ -479,8 +547,33 @@ def build_image_slide(prs, data=None):
     slide = prs.slides.add_slide(prs.slide_layouts[11])
     _add_bg(slide)
 
+    full_slide = str(data.get('full_slide', '')).lower() in ('true', '1', 'yes')
+    if full_slide:
+        image_path = data.get('image', '') or data.get('photo', '')
+        if image_path and os.path.exists(image_path):
+            max_w = Inches(7.0)
+            max_h = Inches(7.0)
+            src_aspect = _image_aspect(image_path) or 1.0
+            if src_aspect >= 1:
+                img_w = max_w
+                img_h = int(max_w / src_aspect)
+            else:
+                img_h = max_h
+                img_w = int(max_h * src_aspect)
+            img_left = (SLIDE_W - img_w) / 2
+            img_top = Inches(0.25) + (max_h - img_h) / 2
+            try:
+                slide.shapes.add_picture(
+                    image_path,
+                    left=int(img_left), top=int(img_top),
+                    width=int(img_w), height=int(img_h),
+                )
+            except Exception:
+                pass
+        return slide
+
     title = data.get('title', '')
-    tc_str = data.get('title_color', '')
+    tc_str = str(data.get('title_color', '')).lower()
     title_color = BLACK if tc_str == 'black' else RED
     italic = str(data.get('italic_title', '')).lower() in ('true', '1', 'yes')
     if title:

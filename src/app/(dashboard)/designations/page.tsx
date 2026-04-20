@@ -53,7 +53,6 @@ import {
   Loader2,
   Plus,
   RotateCcw,
-  Save,
   Search,
   Settings,
   Trash2,
@@ -67,6 +66,8 @@ import { useSlideHealth } from "@/hooks/useSlideHealth";
 import { sortRolesForManage } from "@/lib/designations/sort-roles-for-manage";
 import { summarizeAssignments } from "@/lib/designations/summarize-assignments";
 import { findDuplicateAssignments } from "@/lib/designations/find-duplicate-assignments";
+import { countAssignmentChanges } from "@/lib/designations/count-assignment-changes";
+import { UnsavedChangesBar } from "@/components/layout/UnsavedChangesBar";
 import { toast } from "sonner";
 import {
   DndContext,
@@ -122,13 +123,27 @@ function needsReview(frequency: string, lastUpdated: string | null): boolean {
   return false;
 }
 
-const TEMPLATE_LABELS: Record<string, string> = {
-  single_person: "Single Person",
-  multi_person: "Multi Person",
-  side_by_side: "Side by Side",
-  grid: "Grid",
-  committee: "Committee",
-};
+// Template choices surfaced in the "Link a slide" picker. DESIGNATION slides
+// are rendered with either a single-person layout or a multi-person layout;
+// those are the only two meaningful options for role-slide mappings today.
+const TEMPLATE_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
+  { value: "single_person", label: "Single Person" },
+  { value: "multi_person", label: "Multi Person" },
+];
+
+/**
+ * Draft shape used while editing a role's slide mappings in the client.
+ * `templateKey` may be null for mappings loaded from the server that were
+ * created before per-mapping template override existed — the UI flags those
+ * rows so the admin sets a value before saving.
+ */
+type SlideMappingDraft = { slideId: string; displayOrder: number; templateKey: string | null };
+
+/** Safely extract the saved `templateKey` from a RoleDefinition.slideMappings entry. */
+function readMappingTemplateKey(m: unknown): string | null {
+  const key = (m as { templateKey?: string | null } | null | undefined)?.templateKey;
+  return typeof key === "string" && key.length > 0 ? key : null;
+}
 
 function timeAgo(dateStr: string | null): string {
   if (!dateStr) return "never";
@@ -162,6 +177,11 @@ export default function DesignationsPage() {
   const saveMutation = useSaveDesignations();
 
   const [assignments, setAssignments] = useState<RoleAssignment[]>([]);
+  // Snapshot of the last-known-saved state. Used to compute the unsaved-change
+  // count shown in the sticky save bar — i.e. "3 unsaved changes" (adds +
+  // removes + retitles vs. this baseline). Seeded from the server on mount
+  // and refreshed in handleSave after a successful write.
+  const [baselineAssignments, setBaselineAssignments] = useState<RoleAssignment[]>([]);
   const [initialized, setInitialized] = useState(false);
   const [hasChanges, setHasChanges] = useState(false);
   const [manageRolesOpen, setManageRolesOpen] = useState(false);
@@ -185,6 +205,7 @@ export default function DesignationsPage() {
         title: d.title,
       }));
       setAssignments(initial);
+      setBaselineAssignments(initial);
       setInitialized(true);
     }
   }, [designationsData, initialized]);
@@ -280,7 +301,11 @@ export default function DesignationsPage() {
   );
   const hasDuplicates = duplicateClientIds.size > 0;
 
-  const handleSave = async () => {
+  // Wrapped in useCallback so its identity is stable across renders. The
+  // sticky save bar's keydown useEffect depends on `onSave`; without this
+  // every keystroke in the form would tear down + reattach the global
+  // listener (narrow race where Ctrl/Cmd+S could briefly be no-op).
+  const handleSave = useCallback(async () => {
     if (!selectedChapterId) return;
     if (hasDuplicates) {
       toast.error("Some members are assigned twice with the same sub-role. Type a distinct sub-role for each highlighted row.");
@@ -297,11 +322,23 @@ export default function DesignationsPage() {
         })),
       });
       setHasChanges(false);
+      // Refresh the baseline so the change-count reads zero until the user's
+      // next edit. Without this the sticky bar's counter would persist even
+      // though the DB is now in sync.
+      setBaselineAssignments(assignments);
       toast.success("Designations saved");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to save designations");
     }
-  };
+  }, [selectedChapterId, hasDuplicates, saveMutation, assignments]);
+
+  // Derived change count for the sticky save bar label. Runs over a small
+  // list (tens of rows at most) so memoization is fine; uses the pure diff
+  // helper in src/lib/designations/count-assignment-changes.mjs.
+  const changeCount = useMemo(
+    () => countAssignmentChanges(baselineAssignments, assignments),
+    [baselineAssignments, assignments],
+  );
 
   if (!selectedChapterId) {
     return (
@@ -322,9 +359,31 @@ export default function DesignationsPage() {
   }
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+    <div
+      className={cn(
+        "space-y-6",
+        // Reserve space for the sticky save bar so its fixed position doesn't
+        // obscure the first row of content while dirty.
+        // Mobile (<sm): bar is bottom-fixed ~72px, pad the bottom.
+        // Tablet+ (sm:): bar is top-fixed 56px, pad the top.
+        hasChanges && "pb-24 sm:pb-0 sm:pt-20",
+      )}
+    >
+      {/* Sticky "Unsaved Changes" save bar — mounts nothing in the clean state
+          so the normal page flow is unchanged, and slides in when there are
+          unsaved edits. Keyboard Ctrl/Cmd+S + beforeunload guard live inside
+          the component (only active while hasChanges=true). */}
+      <UnsavedChangesBar
+        hasChanges={hasChanges}
+        changeCount={changeCount}
+        isSaving={saveMutation.isPending}
+        canSave={!hasDuplicates}
+        disabledReason={hasDuplicates ? "Resolve duplicate sub-roles before saving" : undefined}
+        onSave={handleSave}
+      />
+
+      {/* Header (Save button removed — lives in the sticky bar now) */}
+      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
             <Crown className="h-6 w-6" />
@@ -334,22 +393,9 @@ export default function DesignationsPage() {
             Assign chapter roles and leadership positions. These feed into PPT slides automatically.
           </p>
         </div>
-        <Button
-          onClick={handleSave}
-          disabled={!hasChanges || saveMutation.isPending || hasDuplicates}
-          className="gap-2"
-          title={hasDuplicates ? "Resolve duplicate sub-roles before saving" : undefined}
-        >
-          {saveMutation.isPending ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
-          ) : (
-            <Save className="h-4 w-4" />
-          )}
-          Save Changes
-        </Button>
       </div>
 
-      {/* Summary badges */}
+      {/* Summary badges (unsaved-changes badge moved into the sticky bar) */}
       <div className="flex flex-wrap gap-2">
         {assignments.length > 0 && (
           <Badge variant="secondary" className="gap-1">
@@ -360,11 +406,6 @@ export default function DesignationsPage() {
         {assignments.length > 0 && (
           <Badge variant="secondary" className="gap-1">
             {assignments.length} total assignments
-          </Badge>
-        )}
-        {hasChanges && (
-          <Badge variant="default" className="gap-1 bg-amber-500 hover:bg-amber-600">
-            Unsaved changes
           </Badge>
         )}
         {hasDuplicates && (
@@ -1142,20 +1183,27 @@ function RoleEditDialog({ role, chapterId, onClose, onRequestDelete }: RoleEditD
   const [allowMultiple, setAllowMultiple] = useState(role.allowMultiple);
   const [frequency, setFrequency] = useState(role.frequency);
   const [slideSettingsOpen, setSlideSettingsOpen] = useState(false);
-  const [slideMappings, setSlideMappings] = useState(
+  const [slideMappings, setSlideMappings] = useState<SlideMappingDraft[]>(
     role.slideMappings.map((m) => ({
       slideId: m.slideId,
       displayOrder: m.displayOrder,
+      templateKey: readMappingTemplateKey(m),
     }))
   );
 
-  const originalMappings = useMemo(
+  const originalMappings = useMemo<SlideMappingDraft[]>(
     () => role.slideMappings.map((m) => ({
       slideId: m.slideId,
       displayOrder: m.displayOrder,
+      templateKey: readMappingTemplateKey(m),
     })),
     [role.slideMappings],
   );
+
+  // Any row missing a templateKey blocks Save — legacy rows need an explicit
+  // choice before we persist so the generator no longer has to fall back to
+  // the catalog default silently.
+  const missingTemplateCount = slideMappings.filter((m) => !m.templateKey).length;
 
   const handleSave = async () => {
     await updateRole.mutateAsync({
@@ -1168,7 +1216,8 @@ function RoleEditDialog({ role, chapterId, onClose, onRequestDelete }: RoleEditD
       slideMappings.length !== originalMappings.length ||
       slideMappings.some((m, i) =>
         m.slideId !== originalMappings[i].slideId ||
-        m.displayOrder !== originalMappings[i].displayOrder
+        m.displayOrder !== originalMappings[i].displayOrder ||
+        m.templateKey !== originalMappings[i].templateKey
       );
     if (mappingsChanged) {
       // Pre-check exclusivity against latest slide-health: if any mapping is
@@ -1183,9 +1232,15 @@ function RoleEditDialog({ role, chapterId, onClose, onRequestDelete }: RoleEditD
         return;
       }
       try {
+        // Cast widens the mutation's accepted shape to include templateKey;
+        // the API (slide-mappings/route.ts) accepts it on each mapping entry.
         await updateSlides.mutateAsync({
           roleId: role.id,
-          mappings: slideMappings,
+          mappings: slideMappings as unknown as {
+            slideId: string;
+            displayOrder: number;
+            displayMode?: SlideDisplayMode;
+          }[],
         });
       } catch (err) {
         if (isConflictError(err)) {
@@ -1284,36 +1339,85 @@ function RoleEditDialog({ role, chapterId, onClose, onRequestDelete }: RoleEditD
                 {slideMappings.length > 0 && (
                   <div className="space-y-1">
                     <Label className="text-xs text-muted-foreground">Linked Slides</Label>
-                    <div className="max-h-[200px] overflow-y-auto space-y-1 rounded-md border border-border/50 p-1">
-                      {slideMappings.map((mapping, index) => (
-                        <div key={index} className="flex items-center gap-2 px-2 py-1.5 rounded text-xs hover:bg-muted/50 group">
-                          <div className="flex-1 min-w-0">
-                            <div className="truncate">
-                              <span className="font-medium">{SLIDE_LABEL_MAP.get(mapping.slideId) || mapping.slideId}</span>
-                              <span className="text-muted-foreground ml-1.5">({(() => { const tk = SLIDE_SPEC_MAP.get(mapping.slideId)?.templateKey ?? ""; return TEMPLATE_LABELS[tk] || tk; })()})</span>
-                            </div>
-                          </div>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => removeSlideMapping(index)}
-                            className="h-5 w-5 p-0 text-muted-foreground hover:text-destructive shrink-0 opacity-0 group-hover:opacity-100 transition-opacity"
-                            aria-label={`Remove slide ${SLIDE_LABEL_MAP.get(mapping.slideId) || mapping.slideId}`}
+                    <div className="max-h-[260px] overflow-y-auto space-y-1 rounded-md border border-border/50 p-1">
+                      {slideMappings.map((mapping, index) => {
+                        const catalogKey = SLIDE_SPEC_MAP.get(mapping.slideId)?.templateKey ?? null;
+                        const missing = !mapping.templateKey;
+                        return (
+                          <div
+                            key={index}
+                            className={cn(
+                              "flex items-center gap-2 px-2 py-1.5 rounded text-xs group",
+                              missing ? "bg-amber-500/10 border border-amber-500/40" : "hover:bg-muted/50"
+                            )}
                           >
-                            <X className="h-3 w-3" />
-                          </Button>
-                        </div>
-                      ))}
+                            <div className="flex-1 min-w-0">
+                              <div className="truncate font-medium">
+                                {SLIDE_LABEL_MAP.get(mapping.slideId) || mapping.slideId}
+                              </div>
+                            </div>
+                            {missing && (
+                              <span
+                                className="inline-flex items-center gap-1 text-[10px] text-amber-600 dark:text-amber-500 shrink-0"
+                                title="Pick a template before saving"
+                              >
+                                <AlertCircle className="h-3 w-3" />
+                                Needs template
+                              </span>
+                            )}
+                            <Select
+                              value={mapping.templateKey ?? ""}
+                              onValueChange={(v) => {
+                                setSlideMappings((prev) =>
+                                  prev.map((m, i) => (i === index ? { ...m, templateKey: v } : m))
+                                );
+                              }}
+                            >
+                              <SelectTrigger
+                                className="h-6 w-[132px] text-[11px] px-2 shrink-0"
+                                aria-label={`Template for ${SLIDE_LABEL_MAP.get(mapping.slideId) || mapping.slideId}`}
+                              >
+                                <SelectValue placeholder="Pick template" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {TEMPLATE_OPTIONS.map((opt) => (
+                                  <SelectItem key={opt.value} value={opt.value} className="text-xs">
+                                    {opt.label}
+                                    {catalogKey === opt.value && (
+                                      <span className="text-muted-foreground ml-1.5">(default)</span>
+                                    )}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => removeSlideMapping(index)}
+                              className="h-5 w-5 p-0 text-muted-foreground hover:text-destructive shrink-0 opacity-0 group-hover:opacity-100 transition-opacity"
+                              aria-label={`Remove slide ${SLIDE_LABEL_MAP.get(mapping.slideId) || mapping.slideId}`}
+                            >
+                              <X className="h-3 w-3" />
+                            </Button>
+                          </div>
+                        );
+                      })}
                     </div>
+                    {missingTemplateCount > 0 && (
+                      <p className="text-[10px] text-amber-600 dark:text-amber-500 flex items-center gap-1">
+                        <AlertCircle className="h-3 w-3" />
+                        {missingTemplateCount} {missingTemplateCount === 1 ? "slide needs" : "slides need"} a template before you can save.
+                      </p>
+                    )}
                   </div>
                 )}
                 <SlideAdder
                   existingSlideIds={slideMappings.map((m) => m.slideId)}
                   currentRoleId={role.id}
-                  onAdd={(slideId) => {
+                  onAdd={(slideId, templateKey) => {
                     setSlideMappings((prev) => [
                       ...prev,
-                      { slideId, displayOrder: prev.length + 1 },
+                      { slideId, displayOrder: prev.length + 1, templateKey },
                     ]);
                   }}
                 />
@@ -1348,7 +1452,12 @@ function RoleEditDialog({ role, chapterId, onClose, onRequestDelete }: RoleEditD
           <Button variant="outline" onClick={onClose} disabled={isPending}>
             Cancel
           </Button>
-          <Button onClick={handleSave} disabled={isPending || !name.trim()} className="gap-1">
+          <Button
+            onClick={handleSave}
+            disabled={isPending || !name.trim() || missingTemplateCount > 0}
+            className="gap-1"
+            title={missingTemplateCount > 0 ? "Set a template on every linked slide before saving" : undefined}
+          >
             {isPending && <Loader2 className="h-4 w-4 animate-spin" />}
             Save
           </Button>
@@ -1362,7 +1471,12 @@ function RoleEditDialog({ role, chapterId, onClose, onRequestDelete }: RoleEditD
 
 interface SlideAdderProps {
   existingSlideIds: string[];
-  onAdd: (slideId: string) => void;
+  /**
+   * Called with the chosen slide AND template key. Both are required — the
+   * caller can trust that `templateKey` is a non-empty string from
+   * TEMPLATE_OPTIONS (e.g. "single_person" | "multi_person").
+   */
+  onAdd: (slideId: string, templateKey: string) => void;
   /**
    * When editing an existing role, pass its id. Slides linked to this role are hidden
    * (they are already in `existingSlideIds`); slides linked to OTHER roles are shown
@@ -1383,6 +1497,10 @@ function SlideAdder({ existingSlideIds, onAdd, currentRoleId = null }: SlideAdde
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [selectedSlide, setSelectedSlide] = useState<string | null>(null);
+  // Template chosen for the slide currently being added. Seeded from the
+  // catalog's stored templateKey when the slide is picked (reduces clicks
+  // for the common case) but the admin can still change it before Link.
+  const [selectedTemplate, setSelectedTemplate] = useState<string>("");
   const inputRef = useRef<HTMLInputElement>(null);
 
   const { data: health } = useSlideHealth();
@@ -1423,12 +1541,26 @@ function SlideAdder({ existingSlideIds, onAdd, currentRoleId = null }: SlideAdde
   }, [availableSlides, search]);
 
   const handleAdd = () => {
-    if (selectedSlide) {
-      onAdd(selectedSlide);
+    // Both picks are required — Link button is disabled until that holds,
+    // but we re-check here as a belt-and-braces guard.
+    if (selectedSlide && selectedTemplate) {
+      onAdd(selectedSlide, selectedTemplate);
       setSelectedSlide(null);
+      setSelectedTemplate("");
       setSearch("");
       setOpen(false);
     }
+  };
+
+  const handlePickSlide = (slideId: string) => {
+    setSelectedSlide(slideId);
+    // Auto-default the template picker to the catalog's stored templateKey
+    // IF it is one of the two offered options; otherwise clear and force an
+    // explicit choice. Admin can still change it before clicking Link.
+    const catalogKey = SLIDE_SPEC_MAP.get(slideId)?.templateKey ?? "";
+    const isOffered = TEMPLATE_OPTIONS.some((o) => o.value === catalogKey);
+    setSelectedTemplate(isOffered ? catalogKey : "");
+    setOpen(false);
   };
 
   useEffect(() => {
@@ -1486,10 +1618,7 @@ function SlideAdder({ existingSlideIds, onAdd, currentRoleId = null }: SlideAdde
                 return (
                   <button
                     key={s.id}
-                    onClick={() => {
-                      setSelectedSlide(s.id);
-                      setOpen(false);
-                    }}
+                    onClick={() => handlePickSlide(s.id)}
                     className={cn(
                       "w-full text-left px-3 py-2 text-sm hover:bg-accent transition-colors cursor-pointer",
                       selectedSlide === s.id && "bg-accent"
@@ -1506,8 +1635,42 @@ function SlideAdder({ existingSlideIds, onAdd, currentRoleId = null }: SlideAdde
       </Popover>
 
       {selectedSlide && (
-        <div className="flex justify-end">
-          <Button size="sm" onClick={handleAdd} className="h-8 text-xs gap-1">
+        <div className="flex items-center gap-2">
+          <div className="flex-1 min-w-0">
+            <Label htmlFor="slide-adder-template" className="text-[10px] text-muted-foreground">
+              Template
+            </Label>
+            <Select value={selectedTemplate} onValueChange={setSelectedTemplate}>
+              <SelectTrigger
+                id="slide-adder-template"
+                className="h-8 text-xs"
+                aria-label="Pick template for the slide being linked"
+              >
+                <SelectValue placeholder="Pick a template..." />
+              </SelectTrigger>
+              <SelectContent>
+                {TEMPLATE_OPTIONS.map((opt) => {
+                  const catalogKey = SLIDE_SPEC_MAP.get(selectedSlide)?.templateKey ?? "";
+                  const isCatalogDefault = opt.value === catalogKey;
+                  return (
+                    <SelectItem key={opt.value} value={opt.value} className="text-xs">
+                      {opt.label}
+                      {isCatalogDefault && (
+                        <span className="text-muted-foreground ml-1.5">(default)</span>
+                      )}
+                    </SelectItem>
+                  );
+                })}
+              </SelectContent>
+            </Select>
+          </div>
+          <Button
+            size="sm"
+            onClick={handleAdd}
+            disabled={!selectedTemplate}
+            className="h-8 text-xs gap-1 self-end"
+            title={!selectedTemplate ? "Pick a template to enable" : undefined}
+          >
             <Plus className="h-3 w-3" />
             Link
           </Button>
@@ -1532,7 +1695,8 @@ function RoleCreateDialog({ chapterId, onClose }: RoleCreateDialogProps) {
   const [name, setName] = useState("");
   const [allowMultiple, setAllowMultiple] = useState(false);
   const [frequency, setFrequency] = useState<string>("WEEKLY");
-  const [slideMappings, setSlideMappings] = useState<{ slideId: string; displayOrder: number }[]>([]);
+  const [slideMappings, setSlideMappings] = useState<SlideMappingDraft[]>([]);
+  const missingTemplateCount = slideMappings.filter((m) => !m.templateKey).length;
 
   // Auto-suggest slides when name changes — DESIGNATION slides only, and
   // exclude any already linked to another role.
@@ -1567,7 +1731,15 @@ function RoleCreateDialog({ chapterId, onClose }: RoleCreateDialogProps) {
     // Link slides if any were added
     if (slideMappings.length > 0 && result?.data?.id) {
       try {
-        await updateSlides.mutateAsync({ roleId: result.data.id, mappings: slideMappings });
+        // Cast widens to include templateKey; the API accepts it per-mapping.
+        await updateSlides.mutateAsync({
+          roleId: result.data.id,
+          mappings: slideMappings as unknown as {
+            slideId: string;
+            displayOrder: number;
+            displayMode?: SlideDisplayMode;
+          }[],
+        });
       } catch (err) {
         if (isConflictError(err)) {
           const conflictBody = err.body as
@@ -1590,9 +1762,14 @@ function RoleCreateDialog({ chapterId, onClose }: RoleCreateDialogProps) {
   };
 
   const addSuggestedSlide = (slideId: string) => {
+    // Auto-seed templateKey from the catalog when the catalog value is one of
+    // the offered options; otherwise leave null so the admin is forced to
+    // pick explicitly (row shows the "Needs template" warning).
+    const catalogKey = SLIDE_SPEC_MAP.get(slideId)?.templateKey ?? null;
+    const seed = catalogKey && TEMPLATE_OPTIONS.some((o) => o.value === catalogKey) ? catalogKey : null;
     setSlideMappings((prev) => [
       ...prev,
-      { slideId, displayOrder: prev.length + 1 },
+      { slideId, displayOrder: prev.length + 1, templateKey: seed },
     ]);
   };
 
@@ -1651,21 +1828,71 @@ function RoleCreateDialog({ chapterId, onClose }: RoleCreateDialogProps) {
             <div className="space-y-2">
               <Label className="text-xs text-muted-foreground">Linked Slides</Label>
               <div className="space-y-1">
-                {slideMappings.map((m, index) => (
-                  <div key={m.slideId} className="flex items-center gap-2 px-2 py-1 rounded text-xs bg-muted/50">
-                    <span className="flex-1 truncate font-medium">{SLIDE_LABEL_MAP.get(m.slideId) || m.slideId}</span>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => removeSlide(index)}
-                      className="h-5 w-5 p-0 text-muted-foreground hover:text-destructive"
-                      aria-label={`Remove slide ${SLIDE_LABEL_MAP.get(m.slideId) || m.slideId}`}
+                {slideMappings.map((m, index) => {
+                  const catalogKey = SLIDE_SPEC_MAP.get(m.slideId)?.templateKey ?? null;
+                  const missing = !m.templateKey;
+                  return (
+                    <div
+                      key={m.slideId}
+                      className={cn(
+                        "flex items-center gap-2 px-2 py-1 rounded text-xs",
+                        missing ? "bg-amber-500/10 border border-amber-500/40" : "bg-muted/50"
+                      )}
                     >
-                      <X className="h-3 w-3" />
-                    </Button>
-                  </div>
-                ))}
+                      <span className="flex-1 truncate font-medium">{SLIDE_LABEL_MAP.get(m.slideId) || m.slideId}</span>
+                      {missing && (
+                        <span
+                          className="inline-flex items-center gap-1 text-[10px] text-amber-600 dark:text-amber-500 shrink-0"
+                          title="Pick a template before creating"
+                        >
+                          <AlertCircle className="h-3 w-3" />
+                          Needs template
+                        </span>
+                      )}
+                      <Select
+                        value={m.templateKey ?? ""}
+                        onValueChange={(v) => {
+                          setSlideMappings((prev) =>
+                            prev.map((row, i) => (i === index ? { ...row, templateKey: v } : row))
+                          );
+                        }}
+                      >
+                        <SelectTrigger
+                          className="h-6 w-[132px] text-[11px] px-2 shrink-0"
+                          aria-label={`Template for ${SLIDE_LABEL_MAP.get(m.slideId) || m.slideId}`}
+                        >
+                          <SelectValue placeholder="Pick template" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {TEMPLATE_OPTIONS.map((opt) => (
+                            <SelectItem key={opt.value} value={opt.value} className="text-xs">
+                              {opt.label}
+                              {catalogKey === opt.value && (
+                                <span className="text-muted-foreground ml-1.5">(default)</span>
+                              )}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => removeSlide(index)}
+                        className="h-5 w-5 p-0 text-muted-foreground hover:text-destructive"
+                        aria-label={`Remove slide ${SLIDE_LABEL_MAP.get(m.slideId) || m.slideId}`}
+                      >
+                        <X className="h-3 w-3" />
+                      </Button>
+                    </div>
+                  );
+                })}
               </div>
+              {missingTemplateCount > 0 && (
+                <p className="text-[10px] text-amber-600 dark:text-amber-500 flex items-center gap-1">
+                  <AlertCircle className="h-3 w-3" />
+                  {missingTemplateCount} {missingTemplateCount === 1 ? "slide needs" : "slides need"} a template before you can create.
+                </p>
+              )}
             </div>
           )}
 
@@ -1694,10 +1921,10 @@ function RoleCreateDialog({ chapterId, onClose }: RoleCreateDialogProps) {
           <SlideAdder
             existingSlideIds={slideMappings.map((m) => m.slideId)}
             currentRoleId={null}
-            onAdd={(slideId) => {
+            onAdd={(slideId, templateKey) => {
               setSlideMappings((prev) => [
                 ...prev,
-                { slideId, displayOrder: prev.length + 1 },
+                { slideId, displayOrder: prev.length + 1, templateKey },
               ]);
             }}
           />
@@ -1707,7 +1934,12 @@ function RoleCreateDialog({ chapterId, onClose }: RoleCreateDialogProps) {
           <Button variant="outline" onClick={onClose} disabled={isPending}>
             Cancel
           </Button>
-          <Button onClick={handleCreate} disabled={isPending || !name.trim()} className="gap-1">
+          <Button
+            onClick={handleCreate}
+            disabled={isPending || !name.trim() || missingTemplateCount > 0}
+            className="gap-1"
+            title={missingTemplateCount > 0 ? "Set a template on every linked slide before creating" : undefined}
+          >
             {createRole.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
             Create Role
           </Button>

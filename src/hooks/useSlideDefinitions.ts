@@ -16,6 +16,21 @@ export interface SlideDefinition {
   config: Record<string, unknown>;
 }
 
+/** Cumulative 1-based position(s) of a row in the final rendered deck. */
+export type SlideRange = { start: number; end: number };
+
+export interface SlideDefinitionsResponse {
+  data: SlideDefinition[];
+  sections: string[];
+  /**
+   * Cumulative rendered slide positions keyed by slideKey. May be absent on
+   * older server builds — consumers should treat missing numbering as "not
+   * available" rather than empty. A `{ start: 0, end: 0 }` entry means the
+   * row produces no rendered slides (disabled, or empty data).
+   */
+  numbering?: Record<string, SlideRange>;
+}
+
 export function useSlideDefinitions(chapterId: string | null, enabledOnly = false) {
   return useQuery({
     queryKey: ["slide-definitions", chapterId, enabledOnly],
@@ -24,7 +39,7 @@ export function useSlideDefinitions(chapterId: string | null, enabledOnly = fals
       if (!enabledOnly) params.set("enabledOnly", "false");
       const res = await fetch(`/api/chapters/${chapterId}/slide-definitions?${params}`);
       if (!res.ok) throw new Error("Failed to fetch slide definitions");
-      return res.json() as Promise<{ data: SlideDefinition[]; sections: string[] }>;
+      return res.json() as Promise<SlideDefinitionsResponse>;
     },
     enabled: !!chapterId,
   });
@@ -39,6 +54,7 @@ export function useCreateSlide(chapterId: string | null) {
       section: string;
       templateKey: string;
       displayOrder?: number;
+      config?: Record<string, unknown>;
     }) => {
       const res = await fetch(`/api/chapters/${chapterId}/slide-definitions`, {
         method: "POST",
@@ -101,6 +117,22 @@ export function useReorderSlides(chapterId: string | null) {
         body: JSON.stringify({ orderedIds }),
       });
       if (!res.ok) throw new Error("Failed to reorder slides");
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["slide-definitions", chapterId] });
+    },
+  });
+}
+
+export function useCloneSlide(chapterId: string | null) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (slideId: string) => {
+      const res = await fetch(`/api/chapters/${chapterId}/slide-definitions/${slideId}/clone`, {
+        method: "POST",
+      });
+      if (!res.ok) throw new Error("Failed to clone slide");
       return res.json();
     },
     onSuccess: () => {
