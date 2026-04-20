@@ -113,7 +113,7 @@ export function buildSlideData(
   switch (templateKey) {
     case "single_person": {
       const m = members[0];
-      return m ? { name: fullName(m), subtitle: resolveSubtitle(m, roleName, displayMode), photo: photo(m), no_title: "true" } : {};
+      return m ? { name: fullName(m), subtitle: resolveSubtitle(m, roleName, displayMode), photo: photo(m) } : {};
     }
     case "multi_person": {
       return {
