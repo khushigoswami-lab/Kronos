@@ -7,6 +7,7 @@ import os
 import io
 import json
 import math
+import re
 import subprocess
 import tempfile
 from datetime import datetime
@@ -21,14 +22,24 @@ from pptx.enum.shapes import MSO_SHAPE
 from pptx.oxml.ns import qn
 
 
+_TITLE_GLUE_RE = re.compile(
+    r'\b(Dr\.?|DR\.?|dr\.?|CA\.?|CS\.?|LVH\.?|LT\.?|VP\.?|ST\.?|BNI\.?|IT\.?|HR\.?)([A-Za-z])'
+)
+
+
 def title_case(text: str) -> str:
     """Normalize name casing: First letter capital, rest lowercase.
-    Preserves known prefixes: Dr., CA, CS, LVH, LT, VP, ST.
-    Single-letter words stay uppercase (middle initials)."""
+    Preserves known prefixes: Dr., CA, CS, LVH, LT, VP, ST, BNI, IT, HR.
+    Single-letter words stay uppercase (middle initials).
+    Mirrors src/lib/utils/title-case-name.mjs so Node and Python agree.
+    """
     if not text:
         return text
+    # Insert a missing space between a prefix and the name: "Dr.Binny" -> "Dr. Binny".
+    spaced = _TITLE_GLUE_RE.sub(lambda m: f'{m.group(1)} {m.group(2)}', text.strip())
+    spaced = re.sub(r'\s+', ' ', spaced)
     KEEP_UPPER = {'CA', 'CS', 'LVH', 'LT', 'VP', 'ST', 'BNI', 'IT', 'HR'}
-    words = text.split()
+    words = spaced.split()
     result = []
     for w in words:
         stripped = w.rstrip('.')
