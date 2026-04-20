@@ -357,10 +357,56 @@ function SectionGroup({ section, slides, onToggle, onDelete, onClone, onEditCont
 
 // ── Add Slide Dialog ──
 
+// Template options available when the picker is shown (STATIC slides only).
+// Order is frequency-based: image_slide is the most common case (announcements,
+// logos, full-bleed artwork like "Please Keep Phones on Silent"), so it's
+// first and set as the default. DATA_DRIVEN/RULES_BASED are rule-coupled and
+// DESIGNATION picks its template in the Designations editor — for those types
+// the picker is hidden and templateKey defaults to a safe value.
+const TEMPLATE_OPTIONS = [
+  {
+    value: "image_slide",
+    label: "Image slide",
+    description: "Full-bleed image (logos, announcements, custom artwork)",
+  },
+  {
+    value: "title_only",
+    label: "Title only",
+    description: "Centered title card, no image",
+  },
+  {
+    value: "text_content",
+    label: "Bullet list",
+    description: "Title with bullet points",
+  },
+  {
+    value: "big_value",
+    label: "Big number",
+    description: "Single large metric or value",
+  },
+] as const;
+
+type TemplateKey = (typeof TEMPLATE_OPTIONS)[number]["value"];
+
+// slideTypes where the user chooses the template in this dialog.
+// DESIGNATION: multi_person vs single_person is set per-role in the
+//              Designations editor, so we hide here and send "".
+// DATA_DRIVEN / RULES_BASED: the template is tied to the rule — default to
+//              title_only and hide (admins editing these know the coupling).
+function showsTemplatePicker(slideType: string): boolean {
+  return slideType === "STATIC";
+}
+
 interface AddSlideDialogProps {
   open: boolean;
   onClose: () => void;
-  onAdd: (data: { label: string; slideType: string; section: string; templateKey: string }) => void;
+  onAdd: (data: {
+    label: string;
+    slideType: string;
+    section: string;
+    templateKey: string;
+    config?: Record<string, unknown>;
+  }) => void;
   sections: string[];
   isPending: boolean;
 }
@@ -369,14 +415,36 @@ function AddSlideDialog({ open, onClose, onAdd, sections, isPending }: AddSlideD
   const [label, setLabel] = useState("");
   const [slideType, setSlideType] = useState("STATIC");
   const [section, setSection] = useState(sections[0] || "");
+  const [templateKey, setTemplateKey] = useState<TemplateKey>("image_slide");
 
-  // Auto-pick template based on type
-  const templateKey = slideType === "DESIGNATION" ? "single_person" : "title_only";
+  const pickerVisible = showsTemplatePicker(slideType);
 
   const handleAdd = () => {
     if (!label.trim()) return;
-    onAdd({ label: label.trim(), slideType, section, templateKey });
+    // For non-STATIC types, templateKey is set elsewhere (DESIGNATION) or
+    // coupled to the rule (DATA_DRIVEN/RULES_BASED). Send "" for DESIGNATION
+    // per the recent API change; title_only is a safe default for the others.
+    let outTemplateKey: string = templateKey;
+    if (slideType === "DESIGNATION") {
+      outTemplateKey = "";
+    } else if (!pickerVisible) {
+      outTemplateKey = "title_only";
+    }
+
+    // image_slide default: stamp full_slide=true so the uploaded image fills
+    // the whole slide (matches the "Please Keep Phones on Silent" use case).
+    const config: Record<string, unknown> | undefined =
+      outTemplateKey === "image_slide" ? { full_slide: "true" } : undefined;
+
+    onAdd({
+      label: label.trim(),
+      slideType,
+      section,
+      templateKey: outTemplateKey,
+      config,
+    });
     setLabel("");
+    setTemplateKey("image_slide");
     onClose();
   };
 
@@ -415,6 +483,30 @@ function AddSlideDialog({ open, onClose, onAdd, sections, isPending }: AddSlideD
               </Select>
             </div>
           </div>
+          {pickerVisible && (
+            <div className="space-y-2">
+              <Label>Template</Label>
+              <Select
+                value={templateKey}
+                onValueChange={(v) => setTemplateKey(v as TemplateKey)}
+              >
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {TEMPLATE_OPTIONS.map((opt) => (
+                    <SelectItem key={opt.value} value={opt.value}>
+                      <div className="flex flex-col">
+                        <span className="font-medium">{opt.label}</span>
+                        <span className="text-xs text-muted-foreground">{opt.description}</span>
+                      </div>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">
+                Determines how the slide renders. Upload an image in Slide Content after creating.
+              </p>
+            </div>
+          )}
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>Cancel</Button>
@@ -622,7 +714,7 @@ export default function SlideManagerPage() {
     setHasUnsavedChanges(false);
   };
 
-  const handleAddSlide = async (slideData: { label: string; slideType: string; section: string; templateKey: string }) => {
+  const handleAddSlide = async (slideData: { label: string; slideType: string; section: string; templateKey: string; config?: Record<string, unknown> }) => {
     await createSlide.mutateAsync(slideData);
     // After creating, reset local state to pick up new slide from server
     setLocalSlides(null);

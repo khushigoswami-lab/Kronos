@@ -54,6 +54,7 @@ export function useCreateSlide(chapterId: string | null) {
       section: string;
       templateKey: string;
       displayOrder?: number;
+      config?: Record<string, unknown>;
     }) => {
       const res = await fetch(`/api/chapters/${chapterId}/slide-definitions`, {
         method: "POST",
