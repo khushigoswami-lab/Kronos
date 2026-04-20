@@ -129,6 +129,18 @@ export function buildSlideData(
       const m = members[0];
       return m ? { name: fullName(m), subtitle: resolveSubtitle(m, roleName, displayMode), photo: photo(m) } : {};
     }
+    case "presenter_card": {
+      const m = members[0];
+      if (!m) return {};
+      const companyName = m.profile?.companyName || m.company || "";
+      const category = m.profile?.presentingCategory || m.profile?.bniCategory || m.category || "";
+      return {
+        name: fullName(m),
+        photo: photo(m),
+        company: companyName,
+        category,
+      };
+    }
     default:
       return {};
   }
