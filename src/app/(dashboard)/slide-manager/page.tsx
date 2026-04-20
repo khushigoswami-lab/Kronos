@@ -11,6 +11,7 @@ import {
   useDeleteSlide,
   useCloneSlide,
   type SlideDefinition,
+  type SlideRange,
 } from "@/hooks/useSlideDefinitions";
 import { useSlideHealth } from "@/hooks/useSlideHealth";
 import type { SlideHealthRow } from "@/lib/ppt/slide-health";
@@ -97,9 +98,18 @@ interface SortableSlideProps {
   isPending: boolean;
   isCloning: boolean;
   health?: SlideHealthRow;
+  range?: SlideRange;
 }
 
-function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, isPending, isCloning, health }: SortableSlideProps) {
+// Format a slide range as "Slide 9" / "Slides 22-24" using an en-dash.
+// Returns null for ranges that shouldn't be displayed (zero or invalid).
+function formatSlideRange(range: SlideRange | undefined): string | null {
+  if (!range || range.start <= 0) return null;
+  if (range.start === range.end) return `Slide ${range.start}`;
+  return `Slides ${range.start}\u2013${range.end}`;
+}
+
+function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, isPending, isCloning, health, range }: SortableSlideProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: slide.id,
     data: { section: slide.section },
@@ -196,6 +206,37 @@ function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, isPe
         </div>
       )}
 
+      {/* Rendered slide position indicator. Sits just before the actions
+          cluster so the eye can scan left→right (handle → title → meta →
+          position → actions). Tabular numerals keep digits column-aligned
+          across rows; em-dash for rows that produce no rendered slides. */}
+      {(() => {
+        const label = formatSlideRange(range);
+        if (label) {
+          return (
+            <span
+              className="hidden sm:inline-block shrink-0 text-[11px] tabular-nums text-muted-foreground min-w-[5.5rem] text-right"
+              title={`Position in generated PPT: ${label}`}
+            >
+              {label}
+            </span>
+          );
+        }
+        // Show em-dash for disabled / zero-count so rows stay aligned.
+        if (range && range.start === 0) {
+          return (
+            <span
+              aria-hidden="true"
+              className="hidden sm:inline-block shrink-0 text-[11px] tabular-nums text-muted-foreground/50 min-w-[5.5rem] text-right"
+              title={slide.isEnabled ? "No rendered slides (empty data)" : "Disabled — not rendered"}
+            >
+              &mdash;
+            </span>
+          );
+        }
+        return null;
+      })()}
+
       <div className="flex items-center gap-1.5 shrink-0">
         {isDataDriven && (
           <Button
@@ -258,9 +299,10 @@ interface SectionGroupProps {
   isPending: boolean;
   isCloning: boolean;
   healthBySlide: Map<string, SlideHealthRow>;
+  numbering: Record<string, SlideRange>;
 }
 
-function SectionGroup({ section, slides, onToggle, onDelete, onClone, onEditContent, isPending, isCloning, healthBySlide }: SectionGroupProps) {
+function SectionGroup({ section, slides, onToggle, onDelete, onClone, onEditContent, isPending, isCloning, healthBySlide, numbering }: SectionGroupProps) {
   const [collapsed, setCollapsed] = useState(false);
   const enabledCount = slides.filter((s) => s.isEnabled).length;
   const { active } = useDndContext();
@@ -303,6 +345,7 @@ function SectionGroup({ section, slides, onToggle, onDelete, onClone, onEditCont
                 isPending={isPending}
                 isCloning={isCloning}
                 health={healthBySlide.get(slide.slideKey)}
+                range={numbering[slide.slideKey]}
               />
             ))}
           </SortableContext>
@@ -420,6 +463,7 @@ export default function SlideManagerPage() {
   // Use local state for drag-and-drop (save on explicit action)
   const slides = localSlides ?? data?.data ?? [];
   const sections = data?.sections ?? [];
+  const numbering = data?.numbering ?? {};
 
   // Sync from server when data changes and no local edits
   const serverSlides = data?.data;
@@ -725,6 +769,7 @@ export default function SlideManagerPage() {
                   isPending={isPending}
                   isCloning={cloneSlide.isPending}
                   healthBySlide={healthBySlide}
+                  numbering={numbering}
                 />
               ))}
               {groupedSlides.length === 0 && (
