@@ -469,3 +469,54 @@ test("mapping with no templateKey and no catalog entry → skipped silently (no 
 
   assert.deepEqual(slides, {});
 });
+
+test("every emitted slide carries _template_key matching the mapping's templateKey", () => {
+  const slides = {};
+  const groups = [
+    // single-member template → 3 slides all tagged single_person
+    mkGroup({ name: "r1",
+      displayMode: "COMPANY_INFO",
+      maxPerSlide: 8,
+      slideMappings: [{ slideId: "s_single", templateKey: "single_person" }],
+      members: [mkMember("A", "A"), mkMember("B", "B"), mkMember("C", "C")],
+    }),
+    // multi_person single-chunk → 1 slide tagged multi_person
+    mkGroup({ name: "r2", 
+      displayMode: "COMPANY_INFO",
+      maxPerSlide: 8,
+      slideMappings: [{ slideId: "s_multi", templateKey: "multi_person" }],
+      members: [mkMember("D", "D"), mkMember("E", "E")],
+    }),
+    // multi_person overflow → 2 chunks, both tagged multi_person
+    mkGroup({ name: "r3", 
+      displayMode: "COMPANY_INFO",
+      maxPerSlide: 2,
+      slideMappings: [{ slideId: "s_multi_overflow", templateKey: "multi_person" }],
+      members: [mkMember("F", "F"), mkMember("G", "G"), mkMember("H", "H")],
+    }),
+    // sponsor_video_sequence → each unit tagged sponsor_video_sequence
+    mkGroup({ name: "r4", 
+      displayMode: "COMPANY_INFO",
+      maxPerSlide: 8,
+      slideMappings: [{ slideId: "s_sponsor", templateKey: "sponsor_video_sequence" }],
+      members: [mkMember("I", "I", { productServiceVideo: "/uploads/v.mp4" })],
+    }),
+  ];
+
+  buildDesignationSlidesCore(slides, groups, {
+    buildSlideData: mockBuildSlideData,
+    resolveUploadPath: mockResolveUploadPath,
+    lookupCatalogTemplateKey: () => undefined,
+  });
+
+  assert.equal(slides.s_single._template_key, "single_person");
+  assert.equal(slides.s_single__2._template_key, "single_person");
+  assert.equal(slides.s_single__3._template_key, "single_person");
+  assert.equal(slides.s_multi._template_key, "multi_person");
+  assert.equal(slides.s_multi_overflow._template_key, "multi_person");
+  assert.equal(slides.s_multi_overflow__2._template_key, "multi_person");
+  assert.equal(slides.s_sponsor._template_key, "sponsor_video_sequence");
+  assert.equal(slides.s_sponsor.__unit, "name");
+  assert.equal(slides.s_sponsor__2._template_key, "sponsor_video_sequence");
+  assert.equal(slides.s_sponsor__2.__unit, "video");
+});
