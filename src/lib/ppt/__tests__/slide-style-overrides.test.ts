@@ -62,4 +62,46 @@ describe("applySlideStyleOverrides", () => {
       "slide_17_extended_lt",
     ]);
   });
+
+  it("applies overrides to every overflow chunk (__2, __3, …) for a multi_person split", () => {
+    const slides: Record<string, Record<string, unknown>> = {
+      slide_17_extended_lt: { title: "Extended LT", people: [] },
+      slide_17_extended_lt__2: { title: "Extended LT", people: [] },
+      slide_17_extended_lt__3: { title: "Extended LT", people: [] },
+      slide_17_extended_lt__4: { title: "Extended LT", people: [] },
+    };
+    applySlideStyleOverrides(slides);
+    for (const key of [
+      "slide_17_extended_lt",
+      "slide_17_extended_lt__2",
+      "slide_17_extended_lt__3",
+      "slide_17_extended_lt__4",
+    ]) {
+      expect(slides[key].name_pt, `${key} name_pt`).toBe(14);
+      expect(slides[key].role_pt, `${key} role_pt`).toBe(14);
+      expect(slides[key].role_color, `${key} role_color`).toBe("black");
+      expect(slides[key].role_bold, `${key} role_bold`).toBe(true);
+      expect(slides[key].ph_override, `${key} ph_override`).toBe(1.45);
+    }
+  });
+
+  it("applies MC overrides to the base + __2 chunk", () => {
+    const slides: Record<string, Record<string, unknown>> = {
+      slide_12_membership_committee: { title: "MC" },
+      slide_12_membership_committee__2: { title: "MC" },
+    };
+    applySlideStyleOverrides(slides);
+    expect(slides.slide_12_membership_committee.ph_override).toBe(1.7);
+    expect(slides.slide_12_membership_committee__2.ph_override).toBe(1.7);
+  });
+
+  it("only matches the exact base key prefix + numeric suffix — not a similar slide_id", () => {
+    const slides: Record<string, Record<string, unknown>> = {
+      slide_12_membership_committee: { title: "MC" },
+      slide_12_membership_committee_extra: { title: "Extra — NOT an overflow" },
+    };
+    applySlideStyleOverrides(slides);
+    expect(slides.slide_12_membership_committee.name_pt).toBe(14);
+    expect(slides.slide_12_membership_committee_extra.name_pt).toBeUndefined();
+  });
 });
