@@ -2,6 +2,10 @@ import { prisma } from "@/lib/prisma";
 import { loadRulesBasedCounts, type RulesBasedCounts } from "./rules-based-counts";
 import { RULES_BASED_MAP } from "./slide-health.mjs";
 import { computeSlideNumberingPure as _computeSlideNumberingPure } from "./slide-numbering.mjs";
+import {
+  computeDesignationSlideCount,
+  SPONSOR_SEQUENCE_TEMPLATES,
+} from "./designation-slide-count.mjs";
 
 // Shape of each entry in RULES_BASED_MAP (imported from slide-health.mjs, which
 // is authored as a .mjs so node:test can consume it without TS tooling).
@@ -37,11 +41,6 @@ export function computeSlideNumberingPure(
 ): Record<string, SlideRange> {
   return _computeSlideNumberingPure(defs, counts) as Record<string, SlideRange>;
 }
-
-// Templates that render a list of members and therefore split across
-// multiple slides when a role has more members than `maxPerSlide`. Mirrors
-// `MULTI_MEMBER_TEMPLATES` in `./generators/designation.ts`.
-const MULTI_MEMBER_TEMPLATES = new Set<string>(["multi_person"]);
 
 // DATA_DRIVEN slides that iterate over a `_cards` array and produce ONE
 // rendered slide per active member.
@@ -81,6 +80,7 @@ export async function fetchSlideNumbering(
     select: {
       slideId: true,
       templateKey: true,
+      roleDefinitionId: true,
       roleDefinition: {
         select: {
           maxPerSlide: true,
@@ -90,6 +90,32 @@ export async function fetchSlideNumbering(
     },
   });
   const mappingBySlideKey = new Map(mappings.map((m) => [m.slideId, m]));
+
+  // For sponsor_video_sequence mappings we need per-role video counts (how
+  // many assigned members have a non-empty productServiceVideo). Load once
+  // up-front so the counts loop below stays sync/cheap.
+  const sponsorRoleIds = mappings
+    .filter((m) => SPONSOR_SEQUENCE_TEMPLATES.has((m.templateKey ?? "") as string))
+    .map((m) => m.roleDefinitionId);
+  const videoCountsByRoleId = new Map<string, number>();
+  if (sponsorRoleIds.length > 0) {
+    const sponsorDesignations = await prisma.chapterDesignation.findMany({
+      where: { chapterId, roleDefinitionId: { in: sponsorRoleIds } },
+      select: {
+        roleDefinitionId: true,
+        member: { select: { profile: { select: { productServiceVideo: true } } } },
+      },
+    });
+    for (const d of sponsorDesignations) {
+      const video = d.member?.profile?.productServiceVideo;
+      if (video && video.trim()) {
+        videoCountsByRoleId.set(
+          d.roleDefinitionId,
+          (videoCountsByRoleId.get(d.roleDefinitionId) ?? 0) + 1
+        );
+      }
+    }
+  }
 
   // Rules-based per-slide counts (Green Smiley, club tiers, champions, weekly
   // SLIPS totals, PALMS referrals). Same loader as the slide-health endpoint.
@@ -127,18 +153,16 @@ export async function fetchSlideNumbering(
         continue;
       }
       const memberCount = mapping.roleDefinition._count.designations;
-      if (memberCount === 0) {
-        counts[def.slideKey] = 0;
-        continue;
-      }
-      const templateKey = mapping.templateKey ?? def.templateKey;
-      if (MULTI_MEMBER_TEMPLATES.has(templateKey)) {
-        const max = mapping.roleDefinition.maxPerSlide || 8;
-        counts[def.slideKey] = Math.max(1, Math.ceil(memberCount / max));
-      } else {
-        // single_person / side_by_side / committee → always one rendered slide
-        counts[def.slideKey] = 1;
-      }
+      const templateKey = (mapping.templateKey ?? def.templateKey) as string;
+      const videoCount = SPONSOR_SEQUENCE_TEMPLATES.has(templateKey)
+        ? videoCountsByRoleId.get(mapping.roleDefinitionId) ?? 0
+        : 0;
+      counts[def.slideKey] = computeDesignationSlideCount({
+        templateKey,
+        memberCount,
+        maxPerSlide: mapping.roleDefinition.maxPerSlide,
+        videoCount,
+      });
       continue;
     }
 

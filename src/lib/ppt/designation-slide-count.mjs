@@ -1,0 +1,70 @@
+// Pure helper: given a DESIGNATION mapping's templateKey and associated counts,
+// return how many rendered slides it will produce. Used by slide-numbering
+// and slide-health to allocate correct cumulative positions.
+//
+// Keeps the template-specific split logic in ONE place so the generator
+// (generators/designation.ts) and the numbering/health layers cannot drift.
+//
+// Shipped as .mjs so node:test consumes it without a TS runtime.
+
+/**
+ * Templates that render a single member per slide. When a role mapped to one
+ * of these has N>1 designations, the generator emits N slides (first keeps
+ * the original slideId, rest get `__2`, `__3`, …).
+ */
+export const SINGLE_MEMBER_TEMPLATES = new Set([
+  "single_person",
+  "presenter_card",
+  "side_by_side",
+]);
+
+/**
+ * Templates that render a list of members and therefore split across
+ * multiple slides when a role has more members than `maxPerSlide`.
+ * `grid` / `committee` retired 2026-04-18; all configs migrated to
+ * `multi_person`.
+ */
+export const MULTI_MEMBER_TEMPLATES = new Set(["multi_person"]);
+
+/**
+ * Templates that emit an interleaved sequence of "name" + "video" units per
+ * member. `slide_49_silver_sponsor_announce` uses this: for each sponsor we
+ * emit a name-card unit, and (when the sponsor has uploaded a Product/Service
+ * video) a video unit right after.
+ */
+export const SPONSOR_SEQUENCE_TEMPLATES = new Set(["sponsor_video_sequence"]);
+
+/**
+ * Compute the number of rendered slides for a DESIGNATION mapping.
+ *
+ * @param {object} args
+ * @param {string} args.templateKey  The mapping's templateKey (e.g. "multi_person").
+ * @param {number} args.memberCount  Number of designations (members) for the role.
+ * @param {number} args.maxPerSlide  Role's maxPerSlide (only used by multi_person).
+ * @param {number} [args.videoCount] Count of members with a productServiceVideo,
+ *                                    only consulted for sponsor_video_sequence.
+ * @returns {number}
+ */
+export function computeDesignationSlideCount({ templateKey, memberCount, maxPerSlide, videoCount = 0 }) {
+  if (memberCount <= 0) return 0;
+
+  if (MULTI_MEMBER_TEMPLATES.has(templateKey)) {
+    const max = maxPerSlide || 8;
+    return Math.max(1, Math.ceil(memberCount / max));
+  }
+
+  if (SINGLE_MEMBER_TEMPLATES.has(templateKey)) {
+    // One rendered slide per designation.
+    return memberCount;
+  }
+
+  if (SPONSOR_SEQUENCE_TEMPLATES.has(templateKey)) {
+    // N name-card units + one video unit per sponsor that has a video.
+    return memberCount + videoCount;
+  }
+
+  // Unknown template — conservative default: 1 rendered slide when any member
+  // is assigned, 0 otherwise. Matches the safe fallback the pure numbering
+  // function uses for unknown slides.
+  return 1;
+}
