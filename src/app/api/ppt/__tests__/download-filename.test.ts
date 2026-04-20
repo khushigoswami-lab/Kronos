@@ -2,31 +2,51 @@ import { describe, it, expect } from "vitest";
 import { buildDownloadFilename } from "../auto-generate/route";
 
 describe("buildDownloadFilename", () => {
-  it("formats as BNI_Kronos_Meeting_YYYY-MM-DD_HH-MM-SS.pptx (2-digit zero-padded)", () => {
-    const d = new Date(2026, 3, 5, 9, 7, 3); // April 5, 2026 at 09:07:03 local
-    expect(buildDownloadFilename(d)).toBe("BNI_Kronos_Meeting_2026-04-05_09-07-03.pptx");
+  // Asia/Kolkata is UTC+5:30 year-round (no DST). All tests use UTC-epoch
+  // Dates so the expected IST wall-clock time is deterministic regardless
+  // of where the test runner is.
+
+  it("formats as IST wall-clock (UTC+5:30), not server UTC", () => {
+    // 2026-04-05 03:37:03 UTC  →  2026-04-05 09:07:03 IST
+    const d = new Date(Date.UTC(2026, 3, 5, 3, 37, 3));
+    expect(buildDownloadFilename(d)).toBe(
+      "BNI_Kronos_Meeting_2026-04-05_09-07-03.pptx",
+    );
   });
 
-  it("handles year-end edge", () => {
-    const d = new Date(2026, 11, 31, 23, 59, 59);
-    expect(buildDownloadFilename(d)).toBe("BNI_Kronos_Meeting_2026-12-31_23-59-59.pptx");
+  it("rolls date forward when UTC is late-night and IST is next morning", () => {
+    // 2026-04-20 20:00:00 UTC  →  2026-04-21 01:30:00 IST
+    const d = new Date(Date.UTC(2026, 3, 20, 20, 0, 0));
+    expect(buildDownloadFilename(d)).toBe(
+      "BNI_Kronos_Meeting_2026-04-21_01-30-00.pptx",
+    );
   });
 
-  it("handles midnight (zero minutes/seconds)", () => {
-    const d = new Date(2026, 0, 1, 0, 0, 0);
-    expect(buildDownloadFilename(d)).toBe("BNI_Kronos_Meeting_2026-01-01_00-00-00.pptx");
+  it("rolls date backward when UTC is pre-dawn and IST is still previous evening", () => {
+    // 2026-04-20 18:00:00 UTC  →  2026-04-20 23:30:00 IST (same day)
+    const d = new Date(Date.UTC(2026, 3, 20, 18, 0, 0));
+    expect(buildDownloadFilename(d)).toBe(
+      "BNI_Kronos_Meeting_2026-04-20_23-30-00.pptx",
+    );
+  });
+
+  it("handles year-end edge (2026-12-31 20:30 UTC → 2027-01-01 02:00 IST)", () => {
+    const d = new Date(Date.UTC(2026, 11, 31, 20, 30, 0));
+    expect(buildDownloadFilename(d)).toBe(
+      "BNI_Kronos_Meeting_2027-01-01_02-00-00.pptx",
+    );
   });
 
   it("each call produces a distinct name across different seconds", () => {
-    const a = buildDownloadFilename(new Date(2026, 3, 20, 21, 45, 12));
-    const b = buildDownloadFilename(new Date(2026, 3, 20, 21, 45, 13));
+    const a = buildDownloadFilename(new Date(Date.UTC(2026, 3, 20, 16, 15, 12)));
+    const b = buildDownloadFilename(new Date(Date.UTC(2026, 3, 20, 16, 15, 13)));
     expect(a).not.toBe(b);
     // Alphabetical sort order matches chronological
     expect([b, a].sort()).toEqual([a, b]);
   });
 
-  it("has no colons or characters unsafe for Windows/Mac/Linux filenames", () => {
-    const name = buildDownloadFilename(new Date(2026, 3, 20, 21, 45, 12));
+  it("has no characters unsafe for Windows/Mac/Linux filenames", () => {
+    const name = buildDownloadFilename(new Date());
     expect(name).not.toMatch(/[<>:"|?*\\/]/);
   });
 });

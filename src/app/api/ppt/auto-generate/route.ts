@@ -449,16 +449,30 @@ export async function POST(request: NextRequest) {
 }
 
 /**
- * Format current local time into a filename-safe ISO-like string:
- * `YYYY-MM-DD_HH-MM-SS`. Colons replaced with dashes (Windows-safe).
+ * Format current time (in Asia/Kolkata / IST) into a filename-safe ISO-like
+ * string: `YYYY-MM-DD_HH-MM-SS`. Colons replaced with dashes (Windows-safe).
+ * Server runs in UTC; chapter is India-based, so the admin reading the
+ * filename wants local IST wall-clock time, not UTC.
+ *
  * Each generation gets a unique filename — user can re-download during
  * testing without the browser silently overwriting the previous file.
  */
 export function buildDownloadFilename(now: Date = new Date()): string {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  const ymd = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-  const hms = `${pad(now.getHours())}-${pad(now.getMinutes())}-${pad(now.getSeconds())}`;
-  return `BNI_Kronos_Meeting_${ymd}_${hms}.pptx`;
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  }).formatToParts(now);
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "00";
+  // Node v8/ICU returns "24" for midnight in some releases when hour12:false;
+  // normalise to "00" so the filename is always a valid ISO-like timestamp.
+  const hour = get("hour") === "24" ? "00" : get("hour");
+  return `BNI_Kronos_Meeting_${get("year")}-${get("month")}-${get("day")}_${hour}-${get("minute")}-${get("second")}.pptx`;
 }
 
 /** Load seating order from DB if available */
