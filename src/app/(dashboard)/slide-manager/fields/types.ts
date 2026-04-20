@@ -38,3 +38,19 @@ export interface PersonItem {
   /** Stable client-side id for reorder (not persisted server-side). */
   _rowId?: string;
 }
+
+/** Item shape for visitor_list field type.
+ *  Matches Python side: `{ visitor_name, invited_by }`. */
+export interface VisitorItem {
+  visitor_name: string;
+  invited_by: string;
+}
+
+/** Item shape for slot_list field type (slide_61 Speaker Rotation).
+ *  Matches Python side: `{ date, names, team_label }` — see
+ *  ppt-service/templates_misc.py::build_speaker_rotation_slide. */
+export interface SlotItem {
+  date: string;
+  names: string;
+  team_label: string;
+}
