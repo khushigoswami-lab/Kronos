@@ -98,7 +98,7 @@ def build_title_only_slide(prs, data=None):
     _add_bg(slide)
 
     title = data.get('title', '')
-    tc_str = data.get('title_color', '')
+    tc_str = str(data.get('title_color', '')).lower()
     title_color = BLACK if tc_str == 'black' else RED
     subtitle = data.get('subtitle', '')
 
@@ -554,7 +554,7 @@ def build_image_slide(prs, data=None):
         return slide
 
     title = data.get('title', '')
-    tc_str = data.get('title_color', '')
+    tc_str = str(data.get('title_color', '')).lower()
     title_color = BLACK if tc_str == 'black' else RED
     italic = str(data.get('italic_title', '')).lower() in ('true', '1', 'yes')
     if title:

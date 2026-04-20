@@ -563,7 +563,7 @@ def build_multi_person_slide(prs, data=None):
     title = data.get('title', '')
     people = data.get('people', [])
     people = [p for p in people if p.get('name') or p.get('photo') or p.get('role')]
-    tc_str = data.get('title_color', '')
+    tc_str = str(data.get('title_color', '')).lower()
     title_color = BLACK if tc_str == 'black' else None
 
     max_per_slide = 10
