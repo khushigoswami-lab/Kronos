@@ -347,7 +347,7 @@ MEETING_SLIDES = [
     },
     {
         "id": "slide_21b_5_consecutive_months",
-        "order": 21.5,
+        "order": 64.5,
         "label": "5 Consecutive Green Months",
         "section": "Clubs & Recognition",
         "template": "big_value",
@@ -417,7 +417,7 @@ MEETING_SLIDES = [
     },
     {
         "id": "slide_25_title_sponsor_2",
-        "order": 25,
+        "order": 8.5,
         "label": "Title Sponsor",
         "section": "Sponsor Break",
         "template": "single_person",
@@ -576,7 +576,7 @@ MEETING_SLIDES = [
     },
     {
         "id": "slide_37_champions",
-        "order": 37,
+        "order": 44.5,
         "label": "Champions of the Month",
         "section": "Champions",
         "template": "champion",
@@ -608,7 +608,7 @@ MEETING_SLIDES = [
     },
     {
         "id": "slide_39_gold_sponsor_2",
-        "order": 39,
+        "order": 35.5,
         "label": "Gold Sponsor",
         "section": "Closing",
         "template": "multi_person",
@@ -620,7 +620,7 @@ MEETING_SLIDES = [
     },
     {
         "id": "slide_40_gold_sponsor_video",
-        "order": 40,
+        "order": 35.6,
         "label": "Gold Sponsor Video",
         "section": "Closing",
         "template": "video",
