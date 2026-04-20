@@ -1,12 +1,18 @@
 /**
  * Map MonthlyScore.colorStatus → hex color for the main-photo ring on
  * Weekly Presentation and Referrals & Testimonials slides.
+ *
+ * Hex values are imported from the shared traffic-light map so that this
+ * helper cannot drift from `src/lib/constants/colors.ts`.
  */
+import { TRAFFIC_LIGHT_COLORS } from "../../constants/traffic-light-colors.mjs";
+import { previousCalendarMonth } from "./previous-calendar-month.mjs";
+
 const COLOR_STATUS_HEX = {
-  GREEN: "#4caf50",
-  AMBER: "#ff9800",
-  RED: "#f44336",
-  GREY: "#9e9e9e",
+  GREEN: TRAFFIC_LIGHT_COLORS.GREEN,
+  AMBER: TRAFFIC_LIGHT_COLORS.AMBER,
+  RED: TRAFFIC_LIGHT_COLORS.RED,
+  GREY: TRAFFIC_LIGHT_COLORS.GREY,
 };
 
 export function colorStatusToHex(colorStatus) {
@@ -59,13 +65,24 @@ function parseMeetingDate(meetingDate) {
  * (January → December of prior year). Falls back to referenceNow - 1 month
  * when meetingDate is absent or unparseable.
  *
+ * When meetingDate is a non-empty string that fails every parse branch we
+ * log a console.warn so the anomaly surfaces (callers intentionally passing
+ * null/undefined/"" stay silent — they are the documented fallback path).
+ *
  * @param {string | undefined | null} meetingDate
  * @param {Date} [referenceNow]
  * @returns {string} "YYYY-MM"
  */
 export function prevMonthKeyFromMeetingDate(meetingDate, referenceNow = new Date()) {
   const parsed = parseMeetingDate(meetingDate);
-  const base = parsed ?? referenceNow;
-  const d = new Date(Date.UTC(base.getUTCFullYear(), base.getUTCMonth() - 1, 1));
-  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+  if (
+    parsed === null &&
+    typeof meetingDate === "string" &&
+    meetingDate.trim() !== ""
+  ) {
+    console.warn(
+      `[photo-ring-color] unparseable meetingDate ${JSON.stringify(meetingDate)}; falling back to previous calendar month`,
+    );
+  }
+  return previousCalendarMonth(parsed ?? referenceNow);
 }

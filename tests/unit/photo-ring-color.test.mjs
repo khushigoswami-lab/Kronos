@@ -65,3 +65,56 @@ test("explicit referenceNow is honored for fallback", () => {
   assert.equal(prevMonthKeyFromMeetingDate(undefined, ref), "2026-01");
   assert.equal(prevMonthKeyFromMeetingDate("garbage", ref), "2026-01");
 });
+
+// ── console.warn on unparseable non-empty string ───────────────────────────
+function captureWarn(fn) {
+  const original = console.warn;
+  const calls = [];
+  console.warn = (...args) => { calls.push(args); };
+  try { fn(); } finally { console.warn = original; }
+  return calls;
+}
+
+test("unparseable non-empty string emits console.warn", () => {
+  const ref = new Date("2026-02-15T10:00:00Z");
+  const calls = captureWarn(() => {
+    prevMonthKeyFromMeetingDate("garbage", ref);
+  });
+  assert.equal(calls.length, 1, "expected exactly one console.warn call");
+  assert.match(String(calls[0][0]), /unparseable meetingDate/i);
+});
+
+test("undefined meetingDate does NOT emit console.warn", () => {
+  const ref = new Date("2026-02-15T10:00:00Z");
+  const calls = captureWarn(() => {
+    prevMonthKeyFromMeetingDate(undefined, ref);
+  });
+  assert.equal(calls.length, 0, "undefined is the documented silent fallback");
+});
+
+test("null meetingDate does NOT emit console.warn", () => {
+  const ref = new Date("2026-02-15T10:00:00Z");
+  const calls = captureWarn(() => {
+    prevMonthKeyFromMeetingDate(null, ref);
+  });
+  assert.equal(calls.length, 0, "null is the documented silent fallback");
+});
+
+test("empty-string meetingDate does NOT emit console.warn", () => {
+  const ref = new Date("2026-02-15T10:00:00Z");
+  const calls = captureWarn(() => {
+    prevMonthKeyFromMeetingDate("   ", ref); // all whitespace
+  });
+  assert.equal(calls.length, 0, "whitespace-only is treated as empty");
+  const calls2 = captureWarn(() => {
+    prevMonthKeyFromMeetingDate("", ref);
+  });
+  assert.equal(calls2.length, 0, "empty string is the documented silent fallback");
+});
+
+test("valid meetingDate does NOT emit console.warn", () => {
+  const calls = captureWarn(() => {
+    prevMonthKeyFromMeetingDate("20 April 2026");
+  });
+  assert.equal(calls.length, 0);
+});

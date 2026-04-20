@@ -583,27 +583,42 @@ def _add_rounded_photo(
     By default (ring_color_hex=None) renders the legacy 2pt #BFBFBF grey
     border — zero behavior change for existing callers.
 
-    When ring_color_hex is provided (e.g. "#4caf50"), the border is drawn in
-    that color at ring_pt thickness (default 3 used by callers that opt in).
+    When ring_color_hex is provided, the border is drawn in that color at
+    ring_pt thickness (default 3 used by callers that opt in). Expected
+    format is a 6-digit hex string with an optional leading ``#``
+    (e.g. "#4caf50" or "4CAF50"). Malformed values (wrong length, non-hex
+    characters) fall back to the legacy 2pt #BFBFBF grey "no ring" border.
     Used by weekly_presentation / referrals_testimonials main photos to show
     the member's previous-month score color.
     """
     from lxml import etree
 
-    # Resolve ring color / width. When ring_color_hex is given, use it at the
-    # caller's ring_pt (typically 3pt). Otherwise fall back to the legacy
-    # 2pt #BFBFBF grey border.
+    # Resolve ring color / width. When ring_color_hex is given AND parses
+    # successfully, use it at the caller's ring_pt (typically 3pt).
+    # Otherwise fall back to the legacy 2pt #BFBFBF grey border — this is
+    # the documented "no ring" contract, so a malformed hex must not break
+    # slide rendering.
+    ring_rgb = None
+    line_hex_xml = None
+    line_width_emu = None
+    line_width_pt = None
     if ring_color_hex:
         hex_clean = ring_color_hex.lstrip('#').upper()
-        ring_rgb = RGBColor(
-            int(hex_clean[0:2], 16),
-            int(hex_clean[2:4], 16),
-            int(hex_clean[4:6], 16),
-        )
-        line_hex_xml = hex_clean
-        line_width_emu = int(Pt(ring_pt))
-        line_width_pt = ring_pt
-    else:
+        try:
+            if len(hex_clean) != 6:
+                raise ValueError(f"expected 6 hex chars, got {len(hex_clean)}")
+            r = int(hex_clean[0:2], 16)
+            g = int(hex_clean[2:4], 16)
+            b = int(hex_clean[4:6], 16)
+            ring_rgb = RGBColor(r, g, b)
+            line_hex_xml = hex_clean
+            line_width_emu = int(Pt(ring_pt))
+            line_width_pt = ring_pt
+        except (ValueError, TypeError):
+            # Malformed hex → fall through to legacy grey below
+            ring_rgb = None
+
+    if ring_rgb is None:
         ring_rgb = RGBColor(0xBF, 0xBF, 0xBF)
         line_hex_xml = 'BFBFBF'
         line_width_emu = 25400  # 2pt

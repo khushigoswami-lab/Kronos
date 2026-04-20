@@ -80,7 +80,7 @@ def _main_photo_shape(slide):
 
 
 # ── Unit tests on _add_rounded_photo ───────────────────────────────────────
-def test_add_rounded_photo_default_is_grey_2pt(tmp_path):
+def test_add_rounded_photo_default_is_grey_2pt():
     prs = Presentation()
     slide = prs.slides.add_slide(prs.slide_layouts[5])
     _add_rounded_photo(slide, SAMPLE_PHOTO, Inches(1), Inches(1), Inches(2), Inches(2))
@@ -94,7 +94,7 @@ def test_add_rounded_photo_default_is_grey_2pt(tmp_path):
     assert _ln_width_emu(ln) == 25400, f"Default width should be 2pt (25400 EMU), got {_ln_width_emu(ln)}"
 
 
-def test_add_rounded_photo_with_ring_color_green_3pt(tmp_path):
+def test_add_rounded_photo_with_ring_color_green_3pt():
     prs = Presentation()
     slide = prs.slides.add_slide(prs.slide_layouts[5])
     _add_rounded_photo(
@@ -111,7 +111,7 @@ def test_add_rounded_photo_with_ring_color_green_3pt(tmp_path):
     assert _ln_width_emu(ln) == 38100, f"Ring width should be 3pt (38100 EMU), got {_ln_width_emu(ln)}"
 
 
-def test_add_rounded_photo_explicit_none_ring_is_grey_2pt(tmp_path):
+def test_add_rounded_photo_explicit_none_ring_is_grey_2pt():
     prs = Presentation()
     slide = prs.slides.add_slide(prs.slide_layouts[5])
     _add_rounded_photo(
@@ -122,6 +122,25 @@ def test_add_rounded_photo_explicit_none_ring_is_grey_2pt(tmp_path):
     shape = _main_photo_shape(slide)
     ln = _find_ln(shape)
     assert _ln_hex(ln) == "BFBFBF"
+    assert _ln_width_emu(ln) == 25400
+
+
+@pytest.mark.parametrize("bad_hex", ["#notahex", "#12345", "#1234567", "zzzzzz", "#", ""])
+def test_add_rounded_photo_malformed_hex_falls_back_to_grey(bad_hex):
+    """Malformed hex must not break slide rendering; fall back to the
+    documented grey "no ring" contract (2pt #BFBFBF)."""
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[5])
+    _add_rounded_photo(
+        slide, SAMPLE_PHOTO, Inches(1), Inches(1), Inches(2), Inches(2),
+        ring_color_hex=bad_hex, ring_pt=3,
+    )
+
+    shape = _main_photo_shape(slide)
+    assert shape is not None
+    ln = _find_ln(shape)
+    assert ln is not None
+    assert _ln_hex(ln) == "BFBFBF", f"Malformed hex {bad_hex!r} should fall back to grey"
     assert _ln_width_emu(ln) == 25400
 
 

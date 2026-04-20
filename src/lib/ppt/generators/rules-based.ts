@@ -62,10 +62,10 @@ export async function buildRulesBasedSlides(
     const weeklyMemberIds = weeklyMemberNames
       .map((n) => members.find((m) => fullName(m) === n)?.id)
       .filter((v): v is string => Boolean(v));
-    const ringMonthKey = prevMonthKeyFromMeetingDate(body.meetingDate);
+    const ringPrevMonth = prevMonthKeyFromMeetingDate(body.meetingDate);
     const ringScoreRows = weeklyMemberIds.length > 0
       ? await prisma.monthlyScore.findMany({
-          where: { memberId: { in: weeklyMemberIds }, month: ringMonthKey },
+          where: { memberId: { in: weeklyMemberIds }, month: ringPrevMonth },
           select: { memberId: true, colorStatus: true },
         })
       : [];
