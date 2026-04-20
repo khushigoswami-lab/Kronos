@@ -281,6 +281,16 @@ export async function POST(request: NextRequest) {
       where: { chapterId, isEnabled: true },
       select: { slideKey: true, config: true },
     });
+
+    // User-saved slide order from the slide-manager "Reorder" UI. We fetch ALL
+    // slides (not just enabled) so the Python side has a stable full-catalog
+    // order — `enabled` filters out disabled ones later.
+    const allSlideDefs = await prisma.slideDefinition.findMany({
+      where: { chapterId },
+      orderBy: { displayOrder: "asc" },
+      select: { slideKey: true },
+    });
+    const slideOrder = allSlideDefs.map((d) => d.slideKey);
     for (const def of slideDefsWithContent) {
       const cfg = def.config;
       if (!cfg || typeof cfg !== "object" || Array.isArray(cfg)) continue;
@@ -321,7 +331,7 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const meetingData = { slides, enabled: body.enabled || {} };
+    const meetingData = { slides, enabled: body.enabled || {}, slide_order: slideOrder };
 
     // Detect external_pptx slides and bake relative hyperlinks; collect the
     // slug → source-path map for the zip bundler. Mutates meetingData.slides in place.
