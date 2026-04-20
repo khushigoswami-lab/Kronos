@@ -18,9 +18,11 @@ import { SlideHealthBanner } from "./SlideHealthBanner";
 import { SlideContentPanel } from "./SlideContentPanel";
 import {
   DndContext,
-  closestCenter,
+  closestCorners,
   KeyboardSensor,
   PointerSensor,
+  useDndContext,
+  useDroppable,
   useSensor,
   useSensors,
   type DragEndEvent,
@@ -94,7 +96,10 @@ interface SortableSlideProps {
 }
 
 function SortableSlide({ slide, onToggle, onDelete, onEditContent, isPending, health }: SortableSlideProps) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: slide.id });
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id: slide.id,
+    data: { section: slide.section },
+  });
 
   const style = {
     transform: CSS.Transform.toString(transform),
@@ -238,6 +243,12 @@ interface SectionGroupProps {
 function SectionGroup({ section, slides, onToggle, onDelete, onEditContent, isPending, healthBySlide }: SectionGroupProps) {
   const [collapsed, setCollapsed] = useState(false);
   const enabledCount = slides.filter((s) => s.isEnabled).length;
+  const { active } = useDndContext();
+  const isDragActive = active !== null;
+  const { setNodeRef, isOver } = useDroppable({
+    id: `section:${section}`,
+    data: { section },
+  });
 
   return (
     <div className="space-y-1">
@@ -252,7 +263,14 @@ function SectionGroup({ section, slides, onToggle, onDelete, onEditContent, isPe
         </Badge>
       </button>
       {!collapsed && (
-        <div className="space-y-1 pl-2">
+        <div
+          ref={setNodeRef}
+          className={cn(
+            "space-y-1 pl-2 rounded-md border border-transparent bg-transparent motion-safe:transition-[background-color,border-color] motion-safe:duration-150 motion-safe:ease-out p-1 min-h-[2.5rem]",
+            isDragActive && "border-dashed border-primary/40 bg-primary/5",
+            isDragActive && isOver && "border-solid border-primary bg-primary/10"
+          )}
+        >
           <SortableContext items={slides.map((s) => s.id)} strategy={verticalListSortingStrategy}>
             {slides.map((slide) => (
               <SortableSlide
@@ -442,16 +460,42 @@ export default function SlideManagerPage() {
 
   const handleDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
-    if (!over || active.id === over.id || !localSlides) return;
+    if (!over || !localSlides) return;
 
     const oldIndex = localSlides.findIndex((s) => s.id === active.id);
-    const newIndex = localSlides.findIndex((s) => s.id === over.id);
+    if (oldIndex === -1) return;
 
-    if (oldIndex === -1 || newIndex === -1) return;
+    // Resolve drop target: either an item (SortableItem id) or a section
+    // container (id prefixed with "section:").
+    let targetSection: string;
+    let newIndex: number;
+    const overId = String(over.id);
+
+    if (overId.startsWith("section:")) {
+      targetSection = overId.slice("section:".length);
+      // Append at the end of that section.
+      const lastIndexInSection = localSlides
+        .map((s, i) => ({ section: s.section, i }))
+        .filter((e) => e.section === targetSection)
+        .map((e) => e.i)
+        .pop();
+      newIndex = lastIndexInSection !== undefined ? lastIndexInSection + 1 : localSlides.length;
+      if (newIndex > oldIndex) newIndex--; // account for removal
+    } else {
+      if (active.id === over.id) return;
+      const dstSlide = localSlides.find((s) => s.id === over.id);
+      if (!dstSlide) return;
+      targetSection = dstSlide.section;
+      newIndex = localSlides.findIndex((s) => s.id === over.id);
+    }
+
+    if (newIndex === -1) return;
+    if (oldIndex === newIndex && localSlides[oldIndex].section === targetSection) return;
 
     const updated = [...localSlides];
     const [moved] = updated.splice(oldIndex, 1);
-    updated.splice(newIndex, 0, moved);
+    const movedWithSection = { ...moved, section: targetSection };
+    updated.splice(newIndex, 0, movedWithSection);
 
     // Update display order
     const reordered = updated.map((s, i) => ({ ...s, displayOrder: i + 1 }));
@@ -483,17 +527,23 @@ export default function SlideManagerPage() {
       // Save order
       await reorderSlides.mutateAsync(localSlides.map((s) => s.id));
 
-      // Save enable/disable changes
+      // Save enable/disable + section changes
       const original = data?.data ?? [];
       const originalMap = new Map(original.map((s) => [s.id, s]));
-      const togglePromises = localSlides
+      const updates = localSlides
         .filter((s) => {
           const orig = originalMap.get(s.id);
-          return orig && orig.isEnabled !== s.isEnabled;
+          return orig && (orig.isEnabled !== s.isEnabled || orig.section !== s.section);
         })
-        .map((s) => updateSlide.mutateAsync({ slideId: s.id, isEnabled: s.isEnabled }));
+        .map((s) =>
+          updateSlide.mutateAsync({
+            slideId: s.id,
+            isEnabled: s.isEnabled,
+            section: s.section,
+          })
+        );
 
-      await Promise.all(togglePromises);
+      await Promise.all(updates);
       setHasUnsavedChanges(false);
     } catch {
       // Error handled by mutation
@@ -625,7 +675,7 @@ export default function SlideManagerPage() {
         <CardContent>
           <DndContext
             sensors={sensors}
-            collisionDetection={closestCenter}
+            collisionDetection={closestCorners}
             onDragEnd={handleDragEnd}
           >
             <div className="space-y-4">
