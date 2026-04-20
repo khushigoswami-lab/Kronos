@@ -264,6 +264,22 @@ MEETING_SLIDES = [
         ],
     },
 
+    # 17b. Notable Networker (designation-driven, single or multi member)
+    {
+        "id": "slide_17b_notable_networker",
+        "order": 17.5,
+        "label": "Notable Networker",
+        "section": "Extended LT",
+        "template": "single_person",
+        "recurring_group": "notable_networker",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Notable Networker"},
+            {"key": "name", "label": "Name", "type": "text"},
+            {"key": "subtitle", "label": "Role", "type": "text"},
+            {"key": "photo", "label": "Photo", "type": "photo"},
+        ],
+    },
+
     # ══════════════════════════════════════════════════════════════
     # 18-21. Clubs & Recognition
     # ══════════════════════════════════════════════════════════════
@@ -325,6 +341,19 @@ MEETING_SLIDES = [
             {"key": "title", "label": "Title", "type": "text", "default": "5 Consecutive Months"},
             {"key": "value", "label": "Count", "type": "text", "default": "100"},
             {"key": "label", "label": "Label", "type": "text", "default": ""},
+        ],
+    },
+    # 21c. One Plus (designation — to be consolidated with Notable Networker as "Achievements" in Part B)
+    {
+        "id": "slide_21c_one_plus",
+        "order": 21.7,
+        "label": "One Plus",
+        "section": "Clubs & Recognition",
+        "template": "multi_person",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "One Plus"},
+            {"key": "people", "label": "Members", "type": "person_list", "count": 8,
+             "person_fields": ["name", "role", "photo"]},
         ],
     },
 
