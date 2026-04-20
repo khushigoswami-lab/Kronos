@@ -168,7 +168,7 @@ describe("UnsavedChangesBar — beforeunload guard", () => {
     render(
       <UnsavedChangesBar hasChanges={true} isSaving={false} canSave={true} onSave={vi.fn()} />,
     );
-    const registered = addSpy.mock.calls.some((call) => call[0] === "beforeunload");
+    const registered = addSpy.mock.calls.some((call: unknown[]) => call[0] === "beforeunload");
     expect(registered).toBe(true);
   });
 
@@ -176,7 +176,7 @@ describe("UnsavedChangesBar — beforeunload guard", () => {
     render(
       <UnsavedChangesBar hasChanges={false} isSaving={false} canSave={true} onSave={vi.fn()} />,
     );
-    const registered = addSpy.mock.calls.some((call) => call[0] === "beforeunload");
+    const registered = addSpy.mock.calls.some((call: unknown[]) => call[0] === "beforeunload");
     expect(registered).toBe(false);
   });
 
@@ -187,7 +187,7 @@ describe("UnsavedChangesBar — beforeunload guard", () => {
     rerender(
       <UnsavedChangesBar hasChanges={false} isSaving={false} canSave={true} onSave={vi.fn()} />,
     );
-    const removed = removeSpy.mock.calls.some((call) => call[0] === "beforeunload");
+    const removed = removeSpy.mock.calls.some((call: unknown[]) => call[0] === "beforeunload");
     expect(removed).toBe(true);
   });
 });
