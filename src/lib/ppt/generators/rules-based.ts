@@ -4,6 +4,7 @@ import { resolveCategorySubtitle } from "../resolve-category-subtitle";
 import { filterConsecutiveGreenMembers } from "../rules/consecutive-green-members";
 import { previousCalendarMonth } from "../rules/previous-calendar-month";
 import { topByMetric } from "../rules/top-by-metric";
+import { colorStatusToHex, prevMonthKeyFromMeetingDate } from "../rules/photo-ring-color";
 
 // Line-2 label for rules-based slides: returns the company name. Falls back
 // to the resolved category when company is blank so cards still have a
@@ -55,12 +56,31 @@ export async function buildRulesBasedSlides(
   const weeklyMemberNames = resolveWeeklyMemberOrder(members, body, seatingOrder ?? undefined);
 
   if (weeklyMemberNames.length > 0) {
+    // Build a memberId → photo_ring_color hex lookup for the PREVIOUS-month
+    // MonthlyScore of every presenting member. Absent score ⇒ null (renders
+    // the legacy 2pt #BFBFBF grey border on the main photo).
+    const weeklyMemberIds = weeklyMemberNames
+      .map((n) => members.find((m) => fullName(m) === n)?.id)
+      .filter((v): v is string => Boolean(v));
+    const ringMonthKey = prevMonthKeyFromMeetingDate(body.meetingDate);
+    const ringScoreRows = weeklyMemberIds.length > 0
+      ? await prisma.monthlyScore.findMany({
+          where: { memberId: { in: weeklyMemberIds }, month: ringMonthKey },
+          select: { memberId: true, colorStatus: true },
+        })
+      : [];
+    const ringColorByMemberId = new Map<string, string | null>();
+    for (const r of ringScoreRows) {
+      ringColorByMemberId.set(r.memberId, colorStatusToHex(r.colorStatus));
+    }
+
     const weeklyCards: Record<string, unknown>[] = [];
     for (let i = 0; i < weeklyMemberNames.length; i++) {
       const memberName = weeklyMemberNames[i];
       const member = members.find((m) => fullName(m) === memberName);
       const profile = member?.profile;
       const nextMemberName = weeklyMemberNames[i + 1] || weeklyMemberNames[0];
+      const ringColor = member?.id ? ringColorByMemberId.get(member.id) ?? null : null;
 
       weeklyCards.push({
         member_id: member?.id ?? "",
@@ -80,6 +100,7 @@ export async function buildRulesBasedSlides(
           : [],
         timer: "30",
         next_presenter: nextMemberName,
+        photo_ring_color: ringColor,
       });
     }
     slides["slide_46_weekly_presentation"] = { _cards: weeklyCards };
@@ -121,6 +142,7 @@ export async function buildRulesBasedSlides(
       const profile = member?.profile;
       const slips = slipsMap.get(normalizeName(memberName));
       const nextMemberName = weeklyMemberNames[i + 1] || weeklyMemberNames[0];
+      const ringColor = member?.id ? ringColorByMemberId.get(member.id) ?? null : null;
 
       rtCards.push({
         member_id: member?.id ?? "",
@@ -143,6 +165,7 @@ export async function buildRulesBasedSlides(
         referrals: slips ? String(slips.referralsGiven) : "\u2014",
         one_to_ones: slips ? String(slips.oneToOnes) : "\u2014",
         ceus: slips ? String(slips.ceus) : "\u2014",
+        photo_ring_color: ringColor,
       });
     }
     slides["slide_66_referrals_testimonials"] = { _cards: rtCards };

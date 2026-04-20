@@ -350,12 +350,17 @@ def build_weekly_presentation_slide(prs, data=None):
         p.font.name = 'Calibri'
         p.alignment = PP_ALIGN.CENTER
 
-        # Photo on left — pill-shaped
+        # Photo on left — pill-shaped.
+        # Optional 3pt score-color ring (prev-month) from data dict; falls
+        # back to the legacy 2pt #BFBFBF grey border when absent/null.
         photo_w = Inches(3.8)
         photo_h = Inches(4.5)
         photo_left = Inches(0.55)
         photo_top = Inches(1.5)
-        _add_rounded_photo(slide, data.get('photo', ''), photo_left, photo_top, photo_w, photo_h)
+        _add_rounded_photo(
+            slide, data.get('photo', ''), photo_left, photo_top, photo_w, photo_h,
+            ring_color_hex=data.get('photo_ring_color'), ring_pt=3,
+        )
 
         # ── Right column — 4 stacked fields, no-overlap layout ──
         # Field        Top     Height  Base  Floor  Color       Weight
@@ -705,12 +710,17 @@ def build_referrals_testimonials_slide(prs, data=None):
         p.font.name = 'Calibri'
         p.alignment = PP_ALIGN.CENTER
 
-        # Photo on left — pill-shaped
+        # Photo on left — pill-shaped.
+        # Optional 3pt score-color ring (prev-month) from data dict; falls
+        # back to the legacy 2pt #BFBFBF grey border when absent/null.
         photo_w = Inches(3.8)
         photo_h = Inches(4.5)
         photo_left = Inches(0.55)
         photo_top = Inches(1.5)
-        _add_rounded_photo(slide, data.get('photo', ''), photo_left, photo_top, photo_w, photo_h)
+        _add_rounded_photo(
+            slide, data.get('photo', ''), photo_left, photo_top, photo_w, photo_h,
+            ring_color_hex=data.get('photo_ring_color'), ring_pt=3,
+        )
 
         # ── Right column — 4 stacked fields, no-overlap layout ──
         # Same spec as build_weekly_presentation_slide PHOTO MODE.
