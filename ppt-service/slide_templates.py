@@ -29,6 +29,7 @@ from templates_misc import (
     build_image_slide, build_member_stats_slide,
     build_renewal_columns_slide, build_investment_card_slide,
 )
+from templates_sponsors import build_sponsor_unit
 
 TEMPLATE_MAP = {
     'welcome': build_welcome_slide,
@@ -56,6 +57,7 @@ TEMPLATE_MAP = {
     'member_stats': build_member_stats_slide,
     'renewal_columns': build_renewal_columns_slide,
     'investment_card': build_investment_card_slide,
+    'sponsor_video_sequence': build_sponsor_unit,
 }
 
 
