@@ -113,7 +113,26 @@ export function buildSlideData(
   switch (templateKey) {
     case "single_person": {
       const m = members[0];
-      return m ? { name: fullName(m), subtitle: resolveSubtitle(m, roleName, displayMode), photo: photo(m) } : {};
+      if (!m) return {};
+      const companyName = (m.profile?.companyName || m.company || "").trim();
+      const category = (
+        m.profile?.presentingCategory || m.profile?.bniCategory || m.category || ""
+      ).trim();
+      // ROLE_TITLE mode carries the role explicitly so the Python template
+      // can render the 4-row layout (Role / Name / Category / Company).
+      // Other modes leave role empty — Python falls through to the 3-row
+      // (Name / Category / Company) or legacy bottom-weighted layout.
+      const role = displayMode === "ROLE_TITLE"
+        ? resolveRoleSubtitle(roleName, m.subRoleTitle)
+        : "";
+      return {
+        name: fullName(m),
+        role,
+        subtitle: resolveSubtitle(m, roleName, displayMode), // back-compat
+        company: companyName,
+        category,
+        photo: photo(m),
+      };
     }
     case "multi_person": {
       return {
@@ -127,7 +146,22 @@ export function buildSlideData(
     }
     case "side_by_side": {
       const m = members[0];
-      return m ? { name: fullName(m), subtitle: resolveSubtitle(m, roleName, displayMode), photo: photo(m) } : {};
+      if (!m) return {};
+      const companyName = (m.profile?.companyName || m.company || "").trim();
+      const category = (
+        m.profile?.presentingCategory || m.profile?.bniCategory || m.category || ""
+      ).trim();
+      const role = displayMode === "ROLE_TITLE"
+        ? resolveRoleSubtitle(roleName, m.subRoleTitle)
+        : "";
+      return {
+        name: fullName(m),
+        role,
+        subtitle: resolveSubtitle(m, roleName, displayMode), // back-compat
+        company: companyName,
+        category,
+        photo: photo(m),
+      };
     }
     case "presenter_card": {
       const m = members[0];
