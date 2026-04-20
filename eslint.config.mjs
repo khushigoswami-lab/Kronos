@@ -16,6 +16,12 @@ const eslintConfig = defineConfig([
     "scripts/**",
     // Test files
     "tests/**",
+    // Parallel-workflow worktrees (each contains a full repo clone)
+    ".worktrees/**",
+    // Claude settings + internal agent worktree cache
+    ".claude/**",
+    // Compiled worker output (separate subproject; gitignored)
+    "worker/dist/**",
   ]),
   // Custom rule overrides
   {
