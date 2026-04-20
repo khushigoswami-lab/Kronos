@@ -92,6 +92,7 @@ export function buildDesignationSlidesCore(slides, groups, deps) {
           displayMode,
           buildSlideData,
           resolveUploadPath,
+          templateKey,
         });
         continue;
       }
@@ -100,7 +101,10 @@ export function buildDesignationSlidesCore(slides, groups, deps) {
       if (SINGLE_MEMBER_TEMPLATES.has(templateKey)) {
         roleMembers.forEach((member, index) => {
           const slideKey = index === 0 ? mapping.slideId : `${mapping.slideId}__${index + 1}`;
-          slides[slideKey] = buildSlideData(templateKey, [member], role.name, displayMode);
+          slides[slideKey] = {
+            ...buildSlideData(templateKey, [member], role.name, displayMode),
+            _template_key: templateKey,
+          };
         });
         continue;
       }
@@ -115,10 +119,16 @@ export function buildDesignationSlidesCore(slides, groups, deps) {
             const chunk = roleMembers.slice(offset, offset + size);
             offset += size;
             const slideKey = index === 0 ? mapping.slideId : `${mapping.slideId}__${index + 1}`;
-            slides[slideKey] = buildSlideData(templateKey, chunk, role.name, displayMode);
+            slides[slideKey] = {
+              ...buildSlideData(templateKey, chunk, role.name, displayMode),
+              _template_key: templateKey,
+            };
           });
         } else {
-          slides[mapping.slideId] = buildSlideData(templateKey, roleMembers, role.name, displayMode);
+          slides[mapping.slideId] = {
+            ...buildSlideData(templateKey, roleMembers, role.name, displayMode),
+            _template_key: templateKey,
+          };
         }
         continue;
       }
@@ -126,7 +136,10 @@ export function buildDesignationSlidesCore(slides, groups, deps) {
       // ── Unknown template: pass all members to buildSlideData and let it
       // decide (legacy behavior for templates we haven't taught this core
       // about yet). Emits a single slide.
-      slides[mapping.slideId] = buildSlideData(templateKey, roleMembers, role.name, displayMode);
+      slides[mapping.slideId] = {
+        ...buildSlideData(templateKey, roleMembers, role.name, displayMode),
+        _template_key: templateKey,
+      };
     }
   }
 
@@ -150,6 +163,7 @@ function emitSponsorSequence({
   displayMode,
   buildSlideData,
   resolveUploadPath,
+  templateKey,
 }) {
   const units = [];
   for (const m of roleMembers) {
@@ -170,6 +184,6 @@ function emitSponsorSequence({
 
   units.forEach((unit, index) => {
     const slideKey = index === 0 ? mapping.slideId : `${mapping.slideId}__${index + 1}`;
-    slides[slideKey] = unit;
+    slides[slideKey] = { ...unit, _template_key: templateKey };
   });
 }

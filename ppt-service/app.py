@@ -640,7 +640,7 @@ def generate_full():
             if isinstance(enabled, dict) and not enabled.get(slide_id, True):
                 continue
 
-            template = slide_def['template']
+            default_template = slide_def['template']
 
             # Render base slide + any overflow chunks (__2, __3, …) emitted by
             # Node's distributeEvenly for roles whose assigned members exceed
@@ -650,6 +650,15 @@ def generate_full():
                 data = slide_data.get(render_id, {})
                 if not isinstance(data, dict):
                     data = {}
+
+                # Per-slide template override. DESIGNATION slides' RoleSlideMapping
+                # can pick a different template (single_person, presenter_card,
+                # sponsor_video_sequence, etc.) than the meeting_config default.
+                # Node injects `_template_key` into each emitted slide data dict;
+                # falls through to meeting_config's default when absent. Without
+                # this the admin UI's per-mapping template picker is silently
+                # ignored at render time — picker lies, users get wrong layout.
+                template = data.get('_template_key') or default_template
 
                 # Handle multi-card slides
                 if '_cards' in data:
