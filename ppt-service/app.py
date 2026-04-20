@@ -569,7 +569,17 @@ def generate_full():
         all_slides = list(MEETING_SLIDES)
         for cs in custom_slides:
             all_slides.append(cs)
-        all_slides.sort(key=lambda s: s.get('order', 999))
+
+        # Prefer user's saved order from SlideDefinition.displayOrder (passed as
+        # slide_order list). Slides not in slide_order fall back to MEETING_SLIDES.order
+        # positioned after all known ones.
+        slide_order = payload.get('slide_order', []) if isinstance(payload, dict) else []
+        if isinstance(slide_order, list) and slide_order:
+            order_index = {sid: i for i, sid in enumerate(slide_order)}
+            # Slides not in slide_order go last, sorted by their config 'order' field
+            all_slides.sort(key=lambda s: (order_index.get(s['id'], 10_000 + s.get('order', 999))))
+        else:
+            all_slides.sort(key=lambda s: s.get('order', 999))
 
         # ── Recurring groups: "set once, apply everywhere" ──
         # For each recurring_group, find the first slide with data and copy to all others
