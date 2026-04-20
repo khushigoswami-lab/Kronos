@@ -468,7 +468,6 @@ def _build_multi_person_rows(prs, title, people, title_color=None):
     pw = layout['pw']
     ph = layout['ph']
     rows = layout['rows']
-    row_widths = layout['row_widths']
     row_xs = layout['row_xs']
     row_ys = layout['row_ys']
     t_reserve = _multi_person_text_reserve(count)
@@ -659,3 +658,39 @@ def build_presenter_card_slide(prs, data=None):
         'category': data.get('category', ''),
         'photo': data.get('photo', ''),
     })
+
+
+def _validate_multi_person_layout_invariants():
+    """Cheap module-load sanity check: for every count, verify primary row
+    fills the usable 12.33" width with ~0.50" margins, shorter rows are
+    centered, and vertical budget isn't exceeded. Raises at import if the
+    _MULTI_PERSON_LAYOUT table drifts (e.g. someone edits gap_x without
+    updating row_xs)."""
+    SLIDE_W = 13.333
+    for n, layout in _MULTI_PERSON_LAYOUT.items():
+        pw = layout['pw']
+        ph = layout['ph']
+        rows = layout['rows']
+        row_xs = layout['row_xs']
+        row_ys = layout['row_ys']
+        gap_x = layout['gap_x']
+        # Primary row: starts at ~0.50, ends at ~12.83 (margins on both sides ≈ 0.50)
+        right_0 = row_xs[0] + (rows[0] - 1) * (pw + gap_x) + pw
+        assert abs(row_xs[0] - 0.50) < 0.02, f'n={n}: left margin {row_xs[0]} != 0.50'
+        assert abs(SLIDE_W - right_0 - 0.50) < 0.02, f'n={n}: right margin {SLIDE_W - right_0} != 0.50'
+        # Shorter second row: centered under the primary
+        if len(rows) == 2 and rows[1] < rows[0]:
+            span_1 = (rows[1] - 1) * (pw + gap_x) + pw
+            expected_x = (SLIDE_W - span_1) / 2
+            assert abs(row_xs[1] - expected_x) < 0.02, \
+                f'n={n}: shorter row not centered (got {row_xs[1]}, want {expected_x:.3f})'
+        # Vertical safety
+        t_reserve = _multi_person_text_reserve(n)
+        for ri, y in enumerate(row_ys):
+            bot = y + ph + _MULTI_PERSON_TEXT_GAP + t_reserve
+            limit = row_ys[ri + 1] if ri + 1 < len(row_ys) else _MULTI_PERSON_BODY_BOTTOM
+            assert bot <= limit + 1e-6, \
+                f'n={n}: row {ri} bottom {bot:.3f} > limit {limit:.3f}'
+
+
+_validate_multi_person_layout_invariants()
