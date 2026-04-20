@@ -356,7 +356,16 @@ export async function POST(request: NextRequest) {
       };
     }
 
-    // 4. Merge with any manual overrides from the request body
+    // 4. Propagate meeting date from /ppt-builder picker into slide_01_welcome.
+    //    Picker always wins over saved SlideDefinition.config for the date field.
+    if (typeof body.meetingDate === "string" && body.meetingDate.trim()) {
+      slides["slide_01_welcome"] = {
+        ...(slides["slide_01_welcome"] || {}),
+        date: body.meetingDate.trim(),
+      };
+    }
+
+    // 5. Merge with any manual overrides from the request body
     const manualSlides = body.slides || {};
     for (const [slideId, data] of Object.entries(manualSlides)) {
       if (data && Object.keys(data as Record<string, unknown>).length > 0) {
