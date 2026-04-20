@@ -40,10 +40,10 @@ export const SLIDE_CATALOG: SlideSpec[] = [
   // Leadership Team
   // ══════════════════════════════════════════════════════════════
   { id: "slide_10_president_announcement_2", label: "President Announcement", type: "DESIGNATION", section: "Leadership Team", templateKey: "single_person" },
-  { id: "slide_11_leadership_team", label: "Leadership Team", type: "DESIGNATION", section: "Leadership Team", templateKey: "side_by_side" },
+  { id: "slide_11_leadership_team", label: "Leadership Team", type: "DESIGNATION", section: "Leadership Team", templateKey: "multi_person" },
   { id: "slide_12_membership_committee", label: "Membership Committee", type: "DESIGNATION", section: "Leadership Team", templateKey: "multi_person" },
-  { id: "slide_13_leadership_team_2", label: "Leadership Team", type: "DESIGNATION", section: "Leadership Team", templateKey: "side_by_side" },
-  { id: "slide_14_visitor_host_lead", label: "Visitor Host Team \u2014 Lead", type: "DESIGNATION", section: "Leadership Team", templateKey: "side_by_side" },
+  { id: "slide_13_leadership_team_2", label: "Leadership Team", type: "DESIGNATION", section: "Leadership Team", templateKey: "multi_person" },
+  { id: "slide_14_visitor_host_lead", label: "Visitor Host Team \u2014 Lead", type: "DESIGNATION", section: "Leadership Team", templateKey: "multi_person" },
   { id: "slide_15_visitor_host_members", label: "Visitor Host Team \u2014 Members", type: "DESIGNATION", section: "Leadership Team", templateKey: "multi_person" },
 
   // ══════════════════════════════════════════════════════════════

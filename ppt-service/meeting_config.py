@@ -153,20 +153,18 @@ MEETING_SLIDES = [
         ],
     },
 
-    # 11. Leadership Team (one per slide, side-by-side layout, italic title)
+    # 11. Leadership Team (grid layout, italic title)
     {
         "id": "slide_11_leadership_team",
         "order": 11,
         "label": "Leadership Team",
         "section": "Leadership Team",
-        "template": "side_by_side",
-        "multi": True,
+        "template": "multi_person",
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Leadership Team"},
-            {"key": "name", "label": "Name", "type": "text"},
-            {"key": "subtitle", "label": "Role (e.g. President, Vice President)", "type": "text"},
-            {"key": "photo", "label": "Photo", "type": "photo"},
             {"key": "italic_title", "label": "", "type": "hidden", "default": "true"},
+            {"key": "people", "label": "Leadership Members", "type": "person_list", "count": 10,
+             "person_fields": ["name", "role", "photo"]},
         ],
     },
 
@@ -184,37 +182,33 @@ MEETING_SLIDES = [
         ],
     },
 
-    # 13. Leadership Team (again — recurring, same side-by-side layout)
+    # 13. Leadership Team (again — recurring, same grid layout)
     {
         "id": "slide_13_leadership_team_2",
         "order": 13,
         "label": "Leadership Team",
         "section": "Leadership Team",
-        "template": "side_by_side",
-        "multi": True,
+        "template": "multi_person",
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Leadership Team"},
-            {"key": "name", "label": "Name", "type": "text"},
-            {"key": "subtitle", "label": "Role", "type": "text"},
-            {"key": "photo", "label": "Photo", "type": "photo"},
             {"key": "italic_title", "label": "", "type": "hidden", "default": "true"},
+            {"key": "people", "label": "Leadership Members", "type": "person_list", "count": 10,
+             "person_fields": ["name", "role", "photo"]},
         ],
     },
 
-    # 14. Visitor Host Team — Lead (side-by-side layout, italic title)
+    # 14. Visitor Host Team — Lead (grid layout, italic title)
     {
         "id": "slide_14_visitor_host_lead",
         "order": 14,
         "label": "Visitor Host Team — Lead",
         "section": "Leadership Team",
-        "template": "side_by_side",
-        "multi": True,
+        "template": "multi_person",
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Visitor Host Team"},
-            {"key": "name", "label": "Lead Name", "type": "text"},
-            {"key": "subtitle", "label": "Role", "type": "text", "default": "Lead"},
-            {"key": "photo", "label": "Photo", "type": "photo"},
             {"key": "italic_title", "label": "", "type": "hidden", "default": "true"},
+            {"key": "people", "label": "Lead Members", "type": "person_list", "count": 4,
+             "person_fields": ["name", "role", "photo"]},
         ],
     },
 
