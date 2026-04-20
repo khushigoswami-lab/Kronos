@@ -3,25 +3,29 @@
  *
  * Based on SCORING_SYSTEM.md
  * These are the ONLY colors used in the system.
+ *
+ * Hex values live in `./traffic-light-colors.mjs` so that plain-ESM
+ * consumers (e.g. `src/lib/ppt/rules/photo-ring-color.mjs`) can share
+ * the exact same source of truth without a TS/MJS drift risk.
  */
 
-export const TRAFFIC_LIGHT_COLORS = {
-  GREEN: "#4caf50",  // Excellent / Target Met
-  AMBER: "#ff9800",  // Acceptable / Needs Attention
-  RED: "#f44336",    // Critical / Below Standard
-  GREY: "#9e9e9e",   // No Data / Insufficient Data
-} as const;
+import {
+  TRAFFIC_LIGHT_COLORS as _TRAFFIC_LIGHT_COLORS,
+  COLOR_STATUS_HEX as _COLOR_STATUS_HEX,
+} from "./traffic-light-colors.mjs";
+
+export const TRAFFIC_LIGHT_COLORS = _TRAFFIC_LIGHT_COLORS as {
+  readonly GREEN: "#4caf50";
+  readonly AMBER: "#ff9800";
+  readonly RED: "#f44336";
+  readonly GREY: "#9e9e9e";
+};
 
 /**
  * Color status labels (lowercase) mapped to hex codes
  * Used for PDF export and frontend display
  */
-export const COLOR_STATUS_HEX: Record<string, string> = {
-  green: TRAFFIC_LIGHT_COLORS.GREEN,
-  amber: TRAFFIC_LIGHT_COLORS.AMBER,
-  red: TRAFFIC_LIGHT_COLORS.RED,
-  grey: TRAFFIC_LIGHT_COLORS.GREY,
-};
+export const COLOR_STATUS_HEX: Record<string, string> = _COLOR_STATUS_HEX;
 
 /**
  * Total score thresholds
