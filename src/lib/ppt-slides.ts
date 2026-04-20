@@ -144,7 +144,7 @@ export const SLIDE_CATALOG: SlideSpec[] = [
   { id: "slide_62c_feature_presentor_2", label: "Feature Presentation 2", type: "DESIGNATION", section: "Speaker Rotation", templateKey: "presenter_card" },
   { id: "slide_62d_presentation_2", label: "Presentation 2", type: "DATA_DRIVEN", section: "Speaker Rotation", templateKey: "external_pptx" },
   { id: "slide_63_launchpad", label: "Launch Pad", type: "DESIGNATION", section: "Speaker Rotation", templateKey: "presenter_card" },
-  { id: "slide_63b_launchpad_presentation", label: "Launch Pad Presentation", type: "DATA_DRIVEN", section: "Speaker Rotation", templateKey: "video" },
+  { id: "slide_63b_launchpad_presentation", label: "Launch Pad Presentation", type: "DATA_DRIVEN", section: "Speaker Rotation", templateKey: "external_pptx" },
 
   // ══════════════════════════════════════════════════════════════
   // Referrals & Testimonials

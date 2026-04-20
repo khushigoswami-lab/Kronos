@@ -972,10 +972,10 @@ MEETING_SLIDES = [
         "order": 63.1,
         "label": "Launch Pad Presentation",
         "section": "Speaker Rotation",
-        "template": "video",
+        "template": "external_pptx",
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Launch Pad Presentation"},
-            {"key": "video_path", "label": "Video / Photo", "type": "video"},
+            {"key": "pptx_path", "label": "Presentation File (.pptx)", "type": "pptx"},
         ],
     },
 
