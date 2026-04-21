@@ -87,6 +87,22 @@ NEXT_GRAY = RGBColor(0x55, 0x55, 0x55)   # darker gray for "Next Presenter" line
 SLIDE_W = Inches(13.333)
 SLIDE_H = Inches(7.5)
 
+# ── Kronos theme safe zone ─────────────────────────────────────────
+# Layout 11 has baked-in top chrome (0.27"-1.21", the "Kronos BNI" header
+# band) and bottom chrome (6.41"-7.50", the red footer with hashtags + LT19
+# logo + countdown badge). Anything a template draws OUTSIDE the safe zone
+# below will visually collide with that baked chrome.
+#
+# Every content-drawing template should clamp shape geometry inside these
+# bounds. Centralising them means the future theme-builder UI can expose
+# per-chapter safe zones without chasing magic numbers across templates.
+SAFE_TOP = Inches(1.35)     # just below top chrome
+SAFE_BOTTOM = Inches(6.31)  # just above footer chrome
+SAFE_LEFT = Inches(0.5)
+SAFE_RIGHT = SLIDE_W - Inches(0.5)
+SAFE_H = SAFE_BOTTOM - SAFE_TOP      # 4.96"
+SAFE_W = SAFE_RIGHT - SAFE_LEFT      # 12.333"
+
 HASHTAG_TEXT = "#KronosFirst  #OneKronos100Possibilities  #BondingtoBusiness"
 
 

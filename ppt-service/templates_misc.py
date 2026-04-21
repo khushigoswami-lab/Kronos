@@ -10,6 +10,7 @@ from pptx.enum.shapes import MSO_SHAPE
 from theme import (
     RED, DARK_RED, BLACK, WHITE, GRAY, DARK_GRAY,
     SLIDE_W, SLIDE_H, ICONS_DIR,
+    SAFE_TOP, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_H, SAFE_W,
     _add_bg, _add_rounded_photo, _add_title, _add_label,
     _image_aspect,
 )
@@ -551,17 +552,22 @@ def build_image_slide(prs, data=None):
     if full_slide:
         image_path = data.get('image', '') or data.get('photo', '')
         if image_path and os.path.exists(image_path):
-            max_w = Inches(7.0)
-            max_h = Inches(7.0)
+            # Clamp to the safe zone so the image never intrudes into the
+            # baked top header or bottom footer chrome of layout 11. Old
+            # version used a 7×7 box anchored at y=0.25 — at aspect 1.0 that
+            # extended to y=7.25, overlapping the footer (starts at y=6.41).
+            max_w = SAFE_W
+            max_h = SAFE_H
             src_aspect = _image_aspect(image_path) or 1.0
-            if src_aspect >= 1:
+            box_aspect = max_w / max_h
+            if src_aspect >= box_aspect:
                 img_w = max_w
                 img_h = int(max_w / src_aspect)
             else:
                 img_h = max_h
                 img_w = int(max_h * src_aspect)
             img_left = (SLIDE_W - img_w) / 2
-            img_top = Inches(0.25) + (max_h - img_h) / 2
+            img_top = SAFE_TOP + (max_h - img_h) // 2
             try:
                 slide.shapes.add_picture(
                     image_path,
