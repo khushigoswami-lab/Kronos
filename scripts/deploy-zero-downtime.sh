@@ -304,6 +304,10 @@ for svc in app ppt-service bni-worker; do
     # falling back to lexicographic compare of the whole line — which on
     # random SHA tags is effectively random and could rotate out the tag
     # we just deployed.
+    # Note: the trailing ':' in '^'repo':' is load-bearing — it anchors the
+    # match to an exact-repo boundary. Without it, repo="registry/app" would
+    # ALSO match "registry/app-debug:..." and "registry/app-sidecar:..." and
+    # we'd rotate tags out of unrelated repositories.
     docker images --format '{{.Repository}}:{{.Tag}}\t{{.CreatedAt}}' \
         | awk -v repo="$repo" '$1 ~ "^"repo":" && $1 !~ /:latest$/ {print $0}' \
         | sort -rk2,2 -s \

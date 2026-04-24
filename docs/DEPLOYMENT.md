@@ -147,6 +147,13 @@ Background: prod root partition (48 GB) filled to 100% twice in 48 hours
 (2026-04-17, 2026-04-19) as deploys accumulated images + build cache. Postgres
 crashed both times. The guardrails below make that failure mode near-impossible.
 
+> **Note (2026-04-24):** The hourly `disk-alert.timer` is being retired in
+> favor of Prometheus-based alerts (see [Monitoring stack](#monitoring-stack-prometheus--grafana--alertmanager)
+> below). On a fresh install, **SKIP the `disk-alert.*` unit-file copies** —
+> only install `docker-cleanup.*`. The `disk-alert` install lines below are
+> kept for historical/debug reference and for operators restoring an older
+> VM snapshot. See also [Retirement of the old disk-alert timer](#retirement-of-the-old-disk-alert-timer).
+
 ### One-time install on the App VM
 
 After the guardrails PR is merged, SSH to the VM, pull the latest repo, and
