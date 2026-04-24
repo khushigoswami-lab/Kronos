@@ -31,7 +31,7 @@ route:
 receivers:
   - name: telegram
     telegram_configs:
-      - bot_token_file: /etc/alertmanager/telegram_bot_token
+      - bot_token_file: /run/secrets/telegram_bot_token
         # The "Ops Alerts" group on Sasha's Telegram fleet. Change this value
         # if you set up a different destination (group chat_ids are negative,
         # direct-chat ids are positive). Chat_id alone cannot send messages;

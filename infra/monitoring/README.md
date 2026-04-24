@@ -58,7 +58,11 @@ sudo mkdir -p /opt/monitoring/secrets
 # Paste the bot token from @BotFather (format: 123456:ABC-...)
 sudo sh -c 'printf "%s" "<paste-bot-token>" > /opt/monitoring/secrets/telegram_bot_token'
 sudo chmod 600 /opt/monitoring/secrets/telegram_bot_token
-sudo chown root:root /opt/monitoring/secrets/telegram_bot_token
+# IMPORTANT: the file must be readable by alertmanager's in-container uid
+# (nobody = 65534). chown root:root 600 will NOT work — the container can't
+# read it and retries silently until manual intervention. See logs:
+#   docker logs monitoring-alertmanager | grep "could not read"
+sudo chown 65534:65534 /opt/monitoring/secrets/telegram_bot_token
 ```
 
 The committed `alertmanager/alertmanager.yml` points at Sasha's "Ops Alerts"
@@ -134,44 +138,48 @@ Prometheus and Alertmanager are bound to `127.0.0.1` only. Reach them via
 
 ## 3. Target-VM exporters
 
-On **each** VM you want to monitor (`bni-server` and `gitlab` today), install:
+Canonical compose files for each VM's exporters live in this repo under
+`infra/monitoring/exporters/`:
 
-### 3.1. node_exporter — host metrics (disk, memory, CPU)
+- `gitlab-vm-compose.yml` — node_exporter + cAdvisor **on port 18080** (8080
+  is taken by GitLab Puma). Both in bridge/published-port mode to work
+  around GitLab VM's `DOCKER-USER` iptables REJECT rule (see comments in
+  the file).
+- `bni-server-compose.yml` — node_exporter + cAdvisor:8080 +
+  postgres_exporter. node_exporter in host network mode for richer network
+  metrics. postgres_exporter uses the existing app's Postgres credentials
+  via a non-committed `.env` file; see the top of the compose for how to
+  populate it from the running container.
 
-Upstream: <https://github.com/prometheus/node_exporter>. Quickstart:
-
-```sh
-# As a systemd service via the `prometheus-node-exporter` apt package:
-sudo apt-get install -y prometheus-node-exporter
-sudo systemctl enable --now prometheus-node-exporter
-# Default port: 9100
-```
-
-### 3.2. cAdvisor — per-container metrics
-
-Upstream: <https://github.com/google/cadvisor>. Simplest:
+Deploy on each target VM:
 
 ```sh
-docker run -d --restart=unless-stopped --name=cadvisor \
-  --privileged \
-  -p 8080:8080 \
-  -v /:/rootfs:ro \
-  -v /var/run:/var/run:ro \
-  -v /sys:/sys:ro \
-  -v /var/lib/docker/:/var/lib/docker:ro \
-  -v /dev/disk/:/dev/disk:ro \
-  gcr.io/cadvisor/cadvisor:v0.49.1
+# On the target VM:
+mkdir -p ~/exporters
+# Copy the matching compose from this repo (e.g. via scp or git):
+scp infra/monitoring/exporters/<vm>-compose.yml <vm>:~/exporters/compose.yml
+ssh <vm> "cd ~/exporters && docker compose up -d"
 ```
 
-### 3.3. postgres_exporter — Postgres metrics (bni-server only)
+**Known caveat — cAdvisor v0.52 + Docker 29**: the `container_last_seen`
+metric does not populate the `name` label for Docker containers out of the
+box in this combination. Any alert rule that matches on
+`container_last_seen{name=~"..."}` will fire false positives (zero series
+matching regex → `absent()==1`). This is why the `docker` alert group in
+`prometheus/rules/alerts.yml` was removed during the 2026-04-24 install.
+Per-container down-detection needs a different signal (blackbox probes,
+per-container `/metrics` endpoints, or downgraded cAdvisor). Until then,
+container outages are caught by Traefik 5xx + the deploy script's
+`assert_service_image` helper.
 
-Upstream: <https://github.com/prometheus-community/postgres_exporter>.
-Create a read-only Postgres user first, then run the exporter on port 9187.
+### Firewall
 
-### 3.4. Firewall
-
-On each target VM, allow the monitoring VM to reach ports 9100, 8080, 9187
-over the Tailscale interface (`tailscale0`). Don't expose them publicly.
+Ports 9100 / 8080 / 9187 need to be reachable by the monitoring VM's
+Prometheus container. If both VMs are on the same LAN (as in our current
+setup), no special firewall changes are needed. On multi-site setups where
+the monitoring VM reaches targets over Tailscale, allow the monitoring
+VM's Tailscale IP to the exporter ports via `tailscale acl` or the target
+VM's firewall. Never expose these ports publicly.
 
 ---
 

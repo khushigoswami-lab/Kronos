@@ -89,8 +89,10 @@ services:
     volumes:
       - ./alertmanager:/etc/alertmanager:ro
       # Telegram bot token is written to this file by the operator at install
-      # time (NOT committed to the repo). See README.md.
-      - /opt/monitoring/secrets/telegram_bot_token:/etc/alertmanager/telegram_bot_token:ro
+      # time (NOT committed to the repo). Mount target is /run/secrets/, NOT
+      # /etc/alertmanager/ — because /etc/alertmanager is bind-mounted :ro above
+      # and you can't overlay a file inside a read-only mount. See README.md.
+      - /opt/monitoring/secrets/telegram_bot_token:/run/secrets/telegram_bot_token:ro
       - /opt/monitoring/data/alertmanager:/alertmanager
     networks:
       - monitoring

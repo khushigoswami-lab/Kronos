@@ -1,5 +1,21 @@
-# Baseline alerts. All severities route to Slack via Alertmanager.
+# Baseline alerts. All severities route to Telegram via Alertmanager.
 # See infra/monitoring/alertmanager/alertmanager.yml for routing.
+#
+# NOTE on container-down alerting: a prior version of this file had a
+# `docker` group with DockerContainerDown rules using
+# `container_last_seen{name=~"^bni-tlr-<svc>-[0-9]+$"}`. That label-name
+# convention isn't emitted by cAdvisor v0.52 + Docker 29 out of the box
+# (the `name` label is empty for Docker containers without extra cAdvisor
+# wiring). The rules fired false positives on every install. They've been
+# removed pending a reliable per-container signal. Options for reinstating:
+#   1. Downgrade cAdvisor to a version that still emits `name=<container>`.
+#   2. Add Prometheus docker_sd_configs for service discovery + per-container
+#      `up` checks against each container's own /metrics (most don't have one).
+#   3. Replace with Prometheus blackbox_exporter probes of the app endpoints,
+#      which is a user-visible signal not a container-level one.
+# Until one of these is implemented, container outages are caught by
+# Traefik/Cloudflare returning 5xx + the existing deploy script's
+# assert_service_image helper (which fails the deploy itself).
 
 groups:
   - name: host
@@ -40,63 +56,6 @@ groups:
           severity: warning
         annotations:
           summary: "{{ $labels.host }} memory {{ humanizePercentage $value }} used"
-
-  - name: docker
-    interval: 30s
-    # Explicit per-expected-container rules. Each rule pins `instance` so it
-    # scopes to a specific cAdvisor scrape target (per-host), and pins static
-    # `name` + `host` labels so the alert summary is always populated even on
-    # the "no containers" branch. Alertmanager's group_by: ['alertname', 'host']
-    # then buckets cleanly.
-    #
-    # Naming: docker-compose.prod.yml does NOT set container_name, so Compose
-    # v2 auto-generates names as `<project>-<service>-<replica>` — e.g.
-    # `bni-tlr-app-1`, `bni-tlr-app-2` during the scale-to-2 deploy swap. An
-    # exact `name="bni-tlr-app"` match would never hit. We regex-match on the
-    # `-[0-9]+` suffix and COUNT matching series: present = 1+ containers up,
-    # zero = outage. During scale-to-2 swaps, count is 2 briefly, still > 0.
-    #
-    # `count(...) or on() vector(0)` is load-bearing: when no series match,
-    # count() returns the empty vector (no samples) and `< 1` would never be
-    # true. The `or on() vector(0)` branch supplies a scalar 0 in that case,
-    # so the `< 1` comparison fires as intended.
-    rules:
-      - alert: DockerContainerDown
-        # TODO-INSTALL: replace bni-server.tailnet:8080 with the real cAdvisor
-        # scrape target on bni-server (Tailscale MagicDNS or 100.x.x.x IP),
-        # matching prometheus/prometheus.yml > scrape_configs > job_name: cadvisor.
-        expr: (count(container_last_seen{name=~"^bni-tlr-app-[0-9]+$", instance="bni-server.tailnet:8080"}) or on() vector(0)) < 1
-        for: 2m
-        labels:
-          severity: critical
-          host: bni-server
-          name: bni-tlr-app
-        annotations:
-          summary: "No bni-tlr-app container running on bni-server for 2m+"
-
-      - alert: DockerContainerDown
-        # TODO-INSTALL: replace bni-server.tailnet:8080 with the real cAdvisor
-        # scrape target on bni-server (Tailscale MagicDNS or 100.x.x.x IP).
-        expr: (count(container_last_seen{name=~"^bni-tlr-ppt-service-[0-9]+$", instance="bni-server.tailnet:8080"}) or on() vector(0)) < 1
-        for: 2m
-        labels:
-          severity: critical
-          host: bni-server
-          name: bni-tlr-ppt-service
-        annotations:
-          summary: "No bni-tlr-ppt-service container running on bni-server for 2m+"
-
-      - alert: DockerContainerDown
-        # TODO-INSTALL: replace bni-server.tailnet:8080 with the real cAdvisor
-        # scrape target on bni-server (Tailscale MagicDNS or 100.x.x.x IP).
-        expr: (count(container_last_seen{name=~"^bni-tlr-bni-worker-[0-9]+$", instance="bni-server.tailnet:8080"}) or on() vector(0)) < 1
-        for: 2m
-        labels:
-          severity: critical
-          host: bni-server
-          name: bni-tlr-bni-worker
-        annotations:
-          summary: "No bni-tlr-bni-worker container running on bni-server for 2m+"
 
   - name: postgres
     interval: 30s

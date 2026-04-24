@@ -1,0 +1,64 @@
+# Exporters that run ON the bni-server VM (192.168.2.25) and are scraped by
+# the central Prometheus on the GitLab VM over LAN.
+#
+# node-exporter can run in host network mode here because bni-server doesn't
+# have the same DOCKER-USER REJECT rule that blocks it on the GitLab VM. We
+# use host mode because it gives node_exporter direct visibility into network
+# interfaces for more complete network metrics. If you hit scrape failures
+# after a Docker upgrade or host iptables change, switch to bridge+port:
+#   pid: host
+#   ports: ["9100:9100"]
+# (drop the `network_mode: host` line) — same approach as the GitLab VM
+# compose file in this folder.
+#
+# postgres-exporter is in host mode so it can reach the app's Postgres
+# container published on localhost:5433 via the Docker port mapping on the
+# main app stack.
+#
+# The DB_PASSWORD env var is loaded from ./.env (NOT committed). Generate it
+# at install time:
+#   cd ~/exporters
+#   DB_PW=$(docker inspect bni-tlr-db-1 --format '{{range .Config.Env}}{{println .}}{{end}}' | grep '^DB_PASSWORD=' | cut -d= -f2)
+#   printf 'DB_PASSWORD=%s\n' "$DB_PW" > .env && chmod 600 .env
+
+services:
+  node-exporter:
+    image: quay.io/prometheus/node-exporter:v1.8.2
+    container_name: node-exporter
+    restart: unless-stopped
+    pid: host
+    network_mode: host
+    command:
+      - --path.procfs=/host/proc
+      - --path.rootfs=/rootfs
+      - --path.sysfs=/host/sys
+      - --collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro
+
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:v0.52.0
+    container_name: cadvisor
+    restart: unless-stopped
+    privileged: true
+    devices:
+      - /dev/kmsg
+    ports:
+      - "8080:8080"
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run
+      - /sys:/sys:ro
+      - /var/lib/docker:/var/lib/docker:ro
+      - /dev/disk/:/dev/disk:ro
+      - /etc/machine-id:/etc/machine-id:ro
+
+  postgres-exporter:
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.15.0
+    container_name: postgres-exporter
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      DATA_SOURCE_NAME: "postgresql://bni_user:${DB_PASSWORD}@localhost:5433/bni_tlr?sslmode=disable"
