@@ -352,7 +352,7 @@ the prerequisites. That's the safe path.
 ## Monitoring stack (Prometheus + Grafana + Alertmanager)
 
 Prometheus + Grafana + Alertmanager stack for disk, container, and Postgres
-metrics with Slack alerting.
+metrics with Telegram alerting (via a Telegram bot + destination chat).
 
 - **Configs:** `infra/monitoring/` in this repo (compose file, scrape config,
   alert rules, Alertmanager routing, Grafana provisioning).
@@ -368,7 +368,7 @@ metrics with Slack alerting.
 
 Once the new Prometheus alerts (`DiskUsageHigh`, `DockerContainerDown`,
 `PostgresTooManyConnections`, `HostMemoryHigh`, `PrometheusTargetDown`) are
-confirmed firing correctly to Slack in production, retire the legacy
+confirmed firing correctly to Telegram in production, retire the legacy
 hourly disk-alert timer on the App VM:
 
 ```bash

@@ -7,7 +7,7 @@ monitoring VM within ~30 days (see "Migration" below).
 Stack:
 - **Prometheus** `v2.55.0` — scrape, TSDB, alert evaluation
 - **Grafana** `11.3.0` — dashboards
-- **Alertmanager** `v0.27.0` — routes alerts to Slack
+- **Alertmanager** `v0.27.0` — routes alerts to Telegram
 
 Exporters (`node_exporter`, `cAdvisor`, `postgres_exporter`) are installed
 **per-target-VM**, not in this stack. See "Target-VM exporters" below.
@@ -22,8 +22,11 @@ on the host at `/opt/monitoring/data/` and is NOT in the repo.
 - Ubuntu/Debian VM with Docker Engine + Docker Compose v2.
 - Tailscale installed, running, and the VM is reachable at a MagicDNS name or
   `100.x.x.x` IP from the other fleet nodes.
-- Outbound network access to `hooks.slack.com` (for Alertmanager) and to
+- Outbound network access to `api.telegram.org` (for Alertmanager) and to
   Docker Hub (for image pulls).
+- A Telegram bot (create via [@BotFather](https://t.me/BotFather) → `/newbot`)
+  and a destination chat (direct with the bot, or a group with the bot added).
+  You need the bot token and the chat_id — see §2.2.
 - Free disk: at least 25 GB on whichever filesystem holds `/opt/monitoring`
   (Prometheus TSDB budgeted at 20 GB, plus headroom).
 
@@ -47,16 +50,22 @@ cp .env.monitoring.example .env.monitoring
 # edit .env.monitoring and set GF_SECURITY_ADMIN_PASSWORD
 ```
 
-Write the Slack webhook to a file (NOT an env var — keeps it out of
+Write the Telegram bot token to a file (NOT an env var — keeps it out of
 `docker inspect` output):
 
 ```sh
 sudo mkdir -p /opt/monitoring/secrets
-# Paste the webhook URL from Slack (https://hooks.slack.com/services/...)
-sudo sh -c 'printf "%s" "<paste-webhook-url>" > /opt/monitoring/secrets/slack_webhook_url'
-sudo chmod 600 /opt/monitoring/secrets/slack_webhook_url
-sudo chown root:root /opt/monitoring/secrets/slack_webhook_url
+# Paste the bot token from @BotFather (format: 123456:ABC-...)
+sudo sh -c 'printf "%s" "<paste-bot-token>" > /opt/monitoring/secrets/telegram_bot_token'
+sudo chmod 600 /opt/monitoring/secrets/telegram_bot_token
+sudo chown root:root /opt/monitoring/secrets/telegram_bot_token
 ```
+
+The committed `alertmanager/alertmanager.yml` points at Sasha's "Ops Alerts"
+Telegram group (chat_id `-5236225170`). If you are setting up a different
+destination, edit the `chat_id:` line there before bringing up the stack
+(group ids are negative, direct ids are positive). Chat_id is not a secret
+on its own — sending requires the bot token — so it stays committed.
 
 ### 2.3. Create data directories
 
@@ -182,7 +191,7 @@ over the Tailscale interface (`tailscale0`). Don't expose them publicly.
    docker compose -f docker-compose.monitoring.yml exec prometheus \
      wget -qO- --post-data='' http://localhost:9090/-/reload
    ```
-   Watch for a Slack message. Revert the threshold and reload again.
+   Watch for a Telegram message in your alert chat. Revert the threshold and reload again.
 
 > **Operator note on legacy `disk-alert.sh` overlap:** Until
 > `disk-alert.timer` on bni-server is retired (see `docs/DEPLOYMENT.md`
@@ -212,7 +221,7 @@ install), move the stack off the GitLab VM without losing history:
      /opt/monitoring/data/ new-host:/opt/monitoring/data/
    ```
 4. **Copy/re-create secrets** — DO NOT rsync `/opt/monitoring/secrets/` in
-   the clear; re-write `slack_webhook_url` on the new host per §2.2.
+   the clear; re-write `telegram_bot_token` on the new host per §2.2.
 5. **Update scrape targets** — if the monitoring VM's own job name changes
    or if DNS changes, edit `prometheus/prometheus.yml` on the new host.
 6. **Start the stack on the new host**:
@@ -234,7 +243,7 @@ install), move the stack off the GitLab VM without losing history:
 - Alertmanager routing: `infra/monitoring/alertmanager/alertmanager.yml`
 - Grafana provisioning: `infra/monitoring/grafana/provisioning/`
 - **Data** (host, NOT repo): `/opt/monitoring/data/{prometheus,grafana,alertmanager}`
-- **Secrets** (host, NOT repo): `/opt/monitoring/secrets/slack_webhook_url`, `.env.monitoring`
+- **Secrets** (host, NOT repo): `/opt/monitoring/secrets/telegram_bot_token`, `.env.monitoring`
 
 ### Useful commands
 
@@ -269,9 +278,12 @@ docker run --rm -v "$PWD/alertmanager":/etc/alertmanager prom/alertmanager:v0.27
 - **No data in Grafana** — check Prometheus Targets page
   (`http://127.0.0.1:9090/targets`) for scrape errors; fix hostnames / open
   firewall ports on target VMs.
-- **No Slack alerts** — `docker compose logs alertmanager` and check
-  `/opt/monitoring/secrets/slack_webhook_url` is readable inside the
-  container: `docker compose exec alertmanager cat /etc/alertmanager/slack_webhook_url`.
+- **No Telegram alerts** — `docker compose logs alertmanager` first; then
+  check the bot token file is readable inside the container:
+  `docker compose exec alertmanager cat /etc/alertmanager/telegram_bot_token`.
+  Also confirm you replaced `chat_id: 0` in `alertmanager.yml` with the real
+  chat_id, and that the bot is still a member of the destination chat
+  (if someone removed it from the group, sends return `403: Forbidden`).
 - **Permission denied on /prometheus or /var/lib/grafana** — re-apply
   ownership from §2.3.
 

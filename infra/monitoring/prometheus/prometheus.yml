@@ -7,6 +7,12 @@
 global:
   scrape_interval: 15s
   evaluation_interval: 15s
+  # Every metric and alert from this Prometheus instance carries the project
+  # label so a future second project (its own scrape targets, or even its own
+  # Prometheus federated into the same Grafana) is visually distinguishable in
+  # dashboards and alerts without renaming anything.
+  external_labels:
+    project: bni-tlr
 
 rule_files:
   - /etc/prometheus/rules/*.yml

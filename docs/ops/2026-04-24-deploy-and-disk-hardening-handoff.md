@@ -65,11 +65,17 @@ Short version:
 4. `cp .env.monitoring.example .env.monitoring` → edit to set `GF_SECURITY_ADMIN_PASSWORD`.
 5. `sudo mkdir -p /opt/monitoring/data/{prometheus,grafana,alertmanager} /opt/monitoring/secrets`
 6. Chown dirs to the container UIDs (see README for exact UIDs per image).
-7. `sudo sh -c 'echo "https://hooks.slack.com/services/..." > /opt/monitoring/secrets/slack_webhook_url && chmod 600 /opt/monitoring/secrets/slack_webhook_url'`
+7. Write the Telegram bot token to a secret file, and edit the chat_id into Alertmanager:
+   ```bash
+   sudo sh -c 'printf "%s" "<BOT_TOKEN_FROM_BOTFATHER>" > /opt/monitoring/secrets/telegram_bot_token'
+   sudo chmod 600 /opt/monitoring/secrets/telegram_bot_token
+   # Then edit alertmanager/alertmanager.yml and replace `chat_id: 0` with the real chat_id
+   # (group ids are negative, direct chat ids are positive).
+   ```
 8. Replace all `*.tailnet` placeholders with real Tailscale MagicDNS names or 100.x.x.x IPs for bni-server and gitlab in BOTH:
    - `prometheus/prometheus.yml` (all scrape targets)
    - `prometheus/rules/alerts.yml` (the `DockerContainerDown` rules pin cAdvisor's `instance`)
-9. `docker compose -f docker-compose.monitoring.yml up -d`
+9. `docker compose -f docker-compose.monitoring.yml --env-file .env.monitoring up -d`
 10. `docker compose logs -f` → watch for clean startup (30-60s).
 
 ### 7. Install exporters on each monitored VM
@@ -99,12 +105,12 @@ Do this once, then revert:
 
 1. SSH to gitlab, edit `infra/monitoring/prometheus/rules/alerts.yml` — temporarily set `DiskUsageHigh` threshold to `> 0.01`.
 2. Reload Prometheus: `curl -X POST http://localhost:9090/-/reload` (from inside the Prometheus container, or exposed via Tailscale).
-3. Slack notification should arrive within ~1m.
+3. Telegram notification should arrive in the Ops Alerts chat within ~1m.
 4. Revert the threshold, reload again.
 
 ### 10. Retire `disk-alert.sh` (ONLY after step 9 works)
 
-Once Prometheus + Alertmanager are confirmed firing Slack notifications, retire the legacy disk-alert:
+Once Prometheus + Alertmanager are confirmed firing Telegram notifications, retire the legacy disk-alert:
 
 ```bash
 ssh bni@192.168.2.25
@@ -132,7 +138,7 @@ Short version:
 
 ## Memory updates (after all of the above is done)
 
-Update `memory/project_disk_incident_2026_04_17.md` "Deferred" section to reflect everything that's now done. Update `memory/project_deploy_ppt_service_bug.md` to mark the permanent fix complete with the MR link. Add `memory/reference_monitoring.md` with the Grafana URL and Alertmanager → Slack wiring details.
+Update `memory/project_disk_incident_2026_04_17.md` "Deferred" section to reflect everything that's now done. Update `memory/project_deploy_ppt_service_bug.md` to mark the permanent fix complete with the MR link. Add `memory/reference_monitoring.md` with the Grafana URL and Alertmanager → Telegram wiring details (bot username `@Sasha_ops_bot`, "Ops Alerts" group as destination).
 
 ## Follow-ups (not in this branch)
 

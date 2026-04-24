@@ -1,14 +1,19 @@
 # Alertmanager routing.
 #
-# The Slack webhook URL is read from /etc/alertmanager/slack_webhook_url at
+# The Telegram bot token is read from /etc/alertmanager/telegram_bot_token at
 # runtime (NOT from this file). See infra/monitoring/README.md for how the
 # operator writes that file at install time.
+#
+# The chat_id IS committed — it is not a secret by itself; sending to the chat
+# requires the bot token. If you need to change the destination chat per
+# deployment, edit the TODO-INSTALL line below at install time (same pattern
+# as the Tailscale placeholders in prometheus.yml).
 
 global:
   resolve_timeout: 5m
 
 route:
-  receiver: slack
+  receiver: telegram
   # Include `mountpoint` so two different disks filling on the same host
   # produce two actionable alerts rather than one collapsed group. Non-disk
   # alerts with no mountpoint label simply group as a single empty-mountpoint
@@ -20,19 +25,25 @@ route:
   routes:
     - matchers:
         - severity="critical"
-      receiver: slack
+      receiver: telegram
       repeat_interval: 30m
 
 receivers:
-  - name: slack
-    slack_configs:
-      - api_url_file: /etc/alertmanager/slack_webhook_url
-        # TODO-INSTALL: verify channel name with user before going live.
-        channel: '#ops-alerts'
+  - name: telegram
+    telegram_configs:
+      - bot_token_file: /etc/alertmanager/telegram_bot_token
+        # The "Ops Alerts" group on Sasha's Telegram fleet. Change this value
+        # if you set up a different destination (group chat_ids are negative,
+        # direct-chat ids are positive). Chat_id alone cannot send messages;
+        # sending requires the bot token. So this value is safe to commit;
+        # keep the bot_token out of git via bot_token_file above.
+        chat_id: -5236225170
+        api_url: https://api.telegram.org
         send_resolved: true
-        title: '{{ if eq .Status "firing" }}🔥{{ else }}✅{{ end }} [{{ .Status | toUpper }}] {{ .CommonLabels.alertname }}'
-        text: |-
+        parse_mode: HTML
+        message: |-
+          {{ if eq .Status "firing" }}🔥{{ else }}✅{{ end }} <b>[{{ .Status | toUpper }}] {{ .CommonLabels.alertname }}</b>
           {{ range .Alerts }}
-          *{{ .Annotations.summary }}*
-          Host: {{ .Labels.host }}  Severity: {{ .Labels.severity }}
+          <b>{{ .Annotations.summary }}</b>
+          Project: {{ .Labels.project }}  Host: {{ .Labels.host }}  Severity: {{ .Labels.severity }}
           {{ end }}
