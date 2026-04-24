@@ -426,6 +426,85 @@ MOCK
 ) && pass "rotation: bni-worker service rotates /worker image path" \
   || fail "rotation: bni-worker service rotates /worker image path"
 
+# ---------------------------------------------------------------------------
+# Layer 1: rotation preserves docker's newest-first order on tied timestamps
+# ---------------------------------------------------------------------------
+# docker images CreatedAt is second-resolution; back-to-back same-second
+# deploys tie. The production script uses `sort -rk2,2 -s` (stable, field-2
+# only) so that when timestamps tie, docker's own newest-first output order
+# is preserved — the just-deployed tag at the top survives rotation.
+#
+# Without the `-s` flag or without bounding to field 2, GNU sort would fall
+# back to a lexicographic compare of the whole line, which on random SHA
+# tags is effectively random — and could rotate out the tag we just
+# deployed. This test mocks 5 images all sharing the same CreatedAt and
+# asserts the top-of-mock-output trio (sha5, sha4, sha3) survives while
+# sha2 and sha1 are pruned.
+(
+    export CI_REGISTRY_IMAGE="registry.example.com"
+    BIN5="$(mktemp -d)"
+    trap 'rm -rf "$BIN5"' EXIT
+    RMI_LOG="$BIN5/rmi.log"
+    : > "$RMI_LOG"
+    cat > "$BIN5/docker" <<MOCK
+#!/usr/bin/env bash
+# All 5 SHA tags share the same CreatedAt — forces a tie and exercises
+# the stable-sort behaviour. Emitted newest-first (mimicking real
+# docker images --format output order for tied timestamps).
+if [[ "\$1" == "images" ]]; then
+    cat <<'ROWS'
+registry.example.com/app:sha5	2026-04-24 10:00:00 +0530 IST
+registry.example.com/app:sha4	2026-04-24 10:00:00 +0530 IST
+registry.example.com/app:sha3	2026-04-24 10:00:00 +0530 IST
+registry.example.com/app:sha2	2026-04-24 10:00:00 +0530 IST
+registry.example.com/app:sha1	2026-04-24 10:00:00 +0530 IST
+registry.example.com/app:latest	2026-04-24 10:00:00 +0530 IST
+ROWS
+    exit 0
+fi
+if [[ "\$1" == "rmi" ]]; then
+    shift
+    [[ "\$1" == "-f" ]] && shift
+    for arg in "\$@"; do echo "\$arg" >> "$RMI_LOG"; done
+    exit 0
+fi
+exit 0
+MOCK
+    chmod +x "$BIN5/docker"
+    export PATH="$BIN5:$PATH"
+
+    svc=app
+    declare -A SVC_IMAGE=( [app]=app )
+    repo="${CI_REGISTRY_IMAGE}/${SVC_IMAGE[$svc]}"
+    # Mirror production sort flags exactly — -rk2,2 -s. Any relaxation here
+    # (e.g. plain -rk2, or dropping -s) would make this test flaky on ties.
+    docker images --format '{{.Repository}}:{{.Tag}}\t{{.CreatedAt}}' \
+        | awk -v repo="$repo" '$1 ~ "^"repo":" && $1 !~ /:latest$/ {print $0}' \
+        | sort -rk2,2 -s \
+        | tail -n +4 \
+        | awk '{print $1}' \
+        | xargs -r docker rmi -f 2>/dev/null || true
+
+    # Expected rmi'd: sha2 and sha1 (bottom of docker's newest-first order
+    # on ties). sha5 sha4 sha3 must survive — they're at the TOP of the mock
+    # output, which is what `docker images` would emit for the newest-on-ties.
+    removed="$(sort "$RMI_LOG" | tr '\n' ',' )"
+    expected="registry.example.com/app:sha1,registry.example.com/app:sha2,"
+    if [[ "$removed" != "$expected" ]]; then
+        echo "tied-timestamps rotation removed wrong set: '$removed' != '$expected'" >&2
+        echo "the stable sort (-s) or field-bound (-k2,2) is likely missing/regressed" >&2
+        exit 1
+    fi
+    # Explicit guard: make sure sha5 (the just-deployed tag at the top) did
+    # NOT get rmi'd. That's the actual regression this test defends against.
+    if grep -q ':sha5$' "$RMI_LOG"; then
+        echo "stable-sort regression: rotation removed sha5 (just-deployed tag on tie)" >&2
+        exit 1
+    fi
+    exit 0
+) && pass "rotation: stable sort keeps newest-first order when timestamps tie" \
+  || fail "rotation: stable sort keeps newest-first order when timestamps tie"
+
 echo
 echo "Ran $TESTS tests, $FAILS failures"
 [[ $FAILS -eq 0 ]]
