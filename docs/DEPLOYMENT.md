@@ -209,7 +209,10 @@ below is kept as a belt-and-braces backup only.
 1. **Create the PAT.** In GitLab → User Settings → Access Tokens, generate a
    PAT with `api` scope. Then add it under `tds/kronos` → Settings → CI/CD →
    Variables as `MAINTENANCE_PAT` (type: Variable; flags: **Protected** and
-   **Masked**).
+   **Masked**). Set a reasonable expiry (e.g. 90 days) and add a calendar
+   reminder to rotate — PATs expire silently, and if the scheduled
+   `registry-cleanup` job stops running, retention silently drifts onto the
+   belt-and-braces UI policy (30-day age vs 14-day here).
 2. **Schedule the job.** GitLab → `tds/kronos` → CI/CD → Schedules → New
    schedule. Weekly (e.g. Sundays 04:00). Add a variable
    `MAINTENANCE_JOB=registry-cleanup`. Target branch: `main`.
@@ -235,7 +238,7 @@ any image exceeds its budget:
 |-------|--------|
 | `app` | 1200 MB |
 | `ppt-service` | 1200 MB |
-| `bni-worker` | 4000 MB |
+| `bni-worker` (registry path: `worker`) | 4000 MB |
 
 The commit itself still lands on `main`; only the deploy is blocked. To raise
 a budget legitimately (e.g. a hotfix genuinely needs more headroom), bump the
@@ -267,6 +270,10 @@ pre-emptively grow without that trend; prefer slimming images first.
   ```
 - A fresh hypervisor-level snapshot immediately before step 1 below, as the
   rollback path (see bottom of this section).
+- `growpart` available on the guest (`which growpart`; if missing:
+  `sudo apt install cloud-guest-utils`). Install this BEFORE starting the
+  procedure — `apt` may misbehave if the disk you're trying to fix fills
+  mid-install.
 
 ### Procedure (online, zero downtime)
 
