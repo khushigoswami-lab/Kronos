@@ -73,9 +73,24 @@ else
 fi
 
 # -- Step 6: Pull previous images ------------------------------------------
+# Bulk `docker compose pull` exits 0 even on per-service auth/registry
+# failures. Pull per-service and verify the image is actually present
+# locally before the swap, otherwise --no-recreate silently leaves the
+# wrong sha running (same class of bug as the forward deploy path).
 log_info "Pulling images for tag $IMAGE_TAG..."
-# shellcheck disable=SC2086
-docker compose $COMPOSE_FILES pull app ppt-service bni-worker
+for svc in app ppt-service bni-worker; do
+    # shellcheck disable=SC2086
+    docker compose $COMPOSE_FILES pull "$svc" || {
+        log_error "Pull failed for $svc"
+        exit 1
+    }
+    expected="${CI_REGISTRY_IMAGE}/${svc}:${IMAGE_TAG}"
+    if ! docker image inspect "$expected" >/dev/null 2>&1; then
+        log_error "Image $expected not present after pull — rollback aborted"
+        exit 1
+    fi
+    log_info "Verified $expected is locally present"
+done
 log_info "Images pulled successfully"
 
 # -- Step 7: Rolling restart app (scale up, wait healthy, remove old) -------
