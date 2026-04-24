@@ -11,8 +11,14 @@ groups:
       #   - fuse.*: sshfs, gvfs, etc. — not host storage
       # mountpoint!~"/boot.*|/snap/.*" further guards against /boot partitions
       # filling to high pct (small by nature) and against any residual snap bind.
+      # Threshold is intentionally 0.85 (not 0.80): the pre-deploy gate in
+      # scripts/deploy-zero-downtime.sh already refuses to deploy at 80%.
+      # Firing a Slack warning AND failing the pipeline at the same threshold
+      # would double-notify for the same event. The 80-85% band is
+      # "deploy-blocked, no Slack"; 85%+ is "deploy-blocked AND Slack warn";
+      # 90%+ escalates to DiskUsageCritical.
       - alert: DiskUsageHigh
-        expr: (node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs|fuse.*",mountpoint!~"/boot.*|/snap/.*"} - node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|fuse.*",mountpoint!~"/boot.*|/snap/.*"}) / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs|fuse.*",mountpoint!~"/boot.*|/snap/.*"} > 0.80
+        expr: (node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs|fuse.*",mountpoint!~"/boot.*|/snap/.*"} - node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|fuse.*",mountpoint!~"/boot.*|/snap/.*"}) / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs|fuse.*",mountpoint!~"/boot.*|/snap/.*"} > 0.85
         for: 10m
         labels:
           severity: warning
@@ -40,45 +46,57 @@ groups:
     # Explicit per-expected-container rules. Each rule pins `instance` so it
     # scopes to a specific cAdvisor scrape target (per-host), and pins static
     # `name` + `host` labels so the alert summary is always populated even on
-    # the absent() branch (where container_last_seen has no labels to carry).
-    # Alertmanager's group_by: ['alertname', 'host'] then buckets cleanly.
+    # the "no containers" branch. Alertmanager's group_by: ['alertname', 'host']
+    # then buckets cleanly.
+    #
+    # Naming: docker-compose.prod.yml does NOT set container_name, so Compose
+    # v2 auto-generates names as `<project>-<service>-<replica>` — e.g.
+    # `bni-tlr-app-1`, `bni-tlr-app-2` during the scale-to-2 deploy swap. An
+    # exact `name="bni-tlr-app"` match would never hit. We regex-match on the
+    # `-[0-9]+` suffix and COUNT matching series: present = 1+ containers up,
+    # zero = outage. During scale-to-2 swaps, count is 2 briefly, still > 0.
+    #
+    # `count(...) or on() vector(0)` is load-bearing: when no series match,
+    # count() returns the empty vector (no samples) and `< 1` would never be
+    # true. The `or on() vector(0)` branch supplies a scalar 0 in that case,
+    # so the `< 1` comparison fires as intended.
     rules:
       - alert: DockerContainerDown
         # TODO-INSTALL: replace bni-server.tailnet:8080 with the real cAdvisor
         # scrape target on bni-server (Tailscale MagicDNS or 100.x.x.x IP),
         # matching prometheus/prometheus.yml > scrape_configs > job_name: cadvisor.
-        expr: absent(container_last_seen{name="bni-tlr-app", instance="bni-server.tailnet:8080"}) == 1
+        expr: (count(container_last_seen{name=~"^bni-tlr-app-[0-9]+$", instance="bni-server.tailnet:8080"}) or on() vector(0)) < 1
         for: 2m
         labels:
           severity: critical
           host: bni-server
           name: bni-tlr-app
         annotations:
-          summary: "Container bni-tlr-app down on bni-server for 2m+"
+          summary: "No bni-tlr-app container running on bni-server for 2m+"
 
       - alert: DockerContainerDown
         # TODO-INSTALL: replace bni-server.tailnet:8080 with the real cAdvisor
         # scrape target on bni-server (Tailscale MagicDNS or 100.x.x.x IP).
-        expr: absent(container_last_seen{name="bni-tlr-ppt-service", instance="bni-server.tailnet:8080"}) == 1
+        expr: (count(container_last_seen{name=~"^bni-tlr-ppt-service-[0-9]+$", instance="bni-server.tailnet:8080"}) or on() vector(0)) < 1
         for: 2m
         labels:
           severity: critical
           host: bni-server
           name: bni-tlr-ppt-service
         annotations:
-          summary: "Container bni-tlr-ppt-service down on bni-server for 2m+"
+          summary: "No bni-tlr-ppt-service container running on bni-server for 2m+"
 
       - alert: DockerContainerDown
         # TODO-INSTALL: replace bni-server.tailnet:8080 with the real cAdvisor
         # scrape target on bni-server (Tailscale MagicDNS or 100.x.x.x IP).
-        expr: absent(container_last_seen{name="bni-tlr-bni-worker", instance="bni-server.tailnet:8080"}) == 1
+        expr: (count(container_last_seen{name=~"^bni-tlr-bni-worker-[0-9]+$", instance="bni-server.tailnet:8080"}) or on() vector(0)) < 1
         for: 2m
         labels:
           severity: critical
           host: bni-server
           name: bni-tlr-bni-worker
         annotations:
-          summary: "Container bni-tlr-bni-worker down on bni-server for 2m+"
+          summary: "No bni-tlr-bni-worker container running on bni-server for 2m+"
 
   - name: postgres
     interval: 30s
