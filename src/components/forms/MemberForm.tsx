@@ -14,7 +14,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Loader2 } from "lucide-react";
-import { CHAPTER_ROLES, CHAPTER_ROLE_LABELS, type ChapterRole } from "@/lib/validations/member";
 
 const memberFormSchema = z.object({
   firstName: z.string().min(1, "First name is required"),
@@ -24,7 +23,6 @@ const memberFormSchema = z.object({
   category: z.string().min(1, "Category is required"),
   joinDate: z.string().min(1, "Join date is required"),
   status: z.enum(["ACTIVE", "INACTIVE", "ON_LEAVE"]).optional(),
-  chapterRole: z.enum(CHAPTER_ROLES).nullable().optional(),
 });
 
 type MemberFormData = z.infer<typeof memberFormSchema>;
@@ -78,13 +76,11 @@ export function MemberForm({
       category: defaultValues?.category || "",
       joinDate: defaultValues?.joinDate || new Date().toISOString().split("T")[0],
       status: defaultValues?.status || "ACTIVE",
-      chapterRole: defaultValues?.chapterRole || null,
     },
   });
 
   const category = watch("category");
   const status = watch("status");
-  const chapterRole = watch("chapterRole");
 
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
@@ -174,30 +170,6 @@ export function MemberForm({
           )}
         </div>
       </div>
-
-      {showStatus && (
-        <div className="space-y-2">
-          <Label htmlFor="chapterRole">Chapter Role</Label>
-          <Select
-            value={chapterRole || "NONE"}
-            onValueChange={(value) =>
-              setValue("chapterRole", value === "NONE" ? null : value as ChapterRole)
-            }
-          >
-            <SelectTrigger>
-              <SelectValue placeholder="Select role (optional)" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="NONE">No Role</SelectItem>
-              {CHAPTER_ROLES.map((role) => (
-                <SelectItem key={role} value={role}>
-                  {CHAPTER_ROLE_LABELS[role]}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-      )}
 
       {showStatus && (
         <div className="space-y-2">
