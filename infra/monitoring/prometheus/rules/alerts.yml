@@ -1,0 +1,63 @@
+# Baseline alerts. All severities route to Slack via Alertmanager.
+# See infra/monitoring/alertmanager/alertmanager.yml for routing.
+
+groups:
+  - name: host
+    interval: 30s
+    rules:
+      - alert: DiskUsageHigh
+        expr: (node_filesystem_size_bytes{fstype!~"tmpfs|overlay"} - node_filesystem_avail_bytes{fstype!~"tmpfs|overlay"}) / node_filesystem_size_bytes{fstype!~"tmpfs|overlay"} > 0.80
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.host }} disk {{ humanizePercentage $value }} used on {{ $labels.mountpoint }}"
+
+      - alert: DiskUsageCritical
+        expr: (node_filesystem_size_bytes{fstype!~"tmpfs|overlay"} - node_filesystem_avail_bytes{fstype!~"tmpfs|overlay"}) / node_filesystem_size_bytes{fstype!~"tmpfs|overlay"} > 0.90
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "CRITICAL: {{ $labels.host }} disk {{ humanizePercentage $value }} used on {{ $labels.mountpoint }}"
+
+      - alert: HostMemoryHigh
+        expr: (node_memory_MemTotal_bytes - node_memory_MemAvailable_bytes) / node_memory_MemTotal_bytes > 0.90
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.host }} memory {{ humanizePercentage $value }} used"
+
+  - name: docker
+    interval: 30s
+    rules:
+      - alert: DockerContainerDown
+        expr: absent(container_last_seen{name=~"bni-tlr-.*"}) == 1 or (time() - container_last_seen{name=~"bni-tlr-.*"}) > 120
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "bni-tlr container down or unseen for 2m: {{ $labels.name }}"
+
+  - name: postgres
+    interval: 30s
+    rules:
+      - alert: PostgresTooManyConnections
+        expr: sum(pg_stat_activity_count) by (host) > 80
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.host }} Postgres has {{ $value }} active connections"
+
+  - name: meta
+    interval: 30s
+    rules:
+      - alert: PrometheusTargetDown
+        expr: up == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Scrape target down: {{ $labels.job }} / {{ $labels.instance }}"
