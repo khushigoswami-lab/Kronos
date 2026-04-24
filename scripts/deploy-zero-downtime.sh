@@ -298,9 +298,15 @@ log_info "Image cleanup complete"
 # to registry image paths (bni-worker -> worker).
 for svc in app ppt-service bni-worker; do
     repo="${CI_REGISTRY_IMAGE}/${SVC_IMAGE[$svc]}"
+    # `docker images` CreatedAt is second-resolution; back-to-back deploys
+    # can tie on timestamp. Use a STABLE sort bounded to field 2 (`-rk2,2 -s`)
+    # so ties preserve `docker images`' own newest-first order instead of
+    # falling back to lexicographic compare of the whole line — which on
+    # random SHA tags is effectively random and could rotate out the tag
+    # we just deployed.
     docker images --format '{{.Repository}}:{{.Tag}}\t{{.CreatedAt}}' \
         | awk -v repo="$repo" '$1 ~ "^"repo":" && $1 !~ /:latest$/ {print $0}' \
-        | sort -rk2 \
+        | sort -rk2,2 -s \
         | tail -n +4 \
         | awk '{print $1}' \
         | xargs -r docker rmi -f 2>/dev/null || true
