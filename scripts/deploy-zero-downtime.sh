@@ -23,6 +23,57 @@ log_info()  { echo -e "${GREEN}[$(date '+%Y-%m-%d %H:%M:%S')] [INFO]${NC}  $*"; 
 log_warn()  { echo -e "${YELLOW}[$(date '+%Y-%m-%d %H:%M:%S')] [WARN]${NC}  $*"; }
 log_error() { echo -e "${RED}[$(date '+%Y-%m-%d %H:%M:%S')] [ERROR]${NC} $*"; }
 
+# -- Compose service name -> registry image path segment --------------------
+# Compose service names don't always match the image path in the registry.
+# `bni-worker` is published as `${CI_REGISTRY_IMAGE}/worker:<tag>` (see
+# .gitlab-ci.yml build job and docker-compose.prod.yml). Any place that
+# constructs an expected image reference from a service name MUST go through
+# this map, otherwise the pull/assert checks will false-alarm on bni-worker.
+declare -A SVC_IMAGE=( [app]=app [ppt-service]=ppt-service [bni-worker]=worker )
+
+# -- Post-swap image assertion helper ---------------------------------------
+# `docker compose pull` exits 0 even on per-image failures, and
+# `--no-recreate` will happily keep the old container if the new image is
+# missing locally. This check is the authoritative "did the swap actually
+# land the new sha" signal. Caller should treat non-zero as deploy failure.
+assert_service_image() {
+    local svc="$1"
+    local running_image
+    # shellcheck disable=SC2086
+    running_image=$(docker compose $COMPOSE_FILES ps -q "$svc" | head -1 | xargs -r docker inspect --format '{{.Config.Image}}')
+    local expected="${CI_REGISTRY_IMAGE}/${SVC_IMAGE[$svc]}:${IMAGE_TAG}"
+    if [[ "$running_image" != "$expected" ]]; then
+        log_error "$svc is running $running_image but expected $expected — deploy integrity failed"
+        return 1
+    fi
+    log_info "$svc confirmed running $expected"
+}
+
+# -- Rollback trampoline ----------------------------------------------------
+# Shared exit path for any post-swap integrity failure (image mismatch or
+# smoke-test failure). Runs rollback.sh against .last-deploy-tag.prev and
+# exits 1 (rolled back) or 2 (rollback also failed). Callers use `exit` to
+# hand off — this function does not return.
+rollback_and_exit() {
+    local reason="$1"
+    log_error "$reason"
+    if [[ -f .last-deploy-tag.prev ]]; then
+        local prev_tag
+        prev_tag="$(cat .last-deploy-tag.prev)"
+        log_warn "Initiating rollback to $prev_tag..."
+        if ./scripts/rollback.sh "$prev_tag"; then
+            log_error "Deploy failed — rolled back to $prev_tag"
+            exit 1
+        else
+            log_error "Deploy failed AND rollback failed!"
+            exit 2
+        fi
+    else
+        log_error "Deploy failed and no previous tag available for rollback!"
+        exit 2
+    fi
+}
+
 # -- Pre-deploy free-space gate ---------------------------------------------
 # Refuses to deploy when root partition is > 80% full. Converts silent
 # disk-full outages (Postgres PANICs on WAL checkpoint, app stuck 503)
@@ -106,10 +157,26 @@ else
 fi
 
 # -- Step 7: Pull new images -----------------------------------------------
+# `docker compose pull svc1 svc2 svc3` exits 0 even if one image's pull
+# fails or is auth-denied, so a bulk pull under `set -euo pipefail` does not
+# fail the deploy. Pull per-service and verify each image is actually
+# present locally before continuing, otherwise the swap below will silently
+# keep the old sha.
 log_info "Pulling new images..."
 export IMAGE_TAG
-# shellcheck disable=SC2086
-docker compose $COMPOSE_FILES pull app ppt-service bni-worker
+for svc in app ppt-service bni-worker; do
+    # shellcheck disable=SC2086
+    docker compose $COMPOSE_FILES pull "$svc" || {
+        log_error "Pull failed for $svc"
+        exit 1
+    }
+    expected="${CI_REGISTRY_IMAGE}/${SVC_IMAGE[$svc]}:${IMAGE_TAG}"
+    if ! docker image inspect "$expected" >/dev/null 2>&1; then
+        log_error "Image $expected not present after pull — deploy aborted"
+        exit 1
+    fi
+    log_info "Verified $expected is locally present"
+done
 log_info "Images pulled successfully"
 
 # -- Step 8: Run Prisma migrations ------------------------------------------
@@ -152,6 +219,8 @@ if [[ -n "$OLD_CONTAINER" ]]; then
     log_info "Old app container removed — traffic now served by new container only"
 fi
 
+assert_service_image app || rollback_and_exit "app post-swap image assertion failed"
+
 # -- Step 10: Rolling update ppt-service (same scale pattern) ----------------
 log_info "Scaling ppt-service to 2 instances..."
 # shellcheck disable=SC2086
@@ -182,11 +251,15 @@ if [[ -n "$OLD_PPT" ]]; then
     log_info "Old ppt-service removed"
 fi
 
+assert_service_image ppt-service || rollback_and_exit "ppt-service post-swap image assertion failed"
+
 # -- Step 11: Graceful restart worker ---------------------------------------
 log_info "Restarting bni-worker (SIGTERM -> graceful shutdown -> new start)..."
 # shellcheck disable=SC2086
 docker compose $COMPOSE_FILES up -d --no-deps bni-worker
 log_info "bni-worker restarted"
+
+assert_service_image bni-worker || rollback_and_exit "bni-worker post-restart image assertion failed"
 
 # -- Step 12: Smoke test ----------------------------------------------------
 log_info "Running smoke test against https://kronos.letsdoitsmartly.com/api/health..."
@@ -203,27 +276,46 @@ done
 
 # -- Step 13: Rollback if smoke test failed ---------------------------------
 if [[ "$SMOKE_OK" != "true" ]]; then
-    log_error "Smoke test failed after 5 attempts!"
-    if [[ -f .last-deploy-tag.prev ]]; then
-        PREV_TAG="$(cat .last-deploy-tag.prev)"
-        log_warn "Initiating rollback to $PREV_TAG..."
-        if ./scripts/rollback.sh "$PREV_TAG"; then
-            log_error "Deploy failed — rolled back to $PREV_TAG"
-            exit 1
-        else
-            log_error "Deploy failed AND rollback failed!"
-            exit 2
-        fi
-    else
-        log_error "Deploy failed and no previous tag available for rollback!"
-        exit 2
-    fi
+    rollback_and_exit "Smoke test failed after 5 attempts!"
 fi
 
 # -- Step 14: Clean up old images ------------------------------------------
 log_info "Pruning unused Docker images..."
 docker image prune -f
 log_info "Image cleanup complete"
+
+# Count-based per-service rotation: keep the 3 most-recent locally-tagged
+# images per service, remove older ones. Pairs with `docker image prune`
+# (which only removes dangling layers) to stop slow accumulation of old
+# SHA-tagged images across deploys — the 2026-04-17 disk-full root cause.
+#
+# The `:latest` tag is preserved so `--cache-from` builds and any
+# fallback tooling keep working. Rollback further back than 3 deploys
+# re-pulls from the registry (rollback.sh already does this), so the
+# only cost is an extra pull on old rollbacks — acceptable trade.
+#
+# Uses SVC_IMAGE (declared at top) to translate compose service names
+# to registry image paths (bni-worker -> worker).
+for svc in app ppt-service bni-worker; do
+    repo="${CI_REGISTRY_IMAGE}/${SVC_IMAGE[$svc]}"
+    # `docker images` CreatedAt is second-resolution; back-to-back deploys
+    # can tie on timestamp. Use a STABLE sort bounded to field 2 (`-rk2,2 -s`)
+    # so ties preserve `docker images`' own newest-first order instead of
+    # falling back to lexicographic compare of the whole line — which on
+    # random SHA tags is effectively random and could rotate out the tag
+    # we just deployed.
+    # Note: the trailing ':' in '^'repo':' is load-bearing — it anchors the
+    # match to an exact-repo boundary. Without it, repo="registry/app" would
+    # ALSO match "registry/app-debug:..." and "registry/app-sidecar:..." and
+    # we'd rotate tags out of unrelated repositories.
+    docker images --format '{{.Repository}}:{{.Tag}}\t{{.CreatedAt}}' \
+        | awk -v repo="$repo" '$1 ~ "^"repo":" && $1 !~ /:latest$/ {print $0}' \
+        | sort -rk2,2 -s \
+        | tail -n +4 \
+        | awk '{print $1}' \
+        | xargs -r docker rmi -f 2>/dev/null || true
+done
+log_info "Image rotation: kept last 3 tags per service locally"
 
 # -- Step 15: Keep only last 10 backups ------------------------------------
 log_info "Cleaning up old backups (keeping last 10)..."

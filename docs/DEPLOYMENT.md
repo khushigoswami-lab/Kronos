@@ -1,6 +1,6 @@
 # Deployment & Operations Guide - Kronos BNI-TLR
 
-**Last Updated:** April 16, 2026
+**Last Updated:** April 24, 2026
 
 ---
 
@@ -147,6 +147,13 @@ Background: prod root partition (48 GB) filled to 100% twice in 48 hours
 (2026-04-17, 2026-04-19) as deploys accumulated images + build cache. Postgres
 crashed both times. The guardrails below make that failure mode near-impossible.
 
+> **Note (2026-04-24):** The hourly `disk-alert.timer` is being retired in
+> favor of Prometheus-based alerts (see [Monitoring stack](#monitoring-stack-prometheus--grafana--alertmanager)
+> below). On a fresh install, **SKIP the `disk-alert.*` unit-file copies** —
+> only install `docker-cleanup.*`. The `disk-alert` install lines below are
+> kept for historical/debug reference and for operators restoring an older
+> VM snapshot. See also [Retirement of the old disk-alert timer](#retirement-of-the-old-disk-alert-timer).
+
 ### One-time install on the App VM
 
 After the guardrails PR is merged, SSH to the VM, pull the latest repo, and
@@ -196,16 +203,187 @@ journalctl -u disk-alert.service -n 10
 | **Early signal** | `scripts/deploy/disk-alert.sh` | Hourly. Warn at 80%, critical at 90%, destructive auto-prune at 95%. Webhook (if configured) + motd banner fallback. |
 | **Deploy gate** | `scripts/deploy-zero-downtime.sh` `check_free_space()` | Refuses deploy when `/` ≥ 80%. `FORCE_DEPLOY=1` bypass for genuine emergencies. |
 
-### Registry retention (optional, one-time, no code)
+### Registry retention (authoritative: scheduled CI job)
 
-GitLab CE accumulates every image from every MR in its container registry. Set
-a retention policy under:
+GitLab CE accumulates every image from every MR in its container registry.
+Authoritative retention is enforced by the scheduled `registry-cleanup` job in
+`.gitlab-ci.yml`, which calls the GitLab API to keep only the 10 most recent
+tags (plus `:latest`) and drops tags older than 14 days. The UI cleanup policy
+below is kept as a belt-and-braces backup only.
+
+**One-time ops setup:**
+
+1. **Create the PAT.** In GitLab → User Settings → Access Tokens, generate a
+   PAT with `api` scope. Then add it under `tds/kronos` → Settings → CI/CD →
+   Variables as `MAINTENANCE_PAT` (type: Variable; flags: **Protected** and
+   **Masked**). Set a reasonable expiry (e.g. 90 days) and add a calendar
+   reminder to rotate — PATs expire silently, and if the scheduled
+   `registry-cleanup` job stops running, retention silently drifts onto the
+   belt-and-braces UI policy (30-day age vs 14-day here).
+2. **Schedule the job.** GitLab → `tds/kronos` → CI/CD → Schedules → New
+   schedule. Weekly (e.g. Sundays 04:00). Add a variable
+   `MAINTENANCE_JOB=registry-cleanup`. Target branch: `main`.
+3. **Verify first run.** After the first scheduled trigger, confirm the
+   pipeline's `registry-cleanup` job exits 0 and the job log lists the deleted
+   tags per repository.
+
+**Belt-and-braces UI policy (optional):**
 
 ```
 Admin → Settings → Packages and registries → Container Registry → Cleanup policy
 Keep the N most recent tags: 10
 Remove tags older than: 30 days
 ```
+
+### Per-build image-size budget
+
+`scripts/ci/check-image-size.sh` runs in the main-branch build job after each
+image is pushed. It fails the build — blocking the `:latest` tag update — if
+any image exceeds its budget:
+
+| Image | Budget |
+|-------|--------|
+| `app` | 1200 MB |
+| `ppt-service` | 1200 MB |
+| `bni-worker` (registry path: `worker`) | 4000 MB |
+
+The commit itself still lands on `main`; only the deploy is blocked. To raise
+a budget legitimately (e.g. a hotfix genuinely needs more headroom), bump the
+number in `scripts/ci/check-image-size.sh` **in the same MR** that bloats the
+image. Never silence the check with `|| true` or by commenting it out.
+
+---
+
+## Growing the App VM root disk (`/dev/sda2`)
+
+The BNI TLR VM root disk was grown from 48 GB → 72 GB on 2026-04-24 after the
+disk-full incidents of 2026-04-17 and 2026-04-19. At 72 GB the steady-state
+footprint is ~49% — comfortable headroom for the pre-deploy 80% gate even
+under a cascade of same-day deploys.
+
+**Repeat this procedure if** steady-state usage (between weekly prunes) trends
+above 60% despite Layers 1-4 of the disk-full guardrails being in place. Don't
+pre-emptively grow without that trend; prefer slimming images first.
+
+### Prerequisites
+
+- Hypervisor console / CLI access to the VM's virtual disk.
+- Filesystem verified as **ext4** (online-resize-safe). Confirm before you
+  start:
+  ```bash
+  ssh bni@192.168.2.25
+  df -T /
+  # Look for "ext4" in the Type column for /dev/sda2 mounted at /
+  ```
+- A fresh hypervisor-level snapshot immediately before step 1 below, as the
+  rollback path (see bottom of this section).
+- `growpart` available on the guest (`which growpart`; if missing:
+  `sudo apt install cloud-guest-utils`). Install this BEFORE starting the
+  procedure — `apt` may misbehave if the disk you're trying to fix fills
+  mid-install.
+
+### Procedure (online, zero downtime)
+
+1. **Hypervisor — expand the virtual disk.** The exact command depends on the
+   hypervisor. Examples for growing from 48 GB → 72 GB:
+
+   ```bash
+   # Proxmox (run on the Proxmox host; replace <vmid> with the VM's numeric ID)
+   qm resize <vmid> scsi0 72G
+
+   # ESXi (run on the ESXi host or via vCLI)
+   vmkfstools -X 72G /vmfs/volumes/<datastore>/<vm-name>/<vm-name>.vmdk
+
+   # KVM/libvirt (run on the KVM host)
+   virsh blockresize <domain> /var/lib/libvirt/images/<disk>.qcow2 72G
+   ```
+
+2. **SSH to the guest.**
+
+   ```bash
+   ssh bni@192.168.2.25
+   ```
+
+3. **Verify the guest sees the new size.**
+
+   ```bash
+   lsblk /dev/sda
+   # /dev/sda should now report 72G total. If it still shows 48G,
+   # the hypervisor resize didn't propagate — do NOT continue.
+   ```
+
+4. **Grow the partition.**
+
+   ```bash
+   sudo growpart /dev/sda 2
+   ```
+
+5. **Grow the filesystem.**
+
+   ```bash
+   sudo resize2fs /dev/sda2
+   ```
+
+6. **Confirm.**
+
+   ```bash
+   df -h /
+   # Expect: Size ~72G, Use% < 50%.
+   ```
+
+### Verification criteria
+
+- `df -h /` reports a total of ~72 GB and **< 50% used**.
+- `docker compose ps` shows all containers still `Up` and healthy throughout
+  — nothing should have bounced during the resize.
+- The next main-branch deploy passes the pre-deploy 80% disk gate in
+  `scripts/deploy-zero-downtime.sh` without needing `FORCE_DEPLOY=1`.
+
+### Rollback
+
+You cannot online-shrink a running ext4 filesystem, and offline-shrinking
+requires downtime plus a full fsck. **Do not attempt to shrink.** If anything
+goes wrong during the grow (guest doesn't see the new size, `growpart` errors,
+`resize2fs` errors), restore from the hypervisor-level snapshot you took in
+the prerequisites. That's the safe path.
+
+---
+
+## Monitoring stack (Prometheus + Grafana + Alertmanager)
+
+Prometheus + Grafana + Alertmanager stack for disk, container, and Postgres
+metrics with Telegram alerting (via a Telegram bot + destination chat).
+
+- **Configs:** `infra/monitoring/` in this repo (compose file, scrape config,
+  alert rules, Alertmanager routing, Grafana provisioning).
+- **Data (host, NOT in repo):** `/opt/monitoring/data/{prometheus,grafana,alertmanager}`.
+- **Dashboards:** Grafana at `http://<tailscale-ip>:3000` — behind Tailscale,
+  not public. Prometheus (`:9090`) and Alertmanager (`:9093`) bind to
+  `127.0.0.1` only; reach them via `ssh -L` or via Grafana's Explore tab.
+- **Install / migrate:** see [`infra/monitoring/README.md`](../infra/monitoring/README.md)
+  for the full first-install procedure, per-target-VM exporter setup, and the
+  rsync-based migration from the GitLab VM to a dedicated monitoring VM.
+
+### Retirement of the old disk-alert timer
+
+Once the new Prometheus alerts (`DiskUsageHigh`, `DockerContainerDown`,
+`PostgresTooManyConnections`, `HostMemoryHigh`, `PrometheusTargetDown`) are
+confirmed firing correctly to Telegram in production, retire the legacy
+hourly disk-alert timer on the App VM:
+
+```bash
+ssh bni@192.168.2.25
+sudo systemctl disable --now disk-alert.timer
+# Leave the unit files in place for ~1 week as rollback insurance.
+# Then, once confident Prometheus is reliable:
+sudo rm /etc/systemd/system/disk-alert.{service,timer}
+sudo systemctl daemon-reload
+```
+
+Keep in place:
+- `scripts/deploy/docker-cleanup.sh` + its timer (still the weekly prune).
+- The pre-deploy 80% disk gate in `scripts/deploy-zero-downtime.sh` (defence
+  in depth — an alert is not a deploy gate).
 
 ---
 

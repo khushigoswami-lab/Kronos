@@ -1,0 +1,83 @@
+# Baseline alerts. All severities route to Telegram via Alertmanager.
+# See infra/monitoring/alertmanager/alertmanager.yml for routing.
+#
+# NOTE on container-down alerting: a prior version of this file had a
+# `docker` group with DockerContainerDown rules using
+# `container_last_seen{name=~"^bni-tlr-<svc>-[0-9]+$"}`. That label-name
+# convention isn't emitted by cAdvisor v0.52 + Docker 29 out of the box
+# (the `name` label is empty for Docker containers without extra cAdvisor
+# wiring). The rules fired false positives on every install. They've been
+# removed pending a reliable per-container signal. Options for reinstating:
+#   1. Downgrade cAdvisor to a version that still emits `name=<container>`.
+#   2. Add Prometheus docker_sd_configs for service discovery + per-container
+#      `up` checks against each container's own /metrics (most don't have one).
+#   3. Replace with Prometheus blackbox_exporter probes of the app endpoints,
+#      which is a user-visible signal not a container-level one.
+# Until one of these is implemented, container outages are caught by
+# Traefik/Cloudflare returning 5xx + the existing deploy script's
+# assert_service_image helper (which fails the deploy itself).
+
+groups:
+  - name: host
+    interval: 30s
+    rules:
+      # fstype!~"tmpfs|overlay|squashfs|fuse.*" excludes:
+      #   - tmpfs/overlay: in-memory / container rootfs (no real disk usage)
+      #   - squashfs: Ubuntu snap mounts are read-only and report ~100% by design
+      #   - fuse.*: sshfs, gvfs, etc. — not host storage
+      # mountpoint!~"/boot.*|/snap/.*" further guards against /boot partitions
+      # filling to high pct (small by nature) and against any residual snap bind.
+      # Threshold is intentionally 0.85 (not 0.80): the pre-deploy gate in
+      # scripts/deploy-zero-downtime.sh already refuses to deploy at 80%.
+      # Firing a Slack warning AND failing the pipeline at the same threshold
+      # would double-notify for the same event. The 80-85% band is
+      # "deploy-blocked, no Slack"; 85%+ is "deploy-blocked AND Slack warn";
+      # 90%+ escalates to DiskUsageCritical.
+      - alert: DiskUsageHigh
+        expr: (node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs|fuse.*",mountpoint!~"/boot.*|/snap/.*"} - node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|fuse.*",mountpoint!~"/boot.*|/snap/.*"}) / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs|fuse.*",mountpoint!~"/boot.*|/snap/.*"} > 0.85
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.host }} disk {{ humanizePercentage $value }} used on {{ $labels.mountpoint }}"
+
+      - alert: DiskUsageCritical
+        expr: (node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs|fuse.*",mountpoint!~"/boot.*|/snap/.*"} - node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|fuse.*",mountpoint!~"/boot.*|/snap/.*"}) / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs|fuse.*",mountpoint!~"/boot.*|/snap/.*"} > 0.90
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "CRITICAL: {{ $labels.host }} disk {{ humanizePercentage $value }} used on {{ $labels.mountpoint }}"
+
+      - alert: HostMemoryHigh
+        expr: (node_memory_MemTotal_bytes - node_memory_MemAvailable_bytes) / node_memory_MemTotal_bytes > 0.90
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.host }} memory {{ humanizePercentage $value }} used"
+
+  - name: postgres
+    interval: 30s
+    rules:
+      # Ratio against pg_settings_max_connections rather than an absolute
+      # threshold: more portable across VMs with different max_connections
+      # tunings, and the Slack message reads as a percentage.
+      - alert: PostgresTooManyConnections
+        expr: sum(pg_stat_activity_count) by (host) / on(host) pg_settings_max_connections > 0.8
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.host }} Postgres using {{ humanizePercentage $value }} of max_connections"
+
+  - name: meta
+    interval: 30s
+    rules:
+      - alert: PrometheusTargetDown
+        expr: up == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Scrape target down: {{ $labels.job }} / {{ $labels.instance }}"

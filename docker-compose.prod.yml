@@ -181,6 +181,17 @@ services:
         max-size: "10m"
         max-file: "3"
 
+    # Health check — parity with app's prod override. Base compose uses
+    # start_period=10s which is too aggressive for a misbehaving new
+    # container during scale-and-swap: it gets promoted to "healthy"
+    # before it has a chance to fail its first check.
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://localhost:5051/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      start_period: 40s
+      retries: 3
+
     networks:
       - bni-network
 

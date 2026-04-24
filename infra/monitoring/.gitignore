@@ -1,0 +1,6 @@
+# Never commit real secrets or the resolved env file.
+.env.monitoring
+secrets/
+
+# Root .gitignore blocks `.env*`; re-allow the committed example template here.
+!.env.monitoring.example

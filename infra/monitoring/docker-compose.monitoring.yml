@@ -1,0 +1,105 @@
+# Prometheus + Grafana + Alertmanager monitoring stack.
+#
+# Installs on the GitLab VM (192.168.2.30) temporarily; migrate to a dedicated
+# monitoring VM within ~30 days. Node-exporter, cAdvisor, and postgres_exporter
+# are NOT in this file - they run per-target-VM. See README.md.
+#
+# Resource limits use top-level `cpus:` / `mem_limit:` because the newer
+# `deploy.resources.limits` block is only honored by Swarm (not vanilla
+# `docker compose v2` on single-host). Verified with `docker compose config`.
+#
+# Host data directories (must exist BEFORE `up -d`):
+#   /opt/monitoring/data/prometheus
+#   /opt/monitoring/data/grafana       (uid:gid 472:472 - Grafana's internal user)
+#   /opt/monitoring/data/alertmanager
+#   /opt/monitoring/secrets/telegram_bot_token  (chmod 600, file only)
+
+services:
+  prometheus:
+    image: prom/prometheus:v2.55.0
+    container_name: monitoring-prometheus
+    restart: unless-stopped
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--storage.tsdb.retention.time=30d'
+      - '--storage.tsdb.retention.size=20GB'
+      - '--web.enable-lifecycle'
+      - '--web.console.libraries=/usr/share/prometheus/console_libraries'
+      - '--web.console.templates=/usr/share/prometheus/consoles'
+    ports:
+      # Internal to the host only; Grafana reaches Prometheus via the
+      # `monitoring` network. Expose to Tailscale only via Grafana.
+      - '127.0.0.1:9090:9090'
+    volumes:
+      - ./prometheus:/etc/prometheus:ro
+      - /opt/monitoring/data/prometheus:/prometheus
+    networks:
+      - monitoring
+    healthcheck:
+      test: ['CMD', 'wget', '--no-verbose', '--tries=1', '--spider', 'http://localhost:9090/-/healthy']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    cpus: 1.0
+    mem_limit: 1g
+
+  grafana:
+    image: grafana/grafana:11.3.0
+    container_name: monitoring-grafana
+    restart: unless-stopped
+    # Bind address is operator-configurable via GRAFANA_BIND_ADDR in
+    # .env.monitoring. Default is 127.0.0.1 (host-only) — set to the host's
+    # Tailscale IP (100.x.x.x) so Tailscale peers can reach the dashboard
+    # without also exposing it on the public interface. Access is gated by
+    # Grafana's own login either way; sign-up is disabled below.
+    ports:
+      - '${GRAFANA_BIND_ADDR:-127.0.0.1}:3000:3000'
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GF_SECURITY_ADMIN_PASSWORD:?set in .env.monitoring}
+      GF_USERS_ALLOW_SIGN_UP: 'false'
+      GF_INSTALL_PLUGINS: ''
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - /opt/monitoring/data/grafana:/var/lib/grafana
+    networks:
+      - monitoring
+    healthcheck:
+      test: ['CMD-SHELL', 'wget --no-verbose --tries=1 --spider http://localhost:3000/api/health || exit 1']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    cpus: 0.5
+    mem_limit: 512m
+
+  alertmanager:
+    image: prom/alertmanager:v0.27.0
+    container_name: monitoring-alertmanager
+    restart: unless-stopped
+    command:
+      - '--config.file=/etc/alertmanager/alertmanager.yml'
+      - '--storage.path=/alertmanager'
+    ports:
+      - '127.0.0.1:9093:9093'
+    volumes:
+      - ./alertmanager:/etc/alertmanager:ro
+      # Telegram bot token is written to this file by the operator at install
+      # time (NOT committed to the repo). Mount target is /run/secrets/, NOT
+      # /etc/alertmanager/ — because /etc/alertmanager is bind-mounted :ro above
+      # and you can't overlay a file inside a read-only mount. See README.md.
+      - /opt/monitoring/secrets/telegram_bot_token:/run/secrets/telegram_bot_token:ro
+      - /opt/monitoring/data/alertmanager:/alertmanager
+    networks:
+      - monitoring
+    cpus: 0.25
+    mem_limit: 256m
+
+networks:
+  monitoring:
+    name: monitoring
+    driver: bridge
