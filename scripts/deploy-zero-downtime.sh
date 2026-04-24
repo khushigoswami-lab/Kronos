@@ -31,6 +31,30 @@ log_error() { echo -e "${RED}[$(date '+%Y-%m-%d %H:%M:%S')] [ERROR]${NC} $*"; }
 # this map, otherwise the pull/assert checks will false-alarm on bni-worker.
 declare -A SVC_IMAGE=( [app]=app [ppt-service]=ppt-service [bni-worker]=worker )
 
+# -- Oldest-container picker -------------------------------------------------
+# `docker compose ps -q <svc>` in v2 does NOT guarantee creation-time order.
+# `head -1` was picking the new container on ppt-service 2026-04-24, which
+# stopped the new sha during scale-and-swap and triggered a rollback every
+# deploy. Sort by .Created ascending and return the oldest container ID.
+# Used by: assert_service_image (running-image inspect), app swap, ppt-service
+# swap. bni-worker uses restart-only and has no picker.
+oldest_container_id() {
+    local svc="$1"
+    local ids
+    # shellcheck disable=SC2086
+    ids=$(docker compose $COMPOSE_FILES ps -q "$svc")
+    if [[ -z "$ids" ]]; then
+        return 0
+    fi
+    # One `docker inspect` call with all IDs, format each as
+    # "<createdISO> <id>", then plain `sort` on the ISO timestamp puts
+    # oldest first. awk prints just the ID.
+    echo "$ids" | xargs -r docker inspect --format '{{.Created}} {{.Id}}' \
+        | sort \
+        | head -1 \
+        | awk '{print $2}'
+}
+
 # -- Post-swap image assertion helper ---------------------------------------
 # `docker compose pull` exits 0 even on per-image failures, and
 # `--no-recreate` will happily keep the old container if the new image is
