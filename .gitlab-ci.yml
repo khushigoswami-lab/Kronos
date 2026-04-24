@@ -31,6 +31,7 @@ stages:
   - build
   - test
   - deploy
+  - maintenance
 
 variables:
   CI_REGISTRY_IMAGE: $CI_REGISTRY/$CI_PROJECT_PATH
@@ -213,3 +214,32 @@ rollback:
         CI_REGISTRY_PASSWORD=$CI_REGISTRY_PASSWORD
         CI_REGISTRY_IMAGE=$CI_REGISTRY_IMAGE
         ./scripts/rollback.sh ${ROLLBACK_TAG:-}"
+
+# --- Maintenance stage (scheduled pipelines only) ---
+
+# Enforce registry-side retention: keep `latest` + 10 most-recent tags per
+# repository, delete anything tagged older than 14d. Runs only on a
+# scheduled pipeline with MAINTENANCE_JOB=registry-cleanup so it cannot
+# accidentally fire on merges or MRs. MAINTENANCE_PAT must be a project
+# PAT with api scope (set as a masked CI/CD variable).
+registry-cleanup:
+  stage: maintenance
+  image: alpine:latest
+  tags:
+    - docker
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule" && $MAINTENANCE_JOB == "registry-cleanup"'
+  before_script:
+    - apk add --no-cache curl jq
+  script:
+    - |
+      for repo_id in $(curl -sH "PRIVATE-TOKEN: $MAINTENANCE_PAT" \
+           "$CI_API_V4_URL/projects/$CI_PROJECT_ID/registry/repositories" | jq -r '.[].id'); do
+        echo "Cleaning repository $repo_id..."
+        curl -sX POST -H "PRIVATE-TOKEN: $MAINTENANCE_PAT" \
+          "$CI_API_V4_URL/projects/$CI_PROJECT_ID/registry/repositories/${repo_id}/tags" \
+          --data-urlencode "name_regex_delete=.*" \
+          --data-urlencode "name_regex_keep=latest" \
+          --data-urlencode "keep_n=10" \
+          --data-urlencode "older_than=14d"
+      done
