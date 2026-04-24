@@ -4,6 +4,10 @@ set -euo pipefail
 # ---------------------------------------------------------------------------
 # Per-build image size budget check
 # ---------------------------------------------------------------------------
+# To bypass for a known-legitimate size bump: raise the budget in BUDGETS below
+# in the same MR as the change that increased the image size. This keeps the
+# bump reviewable. Never silence this check with `|| true` in CI.
+# ---------------------------------------------------------------------------
 # Fails the CI build if any service image exceeds its size budget.
 # Runs after images are built and pushed, while they are still present
 # locally on the builder (so `docker image inspect` works without a pull).
