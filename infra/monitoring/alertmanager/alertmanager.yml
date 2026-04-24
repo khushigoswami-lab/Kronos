@@ -9,7 +9,11 @@ global:
 
 route:
   receiver: slack
-  group_by: ['alertname', 'host']
+  # Include `mountpoint` so two different disks filling on the same host
+  # produce two actionable alerts rather than one collapsed group. Non-disk
+  # alerts with no mountpoint label simply group as a single empty-mountpoint
+  # bucket, which is the existing behavior.
+  group_by: ['alertname', 'host', 'mountpoint']
   group_wait: 30s
   group_interval: 5m
   repeat_interval: 4h

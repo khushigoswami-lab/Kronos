@@ -5,8 +5,14 @@ groups:
   - name: host
     interval: 30s
     rules:
+      # fstype!~"tmpfs|overlay|squashfs|fuse.*" excludes:
+      #   - tmpfs/overlay: in-memory / container rootfs (no real disk usage)
+      #   - squashfs: Ubuntu snap mounts are read-only and report ~100% by design
+      #   - fuse.*: sshfs, gvfs, etc. — not host storage
+      # mountpoint!~"/boot.*|/snap/.*" further guards against /boot partitions
+      # filling to high pct (small by nature) and against any residual snap bind.
       - alert: DiskUsageHigh
-        expr: (node_filesystem_size_bytes{fstype!~"tmpfs|overlay"} - node_filesystem_avail_bytes{fstype!~"tmpfs|overlay"}) / node_filesystem_size_bytes{fstype!~"tmpfs|overlay"} > 0.80
+        expr: (node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs|fuse.*",mountpoint!~"/boot.*|/snap/.*"} - node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|fuse.*",mountpoint!~"/boot.*|/snap/.*"}) / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs|fuse.*",mountpoint!~"/boot.*|/snap/.*"} > 0.80
         for: 10m
         labels:
           severity: warning
@@ -14,7 +20,7 @@ groups:
           summary: "{{ $labels.host }} disk {{ humanizePercentage $value }} used on {{ $labels.mountpoint }}"
 
       - alert: DiskUsageCritical
-        expr: (node_filesystem_size_bytes{fstype!~"tmpfs|overlay"} - node_filesystem_avail_bytes{fstype!~"tmpfs|overlay"}) / node_filesystem_size_bytes{fstype!~"tmpfs|overlay"} > 0.90
+        expr: (node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs|fuse.*",mountpoint!~"/boot.*|/snap/.*"} - node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|fuse.*",mountpoint!~"/boot.*|/snap/.*"}) / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs|fuse.*",mountpoint!~"/boot.*|/snap/.*"} > 0.90
         for: 5m
         labels:
           severity: critical
@@ -31,25 +37,62 @@ groups:
 
   - name: docker
     interval: 30s
+    # Explicit per-expected-container rules. Each rule pins `instance` so it
+    # scopes to a specific cAdvisor scrape target (per-host), and pins static
+    # `name` + `host` labels so the alert summary is always populated even on
+    # the absent() branch (where container_last_seen has no labels to carry).
+    # Alertmanager's group_by: ['alertname', 'host'] then buckets cleanly.
     rules:
       - alert: DockerContainerDown
-        expr: absent(container_last_seen{name=~"bni-tlr-.*"}) == 1 or (time() - container_last_seen{name=~"bni-tlr-.*"}) > 120
+        # TODO-INSTALL: replace bni-server.tailnet:8080 with the real cAdvisor
+        # scrape target on bni-server (Tailscale MagicDNS or 100.x.x.x IP),
+        # matching prometheus/prometheus.yml > scrape_configs > job_name: cadvisor.
+        expr: absent(container_last_seen{name="bni-tlr-app", instance="bni-server.tailnet:8080"}) == 1
         for: 2m
         labels:
           severity: critical
+          host: bni-server
+          name: bni-tlr-app
         annotations:
-          summary: "bni-tlr container down or unseen for 2m: {{ $labels.name }}"
+          summary: "Container bni-tlr-app down on bni-server for 2m+"
+
+      - alert: DockerContainerDown
+        # TODO-INSTALL: replace bni-server.tailnet:8080 with the real cAdvisor
+        # scrape target on bni-server (Tailscale MagicDNS or 100.x.x.x IP).
+        expr: absent(container_last_seen{name="bni-tlr-ppt-service", instance="bni-server.tailnet:8080"}) == 1
+        for: 2m
+        labels:
+          severity: critical
+          host: bni-server
+          name: bni-tlr-ppt-service
+        annotations:
+          summary: "Container bni-tlr-ppt-service down on bni-server for 2m+"
+
+      - alert: DockerContainerDown
+        # TODO-INSTALL: replace bni-server.tailnet:8080 with the real cAdvisor
+        # scrape target on bni-server (Tailscale MagicDNS or 100.x.x.x IP).
+        expr: absent(container_last_seen{name="bni-tlr-bni-worker", instance="bni-server.tailnet:8080"}) == 1
+        for: 2m
+        labels:
+          severity: critical
+          host: bni-server
+          name: bni-tlr-bni-worker
+        annotations:
+          summary: "Container bni-tlr-bni-worker down on bni-server for 2m+"
 
   - name: postgres
     interval: 30s
     rules:
+      # Ratio against pg_settings_max_connections rather than an absolute
+      # threshold: more portable across VMs with different max_connections
+      # tunings, and the Slack message reads as a percentage.
       - alert: PostgresTooManyConnections
-        expr: sum(pg_stat_activity_count) by (host) > 80
+        expr: sum(pg_stat_activity_count) by (host) / on(host) pg_settings_max_connections > 0.8
         for: 5m
         labels:
           severity: warning
         annotations:
-          summary: "{{ $labels.host }} Postgres has {{ $value }} active connections"
+          summary: "{{ $labels.host }} Postgres using {{ humanizePercentage $value }} of max_connections"
 
   - name: meta
     interval: 30s

@@ -76,18 +76,47 @@ Edit `prometheus/prometheus.yml` and replace every `*.tailnet` placeholder
 with the actual Tailscale MagicDNS name or `100.x.x.x` IP of each target VM.
 Example: `bni-server.tailnet:9100` → `bni-server.tail1234.ts.net:9100`.
 
+Do the same in `prometheus/rules/alerts.yml` — the `DockerContainerDown`
+rules pin `instance="bni-server.tailnet:8080"` so they scope per-host; that
+value must match the cAdvisor scrape target in `prometheus.yml`.
+
 See "Tailscale hostnames" at the bottom of this README for how to look them
 up.
 
-### 2.5. Bring up the stack
+### 2.5. Set GRAFANA_BIND_ADDR
+
+Set `GRAFANA_BIND_ADDR` in `.env.monitoring` to the host's Tailscale IP
+(e.g. `100.64.1.23`) if you want Tailscale peers to reach Grafana directly.
+The default (`127.0.0.1`) means only the monitoring VM itself can reach
+Grafana — useful if you'd rather access it via `ssh -L 3000:127.0.0.1:3000`.
+
+### 2.6. Smoke-test DNS + Tailscale reachability
+
+Container-network to Tailscale-peer reachability depends on host DNS
+passing through Docker's resolver. Confirm before bringing up the stack so
+a misconfigured host fails loud here instead of as silent scrape failures
+later:
+
+```sh
+# From the monitoring VM, confirm DNS + Tailscale reachability of a target:
+docker run --rm alpine:latest sh -c 'apk add --quiet bind-tools && nslookup bni-server.<your-tailnet>.ts.net'
+# Expect: Address: 100.x.x.x  (Tailscale peer IP)
+# If DNS fails, verify tailscaled on this host has MagicDNS enabled:
+#   tailscale status | head
+```
+
+### 2.7. Bring up the stack
 
 ```sh
 docker compose -f docker-compose.monitoring.yml --env-file .env.monitoring up -d
 docker compose -f docker-compose.monitoring.yml ps
 ```
 
-Grafana will be reachable at `http://<tailscale-ip>:3000` — log in as
-`admin` with the password from `.env.monitoring`.
+Grafana will be reachable at `http://$GRAFANA_BIND_ADDR:3000` — i.e. at
+`127.0.0.1:3000` on the monitoring VM by default, or at
+`http://<tailscale-ip>:3000` if you set `GRAFANA_BIND_ADDR` to the host's
+Tailscale IP in §2.5. Log in as `admin` with the password from
+`.env.monitoring`.
 
 Prometheus and Alertmanager are bound to `127.0.0.1` only. Reach them via
 `ssh -L` or via Grafana's Explore tab.
@@ -154,6 +183,15 @@ over the Tailscale interface (`tailscale0`). Don't expose them publicly.
      wget -qO- --post-data='' http://localhost:9090/-/reload
    ```
    Watch for a Slack message. Revert the threshold and reload again.
+
+> **Operator note on legacy `disk-alert.sh` overlap:** Until
+> `disk-alert.timer` on bni-server is retired (see `docs/DEPLOYMENT.md`
+> monitoring section), disk alerts may fire twice per event — once from the
+> legacy script, once from Prometheus. This is expected. When you're
+> confident Prometheus alerting is reliable, disable the legacy timer with
+> `ssh bni@192.168.2.25 sudo systemctl disable --now disk-alert.timer`.
+> Keep the legacy script on disk for a week as rollback insurance, then
+> delete.
 
 ---
 
