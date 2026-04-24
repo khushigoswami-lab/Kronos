@@ -250,7 +250,10 @@ registry-cleanup:
       for repo_id in $(curl -sS --fail -H "PRIVATE-TOKEN: $MAINTENANCE_PAT" \
            "$CI_API_V4_URL/projects/$CI_PROJECT_ID/registry/repositories" | jq -r '.[].id'); do
         echo "Cleaning repository $repo_id..."
-        curl -sS --fail -X POST -H "PRIVATE-TOKEN: $MAINTENANCE_PAT" \
+        # GitLab bulk-delete tags endpoint is DELETE, not POST. A POST here
+        # returns 404 and no tags are pruned — see
+        # https://docs.gitlab.com/ee/api/container_registry.html#delete-registry-repository-tags-in-bulk
+        curl -sS --fail -X DELETE -H "PRIVATE-TOKEN: $MAINTENANCE_PAT" \
           "$CI_API_V4_URL/projects/$CI_PROJECT_ID/registry/repositories/${repo_id}/tags" \
           --data-urlencode "name_regex_delete=.*" \
           --data-urlencode "name_regex_keep=latest" \
