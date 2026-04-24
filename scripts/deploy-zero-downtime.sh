@@ -284,6 +284,29 @@ log_info "Pruning unused Docker images..."
 docker image prune -f
 log_info "Image cleanup complete"
 
+# Count-based per-service rotation: keep the 3 most-recent locally-tagged
+# images per service, remove older ones. Pairs with `docker image prune`
+# (which only removes dangling layers) to stop slow accumulation of old
+# SHA-tagged images across deploys — the 2026-04-17 disk-full root cause.
+#
+# The `:latest` tag is preserved so `--cache-from` builds and any
+# fallback tooling keep working. Rollback further back than 3 deploys
+# re-pulls from the registry (rollback.sh already does this), so the
+# only cost is an extra pull on old rollbacks — acceptable trade.
+#
+# Uses SVC_IMAGE (declared at top) to translate compose service names
+# to registry image paths (bni-worker -> worker).
+for svc in app ppt-service bni-worker; do
+    repo="${CI_REGISTRY_IMAGE}/${SVC_IMAGE[$svc]}"
+    docker images --format '{{.Repository}}:{{.Tag}}\t{{.CreatedAt}}' \
+        | awk -v repo="$repo" '$1 ~ "^"repo":" && $1 !~ /:latest$/ {print $0}' \
+        | sort -rk2 \
+        | tail -n +4 \
+        | awk '{print $1}' \
+        | xargs -r docker rmi -f 2>/dev/null || true
+done
+log_info "Image rotation: kept last 3 tags per service locally"
+
 # -- Step 15: Keep only last 10 backups ------------------------------------
 log_info "Cleaning up old backups (keeping last 10)..."
 BACKUP_COUNT=$(ls -1t backups/pre-migrate-*.sql 2>/dev/null | wc -l)

@@ -244,6 +244,188 @@ extract_helpers() {
 ) && pass "assert_service_image: bni-worker rejects /bni-worker image path" \
   || fail "assert_service_image: bni-worker rejects /bni-worker image path"
 
+# ---------------------------------------------------------------------------
+# Layer 1: image-rotation loop keeps 3 newest tags and removes older ones
+# ---------------------------------------------------------------------------
+# Mock `docker images` output with 5 tagged images + a :latest, assert:
+#   - the 3 newest SHA tags are NOT passed to `docker rmi`
+#   - the 2 oldest SHA tags ARE passed to `docker rmi`
+#   - :latest is never passed to `docker rmi`
+(
+    export CI_REGISTRY_IMAGE="registry.example.com"
+
+    # Dedicated PATH shim for this test: records every `docker rmi` arg.
+    BIN2="$(mktemp -d)"
+    trap 'rm -rf "$BIN2"' EXIT
+    RMI_LOG="$BIN2/rmi.log"
+    : > "$RMI_LOG"
+    cat > "$BIN2/docker" <<MOCK
+#!/usr/bin/env bash
+# Mock emits 5 SHA-tagged 'app' images (newest-first in created-at) plus
+# :latest and an unrelated repo that must be ignored.
+if [[ "\$1" == "images" ]]; then
+    cat <<'ROWS'
+registry.example.com/app:sha5	2026-04-24 10:00:00 +0000 UTC
+registry.example.com/app:sha4	2026-04-24 09:00:00 +0000 UTC
+registry.example.com/app:sha3	2026-04-24 08:00:00 +0000 UTC
+registry.example.com/app:sha2	2026-04-24 07:00:00 +0000 UTC
+registry.example.com/app:sha1	2026-04-24 06:00:00 +0000 UTC
+registry.example.com/app:latest	2026-04-24 10:00:00 +0000 UTC
+registry.example.com/ppt-service:shaP	2026-04-24 10:00:00 +0000 UTC
+registry.example.com/other/app:shaX	2026-04-24 10:00:00 +0000 UTC
+ROWS
+    exit 0
+fi
+if [[ "\$1" == "rmi" ]]; then
+    shift
+    # -f flag handling
+    [[ "\$1" == "-f" ]] && shift
+    for arg in "\$@"; do echo "\$arg" >> "$RMI_LOG"; done
+    exit 0
+fi
+exit 0
+MOCK
+    chmod +x "$BIN2/docker"
+    export PATH="$BIN2:$PATH"
+
+    # Only rotate 'app' for this test
+    svc=app
+    declare -A SVC_IMAGE=( [app]=app [ppt-service]=ppt-service [bni-worker]=worker )
+    repo="${CI_REGISTRY_IMAGE}/${SVC_IMAGE[$svc]}"
+    docker images --format '{{.Repository}}:{{.Tag}}\t{{.CreatedAt}}' \
+        | awk -v repo="$repo" '$1 ~ "^"repo":" && $1 !~ /:latest$/ {print $0}' \
+        | sort -rk2 \
+        | tail -n +4 \
+        | awk '{print $1}' \
+        | xargs -r docker rmi -f 2>/dev/null || true
+
+    # Expected rmi'd: sha2 and sha1 (the 2 oldest SHA tags)
+    removed="$(sort "$RMI_LOG" | tr '\n' ',' )"
+    expected="registry.example.com/app:sha1,registry.example.com/app:sha2,"
+    if [[ "$removed" != "$expected" ]]; then
+        echo "rotation removed wrong set: '$removed' != '$expected'" >&2
+        exit 1
+    fi
+    # Sanity: :latest and other repos must NOT appear in the removal log
+    if grep -q ':latest$' "$RMI_LOG"; then
+        echo "rotation removed :latest — bug" >&2
+        exit 1
+    fi
+    if grep -q 'ppt-service\|other/app' "$RMI_LOG"; then
+        echo "rotation leaked into unrelated repos — bug" >&2
+        exit 1
+    fi
+    exit 0
+) && pass "rotation: keeps 3 newest SHA tags, removes older, skips :latest" \
+  || fail "rotation: keeps 3 newest SHA tags, removes older, skips :latest"
+
+# ---------------------------------------------------------------------------
+# Layer 1: rotation is a no-op when fewer than 3 tagged images exist
+# ---------------------------------------------------------------------------
+# `tail -n +4` on a 2-line input produces empty output. `xargs -r` must
+# suppress the call to docker rmi entirely — no error, no side effect.
+(
+    export CI_REGISTRY_IMAGE="registry.example.com"
+    BIN3="$(mktemp -d)"
+    trap 'rm -rf "$BIN3"' EXIT
+    RMI_LOG="$BIN3/rmi.log"
+    : > "$RMI_LOG"
+    cat > "$BIN3/docker" <<MOCK
+#!/usr/bin/env bash
+if [[ "\$1" == "images" ]]; then
+    cat <<'ROWS'
+registry.example.com/app:sha2	2026-04-24 09:00:00 +0000 UTC
+registry.example.com/app:sha1	2026-04-24 08:00:00 +0000 UTC
+registry.example.com/app:latest	2026-04-24 09:00:00 +0000 UTC
+ROWS
+    exit 0
+fi
+if [[ "\$1" == "rmi" ]]; then
+    shift
+    [[ "\$1" == "-f" ]] && shift
+    for arg in "\$@"; do echo "\$arg" >> "$RMI_LOG"; done
+    exit 0
+fi
+exit 0
+MOCK
+    chmod +x "$BIN3/docker"
+    export PATH="$BIN3:$PATH"
+
+    svc=app
+    declare -A SVC_IMAGE=( [app]=app )
+    repo="${CI_REGISTRY_IMAGE}/${SVC_IMAGE[$svc]}"
+    docker images --format '{{.Repository}}:{{.Tag}}\t{{.CreatedAt}}' \
+        | awk -v repo="$repo" '$1 ~ "^"repo":" && $1 !~ /:latest$/ {print $0}' \
+        | sort -rk2 \
+        | tail -n +4 \
+        | awk '{print $1}' \
+        | xargs -r docker rmi -f 2>/dev/null || true
+
+    # Nothing should have been removed
+    if [[ -s "$RMI_LOG" ]]; then
+        echo "rotation removed images when it should have been a no-op: $(cat "$RMI_LOG")" >&2
+        exit 1
+    fi
+    exit 0
+) && pass "rotation: no-op when fewer than 3 tagged images exist" \
+  || fail "rotation: no-op when fewer than 3 tagged images exist"
+
+# ---------------------------------------------------------------------------
+# Layer 1: rotation uses SVC_IMAGE map — bni-worker targets /worker path
+# ---------------------------------------------------------------------------
+# Regression guard for the exact Task-1 bug: if we keyed by compose service
+# name `bni-worker`, we'd rotate a non-existent /bni-worker image path and
+# leave the real /worker path unrotated.
+(
+    export CI_REGISTRY_IMAGE="registry.example.com"
+    BIN4="$(mktemp -d)"
+    trap 'rm -rf "$BIN4"' EXIT
+    RMI_LOG="$BIN4/rmi.log"
+    : > "$RMI_LOG"
+    cat > "$BIN4/docker" <<MOCK
+#!/usr/bin/env bash
+if [[ "\$1" == "images" ]]; then
+    cat <<'ROWS'
+registry.example.com/worker:sha5	2026-04-24 10:00:00 +0000 UTC
+registry.example.com/worker:sha4	2026-04-24 09:00:00 +0000 UTC
+registry.example.com/worker:sha3	2026-04-24 08:00:00 +0000 UTC
+registry.example.com/worker:sha2	2026-04-24 07:00:00 +0000 UTC
+registry.example.com/worker:sha1	2026-04-24 06:00:00 +0000 UTC
+registry.example.com/worker:latest	2026-04-24 10:00:00 +0000 UTC
+ROWS
+    exit 0
+fi
+if [[ "\$1" == "rmi" ]]; then
+    shift
+    [[ "\$1" == "-f" ]] && shift
+    for arg in "\$@"; do echo "\$arg" >> "$RMI_LOG"; done
+    exit 0
+fi
+exit 0
+MOCK
+    chmod +x "$BIN4/docker"
+    export PATH="$BIN4:$PATH"
+
+    svc=bni-worker
+    declare -A SVC_IMAGE=( [app]=app [ppt-service]=ppt-service [bni-worker]=worker )
+    repo="${CI_REGISTRY_IMAGE}/${SVC_IMAGE[$svc]}"
+    docker images --format '{{.Repository}}:{{.Tag}}\t{{.CreatedAt}}' \
+        | awk -v repo="$repo" '$1 ~ "^"repo":" && $1 !~ /:latest$/ {print $0}' \
+        | sort -rk2 \
+        | tail -n +4 \
+        | awk '{print $1}' \
+        | xargs -r docker rmi -f 2>/dev/null || true
+
+    removed="$(sort "$RMI_LOG" | tr '\n' ',' )"
+    expected="registry.example.com/worker:sha1,registry.example.com/worker:sha2,"
+    if [[ "$removed" != "$expected" ]]; then
+        echo "bni-worker rotation hit wrong repo: '$removed' != '$expected'" >&2
+        exit 1
+    fi
+    exit 0
+) && pass "rotation: bni-worker service rotates /worker image path" \
+  || fail "rotation: bni-worker service rotates /worker image path"
+
 echo
 echo "Ran $TESTS tests, $FAILS failures"
 [[ $FAILS -eq 0 ]]
