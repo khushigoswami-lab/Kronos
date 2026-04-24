@@ -80,8 +80,10 @@ nul
 !ppt-service/static/assets/*.png
 !ppt-service/static/assets/icons/*.png
 
+# Python bytecode — catch every nested __pycache__/ dir, not just the top-level one
+**/__pycache__/
+
 # PPT service
-ppt-service/__pycache__/
 ppt-service/*.log
 ppt-service/static/downloads/
 ppt-service/static/uploads/
@@ -94,8 +96,13 @@ ppt-service/static/assets/countdown_poster_*.png
 
 # Local-only scratch / scripts
 .scratch/
-scripts/pptx-hyperlink-poc/__pycache__/
 scripts/pptx-hyperlink-poc/output/
+# Ad-hoc prod investigation artifacts (RCA folders, one-off probe scripts).
+# Intentionally not shared: these rot fast, contain incident-specific notes,
+# and aren't useful to anyone else on the team.
+scripts/pptx-hyperlink-poc/prod-rca/
+scripts/pptx-hyperlink-poc/_analyze_shapes.py
+scripts/pptx-hyperlink-poc/prod_test.py
 
 # Source PPT decks dropped at the repo root for reference (not source-of-truth)
 /*.pptx
