@@ -116,8 +116,10 @@ build:
     - docker push $CI_REGISTRY_IMAGE/worker:latest
     # Per-build size budget: fail the pipeline if any image has ballooned
     # past its budget. Runs after push so the images are guaranteed to
-    # exist locally for `docker image inspect`.
-    - bash scripts/ci/check-image-size.sh
+    # exist locally for `docker image inspect`. The script is POSIX sh
+    # (not bash) because the `docker:latest` build image is Alpine and
+    # does not ship bash.
+    - sh scripts/ci/check-image-size.sh
 
 # --- Test stage ---
 
