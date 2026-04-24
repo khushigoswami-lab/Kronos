@@ -1,6 +1,5 @@
 import { z } from "zod";
 
-
 export const createMemberSchema = z.object({
   firstName: z
     .string()

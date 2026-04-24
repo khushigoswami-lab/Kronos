@@ -13,7 +13,6 @@ interface Member {
   category: string;
   joinDate: string;
   status: "ACTIVE" | "INACTIVE" | "ON_LEAVE";
-  chapterRole: string | null;
   bniConnectId: string | null;
   createdAt: string;
   updatedAt: string;
