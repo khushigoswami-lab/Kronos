@@ -94,7 +94,9 @@ build:
   tags:
     - docker
   rules:
-    - if: $CI_COMMIT_BRANCH == "main"
+    # Exclude scheduled pipelines (e.g. registry-cleanup) from triggering a
+    # full image rebuild when they happen to target the main branch.
+    - if: $CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE != "schedule"
   script:
     - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
     # App (Next.js) — use layer cache from previous build
@@ -170,7 +172,9 @@ deploy:
   tags:
     - docker
   rules:
-    - if: $CI_COMMIT_BRANCH == "main"
+    # Exclude scheduled pipelines so a weekly registry-cleanup schedule
+    # (which targets main) cannot accidentally fire a production deploy.
+    - if: $CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE != "schedule"
   environment:
     name: production
     url: https://kronos.letsdoitsmartly.com
@@ -200,7 +204,9 @@ rollback:
   tags:
     - docker
   rules:
-    - if: $CI_COMMIT_BRANCH == "main"
+    # Exclude scheduled pipelines — rollback is only meaningful off a real
+    # push-to-main pipeline, not a maintenance schedule.
+    - if: $CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE != "schedule"
       when: manual
   environment:
     name: production
