@@ -66,7 +66,9 @@ Short version:
 5. `sudo mkdir -p /opt/monitoring/data/{prometheus,grafana,alertmanager} /opt/monitoring/secrets`
 6. Chown dirs to the container UIDs (see README for exact UIDs per image).
 7. `sudo sh -c 'echo "https://hooks.slack.com/services/..." > /opt/monitoring/secrets/slack_webhook_url && chmod 600 /opt/monitoring/secrets/slack_webhook_url'`
-8. Edit `prometheus/prometheus.yml` — replace all `*.tailnet` placeholders with real Tailscale MagicDNS names or 100.x.x.x IPs for bni-server and gitlab.
+8. Replace all `*.tailnet` placeholders with real Tailscale MagicDNS names or 100.x.x.x IPs for bni-server and gitlab in BOTH:
+   - `prometheus/prometheus.yml` (all scrape targets)
+   - `prometheus/rules/alerts.yml` (the `DockerContainerDown` rules pin cAdvisor's `instance`)
 9. `docker compose -f docker-compose.monitoring.yml up -d`
 10. `docker compose logs -f` → watch for clean startup (30-60s).
 

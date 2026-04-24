@@ -367,6 +367,8 @@ hourly disk-alert timer on the App VM:
 ```bash
 ssh bni@192.168.2.25
 sudo systemctl disable --now disk-alert.timer
+# Leave the unit files in place for ~1 week as rollback insurance.
+# Then, once confident Prometheus is reliable:
 sudo rm /etc/systemd/system/disk-alert.{service,timer}
 sudo systemctl daemon-reload
 ```
