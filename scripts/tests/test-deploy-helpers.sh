@@ -36,6 +36,10 @@ write_mock_docker() {
 #   pull-fail        : `docker compose pull` returns non-zero
 #   image-missing    : pull returns 0 but `docker image inspect` fails
 #   wrong-sha        : running container reports an old image tag
+#   worker-happy     : inspect reports registry.example.com/worker:GOODTAG
+#                      (exercises the bni-worker -> worker mapping)
+#   worker-wrong     : inspect reports registry.example.com/bni-worker:GOODTAG
+#                      (sanity: without the map the assert would pass, with it fails)
 case "$1 $2" in
     "compose pull"*)
         if [[ "${MOCK_SCENARIO:-}" == "pull-fail" ]]; then
@@ -74,11 +78,12 @@ case "$1 $2" in
         exit 0
         ;;
     "inspect --format"*)
-        if [[ "${MOCK_SCENARIO:-}" == "wrong-sha" ]]; then
-            echo "registry.example.com/app:OLD_TAG"
-        else
-            echo "registry.example.com/app:GOODTAG"
-        fi
+        case "${MOCK_SCENARIO:-}" in
+            wrong-sha)    echo "registry.example.com/app:OLD_TAG" ;;
+            worker-happy) echo "registry.example.com/worker:GOODTAG" ;;
+            worker-wrong) echo "registry.example.com/bni-worker:GOODTAG" ;;
+            *)            echo "registry.example.com/app:GOODTAG" ;;
+        esac
         exit 0
         ;;
 esac
@@ -95,8 +100,10 @@ write_mock_docker
 # calling assert_service_image directly. Simpler: extract the helpers
 # into a test harness.
 extract_helpers() {
-    # Grab from the assert_service_image line through the end of
-    # rollback_and_exit()'s closing brace.
+    # Emit the SVC_IMAGE map declaration plus the assert_service_image
+    # function body. Both are needed for the helper to resolve the
+    # expected image path correctly (bni-worker -> worker, etc).
+    grep '^declare -A SVC_IMAGE=' "$DEPLOY_SCRIPT"
     awk '/^assert_service_image\(\)/,/^}$/' "$DEPLOY_SCRIPT"
 }
 
@@ -188,6 +195,54 @@ extract_helpers() {
     exit 99
 ) && fail "pull-loop: aborts when docker compose pull fails" \
   || { rc=$?; if [[ $rc -eq 1 ]]; then pass "pull-loop: aborts when docker compose pull fails"; else fail "pull-loop: expected rc=1, got $rc"; fi; }
+
+# ---------------------------------------------------------------------------
+# Test 5: assert_service_image resolves bni-worker -> worker via SVC_IMAGE
+# ---------------------------------------------------------------------------
+# Regression for the "compose service name != image path segment" bug.
+# With the map: assert_service_image bni-worker expects registry/worker:TAG,
+# the running container reports registry/worker:TAG, so it MUST pass.
+(
+    export PATH="$MOCK_BIN:$PATH"
+    export MOCK_SCENARIO=worker-happy
+    export COMPOSE_FILES="-f docker-compose.yml"
+    export CI_REGISTRY_IMAGE="registry.example.com"
+    export IMAGE_TAG="GOODTAG"
+    log_info()  { :; }
+    log_warn()  { :; }
+    log_error() { echo "ERR: $*" >&2; }
+    # shellcheck disable=SC1090
+    source <(extract_helpers)
+    if assert_service_image bni-worker; then
+        exit 0
+    fi
+    exit 1
+) && pass "assert_service_image: bni-worker maps to /worker image path" \
+  || fail "assert_service_image: bni-worker maps to /worker image path"
+
+# ---------------------------------------------------------------------------
+# Test 6: sanity — mapping is not a blanket pass
+# ---------------------------------------------------------------------------
+# If the running container reports registry/bni-worker:TAG (the broken
+# pre-fix behaviour), assert_service_image bni-worker MUST fail: it now
+# expects registry/worker:TAG via SVC_IMAGE.
+(
+    export PATH="$MOCK_BIN:$PATH"
+    export MOCK_SCENARIO=worker-wrong
+    export COMPOSE_FILES="-f docker-compose.yml"
+    export CI_REGISTRY_IMAGE="registry.example.com"
+    export IMAGE_TAG="GOODTAG"
+    log_info()  { :; }
+    log_warn()  { :; }
+    log_error() { :; }
+    # shellcheck disable=SC1090
+    source <(extract_helpers)
+    if assert_service_image bni-worker; then
+        exit 1
+    fi
+    exit 0
+) && pass "assert_service_image: bni-worker rejects /bni-worker image path" \
+  || fail "assert_service_image: bni-worker rejects /bni-worker image path"
 
 echo
 echo "Ran $TESTS tests, $FAILS failures"

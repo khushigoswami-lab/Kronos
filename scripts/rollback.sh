@@ -77,6 +77,10 @@ fi
 # failures. Pull per-service and verify the image is actually present
 # locally before the swap, otherwise --no-recreate silently leaves the
 # wrong sha running (same class of bug as the forward deploy path).
+#
+# Compose service names don't always match the image path in the registry
+# (bni-worker -> .../worker), so build the expected ref via SVC_IMAGE.
+declare -A SVC_IMAGE=( [app]=app [ppt-service]=ppt-service [bni-worker]=worker )
 log_info "Pulling images for tag $IMAGE_TAG..."
 for svc in app ppt-service bni-worker; do
     # shellcheck disable=SC2086
@@ -84,7 +88,7 @@ for svc in app ppt-service bni-worker; do
         log_error "Pull failed for $svc"
         exit 1
     }
-    expected="${CI_REGISTRY_IMAGE}/${svc}:${IMAGE_TAG}"
+    expected="${CI_REGISTRY_IMAGE}/${SVC_IMAGE[$svc]}:${IMAGE_TAG}"
     if ! docker image inspect "$expected" >/dev/null 2>&1; then
         log_error "Image $expected not present after pull — rollback aborted"
         exit 1

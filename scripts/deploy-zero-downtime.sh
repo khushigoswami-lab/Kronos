@@ -23,6 +23,14 @@ log_info()  { echo -e "${GREEN}[$(date '+%Y-%m-%d %H:%M:%S')] [INFO]${NC}  $*"; 
 log_warn()  { echo -e "${YELLOW}[$(date '+%Y-%m-%d %H:%M:%S')] [WARN]${NC}  $*"; }
 log_error() { echo -e "${RED}[$(date '+%Y-%m-%d %H:%M:%S')] [ERROR]${NC} $*"; }
 
+# -- Compose service name -> registry image path segment --------------------
+# Compose service names don't always match the image path in the registry.
+# `bni-worker` is published as `${CI_REGISTRY_IMAGE}/worker:<tag>` (see
+# .gitlab-ci.yml build job and docker-compose.prod.yml). Any place that
+# constructs an expected image reference from a service name MUST go through
+# this map, otherwise the pull/assert checks will false-alarm on bni-worker.
+declare -A SVC_IMAGE=( [app]=app [ppt-service]=ppt-service [bni-worker]=worker )
+
 # -- Post-swap image assertion helper ---------------------------------------
 # `docker compose pull` exits 0 even on per-image failures, and
 # `--no-recreate` will happily keep the old container if the new image is
@@ -33,7 +41,7 @@ assert_service_image() {
     local running_image
     # shellcheck disable=SC2086
     running_image=$(docker compose $COMPOSE_FILES ps -q "$svc" | head -1 | xargs -r docker inspect --format '{{.Config.Image}}')
-    local expected="${CI_REGISTRY_IMAGE}/${svc}:${IMAGE_TAG}"
+    local expected="${CI_REGISTRY_IMAGE}/${SVC_IMAGE[$svc]}:${IMAGE_TAG}"
     if [[ "$running_image" != "$expected" ]]; then
         log_error "$svc is running $running_image but expected $expected — deploy integrity failed"
         return 1
@@ -162,7 +170,7 @@ for svc in app ppt-service bni-worker; do
         log_error "Pull failed for $svc"
         exit 1
     }
-    expected="${CI_REGISTRY_IMAGE}/${svc}:${IMAGE_TAG}"
+    expected="${CI_REGISTRY_IMAGE}/${SVC_IMAGE[$svc]}:${IMAGE_TAG}"
     if ! docker image inspect "$expected" >/dev/null 2>&1; then
         log_error "Image $expected not present after pull — deploy aborted"
         exit 1
