@@ -257,9 +257,12 @@ groups:
         annotations:
           summary: "CRITICAL: {{ $labels.instance }} is DOWN"
 
-      # Internal LAN services — GitLab CE and bni-server Traefik.
+      # Internal LAN services — GitLab CE (HTTP) and bni-server Traefik (TCP).
+      # blackbox_internal: HTTP 2xx probes (GitLab CE).
+      # blackbox_tcp: TCP connect probes (Traefik port 80 — domain-routed only,
+      #   never serves 2xx on bare IP so TCP is the right check).
       - alert: InternalServiceDown
-        expr: probe_success{job="blackbox_internal"} == 0
+        expr: probe_success{job=~"blackbox_internal|blackbox_tcp"} == 0
         for: 2m
         labels:
           severity: critical

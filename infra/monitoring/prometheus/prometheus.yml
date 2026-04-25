@@ -80,7 +80,23 @@ scrape_configs:
     static_configs:
       - targets:
           - 'https://192.168.2.30'                  # GitLab CE (self-signed TLS)
-          - 'http://192.168.2.25:80'                # bni-server Traefik HTTP
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox-exporter:9115
+
+  # TCP connect probes — port-level reachability for services that don't serve
+  # a 2xx HTTP response on direct IP access (e.g. Traefik, domain-routed only).
+  - job_name: 'blackbox_tcp'
+    metrics_path: /probe
+    params:
+      module: [tcp_connect]
+    static_configs:
+      - targets:
+          - '192.168.2.25:80'                       # bni-server Traefik port open
     relabel_configs:
       - source_labels: [__address__]
         target_label: __param_target
