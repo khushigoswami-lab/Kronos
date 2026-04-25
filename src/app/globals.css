@@ -97,20 +97,21 @@
   --seating-lock: #C4905A;
   --seating-visitor: #4A82C4;
 
-  /* Seating derived tokens — light */
-  --card-hover: #F0F0EE;
-  --border-strong: #B8B8BA;
-  --surface: #F4F4EE;
-  --bni-red-soft: rgba(207, 32, 46, 0.08);
+  /* Seating page — alias vars for mockup compatibility */
+  --text: var(--foreground);
+  --text-muted: var(--muted-foreground);
+  --surface: var(--muted);
+  --card-hover: var(--accent);
+  --border-strong: rgba(0,0,0,0.18);
+  --bni-red-soft: rgba(207, 32, 46, 0.10);
   --bni-red-glow: rgba(207, 32, 46, 0.22);
-  --seating-lock-soft: rgba(196, 144, 90, 0.12);
-  --seating-lock-strong: rgba(196, 144, 90, 0.40);
-  --seating-visitor-soft: rgba(74, 130, 196, 0.12);
-  --seating-visitor-strong: rgba(74, 130, 196, 0.40);
-
-  /* Font stack tokens — referenced by seating components */
-  --font-display: 'Fraunces', 'Times New Roman', serif;
-  --font-mono: 'Geist Mono', 'Menlo', 'Courier New', monospace;
+  --lock-soft: rgba(196, 144, 90, 0.12);
+  --lock-strong: rgba(196, 144, 90, 0.45);
+  --visitor-soft: rgba(74, 130, 196, 0.12);
+  --visitor-strong: rgba(74, 130, 196, 0.45);
+  /* Font alias vars for SeatCell compatibility */
+  --mono: var(--font-mono, 'Courier New', Courier, monospace);
+  --display: var(--font-display, Georgia, serif);
 }
 
 .dark {
@@ -188,20 +189,18 @@
   --seating-lock: #D4A574;
   --seating-visitor: #6B9BD1;
 
-  /* Seating derived tokens — dark */
-  --card-hover: #22222A;
-  --border-strong: #3A3A45;
-  --surface: #131316;
+  /* Seating page — dark mode overrides */
+  --text: var(--foreground);
+  --text-muted: var(--muted-foreground);
+  --surface: var(--muted);
+  --card-hover: var(--accent);
+  --border-strong: rgba(255,255,255,0.18);
   --bni-red-soft: rgba(207, 32, 46, 0.10);
   --bni-red-glow: rgba(207, 32, 46, 0.22);
-  --seating-lock-soft: rgba(212, 165, 116, 0.10);
-  --seating-lock-strong: rgba(212, 165, 116, 0.45);
-  --seating-visitor-soft: rgba(107, 155, 209, 0.10);
-  --seating-visitor-strong: rgba(107, 155, 209, 0.45);
-
-  /* Font stack tokens — same in both themes */
-  --font-display: 'Fraunces', 'Times New Roman', serif;
-  --font-mono: 'Geist Mono', 'Menlo', 'Courier New', monospace;
+  --lock-soft: rgba(212, 165, 116, 0.12);
+  --lock-strong: rgba(212, 165, 116, 0.45);
+  --visitor-soft: rgba(107, 155, 209, 0.12);
+  --visitor-strong: rgba(107, 155, 209, 0.45);
 }
 
 @theme inline {
