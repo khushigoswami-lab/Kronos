@@ -50,30 +50,32 @@ async function main() {
       members.map((m) => [normalize(`${m.firstName} ${m.lastName}`), m.id])
     );
 
-    const order = await prisma.seatingOrder.create({
-      data: {
-        chapterId: chapter.id,
-        status: "PUBLISHED",
-        monthLabel: "Migrated from CSV",
-        publishedAt: new Date(),
-      },
-    });
-
     let matched = 0,
       unmatched = 0;
-    for (const row of oldSeats) {
-      const memberId = nameMap.get(normalize(row.memberName));
-      await prisma.seatingAssignment.create({
+    await prisma.$transaction(async (tx) => {
+      const order = await tx.seatingOrder.create({
         data: {
-          orderId: order.id,
-          seatNumber: row.seat,
-          assignmentType: memberId ? "FREE" : "EMPTY",
-          memberId: memberId ?? null,
-          isVisitorAnchor: row.memberName.toLowerCase().includes("visitor"),
+          chapterId: chapter.id,
+          status: "PUBLISHED",
+          monthLabel: "Migrated from CSV",
+          publishedAt: new Date(),
         },
       });
-      memberId ? matched++ : unmatched++;
-    }
+
+      for (const row of oldSeats) {
+        const memberId = nameMap.get(normalize(row.memberName));
+        await tx.seatingAssignment.create({
+          data: {
+            orderId: order.id,
+            seatNumber: row.seat,
+            assignmentType: memberId ? "FREE" : "EMPTY",
+            memberId: memberId ?? null,
+            isVisitorAnchor: row.memberName.toLowerCase().includes("visitor"),
+          },
+        });
+        memberId ? matched++ : unmatched++;
+      }
+    });
     console.log(
       `[ok] ${chapter.name}: ${matched} matched, ${unmatched} unmatched (kept as EMPTY/visitor)`
     );

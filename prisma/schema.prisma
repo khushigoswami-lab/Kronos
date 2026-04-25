@@ -694,6 +694,7 @@ model SeatingLayoutDefaults {
   outerPerSide       Int      @default(27)
   showrunnerMemberId String?
   showrunnerMember   Member?  @relation("SeatingShowrunner", fields: [showrunnerMemberId], references: [id], onDelete: SetNull)
+  createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 }
 
