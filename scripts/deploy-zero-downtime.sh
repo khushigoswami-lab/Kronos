@@ -31,6 +31,37 @@ log_error() { echo -e "${RED}[$(date '+%Y-%m-%d %H:%M:%S')] [ERROR]${NC} $*"; }
 # this map, otherwise the pull/assert checks will false-alarm on bni-worker.
 declare -A SVC_IMAGE=( [app]=app [ppt-service]=ppt-service [bni-worker]=worker )
 
+# -- Oldest-container picker -------------------------------------------------
+# `docker compose ps -q <svc>` in v2 does NOT guarantee creation-time order.
+# `head -1` was picking the new container on ppt-service 2026-04-24, which
+# stopped the new sha during scale-and-swap and triggered a rollback every
+# deploy. Sort by .Created ascending and return the oldest container ID.
+# Used by: assert_service_image (running-image inspect), app swap, ppt-service
+# swap. bni-worker uses restart-only and has no picker.
+oldest_container_id() {
+    local svc="$1"
+    local ids
+    # shellcheck disable=SC2086
+    ids=$(docker compose $COMPOSE_FILES ps -q "$svc")
+    if [[ -z "$ids" ]]; then
+        return 0
+    fi
+    # Fast path: only one container — no sort needed, return it directly.
+    local count
+    count=$(echo "$ids" | wc -l)
+    if [[ "$count" -eq 1 ]]; then
+        echo "$ids"
+        return 0
+    fi
+    # One `docker inspect` call with all IDs, format each as
+    # "<createdISO> <id>", then plain `sort` on the ISO timestamp puts
+    # oldest first. awk prints just the ID.
+    echo "$ids" | xargs -r docker inspect --format '{{.Created}} {{.Id}}' \
+        | sort \
+        | head -1 \
+        | awk '{print $2}'
+}
+
 # -- Post-swap image assertion helper ---------------------------------------
 # `docker compose pull` exits 0 even on per-image failures, and
 # `--no-recreate` will happily keep the old container if the new image is
@@ -39,8 +70,13 @@ declare -A SVC_IMAGE=( [app]=app [ppt-service]=ppt-service [bni-worker]=worker )
 assert_service_image() {
     local svc="$1"
     local running_image
-    # shellcheck disable=SC2086
-    running_image=$(docker compose $COMPOSE_FILES ps -q "$svc" | head -1 | xargs -r docker inspect --format '{{.Config.Image}}')
+    local oldest_ctr
+    oldest_ctr=$(oldest_container_id "$svc")
+    if [[ -z "$oldest_ctr" ]]; then
+        log_error "$svc has no running containers — cannot assert image"
+        return 1
+    fi
+    running_image=$(docker inspect --format '{{.Config.Image}}' "$oldest_ctr")
     local expected="${CI_REGISTRY_IMAGE}/${SVC_IMAGE[$svc]}:${IMAGE_TAG}"
     if [[ "$running_image" != "$expected" ]]; then
         log_error "$svc is running $running_image but expected $expected — deploy integrity failed"
@@ -209,9 +245,9 @@ if [[ "$NEW_HEALTHY" != "true" ]]; then
     log_warn "New app container not healthy after 60s — forcing scale down anyway"
 fi
 
-# Identify and stop the OLD container (first one started = oldest)
-# shellcheck disable=SC2086
-OLD_CONTAINER=$(docker compose $COMPOSE_FILES ps -q app | head -1)
+# Identify and stop the OLD container via Created-time sort (NOT head -1 —
+# compose ps -q is not creation-ordered in v2, see oldest_container_id).
+OLD_CONTAINER=$(oldest_container_id app)
 if [[ -n "$OLD_CONTAINER" ]]; then
     log_info "Stopping old app container $OLD_CONTAINER..."
     docker stop "$OLD_CONTAINER" > /dev/null 2>&1
@@ -242,8 +278,7 @@ if [[ "$PPT_HEALTHY" != "true" ]]; then
     log_warn "New ppt-service container not healthy after 30s — forcing scale down"
 fi
 
-# shellcheck disable=SC2086
-OLD_PPT=$(docker compose $COMPOSE_FILES ps -q ppt-service | head -1)
+OLD_PPT=$(oldest_container_id ppt-service)
 if [[ -n "$OLD_PPT" ]]; then
     log_info "Stopping old ppt-service container $OLD_PPT..."
     docker stop "$OLD_PPT" > /dev/null 2>&1

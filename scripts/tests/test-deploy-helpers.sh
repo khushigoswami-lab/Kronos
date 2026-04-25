@@ -100,10 +100,10 @@ write_mock_docker
 # calling assert_service_image directly. Simpler: extract the helpers
 # into a test harness.
 extract_helpers() {
-    # Emit the SVC_IMAGE map declaration plus the assert_service_image
-    # function body. Both are needed for the helper to resolve the
-    # expected image path correctly (bni-worker -> worker, etc).
+    # Emit the SVC_IMAGE map plus both helpers needed by the tests:
+    # oldest_container_id (picker) and assert_service_image (post-swap assert).
     grep '^declare -A SVC_IMAGE=' "$DEPLOY_SCRIPT"
+    awk '/^oldest_container_id\(\)/,/^}$/' "$DEPLOY_SCRIPT"
     awk '/^assert_service_image\(\)/,/^}$/' "$DEPLOY_SCRIPT"
 }
 
@@ -504,6 +504,102 @@ MOCK
     exit 0
 ) && pass "rotation: stable sort keeps newest-first order when timestamps tie" \
   || fail "rotation: stable sort keeps newest-first order when timestamps tie"
+
+# ---------------------------------------------------------------------------
+# oldest_container_id: picks oldest by .Created when compose ps emits
+# old-first (the happy-path ordering)
+# ---------------------------------------------------------------------------
+(
+    BIN_OLD_FIRST="$(mktemp -d)"
+    trap 'rm -rf "$BIN_OLD_FIRST"' EXIT
+    cat > "$BIN_OLD_FIRST/docker" <<'MOCK'
+#!/usr/bin/env bash
+case "$1 $2" in
+    "compose -f"*)
+        shift
+        while [[ "$1" == "-f" ]]; do shift 2; done
+        if [[ "$1" == "ps" ]]; then
+            # compose ps -q returns IDs one-per-line. Old-first order here.
+            echo "ctr-old"
+            echo "ctr-new"
+            exit 0
+        fi
+        ;;
+    "inspect --format"*)
+        # Called by oldest_container_id with: docker inspect --format '{{.Created}} {{.Id}}' <ids...>
+        # Emit one line per ID with an ISO timestamp prefix
+        shift 2  # drop: inspect --format
+        shift    # drop: the format string itself
+        for id in "$@"; do
+            case "$id" in
+                ctr-old) echo "2026-04-24T09:00:00Z ctr-old" ;;
+                ctr-new) echo "2026-04-24T10:00:00Z ctr-new" ;;
+            esac
+        done
+        exit 0
+        ;;
+esac
+exit 0
+MOCK
+    chmod +x "$BIN_OLD_FIRST/docker"
+    export PATH="$BIN_OLD_FIRST:$PATH"
+    export COMPOSE_FILES="-f docker-compose.yml"
+    log_info()  { :; }
+    log_warn()  { :; }
+    log_error() { echo "ERR: $*" >&2; }
+    # shellcheck disable=SC1090
+    source <(extract_helpers)
+    got=$(oldest_container_id app)
+    [[ "$got" == "ctr-old" ]]
+) && pass "oldest_container_id: picks old container when ps lists old-first" \
+  || fail "oldest_container_id: picks old container when ps lists old-first"
+
+# ---------------------------------------------------------------------------
+# oldest_container_id: picks oldest by .Created when compose ps emits
+# new-first — the exact ordering that bit us on ppt-service 2026-04-24
+# ---------------------------------------------------------------------------
+(
+    BIN_NEW_FIRST="$(mktemp -d)"
+    trap 'rm -rf "$BIN_NEW_FIRST"' EXIT
+    cat > "$BIN_NEW_FIRST/docker" <<'MOCK'
+#!/usr/bin/env bash
+case "$1 $2" in
+    "compose -f"*)
+        shift
+        while [[ "$1" == "-f" ]]; do shift 2; done
+        if [[ "$1" == "ps" ]]; then
+            # Bug reproducer: new container ID first
+            echo "ctr-new"
+            echo "ctr-old"
+            exit 0
+        fi
+        ;;
+    "inspect --format"*)
+        shift 2
+        shift
+        for id in "$@"; do
+            case "$id" in
+                ctr-old) echo "2026-04-24T09:00:00Z ctr-old" ;;
+                ctr-new) echo "2026-04-24T10:00:00Z ctr-new" ;;
+            esac
+        done
+        exit 0
+        ;;
+esac
+exit 0
+MOCK
+    chmod +x "$BIN_NEW_FIRST/docker"
+    export PATH="$BIN_NEW_FIRST:$PATH"
+    export COMPOSE_FILES="-f docker-compose.yml"
+    log_info()  { :; }
+    log_warn()  { :; }
+    log_error() { echo "ERR: $*" >&2; }
+    # shellcheck disable=SC1090
+    source <(extract_helpers)
+    got=$(oldest_container_id ppt-service)
+    [[ "$got" == "ctr-old" ]]
+) && pass "oldest_container_id: picks old container when ps lists new-first (bug reproducer)" \
+  || fail "oldest_container_id: picks old container when ps lists new-first (bug reproducer)"
 
 echo
 echo "Ran $TESTS tests, $FAILS failures"
