@@ -1,0 +1,714 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Seating · Kronos BNI</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bni-red: #CF202E;
+      --bni-red-soft: rgba(207, 32, 46, 0.10);
+      --bni-red-glow: rgba(207, 32, 46, 0.22);
+
+      --canvas: #0A0A0B;
+      --surface: #131316;
+      --card: #1A1A1F;
+      --card-hover: #22222A;
+      --border: #2A2A33;
+      --border-strong: #3A3A45;
+
+      --text: #F5F5F7;
+      --text-muted: #8B8B93;
+      --text-subtle: #5C5C64;
+
+      --lock: #D4A574;          /* warm sand for locked roles */
+      --lock-soft: rgba(212, 165, 116, 0.10);
+      --lock-strong: rgba(212, 165, 116, 0.45);
+
+      --visitor: #6B9BD1;       /* steel blue */
+      --visitor-soft: rgba(107, 155, 209, 0.10);
+      --visitor-strong: rgba(107, 155, 209, 0.45);
+
+      --display: 'Fraunces', 'Times New Roman', serif;
+      --sans: 'Geist', 'Helvetica Neue', sans-serif;
+      --mono: 'Geist Mono', 'Menlo', monospace;
+    }
+    [data-theme="light"] {
+      --canvas: #FAFAF7;
+      --surface: #F4F4EE;
+      --card: #FFFFFF;
+      --card-hover: #F8F8F4;
+      --border: #E5E5DD;
+      --border-strong: #D0D0C5;
+      --text: #1A1A1A;
+      --text-muted: #65656D;
+      --text-subtle: #92929A;
+      --bni-red-soft: rgba(207, 32, 46, 0.08);
+      --lock-soft: rgba(212, 165, 116, 0.18);
+      --visitor-soft: rgba(107, 155, 209, 0.18);
+    }
+
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; }
+    body {
+      font-family: var(--sans);
+      background: var(--canvas);
+      color: var(--text);
+      font-size: 14px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+      min-height: 100vh;
+      transition: background 200ms ease, color 200ms ease;
+    }
+
+    /* ---------- HEADER ---------- */
+    header {
+      border-bottom: 1px solid var(--border);
+      padding: 14px 24px;
+      display: grid;
+      grid-template-columns: auto 1fr auto;
+      align-items: center;
+      gap: 24px;
+    }
+    .page-title {
+      font-family: var(--display);
+      font-weight: 500;
+      font-size: 22px;
+      letter-spacing: -0.02em;
+      line-height: 1;
+      margin: 0;
+      font-variation-settings: "opsz" 144;
+    }
+    .page-title .sep { color: var(--text-subtle); margin: 0 8px; font-weight: 300; }
+    .page-title .meta { color: var(--text-muted); font-style: italic; font-weight: 400; font-size: 20px; }
+    .draft-badge {
+      display: inline-block;
+      vertical-align: middle;
+      margin-left: 10px;
+      padding: 2px 8px;
+      font-family: var(--mono);
+      font-size: 9px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.12em;
+      color: var(--lock);
+      background: var(--lock-soft);
+      border: 1px solid var(--lock-strong);
+      border-radius: 3px;
+    }
+    .header-meta {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text-muted);
+      text-align: center;
+    }
+    .header-meta .venue {
+      font-family: var(--display);
+      font-size: 13px;
+      font-style: italic;
+      color: var(--text);
+      font-weight: 500;
+      margin-right: 8px;
+    }
+    .header-meta .dot { color: var(--text-subtle); margin: 0 6px; }
+    .header-actions { display: flex; align-items: center; gap: 8px; }
+    .btn {
+      font-family: var(--sans);
+      font-size: 12px;
+      font-weight: 500;
+      padding: 6px 12px;
+      border-radius: 5px;
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--text);
+      cursor: pointer;
+      transition: all 150ms ease;
+    }
+    .btn:hover { background: var(--card-hover); border-color: var(--border-strong); }
+    .btn-primary {
+      background: var(--bni-red);
+      border-color: var(--bni-red);
+      color: white;
+      font-weight: 600;
+    }
+    .btn-primary:hover {
+      background: #B91C28;
+      border-color: #B91C28;
+      box-shadow: 0 0 0 3px var(--bni-red-glow);
+    }
+    .icon-btn {
+      width: 28px; height: 28px;
+      display: flex; align-items: center; justify-content: center;
+      border-radius: 5px;
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--text-muted);
+      cursor: pointer;
+      transition: all 150ms ease;
+    }
+    .icon-btn:hover { color: var(--text); border-color: var(--border-strong); }
+
+    /* ---------- LAYOUT ---------- */
+    main {
+      display: grid;
+      grid-template-columns: 1fr 290px;
+      height: calc(100vh - 50px);
+    }
+    .canvas {
+      padding: 16px 20px 20px;
+      overflow: auto;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    .panel {
+      border-left: 1px solid var(--border);
+      background: var(--surface);
+      padding: 16px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      position: sticky;
+      top: 0;
+      max-height: 100%;
+      overflow-y: auto;
+    }
+
+    /* ---------- C-SHAPE CHART ---------- */
+    .chart {
+      display: grid;
+      grid-template-columns: auto auto 84px auto auto;
+      gap: 8px;
+      align-items: end;
+      justify-content: center;
+      padding: 6px 0;
+    }
+    .col {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .col-label {
+      font-family: var(--mono);
+      font-size: 8px;
+      text-transform: uppercase;
+      letter-spacing: 0.16em;
+      color: var(--text-subtle);
+      text-align: center;
+      margin-bottom: 5px;
+      padding-bottom: 4px;
+      border-bottom: 1px dashed var(--border);
+    }
+    .col-center {
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      align-items: center;
+    }
+    .head-table-label {
+      font-family: var(--mono);
+      font-size: 8px;
+      text-transform: uppercase;
+      letter-spacing: 0.18em;
+      color: var(--bni-red);
+      text-align: center;
+      margin-bottom: 4px;
+      padding-top: 8px;
+      border-top: 1px solid var(--border);
+      width: 100%;
+      font-weight: 600;
+    }
+    .head-table {
+      display: flex;
+      gap: 3px;
+    }
+
+    /* ---------- SEAT CELL ---------- */
+    .seat {
+      width: 96px;
+      height: 28px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 0 6px 0 6px;
+      position: relative;
+      display: flex;
+      align-items: center;
+      cursor: pointer;
+      transition: all 120ms ease;
+    }
+    .seat:hover {
+      background: var(--card-hover);
+      border-color: var(--border-strong);
+    }
+    .seat .num {
+      font-family: var(--mono);
+      font-size: 9px;
+      color: var(--text-subtle);
+      letter-spacing: 0.02em;
+      font-weight: 500;
+      width: 18px;
+      flex-shrink: 0;
+    }
+    .seat .name {
+      font-family: var(--display);
+      font-size: 11px;
+      font-weight: 500;
+      letter-spacing: -0.01em;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      flex: 1;
+      text-align: center;
+      padding-right: 10px;
+      line-height: 1;
+    }
+    .seat .tag {
+      position: absolute;
+      top: 2px;
+      right: 3px;
+      font-family: var(--mono);
+      font-size: 7px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      color: var(--lock);
+      text-transform: uppercase;
+    }
+
+    /* Locked variants */
+    .seat.locked {
+      background: linear-gradient(135deg, var(--card) 0%, var(--lock-soft) 100%);
+      border-color: var(--lock-strong);
+    }
+    .seat.locked .name { color: var(--text); }
+    .seat.locked .tag { color: var(--lock); }
+
+    .seat.showrunner {
+      background: linear-gradient(135deg, var(--card) 0%, var(--bni-red-soft) 100%);
+      border-color: rgba(207, 32, 46, 0.55);
+    }
+    .seat.showrunner .name { color: var(--text); }
+    .seat.showrunner .tag { color: var(--bni-red); }
+
+    .seat.visitor {
+      background: linear-gradient(135deg, var(--card) 0%, var(--visitor-soft) 100%);
+      border: 1px dashed var(--visitor-strong);
+    }
+    .seat.visitor .name { color: var(--visitor); font-style: italic; }
+    .seat.visitor .tag { color: var(--visitor); }
+
+    .seat.empty {
+      background: transparent;
+      border: 1px dashed var(--border-strong);
+    }
+    .seat.empty .name { color: var(--text-subtle); font-family: var(--mono); font-weight: 400; }
+
+    /* ---------- SIDE PANEL ---------- */
+    .panel-section h3 {
+      font-family: var(--mono);
+      font-size: 9px;
+      font-weight: 600;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--text-subtle);
+      margin: 0 0 8px 0;
+    }
+    .field {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      align-items: center;
+      gap: 8px;
+      padding: 4px 0;
+    }
+    .field label {
+      font-size: 12px;
+      color: var(--text);
+    }
+    .field input[type="number"] {
+      width: 56px;
+      padding: 4px 6px;
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 500;
+      text-align: right;
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+    }
+    .field input[type="number"]:focus {
+      outline: none;
+      border-color: var(--bni-red);
+      box-shadow: 0 0 0 2px var(--bni-red-glow);
+    }
+    .field input[type="number"]:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+    .seg {
+      display: flex;
+      gap: 2px;
+      padding: 2px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      margin-bottom: 6px;
+    }
+    .seg-opt {
+      flex: 1;
+      padding: 4px 8px;
+      text-align: center;
+      font-family: var(--mono);
+      font-size: 10px;
+      font-weight: 500;
+      cursor: pointer;
+      border-radius: 3px;
+      color: var(--text-muted);
+      transition: all 150ms ease;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+    .seg-opt.active {
+      background: var(--bni-red-soft);
+      color: var(--bni-red);
+      box-shadow: inset 0 0 0 1px var(--bni-red);
+    }
+    .action-btn {
+      width: 100%;
+      text-align: left;
+      padding: 7px 10px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      cursor: pointer;
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 500;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      transition: all 150ms ease;
+      margin-bottom: 4px;
+    }
+    .action-btn:hover { background: var(--card-hover); border-color: var(--border-strong); }
+    .action-btn .arrow { color: var(--text-subtle); font-family: var(--mono); margin-left: 8px; }
+
+    .stat {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      padding: 3px 0;
+    }
+    .stat .label { font-size: 11px; color: var(--text-muted); }
+    .stat .value {
+      font-family: var(--display);
+      font-size: 15px;
+      font-weight: 500;
+      color: var(--text);
+      letter-spacing: -0.02em;
+      line-height: 1;
+    }
+    .stat .value.red { color: var(--bni-red); }
+    .stat .value.lock { color: var(--lock); }
+    .stat .value.visitor { color: var(--visitor); }
+    .helper {
+      font-size: 10px;
+      color: var(--text-subtle);
+      margin: 4px 0 0;
+      line-height: 1.4;
+    }
+
+    /* ---------- ANIMATION ---------- */
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .col { animation: fadeUp 350ms ease-out backwards; }
+    .col:nth-child(1) { animation-delay: 30ms; }
+    .col:nth-child(2) { animation-delay: 70ms; }
+    .col:nth-child(3) { animation-delay: 110ms; }
+    .col:nth-child(4) { animation-delay: 150ms; }
+    .col:nth-child(5) { animation-delay: 190ms; }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1 class="page-title">
+    Seating <span class="sep">·</span> <span class="meta">May 2026</span>
+    <span class="draft-badge">Draft</span>
+  </h1>
+  <div class="header-meta">
+    <span class="venue">Hotel Marigold · Wed 7 May</span>
+    <span class="dot">·</span>LT 3
+    <span class="dot">·</span>Inner 26 · Outer 27
+    <span class="dot">·</span>Showrunner: <span style="color: var(--bni-red); font-weight: 600;">Gaurang Shah</span>
+  </div>
+  <div class="header-actions">
+    <button class="btn">History</button>
+    <button class="icon-btn" id="theme-toggle" title="Toggle theme">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+    </button>
+    <button class="btn btn-primary">Publish</button>
+  </div>
+</header>
+
+<main>
+
+  <!-- =================== CANVAS =================== -->
+  <section class="canvas">
+
+    <div class="chart" id="chart">
+      <!-- Columns rendered by JS below -->
+    </div>
+
+  </section>
+
+  <!-- =================== SIDE PANEL =================== -->
+  <aside class="panel">
+
+    <div class="panel-section">
+      <h3>Layout · This Meeting</h3>
+      <div class="seg" id="size-mode">
+        <div class="seg-opt" data-mode="same">All same</div>
+        <div class="seg-opt active" data-mode="diff">Per ring</div>
+      </div>
+
+      <!-- Same-size mode (single input, hidden by default) -->
+      <div id="same-fields" style="display: none;">
+        <div class="field"><label>Seats per side, every ring</label><input type="number" value="26" min="0" max="40" /></div>
+      </div>
+
+      <!-- Per-ring mode (default) -->
+      <div id="diff-fields">
+        <div class="field"><label>Inner ring · per side</label><input type="number" value="26" min="0" max="40" /></div>
+        <div class="field"><label>Middle ring · per side</label><input type="number" value="0" min="0" max="40" placeholder="0" /></div>
+        <div class="field"><label>Outer ring · per side</label><input type="number" value="27" min="0" max="40" /></div>
+      </div>
+
+      <p class="helper">LT always at head (3 fixed). L/R mirror by ring. Middle = 0 → no third ring.</p>
+    </div>
+
+    <div class="panel-section">
+      <h3>Visitors</h3>
+      <div class="field"><label>Expected today</label><input type="number" value="2" min="0" max="20" /></div>
+      <p class="helper">Click a seat in the chart to mark/unmark as visitor anchor.</p>
+    </div>
+
+    <div class="panel-section">
+      <h3>Draft Actions</h3>
+      <button class="action-btn">Randomize free seats <span class="arrow">⇆</span></button>
+      <button class="action-btn">Apply previous month <span class="arrow">↻</span></button>
+      <button class="action-btn">Reset draft <span class="arrow">×</span></button>
+    </div>
+
+    <div class="panel-section">
+      <h3>At a Glance</h3>
+      <div class="stat"><span class="label">Seated</span><span class="value">68</span></div>
+      <div class="stat"><span class="label">LT (head)</span><span class="value red">3</span></div>
+      <div class="stat"><span class="label">Locked</span><span class="value lock">9</span></div>
+      <div class="stat"><span class="label">Visitor anchors</span><span class="value visitor">2</span></div>
+      <div class="stat"><span class="label">Empty</span><span class="value">27</span></div>
+    </div>
+
+  </aside>
+</main>
+
+<script>
+  // Real names from the actual Kronos April 2026 seating arrangement (per shared screenshot)
+  // Format: { num, name, type? = 'free'|'locked'|'showrunner'|'visitor'|'empty', tag? }
+
+  // LT (Leadership Team) at head table — fixed seats, 3 members.
+  // The "Showrunner" of the week is one of these 3 — surfaced in the venue bar, not as a separate seat assignment.
+  const headTable = [
+    { num: 2, name: 'Stavan Pandya', type: 'showrunner', tag: 'LT' },
+    { num: 1, name: 'Gaurang Shah',  type: 'showrunner', tag: 'LT' },
+    { num: 3, name: 'Kinnari Soni',  type: 'showrunner', tag: 'LT' },
+  ];
+
+  // Inner aisle LEFT — odd numbers, low (5) near head, ascending away
+  const innerLeft = [
+    { num: 55, name: 'Chintan Vora' },
+    { num: 53, name: 'Bhagyesh Shah' },
+    { num: 51, name: 'Pradeep Punjabi' },
+    { num: 49, name: 'Ankus Dharikar' },
+    { num: 47, name: 'Hegins Christian' },
+    { num: 45, name: 'Manish Desai' },
+    { num: 43, name: 'Naman Dad' },
+    { num: 41, name: 'Saiyam Shah' },
+    { num: 39, name: 'Purvi Kotak' },
+    { num: 37, name: 'Binny Chauhan' },
+    { num: 35, name: 'Yashpal Chovatia' },
+    { num: 33, name: 'Bhavita Dave' },
+    { num: 31, name: 'Nandesh Sampat' },
+    { num: 29, name: 'Hemangi Patel' },
+    { num: 27, name: 'Mit Patel' },
+    { num: 25, name: 'Arpit Shah' },
+    { num: 23, name: 'Dhaiwat Shukla' },
+    { num: 21, name: 'Kaushal Patel', type: 'locked', tag: 'LT' },
+    { num: 19, name: 'Vishakha Kataria' },
+    { num: 17, name: 'Jigar Shah' },
+    { num: 15, name: 'Mehul Dhameliya' },
+    { num: 13, name: 'Deep Patel', type: 'locked', tag: 'MC' },
+    { num: 11, name: 'Dr. Kathan Talsania' },
+    { num: 9,  name: 'Bhaumik Patel', type: 'locked', tag: 'MC' },
+    { num: 7,  name: 'Chirag Shah' },
+    { num: 5,  name: 'Abhishek M.' },
+  ];
+
+  // Outer wall LEFT — odd numbers, high (109) near head, low (57) far from head
+  const outerLeft = [
+    { num: 57, name: 'Malay Shah' },
+    { num: 59, name: 'Ruchita Patel' },
+    { num: 61, name: 'Kankshil Parikh' },
+    { num: 63, name: 'Hitesh Gada' },
+    { num: 65, name: 'Jaimin Mehta' },
+    { num: 67, name: 'Kamlesh Tiwari' },
+    { num: 69, name: 'Kaumil Patel' },
+    { num: 71, name: 'Dr Riddhi Mehta' },
+    { num: 73, name: 'Sanjeev Shroff' },
+    { num: 75, name: 'Dhrumil Shah' },
+    { num: 77, name: 'Nikunj Khakhar' },
+    { num: 79, name: 'Jaymeen Trivedi' },
+    { num: 81, name: 'Purvish Patel' },
+    { num: 83, name: 'Tejas Shah' },
+    { num: 85, name: 'Amey Upadhye' },
+    { num: 87, name: '—', type: 'empty' },
+    { num: 89, name: '—', type: 'empty' },
+    { num: 91, name: '—', type: 'empty' },
+    { num: 93, name: '—', type: 'empty' },
+    { num: 95, name: '—', type: 'empty' },
+    { num: 97, name: '—', type: 'empty' },
+    { num: 99, name: '—', type: 'empty' },
+    { num: 101, name: '—', type: 'empty' },
+    { num: 103, name: '—', type: 'empty' },
+    { num: 105, name: '—', type: 'empty' },
+    { num: 107, name: 'Visitor 1', type: 'visitor', tag: 'V' },
+    { num: 109, name: 'Abhishek M.', type: 'locked', tag: 'LT' },
+  ];
+
+  // Inner aisle RIGHT — even numbers, low (4) near head, ascending away
+  const innerRight = [
+    { num: 54, name: 'Smit Shah' },
+    { num: 52, name: 'Lalitkumar Panchal' },
+    { num: 50, name: 'Tejas Sagar' },
+    { num: 48, name: 'Myra Thakker' },
+    { num: 46, name: 'Pradip Shah' },
+    { num: 44, name: 'Diya Shah' },
+    { num: 42, name: 'Vinal Makwana' },
+    { num: 40, name: 'Rohan Nahta' },
+    { num: 38, name: 'Neeraj Kalal' },
+    { num: 36, name: 'Prashant Patel' },
+    { num: 34, name: 'Divya Patel' },
+    { num: 32, name: 'Kunjan Shah' },
+    { num: 30, name: 'Dr. Ronak Patel' },
+    { num: 28, name: 'Hiren Panchal' },
+    { num: 26, name: 'Karan Soni' },
+    { num: 24, name: 'Prashant Jani', type: 'locked', tag: 'LT' },
+    { num: 22, name: 'Dr. Malhar Patel' },
+    { num: 20, name: 'Darshan Panchal', type: 'locked', tag: 'MC' },
+    { num: 18, name: 'Vipul Prajapati' },
+    { num: 16, name: 'Vyomesh Shah', type: 'locked', tag: 'MC' },
+    { num: 14, name: 'Swapnil Shah' },
+    { num: 12, name: 'Chirag Parekh' },
+    { num: 10, name: 'Dhruv Shah', type: 'locked', tag: 'MC' },
+    { num: 8,  name: 'Viral Shah' },
+    { num: 6,  name: 'Shaileen Parikh' },
+    { num: 4,  name: 'Anuj Anjaria' },
+  ];
+
+  // Outer wall RIGHT — even numbers, high (108) near head, low (56) far from head
+  const outerRight = [
+    { num: 56, name: 'Umesh Sharma' },
+    { num: 58, name: 'Rutul Gokalani' },
+    { num: 60, name: 'Jay Fuletra' },
+    { num: 62, name: 'Keyur Akbari' },
+    { num: 64, name: 'Mansi Gupta' },
+    { num: 66, name: 'Ravi Shah' },
+    { num: 68, name: 'Krunal Machchhar' },
+    { num: 70, name: 'CA Saharsh Gandhi' },
+    { num: 72, name: 'Mani Gupta' },
+    { num: 74, name: 'Niti Singhal' },
+    { num: 76, name: 'Aditya Dubey' },
+    { num: 78, name: 'Arpi Maheshwari' },
+    { num: 80, name: 'Vivek Sarin' },
+    { num: 82, name: 'Ruchir Bhatt' },
+    { num: 84, name: 'Jinal Shah' },
+    { num: 86, name: '—', type: 'empty' },
+    { num: 88, name: '—', type: 'empty' },
+    { num: 90, name: '—', type: 'empty' },
+    { num: 92, name: '—', type: 'empty' },
+    { num: 94, name: '—', type: 'empty' },
+    { num: 96, name: '—', type: 'empty' },
+    { num: 98, name: '—', type: 'empty' },
+    { num: 100, name: '—', type: 'empty' },
+    { num: 102, name: '—', type: 'empty' },
+    { num: 104, name: '—', type: 'empty' },
+    { num: 106, name: 'Visitor 2', type: 'visitor', tag: 'V' },
+    { num: 108, name: '—', type: 'empty' },
+  ];
+
+  function seatHTML(seat) {
+    const type = seat.type || 'free';
+    const tagHTML = seat.tag ? `<span class="tag">${seat.tag}</span>` : '';
+    return `<div class="seat ${type}">
+      <span class="num">${String(seat.num).padStart(3, '0')}</span>
+      <span class="name">${seat.name}</span>
+      ${tagHTML}
+    </div>`;
+  }
+
+  function colHTML(seats, label) {
+    const seatsHTML = seats.map(seatHTML).join('');
+    return `<div class="col">
+      <div class="col-label">${label}</div>
+      ${seatsHTML}
+    </div>`;
+  }
+
+  function centerColHTML() {
+    const seatsHTML = headTable.map(seatHTML).join('');
+    return `<div class="col col-center">
+      <div class="head-table-label">↳ Leadership Team</div>
+      <div class="head-table">${seatsHTML}</div>
+    </div>`;
+  }
+
+  document.getElementById('chart').innerHTML =
+    colHTML(outerLeft, 'L outer') +
+    colHTML(innerLeft, 'L inner') +
+    centerColHTML() +
+    colHTML(innerRight, 'R inner') +
+    colHTML(outerRight, 'R outer');
+
+  // Theme toggle
+  document.getElementById('theme-toggle').addEventListener('click', () => {
+    const html = document.documentElement;
+    html.dataset.theme = html.dataset.theme === 'dark' ? 'light' : 'dark';
+  });
+
+  // Same / Per-ring mode toggle
+  const sizeMode = document.getElementById('size-mode');
+  const sameFields = document.getElementById('same-fields');
+  const diffFields = document.getElementById('diff-fields');
+  sizeMode.addEventListener('click', e => {
+    const opt = e.target.closest('.seg-opt');
+    if (!opt) return;
+    sizeMode.querySelectorAll('.seg-opt').forEach(o => o.classList.remove('active'));
+    opt.classList.add('active');
+    if (opt.dataset.mode === 'same') {
+      sameFields.style.display = '';
+      diffFields.style.display = 'none';
+    } else {
+      sameFields.style.display = 'none';
+      diffFields.style.display = '';
+    }
+  });
+</script>
+
+</body>
+</html>
