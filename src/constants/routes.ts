@@ -12,6 +12,7 @@ import {
   Presentation,
   Crown,
   SlidersHorizontal,
+  LayoutGrid,
   type LucideIcon,
 } from "lucide-react";
 
@@ -72,6 +73,12 @@ export const DASHBOARD_NAV: NavItem[] = [
     href: "/designations",
     icon: Crown,
     description: "Assign chapter roles and designations",
+  },
+  {
+    title: "Seating",
+    href: "/seating",
+    icon: LayoutGrid,
+    description: "Manage chapter meeting seating layout",
   },
   {
     title: "Slide Manager",
