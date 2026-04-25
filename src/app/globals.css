@@ -1,5 +1,6 @@
 @import "../../node_modules/tailwindcss/index.css";
 @import "../../node_modules/tw-animate-css/dist/tw-animate.css";
+@import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&family=Geist+Mono:wght@400;500&display=swap');
 
 @custom-variant dark (&:is(.dark *));
 
@@ -95,6 +96,21 @@
   --text-subtle: #8A8A92;
   --seating-lock: #C4905A;
   --seating-visitor: #4A82C4;
+
+  /* Seating derived tokens — light */
+  --card-hover: #F0F0EE;
+  --border-strong: #B8B8BA;
+  --surface: #F4F4EE;
+  --bni-red-soft: rgba(207, 32, 46, 0.08);
+  --bni-red-glow: rgba(207, 32, 46, 0.22);
+  --seating-lock-soft: rgba(196, 144, 90, 0.12);
+  --seating-lock-strong: rgba(196, 144, 90, 0.40);
+  --seating-visitor-soft: rgba(74, 130, 196, 0.12);
+  --seating-visitor-strong: rgba(74, 130, 196, 0.40);
+
+  /* Font stack tokens — referenced by seating components */
+  --font-display: 'Fraunces', 'Times New Roman', serif;
+  --font-mono: 'Geist Mono', 'Menlo', 'Courier New', monospace;
 }
 
 .dark {
@@ -171,6 +187,21 @@
   --text-subtle: #5C5C64;
   --seating-lock: #D4A574;
   --seating-visitor: #6B9BD1;
+
+  /* Seating derived tokens — dark */
+  --card-hover: #22222A;
+  --border-strong: #3A3A45;
+  --surface: #131316;
+  --bni-red-soft: rgba(207, 32, 46, 0.10);
+  --bni-red-glow: rgba(207, 32, 46, 0.22);
+  --seating-lock-soft: rgba(212, 165, 116, 0.10);
+  --seating-lock-strong: rgba(212, 165, 116, 0.45);
+  --seating-visitor-soft: rgba(107, 155, 209, 0.10);
+  --seating-visitor-strong: rgba(107, 155, 209, 0.45);
+
+  /* Font stack tokens — same in both themes */
+  --font-display: 'Fraunces', 'Times New Roman', serif;
+  --font-mono: 'Geist Mono', 'Menlo', 'Courier New', monospace;
 }
 
 @theme inline {
@@ -284,4 +315,10 @@
   body {
     @apply bg-background text-foreground;
   }
+}
+
+/* Seating panel section — used by LayoutConfig, AtAGlance, SidePanel */
+.panel-section {
+  display: flex;
+  flex-direction: column;
 }

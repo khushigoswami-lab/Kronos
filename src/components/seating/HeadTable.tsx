@@ -26,7 +26,7 @@ export function HeadTable({ assignments, selectedSeat, onSeatClick }: HeadTableP
       {/* "↳ Leadership Team" label — matches mockup .head-table-label */}
       <div
         style={{
-          fontFamily: "var(--mono, 'Geist Mono', monospace)",
+          fontFamily: "var(--font-mono, 'Geist Mono', monospace)",
           fontSize: "8px",
           textTransform: "uppercase",
           letterSpacing: "0.18em",

@@ -115,7 +115,7 @@ export function SeatCell({ assignment, isSelected = false, onClick }: SeatCellPr
       {/* Seat number — mono, subtle, fixed width */}
       <span
         style={{
-          fontFamily: "var(--mono, 'Geist Mono', monospace)",
+          fontFamily: "var(--font-mono, 'Geist Mono', monospace)",
           fontSize: "9px",
           color: "var(--text-subtle)",
           letterSpacing: "0.02em",
@@ -138,12 +138,12 @@ export function SeatCell({ assignment, isSelected = false, onClick }: SeatCellPr
               ? "var(--seating-visitor, #6B9BD1)"
               : variant === "empty"
                 ? "var(--text-subtle)"
-                : "var(--text)",
+                : "var(--foreground)",
           fontStyle: variant === "visitor" ? "italic" : undefined,
           fontFamily:
             variant === "empty"
-              ? "var(--mono, 'Geist Mono', monospace)"
-              : "var(--display, 'Fraunces', serif)",
+              ? "var(--font-mono, 'Geist Mono', monospace)"
+              : "var(--font-display, 'Fraunces', serif)",
           whiteSpace: "nowrap",
           overflow: "hidden",
           textOverflow: "ellipsis",
@@ -163,7 +163,7 @@ export function SeatCell({ assignment, isSelected = false, onClick }: SeatCellPr
             position: "absolute",
             top: "2px",
             right: "3px",
-            fontFamily: "var(--mono, 'Geist Mono', monospace)",
+            fontFamily: "var(--font-mono, 'Geist Mono', monospace)",
             fontSize: "7px",
             fontWeight: 600,
             letterSpacing: "0.06em",
