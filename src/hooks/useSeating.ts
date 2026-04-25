@@ -52,7 +52,8 @@ async function fetchLayoutDefaults(
       (error as { error?: string }).error || "Failed to fetch layout defaults"
     );
   }
-  return response.json();
+  const json = await response.json();
+  return json.data;
 }
 
 async function saveDraft(
