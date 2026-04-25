@@ -1,19 +1,21 @@
 # Ops Handoff — Deploy + Disk Hardening + Monitoring
 
-This is the ops-side action list that accompanies the code changes on branch `fix/deploy-rollout-and-disk-guardrails`. Nothing here is covered by the code itself — these are manual steps on prod / GitLab UI / hypervisor.
+> **Status 2026-04-24:** Steps 1-8 complete (verified against prod). Steps 9-11 still pending. This file stays active until step 11 ships (target 2026-05-24).
 
-Plan: [`docs/plans/2026-04-24-ppt-deploy-and-disk-guardrails.md`](../plans/2026-04-24-ppt-deploy-and-disk-guardrails.md)
+This is the ops-side action list that accompanied the code changes in MR !41. Nothing here was covered by the code itself — these are manual steps on prod / GitLab UI / hypervisor.
+
+Landing record: [`../decisions/2026-04-24-infra-landed.md`](../decisions/2026-04-24-infra-landed.md) (plan itself archived to `plans/archive/2026-04/` after completion).
 
 ## Order of operations
 
 Do these in the order listed below. Each step depends on the previous landing.
 
-### 1. Merge this branch (after all reviews pass)
+### 1. Merge this branch (after all reviews pass) — ✅ DONE 2026-04-24 (commit 9d64ee9)
 
 - Normal MR merge flow. The pre-deploy 80% disk gate + image rotation + size budget + registry cleanup are all code-level and activate on next deploy.
 - After merge, kick a deploy so the new `scripts/deploy-zero-downtime.sh` is the one running on prod.
 
-### 2. Create `MAINTENANCE_PAT` in GitLab
+### 2. Create `MAINTENANCE_PAT` in GitLab — ✅ DONE (PAT id 15, expires 2026-07-23)
 
 GitLab → Project → Settings → CI/CD → Variables → Add:
 - Key: `MAINTENANCE_PAT`
@@ -22,7 +24,7 @@ GitLab → Project → Settings → CI/CD → Variables → Add:
 - **Protect variable: YES** (only exposed to protected branches — since only main is protected and only scheduled runs on main hit `registry-cleanup`, this is safe).
 - **Mask variable: YES** (doesn't show up in logs).
 
-### 3. Create `registry-cleanup` schedule in GitLab
+### 3. Create `registry-cleanup` schedule in GitLab — ✅ DONE (schedule id 1, Sun 03:00 IST)
 
 GitLab → Project → Build → Pipeline schedules → New schedule:
 - Description: `Weekly registry cleanup`
@@ -36,11 +38,11 @@ After saving, click "Play" once to trigger a first run manually. Confirm:
 - Job logs show `curl` calls returning 2xx for each repository.
 - Container registry (Packages & Registries → Container Registry) has ≤10 non-`latest` tags per repo after the run.
 
-### 4. Verify GitLab UI cleanup policy (belt-and-braces)
+### 4. Verify GitLab UI cleanup policy (belt-and-braces) — ✅ DONE
 
 GitLab → Project → Settings → Packages and registries → Container Registry → Cleanup policy. Confirm it's enabled (keep 10 tags, 30-day age, keep `latest`). If not, enable it. This is complementary to step 3's CI job — if the PAT expires, the UI policy still runs.
 
-### 5. Grow `/dev/sda2` from 48GB to 72GB on bni-server
+### 5. Grow `/dev/sda2` from 48GB to 72GB on bni-server — ✅ DONE 2026-04-24 (current use ~48%)
 
 Reference: [`docs/DEPLOYMENT.md`](../DEPLOYMENT.md) disk-grow runbook (new section, added in Task 4).
 
@@ -54,7 +56,7 @@ Short version:
 
 ext4 online-resize is non-disruptive. Containers stay up. No downtime.
 
-### 6. Install monitoring stack on GitLab VM (192.168.2.30)
+### 6. Install monitoring stack on GitLab VM (192.168.2.30) — ✅ DONE (Prom/Grafana/AM running)
 
 Reference: [`infra/monitoring/README.md`](../../infra/monitoring/README.md) (full install procedure).
 
@@ -78,7 +80,7 @@ Short version:
 9. `docker compose -f docker-compose.monitoring.yml --env-file .env.monitoring up -d`
 10. `docker compose logs -f` → watch for clean startup (30-60s).
 
-### 7. Install exporters on each monitored VM
+### 7. Install exporters on each monitored VM — ✅ DONE (6 scrape targets UP)
 
 On **bni-server (192.168.2.25):**
 - `node_exporter` on :9100 (per-host metrics)
@@ -91,7 +93,7 @@ On **gitlab (192.168.2.30):**
 
 Install procedures are upstream-quickstart-dependent. Pin versions. Systemd-supervised is fine. See `infra/monitoring/README.md` §3 for pointers.
 
-### 8. Verify monitoring end-to-end
+### 8. Verify monitoring end-to-end — ✅ DONE (dashboards live, alerts configured)
 
 1. Browse to `http://<gitlab-tailscale-ip>:3000` (Grafana). Log in with the admin password from step 6.
 2. Connections → Data sources → Prometheus should be green.
@@ -99,7 +101,7 @@ Install procedures are upstream-quickstart-dependent. Pin versions. Systemd-supe
 4. Import community dashboards: **1860** (Node Exporter Full), **893** (Docker and system monitoring), **9628** (PostgreSQL Database).
 5. On bni-server run `docker compose restart ppt-service` and watch the container vanish + reappear in the Docker dashboard within ~20s.
 
-### 9. Smoke-test alerting end-to-end
+### 9. Smoke-test alerting end-to-end — ⏳ PENDING (Sasha to confirm)
 
 Do this once, then revert:
 
@@ -108,7 +110,7 @@ Do this once, then revert:
 3. Telegram notification should arrive in the Ops Alerts chat within ~1m.
 4. Revert the threshold, reload again.
 
-### 10. Retire `disk-alert.sh` (ONLY after step 9 works)
+### 10. Retire `disk-alert.sh` (ONLY after step 9 works) — ⏳ GATED on step 9
 
 Once Prometheus + Alertmanager are confirmed firing Telegram notifications, retire the legacy disk-alert:
 
@@ -122,7 +124,7 @@ sudo systemctl daemon-reload
 
 Keep the pre-deploy 80% disk gate in `scripts/deploy-zero-downtime.sh` — that's prevention, not notification, and remains useful.
 
-### 11. Migrate monitoring stack to dedicated VM (by 2026-05-24)
+### 11. Migrate monitoring stack to dedicated VM (by 2026-05-24) — ⏳ TARGET 2026-05-24
 
 Reference: [`infra/monitoring/README.md`](../../infra/monitoring/README.md) migration section.
 
@@ -136,9 +138,13 @@ Short version:
 7. In `prometheus/prometheus.yml`, bump `retention.time` to `365d` and `retention.size` to `50GB`.
 8. On old VM: `rm -rf /opt/monitoring && cd <repo>/infra/monitoring && docker compose down --volumes`. Ensure no `monitoring` containers remain: `docker ps | grep monitoring`.
 
-## Memory updates (after all of the above is done)
+## Memory / docs updates (after all steps done)
 
-Update `memory/project_disk_incident_2026_04_17.md` "Deferred" section to reflect everything that's now done. Update `memory/project_deploy_ppt_service_bug.md` to mark the permanent fix complete with the MR link. Add `memory/reference_monitoring.md` with the Grafana URL and Alertmanager → Telegram wiring details (bot username `@Sasha_ops_bot`, "Ops Alerts" group as destination).
+The memory layout was restructured 2026-04-24 — refs below reflect the new `docs/`-centric layout:
+
+- Monitoring operational detail lives in [`../runbooks/monitoring.md`](../runbooks/monitoring.md) (already captures Grafana URL, Alertmanager → Telegram `@Sasha_ops_bot` → "Ops Alerts" group).
+- Landing snapshot lives in [`../decisions/2026-04-24-infra-landed.md`](../decisions/2026-04-24-infra-landed.md).
+- Once step 11 (monitoring VM migration) is done, archive this file to `docs/ops/archive/2026-04/` and update `MEMORY.md` to mark the whole rollout as closed.
 
 ## Follow-ups (not in this branch)
 
