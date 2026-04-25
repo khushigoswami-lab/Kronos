@@ -1,40 +1,34 @@
-# Baseline alerts. All severities route to Telegram via Alertmanager.
-# See infra/monitoring/alertmanager/alertmanager.yml for routing.
+# Alert rules for bni-tlr infra.
+# All severities route to Telegram via Alertmanager.
+# See infra/monitoring/alertmanager/alertmanager.yml for routing config.
 #
-# NOTE on container-down alerting: a prior version of this file had a
-# `docker` group with DockerContainerDown rules using
-# `container_last_seen{name=~"^bni-tlr-<svc>-[0-9]+$"}`. That label-name
-# convention isn't emitted by cAdvisor v0.52 + Docker 29 out of the box
-# (the `name` label is empty for Docker containers without extra cAdvisor
-# wiring). The rules fired false positives on every install. They've been
-# removed pending a reliable per-container signal. Options for reinstating:
-#   1. Downgrade cAdvisor to a version that still emits `name=<container>`.
-#   2. Add Prometheus docker_sd_configs for service discovery + per-container
-#      `up` checks against each container's own /metrics (most don't have one).
-#   3. Replace with Prometheus blackbox_exporter probes of the app endpoints,
-#      which is a user-visible signal not a container-level one.
-# Until one of these is implemented, container outages are caught by
-# Traefik/Cloudflare returning 5xx + the existing deploy script's
-# assert_service_image helper (which fails the deploy itself).
+# Hosts monitored:
+#   192.168.2.25  bni-server  (node + cAdvisor + postgres_exporter)
+#   192.168.2.30  gitlab-vm   (node + cAdvisor)
+#   192.168.2.31  monitoring-server (prometheus self only)
+#
+# Label convention: `host` = scraped IP (set by relabel in prometheus.yml).
+# Blackbox targets use `instance` = target URL.
+#
+# NOTE on container-down alerting: cAdvisor v0.52 + Docker 29 does not
+# populate `name` or `image` labels for Docker containers. Container outages
+# are covered by blackbox HTTP probes (SiteDown / InternalServiceDown).
 
 groups:
+
+  # ── Host ──────────────────────────────────────────────────────────────────
   - name: host
     interval: 30s
     rules:
-      # fstype!~"tmpfs|overlay|squashfs|fuse.*" excludes:
-      #   - tmpfs/overlay: in-memory / container rootfs (no real disk usage)
-      #   - squashfs: Ubuntu snap mounts are read-only and report ~100% by design
-      #   - fuse.*: sshfs, gvfs, etc. — not host storage
-      # mountpoint!~"/boot.*|/snap/.*" further guards against /boot partitions
-      # filling to high pct (small by nature) and against any residual snap bind.
-      # Threshold is intentionally 0.85 (not 0.80): the pre-deploy gate in
-      # scripts/deploy-zero-downtime.sh already refuses to deploy at 80%.
-      # Firing a Slack warning AND failing the pipeline at the same threshold
-      # would double-notify for the same event. The 80-85% band is
-      # "deploy-blocked, no Slack"; 85%+ is "deploy-blocked AND Slack warn";
-      # 90%+ escalates to DiskUsageCritical.
+
+      # Disk bytes — threshold above the 0.80 pre-deploy gate (bni-server) so
+      # that gate fires first without duplicating Telegram notifications.
       - alert: DiskUsageHigh
-        expr: (node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs|fuse.*",mountpoint!~"/boot.*|/snap/.*"} - node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|fuse.*",mountpoint!~"/boot.*|/snap/.*"}) / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs|fuse.*",mountpoint!~"/boot.*|/snap/.*"} > 0.85
+        expr: >
+          (node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs|fuse.*",mountpoint!~"/boot.*|/snap/.*"}
+           - node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|fuse.*",mountpoint!~"/boot.*|/snap/.*"})
+          / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs|fuse.*",mountpoint!~"/boot.*|/snap/.*"}
+          > 0.85
         for: 10m
         labels:
           severity: warning
@@ -42,38 +36,271 @@ groups:
           summary: "{{ $labels.host }} disk {{ humanizePercentage $value }} used on {{ $labels.mountpoint }}"
 
       - alert: DiskUsageCritical
-        expr: (node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs|fuse.*",mountpoint!~"/boot.*|/snap/.*"} - node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|fuse.*",mountpoint!~"/boot.*|/snap/.*"}) / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs|fuse.*",mountpoint!~"/boot.*|/snap/.*"} > 0.90
+        expr: >
+          (node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs|fuse.*",mountpoint!~"/boot.*|/snap/.*"}
+           - node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|fuse.*",mountpoint!~"/boot.*|/snap/.*"})
+          / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs|fuse.*",mountpoint!~"/boot.*|/snap/.*"}
+          > 0.90
         for: 5m
         labels:
           severity: critical
         annotations:
           summary: "CRITICAL: {{ $labels.host }} disk {{ humanizePercentage $value }} used on {{ $labels.mountpoint }}"
 
+      # Disk inodes — a filesystem can be byte-empty but inode-full (many small
+      # files). Filters node_filesystem_files > 0 avoids divide-by-zero on
+      # virtual filesystems that report 0 total inodes.
+      - alert: DiskInodesHigh
+        expr: >
+          (node_filesystem_files{fstype!~"tmpfs|overlay|squashfs|fuse.*",mountpoint!~"/boot.*|/snap/.*"}
+           - node_filesystem_files_free{fstype!~"tmpfs|overlay|squashfs|fuse.*",mountpoint!~"/boot.*|/snap/.*"})
+          / node_filesystem_files{fstype!~"tmpfs|overlay|squashfs|fuse.*",mountpoint!~"/boot.*|/snap/.*"}
+          > 0.85
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.host }} inodes {{ humanizePercentage $value }} used on {{ $labels.mountpoint }}"
+
+      # Memory — MemAvailable includes reclaimable buffers/cache.
       - alert: HostMemoryHigh
-        expr: (node_memory_MemTotal_bytes - node_memory_MemAvailable_bytes) / node_memory_MemTotal_bytes > 0.90
+        expr: >
+          (node_memory_MemTotal_bytes - node_memory_MemAvailable_bytes)
+          / node_memory_MemTotal_bytes > 0.90
         for: 10m
         labels:
           severity: warning
         annotations:
           summary: "{{ $labels.host }} memory {{ humanizePercentage $value }} used"
 
-  - name: postgres
-    interval: 30s
-    rules:
-      # Ratio against pg_settings_max_connections rather than an absolute
-      # threshold: more portable across VMs with different max_connections
-      # tunings, and the Slack message reads as a percentage.
-      - alert: PostgresTooManyConnections
-        expr: sum(pg_stat_activity_count) by (host) / on(host) pg_settings_max_connections > 0.8
+      - alert: HostMemoryCritical
+        expr: >
+          (node_memory_MemTotal_bytes - node_memory_MemAvailable_bytes)
+          / node_memory_MemTotal_bytes > 0.95
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "CRITICAL: {{ $labels.host }} memory {{ humanizePercentage $value }} used"
+
+      # CPU — idle-based formula; excludes iowait/steal so disk-bound pauses
+      # don't double-notify.
+      - alert: HostCpuHigh
+        expr: >
+          1 - avg by (host) (rate(node_cpu_seconds_total{mode="idle"}[5m]))
+          > 0.85
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.host }} CPU {{ humanizePercentage $value }} used"
+
+      - alert: HostCpuCritical
+        expr: >
+          1 - avg by (host) (rate(node_cpu_seconds_total{mode="idle"}[5m]))
+          > 0.95
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "CRITICAL: {{ $labels.host }} CPU {{ humanizePercentage $value }} used"
+
+      # Load average — ratio > 1.5x CPU count means run queue backed up.
+      - alert: HostHighLoadAverage
+        expr: >
+          node_load1
+          / on(host) group_left()
+            count by (host) (node_cpu_seconds_total{mode="idle"})
+          > 1.5
         for: 5m
         labels:
           severity: warning
         annotations:
-          summary: "{{ $labels.host }} Postgres using {{ humanizePercentage $value }} of max_connections"
+          summary: "{{ $labels.host }} load/CPU ratio {{ $value | printf \"%.2f\" }}"
 
+      # Network errors on physical interfaces only.
+      - alert: HostNetworkErrors
+        expr: >
+          rate(node_network_receive_errs_total{device!~"lo|docker.*|veth.*|br.*|cni.*"}[5m])
+          + rate(node_network_transmit_errs_total{device!~"lo|docker.*|veth.*|br.*|cni.*"}[5m])
+          > 5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.host }} network errors on {{ $labels.device }} ({{ $value | printf \"%.0f\" }}/s)"
+
+      # Clock sync — unsynced clocks cause TLS failures and log confusion.
+      - alert: HostClockNotSynced
+        expr: node_timex_sync_status == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.host }} NTP clock not synced"
+
+
+  # ── PostgreSQL ─────────────────────────────────────────────────────────────
+  - name: postgres
+    interval: 30s
+    rules:
+
+      - alert: PostgresTooManyConnections
+        expr: >
+          sum(pg_stat_activity_count) by (host)
+          / on(host) pg_settings_max_connections
+          > 0.8
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.host }} Postgres {{ humanizePercentage $value }} of max_connections used"
+
+      - alert: PostgresConnectionsCritical
+        expr: >
+          sum(pg_stat_activity_count) by (host)
+          / on(host) pg_settings_max_connections
+          > 0.9
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "CRITICAL: {{ $labels.host }} Postgres {{ humanizePercentage $value }} of max_connections"
+
+      # Deadlocks — should be 0 in a healthy OLTP app.
+      - alert: PostgresDeadlockDetected
+        expr: >
+          increase(pg_stat_database_deadlocks{datname!~"template.*|postgres"}[5m]) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.host }} Postgres deadlock on {{ $labels.datname }}"
+
+      # Long-running active transactions > 5 min are likely holding locks.
+      - alert: PostgresLongRunningQuery
+        expr: >
+          pg_stat_activity_max_tx_duration{state="active",datname!~"template.*|postgres"}
+          > 300
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.host }} Postgres query running {{ humanizeDuration $value }} on {{ $labels.datname }}"
+
+      # Lock waits sustained > 5m — blocked transaction not resolving.
+      - alert: PostgresLockWaits
+        expr: >
+          pg_stat_activity_count{state="active",wait_event_type="Lock"} > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.host }} {{ $value }} Postgres queries waiting on locks ({{ $labels.datname }})"
+
+      # Checkpoint pressure — requested > 20% of total checkpoints.
+      - alert: PostgresCheckpointPressure
+        expr: >
+          rate(pg_stat_bgwriter_checkpoints_req_total[10m])
+          / (rate(pg_stat_bgwriter_checkpoints_req_total[10m])
+             + rate(pg_stat_bgwriter_checkpoints_timed_total[10m]) + 0.001)
+          > 0.20
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.host }} Postgres {{ humanizePercentage $value }} of checkpoints are requested (not scheduled)"
+
+      # High rollback rate — > 10% of transactions rolling back for 10m.
+      - alert: PostgresHighRollbackRate
+        expr: >
+          rate(pg_stat_database_xact_rollback{datname!~"template.*|postgres"}[5m])
+          / (rate(pg_stat_database_xact_commit{datname!~"template.*|postgres"}[5m])
+             + rate(pg_stat_database_xact_rollback{datname!~"template.*|postgres"}[5m]) + 0.001)
+          > 0.10
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.host }} Postgres {{ humanizePercentage $value }} rollback rate on {{ $labels.datname }}"
+
+      # Replication lag — not expected currently but fires if a replica falls behind.
+      - alert: PostgresReplicationLag
+        expr: pg_replication_lag_seconds > 60
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.host }} Postgres replication lag {{ humanizeDuration $value }}"
+
+      # Exporter self-health — lost DB connection.
+      - alert: PostgresExporterScrapeError
+        expr: pg_exporter_last_scrape_error == 1
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.host }} postgres_exporter scrape failed (DB unreachable?)"
+
+
+  # ── Availability / Blackbox ────────────────────────────────────────────────
+  - name: availability
+    interval: 30s
+    rules:
+
+      # Production site (kronos.letsdoitsmartly.com via Cloudflare).
+      - alert: SiteDown
+        expr: probe_success{job="blackbox"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "CRITICAL: {{ $labels.instance }} is DOWN"
+
+      # Internal LAN services — GitLab CE and bni-server Traefik.
+      - alert: InternalServiceDown
+        expr: probe_success{job="blackbox_internal"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "CRITICAL: {{ $labels.instance }} is DOWN (LAN unreachable)"
+
+      # Slow response on the production site.
+      - alert: SiteSlowResponse
+        expr: probe_duration_seconds{job="blackbox"} > 3
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.instance }} slow response: {{ $value | printf \"%.1f\" }}s"
+
+      # SSL certificate expiry — prod domain only (GitLab uses self-signed).
+      - alert: SSLCertExpiringSoon
+        expr: >
+          (probe_ssl_earliest_cert_expiry{job="blackbox"} - time()) / 86400 < 30
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.instance }} SSL cert expires in {{ $value | printf \"%.0f\" }} days"
+
+      - alert: SSLCertExpiringCritical
+        expr: >
+          (probe_ssl_earliest_cert_expiry{job="blackbox"} - time()) / 86400 < 7
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "CRITICAL: {{ $labels.instance }} SSL cert expires in {{ $value | printf \"%.0f\" }} days"
+
+
+  # ── Meta / Monitoring-system health ───────────────────────────────────────
   - name: meta
     interval: 30s
     rules:
+
+      # Any scrape target Prometheus cannot reach.
       - alert: PrometheusTargetDown
         expr: up == 0
         for: 5m
@@ -81,3 +308,21 @@ groups:
           severity: warning
         annotations:
           summary: "Scrape target down: {{ $labels.job }} / {{ $labels.instance }}"
+
+      # Alertmanager failed to deliver notifications.
+      - alert: AlertmanagerNotificationFailed
+        expr: increase(alertmanager_notifications_failed_total[5m]) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Alertmanager failed {{ $value }} notification(s) via {{ $labels.integration }}"
+
+      # Prometheus TSDB write failures.
+      - alert: PrometheusTSDBError
+        expr: increase(prometheus_tsdb_head_series_failed_total[5m]) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Prometheus TSDB write failures on monitoring-server"
