@@ -31,18 +31,48 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     }
 
     // Fetch most recent DRAFT and most recent PUBLISHED in parallel
+    const includeAssignments = {
+      include: {
+        assignments: {
+          orderBy: { seatNumber: "asc" as const },
+          include: {
+            member: { select: { id: true, firstName: true, lastName: true } },
+            roleDefinition: { select: { id: true, name: true, slug: true } },
+          },
+        },
+      },
+    };
+
     const [draft, published] = await Promise.all([
       prisma.seatingOrder.findFirst({
         where: { chapterId, status: "DRAFT" },
         orderBy: { createdAt: "desc" },
+        ...includeAssignments,
       }),
       prisma.seatingOrder.findFirst({
         where: { chapterId, status: "PUBLISHED" },
         orderBy: { publishedAt: "desc" },
+        ...includeAssignments,
       }),
     ]);
 
-    return NextResponse.json({ draft, published });
+    function mapOrder(order: typeof draft) {
+      if (!order) return null;
+      return {
+        ...order,
+        assignments: order.assignments.map((a) => ({
+          seatNumber: a.seatNumber,
+          assignmentType: a.assignmentType,
+          member: a.member ?? null,
+          role: a.roleDefinition
+            ? { id: a.roleDefinition.id, name: a.roleDefinition.name, slug: a.roleDefinition.slug }
+            : null,
+          isVisitorAnchor: a.isVisitorAnchor,
+        })),
+      };
+    }
+
+    return NextResponse.json({ draft: mapOrder(draft), published: mapOrder(published) });
   } catch (error) {
     console.error("Error fetching seating orders:", error);
     return NextResponse.json(

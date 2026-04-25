@@ -88,8 +88,8 @@ export function SeatCell({ assignment, isSelected = false, onClick }: SeatCellPr
           // Variant-specific backgrounds
           ...(variant === "locked" && {
             background:
-              "linear-gradient(135deg, var(--card) 0%, var(--seating-lock-soft, rgba(212,165,116,0.10)) 100%)",
-            border: "1px solid var(--seating-lock-strong, rgba(212,165,116,0.45))",
+              "linear-gradient(135deg, var(--card) 0%, var(--lock-soft) 100%)",
+            border: "1px solid var(--lock-strong)",
           }),
           ...(variant === "showrunner" && {
             background:
@@ -98,8 +98,8 @@ export function SeatCell({ assignment, isSelected = false, onClick }: SeatCellPr
           }),
           ...(variant === "visitor" && {
             background:
-              "linear-gradient(135deg, var(--card) 0%, var(--seating-visitor-soft, rgba(107,155,209,0.10)) 100%)",
-            border: "1px dashed var(--seating-visitor-strong, rgba(107,155,209,0.45))",
+              "linear-gradient(135deg, var(--card) 0%, var(--visitor-soft) 100%)",
+            border: "1px dashed var(--visitor-strong)",
           }),
           ...(variant === "empty" && {
             background: "transparent",
