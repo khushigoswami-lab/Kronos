@@ -101,7 +101,7 @@ Install procedures are upstream-quickstart-dependent. Pin versions. Systemd-supe
 4. Import community dashboards: **1860** (Node Exporter Full), **893** (Docker and system monitoring), **9628** (PostgreSQL Database).
 5. On bni-server run `docker compose restart ppt-service` and watch the container vanish + reappear in the Docker dashboard within ~20s.
 
-### 9. Smoke-test alerting end-to-end — ⏳ PENDING (Sasha to confirm)
+### 9. Smoke-test alerting end-to-end — ✅ DONE 2026-04-25 (Telegram delivery confirmed, both hosts fired)
 
 Do this once, then revert:
 
@@ -110,7 +110,7 @@ Do this once, then revert:
 3. Telegram notification should arrive in the Ops Alerts chat within ~1m.
 4. Revert the threshold, reload again.
 
-### 10. Retire `disk-alert.sh` (ONLY after step 9 works) — ⏳ GATED on step 9
+### 10. Retire `disk-alert.sh` — ✅ Timer disabled 2026-04-25; unit files removal scheduled 2026-05-02
 
 Once Prometheus + Alertmanager are confirmed firing Telegram notifications, retire the legacy disk-alert:
 
