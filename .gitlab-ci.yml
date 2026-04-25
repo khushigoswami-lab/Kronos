@@ -72,6 +72,29 @@ lint-and-typecheck:
     - npx eslint
     - npx tsc --noEmit
 
+# Run the bash deploy-script test harness on MRs that touch deploy/rollback
+# scripts, the harness itself, or this CI file. The harness uses a PATH-shim
+# `docker` mock so the runner only needs bash — no real Docker daemon.
+# Without this job, breaking deploy-zero-downtime.sh would only surface at
+# the next deploy attempt (and trigger a rollback in prod). Adds ~10s to MRs
+# that touch the deploy surface; skipped entirely on unrelated MRs.
+deploy-helpers-test:
+  stage: validate
+  image: alpine:latest
+  tags:
+    - docker
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes:
+        - "scripts/deploy-zero-downtime.sh"
+        - "scripts/rollback.sh"
+        - "scripts/tests/test-deploy-helpers.sh"
+        - ".gitlab-ci.yml"
+  before_script:
+    - apk add --no-cache bash
+  script:
+    - bash scripts/tests/test-deploy-helpers.sh
+
 # --- Build stage ---
 
 # Verify the app builds successfully (MR only — no Docker, no push)
