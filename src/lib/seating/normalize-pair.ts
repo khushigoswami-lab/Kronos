@@ -13,3 +13,8 @@ export function normalizePair(
   }
   return { memberAId: memberBId, memberBId: memberAId };
 }
+
+/**
+ * Alias for normalizePair — used by the avoidance-pairs API route.
+ */
+export const normalizePairIds = normalizePair;
