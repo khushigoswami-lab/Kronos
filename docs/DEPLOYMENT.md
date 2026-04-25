@@ -57,9 +57,7 @@ Set in GitLab → `tds/kronos` → Settings → CI/CD → Variables:
 | `DEPLOY_SSH_KEY` | SSH key for App VM (file type, masked) | Yes |
 | `DEPLOY_HOST` | App VM IP (`192.168.2.25`) | Yes |
 | `DEPLOY_USER` | SSH user (`bni`) | Yes |
-| `APPROVAL_CHECK_TOKEN` | PAT for approval enforcement | Yes |
 | `AI_REVIEW_ENABLED` | `true`/`false` — toggle AI code review | Optional |
-| `APPROVAL_CHECK_ENABLED` | `true`/`false` — toggle approval enforcement | Optional |
 | `GITLAB_REVIEW_TOKEN` | PAT for AI review comments | When AI enabled |
 | `ANTHROPIC_API_KEY` | Claude API key for AI review | When AI enabled |
 
