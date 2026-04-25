@@ -171,7 +171,7 @@ export function SidePanel({
         width: "290px",
         flexShrink: 0,
         borderLeft: "1px solid var(--border)",
-        background: "var(--card, var(--surface))",
+        background: "var(--surface)",
         padding: "16px 18px",
         position: "sticky",
         top: 0,

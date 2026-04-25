@@ -44,7 +44,10 @@ function StatRow({ label, value, valueColor }: StatRowProps) {
 }
 
 export function AtAGlance({ assignments, layout }: AtAGlanceProps) {
-  const seated = assignments.filter((a) => a.member !== null).length;
+  // Seated = members with a seat assignment OR role-locked seats (always occupied)
+  const seated = assignments.filter(
+    (a) => a.member !== null || a.assignmentType === "ROLE_LOCKED",
+  ).length;
 
   const ltHead = assignments.filter(
     (a) => a.seatNumber <= layout.ltSeats,

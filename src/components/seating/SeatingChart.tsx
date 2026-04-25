@@ -49,7 +49,7 @@ function ColumnLabel({ label }: { label: string }) {
   return (
     <div
       style={{
-        fontFamily: "var(--mono, 'Geist Mono', monospace)",
+        fontFamily: "var(--font-mono, 'Geist Mono', monospace)",
         fontSize: "8px",
         textTransform: "uppercase",
         letterSpacing: "0.16em",
@@ -138,7 +138,7 @@ export function SeatingChart({
     .seating-col:nth-child(3) { animation-delay: 110ms; }
     .seating-col:nth-child(4) { animation-delay: 150ms; }
     .seating-col:nth-child(5) { animation-delay: 190ms; }
-    .seating-seat:hover {
+    .seat:hover {
       background: var(--card-hover) !important;
       border-color: var(--border-strong) !important;
     }
