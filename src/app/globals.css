@@ -90,6 +90,11 @@
   --rank-gold: #FFD700;
   --rank-silver: #C0C0C0;
   --rank-bronze: #CD7F32;
+
+  /* Seating Page Tokens */
+  --text-subtle: #8A8A92;
+  --seating-lock: #C4905A;
+  --seating-visitor: #4A82C4;
 }
 
 .dark {
@@ -161,6 +166,11 @@
   --traffic-grey-surface: rgba(158, 158, 158, 0.18);
   --traffic-grey-surface-text: #BDBDBD;
   --traffic-grey-surface-border: rgba(158, 158, 158, 0.35);
+
+  /* Seating Page Tokens — Dark */
+  --text-subtle: #5C5C64;
+  --seating-lock: #D4A574;
+  --seating-visitor: #6B9BD1;
 }
 
 @theme inline {
@@ -251,6 +261,11 @@
   --color-rank-gold: var(--rank-gold);
   --color-rank-silver: var(--rank-silver);
   --color-rank-bronze: var(--rank-bronze);
+
+  /* Seating */
+  --color-text-subtle: var(--text-subtle);
+  --color-seating-lock: var(--seating-lock);
+  --color-seating-visitor: var(--seating-visitor);
 
   /* Radius */
   --radius-sm: calc(var(--radius) - 4px);

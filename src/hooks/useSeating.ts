@@ -1,0 +1,274 @@
+"use client";
+
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import type {
+  SeatingOrder,
+  SeatingLayoutDefaults,
+  ResolvedAssignment,
+} from "@/types/seating";
+
+// ─── Query key factory ────────────────────────────────────────────────────────
+
+export const seatingKeys = {
+  all: (chapterId: string) => ["seating", chapterId] as const,
+  draft: (chapterId: string) => ["seating", chapterId, "draft"] as const,
+  published: (chapterId: string) =>
+    ["seating", chapterId, "published"] as const,
+  layoutDefaults: (chapterId: string) =>
+    ["seating", chapterId, "layout-defaults"] as const,
+};
+
+// ─── Input types ──────────────────────────────────────────────────────────────
+
+export interface SaveDraftInput {
+  orderId: string;
+  assignments: ResolvedAssignment[];
+}
+
+// ─── API fetch helpers ────────────────────────────────────────────────────────
+
+async function fetchSeating(
+  chapterId: string
+): Promise<{ draft: SeatingOrder | null; published: SeatingOrder | null }> {
+  const response = await fetch(`/api/chapters/${chapterId}/seating`);
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    throw new Error(
+      (error as { error?: string }).error || "Failed to fetch seating"
+    );
+  }
+  return response.json();
+}
+
+async function fetchLayoutDefaults(
+  chapterId: string
+): Promise<SeatingLayoutDefaults> {
+  const response = await fetch(
+    `/api/chapters/${chapterId}/seating/layout-defaults`
+  );
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    throw new Error(
+      (error as { error?: string }).error || "Failed to fetch layout defaults"
+    );
+  }
+  return response.json();
+}
+
+async function saveDraft(
+  chapterId: string,
+  { orderId, assignments }: SaveDraftInput
+): Promise<SeatingOrder> {
+  const response = await fetch(
+    `/api/chapters/${chapterId}/seating/${orderId}`,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ assignments }),
+    }
+  );
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    throw new Error(
+      (error as { error?: string }).error || "Failed to save draft"
+    );
+  }
+  return response.json();
+}
+
+async function publishDraft(
+  chapterId: string,
+  orderId: string
+): Promise<SeatingOrder> {
+  const response = await fetch(
+    `/api/chapters/${chapterId}/seating/${orderId}/publish`,
+    { method: "POST" }
+  );
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    throw new Error(
+      (error as { error?: string }).error || "Failed to publish draft"
+    );
+  }
+  return response.json();
+}
+
+async function applyPrevious(chapterId: string): Promise<SeatingOrder> {
+  const response = await fetch(
+    `/api/chapters/${chapterId}/seating?from=published`,
+    { method: "POST" }
+  );
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    throw new Error(
+      (error as { error?: string }).error || "Failed to apply previous seating"
+    );
+  }
+  return response.json();
+}
+
+async function randomize(
+  chapterId: string,
+  orderId: string,
+  preserveLocked?: boolean
+): Promise<SeatingOrder> {
+  const response = await fetch(
+    `/api/chapters/${chapterId}/seating/${orderId}/randomize`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ preserveLocked: preserveLocked ?? true }),
+    }
+  );
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    throw new Error(
+      (error as { error?: string }).error || "Failed to randomize seating"
+    );
+  }
+  return response.json();
+}
+
+async function updateLayoutDefaults(
+  chapterId: string,
+  data: Partial<SeatingLayoutDefaults>
+): Promise<SeatingLayoutDefaults> {
+  const response = await fetch(
+    `/api/chapters/${chapterId}/seating/layout-defaults`,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    }
+  );
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    throw new Error(
+      (error as { error?: string }).error || "Failed to update layout defaults"
+    );
+  }
+  return response.json();
+}
+
+async function deleteDraft(
+  chapterId: string,
+  orderId: string
+): Promise<void> {
+  const response = await fetch(
+    `/api/chapters/${chapterId}/seating/${orderId}`,
+    { method: "DELETE" }
+  );
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    throw new Error(
+      (error as { error?: string }).error || "Failed to delete draft"
+    );
+  }
+}
+
+// ─── Query hooks ──────────────────────────────────────────────────────────────
+
+export function useCurrentDraft(chapterId: string) {
+  return useQuery({
+    queryKey: seatingKeys.all(chapterId),
+    queryFn: () => fetchSeating(chapterId),
+    enabled: !!chapterId,
+    select: (data) => data.draft,
+  });
+}
+
+export function useCurrentPublished(chapterId: string) {
+  return useQuery({
+    queryKey: seatingKeys.all(chapterId),
+    queryFn: () => fetchSeating(chapterId),
+    enabled: !!chapterId,
+    select: (data) => data.published,
+  });
+}
+
+export function useLayoutDefaults(chapterId: string) {
+  return useQuery({
+    queryKey: seatingKeys.layoutDefaults(chapterId),
+    queryFn: () => fetchLayoutDefaults(chapterId),
+    enabled: !!chapterId,
+  });
+}
+
+// ─── Mutation hooks ───────────────────────────────────────────────────────────
+
+export function useSaveDraft(chapterId: string) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (input: SaveDraftInput) => saveDraft(chapterId, input),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: seatingKeys.all(chapterId) });
+    },
+  });
+}
+
+export function usePublishDraft(chapterId: string) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ orderId }: { orderId: string }) =>
+      publishDraft(chapterId, orderId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: seatingKeys.all(chapterId) });
+    },
+  });
+}
+
+export function useApplyPrevious(chapterId: string) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: () => applyPrevious(chapterId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: seatingKeys.all(chapterId) });
+    },
+  });
+}
+
+export function useRandomize(chapterId: string) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      orderId,
+      preserveLocked,
+    }: {
+      orderId: string;
+      preserveLocked?: boolean;
+    }) => randomize(chapterId, orderId, preserveLocked),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: seatingKeys.all(chapterId) });
+    },
+  });
+}
+
+export function useUpdateLayoutDefaults(chapterId: string) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (data: Partial<SeatingLayoutDefaults>) =>
+      updateLayoutDefaults(chapterId, data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: seatingKeys.layoutDefaults(chapterId),
+      });
+    },
+  });
+}
+
+export function useDeleteDraft(chapterId: string) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ orderId }: { orderId: string }) =>
+      deleteDraft(chapterId, orderId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: seatingKeys.all(chapterId) });
+    },
+  });
+}

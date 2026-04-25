@@ -1,0 +1,802 @@
+"use client";
+
+import { useCallback, useRef, useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Loader2 } from "lucide-react";
+
+import { useChapterContext } from "@/contexts/ChapterContext";
+import { SeatingChart } from "@/components/seating/SeatingChart";
+import { SidePanel } from "@/components/seating/SidePanel";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+  DialogDescription,
+} from "@/components/ui/dialog";
+import {
+  useCurrentDraft,
+  useCurrentPublished,
+  useLayoutDefaults,
+  usePublishDraft,
+  useApplyPrevious,
+  useRandomize,
+  useDeleteDraft,
+  useUpdateLayoutDefaults,
+  seatingKeys,
+} from "@/hooks/useSeating";
+import type { ResolvedAssignment, SeatingLayout, SeatingOrder } from "@/types/seating";
+
+// ─── Create-draft helper (POST /api/chapters/:id/seating) ───────────────────
+
+async function createDraft(chapterId: string): Promise<SeatingOrder> {
+  const res = await fetch(`/api/chapters/${chapterId}/seating`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({}),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error((err as { error?: string }).error || "Failed to create draft");
+  }
+  return res.json();
+}
+
+function useCreateDraft(chapterId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => createDraft(chapterId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: seatingKeys.all(chapterId) });
+    },
+  });
+}
+
+// ─── Seat-info popover ────────────────────────────────────────────────────────
+
+type SeatPopoverProps = {
+  seatNumber: number | null;
+  assignment: ResolvedAssignment | null;
+  anchorRef: React.RefObject<HTMLElement | null>;
+  open: boolean;
+  onClose: () => void;
+};
+
+function SeatPopover({ seatNumber, assignment, open, onClose }: SeatPopoverProps) {
+  if (!open || seatNumber === null) return null;
+
+  const name = assignment?.member
+    ? `${assignment.member.firstName} ${assignment.member.lastName}`
+    : assignment?.role?.name ?? "—";
+
+  const padded = String(seatNumber).padStart(3, "0");
+  const type = assignment?.assignmentType ?? "EMPTY";
+
+  return (
+    <div
+      style={{
+        position: "fixed",
+        inset: 0,
+        zIndex: 40,
+        pointerEvents: "none",
+      }}
+      onClick={onClose}
+    >
+      {/* We can't anchor to the exact seat easily here — use a centered overlay instead.
+          Phase 4 will replace this with a proper anchored Popover. */}
+      <div
+        role="dialog"
+        aria-modal="false"
+        aria-label={`Seat ${padded} info`}
+        style={{
+          position: "fixed",
+          bottom: "24px",
+          left: "50%",
+          transform: "translateX(-50%)",
+          background: "var(--card)",
+          border: "1px solid var(--border-strong, var(--border))",
+          borderRadius: "8px",
+          padding: "12px 16px",
+          minWidth: "220px",
+          boxShadow: "0 8px 24px rgba(0,0,0,0.4)",
+          pointerEvents: "auto",
+          zIndex: 41,
+        }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header row */}
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            marginBottom: "8px",
+          }}
+        >
+          <span
+            style={{
+              fontFamily: "var(--font-mono, 'Geist Mono', monospace)",
+              fontSize: "10px",
+              color: "var(--muted-foreground)",
+              letterSpacing: "0.08em",
+            }}
+          >
+            Seat {padded}
+          </span>
+          <button
+            onClick={onClose}
+            style={{
+              background: "none",
+              border: "none",
+              cursor: "pointer",
+              color: "var(--muted-foreground)",
+              fontSize: "14px",
+              lineHeight: 1,
+              padding: "0 2px",
+            }}
+            aria-label="Close popover"
+          >
+            ×
+          </button>
+        </div>
+
+        {/* Name */}
+        <p
+          style={{
+            fontFamily: "var(--font-display, 'Fraunces', serif)",
+            fontSize: "15px",
+            fontWeight: 500,
+            color: "var(--foreground)",
+            margin: "0 0 4px 0",
+            letterSpacing: "-0.01em",
+          }}
+        >
+          {name}
+        </p>
+
+        {/* Assignment type */}
+        <p
+          style={{
+            fontSize: "11px",
+            color: "var(--muted-foreground)",
+            margin: "0 0 10px 0",
+          }}
+        >
+          {type === "PERSON_LOCKED"
+            ? "Person locked"
+            : type === "ROLE_LOCKED"
+              ? `Role locked${assignment?.role ? ` · ${assignment.role.name}` : ""}`
+              : type === "FREE"
+                ? "Free seat"
+                : "Empty"}
+          {assignment?.isVisitorAnchor && " · Visitor anchor"}
+        </p>
+
+        {/* Phase 4 placeholder */}
+        <p
+          style={{
+            fontSize: "10px",
+            color: "var(--text-subtle, var(--muted-foreground))",
+            borderTop: "1px dashed var(--border)",
+            paddingTop: "8px",
+            margin: 0,
+            fontStyle: "italic",
+          }}
+        >
+          Lock / Visitor / Clear — coming in Phase 4
+        </p>
+      </div>
+    </div>
+  );
+}
+
+// ─── Confirm dialog ───────────────────────────────────────────────────────────
+
+type ConfirmDialogProps = {
+  open: boolean;
+  title: string;
+  description: string;
+  confirmLabel?: string;
+  destructive?: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+};
+
+function ConfirmDialog({
+  open,
+  title,
+  description,
+  confirmLabel = "Confirm",
+  destructive = false,
+  onConfirm,
+  onCancel,
+}: ConfirmDialogProps) {
+  return (
+    <Dialog open={open} onOpenChange={(v) => !v && onCancel()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{description}</DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button variant="outline" onClick={onCancel}>
+            Cancel
+          </Button>
+          <Button
+            variant={destructive ? "destructive" : "default"}
+            onClick={onConfirm}
+          >
+            {confirmLabel}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// ─── Main page ────────────────────────────────────────────────────────────────
+
+export default function SeatingPage() {
+  const { selectedChapterId: chapterId, isLoading: chapterLoading } =
+    useChapterContext();
+
+  // ── Data queries ──
+  const {
+    data: draft,
+    isLoading: draftLoading,
+    error: draftError,
+  } = useCurrentDraft(chapterId ?? "");
+  const { data: published } = useCurrentPublished(chapterId ?? "");
+  const { data: layoutDefaults, isLoading: layoutLoading } = useLayoutDefaults(
+    chapterId ?? ""
+  );
+
+  // ── Local state ──
+  const [selectedSeat, setSelectedSeat] = useState<number | null>(null);
+  const [selectedAssignment, setSelectedAssignment] =
+    useState<ResolvedAssignment | null>(null);
+  const [popoverOpen, setPopoverOpen] = useState(false);
+  const [confirmPublish, setConfirmPublish] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [visitorCount, setVisitorCount] = useState(0);
+  const anchorRef = useRef<HTMLElement | null>(null);
+
+  // ── Derived layout (defaults + visitor count) ──
+  const currentLayout: SeatingLayout = layoutDefaults
+    ? {
+        ltSeats: layoutDefaults.ltSeats,
+        innerPerSide: layoutDefaults.innerPerSide,
+        middlePerSide: layoutDefaults.middlePerSide,
+        outerPerSide: layoutDefaults.outerPerSide,
+      }
+    : { ltSeats: 3, innerPerSide: 26, middlePerSide: 0, outerPerSide: 27 };
+
+  // ── The active seating data: prefer draft, fall back to published ──
+  const activeOrder = draft ?? published ?? null;
+  const assignments: ResolvedAssignment[] = activeOrder?.assignments ?? [];
+  const isDraft = !!draft;
+
+  // Month label for the header
+  const monthLabel =
+    activeOrder?.monthLabel ??
+    new Date().toLocaleString("en-US", { month: "long", year: "numeric" });
+
+  // Showrunner from layout defaults
+  const showrunner = layoutDefaults?.showrunnerMember
+    ? `${layoutDefaults.showrunnerMember.firstName} ${layoutDefaults.showrunnerMember.lastName}`
+    : null;
+
+  // ── Mutations ──
+  const createDraftMut = useCreateDraft(chapterId ?? "");
+  const publishMut = usePublishDraft(chapterId ?? "");
+  const applyPreviousMut = useApplyPrevious(chapterId ?? "");
+  const randomizeMut = useRandomize(chapterId ?? "");
+  const deleteDraftMut = useDeleteDraft(chapterId ?? "");
+  const updateLayoutMut = useUpdateLayoutDefaults(chapterId ?? "");
+
+  // ── Handlers ──
+  const handleSeatClick = useCallback(
+    (seatNumber: number) => {
+      const a = assignments.find((x) => x.seatNumber === seatNumber) ?? null;
+      setSelectedSeat(seatNumber);
+      setSelectedAssignment(a);
+      setPopoverOpen(true);
+    },
+    [assignments]
+  );
+
+  const handleLayoutChange = useCallback(
+    (layout: SeatingLayout) => {
+      if (!chapterId) return;
+      updateLayoutMut.mutate({
+        innerPerSide: layout.innerPerSide,
+        middlePerSide: layout.middlePerSide,
+        outerPerSide: layout.outerPerSide,
+      });
+    },
+    [chapterId, updateLayoutMut]
+  );
+
+  const handleRandomize = useCallback(() => {
+    if (!draft?.id || !chapterId) return;
+    randomizeMut.mutate({ orderId: draft.id });
+  }, [draft, chapterId, randomizeMut]);
+
+  const handleApplyPrevious = useCallback(() => {
+    if (!chapterId) return;
+    applyPreviousMut.mutate();
+  }, [chapterId, applyPreviousMut]);
+
+  const handleResetDraft = useCallback(() => {
+    setConfirmReset(true);
+  }, []);
+
+  const handleResetConfirmed = useCallback(() => {
+    if (!draft?.id || !chapterId) return;
+    setConfirmReset(false);
+    deleteDraftMut.mutate({ orderId: draft.id });
+  }, [draft, chapterId, deleteDraftMut]);
+
+  const handlePublish = useCallback(() => {
+    setConfirmPublish(true);
+  }, []);
+
+  const handlePublishConfirmed = useCallback(() => {
+    if (!draft?.id || !chapterId) return;
+    setConfirmPublish(false);
+    publishMut.mutate({ orderId: draft.id });
+  }, [draft, chapterId, publishMut]);
+
+  const handleStartNew = useCallback(() => {
+    if (!chapterId) return;
+    createDraftMut.mutate();
+  }, [chapterId, createDraftMut]);
+
+  // ── Loading state ──
+  const isLoading = chapterLoading || draftLoading || layoutLoading;
+
+  if (isLoading) {
+    return (
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          height: "100%",
+          minHeight: "300px",
+          color: "var(--muted-foreground)",
+          gap: "10px",
+        }}
+      >
+        <Loader2 className="animate-spin" style={{ width: 20, height: 20 }} />
+        <span
+          style={{
+            fontFamily: "var(--font-mono, 'Geist Mono', monospace)",
+            fontSize: "12px",
+            letterSpacing: "0.06em",
+          }}
+        >
+          Loading seating…
+        </span>
+      </div>
+    );
+  }
+
+  if (!chapterId) {
+    return (
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          height: "100%",
+          minHeight: "300px",
+          color: "var(--muted-foreground)",
+          fontSize: "13px",
+        }}
+      >
+        No chapter selected.
+      </div>
+    );
+  }
+
+  if (draftError) {
+    return (
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          height: "100%",
+          minHeight: "300px",
+          color: "var(--destructive)",
+          fontSize: "13px",
+        }}
+      >
+        {String(draftError)}
+      </div>
+    );
+  }
+
+  // ── No data at all — show "Start new seating" CTA ──
+  if (!draft && !published) {
+    return (
+      <div
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "center",
+          height: "100%",
+          minHeight: "300px",
+          gap: "16px",
+        }}
+      >
+        <p
+          style={{
+            fontFamily: "var(--font-display, 'Fraunces', serif)",
+            fontSize: "20px",
+            fontWeight: 500,
+            color: "var(--foreground)",
+            margin: 0,
+          }}
+        >
+          No seating arrangement yet
+        </p>
+        <p
+          style={{
+            fontSize: "13px",
+            color: "var(--muted-foreground)",
+            margin: 0,
+          }}
+        >
+          Create a draft to start placing members for this meeting.
+        </p>
+        <Button
+          onClick={handleStartNew}
+          disabled={createDraftMut.isPending}
+          style={{
+            background: "var(--bni-red, #CF202E)",
+            color: "white",
+            border: "none",
+            fontWeight: 600,
+          }}
+        >
+          {createDraftMut.isPending ? (
+            <>
+              <Loader2 className="animate-spin mr-2" style={{ width: 14, height: 14 }} />
+              Creating…
+            </>
+          ) : (
+            "Start new seating"
+          )}
+        </Button>
+      </div>
+    );
+  }
+
+  // ─────────────────────────────────────────────────────────────────────────────
+  // Full page layout
+  // ─────────────────────────────────────────────────────────────────────────────
+  return (
+    <>
+      {/* ── Page wrapper — full viewport height minus sidebar ── */}
+      <div
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          height: "100%",
+          minHeight: 0,
+          overflow: "hidden",
+        }}
+      >
+        {/* ── Header ── */}
+        <header
+          style={{
+            borderBottom: "1px solid var(--border)",
+            padding: "14px 24px",
+            display: "grid",
+            gridTemplateColumns: "auto 1fr auto",
+            alignItems: "center",
+            gap: "24px",
+            flexShrink: 0,
+          }}
+        >
+          {/* Left: page title + draft badge */}
+          <h1
+            style={{
+              fontFamily: "var(--font-display, 'Fraunces', serif)",
+              fontWeight: 500,
+              fontSize: "22px",
+              letterSpacing: "-0.02em",
+              lineHeight: 1,
+              margin: 0,
+              fontVariationSettings: '"opsz" 144',
+              display: "flex",
+              alignItems: "center",
+              gap: 0,
+              whiteSpace: "nowrap",
+            }}
+          >
+            <span>Seating</span>
+            <span
+              style={{
+                color: "var(--text-subtle, var(--muted-foreground))",
+                margin: "0 8px",
+                fontWeight: 300,
+              }}
+            >
+              ·
+            </span>
+            <span
+              style={{
+                color: "var(--muted-foreground)",
+                fontStyle: "italic",
+                fontWeight: 400,
+                fontSize: "20px",
+              }}
+            >
+              {monthLabel}
+            </span>
+            {isDraft && (
+              <span
+                style={{
+                  display: "inline-block",
+                  verticalAlign: "middle",
+                  marginLeft: "10px",
+                  padding: "2px 8px",
+                  fontFamily: "var(--font-mono, 'Geist Mono', monospace)",
+                  fontSize: "9px",
+                  fontWeight: 600,
+                  textTransform: "uppercase",
+                  letterSpacing: "0.12em",
+                  color: "var(--seating-lock, #D4A574)",
+                  background: "var(--seating-lock-soft, rgba(212,165,116,0.10))",
+                  border: "1px solid var(--seating-lock-strong, rgba(212,165,116,0.45))",
+                  borderRadius: "3px",
+                }}
+              >
+                Draft
+              </span>
+            )}
+          </h1>
+
+          {/* Center: venue/meeting meta */}
+          <div
+            style={{
+              fontFamily: "var(--font-mono, 'Geist Mono', monospace)",
+              fontSize: "11px",
+              color: "var(--muted-foreground)",
+              textAlign: "center",
+            }}
+          >
+            <span
+              style={{
+                fontFamily: "var(--font-display, 'Fraunces', serif)",
+                fontSize: "13px",
+                fontStyle: "italic",
+                color: "var(--foreground)",
+                fontWeight: 500,
+                marginRight: "8px",
+              }}
+            >
+              Kronos · Wed
+            </span>
+            <span style={{ color: "var(--text-subtle, var(--muted-foreground))", margin: "0 6px" }}>·</span>
+            LT {currentLayout.ltSeats}
+            <span style={{ color: "var(--text-subtle, var(--muted-foreground))", margin: "0 6px" }}>·</span>
+            Inner {currentLayout.innerPerSide} · Outer {currentLayout.outerPerSide}
+            {showrunner && (
+              <>
+                <span style={{ color: "var(--text-subtle, var(--muted-foreground))", margin: "0 6px" }}>·</span>
+                Showrunner:{" "}
+                <span
+                  style={{ color: "var(--bni-red, #CF202E)", fontWeight: 600 }}
+                >
+                  {showrunner}
+                </span>
+              </>
+            )}
+          </div>
+
+          {/* Right: actions */}
+          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+            <button
+              type="button"
+              style={{
+                fontFamily: "inherit",
+                fontSize: "12px",
+                fontWeight: 500,
+                padding: "6px 12px",
+                borderRadius: "5px",
+                border: "1px solid var(--border)",
+                background: "transparent",
+                color: "var(--foreground)",
+                cursor: "pointer",
+                transition: "all 150ms ease",
+              }}
+              onMouseEnter={(e) => {
+                e.currentTarget.style.background = "var(--accent, var(--card))";
+                e.currentTarget.style.borderColor = "var(--border-strong, var(--border))";
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.background = "transparent";
+                e.currentTarget.style.borderColor = "var(--border)";
+              }}
+            >
+              History
+            </button>
+
+            {isDraft && (
+              <button
+                type="button"
+                onClick={handlePublish}
+                disabled={publishMut.isPending}
+                style={{
+                  fontFamily: "inherit",
+                  fontSize: "12px",
+                  fontWeight: 600,
+                  padding: "6px 12px",
+                  borderRadius: "5px",
+                  border: "1px solid var(--bni-red, #CF202E)",
+                  background: "var(--bni-red, #CF202E)",
+                  color: "white",
+                  cursor: publishMut.isPending ? "not-allowed" : "pointer",
+                  transition: "all 150ms ease",
+                  opacity: publishMut.isPending ? 0.7 : 1,
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "6px",
+                }}
+                onMouseEnter={(e) => {
+                  if (!publishMut.isPending) {
+                    e.currentTarget.style.background = "#B91C28";
+                    e.currentTarget.style.borderColor = "#B91C28";
+                    e.currentTarget.style.boxShadow = "0 0 0 3px rgba(207,32,46,0.22)";
+                  }
+                }}
+                onMouseLeave={(e) => {
+                  e.currentTarget.style.background = "var(--bni-red, #CF202E)";
+                  e.currentTarget.style.borderColor = "var(--bni-red, #CF202E)";
+                  e.currentTarget.style.boxShadow = "none";
+                }}
+              >
+                {publishMut.isPending && (
+                  <Loader2 className="animate-spin" style={{ width: 12, height: 12 }} />
+                )}
+                Publish
+              </button>
+            )}
+          </div>
+        </header>
+
+        {/* ── Main body: chart + side panel ── */}
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "1fr 290px",
+            flex: 1,
+            minHeight: 0,
+            overflow: "hidden",
+          }}
+        >
+          {/* Chart canvas — scrollable */}
+          <section
+            style={{
+              padding: "16px 20px 20px",
+              overflow: "auto",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+            }}
+          >
+            {/* If only published exists, show "start draft" CTA above chart */}
+            {!isDraft && published && (
+              <div
+                style={{
+                  marginBottom: "16px",
+                  padding: "10px 16px",
+                  borderRadius: "6px",
+                  background: "var(--card)",
+                  border: "1px solid var(--border)",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "12px",
+                  alignSelf: "stretch",
+                  justifyContent: "space-between",
+                }}
+              >
+                <span
+                  style={{ fontSize: "12px", color: "var(--muted-foreground)" }}
+                >
+                  Viewing published seating. Create a draft to make changes.
+                </span>
+                <button
+                  type="button"
+                  onClick={handleStartNew}
+                  disabled={createDraftMut.isPending}
+                  style={{
+                    fontFamily: "inherit",
+                    fontSize: "12px",
+                    fontWeight: 600,
+                    padding: "5px 12px",
+                    borderRadius: "5px",
+                    border: "1px solid var(--bni-red, #CF202E)",
+                    background: "var(--bni-red, #CF202E)",
+                    color: "white",
+                    cursor: createDraftMut.isPending ? "not-allowed" : "pointer",
+                    opacity: createDraftMut.isPending ? 0.7 : 1,
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {createDraftMut.isPending ? "Creating…" : "New draft"}
+                </button>
+              </div>
+            )}
+
+            <SeatingChart
+              layout={currentLayout}
+              assignments={assignments}
+              selectedSeat={selectedSeat ?? undefined}
+              onSeatClick={handleSeatClick}
+            />
+          </section>
+
+          {/* Side panel */}
+          <SidePanel
+            layout={currentLayout}
+            assignments={assignments}
+            isDraft={isDraft}
+            onLayoutChange={handleLayoutChange}
+            onVisitorCountChange={setVisitorCount}
+            visitorCount={visitorCount}
+            onRandomize={handleRandomize}
+            onApplyPrevious={handleApplyPrevious}
+            onResetDraft={handleResetDraft}
+          />
+        </div>
+      </div>
+
+      {/* ── Seat popover (Phase 3 stub) ── */}
+      <SeatPopover
+        seatNumber={selectedSeat}
+        assignment={selectedAssignment}
+        anchorRef={anchorRef}
+        open={popoverOpen}
+        onClose={() => {
+          setPopoverOpen(false);
+          setSelectedSeat(null);
+          setSelectedAssignment(null);
+        }}
+      />
+
+      {/* ── Publish confirm dialog ── */}
+      <ConfirmDialog
+        open={confirmPublish}
+        title="Publish seating?"
+        description="This will replace the currently published seating arrangement. Members will see the new layout immediately."
+        confirmLabel="Publish"
+        onConfirm={handlePublishConfirmed}
+        onCancel={() => setConfirmPublish(false)}
+      />
+
+      {/* ── Reset draft confirm dialog ── */}
+      <ConfirmDialog
+        open={confirmReset}
+        title="Reset draft?"
+        description="This will permanently delete the current draft. The published arrangement (if any) will be preserved."
+        confirmLabel="Reset"
+        destructive
+        onConfirm={handleResetConfirmed}
+        onCancel={() => setConfirmReset(false)}
+      />
+    </>
+  );
+}
