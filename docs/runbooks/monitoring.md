@@ -1,21 +1,21 @@
 # Monitoring Stack Runbook
 
-> Prometheus + Grafana + Alertmanager on GitLab VM; Telegram alerts. Installed 2026-04-24.
+> Prometheus + Grafana + Alertmanager on dedicated monitoring VM. Telegram alerts. Migrated 2026-04-25.
 
 ## Stack
 
-Co-located on GitLab VM 192.168.2.30; migration to dedicated VM planned by 2026-05-24.
+Dedicated VM: `monitoring-server` at LAN IP 192.168.2.31 (Debian 13, Docker 29.4.1). No Tailscale — LAN-only access; Telegram covers remote alerting.
 
-- Prometheus v2.55.0 (127.0.0.1:9090 only) — scrapes every 15s
-- Grafana 11.3.0 (100.124.27.93:3000 via Tailscale) — admin / `Csa7TUMvV5BnPVj8c+pUpEFfPCulmB0f`
+- Prometheus v2.55.0 (127.0.0.1:9090 only) — scrapes every 15s, retention 365d/50GB
+- Grafana 11.3.0 (0.0.0.0:3000 — browse at http://192.168.2.31:3000) — admin / `Csa7TUMvV5BnPVj8c+pUpEFfPCulmB0f`
 - Alertmanager v0.27.0 (127.0.0.1:9093 only) → Telegram
 
 ## Scrape targets
 
 6 targets, all UP:
-- node_exporter on both VMs
-- cAdvisor on both VMs
-- postgres_exporter on bni-server
+- node_exporter on both VMs (192.168.2.25:9100 bni-server, 192.168.2.30:9100 gitlab-vm)
+- cAdvisor on both VMs (192.168.2.25:8080 bni-server, 192.168.2.30:18080 gitlab-vm)
+- postgres_exporter on bni-server (192.168.2.25:9187)
 
 GitLab VM's cAdvisor uses port 18080 (GitLab Puma holds 8080). node_exporter on GitLab VM uses bridge+published port (NOT host network) because DOCKER-USER iptables REJECT blocks host-mode containers from the bridge network.
 
@@ -25,12 +25,15 @@ GitLab VM's cAdvisor uses port 18080 (GitLab Puma holds 8080). node_exporter on 
 - Bot token at `/opt/monitoring/secrets/telegram_bot_token` (chown 65534:65534, chmod 600) — Alertmanager container uid `nobody`, MUST be readable by that uid
 - Mount target inside container: `/run/secrets/telegram_bot_token` (NOT `/etc/alertmanager/...` because that's `:ro` mounted and you can't overlay a file inside a read-only mount)
 
-## Paths on GitLab VM
+## Paths on monitoring-server (192.168.2.31)
 
-- Stack compose + configs: `/home/gitlab/monitoring/` (hand-edited copy of repo `infra/monitoring/`)
+- Stack compose + configs: `/home/sasha/monitoring/` (hand-edited copy of repo `infra/monitoring/`)
 - Persistent data: `/opt/monitoring/data/{prometheus,grafana,alertmanager}` (NOT in repo)
 - Secrets: `/opt/monitoring/secrets/` (NOT in repo)
-- Exporter composes: `/home/gitlab/exporters/compose.yml` (GitLab VM) + `/home/bni/exporters/compose.yml` (bni-server)
+
+Exporter composes (on the VMs being scraped, not here):
+- GitLab VM: `/home/gitlab/exporters/compose.yml`
+- bni-server: `/home/bni/exporters/compose.yml`
 
 ## Repo-side canonical copies
 
@@ -41,6 +44,14 @@ Use these for re-sync or fresh install:
 - `infra/monitoring/grafana/provisioning/`
 - `infra/monitoring/exporters/{gitlab-vm,bni-server}-compose.yml`
 - `infra/monitoring/README.md` — full install + migration runbook
+
+To sync repo changes to the running stack (e.g. after merging an MR that touches `infra/monitoring/`):
+```bash
+ssh sasha@192.168.2.31
+cd /home/sasha/monitoring
+# copy updated files from repo clone at ~/kronos (if cloned) or scp from TDSSERVER
+docker compose -f docker-compose.monitoring.yml --env-file .env.monitoring restart prometheus
+```
 
 ## Alert rules (5)
 

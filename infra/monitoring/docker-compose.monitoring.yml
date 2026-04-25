@@ -1,8 +1,7 @@
 # Prometheus + Grafana + Alertmanager monitoring stack.
-#
-# Installs on the GitLab VM (192.168.2.30) temporarily; migrate to a dedicated
-# monitoring VM within ~30 days. Node-exporter, cAdvisor, and postgres_exporter
-# are NOT in this file - they run per-target-VM. See README.md.
+# Runs on dedicated monitoring VM at 192.168.2.31 (monitoring-server, Debian 13).
+# Node-exporter, cAdvisor, and postgres_exporter are NOT in this file —
+# they run per-target-VM. See README.md.
 #
 # Resource limits use top-level `cpus:` / `mem_limit:` because the newer
 # `deploy.resources.limits` block is only honored by Swarm (not vanilla
@@ -12,7 +11,7 @@
 #   /opt/monitoring/data/prometheus
 #   /opt/monitoring/data/grafana       (uid:gid 472:472 - Grafana's internal user)
 #   /opt/monitoring/data/alertmanager
-#   /opt/monitoring/secrets/telegram_bot_token  (chmod 600, file only)
+#   /opt/monitoring/secrets/telegram_bot_token  (chmod 600, owner uid 65534)
 
 services:
   prometheus:
@@ -22,8 +21,8 @@ services:
     command:
       - '--config.file=/etc/prometheus/prometheus.yml'
       - '--storage.tsdb.path=/prometheus'
-      - '--storage.tsdb.retention.time=30d'
-      - '--storage.tsdb.retention.size=20GB'
+      - '--storage.tsdb.retention.time=365d'
+      - '--storage.tsdb.retention.size=50GB'
       - '--web.enable-lifecycle'
       - '--web.console.libraries=/usr/share/prometheus/console_libraries'
       - '--web.console.templates=/usr/share/prometheus/consoles'
@@ -50,10 +49,9 @@ services:
     container_name: monitoring-grafana
     restart: unless-stopped
     # Bind address is operator-configurable via GRAFANA_BIND_ADDR in
-    # .env.monitoring. Default is 127.0.0.1 (host-only) — set to the host's
-    # Tailscale IP (100.x.x.x) so Tailscale peers can reach the dashboard
-    # without also exposing it on the public interface. Access is gated by
-    # Grafana's own login either way; sign-up is disabled below.
+    # .env.monitoring. Default is 127.0.0.1 (host-only). On the dedicated
+    # monitoring VM with no Tailscale, set to 0.0.0.0 for LAN access.
+    # Access is gated by Grafana's own login; sign-up is disabled below.
     ports:
       - '${GRAFANA_BIND_ADDR:-127.0.0.1}:3000:3000'
     environment:

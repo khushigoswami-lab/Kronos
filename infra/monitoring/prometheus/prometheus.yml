@@ -1,8 +1,7 @@
 # Prometheus scrape configuration.
-#
-# TODO-INSTALL: Replace every *.tailnet placeholder below with the actual
-# Tailscale MagicDNS name (preferred) or 100.x.x.x IP of each target VM.
-# See infra/monitoring/README.md > "Tailscale hostnames".
+# Monitoring stack runs on dedicated VM at 192.168.2.31 (monitoring-server).
+# No Tailscale — LAN-only access; Telegram covers remote alerting.
+# Scrape targets use direct LAN IPs.
 
 global:
   scrape_interval: 15s
@@ -31,9 +30,8 @@ scrape_configs:
   - job_name: 'node'
     static_configs:
       - targets:
-          # TODO-INSTALL: replace with real Tailscale MagicDNS / 100.x.x.x IPs.
-          - 'bni-server.tailnet:9100'      # bni-server node_exporter
-          - 'gitlab.tailnet:9100'          # gitlab node_exporter
+          - '192.168.2.25:9100'      # bni-server node_exporter
+          - '192.168.2.30:9100'      # gitlab-vm node_exporter
     # Tag targets by hostname for fleet-level aggregation in alerts/dashboards.
     relabel_configs:
       - source_labels: [__address__]
@@ -44,9 +42,8 @@ scrape_configs:
   - job_name: 'cadvisor'
     static_configs:
       - targets:
-          # TODO-INSTALL: replace with real Tailscale MagicDNS / 100.x.x.x IPs.
-          - 'bni-server.tailnet:8080'
-          - 'gitlab.tailnet:8080'
+          - '192.168.2.25:8080'      # bni-server cAdvisor
+          - '192.168.2.30:18080'     # gitlab-vm cAdvisor (port 18080; 8080 taken by GitLab Puma)
     relabel_configs:
       - source_labels: [__address__]
         target_label: host
@@ -56,8 +53,7 @@ scrape_configs:
   - job_name: 'postgres'
     static_configs:
       - targets:
-          # TODO-INSTALL: replace with real Tailscale MagicDNS / 100.x.x.x IP.
-          - 'bni-server.tailnet:9187'
+          - '192.168.2.25:9187'      # bni-server postgres_exporter
     relabel_configs:
       - source_labels: [__address__]
         target_label: host
