@@ -139,7 +139,6 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         company: data.company,
         category: data.category,
         joinDate: data.joinDate,
-        chapterRole: data.chapterRole ?? null,
         bniConnectId: data.bniConnectId,
       },
     });

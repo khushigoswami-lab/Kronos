@@ -51,6 +51,8 @@ next-env.d.ts
 /logs/
 *.sql
 *.sql.gz
+# Prisma migration files must be committed (negates *.sql above)
+!prisma/migrations/**/*.sql
 
 # Test artifacts (auto-generated)
 /test-results/

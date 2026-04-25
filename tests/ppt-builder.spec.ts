@@ -335,9 +335,11 @@ test.describe("PPT Builder API", () => {
     expect(data.members).toBeDefined();
     expect(data.members.length).toBeGreaterThan(0);
 
-    // Check member has role info
-    const memberWithRole = data.members.find((m: any) => m.chapterRole);
-    expect(memberWithRole).toBeDefined();
+    // Members carry identity + company context used by PPT slides
+    const sample = data.members[0];
+    expect(sample.firstName).toBeTruthy();
+    expect(sample.lastName).toBeTruthy();
+    expect(sample.company).toBeTruthy();
   });
 
   test("should return auto-generate preview from /api/ppt/auto-generate", async ({ request }) => {

@@ -60,18 +60,6 @@ enum MeetingDay {
   SATURDAY
 }
 
-enum ChapterRole {
-  PRESIDENT
-  VICE_PRESIDENT
-  SECRETARY_TREASURER
-  LVH
-  VISITOR_HOST
-  MEMBERSHIP_COMMITTEE
-  EXTENDED_LT
-  MENTOR_COORDINATOR
-  MENTOR
-}
-
 enum RoleFrequency {
   WEEKLY
   MONTHLY
@@ -176,7 +164,6 @@ model Member {
   category     String
   joinDate     DateTime
   status       MemberStatus @default(ACTIVE)
-  chapterRole  ChapterRole?
   bniConnectId String?
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @updatedAt
