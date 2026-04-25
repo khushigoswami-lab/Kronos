@@ -21,6 +21,20 @@ groups:
     interval: 30s
     rules:
 
+      # Disk fill rate — predicts full within 4h using a 1h linear regression.
+      # Catches log storms and runaway writes before they hit the 85% threshold.
+      - alert: DiskFillingSoon
+        expr: >
+          predict_linear(
+            node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|fuse.*",mountpoint!~"/boot.*|/snap/.*"}[1h],
+            4 * 3600
+          ) < 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.host }} disk on {{ $labels.mountpoint }} predicted full within 4h"
+
       # Disk bytes — threshold above the 0.80 pre-deploy gate (bni-server) so
       # that gate fires first without duplicating Telegram notifications.
       - alert: DiskUsageHigh
@@ -138,6 +152,28 @@ groups:
           severity: warning
         annotations:
           summary: "{{ $labels.host }} NTP clock not synced"
+
+      # Swap — high swap usage means RAM is exhausted; sustained pressure
+      # precedes OOM kills. Guard on SwapTotal > 0 skips hosts with no swap.
+      - alert: HostSwapHigh
+        expr: >
+          (node_memory_SwapTotal_bytes - node_memory_SwapFree_bytes)
+          / node_memory_SwapTotal_bytes > 0.50
+          and on(host) node_memory_SwapTotal_bytes > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.host }} swap {{ humanizePercentage $value }} used"
+
+      # OOM kill — kernel killed a process due to memory exhaustion.
+      - alert: OOMKillDetected
+        expr: increase(node_vmstat_oom_kill[5m]) > 0
+        for: 0m
+        labels:
+          severity: critical
+        annotations:
+          summary: "CRITICAL: {{ $labels.host }} OOM kill detected"
 
 
   # ── PostgreSQL ─────────────────────────────────────────────────────────────
