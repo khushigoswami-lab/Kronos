@@ -149,6 +149,10 @@ model Chapter {
   roleDefinitions  RoleDefinition[]
   slideDefinitions SlideDefinition[]
 
+  seatingOrders         SeatingOrder[]
+  seatingAvoidancePairs SeatingAvoidancePair[]
+  seatingLayoutDefaults SeatingLayoutDefaults?
+
   @@index([slug])
   @@index([status])
 }
@@ -174,6 +178,11 @@ model Member {
   profileSubmissions ProfileSubmission[]
   profileOtps        ProfileOtp[]
   designations       ChapterDesignation[]
+
+  seatingAssignments  SeatingAssignment[]
+  seatingAvoidanceA   SeatingAvoidancePair[]  @relation("SeatingAvoidanceA")
+  seatingAvoidanceB   SeatingAvoidancePair[]  @relation("SeatingAvoidanceB")
+  seatingShowrunnerOf SeatingLayoutDefaults[] @relation("SeatingShowrunner")
 
   @@unique([chapterId, email])
   @@index([chapterId])
@@ -551,8 +560,9 @@ model RoleDefinition {
   createdAt     DateTime         @default(now())
   updatedAt     DateTime         @updatedAt
 
-  designations  ChapterDesignation[]
-  slideMappings RoleSlideMapping[]
+  designations       ChapterDesignation[]
+  slideMappings      RoleSlideMapping[]
+  seatingAssignments SeatingAssignment[]
 
   @@unique([chapterId, slug])
   @@index([chapterId, isActive])
@@ -609,6 +619,83 @@ model SeatingArrangement {
 
   @@unique([chapterId, seat])
   @@index([chapterId, seat])
+}
+
+// ============================================
+// SEATING ORDER (UI-driven seating management)
+// ============================================
+
+enum SeatingOrderStatus {
+  DRAFT
+  PUBLISHED
+}
+
+enum SeatAssignmentType {
+  PERSON_LOCKED
+  ROLE_LOCKED
+  FREE
+  EMPTY
+}
+
+model SeatingOrder {
+  id          String             @id @default(uuid())
+  chapterId   String
+  chapter     Chapter            @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  status      SeatingOrderStatus
+  monthLabel  String?
+  publishedAt DateTime?
+  publishedBy String?
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+
+  assignments SeatingAssignment[]
+
+  @@index([chapterId, status, publishedAt])
+}
+
+model SeatingAssignment {
+  id               String             @id @default(uuid())
+  orderId          String
+  order            SeatingOrder       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  seatNumber       Int
+  assignmentType   SeatAssignmentType
+  memberId         String?
+  member           Member?            @relation(fields: [memberId], references: [id], onDelete: SetNull)
+  roleDefinitionId String?
+  roleDefinition   RoleDefinition?    @relation(fields: [roleDefinitionId], references: [id], onDelete: SetNull)
+  isVisitorAnchor  Boolean            @default(false)
+
+  @@unique([orderId, seatNumber])
+  @@index([orderId, seatNumber])
+}
+
+model SeatingAvoidancePair {
+  id        String   @id @default(uuid())
+  chapterId String
+  chapter   Chapter  @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  memberAId String
+  memberA   Member   @relation("SeatingAvoidanceA", fields: [memberAId], references: [id], onDelete: Cascade)
+  memberBId String
+  memberB   Member   @relation("SeatingAvoidanceB", fields: [memberBId], references: [id], onDelete: Cascade)
+  reason    String?
+  createdAt DateTime @default(now())
+
+  @@unique([chapterId, memberAId, memberBId])
+  @@index([chapterId])
+}
+
+model SeatingLayoutDefaults {
+  id                 String   @id @default(uuid())
+  chapterId          String   @unique
+  chapter            Chapter  @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  ltSeats            Int      @default(3)
+  innerPerSide       Int      @default(26)
+  middlePerSide      Int      @default(0)
+  outerPerSide       Int      @default(27)
+  showrunnerMemberId String?
+  showrunnerMember   Member?  @relation("SeatingShowrunner", fields: [showrunnerMemberId], references: [id], onDelete: SetNull)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
 }
 
 // ============================================

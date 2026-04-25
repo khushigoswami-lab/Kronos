@@ -38,7 +38,8 @@
     "fetch-report:json": "npm run fetch-report -- --format=json",
     "fetch-report:csv": "npm run fetch-report -- --format=csv",
     "fetch-report:week": "npm run fetch-report -- --days=7",
-    "fetch-report:verbose": "npm run fetch-report -- --verbose"
+    "fetch-report:verbose": "npm run fetch-report -- --verbose",
+    "migrate-seating-data": "ts-node -O \"{\\\"module\\\":\\\"commonjs\\\"}\" scripts/migrate-seating-data.ts"
   },
   "dependencies": {
     "@dnd-kit/core": "6.3.1",
