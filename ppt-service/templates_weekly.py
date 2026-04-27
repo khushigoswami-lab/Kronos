@@ -364,13 +364,15 @@ def build_weekly_presentation_slide(prs, data=None):
 
         # ── Right column — 4 stacked fields, no-overlap layout ──
         # Field        Top     Height  Base  Floor  Color       Weight
-        # Name         1.55    0.95    44pt  20pt   RED         Bold
-        # Category     2.60    0.70    28pt  14pt   BLACK       Bold
-        # Company      3.40    0.80    24pt  14pt   RED         Regular
-        # Next Pres.   4.30    0.70    20pt  12pt   NEXT_GRAY   Regular
+        # Name         1.55    0.95    56pt  24pt   RED         Bold
+        # Category     2.60    0.70    36pt  18pt   BLACK       Bold
+        # Company      3.40    0.80    30pt  17pt   RED         Regular
+        # Next Pres.   4.30    0.70    24pt  14pt   NEXT_GRAY   Regular
         # Gaps: 0.10" between bottom of each field and top of the next.
-        COL_LEFT = Inches(5.0)
-        COL_W = Inches(7.5)
+        # C6: shifted left + widened from (5.0, 7.5) so right edge ~13.0",
+        # leaving 0.33" margin against 13.333" slide width. Fonts bumped per row.
+        COL_LEFT = Inches(4.7)
+        COL_W = Inches(8.3)
 
         def _set_text_frame_defaults(tf):
             tf.word_wrap = True
@@ -380,7 +382,7 @@ def build_weekly_presentation_slide(prs, data=None):
             tf.margin_top = 0
             tf.margin_bottom = 0
 
-        # Name — RED, bold, Calibri (44 → 20)
+        # Name — RED, bold, Calibri (56 → 24) [C6: was 44 → 20]
         name = data.get('name', '')
         if name:
             name_box = slide.shapes.add_textbox(
@@ -392,15 +394,15 @@ def build_weekly_presentation_slide(prs, data=None):
             p = tf.paragraphs[0]
             p.text = name
             p.font.size = fit_font_size(
-                name, 44,
-                [(18, 44), (24, 38), (30, 32), (40, 26), (60, 22), (80, 20)],
+                name, 56,
+                [(18, 56), (24, 48), (30, 40), (40, 32), (60, 28), (80, 24)],
             )
             p.font.color.rgb = RED
             p.font.bold = True
             p.font.name = 'Calibri'
             p.alignment = PP_ALIGN.LEFT
 
-        # Category / Business Type — BLACK, bold, Calibri (28 → 14)
+        # Category / Business Type — BLACK, bold, Calibri (36 → 18) [C6: was 28 → 14]
         biz_type = data.get('business_type', '')
         if biz_type:
             short_biz = biz_type.split('>')[-1].strip() if '>' in biz_type else biz_type
@@ -413,15 +415,15 @@ def build_weekly_presentation_slide(prs, data=None):
             p = tf.paragraphs[0]
             p.text = short_biz
             p.font.size = fit_font_size(
-                short_biz, 28,
-                [(20, 28), (30, 24), (45, 20), (60, 17), (80, 15), (100, 14)],
+                short_biz, 36,
+                [(20, 36), (30, 30), (45, 26), (60, 22), (80, 19), (100, 18)],
             )
             p.font.color.rgb = BLACK
             p.font.bold = True
             p.font.name = 'Calibri'
             p.alignment = PP_ALIGN.LEFT
 
-        # Company — RED, regular, Calibri (24 → 14)
+        # Company — RED, regular, Calibri (30 → 17) [C6: was 24 → 14]
         company = data.get('company', '')
         if company:
             comp_box = slide.shapes.add_textbox(
@@ -433,8 +435,8 @@ def build_weekly_presentation_slide(prs, data=None):
             p = tf.paragraphs[0]
             p.text = company
             p.font.size = fit_font_size(
-                company, 24,
-                [(25, 24), (40, 20), (55, 18), (70, 16), (90, 15), (120, 14)],
+                company, 30,
+                [(25, 30), (40, 25), (55, 22), (70, 20), (90, 18), (120, 17)],
             )
             p.font.color.rgb = RED
             p.font.bold = False
@@ -454,8 +456,8 @@ def build_weekly_presentation_slide(prs, data=None):
             p = tf.paragraphs[0]
             p.text = full_next
             p.font.size = fit_font_size(
-                full_next, 20,
-                [(30, 20), (40, 18), (55, 16), (70, 14), (90, 13), (120, 12)],
+                full_next, 24,
+                [(30, 24), (40, 22), (55, 19), (70, 17), (90, 15), (120, 14)],
             )
             p.font.color.rgb = NEXT_GRAY
             p.font.bold = False
