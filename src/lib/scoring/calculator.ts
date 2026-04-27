@@ -559,7 +559,7 @@ export async function recalculateAllScores(
 ): Promise<{ monthsProcessed: number; membersProcessed: number }> {
   // Get all unique months with activity data for this chapter
   const activityMonths = await prisma.rawActivityData.findMany({
-    where: { chapterId },
+    where: { chapterId, reportType: "MONTHLY" },
     select: { reportMonth: true },
     distinct: ["reportMonth"],
     orderBy: { reportMonth: "desc" },
