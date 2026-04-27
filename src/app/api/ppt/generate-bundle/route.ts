@@ -17,6 +17,8 @@ import {
   prepareExternalPptxPayload,
   resolveAssetPathsDeep,
 } from "@/lib/ppt/bundle";
+import { prisma } from "@/lib/prisma";
+import { buildEnabledDict } from "@/lib/ppt/build-enabled-dict";
 
 const PPT_SERVICE_URL = process.env.PPT_SERVICE_URL || "http://127.0.0.1:5051";
 
@@ -29,6 +31,37 @@ export async function POST(request: NextRequest) {
     body = await request.json();
   } catch {
     return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+  }
+
+  // Enrich body.enabled against the SlideDefinition catalog before forwarding
+  // (Task C10 follow-up). Stale meeting-data.json from the manual /ppt-builder
+  // ships `enabled: {}`, which Python's should_render_slide treats as legacy
+  // "render-all" — disabled SlideDefinition rows leak through. By populating
+  // every catalog slide_id with its persisted isEnabled, we force Python into
+  // strict mode AND tell it explicitly which slides to skip.
+  //
+  // We swallow DB errors here so a broken Prisma connection doesn't break the
+  // generate path — the ppt-service legacy fallback in should_render_slide()
+  // remains as deep defense.
+  try {
+    const chapter = await prisma.chapter.findFirst({
+      where: { status: "ACTIVE" },
+      select: { id: true },
+    });
+    if (chapter) {
+      const slideDefs = await prisma.slideDefinition.findMany({
+        where: { chapterId: chapter.id },
+        select: { slideKey: true, isEnabled: true },
+      });
+      if (body && typeof body === "object" && !Array.isArray(body)) {
+        (body as Record<string, unknown>).enabled = buildEnabledDict(
+          slideDefs,
+          (body as Record<string, unknown>).enabled,
+        );
+      }
+    }
+  } catch (e) {
+    console.warn("[generate-bundle] enabled-dict enrichment skipped:", e);
   }
 
   // Bake relative hyperlinks into external_pptx slides and collect the
