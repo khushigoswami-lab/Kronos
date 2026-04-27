@@ -76,6 +76,31 @@ groups:
         annotations:
           summary: "{{ $labels.host }} inodes {{ humanizePercentage $value }} used on {{ $labels.mountpoint }}"
 
+      # Disk I/O saturation — device busy > 90% of the time for 15m.
+      # Catches storage pressure even when bytes transferred look normal
+      # (lots of small random reads/writes). Filters dm-*/loop/sr devices.
+      - alert: DiskIOSaturation
+        expr: >
+          rate(node_disk_io_time_seconds_total{device!~"dm-.*|loop.*|sr.*"}[5m]) > 0.9
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.host }} disk {{ $labels.device }} I/O saturated ({{ humanizePercentage $value }})"
+
+      # Disk write latency — avg > 100ms sustained means storage is struggling.
+      # +0.001 guard prevents spurious spikes when write rate briefly hits 0.
+      - alert: DiskHighWriteLatency
+        expr: >
+          rate(node_disk_write_time_seconds_total{device!~"dm-.*|loop.*|sr.*"}[5m])
+          / (rate(node_disk_writes_completed_total{device!~"dm-.*|loop.*|sr.*"}[5m]) + 0.001)
+          > 0.1
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.host }} disk {{ $labels.device }} write latency {{ $value | printf \"%.0f\" }}ms avg"
+
       # Memory — MemAvailable includes reclaimable buffers/cache.
       - alert: HostMemoryHigh
         expr: >
@@ -144,6 +169,16 @@ groups:
         annotations:
           summary: "{{ $labels.host }} network errors on {{ $labels.device }} ({{ $value | printf \"%.0f\" }}/s)"
 
+      # File descriptors — exhaustion causes apps to silently fail to open
+      # sockets or files. Currently at ~0% on both hosts but spikes fast.
+      - alert: HostFileDescriptorHigh
+        expr: node_filefd_allocated / node_filefd_maximum > 0.80
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.host }} file descriptors {{ humanizePercentage $value }} used"
+
       # Clock sync — unsynced clocks cause TLS failures and log confusion.
       - alert: HostClockNotSynced
         expr: node_timex_sync_status == 0
@@ -174,6 +209,55 @@ groups:
           severity: critical
         annotations:
           summary: "CRITICAL: {{ $labels.host }} OOM kill detected"
+
+      # PSI memory stall — kernel is stalling tasks waiting for memory pages.
+      # More accurate than MemAvailable on systems with heavy page cache use.
+      - alert: NodeMemoryPressureHigh
+        expr: rate(node_pressure_memory_stalled_seconds_total[5m]) > 0.10
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.host }} memory pressure: {{ humanizePercentage $value }} of time stalled"
+
+      # PSI I/O stall — tasks blocked waiting for disk I/O. Complements the
+      # saturation metric; can fire before device utilization hits 90%.
+      - alert: NodeIOPressureHigh
+        expr: rate(node_pressure_io_stalled_seconds_total[5m]) > 0.10
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.host }} I/O pressure: {{ humanizePercentage $value }} of time stalled"
+
+
+  # ── Traefik ───────────────────────────────────────────────────────────────
+  - name: traefik
+    interval: 30s
+    rules:
+
+      # 5xx rate > 1% of traffic for 5m — server-side errors the app is
+      # returning. +0.001 in denominator keeps ratio at 0 during zero traffic.
+      - alert: TraefikHighHttp5xxRate
+        expr: >
+          sum(rate(traefik_entrypoint_requests_total{code=~"5.."}[5m]))
+          / (sum(rate(traefik_entrypoint_requests_total[5m])) + 0.001)
+          > 0.01
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Traefik 5xx rate {{ humanizePercentage $value }} over last 5m"
+
+      # Config reload failure — a bad deploy or config change left routing
+      # broken. Fires immediately on any failure increment.
+      - alert: TraefikConfigReloadFailed
+        expr: increase(traefik_config_reloads_failure_total[5m]) > 0
+        for: 0m
+        labels:
+          severity: critical
+        annotations:
+          summary: "CRITICAL: Traefik config reload failed — routing may be stale"
 
 
   # ── PostgreSQL ─────────────────────────────────────────────────────────────
@@ -277,6 +361,32 @@ groups:
           severity: warning
         annotations:
           summary: "{{ $labels.host }} postgres_exporter scrape failed (DB unreachable?)"
+
+      # Table bloat — > 30% dead tuples on tables with > 1000 rows means
+      # autovacuum isn't keeping up, causing index bloat and slow queries.
+      - alert: PostgresTableBloat
+        expr: >
+          (pg_stat_user_tables_n_dead_tup
+           / (pg_stat_user_tables_n_live_tup + pg_stat_user_tables_n_dead_tup + 1)
+           > 0.30)
+          and (pg_stat_user_tables_n_live_tup + pg_stat_user_tables_n_dead_tup) > 1000
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.host }} table {{ $labels.relname }} ({{ $labels.datname }}) is {{ humanizePercentage $value }} dead tuples"
+
+      # Table not autovacuumed in 24h — excludes tables that have never been
+      # vacuumed (last_autovacuum = 0) which may simply be newly created.
+      - alert: PostgresTableNotVacuumed
+        expr: >
+          (time() - pg_stat_user_tables_last_autovacuum > 86400)
+          and (pg_stat_user_tables_last_autovacuum > 0)
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.host }} table {{ $labels.relname }} ({{ $labels.datname }}) not autovacuumed for {{ humanizeDuration $value }}"
 
 
   # ── Availability / Blackbox ────────────────────────────────────────────────
