@@ -362,13 +362,17 @@ groups:
         annotations:
           summary: "{{ $labels.host }} postgres_exporter scrape failed (DB unreachable?)"
 
-      # Table bloat — > 30% dead tuples on tables with > 1000 rows means
-      # autovacuum isn't keeping up, causing index bloat and slow queries.
+      # Table bloat — dead tuples exceed 30% AND have crossed the autovacuum
+      # trigger (50 + 0.2×live), sustained 30m. Adding the autovacuum threshold
+      # condition avoids false positives on small tables where dead tuples are
+      # accumulating but haven't yet reached the level that triggers autovacuum.
       - alert: PostgresTableBloat
         expr: >
           (pg_stat_user_tables_n_dead_tup
            / (pg_stat_user_tables_n_live_tup + pg_stat_user_tables_n_dead_tup + 1)
            > 0.30)
+          and (pg_stat_user_tables_n_dead_tup
+               > 50 + 0.2 * pg_stat_user_tables_n_live_tup)
           and (pg_stat_user_tables_n_live_tup + pg_stat_user_tables_n_dead_tup) > 100
         for: 30m
         labels:
