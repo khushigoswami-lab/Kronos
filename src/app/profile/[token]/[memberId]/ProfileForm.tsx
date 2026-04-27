@@ -19,75 +19,19 @@ import { FileUpload } from "./FileUpload";
 import { AddressField } from "./AddressField";
 import { OtpModal } from "./OtpModal";
 import { DatePicker } from "@/components/ui/date-picker";
-
-interface AddressData {
-  line1?: string;
-  line2?: string;
-  area?: string;
-  city?: string;
-  state?: string;
-  country?: string;
-  lat?: number;
-  lng?: number;
-}
-
-interface ChildData {
-  name: string;
-  dob: string;
-}
+import {
+  buildProfileSubmissionPayload,
+  parseProfileResponseIntoFormData,
+  EMPTY_PROFILE_FORM,
+  type ProfileFormData as FormData,
+} from "./profilePayload";
 
 interface MemberOption {
   id: string;
   name: string;
 }
 
-interface FormData {
-  displayFirstName: string;
-  displayLastName: string;
-  companyName: string;
-  phone: string;
-  email: string;
-  bniCategory: string;
-  presentingCategory: string;
-  joinDate: string;
-  productsServices: string;
-  businessDescription: string;
-  officeAddress: AddressData;
-  photoUrl: string;
-  companyLogoUrl: string;
-  videoUrl: string;
-  productPhotos: string[];
-  dateOfBirth: string;
-  maritalStatus: "" | "MARRIED" | "UNMARRIED";
-  spouse: Record<string, string>;
-  children: ChildData[];
-  parents: Record<string, string>;
-  residenceAddress: AddressData;
-}
-
-const EMPTY_FORM: FormData = {
-  displayFirstName: "",
-  displayLastName: "",
-  companyName: "",
-  phone: "",
-  email: "",
-  bniCategory: "",
-  presentingCategory: "",
-  joinDate: "",
-  productsServices: "",
-  businessDescription: "",
-  officeAddress: {},
-  photoUrl: "",
-  companyLogoUrl: "",
-  videoUrl: "",
-  productPhotos: [],
-  dateOfBirth: "",
-  maritalStatus: "",
-  spouse: {},
-  children: [],
-  parents: {},
-  residenceAddress: {},
-};
+const EMPTY_FORM: FormData = EMPTY_PROFILE_FORM;
 
 interface ProfileFormProps {
   token: string;
@@ -169,32 +113,15 @@ export function ProfileForm({
       if (!res.ok) throw new Error("Failed to load profile");
       const { data } = await res.json();
 
-      setForm({
-        displayFirstName: data.displayFirstName || "",
-        displayLastName: data.displayLastName || "",
-        companyName: data.companyName || "",
-        phone: data.phoneNumber || data.phone || "",
-        email: data.email || "",
-        bniCategory: data.bniCategory || "",
-        presentingCategory: data.presentingCategory || "",
-        joinDate: data.joinDate || "",
-        productsServices: data.productsServices || "",
-        businessDescription: data.businessDescription || "",
-        officeAddress: data.officeAddress || {},
-        photoUrl: data.photoUrl || "",
-        companyLogoUrl: data.companyLogoUrl || "",
-        videoUrl: data.videoUrl || "",
-        productPhotos: data.productPhotos || [],
-        dateOfBirth: data.dateOfBirth || "",
-        maritalStatus: data.maritalStatus || "",
-        spouse: data.spouse || {},
-        children: data.children || [],
-        parents: data.parents || {},
-        residenceAddress: data.residenceAddress || {},
-      });
-      setMemberEmail(data.email || "");
-      setHasChildren(Array.isArray(data.children) && data.children.length > 0);
-      setHasParents(!!(data.parents?.motherName || data.parents?.fatherName));
+      // Server returns flat MemberProfile columns + JSON-string family fields;
+      // parseProfileResponseIntoFormData rebuilds the nested UI shape.
+      const hydrated = parseProfileResponseIntoFormData(data);
+      setForm(hydrated);
+      setMemberEmail(hydrated.email || "");
+      setHasChildren(hydrated.children.length > 0);
+      setHasParents(
+        !!(hydrated.parents?.motherName || hydrated.parents?.fatherName)
+      );
     } catch {
       setError("Failed to load profile data");
     } finally {
@@ -257,26 +184,10 @@ export function ProfileForm({
     setError("");
 
     try {
+      // Single source of truth for the wire mapping — see profilePayload.ts
+      // and the round-trip test in profilePayload.test.ts.
       const payload = {
-        ...form,
-        maritalStatus: form.maritalStatus || undefined,
-        hasChildren,
-        children: hasChildren ? form.children : undefined,
-        hasParentsDetails: hasParents,
-        parents: hasParents ? form.parents : undefined,
-        officeAddress:
-          Object.values(form.officeAddress).some((v) => v)
-            ? form.officeAddress
-            : undefined,
-        residenceAddress:
-          Object.values(form.residenceAddress).some((v) => v)
-            ? form.residenceAddress
-            : undefined,
-        spouse:
-          form.maritalStatus === "MARRIED" &&
-          Object.values(form.spouse).some((v) => v)
-            ? form.spouse
-            : undefined,
+        ...buildProfileSubmissionPayload(form, hasChildren, hasParents),
         otpCode,
       };
 

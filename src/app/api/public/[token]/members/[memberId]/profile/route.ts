@@ -32,7 +32,9 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     where: { memberId },
   });
 
-  // If no profile exists, return defaults from Member table
+  // If no profile exists, return defaults from Member table.
+  // Use the same flat-column shape as the populated branch so the client's
+  // parseProfileResponseIntoFormData() works on either response.
   if (!profile) {
     return NextResponse.json({
       data: {
@@ -41,7 +43,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
         companyName: member.company,
         bniCategory: member.category,
         presentingCategory: "",
-        phone: "",
+        phoneNumber: "",
         email: member.email?.startsWith("pending-") ? "" : member.email,
         joinDate: member.joinDate?.toISOString().split("T")[0],
       },
@@ -77,6 +79,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       childrenDetails: profile.childrenDetails,
       hasParents: profile.hasParents,
       parentsDetails: profile.parentsDetails,
+      spouseDetails: profile.spouseDetails,
       residenceAddressLine1: profile.residenceAddressLine1,
       residenceAddressLine2: profile.residenceAddressLine2,
       residenceArea: profile.residenceArea,
@@ -165,6 +168,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       childrenDetails: currentProfile.childrenDetails,
       hasParents: currentProfile.hasParents,
       parentsDetails: currentProfile.parentsDetails,
+      spouseDetails: currentProfile.spouseDetails,
       residenceAddressLine1: currentProfile.residenceAddressLine1,
       residenceAddressLine2: currentProfile.residenceAddressLine2,
       residenceArea: currentProfile.residenceArea,

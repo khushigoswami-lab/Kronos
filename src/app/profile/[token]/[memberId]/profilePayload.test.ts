@@ -1,0 +1,283 @@
+import { describe, expect, it } from "vitest";
+import {
+  buildProfileSubmissionPayload,
+  parseProfileResponseIntoFormData,
+  type ProfileFormData,
+  type ProfileGetResponse,
+} from "./profilePayload";
+import { profileSubmissionSchema } from "@/lib/validations/profile";
+
+// Fully-filled frontend FormData mirroring the shape ProfileForm.tsx maintains
+// today (with the wrong-named keys: phone, photoUrl, videoUrl, nested
+// office/residence addresses, MARRIED toggle, children/parents/spouse, etc.).
+const FULL_FORM: ProfileFormData = {
+  displayFirstName: "Sasha",
+  displayLastName: "Goyal",
+  companyName: "TechnoDoc Solutions",
+  phone: "+91 98765 43210",
+  email: "",
+  bniCategory: "Computer & Programming > IT Consultants",
+  presentingCategory: "Web Development, Ayurveda",
+  joinDate: "2024-06-15",
+  productsServices: "Custom web apps; Ayurveda consulting",
+  businessDescription: "Bespoke software for boutique clinics.",
+  officeAddress: {
+    line1: "Flat 4B, Trinity Towers",
+    line2: "Near City Mall, MG Road",
+    area: "Navrangpura",
+    city: "Ahmedabad",
+    state: "Gujarat",
+    country: "India",
+    lat: 23.0225,
+    lng: 72.5714,
+  },
+  photoUrl: "https://cdn.example.com/photo.jpg",
+  companyLogoUrl: "https://cdn.example.com/logo.png",
+  videoUrl: "https://cdn.example.com/video.mp4",
+  productPhotos: [
+    "https://cdn.example.com/p1.jpg",
+    "https://cdn.example.com/p2.jpg",
+  ],
+  dateOfBirth: "1990-03-21",
+  maritalStatus: "MARRIED",
+  spouse: { name: "Aisha", dob: "1992-07-04", anniversary: "2018-12-12" },
+  children: [
+    { name: "Arjun", dob: "2020-05-01" },
+    { name: "Meera", dob: "2022-09-10" },
+  ],
+  parents: {
+    motherName: "Priya",
+    motherDob: "1962-01-09",
+    fatherName: "Ravi",
+    fatherDob: "1958-11-30",
+  },
+  residenceAddress: {
+    line1: "Bungalow 12, Vastrapur",
+    line2: "Lake View Road",
+    area: "Vastrapur",
+    city: "Ahmedabad",
+    state: "Gujarat",
+    country: "India",
+    lat: 23.04,
+    lng: 72.52,
+  },
+};
+
+describe("buildProfileSubmissionPayload", () => {
+  it("renames keys, flattens addresses, JSON-stringifies family details", () => {
+    const out = buildProfileSubmissionPayload(FULL_FORM, true, true);
+
+    // Renames
+    expect(out.phoneNumber).toBe("+91 98765 43210");
+    expect(out.memberPhotoUrl).toBe("https://cdn.example.com/photo.jpg");
+    expect(out.productServiceVideo).toBe("https://cdn.example.com/video.mp4");
+
+    // Flatten office address (lat/lng dropped — schema doesn't take them)
+    expect(out.officeAddressLine1).toBe("Flat 4B, Trinity Towers");
+    expect(out.officeAddressLine2).toBe("Near City Mall, MG Road");
+    expect(out.officeArea).toBe("Navrangpura");
+    expect(out.officeCity).toBe("Ahmedabad");
+    expect(out.officeState).toBe("Gujarat");
+    expect(out.officeCountry).toBe("India");
+
+    // Flatten residence address
+    expect(out.residenceAddressLine1).toBe("Bungalow 12, Vastrapur");
+    expect(out.residenceAddressLine2).toBe("Lake View Road");
+    expect(out.residenceArea).toBe("Vastrapur");
+    expect(out.residenceCity).toBe("Ahmedabad");
+    expect(out.residenceState).toBe("Gujarat");
+    expect(out.residenceCountry).toBe("India");
+
+    // Title-case marital status
+    expect(out.maritalStatus).toBe("Married");
+
+    // Family details serialized as JSON
+    expect(out.hasChildren).toBe(true);
+    expect(out.childrenDetails).toBe(JSON.stringify(FULL_FORM.children));
+    expect(out.hasParents).toBe(true);
+    expect(out.parentsDetails).toBe(JSON.stringify(FULL_FORM.parents));
+    expect(out.spouseDetails).toBe(JSON.stringify(FULL_FORM.spouse));
+
+    // Empty email becomes undefined (zod email() rejects "")
+    expect(out.email).toBeUndefined();
+
+    // Other identity / business fields preserved
+    expect(out.displayFirstName).toBe("Sasha");
+    expect(out.displayLastName).toBe("Goyal");
+    expect(out.companyName).toBe("TechnoDoc Solutions");
+    expect(out.bniCategory).toBe("Computer & Programming > IT Consultants");
+    expect(out.presentingCategory).toBe("Web Development, Ayurveda");
+    expect(out.productsServices).toBe("Custom web apps; Ayurveda consulting");
+    expect(out.businessDescription).toBe("Bespoke software for boutique clinics.");
+    expect(out.dateOfBirth).toBe("1990-03-21");
+    expect(out.joinDate).toBe("2024-06-15");
+    expect(out.productPhotos).toEqual([
+      "https://cdn.example.com/p1.jpg",
+      "https://cdn.example.com/p2.jpg",
+    ]);
+  });
+
+  it("output passes profileSubmissionSchema validation", () => {
+    const out = buildProfileSubmissionPayload(FULL_FORM, true, true);
+    const result = profileSubmissionSchema.safeParse(out);
+    if (!result.success) {
+      // Surface the actual zod errors so a regression is debuggable.
+      throw new Error(
+        "schema validation failed: " + JSON.stringify(result.error.flatten(), null, 2)
+      );
+    }
+    expect(result.success).toBe(true);
+  });
+
+  it("omits children/parents details when toggles are off", () => {
+    const out = buildProfileSubmissionPayload(FULL_FORM, false, false);
+    expect(out.hasChildren).toBe(false);
+    expect(out.hasParents).toBe(false);
+    expect(out.childrenDetails).toBeUndefined();
+    expect(out.parentsDetails).toBeUndefined();
+    // Spouse stays only because maritalStatus is MARRIED.
+    expect(out.spouseDetails).toBe(JSON.stringify(FULL_FORM.spouse));
+  });
+
+  it("omits spouseDetails when not married", () => {
+    const out = buildProfileSubmissionPayload(
+      { ...FULL_FORM, maritalStatus: "UNMARRIED" },
+      true,
+      true
+    );
+    expect(out.maritalStatus).toBe("Unmarried");
+    expect(out.spouseDetails).toBeUndefined();
+  });
+});
+
+describe("parseProfileResponseIntoFormData", () => {
+  it("rebuilds nested addresses and parses family JSON strings", () => {
+    const serverData: ProfileGetResponse = {
+      displayFirstName: "Sasha",
+      displayLastName: "Goyal",
+      companyName: "TechnoDoc Solutions",
+      phoneNumber: "+91 98765 43210",
+      email: "sasha@example.com",
+      bniCategory: "Computer & Programming > IT Consultants",
+      presentingCategory: "Web Development, Ayurveda",
+      joinDate: "2024-06-15",
+      productsServices: "Custom web apps",
+      businessDescription: "Bespoke software.",
+      officeAddressLine1: "Flat 4B, Trinity Towers",
+      officeAddressLine2: "Near City Mall",
+      officeArea: "Navrangpura",
+      officeCity: "Ahmedabad",
+      officeState: "Gujarat",
+      officeCountry: "India",
+      memberPhotoUrl: "https://cdn.example.com/photo.jpg",
+      companyLogoUrl: "https://cdn.example.com/logo.png",
+      productServiceVideo: "https://cdn.example.com/video.mp4",
+      productPhotos: ["https://cdn.example.com/p1.jpg"],
+      dateOfBirth: "1990-03-21",
+      maritalStatus: "Married",
+      hasChildren: true,
+      childrenDetails: JSON.stringify([{ name: "Arjun", dob: "2020-05-01" }]),
+      hasParents: true,
+      parentsDetails: JSON.stringify({ motherName: "Priya", fatherName: "Ravi" }),
+      spouseDetails: JSON.stringify({ name: "Aisha", dob: "1992-07-04" }),
+      residenceAddressLine1: "Bungalow 12",
+      residenceAddressLine2: "Lake View Road",
+      residenceArea: "Vastrapur",
+      residenceCity: "Ahmedabad",
+      residenceState: "Gujarat",
+      residenceCountry: "India",
+    };
+
+    const form = parseProfileResponseIntoFormData(serverData);
+    expect(form.phone).toBe("+91 98765 43210");
+    expect(form.photoUrl).toBe("https://cdn.example.com/photo.jpg");
+    expect(form.videoUrl).toBe("https://cdn.example.com/video.mp4");
+    expect(form.maritalStatus).toBe("MARRIED");
+    expect(form.officeAddress).toMatchObject({
+      line1: "Flat 4B, Trinity Towers",
+      city: "Ahmedabad",
+      state: "Gujarat",
+    });
+    expect(form.residenceAddress).toMatchObject({
+      line1: "Bungalow 12",
+      area: "Vastrapur",
+    });
+    expect(form.children).toEqual([{ name: "Arjun", dob: "2020-05-01" }]);
+    expect(form.parents).toEqual({ motherName: "Priya", fatherName: "Ravi" });
+    expect(form.spouse).toEqual({ name: "Aisha", dob: "1992-07-04" });
+  });
+
+  it("round-trips: parse → build → schema-valid; fields survive both directions", () => {
+    // Server-shaped data (flat columns, JSON-string family fields).
+    const serverData: ProfileGetResponse = {
+      displayFirstName: "Sasha",
+      displayLastName: "Goyal",
+      companyName: "TechnoDoc Solutions",
+      phoneNumber: "+91 98765 43210",
+      email: "sasha@example.com",
+      bniCategory: "Computer & Programming > IT Consultants",
+      presentingCategory: "Web Development, Ayurveda",
+      joinDate: "2024-06-15",
+      productsServices: "Custom web apps; Ayurveda consulting",
+      businessDescription: "Bespoke software for boutique clinics.",
+      officeAddressLine1: "Flat 4B, Trinity Towers",
+      officeAddressLine2: "Near City Mall, MG Road",
+      officeArea: "Navrangpura",
+      officeCity: "Ahmedabad",
+      officeState: "Gujarat",
+      officeCountry: "India",
+      memberPhotoUrl: "https://cdn.example.com/photo.jpg",
+      companyLogoUrl: "https://cdn.example.com/logo.png",
+      productServiceVideo: "https://cdn.example.com/video.mp4",
+      productPhotos: [
+        "https://cdn.example.com/p1.jpg",
+        "https://cdn.example.com/p2.jpg",
+      ],
+      dateOfBirth: "1990-03-21",
+      maritalStatus: "Married",
+      hasChildren: true,
+      childrenDetails: JSON.stringify([
+        { name: "Arjun", dob: "2020-05-01" },
+        { name: "Meera", dob: "2022-09-10" },
+      ]),
+      hasParents: true,
+      parentsDetails: JSON.stringify({
+        motherName: "Priya",
+        motherDob: "1962-01-09",
+        fatherName: "Ravi",
+        fatherDob: "1958-11-30",
+      }),
+      spouseDetails: JSON.stringify({
+        name: "Aisha",
+        dob: "1992-07-04",
+        anniversary: "2018-12-12",
+      }),
+      residenceAddressLine1: "Bungalow 12, Vastrapur",
+      residenceAddressLine2: "Lake View Road",
+      residenceArea: "Vastrapur",
+      residenceCity: "Ahmedabad",
+      residenceState: "Gujarat",
+      residenceCountry: "India",
+    };
+
+    const form = parseProfileResponseIntoFormData(serverData);
+    const payload = buildProfileSubmissionPayload(form, true, true);
+
+    // Schema accepts the round-tripped payload.
+    const result = profileSubmissionSchema.safeParse(payload);
+    expect(result.success).toBe(true);
+
+    // The flat fields survived round-trip unchanged.
+    expect(payload.phoneNumber).toBe(serverData.phoneNumber);
+    expect(payload.memberPhotoUrl).toBe(serverData.memberPhotoUrl);
+    expect(payload.productServiceVideo).toBe(serverData.productServiceVideo);
+    expect(payload.officeAddressLine1).toBe(serverData.officeAddressLine1);
+    expect(payload.officeCity).toBe(serverData.officeCity);
+    expect(payload.residenceAddressLine1).toBe(serverData.residenceAddressLine1);
+    expect(payload.residenceState).toBe(serverData.residenceState);
+    expect(payload.maritalStatus).toBe("Married");
+    expect(payload.childrenDetails).toBe(serverData.childrenDetails);
+    expect(payload.parentsDetails).toBe(serverData.parentsDetails);
+    expect(payload.spouseDetails).toBe(serverData.spouseDetails);
+  });
+});
