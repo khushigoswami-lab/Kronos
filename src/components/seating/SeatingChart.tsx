@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
 import type { ResolvedAssignment, SeatingLayout } from "@/types/seating";
 import { buildColumnOrder } from "@/lib/seating/seat-layout";
 import { SeatCell } from "./SeatCell";
@@ -12,7 +13,7 @@ export type SeatingChartProps = {
   onSeatClick?: (seatNumber: number) => void;
 };
 
-/** Column header labels — matches mockup .col-label */
+/** Column header labels */
 const COLUMN_LABELS: Record<string, string> = {
   outerLeft: "L Outer",
   innerLeft: "L Inner",
@@ -42,21 +43,19 @@ function emptyAssignment(seatNumber: number): ResolvedAssignment {
   };
 }
 
-/**
- * ColumnLabel — small monospaced label above each column.
- */
+/** Small monospaced label above each column. */
 function ColumnLabel({ label }: { label: string }) {
   return (
     <div
       style={{
         fontFamily: "var(--font-mono, 'Geist Mono', monospace)",
-        fontSize: "8px",
+        fontSize: "7px",
         textTransform: "uppercase",
         letterSpacing: "0.16em",
         color: "var(--text-subtle)",
         textAlign: "center",
-        marginBottom: "5px",
-        paddingBottom: "4px",
+        marginBottom: "4px",
+        paddingBottom: "3px",
         borderBottom: "1px dashed var(--border)",
       }}
     >
@@ -68,23 +67,8 @@ function ColumnLabel({ label }: { label: string }) {
 /**
  * SeatingChart — 5-column C-shape grid.
  *
- * Column order (left to right):
- *   outerLeft | innerLeft | head (HeadTable) | innerRight | outerRight
- *
- * Grid geometry matches mockup:
- *   grid-template-columns: auto auto 84px auto auto
- *   gap: 8px
- *   align-items: end   ← all columns bottom-align so head table sits at base
- *
- * Each side column:
- *   - Inner columns: seats rendered top-to-bottom = far→near (low number = near head,
- *     but the column grows upward due to align-items:end, so the visual "top" of the
- *     rendered list is farthest from head).
- *   - Outer columns: seats rendered top-to-bottom = far→near (low number = far,
- *     high number = near head). So outer arrays are reversed before rendering so the
- *     highest-numbered seat appears at the BOTTOM (nearest the head table).
- *
- * Animation: CSS fadeUp with staggered delay per column (matches mockup keyframes).
+ * Auto-scales to fit the available container height so all seats are visible
+ * without scrolling on desktop and laptop screens.
  */
 export function SeatingChart({
   layout,
@@ -99,64 +83,80 @@ export function SeatingChart({
     (n) => aMap.get(n) ?? emptyAssignment(n),
   );
 
-  /**
-   * For inner columns: low seat = row 0 = nearest head.
-   * The column aligns to the bottom (align-items:end), so we render from far
-   * to near → top of the list is farthest from head (highest seat number).
-   * We reverse the ascending innerLeft/innerRight arrays.
-   */
+  // Inner columns: reverse so farthest-from-head is at top (align-items:end)
   const innerLeftSeats = [...cols.innerLeft].reverse();
   const innerRightSeats = [...cols.innerRight].reverse();
 
-  /**
-   * For outer columns: low seat number = farthest from head, high = nearest.
-   * The outerLeft/outerRight arrays are already ascending [low…high].
-   * We want the highest number at the BOTTOM (nearest head), so we DON'T reverse —
-   * the array naturally runs far→near top-to-bottom.
-   */
-  const outerLeftSeats = cols.outerLeft; // already [far…near] = [low…high]
+  // Outer columns: already ascending [far…near]; don't reverse — lowest number
+  // renders at top (farthest from head) which is correct with align-items:end
+  const outerLeftSeats = cols.outerLeft;
   const outerRightSeats = cols.outerRight;
+
+  // Auto-scale: shrink chart to fit container height
+  const containerRef = useRef<HTMLDivElement>(null);
+  const chartRef = useRef<HTMLDivElement>(null);
+  const [scale, setScale] = useState(1);
+
+  useEffect(() => {
+    const measure = () => {
+      if (!containerRef.current || !chartRef.current) return;
+      const availH = containerRef.current.clientHeight - 8;
+      const chartH = chartRef.current.scrollHeight;
+      if (chartH > 0) setScale(Math.min(1, availH / chartH));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    if (containerRef.current) ro.observe(containerRef.current);
+    return () => ro.disconnect();
+  }, [layout]);
 
   const sideColStyle: React.CSSProperties = {
     display: "flex",
     flexDirection: "column",
-    gap: "2px",
+    gap: "1px",
   };
 
-  // fadeUp animation — injected once via a <style> tag embedded in the component.
-  // This avoids needing a CSS module and keeps the component self-contained.
   const animStyle = `
     @keyframes seating-fadeUp {
       from { opacity: 0; transform: translateY(6px); }
       to   { opacity: 1; transform: translateY(0); }
     }
     .seating-col {
-      animation: seating-fadeUp 350ms ease-out backwards;
+      animation: seating-fadeUp 300ms ease-out backwards;
     }
-    .seating-col:nth-child(1) { animation-delay: 30ms; }
-    .seating-col:nth-child(2) { animation-delay: 70ms; }
-    .seating-col:nth-child(3) { animation-delay: 110ms; }
-    .seating-col:nth-child(4) { animation-delay: 150ms; }
-    .seating-col:nth-child(5) { animation-delay: 190ms; }
+    .seating-col:nth-child(1) { animation-delay: 20ms; }
+    .seating-col:nth-child(2) { animation-delay: 60ms; }
+    .seating-col:nth-child(3) { animation-delay: 100ms; }
+    .seating-col:nth-child(4) { animation-delay: 140ms; }
+    .seating-col:nth-child(5) { animation-delay: 180ms; }
+    @media (prefers-reduced-motion: reduce) {
+      .seating-col { animation: none; }
+    }
     .seat:hover {
       background: var(--card-hover) !important;
       border-color: var(--border-strong) !important;
     }
+    .seat:focus-visible {
+      outline: 2px solid var(--bni-red, #CF202E);
+      outline-offset: 1px;
+    }
   `;
 
   return (
-    <>
-      {/* Scoped animation styles — injected inline to keep component portable */}
+    <div ref={containerRef} style={{ width: "100%", height: "100%", display: "flex", alignItems: "flex-start", justifyContent: "center" }}>
       <style dangerouslySetInnerHTML={{ __html: animStyle }} />
 
       <div
+        ref={chartRef}
         style={{
           display: "grid",
           gridTemplateColumns: "auto auto 84px auto auto",
-          gap: "8px",
+          gap: "6px",
           alignItems: "end",
           justifyContent: "center",
-          padding: "6px 0",
+          padding: "4px 0",
+          transformOrigin: "top center",
+          transform: scale < 1 ? `scale(${scale})` : undefined,
         }}
       >
         {/* ── Col 1: Outer Left ── */}
@@ -232,6 +232,6 @@ export function SeatingChart({
           })}
         </div>
       </div>
-    </>
+    </div>
   );
 }
