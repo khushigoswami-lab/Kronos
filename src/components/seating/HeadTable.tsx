@@ -9,21 +9,38 @@ export type HeadTableProps = {
   onSeatClick?: (seatNumber: number) => void;
 };
 
+// BNI convention: seat 1 = President (centre), 2 = VP (left), 3 = Sec/Treasurer (right)
+const DESIGNATION: Record<number, string> = {
+  1: "President",
+  2: "VP",
+  3: "Sec/Treasurer",
+};
+
 /**
- * HeadTable — the 3-seat Leadership Team row at the closed end of the C.
- * Matches mockup's `.col-center` with "↳ Leadership Team" label above the seats.
+ * HeadTable — the Leadership Team row at the closed end of the C.
+ * Renders horizontally: VP (seat 2) | President (seat 1) | Sec/Treasurer (seat 3).
+ * For non-standard ltSeats counts, falls back to natural ascending order.
  */
 export function HeadTable({ assignments, selectedSeat, onSeatClick }: HeadTableProps) {
+  // Visual order: VP | President | Sec/Treasurer
+  const displayOrder: ResolvedAssignment[] =
+    assignments.length === 3
+      ? [
+          assignments.find((a) => a.seatNumber === 2) ?? assignments[1],
+          assignments.find((a) => a.seatNumber === 1) ?? assignments[0],
+          assignments.find((a) => a.seatNumber === 3) ?? assignments[2],
+        ]
+      : [...assignments];
+
   return (
     <div
       style={{
         display: "flex",
         flexDirection: "column",
-        justifyContent: "flex-end",
         alignItems: "center",
       }}
     >
-      {/* "↳ Leadership Team" label — matches mockup .head-table-label */}
+      {/* "↳ Leadership Team" label */}
       <div
         style={{
           fontFamily: "var(--font-mono, 'Geist Mono', monospace)",
@@ -42,15 +59,29 @@ export function HeadTable({ assignments, selectedSeat, onSeatClick }: HeadTableP
         ↳ Leadership Team
       </div>
 
-      {/* 3 seat cards side by side */}
+      {/* 3 seat cards with designation labels above each */}
       <div style={{ display: "flex", gap: "3px" }}>
-        {assignments.map((a) => (
-          <SeatCell
-            key={a.seatNumber}
-            assignment={a}
-            isSelected={selectedSeat === a.seatNumber}
-            onClick={onSeatClick}
-          />
+        {displayOrder.map((a) => (
+          <div key={a.seatNumber} style={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
+            <span
+              style={{
+                fontFamily: "var(--font-mono, 'Geist Mono', monospace)",
+                fontSize: "6px",
+                textTransform: "uppercase",
+                letterSpacing: "0.12em",
+                color: "var(--text-subtle)",
+                marginBottom: "2px",
+                fontWeight: 600,
+              }}
+            >
+              {DESIGNATION[a.seatNumber] ?? String(a.seatNumber).padStart(3, "0")}
+            </span>
+            <SeatCell
+              assignment={a}
+              isSelected={selectedSeat === a.seatNumber}
+              onClick={onSeatClick}
+            />
+          </div>
         ))}
       </div>
     </div>
