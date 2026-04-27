@@ -175,6 +175,7 @@ model Member {
   rawActivityData    RawActivityData[]
   monthlyScores      MonthlyScore[]
   profile            MemberProfile?
+  profileDraft       ProfileDraft?
   profileSubmissions ProfileSubmission[]
   profileOtps        ProfileOtp[]
   designations       ChapterDesignation[]
@@ -495,6 +496,7 @@ model MemberProfile {
   childrenDetails String?
   hasParents      Boolean? // Yes / No toggle
   parentsDetails  String?
+  spouseDetails   String? // JSON-serialized spouse details (name, dob, anniversary)
 
   // Residence Address (structured)
   residenceAddressLine1 String? // Flat / Floor No., Building Name
@@ -511,6 +513,18 @@ model MemberProfile {
 
   @@index([profileToken])
   @@index([memberId])
+}
+
+// Stores in-progress draft profile data (one per member, autosaved client-side).
+// Wiped on successful ProfileSubmission create. No zod validation enforced;
+// drafts are intentionally partial / messy so members don't lose work mid-edit.
+model ProfileDraft {
+  id        String   @id @default(cuid())
+  memberId  String   @unique
+  member    Member   @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  draftData Json
+  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now())
 }
 
 // Stores submitted profile changes pending admin review

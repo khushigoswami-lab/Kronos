@@ -2,7 +2,6 @@
 
 import { useState, useRef, useEffect, useCallback } from "react";
 import {
-  ArrowLeft,
   User,
   Briefcase,
   Heart,
@@ -13,81 +12,62 @@ import {
   Search,
   ChevronDown,
   Info,
+  Check,
+  Clock,
+  AlertCircle,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { FileUpload } from "./FileUpload";
+import { MediaPreviewCard } from "./MediaPreviewCard";
 import { AddressField } from "./AddressField";
 import { OtpModal } from "./OtpModal";
 import { DatePicker } from "@/components/ui/date-picker";
-
-interface AddressData {
-  line1?: string;
-  line2?: string;
-  area?: string;
-  city?: string;
-  state?: string;
-  country?: string;
-  lat?: number;
-  lng?: number;
-}
-
-interface ChildData {
-  name: string;
-  dob: string;
-}
+import {
+  buildProfileSubmissionPayload,
+  parseProfileResponseIntoFormData,
+  EMPTY_PROFILE_FORM,
+  type ProfileFormData as FormData,
+} from "./profilePayload";
+import {
+  serializeFormToDraftData,
+  parseDraftDataToFormData,
+  formatRelativeTime,
+} from "./profileDraft";
+import { useDebouncedEffect } from "./useDebouncedEffect";
 
 interface MemberOption {
   id: string;
   name: string;
 }
 
-interface FormData {
-  displayFirstName: string;
-  displayLastName: string;
-  companyName: string;
-  phone: string;
-  email: string;
-  bniCategory: string;
-  presentingCategory: string;
-  joinDate: string;
-  productsServices: string;
-  businessDescription: string;
-  officeAddress: AddressData;
-  photoUrl: string;
-  companyLogoUrl: string;
-  videoUrl: string;
-  productPhotos: string[];
-  dateOfBirth: string;
-  maritalStatus: "" | "MARRIED" | "UNMARRIED";
-  spouse: Record<string, string>;
-  children: ChildData[];
-  parents: Record<string, string>;
-  residenceAddress: AddressData;
-}
+const EMPTY_FORM: FormData = EMPTY_PROFILE_FORM;
 
-const EMPTY_FORM: FormData = {
-  displayFirstName: "",
-  displayLastName: "",
-  companyName: "",
-  phone: "",
-  email: "",
-  bniCategory: "",
-  presentingCategory: "",
-  joinDate: "",
-  productsServices: "",
-  businessDescription: "",
-  officeAddress: {},
-  photoUrl: "",
-  companyLogoUrl: "",
-  videoUrl: "",
-  productPhotos: [],
-  dateOfBirth: "",
-  maritalStatus: "",
-  spouse: {},
-  children: [],
-  parents: {},
-  residenceAddress: {},
-};
+/**
+ * State machine for the OTP-first session lifecycle. See plan Section 3:
+ *
+ *   otpSending  →  otpVerified  →  formReady  →  submitting  →  submitted
+ *                       ↑                ↓
+ *                 (token expired)   (form unlocks here)
+ *
+ * `idle` is used when no member is selected yet (the chapter-level chooser
+ * case). `otpSending` covers both the auto-send-on-mount and any explicit
+ * resend. `otpVerified` is the brief window after verification but before the
+ * profile / draft / status fetches resolve.
+ */
+type SessionStatus =
+  | "idle"
+  | "otpSending"
+  | "otpVerified"
+  | "formReady"
+  | "submitting"
+  | "submitted";
+
+type AutosaveStatus = "idle" | "saving" | "saved" | "error";
+
+interface PendingSubmissionInfo {
+  id: string;
+  submittedAt: string;
+  fieldCount: number;
+}
 
 interface ProfileFormProps {
   token: string;
@@ -97,47 +77,84 @@ interface ProfileFormProps {
 
 export function ProfileForm({
   token,
-  chapterName,
   preSelectedMemberId,
 }: ProfileFormProps) {
   const router = useRouter();
   const [members, setMembers] = useState<MemberOption[]>([]);
-  const [membersLoading, setMembersLoading] = useState(true);
-  const [selectedMemberId, setSelectedMemberId] = useState(preSelectedMemberId || "");
+  const [, setMembersLoading] = useState(true);
+  const [selectedMemberId, setSelectedMemberId] = useState(
+    preSelectedMemberId || "",
+  );
   const [selectedMemberName, setSelectedMemberName] = useState("");
   const [memberEmail, setMemberEmail] = useState("");
   const [form, setForm] = useState<FormData>(EMPTY_FORM);
-  const [showOtp, setShowOtp] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState("");
   const [loadingProfile, setLoadingProfile] = useState(false);
 
-  // Member dropdown state
+  // OTP-first state machine. `verifiedOtp` is the bearer token that authorises
+  // both draft autosaves (non-consuming, via `checkOtp`) and the final submit
+  // (consuming, via `verifyOtp`). It lives in component state for the lifetime
+  // of the session — unless the server tells us it expired (HTTP 401 on
+  // submit), in which case we re-prompt and overwrite it.
+  const [sessionStatus, setSessionStatus] = useState<SessionStatus>(
+    preSelectedMemberId ? "otpSending" : "idle",
+  );
+  const [verifiedOtp, setVerifiedOtp] = useState("");
+  const [otpModalOpen, setOtpModalOpen] = useState(false);
+  // Bumped each time we reopen the modal so React remounts <OtpModal/> with
+  // fresh internal state (step, code input, error). Without this, a re-open
+  // after OTP expiry would still show the "enter code" view because the
+  // modal's component state persists across visibility flips.
+  const [otpModalKey, setOtpModalKey] = useState(0);
+  // Track whether the modal is in "OTP expired mid-session" mode so the
+  // re-verification kicks off a retry of the pending submission.
+  const otpReverifyForSubmitRef = useRef(false);
+  // Holds the AbortController for the most recently issued draft autosave
+  // PUT. submitProfile aborts it before issuing the submission POST so an
+  // in-flight autosave doesn't race the server-side draft cleanup and
+  // recreate a stale draft. Late-arriving PUTs that already left the
+  // network (i.e. after abort, before reaching the server) are an
+  // accepted-rare edge case — the cleanup PUT after submit covers that.
+  const autosaveAbortRef = useRef<AbortController | null>(null);
+
+  // Autosave + restore-prompt + pending-banner state.
+  const [autosaveStatus, setAutosaveStatus] = useState<AutosaveStatus>("idle");
+  const [draftRestorable, setDraftRestorable] = useState<{
+    payload: ReturnType<typeof parseDraftDataToFormData>;
+    updatedAt: string;
+  } | null>(null);
+  const [pendingSubmission, setPendingSubmission] =
+    useState<PendingSubmissionInfo | null>(null);
+  const [lastApprovedAt, setLastApprovedAt] = useState<string | null>(null);
+
+  // Toggle states for personal sections.
+  const [hasChildren, setHasChildren] = useState(false);
+  const [hasParents, setHasParents] = useState(false);
+
+  // Member dropdown state.
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [memberSearch, setMemberSearch] = useState("");
   const dropdownRef = useRef<HTMLDivElement>(null);
 
-  // Toggle states for personal sections
-  const [hasChildren, setHasChildren] = useState(false);
-  const [hasParents, setHasParents] = useState(false);
-
-  // Fetch members list on mount
+  // ── Members list ────────────────────────────────────────────────────────
   useEffect(() => {
     async function loadMembers() {
       try {
         const res = await fetch(`/api/public/${token}/members`);
         if (!res.ok) throw new Error("Failed to load members");
         const { data } = await res.json();
-        const mapped = data.map((m: { id: string; firstName: string; lastName: string }) => ({
-          id: m.id,
-          name: `${m.firstName} ${m.lastName}`.trim(),
-        }));
+        const mapped = data.map(
+          (m: { id: string; firstName: string; lastName: string }) => ({
+            id: m.id,
+            name: `${m.firstName} ${m.lastName}`.trim(),
+          }),
+        );
         setMembers(mapped);
 
-        // Set name for pre-selected member
         if (preSelectedMemberId) {
-          const found = mapped.find((m: MemberOption) => m.id === preSelectedMemberId);
+          const found = mapped.find(
+            (m: MemberOption) => m.id === preSelectedMemberId,
+          );
           if (found) setSelectedMemberName(found.name);
         }
       } catch {
@@ -149,10 +166,13 @@ export function ProfileForm({
     loadMembers();
   }, [token, preSelectedMemberId]);
 
-  // Close dropdown on outside click
+  // Close dropdown on outside click.
   useEffect(() => {
     function handleClick(e: MouseEvent) {
-      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
+      if (
+        dropdownRef.current &&
+        !dropdownRef.current.contains(e.target as Node)
+      ) {
         setDropdownOpen(false);
       }
     }
@@ -160,73 +180,237 @@ export function ProfileForm({
     return () => document.removeEventListener("mousedown", handleClick);
   }, []);
 
-  // Fetch profile data when member is selected
-  const fetchProfile = useCallback(async (memberId: string) => {
-    setLoadingProfile(true);
-    setError("");
-    try {
-      const res = await fetch(`/api/public/${token}/members/${memberId}/profile`);
-      if (!res.ok) throw new Error("Failed to load profile");
-      const { data } = await res.json();
-
-      setForm({
-        displayFirstName: data.displayFirstName || "",
-        displayLastName: data.displayLastName || "",
-        companyName: data.companyName || "",
-        phone: data.phoneNumber || data.phone || "",
-        email: data.email || "",
-        bniCategory: data.bniCategory || "",
-        presentingCategory: data.presentingCategory || "",
-        joinDate: data.joinDate || "",
-        productsServices: data.productsServices || "",
-        businessDescription: data.businessDescription || "",
-        officeAddress: data.officeAddress || {},
-        photoUrl: data.photoUrl || "",
-        companyLogoUrl: data.companyLogoUrl || "",
-        videoUrl: data.videoUrl || "",
-        productPhotos: data.productPhotos || [],
-        dateOfBirth: data.dateOfBirth || "",
-        maritalStatus: data.maritalStatus || "",
-        spouse: data.spouse || {},
-        children: data.children || [],
-        parents: data.parents || {},
-        residenceAddress: data.residenceAddress || {},
-      });
-      setMemberEmail(data.email || "");
-      setHasChildren(Array.isArray(data.children) && data.children.length > 0);
-      setHasParents(!!(data.parents?.motherName || data.parents?.fatherName));
-    } catch {
-      setError("Failed to load profile data");
-    } finally {
-      setLoadingProfile(false);
-    }
-  }, [token]);
-
-  // Load profile for pre-selected member on mount
+  // ── OTP-first: auto-send + open modal on mount of a member-id route ─────
+  // The OtpModal handles its own send button on its initial "send" step. We
+  // still open it automatically so the form is gated from t=0; the user only
+  // needs to click "Send Verification Code" once. This avoids the previous
+  // UX where the member typed the entire form before being asked to verify.
   useEffect(() => {
-    if (preSelectedMemberId) {
-      fetchProfile(preSelectedMemberId);
+    if (preSelectedMemberId && sessionStatus === "otpSending") {
+      setOtpModalOpen(true);
     }
-  }, [preSelectedMemberId, fetchProfile]);
+  }, [preSelectedMemberId, sessionStatus]);
+
+  // ── Profile + draft + status fetches (run in parallel after OTP verify) ─
+  const fetchProfileBundle = useCallback(
+    async (memberId: string) => {
+      setLoadingProfile(true);
+      setError("");
+      try {
+        const [profileRes, draftRes, statusRes] = await Promise.all([
+          fetch(`/api/public/${token}/members/${memberId}/profile`),
+          fetch(`/api/public/${token}/members/${memberId}/profile/draft`),
+          fetch(`/api/public/${token}/members/${memberId}/profile/status`),
+        ]);
+
+        if (!profileRes.ok) throw new Error("Failed to load profile");
+        const { data } = await profileRes.json();
+
+        const hydrated = parseProfileResponseIntoFormData(data);
+        setForm(hydrated);
+        setMemberEmail(hydrated.email || "");
+        setHasChildren(hydrated.children.length > 0);
+        setHasParents(
+          !!(hydrated.parents?.motherName || hydrated.parents?.fatherName),
+        );
+
+        // Status fetch — controls the pending / approved banner. Tolerate
+        // failure (banner just doesn't render) — it's purely informational.
+        if (statusRes.ok) {
+          const statusJson = await statusRes.json();
+          setPendingSubmission(statusJson.pendingSubmission ?? null);
+          setLastApprovedAt(statusJson.lastApprovedAt ?? null);
+        }
+
+        // Draft fetch — if a draft exists, we DON'T overwrite the form; we
+        // surface a "Restore?" prompt so the member can choose. Without this,
+        // a half-typed draft would silently overwrite their saved data on
+        // every page load.
+        if (draftRes.ok) {
+          const draftJson = await draftRes.json();
+          if (draftJson.data && draftJson.updatedAt) {
+            const parsed = parseDraftDataToFormData(draftJson.data);
+            if (parsed) {
+              setDraftRestorable({
+                payload: parsed,
+                updatedAt: draftJson.updatedAt,
+              });
+            }
+          }
+        }
+      } catch {
+        setError("Failed to load profile data");
+      } finally {
+        setLoadingProfile(false);
+      }
+    },
+    [token],
+  );
 
   function handleSelectMember(member: MemberOption) {
     setSelectedMemberId(member.id);
     setSelectedMemberName(member.name);
     setDropdownOpen(false);
     setMemberSearch("");
-    fetchProfile(member.id);
+    // Switching members mid-session: reset OTP state and re-gate.
+    setVerifiedOtp("");
+    setSessionStatus("otpSending");
+    setOtpModalOpen(true);
+    setForm(EMPTY_FORM);
+    setDraftRestorable(null);
+    setPendingSubmission(null);
+    setLastApprovedAt(null);
   }
 
   const filteredMembers = memberSearch
-    ? members.filter((m) => m.name.toLowerCase().includes(memberSearch.toLowerCase()))
+    ? members.filter((m) =>
+        m.name.toLowerCase().includes(memberSearch.toLowerCase()),
+      )
     : members;
 
   function update<K extends keyof FormData>(field: K, value: FormData[K]) {
     setForm((prev) => ({ ...prev, [field]: value }));
   }
 
-  function handleSubmitClick() {
-    // Basic validation
+  // ── OTP-first: verify success → close modal + load profile bundle ───────
+  async function handleOtpVerified(otpCode: string) {
+    setVerifiedOtp(otpCode);
+    setOtpModalOpen(false);
+
+    // Two flows:
+    //   1. Initial verification on session entry → load the profile bundle.
+    //   2. Re-verification triggered by 401 mid-submit → retry the submit.
+    if (otpReverifyForSubmitRef.current) {
+      otpReverifyForSubmitRef.current = false;
+      // Use the freshly verified OTP — state hasn't propagated yet.
+      await submitProfile(otpCode);
+      return;
+    }
+
+    setSessionStatus("otpVerified");
+    if (selectedMemberId) {
+      await fetchProfileBundle(selectedMemberId);
+      setSessionStatus("formReady");
+    }
+  }
+
+  // ── Restore prompt actions ──────────────────────────────────────────────
+  function handleRestoreDraft() {
+    if (!draftRestorable?.payload) return;
+    setForm(draftRestorable.payload.form);
+    setHasChildren(draftRestorable.payload.hasChildren);
+    setHasParents(draftRestorable.payload.hasParents);
+    setDraftRestorable(null);
+  }
+
+  function handleDiscardDraft() {
+    // Don't make a network call to clear the draft; the next autosave will
+    // overwrite it with the saved-profile state. Avoids a wasted PUT and
+    // a failure mode where the member sees "discarded" but the draft remains.
+    setDraftRestorable(null);
+  }
+
+  // ── Autosave (debounced 500ms) ──────────────────────────────────────────
+  // Snapshot the things we autosave on. Stringifying gives a stable string
+  // identity so the debounce hook only re-fires on actual content change,
+  // not on object-identity churn from React's state updates.
+  const draftSnapshot =
+    sessionStatus === "formReady"
+      ? JSON.stringify({ form, hasChildren, hasParents })
+      : null;
+
+  useDebouncedEffect(draftSnapshot, 500, (snapshot) => {
+    if (!snapshot || sessionStatus !== "formReady" || !verifiedOtp) return;
+    if (loadingProfile) return;
+
+    const controller = new AbortController();
+    autosaveAbortRef.current = controller;
+    const draftData = serializeFormToDraftData(form, hasChildren, hasParents);
+
+    setAutosaveStatus("saving");
+    fetch(
+      `/api/public/${token}/members/${selectedMemberId}/profile/draft`,
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ otpCode: verifiedOtp, draftData }),
+        signal: controller.signal,
+      },
+    )
+      .then((res) => {
+        if (res.ok) {
+          setAutosaveStatus("saved");
+        } else {
+          setAutosaveStatus("error");
+        }
+      })
+      .catch((err) => {
+        if (err?.name !== "AbortError") setAutosaveStatus("error");
+      })
+      .finally(() => {
+        if (autosaveAbortRef.current === controller) {
+          autosaveAbortRef.current = null;
+        }
+      });
+
+    return () => controller.abort();
+  });
+
+  // ── Submission ──────────────────────────────────────────────────────────
+  async function submitProfile(otpCode: string) {
+    // Abort any in-flight autosave before issuing the submission. Without this,
+    // an autosave PUT initiated just before the user clicked Submit could land
+    // AFTER the submission's draft cleanup runs, recreating a stale draft and
+    // confusing the member with a "you have unsaved changes" prompt on next
+    // entry. Setting sessionStatus to "submitting" below also prevents new
+    // autosaves from being scheduled (the snapshot becomes null).
+    autosaveAbortRef.current?.abort();
+    autosaveAbortRef.current = null;
+    setSessionStatus("submitting");
+    setError("");
+    try {
+      const payload = {
+        ...buildProfileSubmissionPayload(form, hasChildren, hasParents),
+        otpCode,
+      };
+
+      const res = await fetch(
+        `/api/public/${token}/members/${selectedMemberId}/profile`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        },
+      );
+
+      if (res.status === 401) {
+        // OTP expired mid-session. Don't surface a hostile error — re-prompt
+        // and retry transparently via the OtpModal flow. Bump the modal key
+        // so the modal remounts cleanly (otherwise it'd be stuck on the
+        // verify step from the previous successful verification).
+        setVerifiedOtp("");
+        otpReverifyForSubmitRef.current = true;
+        setSessionStatus("formReady");
+        setOtpModalKey((k) => k + 1);
+        setOtpModalOpen(true);
+        return;
+      }
+
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || "Submission failed");
+      }
+
+      setSessionStatus("submitted");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Submission failed");
+      setSessionStatus("formReady");
+    }
+  }
+
+  function handleSubmit() {
+    // Basic validation (kept here, not on each input, so the user sees one
+    // banner at submit time instead of inline noise mid-fill).
     if (!selectedMemberId) {
       setError("Please select your name first");
       return;
@@ -248,66 +432,24 @@ export function ProfileForm({
       return;
     }
     setError("");
-    setShowOtp(true);
-  }
 
-  async function handleVerified(otpCode: string) {
-    setShowOtp(false);
-    setSubmitting(true);
-    setError("");
-
-    try {
-      const payload = {
-        ...form,
-        maritalStatus: form.maritalStatus || undefined,
-        hasChildren,
-        children: hasChildren ? form.children : undefined,
-        hasParentsDetails: hasParents,
-        parents: hasParents ? form.parents : undefined,
-        officeAddress:
-          Object.values(form.officeAddress).some((v) => v)
-            ? form.officeAddress
-            : undefined,
-        residenceAddress:
-          Object.values(form.residenceAddress).some((v) => v)
-            ? form.residenceAddress
-            : undefined,
-        spouse:
-          form.maritalStatus === "MARRIED" &&
-          Object.values(form.spouse).some((v) => v)
-            ? form.spouse
-            : undefined,
-        otpCode,
-      };
-
-      const res = await fetch(
-        `/api/public/${token}/members/${selectedMemberId}/profile`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
-        }
-      );
-
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error(data.error || "Submission failed");
-      }
-
-      setSubmitted(true);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Submission failed");
-    } finally {
-      setSubmitting(false);
+    if (!verifiedOtp) {
+      // Defensive: should be impossible given the OTP-first gate, but if it
+      // happens, re-prompt rather than silently failing.
+      otpReverifyForSubmitRef.current = true;
+      setOtpModalOpen(true);
+      return;
     }
+
+    submitProfile(verifiedOtp);
   }
 
-  // Shared input class
+  // Shared input class.
   const inputClass =
     "w-full rounded-lg border border-border px-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring/30 focus:border-primary/50 transition-all bg-card";
 
-  // Success state
-  if (submitted) {
+  // ── Success state ───────────────────────────────────────────────────────
+  if (sessionStatus === "submitted") {
     return (
       <div className="flex flex-col items-center justify-center min-h-screen px-4">
         <div className="bg-card rounded-2xl shadow-lg p-8 max-w-md w-full text-center">
@@ -324,7 +466,7 @@ export function ProfileForm({
           <button
             type="button"
             onClick={() => router.push(`/profile/${token}`)}
-            className="w-full py-3 rounded-xl bg-primary hover:bg-primary/85 text-primary-foreground font-semibold text-sm transition-colors"
+            className="w-full py-3 rounded-xl bg-primary hover:bg-primary/85 text-primary-foreground font-semibold text-sm transition-colors cursor-pointer"
           >
             Back to Members
           </button>
@@ -340,6 +482,7 @@ export function ProfileForm({
             target="_blank"
             rel="noopener noreferrer"
           >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src="/images/TechnoDoc-Logo.png"
               alt="TechnoDoc Solutions"
@@ -351,12 +494,22 @@ export function ProfileForm({
     );
   }
 
+  // Form interactivity gate — locked until OTP verified AND profile loaded.
+  // Once the form is reachable we keep it on screen during submit/error
+  // states; the button itself shows the spinner. Hence "formReady OR
+  // submitting" — both render the form; only the gate transitions hide it.
+  const formUnlocked: boolean =
+    (sessionStatus === "formReady" || sessionStatus === "submitting") &&
+    !loadingProfile;
+  const isSubmitting: boolean = sessionStatus === "submitting";
+
   return (
     <div className="flex flex-col min-h-screen">
       {/* Header */}
       <div className="sticky top-0 z-20 bg-card border-b border-border shadow-sm">
         <div className="max-w-3xl xl:max-w-4xl 2xl:max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
           <div className="flex items-center justify-between">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src="/images/chapter-logo.png"
               alt="Chapter Logo"
@@ -369,8 +522,11 @@ export function ProfileForm({
               <h1 className="text-xl sm:text-2xl font-bold text-foreground">
                 Member Profile
               </h1>
-              <p className="text-xs text-muted-foreground mt-0.5">{selectedMemberName || "Select a member"}</p>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                {selectedMemberName || "Select a member"}
+              </p>
             </div>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src="/images/bni-logo.png"
               alt="BNI"
@@ -384,7 +540,107 @@ export function ProfileForm({
       </div>
 
       {/* Form Content */}
-      <div className="flex-1 max-w-3xl xl:max-w-4xl 2xl:max-w-5xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-6 space-y-8">
+      <div className="flex-1 max-w-3xl xl:max-w-4xl 2xl:max-w-5xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+        {/* OTP-sending hint shown above the skeleton. Discreet — the modal
+            already explains what's happening; this just reassures the user
+            something is loading behind it. */}
+        {sessionStatus === "otpSending" && preSelectedMemberId && (
+          <div
+            className="flex items-center justify-center gap-2 rounded-xl border border-border bg-card px-4 py-3 text-sm text-muted-foreground"
+            role="status"
+            aria-live="polite"
+          >
+            <Loader2 className="w-4 h-4 animate-spin" />
+            <span>Verify your email to unlock the form…</span>
+          </div>
+        )}
+
+        {/* Pending-review banner. Renders ABOVE the form so the member sees it
+            before they start editing. The amber tone (status-warning token)
+            telegraphs "your last submission isn't live yet" without screaming. */}
+        {formUnlocked && pendingSubmission && (
+          <div
+            className="rounded-xl border border-status-warning-border bg-status-warning text-status-warning-text px-4 py-3 flex items-start gap-2.5"
+            role="status"
+          >
+            <Clock className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />
+            <div className="text-sm leading-snug">
+              Your last update from{" "}
+              <span className="font-semibold">
+                {formatRelativeTime(pendingSubmission.submittedAt)}
+              </span>{" "}
+              is awaiting review.{" "}
+              <span className="text-status-warning-text/80">
+                New changes you save now will be queued behind it.
+              </span>
+              {pendingSubmission.fieldCount > 0 && (
+                <span className="block text-xs mt-1 text-status-warning-text/70">
+                  Submitted: {pendingSubmission.fieldCount} fields
+                </span>
+              )}
+            </div>
+          </div>
+        )}
+
+        {formUnlocked && !pendingSubmission && lastApprovedAt && (
+          <div
+            className="rounded-xl border border-status-success-border bg-status-success text-status-success-text px-4 py-3 flex items-start gap-2.5"
+            role="status"
+          >
+            <CheckCircle2
+              className="w-4 h-4 mt-0.5 shrink-0"
+              aria-hidden="true"
+            />
+            <div className="text-sm leading-snug">
+              Profile last updated{" "}
+              <span className="font-semibold">
+                {formatRelativeTime(lastApprovedAt)}
+              </span>
+              . Approved.
+            </div>
+          </div>
+        )}
+
+        {/* Restore-draft prompt. Renders only when we have a stored draft AND
+            the user hasn't yet picked an action. Once they click Restore or
+            Discard, the prompt vanishes and autosave continues from there. */}
+        {formUnlocked && draftRestorable && (
+          <div
+            className="rounded-xl border border-primary/30 bg-primary/5 px-4 py-3 flex items-start gap-3"
+            role="status"
+          >
+            <AlertCircle
+              className="w-4 h-4 mt-0.5 shrink-0 text-primary"
+              aria-hidden="true"
+            />
+            <div className="flex-1">
+              <p className="text-sm text-foreground">
+                You have unsaved changes from{" "}
+                <span className="font-semibold">
+                  {formatRelativeTime(draftRestorable.updatedAt)}
+                </span>
+                . Restore?
+              </p>
+              <div className="mt-2 flex gap-2">
+                <button
+                  type="button"
+                  onClick={handleRestoreDraft}
+                  className="px-3 py-1.5 rounded-lg bg-primary hover:bg-primary/85 text-primary-foreground text-xs font-semibold transition-colors cursor-pointer"
+                >
+                  Restore
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDiscardDraft}
+                  className="px-3 py-1.5 rounded-lg bg-muted hover:bg-accent text-muted-foreground text-xs font-medium transition-colors cursor-pointer"
+                >
+                  Discard
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* ===================== SECTION 1: BNI DETAILS ===================== */}
         <section className="bg-card rounded-2xl shadow-sm border border-border overflow-hidden">
           <div className="flex items-center gap-2.5 px-6 py-4 border-b border-border">
@@ -398,7 +654,8 @@ export function ProfileForm({
             {/* Name as per BNI Connect — Member Selector Dropdown */}
             <div>
               <label className="block text-sm font-medium text-foreground mb-1">
-                Name as per BNI Connect <span className="text-primary">*</span>
+                Name as per BNI Connect{" "}
+                <span className="text-primary">*</span>
               </label>
               <div className="relative" ref={dropdownRef}>
                 {dropdownOpen ? (
@@ -414,8 +671,11 @@ export function ProfileForm({
                     />
                     <button
                       type="button"
-                      onClick={() => { setDropdownOpen(false); setMemberSearch(""); }}
-                      className="absolute right-3 top-1/2 -translate-y-1/2"
+                      onClick={() => {
+                        setDropdownOpen(false);
+                        setMemberSearch("");
+                      }}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 cursor-pointer"
                     >
                       <ChevronDown className="w-4 h-4 text-muted-foreground rotate-180" />
                     </button>
@@ -424,9 +684,15 @@ export function ProfileForm({
                   <button
                     type="button"
                     onClick={() => setDropdownOpen(true)}
-                    className="w-full flex items-center justify-between rounded-lg border border-border hover:border-border px-3 py-2.5 text-sm text-left transition-all bg-card"
+                    className="w-full flex items-center justify-between rounded-lg border border-border hover:border-border px-3 py-2.5 text-sm text-left transition-all bg-card cursor-pointer"
                   >
-                    <span className={selectedMemberName ? "text-foreground" : "text-muted-foreground"}>
+                    <span
+                      className={
+                        selectedMemberName
+                          ? "text-foreground"
+                          : "text-muted-foreground"
+                      }
+                    >
                       {selectedMemberName || "Search or select a name..."}
                     </span>
                     <ChevronDown className="w-4 h-4 text-muted-foreground" />
@@ -435,15 +701,16 @@ export function ProfileForm({
 
                 {dropdownOpen && (
                   <div className="absolute z-30 mt-1 w-full bg-card border border-border rounded-xl shadow-lg max-h-64 overflow-hidden">
-                    {/* Member list */}
                     <div className="max-h-60 overflow-y-auto">
                       {filteredMembers.map((member) => (
                         <button
                           key={member.id}
                           type="button"
                           onClick={() => handleSelectMember(member)}
-                          className={`w-full flex items-center gap-2.5 px-3 py-2.5 text-sm text-left hover:bg-accent transition-colors ${
-                            member.id === selectedMemberId ? "bg-primary/5 text-primary font-medium" : "text-foreground"
+                          className={`w-full flex items-center gap-2.5 px-3 py-2.5 text-sm text-left hover:bg-accent transition-colors cursor-pointer ${
+                            member.id === selectedMemberId
+                              ? "bg-primary/5 text-primary font-medium"
+                              : "text-foreground"
                           }`}
                         >
                           <User className="w-4 h-4 text-muted-foreground shrink-0" />
@@ -451,7 +718,9 @@ export function ProfileForm({
                         </button>
                       ))}
                       {filteredMembers.length === 0 && (
-                        <p className="px-3 py-4 text-sm text-muted-foreground text-center">No members found</p>
+                        <p className="px-3 py-4 text-sm text-muted-foreground text-center">
+                          No members found
+                        </p>
                       )}
                     </div>
                   </div>
@@ -459,639 +728,689 @@ export function ProfileForm({
               </div>
             </div>
 
-            {/* Show loading or form content based on member selection */}
-            {loadingProfile && (
-              <div className="flex items-center justify-center py-8">
-                <Loader2 className="w-6 h-6 animate-spin text-primary" />
-                <span className="ml-2 text-sm text-muted-foreground">Loading profile...</span>
-              </div>
-            )}
+            {/* Loading / no-member states */}
+            {(loadingProfile ||
+              sessionStatus === "otpSending" ||
+              sessionStatus === "otpVerified") &&
+              selectedMemberId && (
+                <div className="flex items-center justify-center py-8">
+                  <Loader2 className="w-6 h-6 animate-spin text-primary" />
+                  <span className="ml-2 text-sm text-muted-foreground">
+                    {sessionStatus === "otpSending"
+                      ? "Waiting for verification…"
+                      : "Loading profile…"}
+                  </span>
+                </div>
+              )}
 
             {!selectedMemberId && !loadingProfile && (
               <div className="flex flex-col items-center justify-center py-12 text-center">
                 <User className="w-12 h-12 text-muted-foreground mb-3" />
-                <p className="text-muted-foreground text-sm">Select your name above to fill in your profile</p>
+                <p className="text-muted-foreground text-sm">
+                  Select your name above to fill in your profile
+                </p>
               </div>
             )}
 
-            {selectedMemberId && !loadingProfile && (
-            <>
-            {/* Photo Upload */}
-            <FileUpload
-              token={token}
-              memberId={selectedMemberId}
-              category="photo"
-              value={form.photoUrl}
-              onChange={(url) => update("photoUrl", url)}
-              label="Member's Photo"
-              hint="If you want to change it in PPT then you can upload it here"
-            />
-
-            {/* Display Names */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-sm font-medium text-foreground mb-1">
-                  Display First Name <span className="text-primary">*</span>
-                </label>
-                <input
-                  type="text"
-                  value={form.displayFirstName}
-                  onChange={(e) => update("displayFirstName", e.target.value)}
-                  className={inputClass}
-                  placeholder="First name"
+            {formUnlocked && (
+              <>
+                {/* Member Photo — MediaPreviewCard with PPT-faithful 3.8/4.5 portrait crop */}
+                <MediaPreviewCard
+                  token={token}
+                  memberId={selectedMemberId}
+                  category="photo"
+                  value={form.photoUrl}
+                  onChange={(url) => update("photoUrl", url)}
+                  label="Member's Photo"
+                  hint="Shown on your single-person slide. The frame here matches the actual print crop."
+                  required
                 />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-foreground mb-1">
-                  Display Last Name <span className="text-primary">*</span>
-                </label>
-                <input
-                  type="text"
-                  value={form.displayLastName}
-                  onChange={(e) => update("displayLastName", e.target.value)}
-                  className={inputClass}
-                  placeholder="Last name"
-                />
-              </div>
-            </div>
 
-            {/* Auto-filled readonly fields */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="flex items-center gap-1 text-sm font-medium text-foreground mb-1">
-                  Company Name <span className="text-primary">*</span>
-                  <span className="group relative">
-                    <Info className="w-3.5 h-3.5 text-muted-foreground cursor-help" />
-                    <span className="hidden group-hover:block absolute left-1/2 -translate-x-1/2 bottom-full mb-1 px-2 py-1 text-xs text-popover-foreground bg-popover border border-border shadow-md rounded whitespace-nowrap z-10">Auto-filled from BNI Connect. To change, contact VP.</span>
-                  </span>
-                </label>
-                <input
-                  type="text"
-                  value={form.companyName}
-                  readOnly
-                  className={`${inputClass} bg-muted text-muted-foreground cursor-not-allowed`}
-                />
-                <p className="text-[11px] text-muted-foreground mt-0.5 sm:hidden">Auto-filled from BNI Connect. To change, contact VP.</p>
-              </div>
-              <div>
-                <label className="flex items-center gap-1 text-sm font-medium text-foreground mb-1">
-                  Phone Number
-                  <span className="group relative">
-                    <Info className="w-3.5 h-3.5 text-muted-foreground cursor-help" />
-                    <span className="hidden group-hover:block absolute left-1/2 -translate-x-1/2 bottom-full mb-1 px-2 py-1 text-xs text-popover-foreground bg-popover border border-border shadow-md rounded whitespace-nowrap z-10">Auto-filled from BNI Connect. To change, contact VP.</span>
-                  </span>
-                </label>
-                <input
-                  type="tel"
-                  value={form.phone}
-                  readOnly
-                  className={`${inputClass} bg-muted text-muted-foreground cursor-not-allowed`}
-                  placeholder="+91 98765 43210"
-                />
-                <p className="text-[11px] text-muted-foreground mt-0.5 sm:hidden">Auto-filled from BNI Connect. To change, contact VP.</p>
-              </div>
-            </div>
-
-            {/* Email + Join Date (readonly) */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="flex items-center gap-1 text-sm font-medium text-foreground mb-1">
-                  Email Id
-                  <span className="group relative">
-                    <Info className="w-3.5 h-3.5 text-muted-foreground cursor-help" />
-                    <span className="hidden group-hover:block absolute left-1/2 -translate-x-1/2 bottom-full mb-1 px-2 py-1 text-xs text-popover-foreground bg-popover border border-border shadow-md rounded whitespace-nowrap z-10">Auto-filled from BNI Connect. To change, contact VP.</span>
-                  </span>
-                </label>
-                <input
-                  type="email"
-                  value={form.email}
-                  readOnly
-                  className={`${inputClass} bg-muted text-muted-foreground cursor-not-allowed`}
-                  placeholder="you@company.com"
-                />
-                <p className="text-[11px] text-muted-foreground mt-0.5 sm:hidden">Auto-filled from BNI Connect. To change, contact VP.</p>
-              </div>
-              <div>
-                <label className="flex items-center gap-1 text-sm font-medium text-foreground mb-1">
-                  Join Date
-                  <span className="group relative">
-                    <Info className="w-3.5 h-3.5 text-muted-foreground cursor-help" />
-                    <span className="hidden group-hover:block absolute left-1/2 -translate-x-1/2 bottom-full mb-1 px-2 py-1 text-xs text-popover-foreground bg-popover border border-border shadow-md rounded whitespace-nowrap z-10">Auto-filled from BNI Connect. To change, contact VP.</span>
-                  </span>
-                </label>
-                <DatePicker
-                  value={form.joinDate}
-                  onChange={() => {}}
-                  placeholder="Join date"
-                  disabled
-                />
-                <p className="text-[11px] text-muted-foreground mt-0.5 sm:hidden">Auto-filled from BNI Connect. To change, contact VP.</p>
-              </div>
-            </div>
-
-            {/* BNI Category (readonly, full width) */}
-            <div>
-              <label className="flex items-center gap-1 text-sm font-medium text-foreground mb-1">
-                BNI Category
-                <span className="group relative">
-                  <Info className="w-3.5 h-3.5 text-muted-foreground cursor-help" />
-                  <span className="hidden group-hover:block absolute left-1/2 -translate-x-1/2 bottom-full mb-1 px-2 py-1 text-xs text-popover-foreground bg-popover border border-border shadow-md rounded whitespace-nowrap z-10">Auto-filled from BNI Connect. To change, contact VP.</span>
-                </span>
-              </label>
-              <input
-                type="text"
-                value={form.bniCategory}
-                readOnly
-                className={`${inputClass} bg-muted text-muted-foreground cursor-not-allowed`}
-                placeholder="BNI category"
-              />
-              <p className="text-[11px] text-muted-foreground mt-0.5 sm:hidden">Auto-filled from BNI Connect. To change, contact VP.</p>
-            </div>
-
-            {/* Display Category (editable, full width) — author-entered subtitle shown on PPT slides */}
-            <div>
-              <label className="block text-sm font-medium text-foreground mb-1">
-                Display Category <span className="text-primary">*</span>
-              </label>
-              <input
-                type="text"
-                value={form.presentingCategory}
-                onChange={(e) => update("presentingCategory", e.target.value)}
-                className={inputClass}
-                placeholder="What do you want to showcase? e.g. Web Development, Ayurveda"
-              />
-            </div>
-
-            {/* Products / Services */}
-            <div>
-              <label className="block text-sm font-medium text-foreground mb-1">
-                List of Products / Services
-              </label>
-              <textarea
-                value={form.productsServices}
-                onChange={(e) => update("productsServices", e.target.value)}
-                className={`${inputClass} min-h-[80px] resize-y`}
-                rows={3}
-                placeholder="List your products and services..."
-              />
-            </div>
-
-            {/* Business Description */}
-            <div>
-              <label className="flex items-center gap-1 text-sm font-medium text-foreground mb-1">
-                Business Description (Short Bio)
-                <span className="group relative">
-                  <Info className="w-3.5 h-3.5 text-muted-foreground cursor-help" />
-                  <span className="hidden group-hover:block absolute left-1/2 -translate-x-1/2 bottom-full mb-1 px-2 py-1 text-xs text-popover-foreground bg-popover border border-border shadow-md rounded whitespace-nowrap z-10">Short description of your business</span>
-                </span>
-              </label>
-              <textarea
-                value={form.businessDescription}
-                onChange={(e) => update("businessDescription", e.target.value)}
-                className={`${inputClass} min-h-[80px] resize-y`}
-                rows={3}
-                placeholder="Tell us about your business..."
-              />
-            </div>
-
-            {/* Office Address */}
-            <AddressField
-              label="Office Address"
-              value={form.officeAddress}
-              onChange={(addr) => update("officeAddress", addr)}
-            />
-
-            {/* Company Logo */}
-            <FileUpload
-              token={token}
-              memberId={selectedMemberId}
-              category="logo"
-              value={form.companyLogoUrl}
-              onChange={(url) => update("companyLogoUrl", url)}
-              label="Company Logo"
-              hint="JPEG, PNG, WebP, SVG · Max 5 MB"
-            />
-            <p className="text-xs text-muted-foreground -mt-3 italic">If you want to change it in PPT then you can upload it here</p>
-
-            {/* Video */}
-            <div>
-              <label className="flex items-center gap-1 text-sm font-medium text-foreground mb-1">
-                Video for Products / Services
-                <span className="group relative">
-                  <Info className="w-3.5 h-3.5 text-muted-foreground cursor-help" />
-                  <span className="hidden group-hover:block absolute left-1/2 -translate-x-1/2 bottom-full mb-1 px-2 py-1 text-xs text-popover-foreground bg-popover border border-border shadow-md rounded whitespace-nowrap z-10">Upload a 30-second video showcasing your business.</span>
-                </span>
-              </label>
-              <p className="text-[11px] text-muted-foreground mb-1 sm:hidden">Upload a 30-second video showcasing your business.</p>
-              <FileUpload
-                token={token}
-                memberId={selectedMemberId}
-                category="video"
-                value={form.videoUrl}
-                onChange={(url) => update("videoUrl", url)}
-                hint="MP4, WebM, MOV · Max 100 MB"
-              />
-            </div>
-
-            {/* Product Photos Grid */}
-            <div>
-              <label className="flex items-center gap-1 text-sm font-medium text-foreground mb-1">
-                Photos for Products / Services
-                <span className="group relative">
-                  <Info className="w-3.5 h-3.5 text-muted-foreground cursor-help" />
-                  <span className="hidden group-hover:block absolute left-1/2 -translate-x-1/2 bottom-full mb-1 px-2 py-1 text-xs text-popover-foreground bg-popover border border-border shadow-md rounded whitespace-nowrap z-10">These images will be displayed in your meeting presentation if no video is uploaded.</span>
-                </span>
-              </label>
-              <p className="text-[11px] text-muted-foreground mb-1 sm:hidden">These images will be displayed in your meeting presentation if no video is uploaded.</p>
-              <p className="text-xs text-muted-foreground mb-2">JPEG, PNG, WebP, GIF · Max 10 MB each · Up to 8 images</p>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                {form.productPhotos.map((url, i) => (
-                  <FileUpload
-                    key={i}
-                    token={token}
-                    memberId={selectedMemberId}
-                    category="product"
-                    index={i}
-                    value={url}
-                    onChange={(newUrl) => {
-                      const updated = [...form.productPhotos];
-                      if (newUrl) {
-                        updated[i] = newUrl;
-                      } else {
-                        updated.splice(i, 1);
+                {/* Display Names */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-sm font-medium text-foreground mb-1">
+                      Display First Name{" "}
+                      <span className="text-primary">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={form.displayFirstName}
+                      onChange={(e) =>
+                        update("displayFirstName", e.target.value)
                       }
-                      update("productPhotos", updated);
-                    }}
+                      className={inputClass}
+                      placeholder="First name"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-foreground mb-1">
+                      Display Last Name{" "}
+                      <span className="text-primary">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={form.displayLastName}
+                      onChange={(e) =>
+                        update("displayLastName", e.target.value)
+                      }
+                      className={inputClass}
+                      placeholder="Last name"
+                    />
+                  </div>
+                </div>
+
+                {/* Auto-filled readonly fields */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="flex items-center gap-1 text-sm font-medium text-foreground mb-1">
+                      Company Name <span className="text-primary">*</span>
+                      <span className="group relative">
+                        <Info className="w-3.5 h-3.5 text-muted-foreground cursor-help" />
+                        <span className="hidden group-hover:block absolute left-1/2 -translate-x-1/2 bottom-full mb-1 px-2 py-1 text-xs text-popover-foreground bg-popover border border-border shadow-md rounded whitespace-nowrap z-10">
+                          Auto-filled from BNI Connect. To change, contact VP.
+                        </span>
+                      </span>
+                    </label>
+                    <input
+                      type="text"
+                      value={form.companyName}
+                      readOnly
+                      className={`${inputClass} bg-muted text-muted-foreground cursor-not-allowed`}
+                    />
+                    <p className="text-[11px] text-muted-foreground mt-0.5 sm:hidden">
+                      Auto-filled from BNI Connect. To change, contact VP.
+                    </p>
+                  </div>
+                  <div>
+                    <label className="flex items-center gap-1 text-sm font-medium text-foreground mb-1">
+                      Phone Number
+                      <span className="group relative">
+                        <Info className="w-3.5 h-3.5 text-muted-foreground cursor-help" />
+                        <span className="hidden group-hover:block absolute left-1/2 -translate-x-1/2 bottom-full mb-1 px-2 py-1 text-xs text-popover-foreground bg-popover border border-border shadow-md rounded whitespace-nowrap z-10">
+                          Auto-filled from BNI Connect. To change, contact VP.
+                        </span>
+                      </span>
+                    </label>
+                    <input
+                      type="tel"
+                      value={form.phone}
+                      readOnly
+                      className={`${inputClass} bg-muted text-muted-foreground cursor-not-allowed`}
+                      placeholder="+91 98765 43210"
+                    />
+                    <p className="text-[11px] text-muted-foreground mt-0.5 sm:hidden">
+                      Auto-filled from BNI Connect. To change, contact VP.
+                    </p>
+                  </div>
+                </div>
+
+                {/* Email + Join Date (readonly) */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="flex items-center gap-1 text-sm font-medium text-foreground mb-1">
+                      Email Id
+                      <span className="group relative">
+                        <Info className="w-3.5 h-3.5 text-muted-foreground cursor-help" />
+                        <span className="hidden group-hover:block absolute left-1/2 -translate-x-1/2 bottom-full mb-1 px-2 py-1 text-xs text-popover-foreground bg-popover border border-border shadow-md rounded whitespace-nowrap z-10">
+                          Auto-filled from BNI Connect. To change, contact VP.
+                        </span>
+                      </span>
+                    </label>
+                    <input
+                      type="email"
+                      value={form.email}
+                      readOnly
+                      className={`${inputClass} bg-muted text-muted-foreground cursor-not-allowed`}
+                      placeholder="you@company.com"
+                    />
+                    <p className="text-[11px] text-muted-foreground mt-0.5 sm:hidden">
+                      Auto-filled from BNI Connect. To change, contact VP.
+                    </p>
+                  </div>
+                  <div>
+                    <label className="flex items-center gap-1 text-sm font-medium text-foreground mb-1">
+                      Join Date
+                      <span className="group relative">
+                        <Info className="w-3.5 h-3.5 text-muted-foreground cursor-help" />
+                        <span className="hidden group-hover:block absolute left-1/2 -translate-x-1/2 bottom-full mb-1 px-2 py-1 text-xs text-popover-foreground bg-popover border border-border shadow-md rounded whitespace-nowrap z-10">
+                          Auto-filled from BNI Connect. To change, contact VP.
+                        </span>
+                      </span>
+                    </label>
+                    <DatePicker
+                      value={form.joinDate}
+                      onChange={() => {}}
+                      placeholder="Join date"
+                      disabled
+                    />
+                    <p className="text-[11px] text-muted-foreground mt-0.5 sm:hidden">
+                      Auto-filled from BNI Connect. To change, contact VP.
+                    </p>
+                  </div>
+                </div>
+
+                {/* BNI Category (readonly, full width) */}
+                <div>
+                  <label className="flex items-center gap-1 text-sm font-medium text-foreground mb-1">
+                    BNI Category
+                    <span className="group relative">
+                      <Info className="w-3.5 h-3.5 text-muted-foreground cursor-help" />
+                      <span className="hidden group-hover:block absolute left-1/2 -translate-x-1/2 bottom-full mb-1 px-2 py-1 text-xs text-popover-foreground bg-popover border border-border shadow-md rounded whitespace-nowrap z-10">
+                        Auto-filled from BNI Connect. To change, contact VP.
+                      </span>
+                    </span>
+                  </label>
+                  <input
+                    type="text"
+                    value={form.bniCategory}
+                    readOnly
+                    className={`${inputClass} bg-muted text-muted-foreground cursor-not-allowed`}
+                    placeholder="BNI category"
                   />
-                ))}
-                {form.productPhotos.length < 8 && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      update("productPhotos", [...form.productPhotos, ""])
+                  <p className="text-[11px] text-muted-foreground mt-0.5 sm:hidden">
+                    Auto-filled from BNI Connect. To change, contact VP.
+                  </p>
+                </div>
+
+                {/* Display Category (editable) */}
+                <div>
+                  <label className="block text-sm font-medium text-foreground mb-1">
+                    Display Category <span className="text-primary">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={form.presentingCategory}
+                    onChange={(e) =>
+                      update("presentingCategory", e.target.value)
                     }
-                    className="rounded-xl border-2 border-dashed border-border hover:border-primary/40 bg-card hover:bg-primary/5 transition-all aspect-[4/3] flex flex-col items-center justify-center gap-1 cursor-pointer"
-                  >
-                    <Plus className="w-6 h-6 text-muted-foreground" />
-                    <span className="text-xs text-muted-foreground">Add Image</span>
-                  </button>
-                )}
-              </div>
-            </div>
-            </>
+                    className={inputClass}
+                    placeholder="What do you want to showcase? e.g. Web Development, Ayurveda"
+                  />
+                </div>
+
+                {/* Products / Services */}
+                <div>
+                  <label className="block text-sm font-medium text-foreground mb-1">
+                    List of Products / Services
+                  </label>
+                  <textarea
+                    value={form.productsServices}
+                    onChange={(e) =>
+                      update("productsServices", e.target.value)
+                    }
+                    className={`${inputClass} min-h-[80px] resize-y`}
+                    rows={3}
+                    placeholder="List your products and services..."
+                  />
+                </div>
+
+                {/* Business Description */}
+                <div>
+                  <label className="flex items-center gap-1 text-sm font-medium text-foreground mb-1">
+                    Business Description (Short Bio)
+                    <span className="group relative">
+                      <Info className="w-3.5 h-3.5 text-muted-foreground cursor-help" />
+                      <span className="hidden group-hover:block absolute left-1/2 -translate-x-1/2 bottom-full mb-1 px-2 py-1 text-xs text-popover-foreground bg-popover border border-border shadow-md rounded whitespace-nowrap z-10">
+                        Short description of your business
+                      </span>
+                    </span>
+                  </label>
+                  <textarea
+                    value={form.businessDescription}
+                    onChange={(e) =>
+                      update("businessDescription", e.target.value)
+                    }
+                    className={`${inputClass} min-h-[80px] resize-y`}
+                    rows={3}
+                    placeholder="Tell us about your business..."
+                  />
+                </div>
+
+                {/* Office Address */}
+                <AddressField
+                  label="Office Address"
+                  value={form.officeAddress}
+                  onChange={(addr) => update("officeAddress", addr)}
+                />
+
+                {/* Company Logo — MediaPreviewCard 3:2 white card */}
+                <MediaPreviewCard
+                  token={token}
+                  memberId={selectedMemberId}
+                  category="logo"
+                  value={form.companyLogoUrl}
+                  onChange={(url) => update("companyLogoUrl", url)}
+                  label="Company Logo"
+                  hint="JPEG, PNG, WebP, SVG · Max 5 MB"
+                />
+
+                {/* Video — MediaPreviewCard 16:9 player */}
+                <MediaPreviewCard
+                  token={token}
+                  memberId={selectedMemberId}
+                  category="video"
+                  value={form.videoUrl}
+                  onChange={(url) => update("videoUrl", url)}
+                  label="Product / Service Video"
+                  hint="MP4, WebM, MOV · Max 100 MB · 30 seconds recommended"
+                />
+
+                {/* Product Photos — MediaPreviewCard grid with lightbox */}
+                <MediaPreviewCard
+                  token={token}
+                  memberId={selectedMemberId}
+                  category="product"
+                  values={form.productPhotos}
+                  onChangeMulti={(urls) => update("productPhotos", urls)}
+                  maxItems={8}
+                  label="Photos for Products / Services"
+                  hint="JPEG, PNG, WebP, GIF · Max 10 MB each · Up to 8 images. Shown if no video is uploaded."
+                />
+              </>
             )}
           </div>
         </section>
 
         {/* ===================== SECTION 2: PERSONAL DETAILS ===================== */}
-        {selectedMemberId && !loadingProfile && (
-        <>
-        <section className="bg-card rounded-2xl shadow-sm border border-border overflow-hidden">
-          <div className="flex items-center gap-2.5 px-6 py-4 border-b border-border">
-            <div className="p-1.5 rounded-lg bg-primary/10">
-              <User className="w-4 h-4 text-primary" />
-            </div>
-            <h2 className="text-base font-bold text-foreground">
-              Personal Details
-            </h2>
-          </div>
-
-          <div className="px-6 py-5 space-y-5">
-            {/* Date of Birth */}
-            <div className="sm:w-1/2">
-              <label className="block text-sm font-medium text-foreground mb-1">
-                Date of Birth
-              </label>
-              <DatePicker
-                value={form.dateOfBirth}
-                onChange={(val) => update("dateOfBirth", val)}
-                placeholder="Pick a date"
-              />
-            </div>
-
-            {/* Marital Status Toggle */}
-            <div>
-              <label className="block text-sm font-medium text-foreground mb-2">
-                Marital Status
-              </label>
-              <div className="flex gap-2">
-                {(["MARRIED", "UNMARRIED"] as const).map((status) => (
-                  <button
-                    key={status}
-                    type="button"
-                    onClick={() =>
-                      update(
-                        "maritalStatus",
-                        form.maritalStatus === status ? "" : status
-                      )
-                    }
-                    className={`px-5 py-2 rounded-lg text-sm font-medium transition-all ${
-                      form.maritalStatus === status
-                        ? "bg-primary text-primary-foreground shadow-sm"
-                        : "bg-muted text-muted-foreground hover:bg-accent"
-                    }`}
-                  >
-                    {status === "MARRIED" ? "Married" : "Unmarried"}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Spouse fields (conditional) */}
-            {form.maritalStatus === "MARRIED" && (
-              <fieldset className="border border-border rounded-xl p-4 space-y-3">
-                <legend className="flex items-center gap-1.5 text-sm font-semibold text-foreground px-2">
-                  <Heart className="w-4 h-4 text-primary" />
-                  Spouse Details
-                </legend>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div>
-                    <label className="block text-xs font-medium text-muted-foreground mb-1">
-                      Spouse Name
-                    </label>
-                    <input
-                      type="text"
-                      value={form.spouse.name ?? ""}
-                      onChange={(e) =>
-                        update("spouse", {
-                          ...form.spouse,
-                          name: e.target.value,
-                        })
-                      }
-                      className={inputClass}
-                      placeholder="Spouse name"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-muted-foreground mb-1">
-                      Date of Birth
-                    </label>
-                    <DatePicker
-                      value={form.spouse.dob ?? ""}
-                      onChange={(val) => update("spouse", { ...form.spouse, dob: val })}
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-muted-foreground mb-1">
-                      Marriage Anniversary
-                    </label>
-                    <DatePicker
-                      value={form.spouse.anniversary ?? ""}
-                      onChange={(val) => update("spouse", { ...form.spouse, anniversary: val })}
-                    />
-                  </div>
+        {formUnlocked && (
+          <>
+            <section className="bg-card rounded-2xl shadow-sm border border-border overflow-hidden">
+              <div className="flex items-center gap-2.5 px-6 py-4 border-b border-border">
+                <div className="p-1.5 rounded-lg bg-primary/10">
+                  <User className="w-4 h-4 text-primary" />
                 </div>
-              </fieldset>
-            )}
-
-            {/* Children Toggle */}
-            <div>
-              <label className="block text-sm font-medium text-foreground mb-2">
-                Children
-              </label>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setHasChildren(true);
-                    if (form.children.length === 0) {
-                      update("children", [{ name: "", dob: "" }]);
-                    }
-                  }}
-                  className={`px-5 py-2 rounded-lg text-sm font-medium transition-all ${
-                    hasChildren
-                      ? "bg-primary text-primary-foreground shadow-sm"
-                      : "bg-muted text-muted-foreground hover:bg-accent"
-                  }`}
-                >
-                  Yes
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setHasChildren(false)}
-                  className={`px-5 py-2 rounded-lg text-sm font-medium transition-all ${
-                    !hasChildren
-                      ? "bg-primary text-primary-foreground shadow-sm"
-                      : "bg-muted text-muted-foreground hover:bg-accent"
-                  }`}
-                >
-                  No
-                </button>
+                <h2 className="text-base font-bold text-foreground">
+                  Personal Details
+                </h2>
               </div>
-            </div>
 
-            {/* Children fields (conditional) */}
-            {hasChildren && (
-              <fieldset className="border border-border rounded-xl p-4 space-y-3">
-                <legend className="text-sm font-semibold text-foreground px-2">
-                  Children Details
-                </legend>
-                {form.children.map((child, i) => (
-                  <div key={i} className="flex items-end gap-3">
-                    <div className="flex-1">
-                      <label className="block text-xs font-medium text-muted-foreground mb-1">
-                        Name
-                      </label>
-                      <input
-                        type="text"
-                        value={child.name}
-                        onChange={(e) => {
-                          const updated = [...form.children];
-                          updated[i] = { ...updated[i], name: e.target.value };
-                          update("children", updated);
-                        }}
-                        className={inputClass}
-                        placeholder="Child's name"
-                      />
-                    </div>
-                    <div className="flex-1">
-                      <label className="block text-xs font-medium text-muted-foreground mb-1">
-                        Date of Birth
-                      </label>
-                      <DatePicker
-                        value={child.dob}
-                        onChange={(val) => {
-                          const updated = [...form.children];
-                          updated[i] = { ...updated[i], dob: val };
-                          update("children", updated);
-                        }}
-                      />
-                    </div>
-                    {form.children.length > 1 && (
+              <div className="px-6 py-5 space-y-5">
+                {/* Date of Birth */}
+                <div className="sm:w-1/2">
+                  <label className="block text-sm font-medium text-foreground mb-1">
+                    Date of Birth
+                  </label>
+                  <DatePicker
+                    value={form.dateOfBirth}
+                    onChange={(val) => update("dateOfBirth", val)}
+                    placeholder="Pick a date"
+                  />
+                </div>
+
+                {/* Marital Status Toggle */}
+                <div>
+                  <label className="block text-sm font-medium text-foreground mb-2">
+                    Marital Status
+                  </label>
+                  <div className="flex gap-2">
+                    {(["MARRIED", "UNMARRIED"] as const).map((status) => (
                       <button
+                        key={status}
                         type="button"
-                        onClick={() => {
-                          const updated = form.children.filter(
-                            (_, idx) => idx !== i
-                          );
-                          update("children", updated);
-                        }}
-                        className="p-2.5 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
+                        onClick={() =>
+                          update(
+                            "maritalStatus",
+                            form.maritalStatus === status ? "" : status,
+                          )
+                        }
+                        className={`px-5 py-2 rounded-lg text-sm font-medium transition-all cursor-pointer ${
+                          form.maritalStatus === status
+                            ? "bg-primary text-primary-foreground shadow-sm"
+                            : "bg-muted text-muted-foreground hover:bg-accent"
+                        }`}
                       >
-                        <Trash2 className="w-4 h-4" />
+                        {status === "MARRIED" ? "Married" : "Unmarried"}
                       </button>
-                    )}
+                    ))}
                   </div>
-                ))}
-                <button
-                  type="button"
-                  onClick={() =>
-                    update("children", [
-                      ...form.children,
-                      { name: "", dob: "" },
-                    ])
-                  }
-                  className="flex items-center gap-1.5 text-sm text-primary hover:text-primary/85 font-medium transition-colors"
-                >
-                  <Plus className="w-4 h-4" />
-                  Add Child
-                </button>
-              </fieldset>
-            )}
+                </div>
 
-            {/* Parents Toggle */}
-            <div>
-              <label className="block text-sm font-medium text-foreground mb-2">
-                Parents
-              </label>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => setHasParents(true)}
-                  className={`px-5 py-2 rounded-lg text-sm font-medium transition-all ${
-                    hasParents
-                      ? "bg-primary text-primary-foreground shadow-sm"
-                      : "bg-muted text-muted-foreground hover:bg-accent"
-                  }`}
-                >
-                  Yes
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setHasParents(false)}
-                  className={`px-5 py-2 rounded-lg text-sm font-medium transition-all ${
-                    !hasParents
-                      ? "bg-primary text-primary-foreground shadow-sm"
-                      : "bg-muted text-muted-foreground hover:bg-accent"
-                  }`}
-                >
-                  No
-                </button>
+                {/* Spouse fields (conditional) */}
+                {form.maritalStatus === "MARRIED" && (
+                  <fieldset className="border border-border rounded-xl p-4 space-y-3">
+                    <legend className="flex items-center gap-1.5 text-sm font-semibold text-foreground px-2">
+                      <Heart className="w-4 h-4 text-primary" />
+                      Spouse Details
+                    </legend>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div>
+                        <label className="block text-xs font-medium text-muted-foreground mb-1">
+                          Spouse Name
+                        </label>
+                        <input
+                          type="text"
+                          value={form.spouse.name ?? ""}
+                          onChange={(e) =>
+                            update("spouse", {
+                              ...form.spouse,
+                              name: e.target.value,
+                            })
+                          }
+                          className={inputClass}
+                          placeholder="Spouse name"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-muted-foreground mb-1">
+                          Date of Birth
+                        </label>
+                        <DatePicker
+                          value={form.spouse.dob ?? ""}
+                          onChange={(val) =>
+                            update("spouse", { ...form.spouse, dob: val })
+                          }
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-muted-foreground mb-1">
+                          Marriage Anniversary
+                        </label>
+                        <DatePicker
+                          value={form.spouse.anniversary ?? ""}
+                          onChange={(val) =>
+                            update("spouse", {
+                              ...form.spouse,
+                              anniversary: val,
+                            })
+                          }
+                        />
+                      </div>
+                    </div>
+                  </fieldset>
+                )}
+
+                {/* Children Toggle */}
+                <div>
+                  <label className="block text-sm font-medium text-foreground mb-2">
+                    Children
+                  </label>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setHasChildren(true);
+                        if (form.children.length === 0) {
+                          update("children", [{ name: "", dob: "" }]);
+                        }
+                      }}
+                      className={`px-5 py-2 rounded-lg text-sm font-medium transition-all cursor-pointer ${
+                        hasChildren
+                          ? "bg-primary text-primary-foreground shadow-sm"
+                          : "bg-muted text-muted-foreground hover:bg-accent"
+                      }`}
+                    >
+                      Yes
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setHasChildren(false)}
+                      className={`px-5 py-2 rounded-lg text-sm font-medium transition-all cursor-pointer ${
+                        !hasChildren
+                          ? "bg-primary text-primary-foreground shadow-sm"
+                          : "bg-muted text-muted-foreground hover:bg-accent"
+                      }`}
+                    >
+                      No
+                    </button>
+                  </div>
+                </div>
+
+                {/* Children fields (conditional) */}
+                {hasChildren && (
+                  <fieldset className="border border-border rounded-xl p-4 space-y-3">
+                    <legend className="text-sm font-semibold text-foreground px-2">
+                      Children Details
+                    </legend>
+                    {form.children.map((child, i) => (
+                      <div key={i} className="flex items-end gap-3">
+                        <div className="flex-1">
+                          <label className="block text-xs font-medium text-muted-foreground mb-1">
+                            Name
+                          </label>
+                          <input
+                            type="text"
+                            value={child.name}
+                            onChange={(e) => {
+                              const updated = [...form.children];
+                              updated[i] = {
+                                ...updated[i],
+                                name: e.target.value,
+                              };
+                              update("children", updated);
+                            }}
+                            className={inputClass}
+                            placeholder="Child's name"
+                          />
+                        </div>
+                        <div className="flex-1">
+                          <label className="block text-xs font-medium text-muted-foreground mb-1">
+                            Date of Birth
+                          </label>
+                          <DatePicker
+                            value={child.dob}
+                            onChange={(val) => {
+                              const updated = [...form.children];
+                              updated[i] = { ...updated[i], dob: val };
+                              update("children", updated);
+                            }}
+                          />
+                        </div>
+                        {form.children.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const updated = form.children.filter(
+                                (_, idx) => idx !== i,
+                              );
+                              update("children", updated);
+                            }}
+                            className="p-2.5 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        update("children", [
+                          ...form.children,
+                          { name: "", dob: "" },
+                        ])
+                      }
+                      className="flex items-center gap-1.5 text-sm text-primary hover:text-primary/85 font-medium transition-colors cursor-pointer"
+                    >
+                      <Plus className="w-4 h-4" />
+                      Add Child
+                    </button>
+                  </fieldset>
+                )}
+
+                {/* Parents Toggle */}
+                <div>
+                  <label className="block text-sm font-medium text-foreground mb-2">
+                    Parents
+                  </label>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setHasParents(true)}
+                      className={`px-5 py-2 rounded-lg text-sm font-medium transition-all cursor-pointer ${
+                        hasParents
+                          ? "bg-primary text-primary-foreground shadow-sm"
+                          : "bg-muted text-muted-foreground hover:bg-accent"
+                      }`}
+                    >
+                      Yes
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setHasParents(false)}
+                      className={`px-5 py-2 rounded-lg text-sm font-medium transition-all cursor-pointer ${
+                        !hasParents
+                          ? "bg-primary text-primary-foreground shadow-sm"
+                          : "bg-muted text-muted-foreground hover:bg-accent"
+                      }`}
+                    >
+                      No
+                    </button>
+                  </div>
+                </div>
+
+                {/* Parents fields (conditional) */}
+                {hasParents && (
+                  <fieldset className="border border-border rounded-xl p-4 space-y-4">
+                    <legend className="text-sm font-semibold text-foreground px-2">
+                      Parents Details
+                    </legend>
+
+                    {/* Mother */}
+                    <div>
+                      <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">
+                        Mother
+                      </p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-xs font-medium text-muted-foreground mb-1">
+                            Name
+                          </label>
+                          <input
+                            type="text"
+                            value={form.parents.motherName ?? ""}
+                            onChange={(e) =>
+                              update("parents", {
+                                ...form.parents,
+                                motherName: e.target.value,
+                              })
+                            }
+                            className={inputClass}
+                            placeholder="Mother's name"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-medium text-muted-foreground mb-1">
+                            Date of Birth
+                          </label>
+                          <DatePicker
+                            value={form.parents.motherDob ?? ""}
+                            onChange={(val) =>
+                              update("parents", {
+                                ...form.parents,
+                                motherDob: val,
+                              })
+                            }
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Father */}
+                    <div>
+                      <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">
+                        Father
+                      </p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-xs font-medium text-muted-foreground mb-1">
+                            Name
+                          </label>
+                          <input
+                            type="text"
+                            value={form.parents.fatherName ?? ""}
+                            onChange={(e) =>
+                              update("parents", {
+                                ...form.parents,
+                                fatherName: e.target.value,
+                              })
+                            }
+                            className={inputClass}
+                            placeholder="Father's name"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-medium text-muted-foreground mb-1">
+                            Date of Birth
+                          </label>
+                          <DatePicker
+                            value={form.parents.fatherDob ?? ""}
+                            onChange={(val) =>
+                              update("parents", {
+                                ...form.parents,
+                                fatherDob: val,
+                              })
+                            }
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  </fieldset>
+                )}
+
+                {/* Residence Address */}
+                <AddressField
+                  label="Residence Address"
+                  value={form.residenceAddress}
+                  onChange={(addr) => update("residenceAddress", addr)}
+                />
               </div>
-            </div>
+            </section>
 
-            {/* Parents fields (conditional) */}
-            {hasParents && (
-              <fieldset className="border border-border rounded-xl p-4 space-y-4">
-                <legend className="text-sm font-semibold text-foreground px-2">
-                  Parents Details
-                </legend>
-
-                {/* Mother */}
-                <div>
-                  <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">
-                    Mother
-                  </p>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-medium text-muted-foreground mb-1">
-                        Name
-                      </label>
-                      <input
-                        type="text"
-                        value={form.parents.motherName ?? ""}
-                        onChange={(e) =>
-                          update("parents", {
-                            ...form.parents,
-                            motherName: e.target.value,
-                          })
-                        }
-                        className={inputClass}
-                        placeholder="Mother's name"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium text-muted-foreground mb-1">
-                        Date of Birth
-                      </label>
-                      <DatePicker
-                        value={form.parents.motherDob ?? ""}
-                        onChange={(val) => update("parents", { ...form.parents, motherDob: val })}
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {/* Father */}
-                <div>
-                  <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">
-                    Father
-                  </p>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-medium text-muted-foreground mb-1">
-                        Name
-                      </label>
-                      <input
-                        type="text"
-                        value={form.parents.fatherName ?? ""}
-                        onChange={(e) =>
-                          update("parents", {
-                            ...form.parents,
-                            fatherName: e.target.value,
-                          })
-                        }
-                        className={inputClass}
-                        placeholder="Father's name"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium text-muted-foreground mb-1">
-                        Date of Birth
-                      </label>
-                      <DatePicker
-                        value={form.parents.fatherDob ?? ""}
-                        onChange={(val) => update("parents", { ...form.parents, fatherDob: val })}
-                      />
-                    </div>
-                  </div>
-                </div>
-              </fieldset>
+            {/* Error Display */}
+            {error && (
+              <div className="bg-status-error border border-destructive/20 rounded-xl px-4 py-3 text-sm text-status-error-text">
+                {error}
+              </div>
             )}
 
-            {/* Residence Address */}
-            <AddressField
-              label="Residence Address"
-              value={form.residenceAddress}
-              onChange={(addr) => update("residenceAddress", addr)}
-            />
-          </div>
-        </section>
+            {/* Submit + autosave pill row */}
+            <div className="space-y-2">
+              {/* Discreet autosave indicator. Sits above the submit button so
+                  the member can glance at it without losing the CTA. */}
+              {autosaveStatus !== "idle" && (
+                <div
+                  className="flex items-center justify-end gap-1.5 text-xs"
+                  aria-live="polite"
+                >
+                  {autosaveStatus === "saving" && (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-muted text-muted-foreground">
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                      Saving…
+                    </span>
+                  )}
+                  {autosaveStatus === "saved" && (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-status-success text-status-success-text">
+                      <Check className="w-3 h-3" />
+                      Saved
+                    </span>
+                  )}
+                  {autosaveStatus === "error" && (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-status-warning text-status-warning-text">
+                      <AlertCircle className="w-3 h-3" />
+                      Couldn&apos;t save draft
+                    </span>
+                  )}
+                </div>
+              )}
 
-        {/* Error Display */}
-        {error && (
-          <div className="bg-status-error border border-destructive/20 rounded-xl px-4 py-3 text-sm text-status-error-text">
-            {error}
-          </div>
-        )}
-
-        {/* Submit Button */}
-        <button
-          type="button"
-          onClick={handleSubmitClick}
-          disabled={submitting}
-          className="w-full py-3.5 rounded-xl bg-primary hover:bg-primary/85 text-primary-foreground font-bold text-base transition-all shadow-lg shadow-primary/20 hover:shadow-primary/30 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 active:scale-[0.99]"
-        >
-          {submitting ? (
-            <>
-              <Loader2 className="w-5 h-5 animate-spin" />
-              Submitting...
-            </>
-          ) : (
-            "Submit Profile"
-          )}
-        </button>
-        </>
+              <button
+                type="button"
+                onClick={handleSubmit}
+                disabled={isSubmitting}
+                className="w-full py-3.5 rounded-xl bg-primary hover:bg-primary/85 text-primary-foreground font-bold text-base transition-all shadow-lg shadow-primary/20 hover:shadow-primary/30 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 active:scale-[0.99] cursor-pointer"
+              >
+                {isSubmitting ? (
+                  <>
+                    <Loader2 className="w-5 h-5 animate-spin" />
+                    Submitting...
+                  </>
+                ) : (
+                  "Submit Profile"
+                )}
+              </button>
+            </div>
+          </>
         )}
       </div>
 
@@ -1105,6 +1424,7 @@ export function ProfileForm({
           target="_blank"
           rel="noopener noreferrer"
         >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src="/images/TechnoDoc-Logo.png"
             alt="TechnoDoc Solutions"
@@ -1113,11 +1433,19 @@ export function ProfileForm({
         </a>
       </div>
 
-      {/* OTP Modal */}
+      {/* OTP Modal — gated; cannot be dismissed by closing. The X / backdrop
+          click are wired to no-op when sessionStatus is otpSending so the
+          member can't accidentally bypass verification. The modal still owns
+          its own send + verify flow; we only consume the verified code. */}
       <OtpModal
-        open={showOtp}
-        onClose={() => setShowOtp(false)}
-        onVerified={handleVerified}
+        key={otpModalKey}
+        open={otpModalOpen}
+        onClose={() => {
+          // Only allow dismiss after a successful verification (handler
+          // already closes it). Keep it open otherwise — this is the gate.
+          if (verifiedOtp) setOtpModalOpen(false);
+        }}
+        onVerified={handleOtpVerified}
         token={token}
         memberId={selectedMemberId}
         email={form.email || memberEmail}

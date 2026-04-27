@@ -1,0 +1,545 @@
+// ProfileForm component-level tests for the OTP-first flow + autosave +
+// pending banner + restore prompt + 401 retry. We mock fetch globally so we
+// can drive the route /api responses deterministically.
+
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import {
+  render,
+  screen,
+  fireEvent,
+  act,
+  waitFor,
+} from "@testing-library/react";
+import { ProfileForm } from "./ProfileForm";
+
+// next/navigation router stub.
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({
+    push: vi.fn(),
+    replace: vi.fn(),
+    refresh: vi.fn(),
+    back: vi.fn(),
+    forward: vi.fn(),
+    prefetch: vi.fn(),
+  }),
+}));
+
+// Stub the AddressField (Google Places dependency would error in jsdom).
+vi.mock("./AddressField", () => ({
+  AddressField: () => null,
+}));
+
+// Stub MediaPreviewCard so the form renders without trying to mount FileUpload
+// (which has its own browser-only behaviour we don't need to test here).
+vi.mock("./MediaPreviewCard", () => ({
+  MediaPreviewCard: () => null,
+}));
+
+// Stub DatePicker — the real component pulls in a calendar UI that's noisy in
+// snapshot tests; a plain readout is enough for our assertions.
+vi.mock("@/components/ui/date-picker", () => ({
+  DatePicker: () => null,
+}));
+
+const TOKEN = "tok-abcdef1234567890";
+const MEMBER_ID = "member-1";
+
+interface FetchResp {
+  ok?: boolean;
+  status?: number;
+  body?: unknown;
+}
+
+function makeFetch(routes: Record<string, FetchResp | (() => FetchResp)>) {
+  return vi.fn(async (url: string, init?: RequestInit) => {
+    const method = (init?.method ?? "GET").toUpperCase();
+    const key = `${method} ${url}`;
+    const matchKey = Object.keys(routes).find(
+      (r) => r === key || r === url || (r.startsWith(method + " ") && url.startsWith(r.slice(method.length + 1))) || url.startsWith(r),
+    );
+    const handler = matchKey ? routes[matchKey] : null;
+    const resp =
+      typeof handler === "function" ? handler() : (handler as FetchResp | null);
+    const status = resp?.status ?? (resp?.ok === false ? 500 : 200);
+    return {
+      ok: resp?.ok ?? (status >= 200 && status < 300),
+      status,
+      json: async () => resp?.body ?? {},
+    } as unknown as Response;
+  });
+}
+
+const baseProfileBody = {
+  data: {
+    displayFirstName: "Sasha",
+    displayLastName: "Goyal",
+    companyName: "TechnoDoc",
+    phoneNumber: "+91 98765 43210",
+    email: "sasha@example.com",
+    bniCategory: "IT Consultants",
+    presentingCategory: "Web Development",
+    joinDate: "2024-06-15",
+    productPhotos: [],
+  },
+  hasExistingProfile: true,
+};
+
+const membersBody = {
+  data: [{ id: MEMBER_ID, firstName: "Sasha", lastName: "Goyal" }],
+};
+
+// We deliberately do NOT install fake timers globally — most tests need real
+// timers so React Testing Library's waitFor() can poll. Tests that drive the
+// autosave debounce install + uninstall fake timers locally.
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("ProfileForm — OTP-first flow", () => {
+  it("opens the OtpModal on mount and keeps the form locked", async () => {
+    const fetchMock = makeFetch({
+      [`/api/public/${TOKEN}/members`]: { body: membersBody },
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(
+      <ProfileForm
+        token={TOKEN}
+        chapterName="Kronos"
+        preSelectedMemberId={MEMBER_ID}
+      />,
+    );
+
+    // Modal heading
+    await waitFor(() => {
+      expect(screen.getByText(/Email Verification/i)).toBeInTheDocument();
+    });
+
+    // Form sections (Personal Details legend) should NOT be reachable until OTP verified.
+    expect(screen.queryByText(/Personal Details/i)).toBeNull();
+  });
+
+  it("after verify, fetches profile + draft + status in parallel and unlocks the form", async () => {
+    const fetchCalls: string[] = [];
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      const method = (init?.method ?? "GET").toUpperCase();
+      fetchCalls.push(`${method} ${url}`);
+      if (url === `/api/public/${TOKEN}/members`) {
+        return { ok: true, status: 200, json: async () => membersBody } as Response;
+      }
+      if (url === `/api/public/${TOKEN}/otp/send` && method === "POST") {
+        return { ok: true, status: 200, json: async () => ({ maskedEmail: "sa****@example.com" }) } as Response;
+      }
+      if (url === `/api/public/${TOKEN}/otp/verify` && method === "POST") {
+        return { ok: true, status: 200, json: async () => ({ ok: true }) } as Response;
+      }
+      if (url === `/api/public/${TOKEN}/members/${MEMBER_ID}/profile`) {
+        return { ok: true, status: 200, json: async () => baseProfileBody } as Response;
+      }
+      if (url === `/api/public/${TOKEN}/members/${MEMBER_ID}/profile/draft`) {
+        return { ok: true, status: 200, json: async () => ({ data: null, updatedAt: null }) } as Response;
+      }
+      if (url === `/api/public/${TOKEN}/members/${MEMBER_ID}/profile/status`) {
+        return { ok: true, status: 200, json: async () => ({ pendingSubmission: null, lastApprovedAt: null }) } as Response;
+      }
+      return { ok: false, status: 404, json: async () => ({}) } as Response;
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(
+      <ProfileForm
+        token={TOKEN}
+        chapterName="Kronos"
+        preSelectedMemberId={MEMBER_ID}
+      />,
+    );
+
+    // Drive the OtpModal: send OTP, then enter code, then verify.
+    await waitFor(() => {
+      expect(screen.getByText(/Send Verification Code/i)).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Send Verification Code/i }));
+
+    await waitFor(() => {
+      expect(screen.getByPlaceholderText("------")).toBeInTheDocument();
+    });
+    fireEvent.change(screen.getByPlaceholderText("------"), {
+      target: { value: "123456" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Verify & Submit/i }));
+
+    // Form unlocks: Personal Details section becomes reachable.
+    await waitFor(() => {
+      expect(screen.getByText(/Personal Details/i)).toBeInTheDocument();
+    });
+
+    // The bundle fetches all happened.
+    expect(fetchCalls).toContain(
+      `GET /api/public/${TOKEN}/members/${MEMBER_ID}/profile`,
+    );
+    expect(fetchCalls).toContain(
+      `GET /api/public/${TOKEN}/members/${MEMBER_ID}/profile/draft`,
+    );
+    expect(fetchCalls).toContain(
+      `GET /api/public/${TOKEN}/members/${MEMBER_ID}/profile/status`,
+    );
+  });
+});
+
+describe("ProfileForm — pending banner", () => {
+  function setupWithStatus(statusBody: { pendingSubmission: unknown; lastApprovedAt: string | null }) {
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url === `/api/public/${TOKEN}/members`) {
+        return { ok: true, status: 200, json: async () => membersBody } as Response;
+      }
+      if (url === `/api/public/${TOKEN}/otp/send`) {
+        return { ok: true, status: 200, json: async () => ({ maskedEmail: "sa**@example.com" }) } as Response;
+      }
+      if (url === `/api/public/${TOKEN}/otp/verify`) {
+        return { ok: true, status: 200, json: async () => ({ ok: true }) } as Response;
+      }
+      if (url === `/api/public/${TOKEN}/members/${MEMBER_ID}/profile`) {
+        return { ok: true, status: 200, json: async () => baseProfileBody } as Response;
+      }
+      if (url.endsWith("/profile/draft") && method === "GET") {
+        return { ok: true, status: 200, json: async () => ({ data: null, updatedAt: null }) } as Response;
+      }
+      if (url.endsWith("/profile/status")) {
+        return { ok: true, status: 200, json: async () => statusBody } as Response;
+      }
+      return { ok: true, status: 200, json: async () => ({}) } as Response;
+    });
+    vi.stubGlobal("fetch", fetchMock);
+  }
+
+  async function verifyAndUnlock() {
+    await waitFor(() => screen.getByText(/Send Verification Code/i));
+    fireEvent.click(screen.getByRole("button", { name: /Send Verification Code/i }));
+    await waitFor(() => screen.getByPlaceholderText("------"));
+    fireEvent.change(screen.getByPlaceholderText("------"), {
+      target: { value: "123456" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Verify & Submit/i }));
+    await waitFor(() => expect(screen.queryByText(/Personal Details/i)).toBeInTheDocument());
+  }
+
+  it("renders amber pending banner when status returns pendingSubmission", async () => {
+    setupWithStatus({
+      pendingSubmission: {
+        id: "sub-1",
+        submittedAt: new Date(Date.now() - 5 * 60 * 1000).toISOString(),
+        fieldCount: 3,
+      },
+      lastApprovedAt: null,
+    });
+
+    render(
+      <ProfileForm token={TOKEN} chapterName="K" preSelectedMemberId={MEMBER_ID} />,
+    );
+
+    await verifyAndUnlock();
+    expect(screen.getByText(/awaiting review/i)).toBeInTheDocument();
+  });
+
+  it("renders success banner when only lastApprovedAt is present", async () => {
+    setupWithStatus({
+      pendingSubmission: null,
+      lastApprovedAt: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
+    });
+
+    render(
+      <ProfileForm token={TOKEN} chapterName="K" preSelectedMemberId={MEMBER_ID} />,
+    );
+
+    await verifyAndUnlock();
+    expect(screen.getByText(/Approved/i)).toBeInTheDocument();
+  });
+
+  it("renders no banner when both are null", async () => {
+    setupWithStatus({ pendingSubmission: null, lastApprovedAt: null });
+
+    render(
+      <ProfileForm token={TOKEN} chapterName="K" preSelectedMemberId={MEMBER_ID} />,
+    );
+
+    await verifyAndUnlock();
+    expect(screen.queryByText(/awaiting review/i)).toBeNull();
+    expect(screen.queryByText(/Approved/i)).toBeNull();
+  });
+});
+
+describe("ProfileForm — draft restore prompt", () => {
+  it("shows restore prompt when GET draft returns data", async () => {
+    const draftPayload = {
+      form: { displayFirstName: "FromDraft" },
+      hasChildren: false,
+      hasParents: false,
+    };
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === `/api/public/${TOKEN}/members`) {
+        return { ok: true, status: 200, json: async () => membersBody } as Response;
+      }
+      if (url.endsWith("/otp/send")) {
+        return { ok: true, status: 200, json: async () => ({ maskedEmail: "sa**@example.com" }) } as Response;
+      }
+      if (url.endsWith("/otp/verify")) {
+        return { ok: true, status: 200, json: async () => ({}) } as Response;
+      }
+      if (url.endsWith(`/${MEMBER_ID}/profile`)) {
+        return { ok: true, status: 200, json: async () => baseProfileBody } as Response;
+      }
+      if (url.endsWith("/profile/draft")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            data: draftPayload,
+            updatedAt: new Date(Date.now() - 10 * 60 * 1000).toISOString(),
+          }),
+        } as Response;
+      }
+      if (url.endsWith("/profile/status")) {
+        return { ok: true, status: 200, json: async () => ({ pendingSubmission: null, lastApprovedAt: null }) } as Response;
+      }
+      return { ok: true, status: 200, json: async () => ({}) } as Response;
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(
+      <ProfileForm token={TOKEN} chapterName="K" preSelectedMemberId={MEMBER_ID} />,
+    );
+    await waitFor(() => screen.getByText(/Send Verification Code/i));
+    fireEvent.click(screen.getByRole("button", { name: /Send Verification Code/i }));
+    await waitFor(() => screen.getByPlaceholderText("------"));
+    fireEvent.change(screen.getByPlaceholderText("------"), { target: { value: "123456" } });
+    fireEvent.click(screen.getByRole("button", { name: /Verify & Submit/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/You have unsaved changes/i)).toBeInTheDocument();
+    });
+
+    // Restore button → first-name input picks up draft value.
+    fireEvent.click(screen.getByRole("button", { name: /^Restore$/i }));
+    await waitFor(() => {
+      const input = screen.getByPlaceholderText("First name") as HTMLInputElement;
+      expect(input.value).toBe("FromDraft");
+    });
+  });
+
+  it("Discard leaves the saved profile data in place", async () => {
+    const draftPayload = {
+      form: { displayFirstName: "FromDraft" },
+      hasChildren: false,
+      hasParents: false,
+    };
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === `/api/public/${TOKEN}/members`) return { ok: true, status: 200, json: async () => membersBody } as Response;
+      if (url.endsWith("/otp/send")) return { ok: true, status: 200, json: async () => ({ maskedEmail: "x" }) } as Response;
+      if (url.endsWith("/otp/verify")) return { ok: true, status: 200, json: async () => ({}) } as Response;
+      if (url.endsWith(`/${MEMBER_ID}/profile`)) return { ok: true, status: 200, json: async () => baseProfileBody } as Response;
+      if (url.endsWith("/profile/draft")) return {
+        ok: true, status: 200,
+        json: async () => ({ data: draftPayload, updatedAt: new Date().toISOString() }),
+      } as Response;
+      if (url.endsWith("/profile/status")) return { ok: true, status: 200, json: async () => ({ pendingSubmission: null, lastApprovedAt: null }) } as Response;
+      return { ok: true, status: 200, json: async () => ({}) } as Response;
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<ProfileForm token={TOKEN} chapterName="K" preSelectedMemberId={MEMBER_ID} />);
+    await waitFor(() => screen.getByText(/Send Verification Code/i));
+    fireEvent.click(screen.getByRole("button", { name: /Send Verification Code/i }));
+    await waitFor(() => screen.getByPlaceholderText("------"));
+    fireEvent.change(screen.getByPlaceholderText("------"), { target: { value: "123456" } });
+    fireEvent.click(screen.getByRole("button", { name: /Verify & Submit/i }));
+
+    await waitFor(() => screen.getByText(/You have unsaved changes/i));
+    fireEvent.click(screen.getByRole("button", { name: /Discard/i }));
+
+    // Saved-profile value remains.
+    const input = screen.getByPlaceholderText("First name") as HTMLInputElement;
+    expect(input.value).toBe("Sasha");
+    // Prompt is dismissed.
+    expect(screen.queryByText(/You have unsaved changes/i)).toBeNull();
+  });
+});
+
+describe("ProfileForm — autosave debounce", () => {
+  it("does not PUT until 500ms after a change; PUTs once", async () => {
+    const putCalls: string[] = [];
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (method === "PUT" && url.endsWith("/profile/draft")) {
+        putCalls.push(url);
+        return { ok: true, status: 200, json: async () => ({ data: { updatedAt: new Date().toISOString() } }) } as Response;
+      }
+      if (url === `/api/public/${TOKEN}/members`) return { ok: true, status: 200, json: async () => membersBody } as Response;
+      if (url.endsWith("/otp/send")) return { ok: true, status: 200, json: async () => ({ maskedEmail: "x" }) } as Response;
+      if (url.endsWith("/otp/verify")) return { ok: true, status: 200, json: async () => ({}) } as Response;
+      if (url.endsWith(`/${MEMBER_ID}/profile`)) return { ok: true, status: 200, json: async () => baseProfileBody } as Response;
+      if (url.endsWith("/profile/draft")) return { ok: true, status: 200, json: async () => ({ data: null, updatedAt: null }) } as Response;
+      if (url.endsWith("/profile/status")) return { ok: true, status: 200, json: async () => ({ pendingSubmission: null, lastApprovedAt: null }) } as Response;
+      return { ok: true, status: 200, json: async () => ({}) } as Response;
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<ProfileForm token={TOKEN} chapterName="K" preSelectedMemberId={MEMBER_ID} />);
+    await waitFor(() => screen.getByText(/Send Verification Code/i));
+    fireEvent.click(screen.getByRole("button", { name: /Send Verification Code/i }));
+    await waitFor(() => screen.getByPlaceholderText("------"));
+    fireEvent.change(screen.getByPlaceholderText("------"), { target: { value: "123456" } });
+    fireEvent.click(screen.getByRole("button", { name: /Verify & Submit/i }));
+    await waitFor(() => screen.getByPlaceholderText("First name"));
+
+    // Reset the call log so we only count PUTs that happened *after* form is ready.
+    putCalls.length = 0;
+
+    // Switch to fake timers ONLY for the debounce window — we needed real
+    // timers above so the OtpModal's async state updates could resolve.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      fireEvent.change(screen.getByPlaceholderText("First name"), {
+        target: { value: "Changed" },
+      });
+
+      // Before 500ms — no PUT.
+      act(() => {
+        vi.advanceTimersByTime(400);
+      });
+      expect(putCalls).toHaveLength(0);
+
+      // After 500ms — fetch fires (async; flush microtasks via real timers).
+      act(() => {
+        vi.advanceTimersByTime(150);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+
+    await waitFor(() => expect(putCalls.length).toBeGreaterThan(0));
+    expect(putCalls).toHaveLength(1);
+  });
+});
+
+describe("ProfileForm — submission OTP-expired retry", () => {
+  it("re-opens the OtpModal on 401 and retries submit on next verify", async () => {
+    let postProfileCalls = 0;
+    let firstPostStatus = 401;
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url === `/api/public/${TOKEN}/members`) return { ok: true, status: 200, json: async () => membersBody } as Response;
+      if (url.endsWith("/otp/send")) return { ok: true, status: 200, json: async () => ({ maskedEmail: "x" }) } as Response;
+      if (url.endsWith("/otp/verify")) return { ok: true, status: 200, json: async () => ({}) } as Response;
+      if (url.endsWith(`/${MEMBER_ID}/profile`) && method === "GET") {
+        return { ok: true, status: 200, json: async () => baseProfileBody } as Response;
+      }
+      if (url.endsWith(`/${MEMBER_ID}/profile`) && method === "POST") {
+        postProfileCalls++;
+        if (postProfileCalls === 1) {
+          return { ok: false, status: firstPostStatus, json: async () => ({ error: "expired" }) } as Response;
+        }
+        return { ok: true, status: 200, json: async () => ({ data: { id: "ok" } }) } as Response;
+      }
+      if (url.endsWith("/profile/draft")) return { ok: true, status: 200, json: async () => ({ data: null, updatedAt: null }) } as Response;
+      if (url.endsWith("/profile/status")) return { ok: true, status: 200, json: async () => ({ pendingSubmission: null, lastApprovedAt: null }) } as Response;
+      return { ok: true, status: 200, json: async () => ({}) } as Response;
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<ProfileForm token={TOKEN} chapterName="K" preSelectedMemberId={MEMBER_ID} />);
+    await waitFor(() => screen.getByText(/Send Verification Code/i));
+    fireEvent.click(screen.getByRole("button", { name: /Send Verification Code/i }));
+    await waitFor(() => screen.getByPlaceholderText("------"));
+    fireEvent.change(screen.getByPlaceholderText("------"), { target: { value: "111111" } });
+    fireEvent.click(screen.getByRole("button", { name: /Verify & Submit/i }));
+    await waitFor(() => screen.getByPlaceholderText("First name"));
+
+    // Fire submit. The first POST returns 401 → modal re-opens.
+    fireEvent.click(screen.getByRole("button", { name: /Submit Profile/i }));
+    await waitFor(() => expect(postProfileCalls).toBe(1));
+    await waitFor(() => screen.getByText(/Send Verification Code/i));
+
+    // Re-verify. (Suppress the 401 next time.)
+    firstPostStatus = 200;
+    fireEvent.click(screen.getByRole("button", { name: /Send Verification Code/i }));
+    await waitFor(() => screen.getByPlaceholderText("------"));
+    fireEvent.change(screen.getByPlaceholderText("------"), { target: { value: "222222" } });
+    fireEvent.click(screen.getByRole("button", { name: /Verify & Submit/i }));
+
+    // POST should have been called a second time after the re-verify.
+    await waitFor(() => expect(postProfileCalls).toBe(2));
+
+    // Success state: "Profile Submitted!" appears.
+    await waitFor(() => {
+      expect(screen.getByText(/Profile Submitted!/i)).toBeInTheDocument();
+    });
+  });
+});
+
+describe("ProfileForm — autosave/submit race", () => {
+  it("aborts the in-flight autosave when the user submits", async () => {
+    const draftPutAborts: boolean[] = [];
+    let postProfileCalled = false;
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url === `/api/public/${TOKEN}/members`)
+        return { ok: true, status: 200, json: async () => membersBody } as Response;
+      if (url.endsWith("/otp/send"))
+        return { ok: true, status: 200, json: async () => ({ maskedEmail: "x" }) } as Response;
+      if (url.endsWith("/otp/verify"))
+        return { ok: true, status: 200, json: async () => ({}) } as Response;
+      if (url.endsWith(`/${MEMBER_ID}/profile`) && method === "GET")
+        return { ok: true, status: 200, json: async () => baseProfileBody } as Response;
+      if (url.endsWith(`/${MEMBER_ID}/profile`) && method === "POST") {
+        postProfileCalled = true;
+        return { ok: true, status: 200, json: async () => ({ data: { id: "ok" } }) } as Response;
+      }
+      if (url.endsWith("/profile/draft") && method === "GET")
+        return { ok: true, status: 200, json: async () => ({ data: null, updatedAt: null }) } as Response;
+      if (url.endsWith("/profile/draft") && method === "PUT") {
+        // Hang the autosave PUT and track whether it was aborted.
+        return await new Promise<Response>((_, reject) => {
+          init?.signal?.addEventListener("abort", () => {
+            draftPutAborts.push(true);
+            reject(Object.assign(new Error("aborted"), { name: "AbortError" }));
+          });
+        });
+      }
+      if (url.endsWith("/profile/status"))
+        return { ok: true, status: 200, json: async () => ({ pendingSubmission: null, lastApprovedAt: null }) } as Response;
+      return { ok: true, status: 200, json: async () => ({}) } as Response;
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<ProfileForm token={TOKEN} chapterName="K" preSelectedMemberId={MEMBER_ID} />);
+    await waitFor(() => screen.getByText(/Send Verification Code/i));
+    fireEvent.click(screen.getByRole("button", { name: /Send Verification Code/i }));
+    await waitFor(() => screen.getByPlaceholderText("------"));
+    fireEvent.change(screen.getByPlaceholderText("------"), { target: { value: "123456" } });
+    fireEvent.click(screen.getByRole("button", { name: /Verify & Submit/i }));
+    await waitFor(() => screen.getByPlaceholderText("First name"));
+
+    // Trigger a change so the autosave debounce schedules a PUT.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      fireEvent.change(screen.getByPlaceholderText("First name"), {
+        target: { value: "Changed" },
+      });
+      // Let the 500ms debounce expire so the PUT is in flight (and hangs).
+      act(() => {
+        vi.advanceTimersByTime(600);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+
+    // Submit while the autosave PUT is still pending.
+    fireEvent.click(screen.getByRole("button", { name: /Submit Profile/i }));
+
+    // The submission should fire AND the autosave should be aborted.
+    await waitFor(() => expect(postProfileCalled).toBe(true));
+    await waitFor(() => expect(draftPutAborts).toContain(true));
+  });
+});

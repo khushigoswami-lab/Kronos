@@ -7,7 +7,14 @@ export const profileSubmissionSchema = z.object({
   displayLastName: z.string().min(1, "Last name is required"),
   companyName: z.string().min(1, "Company name is required"),
   phoneNumber: z.string().optional(),
-  email: z.string().email("Invalid email").optional(),
+  // Accept "" (from a blank input) as "not provided". Raw .email() rejects
+  // "" with "Invalid email" and silently fails the entire submission, so we
+  // union the empty-string literal with a validated email. The mapper
+  // (profilePayload.ts) is responsible for normalizing "" → undefined before
+  // the request goes out.
+  email: z
+    .union([z.literal(""), z.string().email("Invalid email")])
+    .optional(),
   joinDate: z.string().optional(),
   bniCategory: z.string().optional(),
   presentingCategory: z.string().min(1, "Presenting category is required"),
@@ -35,6 +42,7 @@ export const profileSubmissionSchema = z.object({
   childrenDetails: z.string().optional(),
   hasParents: z.boolean().optional(),
   parentsDetails: z.string().optional(),
+  spouseDetails: z.string().optional(),
 
   // Residence Address
   residenceAddressLine1: z.string().optional(),
