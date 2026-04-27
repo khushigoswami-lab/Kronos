@@ -1,6 +1,7 @@
 """Miscellaneous slide templates."""
 import os
 import re
+from datetime import datetime
 
 from pptx.util import Inches, Pt
 from pptx.dml.color import RGBColor
@@ -14,6 +15,25 @@ from theme import (
     _add_bg, _add_rounded_photo, _add_title, _add_label,
     _image_aspect,
 )
+
+
+def _format_slot_date(date_str):
+    """Normalize a slot date for slide rendering as DD-MM-YYYY.
+
+    The slide-manager date picker emits ISO yyyy-mm-dd; legacy textarea
+    entries and Indian conventions use DD-MM-YYYY. Render in DD-MM-YYYY
+    regardless. Returns the input unchanged on parse error so unexpected
+    formats (e.g. partial date strings) fail open rather than crashing.
+    """
+    if not date_str:
+        return ''
+    s = str(date_str).strip()
+    if re.match(r'^\d{4}-\d{1,2}-\d{1,2}$', s):
+        try:
+            return datetime.strptime(s, '%Y-%m-%d').strftime('%d-%m-%Y')
+        except ValueError:
+            pass
+    return s
 
 
 def build_visitor_welcome_slide(prs, data=None):
@@ -291,7 +311,7 @@ def build_speaker_rotation_slide(prs, data=None):
             date_box.line.fill.background()
             tf = date_box.text_frame
             p = tf.paragraphs[0]
-            p.text = slot['date']
+            p.text = _format_slot_date(slot['date'])
             p.font.size = Pt(24)
             p.font.color.rgb = WHITE
             p.font.bold = True

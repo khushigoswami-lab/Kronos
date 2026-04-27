@@ -158,3 +158,43 @@ def test_no_overlap_between_left_and_right_columns():
     assert right_left_edge >= left_right_edge, (
         f"columns overlap: left ends at {left_right_edge:.3f}\", right starts at {right_left_edge:.3f}\""
     )
+
+
+def test_iso_date_input_rendered_as_dd_mm_yyyy():
+    """C7: HTML5 date picker emits yyyy-mm-dd; slide must show DD-MM-YYYY (Indian format)."""
+    prs = _new_prs()
+    iso_data = {
+        "title": "Speaker Rotation",
+        "slot_list": [
+            {"date": "2026-04-01", "names": "Alice"},
+            {"date": "2026-04-08", "names": "Bob"},
+            {"date": "2026-04-15", "names": "Charlie"},
+            {"date": "2026-04-22", "names": "Diana"},
+        ],
+    }
+    slide = build_speaker_rotation_slide(prs, iso_data)
+
+    expected = {"01-04-2026", "08-04-2026", "15-04-2026", "22-04-2026"}
+    forbidden_iso = {"2026-04-01", "2026-04-08", "2026-04-15", "2026-04-22"}
+    rendered = set()
+    for shape in slide.shapes:
+        if not shape.has_text_frame:
+            continue
+        text = (shape.text_frame.text or "").strip()
+        for iso in forbidden_iso:
+            assert iso not in text, f"raw ISO date {iso!r} leaked onto slide: {text!r}"
+        for dmy in expected:
+            if dmy in text:
+                rendered.add(dmy)
+    assert rendered == expected, f"missing reformatted dates: expected {expected}, found {rendered}"
+
+
+def test_legacy_dd_mm_yyyy_passes_through_unchanged():
+    """C7: pre-existing DD-MM-YYYY entries must render unchanged (no double-conversion)."""
+    prs = _new_prs()
+    slide = build_speaker_rotation_slide(prs, SAMPLE_DATA)
+    rendered_text = " ".join(
+        (s.text_frame.text or "") for s in slide.shapes if s.has_text_frame
+    )
+    assert "01-04-2026" in rendered_text
+    assert "2026-04-01" not in rendered_text  # No accidental ISO leak
