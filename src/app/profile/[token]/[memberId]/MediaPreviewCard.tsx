@@ -43,29 +43,33 @@ import {
 } from "@/components/ui/dialog";
 import { FileUpload, type FileUploadHandle } from "./FileUpload";
 
-type MediaCategory = "photo" | "logo" | "video" | "product";
+type SingleMediaCategory = "photo" | "logo" | "video";
+type MediaCategory = SingleMediaCategory | "product";
 
-export interface MediaPreviewCardProps {
+interface CommonProps {
   token: string;
   memberId: string;
-  category: MediaCategory;
-  /** Single-value URL (photo/logo/video). For product, use values + onChangeMulti. */
-  value: string;
-  /** Multi-value array (product only). */
-  values?: string[];
-  /** Single-value change. */
-  onChange: (url: string) => void;
-  /** Multi-value change (product only). */
-  onChangeMulti?: (urls: string[]) => void;
-  /** Index into the multi-array (product only). */
-  index?: number;
   label?: string;
   hint?: string;
   /** Visual marker only (red asterisk); validation happens elsewhere. */
   required?: boolean;
-  /** Product only — max number of tiles. Defaults to 8. */
+}
+
+interface SingleMediaProps extends CommonProps {
+  category: SingleMediaCategory;
+  value: string;
+  onChange: (url: string) => void;
+}
+
+interface ProductMediaProps extends CommonProps {
+  category: "product";
+  values: string[];
+  onChangeMulti: (urls: string[]) => void;
+  /** Max number of tiles. Defaults to 8. */
   maxItems?: number;
 }
+
+export type MediaPreviewCardProps = SingleMediaProps | ProductMediaProps;
 
 /**
  * Convert upload path to serveable URL.
@@ -128,7 +132,7 @@ function OverlayButton({
 }
 
 /** Empty placeholder shown inside the preview frame when no value is set. */
-function EmptyPreviewPlaceholder({ category }: { category: MediaCategory }) {
+function EmptyPreviewPlaceholder({ category }: { category: SingleMediaCategory }) {
   const Icon = category === "video" ? Film : ImageIcon;
   return (
     <div className="w-full h-full flex flex-col items-center justify-center gap-1.5 text-muted-foreground">
@@ -156,7 +160,7 @@ function SingleMediaCard({
   label,
   hint,
   required,
-}: MediaPreviewCardProps) {
+}: SingleMediaProps) {
   const uploadRef = useRef<FileUploadHandle>(null);
   const hasValue = !!value;
   const displayUrl = toServeUrl(value);
@@ -262,13 +266,13 @@ function SingleMediaCard({
 function ProductGridCard({
   token,
   memberId,
-  values = [],
+  values,
   onChangeMulti,
   label,
   hint,
   required,
   maxItems = 8,
-}: MediaPreviewCardProps) {
+}: ProductMediaProps) {
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   // One ref per slot so each tile's "Replace" can target its own input.
   const uploadRefs = useRef<Array<FileUploadHandle | null>>([]);

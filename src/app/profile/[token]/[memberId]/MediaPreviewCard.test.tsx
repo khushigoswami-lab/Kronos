@@ -17,10 +17,15 @@ import {
   getPreviewFrameClasses,
 } from "./MediaPreviewCard";
 
-const baseProps = {
+const singleBase = {
   token: "tok",
   memberId: "m1",
   onChange: () => {},
+};
+
+const productBase = {
+  token: "tok",
+  memberId: "m1",
 };
 
 describe("getPreviewFrameClasses (pure helper)", () => {
@@ -45,7 +50,7 @@ describe("MediaPreviewCard — photo category", () => {
   test("renders preview frame with portrait aspect and object-cover when value present", () => {
     render(
       <MediaPreviewCard
-        {...baseProps}
+        {...singleBase}
         category="photo"
         value="/uploads/c/m/photo-v1.jpg"
         label="Member Photo"
@@ -67,7 +72,7 @@ describe("MediaPreviewCard — photo category", () => {
   test("renders empty placeholder when no value", () => {
     render(
       <MediaPreviewCard
-        {...baseProps}
+        {...singleBase}
         category="photo"
         value=""
         label="Member Photo"
@@ -81,7 +86,7 @@ describe("MediaPreviewCard — photo category", () => {
     const onChange = vi.fn();
     render(
       <MediaPreviewCard
-        {...baseProps}
+        {...singleBase}
         category="photo"
         value="/uploads/c/m/photo.jpg"
         onChange={onChange}
@@ -96,7 +101,7 @@ describe("MediaPreviewCard — logo category", () => {
   test("renders white-bg frame with object-contain when value present", () => {
     render(
       <MediaPreviewCard
-        {...baseProps}
+        {...singleBase}
         category="logo"
         value="/uploads/c/m/logo.png"
         label="Company Logo"
@@ -115,7 +120,7 @@ describe("MediaPreviewCard — video category", () => {
   test("renders <video> element with controls when value present", () => {
     render(
       <MediaPreviewCard
-        {...baseProps}
+        {...singleBase}
         category="video"
         value="/uploads/c/m/promo.mp4"
         label="Promo Video"
@@ -133,7 +138,7 @@ describe("MediaPreviewCard — video category", () => {
   test("empty state shows placeholder", () => {
     render(
       <MediaPreviewCard
-        {...baseProps}
+        {...singleBase}
         category="video"
         value=""
         label="Promo Video"
@@ -147,9 +152,8 @@ describe("MediaPreviewCard — product category (multi)", () => {
   test("renders 5 filled tiles + 3 empty tiles when maxItems=8", () => {
     render(
       <MediaPreviewCard
-        {...baseProps}
+        {...productBase}
         category="product"
-        value=""
         values={[
           "/uploads/c/m/p1.jpg",
           "/uploads/c/m/p2.jpg",
@@ -171,9 +175,8 @@ describe("MediaPreviewCard — product category (multi)", () => {
     const onChangeMulti = vi.fn();
     render(
       <MediaPreviewCard
-        {...baseProps}
+        {...productBase}
         category="product"
-        value=""
         values={["/uploads/c/m/a.jpg", "/uploads/c/m/b.jpg", "/uploads/c/m/c.jpg"]}
         onChangeMulti={onChangeMulti}
       />,
@@ -193,9 +196,8 @@ describe("MediaPreviewCard — product category (multi)", () => {
   test("clicking a filled tile opens the lightbox; ESC closes it", () => {
     render(
       <MediaPreviewCard
-        {...baseProps}
+        {...productBase}
         category="product"
-        value=""
         values={["/uploads/c/m/a.jpg", "/uploads/c/m/b.jpg"]}
         onChangeMulti={() => {}}
       />,
