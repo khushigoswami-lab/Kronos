@@ -195,6 +195,7 @@ export async function getRolling6MonthActivityData(
     where: {
       memberId,
       reportMonth: { in: months },
+      reportType: "MONTHLY",
     },
   });
 
