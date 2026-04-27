@@ -121,14 +121,22 @@ describe("buildColumnOrder", () => {
   describe("SMALL layout with middle ring (inner=3, outer=3, middle=3)", () => {
     const cols = buildColumnOrder(SMALL_WITH_MIDDLE);
 
-    it("middleLeft has 3 seats starting at 17 (odd, continuing from outerLeft last=15)", () => {
-      // outerLeft last = 15, next odd = 17
-      expect(cols.middleLeft).toEqual([17, 19, 21]);
+    it("middleLeft has 3 seats starting at 11 (odd, continuing immediately after innerLeft last=9)", () => {
+      // innerLeft last = 9, next odd = 11. Middle is the 2nd ring from centre.
+      expect(cols.middleLeft).toEqual([11, 13, 15]);
     });
 
-    it("middleRight has 3 seats starting at 16 (even, continuing from outerRight last=14)", () => {
-      // outerRight last = 14, next even = 16
-      expect(cols.middleRight).toEqual([16, 18, 20]);
+    it("middleRight has 3 seats starting at 10 (even, continuing immediately after innerRight last=8)", () => {
+      expect(cols.middleRight).toEqual([10, 12, 14]);
+    });
+
+    it("outerLeft has 3 seats starting at 17 (odd, continuing after middleLeft last=15)", () => {
+      // middleLeft last = 15, next odd = 17. Outer is the 3rd ring from centre.
+      expect(cols.outerLeft).toEqual([17, 19, 21]);
+    });
+
+    it("outerRight has 3 seats starting at 16 (even, continuing after middleRight last=14)", () => {
+      expect(cols.outerRight).toEqual([16, 18, 20]);
     });
 
     it("total seat count = 3 + 3*2 + 3*2 + 3*2 = 21", () => {
@@ -156,18 +164,34 @@ describe("buildColumnOrder", () => {
   describe("PROD layout with middle ring (inner=26, outer=27, middle=10)", () => {
     const cols = buildColumnOrder(PROD_WITH_MIDDLE);
 
-    it("middleLeft has 10 seats starting at 111 (odd, continuing from outerLeft last=109)", () => {
+    it("middleLeft has 10 seats starting at 57 (odd, continuing immediately after innerLeft last=55)", () => {
+      // innerLeft last = 55, next odd = 57. Middle is numbered before outer.
       expect(cols.middleLeft).toHaveLength(10);
-      expect(cols.middleLeft[0]).toBe(111);
-      // last: 111 + 2*9 = 129
-      expect(cols.middleLeft[9]).toBe(129);
+      expect(cols.middleLeft[0]).toBe(57);
+      // last: 57 + 2*9 = 75
+      expect(cols.middleLeft[9]).toBe(75);
     });
 
-    it("middleRight has 10 seats starting at 110 (even, continuing from outerRight last=108)", () => {
+    it("middleRight has 10 seats starting at 56 (even, continuing after innerRight last=54)", () => {
       expect(cols.middleRight).toHaveLength(10);
-      expect(cols.middleRight[0]).toBe(110);
-      // last: 110 + 2*9 = 128
-      expect(cols.middleRight[9]).toBe(128);
+      expect(cols.middleRight[0]).toBe(56);
+      // last: 56 + 2*9 = 74
+      expect(cols.middleRight[9]).toBe(74);
+    });
+
+    it("outerLeft has 27 seats starting at 77 (odd, continuing after middleLeft last=75)", () => {
+      // middleLeft last = 75, next odd = 77
+      expect(cols.outerLeft).toHaveLength(27);
+      expect(cols.outerLeft[0]).toBe(77);
+      // last: 77 + 2*26 = 129
+      expect(cols.outerLeft[26]).toBe(129);
+    });
+
+    it("outerRight has 27 seats starting at 76 (even, continuing after middleRight last=74)", () => {
+      expect(cols.outerRight).toHaveLength(27);
+      expect(cols.outerRight[0]).toBe(76);
+      // last: 76 + 2*26 = 128
+      expect(cols.outerRight[26]).toBe(128);
     });
   });
 
@@ -256,46 +280,64 @@ describe("seatToGridPosition", () => {
   });
 
   describe("SMALL layout with middle ring", () => {
-    it("seat 21 → middleLeft, row 0 (nearest head, highest odd in middle)", () => {
-      // middleLeft = [17, 19, 21]; highest=21 is nearest head → row 0
-      expect(seatToGridPosition(21, SMALL_WITH_MIDDLE)).toEqual({ column: "middleLeft", row: 0 });
+    // middleLeft = [11, 13, 15]; outerLeft = [17, 19, 21]
+    it("seat 15 → middleLeft, row 0 (nearest head, highest odd in middle)", () => {
+      expect(seatToGridPosition(15, SMALL_WITH_MIDDLE)).toEqual({ column: "middleLeft", row: 0 });
     });
 
-    it("seat 17 → middleLeft, row 2 (farthest from head)", () => {
-      expect(seatToGridPosition(17, SMALL_WITH_MIDDLE)).toEqual({ column: "middleLeft", row: 2 });
+    it("seat 11 → middleLeft, row 2 (farthest from head)", () => {
+      expect(seatToGridPosition(11, SMALL_WITH_MIDDLE)).toEqual({ column: "middleLeft", row: 2 });
     });
 
-    it("seat 20 → middleRight, row 0 (nearest head, highest even in middle)", () => {
-      // middleRight = [16, 18, 20]; highest=20 is nearest head → row 0
-      expect(seatToGridPosition(20, SMALL_WITH_MIDDLE)).toEqual({ column: "middleRight", row: 0 });
+    it("seat 14 → middleRight, row 0 (nearest head, highest even in middle)", () => {
+      // middleRight = [10, 12, 14]; highest=14 nearest head → row 0
+      expect(seatToGridPosition(14, SMALL_WITH_MIDDLE)).toEqual({ column: "middleRight", row: 0 });
     });
 
-    it("seat 16 → middleRight, row 2 (farthest from head)", () => {
-      expect(seatToGridPosition(16, SMALL_WITH_MIDDLE)).toEqual({ column: "middleRight", row: 2 });
+    it("seat 10 → middleRight, row 2 (farthest from head)", () => {
+      expect(seatToGridPosition(10, SMALL_WITH_MIDDLE)).toEqual({ column: "middleRight", row: 2 });
     });
 
-    it("outer seats are still correctly resolved when middle ring exists", () => {
-      // outerLeft = [11, 13, 15]; seat 15 still nearest head
-      expect(seatToGridPosition(15, SMALL_WITH_MIDDLE)).toEqual({ column: "outerLeft", row: 0 });
-      expect(seatToGridPosition(11, SMALL_WITH_MIDDLE)).toEqual({ column: "outerLeft", row: 2 });
+    it("outer seats resolve correctly when middle ring exists", () => {
+      // outerLeft = [17, 19, 21]; seat 21 nearest head
+      expect(seatToGridPosition(21, SMALL_WITH_MIDDLE)).toEqual({ column: "outerLeft", row: 0 });
+      expect(seatToGridPosition(17, SMALL_WITH_MIDDLE)).toEqual({ column: "outerLeft", row: 2 });
     });
   });
 
   describe("PROD layout with middle ring", () => {
-    it("seat 129 → middleLeft, row 0 (nearest head, highest odd)", () => {
-      expect(seatToGridPosition(129, PROD_WITH_MIDDLE)).toEqual({ column: "middleLeft", row: 0 });
+    // middleLeft = [57…75]; outerLeft = [77…129]
+    it("seat 75 → middleLeft, row 0 (nearest head, highest odd in middle)", () => {
+      expect(seatToGridPosition(75, PROD_WITH_MIDDLE)).toEqual({ column: "middleLeft", row: 0 });
     });
 
-    it("seat 111 → middleLeft, row 9 (farthest from head)", () => {
-      expect(seatToGridPosition(111, PROD_WITH_MIDDLE)).toEqual({ column: "middleLeft", row: 9 });
+    it("seat 57 → middleLeft, row 9 (farthest from head)", () => {
+      expect(seatToGridPosition(57, PROD_WITH_MIDDLE)).toEqual({ column: "middleLeft", row: 9 });
     });
 
-    it("seat 128 → middleRight, row 0 (nearest head, highest even)", () => {
-      expect(seatToGridPosition(128, PROD_WITH_MIDDLE)).toEqual({ column: "middleRight", row: 0 });
+    it("seat 74 → middleRight, row 0 (nearest head, highest even in middle)", () => {
+      expect(seatToGridPosition(74, PROD_WITH_MIDDLE)).toEqual({ column: "middleRight", row: 0 });
     });
 
-    it("seat 110 → middleRight, row 9 (farthest from head)", () => {
-      expect(seatToGridPosition(110, PROD_WITH_MIDDLE)).toEqual({ column: "middleRight", row: 9 });
+    it("seat 56 → middleRight, row 9 (farthest from head)", () => {
+      expect(seatToGridPosition(56, PROD_WITH_MIDDLE)).toEqual({ column: "middleRight", row: 9 });
+    });
+
+    it("seat 129 → outerLeft, row 0 (nearest head, highest odd in outer)", () => {
+      // outerLeft = [77…129]; highest=129 nearest head → row 0
+      expect(seatToGridPosition(129, PROD_WITH_MIDDLE)).toEqual({ column: "outerLeft", row: 0 });
+    });
+
+    it("seat 77 → outerLeft, row 26 (farthest from head)", () => {
+      expect(seatToGridPosition(77, PROD_WITH_MIDDLE)).toEqual({ column: "outerLeft", row: 26 });
+    });
+
+    it("seat 128 → outerRight, row 0 (nearest head, highest even in outer)", () => {
+      expect(seatToGridPosition(128, PROD_WITH_MIDDLE)).toEqual({ column: "outerRight", row: 0 });
+    });
+
+    it("seat 76 → outerRight, row 26 (farthest from head)", () => {
+      expect(seatToGridPosition(76, PROD_WITH_MIDDLE)).toEqual({ column: "outerRight", row: 26 });
     });
   });
 });

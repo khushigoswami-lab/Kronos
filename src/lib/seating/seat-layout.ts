@@ -7,13 +7,15 @@ import type { SeatingLayout, GridColumn, GridPosition } from "@/types/seating";
  *   Seats 1..ltSeats        → head table (1=President centre, 2=VP left, 3=ST right)
  *   Inner-LEFT              → odd  numbers from 5, ascending (5, 7, 9…)  row 0 = near head
  *   Inner-RIGHT             → even numbers from 4, ascending (4, 6, 8…)  row 0 = near head
- *   Outer-LEFT              → odd  numbers continuing after inner-left (57…)
+ *   Middle-LEFT (optional)  → odd  numbers continuing after inner-left (57… when inner=26)
  *                             stored ascending [low→high]; HIGH number is nearest head.
- *   Outer-RIGHT             → even numbers continuing after inner-right (56…)
- *                             same ascending / consumer-reverses-for-display rule.
- *   Middle-LEFT (optional)  → odd  numbers continuing after outer-left (111…)
- *   Middle-RIGHT (optional) → even numbers continuing after outer-right (110…)
+ *   Middle-RIGHT (optional) → even numbers continuing after inner-right (56…)
+ *   Outer-LEFT              → odd  numbers continuing after middle-left (or inner-left when no middle)
+ *                             stored ascending [low→high]; HIGH number is nearest head.
+ *   Outer-RIGHT             → even numbers continuing after middle-right (or inner-right)
  *
+ * Ring fill order from centre outward: inner → middle → outer.
+ * When middlePerSide=0, behaviour is identical to the two-ring (inner+outer) convention.
  * "row 0" is always the seat NEAREST the head table in each column.
  */
 export function buildColumnOrder(layout: SeatingLayout): {
@@ -47,12 +49,29 @@ export function buildColumnOrder(layout: SeatingLayout): {
     (_, i) => innerRightStart + i * 2,
   );
 
-  // Outer columns continue from where inner left off.
   const innerLeftLast = innerLeftStart + 2 * (innerPerSide - 1);
-  const outerLeftStart = innerLeftLast + 2; // next odd
-
   const innerRightLast = innerRightStart + 2 * (innerPerSide - 1);
-  const outerRightStart = innerRightLast + 2; // next even
+
+  // Middle columns: the second ring from centre, numbered immediately after inner.
+  // When middlePerSide=0 these are empty and outer starts right after inner (same as two-ring layout).
+  const middleLeftStart = innerLeftLast + 2;
+  const middleRightStart = innerRightLast + 2;
+
+  const middleLeft: number[] = middlePerSide > 0
+    ? Array.from({ length: middlePerSide }, (_, i) => middleLeftStart + i * 2)
+    : [];
+
+  const middleRight: number[] = middlePerSide > 0
+    ? Array.from({ length: middlePerSide }, (_, i) => middleRightStart + i * 2)
+    : [];
+
+  // Outer columns: farthest from centre, numbered after middle.
+  // Falls back to innerLeft/RightLast when middlePerSide=0 (no middle ring).
+  const middleLeftLast = middlePerSide > 0 ? middleLeftStart + 2 * (middlePerSide - 1) : innerLeftLast;
+  const middleRightLast = middlePerSide > 0 ? middleRightStart + 2 * (middlePerSide - 1) : innerRightLast;
+
+  const outerLeftStart = middleLeftLast + 2;
+  const outerRightStart = middleRightLast + 2;
 
   // Outer arrays stored ascending [low … high]; HIGH is nearest head.
   const outerLeft: number[] = Array.from(
@@ -64,21 +83,6 @@ export function buildColumnOrder(layout: SeatingLayout): {
     { length: outerPerSide },
     (_, i) => outerRightStart + i * 2,
   );
-
-  // Middle columns continue from where outer left off (empty when middlePerSide=0).
-  const outerLeftLast = outerLeftStart + 2 * (outerPerSide - 1);
-  const middleLeftStart = outerLeftLast + 2; // next odd after outerLeft
-
-  const outerRightLast = outerRightStart + 2 * (outerPerSide - 1);
-  const middleRightStart = outerRightLast + 2; // next even after outerRight
-
-  const middleLeft: number[] = middlePerSide > 0
-    ? Array.from({ length: middlePerSide }, (_, i) => middleLeftStart + i * 2)
-    : [];
-
-  const middleRight: number[] = middlePerSide > 0
-    ? Array.from({ length: middlePerSide }, (_, i) => middleRightStart + i * 2)
-    : [];
 
   return { middleLeft, outerLeft, innerLeft, head, innerRight, outerRight, middleRight };
 }

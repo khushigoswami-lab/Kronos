@@ -129,18 +129,17 @@ export function SeatingChart({
   const cols = buildColumnOrder(layout);
   const aMap = buildAssignmentMap(assignments);
 
-  // How many seats per ring to display. When displaySideCount is set, trim from the
-  // farthest-from-head end (low-numbered inner seats are nearest head; high-numbered
-  // outer/middle seats are nearest head).
+  // How many seats per ring to display, filling from centre outward: inner → middle → outer.
+  // When displaySideCount is set, trim from the farthest-from-head end.
   const innerCount = displaySideCount !== undefined
     ? Math.min(displaySideCount, layout.innerPerSide)
     : layout.innerPerSide;
-  const outerCount = displaySideCount !== undefined
-    ? Math.min(Math.max(0, displaySideCount - layout.innerPerSide), layout.outerPerSide)
-    : layout.outerPerSide;
   const middleCount = displaySideCount !== undefined
-    ? Math.min(Math.max(0, displaySideCount - layout.innerPerSide - layout.outerPerSide), layout.middlePerSide)
+    ? Math.min(Math.max(0, displaySideCount - layout.innerPerSide), layout.middlePerSide)
     : layout.middlePerSide;
+  const outerCount = displaySideCount !== undefined
+    ? Math.min(Math.max(0, displaySideCount - layout.innerPerSide - layout.middlePerSide), layout.outerPerSide)
+    : layout.outerPerSide;
 
   const hasMiddle = middleCount > 0;
 
