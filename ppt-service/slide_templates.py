@@ -16,8 +16,8 @@ from templates_person import (
 from templates_content import (
     build_welcome_slide, build_video_slide, build_stats_slide,
     build_person_stats_slide, build_ethics_slide,
-    build_text_content_slide, build_sponsor_slide, build_champion_slide,
-    build_external_pptx_slide,
+    build_text_content_slide, build_quote_slide, build_sponsor_slide,
+    build_champion_slide, build_external_pptx_slide,
 )
 from templates_weekly import (
     build_weekly_presentation_slide, build_referrals_testimonials_slide,
@@ -46,6 +46,7 @@ TEMPLATE_MAP = {
     'referrals_testimonials': build_referrals_testimonials_slide,
     'sponsor': build_sponsor_slide,
     'text_content': build_text_content_slide,
+    'quote': build_quote_slide,
     'champion': build_champion_slide,
     'visitor_welcome': build_visitor_welcome_slide,
     'title_only': build_title_only_slide,

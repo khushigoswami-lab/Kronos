@@ -1482,7 +1482,7 @@ MEETING_SLIDES = [
         "order": 92,
         "label": "Positive Quote",
         "section": "Final Closing",
-        "template": "text_content",
+        "template": "quote",
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Positive Quote"},
             {"key": "content", "label": "Quote", "type": "textarea"},

@@ -210,7 +210,7 @@ export const SLIDE_CATALOG: SlideSpec[] = [
   { id: "slide_89_dress_to_impress", label: "Dress to Impress", type: "DATA_DRIVEN", section: "Final Closing", templateKey: "image_slide" },
   { id: "slide_90_golden_mic", label: "Golden Mic", type: "DATA_DRIVEN", section: "Final Closing", templateKey: "image_slide" },
   { id: "slide_91_president_announcement_13", label: "President Announcement", type: "DESIGNATION", section: "Final Closing" },
-  { id: "slide_92_positive_quote", label: "Positive Quote", type: "DATA_DRIVEN", section: "Final Closing", templateKey: "text_content" },
+  { id: "slide_92_positive_quote", label: "Positive Quote", type: "DATA_DRIVEN", section: "Final Closing", templateKey: "quote" },
   { id: "slide_93_thank_you", label: "Thank You", type: "DATA_DRIVEN", section: "Final Closing", templateKey: "title_only" },
 ];
 
