@@ -1,9 +1,14 @@
 "use client";
 
-import { useState, useRef } from "react";
-import { Upload, X, Loader2, Image as ImageIcon, Film, Play } from "lucide-react";
+import { useState, useRef, forwardRef, useImperativeHandle } from "react";
+import { X, Loader2, Image as ImageIcon, Film } from "lucide-react";
 
 type FileCategory = "photo" | "logo" | "video" | "product";
+
+export interface FileUploadHandle {
+  /** Open the native file picker. Used by MediaPreviewCard's "Replace" button. */
+  openPicker: () => void;
+}
 
 interface FileUploadProps {
   token: string;
@@ -15,6 +20,12 @@ interface FileUploadProps {
   label?: string;
   hint?: string;
   accept?: string;
+  /**
+   * When true, render only the upload control (no built-in preview / value display).
+   * The parent (e.g. MediaPreviewCard) is responsible for rendering the preview
+   * and Replace/Remove affordances.
+   */
+  compact?: boolean;
 }
 
 /**
@@ -30,21 +41,29 @@ function toServeUrl(uploadPath: string): string {
   return uploadPath;
 }
 
-export function FileUpload({
-  token,
-  memberId,
-  category,
-  index,
-  value,
-  onChange,
-  label,
-  hint,
-  accept,
-}: FileUploadProps) {
+export const FileUpload = forwardRef<FileUploadHandle, FileUploadProps>(function FileUpload(
+  {
+    token,
+    memberId,
+    category,
+    index,
+    value,
+    onChange,
+    label,
+    hint,
+    accept,
+    compact = false,
+  },
+  ref,
+) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [localPreview, setLocalPreview] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  useImperativeHandle(ref, () => ({
+    openPicker: () => inputRef.current?.click(),
+  }));
 
   const defaultAccept = {
     photo: "image/jpeg,image/png,image/webp,image/svg+xml",
@@ -102,6 +121,62 @@ export function FileUpload({
   const hasValue = !!value || !!localPreview;
   const displayUrl = localPreview || toServeUrl(value);
 
+  // ── Compact mode ────────────────────────────────────────────────────────
+  // Used by MediaPreviewCard, which renders its own format-aware preview.
+  // We render only the upload affordance (a smaller dashed-border button or
+  // a loading spinner) plus the hidden file input + error text.
+  if (compact) {
+    return (
+      <div>
+        {label && (
+          <label className="block text-sm font-medium text-foreground mb-1.5">
+            {label}
+          </label>
+        )}
+
+        <button
+          type="button"
+          onClick={() => inputRef.current?.click()}
+          disabled={loading}
+          className="w-full rounded-xl border-2 border-dashed border-border hover:border-primary/40 bg-card hover:bg-primary/5 transition-colors p-4 min-h-[120px] flex flex-col items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-wait focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+        >
+          {loading ? (
+            <Loader2 className="w-6 h-6 text-primary animate-spin" />
+          ) : isVideo ? (
+            <Film className="w-6 h-6 text-muted-foreground" />
+          ) : (
+            <ImageIcon className="w-6 h-6 text-muted-foreground" />
+          )}
+          <span className="text-sm text-muted-foreground">
+            {loading ? "Uploading..." : hasValue ? "Replace file" : "Click to upload"}
+          </span>
+          {hint && !loading && (
+            <span className="text-[11px] text-muted-foreground text-center leading-tight">
+              {hint}
+            </span>
+          )}
+        </button>
+
+        <input
+          ref={inputRef}
+          type="file"
+          className="hidden"
+          accept={accept || defaultAccept}
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) handleFile(file);
+            if (inputRef.current) inputRef.current.value = "";
+          }}
+        />
+
+        {error && (
+          <p className="mt-1.5 text-xs text-destructive">{error}</p>
+        )}
+      </div>
+    );
+  }
+
+  // ── Standard mode (legacy, all-in-one) ──────────────────────────────────
   return (
     <div>
       {label && (
@@ -201,4 +276,4 @@ export function FileUpload({
       )}
     </div>
   );
-}
+});
