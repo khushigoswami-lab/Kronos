@@ -75,3 +75,25 @@ describe("calculator queries reportType=MONTHLY only", () => {
     );
   });
 });
+
+import { recalculateAllScores } from "@/lib/scoring/calculator";
+
+describe("recalculateAllScores reportType filter", () => {
+  beforeEach(() => {
+    findManyMock.mockReset();
+    findManyMock.mockResolvedValue([]);
+  });
+
+  it("activityMonths query filters by reportType=MONTHLY", async () => {
+    await recalculateAllScores("chapter-1");
+
+    expect(findManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          chapterId: "chapter-1",
+          reportType: "MONTHLY",
+        }),
+      })
+    );
+  });
+});
