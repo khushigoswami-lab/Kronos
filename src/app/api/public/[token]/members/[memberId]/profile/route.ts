@@ -202,9 +202,15 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     },
   });
 
-  // Wipe any in-progress draft now that the member has submitted. Use
-  // deleteMany so this is a no-op if no draft exists (and never throws).
-  await prisma.profileDraft.deleteMany({ where: { memberId } });
+  // Wipe any in-progress draft now that the member has submitted. The submission
+  // is already committed at this point — a transient DB error here must NOT
+  // surface as a 5xx and trick the member into resubmitting (creating a duplicate
+  // ProfileSubmission). A stale draft is harmless; the next submit cleans it up.
+  try {
+    await prisma.profileDraft.deleteMany({ where: { memberId } });
+  } catch (err) {
+    console.error("[profile.submit] draft cleanup failed", { memberId, err });
+  }
 
   return NextResponse.json({
     data: submission,

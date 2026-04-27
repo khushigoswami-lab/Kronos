@@ -105,4 +105,18 @@ describe("POST /api/public/:token/members/:memberId/profile — draft cleanup si
     expect(prisma.profileSubmission.create).not.toHaveBeenCalled();
     expect(prisma.profileDraft.deleteMany).not.toHaveBeenCalled();
   });
+
+  it("still returns 200 when draft cleanup throws (submission already committed)", async () => {
+    vi.mocked(prisma.profileDraft.deleteMany).mockRejectedValueOnce(
+      new Error("transient db error"),
+    );
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const res = await POST(makeRequest({ otpCode: "123456", ...minimalValidPayload }), params);
+
+    expect(res.status).toBe(200);
+    expect(prisma.profileSubmission.create).toHaveBeenCalledTimes(1);
+    expect(errSpy).toHaveBeenCalled();
+    errSpy.mockRestore();
+  });
 });
