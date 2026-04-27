@@ -67,6 +67,38 @@ def _collect_overflow_keys(slide_data, base_id):
     return [k for _, k in matches]
 
 
+def should_render_slide(slide_id, enabled):
+    """Decide whether a slide_id should appear in the rendered deck.
+
+    Modes:
+    - Legacy (empty dict / None / non-dict input): render everything. This
+      preserves backward compat with stale meeting-data.json files saved
+      before Task C10 — those files often have an empty `enabled` dict
+      because the manual /ppt-builder UI never populated it.
+    - Strict (non-empty dict): only render slides explicitly marked True.
+      Missing slide_ids are SKIPPED, not rendered. This closes the
+      enabled-default leak documented in Task C10: the Node side now
+      sends a complete dict for every SlideDefinition row, so any slide
+      not in the dict is intentionally absent from the catalog and must
+      not be rendered.
+
+    Overflow chunks (`baseId__2`, `baseId__3`, …) inherit the base slide's
+    enabled state — they are emitted at runtime by Node's distributeEvenly
+    and are never present in the dict themselves.
+    """
+    if not isinstance(enabled, dict) or len(enabled) == 0:
+        return True  # legacy: empty dict means "render all"
+    if slide_id in enabled:
+        return bool(enabled[slide_id])
+    # Overflow chunk? Inherit the base id's flag.
+    m = OVERFLOW_KEY_RE.match(slide_id)
+    if m:
+        base = m.group('base')
+        if base in enabled:
+            return bool(enabled[base])
+    return False  # strict mode: unknown slide_id → skip
+
+
 @app.route('/')
 def index():
     return jsonify({'status': 'ok', 'service': 'BNI PPT Maker', 'templates': list(TEMPLATE_MAP.keys())})
@@ -636,8 +668,11 @@ def generate_full():
         for slide_def in all_slides:
             slide_id = slide_def['id']
 
-            # Skip disabled slides (overflow chunks inherit the base's enabled state)
-            if isinstance(enabled, dict) and not enabled.get(slide_id, True):
+            # Skip disabled slides (overflow chunks inherit the base's enabled
+            # state). See should_render_slide() for the legacy-vs-strict mode
+            # contract — Task C10 fixed the leak where missing slide_ids
+            # silently rendered even when SlideDefinition.isEnabled was false.
+            if not should_render_slide(slide_id, enabled):
                 continue
 
             default_template = slide_def['template']

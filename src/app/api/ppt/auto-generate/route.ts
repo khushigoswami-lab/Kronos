@@ -14,6 +14,7 @@ import {
 } from "@/lib/ppt/bundle";
 import { SLIDE_SPEC_MAP } from "@/lib/ppt-slides";
 import { applySlideStyleOverrides } from "@/lib/ppt/slide-style-overrides";
+import { buildEnabledDict } from "@/lib/ppt/build-enabled-dict";
 
 // Fields that the designation generator owns — config must not override these
 // for DESIGNATION slides. Keeping them in config causes stale data after role
@@ -299,6 +300,7 @@ export async function POST(request: NextRequest) {
         label: true,
         section: true,
         isCustom: true,
+        isEnabled: true,
       },
     });
     const slideOrder = allSlideDefs.map((d) => d.slideKey);
@@ -378,9 +380,15 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    // Build the `enabled` dict from the FULL SlideDefinition catalog (including
+    // disabled rows) so every known slide_id has an explicit boolean. Without
+    // this, missing keys flowed into Python's legacy `enabled.get(id, True)`
+    // default and disabled slides leaked into the deck (Task C10).
+    const enabledDict = buildEnabledDict(allSlideDefs, body.enabled);
+
     const meetingData = {
       slides,
-      enabled: body.enabled || {},
+      enabled: enabledDict,
       slide_order: slideOrder,
       custom_slide_defs: customSlideDefs,
     };
