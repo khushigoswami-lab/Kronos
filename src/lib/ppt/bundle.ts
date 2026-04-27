@@ -172,11 +172,23 @@ export async function buildBundleResponse(
 }
 
 /** Recursively rewrite `/uploads/...` and `/member-photos/...` string values
- *  to absolute filesystem paths (matches `resolveAssetPaths` in
- *  `/api/ppt/route.ts` and `/api/ppt/auto-generate/route.ts`). */
+ *  to absolute filesystem paths.
+ *
+ *  - `/uploads/...` are MediaPreviewCard uploads written to UPLOAD_DIR
+ *    (=/app/uploads in prod). The same uploads_data volume is mounted
+ *    read-only at /app/uploads inside the ppt-service container, so
+ *    process.cwd() + the URL is the right path.
+ *  - `/member-photos/...` are legacy paths under public/, mounted into
+ *    ppt-service via the member_photos volume.
+ *
+ *  Must stay in sync with `resolvePhotoPath` in src/lib/ppt/types.ts and
+ *  `resolveAssetPaths` in src/app/api/ppt/route.ts. */
 export function resolveAssetPathsDeep(value: unknown): unknown {
   if (typeof value === "string") {
-    if (value.startsWith("/uploads/") || value.startsWith("/member-photos/")) {
+    if (value.startsWith("/uploads/")) {
+      return path.join(process.cwd(), value);
+    }
+    if (value.startsWith("/member-photos/")) {
       return path.join(process.cwd(), "public", value);
     }
     return value;

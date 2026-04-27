@@ -36,10 +36,29 @@ export interface MemberWithId extends MemberForSlide {
 
 /**
  * Resolve a photo URL to an absolute filesystem path the ppt-service can open.
+ *
+ * Two URL conventions are in use:
+ *
+ *   /uploads/...        Newer MediaPreviewCard uploads written by the public
+ *                       profile form. The app container writes these to
+ *                       /app/uploads (UPLOAD_DIR=/app/uploads, see Dockerfile),
+ *                       and the ppt-service container has the same uploads_data
+ *                       named volume mounted at /app/uploads (see
+ *                       docker-compose.prod.yml). NO `public/` segment.
+ *
+ *   /member-photos/...  Legacy member-photos volume, served by Next as
+ *                       static files under public/member-photos. KEEP the
+ *                       `public/` segment so it resolves to disk correctly.
+ *
+ * Mismatching either prefix here is a real production bug — the photo silently
+ * fails to embed in the generated .pptx. Tests in types.test.ts pin both.
  */
 export function resolvePhotoPath(photoUrl: string | null | undefined): string {
   if (!photoUrl) return "";
-  if (photoUrl.startsWith("/uploads/") || photoUrl.startsWith("/member-photos/")) {
+  if (photoUrl.startsWith("/uploads/")) {
+    return path.join(process.cwd(), photoUrl);
+  }
+  if (photoUrl.startsWith("/member-photos/")) {
     return path.join(process.cwd(), "public", photoUrl);
   }
   return photoUrl;
@@ -47,14 +66,12 @@ export function resolvePhotoPath(photoUrl: string | null | undefined): string {
 
 /**
  * Resolve a member-uploaded media URL (video or product photo) to an absolute
- * filesystem path. Same shape as resolvePhotoPath — the profile upload dir is
- * a shared docker volume mounted into ppt-service, so the paths line up across
- * containers.
+ * filesystem path. /uploads/ only — see resolvePhotoPath for the volume layout.
  */
 export function resolveUploadPath(url: string | null | undefined): string {
   if (!url) return "";
   if (url.startsWith("/uploads/")) {
-    return path.join(process.cwd(), "public", url);
+    return path.join(process.cwd(), url);
   }
   return url;
 }

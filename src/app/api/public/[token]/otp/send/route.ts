@@ -29,6 +29,24 @@ export async function POST(
 
   const memberEmail = member.email?.startsWith("pending-") ? "" : member.email;
   const targetEmail = email || memberEmail;
+
+  // Testing escape hatch — short-circuit BEFORE the email-required guard so
+  // members with a "pending-…" placeholder email can still be tested. Returns
+  // the same response shape so the client OtpModal stays happy.
+  if (process.env.BYPASS_PROFILE_OTP === "true") {
+    console.warn(
+      "[otp.bypass] OTP send bypassed (BYPASS_PROFILE_OTP=true)",
+      { memberId },
+    );
+    const maskedSource = targetEmail || "bypassed@test";
+    const masked = maskedSource.replace(
+      /(.{1,2})(.*)(@.*)/,
+      (_: string, start: string, middle: string, domain: string) =>
+        start + "*".repeat(Math.min(middle.length, 5)) + domain,
+    );
+    return NextResponse.json({ maskedEmail: masked });
+  }
+
   if (!targetEmail) {
     return NextResponse.json(
       { error: "No email address found. Please provide your email." },

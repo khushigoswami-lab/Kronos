@@ -15,6 +15,7 @@ import {
   Check,
   Clock,
   AlertCircle,
+  AlertTriangle,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { MediaPreviewCard } from "./MediaPreviewCard";
@@ -75,10 +76,23 @@ interface ProfileFormProps {
   preSelectedMemberId?: string;
 }
 
+// Testing escape hatch — when NEXT_PUBLIC_BYPASS_PROFILE_OTP=true is set at
+// build time, we skip the whole OTP gate. Server-side BYPASS_PROFILE_OTP
+// must ALSO be set for the autosave / submit endpoints to accept the
+// placeholder OTP. This is for prod smoke tests only — see .env.example.
+//
+// Read inside the function so that vitest's vi.stubEnv() can flip the value
+// per-test (the module-load-time read happens before stubs are applied).
+// Next.js inlines `process.env.NEXT_PUBLIC_*` at build time so the prod
+// behaviour is unchanged: it becomes a literal "true"/"false" string.
+const BYPASS_OTP_PLACEHOLDER = "BYPASSED";
+
 export function ProfileForm({
   token,
   preSelectedMemberId,
 }: ProfileFormProps) {
+  const BYPASS_OTP =
+    process.env.NEXT_PUBLIC_BYPASS_PROFILE_OTP === "true";
   const router = useRouter();
   const [members, setMembers] = useState<MemberOption[]>([]);
   const [, setMembersLoading] = useState(true);
@@ -96,10 +110,21 @@ export function ProfileForm({
   // (consuming, via `verifyOtp`). It lives in component state for the lifetime
   // of the session — unless the server tells us it expired (HTTP 401 on
   // submit), in which case we re-prompt and overwrite it.
+  //
+  // Bypass mode: jump straight to formReady with a placeholder OTP. The
+  // server-side BYPASS_PROFILE_OTP guard makes any OTP value (including
+  // "BYPASSED") accepted for autosave + submit, so we never need to render
+  // or interact with the OtpModal.
   const [sessionStatus, setSessionStatus] = useState<SessionStatus>(
-    preSelectedMemberId ? "otpSending" : "idle",
+    BYPASS_OTP && preSelectedMemberId
+      ? "formReady"
+      : preSelectedMemberId
+        ? "otpSending"
+        : "idle",
   );
-  const [verifiedOtp, setVerifiedOtp] = useState("");
+  const [verifiedOtp, setVerifiedOtp] = useState(
+    BYPASS_OTP ? BYPASS_OTP_PLACEHOLDER : "",
+  );
   const [otpModalOpen, setOtpModalOpen] = useState(false);
   // Bumped each time we reopen the modal so React remounts <OtpModal/> with
   // fresh internal state (step, code input, error). Without this, a re-open
@@ -186,10 +211,16 @@ export function ProfileForm({
   // needs to click "Send Verification Code" once. This avoids the previous
   // UX where the member typed the entire form before being asked to verify.
   useEffect(() => {
+    if (BYPASS_OTP) return; // Bypass mode: no modal, no gate.
     if (preSelectedMemberId && sessionStatus === "otpSending") {
       setOtpModalOpen(true);
     }
   }, [preSelectedMemberId, sessionStatus]);
+
+  // ── Bypass mode: load profile bundle on mount without OTP verification ─
+  // We can't put this fetch alongside fetchProfileBundle's declaration
+  // (chicken-and-egg with useCallback); the effect just below references
+  // fetchProfileBundle and only runs when BYPASS_OTP is true.
 
   // ── Profile + draft + status fetches (run in parallel after OTP verify) ─
   const fetchProfileBundle = useCallback(
@@ -247,15 +278,29 @@ export function ProfileForm({
     [token],
   );
 
+  // Bypass mode: when there's a member id, load the profile bundle directly
+  // (no OTP gate). Re-runs if the member is swapped via handleSelectMember.
+  useEffect(() => {
+    if (!BYPASS_OTP) return;
+    if (!selectedMemberId) return;
+    fetchProfileBundle(selectedMemberId);
+  }, [selectedMemberId, fetchProfileBundle]);
+
   function handleSelectMember(member: MemberOption) {
     setSelectedMemberId(member.id);
     setSelectedMemberName(member.name);
     setDropdownOpen(false);
     setMemberSearch("");
-    // Switching members mid-session: reset OTP state and re-gate.
-    setVerifiedOtp("");
-    setSessionStatus("otpSending");
-    setOtpModalOpen(true);
+    if (BYPASS_OTP) {
+      // No OTP gate; the effect above will reload the profile bundle.
+      setVerifiedOtp(BYPASS_OTP_PLACEHOLDER);
+      setSessionStatus("formReady");
+    } else {
+      // Switching members mid-session: reset OTP state and re-gate.
+      setVerifiedOtp("");
+      setSessionStatus("otpSending");
+      setOtpModalOpen(true);
+    }
     setForm(EMPTY_FORM);
     setDraftRestorable(null);
     setPendingSubmission(null);
@@ -541,6 +586,27 @@ export function ProfileForm({
 
       {/* Form Content */}
       <div className="flex-1 max-w-3xl xl:max-w-4xl 2xl:max-w-5xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+        {/* Bypass-mode warning. Permanently visible while in BYPASS_OTP so it
+            is obvious in screen-shares / videos that the form is not gated.
+            Renders ABOVE everything else so it can't be missed. */}
+        {BYPASS_OTP && (
+          <div
+            className="rounded-xl border border-status-warning-border bg-status-warning text-status-warning-text px-4 py-3 flex items-start gap-2.5"
+            role="alert"
+          >
+            <AlertTriangle
+              className="w-5 h-5 mt-0.5 shrink-0"
+              aria-hidden="true"
+            />
+            <div className="text-sm leading-snug">
+              <span className="font-bold">
+                ⚠ OTP verification is bypassed (testing mode).
+              </span>{" "}
+              Do not enable in production.
+            </div>
+          </div>
+        )}
+
         {/* OTP-sending hint shown above the skeleton. Discreet — the modal
             already explains what's happening; this just reassures the user
             something is loading behind it. */}
@@ -1436,20 +1502,23 @@ export function ProfileForm({
       {/* OTP Modal — gated; cannot be dismissed by closing. The X / backdrop
           click are wired to no-op when sessionStatus is otpSending so the
           member can't accidentally bypass verification. The modal still owns
-          its own send + verify flow; we only consume the verified code. */}
-      <OtpModal
-        key={otpModalKey}
-        open={otpModalOpen}
-        onClose={() => {
-          // Only allow dismiss after a successful verification (handler
-          // already closes it). Keep it open otherwise — this is the gate.
-          if (verifiedOtp) setOtpModalOpen(false);
-        }}
-        onVerified={handleOtpVerified}
-        token={token}
-        memberId={selectedMemberId}
-        email={form.email || memberEmail}
-      />
+          its own send + verify flow; we only consume the verified code.
+          Skipped entirely in bypass mode. */}
+      {!BYPASS_OTP && (
+        <OtpModal
+          key={otpModalKey}
+          open={otpModalOpen}
+          onClose={() => {
+            // Only allow dismiss after a successful verification (handler
+            // already closes it). Keep it open otherwise — this is the gate.
+            if (verifiedOtp) setOtpModalOpen(false);
+          }}
+          onVerified={handleOtpVerified}
+          token={token}
+          memberId={selectedMemberId}
+          email={form.email || memberEmail}
+        />
+      )}
     </div>
   );
 }
