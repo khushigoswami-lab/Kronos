@@ -71,30 +71,49 @@ def build_welcome_slide(prs, data=None):
 
 
 def build_video_slide(prs, data=None):
-    """
-    Video slide with title and embedded video placeholder.
+    """Video slide — title-bar variant or full-bleed depending on input.
+
+    Two contracts in one function:
+
+    1. **With ``title``** (e.g. slide_02 National Anthem): the slide keeps the
+       Kronos theme background and the red title bar at the top; the video sits
+       inset below the title so the chrome remains visible through playback.
+    2. **Without ``title``** (e.g. slide_05b/40/49b sponsor videos,
+       slide_26 Video Slide): the video is full-bleed — covers the entire
+       13.333" × 7.5" canvas with no title, no theme bg, no chrome. The
+       embedded movie *is* the slide.
+
+    No-video fallback (no ``video_path``, empty string, or missing file): the
+    full-bleed black rectangle from ``_add_video_with_black_bg`` covers the
+    canvas (no centered "in the middle" placeholder). Sponsor video slides
+    that haven't been uploaded yet remain navigable as a black slide rather
+    than rendering an obviously-broken inset rectangle.
+
     data: { 'title': 'National Anthem', 'video_path': '...' }
     """
     data = data or {}
     slide = prs.slides.add_slide(prs.slide_layouts[11])
-    _add_bg(slide)
 
     title = data.get('title', '')
+    video_path = data.get('video_path', '')
+
     if title:
+        # Inset variant: theme background + red title bar + inset video frame.
+        _add_bg(slide)
         # top=0.15 (was 0.35) — title sits closer to top edge so it doesn't
         # collide with the video frame below. Title textbox height is 0.9",
         # so title now occupies 0.15"-1.05" instead of 0.35"-1.25".
         _add_title(slide, title, font_size=40, color=RED, top=0.15)
-
-    # Video area
-    video_path = data.get('video_path', '')
-    # Inset regardless of title — leaves clear margin above the top bar
-    # (y≤1.21") and below the bottom bar (y≥6.41") so the theme frame
-    # remains visible through the whole video playback.
-    if title:
+        # Inset leaves a clear margin above the top bar (y≤1.21") and below
+        # the bottom bar (y≥6.41") so the theme frame remains visible through
+        # the whole video playback.
         vid_left, vid_top, vid_w, vid_h = Inches(2.0), Inches(1.35), Inches(9.333), Inches(5.0)
     else:
-        vid_left, vid_top, vid_w, vid_h = Inches(1.17), Inches(1.30), Inches(11.0), Inches(5.0)
+        # Full-bleed variant: no _add_bg, no _add_title — the video covers
+        # the canvas. Skipping _add_bg also means the no-video fallback (a
+        # black rectangle from _add_video_with_black_bg) covers the canvas
+        # instead of appearing as an inset block over the theme background.
+        vid_left, vid_top, vid_w, vid_h = 0, 0, SLIDE_W, SLIDE_H
 
     _add_video_with_black_bg(slide, video_path, vid_left, vid_top, vid_w, vid_h, autoplay=True)
 
