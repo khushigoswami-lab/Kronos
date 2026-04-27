@@ -153,6 +153,8 @@ export const SLIDE_CATALOG: SlideSpec[] = [
   { id: "slide_62d_presentation_2", label: "Presentation 2", type: "DATA_DRIVEN", section: "Speaker Rotation", templateKey: "external_pptx" },
   { id: "slide_63_launchpad", label: "Launch Pad", type: "DESIGNATION", section: "Speaker Rotation" },
   { id: "slide_63b_launchpad_presentation", label: "Launch Pad Presentation", type: "DATA_DRIVEN", section: "Speaker Rotation", templateKey: "external_pptx" },
+  { id: "slide_63c_announcement", label: "Announcement", type: "DESIGNATION", section: "Announcements" },
+  { id: "slide_63d_go_green_announcement", label: "Go Green Announcement", type: "DESIGNATION", section: "Announcements" },
 
   // ══════════════════════════════════════════════════════════════
   // Referrals & Testimonials
@@ -185,7 +187,7 @@ export const SLIDE_CATALOG: SlideSpec[] = [
   { id: "slide_75_president_announcement_12", label: "President Announcement", type: "DESIGNATION", section: "Announcements" },
   { id: "slide_76_training_announcement", label: "Training Announcement", type: "DESIGNATION", section: "Announcements" },
   { id: "slide_77_training_event_detail", label: "Training Event Detail", type: "DATA_DRIVEN", section: "Announcements", templateKey: "image_slide" },
-  { id: "slide_78_event_announcement", label: "Event Announcement", type: "DATA_DRIVEN", section: "Announcements", templateKey: "multi_person" },
+  { id: "slide_78_event_announcement", label: "Event Announcement", type: "DESIGNATION", section: "Announcements" },
   { id: "slide_79_event_detail", label: "Event Detail", type: "DATA_DRIVEN", section: "Announcements", templateKey: "image_slide" },
   { id: "slide_80_symposium_announcement", label: "Symposium Announcement", type: "DESIGNATION", section: "Announcements" },
   { id: "slide_80b_symposium_announcement_slides", label: "Symposium Announcement Slides", type: "DATA_DRIVEN", section: "Announcements", templateKey: "external_pptx" },

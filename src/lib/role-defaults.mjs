@@ -1,0 +1,157 @@
+/**
+ * Default role definitions for new chapters.
+ *
+ * Pure data module (no Prisma types) so it can be unit-tested via
+ * `node --test` without bringing in @prisma/client. The TypeScript
+ * seeding helper at [seedRoleDefaults.ts](./seedRoleDefaults.ts)
+ * imports this list and casts the string `frequency` / `displayMode`
+ * values to their Prisma enum types at the boundary.
+ *
+ * Each entry's `slideMappings[].templateKey` is optional. When set,
+ * it overrides the SLIDE_CATALOG default (used for DESIGNATION slides
+ * which intentionally have no catalog templateKey — see [ppt-slides.ts](./ppt-slides.ts)).
+ *
+ * @typedef {Object} DefaultRoleSlideMapping
+ * @property {string} slideId
+ * @property {number} displayOrder
+ * @property {string} [templateKey]
+ *
+ * @typedef {Object} DefaultRole
+ * @property {string} name
+ * @property {string} slug                    Lower-kebab-case, unique per chapter
+ * @property {boolean} allowMultiple
+ * @property {"WEEKLY" | "MONTHLY" | "TENURE"} frequency
+ * @property {"ROLE_TITLE" | "COMPANY_INFO" | "MEMBER_NAME"} displayMode
+ * @property {number} [maxPerSlide]           Defaults to 8 in the schema
+ * @property {DefaultRoleSlideMapping[]} slideMappings
+ */
+
+/** @type {DefaultRole[]} */
+export const DEFAULT_ROLES = [
+  {
+    name: "President",
+    slug: "president",
+    allowMultiple: false,
+    frequency: "TENURE",
+    displayMode: "ROLE_TITLE",
+    slideMappings: [
+      { slideId: "slide_04_president_announcement_1", displayOrder: 1 },
+      { slideId: "slide_10_president_announcement_2", displayOrder: 2 },
+      { slideId: "slide_16_president_announcement_3", displayOrder: 3 },
+      { slideId: "slide_24_president_announcement_4", displayOrder: 4 },
+      { slideId: "slide_27_president_announcement_5", displayOrder: 5 },
+      { slideId: "slide_36_president_announcement_6", displayOrder: 6 },
+      { slideId: "slide_38_president_announcement_7", displayOrder: 7 },
+      { slideId: "slide_41_president_announcement_8", displayOrder: 8 },
+      { slideId: "slide_48_president_announcement_9", displayOrder: 9 },
+      { slideId: "slide_64_president_announcement_10", displayOrder: 10 },
+      { slideId: "slide_68_president_announcement_11", displayOrder: 11 },
+      { slideId: "slide_75_president_announcement_12", displayOrder: 12 },
+      { slideId: "slide_91_president_announcement_13", displayOrder: 13 },
+    ],
+  },
+  {
+    name: "Vice President",
+    slug: "vice-president",
+    allowMultiple: false,
+    frequency: "TENURE",
+    displayMode: "ROLE_TITLE",
+    slideMappings: [{ slideId: "slide_11_leadership_team", displayOrder: 1 }],
+  },
+  {
+    name: "Secretary / Treasurer",
+    slug: "secretary-treasurer",
+    allowMultiple: false,
+    frequency: "TENURE",
+    displayMode: "ROLE_TITLE",
+    slideMappings: [
+      { slideId: "slide_13_leadership_team_2", displayOrder: 1 },
+      { slideId: "slide_81_st_announcement", displayOrder: 2 },
+    ],
+  },
+  {
+    name: "LVH",
+    slug: "lvh",
+    allowMultiple: true,
+    frequency: "WEEKLY",
+    displayMode: "ROLE_TITLE",
+    slideMappings: [{ slideId: "slide_14_visitor_host_lead", displayOrder: 1 }],
+  },
+  {
+    name: "Visitor Host",
+    slug: "visitor-host",
+    allowMultiple: true,
+    frequency: "WEEKLY",
+    displayMode: "COMPANY_INFO",
+    slideMappings: [{ slideId: "slide_15_visitor_host_members", displayOrder: 1 }],
+  },
+  {
+    name: "Membership Committee",
+    slug: "membership-committee",
+    allowMultiple: true,
+    frequency: "MONTHLY",
+    displayMode: "COMPANY_INFO",
+    slideMappings: [{ slideId: "slide_12_membership_committee", displayOrder: 1 }],
+  },
+  {
+    name: "Extended LT",
+    slug: "extended-lt",
+    allowMultiple: true,
+    frequency: "TENURE",
+    displayMode: "COMPANY_INFO",
+    slideMappings: [{ slideId: "slide_17_extended_lt", displayOrder: 1 }],
+  },
+  {
+    name: "Mentor Coordinator",
+    slug: "mentor-coordinator",
+    allowMultiple: false,
+    frequency: "TENURE",
+    displayMode: "COMPANY_INFO",
+    slideMappings: [{ slideId: "slide_22_mentor_coordinator", displayOrder: 1 }],
+  },
+  {
+    name: "Mentor",
+    slug: "mentor",
+    allowMultiple: true,
+    frequency: "TENURE",
+    displayMode: "COMPANY_INFO",
+    slideMappings: [{ slideId: "slide_23_mentors", displayOrder: 1 }],
+  },
+  // ── DESIGNATION slides for Announcements section ────────────────
+  // C8: Event Announcement was DATA_DRIVEN; converted to DESIGNATION
+  // 2026-04-27 so members can be assigned via /designations.
+  {
+    name: "Event Announcement",
+    slug: "event-announcement",
+    allowMultiple: true,
+    frequency: "WEEKLY",
+    displayMode: "MEMBER_NAME",
+    maxPerSlide: 8,
+    slideMappings: [
+      { slideId: "slide_78_event_announcement", displayOrder: 1, templateKey: "multi_person" },
+    ],
+  },
+  // C9: new DESIGNATION slides between launchpad and President Announcement.
+  {
+    name: "Announcement",
+    slug: "announcement",
+    allowMultiple: true,
+    frequency: "WEEKLY",
+    displayMode: "MEMBER_NAME",
+    maxPerSlide: 8,
+    slideMappings: [
+      { slideId: "slide_63c_announcement", displayOrder: 1, templateKey: "multi_person" },
+    ],
+  },
+  {
+    name: "Go Green Announcement",
+    slug: "go-green-announcement",
+    allowMultiple: true,
+    frequency: "WEEKLY",
+    displayMode: "MEMBER_NAME",
+    maxPerSlide: 8,
+    slideMappings: [
+      { slideId: "slide_63d_go_green_announcement", displayOrder: 1, templateKey: "multi_person" },
+    ],
+  },
+];

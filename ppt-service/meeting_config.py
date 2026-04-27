@@ -1030,6 +1030,34 @@ MEETING_SLIDES = [
         ],
     },
 
+    # 63.5 / 63.6 — DESIGNATION announcement slides (added 2026-04-27, C9).
+    # Section is "Announcements" so they group with the other announcement
+    # slides in the manager UI even though they sit at 63.5/63.6 in the deck.
+    {
+        "id": "slide_63c_announcement",
+        "order": 63.5,
+        "label": "Announcement",
+        "section": "Announcements",
+        "template": "multi_person",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Announcement"},
+            {"key": "people", "label": "Members", "type": "person_list", "count": 8,
+             "person_fields": ["name", "photo"]},
+        ],
+    },
+    {
+        "id": "slide_63d_go_green_announcement",
+        "order": 63.6,
+        "label": "Go Green Announcement",
+        "section": "Announcements",
+        "template": "multi_person",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Go Green Announcement"},
+            {"key": "people", "label": "Members", "type": "person_list", "count": 8,
+             "person_fields": ["name", "photo"]},
+        ],
+    },
+
     # ══════════════════════════════════════════════════════════════
     # 64-66. Referrals & Testimonials
     # ══════════════════════════════════════════════════════════════
