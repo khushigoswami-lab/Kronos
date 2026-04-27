@@ -1,2274 +1,3076 @@
 {
+  "enabled": {},
+  "last_saved": "2026-04-11T12:17:22.123694",
   "slides": {
-    "slide_46_weekly_presentation": {
+    "slide_01_welcome": {
       "_cards": [
         {
-          "name": "ANKUSH DHARIKAR",
-          "company": "AANSHI INTERNATIONAL",
-          "business_type": "ARTIFICIAL GREEN WALLS",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Anuj Anjaria"
-        },
-        {
-          "name": "Anuj Anjaria",
-          "company": "Motionworks",
-          "business_type": "Artist",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Arpi Maheshwari"
-        },
-        {
-          "name": "Arpi Maheshwari",
-          "company": "AlignDL",
-          "business_type": "Architect",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Bhaumik Patel"
-        },
-        {
-          "name": "Bhaumik Patel",
-          "company": "Dream Destine Tours Travels",
-          "business_type": "Tours and Travels ( International )",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "BHAVITA DAVE"
-        },
-        {
-          "name": "BHAVITA DAVE",
-          "company": "ATARU RENEW POWER PVT LTD",
-          "business_type": "Solar",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Binny Chauhan"
-        },
-        {
-          "name": "Binny Chauhan",
-          "company": "Dr Binny Chauhan's Holistic Hub",
-          "business_type": "Health Coach",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Chirag Parekh"
-        },
-        {
-          "name": "Chirag Parekh",
-          "company": "Dream Buildcon",
-          "business_type": "Real Estate Development",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "DARSHAN PANCHAL"
-        },
-        {
-          "name": "DARSHAN PANCHAL",
-          "company": "DIVINE PROJECTS & THE DIVINE STUDIO",
-          "business_type": "Electrical Equipment",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Deep Patel"
-        },
-        {
-          "name": "Deep Patel",
-          "company": "Torque Elevators",
-          "business_type": "Elevators",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Dr. Malhar Patel"
-        },
-        {
-          "name": "Dr. Malhar Patel",
-          "company": "Marengo CIMS Cancer Center",
-          "business_type": "Doctor/Physician",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Dr.Ronak Patel"
-        },
-        {
-          "name": "Dr.Ronak Patel",
-          "company": "SattvaRig The Physio Clinic",
-          "business_type": "Physical Therapist",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "HEMANGI PATEL"
-        },
-        {
-          "name": "HEMANGI PATEL",
-          "company": "HEMVINI BIOTECH PVT LTD",
-          "business_type": "ORGANIC FOOD & PRODUCTS",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "HITESH GADA"
-        },
-        {
-          "name": "HITESH GADA",
-          "company": "ANANT COMMUNICATIONS",
-          "business_type": "MOBILE PHONE DEALER",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "JAIMIN MEHTA"
-        },
-        {
-          "name": "JAIMIN MEHTA",
-          "company": "AVON AIR",
-          "business_type": "HVAC - Heating & Air",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Kankshil Parikh"
-        },
-        {
-          "name": "Kankshil Parikh",
-          "company": "Parikh Assurance LLP",
-          "business_type": "Employment Agency",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "KAUMIL PATEL"
-        },
-        {
-          "name": "KAUMIL PATEL",
-          "company": "HCG Aastha Cancer Centre",
-          "business_type": "Doctor/Physician",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Mani Gupta"
-        },
-        {
-          "name": "Mani Gupta",
-          "company": "Le Atmos Wellness Pvt Ltd",
-          "business_type": "Health & Wellness Services",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Manish Desai"
-        },
-        {
-          "name": "Manish Desai",
-          "company": "Nauttilus Consulting",
-          "business_type": "IT Consultants",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Naman Dad"
-        },
-        {
-          "name": "Naman Dad",
-          "company": "Inspacial Realty Pvt Ltd",
-          "business_type": "Commercial Real Estate",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Neeraj Kalal"
-        },
-        {
-          "name": "Neeraj Kalal",
-          "company": "Vidhi Vidhan Events & Entertainment",
-          "business_type": "Social Events",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Purvi Kotak"
-        },
-        {
-          "name": "Purvi Kotak",
-          "company": "Kotak Global Tradlinks Pvt Ltd",
-          "business_type": "Export Import & Logistics consultant",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Rohan Nahta"
-        },
-        {
-          "name": "Rohan Nahta",
-          "company": "BR Business Consultants Pvt Ltd",
-          "business_type": "ERP Software",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Rutul Gokalani"
-        },
-        {
-          "name": "Rutul Gokalani",
-          "company": "Aarogyam Health care (AHC diabetes clinic)",
-          "business_type": "Diabetologist",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Stavan Pandya"
-        },
-        {
-          "name": "Stavan Pandya",
-          "company": "Moneymine Professional Services Pvt Ltd",
-          "business_type": "Commercial Loans",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "VINAL MAKWANA"
-        },
-        {
-          "name": "VINAL MAKWANA",
-          "company": "V METAL SOLUTIONS INC",
-          "business_type": "Basic Metals",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Vishakha Kataria"
-        },
-        {
-          "name": "Vishakha Kataria",
-          "company": "AOEM (APOGEE - OVERSEAS EDUCATION MENTORING)",
-          "business_type": "FOREIGN EDUCATION AND STUDENT VISA CONSULTANT.",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Viral Shah"
-        },
-        {
-          "name": "Viral Shah",
-          "company": "TechnoDoc Solutions",
-          "business_type": "web dev",
-          "photo": "D:\\Projects\\GoGreen\\public\\uploads\\612ceca3-d861-473f-981e-45e24f249c9b\\41f332ea-36de-4fd3-90e5-662a22ae1fbb\\photo-v2.jpg",
-          "company_logo": "D:\\Projects\\GoGreen\\public\\uploads\\612ceca3-d861-473f-981e-45e24f249c9b\\41f332ea-36de-4fd3-90e5-662a22ae1fbb\\logo-v1.png",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Chintan D Vora"
-        },
-        {
-          "name": "Chintan D Vora",
-          "company": "7Studio kitchen Hub",
-          "business_type": "Modular Kitchen",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Chirag Shah"
-        },
-        {
-          "name": "Chirag Shah",
-          "company": "Medimax Advance Radio Imaging",
-          "business_type": "Medical Services",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Dhrumil Shah"
-        },
-        {
-          "name": "Dhrumil Shah",
-          "company": "ADINK",
-          "business_type": "Printer - Offset",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Dhruv Shah"
-        },
-        {
-          "name": "Dhruv Shah",
-          "company": "Satva Gold Limited",
-          "business_type": "Fine Jewelry",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Diya Shah"
-        },
-        {
-          "name": "Diya Shah",
-          "company": "DesignEcho Communications",
-          "business_type": "Copywriter/Writer",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Gaurang Shah"
-        },
-        {
-          "name": "Gaurang Shah",
-          "company": "Beyond Karat",
-          "business_type": "Diamonds",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Jaymeen Trivedi"
-        },
-        {
-          "name": "Jaymeen Trivedi",
-          "company": "Jaymeen Trivedi and Associates",
-          "business_type": "Company Secretary And Trademark Agent",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Jigar Shah"
-        },
-        {
-          "name": "Jigar Shah",
-          "company": "TREAS Advisory Services",
-          "business_type": "Real Estate Investments",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Kamlesh Tiwari"
-        },
-        {
-          "name": "Kamlesh Tiwari",
-          "company": "Kamlesh And Shailesh Corporation",
-          "business_type": "M S Iron Scrap Traders",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Karan Soni"
-        },
-        {
-          "name": "Karan Soni",
-          "company": "Auction Focus Private Limited",
-          "business_type": "Auction",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "KINNARI SONI"
-        },
-        {
-          "name": "KINNARI SONI",
-          "company": "LNK Asia Technocraft Private Limited",
-          "business_type": "cloud computing",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Kunjan Shah"
-        },
-        {
-          "name": "Kunjan Shah",
-          "company": "Amiraj Plywood",
-          "business_type": "Wood/Timber",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Malay Shah"
-        },
-        {
-          "name": "Malay Shah",
-          "company": "Divya finance",
-          "business_type": "Mutual Funds",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Myra Thakker"
-        },
-        {
-          "name": "Myra Thakker",
-          "company": "Menor Interior",
-          "business_type": "Interior Architecture",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "NANDESH SAMPAT"
-        },
-        {
-          "name": "NANDESH SAMPAT",
-          "company": "KRISHNA GIFTS(House of Corporate Gifts)",
-          "business_type": "Gifts",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Pradip Shah"
-        },
-        {
-          "name": "Pradip Shah",
-          "company": "P B Ceramic",
-          "business_type": "Flooring",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Prashant Patel"
-        },
-        {
-          "name": "Prashant Patel",
-          "company": "PATIDAR TRAVELS PVT LTD",
-          "business_type": "Auto/Car Rental/Leasing",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Purvish Patel"
-        },
-        {
-          "name": "Purvish Patel",
-          "company": "DS Engineers",
-          "business_type": "Paint Retail",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Ruchita Patel"
-        },
-        {
-          "name": "Ruchita Patel",
-          "company": "Sweet Bakes by Ruchita",
-          "business_type": "Baker",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Saiyam Shah"
-        },
-        {
-          "name": "Saiyam Shah",
-          "company": "Mama's Real Estate",
-          "business_type": "Commercial Real Estate",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Sanjeev Shroff"
-        },
-        {
-          "name": "Sanjeev Shroff",
-          "company": "TRUE VALUE EXPORTS",
-          "business_type": "Merchant Exporter",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Swapnil Shah"
-        },
-        {
-          "name": "Swapnil Shah",
-          "company": "Raj Ratna Ethnics",
-          "business_type": "Apparel",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Tejas Sagar"
-        },
-        {
-          "name": "Tejas Sagar",
-          "company": "Csoft Technology",
-          "business_type": "Web Development",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Tejas Shah"
-        },
-        {
-          "name": "Tejas Shah",
-          "company": "DREAM MOTORS",
-          "business_type": "Auto/Car Parts & Accessories",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Vipul Prajapati"
-        },
-        {
-          "name": "Vipul Prajapati",
-          "company": "Golden flavour caterer",
-          "business_type": "Caterer",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Vyomesh Shah"
-        },
-        {
-          "name": "Vyomesh Shah",
-          "company": "Shreeji Dentail Clinic",
-          "business_type": "Dentist",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Abhishek Mandhania"
-        },
-        {
-          "name": "Abhishek Mandhania",
-          "company": "DUE DILIGENCE INDIA",
-          "business_type": "Business Consultant",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Arpit Shah"
-        },
-        {
-          "name": "Arpit Shah",
-          "company": "Next Step Associates",
-          "business_type": "Human Resources",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Bhagyesh Patel"
-        },
-        {
-          "name": "Bhagyesh Patel",
-          "company": "Khodiyar CAD Center",
-          "business_type": "Engineering Solutions",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "CA Saharsh Gandhi"
-        },
-        {
-          "name": "CA Saharsh Gandhi",
-          "company": "We assure consultancy private limited",
-          "business_type": "Accounting Services",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Dhaiwat Shukla"
-        },
-        {
-          "name": "Dhaiwat Shukla",
-          "company": "Rheumatology wellness by Dr Dhaiwat Shukla",
-          "business_type": "Doctor/Physician",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "DIVYA PATEL"
-        },
-        {
-          "name": "DIVYA PATEL",
-          "company": "SALES MEDIA",
-          "business_type": "Appliances",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Dr. Kathan Talsania"
-        },
-        {
-          "name": "Dr. Kathan Talsania",
-          "company": "Health1 Superspeciality Hospital",
-          "business_type": "Doctor/Physician",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Dr. Riddhi Mehta"
-        },
-        {
-          "name": "Dr. Riddhi Mehta",
-          "company": "Sarvamangal Women’s Hospital & IVF Center",
-          "business_type": "Doctor/Physician",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Hegins Christian"
-        },
-        {
-          "name": "Hegins Christian",
-          "company": "The Return Ticket Studios",
-          "business_type": "Photographer",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Jay Fuletra"
-        },
-        {
-          "name": "Jay Fuletra",
-          "company": "Welar Corporation",
-          "business_type": "Supplier of Velcro Tapes",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "/uploads/profile/videos/8c6f1792-57ca-4497-b6f7-851da1481cf6-b51e40bb-401e-4525-89ad-96bbd5a48c0a.mp4",
-          "timer": "30",
-          "next_presenter": "JINAL SHAH."
-        },
-        {
-          "name": "JINAL SHAH.",
-          "company": "Carecay cars Private Limited",
-          "business_type": "Auto/Car Sales",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Kaushal Patel"
-        },
-        {
-          "name": "Kaushal Patel",
-          "company": "Jenika Enterprise",
-          "business_type": "Pest Control",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Krunal Machchhar"
-        },
-        {
-          "name": "Krunal Machchhar",
-          "company": "D nine incorporation",
-          "business_type": "Pickle & Spices (Manufacturer & Trader)",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Lalitkumar Panchal"
-        },
-        {
-          "name": "Lalitkumar Panchal",
-          "company": "Launchgate Marketing LLP",
-          "business_type": "Lead Generation",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Mehul Dhameliya"
-        },
-        {
-          "name": "Mehul Dhameliya",
-          "company": "Approach Media Pvt Ltd",
-          "business_type": "Branding",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Mit Patel"
-        },
-        {
-          "name": "Mit Patel",
-          "company": "iCube Industries Pvt. Ltd.",
-          "business_type": "Parking Lift Manufacturer",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Nikunj Khakhar"
-        },
-        {
-          "name": "Nikunj Khakhar",
-          "company": "Khakhar",
-          "business_type": "Stock Broker",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Niti Singhal"
-        },
-        {
-          "name": "Niti Singhal",
-          "company": "Umber Furniture Co.",
-          "business_type": "Furniture Designer",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Pradeep Punjabi"
-        },
-        {
-          "name": "Pradeep Punjabi",
-          "company": "PropSpace",
-          "business_type": "Residential Real Estate Agent",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Prashant Jani"
-        },
-        {
-          "name": "Prashant Jani",
-          "company": "Capital House",
-          "business_type": "General Insurance",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Ravi Shah"
-        },
-        {
-          "name": "Ravi Shah",
-          "company": "SHAH & ASSOCIATES",
-          "business_type": "Advocate",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Ruchir Bhatt"
-        },
-        {
-          "name": "Ruchir Bhatt",
-          "company": "Palazzo",
-          "business_type": "Furniture Retailer",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Shaileen Parikh"
-        },
-        {
-          "name": "Shaileen Parikh",
-          "company": "3rd Eye The Vireoretina Clinic & Eye Hospital",
-          "business_type": "Ophthalmologist / Eyes Specialist",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Smit Shah"
-        },
-        {
-          "name": "Smit Shah",
-          "company": "Windex tours and travels",
-          "business_type": "Tours and Travels ( Domestic )",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Umesh Sharma"
-        },
-        {
-          "name": "Umesh Sharma",
-          "company": "Kaivalyaguru",
-          "business_type": "Vaastu Consultant",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "VIVEK SARIN"
-        },
-        {
-          "name": "VIVEK SARIN",
-          "company": "AVS PROJECTS",
-          "business_type": "Civil Contracting & Engineering",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "YASHPAL CHOVATIA"
-        },
-        {
-          "name": "YASHPAL CHOVATIA",
-          "company": "SUKAN FOODS",
-          "business_type": "Food-Beverage Products",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Aditya Dubey"
-        },
-        {
-          "name": "Aditya Dubey",
-          "company": "Abhishek Integrations Limited",
-          "business_type": "Lighting Manufacture",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Hiren Panchal"
-        },
-        {
-          "name": "Hiren Panchal",
-          "company": "Young & Raw Communications",
-          "business_type": "Branding",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Keyur Akbari"
-        },
-        {
-          "name": "Keyur Akbari",
-          "company": "GCS HOSPITAL",
-          "business_type": "Doctor/Physician",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "Mansi Gupta"
-        },
-        {
-          "name": "Mansi Gupta",
-          "company": "Mauvegrid interiors.architecture",
-          "business_type": "Interior Architecture",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "30",
-          "next_presenter": "ANKUSH DHARIKAR"
+          "date": "11-03-2026"
+        }
+      ],
+      "date": "11 April 2026"
+    },
+    "slide_02_national_anthem": {
+      "_cards": [
+        {
+          "video_path": "C:\\Projects\\BNI_Kronos\\ppt-service\\static\\uploads\\d1af660c_WhatsApp Video 2026-04-07 at 2.33.08 PM.mp4"
         }
       ]
     },
-    "slide_66_referrals_testimonials": {
+    "slide_03_success_story": {
       "_cards": [
         {
-          "name": "ANKUSH DHARIKAR",
-          "company": "AANSHI INTERNATIONAL",
-          "business_type": "ARTIFICIAL GREEN WALLS",
+          "people": "[{\"name\":\"DIVYA PATEL\",\"role\":\"\",\"photo\":\"/uploads/members/darshan-panchal.png\"},{\"name\":\"Viral Shah\",\"role\":\"\",\"photo\":\"/uploads/members/dhruv-shah.png\"}]"
+        }
+      ]
+    },
+    "slide_04_president_announcement_1": {
+      "_cards": [
+        {
+          "name": "Gaurang Shah"
+        }
+      ]
+    },
+    "slide_05_title_sponsor": {
+      "_cards": [
+        {
+          "name": "Chirag Shah"
+        }
+      ]
+    },
+    "slide_06_gold_sponsor": {
+      "_cards": [
+        {
+          "people": "[{\"name\":\"Swapnil Shah\",\"role\":\"\",\"photo\":\"\"}]"
+        }
+      ]
+    },
+    "slide_07_silver_sponsors": {
+      "_cards": [
+        {
+          "people": "[{\"name\":\"Bhaumik Patel\",\"role\":\"\",\"photo\":\"/uploads/members/darshan-panchal.png\"},{\"name\":\"JAIMIN MEHTA\",\"role\":\"\",\"photo\":\"\"},{\"name\":\"Dr.Ronak Patel\",\"role\":\"\",\"photo\":\"\"}]"
+        }
+      ]
+    },
+    "slide_08_chapter_partners": {
+      "_cards": [
+        {
+          "people": "[{\"name\":\"Dr. Kathan Talsania\",\"role\":\"\",\"photo\":\"\"},{\"name\":\"KINNARI SONI\",\"role\":\"\",\"photo\":\"\"},{\"name\":\"Rutul Gokalani\",\"role\":\"\",\"photo\":\"\"}]"
+        }
+      ]
+    },
+    "slide_09_visitor_gifting_partners": {
+      "_cards": [
+        {
+          "people": "[{\"name\":\"\",\"role\":\"\",\"photo\":\"\"}]"
+        }
+      ]
+    },
+    "slide_10_president_announcement_2": {
+      "_cards": [
+        {
+          "name": "Gaurang Shah"
+        }
+      ]
+    },
+    "slide_16_president_announcement_3": {
+      "_cards": [
+        {
+          "name": "Gaurang Shah"
+        }
+      ]
+    },
+    "slide_21_green_smiley": {
+      "people": [
+        {
+          "name": "KINNARI SONI",
           "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Anuj Anjaria",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
+          "role": "Score: 85"
         },
         {
           "name": "Anuj Anjaria",
-          "company": "Motionworks",
-          "business_type": "Artist",
           "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Arpi Maheshwari",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
-        },
-        {
-          "name": "Arpi Maheshwari",
-          "company": "AlignDL",
-          "business_type": "Architect",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Bhaumik Patel",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
-        },
-        {
-          "name": "Bhaumik Patel",
-          "company": "Dream Destine Tours Travels",
-          "business_type": "Tours and Travels ( International )",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "BHAVITA DAVE",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
-        },
-        {
-          "name": "BHAVITA DAVE",
-          "company": "ATARU RENEW POWER PVT LTD",
-          "business_type": "Solar",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Binny Chauhan",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
+          "role": "Score: 83"
         },
         {
           "name": "Binny Chauhan",
-          "company": "Dr Binny Chauhan's Holistic Hub",
-          "business_type": "Health Coach",
           "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Chirag Parekh",
-          "referrals": "0",
-          "one_to_ones": "1",
-          "ceus": "0"
-        },
-        {
-          "name": "Chirag Parekh",
-          "company": "Dream Buildcon",
-          "business_type": "Real Estate Development",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "DARSHAN PANCHAL",
-          "referrals": "0",
-          "one_to_ones": "1",
-          "ceus": "0"
-        },
-        {
-          "name": "DARSHAN PANCHAL",
-          "company": "DIVINE PROJECTS & THE DIVINE STUDIO",
-          "business_type": "Electrical Equipment",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Deep Patel",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
-        },
-        {
-          "name": "Deep Patel",
-          "company": "Torque Elevators",
-          "business_type": "Elevators",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Dr. Malhar Patel",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
-        },
-        {
-          "name": "Dr. Malhar Patel",
-          "company": "Marengo CIMS Cancer Center",
-          "business_type": "Doctor/Physician",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Dr.Ronak Patel",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
-        },
-        {
-          "name": "Dr.Ronak Patel",
-          "company": "SattvaRig The Physio Clinic",
-          "business_type": "Physical Therapist",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "HEMANGI PATEL",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
-        },
-        {
-          "name": "HEMANGI PATEL",
-          "company": "HEMVINI BIOTECH PVT LTD",
-          "business_type": "ORGANIC FOOD & PRODUCTS",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "HITESH GADA",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
-        },
-        {
-          "name": "HITESH GADA",
-          "company": "ANANT COMMUNICATIONS",
-          "business_type": "MOBILE PHONE DEALER",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "JAIMIN MEHTA",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
-        },
-        {
-          "name": "JAIMIN MEHTA",
-          "company": "AVON AIR",
-          "business_type": "HVAC - Heating & Air",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Kankshil Parikh",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
-        },
-        {
-          "name": "Kankshil Parikh",
-          "company": "Parikh Assurance LLP",
-          "business_type": "Employment Agency",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "KAUMIL PATEL",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
-        },
-        {
-          "name": "KAUMIL PATEL",
-          "company": "HCG Aastha Cancer Centre",
-          "business_type": "Doctor/Physician",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Mani Gupta",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
-        },
-        {
-          "name": "Mani Gupta",
-          "company": "Le Atmos Wellness Pvt Ltd",
-          "business_type": "Health & Wellness Services",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Manish Desai",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
-        },
-        {
-          "name": "Manish Desai",
-          "company": "Nauttilus Consulting",
-          "business_type": "IT Consultants",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Naman Dad",
-          "referrals": "0",
-          "one_to_ones": "3",
-          "ceus": "0"
-        },
-        {
-          "name": "Naman Dad",
-          "company": "Inspacial Realty Pvt Ltd",
-          "business_type": "Commercial Real Estate",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Neeraj Kalal",
-          "referrals": "0",
-          "one_to_ones": "1",
-          "ceus": "0"
-        },
-        {
-          "name": "Neeraj Kalal",
-          "company": "Vidhi Vidhan Events & Entertainment",
-          "business_type": "Social Events",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Purvi Kotak",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
-        },
-        {
-          "name": "Purvi Kotak",
-          "company": "Kotak Global Tradlinks Pvt Ltd",
-          "business_type": "Export Import & Logistics consultant",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Rohan Nahta",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
-        },
-        {
-          "name": "Rohan Nahta",
-          "company": "BR Business Consultants Pvt Ltd",
-          "business_type": "ERP Software",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Rutul Gokalani",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
-        },
-        {
-          "name": "Rutul Gokalani",
-          "company": "Aarogyam Health care (AHC diabetes clinic)",
-          "business_type": "Diabetologist",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Stavan Pandya",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
-        },
-        {
-          "name": "Stavan Pandya",
-          "company": "Moneymine Professional Services Pvt Ltd",
-          "business_type": "Commercial Loans",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "VINAL MAKWANA",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
-        },
-        {
-          "name": "VINAL MAKWANA",
-          "company": "V METAL SOLUTIONS INC",
-          "business_type": "Basic Metals",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Vishakha Kataria",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
-        },
-        {
-          "name": "Vishakha Kataria",
-          "company": "AOEM (APOGEE - OVERSEAS EDUCATION MENTORING)",
-          "business_type": "FOREIGN EDUCATION AND STUDENT VISA CONSULTANT.",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Viral Shah",
-          "referrals": "1",
-          "one_to_ones": "0",
-          "ceus": "0"
-        },
-        {
-          "name": "Viral Shah",
-          "company": "TechnoDoc Solutions",
-          "business_type": "web dev",
-          "photo": "D:\\Projects\\GoGreen\\public\\uploads\\612ceca3-d861-473f-981e-45e24f249c9b\\41f332ea-36de-4fd3-90e5-662a22ae1fbb\\photo-v2.jpg",
-          "company_logo": "D:\\Projects\\GoGreen\\public\\uploads\\612ceca3-d861-473f-981e-45e24f249c9b\\41f332ea-36de-4fd3-90e5-662a22ae1fbb\\logo-v1.png",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Chintan D Vora",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
-        },
-        {
-          "name": "Chintan D Vora",
-          "company": "7Studio kitchen Hub",
-          "business_type": "Modular Kitchen",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Chirag Shah",
-          "referrals": "0",
-          "one_to_ones": "1",
-          "ceus": "0"
-        },
-        {
-          "name": "Chirag Shah",
-          "company": "Medimax Advance Radio Imaging",
-          "business_type": "Medical Services",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Dhrumil Shah",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
-        },
-        {
-          "name": "Dhrumil Shah",
-          "company": "ADINK",
-          "business_type": "Printer - Offset",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Dhruv Shah",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
-        },
-        {
-          "name": "Dhruv Shah",
-          "company": "Satva Gold Limited",
-          "business_type": "Fine Jewelry",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Diya Shah",
-          "referrals": "0",
-          "one_to_ones": "1",
-          "ceus": "0"
-        },
-        {
-          "name": "Diya Shah",
-          "company": "DesignEcho Communications",
-          "business_type": "Copywriter/Writer",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Gaurang Shah",
-          "referrals": "1",
-          "one_to_ones": "0",
-          "ceus": "0"
-        },
-        {
-          "name": "Gaurang Shah",
-          "company": "Beyond Karat",
-          "business_type": "Diamonds",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Jaymeen Trivedi",
-          "referrals": "0",
-          "one_to_ones": "1",
-          "ceus": "0"
-        },
-        {
-          "name": "Jaymeen Trivedi",
-          "company": "Jaymeen Trivedi and Associates",
-          "business_type": "Company Secretary And Trademark Agent",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Jigar Shah",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
-        },
-        {
-          "name": "Jigar Shah",
-          "company": "TREAS Advisory Services",
-          "business_type": "Real Estate Investments",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Kamlesh Tiwari",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
-        },
-        {
-          "name": "Kamlesh Tiwari",
-          "company": "Kamlesh And Shailesh Corporation",
-          "business_type": "M S Iron Scrap Traders",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Karan Soni",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
-        },
-        {
-          "name": "Karan Soni",
-          "company": "Auction Focus Private Limited",
-          "business_type": "Auction",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "KINNARI SONI",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
-        },
-        {
-          "name": "KINNARI SONI",
-          "company": "LNK Asia Technocraft Private Limited",
-          "business_type": "cloud computing",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Kunjan Shah",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
-        },
-        {
-          "name": "Kunjan Shah",
-          "company": "Amiraj Plywood",
-          "business_type": "Wood/Timber",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Malay Shah",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
-        },
-        {
-          "name": "Malay Shah",
-          "company": "Divya finance",
-          "business_type": "Mutual Funds",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Myra Thakker",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
-        },
-        {
-          "name": "Myra Thakker",
-          "company": "Menor Interior",
-          "business_type": "Interior Architecture",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "NANDESH SAMPAT",
-          "referrals": "0",
-          "one_to_ones": "1",
-          "ceus": "0"
-        },
-        {
-          "name": "NANDESH SAMPAT",
-          "company": "KRISHNA GIFTS(House of Corporate Gifts)",
-          "business_type": "Gifts",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Pradip Shah",
-          "referrals": "1",
-          "one_to_ones": "0",
-          "ceus": "0"
-        },
-        {
-          "name": "Pradip Shah",
-          "company": "P B Ceramic",
-          "business_type": "Flooring",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Prashant Patel",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
-        },
-        {
-          "name": "Prashant Patel",
-          "company": "PATIDAR TRAVELS PVT LTD",
-          "business_type": "Auto/Car Rental/Leasing",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Purvish Patel",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
-        },
-        {
-          "name": "Purvish Patel",
-          "company": "DS Engineers",
-          "business_type": "Paint Retail",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Ruchita Patel",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
-        },
-        {
-          "name": "Ruchita Patel",
-          "company": "Sweet Bakes by Ruchita",
-          "business_type": "Baker",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Saiyam Shah",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
-        },
-        {
-          "name": "Saiyam Shah",
-          "company": "Mama's Real Estate",
-          "business_type": "Commercial Real Estate",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Sanjeev Shroff",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
-        },
-        {
-          "name": "Sanjeev Shroff",
-          "company": "TRUE VALUE EXPORTS",
-          "business_type": "Merchant Exporter",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Swapnil Shah",
-          "referrals": "2",
-          "one_to_ones": "2",
-          "ceus": "0"
-        },
-        {
-          "name": "Swapnil Shah",
-          "company": "Raj Ratna Ethnics",
-          "business_type": "Apparel",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Tejas Sagar",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
-        },
-        {
-          "name": "Tejas Sagar",
-          "company": "Csoft Technology",
-          "business_type": "Web Development",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Tejas Shah",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
-        },
-        {
-          "name": "Tejas Shah",
-          "company": "DREAM MOTORS",
-          "business_type": "Auto/Car Parts & Accessories",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Vipul Prajapati",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
-        },
-        {
-          "name": "Vipul Prajapati",
-          "company": "Golden flavour caterer",
-          "business_type": "Caterer",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Vyomesh Shah",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
-        },
-        {
-          "name": "Vyomesh Shah",
-          "company": "Shreeji Dentail Clinic",
-          "business_type": "Dentist",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Abhishek Mandhania",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
+          "role": "Score: 82"
         },
         {
           "name": "Abhishek Mandhania",
-          "company": "DUE DILIGENCE INDIA",
-          "business_type": "Business Consultant",
           "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Arpit Shah",
-          "referrals": "2",
-          "one_to_ones": "2",
-          "ceus": "0"
+          "role": "Score: 78"
         },
         {
-          "name": "Arpit Shah",
-          "company": "Next Step Associates",
-          "business_type": "Human Resources",
+          "name": "Viral Shah",
           "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Bhagyesh Patel",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
-        },
-        {
-          "name": "Bhagyesh Patel",
-          "company": "Khodiyar CAD Center",
-          "business_type": "Engineering Solutions",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "CA Saharsh Gandhi",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
-        },
-        {
-          "name": "CA Saharsh Gandhi",
-          "company": "We assure consultancy private limited",
-          "business_type": "Accounting Services",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Dhaiwat Shukla",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
+          "role": "Score: 75"
         },
         {
           "name": "Dhaiwat Shukla",
-          "company": "Rheumatology wellness by Dr Dhaiwat Shukla",
-          "business_type": "Doctor/Physician",
           "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "DIVYA PATEL",
-          "referrals": "2",
-          "one_to_ones": "1",
-          "ceus": "0"
+          "role": "Score: 75"
         },
         {
-          "name": "DIVYA PATEL",
-          "company": "SALES MEDIA",
-          "business_type": "Appliances",
+          "name": "Pradip Shah",
           "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Dr. Kathan Talsania",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
+          "role": "Score: 70"
         },
         {
-          "name": "Dr. Kathan Talsania",
-          "company": "Health1 Superspeciality Hospital",
-          "business_type": "Doctor/Physician",
+          "name": "Arpit Shah",
           "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Dr. Riddhi Mehta",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
+          "role": "Score: 70"
         },
         {
-          "name": "Dr. Riddhi Mehta",
-          "company": "Sarvamangal Women’s Hospital & IVF Center",
-          "business_type": "Doctor/Physician",
+          "name": "Vyomesh Shah",
           "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Hegins Christian",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
+          "role": "Score: 70"
         },
         {
-          "name": "Hegins Christian",
-          "company": "The Return Ticket Studios",
-          "business_type": "Photographer",
+          "name": "Purvi Kotak",
           "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Jay Fuletra",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
-        },
-        {
-          "name": "Jay Fuletra",
-          "company": "Welar Corporation",
-          "business_type": "Supplier of Velcro Tapes",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "/uploads/profile/videos/8c6f1792-57ca-4497-b6f7-851da1481cf6-b51e40bb-401e-4525-89ad-96bbd5a48c0a.mp4",
-          "timer": "15",
-          "next_presenter": "JINAL SHAH.",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
-        },
-        {
-          "name": "JINAL SHAH.",
-          "company": "Carecay cars Private Limited",
-          "business_type": "Auto/Car Sales",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Kaushal Patel",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
-        },
-        {
-          "name": "Kaushal Patel",
-          "company": "Jenika Enterprise",
-          "business_type": "Pest Control",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Krunal Machchhar",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
-        },
-        {
-          "name": "Krunal Machchhar",
-          "company": "D nine incorporation",
-          "business_type": "Pickle & Spices (Manufacturer & Trader)",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Lalitkumar Panchal",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
-        },
-        {
-          "name": "Lalitkumar Panchal",
-          "company": "Launchgate Marketing LLP",
-          "business_type": "Lead Generation",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Mehul Dhameliya",
-          "referrals": "3",
-          "one_to_ones": "3",
-          "ceus": "2"
-        },
-        {
-          "name": "Mehul Dhameliya",
-          "company": "Approach Media Pvt Ltd",
-          "business_type": "Branding",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Mit Patel",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
+          "role": "Score: 70"
         },
         {
           "name": "Mit Patel",
-          "company": "iCube Industries Pvt. Ltd.",
-          "business_type": "Parking Lift Manufacturer",
           "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Nikunj Khakhar",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
+          "role": "Score: 70"
+        }
+      ]
+    },
+    "slide_24_president_announcement_4": {
+      "_cards": [
+        {
+          "name": "Gaurang Shah"
+        }
+      ]
+    },
+    "slide_25_title_sponsor_2": {
+      "_cards": [
+        {
+          "name": "Chirag Shah"
+        }
+      ]
+    },
+    "slide_27_president_announcement_5": {
+      "_cards": [
+        {
+          "name": "Gaurang Shah"
+        }
+      ]
+    },
+    "slide_36_president_announcement_6": {
+      "_cards": [
+        {
+          "name": "Gaurang Shah"
+        }
+      ]
+    },
+    "slide_37_champions": {
+      "_cards": [
+        {
+          "achievement": "Highest Score",
+          "name": "KINNARI SONI",
+          "photo": "",
+          "value": "85 pts"
         },
         {
-          "name": "Nikunj Khakhar",
-          "company": "Khakhar",
-          "business_type": "Stock Broker",
+          "achievement": "Most Referrals",
+          "name": "Sanjeev Shroff",
           "photo": "",
+          "value": "3.0/week"
+        }
+      ]
+    },
+    "slide_38_president_announcement_7": {
+      "_cards": [
+        {
+          "name": "Gaurang Shah"
+        }
+      ]
+    },
+    "slide_41_president_announcement_8": {
+      "_cards": [
+        {
+          "name": "Gaurang Shah"
+        }
+      ]
+    },
+    "slide_46_weekly_presentation": {
+      "_cards": [
+        {
+          "business_type": "Retail > Diamonds > Diamonds",
+          "company": "Beyond Karat",
           "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Niti Singhal",
-          "referrals": "0",
-          "one_to_ones": "1",
-          "ceus": "0"
+          "name": "Gaurang Shah",
+          "next_presenter": "Stavan Pandya",
+          "photo": "C:\\Projects\\BNI_Kronos\\public\\uploads\\members\\gaurang-shah.jpeg",
+          "timer": "30",
+          "video_path": "C:\\Projects\\BNI_Kronos\\ppt-service\\static\\uploads\\7bd4ca25_WhatsApp Video 2026-04-07 at 2.33.08 PM.mp4"
         },
         {
-          "name": "Niti Singhal",
-          "company": "Umber Furniture Co.",
-          "business_type": "Furniture Designer",
-          "photo": "",
+          "business_type": "Finance & Insurance > Finance & Insurance (Other) > Commercial Loans",
+          "company": "Moneymine Professional Services Pvt Ltd",
           "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Pradeep Punjabi",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
+          "name": "Stavan Pandya",
+          "next_presenter": "KINNARI SONI",
+          "photo": "C:\\Projects\\BNI_Kronos\\public\\uploads\\members\\stavan-pandya.png",
+          "timer": "30",
+          "video_path": ""
         },
         {
-          "name": "Pradeep Punjabi",
-          "company": "PropSpace",
-          "business_type": "Residential Real Estate Agent",
-          "photo": "",
+          "business_type": "Computer & Programming > Computer & Programming (Other) > cloud computing",
+          "company": "LNK Asia Technocraft Private Limited",
           "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Prashant Jani",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
+          "name": "KINNARI SONI",
+          "next_presenter": "Anuj Anjaria",
+          "photo": "",
+          "timer": "30",
+          "video_path": ""
         },
         {
-          "name": "Prashant Jani",
-          "company": "Capital House",
-          "business_type": "General Insurance",
-          "photo": "",
+          "business_type": "Art & Entertainment > Artist > Artist",
+          "company": "Motionworks",
           "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Ravi Shah",
-          "referrals": "1",
-          "one_to_ones": "2",
-          "ceus": "0"
+          "name": "Anuj Anjaria",
+          "next_presenter": "Abhishek Mandhania",
+          "photo": "",
+          "timer": "30",
+          "video_path": ""
         },
         {
-          "name": "Ravi Shah",
-          "company": "SHAH & ASSOCIATES",
-          "business_type": "Advocate",
-          "photo": "",
+          "business_type": "Consulting > Business Consultant > Business Consultant",
+          "company": "DUE DILIGENCE INDIA",
           "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Ruchir Bhatt",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
-        },
-        {
-          "name": "Ruchir Bhatt",
-          "company": "Palazzo",
-          "business_type": "Furniture Retailer",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
+          "name": "Abhishek Mandhania",
           "next_presenter": "Shaileen Parikh",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
+          "photo": "",
+          "timer": "30",
+          "video_path": ""
         },
         {
-          "name": "Shaileen Parikh",
+          "business_type": "Health & Wellness > Health & Wellness (Other) > Ophthalmologist / Eyes Specialist",
           "company": "3rd Eye The Vireoretina Clinic & Eye Hospital",
-          "business_type": "Ophthalmologist / Eyes Specialist",
-          "photo": "",
           "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Smit Shah",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
+          "name": "Shaileen Parikh",
+          "next_presenter": "Chirag Shah",
+          "photo": "C:\\Projects\\BNI_Kronos\\public\\uploads\\members\\shaileen-parikh.png",
+          "timer": "30",
+          "video_path": ""
         },
         {
-          "name": "Smit Shah",
-          "company": "Windex tours and travels",
-          "business_type": "Tours and Travels ( Domestic )",
-          "photo": "",
+          "business_type": "Health & Wellness > Medical Services > Medical Services",
+          "company": "Medimax Advance Radio Imaging",
           "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Umesh Sharma",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
+          "name": "Chirag Shah",
+          "next_presenter": "Viral Shah",
+          "photo": "",
+          "timer": "30",
+          "video_path": ""
         },
         {
-          "name": "Umesh Sharma",
-          "company": "Kaivalyaguru",
-          "business_type": "Vaastu Consultant",
-          "photo": "",
-          "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "VIVEK SARIN",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
+          "business_type": "web dev",
+          "company": "TechnoDoc Solutions",
+          "company_logo": "C:\\Projects\\BNI_Kronos\\public\\uploads\\612ceca3-d861-473f-981e-45e24f249c9b\\41f332ea-36de-4fd3-90e5-662a22ae1fbb\\logo-v1.png",
+          "name": "Viral Shah",
+          "next_presenter": "Bhaumik Patel",
+          "photo": "C:\\Projects\\BNI_Kronos\\public\\uploads\\members\\viral-shah.jpeg",
+          "timer": "30",
+          "video_path": ""
         },
         {
-          "name": "VIVEK SARIN",
-          "company": "AVS PROJECTS",
-          "business_type": "Civil Contracting & Engineering",
-          "photo": "",
+          "business_type": "Travel > Travel (Other) > Tours and Travels ( International )",
+          "company": "Dream Destine Tours Travels",
           "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "YASHPAL CHOVATIA",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
+          "name": "Bhaumik Patel",
+          "next_presenter": "Dhruv Shah",
+          "photo": "C:\\Projects\\BNI_Kronos\\public\\uploads\\members\\bhaumik-patel.jpeg",
+          "timer": "30",
+          "video_path": ""
         },
         {
-          "name": "YASHPAL CHOVATIA",
-          "company": "SUKAN FOODS",
-          "business_type": "Food-Beverage Products",
-          "photo": "",
+          "business_type": "Retail > Fine Jewelry > Fine Jewelry",
+          "company": "Satva Gold Limited",
           "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Aditya Dubey",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
+          "name": "Dhruv Shah",
+          "next_presenter": "Dr. Kathan Talsania",
+          "photo": "C:\\Projects\\BNI_Kronos\\public\\uploads\\members\\dhruv-shah.png",
+          "timer": "30",
+          "video_path": ""
         },
         {
-          "name": "Aditya Dubey",
-          "company": "Abhishek Integrations Limited",
-          "business_type": "Lighting Manufacture",
-          "photo": "",
+          "business_type": "Health & Wellness > Doctor/Physician > Doctor/Physician",
+          "company": "Health1 Superspeciality Hospital",
           "company_logo": "",
-          "video_path": "",
-          "timer": "15",
+          "name": "Dr. Kathan Talsania",
+          "next_presenter": "Chirag Parekh",
+          "photo": "",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Real Estate Services > Real Estate Development > Real Estate Development",
+          "company": "Dream Buildcon",
+          "company_logo": "",
+          "name": "Chirag Parekh",
+          "next_presenter": "Deep Patel",
+          "photo": "C:\\Projects\\BNI_Kronos\\public\\uploads\\members\\chirag-parekh.jpeg",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Construction > Elevators > Elevators",
+          "company": "Torque Elevators",
+          "company_logo": "",
+          "name": "Deep Patel",
+          "next_presenter": "Swapnil Shah",
+          "photo": "C:\\Projects\\BNI_Kronos\\public\\uploads\\members\\deep-patel.jpeg",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Manufacturing > Apparel > Apparel",
+          "company": "Raj Ratna Ethnics",
+          "company_logo": "",
+          "name": "Swapnil Shah",
+          "next_presenter": "Mehul Dhameliya",
+          "photo": "",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Advertising & Marketing > Branding > Branding",
+          "company": "Approach Media Pvt Ltd",
+          "company_logo": "",
+          "name": "Mehul Dhameliya",
+          "next_presenter": "Vyomesh Shah",
+          "photo": "",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Health & Wellness > Dentist > Dentist",
+          "company": "Shreeji Dentail Clinic",
+          "company_logo": "",
+          "name": "Vyomesh Shah",
+          "next_presenter": "Jigar Shah",
+          "photo": "C:\\Projects\\BNI_Kronos\\public\\uploads\\members\\vyomesh-shah.jpeg",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Real Estate Services > Real Estate Investments > Real Estate Investments",
+          "company": "TREAS Advisory Services",
+          "company_logo": "",
+          "name": "Jigar Shah",
+          "next_presenter": "Vipul Prajapati",
+          "photo": "C:\\Projects\\BNI_Kronos\\public\\uploads\\members\\jigar-shah.jpeg",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Food & Beverage > Caterer > Caterer",
+          "company": "Golden flavour caterer",
+          "company_logo": "",
+          "name": "Vipul Prajapati",
+          "next_presenter": "Vishakha Kataria",
+          "photo": "",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Consulting > Consulting (Other) > FOREIGN EDUCATION AND STUDENT VISA CONSULTANT.",
+          "company": "AOEM (APOGEE - OVERSEAS EDUCATION MENTORING)",
+          "company_logo": "",
+          "name": "Vishakha Kataria",
+          "next_presenter": "DARSHAN PANCHAL",
+          "photo": "C:\\Projects\\BNI_Kronos\\public\\uploads\\members\\vishakha-kataria.jpeg",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Retail > Electrical Equipment > Electrical Equipment",
+          "company": "DIVINE PROJECTS & THE DIVINE STUDIO",
+          "company_logo": "",
+          "name": "DARSHAN PANCHAL",
+          "next_presenter": "Kaushal Patel",
+          "photo": "C:\\Projects\\BNI_Kronos\\public\\uploads\\members\\darshan-panchal.png",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Construction > Pest Control > Pest Control",
+          "company": "Jenika Enterprise",
+          "company_logo": "",
+          "name": "Kaushal Patel",
+          "next_presenter": "Dr. Malhar Patel",
+          "photo": "C:\\Projects\\BNI_Kronos\\public\\uploads\\members\\kaushal-patel.jpeg",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Health & Wellness > Doctor/Physician > Doctor/Physician",
+          "company": "Marengo CIMS Cancer Center",
+          "company_logo": "",
+          "name": "Dr. Malhar Patel",
+          "next_presenter": "Dhaiwat Shukla",
+          "photo": "",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Health & Wellness > Doctor/Physician > Doctor/Physician",
+          "company": "Rheumatology wellness by Dr Dhaiwat Shukla",
+          "company_logo": "",
+          "name": "Dhaiwat Shukla",
+          "next_presenter": "Prashant Jani",
+          "photo": "",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Finance & Insurance > General Insurance > General Insurance",
+          "company": "Capital House",
+          "company_logo": "",
+          "name": "Prashant Jani",
+          "next_presenter": "Arpit Shah",
+          "photo": "C:\\Projects\\BNI_Kronos\\public\\uploads\\members\\prashant-jani.jpeg",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Employment Activities > Human Resources > Human Resources",
+          "company": "Next Step Associates",
+          "company_logo": "",
+          "name": "Arpit Shah",
+          "next_presenter": "Karan Soni",
+          "photo": "",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Organizations & Others > Organizations & Other (Other) > Auction",
+          "company": "Auction Focus Private Limited",
+          "company_logo": "",
+          "name": "Karan Soni",
+          "next_presenter": "Mit Patel",
+          "photo": "C:\\Projects\\BNI_Kronos\\public\\uploads\\members\\karan-soni.png",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Manufacturing > Manufacturing (Other) > Parking Lift Manufacturer",
+          "company": "iCube Industries Pvt. Ltd.",
+          "company_logo": "",
+          "name": "Mit Patel",
           "next_presenter": "Hiren Panchal",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
+          "photo": "",
+          "timer": "30",
+          "video_path": ""
         },
         {
-          "name": "Hiren Panchal",
+          "business_type": "Advertising & Marketing > Branding > Branding",
           "company": "Young & Raw Communications",
-          "business_type": "Branding",
-          "photo": "",
           "company_logo": "",
-          "video_path": "",
-          "timer": "15",
+          "name": "Hiren Panchal",
+          "next_presenter": "HEMANGI PATEL",
+          "photo": "C:\\Projects\\BNI_Kronos\\public\\uploads\\members\\hiren-panchal.jpeg",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Food & Beverage > Food & Beverage (Other) > ORGANIC FOOD & PRODUCTS",
+          "company": "HEMVINI BIOTECH PVT LTD",
+          "company_logo": "",
+          "name": "HEMANGI PATEL",
+          "next_presenter": "Dr.Ronak Patel",
+          "photo": "",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Health & Wellness > Physical Therapist > Physical Therapist",
+          "company": "SattvaRig The Physio Clinic",
+          "company_logo": "",
+          "name": "Dr.Ronak Patel",
+          "next_presenter": "NANDESH SAMPAT",
+          "photo": "",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Retail > Gifts > Gifts",
+          "company": "KRISHNA GIFTS(House of Corporate Gifts)",
+          "company_logo": "",
+          "name": "NANDESH SAMPAT",
+          "next_presenter": "Kunjan Shah",
+          "photo": "C:\\Projects\\BNI_Kronos\\public\\uploads\\members\\nandesh-sampat.jpeg",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Retail > Retail (Other) > Wood/Timber",
+          "company": "Amiraj Plywood",
+          "company_logo": "",
+          "name": "Kunjan Shah",
+          "next_presenter": "BHAVITA DAVE",
+          "photo": "",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Construction > Solar > Solar",
+          "company": "ATARU RENEW POWER PVT LTD",
+          "company_logo": "",
+          "name": "BHAVITA DAVE",
+          "next_presenter": "DIVYA PATEL",
+          "photo": "",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Retail > Appliances > Appliances",
+          "company": "SALES MEDIA",
+          "company_logo": "",
+          "name": "DIVYA PATEL",
+          "next_presenter": "YASHPAL CHOVATIA",
+          "photo": "",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Food & Beverage > Food & Beverage (Other) > Food-Beverage Products",
+          "company": "SUKAN FOODS",
+          "company_logo": "",
+          "name": "YASHPAL CHOVATIA",
+          "next_presenter": "Prashant Patel",
+          "photo": "C:\\Projects\\BNI_Kronos\\public\\uploads\\members\\yashpal-chovatia.jpeg",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Car & Motorcycle > Auto/Car Rental/Leasing > Auto/Car Rental/Leasing",
+          "company": "PATIDAR TRAVELS PVT LTD",
+          "company_logo": "",
+          "name": "Prashant Patel",
+          "next_presenter": "Binny Chauhan",
+          "photo": "",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Health & Wellness > Health Coach > Health Coach",
+          "company": "Dr Binny Chauhan's Holistic Hub",
+          "company_logo": "",
+          "name": "Binny Chauhan",
+          "next_presenter": "Neeraj Kalal",
+          "photo": "",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Event & Business Service > Event & Business-Service (Other) > Social Events",
+          "company": "Vidhi Vidhan Events & Entertainment",
+          "company_logo": "",
+          "name": "Neeraj Kalal",
+          "next_presenter": "Purvi Kotak",
+          "photo": "C:\\Projects\\BNI_Kronos\\public\\uploads\\members\\neeraj-kalal.jpeg",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Transport & Shipping > Transport & Shipping (Other) > Export Import & Logistics consultant",
+          "company": "Kotak Global Tradlinks Pvt Ltd",
+          "company_logo": "",
+          "name": "Purvi Kotak",
+          "next_presenter": "Rohan Nahta",
+          "photo": "C:\\Projects\\BNI_Kronos\\public\\uploads\\members\\purvi-kotak.png",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Computer & Programming > ERP Software > ERP Software",
+          "company": "BR Business Consultants Pvt Ltd",
+          "company_logo": "",
+          "name": "Rohan Nahta",
+          "next_presenter": "Saiyam Shah",
+          "photo": "",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Real Estate Services > Commercial Real Estate > Commercial Real Estate",
+          "company": "Mama's Real Estate",
+          "company_logo": "",
+          "name": "Saiyam Shah",
+          "next_presenter": "VINAL MAKWANA",
+          "photo": "",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Manufacturing > Basic Metals > Basic Metals",
+          "company": "V METAL SOLUTIONS INC",
+          "company_logo": "",
+          "name": "VINAL MAKWANA",
+          "next_presenter": "Naman Dad",
+          "photo": "",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Real Estate Services > Commercial Real Estate > Commercial Real Estate",
+          "company": "Inspacial Realty Pvt Ltd",
+          "company_logo": "",
+          "name": "Naman Dad",
+          "next_presenter": "Diya Shah",
+          "photo": "",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Advertising & Marketing > Copywriter/Writer > Copywriter/Writer",
+          "company": "DesignEcho Communications",
+          "company_logo": "",
+          "name": "Diya Shah",
+          "next_presenter": "Manish Desai",
+          "photo": "",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Computer & Programming > IT Consultants > IT Consultants",
+          "company": "Nauttilus Consulting",
+          "company_logo": "",
+          "name": "Manish Desai",
+          "next_presenter": "Pradip Shah",
+          "photo": "",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Construction > Flooring > Flooring",
+          "company": "P B Ceramic",
+          "company_logo": "",
+          "name": "Pradip Shah",
+          "next_presenter": "Hegins Christian",
+          "photo": "",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Advertising & Marketing > Photographer > Photographer",
+          "company": "The Return Ticket Studios",
+          "company_logo": "",
+          "name": "Hegins Christian",
+          "next_presenter": "Myra Thakker",
+          "photo": "C:\\Projects\\BNI_Kronos\\public\\uploads\\members\\hegins-christian.jpeg",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Architecture & Engineering > Interior Architecture > Interior Architecture",
+          "company": "Menor Interior",
+          "company_logo": "",
+          "name": "Myra Thakker",
+          "next_presenter": "Tejas Sagar",
+          "photo": "",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Advertising & Marketing > Web Development > Web Development",
+          "company": "Csoft Technology",
+          "company_logo": "",
+          "name": "Tejas Sagar",
+          "next_presenter": "Pradeep Punjabi",
+          "photo": "",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Real Estate Services > Residential Real Estate Agent > Residential Real Estate Agent",
+          "company": "PropSpace",
+          "company_logo": "",
+          "name": "Pradeep Punjabi",
+          "next_presenter": "Lalitkumar Panchal",
+          "photo": "",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Advertising & Marketing > Lead Generation > Lead Generation",
+          "company": "Launchgate Marketing LLP",
+          "company_logo": "",
+          "name": "Lalitkumar Panchal",
+          "next_presenter": "Bhagyesh Patel",
+          "photo": "",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Architecture & Engineering > Architecture & Engineering (Other) > Engineering Solutions",
+          "company": "Khodiyar CAD Center",
+          "company_logo": "",
+          "name": "Bhagyesh Patel",
+          "next_presenter": "Smit Shah",
+          "photo": "C:\\Projects\\BNI_Kronos\\public\\uploads\\members\\bhagyesh-patel.jpeg",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Travel > Travel (Other) > Tours and Travels ( Domestic )",
+          "company": "Windex tours and travels",
+          "company_logo": "",
+          "name": "Smit Shah",
+          "next_presenter": "Umesh Sharma",
+          "photo": "",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Architecture & Engineering > Vaastu Consultant > Vaastu Consultant",
+          "company": "Kaivalyaguru",
+          "company_logo": "",
+          "name": "Umesh Sharma",
+          "next_presenter": "Malay Shah",
+          "photo": "",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Finance & Insurance > Mutual Funds > Mutual Funds",
+          "company": "Divya finance",
+          "company_logo": "",
+          "name": "Malay Shah",
+          "next_presenter": "Rutul Gokalani",
+          "photo": "",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Health & Wellness > Health & Wellness (Other) > Diabetologist",
+          "company": "Aarogyam Health care (AHC diabetes clinic)",
+          "company_logo": "",
+          "name": "Rutul Gokalani",
+          "next_presenter": "Ruchita Patel",
+          "photo": "",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Food & Beverage > Baker > Baker",
+          "company": "Sweet Bakes by Ruchita",
+          "company_logo": "",
+          "name": "Ruchita Patel",
+          "next_presenter": "Jay Fuletra",
+          "photo": "",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Manufacturing > Manufacturing (Other) > Supplier of Velcro Tapes",
+          "company": "Welar Corporation",
+          "company_logo": "",
+          "name": "Jay Fuletra",
+          "next_presenter": "Kankshil Parikh",
+          "photo": "",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Employment Activities > Employment Agency > Employment Agency",
+          "company": "Parikh Assurance LLP",
+          "company_logo": "",
+          "name": "Kankshil Parikh",
           "next_presenter": "Keyur Akbari",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
+          "photo": "",
+          "timer": "30",
+          "video_path": ""
         },
         {
-          "name": "Keyur Akbari",
+          "business_type": "Health & Wellness > Doctor/Physician > Doctor/Physician",
           "company": "GCS HOSPITAL",
-          "business_type": "Doctor/Physician",
-          "photo": "",
           "company_logo": "",
-          "video_path": "",
-          "timer": "15",
-          "next_presenter": "Mansi Gupta",
-          "referrals": "0",
-          "one_to_ones": "0",
-          "ceus": "0"
+          "name": "Keyur Akbari",
+          "next_presenter": "HITESH GADA",
+          "photo": "",
+          "timer": "30",
+          "video_path": ""
         },
         {
-          "name": "Mansi Gupta",
-          "company": "Mauvegrid interiors.architecture",
-          "business_type": "Interior Architecture",
-          "photo": "",
+          "business_type": "Telecommunications > Telecommunications (Other) > MOBILE PHONE DEALER",
+          "company": "ANANT COMMUNICATIONS",
           "company_logo": "",
-          "video_path": "",
-          "timer": "15",
+          "name": "HITESH GADA",
+          "next_presenter": "Mansi Gupta",
+          "photo": "",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Architecture & Engineering > Interior Architecture > Interior Architecture",
+          "company": "Mauvegrid interiors.architecture",
+          "company_logo": "",
+          "name": "Mansi Gupta",
+          "next_presenter": "JAIMIN MEHTA",
+          "photo": "",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Construction > HVAC - Heating & Air > HVAC - Heating & Air",
+          "company": "AVON AIR",
+          "company_logo": "",
+          "name": "JAIMIN MEHTA",
+          "next_presenter": "Ravi Shah",
+          "photo": "",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Legal & Accounting > Legal & Accounting (Other) > Advocate",
+          "company": "SHAH & ASSOCIATES",
+          "company_logo": "",
+          "name": "Ravi Shah",
+          "next_presenter": "Kamlesh Tiwari",
+          "photo": "C:\\Projects\\BNI_Kronos\\public\\uploads\\members\\ravi-shah.png",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Manufacturing > Manufacturing (Other) > M S Iron Scrap Traders",
+          "company": "Kamlesh And Shailesh Corporation",
+          "company_logo": "",
+          "name": "Kamlesh Tiwari",
+          "next_presenter": "Krunal Machchhar",
+          "photo": "",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Food & Beverage > Food & Beverage (Other) > Pickle & Spices (Manufacturer & Trader)",
+          "company": "D nine incorporation",
+          "company_logo": "",
+          "name": "Krunal Machchhar",
+          "next_presenter": "KAUMIL PATEL",
+          "photo": "",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Health & Wellness > Doctor/Physician > Doctor/Physician",
+          "company": "HCG Aastha Cancer Centre",
+          "company_logo": "",
+          "name": "KAUMIL PATEL",
+          "next_presenter": "CA Saharsh Gandhi",
+          "photo": "",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Legal & Accounting > Accounting Services > Accounting Services",
+          "company": "We assure consultancy private limited",
+          "company_logo": "",
+          "name": "CA Saharsh Gandhi",
+          "next_presenter": "Mani Gupta",
+          "photo": "C:\\Projects\\BNI_Kronos\\public\\uploads\\members\\ca-saharsh-gandhi.png",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Health & Wellness > Health & Wellness Services > Health & Wellness Services",
+          "company": "Le Atmos Wellness Pvt Ltd",
+          "company_logo": "",
+          "name": "Mani Gupta",
+          "next_presenter": "Sanjeev Shroff",
+          "photo": "",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Retail > Retail (Other) > Merchant Exporter",
+          "company": "TRUE VALUE EXPORTS",
+          "company_logo": "",
+          "name": "Sanjeev Shroff",
+          "next_presenter": "Niti Singhal",
+          "photo": "",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Architecture & Engineering > Architecture & Engineering (Other) > Furniture Designer",
+          "company": "Umber Furniture Co.",
+          "company_logo": "",
+          "name": "Niti Singhal",
+          "next_presenter": "Dhrumil Shah",
+          "photo": "",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Advertising & Marketing > Printer - Offset > Printer - Offset",
+          "company": "ADINK",
+          "company_logo": "",
+          "name": "Dhrumil Shah",
+          "next_presenter": "Aditya Dubey",
+          "photo": "C:\\Projects\\BNI_Kronos\\public\\uploads\\members\\dhrumil-shah.png",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Manufacturing > Lighting Manufacture > Lighting Manufacture",
+          "company": "Abhishek Integrations Limited",
+          "company_logo": "",
+          "name": "Aditya Dubey",
+          "next_presenter": "Nikunj Khakhar",
+          "photo": "",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Finance & Insurance > Stock Broker > Stock Broker",
+          "company": "Khakhar",
+          "company_logo": "",
+          "name": "Nikunj Khakhar",
+          "next_presenter": "Arpi Maheshwari",
+          "photo": "",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Architecture & Engineering > Architect > Architect",
+          "company": "AlignDL",
+          "company_logo": "",
+          "name": "Arpi Maheshwari",
+          "next_presenter": "Jaymeen Trivedi",
+          "photo": "C:\\Projects\\BNI_Kronos\\public\\uploads\\members\\arpi-maheshwari.jpeg",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Legal & Accounting > Legal & Accounting (Other) > Company Secretary And Trademark Agent",
+          "company": "Jaymeen Trivedi and Associates",
+          "company_logo": "",
+          "name": "Jaymeen Trivedi",
+          "next_presenter": "VIVEK SARIN",
+          "photo": "",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Architecture & Engineering > Architecture & Engineering (Other) > Civil Contracting & Engineering",
+          "company": "AVS PROJECTS",
+          "company_logo": "",
+          "name": "VIVEK SARIN",
+          "next_presenter": "Purvish Patel",
+          "photo": "C:\\Projects\\BNI_Kronos\\public\\uploads\\members\\vivek-sarin.png",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Retail > Paint Retail > Paint Retail",
+          "company": "DS Engineers",
+          "company_logo": "",
+          "name": "Purvish Patel",
+          "next_presenter": "Ruchir Bhatt",
+          "photo": "",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Retail > Furniture Retailer > Furniture Retailer",
+          "company": "Palazzo",
+          "company_logo": "",
+          "name": "Ruchir Bhatt",
+          "next_presenter": "Tejas Shah",
+          "photo": "",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Car & Motorcycle > Auto/Car Parts & Accessories > Auto/Car Parts & Accessories",
+          "company": "DREAM MOTORS",
+          "company_logo": "",
+          "name": "Tejas Shah",
+          "next_presenter": "JINAL SHAH.",
+          "photo": "",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Car & Motorcycle > Auto/Car Sales > Auto/Car Sales",
+          "company": "Carecay cars Private Limited",
+          "company_logo": "",
+          "name": "JINAL SHAH.",
+          "next_presenter": "Amey Upadhye",
+          "photo": "C:\\Projects\\BNI_Kronos\\public\\uploads\\members\\jinal-shah.jpeg",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Advertising & Marketing > Advertising & Marketing (Other) > Industrial Automation",
+          "company": "Mifa Systems",
+          "company_logo": "",
+          "name": "Amey Upadhye",
           "next_presenter": "ANKUSH DHARIKAR",
-          "referrals": "1",
-          "one_to_ones": "2",
-          "ceus": "0"
+          "photo": "",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Architecture & Engineering > Architecture & Engineering (Other) > ARTIFICIAL GREEN WALLS",
+          "company": "AANSHI INTERNATIONAL",
+          "company_logo": "",
+          "name": "ANKUSH DHARIKAR",
+          "next_presenter": "Chintan D Vora",
+          "photo": "",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Manufacturing > Manufacturing (Other) > Modular Kitchen",
+          "company": "7Studio kitchen Hub",
+          "company_logo": "",
+          "name": "Chintan D Vora",
+          "next_presenter": "Dr. Riddhi Mehta",
+          "photo": "",
+          "timer": "30",
+          "video_path": ""
+        },
+        {
+          "business_type": "Health & Wellness > Doctor/Physician > Doctor/Physician",
+          "company": "Sarvamangal Women’s Hospital & IVF Center",
+          "company_logo": "",
+          "name": "Dr. Riddhi Mehta",
+          "next_presenter": "Gaurang Shah",
+          "photo": "",
+          "timer": "30",
+          "video_path": ""
+        }
+      ]
+    },
+    "slide_46b_member_stats": {
+      "_cards": [
+        {
+          "color": "GREY",
+          "company": "AANSHI INTERNATIONAL",
+          "name": "ANKUSH DHARIKAR",
+          "oneToOnes": "0.7",
+          "photo": "",
+          "referrals": "0.2",
+          "score": "22",
+          "sponsors": "0",
+          "tyfcb": "3.0",
+          "visitors": "0"
+        },
+        {
+          "color": "GREEN",
+          "company": "DUE DILIGENCE INDIA",
+          "name": "Abhishek Mandhania",
+          "oneToOnes": "3.0",
+          "photo": "",
+          "referrals": "1.5",
+          "score": "78",
+          "sponsors": "0",
+          "tyfcb": "13.5",
+          "visitors": "2"
+        },
+        {
+          "color": "GREY",
+          "company": "Abhishek Integrations Limited",
+          "name": "Aditya Dubey",
+          "oneToOnes": "0.7",
+          "photo": "",
+          "referrals": "0.1",
+          "score": "15",
+          "sponsors": "0",
+          "tyfcb": "191.8",
+          "visitors": "0"
+        },
+        {
+          "color": "GREY",
+          "company": "Mifa Systems",
+          "name": "Amey Upadhye",
+          "oneToOnes": "0.3",
+          "photo": "",
+          "referrals": "0.0",
+          "score": "10",
+          "sponsors": "0",
+          "tyfcb": "0.0",
+          "visitors": "0"
+        },
+        {
+          "color": "GREEN",
+          "company": "Motionworks",
+          "name": "Anuj Anjaria",
+          "oneToOnes": "2.4",
+          "photo": "",
+          "referrals": "2.0",
+          "score": "83",
+          "sponsors": "1",
+          "tyfcb": "5.9",
+          "visitors": "3"
+        },
+        {
+          "color": "AMBER",
+          "company": "AlignDL",
+          "name": "Arpi Maheshwari",
+          "oneToOnes": "2.0",
+          "photo": "",
+          "referrals": "1.2",
+          "score": "59",
+          "sponsors": "0",
+          "tyfcb": "19.5",
+          "visitors": "1"
+        },
+        {
+          "color": "GREEN",
+          "company": "Next Step Associates",
+          "name": "Arpit Shah",
+          "oneToOnes": "1.0",
+          "photo": "",
+          "referrals": "2.5",
+          "score": "70",
+          "sponsors": "0",
+          "tyfcb": "86.0",
+          "visitors": "2"
+        },
+        {
+          "color": "RED",
+          "company": "ATARU RENEW POWER PVT LTD",
+          "name": "BHAVITA DAVE",
+          "oneToOnes": "1.2",
+          "photo": "",
+          "referrals": "0.5",
+          "score": "48",
+          "sponsors": "0",
+          "tyfcb": "7.3",
+          "visitors": "1"
+        },
+        {
+          "color": "AMBER",
+          "company": "Khodiyar CAD Center",
+          "name": "Bhagyesh Patel",
+          "oneToOnes": "0.8",
+          "photo": "",
+          "referrals": "1.1",
+          "score": "55",
+          "sponsors": "0",
+          "tyfcb": "40.3",
+          "visitors": "0"
+        },
+        {
+          "color": "RED",
+          "company": "Dream Destine Tours Travels",
+          "name": "Bhaumik Patel",
+          "oneToOnes": "1.0",
+          "photo": "",
+          "referrals": "0.3",
+          "score": "40",
+          "sponsors": "0",
+          "tyfcb": "247.6",
+          "visitors": "0"
+        },
+        {
+          "color": "GREEN",
+          "company": "Dr Binny Chauhan's Holistic Hub",
+          "name": "Binny Chauhan",
+          "oneToOnes": "2.9",
+          "photo": "",
+          "referrals": "2.4",
+          "score": "82",
+          "sponsors": "0",
+          "tyfcb": "2.2",
+          "visitors": "5"
+        },
+        {
+          "color": "AMBER",
+          "company": "We assure consultancy private limited",
+          "name": "CA Saharsh Gandhi",
+          "oneToOnes": "0.7",
+          "photo": "",
+          "referrals": "1.8",
+          "score": "50",
+          "sponsors": "0",
+          "tyfcb": "31.8",
+          "visitors": "0"
+        },
+        {
+          "color": "GREY",
+          "company": "7Studio kitchen Hub",
+          "name": "Chintan D Vora",
+          "oneToOnes": "0.9",
+          "photo": "",
+          "referrals": "0.3",
+          "score": "25",
+          "sponsors": "0",
+          "tyfcb": "53.3",
+          "visitors": "0"
+        },
+        {
+          "color": "AMBER",
+          "company": "Dream Buildcon",
+          "name": "Chirag Parekh",
+          "oneToOnes": "1.5",
+          "photo": "",
+          "referrals": "2.3",
+          "score": "59",
+          "sponsors": "0",
+          "tyfcb": "21.2",
+          "visitors": "0"
+        },
+        {
+          "color": "RED",
+          "company": "Medimax Advance Radio Imaging",
+          "name": "Chirag Shah",
+          "oneToOnes": "0.3",
+          "photo": "",
+          "referrals": "1.1",
+          "score": "40",
+          "sponsors": "0",
+          "tyfcb": "45.0",
+          "visitors": "0"
+        },
+        {
+          "color": "RED",
+          "company": "DIVINE PROJECTS & THE DIVINE STUDIO",
+          "name": "DARSHAN PANCHAL",
+          "oneToOnes": "0.9",
+          "photo": "",
+          "referrals": "0.3",
+          "score": "35",
+          "sponsors": "0",
+          "tyfcb": "78.8",
+          "visitors": "0"
+        },
+        {
+          "color": "AMBER",
+          "company": "SALES MEDIA",
+          "name": "DIVYA PATEL",
+          "oneToOnes": "1.1",
+          "photo": "",
+          "referrals": "2.6",
+          "score": "60",
+          "sponsors": "0",
+          "tyfcb": "37.0",
+          "visitors": "0"
+        },
+        {
+          "color": "AMBER",
+          "company": "Torque Elevators",
+          "name": "Deep Patel",
+          "oneToOnes": "1.2",
+          "photo": "",
+          "referrals": "1.5",
+          "score": "65",
+          "sponsors": "1",
+          "tyfcb": "71.1",
+          "visitors": "1"
+        },
+        {
+          "color": "GREEN",
+          "company": "Rheumatology wellness by Dr Dhaiwat Shukla",
+          "name": "Dhaiwat Shukla",
+          "oneToOnes": "3.8",
+          "photo": "",
+          "referrals": "2.3",
+          "score": "75",
+          "sponsors": "0",
+          "tyfcb": "54.9",
+          "visitors": "1"
+        },
+        {
+          "color": "RED",
+          "company": "ADINK",
+          "name": "Dhrumil Shah",
+          "oneToOnes": "0.3",
+          "photo": "",
+          "referrals": "1.2",
+          "score": "44",
+          "sponsors": "0",
+          "tyfcb": "26.9",
+          "visitors": "1"
+        },
+        {
+          "color": "RED",
+          "company": "Satva Gold Limited",
+          "name": "Dhruv Shah",
+          "oneToOnes": "1.7",
+          "photo": "",
+          "referrals": "0.4",
+          "score": "34",
+          "sponsors": "0",
+          "tyfcb": "29.3",
+          "visitors": "0"
+        },
+        {
+          "color": "RED",
+          "company": "DesignEcho Communications",
+          "name": "Diya Shah",
+          "oneToOnes": "1.7",
+          "photo": "",
+          "referrals": "0.7",
+          "score": "41",
+          "sponsors": "0",
+          "tyfcb": "0.5",
+          "visitors": "0"
+        },
+        {
+          "color": "RED",
+          "company": "Sarvamangal Women’s Hospital & IVF Center",
+          "name": "Dr. Riddhi Mehta",
+          "oneToOnes": "0.8",
+          "photo": "",
+          "referrals": "0.5",
+          "score": "46",
+          "sponsors": "1",
+          "tyfcb": "0.3",
+          "visitors": "3"
+        },
+        {
+          "color": "RED",
+          "company": "Marengo CIMS Cancer Center",
+          "name": "Dr. Malhar Patel",
+          "oneToOnes": "0.1",
+          "photo": "",
+          "referrals": "1.6",
+          "score": "39",
+          "sponsors": "0",
+          "tyfcb": "17.4",
+          "visitors": "0"
+        },
+        {
+          "color": "RED",
+          "company": "Health1 Superspeciality Hospital",
+          "name": "Dr. Kathan Talsania",
+          "oneToOnes": "0.7",
+          "photo": "",
+          "referrals": "0.5",
+          "score": "36",
+          "sponsors": "0",
+          "tyfcb": "0.1",
+          "visitors": "3"
+        },
+        {
+          "color": "AMBER",
+          "company": "SattvaRig The Physio Clinic",
+          "name": "Dr.Ronak Patel",
+          "oneToOnes": "0.5",
+          "photo": "",
+          "referrals": "1.5",
+          "score": "50",
+          "sponsors": "0",
+          "tyfcb": "32.1",
+          "visitors": "0"
+        },
+        {
+          "color": "AMBER",
+          "company": "Beyond Karat",
+          "name": "Gaurang Shah",
+          "oneToOnes": "1.9",
+          "photo": "",
+          "referrals": "2.2",
+          "score": "60",
+          "sponsors": "0",
+          "tyfcb": "411.3",
+          "visitors": "0"
+        },
+        {
+          "color": "AMBER",
+          "company": "HEMVINI BIOTECH PVT LTD",
+          "name": "HEMANGI PATEL",
+          "oneToOnes": "1.1",
+          "photo": "",
+          "referrals": "1.1",
+          "score": "58",
+          "sponsors": "0",
+          "tyfcb": "13.6",
+          "visitors": "1"
+        },
+        {
+          "color": "RED",
+          "company": "ANANT COMMUNICATIONS",
+          "name": "HITESH GADA",
+          "oneToOnes": "0.9",
+          "photo": "",
+          "referrals": "0.7",
+          "score": "38",
+          "sponsors": "0",
+          "tyfcb": "7.5",
+          "visitors": "0"
+        },
+        {
+          "color": "RED",
+          "company": "The Return Ticket Studios",
+          "name": "Hegins Christian",
+          "oneToOnes": "1.0",
+          "photo": "",
+          "referrals": "0.7",
+          "score": "40",
+          "sponsors": "0",
+          "tyfcb": "72.3",
+          "visitors": "0"
+        },
+        {
+          "color": "GREY",
+          "company": "Young & Raw Communications",
+          "name": "Hiren Panchal",
+          "oneToOnes": "0.3",
+          "photo": "",
+          "referrals": "0.1",
+          "score": "6",
+          "sponsors": "0",
+          "tyfcb": "0.2",
+          "visitors": "0"
+        },
+        {
+          "color": "RED",
+          "company": "AVON AIR",
+          "name": "JAIMIN MEHTA",
+          "oneToOnes": "0.4",
+          "photo": "",
+          "referrals": "0.5",
+          "score": "30",
+          "sponsors": "0",
+          "tyfcb": "380.0",
+          "visitors": "0"
+        },
+        {
+          "color": "GREY",
+          "company": "Carecay cars Private Limited",
+          "name": "JINAL SHAH.",
+          "oneToOnes": "0.3",
+          "photo": "",
+          "referrals": "0.2",
+          "score": "10",
+          "sponsors": "0",
+          "tyfcb": "106.8",
+          "visitors": "0"
+        },
+        {
+          "color": "RED",
+          "company": "Welar Corporation",
+          "name": "Jay Fuletra",
+          "oneToOnes": "0.5",
+          "photo": "",
+          "referrals": "0.7",
+          "score": "33",
+          "sponsors": "0",
+          "tyfcb": "8.7",
+          "visitors": "0"
+        },
+        {
+          "color": "GREY",
+          "company": "Jaymeen Trivedi and Associates",
+          "name": "Jaymeen Trivedi",
+          "oneToOnes": "0.5",
+          "photo": "",
+          "referrals": "0.4",
+          "score": "23",
+          "sponsors": "0",
+          "tyfcb": "5.7",
+          "visitors": "0"
+        },
+        {
+          "color": "AMBER",
+          "company": "TREAS Advisory Services",
+          "name": "Jigar Shah",
+          "oneToOnes": "1.0",
+          "photo": "",
+          "referrals": "1.3",
+          "score": "65",
+          "sponsors": "0",
+          "tyfcb": "101.6",
+          "visitors": "1"
+        },
+        {
+          "color": "AMBER",
+          "company": "HCG Aastha Cancer Centre",
+          "name": "KAUMIL PATEL",
+          "oneToOnes": "0.8",
+          "photo": "",
+          "referrals": "1.1",
+          "score": "69",
+          "sponsors": "1",
+          "tyfcb": "15.0",
+          "visitors": "4"
+        },
+        {
+          "color": "GREEN",
+          "company": "LNK Asia Technocraft Private Limited",
+          "name": "KINNARI SONI",
+          "oneToOnes": "1.4",
+          "photo": "",
+          "referrals": "1.6",
+          "score": "85",
+          "sponsors": "0",
+          "tyfcb": "44.5",
+          "visitors": "5"
+        },
+        {
+          "color": "RED",
+          "company": "Kamlesh And Shailesh Corporation",
+          "name": "Kamlesh Tiwari",
+          "oneToOnes": "1.1",
+          "photo": "",
+          "referrals": "0.3",
+          "score": "37",
+          "sponsors": "0",
+          "tyfcb": "3.7",
+          "visitors": "0"
+        },
+        {
+          "color": "GREY",
+          "company": "Parikh Assurance LLP",
+          "name": "Kankshil Parikh",
+          "oneToOnes": "0.1",
+          "photo": "",
+          "referrals": "0.8",
+          "score": "28",
+          "sponsors": "0",
+          "tyfcb": "8.6",
+          "visitors": "0"
+        },
+        {
+          "color": "AMBER",
+          "company": "Auction Focus Private Limited",
+          "name": "Karan Soni",
+          "oneToOnes": "0.8",
+          "photo": "",
+          "referrals": "2.0",
+          "score": "60",
+          "sponsors": "0",
+          "tyfcb": "66.6",
+          "visitors": "0"
+        },
+        {
+          "color": "RED",
+          "company": "Jenika Enterprise",
+          "name": "Kaushal Patel",
+          "oneToOnes": "1.6",
+          "photo": "",
+          "referrals": "0.6",
+          "score": "42",
+          "sponsors": "0",
+          "tyfcb": "4.3",
+          "visitors": "0"
+        },
+        {
+          "color": "GREY",
+          "company": "GCS HOSPITAL",
+          "name": "Keyur Akbari",
+          "oneToOnes": "0.4",
+          "photo": "",
+          "referrals": "0.1",
+          "score": "11",
+          "sponsors": "0",
+          "tyfcb": "0.1",
+          "visitors": "1"
+        },
+        {
+          "color": "AMBER",
+          "company": "D nine incorporation",
+          "name": "Krunal Machchhar",
+          "oneToOnes": "1.4",
+          "photo": "",
+          "referrals": "1.6",
+          "score": "68",
+          "sponsors": "0",
+          "tyfcb": "9.6",
+          "visitors": "2"
+        },
+        {
+          "color": "RED",
+          "company": "Amiraj Plywood",
+          "name": "Kunjan Shah",
+          "oneToOnes": "1.0",
+          "photo": "",
+          "referrals": "0.5",
+          "score": "40",
+          "sponsors": "0",
+          "tyfcb": "73.9",
+          "visitors": "0"
+        },
+        {
+          "color": "AMBER",
+          "company": "Launchgate Marketing LLP",
+          "name": "Lalitkumar Panchal",
+          "oneToOnes": "3.1",
+          "photo": "",
+          "referrals": "1.0",
+          "score": "51",
+          "sponsors": "0",
+          "tyfcb": "0.8",
+          "visitors": "0"
+        },
+        {
+          "color": "AMBER",
+          "company": "Divya finance",
+          "name": "Malay Shah",
+          "oneToOnes": "1.4",
+          "photo": "",
+          "referrals": "1.1",
+          "score": "54",
+          "sponsors": "0",
+          "tyfcb": "18.6",
+          "visitors": "0"
+        },
+        {
+          "color": "RED",
+          "company": "Le Atmos Wellness Pvt Ltd",
+          "name": "Mani Gupta",
+          "oneToOnes": "0.9",
+          "photo": "",
+          "referrals": "1.2",
+          "score": "49",
+          "sponsors": "0",
+          "tyfcb": "15.4",
+          "visitors": "1"
+        },
+        {
+          "color": "RED",
+          "company": "Nauttilus Consulting",
+          "name": "Manish Desai",
+          "oneToOnes": "1.2",
+          "photo": "",
+          "referrals": "0.5",
+          "score": "38",
+          "sponsors": "0",
+          "tyfcb": "6.7",
+          "visitors": "0"
+        },
+        {
+          "color": "GREY",
+          "company": "Mauvegrid interiors.architecture",
+          "name": "Mansi Gupta",
+          "oneToOnes": "0.3",
+          "photo": "",
+          "referrals": "0.0",
+          "score": "15",
+          "sponsors": "0",
+          "tyfcb": "0.0",
+          "visitors": "1"
+        },
+        {
+          "color": "RED",
+          "company": "Approach Media Pvt Ltd",
+          "name": "Mehul Dhameliya",
+          "oneToOnes": "0.8",
+          "photo": "",
+          "referrals": "0.8",
+          "score": "45",
+          "sponsors": "0",
+          "tyfcb": "49.5",
+          "visitors": "0"
+        },
+        {
+          "color": "GREEN",
+          "company": "iCube Industries Pvt. Ltd.",
+          "name": "Mit Patel",
+          "oneToOnes": "0.7",
+          "photo": "",
+          "referrals": "1.5",
+          "score": "70",
+          "sponsors": "1",
+          "tyfcb": "436.7",
+          "visitors": "2"
+        },
+        {
+          "color": "AMBER",
+          "company": "Menor Interior",
+          "name": "Myra Thakker",
+          "oneToOnes": "1.4",
+          "photo": "",
+          "referrals": "0.9",
+          "score": "51",
+          "sponsors": "0",
+          "tyfcb": "1.8",
+          "visitors": "0"
+        },
+        {
+          "color": "AMBER",
+          "company": "KRISHNA GIFTS(House of Corporate Gifts)",
+          "name": "NANDESH SAMPAT",
+          "oneToOnes": "0.8",
+          "photo": "",
+          "referrals": "1.6",
+          "score": "55",
+          "sponsors": "0",
+          "tyfcb": "132.1",
+          "visitors": "0"
+        },
+        {
+          "color": "GREY",
+          "company": "Inspacial Realty Pvt Ltd",
+          "name": "Naman Dad",
+          "oneToOnes": "1.0",
+          "photo": "",
+          "referrals": "0.1",
+          "score": "21",
+          "sponsors": "0",
+          "tyfcb": "0.5",
+          "visitors": "0"
+        },
+        {
+          "color": "GREY",
+          "company": "Vidhi Vidhan Events & Entertainment",
+          "name": "Neeraj Kalal",
+          "oneToOnes": "0.5",
+          "photo": "",
+          "referrals": "0.5",
+          "score": "17",
+          "sponsors": "0",
+          "tyfcb": "3.3",
+          "visitors": "0"
+        },
+        {
+          "color": "AMBER",
+          "company": "Khakhar",
+          "name": "Nikunj Khakhar",
+          "oneToOnes": "1.6",
+          "photo": "",
+          "referrals": "1.2",
+          "score": "62",
+          "sponsors": "0",
+          "tyfcb": "3.0",
+          "visitors": "1"
+        },
+        {
+          "color": "GREY",
+          "company": "Umber Furniture Co.",
+          "name": "Niti Singhal",
+          "oneToOnes": "0.7",
+          "photo": "",
+          "referrals": "0.0",
+          "score": "11",
+          "sponsors": "0",
+          "tyfcb": "1.8",
+          "visitors": "0"
+        },
+        {
+          "color": "RED",
+          "company": "PropSpace",
+          "name": "Pradeep Punjabi",
+          "oneToOnes": "2.5",
+          "photo": "",
+          "referrals": "0.7",
+          "score": "45",
+          "sponsors": "0",
+          "tyfcb": "65.8",
+          "visitors": "0"
+        },
+        {
+          "color": "GREEN",
+          "company": "P B Ceramic",
+          "name": "Pradip Shah",
+          "oneToOnes": "1.9",
+          "photo": "",
+          "referrals": "1.7",
+          "score": "70",
+          "sponsors": "0",
+          "tyfcb": "65.7",
+          "visitors": "2"
+        },
+        {
+          "color": "AMBER",
+          "company": "Capital House",
+          "name": "Prashant Jani",
+          "oneToOnes": "1.6",
+          "photo": "",
+          "referrals": "1.0",
+          "score": "58",
+          "sponsors": "1",
+          "tyfcb": "7.9",
+          "visitors": "2"
+        },
+        {
+          "color": "RED",
+          "company": "PATIDAR TRAVELS PVT LTD",
+          "name": "Prashant Patel",
+          "oneToOnes": "0.9",
+          "photo": "",
+          "referrals": "0.9",
+          "score": "40",
+          "sponsors": "0",
+          "tyfcb": "136.9",
+          "visitors": "0"
+        },
+        {
+          "color": "GREEN",
+          "company": "Kotak Global Tradlinks Pvt Ltd",
+          "name": "Purvi Kotak",
+          "oneToOnes": "1.3",
+          "photo": "",
+          "referrals": "2.4",
+          "score": "70",
+          "sponsors": "0",
+          "tyfcb": "82.0",
+          "visitors": "2"
+        },
+        {
+          "color": "GREY",
+          "company": "DS Engineers",
+          "name": "Purvish Patel",
+          "oneToOnes": "0.9",
+          "photo": "",
+          "referrals": "0.2",
+          "score": "25",
+          "sponsors": "0",
+          "tyfcb": "51.1",
+          "visitors": "0"
+        },
+        {
+          "color": "RED",
+          "company": "SHAH & ASSOCIATES",
+          "name": "Ravi Shah",
+          "oneToOnes": "1.8",
+          "photo": "",
+          "referrals": "0.3",
+          "score": "37",
+          "sponsors": "0",
+          "tyfcb": "3.9",
+          "visitors": "1"
+        },
+        {
+          "color": "GREY",
+          "company": "BR Business Consultants Pvt Ltd",
+          "name": "Rohan Nahta",
+          "oneToOnes": "0.3",
+          "photo": "",
+          "referrals": "0.5",
+          "score": "21",
+          "sponsors": "0",
+          "tyfcb": "0.5",
+          "visitors": "0"
+        },
+        {
+          "color": "AMBER",
+          "company": "Palazzo",
+          "name": "Ruchir Bhatt",
+          "oneToOnes": "0.8",
+          "photo": "",
+          "referrals": "1.3",
+          "score": "55",
+          "sponsors": "0",
+          "tyfcb": "143.8",
+          "visitors": "0"
+        },
+        {
+          "color": "RED",
+          "company": "Sweet Bakes by Ruchita",
+          "name": "Ruchita Patel",
+          "oneToOnes": "0.3",
+          "photo": "",
+          "referrals": "1.0",
+          "score": "38",
+          "sponsors": "0",
+          "tyfcb": "5.0",
+          "visitors": "0"
+        },
+        {
+          "color": "GREY",
+          "company": "Aarogyam Health care (AHC diabetes clinic)",
+          "name": "Rutul Gokalani",
+          "oneToOnes": "0.3",
+          "photo": "",
+          "referrals": "0.7",
+          "score": "25",
+          "sponsors": "0",
+          "tyfcb": "88.3",
+          "visitors": "0"
+        },
+        {
+          "color": "RED",
+          "company": "Mama's Real Estate",
+          "name": "Saiyam Shah",
+          "oneToOnes": "0.7",
+          "photo": "",
+          "referrals": "0.7",
+          "score": "32",
+          "sponsors": "0",
+          "tyfcb": "4.4",
+          "visitors": "0"
+        },
+        {
+          "color": "AMBER",
+          "company": "TRUE VALUE EXPORTS",
+          "name": "Sanjeev Shroff",
+          "oneToOnes": "3.4",
+          "photo": "",
+          "referrals": "3.0",
+          "score": "59",
+          "sponsors": "0",
+          "tyfcb": "24.2",
+          "visitors": "0"
+        },
+        {
+          "color": "AMBER",
+          "company": "3rd Eye The Vireoretina Clinic & Eye Hospital",
+          "name": "Shaileen Parikh",
+          "oneToOnes": "0.7",
+          "photo": "",
+          "referrals": "1.3",
+          "score": "54",
+          "sponsors": "1",
+          "tyfcb": "29.5",
+          "visitors": "0"
+        },
+        {
+          "color": "AMBER",
+          "company": "Windex tours and travels",
+          "name": "Smit Shah",
+          "oneToOnes": "1.0",
+          "photo": "",
+          "referrals": "1.7",
+          "score": "50",
+          "sponsors": "0",
+          "tyfcb": "35.5",
+          "visitors": "0"
+        },
+        {
+          "color": "AMBER",
+          "company": "Moneymine Professional Services Pvt Ltd",
+          "name": "Stavan Pandya",
+          "oneToOnes": "1.3",
+          "photo": "",
+          "referrals": "1.8",
+          "score": "69",
+          "sponsors": "1",
+          "tyfcb": "28.8",
+          "visitors": "0"
+        },
+        {
+          "color": "AMBER",
+          "company": "Raj Ratna Ethnics",
+          "name": "Swapnil Shah",
+          "oneToOnes": "1.1",
+          "photo": "",
+          "referrals": "1.1",
+          "score": "58",
+          "sponsors": "0",
+          "tyfcb": "5.1",
+          "visitors": "1"
+        },
+        {
+          "color": "RED",
+          "company": "Csoft Technology",
+          "name": "Tejas Sagar",
+          "oneToOnes": "1.1",
+          "photo": "",
+          "referrals": "0.8",
+          "score": "48",
+          "sponsors": "0",
+          "tyfcb": "7.5",
+          "visitors": "0"
+        },
+        {
+          "color": "RED",
+          "company": "DREAM MOTORS",
+          "name": "Tejas Shah",
+          "oneToOnes": "0.3",
+          "photo": "",
+          "referrals": "1.2",
+          "score": "30",
+          "sponsors": "0",
+          "tyfcb": "36.1",
+          "visitors": "0"
+        },
+        {
+          "color": "AMBER",
+          "company": "Kaivalyaguru",
+          "name": "Umesh Sharma",
+          "oneToOnes": "2.0",
+          "photo": "",
+          "referrals": "1.6",
+          "score": "65",
+          "sponsors": "0",
+          "tyfcb": "31.3",
+          "visitors": "2"
+        },
+        {
+          "color": "AMBER",
+          "company": "V METAL SOLUTIONS INC",
+          "name": "VINAL MAKWANA",
+          "oneToOnes": "1.3",
+          "photo": "",
+          "referrals": "1.0",
+          "score": "54",
+          "sponsors": "0",
+          "tyfcb": "19.7",
+          "visitors": "0"
+        },
+        {
+          "color": "GREY",
+          "company": "AVS PROJECTS",
+          "name": "VIVEK SARIN",
+          "oneToOnes": "0.1",
+          "photo": "",
+          "referrals": "0.3",
+          "score": "15",
+          "sponsors": "0",
+          "tyfcb": "185.0",
+          "visitors": "0"
+        },
+        {
+          "color": "AMBER",
+          "company": "Golden flavour caterer",
+          "name": "Vipul Prajapati",
+          "oneToOnes": "1.9",
+          "photo": "",
+          "referrals": "1.1",
+          "score": "58",
+          "sponsors": "0",
+          "tyfcb": "6.3",
+          "visitors": "1"
+        },
+        {
+          "color": "GREEN",
+          "company": "TechnoDoc Solutions",
+          "name": "Viral Shah",
+          "oneToOnes": "0.9",
+          "photo": "",
+          "referrals": "1.1",
+          "score": "75",
+          "sponsors": "1",
+          "tyfcb": "145.5",
+          "visitors": "2"
+        },
+        {
+          "color": "AMBER",
+          "company": "AOEM (APOGEE - OVERSEAS EDUCATION MENTORING)",
+          "name": "Vishakha Kataria",
+          "oneToOnes": "1.0",
+          "photo": "",
+          "referrals": "1.0",
+          "score": "53",
+          "sponsors": "0",
+          "tyfcb": "12.8",
+          "visitors": "1"
+        },
+        {
+          "color": "GREEN",
+          "company": "Shreeji Dentail Clinic",
+          "name": "Vyomesh Shah",
+          "oneToOnes": "1.7",
+          "photo": "",
+          "referrals": "1.9",
+          "score": "70",
+          "sponsors": "0",
+          "tyfcb": "61.9",
+          "visitors": "1"
+        },
+        {
+          "color": "AMBER",
+          "company": "SUKAN FOODS",
+          "name": "YASHPAL CHOVATIA",
+          "oneToOnes": "0.9",
+          "photo": "",
+          "referrals": "1.4",
+          "score": "60",
+          "sponsors": "0",
+          "tyfcb": "32.6",
+          "visitors": "1"
+        }
+      ]
+    },
+    "slide_48_president_announcement_9": {
+      "_cards": [
+        {
+          "name": "Gaurang Shah"
+        }
+      ]
+    },
+    "slide_53_referral_stats": {
+      "stats": [
+        {
+          "label": "Total Referrals/Week",
+          "value": "89.7"
+        },
+        {
+          "label": "Avg Referrals/Member",
+          "value": "1.05"
+        },
+        {
+          "label": "Active Members",
+          "value": "85"
+        }
+      ]
+    },
+    "slide_54_tyfcb_stats": {
+      "stats": [
+        {
+          "label": "Total TYFCB Ratio",
+          "value": "4438.4"
+        },
+        {
+          "label": "Avg TYFCB/Member",
+          "value": "52.22"
+        }
+      ]
+    },
+    "slide_57_total_visitors": {
+      "stats": [
+        {
+          "label": "Total Visitors",
+          "value": "58"
+        },
+        {
+          "label": "Avg Visitors/Member",
+          "value": "0.7"
         }
       ]
     },
     "slide_58_referral_last_month": {
       "stats": [
         {
-          "label": "Vice-President's Report",
-          "value": "391"
-        }
-      ],
-      "title": "Referral Passed Last Month"
-    },
-    "slide_37_champions": {
-      "_cards": [
-        {
-          "name": "CA Saharsh Gandhi",
-          "achievement": "Most Referrals",
-          "value": "23",
-          "photo": "",
-          "company": "We assure consultancy private limited"
+          "label": "Referrals Passed",
+          "value": "90"
         },
         {
-          "name": "Prashant Jani",
-          "achievement": "Most 1-2-1s",
-          "value": "18",
-          "photo": "",
-          "company": "Capital House"
-        },
-        {
-          "name": "Binny Chauhan & Dr. Riddhi Mehta & Deep Patel & Arpit Shah & KINNARI SONI & Keyur Akbari",
-          "achievement": "Most Visitors",
-          "value": "1",
-          "photo": "",
-          "company": "Dr Binny Chauhan's Holistic Hub"
-        },
-        {
-          "name": "Jigar Shah",
-          "achievement": "Most TYFCB",
-          "value": "₹49,36,240",
-          "photo": "",
-          "company": "TREAS Advisory Services"
+          "label": "Active Members",
+          "value": "85"
         }
       ]
     },
-    "slide_01_welcome": {
-      "date": "18 April 2026"
+    "slide_64_president_announcement_10": {
+      "_cards": [
+        {
+          "name": "Gaurang Shah"
+        }
+      ]
     },
-    "slide_53_referral_stats": {
+    "slide_66_referrals_testimonials": {
+      "_cards": [
+        {
+          "business_type": "Retail > Diamonds > Diamonds",
+          "company": "Beyond Karat",
+          "company_logo": "",
+          "name": "Gaurang Shah",
+          "next_presenter": "Stavan Pandya",
+          "photo": "C:\\Projects\\BNI_Kronos\\public\\uploads\\members\\gaurang-shah.jpeg",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Finance & Insurance > Finance & Insurance (Other) > Commercial Loans",
+          "company": "Moneymine Professional Services Pvt Ltd",
+          "company_logo": "",
+          "name": "Stavan Pandya",
+          "next_presenter": "KINNARI SONI",
+          "photo": "C:\\Projects\\BNI_Kronos\\public\\uploads\\members\\stavan-pandya.png",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Computer & Programming > Computer & Programming (Other) > cloud computing",
+          "company": "LNK Asia Technocraft Private Limited",
+          "company_logo": "",
+          "name": "KINNARI SONI",
+          "next_presenter": "Anuj Anjaria",
+          "photo": "",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Art & Entertainment > Artist > Artist",
+          "company": "Motionworks",
+          "company_logo": "",
+          "name": "Anuj Anjaria",
+          "next_presenter": "Abhishek Mandhania",
+          "photo": "",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Consulting > Business Consultant > Business Consultant",
+          "company": "DUE DILIGENCE INDIA",
+          "company_logo": "",
+          "name": "Abhishek Mandhania",
+          "next_presenter": "Shaileen Parikh",
+          "photo": "",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Health & Wellness > Health & Wellness (Other) > Ophthalmologist / Eyes Specialist",
+          "company": "3rd Eye The Vireoretina Clinic & Eye Hospital",
+          "company_logo": "",
+          "name": "Shaileen Parikh",
+          "next_presenter": "Chirag Shah",
+          "photo": "C:\\Projects\\BNI_Kronos\\public\\uploads\\members\\shaileen-parikh.png",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Health & Wellness > Medical Services > Medical Services",
+          "company": "Medimax Advance Radio Imaging",
+          "company_logo": "",
+          "name": "Chirag Shah",
+          "next_presenter": "Viral Shah",
+          "photo": "",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "web dev",
+          "company": "TechnoDoc Solutions",
+          "company_logo": "C:\\Projects\\BNI_Kronos\\public\\uploads\\612ceca3-d861-473f-981e-45e24f249c9b\\41f332ea-36de-4fd3-90e5-662a22ae1fbb\\logo-v1.png",
+          "name": "Viral Shah",
+          "next_presenter": "Bhaumik Patel",
+          "photo": "C:\\Projects\\BNI_Kronos\\public\\uploads\\members\\viral-shah.jpeg",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Travel > Travel (Other) > Tours and Travels ( International )",
+          "company": "Dream Destine Tours Travels",
+          "company_logo": "",
+          "name": "Bhaumik Patel",
+          "next_presenter": "Dhruv Shah",
+          "photo": "C:\\Projects\\BNI_Kronos\\public\\uploads\\members\\bhaumik-patel.jpeg",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Retail > Fine Jewelry > Fine Jewelry",
+          "company": "Satva Gold Limited",
+          "company_logo": "",
+          "name": "Dhruv Shah",
+          "next_presenter": "Dr. Kathan Talsania",
+          "photo": "C:\\Projects\\BNI_Kronos\\public\\uploads\\members\\dhruv-shah.png",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Health & Wellness > Doctor/Physician > Doctor/Physician",
+          "company": "Health1 Superspeciality Hospital",
+          "company_logo": "",
+          "name": "Dr. Kathan Talsania",
+          "next_presenter": "Chirag Parekh",
+          "photo": "",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Real Estate Services > Real Estate Development > Real Estate Development",
+          "company": "Dream Buildcon",
+          "company_logo": "",
+          "name": "Chirag Parekh",
+          "next_presenter": "Deep Patel",
+          "photo": "C:\\Projects\\BNI_Kronos\\public\\uploads\\members\\chirag-parekh.jpeg",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Construction > Elevators > Elevators",
+          "company": "Torque Elevators",
+          "company_logo": "",
+          "name": "Deep Patel",
+          "next_presenter": "Swapnil Shah",
+          "photo": "C:\\Projects\\BNI_Kronos\\public\\uploads\\members\\deep-patel.jpeg",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Manufacturing > Apparel > Apparel",
+          "company": "Raj Ratna Ethnics",
+          "company_logo": "",
+          "name": "Swapnil Shah",
+          "next_presenter": "Mehul Dhameliya",
+          "photo": "",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Advertising & Marketing > Branding > Branding",
+          "company": "Approach Media Pvt Ltd",
+          "company_logo": "",
+          "name": "Mehul Dhameliya",
+          "next_presenter": "Vyomesh Shah",
+          "photo": "",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Health & Wellness > Dentist > Dentist",
+          "company": "Shreeji Dentail Clinic",
+          "company_logo": "",
+          "name": "Vyomesh Shah",
+          "next_presenter": "Jigar Shah",
+          "photo": "C:\\Projects\\BNI_Kronos\\public\\uploads\\members\\vyomesh-shah.jpeg",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Real Estate Services > Real Estate Investments > Real Estate Investments",
+          "company": "TREAS Advisory Services",
+          "company_logo": "",
+          "name": "Jigar Shah",
+          "next_presenter": "Vipul Prajapati",
+          "photo": "C:\\Projects\\BNI_Kronos\\public\\uploads\\members\\jigar-shah.jpeg",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Food & Beverage > Caterer > Caterer",
+          "company": "Golden flavour caterer",
+          "company_logo": "",
+          "name": "Vipul Prajapati",
+          "next_presenter": "Vishakha Kataria",
+          "photo": "",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Consulting > Consulting (Other) > FOREIGN EDUCATION AND STUDENT VISA CONSULTANT.",
+          "company": "AOEM (APOGEE - OVERSEAS EDUCATION MENTORING)",
+          "company_logo": "",
+          "name": "Vishakha Kataria",
+          "next_presenter": "DARSHAN PANCHAL",
+          "photo": "C:\\Projects\\BNI_Kronos\\public\\uploads\\members\\vishakha-kataria.jpeg",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Retail > Electrical Equipment > Electrical Equipment",
+          "company": "DIVINE PROJECTS & THE DIVINE STUDIO",
+          "company_logo": "",
+          "name": "DARSHAN PANCHAL",
+          "next_presenter": "Kaushal Patel",
+          "photo": "C:\\Projects\\BNI_Kronos\\public\\uploads\\members\\darshan-panchal.png",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Construction > Pest Control > Pest Control",
+          "company": "Jenika Enterprise",
+          "company_logo": "",
+          "name": "Kaushal Patel",
+          "next_presenter": "Dr. Malhar Patel",
+          "photo": "C:\\Projects\\BNI_Kronos\\public\\uploads\\members\\kaushal-patel.jpeg",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Health & Wellness > Doctor/Physician > Doctor/Physician",
+          "company": "Marengo CIMS Cancer Center",
+          "company_logo": "",
+          "name": "Dr. Malhar Patel",
+          "next_presenter": "Dhaiwat Shukla",
+          "photo": "",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Health & Wellness > Doctor/Physician > Doctor/Physician",
+          "company": "Rheumatology wellness by Dr Dhaiwat Shukla",
+          "company_logo": "",
+          "name": "Dhaiwat Shukla",
+          "next_presenter": "Prashant Jani",
+          "photo": "",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Finance & Insurance > General Insurance > General Insurance",
+          "company": "Capital House",
+          "company_logo": "",
+          "name": "Prashant Jani",
+          "next_presenter": "Arpit Shah",
+          "photo": "C:\\Projects\\BNI_Kronos\\public\\uploads\\members\\prashant-jani.jpeg",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Employment Activities > Human Resources > Human Resources",
+          "company": "Next Step Associates",
+          "company_logo": "",
+          "name": "Arpit Shah",
+          "next_presenter": "Karan Soni",
+          "photo": "",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Organizations & Others > Organizations & Other (Other) > Auction",
+          "company": "Auction Focus Private Limited",
+          "company_logo": "",
+          "name": "Karan Soni",
+          "next_presenter": "Mit Patel",
+          "photo": "C:\\Projects\\BNI_Kronos\\public\\uploads\\members\\karan-soni.png",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Manufacturing > Manufacturing (Other) > Parking Lift Manufacturer",
+          "company": "iCube Industries Pvt. Ltd.",
+          "company_logo": "",
+          "name": "Mit Patel",
+          "next_presenter": "Hiren Panchal",
+          "photo": "",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Advertising & Marketing > Branding > Branding",
+          "company": "Young & Raw Communications",
+          "company_logo": "",
+          "name": "Hiren Panchal",
+          "next_presenter": "HEMANGI PATEL",
+          "photo": "C:\\Projects\\BNI_Kronos\\public\\uploads\\members\\hiren-panchal.jpeg",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Food & Beverage > Food & Beverage (Other) > ORGANIC FOOD & PRODUCTS",
+          "company": "HEMVINI BIOTECH PVT LTD",
+          "company_logo": "",
+          "name": "HEMANGI PATEL",
+          "next_presenter": "Dr.Ronak Patel",
+          "photo": "",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Health & Wellness > Physical Therapist > Physical Therapist",
+          "company": "SattvaRig The Physio Clinic",
+          "company_logo": "",
+          "name": "Dr.Ronak Patel",
+          "next_presenter": "NANDESH SAMPAT",
+          "photo": "",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Retail > Gifts > Gifts",
+          "company": "KRISHNA GIFTS(House of Corporate Gifts)",
+          "company_logo": "",
+          "name": "NANDESH SAMPAT",
+          "next_presenter": "Kunjan Shah",
+          "photo": "C:\\Projects\\BNI_Kronos\\public\\uploads\\members\\nandesh-sampat.jpeg",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Retail > Retail (Other) > Wood/Timber",
+          "company": "Amiraj Plywood",
+          "company_logo": "",
+          "name": "Kunjan Shah",
+          "next_presenter": "BHAVITA DAVE",
+          "photo": "",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Construction > Solar > Solar",
+          "company": "ATARU RENEW POWER PVT LTD",
+          "company_logo": "",
+          "name": "BHAVITA DAVE",
+          "next_presenter": "DIVYA PATEL",
+          "photo": "",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Retail > Appliances > Appliances",
+          "company": "SALES MEDIA",
+          "company_logo": "",
+          "name": "DIVYA PATEL",
+          "next_presenter": "YASHPAL CHOVATIA",
+          "photo": "",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Food & Beverage > Food & Beverage (Other) > Food-Beverage Products",
+          "company": "SUKAN FOODS",
+          "company_logo": "",
+          "name": "YASHPAL CHOVATIA",
+          "next_presenter": "Prashant Patel",
+          "photo": "C:\\Projects\\BNI_Kronos\\public\\uploads\\members\\yashpal-chovatia.jpeg",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Car & Motorcycle > Auto/Car Rental/Leasing > Auto/Car Rental/Leasing",
+          "company": "PATIDAR TRAVELS PVT LTD",
+          "company_logo": "",
+          "name": "Prashant Patel",
+          "next_presenter": "Binny Chauhan",
+          "photo": "",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Health & Wellness > Health Coach > Health Coach",
+          "company": "Dr Binny Chauhan's Holistic Hub",
+          "company_logo": "",
+          "name": "Binny Chauhan",
+          "next_presenter": "Neeraj Kalal",
+          "photo": "",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Event & Business Service > Event & Business-Service (Other) > Social Events",
+          "company": "Vidhi Vidhan Events & Entertainment",
+          "company_logo": "",
+          "name": "Neeraj Kalal",
+          "next_presenter": "Purvi Kotak",
+          "photo": "C:\\Projects\\BNI_Kronos\\public\\uploads\\members\\neeraj-kalal.jpeg",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Transport & Shipping > Transport & Shipping (Other) > Export Import & Logistics consultant",
+          "company": "Kotak Global Tradlinks Pvt Ltd",
+          "company_logo": "",
+          "name": "Purvi Kotak",
+          "next_presenter": "Rohan Nahta",
+          "photo": "C:\\Projects\\BNI_Kronos\\public\\uploads\\members\\purvi-kotak.png",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Computer & Programming > ERP Software > ERP Software",
+          "company": "BR Business Consultants Pvt Ltd",
+          "company_logo": "",
+          "name": "Rohan Nahta",
+          "next_presenter": "Saiyam Shah",
+          "photo": "",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Real Estate Services > Commercial Real Estate > Commercial Real Estate",
+          "company": "Mama's Real Estate",
+          "company_logo": "",
+          "name": "Saiyam Shah",
+          "next_presenter": "VINAL MAKWANA",
+          "photo": "",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Manufacturing > Basic Metals > Basic Metals",
+          "company": "V METAL SOLUTIONS INC",
+          "company_logo": "",
+          "name": "VINAL MAKWANA",
+          "next_presenter": "Naman Dad",
+          "photo": "",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Real Estate Services > Commercial Real Estate > Commercial Real Estate",
+          "company": "Inspacial Realty Pvt Ltd",
+          "company_logo": "",
+          "name": "Naman Dad",
+          "next_presenter": "Diya Shah",
+          "photo": "",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Advertising & Marketing > Copywriter/Writer > Copywriter/Writer",
+          "company": "DesignEcho Communications",
+          "company_logo": "",
+          "name": "Diya Shah",
+          "next_presenter": "Manish Desai",
+          "photo": "",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Computer & Programming > IT Consultants > IT Consultants",
+          "company": "Nauttilus Consulting",
+          "company_logo": "",
+          "name": "Manish Desai",
+          "next_presenter": "Pradip Shah",
+          "photo": "",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Construction > Flooring > Flooring",
+          "company": "P B Ceramic",
+          "company_logo": "",
+          "name": "Pradip Shah",
+          "next_presenter": "Hegins Christian",
+          "photo": "",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Advertising & Marketing > Photographer > Photographer",
+          "company": "The Return Ticket Studios",
+          "company_logo": "",
+          "name": "Hegins Christian",
+          "next_presenter": "Myra Thakker",
+          "photo": "C:\\Projects\\BNI_Kronos\\public\\uploads\\members\\hegins-christian.jpeg",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Architecture & Engineering > Interior Architecture > Interior Architecture",
+          "company": "Menor Interior",
+          "company_logo": "",
+          "name": "Myra Thakker",
+          "next_presenter": "Tejas Sagar",
+          "photo": "",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Advertising & Marketing > Web Development > Web Development",
+          "company": "Csoft Technology",
+          "company_logo": "",
+          "name": "Tejas Sagar",
+          "next_presenter": "Pradeep Punjabi",
+          "photo": "",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Real Estate Services > Residential Real Estate Agent > Residential Real Estate Agent",
+          "company": "PropSpace",
+          "company_logo": "",
+          "name": "Pradeep Punjabi",
+          "next_presenter": "Lalitkumar Panchal",
+          "photo": "",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Advertising & Marketing > Lead Generation > Lead Generation",
+          "company": "Launchgate Marketing LLP",
+          "company_logo": "",
+          "name": "Lalitkumar Panchal",
+          "next_presenter": "Bhagyesh Patel",
+          "photo": "",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Architecture & Engineering > Architecture & Engineering (Other) > Engineering Solutions",
+          "company": "Khodiyar CAD Center",
+          "company_logo": "",
+          "name": "Bhagyesh Patel",
+          "next_presenter": "Smit Shah",
+          "photo": "C:\\Projects\\BNI_Kronos\\public\\uploads\\members\\bhagyesh-patel.jpeg",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Travel > Travel (Other) > Tours and Travels ( Domestic )",
+          "company": "Windex tours and travels",
+          "company_logo": "",
+          "name": "Smit Shah",
+          "next_presenter": "Umesh Sharma",
+          "photo": "",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Architecture & Engineering > Vaastu Consultant > Vaastu Consultant",
+          "company": "Kaivalyaguru",
+          "company_logo": "",
+          "name": "Umesh Sharma",
+          "next_presenter": "Malay Shah",
+          "photo": "",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Finance & Insurance > Mutual Funds > Mutual Funds",
+          "company": "Divya finance",
+          "company_logo": "",
+          "name": "Malay Shah",
+          "next_presenter": "Rutul Gokalani",
+          "photo": "",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Health & Wellness > Health & Wellness (Other) > Diabetologist",
+          "company": "Aarogyam Health care (AHC diabetes clinic)",
+          "company_logo": "",
+          "name": "Rutul Gokalani",
+          "next_presenter": "Ruchita Patel",
+          "photo": "",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Food & Beverage > Baker > Baker",
+          "company": "Sweet Bakes by Ruchita",
+          "company_logo": "",
+          "name": "Ruchita Patel",
+          "next_presenter": "Jay Fuletra",
+          "photo": "",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Manufacturing > Manufacturing (Other) > Supplier of Velcro Tapes",
+          "company": "Welar Corporation",
+          "company_logo": "",
+          "name": "Jay Fuletra",
+          "next_presenter": "Kankshil Parikh",
+          "photo": "",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Employment Activities > Employment Agency > Employment Agency",
+          "company": "Parikh Assurance LLP",
+          "company_logo": "",
+          "name": "Kankshil Parikh",
+          "next_presenter": "Keyur Akbari",
+          "photo": "",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Health & Wellness > Doctor/Physician > Doctor/Physician",
+          "company": "GCS HOSPITAL",
+          "company_logo": "",
+          "name": "Keyur Akbari",
+          "next_presenter": "HITESH GADA",
+          "photo": "",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Telecommunications > Telecommunications (Other) > MOBILE PHONE DEALER",
+          "company": "ANANT COMMUNICATIONS",
+          "company_logo": "",
+          "name": "HITESH GADA",
+          "next_presenter": "Mansi Gupta",
+          "photo": "",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Architecture & Engineering > Interior Architecture > Interior Architecture",
+          "company": "Mauvegrid interiors.architecture",
+          "company_logo": "",
+          "name": "Mansi Gupta",
+          "next_presenter": "JAIMIN MEHTA",
+          "photo": "",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Construction > HVAC - Heating & Air > HVAC - Heating & Air",
+          "company": "AVON AIR",
+          "company_logo": "",
+          "name": "JAIMIN MEHTA",
+          "next_presenter": "Ravi Shah",
+          "photo": "",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Legal & Accounting > Legal & Accounting (Other) > Advocate",
+          "company": "SHAH & ASSOCIATES",
+          "company_logo": "",
+          "name": "Ravi Shah",
+          "next_presenter": "Kamlesh Tiwari",
+          "photo": "C:\\Projects\\BNI_Kronos\\public\\uploads\\members\\ravi-shah.png",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Manufacturing > Manufacturing (Other) > M S Iron Scrap Traders",
+          "company": "Kamlesh And Shailesh Corporation",
+          "company_logo": "",
+          "name": "Kamlesh Tiwari",
+          "next_presenter": "Krunal Machchhar",
+          "photo": "",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Food & Beverage > Food & Beverage (Other) > Pickle & Spices (Manufacturer & Trader)",
+          "company": "D nine incorporation",
+          "company_logo": "",
+          "name": "Krunal Machchhar",
+          "next_presenter": "KAUMIL PATEL",
+          "photo": "",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Health & Wellness > Doctor/Physician > Doctor/Physician",
+          "company": "HCG Aastha Cancer Centre",
+          "company_logo": "",
+          "name": "KAUMIL PATEL",
+          "next_presenter": "CA Saharsh Gandhi",
+          "photo": "",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Legal & Accounting > Accounting Services > Accounting Services",
+          "company": "We assure consultancy private limited",
+          "company_logo": "",
+          "name": "CA Saharsh Gandhi",
+          "next_presenter": "Mani Gupta",
+          "photo": "C:\\Projects\\BNI_Kronos\\public\\uploads\\members\\ca-saharsh-gandhi.png",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Health & Wellness > Health & Wellness Services > Health & Wellness Services",
+          "company": "Le Atmos Wellness Pvt Ltd",
+          "company_logo": "",
+          "name": "Mani Gupta",
+          "next_presenter": "Sanjeev Shroff",
+          "photo": "",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Retail > Retail (Other) > Merchant Exporter",
+          "company": "TRUE VALUE EXPORTS",
+          "company_logo": "",
+          "name": "Sanjeev Shroff",
+          "next_presenter": "Niti Singhal",
+          "photo": "",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Architecture & Engineering > Architecture & Engineering (Other) > Furniture Designer",
+          "company": "Umber Furniture Co.",
+          "company_logo": "",
+          "name": "Niti Singhal",
+          "next_presenter": "Dhrumil Shah",
+          "photo": "",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Advertising & Marketing > Printer - Offset > Printer - Offset",
+          "company": "ADINK",
+          "company_logo": "",
+          "name": "Dhrumil Shah",
+          "next_presenter": "Aditya Dubey",
+          "photo": "C:\\Projects\\BNI_Kronos\\public\\uploads\\members\\dhrumil-shah.png",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Manufacturing > Lighting Manufacture > Lighting Manufacture",
+          "company": "Abhishek Integrations Limited",
+          "company_logo": "",
+          "name": "Aditya Dubey",
+          "next_presenter": "Nikunj Khakhar",
+          "photo": "",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Finance & Insurance > Stock Broker > Stock Broker",
+          "company": "Khakhar",
+          "company_logo": "",
+          "name": "Nikunj Khakhar",
+          "next_presenter": "Arpi Maheshwari",
+          "photo": "",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Architecture & Engineering > Architect > Architect",
+          "company": "AlignDL",
+          "company_logo": "",
+          "name": "Arpi Maheshwari",
+          "next_presenter": "Jaymeen Trivedi",
+          "photo": "C:\\Projects\\BNI_Kronos\\public\\uploads\\members\\arpi-maheshwari.jpeg",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Legal & Accounting > Legal & Accounting (Other) > Company Secretary And Trademark Agent",
+          "company": "Jaymeen Trivedi and Associates",
+          "company_logo": "",
+          "name": "Jaymeen Trivedi",
+          "next_presenter": "VIVEK SARIN",
+          "photo": "",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Architecture & Engineering > Architecture & Engineering (Other) > Civil Contracting & Engineering",
+          "company": "AVS PROJECTS",
+          "company_logo": "",
+          "name": "VIVEK SARIN",
+          "next_presenter": "Purvish Patel",
+          "photo": "C:\\Projects\\BNI_Kronos\\public\\uploads\\members\\vivek-sarin.png",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Retail > Paint Retail > Paint Retail",
+          "company": "DS Engineers",
+          "company_logo": "",
+          "name": "Purvish Patel",
+          "next_presenter": "Ruchir Bhatt",
+          "photo": "",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Retail > Furniture Retailer > Furniture Retailer",
+          "company": "Palazzo",
+          "company_logo": "",
+          "name": "Ruchir Bhatt",
+          "next_presenter": "Tejas Shah",
+          "photo": "",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Car & Motorcycle > Auto/Car Parts & Accessories > Auto/Car Parts & Accessories",
+          "company": "DREAM MOTORS",
+          "company_logo": "",
+          "name": "Tejas Shah",
+          "next_presenter": "JINAL SHAH.",
+          "photo": "",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Car & Motorcycle > Auto/Car Sales > Auto/Car Sales",
+          "company": "Carecay cars Private Limited",
+          "company_logo": "",
+          "name": "JINAL SHAH.",
+          "next_presenter": "Amey Upadhye",
+          "photo": "C:\\Projects\\BNI_Kronos\\public\\uploads\\members\\jinal-shah.jpeg",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Advertising & Marketing > Advertising & Marketing (Other) > Industrial Automation",
+          "company": "Mifa Systems",
+          "company_logo": "",
+          "name": "Amey Upadhye",
+          "next_presenter": "ANKUSH DHARIKAR",
+          "photo": "",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Architecture & Engineering > Architecture & Engineering (Other) > ARTIFICIAL GREEN WALLS",
+          "company": "AANSHI INTERNATIONAL",
+          "company_logo": "",
+          "name": "ANKUSH DHARIKAR",
+          "next_presenter": "Chintan D Vora",
+          "photo": "",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Manufacturing > Manufacturing (Other) > Modular Kitchen",
+          "company": "7Studio kitchen Hub",
+          "company_logo": "",
+          "name": "Chintan D Vora",
+          "next_presenter": "Dr. Riddhi Mehta",
+          "photo": "",
+          "timer": "15",
+          "video_path": ""
+        },
+        {
+          "business_type": "Health & Wellness > Doctor/Physician > Doctor/Physician",
+          "company": "Sarvamangal Women’s Hospital & IVF Center",
+          "company_logo": "",
+          "name": "Dr. Riddhi Mehta",
+          "next_presenter": "Gaurang Shah",
+          "photo": "",
+          "timer": "15",
+          "video_path": ""
+        }
+      ]
+    },
+    "slide_68_president_announcement_11": {
+      "_cards": [
+        {
+          "name": "Gaurang Shah"
+        }
+      ]
+    },
+    "slide_75_president_announcement_12": {
+      "_cards": [
+        {
+          "name": "Gaurang Shah"
+        }
+      ]
+    },
+    "slide_83_121_this_week": {
       "stats": [
         {
-          "label": "Vice-President's Report",
-          "value": "51,301"
+          "label": "Total 1-2-1s",
+          "value": "95"
+        },
+        {
+          "label": "Per Member",
+          "value": "1.1"
         }
-      ],
-      "title": "Total Referral Passed Till Date"
+      ]
     },
-    "slide_54_tyfcb_stats": {
+    "slide_84_referrals_this_week": {
       "stats": [
         {
-          "label": "Vice-President's Report",
-          "value": "Rs. 5,17,51,08,294/-"
+          "label": "Total Referrals",
+          "value": "90"
+        },
+        {
+          "label": "Per Member",
+          "value": "1.1"
         }
-      ],
-      "title": "Total Business Done Till March"
+      ]
     },
-    "slide_57_total_visitors": {
+    "slide_85_tyfcb_this_week": {
       "stats": [
         {
-          "label": "Vice-President's Report",
-          "value": "2,205"
+          "label": "Total TYFCB",
+          "value": "4438"
         }
-      ],
-      "title": "Total Visitors Till Date"
+      ]
+    },
+    "slide_86_visitors_this_week": {
+      "stats": [
+        {
+          "label": "Total Visitors",
+          "value": "58"
+        }
+      ]
     },
     "slide_87_membership_this_week": {
       "stats": [
         {
-          "value": "84",
-          "label": "Active Members"
+          "label": "Active Members",
+          "value": "85"
         },
         {
-          "value": "13",
-          "label": "Green Members"
+          "label": "Green Members",
+          "value": "11"
         },
         {
-          "value": "9",
-          "label": "Sponsors"
+          "label": "Sponsors",
+          "value": "9"
         }
       ]
     },
-    "slide_02_national_anthem": {
-      "video_path": "D:\\Projects\\GoGreen\\public\\uploads\\slide-content\\612ceca3-d861-473f-981e-45e24f249c9b\\d5ceb6e4-8b77-4e16-adeb-139665fb9e4a\\video_path-8420c7f3-c5df-4371-bf17-e470f60127ac.mp4"
-    },
-    "slide_05b_title_sponsor_video": {
-      "video_path": "D:\\Projects\\GoGreen\\public\\uploads\\slide-content\\612ceca3-d861-473f-981e-45e24f249c9b\\2827a428-9f4f-4148-9839-94d2f316ecc2\\video_path-9002c21f-1e03-44d1-873c-a09122d528f6.mp4"
-    },
-    "slide_40_gold_sponsor_video": {
-      "video_path": "D:\\Projects\\GoGreen\\public\\uploads\\slide-content\\612ceca3-d861-473f-981e-45e24f249c9b\\62258a93-3f54-4cc5-af2f-f049f8a93528\\video_path-18591797-9e45-418f-bac1-44c20e3d781a.mp4"
-    },
-    "slide_73_inclusions": {
-      "title": "Inclusions in Experience Fees",
-      "content": "Hotel Rent\nBreakfast\nAudio Visual System\nMeeting Stationary\nRosters\nLTRTs / Sicilian Connect\nSicilian Spot NFC Cards"
-    },
-    "slide_88_door_prizes": {
-      "image": "D:\\Projects\\GoGreen\\public\\uploads\\slide-content\\612ceca3-d861-473f-981e-45e24f249c9b\\907e37a6-699d-4f7f-81b3-e3ae10c06f41\\image-0f29472b-875c-4cb5-bed8-c361b0fddca3.jpeg",
-      "title": "Door Prizes"
-    },
-    "slide_02b_phones_silent": {
-      "image": "D:\\Projects\\GoGreen\\public\\uploads\\slide-content\\612ceca3-d861-473f-981e-45e24f249c9b\\5b62ceb1-eb72-4a37-b456-52169060885d\\image-92928077-d181-4cf3-bf39-99b7f28dc107.png"
-    },
-    "slide_32_purpose_overview": {
-      "image": "D:\\Projects\\GoGreen\\public\\uploads\\slide-content\\612ceca3-d861-473f-981e-45e24f249c9b\\1defec55-4f4b-4175-b70c-e6f6391819a6\\image-f749600d-8733-444b-961a-493e108f7e2c.png",
-      "title": "Purpose & Overview"
-    },
-    "slide_59_top5_vacant": {
-      "title": "Top 5 Vacant Categories",
-      "content": "Social Media Agency\nCCTV\nSports Shop\nPharmacy Consultant\nPathologist"
-    },
-    "slide_51_welcome_visitors": {
-      "title": "Welcome Visitors"
-    },
-    "slide_55_avg_value_referral": {
-      "stats": [
-        {
-          "label": "Vice-President's Report",
-          "value": "Rs. 1,00,877/-"
-        }
-      ],
-      "title": "Average Value of one Referral"
-    },
-    "slide_30_avg_value_seat": {
-      "label": "Per Annum",
-      "title": "Average Value of a Seat",
-      "value": "Rs. 78,44,000/-"
-    },
-    "slide_34_education_slot": {
-      "image": "D:\\Projects\\GoGreen\\public\\uploads\\slide-content\\612ceca3-d861-473f-981e-45e24f249c9b\\d1303910-06e3-4209-bba0-13e11c5a7a16\\image-4613a71f-e8ec-478f-88fa-4ecb1e3b3261.jpg",
-      "title": "NETWORKING EDUCATION"
-    },
-    "slide_31_ahmedabad_stats": {
-      "stats": [
-        {
-          "label": "Members",
-          "value": "3,106"
-        },
-        {
-          "label": "Chapters",
-          "value": "58"
-        },
-        {
-          "label": "International Awards",
-          "value": "200+"
-        }
-      ],
-      "title": "Ahmedabad Region Stats (Till Date)"
-    },
-    "slide_69_welcome_visitors_2": {
-      "title": "Welcome Visitors"
-    },
-    "slide_89_dress_to_impress": {
-      "image": "D:\\Projects\\GoGreen\\public\\uploads\\slide-content\\612ceca3-d861-473f-981e-45e24f249c9b\\c254d261-8fa2-4b8a-993d-d268693d1aba\\image-c5596d3a-13b9-4643-9e80-710ccb95ddd2.jpeg",
-      "title": "Dress to Impress"
-    },
-    "slide_90_golden_mic": {
-      "image": "D:\\Projects\\GoGreen\\public\\uploads\\slide-content\\612ceca3-d861-473f-981e-45e24f249c9b\\987b4cdd-309d-499c-bc11-7dac34704888\\image-f9d2d2a9-db5e-4c0a-80ca-0a106e50cfb9.jpeg",
-      "title": "Golden Mic"
-    },
-    "slide_93_thank_you": {
-      "title": "Thank You!"
-    },
-    "slide_74_total_monthly_investment": {
-      "label": "+ GST per Month  (less than INR 275 / day)",
-      "title": "Total Monthly Investment",
-      "value": "INR 8,250"
-    },
-    "slide_66b_power_slot": {
-      "image": "D:\\Projects\\GoGreen\\public\\uploads\\slide-content\\612ceca3-d861-473f-981e-45e24f249c9b\\b6092961-ae9e-4e16-a71e-623939cf2742\\image-866e33ba-e7c7-4343-895f-352ae2746551.png",
-      "title": "Power Slot — Manish Desai"
-    },
-    "slide_71_st_renewals": {
-      "title": "Secretary Treasurer’s Report",
-      "subtitle": "Upcoming Renewals\n:\nR\nenewal for\nJune\nMembers who Renewed\nRuchir Bhatt\nNaman Dad\nPradeep Punjabi\nViral Shah\nUmesh Sharma\nStavan Pandya\nChintan Vora",
-      "col1_names": "",
-      "col2_names": "",
-      "col3_names": "",
-      "col1_header": "",
-      "col2_header": "",
-      "col3_header": ""
-    },
-    "slide_49b_silver_sponsor_video": {
+    "slide_91_president_announcement_13": {
       "_cards": [
         {
-          "video_path": "D:\\Projects\\GoGreen\\public\\uploads\\slide-content\\612ceca3-d861-473f-981e-45e24f249c9b\\56a16d26-1826-490f-89eb-33056be4bdb3\\video_path-5398bfe6-c269-4ce7-b474-be0cc085a112.mp4"
-        },
-        {
-          "video_path": "D:\\Projects\\GoGreen\\public\\uploads\\slide-content\\612ceca3-d861-473f-981e-45e24f249c9b\\56a16d26-1826-490f-89eb-33056be4bdb3\\video_path-7a012de7-47f3-4b2e-a9db-4dfc92d5702e.mp4"
-        },
-        {
-          "video_path": "D:\\Projects\\GoGreen\\public\\uploads\\slide-content\\612ceca3-d861-473f-981e-45e24f249c9b\\56a16d26-1826-490f-89eb-33056be4bdb3\\video_path-458b8ed3-30fb-4417-9f0b-c4cabf113902.mp4"
-        },
-        {
-          "video_path": "D:\\Projects\\GoGreen\\public\\uploads\\slide-content\\612ceca3-d861-473f-981e-45e24f249c9b\\56a16d26-1826-490f-89eb-33056be4bdb3\\video_path-87cb4819-dde1-4722-9637-27c3391fa6c9.mp4"
-        }
-      ]
-    },
-    "slide_44_code_of_ethics": {
-      "items": "I will display a positive and supportive attitude with BNI members.\nI will build goodwill and trust among members and their referrals.\nI will be truthful with the members and their referrals.\nI will provide the quality of services at the prices that I have quoted.\nI will live up to the ethical standards of my profession.*\nI will take responsibility for following up on the referrals I receive.",
-      "title": "BNI Code of Ethics",
-      "footnote": "*(Professional standards outlined in a formal code of ethics, supersede the above standards.)"
-    },
-    "slide_92_positive_quote": {
-      "title": "Positive Quote",
-      "content": "Kronos\nસાથે દરેક મુલાકાત ખાસ બને,\nસંબંધોમાં વિશ્વાસ અને દિલથી જોડાણ રહે,\nએકબીજાને આગળ વધારવાની ભાવના જળવાઈ રહે,\nઅને સફળતા આપણી સાથે સતત ચાલતી રહે."
-    },
-    "slide_28_global_stats": {
-      "stats": [
-        {
-          "label": "Chapters",
-          "value": "11,718"
-        },
-        {
-          "label": "Countries",
-          "value": "76"
-        },
-        {
-          "label": "Members",
-          "value": "3,56,436"
-        },
-        {
-          "label": "Referrals",
-          "value": "17.7 Million"
-        },
-        {
-          "label": "Business",
-          "value": "27 Billion"
-        }
-      ],
-      "title": "Global Stats — Last 12 Months"
-    },
-    "slide_29_india_stats": {
-      "stats": [
-        {
-          "label": "Chapters",
-          "value": "1,487"
-        },
-        {
-          "label": "Indian Members",
-          "value": "72,364"
-        },
-        {
-          "label": "Cities",
-          "value": "142"
-        },
-        {
-          "label": "Referrals",
-          "value": "48,88,453"
-        },
-        {
-          "label": "Business",
-          "value": "53,882 cr"
-        }
-      ],
-      "title": "India Stats — Last 12 Months"
-    },
-    "slide_56_avg_3month_referrals": {
-      "stats": [
-        {
-          "label": "Vice-President's Report",
-          "value": "420"
-        }
-      ],
-      "title": "Average 3 Months Referrals"
-    },
-    "slide_21b_5_consecutive_months": {
-      "label": "",
-      "title": "5 Consecutive Months",
-      "value": "100"
-    },
-    "slide_72_total_annual_investment": {
-      "title": "TOTAL ANNUAL INVESTMENT",
-      "left_items": "Annual Membership Fees: INR 54,038\nAnnual Experience Fees: INR 59,773\n+ GST",
-      "left_header": "For New Members\nINR 1,13,811",
-      "right_items": "Annual Membership Fees: INR 38,840\nAnnual Experience Fees: INR 59,773\n+ GST",
-      "right_header": "For Renewing Members\nINR 98,613"
-    },
-    "slide_61_speaker_rotation": {
-      "slots": "22-04-2026  Ravi Shah & Bhavita Dave\n29-04-2026  Kaushal Patel & Neeraj Kalal  (Power Team)\n06-05-2026\n13-05-2026  Prashant Jani & Dr. Kathan Talsania",
-      "title": "Speaker Rotation",
-      "launchpad": ""
-    },
-    "slide_50_visitor_introductions": {
-      "image": "D:\\Projects\\GoGreen\\public\\uploads\\slide-content\\612ceca3-d861-473f-981e-45e24f249c9b\\34d0830f-2010-4580-98a9-d6a51ff84723\\image-80ad8044-56d2-412f-bc33-33818df15bbc.png",
-      "title": "Visitor Introductions"
-    },
-    "slide_21c_one_plus": {
-      "image": "D:\\Projects\\GoGreen\\public\\uploads\\slide-content\\612ceca3-d861-473f-981e-45e24f249c9b\\ec337936-1844-405b-886a-690575f03b5d\\image-2f4b72eb-913b-4edf-9ddc-545a5c4f3b60.jpeg",
-      "title": "One Plus"
-    },
-    "slide_33_core_values": {
-      "title": "Our Core Values",
-      "values": [
-        {
-          "label": "Givers Gain®",
-          "icon_path": "D:\\Projects\\GoGreen\\public\\uploads\\slide-content\\612ceca3-d861-473f-981e-45e24f249c9b\\a11bf6ff-025a-442f-94c1-66cc74e369e8\\core_value_icon-408a48d3-08bd-4ab6-82e4-23a0524fe9f7.png"
-        },
-        {
-          "label": "Traditions",
-          "icon_path": "D:\\Projects\\GoGreen\\public\\uploads\\slide-content\\612ceca3-d861-473f-981e-45e24f249c9b\\a11bf6ff-025a-442f-94c1-66cc74e369e8\\core_value_icon-fec4b981-8264-4fa8-bf06-f849da3e70be.png"
-        },
-        {
-          "label": "Building Relationships",
-          "icon_path": "D:\\Projects\\GoGreen\\public\\uploads\\slide-content\\612ceca3-d861-473f-981e-45e24f249c9b\\a11bf6ff-025a-442f-94c1-66cc74e369e8\\core_value_icon-5d8eac51-d161-4bed-b0b8-bbedabf74042.png"
-        },
-        {
-          "label": "Positive Attitude",
-          "icon_path": "D:\\Projects\\GoGreen\\public\\uploads\\slide-content\\612ceca3-d861-473f-981e-45e24f249c9b\\a11bf6ff-025a-442f-94c1-66cc74e369e8\\core_value_icon-775a06c7-35b4-48d2-84ac-4a0c0d43f6f5.png"
-        },
-        {
-          "label": "Lifelong Learning",
-          "icon_path": "D:\\Projects\\GoGreen\\public\\uploads\\slide-content\\612ceca3-d861-473f-981e-45e24f249c9b\\a11bf6ff-025a-442f-94c1-66cc74e369e8\\core_value_icon-beeaffb0-beb6-43d0-bcc3-c399d9548cbf.png"
-        },
-        {
-          "label": "Accountability",
-          "icon_path": "D:\\Projects\\GoGreen\\public\\uploads\\slide-content\\612ceca3-d861-473f-981e-45e24f249c9b\\a11bf6ff-025a-442f-94c1-66cc74e369e8\\core_value_icon-b66a18d6-3647-4fe2-9bec-c1548520fcc3.png"
-        },
-        {
-          "label": "Recognition",
-          "icon_path": "D:\\Projects\\GoGreen\\public\\uploads\\slide-content\\612ceca3-d861-473f-981e-45e24f249c9b\\a11bf6ff-025a-442f-94c1-66cc74e369e8\\core_value_icon-c3afca1c-e465-4b0e-9414-064dacf792fa.png"
+          "name": "Gaurang Shah"
         }
       ]
     }
-  },
-  "enabled": {},
-  "last_saved": "2026-04-18T11:47:44.932273"
+  }
 }
