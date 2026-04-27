@@ -4,8 +4,8 @@
  * MediaPreviewCard
  *
  * Format-aware "what you upload is what gets printed" preview card. Wraps
- * <FileUpload> in compact mode and renders a category-specific preview frame
- * next to the upload control:
+ * <FileUpload> and renders a category-specific preview frame next to the
+ * upload control:
  *
  *   - photo   → 3.8/4.5 portrait crop (matches single-person PPT slide layout
  *               at ppt-service/templates_person.py:140-145; uses object-cover
@@ -204,7 +204,6 @@ function SingleMediaCard({
             category={category}
             value={value}
             onChange={onChange}
-            compact
           />
         </div>
 
@@ -390,7 +389,6 @@ function ProductGridCard({
                     index={tile.index}
                     value={tile.url}
                     onChange={handleTileChange(tile.index)}
-                    compact
                   />
                 </div>
               </div>
@@ -470,9 +468,9 @@ interface EmptyProductTileProps {
 }
 
 /**
- * Wraps the compact FileUpload so it fills its square parent. Tailwind
- * descendant selectors override FileUpload's default min-height so the dashed
- * box matches the populated-tile aspect-square dimensions.
+ * Wraps the FileUpload so it fills its square parent. Tailwind descendant
+ * selectors override FileUpload's default min-height so the dashed box
+ * matches the populated-tile aspect-square dimensions.
  */
 const EmptyProductTile = forwardRef<FileUploadHandle, EmptyProductTileProps>(
   function EmptyProductTile({ token, memberId, index, onChange }, ref) {
@@ -486,7 +484,6 @@ const EmptyProductTile = forwardRef<FileUploadHandle, EmptyProductTileProps>(
           index={index}
           value=""
           onChange={onChange}
-          compact
         />
         <span className="sr-only">Upload product image {index + 1}</span>
       </div>
