@@ -11,17 +11,21 @@ import type { SeatingLayout, GridColumn, GridPosition } from "@/types/seating";
  *                             stored ascending [low→high]; HIGH number is nearest head.
  *   Outer-RIGHT             → even numbers continuing after inner-right (56…)
  *                             same ascending / consumer-reverses-for-display rule.
+ *   Middle-LEFT (optional)  → odd  numbers continuing after outer-left (111…)
+ *   Middle-RIGHT (optional) → even numbers continuing after outer-right (110…)
  *
  * "row 0" is always the seat NEAREST the head table in each column.
  */
 export function buildColumnOrder(layout: SeatingLayout): {
+  middleLeft: number[];
   outerLeft: number[];
   innerLeft: number[];
   head: number[];
   innerRight: number[];
   outerRight: number[];
+  middleRight: number[];
 } {
-  const { ltSeats, innerPerSide, outerPerSide } = layout;
+  const { ltSeats, innerPerSide, outerPerSide, middlePerSide } = layout;
 
   // Head table: 1, 2, … ltSeats
   const head: number[] = Array.from({ length: ltSeats }, (_, i) => i + 1);
@@ -44,21 +48,13 @@ export function buildColumnOrder(layout: SeatingLayout): {
   );
 
   // Outer columns continue from where inner left off.
-  // innerLeft last seat = innerLeftStart + 2*(innerPerSide-1)
-  // outerLeft starts at the next odd after that.
   const innerLeftLast = innerLeftStart + 2 * (innerPerSide - 1);
   const outerLeftStart = innerLeftLast + 2; // next odd
 
-  // innerRight last seat = innerRightStart + 2*(innerPerSide-1)
-  // outerRight starts at the next even after that.
   const innerRightLast = innerRightStart + 2 * (innerPerSide - 1);
   const outerRightStart = innerRightLast + 2; // next even
 
-  // Outer arrays are stored ascending [low … high].
-  // The LOWEST number is farthest from the head; the HIGHEST is nearest.
-  // For rendering, the consumer should reverse them so high-number seats appear
-  // at the top (near head). seatToGridPosition accounts for this reversal so
-  // that row 0 always means "nearest head".
+  // Outer arrays stored ascending [low … high]; HIGH is nearest head.
   const outerLeft: number[] = Array.from(
     { length: outerPerSide },
     (_, i) => outerLeftStart + i * 2,
@@ -69,14 +65,29 @@ export function buildColumnOrder(layout: SeatingLayout): {
     (_, i) => outerRightStart + i * 2,
   );
 
-  return { outerLeft, innerLeft, head, innerRight, outerRight };
+  // Middle columns continue from where outer left off (empty when middlePerSide=0).
+  const outerLeftLast = outerLeftStart + 2 * (outerPerSide - 1);
+  const middleLeftStart = outerLeftLast + 2; // next odd after outerLeft
+
+  const outerRightLast = outerRightStart + 2 * (outerPerSide - 1);
+  const middleRightStart = outerRightLast + 2; // next even after outerRight
+
+  const middleLeft: number[] = middlePerSide > 0
+    ? Array.from({ length: middlePerSide }, (_, i) => middleLeftStart + i * 2)
+    : [];
+
+  const middleRight: number[] = middlePerSide > 0
+    ? Array.from({ length: middlePerSide }, (_, i) => middleRightStart + i * 2)
+    : [];
+
+  return { middleLeft, outerLeft, innerLeft, head, innerRight, outerRight, middleRight };
 }
 
 /**
  * Maps a seat number to its grid position.
  *
  * row 0 = nearest the head table in that column.
- * For outer columns this means the highest seat number is row 0.
+ * For outer/middle columns the highest seat number is row 0.
  */
 export function seatToGridPosition(
   seatNumber: number,
@@ -114,6 +125,20 @@ export function seatToGridPosition(
   if (orIdx !== -1) {
     const row = cols.outerRight.length - 1 - orIdx;
     return { column: "outerRight", row };
+  }
+
+  // Middle-left: same reversal logic as outer
+  const mlIdx = cols.middleLeft.indexOf(seatNumber);
+  if (mlIdx !== -1) {
+    const row = cols.middleLeft.length - 1 - mlIdx;
+    return { column: "middleLeft", row };
+  }
+
+  // Middle-right: same reversal logic
+  const mrIdx = cols.middleRight.indexOf(seatNumber);
+  if (mrIdx !== -1) {
+    const row = cols.middleRight.length - 1 - mrIdx;
+    return { column: "middleRight", row };
   }
 
   // Seat not found in layout — return sentinel

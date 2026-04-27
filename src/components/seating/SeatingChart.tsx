@@ -15,10 +15,12 @@ export type SeatingChartProps = {
 
 /** Column header labels */
 const COLUMN_LABELS: Record<string, string> = {
+  middleLeft: "L Mid",
   outerLeft: "L Outer",
   innerLeft: "L Inner",
   innerRight: "R Inner",
   outerRight: "R Outer",
+  middleRight: "R Mid",
 };
 
 // Width of the head table row: 3 SeatCells × 104px + 2 × 3px gap = 318px.
@@ -68,15 +70,52 @@ function ColumnLabel({ label }: { label: string }) {
   );
 }
 
+/** One arm column (label + seat cells). */
+function ArmColumn({
+  label,
+  seats,
+  aMap,
+  selectedSeat,
+  onSeatClick,
+  animDelay,
+}: {
+  label: string;
+  seats: number[];
+  aMap: Map<number, ResolvedAssignment>;
+  selectedSeat?: number;
+  onSeatClick?: (n: number) => void;
+  animDelay: string;
+}) {
+  return (
+    <div
+      className="seating-col"
+      style={{ display: "flex", flexDirection: "column", gap: "1px", animationDelay: animDelay }}
+    >
+      <ColumnLabel label={label} />
+      {seats.map((n) => {
+        const a = aMap.get(n) ?? emptyAssignment(n);
+        return (
+          <SeatCell
+            key={n}
+            assignment={a}
+            isSelected={selectedSeat === n}
+            onClick={onSeatClick}
+          />
+        );
+      })}
+    </div>
+  );
+}
+
 /**
  * SeatingChart — BNI C-shape layout.
  *
- * Four arm columns (outer-left, inner-left, inner-right, outer-right) extend
- * upward from the head table. The Leadership Team sits horizontally at the
- * bottom centre: VP | President | Sec/Treasurer.
+ * Arm columns (from outermost to innermost on each side) extend upward from
+ * the head table. An optional middle ring (middlePerSide > 0) adds a 3rd column
+ * outside the outer ring on each side.
+ * The Leadership Team sits horizontally at the bottom centre: VP | President | ST.
  *
- * Auto-scales to fit the available container height so all seats are visible
- * without scrolling on desktop and laptop screens.
+ * Auto-scales to fit the available container height.
  */
 export function SeatingChart({
   layout,
@@ -86,6 +125,7 @@ export function SeatingChart({
 }: SeatingChartProps) {
   const cols = buildColumnOrder(layout);
   const aMap = buildAssignmentMap(assignments);
+  const hasMiddle = layout.middlePerSide > 0;
 
   const headAssignments = cols.head.map(
     (n) => aMap.get(n) ?? emptyAssignment(n),
@@ -95,9 +135,11 @@ export function SeatingChart({
   const innerLeftSeats = [...cols.innerLeft].reverse();
   const innerRightSeats = [...cols.innerRight].reverse();
 
-  // Outer columns: stored ascending [far…near] — render as-is so lowest number is at top
+  // Outer/middle columns: stored ascending [far…near] — render as-is (lowest = top = farthest)
   const outerLeftSeats = cols.outerLeft;
   const outerRightSeats = cols.outerRight;
+  const middleLeftSeats = cols.middleLeft;
+  const middleRightSeats = cols.middleRight;
 
   // Auto-scale: shrink chart to fit container height
   const containerRef = useRef<HTMLDivElement>(null);
@@ -117,11 +159,10 @@ export function SeatingChart({
     return () => ro.disconnect();
   }, [layout]);
 
-  const sideColStyle: React.CSSProperties = {
-    display: "flex",
-    flexDirection: "column",
-    gap: "1px",
-  };
+  // Animation delays: outermost columns animate first (entering from the sides)
+  const delays = hasMiddle
+    ? { middleLeft: "0ms", outerLeft: "30ms", innerLeft: "70ms", innerRight: "110ms", outerRight: "150ms", middleRight: "190ms", head: "230ms" }
+    : { outerLeft: "20ms", innerLeft: "60ms", innerRight: "100ms", outerRight: "140ms", head: "220ms" };
 
   const animStyle = `
     @keyframes seating-fadeUp {
@@ -131,10 +172,6 @@ export function SeatingChart({
     .seating-col {
       animation: seating-fadeUp 300ms ease-out backwards;
     }
-    .seating-col:nth-child(1) { animation-delay: 20ms; }
-    .seating-col:nth-child(2) { animation-delay: 60ms; }
-    .seating-col:nth-child(4) { animation-delay: 100ms; }
-    .seating-col:nth-child(5) { animation-delay: 140ms; }
     @media (prefers-reduced-motion: reduce) {
       .seating-col { animation: none; }
     }
@@ -169,79 +206,79 @@ export function SeatingChart({
         {/* ── Arm columns ── */}
         <div style={{ display: "flex", alignItems: "flex-end", gap: "6px" }}>
 
-          {/* Col 1: Outer Left */}
-          <div className="seating-col" style={sideColStyle}>
-            <ColumnLabel label={COLUMN_LABELS.outerLeft} />
-            {outerLeftSeats.map((n) => {
-              const a = aMap.get(n) ?? emptyAssignment(n);
-              return (
-                <SeatCell
-                  key={n}
-                  assignment={a}
-                  isSelected={selectedSeat === n}
-                  onClick={onSeatClick}
-                />
-              );
-            })}
-          </div>
+          {/* Middle Left (optional 3rd ring) */}
+          {hasMiddle && (
+            <ArmColumn
+              label={COLUMN_LABELS.middleLeft}
+              seats={middleLeftSeats}
+              aMap={aMap}
+              selectedSeat={selectedSeat}
+              onSeatClick={onSeatClick}
+              animDelay={delays.middleLeft!}
+            />
+          )}
 
-          {/* Col 2: Inner Left */}
-          <div className="seating-col" style={sideColStyle}>
-            <ColumnLabel label={COLUMN_LABELS.innerLeft} />
-            {innerLeftSeats.map((n) => {
-              const a = aMap.get(n) ?? emptyAssignment(n);
-              return (
-                <SeatCell
-                  key={n}
-                  assignment={a}
-                  isSelected={selectedSeat === n}
-                  onClick={onSeatClick}
-                />
-              );
-            })}
-          </div>
+          {/* Outer Left */}
+          <ArmColumn
+            label={COLUMN_LABELS.outerLeft}
+            seats={outerLeftSeats}
+            aMap={aMap}
+            selectedSeat={selectedSeat}
+            onSeatClick={onSeatClick}
+            animDelay={delays.outerLeft}
+          />
+
+          {/* Inner Left */}
+          <ArmColumn
+            label={COLUMN_LABELS.innerLeft}
+            seats={innerLeftSeats}
+            aMap={aMap}
+            selectedSeat={selectedSeat}
+            onSeatClick={onSeatClick}
+            animDelay={delays.innerLeft}
+          />
 
           {/* Centre gap — matches head table width so LT row aligns beneath */}
           <div style={{ width: `${HEAD_TABLE_WIDTH}px`, flexShrink: 0 }} />
 
-          {/* Col 4: Inner Right */}
-          <div className="seating-col" style={sideColStyle}>
-            <ColumnLabel label={COLUMN_LABELS.innerRight} />
-            {innerRightSeats.map((n) => {
-              const a = aMap.get(n) ?? emptyAssignment(n);
-              return (
-                <SeatCell
-                  key={n}
-                  assignment={a}
-                  isSelected={selectedSeat === n}
-                  onClick={onSeatClick}
-                />
-              );
-            })}
-          </div>
+          {/* Inner Right */}
+          <ArmColumn
+            label={COLUMN_LABELS.innerRight}
+            seats={innerRightSeats}
+            aMap={aMap}
+            selectedSeat={selectedSeat}
+            onSeatClick={onSeatClick}
+            animDelay={delays.innerRight}
+          />
 
-          {/* Col 5: Outer Right */}
-          <div className="seating-col" style={sideColStyle}>
-            <ColumnLabel label={COLUMN_LABELS.outerRight} />
-            {outerRightSeats.map((n) => {
-              const a = aMap.get(n) ?? emptyAssignment(n);
-              return (
-                <SeatCell
-                  key={n}
-                  assignment={a}
-                  isSelected={selectedSeat === n}
-                  onClick={onSeatClick}
-                />
-              );
-            })}
-          </div>
+          {/* Outer Right */}
+          <ArmColumn
+            label={COLUMN_LABELS.outerRight}
+            seats={outerRightSeats}
+            aMap={aMap}
+            selectedSeat={selectedSeat}
+            onSeatClick={onSeatClick}
+            animDelay={delays.outerRight}
+          />
+
+          {/* Middle Right (optional 3rd ring) */}
+          {hasMiddle && (
+            <ArmColumn
+              label={COLUMN_LABELS.middleRight}
+              seats={middleRightSeats}
+              aMap={aMap}
+              selectedSeat={selectedSeat}
+              onSeatClick={onSeatClick}
+              animDelay={delays.middleRight!}
+            />
+          )}
 
         </div>
 
         {/* ── Head Table — horizontal row at bottom centre ── */}
         <div
           className="seating-col"
-          style={{ animationDelay: "220ms" }}
+          style={{ animationDelay: delays.head }}
         >
           <HeadTable
             assignments={headAssignments}

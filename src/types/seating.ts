@@ -35,7 +35,7 @@ export type SeatingLayoutDefaults = {
 };
 
 // Pure function: seat number → grid position
-export type GridColumn = "outerLeft" | "innerLeft" | "head" | "innerRight" | "outerRight";
+export type GridColumn = "middleLeft" | "outerLeft" | "innerLeft" | "head" | "innerRight" | "outerRight" | "middleRight";
 
 export type GridPosition = {
   column: GridColumn;
