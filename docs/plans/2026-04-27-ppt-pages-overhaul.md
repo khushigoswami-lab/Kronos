@@ -57,8 +57,9 @@ Subagents are free to skip a skill only when it's clearly inapplicable (e.g. `fr
       "section": "Announcements & Sponsors", "template": "video",
       "fields": [{"key": "video_path", "label": "Video", "type": "video"}]}
      ```
-     Repeat for gold (order 40, label "Gold Sponsor Video") and silver (order 49.5, label "Silver Sponsor Video").
-  2. Confirm orders match the catalog entries' relative position (slide_05b → 5.5, slide_40 → 40, slide_49b → 49.5).
+     Repeat for gold (order **35.6**, label "Gold Sponsor Video") and silver (order **49.1**, label "Silver Sponsor Video").
+     **Note:** orders 35.6 and 49.1 keep the video slides adjacent to their parent sponsor announcements per the prior 2026-04-20 reorder decision; do NOT use 40.0 / 49.5.
+  2. Confirm orders match the catalog entries' relative position (slide_05b → 5.5, slide_40 → 35.6, slide_49b → 49.1).
   3. Restart ppt-service container so `/slide-schemas` returns the new field schemas.
 - **TDD**: add a test in `tests/unit/` that loads `meeting_config.py` (via subprocess + JSON dump) and asserts the 3 new IDs exist with `video_path` field
 - **Verification**: open `/slide-manager` → find each new slide → confirm the content panel shows a Video upload field; upload a small test video; click through to `/ppt-builder` → auto-generate → confirm video appears
@@ -79,7 +80,7 @@ Subagents are free to skip a skill only when it's clearly inapplicable (e.g. `fr
 - **Wave**: 2 (depends on C2)
 
 ### C4 — New "Networking Education Slides" external_pptx slide
-- **Position**: order 35.5, between [slide_35_networking_education](ppt-service/meeting_config.py) (order 35) and `slide_36_president_announcement_6` (order 36)
+- **Position**: order **35.05**, between [slide_35_networking_education](ppt-service/meeting_config.py) (order 35) and the existing `slide_39_gold_sponsor_2` at order 35.5. (35.05 — not 35.5 — to avoid colliding with slide_39's pre-existing slot.)
 - **Files in scope**:
   - [ppt-service/meeting_config.py](ppt-service/meeting_config.py) — new entry
   - [src/lib/ppt-slides.ts](src/lib/ppt-slides.ts) `SLIDE_CATALOG` — new entry
@@ -89,7 +90,7 @@ Subagents are free to skip a skill only when it's clearly inapplicable (e.g. `fr
 - **Steps**:
   1. Python entry:
      ```python
-     {"id": "slide_35b_networking_education_slides", "order": 35.5,
+     {"id": "slide_35b_networking_education_slides", "order": 35.05,
       "label": "Networking Education Slides", "section": "Stats & Education",
       "template": "external_pptx",
       "fields": [{"key": "title", "label": "Title", "type": "text", "default": "Networking Education"},

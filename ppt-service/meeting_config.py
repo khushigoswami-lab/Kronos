@@ -570,7 +570,7 @@ MEETING_SLIDES = [
     # 35b. Networking Education Slides (external .pptx merge)
     {
         "id": "slide_35b_networking_education_slides",
-        "order": 35.5,
+        "order": 35.05,
         "label": "Networking Education Slides",
         "section": "Stats & Education",
         "template": "external_pptx",
@@ -642,7 +642,7 @@ MEETING_SLIDES = [
     },
     {
         "id": "slide_40_gold_sponsor_video",
-        "order": 40.0,
+        "order": 35.6,
         "label": "Gold Sponsor Video",
         "section": "Closing",
         "template": "video",
@@ -788,7 +788,7 @@ MEETING_SLIDES = [
     },
     {
         "id": "slide_49b_silver_sponsor_video",
-        "order": 49.5,
+        "order": 49.1,
         "label": "Silver Sponsor Video",
         "section": "Post-Weekly",
         "template": "video",
