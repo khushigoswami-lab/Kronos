@@ -11,6 +11,8 @@ export type SeatingChartProps = {
   assignments: ResolvedAssignment[];
   selectedSeat?: number;
   onSeatClick?: (seatNumber: number) => void;
+  /** How many seats per side to show. Trims from farthest-from-head end. Omit to show all. */
+  displaySideCount?: number;
 };
 
 /** Column header labels */
@@ -122,24 +124,39 @@ export function SeatingChart({
   assignments,
   selectedSeat,
   onSeatClick,
+  displaySideCount,
 }: SeatingChartProps) {
   const cols = buildColumnOrder(layout);
   const aMap = buildAssignmentMap(assignments);
-  const hasMiddle = layout.middlePerSide > 0;
+
+  // How many seats per ring to display. When displaySideCount is set, trim from the
+  // farthest-from-head end (low-numbered inner seats are nearest head; high-numbered
+  // outer/middle seats are nearest head).
+  const innerCount = displaySideCount !== undefined
+    ? Math.min(displaySideCount, layout.innerPerSide)
+    : layout.innerPerSide;
+  const outerCount = displaySideCount !== undefined
+    ? Math.min(Math.max(0, displaySideCount - layout.innerPerSide), layout.outerPerSide)
+    : layout.outerPerSide;
+  const middleCount = displaySideCount !== undefined
+    ? Math.min(Math.max(0, displaySideCount - layout.innerPerSide - layout.outerPerSide), layout.middlePerSide)
+    : layout.middlePerSide;
+
+  const hasMiddle = middleCount > 0;
 
   const headAssignments = cols.head.map(
     (n) => aMap.get(n) ?? emptyAssignment(n),
   );
 
-  // Inner columns: reverse so farthest-from-head is at top
-  const innerLeftSeats = [...cols.innerLeft].reverse();
-  const innerRightSeats = [...cols.innerRight].reverse();
+  // Inner: ascending [low→high], low=nearest head. Keep first innerCount, then reverse for display.
+  const innerLeftSeats = [...cols.innerLeft.slice(0, innerCount)].reverse();
+  const innerRightSeats = [...cols.innerRight.slice(0, innerCount)].reverse();
 
-  // Outer/middle columns: stored ascending [far…near] — render as-is (lowest = top = farthest)
-  const outerLeftSeats = cols.outerLeft;
-  const outerRightSeats = cols.outerRight;
-  const middleLeftSeats = cols.middleLeft;
-  const middleRightSeats = cols.middleRight;
+  // Outer/middle: ascending [low→high], high=nearest head. Keep last N (nearest-head seats).
+  const outerLeftSeats = cols.outerLeft.slice(cols.outerLeft.length - outerCount);
+  const outerRightSeats = cols.outerRight.slice(cols.outerRight.length - outerCount);
+  const middleLeftSeats = cols.middleLeft.slice(cols.middleLeft.length - middleCount);
+  const middleRightSeats = cols.middleRight.slice(cols.middleRight.length - middleCount);
 
   // Auto-scale: shrink chart to fit container height
   const containerRef = useRef<HTMLDivElement>(null);
@@ -157,7 +174,7 @@ export function SeatingChart({
     const ro = new ResizeObserver(measure);
     if (containerRef.current) ro.observe(containerRef.current);
     return () => ro.disconnect();
-  }, [layout]);
+  }, [layout, displaySideCount]);
 
   // Animation delays: outermost columns animate first (stagger inward toward centre)
   const delays = hasMiddle

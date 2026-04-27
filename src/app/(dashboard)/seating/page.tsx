@@ -33,7 +33,7 @@ import {
   seatingKeys,
 } from "@/hooks/useSeating";
 import type { ResolvedAssignment, SeatingLayout, SeatingOrder } from "@/types/seating";
-import { computeEffectiveLayout } from "@/lib/seating/seat-layout";
+import { computeDisplaySideCount } from "@/lib/seating/seat-layout";
 import { useMembers } from "@/hooks/useMembers";
 
 // ─── Create-draft helper (POST /api/chapters/:id/seating) ───────────────────
@@ -282,11 +282,8 @@ export default function SeatingPage() {
       }
     : { ltSeats: 3, innerPerSide: 26, middlePerSide: 0, outerPerSide: 27 };
 
-  // ── Effective layout for SeatingChart: trimmed to active members + buffer + visitors ──
-  // Falls back to storedLayout when member count isn't loaded yet.
-  const currentLayout: SeatingLayout = activeMemberCount > 0
-    ? computeEffectiveLayout(storedLayout, activeMemberCount, visitorCount)
-    : storedLayout;
+  // ── How many seats per side to show (trim from farthest-from-head end) ──
+  const displaySideCount = computeDisplaySideCount(storedLayout, activeMemberCount, visitorCount);
 
   // ── The active seating data: prefer draft, fall back to published ──
   const activeOrder = draft ?? published ?? null;
@@ -600,9 +597,9 @@ export default function SeatingPage() {
               Kronos · Wed
             </span>
             <span style={{ color: "var(--text-subtle, var(--muted-foreground))", margin: "0 6px" }}>·</span>
-            LT {currentLayout.ltSeats}
+            LT {storedLayout.ltSeats}
             <span style={{ color: "var(--text-subtle, var(--muted-foreground))", margin: "0 6px" }}>·</span>
-            Inner {currentLayout.innerPerSide} · Outer {currentLayout.outerPerSide}
+            {displaySideCount} seats/side
             {showrunner && (
               <>
                 <span style={{ color: "var(--text-subtle, var(--muted-foreground))", margin: "0 6px" }}>·</span>
@@ -752,10 +749,11 @@ export default function SeatingPage() {
             )}
 
             <SeatingChart
-              layout={currentLayout}
+              layout={storedLayout}
               assignments={assignments}
               selectedSeat={selectedSeat ?? undefined}
               onSeatClick={handleSeatClick}
+              displaySideCount={displaySideCount}
             />
           </section>
 

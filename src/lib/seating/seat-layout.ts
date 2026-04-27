@@ -145,29 +145,18 @@ export function seatToGridPosition(
   return { column: "head" as GridColumn, row: -1 };
 }
 
-const SEAT_BUFFER = 10;
+export const SEAT_BUFFER = 10;
 
 /**
- * Computes the effective SeatingLayout to display, trimming rings from outermost
- * inward so the chart shows only as many seats as needed.
- *
- * totalNeeded = activeMemberCount + SEAT_BUFFER + visitorCount
- * Rings are filled inner → outer → middle (matching physical proximity to head).
- * Each ring is capped at its value in maxLayout.
+ * Computes how many seats per side to display, given active member count and visitors.
+ * Outer ring boundaries stay fixed — only the COUNT of visible seats changes.
+ * Pass the result as `displaySideCount` to SeatingChart.
  */
-export function computeEffectiveLayout(
-  maxLayout: SeatingLayout,
+export function computeDisplaySideCount(
+  layout: SeatingLayout,
   activeMemberCount: number,
   visitorCount: number,
-): SeatingLayout {
+): number {
   const totalNeeded = activeMemberCount + SEAT_BUFFER + visitorCount;
-  const sideNeeded = Math.ceil((totalNeeded - maxLayout.ltSeats) / 2);
-
-  const innerPerSide = Math.min(sideNeeded, maxLayout.innerPerSide);
-  const remainingAfterInner = Math.max(0, sideNeeded - innerPerSide);
-  const outerPerSide = Math.min(remainingAfterInner, maxLayout.outerPerSide);
-  const remainingAfterOuter = Math.max(0, remainingAfterInner - outerPerSide);
-  const middlePerSide = Math.min(remainingAfterOuter, maxLayout.middlePerSide);
-
-  return { ltSeats: maxLayout.ltSeats, innerPerSide, outerPerSide, middlePerSide };
+  return Math.ceil((totalNeeded - layout.ltSeats) / 2);
 }
