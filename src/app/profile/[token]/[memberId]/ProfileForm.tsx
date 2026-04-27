@@ -109,6 +109,13 @@ export function ProfileForm({
   // Track whether the modal is in "OTP expired mid-session" mode so the
   // re-verification kicks off a retry of the pending submission.
   const otpReverifyForSubmitRef = useRef(false);
+  // Holds the AbortController for the most recently issued draft autosave
+  // PUT. submitProfile aborts it before issuing the submission POST so an
+  // in-flight autosave doesn't race the server-side draft cleanup and
+  // recreate a stale draft. Late-arriving PUTs that already left the
+  // network (i.e. after abort, before reaching the server) are an
+  // accepted-rare edge case — the cleanup PUT after submit covers that.
+  const autosaveAbortRef = useRef<AbortController | null>(null);
 
   // Autosave + restore-prompt + pending-banner state.
   const [autosaveStatus, setAutosaveStatus] = useState<AutosaveStatus>("idle");
@@ -317,6 +324,7 @@ export function ProfileForm({
     if (loadingProfile) return;
 
     const controller = new AbortController();
+    autosaveAbortRef.current = controller;
     const draftData = serializeFormToDraftData(form, hasChildren, hasParents);
 
     setAutosaveStatus("saving");
@@ -338,6 +346,11 @@ export function ProfileForm({
       })
       .catch((err) => {
         if (err?.name !== "AbortError") setAutosaveStatus("error");
+      })
+      .finally(() => {
+        if (autosaveAbortRef.current === controller) {
+          autosaveAbortRef.current = null;
+        }
       });
 
     return () => controller.abort();
@@ -345,6 +358,14 @@ export function ProfileForm({
 
   // ── Submission ──────────────────────────────────────────────────────────
   async function submitProfile(otpCode: string) {
+    // Abort any in-flight autosave before issuing the submission. Without this,
+    // an autosave PUT initiated just before the user clicked Submit could land
+    // AFTER the submission's draft cleanup runs, recreating a stale draft and
+    // confusing the member with a "you have unsaved changes" prompt on next
+    // entry. Setting sessionStatus to "submitting" below also prevents new
+    // autosaves from being scheduled (the snapshot becomes null).
+    autosaveAbortRef.current?.abort();
+    autosaveAbortRef.current = null;
     setSessionStatus("submitting");
     setError("");
     try {

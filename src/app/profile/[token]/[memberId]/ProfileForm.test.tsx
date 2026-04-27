@@ -477,3 +477,69 @@ describe("ProfileForm — submission OTP-expired retry", () => {
     });
   });
 });
+
+describe("ProfileForm — autosave/submit race", () => {
+  it("aborts the in-flight autosave when the user submits", async () => {
+    const draftPutAborts: boolean[] = [];
+    let postProfileCalled = false;
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url === `/api/public/${TOKEN}/members`)
+        return { ok: true, status: 200, json: async () => membersBody } as Response;
+      if (url.endsWith("/otp/send"))
+        return { ok: true, status: 200, json: async () => ({ maskedEmail: "x" }) } as Response;
+      if (url.endsWith("/otp/verify"))
+        return { ok: true, status: 200, json: async () => ({}) } as Response;
+      if (url.endsWith(`/${MEMBER_ID}/profile`) && method === "GET")
+        return { ok: true, status: 200, json: async () => baseProfileBody } as Response;
+      if (url.endsWith(`/${MEMBER_ID}/profile`) && method === "POST") {
+        postProfileCalled = true;
+        return { ok: true, status: 200, json: async () => ({ data: { id: "ok" } }) } as Response;
+      }
+      if (url.endsWith("/profile/draft") && method === "GET")
+        return { ok: true, status: 200, json: async () => ({ data: null, updatedAt: null }) } as Response;
+      if (url.endsWith("/profile/draft") && method === "PUT") {
+        // Hang the autosave PUT and track whether it was aborted.
+        return await new Promise<Response>((_, reject) => {
+          init?.signal?.addEventListener("abort", () => {
+            draftPutAborts.push(true);
+            reject(Object.assign(new Error("aborted"), { name: "AbortError" }));
+          });
+        });
+      }
+      if (url.endsWith("/profile/status"))
+        return { ok: true, status: 200, json: async () => ({ pendingSubmission: null, lastApprovedAt: null }) } as Response;
+      return { ok: true, status: 200, json: async () => ({}) } as Response;
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<ProfileForm token={TOKEN} chapterName="K" preSelectedMemberId={MEMBER_ID} />);
+    await waitFor(() => screen.getByText(/Send Verification Code/i));
+    fireEvent.click(screen.getByRole("button", { name: /Send Verification Code/i }));
+    await waitFor(() => screen.getByPlaceholderText("------"));
+    fireEvent.change(screen.getByPlaceholderText("------"), { target: { value: "123456" } });
+    fireEvent.click(screen.getByRole("button", { name: /Verify & Submit/i }));
+    await waitFor(() => screen.getByPlaceholderText("First name"));
+
+    // Trigger a change so the autosave debounce schedules a PUT.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      fireEvent.change(screen.getByPlaceholderText("First name"), {
+        target: { value: "Changed" },
+      });
+      // Let the 500ms debounce expire so the PUT is in flight (and hangs).
+      act(() => {
+        vi.advanceTimersByTime(600);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+
+    // Submit while the autosave PUT is still pending.
+    fireEvent.click(screen.getByRole("button", { name: /Submit Profile/i }));
+
+    // The submission should fire AND the autosave should be aborted.
+    await waitFor(() => expect(postProfileCalled).toBe(true));
+    await waitFor(() => expect(draftPutAborts).toContain(true));
+  });
+});
