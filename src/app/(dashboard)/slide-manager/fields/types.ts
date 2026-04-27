@@ -47,10 +47,11 @@ export interface VisitorItem {
 }
 
 /** Item shape for slot_list field type (slide_61 Speaker Rotation).
- *  Matches Python side: `{ date, names, team_label }` — see
- *  ppt-service/templates_misc.py::build_speaker_rotation_slide. */
+ *  Matches Python side: `{ date, names }` — see
+ *  ppt-service/templates_misc.py::build_speaker_rotation_slide.
+ *  team_label was dropped in C7; date is rendered with an HTML5 date picker
+ *  driven by the field's `slot_field_types` schema entry. */
 export interface SlotItem {
   date: string;
   names: string;
-  team_label: string;
 }

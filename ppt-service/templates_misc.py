@@ -233,16 +233,17 @@ def build_speaker_rotation_slide(prs, data=None):
               file=sys.stderr, flush=True)
     if isinstance(slots_raw, list):
         for s in slots_raw[:4]:
+            # team_label is no longer rendered (C7); legacy keys in stored data are ignored.
             slots.append({
                 'date': str(s.get('date', '')).strip(),
                 'names': str(s.get('names', '')).strip(),
-                'team_label': str(s.get('team_label', '')).strip(),
             })
     else:
         # Legacy textarea format. Two accepted per-line shapes:
         #   "DD-MM-YYYY: names"          (colon-separated — original)
         #   "DD-MM-YYYY  names"          (whitespace-separated — current UI)
         # A line with JUST the date is also valid (empty names).
+        # Parenthetical team labels in legacy lines are stripped silently (no longer rendered).
         _DATE_PREFIX = re.compile(r'^\s*(\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4})\b(.*)$')
         for line in str(slots_raw).strip().split('\n'):
             line = line.strip()
@@ -250,41 +251,40 @@ def build_speaker_rotation_slide(prs, data=None):
                 continue
             if ':' in line:
                 date_part, names_part = line.split(':', 1)
-                slots.append({'date': date_part.strip(), 'names': names_part.strip(), 'team_label': ''})
+                slots.append({'date': date_part.strip(), 'names': names_part.strip()})
                 continue
             m = _DATE_PREFIX.match(line)
             if m:
                 date_part, rest = m.group(1), m.group(2).strip()
-                # Extract (Power Team) or similar parenthetical as team_label
-                team = ''
-                tm = re.search(r'\(([^)]+)\)\s*$', rest)
-                if tm:
-                    team = tm.group(1).strip()
-                    rest = rest[:tm.start()].strip()
-                slots.append({'date': date_part, 'names': rest, 'team_label': team})
+                # Strip any trailing parenthetical (legacy team_label) — drop it.
+                rest = re.sub(r'\s*\([^)]+\)\s*$', '', rest).strip()
+                slots.append({'date': date_part, 'names': rest})
             else:
-                slots.append({'date': '', 'names': line, 'team_label': ''})
+                slots.append({'date': '', 'names': line})
 
-    # Layout: 2x2 grid
+    # Layout: 2x2 grid. Slide is 13.333" wide; columns are 6.0" wide so
+    # long names ("Dr. Vishwanath Krishnamurthy & ...") never overlap.
+    # Left column at 0.333", right column at 7.0" → gap of 0.667" between
+    # the right edge of the left box (6.333") and the left edge of right box.
     positions = [
-        (Inches(0.8), Inches(1.5)),   # top-left
-        (Inches(7.0), Inches(1.5)),   # top-right
-        (Inches(0.8), Inches(4.0)),   # bottom-left
-        (Inches(7.0), Inches(4.0)),   # bottom-right
+        (Inches(0.333), Inches(1.5)),   # top-left
+        (Inches(7.0), Inches(1.5)),     # top-right
+        (Inches(0.333), Inches(4.0)),   # bottom-left
+        (Inches(7.0), Inches(4.0)),     # bottom-right
     ]
-    box_w = Inches(5.0)
+    box_w = Inches(6.0)
 
     for i, slot in enumerate(slots[:4]):
         if i >= len(positions):
             break
         left, top = positions[i]
 
-        # Date badge
+        # Date badge — sized to fit the larger 24pt font.
         if slot['date']:
             date_box = slide.shapes.add_shape(
                 MSO_SHAPE.ROUNDED_RECTANGLE,
-                left=int(left + Inches(0.5)), top=int(top),
-                width=int(Inches(2.5)), height=int(Inches(0.4)),
+                left=int(left + Inches(1.25)), top=int(top),
+                width=int(Inches(3.5)), height=int(Inches(0.6)),
             )
             date_box.fill.solid()
             date_box.fill.fore_color.rgb = RED
@@ -292,39 +292,26 @@ def build_speaker_rotation_slide(prs, data=None):
             tf = date_box.text_frame
             p = tf.paragraphs[0]
             p.text = slot['date']
-            p.font.size = Pt(14)
+            p.font.size = Pt(24)
             p.font.color.rgb = WHITE
             p.font.bold = True
             p.alignment = PP_ALIGN.CENTER
 
-        # Names
+        # Names — 28pt (was 20pt), 6.0" wide (was 5.0") so longer names fit.
         names_box = slide.shapes.add_textbox(
-            left=int(left), top=int(top + Inches(0.6)),
-            width=int(box_w), height=int(Inches(1.2)),
+            left=int(left), top=int(top + Inches(0.8)),
+            width=int(box_w), height=int(Inches(1.5)),
         )
         tf = names_box.text_frame
         tf.word_wrap = True
         p = tf.paragraphs[0]
         p.text = slot['names']
-        p.font.size = Pt(20)
+        p.font.size = Pt(28)
         p.font.color.rgb = BLACK
         p.font.bold = False
         p.alignment = PP_ALIGN.CENTER
 
-        # Optional team label below the names (e.g., "Power Team" in April slide163)
-        if slot.get('team_label'):
-            team_box = slide.shapes.add_textbox(
-                left=int(left), top=int(top + Inches(1.9)),
-                width=int(box_w), height=int(Inches(0.4)),
-            )
-            tf = team_box.text_frame
-            p = tf.paragraphs[0]
-            p.text = slot['team_label']
-            p.font.size = Pt(16)
-            p.font.color.rgb = RED
-            p.font.italic = True
-            p.font.bold = True
-            p.alignment = PP_ALIGN.CENTER
+        # team_label rendering removed (C7 — schema simplified, kept only date + names).
 
     # Launchpad
     launchpad = data.get('launchpad', '')

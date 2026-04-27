@@ -944,7 +944,8 @@ MEETING_SLIDES = [
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Speaker Rotation"},
             {"key": "slot_list", "label": "Rotation Slots (4 weeks)", "type": "slot_list", "count": 4,
-             "slot_fields": ["date", "names", "team_label"]},
+             "slot_fields": ["date", "names"],
+             "slot_field_types": {"date": "date", "names": "text"}},
             {"key": "launchpad", "label": "Launchpad By", "type": "text"},
         ],
     },

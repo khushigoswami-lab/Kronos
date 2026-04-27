@@ -31,4 +31,9 @@ export interface PythonFieldDef {
   placeholder?: string;
   /** For *_list types — soft cap on number of items. */
   count?: number;
+  /** For slot_list — list of sub-field keys per slot (e.g. ["date", "names"]). */
+  slot_fields?: string[];
+  /** For slot_list — input type per slot sub-field (e.g. {date: "date", names: "text"}).
+   *  Defaults to "text" for any sub-field not listed. */
+  slot_field_types?: Record<string, "text" | "date">;
 }
