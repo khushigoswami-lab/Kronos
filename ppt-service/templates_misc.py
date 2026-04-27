@@ -950,8 +950,8 @@ def build_investment_card_slide(prs, data=None):
         else:
             items = items_str or []
 
-        # items_top = card_top + 0.25" pill_offset + header_pill_h + 0.2" gap
-        # = 1.6 + 0.25 + 0.8 + 0.2 = 2.85" → 1.25" inside the card.
+        # items_top = card_top + 1.4" → 0.35" gap below the 0.8" header pill.
+        # (card_top=1.6", pill bottom=2.65", items_top=3.0".)
         items_box = slide.shapes.add_textbox(
             left=left + Inches(0.5), top=int(card_top + Inches(1.4)),
             width=int(card_w - Inches(1.0)), height=int(card_height - Inches(1.8)),
