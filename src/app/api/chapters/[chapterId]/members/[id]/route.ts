@@ -49,6 +49,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
         where: {
           memberId: id,
           reportMonth: latestScore.month,
+          reportType: "MONTHLY",
         },
         select: {
           tyfcbValue: true,

@@ -125,8 +125,8 @@ export async function getRawActivityData(
     where: {
       memberId,
       reportMonth,
+      reportType: "MONTHLY",
     },
-    orderBy: { importedAt: "desc" }, // Get most recent if multiple exist
   });
 
   if (!data) {
@@ -160,6 +160,7 @@ export async function getRolling6MonthData(
     where: {
       memberId,
       reportMonth: { in: months },
+      reportType: "MONTHLY",
     },
   });
 
@@ -194,6 +195,7 @@ export async function getRolling6MonthActivityData(
     where: {
       memberId,
       reportMonth: { in: months },
+      reportType: "MONTHLY",
     },
   });
 
@@ -557,7 +559,7 @@ export async function recalculateAllScores(
 ): Promise<{ monthsProcessed: number; membersProcessed: number }> {
   // Get all unique months with activity data for this chapter
   const activityMonths = await prisma.rawActivityData.findMany({
-    where: { chapterId },
+    where: { chapterId, reportType: "MONTHLY" },
     select: { reportMonth: true },
     distinct: ["reportMonth"],
     orderBy: { reportMonth: "desc" },

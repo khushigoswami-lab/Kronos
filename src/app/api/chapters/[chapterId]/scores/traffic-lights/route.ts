@@ -177,6 +177,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       where: {
         memberId: { in: memberIds },
         reportMonth: latestMonthInRange,
+        reportType: "MONTHLY",
       },
       select: {
         memberId: true,
