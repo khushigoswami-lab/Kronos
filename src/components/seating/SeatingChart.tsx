@@ -159,9 +159,9 @@ export function SeatingChart({
     return () => ro.disconnect();
   }, [layout]);
 
-  // Animation delays: outermost columns animate first (entering from the sides)
+  // Animation delays: outermost columns animate first (stagger inward toward centre)
   const delays = hasMiddle
-    ? { middleLeft: "0ms", outerLeft: "30ms", innerLeft: "70ms", innerRight: "110ms", outerRight: "150ms", middleRight: "190ms", head: "230ms" }
+    ? { outerLeft: "0ms", middleLeft: "30ms", innerLeft: "70ms", innerRight: "110ms", middleRight: "150ms", outerRight: "190ms", head: "230ms" }
     : { outerLeft: "20ms", innerLeft: "60ms", innerRight: "100ms", outerRight: "140ms", head: "220ms" };
 
   const animStyle = `
@@ -206,7 +206,17 @@ export function SeatingChart({
         {/* ── Arm columns ── */}
         <div style={{ display: "flex", alignItems: "flex-end", gap: "6px" }}>
 
-          {/* Middle Left (optional 3rd ring) */}
+          {/* Outer Left (outermost arm column) */}
+          <ArmColumn
+            label={COLUMN_LABELS.outerLeft}
+            seats={outerLeftSeats}
+            aMap={aMap}
+            selectedSeat={selectedSeat}
+            onSeatClick={onSeatClick}
+            animDelay={delays.outerLeft}
+          />
+
+          {/* Middle Left (optional, between outer and inner) */}
           {hasMiddle && (
             <ArmColumn
               label={COLUMN_LABELS.middleLeft}
@@ -218,17 +228,7 @@ export function SeatingChart({
             />
           )}
 
-          {/* Outer Left */}
-          <ArmColumn
-            label={COLUMN_LABELS.outerLeft}
-            seats={outerLeftSeats}
-            aMap={aMap}
-            selectedSeat={selectedSeat}
-            onSeatClick={onSeatClick}
-            animDelay={delays.outerLeft}
-          />
-
-          {/* Inner Left */}
+          {/* Inner Left (closest to centre gap) */}
           <ArmColumn
             label={COLUMN_LABELS.innerLeft}
             seats={innerLeftSeats}
@@ -241,7 +241,7 @@ export function SeatingChart({
           {/* Centre gap — matches head table width so LT row aligns beneath */}
           <div style={{ width: `${HEAD_TABLE_WIDTH}px`, flexShrink: 0 }} />
 
-          {/* Inner Right */}
+          {/* Inner Right (closest to centre gap) */}
           <ArmColumn
             label={COLUMN_LABELS.innerRight}
             seats={innerRightSeats}
@@ -251,17 +251,7 @@ export function SeatingChart({
             animDelay={delays.innerRight}
           />
 
-          {/* Outer Right */}
-          <ArmColumn
-            label={COLUMN_LABELS.outerRight}
-            seats={outerRightSeats}
-            aMap={aMap}
-            selectedSeat={selectedSeat}
-            onSeatClick={onSeatClick}
-            animDelay={delays.outerRight}
-          />
-
-          {/* Middle Right (optional 3rd ring) */}
+          {/* Middle Right (optional, between inner and outer) */}
           {hasMiddle && (
             <ArmColumn
               label={COLUMN_LABELS.middleRight}
@@ -272,6 +262,16 @@ export function SeatingChart({
               animDelay={delays.middleRight!}
             />
           )}
+
+          {/* Outer Right (outermost arm column) */}
+          <ArmColumn
+            label={COLUMN_LABELS.outerRight}
+            seats={outerRightSeats}
+            aMap={aMap}
+            selectedSeat={selectedSeat}
+            onSeatClick={onSeatClick}
+            animDelay={delays.outerRight}
+          />
 
         </div>
 

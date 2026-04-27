@@ -33,6 +33,8 @@ import {
   seatingKeys,
 } from "@/hooks/useSeating";
 import type { ResolvedAssignment, SeatingLayout, SeatingOrder } from "@/types/seating";
+import { computeEffectiveLayout } from "@/lib/seating/seat-layout";
+import { useMembers } from "@/hooks/useMembers";
 
 // ─── Create-draft helper (POST /api/chapters/:id/seating) ───────────────────
 
@@ -257,6 +259,8 @@ export default function SeatingPage() {
   const { data: layoutDefaults, isLoading: layoutLoading } = useLayoutDefaults(
     chapterId ?? ""
   );
+  const { data: activeMembersData } = useMembers(chapterId, { status: "ACTIVE", limit: 1 });
+  const activeMemberCount = activeMembersData?.pagination.total ?? 0;
 
   // ── Local state ──
   const [selectedSeat, setSelectedSeat] = useState<number | null>(null);
@@ -268,8 +272,8 @@ export default function SeatingPage() {
   const [visitorCount, setVisitorCount] = useState(0);
   const anchorRef = useRef<HTMLElement | null>(null);
 
-  // ── Derived layout (defaults + visitor count) ──
-  const currentLayout: SeatingLayout = layoutDefaults
+  // ── Stored layout (user-configured max capacity per ring) ──
+  const storedLayout: SeatingLayout = layoutDefaults
     ? {
         ltSeats: layoutDefaults.ltSeats,
         innerPerSide: layoutDefaults.innerPerSide,
@@ -277,6 +281,12 @@ export default function SeatingPage() {
         outerPerSide: layoutDefaults.outerPerSide,
       }
     : { ltSeats: 3, innerPerSide: 26, middlePerSide: 0, outerPerSide: 27 };
+
+  // ── Effective layout for SeatingChart: trimmed to active members + buffer + visitors ──
+  // Falls back to storedLayout when member count isn't loaded yet.
+  const currentLayout: SeatingLayout = activeMemberCount > 0
+    ? computeEffectiveLayout(storedLayout, activeMemberCount, visitorCount)
+    : storedLayout;
 
   // ── The active seating data: prefer draft, fall back to published ──
   const activeOrder = draft ?? published ?? null;
@@ -749,9 +759,9 @@ export default function SeatingPage() {
             />
           </section>
 
-          {/* Side panel */}
+          {/* Side panel — uses storedLayout so LayoutConfig shows max capacity for editing */}
           <SidePanel
-            layout={currentLayout}
+            layout={storedLayout}
             assignments={assignments}
             isDraft={isDraft}
             onLayoutChange={handleLayoutChange}

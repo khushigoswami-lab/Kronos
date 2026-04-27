@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildColumnOrder, seatToGridPosition } from "../seat-layout";
+import { buildColumnOrder, seatToGridPosition, computeEffectiveLayout } from "../seat-layout";
 import type { SeatingLayout } from "@/types/seating";
 
 // Small 3x3 layout for predictable math
@@ -297,5 +297,72 @@ describe("seatToGridPosition", () => {
     it("seat 110 → middleRight, row 9 (farthest from head)", () => {
       expect(seatToGridPosition(110, PROD_WITH_MIDDLE)).toEqual({ column: "middleRight", row: 9 });
     });
+  });
+});
+
+// Max capacity layout matching Kronos production defaults
+const MAX_LAYOUT: SeatingLayout = {
+  ltSeats: 3,
+  innerPerSide: 26,
+  outerPerSide: 27,
+  middlePerSide: 10,
+};
+
+describe("computeEffectiveLayout", () => {
+  it("85 active + 10 buffer + 0 visitors = 95 seats: trims outer, no middle", () => {
+    // needed=95, ltSeats=3, sideNeeded=46
+    // inner=min(46,26)=26, outerNeeded=20, outer=min(20,27)=20, middle=0
+    const eff = computeEffectiveLayout(MAX_LAYOUT, 85, 0);
+    expect(eff.ltSeats).toBe(3);
+    expect(eff.innerPerSide).toBe(26);
+    expect(eff.outerPerSide).toBe(20);
+    expect(eff.middlePerSide).toBe(0);
+  });
+
+  it("total is exactly ltSeats + inner*2 + outer*2 for the 85-member case", () => {
+    const eff = computeEffectiveLayout(MAX_LAYOUT, 85, 0);
+    const total = eff.ltSeats + eff.innerPerSide * 2 + eff.outerPerSide * 2 + eff.middlePerSide * 2;
+    expect(total).toBeGreaterThanOrEqual(95);
+    // Should be the smallest multiple that covers 95 — may round up by ≤1 seat per side
+    expect(total).toBeLessThanOrEqual(97);
+  });
+
+  it("visitors add to the needed count: 85 active + 5 visitors = 100 total", () => {
+    // needed=100, sideNeeded=ceil((100-3)/2)=49
+    // inner=26, outerNeeded=23, outer=min(23,27)=23, middle=0
+    const eff = computeEffectiveLayout(MAX_LAYOUT, 85, 5);
+    expect(eff.innerPerSide).toBe(26);
+    expect(eff.outerPerSide).toBe(23);
+    expect(eff.middlePerSide).toBe(0);
+  });
+
+  it("fills middle ring when inner+outer capacity is exhausted", () => {
+    // 200 active + 10 buffer = 210 needed, sideNeeded=ceil(207/2)=104
+    // inner=26, outer=27, middle=min(104-53, 10)=10 → total=3+26*2+27*2+10*2=129
+    const eff = computeEffectiveLayout(MAX_LAYOUT, 200, 0);
+    expect(eff.innerPerSide).toBe(26);
+    expect(eff.outerPerSide).toBe(27);
+    expect(eff.middlePerSide).toBe(10); // capped at max
+  });
+
+  it("caps each ring at its stored max — never exceeds capacity", () => {
+    const eff = computeEffectiveLayout(MAX_LAYOUT, 500, 20);
+    expect(eff.innerPerSide).toBeLessThanOrEqual(MAX_LAYOUT.innerPerSide);
+    expect(eff.outerPerSide).toBeLessThanOrEqual(MAX_LAYOUT.outerPerSide);
+    expect(eff.middlePerSide).toBeLessThanOrEqual(MAX_LAYOUT.middlePerSide);
+  });
+
+  it("zero members + zero visitors yields minimum meaningful layout (1 seat per ring side)", () => {
+    // needed=10 (0+10+0), sideNeeded=ceil(7/2)=4
+    // inner=min(4,26)=4, outer=0, middle=0
+    const eff = computeEffectiveLayout(MAX_LAYOUT, 0, 0);
+    expect(eff.innerPerSide).toBeGreaterThanOrEqual(1);
+    expect(eff.outerPerSide).toBe(0);
+    expect(eff.middlePerSide).toBe(0);
+  });
+
+  it("does not modify ltSeats", () => {
+    const eff = computeEffectiveLayout(MAX_LAYOUT, 50, 3);
+    expect(eff.ltSeats).toBe(MAX_LAYOUT.ltSeats);
   });
 });
