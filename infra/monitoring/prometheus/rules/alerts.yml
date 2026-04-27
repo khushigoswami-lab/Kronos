@@ -376,17 +376,20 @@ groups:
         annotations:
           summary: "{{ $labels.host }} table {{ $labels.relname }} ({{ $labels.datname }}) is {{ humanizePercentage $value }} dead tuples"
 
-      # Table not autovacuumed in 24h — excludes tables that have never been
-      # vacuumed (last_autovacuum = 0) which may simply be newly created.
+      # Table autovacuum overdue — dead tuples have exceeded the default trigger
+      # level (50 + 0.2×live) but no autovacuum has run for 1h. Time-based
+      # "not vacuumed in 24h" is a false positive on low-traffic tables where
+      # autovacuum correctly skips runs because there is nothing to do.
       - alert: PostgresTableNotVacuumed
         expr: >
-          (time() - pg_stat_user_tables_last_autovacuum > 86400)
+          (pg_stat_user_tables_n_dead_tup
+           > (50 + 0.2 * pg_stat_user_tables_n_live_tup))
           and (pg_stat_user_tables_last_autovacuum > 0)
-        for: 0m
+        for: 1h
         labels:
           severity: warning
         annotations:
-          summary: "{{ $labels.host }} table {{ $labels.relname }} ({{ $labels.datname }}) not autovacuumed for {{ humanizeDuration $value }}"
+          summary: "{{ $labels.host }} table {{ $labels.relname }} ({{ $labels.datname }}) overdue for vacuum: {{ $value }} dead tuples above threshold"
 
 
   # ── Availability / Blackbox ────────────────────────────────────────────────
