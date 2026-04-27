@@ -144,3 +144,30 @@ export function seatToGridPosition(
   // Seat not found in layout — return sentinel
   return { column: "head" as GridColumn, row: -1 };
 }
+
+const SEAT_BUFFER = 10;
+
+/**
+ * Computes the effective SeatingLayout to display, trimming rings from outermost
+ * inward so the chart shows only as many seats as needed.
+ *
+ * totalNeeded = activeMemberCount + SEAT_BUFFER + visitorCount
+ * Rings are filled inner → outer → middle (matching physical proximity to head).
+ * Each ring is capped at its value in maxLayout.
+ */
+export function computeEffectiveLayout(
+  maxLayout: SeatingLayout,
+  activeMemberCount: number,
+  visitorCount: number,
+): SeatingLayout {
+  const totalNeeded = activeMemberCount + SEAT_BUFFER + visitorCount;
+  const sideNeeded = Math.ceil((totalNeeded - maxLayout.ltSeats) / 2);
+
+  const innerPerSide = Math.min(sideNeeded, maxLayout.innerPerSide);
+  const remainingAfterInner = Math.max(0, sideNeeded - innerPerSide);
+  const outerPerSide = Math.min(remainingAfterInner, maxLayout.outerPerSide);
+  const remainingAfterOuter = Math.max(0, remainingAfterInner - outerPerSide);
+  const middlePerSide = Math.min(remainingAfterOuter, maxLayout.middlePerSide);
+
+  return { ltSeats: maxLayout.ltSeats, innerPerSide, outerPerSide, middlePerSide };
+}
