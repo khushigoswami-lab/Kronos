@@ -13,7 +13,7 @@ from theme import (
     SLIDE_W, SLIDE_H, ICONS_DIR,
     SAFE_TOP, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_H, SAFE_W,
     _add_bg, _add_rounded_photo, _add_title, _add_label,
-    _image_aspect,
+    _image_aspect, fit_font_size,
 )
 
 
@@ -868,21 +868,38 @@ def build_investment_card_slide(prs, data=None):
         'right_header': 'For Renewing Members',
         'right_items': 'Annual Membership Fees: INR 20,000\\n...',
     }
+
+    Layout (C11): cards widened from 5.5" → 6.0" so headers have more
+    horizontal room; header font swapped from fixed 20pt → fit_font_size
+    ladder (28pt → 16pt) so long custom headers shrink instead of clipping;
+    title bumped 38pt → 44pt; items bumped 18pt → up to 24pt with dynamic
+    shrink. Card row spans 12.6" (margin 0.367" each side); title still
+    sits within the 1.35" SAFE_TOP boundary (top=0.15", height=0.9").
     """
     data = data or {}
     slide = prs.slides.add_slide(prs.slide_layouts[11])
     _add_bg(slide)
 
     title = data.get('title', 'TOTAL ANNUAL INVESTMENT')
-    _add_title(slide, title, font_size=38, color=RED, top=0.15, bold=True)
+    _add_title(slide, title, font_size=44, color=RED, top=0.15, bold=True)
 
-    # Two cards side by side
-    card_w = Inches(5.5)
+    # Two cards side by side. card_w bumped from 5.5" → 6.0" to use more
+    # of the slide; row total = 12.6" leaves 0.367" margin each side.
+    card_w = Inches(6.0)
     card_gap = Inches(0.6)
     total_w = 2 * card_w + card_gap
     start_left = int((SLIDE_W - total_w) / 2)
     card_top = Inches(1.6)
     card_height = Inches(4.5)
+
+    # Header pill: content width = card_w - 0.6" (0.3" inset each side) =
+    # 5.4" (was 4.9"). Height bumped 0.6" → 0.8" to allow font growth.
+    header_pill_h = Inches(0.8)
+    # Header font ladder: 28pt for short text → 16pt floor for very long.
+    # Stays within the 0.8" pill comfortably (28pt ≈ 0.39" cap height).
+    header_thresholds = [(18, 28), (24, 24), (32, 20), (40, 18), (60, 16)]
+    # Items font ladder: max 24pt; shrinks if a single line is unusually long.
+    item_thresholds = [(24, 24), (32, 22), (40, 20), (60, 18)]
 
     cards = [
         (data.get('left_header', 'For New Members'), data.get('left_items', '')),
@@ -903,11 +920,11 @@ def build_investment_card_slide(prs, data=None):
         box.line.color.rgb = RED
         box.line.width = Pt(2)
 
-        # Card header with red background
+        # Card header with red background (taller pill for larger fonts)
         hdr_box = slide.shapes.add_shape(
             MSO_SHAPE.ROUNDED_RECTANGLE,
             left=left + Inches(0.3), top=int(card_top + Inches(0.25)),
-            width=int(card_w - Inches(0.6)), height=Inches(0.6),
+            width=int(card_w - Inches(0.6)), height=header_pill_h,
         )
         hdr_box.fill.solid()
         hdr_box.fill.fore_color.rgb = RED
@@ -915,32 +932,36 @@ def build_investment_card_slide(prs, data=None):
 
         hdr_txt = slide.shapes.add_textbox(
             left=left + Inches(0.3), top=int(card_top + Inches(0.3)),
-            width=int(card_w - Inches(0.6)), height=Inches(0.5),
+            width=int(card_w - Inches(0.6)), height=Inches(0.7),
         )
         tf = hdr_txt.text_frame
+        tf.word_wrap = True
         p = tf.paragraphs[0]
         p.text = header
-        p.font.size = Pt(20)
+        # Dynamic font: never truncate — shrink instead.
+        p.font.size = fit_font_size(header, 28, thresholds=header_thresholds)
         p.font.color.rgb = WHITE
         p.font.bold = True
         p.alignment = PP_ALIGN.CENTER
 
-        # Items list
+        # Items list — shift down to clear the taller header pill.
         if isinstance(items_str, str):
             items = [ln.strip() for ln in items_str.split('\n') if ln.strip()]
         else:
             items = items_str or []
 
+        # items_top = card_top + 0.25" pill_offset + header_pill_h + 0.2" gap
+        # = 1.6 + 0.25 + 0.8 + 0.2 = 2.85" → 1.25" inside the card.
         items_box = slide.shapes.add_textbox(
-            left=left + Inches(0.5), top=int(card_top + Inches(1.2)),
-            width=int(card_w - Inches(1.0)), height=int(card_height - Inches(1.6)),
+            left=left + Inches(0.5), top=int(card_top + Inches(1.4)),
+            width=int(card_w - Inches(1.0)), height=int(card_height - Inches(1.8)),
         )
         tf = items_box.text_frame
         tf.word_wrap = True
         for j, item in enumerate(items):
             p = tf.paragraphs[0] if j == 0 else tf.add_paragraph()
             p.text = item
-            p.font.size = Pt(18)
+            p.font.size = fit_font_size(item, 24, thresholds=item_thresholds)
             p.font.color.rgb = BLACK
             p.font.bold = True
             p.space_after = Pt(8)
