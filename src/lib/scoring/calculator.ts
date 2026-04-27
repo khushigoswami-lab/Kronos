@@ -125,8 +125,8 @@ export async function getRawActivityData(
     where: {
       memberId,
       reportMonth,
+      reportType: "MONTHLY",
     },
-    orderBy: { importedAt: "desc" }, // Get most recent if multiple exist
   });
 
   if (!data) {
