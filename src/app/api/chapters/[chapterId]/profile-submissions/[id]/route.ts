@@ -98,7 +98,7 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     "bniCategory", "presentingCategory", "productsServices", "businessDescription",
     "officeAddressLine1", "officeAddressLine2", "officeArea", "officeCity", "officeState", "officeCountry",
     "companyLogoUrl", "memberPhotoUrl", "productServiceVideo", "productPhotos",
-    "maritalStatus", "childrenDetails", "parentsDetails",
+    "maritalStatus", "childrenDetails", "parentsDetails", "spouseDetails",
     "residenceAddressLine1", "residenceAddressLine2", "residenceArea", "residenceCity", "residenceState", "residenceCountry",
   ];
 
