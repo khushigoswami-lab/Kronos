@@ -9,10 +9,18 @@ const PPT_SERVICE_URL = process.env.PPT_SERVICE_URL || "http://127.0.0.1:5051";
  * ppt-service can open them. Matches by value prefix, not by field name —
  * so schema-driven fields like video_path, content_image, etc. are handled
  * without needing to maintain a whitelist.
+ *
+ * The two URL conventions resolve to different mount points (see
+ * src/lib/ppt/types.ts for full notes):
+ *   /uploads/...        → process.cwd() + the URL              (uploads_data volume)
+ *   /member-photos/...  → process.cwd() + /public + the URL    (member_photos volume)
  */
 function resolveAssetPaths(value: unknown): unknown {
   if (typeof value === "string") {
-    if (value.startsWith("/uploads/") || value.startsWith("/member-photos/")) {
+    if (value.startsWith("/uploads/")) {
+      return path.join(process.cwd(), value);
+    }
+    if (value.startsWith("/member-photos/")) {
       return path.join(process.cwd(), "public", value);
     }
     return value;

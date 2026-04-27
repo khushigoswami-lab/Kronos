@@ -161,6 +161,12 @@ services:
       - member_photos:/app/public/uploads/members
       - slide_content:/app/public/uploads/slide-content
       - profile_uploads:/app/public/uploads/profile
+      # New MediaPreviewCard uploads (member-uploaded photos / videos /
+      # product images) land in the app's UPLOAD_DIR=/app/uploads. Mount
+      # the same uploads_data named volume here read-only so the PPT
+      # service can open them. Read-only because only the app writes —
+      # ppt-service never creates files in this tree.
+      - uploads_data:/app/uploads:ro
 
     # 1GB → 3GB hotfix (2026-04-18): python-pptx loads the entire embedded
     # video into memory while building the .pptx zip; the 485MB anthem video
