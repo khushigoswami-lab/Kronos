@@ -3,17 +3,14 @@ import type { SeatingLayout, GridColumn, GridPosition } from "@/types/seating";
 /**
  * Builds the ordered seat-number arrays for each column.
  *
- * BNI seat-numbering convention:
- *   Seats 1..ltSeats        → head table
- *   Inner-left              → even numbers from 4, ascending (4, 6, 8…)  row 0 = near head
- *   Inner-right             → odd  numbers from 5, ascending (5, 7, 9…)  row 0 = near head
- *   Outer-left              → even numbers continuing after inner-left,
- *                             ascending (e.g. 56…), but DISPLAYED with the
- *                             HIGH number near the head — so the returned
- *                             array is still ascending [low→high] and the
- *                             consumer reverses it for visual rendering.
- *   Outer-right             → odd numbers continuing after inner-right,
- *                             same ascending / reversed-for-display rule.
+ * BNI seat-numbering convention (from reference layout, audience's perspective):
+ *   Seats 1..ltSeats        → head table (1=President centre, 2=VP left, 3=ST right)
+ *   Inner-LEFT              → odd  numbers from 5, ascending (5, 7, 9…)  row 0 = near head
+ *   Inner-RIGHT             → even numbers from 4, ascending (4, 6, 8…)  row 0 = near head
+ *   Outer-LEFT              → odd  numbers continuing after inner-left (57…)
+ *                             stored ascending [low→high]; HIGH number is nearest head.
+ *   Outer-RIGHT             → even numbers continuing after inner-right (56…)
+ *                             same ascending / consumer-reverses-for-display rule.
  *
  * "row 0" is always the seat NEAREST the head table in each column.
  */
@@ -30,18 +27,17 @@ export function buildColumnOrder(layout: SeatingLayout): {
   const head: number[] = Array.from({ length: ltSeats }, (_, i) => i + 1);
 
   // Inner columns start after head seats.
-  // First inner-left = ltSeats + 1 (even), first inner-right = ltSeats + 2 (odd)
-  // Given ltSeats=3: innerLeft starts at 4, innerRight starts at 5.
-  const innerLeftStart = ltSeats + 1;  // 4 when ltSeats=3  — LEFT: 4, 6, 8…
-  const innerRightStart = ltSeats + 2; // 5 when ltSeats=3  — RIGHT: 5, 7, 9…
+  // Given ltSeats=3: innerLeft (LEFT/odd) starts at 5, innerRight (RIGHT/even) starts at 4.
+  const innerLeftStart = ltSeats + 2;  // 5 when ltSeats=3  — LEFT: 5, 7, 9…  (odd)
+  const innerRightStart = ltSeats + 1; // 4 when ltSeats=3  — RIGHT: 4, 6, 8… (even)
 
-  // innerLeft: 4, 6, 8, … — ascending, row 0 = nearest head = lowest number
+  // innerLeft: 5, 7, 9, … — ascending, row 0 = nearest head = lowest number
   const innerLeft: number[] = Array.from(
     { length: innerPerSide },
     (_, i) => innerLeftStart + i * 2,
   );
 
-  // innerRight: 5, 7, 9, … — ascending, row 0 = nearest head = lowest number
+  // innerRight: 4, 6, 8, … — ascending, row 0 = nearest head = lowest number
   const innerRight: number[] = Array.from(
     { length: innerPerSide },
     (_, i) => innerRightStart + i * 2,
@@ -49,14 +45,14 @@ export function buildColumnOrder(layout: SeatingLayout): {
 
   // Outer columns continue from where inner left off.
   // innerLeft last seat = innerLeftStart + 2*(innerPerSide-1)
-  // outerLeft starts at the next even after that.
+  // outerLeft starts at the next odd after that.
   const innerLeftLast = innerLeftStart + 2 * (innerPerSide - 1);
-  const outerLeftStart = innerLeftLast + 2; // next even
+  const outerLeftStart = innerLeftLast + 2; // next odd
 
   // innerRight last seat = innerRightStart + 2*(innerPerSide-1)
-  // outerRight starts at the next odd after that.
+  // outerRight starts at the next even after that.
   const innerRightLast = innerRightStart + 2 * (innerPerSide - 1);
-  const outerRightStart = innerRightLast + 2; // next odd
+  const outerRightStart = innerRightLast + 2; // next even
 
   // Outer arrays are stored ascending [low … high].
   // The LOWEST number is farthest from the head; the HIGHEST is nearest.

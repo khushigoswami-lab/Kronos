@@ -21,6 +21,10 @@ const COLUMN_LABELS: Record<string, string> = {
   outerRight: "R Outer",
 };
 
+// Width of the head table row: 3 SeatCells × 104px + 2 × 3px gap = 318px.
+// The center spacer uses this width so the head table aligns perfectly beneath the gap.
+const HEAD_TABLE_WIDTH = 3 * 104 + 2 * 3;
+
 /** Build a lookup map from seat number → ResolvedAssignment for O(1) access. */
 function buildAssignmentMap(
   assignments: ResolvedAssignment[],
@@ -65,7 +69,11 @@ function ColumnLabel({ label }: { label: string }) {
 }
 
 /**
- * SeatingChart — 5-column C-shape grid.
+ * SeatingChart — BNI C-shape layout.
+ *
+ * Four arm columns (outer-left, inner-left, inner-right, outer-right) extend
+ * upward from the head table. The Leadership Team sits horizontally at the
+ * bottom centre: VP | President | Sec/Treasurer.
  *
  * Auto-scales to fit the available container height so all seats are visible
  * without scrolling on desktop and laptop screens.
@@ -83,12 +91,11 @@ export function SeatingChart({
     (n) => aMap.get(n) ?? emptyAssignment(n),
   );
 
-  // Inner columns: reverse so farthest-from-head is at top (align-items:end)
+  // Inner columns: reverse so farthest-from-head is at top
   const innerLeftSeats = [...cols.innerLeft].reverse();
   const innerRightSeats = [...cols.innerRight].reverse();
 
-  // Outer columns: already ascending [far…near]; don't reverse — lowest number
-  // renders at top (farthest from head) which is correct with align-items:end
+  // Outer columns: stored ascending [far…near] — render as-is so lowest number is at top
   const outerLeftSeats = cols.outerLeft;
   const outerRightSeats = cols.outerRight;
 
@@ -126,9 +133,8 @@ export function SeatingChart({
     }
     .seating-col:nth-child(1) { animation-delay: 20ms; }
     .seating-col:nth-child(2) { animation-delay: 60ms; }
-    .seating-col:nth-child(3) { animation-delay: 100ms; }
-    .seating-col:nth-child(4) { animation-delay: 140ms; }
-    .seating-col:nth-child(5) { animation-delay: 180ms; }
+    .seating-col:nth-child(4) { animation-delay: 100ms; }
+    .seating-col:nth-child(5) { animation-delay: 140ms; }
     @media (prefers-reduced-motion: reduce) {
       .seating-col { animation: none; }
     }
@@ -143,93 +149,105 @@ export function SeatingChart({
   `;
 
   return (
-    <div ref={containerRef} style={{ width: "100%", height: "100%", display: "flex", alignItems: "flex-start", justifyContent: "center" }}>
+    <div
+      ref={containerRef}
+      style={{ width: "100%", height: "100%", display: "flex", alignItems: "flex-start", justifyContent: "center" }}
+    >
       <style dangerouslySetInnerHTML={{ __html: animStyle }} />
 
       <div
         ref={chartRef}
         style={{
-          display: "grid",
-          gridTemplateColumns: "auto auto 84px auto auto",
-          gap: "6px",
-          alignItems: "end",
-          justifyContent: "center",
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
           padding: "4px 0",
           transformOrigin: "top center",
           transform: scale < 1 ? `scale(${scale})` : undefined,
         }}
       >
-        {/* ── Col 1: Outer Left ── */}
-        <div className="seating-col" style={sideColStyle}>
-          <ColumnLabel label={COLUMN_LABELS.outerLeft} />
-          {outerLeftSeats.map((n) => {
-            const a = aMap.get(n) ?? emptyAssignment(n);
-            return (
-              <SeatCell
-                key={n}
-                assignment={a}
-                isSelected={selectedSeat === n}
-                onClick={onSeatClick}
-              />
-            );
-          })}
+        {/* ── Arm columns ── */}
+        <div style={{ display: "flex", alignItems: "flex-end", gap: "6px" }}>
+
+          {/* Col 1: Outer Left */}
+          <div className="seating-col" style={sideColStyle}>
+            <ColumnLabel label={COLUMN_LABELS.outerLeft} />
+            {outerLeftSeats.map((n) => {
+              const a = aMap.get(n) ?? emptyAssignment(n);
+              return (
+                <SeatCell
+                  key={n}
+                  assignment={a}
+                  isSelected={selectedSeat === n}
+                  onClick={onSeatClick}
+                />
+              );
+            })}
+          </div>
+
+          {/* Col 2: Inner Left */}
+          <div className="seating-col" style={sideColStyle}>
+            <ColumnLabel label={COLUMN_LABELS.innerLeft} />
+            {innerLeftSeats.map((n) => {
+              const a = aMap.get(n) ?? emptyAssignment(n);
+              return (
+                <SeatCell
+                  key={n}
+                  assignment={a}
+                  isSelected={selectedSeat === n}
+                  onClick={onSeatClick}
+                />
+              );
+            })}
+          </div>
+
+          {/* Centre gap — matches head table width so LT row aligns beneath */}
+          <div style={{ width: `${HEAD_TABLE_WIDTH}px`, flexShrink: 0 }} />
+
+          {/* Col 4: Inner Right */}
+          <div className="seating-col" style={sideColStyle}>
+            <ColumnLabel label={COLUMN_LABELS.innerRight} />
+            {innerRightSeats.map((n) => {
+              const a = aMap.get(n) ?? emptyAssignment(n);
+              return (
+                <SeatCell
+                  key={n}
+                  assignment={a}
+                  isSelected={selectedSeat === n}
+                  onClick={onSeatClick}
+                />
+              );
+            })}
+          </div>
+
+          {/* Col 5: Outer Right */}
+          <div className="seating-col" style={sideColStyle}>
+            <ColumnLabel label={COLUMN_LABELS.outerRight} />
+            {outerRightSeats.map((n) => {
+              const a = aMap.get(n) ?? emptyAssignment(n);
+              return (
+                <SeatCell
+                  key={n}
+                  assignment={a}
+                  isSelected={selectedSeat === n}
+                  onClick={onSeatClick}
+                />
+              );
+            })}
+          </div>
+
         </div>
 
-        {/* ── Col 2: Inner Left ── */}
-        <div className="seating-col" style={sideColStyle}>
-          <ColumnLabel label={COLUMN_LABELS.innerLeft} />
-          {innerLeftSeats.map((n) => {
-            const a = aMap.get(n) ?? emptyAssignment(n);
-            return (
-              <SeatCell
-                key={n}
-                assignment={a}
-                isSelected={selectedSeat === n}
-                onClick={onSeatClick}
-              />
-            );
-          })}
-        </div>
-
-        {/* ── Col 3: Head Table (center) ── */}
-        <div className="seating-col" style={{ display: "flex", flexDirection: "column", justifyContent: "flex-end", alignItems: "center" }}>
+        {/* ── Head Table — horizontal row at bottom centre ── */}
+        <div
+          className="seating-col"
+          style={{ animationDelay: "220ms" }}
+        >
           <HeadTable
             assignments={headAssignments}
             selectedSeat={selectedSeat}
             onSeatClick={onSeatClick}
           />
-        </div>
-
-        {/* ── Col 4: Inner Right ── */}
-        <div className="seating-col" style={sideColStyle}>
-          <ColumnLabel label={COLUMN_LABELS.innerRight} />
-          {innerRightSeats.map((n) => {
-            const a = aMap.get(n) ?? emptyAssignment(n);
-            return (
-              <SeatCell
-                key={n}
-                assignment={a}
-                isSelected={selectedSeat === n}
-                onClick={onSeatClick}
-              />
-            );
-          })}
-        </div>
-
-        {/* ── Col 5: Outer Right ── */}
-        <div className="seating-col" style={sideColStyle}>
-          <ColumnLabel label={COLUMN_LABELS.outerRight} />
-          {outerRightSeats.map((n) => {
-            const a = aMap.get(n) ?? emptyAssignment(n);
-            return (
-              <SeatCell
-                key={n}
-                assignment={a}
-                isSelected={selectedSeat === n}
-                onClick={onSeatClick}
-              />
-            );
-          })}
         </div>
       </div>
     </div>
