@@ -72,11 +72,11 @@ export function SeatCell({ assignment, isSelected = false, onClick }: SeatCellPr
       }}
       style={
         {
-          // Base geometry — matches mockup
-          width: "96px",
-          height: "28px",
-          borderRadius: "5px",
-          padding: "0 6px",
+          // Base geometry — compact to fit 27 outer seats in viewport
+          width: "104px",
+          height: "22px",
+          borderRadius: "4px",
+          padding: "0 5px",
           position: "relative",
           display: "flex",
           alignItems: "center",
@@ -116,11 +116,11 @@ export function SeatCell({ assignment, isSelected = false, onClick }: SeatCellPr
       <span
         style={{
           fontFamily: "var(--font-mono, 'Geist Mono', monospace)",
-          fontSize: "9px",
+          fontSize: "8px",
           color: "var(--text-subtle)",
-          letterSpacing: "0.02em",
-          fontWeight: 500,
-          width: "18px",
+          letterSpacing: "0.04em",
+          fontWeight: 600,
+          width: "16px",
           flexShrink: 0,
         }}
       >
@@ -130,7 +130,7 @@ export function SeatCell({ assignment, isSelected = false, onClick }: SeatCellPr
       {/* Member / role name — display font, centered, ellipsis */}
       <span
         style={{
-          fontSize: "11px",
+          fontSize: "10px",
           fontWeight: 500,
           letterSpacing: "-0.01em",
           color:
@@ -164,8 +164,8 @@ export function SeatCell({ assignment, isSelected = false, onClick }: SeatCellPr
             top: "2px",
             right: "3px",
             fontFamily: "var(--font-mono, 'Geist Mono', monospace)",
-            fontSize: "7px",
-            fontWeight: 600,
+            fontSize: "6px",
+            fontWeight: 700,
             letterSpacing: "0.06em",
             textTransform: "uppercase",
             color:

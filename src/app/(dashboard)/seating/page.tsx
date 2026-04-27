@@ -687,14 +687,14 @@ export default function SeatingPage() {
             overflow: "hidden",
           }}
         >
-          {/* Chart canvas — scrollable */}
+          {/* Chart canvas — fills available height; SeatingChart auto-scales */}
           <section
             style={{
-              padding: "16px 20px 20px",
-              overflow: "auto",
+              padding: "12px 16px 12px",
+              overflow: "hidden",
               display: "flex",
               flexDirection: "column",
-              alignItems: "center",
+              minHeight: 0,
             }}
           >
             {/* If only published exists, show "start draft" CTA above chart */}
