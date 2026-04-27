@@ -95,6 +95,7 @@ export const SLIDE_CATALOG: SlideSpec[] = [
   { id: "slide_32_purpose_overview", label: "Purpose & Overview", type: "DATA_DRIVEN", section: "Stats & Education", templateKey: "image_slide" },
   { id: "slide_33_core_values", label: "Our Core Values", type: "DATA_DRIVEN", section: "Stats & Education", templateKey: "core_values" },
   { id: "slide_35_networking_education", label: "Networking Education", type: "DESIGNATION", section: "Stats & Education" },
+  { id: "slide_35b_networking_education_slides", label: "Networking Education Slides", type: "DATA_DRIVEN", section: "Stats & Education", templateKey: "external_pptx" },
 
   // ══════════════════════════════════════════════════════════════
   // Champions
@@ -187,6 +188,7 @@ export const SLIDE_CATALOG: SlideSpec[] = [
   { id: "slide_78_event_announcement", label: "Event Announcement", type: "DATA_DRIVEN", section: "Announcements", templateKey: "multi_person" },
   { id: "slide_79_event_detail", label: "Event Detail", type: "DATA_DRIVEN", section: "Announcements", templateKey: "image_slide" },
   { id: "slide_80_symposium_announcement", label: "Symposium Announcement", type: "DESIGNATION", section: "Announcements" },
+  { id: "slide_80b_symposium_announcement_slides", label: "Symposium Announcement Slides", type: "DATA_DRIVEN", section: "Announcements", templateKey: "external_pptx" },
   { id: "slide_81_st_announcement", label: "Secretary Treasurer Announcement", type: "DESIGNATION", section: "Announcements" },
 
   // ══════════════════════════════════════════════════════════════

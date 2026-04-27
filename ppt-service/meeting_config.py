@@ -80,6 +80,18 @@ MEETING_SLIDES = [
         ],
     },
 
+    # 5b. Title Sponsor Video (full-bleed video, optional)
+    {
+        "id": "slide_05b_title_sponsor_video",
+        "order": 5.5,
+        "label": "Title Sponsor Video",
+        "section": "Announcements & Sponsors",
+        "template": "video",
+        "fields": [
+            {"key": "video_path", "label": "Video", "type": "video"},
+        ],
+    },
+
     # 6. Gold Sponsor (grid, max 8 per slide)
     {
         "id": "slide_06_gold_sponsor",
@@ -555,6 +567,19 @@ MEETING_SLIDES = [
         ],
     },
 
+    # 35b. Networking Education Slides (external .pptx merge)
+    {
+        "id": "slide_35b_networking_education_slides",
+        "order": 35.5,
+        "label": "Networking Education Slides",
+        "section": "Stats & Education",
+        "template": "external_pptx",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Networking Education"},
+            {"key": "pptx_path", "label": "PowerPoint File", "type": "pptx"},
+        ],
+    },
+
     # ══════════════════════════════════════════════════════════════
     # 36-37. Champions
     # ══════════════════════════════════════════════════════════════
@@ -617,13 +642,12 @@ MEETING_SLIDES = [
     },
     {
         "id": "slide_40_gold_sponsor_video",
-        "order": 35.6,
+        "order": 40.0,
         "label": "Gold Sponsor Video",
         "section": "Closing",
         "template": "video",
-        "multi": True,
         "fields": [
-            {"key": "video_path", "label": "Video File", "type": "video"},
+            {"key": "video_path", "label": "Video", "type": "video"},
         ],
     },
     {
@@ -764,13 +788,12 @@ MEETING_SLIDES = [
     },
     {
         "id": "slide_49b_silver_sponsor_video",
-        "order": 49.1,
+        "order": 49.5,
         "label": "Silver Sponsor Video",
         "section": "Post-Weekly",
         "template": "video",
-        "multi": True,
         "fields": [
-            {"key": "video_path", "label": "Video File", "type": "video"},
+            {"key": "video_path", "label": "Video", "type": "video"},
         ],
     },
 
@@ -1272,6 +1295,19 @@ MEETING_SLIDES = [
             {"key": "title", "label": "Title", "type": "text", "default": "Symposium Announcement"},
             {"key": "people", "label": "Members", "type": "person_list", "count": 8,
              "person_fields": ["name", "photo"]},
+        ],
+    },
+
+    # 80b. Symposium Announcement Slides (external .pptx merge)
+    {
+        "id": "slide_80b_symposium_announcement_slides",
+        "order": 80.5,
+        "label": "Symposium Announcement Slides",
+        "section": "Announcements",
+        "template": "external_pptx",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Symposium Announcement"},
+            {"key": "pptx_path", "label": "PowerPoint File", "type": "pptx"},
         ],
     },
     {
