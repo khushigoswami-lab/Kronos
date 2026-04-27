@@ -132,14 +132,19 @@ export function OtpModal({
 
               <div className="flex items-center gap-3 p-3 rounded-lg bg-muted border border-border">
                 <Mail className="w-5 h-5 text-muted-foreground shrink-0" />
-                <span className="text-sm font-medium text-foreground">{maskedEmail || "No email on file"}</span>
+                <span className="text-sm font-medium text-foreground">
+                  {maskedEmail || "Your registered email on BNI Connect"}
+                </span>
               </div>
 
-              {!maskedEmail && (
-                <p className="text-xs text-status-warning-text">
-                  No email address found for this member. Please contact VP to update your email in BNI Connect.
-                </p>
-              )}
+              {/*
+                We previously disabled the Send button when the client didn't
+                yet know the masked email. With the OTP-first flow, the
+                profile (and hence email) loads AFTER OTP verification — so
+                the client is intentionally blind to the email at first paint.
+                The send endpoint authoritatively decides if no email is on
+                file (returns 400) and surfaces the message via `setError`.
+              */}
 
               {error && (
                 <p className="text-sm text-status-error-text bg-status-error rounded-lg px-3 py-2">
@@ -150,7 +155,7 @@ export function OtpModal({
               <button
                 type="button"
                 onClick={handleSend}
-                disabled={loading || !maskedEmail}
+                disabled={loading}
                 className="w-full py-3 rounded-xl bg-primary hover:bg-primary/85 text-primary-foreground font-semibold text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
               >
                 {loading ? (
