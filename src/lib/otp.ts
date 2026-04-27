@@ -58,6 +58,12 @@ export async function checkOtp(
   memberId: string,
   code: string
 ): Promise<boolean> {
+  // Testing escape hatch — see verifyOtp for full docs.
+  if (process.env.BYPASS_PROFILE_OTP === "true") {
+    console.warn("[otp.bypass] Verification bypassed (BYPASS_PROFILE_OTP=true)", { memberId });
+    return true;
+  }
+
   const codeHash = hashOtp(code);
 
   const otp = await prisma.profileOtp.findFirst({
@@ -79,6 +85,16 @@ export async function verifyOtp(
   memberId: string,
   code: string
 ): Promise<boolean> {
+  // Testing escape hatch: when BYPASS_PROFILE_OTP=true, every OTP check
+  // succeeds without consulting the database. Lets us smoke test the public
+  // profile form (autosave + media uploads) end-to-end without burning a
+  // real emailed OTP every session. Default behaviour with the env var
+  // unset is unchanged. Loud console.warn so the bypass shows up in logs.
+  if (process.env.BYPASS_PROFILE_OTP === "true") {
+    console.warn("[otp.bypass] Verification bypassed (BYPASS_PROFILE_OTP=true)", { memberId });
+    return true;
+  }
+
   const codeHash = hashOtp(code);
 
   const otp = await prisma.profileOtp.findFirst({

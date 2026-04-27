@@ -94,6 +94,7 @@ const membersBody = {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
 });
 
 describe("ProfileForm — OTP-first flow", () => {
@@ -541,5 +542,113 @@ describe("ProfileForm — autosave/submit race", () => {
     // The submission should fire AND the autosave should be aborted.
     await waitFor(() => expect(postProfileCalled).toBe(true));
     await waitFor(() => expect(draftPutAborts).toContain(true));
+  });
+});
+
+describe("ProfileForm — OTP bypass mode", () => {
+  function setupBypassFetch() {
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url === `/api/public/${TOKEN}/members`) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => membersBody,
+        } as Response;
+      }
+      if (url.endsWith(`/${MEMBER_ID}/profile`) && method === "GET") {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => baseProfileBody,
+        } as Response;
+      }
+      if (url.endsWith("/profile/draft") && method === "GET") {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ data: null, updatedAt: null }),
+        } as Response;
+      }
+      if (url.endsWith("/profile/status")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            pendingSubmission: null,
+            lastApprovedAt: null,
+          }),
+        } as Response;
+      }
+      // OTP send/verify must NOT be hit in bypass mode — fail loudly so the
+      // test catches it.
+      if (url.endsWith("/otp/send") || url.endsWith("/otp/verify")) {
+        throw new Error(`OTP endpoint hit in bypass mode: ${url}`);
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({}),
+      } as Response;
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    return fetchMock;
+  }
+
+  it("unlocks the form without an OtpModal when NEXT_PUBLIC_BYPASS_PROFILE_OTP=true", async () => {
+    vi.stubEnv("NEXT_PUBLIC_BYPASS_PROFILE_OTP", "true");
+    setupBypassFetch();
+
+    render(
+      <ProfileForm
+        token={TOKEN}
+        chapterName="Kronos"
+        preSelectedMemberId={MEMBER_ID}
+      />,
+    );
+
+    // Form unlocks without ever rendering the OTP modal.
+    await waitFor(() => {
+      expect(screen.getByText(/Personal Details/i)).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/Email Verification/i)).toBeNull();
+    expect(screen.queryByText(/Send Verification Code/i)).toBeNull();
+  });
+
+  it("renders the bypass-mode warning banner when env var is set", async () => {
+    vi.stubEnv("NEXT_PUBLIC_BYPASS_PROFILE_OTP", "true");
+    setupBypassFetch();
+
+    render(
+      <ProfileForm
+        token={TOKEN}
+        chapterName="Kronos"
+        preSelectedMemberId={MEMBER_ID}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText(/OTP verification is bypassed/i)).toBeInTheDocument();
+    });
+  });
+
+  it("does NOT render bypass banner or unlock form when env var is unset", async () => {
+    vi.unstubAllEnvs();
+    setupBypassFetch();
+
+    render(
+      <ProfileForm
+        token={TOKEN}
+        chapterName="Kronos"
+        preSelectedMemberId={MEMBER_ID}
+      />,
+    );
+
+    // Banner absent.
+    expect(screen.queryByText(/OTP verification is bypassed/i)).toBeNull();
+    // Form remains gated; Personal Details should not be reachable until OTP.
+    // (The OTP flow itself is covered by other tests; here we just confirm
+    // the bypass code path doesn't fire by default.)
+    expect(screen.queryByText(/Personal Details/i)).toBeNull();
   });
 });
