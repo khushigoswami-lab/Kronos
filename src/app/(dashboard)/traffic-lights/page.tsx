@@ -3,11 +3,9 @@
 import { useState, useEffect, Suspense } from "react";
 import dynamic from "next/dynamic";
 import { useChapterContext } from "@/contexts/ChapterContext";
-import { useDateRange, formatDateRange } from "@/hooks/useDateRange";
 import { useDataRange } from "@/hooks/useDataRange";
 import { useTrafficLights } from "@/hooks/useTrafficLights";
 import { TrafficLightsTable } from "@/components/dashboard/TrafficLightsTable";
-import { DateRangeFilter } from "@/components/dashboard/DateRangeFilter";
 import { SummaryCards } from "@/components/dashboard/SummaryCards";
 import { AutofetchBadge } from "@/components/bni-automation";
 import { Button } from "@/components/ui/button";
@@ -19,6 +17,22 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { AlertCircle, ChevronLeft, ChevronRight, Radio } from "lucide-react";
+
+function formatMonth(yyyyMm: string): string {
+  const [y, m] = yyyyMm.split("-").map(Number);
+  return new Date(y, m - 1, 1).toLocaleDateString("en-US", { month: "short", year: "numeric" });
+}
+
+function currentMonth(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
+
+function monthMinus(yyyyMm: string, months: number): string {
+  const [y, m] = yyyyMm.split("-").map(Number);
+  const d = new Date(y, m - 1 - months, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
 
 // Lazy load the modal - it's not needed on initial render
 const MemberImprovementModal = dynamic(
@@ -33,45 +47,16 @@ function TrafficLightsContent() {
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(25);
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
-  const [hasAppliedSmartDefaults, setHasAppliedSmartDefaults] = useState(false);
   const [liveMode, setLiveMode] = useState(false);
   const [countdown, setCountdown] = useState(30);
   const LIVE_INTERVAL = 30_000; // 30 seconds
 
-  // Get available data range for smart defaults
+  // Get available data range (used to label the score period)
   const { data: dataRangeInfo } = useDataRange(selectedChapterId);
 
-  const {
-    dateRange,
-    preset,
-    setPreset,
-    setCustomRange,
-    getAvailableMonths,
-  } = useDateRange({
-    defaultPreset: "last_6_months",
-    persistToUrl: true,
-    persistToLocalStorage: true,
-    localStorageKey: `tlr-date-range-${selectedChapterId}`,
-  });
-
-  // Apply smart defaults when date range is stale or extends past available data
-  useEffect(() => {
-    if (
-      dataRangeInfo?.recommended?.startMonth &&
-      dataRangeInfo?.recommended?.endMonth &&
-      !hasAppliedSmartDefaults
-    ) {
-      const latestDataMonth = dataRangeInfo.latestMonth;
-      if (latestDataMonth && dateRange.endMonth !== latestDataMonth) {
-        // Update to recommended range when cached range is stale or overshoots
-        setCustomRange(
-          dataRangeInfo.recommended.startMonth,
-          dataRangeInfo.recommended.endMonth
-        );
-      }
-      setHasAppliedSmartDefaults(true);
-    }
-  }, [dataRangeInfo, dateRange.endMonth, hasAppliedSmartDefaults, setCustomRange]);
+  const endMonth = dataRangeInfo?.latestMonth ?? currentMonth();
+  const startMonth = monthMinus(endMonth, 5);
+  const dateRange = { startMonth, endMonth };
 
   // Countdown ticker for live mode
   useEffect(() => {
@@ -137,7 +122,7 @@ function TrafficLightsContent() {
           <h1 className="text-2xl font-bold text-foreground">Traffic Lights Report</h1>
           <AutofetchBadge chapterId={selectedChapterId} />
           <span className="text-sm text-muted-foreground hidden sm:inline">
-            {formatDateRange(dateRange)}
+            Score as of {formatMonth(endMonth)}
           </span>
         </div>
 
@@ -151,14 +136,6 @@ function TrafficLightsContent() {
             <Radio className={`h-3.5 w-3.5 ${liveMode ? "animate-pulse" : ""}`} />
             {liveMode ? `Live (${countdown}s)` : "Live"}
           </Button>
-          <DateRangeFilter
-            dateRange={dateRange}
-            preset={preset}
-            onPresetChange={setPreset}
-            onCustomRangeChange={setCustomRange}
-            availableMonths={getAvailableMonths(24)}
-            showInlineDateRange={false}
-          />
         </div>
       </div>
 
