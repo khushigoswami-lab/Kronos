@@ -8,13 +8,28 @@ import { resolveAssetPathsDeep } from "../bundle";
 // to a path the ppt-service container can actually read.
 
 describe("resolveAssetPathsDeep — prefix branching", () => {
-  test("/uploads/... resolves WITHOUT the public/ segment", () => {
+  test("/uploads/<chapterUuid>/... resolves WITHOUT the public/ segment (uploads_data volume)", () => {
     const out = resolveAssetPathsDeep("/uploads/c1/m1/photo-v1.jpg");
     expect(out).toBe(path.join(process.cwd(), "/uploads/c1/m1/photo-v1.jpg"));
     expect(out as string).not.toContain(`${path.sep}public${path.sep}`);
   });
 
-  test("/member-photos/... keeps the public/ segment (legacy)", () => {
+  test("/uploads/members/... keeps the public/ segment (member_photos volume)", () => {
+    const out = resolveAssetPathsDeep("/uploads/members/abhishek-mandhania.jpg");
+    expect(out).toBe(path.join(process.cwd(), "public", "/uploads/members/abhishek-mandhania.jpg"));
+  });
+
+  test("/uploads/profile/... keeps the public/ segment (profile_uploads volume)", () => {
+    const out = resolveAssetPathsDeep("/uploads/profile/logo.png");
+    expect(out).toBe(path.join(process.cwd(), "public", "/uploads/profile/logo.png"));
+  });
+
+  test("/uploads/slide-content/... keeps the public/ segment (slide_content volume)", () => {
+    const out = resolveAssetPathsDeep("/uploads/slide-content/banner.jpg");
+    expect(out).toBe(path.join(process.cwd(), "public", "/uploads/slide-content/banner.jpg"));
+  });
+
+  test("/member-photos/... keeps the public/ segment (legacy alias)", () => {
     const out = resolveAssetPathsDeep("/member-photos/foo.jpg");
     expect(out).toBe(path.join(process.cwd(), "public", "/member-photos/foo.jpg"));
   });

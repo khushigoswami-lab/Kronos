@@ -174,19 +174,25 @@ export async function buildBundleResponse(
 /** Recursively rewrite `/uploads/...` and `/member-photos/...` string values
  *  to absolute filesystem paths.
  *
- *  - `/uploads/...` are MediaPreviewCard uploads written to UPLOAD_DIR
+ *  - `/uploads/(members|profile|slide-content)/...` are legacy uploads under
+ *    /app/public/uploads/ (member_photos / profile_uploads / slide_content
+ *    volumes). These need the `public/` prefix added.
+ *  - `/uploads/...` (anything else, typically `/uploads/<chapterUuid>/<memberUuid>/...`)
+ *    are MediaPreviewCard / public-profile uploads written to UPLOAD_DIR
  *    (=/app/uploads in prod). The same uploads_data volume is mounted
  *    read-only at /app/uploads inside the ppt-service container, so
  *    process.cwd() + the URL is the right path.
- *  - `/member-photos/...` are legacy paths under public/, mounted into
- *    ppt-service via the member_photos volume.
+ *  - `/member-photos/...` are legacy aliases for the member_photos volume.
  *
  *  Must stay in sync with `resolvePhotoPath` in src/lib/ppt/types.ts and
  *  `resolveAssetPaths` in src/app/api/ppt/route.ts. */
+const LEGACY_PUBLIC_UPLOAD_RE = /^\/uploads\/(members|profile|slide-content)\//;
+
 export function resolveAssetPathsDeep(value: unknown): unknown {
   if (typeof value === "string") {
     if (value.startsWith("/uploads/")) {
-      return path.join(process.cwd(), value);
+      const inPublic = LEGACY_PUBLIC_UPLOAD_RE.test(value);
+      return path.join(process.cwd(), inPublic ? "public" : "", value);
     }
     if (value.startsWith("/member-photos/")) {
       return path.join(process.cwd(), "public", value);
