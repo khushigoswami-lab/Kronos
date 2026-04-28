@@ -46,15 +46,24 @@ async function enrichEnabledDict(body: unknown): Promise<unknown> {
  * so schema-driven fields like video_path, content_image, etc. are handled
  * without needing to maintain a whitelist.
  *
- * The two URL conventions resolve to different mount points (see
- * src/lib/ppt/types.ts for full notes):
- *   /uploads/...        → process.cwd() + the URL              (uploads_data volume)
- *   /member-photos/...  → process.cwd() + /public + the URL    (member_photos volume)
+ * Three URL conventions resolve to different mount points:
+ *   /uploads/(members|profile|slide-content)/...
+ *                         → process.cwd() + /public + the URL
+ *                         (member_photos / profile_uploads / slide_content volumes,
+ *                          mounted under /app/public/uploads/)
+ *   /uploads/...          → process.cwd() + the URL
+ *                         (uploads_data volume mounted at /app/uploads/, used by
+ *                          the chapter-scoped public-profile upload flow)
+ *   /member-photos/...    → process.cwd() + /public + the URL
+ *                         (legacy alias for member_photos volume)
  */
+const LEGACY_PUBLIC_UPLOAD_RE = /^\/uploads\/(members|profile|slide-content)\//;
+
 function resolveAssetPaths(value: unknown): unknown {
   if (typeof value === "string") {
     if (value.startsWith("/uploads/")) {
-      return path.join(process.cwd(), value);
+      const inPublic = LEGACY_PUBLIC_UPLOAD_RE.test(value);
+      return path.join(process.cwd(), inPublic ? "public" : "", value);
     }
     if (value.startsWith("/member-photos/")) {
       return path.join(process.cwd(), "public", value);
