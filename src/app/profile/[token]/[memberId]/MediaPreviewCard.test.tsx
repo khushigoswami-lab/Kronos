@@ -128,6 +128,48 @@ describe("MediaPreviewCard — photo category", () => {
     fireEvent.click(screen.getByRole("button", { name: /remove/i }));
     expect(onChange).toHaveBeenCalledWith("");
   });
+
+  test("renders Current vs Proposed two-pane when originalPhoto differs from value", () => {
+    render(
+      <MediaPreviewCard
+        {...singleBase}
+        category="photo"
+        value="/uploads/c/m/new.jpg"
+        photoCropX={0.5}
+        photoCropY={0.5}
+        photoCropZoom={1}
+        originalPhoto={{
+          url: "/uploads/c/m/old.jpg",
+          cropX: 0.3,
+          cropY: 0.4,
+          cropZoom: 1,
+        }}
+      />,
+    );
+    // Two panes → Current pill + Proposed positioner + Pending review badge
+    // + Revert button.
+    expect(screen.getByTestId("photo-pill-view")).toBeInTheDocument();
+    expect(screen.getByTestId("photo-positioner-frame")).toBeInTheDocument();
+    expect(screen.getByText(/pending review/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /revert/i })).toBeInTheDocument();
+  });
+
+  test("originalPhoto={null} (first-time member) renders single editable pane", () => {
+    render(
+      <MediaPreviewCard
+        {...singleBase}
+        category="photo"
+        value=""
+        originalPhoto={null}
+      />,
+    );
+    // Empty PhotoPositioner with the Add photo affordance, no Pending /
+    // Revert UI, no Current pill.
+    expect(screen.getByTestId("photo-positioner-frame")).toBeInTheDocument();
+    expect(screen.queryByTestId("photo-pill-view")).toBeNull();
+    expect(screen.queryByText(/pending review/i)).toBeNull();
+    expect(screen.queryByRole("button", { name: /revert/i })).toBeNull();
+  });
 });
 
 describe("MediaPreviewCard — logo category", () => {

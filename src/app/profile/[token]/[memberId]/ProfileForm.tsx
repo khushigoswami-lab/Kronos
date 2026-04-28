@@ -104,6 +104,16 @@ export function ProfileForm({
   const [form, setForm] = useState<FormData>(EMPTY_FORM);
   const [error, setError] = useState("");
   const [loadingProfile, setLoadingProfile] = useState(false);
+  // Snapshot of the live MemberProfile photo at form load. Drives the
+  // PhotoCurrentVsProposed Current vs Proposed two-pane view. Captured
+  // once per fetchProfileBundle so it doesn't drift as the user edits.
+  // NULL = first-time member with no live photo yet.
+  const [originalPhoto, setOriginalPhoto] = useState<{
+    url: string;
+    cropX: number | null;
+    cropY: number | null;
+    cropZoom: number | null;
+  } | null>(null);
 
   // OTP-first state machine. `verifiedOtp` is the bearer token that authorises
   // both draft autosaves (non-consuming, via `checkOtp`) and the final submit
@@ -244,6 +254,19 @@ export function ProfileForm({
         setHasParents(
           !!(hydrated.parents?.motherName || hydrated.parents?.fatherName),
         );
+        // Snapshot the live photo so the Current pane stays put as the
+        // user edits the Proposed pane. Empty URL → first-time member,
+        // pass NULL to skip the two-pane view entirely.
+        setOriginalPhoto(
+          hydrated.photoUrl
+            ? {
+                url: hydrated.photoUrl,
+                cropX: hydrated.photoCropX,
+                cropY: hydrated.photoCropY,
+                cropZoom: hydrated.photoCropZoom,
+              }
+            : null,
+        );
 
         // Status fetch — controls the pending / approved banner. Tolerate
         // failure (banner just doesn't render) — it's purely informational.
@@ -305,6 +328,7 @@ export function ProfileForm({
     setDraftRestorable(null);
     setPendingSubmission(null);
     setLastApprovedAt(null);
+    setOriginalPhoto(null);
   }
 
   const filteredMembers = memberSearch
@@ -837,6 +861,7 @@ export function ProfileForm({
                     update("photoCropY", crop.y);
                     update("photoCropZoom", crop.zoom);
                   }}
+                  originalPhoto={originalPhoto}
                   label="Member's Photo"
                   hint="Shown on your single-person slide. Drag the photo to position; use the slider to zoom."
                   required

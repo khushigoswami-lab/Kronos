@@ -32,6 +32,7 @@
 
 import { useCallback, useRef, useState } from "react";
 import { ImagePlus, RotateCcw } from "lucide-react";
+import { computePillImageStyle } from "./PhotoPillView";
 
 export interface PhotoPositionerProps {
   /** Source image URL ("" or empty = render the Add-photo affordance). */
@@ -146,51 +147,15 @@ export function PhotoPositioner({
   const [isDragging, setIsDragging] = useState(false);
 
   // ── Image transform: cover-size × zoom, translated so (x, y) of source maps
-  // to the frame center. Computed in CSS pixels using the *current frame*
-  // dimensions read at render time (rect from ref). Returns inline style.
-  const imageStyle = (() => {
-    if (!imgDims) {
-      // Fallback: object-cover style behaviour while waiting for load.
-      return {
-        position: "absolute" as const,
-        inset: 0,
-        width: "100%",
-        height: "100%",
-        objectFit: "cover" as const,
-      };
-    }
-    // Frame dimensions are 100% of the frame box. We reason in pseudo-units
-    // (frameW = 1.0) and let CSS scale; transform-origin is top-left.
-    // Cover: scale source so the smaller axis fills the frame.
-    const targetAspect = FRAME_ASPECT_W / FRAME_ASPECT_H;
-    let coverW: number; // displayed image width as multiple of frame width
-    let coverH: number;
-    if (srcAspect >= targetAspect) {
-      // Source wider — fill height; width overflows.
-      coverH = 1;
-      coverW = srcAspect / targetAspect;
-    } else {
-      // Source taller — fill width; height overflows.
-      coverW = 1;
-      coverH = targetAspect / srcAspect;
-    }
-    const dispW = coverW * z;
-    const dispH = coverH * z;
-    // Translate so source point (x, y) lands at frame center (0.5, 0.5).
-    // Image top-left is at (frameCenter - x*dispW, frameCenter - y*dispH).
-    const leftFrac = 0.5 - x * dispW;
-    const topFrac = 0.5 - y * dispH;
-    return {
-      position: "absolute" as const,
-      left: `${leftFrac * 100}%`,
-      top: `${topFrac * 100}%`,
-      width: `${dispW * 100}%`,
-      height: `${dispH * 100}%`,
-      // Disable interpolation / drag-ghost via image-rendering + draggable=false.
-      pointerEvents: "none" as const,
-      userSelect: "none" as const,
-    };
-  })();
+  // to the frame center. Shared with PhotoPillView via computePillImageStyle
+  // so the editable Proposed pane and the read-only Current pane render the
+  // same crop — drift between them defeats the whole Current/Proposed view.
+  const imageStyle = computePillImageStyle({
+    imgDims,
+    cropX: x,
+    cropY: y,
+    cropZoom: z,
+  });
 
   // ── Pointer handlers ───────────────────────────────────────────────────
   const handlePointerDown = useCallback(

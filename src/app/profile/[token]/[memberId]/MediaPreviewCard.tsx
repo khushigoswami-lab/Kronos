@@ -43,6 +43,10 @@ import {
 } from "@/components/ui/dialog";
 import { FileUpload, type FileUploadHandle } from "./FileUpload";
 import { PhotoPositioner } from "./PhotoPositioner";
+import {
+  PhotoCurrentVsProposed,
+  type PhotoSnapshot,
+} from "./PhotoCurrentVsProposed";
 
 type SingleMediaCategory = "photo" | "logo" | "video";
 type MediaCategory = SingleMediaCategory | "product";
@@ -69,6 +73,13 @@ interface SingleMediaProps extends CommonProps {
   photoCropY?: number | null;
   photoCropZoom?: number | null;
   onCropChange?: (crop: { x: number; y: number; zoom: number }) => void;
+  /**
+   * Snapshot of the live MemberProfile photo at form-load time. Drives the
+   * two-pane Current vs Proposed view in the photo branch. Pass `null` for
+   * a first-time member (renders single editable pane only). Other media
+   * categories ignore this prop.
+   */
+  originalPhoto?: PhotoSnapshot | null;
 }
 
 interface ProductMediaProps extends CommonProps {
@@ -174,6 +185,7 @@ function SingleMediaCard({
   photoCropY,
   photoCropZoom,
   onCropChange,
+  originalPhoto,
 }: SingleMediaProps) {
   const uploadRef = useRef<FileUploadHandle>(null);
   const hasValue = !!value;
@@ -192,6 +204,51 @@ function SingleMediaCard({
 
   function handleRemove() {
     onChange("");
+  }
+
+  // Photo branch is handled by a dedicated wrapper that owns its own card
+  // shell (Current vs Proposed two-pane). Render that path early so the
+  // logo/video/EmptyPreviewPlaceholder shell below stays focused on those
+  // categories. We still mount the FileUpload (visually hidden) so the
+  // picker is available — uploadRef.openPicker() is what Replace / Add
+  // photo trigger.
+  if (category === "photo") {
+    return (
+      <>
+        <PhotoCurrentVsProposed
+          token={token}
+          memberId={memberId}
+          original={originalPhoto ?? null}
+          url={value}
+          cropX={photoCropX ?? null}
+          cropY={photoCropY ?? null}
+          cropZoom={photoCropZoom ?? null}
+          onChange={(next) => {
+            if (next.url !== value) onChange(next.url);
+            onCropChange?.({
+              x: next.cropX ?? 0.5,
+              y: next.cropY ?? 0.5,
+              zoom: next.cropZoom ?? 1,
+            });
+          }}
+          onUploadClick={handleReplace}
+          onRemove={handleRemove}
+          label={label}
+          hint={hint}
+          required={required}
+        />
+        <div className="hidden">
+          <FileUpload
+            ref={uploadRef}
+            token={token}
+            memberId={memberId}
+            category={category}
+            value={value}
+            onChange={onChange}
+          />
+        </div>
+      </>
+    );
   }
 
   return (
@@ -223,52 +280,36 @@ function SingleMediaCard({
 
         {/* Preview frame (right on sm+, bottom on mobile) */}
         <div className="relative">
-          {category === "photo" ? (
-            // Photo branch: pill-shaped PhotoPositioner with drag-to-pan +
-            // zoom. Empty state is handled inside the component (Add photo
-            // affordance forwards to the FileUpload picker).
-            <PhotoPositioner
-              url={hasValue ? displayUrl : ""}
-              cropX={photoCropX ?? null}
-              cropY={photoCropY ?? null}
-              cropZoom={photoCropZoom ?? null}
-              onChange={(c) => onCropChange?.(c)}
-              onUploadClick={handleReplace}
-              label={label}
-              alt={altText}
-            />
-          ) : (
-            <div
-              className={getPreviewFrameClasses(category)}
-              data-testid="media-preview-frame"
-            >
-              {hasValue ? (
-                category === "video" ? (
-                  <video
-                    src={displayUrl}
-                    controls
-                    preload="metadata"
-                    className="w-full h-full object-contain bg-black"
-                    data-testid="media-preview-video"
-                  >
-                    Your browser does not support the video tag.
-                  </video>
-                ) : (
-                  // Member-uploaded files served at runtime; next/image
-                  // optimization doesn't apply to dynamic upload paths.
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={displayUrl}
-                    alt={altText}
-                    className="w-full h-full object-contain"
-                    data-testid="media-preview-image"
-                  />
-                )
+          <div
+            className={getPreviewFrameClasses(category)}
+            data-testid="media-preview-frame"
+          >
+            {hasValue ? (
+              category === "video" ? (
+                <video
+                  src={displayUrl}
+                  controls
+                  preload="metadata"
+                  className="w-full h-full object-contain bg-black"
+                  data-testid="media-preview-video"
+                >
+                  Your browser does not support the video tag.
+                </video>
               ) : (
-                <EmptyPreviewPlaceholder category={category} />
-              )}
-            </div>
-          )}
+                // Member-uploaded files served at runtime; next/image
+                // optimization doesn't apply to dynamic upload paths.
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={displayUrl}
+                  alt={altText}
+                  className="w-full h-full object-contain"
+                  data-testid="media-preview-image"
+                />
+              )
+            ) : (
+              <EmptyPreviewPlaceholder category={category} />
+            )}
+          </div>
 
           {hasValue && (
             <div className="absolute top-2 right-2 flex gap-1.5">
