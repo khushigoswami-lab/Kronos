@@ -66,3 +66,43 @@ describe("resolveAssetPathsDeep — prefix branching", () => {
     expect(resolveAssetPathsDeep(undefined)).toBe(undefined);
   });
 });
+
+// Production meeting_data.json was poisoned by an earlier buggy resolver
+// (commit e3579e33) writing absolute filesystem paths back into config:
+//   /app/uploads/members/foo.jpg
+//   /app/public/uploads/profile/logo.png
+//   /app/public/uploads/slide-content/banner.jpg
+// The resolver must self-correct these inputs by stripping the /app
+// (or /app/public) prefix and resolving the rest under public/.
+describe("resolveAssetPathsDeep — poisoned /app prefix self-correct", () => {
+  for (const sub of ["members", "profile", "slide-content"]) {
+    test(`/app/uploads/${sub}/... → public/uploads/${sub}/...`, () => {
+      const out = resolveAssetPathsDeep(`/app/uploads/${sub}/foo.jpg`);
+      expect(out).toBe(
+        path.join(process.cwd(), "public", `/uploads/${sub}/foo.jpg`),
+      );
+    });
+
+    test(`/app/public/uploads/${sub}/... → public/uploads/${sub}/...`, () => {
+      const out = resolveAssetPathsDeep(`/app/public/uploads/${sub}/foo.jpg`);
+      expect(out).toBe(
+        path.join(process.cwd(), "public", `/uploads/${sub}/foo.jpg`),
+      );
+    });
+  }
+
+  test("non-public-volume /uploads/<chapter>/... is unaffected", () => {
+    const out = resolveAssetPathsDeep("/uploads/c1/m1/photo.jpg");
+    expect(out).toBe(path.join(process.cwd(), "/uploads/c1/m1/photo.jpg"));
+    expect(out as string).not.toContain(`${path.sep}public${path.sep}`);
+  });
+
+  test("/app/uploads/<chapter>/... (not a legacy subfolder) does NOT match poisoned form", () => {
+    // /app/uploads/<uuid>/... is not a legacy public-volume path; conservatively
+    // leave it alone (would have come from the uploads_data volume which is
+    // already mounted at /app/uploads). The string passes through untouched
+    // because the poisoned regex only matches the three legacy subfolders.
+    const out = resolveAssetPathsDeep("/app/uploads/c1/m1/photo.jpg");
+    expect(out).toBe("/app/uploads/c1/m1/photo.jpg");
+  });
+});

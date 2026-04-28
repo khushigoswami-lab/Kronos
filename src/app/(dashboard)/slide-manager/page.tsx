@@ -18,6 +18,7 @@ import type { SlideHealthRow } from "@/lib/ppt/slide-health";
 import { SlideHealthPill } from "./SlideHealthPill";
 import { SlideHealthBanner } from "./SlideHealthBanner";
 import { SlideContentPanel } from "./SlideContentPanel";
+import { applySlideUpdate } from "./applySlideUpdate";
 import { buildSlideToggleHandler } from "./slideToggleHandler";
 import {
   DndContext,
@@ -897,6 +898,9 @@ export default function SlideManagerPage() {
         chapterId={selectedChapterId ?? ""}
         open={!!contentSlide}
         onOpenChange={(open) => !open && setContentSlide(null)}
+        onSaved={(update) =>
+          setLocalSlides((prev) => applySlideUpdate(prev, update))
+        }
       />
     </div>
   );

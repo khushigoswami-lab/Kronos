@@ -106,11 +106,11 @@ MEETING_SLIDES = [
         ],
     },
 
-    # 7. Silver Sponsors (grid, max 8 per slide)
+    # 7. Silver Sponsor 1 (DESIGNATION; renders 2 sponsors via sponsor_video_sequence)
     {
         "id": "slide_07_silver_sponsors",
         "order": 7,
-        "label": "Silver Sponsors",
+        "label": "Silver Sponsor 1",
         "section": "Announcements & Sponsors",
         "template": "multi_person",
         "fields": [
@@ -773,11 +773,11 @@ MEETING_SLIDES = [
         ],
     },
 
-    # 49. Silver Sponsor + Video (paired, grid layout)
+    # 49. Silver Sponsor 2 (DESIGNATION; renders 2 sponsors via sponsor_video_sequence)
     {
         "id": "slide_49_silver_sponsor_announce",
         "order": 49,
-        "label": "Silver Sponsors",
+        "label": "Silver Sponsor 2",
         "section": "Post-Weekly",
         "template": "multi_person",
         "fields": [
@@ -786,14 +786,18 @@ MEETING_SLIDES = [
              "person_fields": ["name", "photo"]},
         ],
     },
+    # 49b. Silver Sponsor 3 (DESIGNATION; sponsor_video_sequence). Template
+    # is intentionally omitted: DESIGNATION slides derive template from
+    # RoleSlideMapping.templateKey, not the meeting_config catalog.
     {
         "id": "slide_49b_silver_sponsor_video",
         "order": 49.1,
-        "label": "Silver Sponsor Video",
+        "label": "Silver Sponsor 3",
         "section": "Post-Weekly",
-        "template": "video",
         "fields": [
-            {"key": "video_path", "label": "Video", "type": "video"},
+            {"key": "title", "label": "Title", "type": "text", "default": "Silver Sponsors"},
+            {"key": "people", "label": "Members", "type": "person_list", "count": 8,
+             "person_fields": ["name", "photo"]},
         ],
     },
 

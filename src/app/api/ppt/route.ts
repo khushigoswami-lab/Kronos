@@ -56,14 +56,25 @@ async function enrichEnabledDict(body: unknown): Promise<unknown> {
  *                          the chapter-scoped public-profile upload flow)
  *   /member-photos/...    → process.cwd() + /public + the URL
  *                         (legacy alias for member_photos volume)
+ *
+ * Self-correcting: production meeting_data.json was previously poisoned with
+ * absolute container paths (e.g. /app/uploads/members/foo.jpg,
+ * /app/public/uploads/profile/logo.png) by the buggy resolver in e3579e33.
+ * The POISONED_PUBLIC_RE branch strips the leading /app or /app/public so
+ * old saved configs keep working without manual cleanup. Must stay in sync
+ * with resolveAssetPathsDeep in src/lib/ppt/bundle.ts.
  */
-const LEGACY_PUBLIC_UPLOAD_RE = /^\/uploads\/(members|profile|slide-content)\//;
+const POISONED_PUBLIC_RE =
+  /^(?:\/app(?:\/public)?)?\/uploads\/(members|profile|slide-content)\//;
 
 function resolveAssetPaths(value: unknown): unknown {
   if (typeof value === "string") {
+    if (POISONED_PUBLIC_RE.test(value)) {
+      const rel = value.replace(/^\/app(?:\/public)?/, "");
+      return path.join(process.cwd(), "public", rel);
+    }
     if (value.startsWith("/uploads/")) {
-      const inPublic = LEGACY_PUBLIC_UPLOAD_RE.test(value);
-      return path.join(process.cwd(), inPublic ? "public" : "", value);
+      return path.join(process.cwd(), value);
     }
     if (value.startsWith("/member-photos/")) {
       return path.join(process.cwd(), "public", value);

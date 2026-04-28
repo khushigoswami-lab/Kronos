@@ -39,7 +39,7 @@ export const SLIDE_CATALOG: SlideSpec[] = [
   { id: "slide_05_title_sponsor", label: "Title Sponsor", type: "DESIGNATION", section: "Announcements & Sponsors" },
   { id: "slide_05b_title_sponsor_video", label: "Title Sponsor Video", type: "DATA_DRIVEN", section: "Announcements & Sponsors", templateKey: "video" },
   { id: "slide_06_gold_sponsor", label: "Gold Sponsor", type: "DESIGNATION", section: "Announcements & Sponsors" },
-  { id: "slide_07_silver_sponsors", label: "Silver Sponsors", type: "DESIGNATION", section: "Announcements & Sponsors" },
+  { id: "slide_07_silver_sponsors", label: "Silver Sponsor 1", type: "DESIGNATION", section: "Announcements & Sponsors" },
   { id: "slide_08_chapter_partners", label: "Chapter Partners", type: "DESIGNATION", section: "Announcements & Sponsors" },
   { id: "slide_09_visitor_gifting_partners", label: "Visitor Gifting Partners", type: "DESIGNATION", section: "Announcements & Sponsors" },
 
@@ -125,8 +125,8 @@ export const SLIDE_CATALOG: SlideSpec[] = [
   // Post-Weekly
   // ══════════════════════════════════════════════════════════════
   { id: "slide_48_president_announcement_9", label: "President Announcement", type: "DESIGNATION", section: "Post-Weekly" },
-  { id: "slide_49_silver_sponsor_announce", label: "Silver Sponsors", type: "DESIGNATION", section: "Post-Weekly" },
-  { id: "slide_49b_silver_sponsor_video", label: "Silver Sponsor Video", type: "DATA_DRIVEN", section: "Post-Weekly", templateKey: "video" },
+  { id: "slide_49_silver_sponsor_announce", label: "Silver Sponsor 2", type: "DESIGNATION", section: "Post-Weekly" },
+  { id: "slide_49b_silver_sponsor_video", label: "Silver Sponsor 3", type: "DESIGNATION", section: "Post-Weekly" },
   { id: "slide_50_visitor_introductions", label: "Visitor Introductions", type: "DATA_DRIVEN", section: "Post-Weekly", templateKey: "image_slide" },
   { id: "slide_51_welcome_visitors", label: "Welcome Visitors", type: "DATA_DRIVEN", section: "Post-Weekly", templateKey: "visitor_welcome" },
 

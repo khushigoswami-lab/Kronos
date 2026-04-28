@@ -154,4 +154,43 @@ export const DEFAULT_ROLES = [
       { slideId: "slide_63d_go_green_announcement", displayOrder: 1, templateKey: "multi_person" },
     ],
   },
+  // ── C13: Silver Sponsor video-sequence split ──────────────────────
+  // Three slot positions (slide_07, slide_49, slide_49b) each render a
+  // pair of silver sponsors interleaved with their videos via the
+  // sponsor_video_sequence template. Auto-split-by-order via
+  // ChapterDesignation.order (2 sponsors per slide, 3 slides total).
+  // maxPerSlide=2 enforces the "two per slot" invariant.
+  {
+    name: "Silver Sponsor 1",
+    slug: "silver-sponsor-1",
+    allowMultiple: true,
+    frequency: "TENURE",
+    displayMode: "ROLE_TITLE",
+    maxPerSlide: 2,
+    slideMappings: [
+      { slideId: "slide_07_silver_sponsors", displayOrder: 1, templateKey: "sponsor_video_sequence" },
+    ],
+  },
+  {
+    name: "Silver Sponsor 2",
+    slug: "silver-sponsor-2",
+    allowMultiple: true,
+    frequency: "TENURE",
+    displayMode: "ROLE_TITLE",
+    maxPerSlide: 2,
+    slideMappings: [
+      { slideId: "slide_49_silver_sponsor_announce", displayOrder: 1, templateKey: "sponsor_video_sequence" },
+    ],
+  },
+  {
+    name: "Silver Sponsor 3",
+    slug: "silver-sponsor-3",
+    allowMultiple: true,
+    frequency: "TENURE",
+    displayMode: "ROLE_TITLE",
+    maxPerSlide: 2,
+    slideMappings: [
+      { slideId: "slide_49b_silver_sponsor_video", displayOrder: 1, templateKey: "sponsor_video_sequence" },
+    ],
+  },
 ];

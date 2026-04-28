@@ -22,7 +22,13 @@ interface Props {
   chapterId: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onSaved?: () => void;
+  /**
+   * Called after a successful save with the slide id and the config payload
+   * that was persisted. Lets the parent merge the change into its locally-
+   * tracked slide list so reopening the panel shows the fresh config (and
+   * not a stale snapshot from before the save).
+   */
+  onSaved?: (update: { id: string; config: Record<string, unknown> }) => void;
 }
 
 export function SlideContentPanel({
@@ -75,7 +81,7 @@ export function SlideContentPanel({
     }
     try {
       await updateSlide.mutateAsync({ slideId: slide.id, config: payload });
-      onSaved?.();
+      onSaved?.({ id: slide.id, config: payload });
       onOpenChange(false);
     } catch (e) {
       setSaveError(e instanceof Error ? e.message : "Save failed");
