@@ -18,6 +18,7 @@ import type { SlideHealthRow } from "@/lib/ppt/slide-health";
 import { SlideHealthPill } from "./SlideHealthPill";
 import { SlideHealthBanner } from "./SlideHealthBanner";
 import { SlideContentPanel } from "./SlideContentPanel";
+import { buildSlideToggleHandler } from "./slideToggleHandler";
 import {
   DndContext,
   closestCorners,
@@ -662,11 +663,17 @@ export default function SlideManagerPage() {
     setHasUnsavedChanges(true);
   };
 
-  const handleToggle = (slideId: string, enabled: boolean) => {
-    if (!localSlides) return;
-    setLocalSlides(localSlides.map((s) => s.id === slideId ? { ...s, isEnabled: enabled } : s));
-    setHasUnsavedChanges(true);
-  };
+  // Post-deploy fix #5: toggling enable/disable used to mutate local state
+  // only; users had to click "Save Changes" to persist (and reportedly
+  // didn't realise that). Now the toggle is a synchronous write — local
+  // state updates optimistically and the API call fires immediately, with
+  // rollback on failure. Implementation in `./slideToggleHandler.ts` so the
+  // logic is testable in isolation.
+  const handleToggle = buildSlideToggleHandler({
+    slides: localSlides,
+    setSlides: setLocalSlides,
+    updateSlideAsync: (args) => updateSlide.mutateAsync(args),
+  });
 
   const handleDelete = async (slideId: string) => {
     try {

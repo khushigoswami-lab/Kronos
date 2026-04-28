@@ -107,10 +107,29 @@ export async function seedDefaultSlides(prisma: PrismaTransactionClient, chapter
         // DESIGNATION rows (it uses the mapping-level value).
         templateKey: slide.templateKey ?? "",
         displayOrder: maxOrder + index + 1,
-        isEnabled: false, // New slides start disabled — chapter opts in
+        // Default-enable rule:
+        //   • templateKey === "video"  → false (sponsor-video slides need an
+        //     uploaded asset to be useful; surface them disabled so the
+        //     chapter consciously enables once the video is loaded).
+        //   • everything else → true. external_pptx slides render fine with
+        //     a "No presentation uploaded" placeholder; DESIGNATION slides
+        //     fall back to role-mapping logic; static/data slides need no
+        //     opt-in. Defaulting to false stranded these in past syncs.
+        isEnabled: defaultEnabledForNewSlide(slide.templateKey ?? ""),
         isCustom: false,
         config: {},
       })),
     });
   }
+}
+
+/**
+ * Decide whether a newly-synced catalog slide should land enabled or disabled
+ * for an existing chapter. Sponsor-video slides require an upload to be
+ * useful, so they default to disabled. Everything else (DESIGNATION,
+ * external_pptx, static, etc.) defaults to enabled so the chapter doesn't
+ * have to flip a toggle to discover the new slide.
+ */
+function defaultEnabledForNewSlide(templateKey: string): boolean {
+  return templateKey !== "video";
 }

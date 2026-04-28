@@ -194,8 +194,9 @@ def test_weekly_presentation_long_name_shrinks_and_fits():
     assert pt >= 20, f"long name shrunk too far, got {pt}pt"
 
 
-def test_weekly_presentation_category_max_font_36():
-    """C6: short category should use new max font of 36pt (was 28pt)."""
+def test_weekly_presentation_category_max_font_30():
+    """Fix #3: short category renders at 30pt (was C6=36pt). Lowered cap
+    reduces the chance of long-string wraps that previously overflowed."""
     prs = _new_prs()
     data = {
         'title': 'Weekly Presentation',
@@ -211,11 +212,11 @@ def test_weekly_presentation_category_max_font_36():
     cat_tb = _find_textbox_containing(slide, 'Software')
     assert cat_tb is not None
     pt = cat_tb.text_frame.paragraphs[0].font.size.pt
-    assert pt == 36, f"short category should render at 36pt, got {pt}pt"
+    assert pt == 30, f"short category should render at 30pt, got {pt}pt"
 
 
-def test_weekly_presentation_company_max_font_30():
-    """C6: short company should use new max font of 30pt (was 24pt)."""
+def test_weekly_presentation_company_max_font_26():
+    """Fix #3: short company renders at 26pt (was C6=30pt)."""
     prs = _new_prs()
     data = {
         'title': 'Weekly Presentation',
@@ -231,11 +232,11 @@ def test_weekly_presentation_company_max_font_30():
     co_tb = _find_textbox_containing(slide, 'Acme Inc')
     assert co_tb is not None
     pt = co_tb.text_frame.paragraphs[0].font.size.pt
-    assert pt == 30, f"short company should render at 30pt, got {pt}pt"
+    assert pt == 26, f"short company should render at 26pt, got {pt}pt"
 
 
-def test_weekly_presentation_next_presenter_max_font_24():
-    """C6: short next-presenter line should use new max font of 24pt (was 20pt)."""
+def test_weekly_presentation_next_presenter_max_font_20():
+    """Fix #3: short next-presenter line renders at 20pt (was C6=24pt)."""
     prs = _new_prs()
     data = {
         'title': 'Weekly Presentation',
@@ -251,4 +252,4 @@ def test_weekly_presentation_next_presenter_max_font_24():
     np_tb = _find_textbox_containing(slide, 'Vipul P')
     assert np_tb is not None
     pt = np_tb.text_frame.paragraphs[0].font.size.pt
-    assert pt == 24, f"short next-presenter should render at 24pt, got {pt}pt"
+    assert pt == 20, f"short next-presenter should render at 20pt, got {pt}pt"
