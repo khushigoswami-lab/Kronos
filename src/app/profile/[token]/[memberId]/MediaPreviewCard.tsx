@@ -42,6 +42,11 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { FileUpload, type FileUploadHandle } from "./FileUpload";
+import { PhotoPositioner } from "./PhotoPositioner";
+import {
+  PhotoCurrentVsProposed,
+  type PhotoSnapshot,
+} from "./PhotoCurrentVsProposed";
 
 type SingleMediaCategory = "photo" | "logo" | "video";
 type MediaCategory = SingleMediaCategory | "product";
@@ -59,6 +64,22 @@ interface SingleMediaProps extends CommonProps {
   category: SingleMediaCategory;
   value: string;
   onChange: (url: string) => void;
+  /**
+   * Photo crop positioning — only consumed by the `category="photo"` branch
+   * (PhotoPositioner). Other categories ignore these props. NULL on all
+   * three = render exactly like before (centered, fit-cover, no zoom).
+   */
+  photoCropX?: number | null;
+  photoCropY?: number | null;
+  photoCropZoom?: number | null;
+  onCropChange?: (crop: { x: number; y: number; zoom: number }) => void;
+  /**
+   * Snapshot of the live MemberProfile photo at form-load time. Drives the
+   * two-pane Current vs Proposed view in the photo branch. Pass `null` for
+   * a first-time member (renders single editable pane only). Other media
+   * categories ignore this prop.
+   */
+  originalPhoto?: PhotoSnapshot | null;
 }
 
 interface ProductMediaProps extends CommonProps {
@@ -160,6 +181,11 @@ function SingleMediaCard({
   label,
   hint,
   required,
+  photoCropX,
+  photoCropY,
+  photoCropZoom,
+  onCropChange,
+  originalPhoto,
 }: SingleMediaProps) {
   const uploadRef = useRef<FileUploadHandle>(null);
   const hasValue = !!value;
@@ -178,6 +204,51 @@ function SingleMediaCard({
 
   function handleRemove() {
     onChange("");
+  }
+
+  // Photo branch is handled by a dedicated wrapper that owns its own card
+  // shell (Current vs Proposed two-pane). Render that path early so the
+  // logo/video/EmptyPreviewPlaceholder shell below stays focused on those
+  // categories. We still mount the FileUpload (visually hidden) so the
+  // picker is available — uploadRef.openPicker() is what Replace / Add
+  // photo trigger.
+  if (category === "photo") {
+    return (
+      <>
+        <PhotoCurrentVsProposed
+          token={token}
+          memberId={memberId}
+          original={originalPhoto ?? null}
+          url={value}
+          cropX={photoCropX ?? null}
+          cropY={photoCropY ?? null}
+          cropZoom={photoCropZoom ?? null}
+          onChange={(next) => {
+            if (next.url !== value) onChange(next.url);
+            onCropChange?.({
+              x: next.cropX ?? 0.5,
+              y: next.cropY ?? 0.5,
+              zoom: next.cropZoom ?? 1,
+            });
+          }}
+          onUploadClick={handleReplace}
+          onRemove={handleRemove}
+          label={label}
+          hint={hint}
+          required={required}
+        />
+        <div className="hidden">
+          <FileUpload
+            ref={uploadRef}
+            token={token}
+            memberId={memberId}
+            category={category}
+            value={value}
+            onChange={onChange}
+          />
+        </div>
+      </>
+    );
   }
 
   return (
@@ -231,11 +302,7 @@ function SingleMediaCard({
                 <img
                   src={displayUrl}
                   alt={altText}
-                  className={
-                    category === "photo"
-                      ? "w-full h-full object-cover"
-                      : "w-full h-full object-contain"
-                  }
+                  className="w-full h-full object-contain"
                   data-testid="media-preview-image"
                 />
               )

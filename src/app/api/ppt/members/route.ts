@@ -20,6 +20,9 @@ export async function GET() {
         profile: {
           select: {
             memberPhotoUrl: true,
+            photoCropX: true,
+            photoCropY: true,
+            photoCropZoom: true,
             companyLogoUrl: true,
             companyName: true,
             presentingCategory: true,

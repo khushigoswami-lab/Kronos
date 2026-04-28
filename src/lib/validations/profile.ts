@@ -35,6 +35,13 @@ export const profileSubmissionSchema = z.object({
   productServiceVideo: z.string().optional(),
   productPhotos: z.array(z.string()).optional(),
 
+  // Photo crop positioning (PhotoPositioner). All NULL = render exactly like
+  // before (centered, fit-cover, no zoom). X/Y are 0..1 source-image fractions
+  // identifying the point that maps to the frame center; zoom is 1..5.
+  photoCropX: z.number().min(0).max(1).optional(),
+  photoCropY: z.number().min(0).max(1).optional(),
+  photoCropZoom: z.number().min(1).max(5).optional(),
+
   // Personal Details
   dateOfBirth: z.string().optional(),
   maritalStatus: z.enum(["Married", "Unmarried"]).optional(),

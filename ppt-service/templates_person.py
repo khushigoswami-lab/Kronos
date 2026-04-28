@@ -142,7 +142,12 @@ def build_single_person_slide(prs, data=None):
         photo_h = Inches(4.5)
         photo_left = Inches(0.55)
         photo_top = Inches(1.50)
-        _add_rounded_photo(slide, data.get('photo', ''), photo_left, photo_top, photo_w, photo_h)
+        _add_rounded_photo(
+            slide, data.get('photo', ''), photo_left, photo_top, photo_w, photo_h,
+            crop_x=data.get('photo_crop_x'),
+            crop_y=data.get('photo_crop_y'),
+            crop_zoom=data.get('photo_crop_zoom'),
+        )
 
         col_left = Inches(5.0)
         col_width = Inches(7.5)
@@ -223,7 +228,12 @@ def build_single_person_slide(prs, data=None):
     photo_h = Inches(4.87)
     photo_left = Inches(0.63)
     photo_top = Inches(1.32)
-    _add_rounded_photo(slide, data.get('photo', ''), photo_left, photo_top, photo_w, photo_h)
+    _add_rounded_photo(
+        slide, data.get('photo', ''), photo_left, photo_top, photo_w, photo_h,
+        crop_x=data.get('photo_crop_x'),
+        crop_y=data.get('photo_crop_y'),
+        crop_zoom=data.get('photo_crop_zoom'),
+    )
 
     if legacy_subtitle:
         role_box = slide.shapes.add_textbox(
@@ -306,7 +316,12 @@ def build_side_by_side_slide(prs, data=None):
     photo_h = Inches(4.2)
     photo_left = Inches(1.2)
     photo_top = Inches(1.5)
-    _add_rounded_photo(slide, data.get('photo', ''), photo_left, photo_top, photo_w, photo_h)
+    _add_rounded_photo(
+        slide, data.get('photo', ''), photo_left, photo_top, photo_w, photo_h,
+        crop_x=data.get('photo_crop_x'),
+        crop_y=data.get('photo_crop_y'),
+        crop_zoom=data.get('photo_crop_zoom'),
+    )
 
     # RIGHT side: Gray vertical bar accent + Role + Name (~60%)
     right_left = Inches(6.0)
@@ -424,7 +439,12 @@ def _build_person_grid_slide(prs, title, people, show_role=False, cols=5, max_pe
             left = row_left + col * (photo_w + gap_x)
             top = row_top
 
-            _add_rounded_photo(slide, person.get('photo', ''), left, top, photo_w, photo_h)
+            _add_rounded_photo(
+                slide, person.get('photo', ''), left, top, photo_w, photo_h,
+                crop_x=person.get('photo_crop_x'),
+                crop_y=person.get('photo_crop_y'),
+                crop_zoom=person.get('photo_crop_zoom'),
+            )
 
             label_lines, label_sizes, label_colors, label_bolds = [], [], [], []
             name = person.get('name', '')
@@ -684,6 +704,9 @@ def _build_multi_person_rows(prs, title, people, title_color=None,
                 slide, person.get('photo', ''),
                 Inches(card_x), Inches(row_y),
                 Inches(pw), Inches(ph),
+                crop_x=person.get('photo_crop_x'),
+                crop_y=person.get('photo_crop_y'),
+                crop_zoom=person.get('photo_crop_zoom'),
             )
 
             # Text block beneath photo — widened 0.15" each side (capped to

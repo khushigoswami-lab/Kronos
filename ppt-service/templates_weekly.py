@@ -360,6 +360,9 @@ def build_weekly_presentation_slide(prs, data=None):
         _add_rounded_photo(
             slide, data.get('photo', ''), photo_left, photo_top, photo_w, photo_h,
             ring_color_hex=data.get('photo_ring_color'), ring_pt=6,
+            crop_x=data.get('photo_crop_x'),
+            crop_y=data.get('photo_crop_y'),
+            crop_zoom=data.get('photo_crop_zoom'),
         )
 
         # ── Right column — 4 stacked fields, no-overlap layout ──
@@ -738,6 +741,9 @@ def build_referrals_testimonials_slide(prs, data=None):
         _add_rounded_photo(
             slide, data.get('photo', ''), photo_left, photo_top, photo_w, photo_h,
             ring_color_hex=data.get('photo_ring_color'), ring_pt=6,
+            crop_x=data.get('photo_crop_x'),
+            crop_y=data.get('photo_crop_y'),
+            crop_zoom=data.get('photo_crop_zoom'),
         )
 
         # ── Right column — 4 stacked fields, no-overlap layout ──

@@ -38,6 +38,12 @@ export interface ProfileFormData {
   businessDescription: string;
   officeAddress: AddressData;
   photoUrl: string;
+  // Photo crop positioning (PhotoPositioner). null on all three = render
+  // exactly like before (centered, fit-cover, no zoom). Set together when
+  // the member drags / zooms the photo inside the pill frame.
+  photoCropX: number | null;
+  photoCropY: number | null;
+  photoCropZoom: number | null;
   companyLogoUrl: string;
   videoUrl: string;
   productPhotos: string[];
@@ -75,6 +81,11 @@ export interface ProfileGetResponse {
   productServiceVideo?: string | null;
   productPhotos?: unknown; // JSON column; expected string[] when populated
 
+  // Photo crop positioning (matches MemberProfile photoCropX/Y/Zoom columns).
+  photoCropX?: number | null;
+  photoCropY?: number | null;
+  photoCropZoom?: number | null;
+
   dateOfBirth?: string | null;
   maritalStatus?: string | null;
   hasChildren?: boolean | null;
@@ -104,6 +115,9 @@ export const EMPTY_PROFILE_FORM: ProfileFormData = {
   businessDescription: "",
   officeAddress: {},
   photoUrl: "",
+  photoCropX: null,
+  photoCropY: null,
+  photoCropZoom: null,
   companyLogoUrl: "",
   videoUrl: "",
   productPhotos: [],
@@ -252,6 +266,12 @@ export function buildProfileSubmissionPayload(
         ? form.productPhotos
         : undefined,
 
+    // Photo crop coords are forwarded only when set. NULL on the form means
+    // "use the legacy default crop" — the renderer falls back to no srcRect.
+    photoCropX: form.photoCropX ?? undefined,
+    photoCropY: form.photoCropY ?? undefined,
+    photoCropZoom: form.photoCropZoom ?? undefined,
+
     dateOfBirth: emptyToUndef(form.dateOfBirth),
     maritalStatus: titleCaseMaritalStatus(form.maritalStatus),
 
@@ -316,6 +336,9 @@ export function parseProfileResponseIntoFormData(
     businessDescription: data.businessDescription ?? "",
     officeAddress,
     photoUrl: data.memberPhotoUrl ?? "",
+    photoCropX: data.photoCropX ?? null,
+    photoCropY: data.photoCropY ?? null,
+    photoCropZoom: data.photoCropZoom ?? null,
     companyLogoUrl: data.companyLogoUrl ?? "",
     videoUrl: data.productServiceVideo ?? "",
     productPhotos,

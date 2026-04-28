@@ -461,6 +461,11 @@ model MemberProfile {
   // BNI Details section
   nameAsPerBniConnect String? // Dropdown - linked member name
   memberPhotoUrl      String? // "If you want to change it in PPT then you can upload it here"
+  // Photo crop positioning (drag-to-pan + zoom in PhotoPositioner). NULL on
+  // all three = render exactly like before (centered, fit-cover, no zoom).
+  photoCropX          Float? // 0..1, fraction of source image at the frame center
+  photoCropY          Float? // 0..1
+  photoCropZoom       Float? // 1.0 = fit-cover; >1 = zoomed in (max 5)
   displayFirstName    String?
   displayLastName     String?
   companyName         String?

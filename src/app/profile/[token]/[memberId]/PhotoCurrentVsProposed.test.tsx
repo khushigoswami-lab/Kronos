@@ -1,0 +1,206 @@
+/**
+ * PhotoCurrentVsProposed component tests.
+ *
+ * Renders one OR two panes depending on whether the proposed photo differs
+ * from the live snapshot. Two panes communicate "you have unsaved changes
+ * the chapter admin hasn't approved yet" — until then the live photo is
+ * what gets rendered into the PPT.
+ *
+ * Pure unit tests: photosEqual is a small helper extracted for reuse.
+ * Component tests cover the empty / single-pane / two-pane / revert paths.
+ */
+
+import { describe, it, test, expect, vi } from "vitest";
+import { render, screen, fireEvent } from "@testing-library/react";
+import {
+  PhotoCurrentVsProposed,
+  photosEqual,
+} from "./PhotoCurrentVsProposed";
+
+const baseProps = {
+  token: "tok",
+  memberId: "m1",
+  url: "/uploads/c/m/photo.jpg",
+  cropX: 0.5,
+  cropY: 0.5,
+  cropZoom: 1,
+};
+
+describe("photosEqual (pure helper)", () => {
+  test("treats null original as 'no original' (not equal to a real proposal)", () => {
+    expect(
+      photosEqual(null, {
+        url: "/uploads/x.jpg",
+        cropX: null,
+        cropY: null,
+        cropZoom: null,
+      }),
+    ).toBe(false);
+  });
+
+  test("identical url + null crops on both sides → equal", () => {
+    const a = { url: "/uploads/x.jpg", cropX: null, cropY: null, cropZoom: null };
+    const b = { url: "/uploads/x.jpg", cropX: null, cropY: null, cropZoom: null };
+    expect(photosEqual(a, b)).toBe(true);
+  });
+
+  test("null crops normalize to defaults (0.5, 0.5, 1)", () => {
+    // Original has explicit defaults, proposed has nulls → semantically equal.
+    const a = { url: "/u/x.jpg", cropX: 0.5, cropY: 0.5, cropZoom: 1 };
+    const b = { url: "/u/x.jpg", cropX: null, cropY: null, cropZoom: null };
+    expect(photosEqual(a, b)).toBe(true);
+  });
+
+  test("different URL → not equal", () => {
+    const a = { url: "/u/old.jpg", cropX: 0.5, cropY: 0.5, cropZoom: 1 };
+    const b = { url: "/u/new.jpg", cropX: 0.5, cropY: 0.5, cropZoom: 1 };
+    expect(photosEqual(a, b)).toBe(false);
+  });
+
+  test("different cropX → not equal", () => {
+    const a = { url: "/u/x.jpg", cropX: 0.5, cropY: 0.5, cropZoom: 1 };
+    const b = { url: "/u/x.jpg", cropX: 0.4, cropY: 0.5, cropZoom: 1 };
+    expect(photosEqual(a, b)).toBe(false);
+  });
+
+  test("different cropY → not equal", () => {
+    const a = { url: "/u/x.jpg", cropX: 0.5, cropY: 0.5, cropZoom: 1 };
+    const b = { url: "/u/x.jpg", cropX: 0.5, cropY: 0.6, cropZoom: 1 };
+    expect(photosEqual(a, b)).toBe(false);
+  });
+
+  test("different cropZoom → not equal", () => {
+    const a = { url: "/u/x.jpg", cropX: 0.5, cropY: 0.5, cropZoom: 1 };
+    const b = { url: "/u/x.jpg", cropX: 0.5, cropY: 0.5, cropZoom: 1.5 };
+    expect(photosEqual(a, b)).toBe(false);
+  });
+});
+
+describe("PhotoCurrentVsProposed — single pane", () => {
+  test("renders only the proposed pane when original is null (first-time member)", () => {
+    render(
+      <PhotoCurrentVsProposed
+        {...baseProps}
+        original={null}
+        url=""
+        cropX={null}
+        cropY={null}
+        cropZoom={null}
+        onChange={() => {}}
+      />,
+    );
+    // PhotoPositioner from the proposed branch.
+    expect(screen.getByTestId("photo-positioner-frame")).toBeInTheDocument();
+    // No Current pane label, no Proposed badge, no Revert button.
+    expect(screen.queryByText(/^Current$/)).toBeNull();
+    expect(screen.queryByText(/^Proposed$/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /revert/i })).toBeNull();
+    expect(screen.queryByText(/pending review/i)).toBeNull();
+  });
+
+  test("renders only the proposed pane (no Revert) when proposed equals current", () => {
+    const orig = {
+      url: "/uploads/c/m/photo.jpg",
+      cropX: 0.5,
+      cropY: 0.5,
+      cropZoom: 1,
+    };
+    render(
+      <PhotoCurrentVsProposed
+        {...baseProps}
+        original={orig}
+        url={orig.url}
+        cropX={orig.cropX}
+        cropY={orig.cropY}
+        cropZoom={orig.cropZoom}
+        onChange={() => {}}
+      />,
+    );
+    // One PhotoPositioner — same single-pane path as the empty case.
+    expect(screen.getAllByTestId("photo-positioner-frame")).toHaveLength(1);
+    expect(screen.queryByText(/pending review/i)).toBeNull();
+    expect(screen.queryByRole("button", { name: /revert/i })).toBeNull();
+  });
+});
+
+describe("PhotoCurrentVsProposed — two panes (diff)", () => {
+  const original = {
+    url: "/uploads/c/m/old.jpg",
+    cropX: 0.3,
+    cropY: 0.4,
+    cropZoom: 1,
+  };
+
+  function renderTwoPane(extra: Partial<React.ComponentProps<typeof PhotoCurrentVsProposed>> = {}) {
+    return render(
+      <PhotoCurrentVsProposed
+        {...baseProps}
+        original={original}
+        url="/uploads/c/m/new.jpg"
+        cropX={0.5}
+        cropY={0.5}
+        cropZoom={1.5}
+        onChange={() => {}}
+        {...extra}
+      />,
+    );
+  }
+
+  test("renders both Current (read-only pill) and Proposed (PhotoPositioner) panes", () => {
+    renderTwoPane();
+    // Read-only Current pane uses PhotoPillView (separate testid).
+    expect(screen.getByTestId("photo-pill-view")).toBeInTheDocument();
+    // Proposed pane uses the editable PhotoPositioner.
+    expect(screen.getByTestId("photo-positioner-frame")).toBeInTheDocument();
+    // Captions.
+    expect(screen.getByText(/^Current$/i)).toBeInTheDocument();
+    expect(screen.getByText(/^Proposed$/i)).toBeInTheDocument();
+  });
+
+  test("shows the 'Pending review' badge on the Proposed pane when there's a diff", () => {
+    renderTwoPane();
+    expect(screen.getByText(/pending review/i)).toBeInTheDocument();
+  });
+
+  test("Revert button restores proposed values to match original", () => {
+    const onChange = vi.fn();
+    renderTwoPane({ onChange });
+    const revert = screen.getByRole("button", { name: /revert/i });
+    fireEvent.click(revert);
+    expect(onChange).toHaveBeenCalledWith({
+      url: original.url,
+      cropX: original.cropX,
+      cropY: original.cropY,
+      cropZoom: original.cropZoom,
+    });
+  });
+
+  test("uses a side-by-side grid on sm+ screens (sm:grid-cols-2)", () => {
+    renderTwoPane();
+    const grid = screen.getByTestId("photo-current-vs-proposed-grid");
+    expect(grid.className).toContain("sm:grid-cols-2");
+  });
+});
+
+describe("PhotoCurrentVsProposed — header", () => {
+  it("renders label / required asterisk / hint", () => {
+    render(
+      <PhotoCurrentVsProposed
+        {...baseProps}
+        original={null}
+        url=""
+        cropX={null}
+        cropY={null}
+        cropZoom={null}
+        onChange={() => {}}
+        label="Member's Photo"
+        hint="Shown on your single-person slide."
+        required
+      />,
+    );
+    expect(screen.getByText(/Member's Photo/)).toBeInTheDocument();
+    expect(screen.getByText(/Shown on your single-person slide/)).toBeInTheDocument();
+    // Asterisk marker — small enough to just check the text element is there.
+    expect(screen.getByText("*")).toBeInTheDocument();
+  });
+});
