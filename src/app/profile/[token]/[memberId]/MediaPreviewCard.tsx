@@ -42,6 +42,7 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { FileUpload, type FileUploadHandle } from "./FileUpload";
+import { PhotoPositioner } from "./PhotoPositioner";
 
 type SingleMediaCategory = "photo" | "logo" | "video";
 type MediaCategory = SingleMediaCategory | "product";
@@ -59,6 +60,15 @@ interface SingleMediaProps extends CommonProps {
   category: SingleMediaCategory;
   value: string;
   onChange: (url: string) => void;
+  /**
+   * Photo crop positioning — only consumed by the `category="photo"` branch
+   * (PhotoPositioner). Other categories ignore these props. NULL on all
+   * three = render exactly like before (centered, fit-cover, no zoom).
+   */
+  photoCropX?: number | null;
+  photoCropY?: number | null;
+  photoCropZoom?: number | null;
+  onCropChange?: (crop: { x: number; y: number; zoom: number }) => void;
 }
 
 interface ProductMediaProps extends CommonProps {
@@ -160,6 +170,10 @@ function SingleMediaCard({
   label,
   hint,
   required,
+  photoCropX,
+  photoCropY,
+  photoCropZoom,
+  onCropChange,
 }: SingleMediaProps) {
   const uploadRef = useRef<FileUploadHandle>(null);
   const hasValue = !!value;
@@ -209,40 +223,52 @@ function SingleMediaCard({
 
         {/* Preview frame (right on sm+, bottom on mobile) */}
         <div className="relative">
-          <div
-            className={getPreviewFrameClasses(category)}
-            data-testid="media-preview-frame"
-          >
-            {hasValue ? (
-              category === "video" ? (
-                <video
-                  src={displayUrl}
-                  controls
-                  preload="metadata"
-                  className="w-full h-full object-contain bg-black"
-                  data-testid="media-preview-video"
-                >
-                  Your browser does not support the video tag.
-                </video>
+          {category === "photo" ? (
+            // Photo branch: pill-shaped PhotoPositioner with drag-to-pan +
+            // zoom. Empty state is handled inside the component (Add photo
+            // affordance forwards to the FileUpload picker).
+            <PhotoPositioner
+              url={hasValue ? displayUrl : ""}
+              cropX={photoCropX ?? null}
+              cropY={photoCropY ?? null}
+              cropZoom={photoCropZoom ?? null}
+              onChange={(c) => onCropChange?.(c)}
+              onUploadClick={handleReplace}
+              label={label}
+              alt={altText}
+            />
+          ) : (
+            <div
+              className={getPreviewFrameClasses(category)}
+              data-testid="media-preview-frame"
+            >
+              {hasValue ? (
+                category === "video" ? (
+                  <video
+                    src={displayUrl}
+                    controls
+                    preload="metadata"
+                    className="w-full h-full object-contain bg-black"
+                    data-testid="media-preview-video"
+                  >
+                    Your browser does not support the video tag.
+                  </video>
+                ) : (
+                  // Member-uploaded files served at runtime; next/image
+                  // optimization doesn't apply to dynamic upload paths.
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={displayUrl}
+                    alt={altText}
+                    className="w-full h-full object-contain"
+                    data-testid="media-preview-image"
+                  />
+                )
               ) : (
-                // Member-uploaded files served at runtime; next/image
-                // optimization doesn't apply to dynamic upload paths.
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={displayUrl}
-                  alt={altText}
-                  className={
-                    category === "photo"
-                      ? "w-full h-full object-cover"
-                      : "w-full h-full object-contain"
-                  }
-                  data-testid="media-preview-image"
-                />
-              )
-            ) : (
-              <EmptyPreviewPlaceholder category={category} />
-            )}
-          </div>
+                <EmptyPreviewPlaceholder category={category} />
+              )}
+            </div>
+          )}
 
           {hasValue && (
             <div className="absolute top-2 right-2 flex gap-1.5">

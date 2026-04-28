@@ -820,15 +820,25 @@ export function ProfileForm({
 
             {formUnlocked && (
               <>
-                {/* Member Photo — MediaPreviewCard with PPT-faithful 3.8/4.5 portrait crop */}
+                {/* Member Photo — MediaPreviewCard with PhotoPositioner: pill
+                    frame matching the PPT shape, drag-to-pan + zoom so the
+                    form preview is the exact print crop. */}
                 <MediaPreviewCard
                   token={token}
                   memberId={selectedMemberId}
                   category="photo"
                   value={form.photoUrl}
                   onChange={(url) => update("photoUrl", url)}
+                  photoCropX={form.photoCropX}
+                  photoCropY={form.photoCropY}
+                  photoCropZoom={form.photoCropZoom}
+                  onCropChange={(crop) => {
+                    update("photoCropX", crop.x);
+                    update("photoCropY", crop.y);
+                    update("photoCropZoom", crop.zoom);
+                  }}
                   label="Member's Photo"
-                  hint="Shown on your single-person slide. The frame here matches the actual print crop."
+                  hint="Shown on your single-person slide. Drag the photo to position; use the slider to zoom."
                   required
                 />
 

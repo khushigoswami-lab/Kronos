@@ -47,7 +47,7 @@ describe("getPreviewFrameClasses (pure helper)", () => {
 });
 
 describe("MediaPreviewCard — photo category", () => {
-  test("renders preview frame with portrait aspect and object-cover when value present", () => {
+  test("renders PhotoPositioner with pill frame and the photo URL", () => {
     render(
       <MediaPreviewCard
         {...singleBase}
@@ -56,20 +56,52 @@ describe("MediaPreviewCard — photo category", () => {
         label="Member Photo"
       />,
     );
-    const frame = screen.getByTestId("media-preview-frame");
+    // Photo branch now uses PhotoPositioner instead of a static <img>.
+    const frame = screen.getByTestId("photo-positioner-frame");
     expect(frame.className).toContain("aspect-[3.8/4.5]");
+    expect(frame.className).toContain("rounded-full");
 
-    const img = screen.getByTestId("media-preview-image") as HTMLImageElement;
-    expect(img.className).toContain("object-cover");
-    // Portrait member photos must crop the way the PPT will crop them, so
-    // object-cover (NOT object-contain) is the load-bearing choice here.
-    expect(img.className).not.toContain("object-contain");
+    const img = screen.getByTestId("photo-positioner-image") as HTMLImageElement;
     // Path conversion: /uploads/... → /api/uploads/...
     expect(img.src).toContain("/api/uploads/c/m/photo-v1.jpg");
-    expect(img.alt).toBe("Member Photo preview");
   });
 
-  test("renders empty placeholder when no value", () => {
+  test("forwards crop coords to PhotoPositioner via slider value", () => {
+    render(
+      <MediaPreviewCard
+        {...singleBase}
+        category="photo"
+        value="/uploads/c/m/photo.jpg"
+        photoCropX={0.4}
+        photoCropY={0.6}
+        photoCropZoom={2.2}
+      />,
+    );
+    const slider = screen.getByRole("slider", { name: /zoom/i }) as HTMLInputElement;
+    expect(parseFloat(slider.value)).toBeCloseTo(2.2, 5);
+  });
+
+  test("PhotoPositioner onChange triggers onCropChange", () => {
+    const onCropChange = vi.fn();
+    render(
+      <MediaPreviewCard
+        {...singleBase}
+        category="photo"
+        value="/uploads/c/m/photo.jpg"
+        photoCropX={0.5}
+        photoCropY={0.5}
+        photoCropZoom={1}
+        onCropChange={onCropChange}
+      />,
+    );
+    const slider = screen.getByRole("slider", { name: /zoom/i }) as HTMLInputElement;
+    fireEvent.change(slider, { target: { value: "2" } });
+    expect(onCropChange).toHaveBeenCalled();
+    const last = onCropChange.mock.calls.at(-1)![0];
+    expect(last.zoom).toBeCloseTo(2, 5);
+  });
+
+  test("renders Add photo affordance when value is blank", () => {
     render(
       <MediaPreviewCard
         {...singleBase}
@@ -78,8 +110,9 @@ describe("MediaPreviewCard — photo category", () => {
         label="Member Photo"
       />,
     );
-    expect(screen.getByText(/preview will appear here/i)).toBeInTheDocument();
-    expect(screen.queryByTestId("media-preview-image")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: /add photo/i }),
+    ).toBeInTheDocument();
   });
 
   test("Remove button calls onChange('')", () => {
