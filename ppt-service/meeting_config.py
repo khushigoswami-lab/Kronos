@@ -80,6 +80,18 @@ MEETING_SLIDES = [
         ],
     },
 
+    # 5b. Title Sponsor Video (full-bleed video, optional)
+    {
+        "id": "slide_05b_title_sponsor_video",
+        "order": 5.5,
+        "label": "Title Sponsor Video",
+        "section": "Announcements & Sponsors",
+        "template": "video",
+        "fields": [
+            {"key": "video_path", "label": "Video", "type": "video"},
+        ],
+    },
+
     # 6. Gold Sponsor (grid, max 8 per slide)
     {
         "id": "slide_06_gold_sponsor",
@@ -555,6 +567,19 @@ MEETING_SLIDES = [
         ],
     },
 
+    # 35b. Networking Education Slides (external .pptx merge)
+    {
+        "id": "slide_35b_networking_education_slides",
+        "order": 35.05,
+        "label": "Networking Education Slides",
+        "section": "Stats & Education",
+        "template": "external_pptx",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Networking Education"},
+            {"key": "pptx_path", "label": "PowerPoint File", "type": "pptx"},
+        ],
+    },
+
     # ══════════════════════════════════════════════════════════════
     # 36-37. Champions
     # ══════════════════════════════════════════════════════════════
@@ -621,9 +646,8 @@ MEETING_SLIDES = [
         "label": "Gold Sponsor Video",
         "section": "Closing",
         "template": "video",
-        "multi": True,
         "fields": [
-            {"key": "video_path", "label": "Video File", "type": "video"},
+            {"key": "video_path", "label": "Video", "type": "video"},
         ],
     },
     {
@@ -768,9 +792,8 @@ MEETING_SLIDES = [
         "label": "Silver Sponsor Video",
         "section": "Post-Weekly",
         "template": "video",
-        "multi": True,
         "fields": [
-            {"key": "video_path", "label": "Video File", "type": "video"},
+            {"key": "video_path", "label": "Video", "type": "video"},
         ],
     },
 
@@ -921,7 +944,8 @@ MEETING_SLIDES = [
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Speaker Rotation"},
             {"key": "slot_list", "label": "Rotation Slots (4 weeks)", "type": "slot_list", "count": 4,
-             "slot_fields": ["date", "names", "team_label"]},
+             "slot_fields": ["date", "names"],
+             "slot_field_types": {"date": "date", "names": "text"}},
             {"key": "launchpad", "label": "Launchpad By", "type": "text"},
         ],
     },
@@ -1003,6 +1027,34 @@ MEETING_SLIDES = [
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Launch Pad Presentation"},
             {"key": "pptx_path", "label": "Presentation File (.pptx)", "type": "pptx"},
+        ],
+    },
+
+    # 63.5 / 63.6 — DESIGNATION announcement slides (added 2026-04-27, C9).
+    # Section is "Announcements" so they group with the other announcement
+    # slides in the manager UI even though they sit at 63.5/63.6 in the deck.
+    {
+        "id": "slide_63c_announcement",
+        "order": 63.5,
+        "label": "Announcement",
+        "section": "Announcements",
+        "template": "multi_person",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Announcement"},
+            {"key": "people", "label": "Members", "type": "person_list", "count": 8,
+             "person_fields": ["name", "photo"]},
+        ],
+    },
+    {
+        "id": "slide_63d_go_green_announcement",
+        "order": 63.6,
+        "label": "Go Green Announcement",
+        "section": "Announcements",
+        "template": "multi_person",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Go Green Announcement"},
+            {"key": "people", "label": "Members", "type": "person_list", "count": 8,
+             "person_fields": ["name", "photo"]},
         ],
     },
 
@@ -1274,6 +1326,19 @@ MEETING_SLIDES = [
              "person_fields": ["name", "photo"]},
         ],
     },
+
+    # 80b. Symposium Announcement Slides (external .pptx merge)
+    {
+        "id": "slide_80b_symposium_announcement_slides",
+        "order": 80.5,
+        "label": "Symposium Announcement Slides",
+        "section": "Announcements",
+        "template": "external_pptx",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Symposium Announcement"},
+            {"key": "pptx_path", "label": "PowerPoint File", "type": "pptx"},
+        ],
+    },
     {
         "id": "slide_81_st_announcement",
         "order": 81,
@@ -1417,7 +1482,7 @@ MEETING_SLIDES = [
         "order": 92,
         "label": "Positive Quote",
         "section": "Final Closing",
-        "template": "text_content",
+        "template": "quote",
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Positive Quote"},
             {"key": "content", "label": "Quote", "type": "textarea"},

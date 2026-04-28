@@ -1,23 +1,47 @@
 "use client";
 
-import { useId, useMemo } from "react";
+import { useCallback, useId, useMemo, useState } from "react";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { Plus, Trash2 } from "lucide-react";
+import { Calendar, Plus, Trash2 } from "lucide-react";
+import { toDdMmmYyyy, toIsoDate } from "@/lib/date-format";
 import type { FieldProps, SlotItem } from "./types";
 
 /**
  * Editor for `slot_list` — slide_61 Speaker Rotation's 4-slot grid.
  *
- * Per ppt-service/templates_misc.py::build_speaker_rotation_slide the
- * expected shape is `{ date, names, team_label }`. Values above the cap
- * are silently truncated by Python; we enforce the cap in the UI as well.
+ * The "date" sub-field is rendered as a *text input* sized for "28-Apr-2026"
+ * paired with a compact native HTML5 date picker as a calendar-icon button.
+ * Storage format is dd-MMM-yyyy. On read we accept yyyy-mm-dd (C7 v1) and
+ * dd-mm-yyyy (legacy) and normalise to dd-MMM-yyyy.
+ *
+ * The picker emits ISO yyyy-mm-dd locally (no UTC parsing) so days never shift
+ * by one in negative-offset locales — the conversion is purely lexical.
+ *
+ * The field schema may include:
+ *   - `slot_fields: ["date", "names"]` — declares which sub-fields exist
+ *   - `slot_field_types: { date: "date", names: "text" }` — kept for back-compat;
+ *     "date" now means our dual text-input + picker pair, not raw <input type="date">.
  *
  * Value is stored as a native array in slide config JSON (consistent with
  * StatListField/PersonListField pattern).
  */
 const DEFAULT_MAX = 4;
+const DEFAULT_SLOT_FIELDS = ["date", "names"] as const;
+const DEFAULT_SLOT_FIELD_TYPES: Record<string, "text" | "date"> = {
+  date: "date",
+  names: "text",
+};
+
+const SUB_FIELD_LABELS: Record<string, string> = {
+  date: "date",
+  names: "names",
+};
+const SUB_FIELD_PLACEHOLDERS: Record<string, string> = {
+  date: "28-Apr-2026",
+  names: "Presenter names (comma-separated)",
+};
 
 export function SlotListField({
   field,
@@ -28,23 +52,34 @@ export function SlotListField({
 }: FieldProps<SlotItem[]>) {
   const headingId = useId();
   const max = field.count ?? DEFAULT_MAX;
+  const slotFields = field.slot_fields ?? DEFAULT_SLOT_FIELDS;
+  const slotFieldTypes = field.slot_field_types ?? DEFAULT_SLOT_FIELD_TYPES;
 
   const slots: SlotItem[] = useMemo(
     () => (Array.isArray(value) ? value : []),
     [value]
   );
 
-  const update = (i: number, patch: Partial<SlotItem>) => {
-    onChange(slots.map((s, idx) => (idx === i ? { ...s, ...patch } : s)));
-  };
+  const update = useCallback(
+    (i: number, patch: Partial<SlotItem>) => {
+      onChange(slots.map((s, idx) => (idx === i ? { ...s, ...patch } : s)));
+    },
+    [slots, onChange]
+  );
 
   const remove = (i: number) => {
     onChange(slots.filter((_, idx) => idx !== i));
   };
 
+  const blankSlot = (): SlotItem => {
+    const obj: Record<string, string> = {};
+    for (const key of slotFields) obj[key] = "";
+    return obj as unknown as SlotItem;
+  };
+
   const add = () => {
     if (slots.length >= max) return;
-    onChange([...slots, { date: "", names: "", team_label: "" }]);
+    onChange([...slots, blankSlot()]);
   };
 
   const atCap = slots.length >= max;
@@ -67,51 +102,91 @@ export function SlotListField({
           </p>
         )}
 
-        {slots.map((slot, i) => (
-          <div
-            key={i}
-            className="flex flex-col gap-2 rounded-md border bg-card p-2"
-          >
-            <div className="flex items-center gap-2">
-              <span className="text-[10px] text-muted-foreground w-4 text-center shrink-0">
-                {i + 1}
-              </span>
-              <Input
-                value={slot.date}
-                placeholder="Date (e.g. 01-04-2026)"
-                disabled={disabled}
-                aria-label={`Slot ${i + 1} date`}
-                onChange={(e) => update(i, { date: e.target.value })}
-                className="flex-1 min-w-0"
-              />
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                onClick={() => remove(i)}
-                disabled={disabled}
-                aria-label={`Remove slot ${i + 1}`}
-                className="cursor-pointer text-muted-foreground hover:text-destructive min-h-[44px] min-w-[44px] sm:min-h-9 sm:min-w-9"
-              >
-                <Trash2 className="h-4 w-4" />
-              </Button>
+        {slots.map((slot, i) => {
+          const slotRecord = slot as unknown as Record<string, string>;
+          // First sub-field shares its row with the remove button (so the
+          // delete affordance always sits next to the date — the most common
+          // visual anchor). The remaining sub-fields stack below.
+          const [firstKey, ...restKeys] = slotFields;
+          const firstType = slotFieldTypes[firstKey] ?? "text";
+
+          return (
+            <div
+              key={i}
+              className="flex flex-col gap-2 rounded-md border bg-card p-2"
+            >
+              <div className="flex items-center gap-2">
+                <span className="text-[10px] text-muted-foreground w-4 text-center shrink-0">
+                  {i + 1}
+                </span>
+                {firstKey === "date" || firstType === "date" ? (
+                  <DateSubField
+                    slotIndex={i}
+                    value={slotRecord[firstKey] ?? ""}
+                    disabled={disabled}
+                    onCommit={(v) =>
+                      update(i, { [firstKey]: v } as Partial<SlotItem>)
+                    }
+                    className="flex-1 min-w-0"
+                  />
+                ) : (
+                  <Input
+                    type={firstType}
+                    value={slotRecord[firstKey] ?? ""}
+                    placeholder={SUB_FIELD_PLACEHOLDERS[firstKey]}
+                    disabled={disabled}
+                    aria-label={`Slot ${i + 1} ${SUB_FIELD_LABELS[firstKey] ?? firstKey}`}
+                    onChange={(e) =>
+                      update(i, { [firstKey]: e.target.value } as Partial<SlotItem>)
+                    }
+                    className="flex-1 min-w-0"
+                  />
+                )}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => remove(i)}
+                  disabled={disabled}
+                  aria-label={`Remove slot ${i + 1}`}
+                  className="cursor-pointer text-muted-foreground hover:text-destructive min-h-[44px] min-w-[44px] sm:min-h-9 sm:min-w-9"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </Button>
+              </div>
+
+              {restKeys.map((key) => {
+                const t = slotFieldTypes[key] ?? "text";
+                if (key === "date" || t === "date") {
+                  return (
+                    <DateSubField
+                      key={key}
+                      slotIndex={i}
+                      value={slotRecord[key] ?? ""}
+                      disabled={disabled}
+                      onCommit={(v) =>
+                        update(i, { [key]: v } as Partial<SlotItem>)
+                      }
+                    />
+                  );
+                }
+                return (
+                  <Input
+                    key={key}
+                    type={t}
+                    value={slotRecord[key] ?? ""}
+                    placeholder={SUB_FIELD_PLACEHOLDERS[key]}
+                    disabled={disabled}
+                    aria-label={`Slot ${i + 1} ${SUB_FIELD_LABELS[key] ?? key}`}
+                    onChange={(e) =>
+                      update(i, { [key]: e.target.value } as Partial<SlotItem>)
+                    }
+                  />
+                );
+              })}
             </div>
-            <Input
-              value={slot.names}
-              placeholder="Presenter names (comma-separated)"
-              disabled={disabled}
-              aria-label={`Slot ${i + 1} names`}
-              onChange={(e) => update(i, { names: e.target.value })}
-            />
-            <Input
-              value={slot.team_label}
-              placeholder="Team label (optional)"
-              disabled={disabled}
-              aria-label={`Slot ${i + 1} team label`}
-              onChange={(e) => update(i, { team_label: e.target.value })}
-            />
-          </div>
-        ))}
+          );
+        })}
       </div>
 
       <Button
@@ -127,6 +202,91 @@ export function SlotListField({
       </Button>
 
       {error && <p className="text-xs text-destructive">{error}</p>}
+    </div>
+  );
+}
+
+/**
+ * Internal: text input + native date picker pair.
+ *
+ * Behaviour:
+ * - Loaded value is normalised to dd-MMM-yyyy for display via toDdMmmYyyy().
+ * - User typing is held in local draft state until blur, then normalised &
+ *   committed. Keeps the upstream value clean while letting the user edit.
+ * - Native picker change fires a *fully formed* dd-MMM-yyyy value upstream.
+ * - The picker is visually compact (icon-only) and labelled separately for AT.
+ */
+function DateSubField({
+  slotIndex,
+  value,
+  disabled,
+  onCommit,
+  className,
+}: {
+  slotIndex: number;
+  value: string;
+  disabled?: boolean;
+  onCommit: (next: string) => void;
+  className?: string;
+}) {
+  const displayValue = toDdMmmYyyy(value) || (value ?? "");
+  const [draft, setDraft] = useState<string | null>(null);
+  const isoForPicker = toIsoDate(value);
+
+  const labelBase = `Slot ${slotIndex + 1} date`;
+
+  const handleBlur = () => {
+    if (draft === null) return;
+    const normalised = toDdMmmYyyy(draft);
+    // If parse fails, keep whatever the user typed so they can correct it
+    // (mirror MutableInput behaviour — don't silently wipe their text).
+    onCommit(normalised || draft);
+    setDraft(null);
+  };
+
+  return (
+    <div className={`flex items-center gap-2 ${className ?? ""}`}>
+      <Input
+        type="text"
+        value={draft ?? displayValue}
+        placeholder={SUB_FIELD_PLACEHOLDERS.date}
+        disabled={disabled}
+        aria-label={labelBase}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={handleBlur}
+        className="flex-1 min-w-0"
+        // Dd-MMM-yyyy fits in ~11 chars; cap to discourage free-form essays.
+        maxLength={11}
+        spellCheck={false}
+        autoComplete="off"
+        inputMode="text"
+      />
+      <span
+        className="relative inline-flex shrink-0 items-center justify-center rounded-md border border-input bg-transparent text-muted-foreground hover:text-foreground hover:bg-accent transition-colors cursor-pointer min-h-[44px] min-w-[44px] sm:h-9 sm:w-9"
+        aria-hidden
+      >
+        <Calendar className="h-4 w-4" aria-hidden />
+        <input
+          type="date"
+          // Visually hidden but still receives focus + clicks; positioned to
+          // overlap the calendar button so the native picker pops up beneath.
+          className="absolute inset-0 cursor-pointer opacity-0"
+          value={isoForPicker}
+          disabled={disabled}
+          aria-label={`${labelBase} picker`}
+          onChange={(e) => {
+            const iso = e.target.value;
+            if (!iso) {
+              onCommit("");
+              return;
+            }
+            const formatted = toDdMmmYyyy(iso);
+            // Falls back to the ISO string only if parse fails (defensive —
+            // the native picker should always emit valid yyyy-mm-dd).
+            onCommit(formatted || iso);
+          }}
+        />
+      </span>
     </div>
   );
 }

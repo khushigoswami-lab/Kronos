@@ -11,6 +11,7 @@ from pptx.enum.shapes import MSO_SHAPE
 from theme import (
     RED, DARK_RED, BLACK, WHITE, GRAY, DARK_GRAY,
     SLIDE_W, SLIDE_H, BNI_LOGO, ICONS_DIR,
+    SAFE_TOP, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_H, SAFE_W,
     _add_bg, _add_rounded_photo, _add_title, _add_label,
     _add_video_with_black_bg, _add_pptx_hyperlink, fit_font_size,
 )
@@ -71,30 +72,49 @@ def build_welcome_slide(prs, data=None):
 
 
 def build_video_slide(prs, data=None):
-    """
-    Video slide with title and embedded video placeholder.
+    """Video slide — title-bar variant or full-bleed depending on input.
+
+    Two contracts in one function:
+
+    1. **With ``title``** (e.g. slide_02 National Anthem): the slide keeps the
+       Kronos theme background and the red title bar at the top; the video sits
+       inset below the title so the chrome remains visible through playback.
+    2. **Without ``title``** (e.g. slide_05b/40/49b sponsor videos,
+       slide_26 Video Slide): the video is full-bleed — covers the entire
+       13.333" × 7.5" canvas with no title, no theme bg, no chrome. The
+       embedded movie *is* the slide.
+
+    No-video fallback (no ``video_path``, empty string, or missing file): the
+    full-bleed black rectangle from ``_add_video_with_black_bg`` covers the
+    canvas (no centered "in the middle" placeholder). Sponsor video slides
+    that haven't been uploaded yet remain navigable as a black slide rather
+    than rendering an obviously-broken inset rectangle.
+
     data: { 'title': 'National Anthem', 'video_path': '...' }
     """
     data = data or {}
     slide = prs.slides.add_slide(prs.slide_layouts[11])
-    _add_bg(slide)
 
     title = data.get('title', '')
+    video_path = data.get('video_path', '')
+
     if title:
+        # Inset variant: theme background + red title bar + inset video frame.
+        _add_bg(slide)
         # top=0.15 (was 0.35) — title sits closer to top edge so it doesn't
         # collide with the video frame below. Title textbox height is 0.9",
         # so title now occupies 0.15"-1.05" instead of 0.35"-1.25".
         _add_title(slide, title, font_size=40, color=RED, top=0.15)
-
-    # Video area
-    video_path = data.get('video_path', '')
-    # Inset regardless of title — leaves clear margin above the top bar
-    # (y≤1.21") and below the bottom bar (y≥6.41") so the theme frame
-    # remains visible through the whole video playback.
-    if title:
+        # Inset leaves a clear margin above the top bar (y≤1.21") and below
+        # the bottom bar (y≥6.41") so the theme frame remains visible through
+        # the whole video playback.
         vid_left, vid_top, vid_w, vid_h = Inches(2.0), Inches(1.35), Inches(9.333), Inches(5.0)
     else:
-        vid_left, vid_top, vid_w, vid_h = Inches(1.17), Inches(1.30), Inches(11.0), Inches(5.0)
+        # Full-bleed variant: no _add_bg, no _add_title — the video covers
+        # the canvas. Skipping _add_bg also means the no-video fallback (a
+        # black rectangle from _add_video_with_black_bg) covers the canvas
+        # instead of appearing as an inset block over the theme background.
+        vid_left, vid_top, vid_w, vid_h = 0, 0, SLIDE_W, SLIDE_H
 
     _add_video_with_black_bg(slide, video_path, vid_left, vid_top, vid_w, vid_h, autoplay=True)
 
@@ -499,6 +519,94 @@ def build_text_content_slide(prs, data=None):
         p.font.size = Pt(20)
         p.font.color.rgb = BLACK
         p.alignment = PP_ALIGN.LEFT
+
+    return slide
+
+
+def build_quote_slide(prs, data=None):
+    """
+    Free-flowing prose slide for quotes (e.g. slide_92 Positive Quote).
+
+    Renders the entire ``content`` value as a single centered paragraph
+    block with a dynamic font size — NO bullets, NO decorative quotation
+    marks. Authors include their own punctuation/attribution if desired.
+
+    Architectural note: ``build_text_content_slide`` is a list-renderer
+    (red-oval bullet per line). For prose like quotes that's structurally
+    wrong — multi-line attribution gets bullet points. This template is
+    the prose counterpart.
+
+    data: {
+        'title': 'Positive Quote',
+        'content': 'The way to get started is to quit talking and begin doing.\\n— Walt Disney',
+    }
+    """
+    data = data or {}
+    slide = prs.slides.add_slide(prs.slide_layouts[11])
+    _add_bg(slide)
+
+    title = data.get('title', 'Positive Quote')
+    _add_title(slide, title, font_size=40, color=RED, top=0.15)
+
+    content = data.get('content', '') or ''
+    if not isinstance(content, str):
+        content = str(content)
+    content = content.strip()
+    if not content:
+        return slide
+
+    # Body box: horizontally centered with ~1" left/right breathing room,
+    # vertically centered in the safe content area below the title.
+    title_clearance = Inches(1.25)  # title baseline + a little gap
+    body_top = SAFE_TOP + title_clearance
+    body_height = SAFE_BOTTOM - body_top
+    body_margin = Inches(1.0)
+    body_left = SAFE_LEFT + body_margin
+    body_width = SAFE_W - 2 * body_margin
+
+    txBox = slide.shapes.add_textbox(
+        left=int(body_left), top=int(body_top),
+        width=int(body_width), height=int(body_height),
+    )
+    tf = txBox.text_frame
+    tf.word_wrap = True
+    tf.vertical_anchor = MSO_ANCHOR.MIDDLE
+    tf.margin_left = Inches(0.1)
+    tf.margin_right = Inches(0.1)
+    tf.margin_top = Inches(0.05)
+    tf.margin_bottom = Inches(0.05)
+
+    # Dynamic font: 32pt cap → 18pt floor based on total length.
+    # Calibrated so a one-liner stays at 32pt, a typical 200-character
+    # quote sits around 22pt, and very long quotes floor at 18pt.
+    font_size = fit_font_size(
+        content,
+        max_pt=32,
+        thresholds=[
+            (40, 32),
+            (90, 28),
+            (160, 24),
+            (260, 22),
+            (380, 20),
+            (10_000, 18),
+        ],
+    )
+
+    # Render each line as its own paragraph (preserving author intent —
+    # e.g. attribution on its own line) but WITHOUT bullets. python-pptx
+    # textboxes default to no bullets at the XML level (no <a:buChar> /
+    # <a:buAutoNum>), so we don't need to emit <a:buNone>.
+    lines = content.split('\n')
+    for idx, line in enumerate(lines):
+        if idx == 0:
+            p = tf.paragraphs[0]
+        else:
+            p = tf.add_paragraph()
+        p.text = line
+        p.alignment = PP_ALIGN.CENTER
+        for run in p.runs:
+            run.font.size = font_size
+            run.font.color.rgb = DARK_GRAY
 
     return slide
 

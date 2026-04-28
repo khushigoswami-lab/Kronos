@@ -1,7 +1,43 @@
 import path from "path";
 import { NextRequest, NextResponse } from "next/server";
+import { prisma } from "@/lib/prisma";
+import { buildEnabledDict } from "@/lib/ppt/build-enabled-dict";
 
 const PPT_SERVICE_URL = process.env.PPT_SERVICE_URL || "http://127.0.0.1:5051";
+
+/**
+ * Enrich body.enabled against the chapter's SlideDefinition catalog (Task C10
+ * follow-up). The manual /ppt-builder UI POSTs to this generic pass-through
+ * route with `enabled: {}` from a stale meeting-data.json — Python's
+ * should_render_slide treats an empty dict as legacy "render-all" so disabled
+ * slides leak. Filling the dict with every catalog slide_id forces Python
+ * into strict mode AND tells it explicitly which slides to skip.
+ *
+ * Single-chapter deployment, so we look up the active chapter the same way
+ * /api/ppt/auto-generate does. DB errors fall through silently — the
+ * ppt-service legacy fallback in should_render_slide() remains as deep defense.
+ */
+async function enrichEnabledDict(body: unknown): Promise<unknown> {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return body;
+  try {
+    const chapter = await prisma.chapter.findFirst({
+      where: { status: "ACTIVE" },
+      select: { id: true },
+    });
+    if (!chapter) return body;
+    const slideDefs = await prisma.slideDefinition.findMany({
+      where: { chapterId: chapter.id },
+      select: { slideKey: true, isEnabled: true },
+    });
+    (body as Record<string, unknown>).enabled = buildEnabledDict(
+      slideDefs,
+      (body as Record<string, unknown>).enabled,
+    );
+  } catch (e) {
+    console.warn("[/api/ppt] enabled-dict enrichment skipped:", e);
+  }
+  return body;
+}
 
 /**
  * Recursively walk a JSON payload and convert any /uploads/... or
@@ -86,6 +122,19 @@ export async function POST(request: NextRequest) {
   }
 
   let body = await request.json();
+
+  // Enrich body.enabled with the SlideDefinition catalog so disabled slides
+  // are explicitly false (closes the C10 manual-builder leak). Applies to all
+  // three actions: save persists meeting-data.json, generate/generate-full
+  // forward to ppt-service. Doing this before resolveAssetPaths is fine —
+  // enrichment only touches body.enabled, not asset URLs.
+  if (
+    action === "save" ||
+    action === "generate" ||
+    action === "generate-full"
+  ) {
+    body = await enrichEnabledDict(body);
+  }
 
   // Resolve public photo URLs to absolute filesystem paths before forwarding to Flask
   if (action === "generate-full" || action === "generate") {

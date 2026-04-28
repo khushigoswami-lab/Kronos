@@ -1,6 +1,7 @@
 """Miscellaneous slide templates."""
 import os
 import re
+from datetime import datetime
 
 from pptx.util import Inches, Pt
 from pptx.dml.color import RGBColor
@@ -12,8 +13,44 @@ from theme import (
     SLIDE_W, SLIDE_H, ICONS_DIR,
     SAFE_TOP, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_H, SAFE_W,
     _add_bg, _add_rounded_photo, _add_title, _add_label,
-    _image_aspect,
+    _image_aspect, fit_font_size,
 )
+
+
+def _format_slot_date(date_str):
+    """Normalize a slot date for slide rendering as dd-MMM-yyyy (e.g. 28-Apr-2026).
+
+    Accepts three input shapes (matches src/lib/date-format.ts on the JS side):
+      - dd-MMM-yyyy   — canonical storage format from C7 follow-up onward
+      - yyyy-mm-dd    — emitted by the C7 v1 HTML5 date picker
+      - dd-mm-yyyy    — legacy free-text Indian convention
+
+    Always emits dd-MMM-yyyy with title-case month. Returns the input unchanged
+    on parse error so unexpected formats (e.g. partial date strings) fail open
+    rather than crashing the slide build.
+    """
+    if not date_str:
+        return ''
+    s = str(date_str).strip()
+    # ISO yyyy-mm-dd (or yyyy-m-d).
+    if re.match(r'^\d{4}-\d{1,2}-\d{1,2}$', s):
+        try:
+            return datetime.strptime(s, '%Y-%m-%d').strftime('%d-%b-%Y')
+        except ValueError:
+            pass
+    # dd-MMM-yyyy (case-insensitive month) — title-case and pad day.
+    if re.match(r'^\d{1,2}-[A-Za-z]{3}-\d{4}$', s):
+        try:
+            return datetime.strptime(s, '%d-%b-%Y').strftime('%d-%b-%Y')
+        except ValueError:
+            pass
+    # Legacy dd-mm-yyyy (or d-m-yyyy).
+    if re.match(r'^\d{1,2}-\d{1,2}-\d{4}$', s):
+        try:
+            return datetime.strptime(s, '%d-%m-%Y').strftime('%d-%b-%Y')
+        except ValueError:
+            pass
+    return s
 
 
 def build_visitor_welcome_slide(prs, data=None):
@@ -233,16 +270,17 @@ def build_speaker_rotation_slide(prs, data=None):
               file=sys.stderr, flush=True)
     if isinstance(slots_raw, list):
         for s in slots_raw[:4]:
+            # team_label is no longer rendered (C7); legacy keys in stored data are ignored.
             slots.append({
                 'date': str(s.get('date', '')).strip(),
                 'names': str(s.get('names', '')).strip(),
-                'team_label': str(s.get('team_label', '')).strip(),
             })
     else:
         # Legacy textarea format. Two accepted per-line shapes:
         #   "DD-MM-YYYY: names"          (colon-separated — original)
         #   "DD-MM-YYYY  names"          (whitespace-separated — current UI)
         # A line with JUST the date is also valid (empty names).
+        # Parenthetical team labels in legacy lines are stripped silently (no longer rendered).
         _DATE_PREFIX = re.compile(r'^\s*(\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4})\b(.*)$')
         for line in str(slots_raw).strip().split('\n'):
             line = line.strip()
@@ -250,81 +288,67 @@ def build_speaker_rotation_slide(prs, data=None):
                 continue
             if ':' in line:
                 date_part, names_part = line.split(':', 1)
-                slots.append({'date': date_part.strip(), 'names': names_part.strip(), 'team_label': ''})
+                slots.append({'date': date_part.strip(), 'names': names_part.strip()})
                 continue
             m = _DATE_PREFIX.match(line)
             if m:
                 date_part, rest = m.group(1), m.group(2).strip()
-                # Extract (Power Team) or similar parenthetical as team_label
-                team = ''
-                tm = re.search(r'\(([^)]+)\)\s*$', rest)
-                if tm:
-                    team = tm.group(1).strip()
-                    rest = rest[:tm.start()].strip()
-                slots.append({'date': date_part, 'names': rest, 'team_label': team})
+                # Strip any trailing parenthetical (legacy team_label) — drop it.
+                rest = re.sub(r'\s*\([^)]+\)\s*$', '', rest).strip()
+                slots.append({'date': date_part, 'names': rest})
             else:
-                slots.append({'date': '', 'names': line, 'team_label': ''})
+                slots.append({'date': '', 'names': line})
 
-    # Layout: 2x2 grid
+    # Layout: 2x2 grid. Slide is 13.333" wide; columns are 6.0" wide so
+    # long names ("Dr. Vishwanath Krishnamurthy & ...") never overlap.
+    # Left column at 0.333", right column at 7.0" → gap of 0.667" between
+    # the right edge of the left box (6.333") and the left edge of right box.
     positions = [
-        (Inches(0.8), Inches(1.5)),   # top-left
-        (Inches(7.0), Inches(1.5)),   # top-right
-        (Inches(0.8), Inches(4.0)),   # bottom-left
-        (Inches(7.0), Inches(4.0)),   # bottom-right
+        (Inches(0.333), Inches(1.5)),   # top-left
+        (Inches(7.0), Inches(1.5)),     # top-right
+        (Inches(0.333), Inches(4.0)),   # bottom-left
+        (Inches(7.0), Inches(4.0)),     # bottom-right
     ]
-    box_w = Inches(5.0)
+    box_w = Inches(6.0)
 
     for i, slot in enumerate(slots[:4]):
         if i >= len(positions):
             break
         left, top = positions[i]
 
-        # Date badge
+        # Date badge — sized to fit the larger 24pt font.
         if slot['date']:
             date_box = slide.shapes.add_shape(
                 MSO_SHAPE.ROUNDED_RECTANGLE,
-                left=int(left + Inches(0.5)), top=int(top),
-                width=int(Inches(2.5)), height=int(Inches(0.4)),
+                left=int(left + Inches(1.25)), top=int(top),
+                width=int(Inches(3.5)), height=int(Inches(0.6)),
             )
             date_box.fill.solid()
             date_box.fill.fore_color.rgb = RED
             date_box.line.fill.background()
             tf = date_box.text_frame
             p = tf.paragraphs[0]
-            p.text = slot['date']
-            p.font.size = Pt(14)
+            p.text = _format_slot_date(slot['date'])
+            p.font.size = Pt(24)
             p.font.color.rgb = WHITE
             p.font.bold = True
             p.alignment = PP_ALIGN.CENTER
 
-        # Names
+        # Names — 28pt (was 20pt), 6.0" wide (was 5.0") so longer names fit.
         names_box = slide.shapes.add_textbox(
-            left=int(left), top=int(top + Inches(0.6)),
-            width=int(box_w), height=int(Inches(1.2)),
+            left=int(left), top=int(top + Inches(0.8)),
+            width=int(box_w), height=int(Inches(1.5)),
         )
         tf = names_box.text_frame
         tf.word_wrap = True
         p = tf.paragraphs[0]
         p.text = slot['names']
-        p.font.size = Pt(20)
+        p.font.size = Pt(28)
         p.font.color.rgb = BLACK
         p.font.bold = False
         p.alignment = PP_ALIGN.CENTER
 
-        # Optional team label below the names (e.g., "Power Team" in April slide163)
-        if slot.get('team_label'):
-            team_box = slide.shapes.add_textbox(
-                left=int(left), top=int(top + Inches(1.9)),
-                width=int(box_w), height=int(Inches(0.4)),
-            )
-            tf = team_box.text_frame
-            p = tf.paragraphs[0]
-            p.text = slot['team_label']
-            p.font.size = Pt(16)
-            p.font.color.rgb = RED
-            p.font.italic = True
-            p.font.bold = True
-            p.alignment = PP_ALIGN.CENTER
+        # team_label rendering removed (C7 — schema simplified, kept only date + names).
 
     # Launchpad
     launchpad = data.get('launchpad', '')
@@ -861,21 +885,38 @@ def build_investment_card_slide(prs, data=None):
         'right_header': 'For Renewing Members',
         'right_items': 'Annual Membership Fees: INR 20,000\\n...',
     }
+
+    Layout (C11): cards widened from 5.5" → 6.0" so headers have more
+    horizontal room; header font swapped from fixed 20pt → fit_font_size
+    ladder (28pt → 16pt) so long custom headers shrink instead of clipping;
+    title bumped 38pt → 44pt; items bumped 18pt → up to 24pt with dynamic
+    shrink. Card row spans 12.6" (margin 0.367" each side); title still
+    sits within the 1.35" SAFE_TOP boundary (top=0.15", height=0.9").
     """
     data = data or {}
     slide = prs.slides.add_slide(prs.slide_layouts[11])
     _add_bg(slide)
 
     title = data.get('title', 'TOTAL ANNUAL INVESTMENT')
-    _add_title(slide, title, font_size=38, color=RED, top=0.15, bold=True)
+    _add_title(slide, title, font_size=44, color=RED, top=0.15, bold=True)
 
-    # Two cards side by side
-    card_w = Inches(5.5)
+    # Two cards side by side. card_w bumped from 5.5" → 6.0" to use more
+    # of the slide; row total = 12.6" leaves 0.367" margin each side.
+    card_w = Inches(6.0)
     card_gap = Inches(0.6)
     total_w = 2 * card_w + card_gap
     start_left = int((SLIDE_W - total_w) / 2)
     card_top = Inches(1.6)
     card_height = Inches(4.5)
+
+    # Header pill: content width = card_w - 0.6" (0.3" inset each side) =
+    # 5.4" (was 4.9"). Height bumped 0.6" → 0.8" to allow font growth.
+    header_pill_h = Inches(0.8)
+    # Header font ladder: 28pt for short text → 16pt floor for very long.
+    # Stays within the 0.8" pill comfortably (28pt ≈ 0.39" cap height).
+    header_thresholds = [(18, 28), (24, 24), (32, 20), (40, 18), (60, 16)]
+    # Items font ladder: max 24pt; shrinks if a single line is unusually long.
+    item_thresholds = [(24, 24), (32, 22), (40, 20), (60, 18)]
 
     cards = [
         (data.get('left_header', 'For New Members'), data.get('left_items', '')),
@@ -896,11 +937,11 @@ def build_investment_card_slide(prs, data=None):
         box.line.color.rgb = RED
         box.line.width = Pt(2)
 
-        # Card header with red background
+        # Card header with red background (taller pill for larger fonts)
         hdr_box = slide.shapes.add_shape(
             MSO_SHAPE.ROUNDED_RECTANGLE,
             left=left + Inches(0.3), top=int(card_top + Inches(0.25)),
-            width=int(card_w - Inches(0.6)), height=Inches(0.6),
+            width=int(card_w - Inches(0.6)), height=header_pill_h,
         )
         hdr_box.fill.solid()
         hdr_box.fill.fore_color.rgb = RED
@@ -908,32 +949,36 @@ def build_investment_card_slide(prs, data=None):
 
         hdr_txt = slide.shapes.add_textbox(
             left=left + Inches(0.3), top=int(card_top + Inches(0.3)),
-            width=int(card_w - Inches(0.6)), height=Inches(0.5),
+            width=int(card_w - Inches(0.6)), height=Inches(0.7),
         )
         tf = hdr_txt.text_frame
+        tf.word_wrap = True
         p = tf.paragraphs[0]
         p.text = header
-        p.font.size = Pt(20)
+        # Dynamic font: never truncate — shrink instead.
+        p.font.size = fit_font_size(header, 28, thresholds=header_thresholds)
         p.font.color.rgb = WHITE
         p.font.bold = True
         p.alignment = PP_ALIGN.CENTER
 
-        # Items list
+        # Items list — shift down to clear the taller header pill.
         if isinstance(items_str, str):
             items = [ln.strip() for ln in items_str.split('\n') if ln.strip()]
         else:
             items = items_str or []
 
+        # items_top = card_top + 1.4" → 0.35" gap below the 0.8" header pill.
+        # (card_top=1.6", pill bottom=2.65", items_top=3.0".)
         items_box = slide.shapes.add_textbox(
-            left=left + Inches(0.5), top=int(card_top + Inches(1.2)),
-            width=int(card_w - Inches(1.0)), height=int(card_height - Inches(1.6)),
+            left=left + Inches(0.5), top=int(card_top + Inches(1.4)),
+            width=int(card_w - Inches(1.0)), height=int(card_height - Inches(1.8)),
         )
         tf = items_box.text_frame
         tf.word_wrap = True
         for j, item in enumerate(items):
             p = tf.paragraphs[0] if j == 0 else tf.add_paragraph()
             p.text = item
-            p.font.size = Pt(18)
+            p.font.size = fit_font_size(item, 24, thresholds=item_thresholds)
             p.font.color.rgb = BLACK
             p.font.bold = True
             p.space_after = Pt(8)
