@@ -1,14 +1,20 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SlotListField } from "../SlotListField";
 import type { PythonFieldDef, SlotItem } from "../types";
 
 /**
- * C7: Speaker Rotation slot_list — drop team_label, add date picker UI.
+ * C7 follow-up: Speaker Rotation date format dd-MMM-yyyy.
  *
- * The slot now has only `date` (rendered as <input type="date">) and `names`
- * (text input). No team_label field anywhere.
+ * The slot now has only `date` and `names`. The date sub-field is a *text input*
+ * (placeholder "28-Apr-2026") paired with a compact native HTML5 date picker
+ * sitting next to it. The text input always displays/stores `dd-MMM-yyyy`.
+ *
+ * Backwards compat — load detection: stored values may be one of three shapes
+ * (`yyyy-mm-dd`, `dd-mm-yyyy`, `dd-MMM-yyyy`); on first render the text input
+ * shows them as `dd-MMM-yyyy`. On picker change the stored value is normalised
+ * to `dd-MMM-yyyy`.
  */
 const baseField: PythonFieldDef = {
   key: "slot_list",
@@ -48,44 +54,109 @@ describe("SlotListField", () => {
 
   it("renders existing slots with date and names — but NOT team_label", () => {
     renderField([
-      { date: "2026-04-01", names: "Alice, Bob" },
+      { date: "10-Apr-2026", names: "Alice, Bob" },
     ]);
-    expect(screen.getByDisplayValue("2026-04-01")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("10-Apr-2026")).toBeInTheDocument();
     expect(screen.getByDisplayValue("Alice, Bob")).toBeInTheDocument();
-    // No team_label input should exist anywhere.
     expect(screen.queryByLabelText(/team label/i)).not.toBeInTheDocument();
     expect(
       screen.queryByPlaceholderText(/team label/i)
     ).not.toBeInTheDocument();
   });
 
-  it("renders date field as <input type=\"date\">", () => {
-    renderField([{ date: "2026-04-01", names: "Alice" }]);
-    const dateInput = screen.getByLabelText(/Slot 1 date/i) as HTMLInputElement;
-    expect(dateInput.type).toBe("date");
+  it("renders the date sub-field as a text input with dd-MMM-yyyy placeholder", () => {
+    renderField([{ date: "", names: "" }]);
+    const dateInput = screen.getByLabelText("Slot 1 date") as HTMLInputElement;
+    expect(dateInput.type).toBe("text");
+    expect(dateInput.placeholder).toMatch(/28-Apr-2026/);
   });
 
   it("renders names field as a text input", () => {
-    renderField([{ date: "2026-04-01", names: "Alice" }]);
+    renderField([{ date: "10-Apr-2026", names: "Alice" }]);
     const namesInput = screen.getByLabelText(/Slot 1 names/i) as HTMLInputElement;
-    // Default <Input> renders type=text.
     expect(namesInput.type).toBe("text");
   });
 
-  it("emits ISO date string on date picker change", async () => {
-    const user = userEvent.setup();
+  it("renders a small native date-picker control alongside the text input", () => {
+    renderField([{ date: "10-Apr-2026", names: "" }]);
+    // We expose the picker via aria-label so it can be discovered by AT but
+    // remain compact visually.
+    const picker = screen.getByLabelText("Slot 1 date picker") as HTMLInputElement;
+    expect(picker.type).toBe("date");
+  });
+
+  it("normalises stored yyyy-mm-dd to dd-MMM-yyyy in the displayed text input", () => {
+    renderField([{ date: "2026-04-10", names: "Alice" }]);
+    const dateInput = screen.getByLabelText("Slot 1 date") as HTMLInputElement;
+    expect(dateInput.value).toBe("10-Apr-2026");
+  });
+
+  it("normalises stored dd-mm-yyyy (legacy) to dd-MMM-yyyy in the displayed text input", () => {
+    renderField([{ date: "10-04-2026", names: "Alice" }]);
+    const dateInput = screen.getByLabelText("Slot 1 date") as HTMLInputElement;
+    expect(dateInput.value).toBe("10-Apr-2026");
+  });
+
+  it("preserves stored dd-MMM-yyyy unchanged on display", () => {
+    renderField([{ date: "10-Apr-2026", names: "Alice" }]);
+    const dateInput = screen.getByLabelText("Slot 1 date") as HTMLInputElement;
+    expect(dateInput.value).toBe("10-Apr-2026");
+  });
+
+  it("emits dd-MMM-yyyy when user picks a date in the date picker", () => {
     const { onChange } = renderField([{ date: "", names: "" }]);
-    const dateInput = screen.getByLabelText(/Slot 1 date/i) as HTMLInputElement;
-    // userEvent.type on date inputs is unreliable across browsers; use fireEvent-equivalent.
-    await user.click(dateInput);
-    // Set value directly via clipboard-like flow: native HTML date inputs accept
-    // the ISO format yyyy-mm-dd. We use type() with the digits for jsdom compat.
-    await user.type(dateInput, "2026-05-15");
-    // Verify onChange got an ISO date string in one of the calls.
+    const picker = screen.getByLabelText("Slot 1 date picker") as HTMLInputElement;
+    // Native date inputs accept yyyy-mm-dd via fireEvent.change.
+    fireEvent.change(picker, { target: { value: "2026-04-15" } });
     const lastCall = onChange.mock.calls.at(-1);
     expect(lastCall).toBeDefined();
     const arg = lastCall![0] as SlotItem[];
-    expect(arg[0].date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(arg[0].date).toBe("15-Apr-2026");
+  });
+
+  it("does not shift days due to timezone when the picker emits an ISO date", () => {
+    // Regression guard against `new Date("2026-04-15")` being parsed as UTC and
+    // displayed as 14-Apr in negative-offset locales. We check the day stays 15.
+    const { onChange } = renderField([{ date: "", names: "" }]);
+    const picker = screen.getByLabelText("Slot 1 date picker") as HTMLInputElement;
+    fireEvent.change(picker, { target: { value: "2026-04-15" } });
+    const arg = onChange.mock.calls.at(-1)![0] as SlotItem[];
+    expect(arg[0].date).toMatch(/^15-Apr-2026$/);
+  });
+
+  it("normalises a typed dd-MMM-yyyy value on blur (passthrough — no format change)", async () => {
+    const user = userEvent.setup();
+    const { onChange } = renderField([{ date: "", names: "" }]);
+    const dateInput = screen.getByLabelText("Slot 1 date") as HTMLInputElement;
+    await user.click(dateInput);
+    await user.keyboard("30-Apr-2026");
+    // userEvent fires onChange after every keystroke; we only care about the
+    // final committed value, which we lock in with blur.
+    fireEvent.blur(dateInput);
+    const arg = onChange.mock.calls.at(-1)![0] as SlotItem[];
+    expect(arg[0].date).toBe("30-Apr-2026");
+  });
+
+  it("normalises a typed yyyy-mm-dd value to dd-MMM-yyyy on blur", async () => {
+    const user = userEvent.setup();
+    const { onChange } = renderField([{ date: "", names: "" }]);
+    const dateInput = screen.getByLabelText("Slot 1 date") as HTMLInputElement;
+    await user.click(dateInput);
+    await user.keyboard("2026-04-30");
+    fireEvent.blur(dateInput);
+    const arg = onChange.mock.calls.at(-1)![0] as SlotItem[];
+    expect(arg[0].date).toBe("30-Apr-2026");
+  });
+
+  it("normalises a typed dd-mm-yyyy (legacy) value to dd-MMM-yyyy on blur", async () => {
+    const user = userEvent.setup();
+    const { onChange } = renderField([{ date: "", names: "" }]);
+    const dateInput = screen.getByLabelText("Slot 1 date") as HTMLInputElement;
+    await user.click(dateInput);
+    await user.keyboard("30-04-2026");
+    fireEvent.blur(dateInput);
+    const arg = onChange.mock.calls.at(-1)![0] as SlotItem[];
+    expect(arg[0].date).toBe("30-Apr-2026");
   });
 
   it("appends a blank slot on Add (with only date + names keys)", async () => {
@@ -97,17 +168,16 @@ describe("SlotListField", () => {
     const arg = onChange.mock.calls[0][0];
     expect(Array.isArray(arg)).toBe(true);
     expect(arg.length).toBe(1);
-    // Blank slot has date + names only — no team_label.
     expect(arg[0]).toEqual({ date: "", names: "" });
     expect(arg[0]).not.toHaveProperty("team_label");
   });
 
   it("enforces count cap (soft) — won't add beyond cap", async () => {
     const full: SlotItem[] = [
-      { date: "2026-04-01", names: "a" },
-      { date: "2026-04-08", names: "b" },
-      { date: "2026-04-15", names: "c" },
-      { date: "2026-04-22", names: "d" },
+      { date: "01-Apr-2026", names: "a" },
+      { date: "08-Apr-2026", names: "b" },
+      { date: "15-Apr-2026", names: "c" },
+      { date: "22-Apr-2026", names: "d" },
     ];
     const user = userEvent.setup();
     const { onChange } = renderField(full);
@@ -120,15 +190,15 @@ describe("SlotListField", () => {
   it("removes a slot by index", async () => {
     const user = userEvent.setup();
     const slots: SlotItem[] = [
-      { date: "2026-04-01", names: "Alice" },
-      { date: "2026-04-08", names: "Bob" },
+      { date: "01-Apr-2026", names: "Alice" },
+      { date: "08-Apr-2026", names: "Bob" },
     ];
     const { onChange } = renderField(slots);
     const removeBtn = screen.getByLabelText(/Remove slot 1/i);
     await user.click(removeBtn);
     const arg = onChange.mock.calls[0][0];
     expect(arg).toHaveLength(1);
-    expect(arg[0].date).toBe("2026-04-08");
+    expect(arg[0].date).toBe("08-Apr-2026");
   });
 
   it("passes native array (not JSON string) to onChange", async () => {

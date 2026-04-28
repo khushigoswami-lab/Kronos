@@ -68,10 +68,10 @@ def _max_font_pt(shape):
 SAMPLE_DATA = {
     "title": "Speaker Rotation",
     "slot_list": [
-        {"date": "01-04-2026", "names": "Dr. Vishwanath Krishnamurthy & Mehul Patel"},
-        {"date": "08-04-2026", "names": "Alice Smith & Bob Jones"},
-        {"date": "15-04-2026", "names": "Charlie Davis"},
-        {"date": "22-04-2026", "names": "Erin Adams"},
+        {"date": "01-Apr-2026", "names": "Dr. Vishwanath Krishnamurthy & Mehul Patel"},
+        {"date": "08-Apr-2026", "names": "Alice Smith & Bob Jones"},
+        {"date": "15-Apr-2026", "names": "Charlie Davis"},
+        {"date": "22-Apr-2026", "names": "Erin Adams"},
     ],
     "launchpad": "Dr. Kathan Talsania",
 }
@@ -86,7 +86,7 @@ def test_date_font_size_at_least_24pt():
     slide = build_speaker_rotation_slide(prs, SAMPLE_DATA)
 
     # Find date textboxes — they contain the date strings.
-    date_shapes = _find_textboxes_with_text(slide, lambda t: "01-04-2026" in t)
+    date_shapes = _find_textboxes_with_text(slide, lambda t: "01-Apr-2026" in t)
     assert date_shapes, "expected a textbox containing the first date"
     pt = _max_font_pt(date_shapes[0])
     assert pt >= 24, f"date font should be >=24pt, got {pt}pt"
@@ -160,8 +160,8 @@ def test_no_overlap_between_left_and_right_columns():
     )
 
 
-def test_iso_date_input_rendered_as_dd_mm_yyyy():
-    """C7: HTML5 date picker emits yyyy-mm-dd; slide must show DD-MM-YYYY (Indian format)."""
+def test_iso_date_input_rendered_as_dd_mmm_yyyy():
+    """Stored yyyy-mm-dd must render as dd-MMM-yyyy on the slide."""
     prs = _new_prs()
     iso_data = {
         "title": "Speaker Rotation",
@@ -174,7 +174,7 @@ def test_iso_date_input_rendered_as_dd_mm_yyyy():
     }
     slide = build_speaker_rotation_slide(prs, iso_data)
 
-    expected = {"01-04-2026", "08-04-2026", "15-04-2026", "22-04-2026"}
+    expected = {"01-Apr-2026", "08-Apr-2026", "15-Apr-2026", "22-Apr-2026"}
     forbidden_iso = {"2026-04-01", "2026-04-08", "2026-04-15", "2026-04-22"}
     rendered = set()
     for shape in slide.shapes:
@@ -189,12 +189,73 @@ def test_iso_date_input_rendered_as_dd_mm_yyyy():
     assert rendered == expected, f"missing reformatted dates: expected {expected}, found {rendered}"
 
 
-def test_legacy_dd_mm_yyyy_passes_through_unchanged():
-    """C7: pre-existing DD-MM-YYYY entries must render unchanged (no double-conversion)."""
+def test_legacy_dd_mm_yyyy_rendered_as_dd_mmm_yyyy():
+    """Pre-existing DD-MM-YYYY entries (legacy free text) must be reformatted to dd-MMM-yyyy on the slide."""
+    prs = _new_prs()
+    legacy_data = {
+        "title": "Speaker Rotation",
+        "slot_list": [
+            {"date": "01-04-2026", "names": "Alice"},
+            {"date": "08-04-2026", "names": "Bob"},
+            {"date": "15-04-2026", "names": "Charlie"},
+            {"date": "22-04-2026", "names": "Diana"},
+        ],
+    }
+    slide = build_speaker_rotation_slide(prs, legacy_data)
+    rendered_text = " ".join(
+        (s.text_frame.text or "") for s in slide.shapes if s.has_text_frame
+    )
+    assert "01-Apr-2026" in rendered_text
+    assert "08-Apr-2026" in rendered_text
+    # Raw legacy ISO/numeric forms must not leak.
+    assert "01-04-2026" not in rendered_text
+    assert "2026-04-01" not in rendered_text
+
+
+def test_canonical_dd_mmm_yyyy_passes_through_unchanged():
+    """dd-MMM-yyyy is the canonical storage format and must render verbatim."""
     prs = _new_prs()
     slide = build_speaker_rotation_slide(prs, SAMPLE_DATA)
     rendered_text = " ".join(
         (s.text_frame.text or "") for s in slide.shapes if s.has_text_frame
     )
-    assert "01-04-2026" in rendered_text
-    assert "2026-04-01" not in rendered_text  # No accidental ISO leak
+    assert "01-Apr-2026" in rendered_text
+    # No accidental ISO leak from a double-pass.
+    assert "2026-04-01" not in rendered_text
+
+
+# ── _format_slot_date() unit tests ────────────────────────────────────
+
+
+def test_format_slot_date_accepts_yyyy_mm_dd():
+    from templates_misc import _format_slot_date
+    assert _format_slot_date("2026-04-28") == "28-Apr-2026"
+
+
+def test_format_slot_date_accepts_legacy_dd_mm_yyyy():
+    from templates_misc import _format_slot_date
+    assert _format_slot_date("28-04-2026") == "28-Apr-2026"
+
+
+def test_format_slot_date_accepts_canonical_dd_mmm_yyyy():
+    from templates_misc import _format_slot_date
+    assert _format_slot_date("28-Apr-2026") == "28-Apr-2026"
+
+
+def test_format_slot_date_normalises_mixed_case_dd_mmm_yyyy():
+    from templates_misc import _format_slot_date
+    # Title-case the month abbreviation regardless of input casing.
+    assert _format_slot_date("28-APR-2026") == "28-Apr-2026"
+    assert _format_slot_date("28-apr-2026") == "28-Apr-2026"
+
+
+def test_format_slot_date_handles_empty_input():
+    from templates_misc import _format_slot_date
+    assert _format_slot_date("") == ""
+    assert _format_slot_date(None) == ""
+
+
+def test_format_slot_date_returns_input_for_garbage():
+    """Garbage strings fail open (returned as-is) so render doesn't crash."""
+    from templates_misc import _format_slot_date
+    assert _format_slot_date("not a date") == "not a date"

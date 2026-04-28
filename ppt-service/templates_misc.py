@@ -18,19 +18,36 @@ from theme import (
 
 
 def _format_slot_date(date_str):
-    """Normalize a slot date for slide rendering as DD-MM-YYYY.
+    """Normalize a slot date for slide rendering as dd-MMM-yyyy (e.g. 28-Apr-2026).
 
-    The slide-manager date picker emits ISO yyyy-mm-dd; legacy textarea
-    entries and Indian conventions use DD-MM-YYYY. Render in DD-MM-YYYY
-    regardless. Returns the input unchanged on parse error so unexpected
-    formats (e.g. partial date strings) fail open rather than crashing.
+    Accepts three input shapes (matches src/lib/date-format.ts on the JS side):
+      - dd-MMM-yyyy   — canonical storage format from C7 follow-up onward
+      - yyyy-mm-dd    — emitted by the C7 v1 HTML5 date picker
+      - dd-mm-yyyy    — legacy free-text Indian convention
+
+    Always emits dd-MMM-yyyy with title-case month. Returns the input unchanged
+    on parse error so unexpected formats (e.g. partial date strings) fail open
+    rather than crashing the slide build.
     """
     if not date_str:
         return ''
     s = str(date_str).strip()
+    # ISO yyyy-mm-dd (or yyyy-m-d).
     if re.match(r'^\d{4}-\d{1,2}-\d{1,2}$', s):
         try:
-            return datetime.strptime(s, '%Y-%m-%d').strftime('%d-%m-%Y')
+            return datetime.strptime(s, '%Y-%m-%d').strftime('%d-%b-%Y')
+        except ValueError:
+            pass
+    # dd-MMM-yyyy (case-insensitive month) — title-case and pad day.
+    if re.match(r'^\d{1,2}-[A-Za-z]{3}-\d{4}$', s):
+        try:
+            return datetime.strptime(s, '%d-%b-%Y').strftime('%d-%b-%Y')
+        except ValueError:
+            pass
+    # Legacy dd-mm-yyyy (or d-m-yyyy).
+    if re.match(r'^\d{1,2}-\d{1,2}-\d{4}$', s):
+        try:
+            return datetime.strptime(s, '%d-%m-%Y').strftime('%d-%b-%Y')
         except ValueError:
             pass
     return s
