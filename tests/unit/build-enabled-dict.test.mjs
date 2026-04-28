@@ -47,25 +47,30 @@ test("mixed enabled/disabled: every slide appears with its boolean", () => {
   });
 });
 
-test("body override wins for explicit user toggles", () => {
-  // Manual /ppt-builder UI lets the user temporarily toggle slides for
-  // a single generation run without persisting to SlideDefinition. Those
-  // override values must win over the persisted isEnabled flag.
+test("catalog wins over body override for KNOWN slide IDs (re-activation bug fix)", () => {
+  // Regression for the C10 re-activation bug: SlideDefinition.isEnabled is
+  // the canonical source of truth, set via /slide-manager. The body override
+  // is read from stale meeting_data.json which can carry an OLD `false` for
+  // a slide that the user has since re-enabled in /slide-manager. If body
+  // wins, re-activation silently fails. Catalog must win.
   const defs = [
-    { slideKey: "slide_01_welcome", isEnabled: true },
-    { slideKey: "slide_02_agenda", isEnabled: false },
+    { slideKey: "slide_01_welcome", isEnabled: true },  // user just re-enabled
+    { slideKey: "slide_02_agenda", isEnabled: false },  // user just disabled
   ];
   const override = {
-    slide_01_welcome: false, // user temporarily disabled
-    slide_02_agenda: true,   // user temporarily enabled
+    slide_01_welcome: false, // STALE: from older meeting_data.json
+    slide_02_agenda: true,   // STALE: from older meeting_data.json
   };
   assert.deepEqual(buildEnabledDict(defs, override), {
-    slide_01_welcome: false,
-    slide_02_agenda: true,
+    slide_01_welcome: true,  // catalog wins → re-activation takes effect
+    slide_02_agenda: false,  // catalog wins → de-activation takes effect
   });
 });
 
 test("body override for an unknown slideKey is preserved (custom slides not yet in catalog)", () => {
+  // Body override only takes effect for slide IDs NOT present in the catalog
+  // (defensive escape hatch for custom / unknown slides that bypass the
+  // SlideDefinition table). Known IDs are owned by the catalog.
   const defs = [{ slideKey: "slide_01_welcome", isEnabled: true }];
   const override = { custom_slide_x: true };
   assert.deepEqual(buildEnabledDict(defs, override), {

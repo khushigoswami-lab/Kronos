@@ -184,15 +184,28 @@ export async function buildBundleResponse(
  *    process.cwd() + the URL is the right path.
  *  - `/member-photos/...` are legacy aliases for the member_photos volume.
  *
+ *  Self-correcting: production meeting_data.json was previously poisoned with
+ *  absolute container paths (e.g. `/app/uploads/members/foo.jpg`,
+ *  `/app/public/uploads/profile/logo.png`) by the buggy resolver in commit
+ *  e3579e33. The POISONED_PUBLIC_RE branch strips the leading /app or
+ *  /app/public so old saved configs keep working.
+ *
  *  Must stay in sync with `resolvePhotoPath` in src/lib/ppt/types.ts and
  *  `resolveAssetPaths` in src/app/api/ppt/route.ts. */
-const LEGACY_PUBLIC_UPLOAD_RE = /^\/uploads\/(members|profile|slide-content)\//;
+const POISONED_PUBLIC_RE =
+  /^(?:\/app(?:\/public)?)?\/uploads\/(members|profile|slide-content)\//;
 
 export function resolveAssetPathsDeep(value: unknown): unknown {
   if (typeof value === "string") {
+    if (POISONED_PUBLIC_RE.test(value)) {
+      // Strip any leading /app or /app/public prefix so the result is
+      // process.cwd()/public/uploads/<sub>/... regardless of input form.
+      const rel = value.replace(/^\/app(?:\/public)?/, "");
+      return path.join(process.cwd(), "public", rel);
+    }
     if (value.startsWith("/uploads/")) {
-      const inPublic = LEGACY_PUBLIC_UPLOAD_RE.test(value);
-      return path.join(process.cwd(), inPublic ? "public" : "", value);
+      // Non-public-volume /uploads/<chapterUuid>/<memberUuid>/... → uploads_data
+      return path.join(process.cwd(), value);
     }
     if (value.startsWith("/member-photos/")) {
       return path.join(process.cwd(), "public", value);

@@ -395,6 +395,10 @@ export async function calculateMemberScore(
 
 /**
  * Store calculated scores in the database.
+ *
+ * Skips writes when the existing row has scoringRulesVersion='csv-import' —
+ * those rows are admin-managed manual data (see scripts/import-evolution-csv.ts)
+ * and should not be clobbered by the auto-calculator running off PALMS data.
  */
 export async function storeMonthlyScore(
   memberId: string,
@@ -402,6 +406,14 @@ export async function storeMonthlyScore(
   month: string,
   result: MonthlyScoreResult
 ): Promise<void> {
+  const existing = await prisma.monthlyScore.findUnique({
+    where: { memberId_month: { memberId, month } },
+    select: { scoringRulesVersion: true },
+  });
+  if (existing?.scoringRulesVersion === "csv-import") {
+    // Manual override exists; preserve it.
+    return;
+  }
   await prisma.monthlyScore.upsert({
     where: {
       memberId_month: { memberId, month },
@@ -453,12 +465,23 @@ export async function storeMonthlyScore(
 
 /**
  * Store a grey/no-data score for a member.
+ *
+ * Skips writes when the existing row has scoringRulesVersion='csv-import' —
+ * those rows are admin-managed manual data and must not be clobbered by the
+ * auto-calculator.
  */
 export async function storeNoDataScore(
   memberId: string,
   chapterId: string,
   month: string
 ): Promise<void> {
+  const existing = await prisma.monthlyScore.findUnique({
+    where: { memberId_month: { memberId, month } },
+    select: { scoringRulesVersion: true },
+  });
+  if (existing?.scoringRulesVersion === "csv-import") {
+    return;
+  }
   await prisma.monthlyScore.upsert({
     where: {
       memberId_month: { memberId, month },

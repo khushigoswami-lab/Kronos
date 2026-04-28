@@ -117,25 +117,53 @@ describe("POST /api/ppt/generate-bundle — enabled-dict enrichment", () => {
     });
   });
 
-  it("preserves user-toggled overrides while filling in missing keys", async () => {
+  it("catalog wins over stale body override for KNOWN slide IDs (re-activation bug)", async () => {
+    // The /slide-manager catalog is the canonical source of truth. Stale
+    // body.enabled values from older meeting_data.json must NOT override the
+    // catalog. Otherwise re-enabling a slide via /slide-manager has no effect
+    // when generating through /ppt-builder, because the stale `false`
+    // overrides the catalog's now-true value.
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     vi.mocked(prisma.slideDefinition.findMany as any).mockResolvedValue([
       { slideKey: "slide_01_welcome", isEnabled: true },
-      { slideKey: "slide_02_agenda", isEnabled: true },
+      { slideKey: "slide_02_agenda", isEnabled: true }, // user just re-enabled
     ]);
 
     const spy = installFetchSpy();
     const req = makeJsonRequest("http://localhost/api/ppt/generate-bundle", {
       slides: {},
-      enabled: { slide_02_agenda: false }, // user temporarily disabled slide 2
+      enabled: { slide_02_agenda: false }, // STALE: from older meeting_data.json
     });
 
     const res = await bundlePOST(req);
     expect(res.status).toBe(200);
 
     const forwarded = spy.lastForwardedBody() as { enabled: Record<string, boolean> };
-    expect(forwarded.enabled.slide_02_agenda).toBe(false);
+    // Catalog wins: re-activation takes effect.
+    expect(forwarded.enabled.slide_02_agenda).toBe(true);
     expect(forwarded.enabled.slide_01_welcome).toBe(true);
+  });
+
+  it("body override is preserved for UNKNOWN slide IDs (custom slides not in catalog)", async () => {
+    // Body override only takes effect for slide IDs that are NOT in the
+    // catalog — defensive escape hatch for custom / unknown slides.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    vi.mocked(prisma.slideDefinition.findMany as any).mockResolvedValue([
+      { slideKey: "slide_01_welcome", isEnabled: true },
+    ]);
+
+    const spy = installFetchSpy();
+    const req = makeJsonRequest("http://localhost/api/ppt/generate-bundle", {
+      slides: {},
+      enabled: { custom_slide_xyz: true }, // not in the catalog
+    });
+
+    const res = await bundlePOST(req);
+    expect(res.status).toBe(200);
+
+    const forwarded = spy.lastForwardedBody() as { enabled: Record<string, boolean> };
+    expect(forwarded.enabled.slide_01_welcome).toBe(true);
+    expect(forwarded.enabled.custom_slide_xyz).toBe(true);
   });
 
   it("still works when body has no enabled key at all", async () => {

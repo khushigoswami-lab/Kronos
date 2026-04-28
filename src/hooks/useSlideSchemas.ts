@@ -13,11 +13,15 @@ export interface SlideSchema {
     type:
       | "text"
       | "textarea"
+      | "number"
       | "video"
       | "photo"
       | "image"
+      | "pptx"
       | "stat_list"
       | "person_list"
+      | "visitor_list"
+      | "slot_list"
       | "hidden";
     default?: string;
     placeholder?: string;
