@@ -17,6 +17,11 @@ export interface MemberForSlide {
   subRoleTitle?: string | null;
   profile: {
     memberPhotoUrl: string | null;
+    // Photo crop positioning (PhotoPositioner). All NULL = render exactly
+    // like before (centered, fit-cover, no zoom).
+    photoCropX?: number | null;
+    photoCropY?: number | null;
+    photoCropZoom?: number | null;
     companyLogoUrl?: string | null;
     companyName?: string | null;
     presentingCategory?: string | null;
@@ -126,6 +131,14 @@ export function buildSlideData(
   displayMode: DisplayMode = "COMPANY_INFO"
 ): SlideData {
   const photo = (m: MemberForSlide) => resolvePhotoPath(m.profile?.memberPhotoUrl);
+  // Photo crop positioning coords forwarded to the Python renderer for the
+  // member's PhotoPositioner placement. NULL = legacy default (centered,
+  // fit-cover, no zoom).
+  const cropFields = (m: MemberForSlide) => ({
+    photo_crop_x: m.profile?.photoCropX ?? null,
+    photo_crop_y: m.profile?.photoCropY ?? null,
+    photo_crop_zoom: m.profile?.photoCropZoom ?? null,
+  });
 
   switch (templateKey) {
     case "single_person": {
@@ -149,6 +162,7 @@ export function buildSlideData(
         company: companyName,
         category,
         photo: photo(m),
+        ...cropFields(m),
       };
     }
     case "multi_person": {
@@ -158,6 +172,7 @@ export function buildSlideData(
           name: fullName(m),
           role: resolveSubtitle(m, roleName, displayMode),
           photo: photo(m),
+          ...cropFields(m),
         })),
       };
     }
@@ -178,6 +193,7 @@ export function buildSlideData(
         company: companyName,
         category,
         photo: photo(m),
+        ...cropFields(m),
       };
     }
     case "presenter_card": {
@@ -188,6 +204,7 @@ export function buildSlideData(
       return {
         name: fullName(m),
         photo: photo(m),
+        ...cropFields(m),
         company: companyName,
         category,
       };

@@ -92,6 +92,11 @@ export async function buildRulesBasedSlides(
           memberCategory: member?.category,
         }),
         photo: resolvePhotoPath(profile?.memberPhotoUrl),
+        // Photo crop positioning forwarded to ppt-service. NULL = legacy
+        // default (centered, fit-cover, no zoom).
+        photo_crop_x: profile?.photoCropX ?? null,
+        photo_crop_y: profile?.photoCropY ?? null,
+        photo_crop_zoom: profile?.photoCropZoom ?? null,
         company_logo: resolvePhotoPath(profile?.companyLogoUrl),
         video_path: resolveUploadPath(profile?.productServiceVideo),
         productServiceVideo: resolveUploadPath(profile?.productServiceVideo),
@@ -154,6 +159,9 @@ export async function buildRulesBasedSlides(
           memberCategory: member?.category,
         }),
         photo: resolvePhotoPath(profile?.memberPhotoUrl),
+        photo_crop_x: profile?.photoCropX ?? null,
+        photo_crop_y: profile?.photoCropY ?? null,
+        photo_crop_zoom: profile?.photoCropZoom ?? null,
         company_logo: resolvePhotoPath(profile?.companyLogoUrl),
         video_path: resolveUploadPath(profile?.productServiceVideo),
         productServiceVideo: resolveUploadPath(profile?.productServiceVideo),

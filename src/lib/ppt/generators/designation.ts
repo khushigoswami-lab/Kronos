@@ -38,7 +38,9 @@ export async function buildDesignationSlides(
           firstName: true, lastName: true, company: true, category: true,
           profile: {
             select: {
-              memberPhotoUrl: true, companyLogoUrl: true, companyName: true,
+              memberPhotoUrl: true,
+              photoCropX: true, photoCropY: true, photoCropZoom: true,
+              companyLogoUrl: true, companyName: true,
               presentingCategory: true, bniCategory: true, productServiceVideo: true,
               displayFirstName: true, displayLastName: true,
             },

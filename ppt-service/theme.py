@@ -590,9 +590,53 @@ def _add_title(slide, text, font_size=38, color=RED, top=0.35, bold=True, italic
     return txBox
 
 
+def compute_crop_fractions(src_w, src_h, crop_x, crop_y, zoom, target_aspect):
+    """Convert (cropX, cropY, zoom) form coords into python-pptx
+    crop_left/top/right/bottom fractions, honoring the source image's
+    aspect ratio.
+
+    The form lays the image out at "cover" size in a frame with
+    ``target_aspect`` (e.g. 3.8/4.5 portrait pill). At zoom z the
+    visible source rectangle is centered on (crop_x, crop_y).
+
+    When the source is wider than the frame, the frame fully fills the
+    source HEIGHT; visible_w shrinks proportionally. When taller, the
+    reverse applies. This matches the front-end PhotoPositioner's drag/
+    zoom math — what the member sees is what gets printed.
+
+    Args:
+        src_w, src_h: source image dimensions in pixels.
+        crop_x, crop_y: 0..1 source-image fractions at the frame center.
+        zoom: 1..5 zoom multiplier (1.0 = fit-cover).
+        target_aspect: width/height of the destination frame.
+
+    Returns:
+        (left, top, right, bottom) — each a 0..1 fraction of the source
+        to crop off that side. python-pptx expects these on
+        ``Picture.crop_left/top/right/bottom``.
+    """
+    z = max(1.0, float(zoom))
+    src_aspect = float(src_w) / float(src_h) if src_h else 1.0
+    if src_aspect >= target_aspect:
+        # Source wider than frame → frame fills source height entirely.
+        visible_h = 1.0 / z
+        visible_w = visible_h * target_aspect / src_aspect
+    else:
+        # Source taller than frame → frame fills source width entirely.
+        visible_w = 1.0 / z
+        visible_h = visible_w * src_aspect / target_aspect
+    # Clamp so the cropped window stays inside [0, 1] on both axes.
+    left = max(0.0, min(1.0 - visible_w, float(crop_x) - visible_w / 2.0))
+    top = max(0.0, min(1.0 - visible_h, float(crop_y) - visible_h / 2.0))
+    right = max(0.0, 1.0 - left - visible_w)
+    bottom = max(0.0, 1.0 - top - visible_h)
+    return left, top, right, bottom
+
+
 def _add_rounded_photo(
     slide, image_path, left, top, width, height,
     border_color=None, ring_color_hex=None, ring_pt=2,
+    crop_x=None, crop_y=None, crop_zoom=None,
 ):
     """Add a photo with pill-shaped (roundRect adj=50000) crop and a border.
 
@@ -606,6 +650,14 @@ def _add_rounded_photo(
     characters) fall back to the legacy 2pt #BFBFBF grey "no ring" border.
     Used by weekly_presentation / referrals_testimonials main photos to show
     the member's previous-month score color.
+
+    When crop_x / crop_y / crop_zoom are all provided (the member dragged /
+    zoomed the photo in the form's PhotoPositioner), an additional source
+    rectangle crop is applied via python-pptx ``Picture.crop_*``. The
+    width/height args still describe the destination box; crop_* drives
+    which slice of the source ends up in that box. NULL on any of the
+    three falls back to the default behaviour (whole image scaled to fill,
+    cropped by the roundRect shape only — visually identical to before).
     """
     from lxml import etree
 
@@ -646,6 +698,30 @@ def _add_rounded_photo(
             left=int(left), top=int(top),
             width=int(width), height=int(height),
         )
+        # Apply per-member crop positioning when all three coords are set.
+        # NULL on any → fall back to default fit (whole image scaled into
+        # the destination box, cropped only by the pill shape below).
+        if crop_x is not None and crop_y is not None and crop_zoom is not None:
+            try:
+                from PIL import Image
+                with Image.open(image_path) as src_img:
+                    src_w, src_h = src_img.size
+                target_aspect = float(width) / float(height) if height else 1.0
+                cl, ct, cr, cb = compute_crop_fractions(
+                    src_w=src_w, src_h=src_h,
+                    crop_x=float(crop_x), crop_y=float(crop_y),
+                    zoom=float(crop_zoom),
+                    target_aspect=target_aspect,
+                )
+                pic.crop_left = cl
+                pic.crop_top = ct
+                pic.crop_right = cr
+                pic.crop_bottom = cb
+            except Exception:
+                # Pillow open failure or weird image format — silently
+                # fall back to no crop. The pill shape still crops the
+                # output, so the slide renders something reasonable.
+                pass
         spPr = pic._element.spPr
         for child in list(spPr):
             if child.tag.endswith('prstGeom'):

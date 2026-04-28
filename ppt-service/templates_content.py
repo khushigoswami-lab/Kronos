@@ -355,7 +355,12 @@ def build_person_stats_slide(prs, data=None):
     photo_h = Inches(4.0)
     photo_left = Inches(0.75)
     photo_top = Inches(1.35)
-    _add_rounded_photo(slide, data.get('photo', ''), photo_left, photo_top, photo_w, photo_h)
+    _add_rounded_photo(
+        slide, data.get('photo', ''), photo_left, photo_top, photo_w, photo_h,
+        crop_x=data.get('photo_crop_x'),
+        crop_y=data.get('photo_crop_y'),
+        crop_zoom=data.get('photo_crop_zoom'),
+    )
 
     # Stat boxes on right
     stats = data.get('stats', [])
@@ -662,7 +667,12 @@ def build_sponsor_slide(prs, data=None):
     photo_h = Inches(3.0)
     photo_left = (SLIDE_W - photo_w) / 2
     photo_top = Inches(3.4)
-    _add_rounded_photo(slide, data.get('photo', ''), photo_left, photo_top, photo_w, photo_h)
+    _add_rounded_photo(
+        slide, data.get('photo', ''), photo_left, photo_top, photo_w, photo_h,
+        crop_x=data.get('photo_crop_x'),
+        crop_y=data.get('photo_crop_y'),
+        crop_zoom=data.get('photo_crop_zoom'),
+    )
 
     # Sponsor name
     sponsor_name = data.get('sponsor_name', '')
@@ -728,7 +738,12 @@ def build_champion_slide(prs, data=None):
     photo_h = Inches(4.0)
     photo_left = Inches(7.5)
     photo_top = Inches(1.5)
-    _add_rounded_photo(slide, data.get('photo', ''), photo_left, photo_top, photo_w, photo_h)
+    _add_rounded_photo(
+        slide, data.get('photo', ''), photo_left, photo_top, photo_w, photo_h,
+        crop_x=data.get('photo_crop_x'),
+        crop_y=data.get('photo_crop_y'),
+        crop_zoom=data.get('photo_crop_zoom'),
+    )
 
     # Name below photo
     name = data.get('name', '')
