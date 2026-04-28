@@ -39,25 +39,31 @@ def build_welcome_slide(prs, data=None):
     p.font.color.rgb = BLACK
     p.alignment = PP_ALIGN.CENTER
 
-    # Center BNI logo
-    center_logo_w = Inches(4.5)
-    center_logo_h = Inches(2.4)
+    # Center BNI logo. Source asset is 1920x1024 (~1.875 aspect). We size to
+    # 6.0" x 3.2" — exact aspect match — so the visible BNI letters use the
+    # full vertical band available between the layout-11 top chrome (~1.21")
+    # and the date textbox (top=4.85" below). This is up from the prior 4.5"
+    # x 2.4" which left the logo floating small in the centre of the slide.
+    center_logo_w = Inches(6.0)
+    center_logo_h = Inches(3.2)
     if os.path.exists(BNI_LOGO):
         slide.shapes.add_picture(
             BNI_LOGO,
             left=int((SLIDE_W - center_logo_w) / 2),
-            top=Inches(1.5),
+            top=Inches(1.45),
             width=center_logo_w, height=center_logo_h,
         )
 
-    # Date below logo
+    # Date below logo. Pushed from 4.4" → 4.85" so the bigger logo (extending
+    # to 4.65") doesn't overlap. Layout-11 footer chrome starts ~6.4", so 4.85
+    # leaves ample room for the 0.7" date textbox.
     date_text = data.get('date', '')
     if not date_text:
         now = datetime.now()
         date_text = f"{now.day} - {now.strftime('%B')} - {now.year}"
 
     txBox3 = slide.shapes.add_textbox(
-        left=Inches(2.5), top=Inches(4.4),
+        left=Inches(2.5), top=Inches(4.85),
         width=Inches(8.333), height=Inches(0.7),
     )
     tf3 = txBox3.text_frame
@@ -556,10 +562,19 @@ def build_quote_slide(prs, data=None):
         return slide
 
     # Body box: horizontally centered with ~1" left/right breathing room,
-    # vertically centered in the safe content area below the title.
-    title_clearance = Inches(1.25)  # title baseline + a little gap
-    body_top = SAFE_TOP + title_clearance
-    body_height = SAFE_BOTTOM - body_top
+    # vertically centered around the slide midpoint (3.75").
+    # Fix #6: previously the body extended from SAFE_TOP+1.25"=2.6" all the
+    # way to SAFE_BOTTOM=6.31", so its centre sat at 4.45" — 0.7" below the
+    # slide midpoint, making short quotes look bottom-weighted. Now we use
+    # a fixed body height of 3.5" centred on the slide vertical midpoint
+    # (so body_top=2.0", body_bottom=5.5"). With MSO_ANCHOR.MIDDLE on the
+    # text frame, the text always sits at the slide vertical centre.
+    body_height = Inches(3.5)
+    body_top = (SLIDE_H - body_height) / 2  # = 2.0"
+    # Defensive: never overlap the title baseline.
+    title_clearance_min = SAFE_TOP + Inches(0.4)
+    if body_top < title_clearance_min:
+        body_top = title_clearance_min
     body_margin = Inches(1.0)
     body_left = SAFE_LEFT + body_margin
     body_width = SAFE_W - 2 * body_margin
@@ -576,19 +591,20 @@ def build_quote_slide(prs, data=None):
     tf.margin_top = Inches(0.05)
     tf.margin_bottom = Inches(0.05)
 
-    # Dynamic font: 32pt cap → 18pt floor based on total length.
-    # Calibrated so a one-liner stays at 32pt, a typical 200-character
-    # quote sits around 22pt, and very long quotes floor at 18pt.
+    # Dynamic font: 44pt cap → 20pt floor based on total length.
+    # Fix #6: prior cap of 32pt left short quotes looking small in the
+    # available band. Bumped to 44pt so a one-liner has visual presence;
+    # floor lifted from 18→20pt so very long quotes stay readable.
     font_size = fit_font_size(
         content,
-        max_pt=32,
+        max_pt=44,
         thresholds=[
-            (40, 32),
-            (90, 28),
-            (160, 24),
-            (260, 22),
-            (380, 20),
-            (10_000, 18),
+            (40, 44),
+            (90, 36),
+            (160, 28),
+            (260, 24),
+            (380, 22),
+            (10_000, 20),
         ],
     )
 

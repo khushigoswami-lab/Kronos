@@ -261,9 +261,18 @@ function DateSubField({
         autoComplete="off"
         inputMode="text"
       />
-      <span
+      {/*
+        Post-deploy fix #4: the picker icon was previously inside an
+        aria-hidden <span> that wrapped a transparent overlay <input
+        type="date">. Click events on the visible icon weren't reaching the
+        input in some browsers, so the native picker never opened. Wrapping
+        the icon + input in a <label> uses standard HTML semantics — clicks
+        anywhere on the label delegate to its associated input, and
+        keyboard activation works for free. The label is the click target;
+        the input sits on top of it transparent for native UA hit-testing.
+      */}
+      <label
         className="relative inline-flex shrink-0 items-center justify-center rounded-md border border-input bg-transparent text-muted-foreground hover:text-foreground hover:bg-accent transition-colors cursor-pointer min-h-[44px] min-w-[44px] sm:h-9 sm:w-9"
-        aria-hidden
       >
         <Calendar className="h-4 w-4" aria-hidden />
         <input
@@ -286,7 +295,7 @@ function DateSubField({
             onCommit(formatted || iso);
           }}
         />
-      </span>
+      </label>
     </div>
   );
 }

@@ -85,6 +85,31 @@ describe("SlotListField", () => {
     expect(picker.type).toBe("date");
   });
 
+  it("calendar icon click delegates to the date input (label-wrapped)", async () => {
+    // Post-deploy fix #4: the picker icon was rendered inside an aria-hidden
+    // <span>, which meant clicks on the visible icon did NOT propagate to
+    // the underlying <input type="date"> overlay. The fix wraps both the
+    // icon and the input in a <label>, so clicks anywhere on the label
+    // delegate to the associated input via standard HTML semantics.
+    const user = userEvent.setup();
+    renderField([{ date: "", names: "" }]);
+    const picker = screen.getByLabelText("Slot 1 date picker") as HTMLInputElement;
+    // Find the wrapping <label> — it should be a label element.
+    const wrapper = picker.closest("label");
+    expect(
+      wrapper,
+      "calendar icon should be inside a <label> that wraps the date input",
+    ).not.toBeNull();
+    // Simulate clicking the wrapper (where the user actually clicks). With a
+    // label-input pair, this fires a click on the input, which jsdom records.
+    let inputClicked = 0;
+    picker.addEventListener("click", () => {
+      inputClicked += 1;
+    });
+    await user.click(wrapper!);
+    expect(inputClicked).toBeGreaterThan(0);
+  });
+
   it("normalises stored yyyy-mm-dd to dd-MMM-yyyy in the displayed text input", () => {
     renderField([{ date: "2026-04-10", names: "Alice" }]);
     const dateInput = screen.getByLabelText("Slot 1 date") as HTMLInputElement;

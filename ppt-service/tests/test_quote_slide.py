@@ -24,7 +24,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from templates_content import build_quote_slide  # noqa: E402
 from slide_templates import TEMPLATE_MAP  # noqa: E402
-from theme import SAFE_TOP, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT  # noqa: E402
+from theme import SAFE_TOP, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SLIDE_H  # noqa: E402
+from pptx.util import Inches  # noqa: E402
 
 THEME_PATH = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
@@ -148,7 +149,7 @@ def test_quote_slide_paragraphs_are_centered(tmp_path):
 
 
 def test_quote_slide_short_text_uses_large_font():
-    """Short quotes should render close to the 32pt cap."""
+    """Fix #6: Short quotes should render close to the new 44pt cap (was 32)."""
     prs = _new_prs()
     before = len(prs.slides)
     build_quote_slide(prs, {"title": "Positive Quote", "content": "Be kind."})
@@ -160,18 +161,18 @@ def test_quote_slide_short_text_uses_large_font():
     assert runs, "Paragraph must contain at least one run"
     sz = runs[0].font.size
     assert sz is not None, "Run font size must be explicitly set"
-    assert sz >= Pt(28), f"Short quote should use a large font, got {sz.pt}pt"
-    assert sz <= Pt(32), f"Short quote should not exceed 32pt cap, got {sz.pt}pt"
+    assert sz >= Pt(36), f"Short quote should use a large font, got {sz.pt}pt"
+    assert sz <= Pt(44), f"Short quote should not exceed 44pt cap, got {sz.pt}pt"
 
 
-def test_quote_slide_long_text_floors_at_18pt():
-    """A very long quote should be downsized but never below 18pt."""
+def test_quote_slide_long_text_floors_at_20pt():
+    """Fix #6: A very long quote downsizes but floors at 20pt (was 18)."""
     prs = _new_prs()
     before = len(prs.slides)
     long_text = (
         "This is a deliberately long inspirational quote that wraps across "
         "many lines to force the dynamic font sizer to pick its smallest "
-        "value. It must remain readable and never collapse below the 18pt "
+        "value. It must remain readable and never collapse below the 20pt "
         "floor we have established for the quote template, regardless of "
         "how many additional words an author chooses to include in their "
         "carefully worded daily message of motivation and uplift."
@@ -184,9 +185,30 @@ def test_quote_slide_long_text_floors_at_18pt():
     assert runs
     sz = runs[0].font.size
     assert sz is not None
-    assert sz >= Pt(18), f"Long quote font must floor at 18pt, got {sz.pt}pt"
-    assert sz <= Pt(24), (
-        f"Long quote should be downsized below 24pt, got {sz.pt}pt"
+    assert sz >= Pt(20), f"Long quote font must floor at 20pt, got {sz.pt}pt"
+    assert sz <= Pt(28), (
+        f"Long quote should be downsized below 28pt, got {sz.pt}pt"
+    )
+
+
+def test_quote_slide_body_is_vertically_centered():
+    """Fix #6: body box centre should sit close to slide vertical midpoint.
+
+    Slide height is 7.5", so the vertical centre is at 3.75". The body
+    textbox centre (top + height/2) should land within ~0.3" of that.
+    Previously with title_clearance=1.25" the body centre was at ~4.45"
+    (0.7" too low); the fix reduces clearance to 0.65" so body_top=2.0".
+    """
+    prs = _new_prs()
+    before = len(prs.slides)
+    build_quote_slide(prs, {"title": "Positive Quote", "content": "Hello."})
+    slide = prs.slides[before]
+    body = _content_textbox(slide, "Positive Quote")
+    body_centre = body.top + body.height / 2
+    slide_centre = SLIDE_H / 2
+    tol = Inches(0.3)
+    assert abs(body_centre - slide_centre) <= tol, (
+        f"Body centre {body_centre} too far from slide centre {slide_centre}"
     )
 
 

@@ -365,24 +365,34 @@ def build_weekly_presentation_slide(prs, data=None):
         # ── Right column — 4 stacked fields, no-overlap layout ──
         # Field        Top     Height  Base  Floor  Color       Weight
         # Name         1.55    0.95    56pt  24pt   RED         Bold
-        # Category     2.60    0.70    36pt  18pt   BLACK       Bold
-        # Company      3.40    0.80    30pt  17pt   RED         Regular
-        # Next Pres.   4.30    0.70    24pt  14pt   NEXT_GRAY   Regular
-        # Gaps: 0.10" between bottom of each field and top of the next.
-        # C6: shifted left + widened from (5.0, 7.5) so right edge ~13.0",
-        # leaving 0.33" margin against 13.333" slide width. Fonts bumped per row.
+        # Category     2.60    0.95    30pt  18pt   BLACK       Bold
+        # Company      3.60    1.00    26pt  17pt   RED         Regular
+        # Next Pres.   4.65    0.85    20pt  14pt   NEXT_GRAY   Regular
+        # Post-deploy fix #3: category/company/next-presenter boxes were
+        # overflowing into the next field when the dynamic font happened to
+        # wrap a long string to two lines (boxes were 0.70/0.80/0.70" tall,
+        # MSO_ANCHOR.TOP). Changes:
+        #   • Increase those three box heights to fit a worst-case 2-line wrap.
+        #   • Switch their vertical_anchor to MIDDLE so the wrapped text stays
+        #     centred in its band rather than top-anchoring and bleeding down.
+        #   • Lower font caps (cat 36→30, co 30→26, np 24→20) so wraps are
+        #     less likely in the first place for typical Kronos strings.
+        # The Name box is unchanged (user feedback: "Name and header are
+        # perfect size and placement").
         COL_LEFT = Inches(4.7)
         COL_W = Inches(8.3)
 
-        def _set_text_frame_defaults(tf):
+        def _set_text_frame_defaults(tf, anchor=MSO_ANCHOR.MIDDLE):
             tf.word_wrap = True
-            tf.vertical_anchor = MSO_ANCHOR.TOP
+            tf.vertical_anchor = anchor
             tf.margin_left = 0
             tf.margin_right = 0
             tf.margin_top = 0
             tf.margin_bottom = 0
 
         # Name — RED, bold, Calibri (56 → 24) [C6: was 44 → 20]
+        # Anchored TOP — user feedback: "Name and header are perfect size and
+        # placement". The Name box keeps its original C6 layout untouched.
         name = data.get('name', '')
         if name:
             name_box = slide.shapes.add_textbox(
@@ -390,7 +400,7 @@ def build_weekly_presentation_slide(prs, data=None):
                 width=int(COL_W), height=int(Inches(0.95)),
             )
             tf = name_box.text_frame
-            _set_text_frame_defaults(tf)
+            _set_text_frame_defaults(tf, anchor=MSO_ANCHOR.TOP)
             p = tf.paragraphs[0]
             p.text = name
             p.font.size = fit_font_size(
@@ -402,62 +412,68 @@ def build_weekly_presentation_slide(prs, data=None):
             p.font.name = 'Calibri'
             p.alignment = PP_ALIGN.LEFT
 
-        # Category / Business Type — BLACK, bold, Calibri (36 → 18) [C6: was 28 → 14]
+        # Category / Business Type — BLACK, bold, Calibri (30 → 18)
+        # Fix #3: max 36→30pt, height 0.70"→0.95", anchor MIDDLE so wraps
+        # don't bleed into the company box below. Top stays at 2.60".
         biz_type = data.get('business_type', '')
         if biz_type:
             short_biz = biz_type.split('>')[-1].strip() if '>' in biz_type else biz_type
             biz_box = slide.shapes.add_textbox(
                 left=int(COL_LEFT), top=int(Inches(2.60)),
-                width=int(COL_W), height=int(Inches(0.70)),
+                width=int(COL_W), height=int(Inches(0.95)),
             )
             tf = biz_box.text_frame
             _set_text_frame_defaults(tf)
             p = tf.paragraphs[0]
             p.text = short_biz
             p.font.size = fit_font_size(
-                short_biz, 36,
-                [(20, 36), (30, 30), (45, 26), (60, 22), (80, 19), (100, 18)],
+                short_biz, 30,
+                [(20, 30), (30, 26), (45, 22), (60, 20), (80, 19), (100, 18)],
             )
             p.font.color.rgb = BLACK
             p.font.bold = True
             p.font.name = 'Calibri'
             p.alignment = PP_ALIGN.LEFT
 
-        # Company — RED, regular, Calibri (30 → 17) [C6: was 24 → 14]
+        # Company — RED, regular, Calibri (26 → 17)
+        # Fix #3: max 30→26pt, height 0.80"→1.0", anchor MIDDLE. Top shifts
+        # 3.40"→3.60" to keep clearance above the now-taller category box.
         company = data.get('company', '')
         if company:
             comp_box = slide.shapes.add_textbox(
-                left=int(COL_LEFT), top=int(Inches(3.40)),
-                width=int(COL_W), height=int(Inches(0.80)),
+                left=int(COL_LEFT), top=int(Inches(3.60)),
+                width=int(COL_W), height=int(Inches(1.0)),
             )
             tf = comp_box.text_frame
             _set_text_frame_defaults(tf)
             p = tf.paragraphs[0]
             p.text = company
             p.font.size = fit_font_size(
-                company, 30,
-                [(25, 30), (40, 25), (55, 22), (70, 20), (90, 18), (120, 17)],
+                company, 26,
+                [(25, 26), (40, 23), (55, 21), (70, 19), (90, 18), (120, 17)],
             )
             p.font.color.rgb = RED
             p.font.bold = False
             p.font.name = 'Calibri'
             p.alignment = PP_ALIGN.LEFT
 
-        # Next Presenter — NEXT_GRAY, regular, Calibri (20 → 12)
+        # Next Presenter — NEXT_GRAY, regular, Calibri (20 → 14)
+        # Fix #3: max 24→20pt, height 0.70"→0.85", anchor MIDDLE. Top shifts
+        # 4.30"→4.65" to absorb company box height growth.
         next_pres = data.get('next_presenter', '')
         if next_pres:
             full_next = f"Next Presenter \u2013 {next_pres}"
             next_box = slide.shapes.add_textbox(
-                left=int(COL_LEFT), top=int(Inches(4.30)),
-                width=int(COL_W), height=int(Inches(0.70)),
+                left=int(COL_LEFT), top=int(Inches(4.65)),
+                width=int(COL_W), height=int(Inches(0.85)),
             )
             tf = next_box.text_frame
             _set_text_frame_defaults(tf)
             p = tf.paragraphs[0]
             p.text = full_next
             p.font.size = fit_font_size(
-                full_next, 24,
-                [(30, 24), (40, 22), (55, 19), (70, 17), (90, 15), (120, 14)],
+                full_next, 20,
+                [(30, 20), (40, 18), (55, 17), (70, 16), (90, 15), (120, 14)],
             )
             p.font.color.rgb = NEXT_GRAY
             p.font.bold = False
