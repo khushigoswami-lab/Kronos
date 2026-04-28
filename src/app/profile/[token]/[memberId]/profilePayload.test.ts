@@ -61,6 +61,9 @@ const FULL_FORM: ProfileFormData = {
     lat: 23.04,
     lng: 72.52,
   },
+  photoCropX: 0.42,
+  photoCropY: 0.38,
+  photoCropZoom: 1.5,
 };
 
 describe("buildProfileSubmissionPayload", () => {
@@ -137,6 +140,24 @@ describe("buildProfileSubmissionPayload", () => {
     expect(out.parentsDetails).toBeUndefined();
     // Spouse stays only because maritalStatus is MARRIED.
     expect(out.spouseDetails).toBe(JSON.stringify(FULL_FORM.spouse));
+  });
+
+  it("forwards photo crop coords (X / Y / Zoom) when set", () => {
+    const out = buildProfileSubmissionPayload(FULL_FORM, true, true);
+    expect(out.photoCropX).toBe(0.42);
+    expect(out.photoCropY).toBe(0.38);
+    expect(out.photoCropZoom).toBe(1.5);
+  });
+
+  it("omits photo crop coords when null (legacy / fresh upload)", () => {
+    const out = buildProfileSubmissionPayload(
+      { ...FULL_FORM, photoCropX: null, photoCropY: null, photoCropZoom: null },
+      true,
+      true,
+    );
+    expect(out.photoCropX).toBeUndefined();
+    expect(out.photoCropY).toBeUndefined();
+    expect(out.photoCropZoom).toBeUndefined();
   });
 
   it("omits spouseDetails when not married", () => {
@@ -258,6 +279,9 @@ describe("parseProfileResponseIntoFormData", () => {
       residenceCity: "Ahmedabad",
       residenceState: "Gujarat",
       residenceCountry: "India",
+      photoCropX: 0.31,
+      photoCropY: 0.62,
+      photoCropZoom: 2.25,
     };
 
     const form = parseProfileResponseIntoFormData(serverData);
@@ -279,5 +303,13 @@ describe("parseProfileResponseIntoFormData", () => {
     expect(payload.childrenDetails).toBe(serverData.childrenDetails);
     expect(payload.parentsDetails).toBe(serverData.parentsDetails);
     expect(payload.spouseDetails).toBe(serverData.spouseDetails);
+
+    // Photo crop coords also round-trip.
+    expect(form.photoCropX).toBe(0.31);
+    expect(form.photoCropY).toBe(0.62);
+    expect(form.photoCropZoom).toBe(2.25);
+    expect(payload.photoCropX).toBe(0.31);
+    expect(payload.photoCropY).toBe(0.62);
+    expect(payload.photoCropZoom).toBe(2.25);
   });
 });
