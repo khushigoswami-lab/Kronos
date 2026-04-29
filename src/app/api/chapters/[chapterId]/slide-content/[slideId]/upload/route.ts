@@ -20,6 +20,7 @@ import {
   buildFilename,
   isSafePathSegment,
   shouldTranscodeUpload,
+  shouldCompressUpload,
 } from "@/lib/uploads/slide-content-upload";
 
 const PPT_SERVICE_URL = process.env.PPT_SERVICE_URL || "http://127.0.0.1:5051";
@@ -86,12 +87,16 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
 
     const fileUrl = `/${path.posix.join(relDir, filename)}`;
 
-    // Re-encode raw camera/export videos so a 60-second 1080p clip doesn't
-    // ship as a 500 MB attachment. ppt-service has ffmpeg via imageio_ffmpeg
-    // and shares the slide-content named volume with this app, so it can
-    // overwrite the file in-place at the same path. Failures don't block
-    // the upload — the original is still served.
-    let transcodedSize: number | null = null;
+    // Post-upload server-side optimization. Both endpoints below mutate
+    // the file in place ONLY when the result is smaller than the original
+    // (atomic replace), so a failure or no-shrink outcome leaves the
+    // original file intact and serviceable.
+    //   - video → /transcode-video (ffmpeg H.264 CRF 23 + AAC 128k, 5 Mbps cap)
+    //   - pptx  → /compress-pptx   (Pillow downsample images > 1920px, JPEG q85)
+    let postProcessedSize: number | null = null;
+    let didTranscode = false;
+    let didCompress = false;
+
     if (shouldTranscodeUpload(validation.category)) {
       try {
         const res = await fetch(`${PPT_SERVICE_URL}/transcode-video`, {
@@ -102,7 +107,8 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         if (res.ok) {
           const body = (await res.json()) as { transcoded?: boolean; new_size?: number };
           if (body.transcoded && typeof body.new_size === "number") {
-            transcodedSize = body.new_size;
+            postProcessedSize = body.new_size;
+            didTranscode = true;
           }
         } else {
           console.warn(`Transcode call returned ${res.status} for ${filePath}`);
@@ -110,19 +116,39 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       } catch (err) {
         console.warn(`Transcode call failed for ${filePath}:`, err);
       }
+    } else if (shouldCompressUpload(validation.category)) {
+      try {
+        const res = await fetch(`${PPT_SERVICE_URL}/compress-pptx`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ path: filePath }),
+        });
+        if (res.ok) {
+          const body = (await res.json()) as { compressed?: boolean; new_size?: number };
+          if (body.compressed && typeof body.new_size === "number") {
+            postProcessedSize = body.new_size;
+            didCompress = true;
+          }
+        } else {
+          console.warn(`Compress-pptx call returned ${res.status} for ${filePath}`);
+        }
+      } catch (err) {
+        console.warn(`Compress-pptx call failed for ${filePath}:`, err);
+      }
     }
 
     // Re-stat the file so the response reports the actual size on disk
-    // rather than the pre-transcode upload size.
+    // rather than the pre-compress upload size.
     const finalSize =
-      transcodedSize ?? (await stat(filePath).then((s) => s.size).catch(() => file.size));
+      postProcessedSize ?? (await stat(filePath).then((s) => s.size).catch(() => file.size));
 
     return NextResponse.json({
       fileUrl,
       filename,
       size: finalSize,
       originalSize: file.size,
-      transcoded: transcodedSize !== null,
+      transcoded: didTranscode,
+      compressed: didCompress,
     });
   } catch (error) {
     console.error("Error uploading slide-content file:", error);

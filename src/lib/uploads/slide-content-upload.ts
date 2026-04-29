@@ -5,12 +5,14 @@ import {
   IMAGE_MAX_BYTES as _IMAGE_MAX_BYTES,
   VIDEO_MAX_BYTES as _VIDEO_MAX_BYTES,
   PPTX_MAX_BYTES as _PPTX_MAX_BYTES,
+  COMPRESS_WARN_THRESHOLD_BYTES as _COMPRESS_WARN_THRESHOLD_BYTES,
   FIELD_KEY_PATTERN as _FIELD_KEY_PATTERN,
   PATH_SEGMENT_PATTERN as _PATH_SEGMENT_PATTERN,
   validateUpload as _validateUpload,
   buildFilename as _buildFilename,
   isSafePathSegment as _isSafePathSegment,
   shouldTranscodeUpload as _shouldTranscodeUpload,
+  shouldCompressUpload as _shouldCompressUpload,
 } from "./slide-content-upload.mjs";
 
 export const IMAGE_MIMES: readonly string[] = _IMAGE_MIMES;
@@ -19,6 +21,7 @@ export const PPTX_MIMES: readonly string[] = _PPTX_MIMES;
 export const IMAGE_MAX_BYTES: number = _IMAGE_MAX_BYTES;
 export const VIDEO_MAX_BYTES: number = _VIDEO_MAX_BYTES;
 export const PPTX_MAX_BYTES: number = _PPTX_MAX_BYTES;
+export const COMPRESS_WARN_THRESHOLD_BYTES: number = _COMPRESS_WARN_THRESHOLD_BYTES;
 export const FIELD_KEY_PATTERN: RegExp = _FIELD_KEY_PATTERN;
 export const PATH_SEGMENT_PATTERN: RegExp = _PATH_SEGMENT_PATTERN;
 
@@ -55,4 +58,8 @@ export function buildFilename(input: BuildFilenameInput): string {
 
 export function shouldTranscodeUpload(category: UploadCategory): boolean {
   return _shouldTranscodeUpload(category) as boolean;
+}
+
+export function shouldCompressUpload(category: UploadCategory): boolean {
+  return _shouldCompressUpload(category) as boolean;
 }

@@ -216,6 +216,35 @@ SLIDE_CONTENT_ROOT = os.environ.get(
     ),
 )
 
+# Public-profile uploads land here (UPLOAD_DIR in the Node app, mounted as
+# the `uploads_data` volume in prod). Path-safety checks for /transcode-video
+# and /compress-pptx accept files under either this root or SLIDE_CONTENT_ROOT
+# so we can run the same compressors against profile-form videos.
+PROFILE_UPLOADS_ROOT = os.environ.get(
+    'PROFILE_UPLOADS_ROOT',
+    '/app/uploads'
+    if os.path.isdir('/app/uploads')
+    else os.path.realpath(
+        os.path.join(os.path.dirname(__file__), '..', 'uploads')
+    ),
+)
+
+
+def _path_under_allowed_root(abs_path):
+    """Return True if abs_path's realpath is inside any allowed upload root.
+
+    Centralizes the path-injection guard used by /transcode-video and
+    /compress-pptx so adding a new upload root only needs one edit.
+    """
+    real = os.path.realpath(abs_path)
+    for root in (SLIDE_CONTENT_ROOT, PROFILE_UPLOADS_ROOT):
+        if not root:
+            continue
+        safe = os.path.realpath(root)
+        if real == safe or real.startswith(safe + os.sep):
+            return True
+    return False
+
 
 @app.route('/transcode-video', methods=['POST'])
 def transcode_video():
@@ -240,11 +269,11 @@ def transcode_video():
         if not os.path.exists(src):
             return jsonify({'error': f'file not found: {src}'}), 404
 
-        # Path-injection guard: the absolute realpath must be inside the
-        # slide-content root after any symlink resolution.
+        # Path-injection guard: the absolute realpath must be inside one
+        # of the allowed upload roots (slide-content OR public-profile
+        # uploads). Without this guard a caller could pass /etc/passwd.
         abs_src = os.path.realpath(src)
-        safe_root = os.path.realpath(SLIDE_CONTENT_ROOT)
-        if not abs_src.startswith(safe_root + os.sep):
+        if not _path_under_allowed_root(abs_src):
             return jsonify({'error': 'path outside upload root'}), 403
 
         original_size = os.path.getsize(abs_src)
@@ -303,6 +332,187 @@ def transcode_video():
     except Exception as e:
         log.error(f'Transcode endpoint failed: {e}', exc_info=True)
         return jsonify({'error': str(e)}), 500
+
+
+@app.route('/compress-pptx', methods=['POST'])
+def compress_pptx():
+    """Recompress a slide-content .pptx in place by downsampling oversized
+    embedded images.
+
+    Body: {"path": "/app/public/uploads/slide-content/.../file.pptx"}
+
+    What we touch:
+      - For every image in `ppt/media/*.{png,jpg,jpeg}` larger than 500 KB OR
+        wider than 1920px, downscale to max 1920px wide using Pillow Lanczos
+        and re-encode as JPEG quality 85 with EXIF stripped.
+      - Repack the resulting zip with zlib compression level 9.
+
+    Path safety: the absolute realpath must live under SLIDE_CONTENT_ROOT.
+    Without this guard a caller could pass /etc/passwd and we'd happily
+    truncate it.
+
+    Like the video transcoder: in-place atomic replace ONLY when the
+    output is actually smaller. If the rewrite ends up larger (already-
+    optimized deck, mostly-text slides) we keep the original — never
+    destroy data.
+
+    Body shape mirrors /transcode-video so the Node integration in
+    src/app/api/chapters/[chapterId]/slide-content/[slideId]/upload/route.ts
+    can reuse the same response handling.
+    """
+    try:
+        payload = request.get_json(silent=True) or {}
+        src = payload.get('path', '')
+        if not isinstance(src, str) or not src:
+            return jsonify({'error': 'path required'}), 400
+
+        if not os.path.exists(src):
+            return jsonify({'error': f'file not found: {src}'}), 404
+
+        # Path-injection guard: same shape as transcode-video.
+        abs_src = os.path.realpath(src)
+        if not _path_under_allowed_root(abs_src):
+            return jsonify({'error': 'path outside upload root'}), 403
+
+        # Sanity: only operate on .pptx files
+        if not abs_src.lower().endswith('.pptx'):
+            return jsonify({'error': 'only .pptx files are supported'}), 400
+
+        original_size = os.path.getsize(abs_src)
+
+        import zipfile
+        from PIL import Image, ImageOps  # Pillow (already a python-pptx dep)
+
+        IMG_BYTE_THRESHOLD = 500 * 1024     # 500 KB — anything larger is suspicious
+        MAX_IMG_WIDTH = 1920                # Common 1080p projector width
+        JPEG_QUALITY = 85                   # Photoshop "high" — visually transparent
+
+        tmp_out = abs_src + '.compressed.pptx'
+        compressed_count = 0
+
+        with zipfile.ZipFile(abs_src, 'r') as zin:
+            with zipfile.ZipFile(
+                tmp_out, 'w',
+                compression=zipfile.ZIP_DEFLATED,
+                compresslevel=9,
+            ) as zout:
+                for item in zin.infolist():
+                    raw = zin.read(item.filename)
+
+                    # Only process media images. Other entries get repacked
+                    # as-is (still benefits from the level-9 recompression).
+                    is_media_image = (
+                        item.filename.startswith('ppt/media/')
+                        and item.filename.lower().endswith(
+                            ('.png', '.jpg', '.jpeg')
+                        )
+                    )
+
+                    if is_media_image and (
+                        len(raw) > IMG_BYTE_THRESHOLD
+                        or _image_too_wide(raw, MAX_IMG_WIDTH)
+                    ):
+                        try:
+                            new_bytes = _downsample_image(
+                                raw, MAX_IMG_WIDTH, JPEG_QUALITY,
+                            )
+                            if new_bytes and len(new_bytes) < len(raw):
+                                # Strip EXIF + ensure JPEG output even if
+                                # source was PNG. Keep extension as-is so
+                                # PowerPoint's relationship XML isn't broken.
+                                zout.writestr(item.filename, new_bytes)
+                                compressed_count += 1
+                                continue
+                        except Exception as img_err:
+                            log.warning(
+                                f'Image compress failed for {item.filename}: '
+                                f'{img_err}'
+                            )
+                            # Fall through to verbatim copy.
+
+                    zout.writestr(item, raw)
+
+        new_size = os.path.getsize(tmp_out)
+        if new_size >= original_size:
+            os.remove(tmp_out)
+            log.info(
+                f'Skipping pptx compress swap — output not smaller '
+                f'({new_size} >= {original_size}): {abs_src}'
+            )
+            return jsonify({
+                'compressed': False,
+                'reason': 'compressed size not smaller than original',
+                'original_size': original_size,
+                'new_size': new_size,
+                'images_processed': compressed_count,
+            })
+
+        os.replace(tmp_out, abs_src)
+        reduction_pct = round((1 - new_size / original_size) * 100, 1)
+        log.info(
+            f'Compressed pptx {abs_src}: {original_size} -> {new_size} '
+            f'({reduction_pct}% smaller, {compressed_count} images downsampled)'
+        )
+        return jsonify({
+            'compressed': True,
+            'original_size': original_size,
+            'new_size': new_size,
+            'reduction_pct': reduction_pct,
+            'images_processed': compressed_count,
+        })
+
+    except Exception as e:
+        log.error(f'Compress-pptx endpoint failed: {e}', exc_info=True)
+        return jsonify({'error': str(e)}), 500
+
+
+def _image_too_wide(img_bytes, max_width):
+    """Return True if the image's width exceeds max_width.
+
+    Used as a cheap pre-check so we only recompress images that actually
+    need downsampling (avoids re-encoding already-small thumbnails).
+    """
+    try:
+        from PIL import Image
+        import io
+        with Image.open(io.BytesIO(img_bytes)) as im:
+            return im.width > max_width
+    except Exception:
+        return False
+
+
+def _downsample_image(img_bytes, max_width, quality):
+    """Downscale + re-encode an image as JPEG.
+
+    Returns the new bytes, or None on failure. Strips EXIF and converts
+    palette/transparent images to RGB on a white background (PowerPoint
+    handles JPEG everywhere; PNG transparency in slide media is rare).
+    """
+    from PIL import Image, ImageOps
+    import io
+    with Image.open(io.BytesIO(img_bytes)) as im:
+        # Apply EXIF rotation then strip metadata.
+        im = ImageOps.exif_transpose(im)
+
+        # Resize if wider than the cap (keep aspect ratio).
+        if im.width > max_width:
+            ratio = max_width / float(im.width)
+            new_size = (max_width, max(1, int(im.height * ratio)))
+            im = im.resize(new_size, Image.Resampling.LANCZOS)
+
+        # JPEG can't carry alpha — flatten onto white if needed.
+        if im.mode in ('RGBA', 'LA', 'P'):
+            background = Image.new('RGB', im.size, (255, 255, 255))
+            if im.mode == 'P':
+                im = im.convert('RGBA')
+            background.paste(im, mask=im.split()[-1] if 'A' in im.mode else None)
+            im = background
+        elif im.mode != 'RGB':
+            im = im.convert('RGB')
+
+        out = io.BytesIO()
+        im.save(out, format='JPEG', quality=quality, optimize=True)
+        return out.getvalue()
 
 
 @app.route('/countdown-video', methods=['POST'])
