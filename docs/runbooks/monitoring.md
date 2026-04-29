@@ -67,15 +67,17 @@ The `docker` group was removed 2026-04-24 — cAdvisor v0.52 + Docker 29 doesn't
 
 Enabled via `--accesslog` flags in [docker-compose.traefik.yml](../../docker-compose.traefik.yml). Written as JSON to `/var/log/traefik/access.log` on bni-server (host bind mount, survives container restarts).
 
+Important: `ClientHost` will always show the Cloudflare Tunnel container IP (e.g. `172.18.0.1`) since Cloudflare terminates the public TCP connection. The real visitor IP comes from the `CF-Connecting-IP` header — surfaced in the log under `request_Cf-Connecting-Ip`. Always use that field for forensics, not `ClientHost`.
+
 ```bash
 # Tail
 ssh bni@192.168.2.25 'sudo tail -f /var/log/traefik/access.log | jq'
 
-# Top source IPs in last hour
-ssh bni@192.168.2.25 "sudo find /var/log/traefik -name 'access.log*' -newermt '1 hour ago' -exec sudo cat {} \; | jq -r .ClientHost | sort | uniq -c | sort -rn | head -20"
+# Top real client IPs in the rotated set
+ssh bni@192.168.2.25 "sudo cat /var/log/traefik/access.log | jq -r '.\"request_Cf-Connecting-Ip\"' | sort | uniq -c | sort -rn | head -20"
 
-# Requests that returned 429 in a time window
-ssh bni@192.168.2.25 "sudo cat /var/log/traefik/access.log | jq -r 'select(.DownstreamStatus==429) | [.StartUTC, .ClientHost, .RequestPath] | @tsv'"
+# Who got 429'd, with their real IP, path, and User-Agent
+ssh bni@192.168.2.25 "sudo cat /var/log/traefik/access.log | jq -r 'select(.DownstreamStatus==429) | [.StartUTC, .\"request_Cf-Connecting-Ip\", .RequestPath, .\"request_User-Agent\"] | @tsv'"
 ```
 
 Rotation: [`infra/traefik/access-log-logrotate.conf`](../../infra/traefik/access-log-logrotate.conf) — daily, 14-day retention, compresses with delay, sends SIGUSR1 to the Traefik container after rotation so it reopens the file. Install on bni-server with:
