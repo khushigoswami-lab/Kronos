@@ -1,0 +1,264 @@
+import { z } from "zod";
+
+// ============================================================================
+// MasterLayoutDocument — JSON schema for the PPT master slide editor
+//
+// Each MasterLayout row stores one of these documents in its `document` JSONB
+// column. Validated server-side on save (PATCH/POST /api/master-layout).
+// Consumed by ppt-service/master_layout.py at PPT generation time.
+//
+// See docs/plans/2026-04-29-ppt-master-slide-editor.md for the architecture
+// rationale (library model, slot kinds, photo-shape options, etc.).
+// ============================================================================
+
+// ── Primitives ──────────────────────────────────────────────────────────────
+
+const hexColor = z
+  .string()
+  .regex(/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/, "Expected hex color");
+
+const inches = z.number().finite();
+const positiveInches = z.number().finite().min(0);
+
+const bboxSchema = z.object({
+  x: inches,
+  y: inches,
+  w: positiveInches,
+  h: positiveInches,
+});
+
+const pointSchema = z.object({
+  x: inches,
+  y: inches,
+});
+
+const fillSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("solid"), color: hexColor }),
+  z.object({
+    type: z.literal("gradient"),
+    from: hexColor,
+    to: hexColor,
+    angle: z.number().finite().min(0).max(360),
+  }),
+]);
+
+const strokeSchema = z.object({
+  color: hexColor,
+  width: z.number().finite().min(0).max(20), // pt
+});
+
+const fontSpecSchema = z.object({
+  family: z.string().min(1).max(64),
+  size: z.number().int().min(4).max(200),
+  weight: z.union([z.literal(400), z.literal(500), z.literal(600), z.literal(700)]),
+  color: hexColor,
+  italic: z.boolean().optional(),
+});
+
+const hAlign = z.enum(["left", "center", "right"]);
+const vAlign = z.enum(["top", "middle", "bottom"]);
+
+export const PHOTO_SHAPES = ["pill", "circle", "rounded_rect", "rect"] as const;
+export type PhotoShape = (typeof PHOTO_SHAPES)[number];
+const photoShapeSchema = z.enum(PHOTO_SHAPES);
+
+// ── Background ──────────────────────────────────────────────────────────────
+
+const backgroundSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("color"), value: hexColor }),
+  z.object({
+    type: z.literal("image"),
+    assetId: z.string().min(1),
+    fit: z.enum(["fill", "cover", "contain"]),
+  }),
+]);
+
+// ── Static elements ─────────────────────────────────────────────────────────
+
+const elementBase = {
+  id: z.string().min(1),
+};
+
+const rectElementSchema = z.object({
+  ...elementBase,
+  type: z.literal("rect"),
+  bbox: bboxSchema,
+  fill: fillSchema,
+  stroke: strokeSchema.optional(),
+  cornerRadius: z.number().finite().min(0).optional(),
+  rotation: z.number().finite().min(-360).max(360).optional(),
+  opacity: z.number().finite().min(0).max(1).optional(),
+});
+
+const textElementSchema = z.object({
+  ...elementBase,
+  type: z.literal("text"),
+  bbox: bboxSchema,
+  text: z.string(),
+  font: fontSpecSchema,
+  align: hAlign,
+  verticalAlign: vAlign,
+});
+
+const imageElementSchema = z.object({
+  ...elementBase,
+  type: z.literal("image"),
+  bbox: bboxSchema,
+  assetId: z.string().min(1),
+  opacity: z.number().finite().min(0).max(1).optional(),
+  rotation: z.number().finite().min(-360).max(360).optional(),
+});
+
+const lineElementSchema = z.object({
+  ...elementBase,
+  type: z.literal("line"),
+  from: pointSchema,
+  to: pointSchema,
+  stroke: strokeSchema,
+});
+
+const ellipseElementSchema = z.object({
+  ...elementBase,
+  type: z.literal("ellipse"),
+  bbox: bboxSchema,
+  fill: fillSchema,
+  stroke: strokeSchema.optional(),
+  rotation: z.number().finite().min(-360).max(360).optional(),
+});
+
+const elementSchema = z.discriminatedUnion("type", [
+  rectElementSchema,
+  textElementSchema,
+  imageElementSchema,
+  lineElementSchema,
+  ellipseElementSchema,
+]);
+
+// ── Slots (dynamic regions Python fills with meeting data) ──────────────────
+
+export const SLOT_KINDS = ["photo_grid", "names", "title", "subtitle", "body", "logo"] as const;
+export type SlotKind = (typeof SLOT_KINDS)[number];
+
+const slotBase = {
+  id: z.string().min(1),
+  label: z.string().max(120).optional(), // admin-given, editor display only
+  bbox: bboxSchema,
+};
+
+const photoGridSlotSchema = z.object({
+  ...slotBase,
+  kind: z.literal("photo_grid"),
+  photoShape: photoShapeSchema,
+  cornerRadius: z.number().finite().min(0).optional(),
+  gap: z.number().finite().min(0).optional(),
+  borderColor: hexColor.optional(),
+  borderWidth: z.number().finite().min(0).max(20).optional(),
+});
+
+const namesSlotSchema = z.object({
+  ...slotBase,
+  kind: z.literal("names"),
+  defaultFont: fontSpecSchema,
+  align: hAlign,
+});
+
+const titleSlotSchema = z.object({
+  ...slotBase,
+  kind: z.literal("title"),
+  defaultFont: fontSpecSchema,
+  align: hAlign,
+});
+
+const subtitleSlotSchema = z.object({
+  ...slotBase,
+  kind: z.literal("subtitle"),
+  defaultFont: fontSpecSchema,
+  align: hAlign,
+});
+
+const bodySlotSchema = z.object({
+  ...slotBase,
+  kind: z.literal("body"),
+  defaultFont: fontSpecSchema.optional(),
+});
+
+const logoSlotSchema = z.object({
+  ...slotBase,
+  kind: z.literal("logo"),
+});
+
+const slotSchema = z.discriminatedUnion("kind", [
+  photoGridSlotSchema,
+  namesSlotSchema,
+  titleSlotSchema,
+  subtitleSlotSchema,
+  bodySlotSchema,
+  logoSlotSchema,
+]);
+
+// ── Top-level document ──────────────────────────────────────────────────────
+
+// Slide aspect locked to 16:9 widescreen at 13.333" × 7.5". This matches
+// SLIDE_W / SLIDE_H in ppt-service/theme.py and PowerPoint's standard
+// widescreen size. Future 4:3 support is out of scope (see plan).
+export const SLIDE_W_INCHES = 13.333;
+export const SLIDE_H_INCHES = 7.5;
+
+const sizeSchema = z.object({
+  w: z.literal(SLIDE_W_INCHES),
+  h: z.literal(SLIDE_H_INCHES),
+  unit: z.literal("in"),
+});
+
+export const masterLayoutDocumentSchema = z.object({
+  version: z.literal(1),
+  size: sizeSchema,
+  background: backgroundSchema,
+  elements: z.array(elementSchema),
+  slots: z.array(slotSchema),
+  meta: z
+    .object({
+      notes: z.string().max(2000).optional(),
+    })
+    .optional(),
+});
+
+// ── Inferred types (consumed by editor + API + Python harness fixtures) ─────
+
+export type MasterLayoutDocument = z.infer<typeof masterLayoutDocumentSchema>;
+export type LayoutBBox = z.infer<typeof bboxSchema>;
+export type LayoutPoint = z.infer<typeof pointSchema>;
+export type LayoutFill = z.infer<typeof fillSchema>;
+export type LayoutStroke = z.infer<typeof strokeSchema>;
+export type LayoutFontSpec = z.infer<typeof fontSpecSchema>;
+export type LayoutBackground = z.infer<typeof backgroundSchema>;
+export type LayoutElement = z.infer<typeof elementSchema>;
+export type LayoutSlot = z.infer<typeof slotSchema>;
+export type RectElement = z.infer<typeof rectElementSchema>;
+export type TextElement = z.infer<typeof textElementSchema>;
+export type ImageElement = z.infer<typeof imageElementSchema>;
+export type LineElement = z.infer<typeof lineElementSchema>;
+export type EllipseElement = z.infer<typeof ellipseElementSchema>;
+export type PhotoGridSlot = z.infer<typeof photoGridSlotSchema>;
+export type NamesSlot = z.infer<typeof namesSlotSchema>;
+export type TitleSlot = z.infer<typeof titleSlotSchema>;
+export type SubtitleSlot = z.infer<typeof subtitleSlotSchema>;
+export type BodySlot = z.infer<typeof bodySlotSchema>;
+export type LogoSlot = z.infer<typeof logoSlotSchema>;
+
+// ── Helpers ─────────────────────────────────────────────────────────────────
+
+/** Returns a Set of the slot kinds present in the document. */
+export function slotKindsIn(doc: MasterLayoutDocument): Set<SlotKind> {
+  const out = new Set<SlotKind>();
+  for (const s of doc.slots) out.add(s.kind);
+  return out;
+}
+
+/** Returns ordered list of slots of a given kind (for multi-`body` templates). */
+export function slotsOfKind<K extends SlotKind>(
+  doc: MasterLayoutDocument,
+  kind: K,
+): Array<Extract<LayoutSlot, { kind: K }>> {
+  return doc.slots.filter((s): s is Extract<LayoutSlot, { kind: K }> => s.kind === kind);
+}

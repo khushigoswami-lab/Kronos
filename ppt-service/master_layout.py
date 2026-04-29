@@ -1,0 +1,400 @@
+"""
+master_layout — JSON-driven chrome + slot helpers for the Master Slide Editor.
+
+This module is consumed by Python templates after Phase B cutover. In Phase A1
+it ships unused at runtime; the test harness exercises it independently of
+the existing template code path so we can verify the contract before any UI.
+
+See docs/plans/2026-04-29-ppt-master-slide-editor.md.
+
+Layout document schema is defined in TypeScript at src/lib/ppt/master-layout.ts
+and validated server-side via Zod on save. Python deliberately does NOT
+re-validate (single source of truth) — it trusts payloads from the Node API
+which are already valid.
+
+Dimensions throughout this module are in **inches** unless suffixed `_emu`.
+"""
+
+from __future__ import annotations
+
+import os
+from typing import Dict, List, Optional, Tuple
+
+from pptx.util import Inches, Pt, Emu
+from pptx.dml.color import RGBColor
+from pptx.enum.text import PP_ALIGN, MSO_ANCHOR
+from pptx.enum.shapes import MSO_SHAPE
+
+
+# ── Reference body zone ────────────────────────────────────────────────────
+#
+# The historic _MULTI_PERSON_LAYOUT numbers in templates_person.py were tuned
+# against this zone (between layout 11's header chrome at 1.21" and footer
+# chrome at 6.41"). Phase B's seed migration creates default layouts with
+# photo_grid slot bbox matching this zone exactly so post-cutover output is
+# byte-equivalent to pre-cutover. arrange_photos_in_bbox() linearly scales the
+# layout to whatever bbox the slot has — when bbox == REF_BODY, output is
+# identical to the existing table.
+
+REF_BODY_X = 0.5
+REF_BODY_Y = 1.35
+REF_BODY_W = 12.333
+REF_BODY_H = 4.96
+
+
+# ── Photo grid layout (slide-absolute, copied from _MULTI_PERSON_LAYOUT) ──
+#
+# Source: ppt-service/templates_person.py:482-492
+# Tuned per visual review against BNI PPT 13april.pptx reference.
+# Counts 2–10. Counts >10 paginate at the call site (caller's responsibility).
+_PHOTO_GRID_LAYOUT: Dict[int, dict] = {
+    2:  dict(pw=3.03, ph=3.54, rows=[2],    row_xs=[2.00],         row_ys=[1.66],       gap_x=3.273),
+    3:  dict(pw=2.20, ph=2.80, rows=[3],    row_xs=[2.00],         row_ys=[2.03],       gap_x=1.367),
+    4:  dict(pw=1.70, ph=2.13, rows=[4],    row_xs=[1.90],         row_ys=[2.36],       gap_x=0.911),
+    5:  dict(pw=1.43, ph=1.78, rows=[3, 2], row_xs=[1.90, 3.9255], row_ys=[1.42, 3.90], gap_x=2.622),
+    6:  dict(pw=1.43, ph=1.78, rows=[3, 3], row_xs=[1.90, 1.90],   row_ys=[1.42, 3.90], gap_x=2.622),
+    7:  dict(pw=1.40, ph=1.78, rows=[4, 3], row_xs=[1.70, 3.1225], row_ys=[1.42, 3.90], gap_x=1.444),
+    8:  dict(pw=1.22, ph=1.53, rows=[4, 4], row_xs=[1.70, 1.70],   row_ys=[1.67, 3.90], gap_x=1.684),
+    9:  dict(pw=1.20, ph=1.50, rows=[5, 4], row_xs=[1.60, 2.717],  row_ys=[1.70, 3.90], gap_x=1.033),
+    10: dict(pw=1.20, ph=1.50, rows=[5, 5], row_xs=[1.60, 1.60],   row_ys=[1.70, 3.90], gap_x=1.033),
+}
+
+
+# ── Slot lookup helpers ────────────────────────────────────────────────────
+
+def slots_of_kind(doc: dict, kind: str) -> List[dict]:
+    """Return the ordered list of slots of the given kind. Order matches
+    document insertion order — used by bespoke templates (weekly_presentation
+    et al.) that consume multiple `body` slots by index."""
+    return [s for s in doc.get("slots", []) if s.get("kind") == kind]
+
+
+def get_slot(doc: dict, kind: str, index: int = 0) -> Optional[dict]:
+    """Find the Nth slot of `kind`. Returns None if not found.
+    A `body` slot at index 2 of weekly_presentation is `get_slot(doc, "body", 2)`.
+    """
+    matches = slots_of_kind(doc, kind)
+    if 0 <= index < len(matches):
+        return matches[index]
+    return None
+
+
+# ── Photo grid arrangement ─────────────────────────────────────────────────
+
+def arrange_photos_in_bbox(
+    bbox: dict,
+    count: int,
+    photo_shape: str = "pill",
+    gap: Optional[float] = None,
+) -> List[dict]:
+    """
+    Distribute `count` photos within the slot's bbox. Returns a list of
+    {x, y, w, h} dicts (inches), one per photo, in the grid order.
+
+    For byte-equivalence with the legacy hardcoded _MULTI_PERSON_LAYOUT:
+    when bbox matches REF_BODY (x=0.5, y=1.35, w=12.333, h=4.96) and `gap`
+    is None, output is identical to the existing per-count layout.
+
+    For other bboxes (admin resized the photo_grid slot in the editor),
+    positions and dimensions scale linearly from the reference body zone.
+
+    Args:
+        bbox: slot bounding box, dict with x,y,w,h in inches
+        count: number of photos (1..10). Counts >10 paginate at the caller.
+        photo_shape: "pill"|"circle"|"rounded_rect"|"rect" — informs the
+            renderer that draws each photo; this function only computes
+            placement rectangles. For "circle", caller may want to clamp
+            width = height.
+        gap: optional override for inter-photo horizontal gap (inches).
+            None uses the per-count default.
+
+    Returns:
+        List of {x, y, w, h} dicts in inches, in grid order (left-to-right,
+        top-to-bottom). Ready to pass into `slide.shapes.add_picture()` after
+        Inches() conversion.
+    """
+    if count < 1:
+        raise ValueError(f"arrange_photos_in_bbox: count must be >= 1, got {count}")
+    if count == 1:
+        # Single photo: center in bbox preserving the reference 3:3.5 aspect.
+        ref_aspect = _PHOTO_GRID_LAYOUT[2]["pw"] / _PHOTO_GRID_LAYOUT[2]["ph"]
+        max_w = bbox["w"] * 0.7
+        max_h = bbox["h"] * 0.85
+        if max_w / ref_aspect <= max_h:
+            w = max_w
+            h = w / ref_aspect
+        else:
+            h = max_h
+            w = h * ref_aspect
+        return [{
+            "x": bbox["x"] + (bbox["w"] - w) / 2.0,
+            "y": bbox["y"] + (bbox["h"] - h) / 2.0,
+            "w": w,
+            "h": h,
+        }]
+
+    if count > 10:
+        raise ValueError(
+            f"arrange_photos_in_bbox: count={count} exceeds 10. Caller must paginate."
+        )
+
+    layout = _PHOTO_GRID_LAYOUT[count]
+    sx = bbox["w"] / REF_BODY_W
+    sy = bbox["h"] / REF_BODY_H
+
+    out: List[dict] = []
+    for row_idx, n_in_row in enumerate(layout["rows"]):
+        row_x_abs = layout["row_xs"][row_idx]
+        row_y_abs = layout["row_ys"][row_idx]
+        gap_x = gap if gap is not None else layout["gap_x"]
+        pw = layout["pw"]
+        ph = layout["ph"]
+
+        for i in range(n_in_row):
+            x_abs = row_x_abs + i * (pw + gap_x)
+            y_abs = row_y_abs
+            # Translate slide-absolute to bbox-relative, then scale into bbox.
+            x_rel = (x_abs - REF_BODY_X) / REF_BODY_W
+            y_rel = (y_abs - REF_BODY_Y) / REF_BODY_H
+            placed_w = pw * sx
+            placed_h = ph * sy
+            if photo_shape == "circle":
+                # Circle: clamp to square using the smaller dimension.
+                d = min(placed_w, placed_h)
+                placed_w = placed_h = d
+            out.append({
+                "x": bbox["x"] + x_rel * bbox["w"],
+                "y": bbox["y"] + y_rel * bbox["h"],
+                "w": placed_w,
+                "h": placed_h,
+            })
+    return out
+
+
+# ── Color resolution ───────────────────────────────────────────────────────
+
+def _hex_to_rgb(hex_str: str) -> RGBColor:
+    """Convert '#RRGGBB' / 'RRGGBB' to RGBColor. 8-digit hex (with alpha)
+    is supported; alpha is ignored (python-pptx doesn't use it)."""
+    s = hex_str.strip()
+    if s.startswith("#"):
+        s = s[1:]
+    if len(s) == 8:
+        s = s[:6]
+    if len(s) == 3:
+        s = "".join(c * 2 for c in s)
+    return RGBColor(int(s[0:2], 16), int(s[2:4], 16), int(s[4:6], 16))
+
+
+# ── Chrome rendering ──────────────────────────────────────────────────────
+
+# Map MasterLayoutDocument FontSpec.weight (400/500/600/700) to bold flag.
+# python-pptx supports bold but not numeric weights; 600+ → bold.
+def _font_is_bold(weight: int) -> bool:
+    return weight >= 600
+
+
+def _apply_fill(shape, fill: dict) -> None:
+    """Apply a Fill spec to a python-pptx shape's fill property.
+    Supports {type: 'solid', color: '#RGB'}. Gradient support is best-effort
+    (python-pptx doesn't have first-class gradient API) — for A1 we only
+    implement solid; gradient-typed fills fall back to the `from` color.
+    """
+    if fill["type"] == "solid":
+        shape.fill.solid()
+        shape.fill.fore_color.rgb = _hex_to_rgb(fill["color"])
+    elif fill["type"] == "gradient":
+        # python-pptx lacks gradient support; render as solid `from` color.
+        shape.fill.solid()
+        shape.fill.fore_color.rgb = _hex_to_rgb(fill["from"])
+
+
+def _apply_stroke(shape, stroke: dict) -> None:
+    """Apply a Stroke spec to a shape's line property."""
+    line = shape.line
+    line.color.rgb = _hex_to_rgb(stroke["color"])
+    line.width = Pt(stroke["width"])
+
+
+def _render_rect(slide, el: dict) -> None:
+    bbox = el["bbox"]
+    shape = slide.shapes.add_shape(
+        MSO_SHAPE.ROUNDED_RECTANGLE if el.get("cornerRadius") else MSO_SHAPE.RECTANGLE,
+        left=Inches(bbox["x"]),
+        top=Inches(bbox["y"]),
+        width=Inches(bbox["w"]),
+        height=Inches(bbox["h"]),
+    )
+    if el.get("cornerRadius"):
+        # python-pptx ROUNDED_RECTANGLE corner radius is controlled via adj[0]
+        # as a fraction (0..50000 range, 50000 = pill). We approximate from
+        # cornerRadius (inches) relative to shape min(w,h).
+        try:
+            min_dim = min(bbox["w"], bbox["h"])
+            frac = max(0.0, min(0.5, el["cornerRadius"] / min_dim))
+            shape.adjustments[0] = frac
+        except (IndexError, AttributeError):
+            pass
+    _apply_fill(shape, el["fill"])
+    if el.get("stroke"):
+        _apply_stroke(shape, el["stroke"])
+    else:
+        shape.line.fill.background()  # no border by default
+    if el.get("opacity") is not None:
+        # Alpha goes through fill XML manipulation; punt for A1 (rarely used).
+        pass
+
+
+def _render_text(slide, el: dict) -> None:
+    bbox = el["bbox"]
+    txBox = slide.shapes.add_textbox(
+        left=Inches(bbox["x"]),
+        top=Inches(bbox["y"]),
+        width=Inches(bbox["w"]),
+        height=Inches(bbox["h"]),
+    )
+    tf = txBox.text_frame
+    tf.word_wrap = True
+    tf.margin_left = 0
+    tf.margin_right = 0
+    tf.margin_top = 0
+    tf.margin_bottom = 0
+    align = el.get("verticalAlign", "top")
+    tf.vertical_anchor = {
+        "top": MSO_ANCHOR.TOP,
+        "middle": MSO_ANCHOR.MIDDLE,
+        "bottom": MSO_ANCHOR.BOTTOM,
+    }.get(align, MSO_ANCHOR.TOP)
+
+    p = tf.paragraphs[0]
+    p.text = el["text"]
+    p.alignment = {
+        "left": PP_ALIGN.LEFT,
+        "center": PP_ALIGN.CENTER,
+        "right": PP_ALIGN.RIGHT,
+    }.get(el.get("align", "left"), PP_ALIGN.LEFT)
+    font = el["font"]
+    p.font.size = Pt(font["size"])
+    p.font.color.rgb = _hex_to_rgb(font["color"])
+    p.font.bold = _font_is_bold(font["weight"])
+    p.font.name = font["family"]
+    if font.get("italic"):
+        p.font.italic = True
+
+
+def _render_image(slide, el: dict, asset_lookup: Dict[str, str]) -> None:
+    bbox = el["bbox"]
+    asset_id = el["assetId"]
+    path = asset_lookup.get(asset_id)
+    if not path or not os.path.exists(path):
+        # Asset missing — skip silently in A1. The editor enforces presence
+        # but we don't want the whole render to fail on a stale assetId.
+        return
+    pic = slide.shapes.add_picture(
+        path,
+        left=Inches(bbox["x"]),
+        top=Inches(bbox["y"]),
+        width=Inches(bbox["w"]),
+        height=Inches(bbox["h"]),
+    )
+    if el.get("rotation"):
+        pic.rotation = el["rotation"]
+
+
+def _render_line(slide, el: dict) -> None:
+    from pptx.util import Pt as _Pt
+    p_from = el["from"]
+    p_to = el["to"]
+    connector = slide.shapes.add_connector(
+        1,  # MSO_CONNECTOR_TYPE.STRAIGHT
+        Inches(p_from["x"]),
+        Inches(p_from["y"]),
+        Inches(p_to["x"]),
+        Inches(p_to["y"]),
+    )
+    line = connector.line
+    line.color.rgb = _hex_to_rgb(el["stroke"]["color"])
+    line.width = _Pt(el["stroke"]["width"])
+
+
+def _render_ellipse(slide, el: dict) -> None:
+    bbox = el["bbox"]
+    shape = slide.shapes.add_shape(
+        MSO_SHAPE.OVAL,
+        left=Inches(bbox["x"]),
+        top=Inches(bbox["y"]),
+        width=Inches(bbox["w"]),
+        height=Inches(bbox["h"]),
+    )
+    _apply_fill(shape, el["fill"])
+    if el.get("stroke"):
+        _apply_stroke(shape, el["stroke"])
+    else:
+        shape.line.fill.background()
+
+
+def _render_background(slide, bg: dict, asset_lookup: Dict[str, str]) -> None:
+    """Render the layout-level background. Color → solid rect filling slide.
+    Image → full-slide picture with the chosen fit (A1 stretches to fit;
+    cover/contain refinements deferred to A2 once the editor is live).
+    """
+    if bg["type"] == "color":
+        bg_rect = slide.shapes.add_shape(
+            MSO_SHAPE.RECTANGLE, 0, 0, slide.part.package.presentation_part.presentation.slide_width,
+            slide.part.package.presentation_part.presentation.slide_height,
+        )
+        bg_rect.fill.solid()
+        bg_rect.fill.fore_color.rgb = _hex_to_rgb(bg["value"])
+        bg_rect.line.fill.background()
+        # Send to back so other elements layer on top.
+        bg_rect.element.getparent().remove(bg_rect.element)
+        slide.shapes._spTree.insert(2, bg_rect.element)
+    elif bg["type"] == "image":
+        path = asset_lookup.get(bg["assetId"])
+        if not path or not os.path.exists(path):
+            return
+        slide_w = slide.part.package.presentation_part.presentation.slide_width
+        slide_h = slide.part.package.presentation_part.presentation.slide_height
+        pic = slide.shapes.add_picture(path, 0, 0, width=slide_w, height=slide_h)
+        # Send to back.
+        pic.element.getparent().remove(pic.element)
+        slide.shapes._spTree.insert(2, pic.element)
+
+
+def render_chrome(slide, doc: dict, asset_lookup: Optional[Dict[str, str]] = None) -> None:
+    """Render the document's background + static elements onto `slide`.
+    Order: background first, then elements in array order. Slot regions are
+    NOT rendered here — Python templates fill them with meeting data.
+
+    `asset_lookup` is a dict mapping LayoutAsset.id to absolute filesystem
+    path. When None (or asset missing), image elements are silently skipped.
+    """
+    asset_lookup = asset_lookup or {}
+    _render_background(slide, doc["background"], asset_lookup)
+    for el in doc.get("elements", []):
+        t = el.get("type")
+        if t == "rect":
+            _render_rect(slide, el)
+        elif t == "text":
+            _render_text(slide, el)
+        elif t == "image":
+            _render_image(slide, el, asset_lookup)
+        elif t == "line":
+            _render_line(slide, el)
+        elif t == "ellipse":
+            _render_ellipse(slide, el)
+        # Unknown types are silently ignored (forward-compatible).
+
+
+# ── Public API surface ────────────────────────────────────────────────────
+
+__all__ = [
+    "REF_BODY_X",
+    "REF_BODY_Y",
+    "REF_BODY_W",
+    "REF_BODY_H",
+    "arrange_photos_in_bbox",
+    "get_slot",
+    "slots_of_kind",
+    "render_chrome",
+]

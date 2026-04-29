@@ -148,6 +148,8 @@ model Chapter {
   designations     ChapterDesignation[]
   roleDefinitions  RoleDefinition[]
   slideDefinitions SlideDefinition[]
+  masterLayouts    MasterLayout[]
+  layoutAssets     LayoutAsset[]
 
   seatingOrders         SeatingOrder[]
   seatingAvoidancePairs SeatingAvoidancePair[]
@@ -723,24 +725,81 @@ model SeatingLayoutDefaults {
 
 // Per-chapter slide catalog — allows dynamic add/remove/reorder of slides
 model SlideDefinition {
-  id           String    @id @default(uuid())
-  chapterId    String
-  chapter      Chapter   @relation(fields: [chapterId], references: [id], onDelete: Cascade)
-  slideKey     String // e.g., "slide_01_welcome" or "slide_custom_abc123"
-  label        String // Human-readable name
-  slideType    SlideType
-  section      String // "Opening", "Announcements & Sponsors", etc.
-  templateKey  String // Python service template: "welcome", "single_person", "grid", etc.
-  displayOrder Int       @default(0)
-  isEnabled    Boolean   @default(true)
-  isCustom     Boolean   @default(false)
-  config       Json      @default("{}")
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  id             String        @id @default(uuid())
+  chapterId      String
+  chapter        Chapter       @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  slideKey       String // e.g., "slide_01_welcome" or "slide_custom_abc123"
+  label          String // Human-readable name
+  slideType      SlideType
+  section        String // "Opening", "Announcements & Sponsors", etc.
+  templateKey    String // Python service template: "welcome", "single_person", "grid", etc.
+  displayOrder   Int           @default(0)
+  isEnabled      Boolean       @default(true)
+  isCustom       Boolean       @default(false)
+  config         Json          @default("{}") // DEPRECATED: removed in Phase B (master-layout cutover); use masterLayoutId instead
+  masterLayoutId String?
+  masterLayout   MasterLayout? @relation(fields: [masterLayoutId], references: [id], onDelete: SetNull)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
 
   @@unique([chapterId, slideKey])
   @@index([chapterId, slideType])
   @@index([chapterId, displayOrder])
+  @@index([masterLayoutId])
+}
+
+// ============================================
+// MASTER LAYOUTS (PPT slide design library)
+// ============================================
+//
+// A MasterLayout is a chapter-wide reusable visual design (background, header
+// chrome, footer chrome, decorative shapes, slot regions for dynamic content).
+// SlideDefinition rows pick a MasterLayout via masterLayoutId — many slides
+// can share one layout. See docs/plans/2026-04-29-ppt-master-slide-editor.md.
+
+model MasterLayout {
+  id            String   @id @default(uuid())
+  chapterId     String
+  chapter       Chapter  @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  name          String // user-facing, unique per chapter
+  description   String?
+  document      Json // MasterLayoutDocument JSON (Zod-validated server-side; see src/lib/ppt/master-layout.ts)
+  thumbnailUrl  String?
+  schemaVersion Int      @default(1)
+  isArchived    Boolean  @default(false)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  createdBy     String?
+  updatedBy     String?
+
+  slideDefinitions SlideDefinition[]
+
+  @@unique([chapterId, name])
+  @@index([chapterId])
+  @@index([chapterId, isArchived])
+}
+
+// Chapter-wide reusable image library used by MasterLayout (backgrounds,
+// logos, decorative graphics). SHA256-deduped per chapter. PNG/JPG only
+// (SVG deferred). Storage: public/uploads/layouts/<chapterId>/<sha256>.<ext>.
+
+model LayoutAsset {
+  id           String   @id @default(uuid())
+  chapterId    String
+  chapter      Chapter  @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  filename     String // <sha256>.<ext> on disk
+  originalName String
+  mimeType     String
+  width        Int
+  height       Int
+  sizeBytes    Int
+  sha256       String
+  tags         String[]
+  createdAt    DateTime @default(now())
+  createdBy    String?
+
+  @@unique([chapterId, sha256])
+  @@index([chapterId])
 }
 
 // OTP for member profile verification
