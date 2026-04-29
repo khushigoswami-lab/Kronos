@@ -191,6 +191,7 @@ export const SLIDE_CATALOG: SlideSpec[] = [
   { id: "slide_79_event_detail", label: "Event Detail", type: "DATA_DRIVEN", section: "Announcements", templateKey: "image_slide" },
   { id: "slide_80_symposium_announcement", label: "Symposium Announcement", type: "DESIGNATION", section: "Announcements" },
   { id: "slide_80b_symposium_announcement_slides", label: "Symposium Announcement Slides", type: "DATA_DRIVEN", section: "Announcements", templateKey: "external_pptx" },
+  { id: "slide_80c_powerteam_announcement", label: "Powerteam Announcement", type: "DESIGNATION", section: "Announcements" },
   { id: "slide_81_st_announcement", label: "Secretary Treasurer Announcement", type: "DESIGNATION", section: "Announcements" },
 
   // ══════════════════════════════════════════════════════════════
@@ -212,6 +213,11 @@ export const SLIDE_CATALOG: SlideSpec[] = [
   { id: "slide_91_president_announcement_13", label: "President Announcement", type: "DESIGNATION", section: "Final Closing" },
   { id: "slide_92_positive_quote", label: "Positive Quote", type: "DATA_DRIVEN", section: "Final Closing", templateKey: "quote" },
   { id: "slide_93_thank_you", label: "Thank You", type: "DATA_DRIVEN", section: "Final Closing", templateKey: "title_only" },
+
+  // ══════════════════════════════════════════════════════════════
+  // Templates (clone sources — not rendered in deck by default)
+  // ══════════════════════════════════════════════════════════════
+  { id: "slide_99_blank_template", label: "Blank Template (clone to start)", type: "DATA_DRIVEN", section: "Templates", templateKey: "blank" },
 ];
 
 // ── Backward-compatible re-exports ──────────────────────────────
