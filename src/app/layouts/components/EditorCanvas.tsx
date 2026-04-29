@@ -16,7 +16,10 @@ import { arrangePhotosInBbox } from "../lib/arrange-photos";
 const PX_PER_INCH = 96;
 const SLIDE_W_PX = SLIDE_W_INCHES * PX_PER_INCH;
 const SLIDE_H_PX = SLIDE_H_INCHES * PX_PER_INCH;
-const PADDING_PX = 80;
+// Tight padding so the slide dominates the canvas backdrop. The library rail
+// gets thumbnails for navigation; the main canvas's job is to make the active
+// slide as readable as possible.
+const PADDING_PX = 32;
 const MOCK_PHOTO_COUNT = 8; // matches the plan's "Canvas mock data preview" default
 
 function computeFitZoom(viewportW: number, viewportH: number): number {
