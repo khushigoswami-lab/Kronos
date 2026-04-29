@@ -11,6 +11,7 @@ import {
   type PhotoShape,
 } from "@/lib/ppt/master-layout";
 import type { LayoutDocumentState } from "../hooks/useLayoutDocument";
+import type { EditorTool } from "../hooks/useEditorTool";
 import { arrangePhotosInBbox } from "../lib/arrange-photos";
 
 const PX_PER_INCH = 96;
@@ -32,15 +33,24 @@ function computeFitZoom(viewportW: number, viewportH: number): number {
 export function EditorCanvas({
   theme,
   document: docState,
+  activeTool,
+  onSelectTool,
 }: {
   theme: "dark" | "light";
   document: LayoutDocumentState;
+  activeTool: EditorTool;
+  onSelectTool: (tool: EditorTool) => void;
 }) {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const [viewport, setViewport] = useState({ w: 0, h: 0 });
   const [zoom, setZoom] = useState(0.5);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [autoFit, setAutoFit] = useState(true);
+  // Drag-to-create state. Coordinates are slide-inches (not pixels) so the
+  // preview stays aligned regardless of zoom/pan.
+  const [pendingDrag, setPendingDrag] = useState<
+    { start: { x: number; y: number }; current: { x: number; y: number } } | null
+  >(null);
   const trRef = useRef<Konva.Transformer>(null);
   const elementRefs = useRef<Map<string, Konva.Node>>(new Map());
 
@@ -132,6 +142,57 @@ export function EditorCanvas({
   });
   const dim = (n: number) => n * PX_PER_INCH * zoom;
 
+  // Convert pointer (canvas px) → slide inches, clamped to slide bounds.
+  const pointerToSlide = (pointer: { x: number; y: number }) => {
+    const xIn = (pointer.x - slideOrigin.x) / (PX_PER_INCH * zoom);
+    const yIn = (pointer.y - slideOrigin.y) / (PX_PER_INCH * zoom);
+    return {
+      x: Math.max(0, Math.min(SLIDE_W_INCHES, xIn)),
+      y: Math.max(0, Math.min(SLIDE_H_INCHES, yIn)),
+    };
+  };
+
+  // Drag-to-create handlers. Active when activeTool != "select".
+  const isCreating = activeTool !== "select";
+
+  const onStageMouseDown = (e: Konva.KonvaEventObject<MouseEvent>) => {
+    if (!isCreating) {
+      // Select-mode: clicking empty stage deselects.
+      if (e.target === e.target.getStage()) docState.setSelection(null);
+      return;
+    }
+    const pointer = e.target.getStage()?.getPointerPosition();
+    if (!pointer) return;
+    const start = pointerToSlide(pointer);
+    setPendingDrag({ start, current: start });
+  };
+
+  const onStageMouseMove = (e: Konva.KonvaEventObject<MouseEvent>) => {
+    if (!pendingDrag) return;
+    const pointer = e.target.getStage()?.getPointerPosition();
+    if (!pointer) return;
+    setPendingDrag((prev) =>
+      prev ? { ...prev, current: pointerToSlide(pointer) } : null,
+    );
+  };
+
+  const onStageMouseUp = () => {
+    if (!pendingDrag) {
+      return;
+    }
+    const { start, current } = pendingDrag;
+    setPendingDrag(null);
+
+    const newEl = makeNewElement(activeTool, start, current);
+    if (newEl) {
+      docState.addElement(newEl);
+      docState.setSelection(newEl.id);
+    }
+    // Snap back to select tool — single-shot creation per click matches
+    // common design tools (Figma's behavior).
+    onSelectTool("select");
+  };
+
   return (
     <div
       ref={wrapperRef}
@@ -143,9 +204,10 @@ export function EditorCanvas({
           width={viewport.w}
           height={viewport.h}
           onWheel={onWheel}
-          onMouseDown={(e) => {
-            if (e.target === e.target.getStage()) docState.setSelection(null);
-          }}
+          onMouseDown={onStageMouseDown}
+          onMouseMove={onStageMouseMove}
+          onMouseUp={onStageMouseUp}
+          style={{ cursor: isCreating ? "crosshair" : "default" }}
         >
           <Layer>
             {/* Slide surface with theme-driven shadow */}
@@ -175,6 +237,7 @@ export function EditorCanvas({
                 xy={xy}
                 dim={dim}
                 zoom={zoom}
+                interactive={!isCreating}
                 onSelect={() => docState.setSelection(el.id)}
                 onDrag={(partial) => docState.updateElementInteractive(el.id, partial)}
                 onDragEnd={() => docState.commitInteractive()}
@@ -200,11 +263,24 @@ export function EditorCanvas({
                 xy={xy}
                 dim={dim}
                 theme={theme}
+                interactive={!isCreating}
                 onSelect={() => docState.setSelection(slot.id)}
                 selected={docState.selectionId === slot.id}
                 pxPerInch={PX_PER_INCH * zoom}
               />
             ))}
+
+            {/* Drag-to-create preview (rect / ellipse / line) */}
+            {pendingDrag ? (
+              <CreationPreview
+                tool={activeTool}
+                start={pendingDrag.start}
+                current={pendingDrag.current}
+                xy={xy}
+                dim={dim}
+                theme={theme}
+              />
+            ) : null}
 
             <Transformer
               ref={trRef}
@@ -240,6 +316,7 @@ function ElementShape({
   xy,
   dim,
   zoom,
+  interactive,
   onSelect,
   onDrag,
   onDragEnd,
@@ -253,6 +330,7 @@ function ElementShape({
   xy: XYFn;
   dim: DimFn;
   zoom: number;
+  interactive: boolean;
   onSelect: () => void;
   onDrag: (partial: Partial<LayoutElement>) => void;
   onDragEnd: () => void;
@@ -301,7 +379,8 @@ function ElementShape({
           cornerRadius={element.cornerRadius ? element.cornerRadius * pxPerInch : 0}
           rotation={element.rotation ?? 0}
           opacity={element.opacity ?? 1}
-          draggable
+          listening={interactive}
+          draggable={interactive}
           onMouseDown={(e) => {
             e.cancelBubble = true;
             onSelect();
@@ -325,7 +404,8 @@ function ElementShape({
           stroke={element.stroke?.color}
           strokeWidth={element.stroke?.width ? element.stroke.width * zoom : undefined}
           rotation={element.rotation ?? 0}
-          draggable
+          listening={interactive}
+          draggable={interactive}
           onMouseDown={(e) => {
             e.cancelBubble = true;
             onSelect();
@@ -349,7 +429,8 @@ function ElementShape({
           fill={element.font.color}
           align={element.align}
           verticalAlign={element.verticalAlign}
-          draggable
+          listening={interactive}
+          draggable={interactive}
           onMouseDown={(e) => {
             e.cancelBubble = true;
             onSelect();
@@ -366,6 +447,7 @@ function ElementShape({
           points={[from.x, from.y, to.x, to.y]}
           stroke={element.stroke.color}
           strokeWidth={element.stroke.width * zoom}
+          listening={interactive}
           onMouseDown={(e) => {
             e.cancelBubble = true;
             onSelect();
@@ -374,7 +456,7 @@ function ElementShape({
       );
     }
     case "image":
-      // Images render once asset library lands in A2.3. For A2.2 they show
+      // Images render once asset library lands in A2.4. For now they show
       // as a placeholder rect with the assetId.
       {
         const { x, y } = xy(element.bbox.x, element.bbox.y);
@@ -387,7 +469,8 @@ function ElementShape({
               onSelect();
             }}
             ref={(n) => registerRef(n)}
-            draggable
+            listening={interactive}
+            draggable={interactive}
           >
             <Rect
               width={dim(element.bbox.w)}
@@ -423,6 +506,7 @@ function SlotOverlay({
   dim,
   theme,
   selected,
+  interactive,
   onSelect,
   pxPerInch,
 }: {
@@ -431,6 +515,7 @@ function SlotOverlay({
   dim: DimFn;
   theme: "dark" | "light";
   selected: boolean;
+  interactive: boolean;
   onSelect: () => void;
   pxPerInch: number;
 }) {
@@ -442,7 +527,15 @@ function SlotOverlay({
   const labelText = slot.label ?? humanizeKind(slot.kind);
 
   return (
-    <Group x={x} y={y} onMouseDown={(e) => { e.cancelBubble = true; onSelect(); }}>
+    <Group
+      x={x}
+      y={y}
+      listening={interactive}
+      onMouseDown={(e) => {
+        e.cancelBubble = true;
+        onSelect();
+      }}
+    >
       <Rect
         width={w}
         height={h}
@@ -450,7 +543,7 @@ function SlotOverlay({
         strokeWidth={selected ? 2 : 1.5}
         dash={[8, 4]}
         fill="rgba(0,0,0,0.001)" /* near-zero opacity makes the rect hit-testable */
-        listening={true}
+        listening={interactive}
       />
       {/* Slot label tag (top-left corner) */}
       <Group y={-22}>
@@ -672,5 +765,129 @@ function HudButton({
     >
       {children}
     </button>
+  );
+}
+
+// ── Element creation factory ───────────────────────────────────────────────
+//
+// Translates a drag rectangle (in slide-inches) into a fresh LayoutElement.
+// Single-click drags (zero-size) get a sensible default size. Line tool
+// preserves the from→to direction instead of using an axis-aligned bbox.
+
+const MIN_DRAG_INCHES = 0.05;
+
+function makeNewElement(
+  tool: EditorTool,
+  start: { x: number; y: number },
+  current: { x: number; y: number },
+): LayoutElement | null {
+  const id = `el-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const dx = current.x - start.x;
+  const dy = current.y - start.y;
+  const x = Math.min(start.x, current.x);
+  const y = Math.min(start.y, current.y);
+  const w = Math.max(MIN_DRAG_INCHES, Math.abs(dx));
+  const h = Math.max(MIN_DRAG_INCHES, Math.abs(dy));
+
+  switch (tool) {
+    case "rect":
+      return {
+        id,
+        type: "rect",
+        bbox: { x, y, w: w < 0.3 ? 2 : w, h: h < 0.3 ? 1 : h },
+        fill: { type: "solid", color: "#C8102E" },
+      };
+    case "ellipse":
+      return {
+        id,
+        type: "ellipse",
+        bbox: { x, y, w: w < 0.3 ? 2 : w, h: h < 0.3 ? 1.5 : h },
+        fill: { type: "solid", color: "#22C55E" },
+      };
+    case "text":
+      return {
+        id,
+        type: "text",
+        bbox: { x, y, w: w < 0.3 ? 4 : w, h: h < 0.2 ? 0.8 : h },
+        text: "Text",
+        font: { family: "Calibri", size: 24, weight: 400, color: "#0F172A" },
+        align: "left",
+        verticalAlign: "top",
+      };
+    case "line":
+      return {
+        id,
+        type: "line",
+        from: { x: start.x, y: start.y },
+        to: { x: current.x, y: current.y },
+        stroke: { color: "#0F172A", width: 1 },
+      };
+    case "image":
+    case "select":
+    default:
+      return null;
+  }
+}
+
+// ── Drag-to-create preview ────────────────────────────────────────────────
+
+function CreationPreview({
+  tool,
+  start,
+  current,
+  xy,
+  dim,
+  theme,
+}: {
+  tool: EditorTool;
+  start: { x: number; y: number };
+  current: { x: number; y: number };
+  xy: XYFn;
+  dim: DimFn;
+  theme: "dark" | "light";
+}) {
+  const accent = theme === "dark" ? "#22C55E" : "#16A34A";
+  if (tool === "line") {
+    const a = xy(start.x, start.y);
+    const b = xy(current.x, current.y);
+    return (
+      <Line
+        points={[a.x, a.y, b.x, b.y]}
+        stroke={accent}
+        strokeWidth={2}
+        dash={[6, 4]}
+      />
+    );
+  }
+  const x = Math.min(start.x, current.x);
+  const y = Math.min(start.y, current.y);
+  const w = Math.abs(current.x - start.x);
+  const h = Math.abs(current.y - start.y);
+  const { x: px, y: py } = xy(x, y);
+  if (tool === "ellipse") {
+    return (
+      <Ellipse
+        x={px + dim(w) / 2}
+        y={py + dim(h) / 2}
+        radiusX={dim(w) / 2}
+        radiusY={dim(h) / 2}
+        stroke={accent}
+        strokeWidth={2}
+        dash={[6, 4]}
+      />
+    );
+  }
+  // rect, text, image, select (image/select shouldn't trigger this path).
+  return (
+    <Rect
+      x={px}
+      y={py}
+      width={dim(w)}
+      height={dim(h)}
+      stroke={accent}
+      strokeWidth={2}
+      dash={[6, 4]}
+      fillEnabled={false}
+    />
   );
 }

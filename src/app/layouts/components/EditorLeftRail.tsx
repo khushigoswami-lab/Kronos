@@ -3,6 +3,7 @@
 import { Plus, FolderOpen, Layers, Wrench } from "lucide-react";
 import type { TemplateKey } from "@/lib/ppt/template-slots";
 import type { LibraryItem } from "../LayoutsEditor";
+import type { EditorTool } from "../hooks/useEditorTool";
 import { LayoutThumbnail } from "./LayoutThumbnail";
 
 // PPT slide-master style library: every layout in the chapter shown as a
@@ -57,10 +58,14 @@ export function EditorLeftRail({
   library,
   activeKey,
   onSelect,
+  activeTool,
+  onSelectTool,
 }: {
   library: LibraryItem[];
   activeKey: TemplateKey;
   onSelect: (key: TemplateKey) => void;
+  activeTool: EditorTool;
+  onSelectTool: (tool: EditorTool) => void;
 }) {
   const byKey = new Map(library.map((l) => [l.templateKey, l]));
 
@@ -114,7 +119,7 @@ export function EditorLeftRail({
         <Empty>Layers panel lands in A2.5.</Empty>
       </Section>
       <Section title="Tools" icon={<Wrench size={14} />}>
-        <ToolsPlaceholder />
+        <ToolsGrid activeTool={activeTool} onSelectTool={onSelectTool} />
       </Section>
     </aside>
   );
@@ -266,42 +271,58 @@ function Empty({ children }: { children: React.ReactNode }) {
   );
 }
 
-const TOOL_HOTKEYS = [
-  { key: "V", label: "Select" },
-  { key: "R", label: "Rect" },
-  { key: "T", label: "Text" },
-  { key: "I", label: "Image" },
-  { key: "L", label: "Line" },
-  { key: "O", label: "Ellipse" },
+const TOOL_BUTTONS: ReadonlyArray<{ tool: EditorTool; key: string; label: string; disabled?: boolean }> = [
+  { tool: "select", key: "V", label: "Select" },
+  { tool: "rect", key: "R", label: "Rect" },
+  { tool: "text", key: "T", label: "Text" },
+  { tool: "image", key: "I", label: "Image", disabled: true }, // A2.4 (asset library)
+  { tool: "line", key: "L", label: "Line" },
+  { tool: "ellipse", key: "O", label: "Ellipse" },
 ];
 
-function ToolsPlaceholder() {
+function ToolsGrid({
+  activeTool,
+  onSelectTool,
+}: {
+  activeTool: EditorTool;
+  onSelectTool: (tool: EditorTool) => void;
+}) {
   return (
     <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6 }}>
-      {TOOL_HOTKEYS.map((t) => (
-        <div
-          key={t.key}
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            justifyContent: "center",
-            height: 48,
-            background: "var(--raised)",
-            borderRadius: 4,
-            border: "1px solid var(--border)",
-            color: "var(--text-secondary)",
-            fontSize: 11,
-            opacity: 0.6,
-          }}
-          title={`${t.label} tool — A2.3`}
-        >
-          <span className="editor-mono" style={{ fontSize: 14, fontWeight: 600 }}>
-            {t.key}
-          </span>
-          <span>{t.label}</span>
-        </div>
-      ))}
+      {TOOL_BUTTONS.map((t) => {
+        const active = activeTool === t.tool;
+        return (
+          <button
+            key={t.tool}
+            type="button"
+            onClick={() => !t.disabled && onSelectTool(t.tool)}
+            disabled={t.disabled}
+            title={t.disabled ? `${t.label} tool — needs asset library (A2.4)` : `${t.label} (${t.key})`}
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+              height: 48,
+              background: active ? "var(--selection)" : "var(--raised)",
+              borderRadius: 4,
+              border: "1px solid",
+              borderColor: active ? "var(--selection)" : "var(--border)",
+              color: active ? "#FFFFFF" : "var(--text-secondary)",
+              fontSize: 11,
+              cursor: t.disabled ? "not-allowed" : "pointer",
+              opacity: t.disabled ? 0.4 : 1,
+              fontFamily: "inherit",
+              transition: "background-color 150ms, color 150ms, border-color 150ms",
+            }}
+          >
+            <span className="editor-mono" style={{ fontSize: 14, fontWeight: 600 }}>
+              {t.key}
+            </span>
+            <span>{t.label}</span>
+          </button>
+        );
+      })}
     </div>
   );
 }
