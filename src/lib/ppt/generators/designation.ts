@@ -35,6 +35,7 @@ export async function buildDesignationSlides(
     include: {
       member: {
         select: {
+          id: true,
           firstName: true, lastName: true, company: true, category: true,
           profile: {
             select: {
@@ -56,6 +57,18 @@ export async function buildDesignationSlides(
       { order: "asc" },
     ],
   });
+
+  // Pre-load every SlideDefinition.config for this chapter into a memoized
+  // map. Right now only sponsor_video_sequence consults this (per-slot
+  // sponsor videos), but the lookup is generic so future templates with
+  // per-slot config can reuse it without another query.
+  const slideDefRows = await prisma.slideDefinition.findMany({
+    where: { chapterId },
+    select: { slideKey: true, config: true },
+  });
+  const slideConfigByKey = new Map<string, unknown>(
+    slideDefRows.map((r) => [r.slideKey, r.config]),
+  );
 
   // Group by role definition. Attach the per-assignment `title` onto each
   // member so ROLE_TITLE slides can surface the sub-role label ("Go Green
@@ -90,6 +103,7 @@ export async function buildDesignationSlides(
       resolveUploadPath,
       lookupCatalogTemplateKey: (slideId: string) =>
         SLIDE_SPEC_MAP.get(slideId)?.templateKey,
+      getSlideConfig: (slideId: string) => slideConfigByKey.get(slideId),
     }
   );
 }

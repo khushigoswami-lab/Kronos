@@ -22,6 +22,7 @@ export interface SlideSchema {
       | "person_list"
       | "visitor_list"
       | "slot_list"
+      | "sponsor_videos"
       | "hidden";
     default?: string;
     placeholder?: string;

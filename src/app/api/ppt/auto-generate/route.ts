@@ -29,6 +29,17 @@ const ROLE_MANAGED_KEYS = new Set([
   "category",
 ]);
 
+// Fields the designation generator CONSUMES from SlideDefinition.config but
+// does NOT re-emit on the slide data. These get dropped from the
+// config-merge step for DESIGNATION slides so they don't leak into the
+// payload sent to ppt-service (which doesn't know what to do with them).
+const GENERATOR_CONSUMED_CONFIG_KEYS = new Set([
+  // Per-sponsor video map keyed by memberId. Read by emitSponsorSequence
+  // and inlined into __unit:"video" slide units; the raw map shouldn't
+  // travel further.
+  "sponsor_videos",
+]);
+
 const PPT_SERVICE_URL = process.env.PPT_SERVICE_URL || "http://127.0.0.1:5051";
 
 export const runtime = "nodejs";
@@ -348,6 +359,10 @@ export async function POST(request: NextRequest) {
         const generatorOutput = slides[def.slideKey] || {};
         effectiveCfg = {};
         for (const [k, v] of Object.entries(cfgObj)) {
+          // Always strip generator-consumed keys (e.g. sponsor_videos) — the
+          // generator already inlined the resolved values; the raw map
+          // shouldn't leak into the python payload.
+          if (GENERATOR_CONSUMED_CONFIG_KEYS.has(k)) continue;
           const isRoleManaged = ROLE_MANAGED_KEYS.has(k);
           const generatorProvided = k in generatorOutput;
           // Skip the key only if it's role-managed AND generator has a value for it.

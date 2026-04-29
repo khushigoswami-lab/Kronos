@@ -24,6 +24,7 @@ export interface PythonFieldDef {
     | "person_list"
     | "visitor_list"
     | "slot_list"
+    | "sponsor_videos"
     | "hidden";
   /** Initial value if the user hasn't entered one. */
   default?: string;

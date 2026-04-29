@@ -12,7 +12,11 @@
 //   • Multi-member templates: when memberCount > maxPerSlide, distribute
 //     evenly across chunk-sized derived slide keys (existing behavior).
 //   • sponsor_video_sequence: per-sponsor emit a `name` unit + optional
-//     `video` unit (when profile.productServiceVideo is truthy).
+//     `video` unit. Video source priority:
+//        1. Per-slot upload from /slide-manager:
+//           SlideDefinition.config.sponsor_videos[member.id]
+//        2. Fallback: member.profile.productServiceVideo
+//        3. None — skip the video unit
 //
 // Dependency injection (all required):
 //   • buildSlideData(templateKey, members, roleName, displayMode) — builds
@@ -24,6 +28,10 @@
 //   • lookupCatalogTemplateKey(slideId) — returns the SLIDE_SPEC_MAP
 //     templateKey fallback when a mapping has none of its own. Pass
 //     `() => undefined` if you don't need the fallback.
+//   • getSlideConfig(slideId) — returns the SlideDefinition.config JSON
+//     for a slide_id, or undefined when none. Used by sponsor_video_sequence
+//     to pick up per-slot video uploads. Pass `() => undefined` to skip
+//     this lookup (tests / legacy callers).
 
 import { distributeEvenly } from "./distribute-evenly.mjs";
 import {
@@ -49,11 +57,19 @@ export {
  *   buildSlideData: (templateKey: string, members: any[], roleName: string, displayMode: string) => any,
  *   resolveUploadPath: (url: string | null | undefined) => string,
  *   lookupCatalogTemplateKey: (slideId: string) => string | undefined,
+ *   getSlideConfig?: (slideId: string) => unknown,
  * }} deps
  * @returns {string[]}
  */
 export function buildDesignationSlidesCore(slides, groups, deps) {
-  const { buildSlideData, resolveUploadPath, lookupCatalogTemplateKey } = deps;
+  const {
+    buildSlideData,
+    resolveUploadPath,
+    lookupCatalogTemplateKey,
+    // Optional: existing callers that don't pass this still work; sponsor
+    // sequences just won't see per-slot uploads (they fall back to profile).
+    getSlideConfig = () => undefined,
+  } = deps;
   const autoFilledRoles = [];
 
   for (const { role, members: roleMembers } of groups) {
@@ -93,6 +109,7 @@ export function buildDesignationSlidesCore(slides, groups, deps) {
           buildSlideData,
           resolveUploadPath,
           templateKey,
+          slideConfig: getSlideConfig(mapping.slideId),
         });
         continue;
       }
@@ -164,7 +181,19 @@ function emitSponsorSequence({
   buildSlideData,
   resolveUploadPath,
   templateKey,
+  slideConfig,
 }) {
+  // Per-slot video map keyed by memberId. Authored via /slide-manager's
+  // SponsorVideosField which writes to SlideDefinition.config.sponsor_videos.
+  // Keying by memberId (not array index) means reordering sponsors in
+  // /designations doesn't shuffle the videos.
+  const sponsorVideos =
+    slideConfig && typeof slideConfig === "object" && !Array.isArray(slideConfig)
+      ? slideConfig.sponsor_videos
+      : undefined;
+  const isSponsorVideoMap =
+    sponsorVideos && typeof sponsorVideos === "object" && !Array.isArray(sponsorVideos);
+
   const units = [];
   for (const m of roleMembers) {
     // Re-use the presenter_card shape (name/photo/company/category) so the
@@ -173,7 +202,15 @@ function emitSponsorSequence({
     const nameCard = buildSlideData("presenter_card", [m], roleName, displayMode);
     units.push({ __unit: "name", ...nameCard });
 
-    const videoUrl = m.profile?.productServiceVideo;
+    // Source the video URL: per-slot upload wins over profile.
+    let videoUrl;
+    if (isSponsorVideoMap && m.id && typeof sponsorVideos[m.id] === "string") {
+      const slotUrl = sponsorVideos[m.id].trim();
+      if (slotUrl) videoUrl = slotUrl;
+    }
+    if (!videoUrl) {
+      videoUrl = m.profile?.productServiceVideo;
+    }
     if (videoUrl) {
       units.push({
         __unit: "video",
