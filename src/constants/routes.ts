@@ -13,6 +13,7 @@ import {
   Crown,
   SlidersHorizontal,
   LayoutGrid,
+  Frame,
   type LucideIcon,
 } from "lucide-react";
 
@@ -85,6 +86,12 @@ export const DASHBOARD_NAV: NavItem[] = [
     href: "/slide-manager",
     icon: SlidersHorizontal,
     description: "Configure meeting slide order and visibility",
+  },
+  {
+    title: "Layouts",
+    href: "/layouts",
+    icon: Frame,
+    description: "Design reusable PPT master slide layouts",
   },
   {
     title: "PPT Builder",

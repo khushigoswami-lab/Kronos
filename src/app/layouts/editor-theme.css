@@ -1,0 +1,68 @@
+/*
+ * Master Slide Editor — theme tokens (Phase A2)
+ *
+ * Scoped to .editor-root. Locked palette per
+ * docs/plans/2026-04-29-ppt-master-slide-editor.md. Both dark + light.
+ *
+ * Type: Manrope (display + body, variable). JetBrains Mono for coordinates.
+ */
+
+@import url("https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap");
+
+.editor-root {
+  /* Defaults to dark; the .editor-light class overrides the tokens. */
+  --canvas-backdrop: #0F172A;
+  --slide-surface: #FFFFFF;
+  --panel: #1E293B;
+  --raised: #334155;
+  --border: #334155;
+  --border-strong: #475569;
+  --text-primary: #F8FAFC;
+  --text-secondary: #94A3B8;
+  --text-muted: #64748B;
+  --selection: #22C55E;
+  --slot-accent: #F97316;
+  --success: #22C55E;
+  --danger: #EF4444;
+  --grid-dot: rgba(255, 255, 255, 0.04);
+  --safe-zone-body: rgba(34, 197, 94, 0.08);
+  --safe-zone-chrome: rgba(239, 68, 68, 0.08);
+
+  font-family: "Manrope", system-ui, -apple-system, sans-serif;
+  color: var(--text-primary);
+  background: var(--canvas-backdrop);
+}
+
+.editor-root.editor-light {
+  --canvas-backdrop: #F1F5F9;
+  --panel: #FFFFFF;
+  --raised: #F8FAFC;
+  --border: #E2E8F0;
+  --border-strong: #CBD5E1;
+  --text-primary: #0F172A;
+  --text-secondary: #475569;
+  --text-muted: #94A3B8;
+  --selection: #16A34A;
+  --slot-accent: #EA580C;
+  --success: #16A34A;
+  --danger: #DC2626;
+  --grid-dot: rgba(15, 23, 42, 0.06);
+}
+
+.editor-root .editor-mono {
+  font-family: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+
+/* Dot grid backdrop for the canvas backdrop area. */
+.editor-root .editor-canvas-backdrop {
+  background-color: var(--canvas-backdrop);
+  background-image: radial-gradient(var(--grid-dot) 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+
+/* Selection outline keyframes for slot-accent dashed marquee. */
+@keyframes editor-marching-ants {
+  to {
+    stroke-dashoffset: -8;
+  }
+}
