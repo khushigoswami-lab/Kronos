@@ -12,10 +12,14 @@ Dedicated VM: `monitoring-server` at LAN IP 192.168.2.31 (Debian 13, Docker 29.4
 
 ## Scrape targets
 
-6 targets, all UP:
+10 targets:
 - node_exporter on both VMs (192.168.2.25:9100 bni-server, 192.168.2.30:9100 gitlab-vm)
 - cAdvisor on both VMs (192.168.2.25:8080 bni-server, 192.168.2.30:18080 gitlab-vm)
 - postgres_exporter on bni-server (192.168.2.25:9187)
+- traefik on bni-server (192.168.2.25:8082)
+- blackbox: external HTTPS probe of https://kronos.letsdoitsmartly.com (public path)
+- blackbox_internal: HTTPS probe of https://192.168.2.30 (GitLab CE, LAN path)
+- blackbox_tcp: TCP probe of 192.168.2.25:80 (Traefik, LAN path; Traefik is domain-routed and never serves 2xx on bare IP, so TCP is the right check)
 
 GitLab VM's cAdvisor uses port 18080 (GitLab Puma holds 8080). node_exporter on GitLab VM uses bridge+published port (NOT host network) because DOCKER-USER iptables REJECT blocks host-mode containers from the bridge network.
 
@@ -27,7 +31,7 @@ GitLab VM's cAdvisor uses port 18080 (GitLab Puma holds 8080). node_exporter on 
 
 ## Paths on monitoring-server (192.168.2.31)
 
-- Stack compose + configs: `/home/sasha/monitoring/` (hand-edited copy of repo `infra/monitoring/`)
+- Stack compose + configs: `/home/sasha/kronos/infra/monitoring/` (live git clone of this repo, currently tracking `feat/monitoring-phase-b`)
 - Persistent data: `/opt/monitoring/data/{prometheus,grafana,alertmanager}` (NOT in repo)
 - Secrets: `/opt/monitoring/secrets/` (NOT in repo)
 
@@ -48,20 +52,26 @@ Use these for re-sync or fresh install:
 To sync repo changes to the running stack (e.g. after merging an MR that touches `infra/monitoring/`):
 ```bash
 ssh sasha@192.168.2.31
-cd /home/sasha/monitoring
-# copy updated files from repo clone at ~/kronos (if cloned) or scp from TDSSERVER
-docker compose -f docker-compose.monitoring.yml --env-file .env.monitoring restart prometheus
+cd /home/sasha/kronos
+git pull
+cd infra/monitoring
+docker compose -f docker-compose.monitoring.yml --env-file .env.monitoring up -d
+# Hot-reload (no container restart needed) for rule/route changes:
+curl -s -X POST http://127.0.0.1:9090/-/reload      # Prometheus
+curl -s -X POST http://127.0.0.1:9093/-/reload      # Alertmanager
 ```
 
-## Alert rules (5)
+## Alert rules
 
-The `docker` group was removed 2026-04-24 — cAdvisor v0.52 + Docker 29 doesn't populate the `name` label reliably.
+39 rules across 5 groups (full source: [`infra/monitoring/prometheus/rules/alerts.yml`](../../infra/monitoring/prometheus/rules/alerts.yml)):
 
-- DiskUsageHigh (>85% warn, 10m)
-- DiskUsageCritical (>90% critical, 5m)
-- HostMemoryHigh (>90% warn, 10m)
-- PostgresTooManyConnections (>80% of max_connections, 5m)
-- PrometheusTargetDown (up==0, 5m)
+- **host** — disk/memory/CPU/load/network/swap/OOM/file-descriptor/clock-sync (incl. DiskUsageHigh, DiskUsageCritical, HostMemoryHigh/Critical, OOMKillDetected, HostHighLoadAverage)
+- **traefik** — TraefikHighHttp5xxRate (`for: 15m` — bumped from 5m so brief 502 tails during WAN outages don't double-page alongside SiteDown), TraefikConfigReloadFailed
+- **postgres** — connections, deadlocks, long-running queries, lock waits, checkpoint pressure, rollback rate, replication lag, exporter scrape, table bloat, PostgresTableNotVacuumed
+- **availability** — SiteDown (external blackbox probe), SiteSlowResponse (>3s, suppressed by SiteDown via alertmanager inhibit_rule), InternalServiceDown (LAN probes), SSLCertExpiringSoon/Critical
+- **meta** — PrometheusTargetDown, AlertmanagerNotificationFailed, PrometheusTSDBError
+
+The `docker` group was removed 2026-04-24 — cAdvisor v0.52 + Docker 29 doesn't populate the `name` label reliably. Container outages are caught indirectly via blackbox probes + the deploy script's `assert_service_image` helper.
 
 ## Traefik access log
 

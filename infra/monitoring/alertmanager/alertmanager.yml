@@ -28,6 +28,17 @@ route:
       receiver: telegram
       repeat_interval: 30m
 
+inhibit_rules:
+  # When SiteDown is firing, the upstream connection is failing entirely —
+  # SiteSlowResponse will also fire (probe duration hits the 8s blackbox
+  # timeout), but it's the same incident. Suppress the slow alert so each
+  # outage pages once. Matches on instance to avoid cross-target inhibition.
+  - source_matchers:
+      - alertname="SiteDown"
+    target_matchers:
+      - alertname="SiteSlowResponse"
+    equal: ['instance']
+
 receivers:
   - name: telegram
     telegram_configs:

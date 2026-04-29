@@ -97,6 +97,21 @@ services:
     cpus: 0.25
     mem_limit: 256m
 
+  blackbox-exporter:
+    image: prom/blackbox-exporter:v0.25.0
+    container_name: monitoring-blackbox
+    restart: unless-stopped
+    command:
+      - '--config.file=/etc/blackbox/blackbox.yml'
+    ports:
+      - '127.0.0.1:9115:9115'
+    volumes:
+      - ./blackbox:/etc/blackbox:ro
+    networks:
+      - monitoring
+    cpus: 0.1
+    mem_limit: 64m
+
 networks:
   monitoring:
     name: monitoring

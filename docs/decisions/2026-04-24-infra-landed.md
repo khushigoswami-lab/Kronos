@@ -18,19 +18,22 @@ Landed on main at commit 9d64ee9f (2026-04-24) via three merged MRs:
    - Layer 2: scheduled `registry-cleanup` GitLab pipeline (id 1, Sun 03:00 IST) enforcing keep-10 / 14d-age via API, authoritative over UI policy.
    - Layer 3: `check-image-size.sh` budget guard (app 1200MB, ppt-service 1200MB, worker 4000MB) in the build job.
 
-3. **Monitoring stack** on GitLab VM (192.168.2.30) — see [../runbooks/monitoring.md](../runbooks/monitoring.md) for specifics. Retires the old `scripts/deploy/disk-alert.sh` once operator disables its timer; until then the two overlap and may double-notify on disk events.
+3. **Monitoring stack** — migrated 2026-04-25 to dedicated `monitoring-server` at 192.168.2.31 (Debian 13 + Docker on TDSSERVER E: drive). See [../runbooks/monitoring.md](../runbooks/monitoring.md) for current operational state. `disk-alert.timer` retired 2026-04-25 after Prometheus alerting smoke-tested end-to-end.
 
 4. **`/dev/sda2` grew from 48GB → 70GB** on bni-server (ext4 online resize, zero downtime). Current use ~48%, comfortable for ~1 year of Postgres + image churn.
 
 5. **CI safety guards**: `$CI_PIPELINE_SOURCE != "schedule"` on build/deploy/rollback jobs so the weekly registry-cleanup schedule can't accidentally redeploy prod.
 
-## Still open (at time of landing)
+## Still open (at time of landing, 2026-04-24)
 
 - [2026-04-24-deploy-head1-picker-fix.md](../plans/2026-04-24-deploy-head1-picker-fix.md) — swap picker fix (non-urgent; rollback catches faults).
 - Slim the 3.58GB bni-worker image (deferred; disk grow gave headroom so no longer urgent).
-- Retire `disk-alert.timer` on bni-server once operator confirms Prometheus alerts reliable (after ~1 week of overlap).
-- Monitoring stack migration from GitLab VM to dedicated monitoring VM (target 2026-05-24).
-- Optional GitOps hygiene: re-deploy monitoring stack from merged repo rather than hand-edited configs (functionally equivalent today; cleaner provenance after).
+
+## Landed since (follow-on closed 2026-04-25)
+
+- `disk-alert.timer` retired on bni-server — Prometheus alerting smoke-tested end-to-end (MR !49).
+- Monitoring stack migrated to dedicated `monitoring-server` at 192.168.2.31; old stack on GitLab VM decommissioned. Stack runs from `~/kronos/infra/monitoring/` on the new VM; all 6 scrape targets UP (MR !53).
+- Remaining: remove `scripts/deploy/disk-alert.sh` from repo after 2026-05-02.
 
 ## Reference docs
 

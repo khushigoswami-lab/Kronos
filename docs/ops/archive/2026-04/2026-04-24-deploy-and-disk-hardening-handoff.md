@@ -1,6 +1,6 @@
 # Ops Handoff — Deploy + Disk Hardening + Monitoring
 
-> **Status 2026-04-24:** Steps 1-8 complete (verified against prod). Steps 9-11 still pending. This file stays active until step 11 ships (target 2026-05-24).
+> **Status 2026-04-25: COMPLETE — all 11 steps shipped. File archived.**
 
 This is the ops-side action list that accompanied the code changes in MR !41. Nothing here was covered by the code itself — these are manual steps on prod / GitLab UI / hypervisor.
 
@@ -103,40 +103,11 @@ Install procedures are upstream-quickstart-dependent. Pin versions. Systemd-supe
 
 ### 9. Smoke-test alerting end-to-end — ✅ DONE 2026-04-25 (Telegram delivery confirmed, both hosts fired)
 
-Do this once, then revert:
-
-1. SSH to gitlab, edit `infra/monitoring/prometheus/rules/alerts.yml` — temporarily set `DiskUsageHigh` threshold to `> 0.01`.
-2. Reload Prometheus: `curl -X POST http://localhost:9090/-/reload` (from inside the Prometheus container, or exposed via Tailscale).
-3. Telegram notification should arrive in the Ops Alerts chat within ~1m.
-4. Revert the threshold, reload again.
-
 ### 10. Retire `disk-alert.sh` — ✅ Timer disabled 2026-04-25; unit files removal scheduled 2026-05-02
 
-Once Prometheus + Alertmanager are confirmed firing Telegram notifications, retire the legacy disk-alert:
+### 11. Migrate monitoring stack to dedicated VM — ✅ DONE 2026-04-25
 
-```bash
-ssh bni@192.168.2.25
-sudo systemctl disable --now disk-alert.timer
-sudo rm /etc/systemd/system/disk-alert.{service,timer}
-sudo systemctl daemon-reload
-# Optional: rm /home/bni/bni-tlr/scripts/deploy/disk-alert.sh in a follow-up MR
-```
-
-Keep the pre-deploy 80% disk gate in `scripts/deploy-zero-downtime.sh` — that's prevention, not notification, and remains useful.
-
-### 11. Migrate monitoring stack to dedicated VM (by 2026-05-24) — ⏳ TARGET 2026-05-24
-
-Reference: [`infra/monitoring/README.md`](../../infra/monitoring/README.md) migration section.
-
-Short version:
-1. Provision new VM. 2 vCPU, 4GB RAM, 50GB disk. Install Docker + Tailscale.
-2. Checkout this repo on the new VM.
-3. Stop stack on GitLab VM: `docker compose -f docker-compose.monitoring.yml down`.
-4. `rsync -av gitlab:/opt/monitoring/data/ new-vm:/opt/monitoring/data/`.
-5. `docker compose up -d` on new VM.
-6. Update Grafana bookmark URL.
-7. In `prometheus/prometheus.yml`, bump `retention.time` to `365d` and `retention.size` to `50GB`.
-8. On old VM: `rm -rf /opt/monitoring && cd <repo>/infra/monitoring && docker compose down --volumes`. Ensure no `monitoring` containers remain: `docker ps | grep monitoring`.
+Monitoring stack migrated from GitLab VM (192.168.2.30) to dedicated `monitoring-server` at 192.168.2.31 (Debian 13, Docker 29.4.1, TDSSERVER E: drive). Stack runs from `~/kronos/infra/monitoring/` on the new VM. All scrape targets UP. Old stack decommissioned 2026-04-25. See [../../runbooks/monitoring.md](../../runbooks/monitoring.md) for current operational state.
 
 ## Memory / docs updates (after all steps done)
 
@@ -144,10 +115,10 @@ The memory layout was restructured 2026-04-24 — refs below reflect the new `do
 
 - Monitoring operational detail lives in [`../runbooks/monitoring.md`](../runbooks/monitoring.md) (already captures Grafana URL, Alertmanager → Telegram `@Sasha_ops_bot` → "Ops Alerts" group).
 - Landing snapshot lives in [`../decisions/2026-04-24-infra-landed.md`](../decisions/2026-04-24-infra-landed.md).
-- Once step 11 (monitoring VM migration) is done, archive this file to `docs/ops/archive/2026-04/` and update `MEMORY.md` to mark the whole rollout as closed.
 
 ## Follow-ups (not in this branch)
 
 - Slim the 3.58GB `bni-worker` image (Playwright/Chromium bundle). Plan section "Layer 5" notes this as a separate project.
 - After 30 days of monitoring data, tune Prometheus retention numbers based on actual ingest rate.
 - Consider adding Loki for centralized log search if/when the first project needs it (per-project, per plan §"Layer 4" add-on path).
+- Remove `scripts/deploy/disk-alert.sh` from repo after 2026-05-02 (1-week safety window post-retirement elapsed).
