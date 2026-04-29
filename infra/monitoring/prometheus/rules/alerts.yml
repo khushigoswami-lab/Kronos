@@ -236,14 +236,17 @@ groups:
     interval: 30s
     rules:
 
-      # 5xx rate > 1% of traffic for 5m — server-side errors the app is
+      # 5xx rate > 1% of traffic for 15m — server-side errors the app is
       # returning. +0.001 in denominator keeps ratio at 0 during zero traffic.
+      # for:15m (not 5m) so brief 502 bursts during upstream connectivity
+      # incidents (e.g. WAN/router outages, see 2026-04-28) — which already
+      # surface via SiteDown — don't double-page on the 5xx tail of retries.
       - alert: TraefikHighHttp5xxRate
         expr: >
           sum(rate(traefik_entrypoint_requests_total{code=~"5.."}[5m]))
           / (sum(rate(traefik_entrypoint_requests_total[5m])) + 0.001)
           > 0.01
-        for: 5m
+        for: 15m
         labels:
           severity: warning
         annotations:
