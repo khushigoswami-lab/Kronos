@@ -1,0 +1,325 @@
+import { describe, it, expect } from "vitest";
+import {
+  masterLayoutDocumentSchema,
+  slotKindsIn,
+  slotsOfKind,
+  SLIDE_W_INCHES,
+  SLIDE_H_INCHES,
+  type MasterLayoutDocument,
+} from "../master-layout";
+import {
+  TEMPLATE_KEYS,
+  TEMPLATE_SLOT_SCHEMA,
+  TIER_C_TEMPLATES,
+  isLayoutCompatible,
+  compatibleTemplatesFor,
+  missingRequiredSlots,
+} from "../template-slots";
+import { defaultLayoutDocument, defaultLayoutName } from "../layout-defaults";
+
+const minimalDoc = (slots: MasterLayoutDocument["slots"] = []): MasterLayoutDocument => ({
+  version: 1,
+  size: { w: SLIDE_W_INCHES, h: SLIDE_H_INCHES, unit: "in" },
+  background: { type: "color", value: "#FFFFFF" },
+  elements: [],
+  slots,
+});
+
+describe("masterLayoutDocumentSchema", () => {
+  it("accepts a minimal valid document", () => {
+    const result = masterLayoutDocumentSchema.safeParse(minimalDoc());
+    expect(result.success).toBe(true);
+  });
+
+  it("rejects documents with the wrong slide size", () => {
+    const result = masterLayoutDocumentSchema.safeParse({
+      ...minimalDoc(),
+      size: { w: 10, h: 7.5, unit: "in" },
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it("rejects invalid hex colors", () => {
+    const result = masterLayoutDocumentSchema.safeParse({
+      ...minimalDoc(),
+      background: { type: "color", value: "not-a-color" },
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it("accepts 6-digit and 8-digit hex with leading hash", () => {
+    expect(
+      masterLayoutDocumentSchema.safeParse({
+        ...minimalDoc(),
+        background: { type: "color", value: "#0F172A" },
+      }).success,
+    ).toBe(true);
+    expect(
+      masterLayoutDocumentSchema.safeParse({
+        ...minimalDoc(),
+        background: { type: "color", value: "#0F172AFF" },
+      }).success,
+    ).toBe(true);
+  });
+
+  it("validates a photo_grid slot with photoShape", () => {
+    const doc = minimalDoc([
+      {
+        id: "s1",
+        kind: "photo_grid",
+        bbox: { x: 0.5, y: 1.5, w: 12, h: 4 },
+        photoShape: "circle",
+      },
+    ]);
+    expect(masterLayoutDocumentSchema.safeParse(doc).success).toBe(true);
+  });
+
+  it("rejects unknown photoShape values", () => {
+    const doc = {
+      ...minimalDoc(),
+      slots: [
+        {
+          id: "s1",
+          kind: "photo_grid",
+          bbox: { x: 0.5, y: 1.5, w: 12, h: 4 },
+          photoShape: "hexagon",
+        },
+      ],
+    };
+    expect(masterLayoutDocumentSchema.safeParse(doc).success).toBe(false);
+  });
+
+  it("preserves admin-given slot label", () => {
+    const doc = minimalDoc([
+      {
+        id: "s1",
+        kind: "body",
+        label: "Member of week box",
+        bbox: { x: 1, y: 2, w: 5, h: 3 },
+      },
+    ]);
+    const parsed = masterLayoutDocumentSchema.parse(doc);
+    expect(parsed.slots[0].kind).toBe("body");
+    if (parsed.slots[0].kind === "body") {
+      expect(parsed.slots[0].label).toBe("Member of week box");
+    }
+  });
+
+  it("validates each element type via discriminated union", () => {
+    const doc: MasterLayoutDocument = {
+      ...minimalDoc(),
+      elements: [
+        {
+          id: "e1",
+          type: "rect",
+          bbox: { x: 0, y: 0, w: 1, h: 1 },
+          fill: { type: "solid", color: "#FF0000" },
+        },
+        {
+          id: "e2",
+          type: "text",
+          bbox: { x: 0, y: 1, w: 5, h: 0.5 },
+          text: "Header",
+          font: { family: "Manrope", size: 24, weight: 700, color: "#000000" },
+          align: "center",
+          verticalAlign: "middle",
+        },
+        {
+          id: "e3",
+          type: "line",
+          from: { x: 0, y: 1.2 },
+          to: { x: 13, y: 1.2 },
+          stroke: { color: "#999999", width: 1 },
+        },
+      ],
+    };
+    expect(masterLayoutDocumentSchema.safeParse(doc).success).toBe(true);
+  });
+});
+
+describe("slotKindsIn / slotsOfKind", () => {
+  it("returns the unique set of slot kinds in the document", () => {
+    const doc = minimalDoc([
+      { id: "1", kind: "title", bbox: { x: 0, y: 0, w: 5, h: 1 }, defaultFont: { family: "X", size: 24, weight: 700, color: "#000" }, align: "center" },
+      { id: "2", kind: "body", bbox: { x: 0, y: 1, w: 5, h: 1 } },
+      { id: "3", kind: "body", bbox: { x: 0, y: 2, w: 5, h: 1 } },
+    ]);
+    const kinds = slotKindsIn(doc);
+    expect(kinds.size).toBe(2);
+    expect(kinds.has("title")).toBe(true);
+    expect(kinds.has("body")).toBe(true);
+  });
+
+  it("slotsOfKind returns ordered subset preserving insertion order", () => {
+    const doc = minimalDoc([
+      { id: "b1", kind: "body", bbox: { x: 0, y: 0, w: 1, h: 1 } },
+      { id: "t1", kind: "title", bbox: { x: 0, y: 1, w: 1, h: 1 }, defaultFont: { family: "X", size: 24, weight: 700, color: "#000" }, align: "center" },
+      { id: "b2", kind: "body", bbox: { x: 0, y: 2, w: 1, h: 1 } },
+    ]);
+    const bodies = slotsOfKind(doc, "body");
+    expect(bodies.map((s) => s.id)).toEqual(["b1", "b2"]);
+  });
+});
+
+describe("template-slots compatibility", () => {
+  it("isLayoutCompatible: passes when all required slot kinds present", () => {
+    const doc = minimalDoc([
+      {
+        id: "p",
+        kind: "photo_grid",
+        bbox: { x: 0, y: 0, w: 10, h: 4 },
+        photoShape: "pill",
+      },
+      {
+        id: "n",
+        kind: "names",
+        bbox: { x: 0, y: 4, w: 10, h: 1 },
+        defaultFont: { family: "X", size: 18, weight: 400, color: "#000" },
+        align: "center",
+      },
+    ]);
+    expect(isLayoutCompatible(doc, "multi_person")).toBe(true);
+    expect(isLayoutCompatible(doc, "single_person")).toBe(true);
+  });
+
+  it("isLayoutCompatible: fails when required slot missing", () => {
+    const doc = minimalDoc([
+      {
+        id: "p",
+        kind: "photo_grid",
+        bbox: { x: 0, y: 0, w: 10, h: 4 },
+        photoShape: "pill",
+      },
+    ]);
+    expect(isLayoutCompatible(doc, "multi_person")).toBe(false); // missing names
+  });
+
+  it("isLayoutCompatible: respects multiplicity for bespoke templates", () => {
+    const oneBody = minimalDoc([
+      { id: "b1", kind: "body", bbox: { x: 0, y: 0, w: 5, h: 1 } },
+    ]);
+    const fourBodies = minimalDoc([
+      { id: "b1", kind: "body", bbox: { x: 0, y: 0, w: 5, h: 1 } },
+      { id: "b2", kind: "body", bbox: { x: 5, y: 0, w: 5, h: 1 } },
+      { id: "b3", kind: "body", bbox: { x: 0, y: 1, w: 5, h: 1 } },
+      { id: "b4", kind: "body", bbox: { x: 5, y: 1, w: 5, h: 1 } },
+    ]);
+    expect(isLayoutCompatible(oneBody, "weekly_presentation")).toBe(false);
+    expect(isLayoutCompatible(fourBodies, "weekly_presentation")).toBe(true);
+  });
+
+  it("isLayoutCompatible: tier C accepts any document (no required slots)", () => {
+    const doc = minimalDoc();
+    for (const t of TIER_C_TEMPLATES) {
+      expect(isLayoutCompatible(doc, t)).toBe(true);
+    }
+  });
+
+  it("missingRequiredSlots: lists every gap including multiplicity", () => {
+    const oneBody = minimalDoc([
+      { id: "b1", kind: "body", bbox: { x: 0, y: 0, w: 5, h: 1 } },
+    ]);
+    const missing = missingRequiredSlots(oneBody, "weekly_presentation");
+    expect(missing).toEqual(["body", "body", "body"]); // 3 more body slots needed
+  });
+
+  it("compatibleTemplatesFor: hits the right subset", () => {
+    const photoLayout = minimalDoc([
+      {
+        id: "p",
+        kind: "photo_grid",
+        bbox: { x: 0, y: 0, w: 10, h: 4 },
+        photoShape: "rect",
+      },
+      {
+        id: "n",
+        kind: "names",
+        bbox: { x: 0, y: 4, w: 10, h: 1 },
+        defaultFont: { family: "X", size: 18, weight: 400, color: "#000" },
+        align: "center",
+      },
+    ]);
+    const compat = new Set(compatibleTemplatesFor(photoLayout));
+    expect(compat.has("multi_person")).toBe(true);
+    expect(compat.has("single_person")).toBe(true);
+    expect(compat.has("sponsor")).toBe(true);
+    expect(compat.has("stats")).toBe(false); // needs title + body
+    expect(compat.has("welcome")).toBe(false); // needs body
+    expect(compat.has("weekly_presentation")).toBe(false); // needs 4 body slots
+  });
+});
+
+describe("layout-defaults factory", () => {
+  it("produces a valid document for every templateKey", () => {
+    for (const key of TEMPLATE_KEYS) {
+      const doc = defaultLayoutDocument(key);
+      const result = masterLayoutDocumentSchema.safeParse(doc);
+      if (!result.success) {
+        // Surface the templateKey in the error if any
+        throw new Error(
+          `defaultLayoutDocument(${key}) produced an invalid document: ${JSON.stringify(result.error.issues)}`,
+        );
+      }
+    }
+  });
+
+  it("each default satisfies its own TEMPLATE_SLOT_SCHEMA required multiplicity", () => {
+    for (const key of TEMPLATE_KEYS) {
+      const doc = defaultLayoutDocument(key);
+      expect(isLayoutCompatible(doc, key)).toBe(true);
+    }
+  });
+
+  it("Tier C defaults have zero slots (chrome only)", () => {
+    for (const t of TIER_C_TEMPLATES) {
+      const doc = defaultLayoutDocument(t);
+      expect(doc.slots.length).toBe(0);
+    }
+  });
+
+  it("non-Tier-C defaults always include header + footer chrome elements", () => {
+    for (const key of TEMPLATE_KEYS) {
+      const doc = defaultLayoutDocument(key);
+      const ids = new Set(doc.elements.map((e) => e.id));
+      expect(ids.has("chrome-header-band")).toBe(true);
+      expect(ids.has("chrome-footer-band")).toBe(true);
+    }
+  });
+
+  it("defaultLayoutName is stable per templateKey", () => {
+    expect(defaultLayoutName("multi_person")).toBe("Default — multi_person");
+    expect(defaultLayoutName("welcome")).toBe("Default — welcome");
+  });
+
+  it("required-slot bboxes lie within slide bounds", () => {
+    for (const key of TEMPLATE_KEYS) {
+      const doc = defaultLayoutDocument(key);
+      for (const slot of doc.slots) {
+        expect(slot.bbox.x).toBeGreaterThanOrEqual(0);
+        expect(slot.bbox.y).toBeGreaterThanOrEqual(0);
+        expect(slot.bbox.x + slot.bbox.w).toBeLessThanOrEqual(SLIDE_W_INCHES + 0.001);
+        expect(slot.bbox.y + slot.bbox.h).toBeLessThanOrEqual(SLIDE_H_INCHES + 0.001);
+      }
+    }
+  });
+});
+
+describe("TEMPLATE_SLOT_SCHEMA coverage", () => {
+  it("matches the 26 keys in TEMPLATE_MAP (ppt-service/slide_templates.py)", () => {
+    expect(TEMPLATE_KEYS.length).toBe(26);
+  });
+
+  it("every templateKey has a schema entry with arrays for required + optional", () => {
+    for (const key of TEMPLATE_KEYS) {
+      const schema = TEMPLATE_SLOT_SCHEMA[key];
+      expect(Array.isArray(schema.required)).toBe(true);
+      expect(Array.isArray(schema.optional)).toBe(true);
+    }
+  });
+
+  it("Tier C templates have no required slots", () => {
+    for (const t of TIER_C_TEMPLATES) {
+      expect(TEMPLATE_SLOT_SCHEMA[t].required.length).toBe(0);
+    }
+  });
+});
