@@ -115,6 +115,13 @@ MEETING_SLIDES = [
         "template": "multi_person",
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Silver Sponsors"},
+            # Per-sponsor video uploads keyed by memberId. The slide-manager
+            # SponsorVideosField fetches the role's designations and renders
+            # one upload row per assigned member. Saved as
+            # config.sponsor_videos = { [memberId]: "/uploads/..." }.
+            # The designation generator picks this up before falling back to
+            # MemberProfile.productServiceVideo.
+            {"key": "sponsor_videos", "label": "Sponsor Videos", "type": "sponsor_videos"},
             {"key": "people", "label": "Members", "type": "person_list", "count": 8,
              "person_fields": ["name", "photo"]},
         ],
@@ -782,6 +789,7 @@ MEETING_SLIDES = [
         "template": "multi_person",
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Silver Sponsors"},
+            {"key": "sponsor_videos", "label": "Sponsor Videos", "type": "sponsor_videos"},
             {"key": "people", "label": "Members", "type": "person_list", "count": 8,
              "person_fields": ["name", "photo"]},
         ],
@@ -796,6 +804,7 @@ MEETING_SLIDES = [
         "section": "Post-Weekly",
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Silver Sponsors"},
+            {"key": "sponsor_videos", "label": "Sponsor Videos", "type": "sponsor_videos"},
             {"key": "people", "label": "Members", "type": "person_list", "count": 8,
              "person_fields": ["name", "photo"]},
         ],

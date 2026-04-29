@@ -11,6 +11,7 @@ import { StatListField } from "./StatListField";
 import { PersonListField } from "./PersonListField";
 import { VisitorListField } from "./VisitorListField";
 import { SlotListField } from "./SlotListField";
+import { SponsorVideosField } from "./SponsorVideosField";
 
 export function DynamicField(props: FieldProps) {
   switch (props.field.type) {
@@ -35,6 +36,8 @@ export function DynamicField(props: FieldProps) {
       return <VisitorListField {...(props as FieldProps<import("./types").VisitorItem[]>)} />;
     case "slot_list":
       return <SlotListField {...(props as FieldProps<import("./types").SlotItem[]>)} />;
+    case "sponsor_videos":
+      return <SponsorVideosField {...(props as FieldProps<Record<string, string>>)} />;
     case "hidden":
       return null;
     default:
@@ -64,4 +67,5 @@ export { StatListField } from "./StatListField";
 export { PersonListField } from "./PersonListField";
 export { VisitorListField } from "./VisitorListField";
 export { SlotListField } from "./SlotListField";
+export { SponsorVideosField } from "./SponsorVideosField";
 export { uploadFile, uploadFileWithProgress } from "./upload";
