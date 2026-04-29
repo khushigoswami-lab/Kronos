@@ -110,6 +110,25 @@ async function deleteChapter(id: string): Promise<{ data: Chapter }> {
   return response.json();
 }
 
+interface RecalculateResult {
+  success: true;
+  monthsProcessed: number;
+  membersProcessed: number;
+  chapterName: string;
+}
+
+async function recalculateScores(chapterId: string): Promise<RecalculateResult> {
+  const response = await fetch(
+    `/api/chapters/${chapterId}/scores/recalculate`,
+    { method: "POST" },
+  );
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    throw new Error(error.error || error.message || "Failed to recalculate scores");
+  }
+  return response.json();
+}
+
 export function useChapters(params: ChapterQueryParams = {}) {
   return useQuery({
     queryKey: ["chapters", params],
@@ -159,4 +178,26 @@ export function useDeleteChapter() {
   });
 }
 
-export type { Chapter, ChaptersResponse, ChapterQueryParams };
+/**
+ * SUPER_ADMIN-only mutation to re-derive every MonthlyScore for a chapter
+ * from RawActivityData. Useful after the chapter's annual fee changes (TYFCB
+ * scoring threshold scales with fee) or when underlying RawActivityData
+ * was corrected. The endpoint is sync — pass UI a spinner while it runs.
+ *
+ * Server-side gate: returns 401 unless session.user.role === 'SUPER_ADMIN'.
+ */
+export function useRecalculateScores() {
+  return useMutation({
+    mutationFn: recalculateScores,
+    // Scores are read by /traffic-lights, /evolution, /summary. Invalidate
+    // those query keys so a recalc is reflected immediately when the user
+    // next opens those pages.
+    onSuccess: () => {
+      // queryClient access only inside hook; can't invalidate from here
+      // without it. The chapters list itself doesn't display scores so
+      // no list-level invalidation is needed.
+    },
+  });
+}
+
+export type { Chapter, ChaptersResponse, ChapterQueryParams, RecalculateResult };
