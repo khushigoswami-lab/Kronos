@@ -1,0 +1,31 @@
+// /layouts — PPT Master Slide Editor (Phase A2)
+//
+// Full-viewport studio editor. Lives outside the (dashboard) route group so
+// it doesn't inherit the standard sidebar+main shell — the editor is
+// intentionally immersive (no app navbar). A "Back to dashboard" affordance
+// lives in the editor's own toolbar.
+//
+// See docs/plans/2026-04-29-ppt-master-slide-editor.md.
+
+import { redirect } from "next/navigation";
+import { auth } from "@/lib/auth";
+import { LayoutsEditor } from "./LayoutsEditor";
+
+export const dynamic = "force-dynamic";
+
+export default async function LayoutsPage() {
+  const session = await auth();
+  if (!session?.user) {
+    redirect("/login?callbackUrl=/layouts");
+  }
+
+  return (
+    <LayoutsEditor
+      currentUser={{
+        id: session.user.id ?? "",
+        role: session.user.role ?? "CHAPTER_ADMIN",
+        chapterId: session.user.chapterId ?? null,
+      }}
+    />
+  );
+}
