@@ -63,6 +63,26 @@ The `docker` group was removed 2026-04-24 — cAdvisor v0.52 + Docker 29 doesn't
 - PostgresTooManyConnections (>80% of max_connections, 5m)
 - PrometheusTargetDown (up==0, 5m)
 
+## Traefik access log
+
+Enabled via `--accesslog` flags in [docker-compose.traefik.yml](../../docker-compose.traefik.yml). Written as JSON to `/var/log/traefik/access.log` on bni-server (host bind mount, survives container restarts).
+
+```bash
+# Tail
+ssh bni@192.168.2.25 'sudo tail -f /var/log/traefik/access.log | jq'
+
+# Top source IPs in last hour
+ssh bni@192.168.2.25 "sudo find /var/log/traefik -name 'access.log*' -newermt '1 hour ago' -exec sudo cat {} \; | jq -r .ClientHost | sort | uniq -c | sort -rn | head -20"
+
+# Requests that returned 429 in a time window
+ssh bni@192.168.2.25 "sudo cat /var/log/traefik/access.log | jq -r 'select(.DownstreamStatus==429) | [.StartUTC, .ClientHost, .RequestPath] | @tsv'"
+```
+
+Rotation: [`infra/traefik/access-log-logrotate.conf`](../../infra/traefik/access-log-logrotate.conf) — daily, 14-day retention, compresses with delay, sends SIGUSR1 to the Traefik container after rotation so it reopens the file. Install on bni-server with:
+```bash
+sudo cp infra/traefik/access-log-logrotate.conf /etc/logrotate.d/traefik
+```
+
 ## Registry cleanup
 
 Weekly GitLab pipeline schedule id 1, fires Sun 03:00 Asia/Kolkata with `MAINTENANCE_JOB=registry-cleanup` + `MAINTENANCE_PAT` (PAT id 15, expires 2026-07-23). Main-branch build/deploy/rollback jobs are guarded with `$CI_PIPELINE_SOURCE != "schedule"`.
