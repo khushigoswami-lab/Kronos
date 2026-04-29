@@ -6,9 +6,11 @@ import { ArrowLeft, Sun, Moon, Eye, Save } from "lucide-react";
 export function EditorToolbar({
   theme,
   onToggleTheme,
+  isDirty,
 }: {
   theme: "dark" | "light";
   onToggleTheme: () => void;
+  isDirty?: boolean;
 }) {
   return (
     <header
@@ -52,15 +54,17 @@ export function EditorToolbar({
         >
           Layouts
         </span>
-        <span
-          style={{
-            fontSize: 12,
-            color: "var(--text-muted)",
-          }}
-        >
-          {/* Phase A2.1: no layout loaded yet — file selection lands in left rail. */}
-          No layout selected
+        <span style={{ fontSize: 12, color: "var(--text-muted)" }}>
+          Default — multi_person
         </span>
+        {isDirty ? (
+          <span
+            className="editor-mono"
+            style={{ fontSize: 11, color: "var(--slot-accent)", marginLeft: 4 }}
+          >
+            ●dirty
+          </span>
+        ) : null}
       </div>
 
       <ToolbarButton
