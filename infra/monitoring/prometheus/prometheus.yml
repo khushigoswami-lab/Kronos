@@ -6,10 +6,6 @@
 global:
   scrape_interval: 15s
   evaluation_interval: 15s
-  # Every metric and alert from this Prometheus instance carries the project
-  # label so a future second project (its own scrape targets, or even its own
-  # Prometheus federated into the same Grafana) is visually distinguishable in
-  # dashboards and alerts without renaming anything.
   external_labels:
     project: bni-tlr
 
@@ -32,7 +28,6 @@ scrape_configs:
       - targets:
           - '192.168.2.25:9100'      # bni-server node_exporter
           - '192.168.2.30:9100'      # gitlab-vm node_exporter
-    # Tag targets by hostname for fleet-level aggregation in alerts/dashboards.
     relabel_configs:
       - source_labels: [__address__]
         target_label: host
@@ -59,3 +54,66 @@ scrape_configs:
         target_label: host
         regex: '([^:]+):.*'
         replacement: '$1'
+
+  # Blackbox probes — external/public endpoints (valid TLS certs).
+  # probe_success, probe_duration_seconds, probe_ssl_earliest_cert_expiry.
+  - job_name: 'blackbox'
+    metrics_path: /probe
+    params:
+      module: [http_2xx]
+    static_configs:
+      - targets:
+          - 'https://kronos.letsdoitsmartly.com'   # production app (Cloudflare)
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox-exporter:9115
+
+  # Blackbox probes — internal LAN endpoints (self-signed / plain HTTP).
+  - job_name: 'blackbox_internal'
+    metrics_path: /probe
+    params:
+      module: [http_2xx_insecure]
+    static_configs:
+      - targets:
+          - 'https://192.168.2.30'                  # GitLab CE (self-signed TLS)
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox-exporter:9115
+
+  # Traefik reverse proxy metrics — bni-server only.
+  # Requires --metrics.prometheus=true + --entrypoints.metrics.address=:8082
+  # in docker-compose.traefik.yml.
+  - job_name: 'traefik'
+    static_configs:
+      - targets:
+          - '192.168.2.25:8082'
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: host
+        regex: '([^:]+):.*'
+        replacement: '$1'
+
+  # TCP connect probes — port-level reachability for services that don't serve
+  # a 2xx HTTP response on direct IP access (e.g. Traefik, domain-routed only).
+  - job_name: 'blackbox_tcp'
+    metrics_path: /probe
+    params:
+      module: [tcp_connect]
+    static_configs:
+      - targets:
+          - '192.168.2.25:80'                       # bni-server Traefik port open
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox-exporter:9115
