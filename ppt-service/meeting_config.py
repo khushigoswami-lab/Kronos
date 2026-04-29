@@ -1343,6 +1343,19 @@ MEETING_SLIDES = [
             {"key": "pptx_path", "label": "PowerPoint File", "type": "pptx"},
         ],
     },
+    # 80c. Powerteam Announcement (DESIGNATION-driven, mirrors slide_80 shape)
+    {
+        "id": "slide_80c_powerteam_announcement",
+        "order": 80.7,
+        "label": "Powerteam Announcement",
+        "section": "Announcements",
+        "template": "multi_person",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Powerteam Announcement"},
+            {"key": "people", "label": "Members", "type": "person_list", "count": 8,
+             "person_fields": ["name", "photo"]},
+        ],
+    },
     {
         "id": "slide_81_st_announcement",
         "order": 81,
@@ -1501,5 +1514,16 @@ MEETING_SLIDES = [
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Thank You"},
         ],
+    },
+    # 99. Blank Template — clone source. Empty canvas with theme bg + Layout 11
+    # chrome. Disabled by default (it's not meant to render in the deck);
+    # admins clone it and customize the copy.
+    {
+        "id": "slide_99_blank_template",
+        "order": 99,
+        "label": "Blank Template (clone to start)",
+        "section": "Templates",
+        "template": "blank",
+        "fields": [],
     },
 ]
