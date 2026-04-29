@@ -29,7 +29,10 @@ export const SLIDE_CATALOG: SlideSpec[] = [
   // ══════════════════════════════════════════════════════════════
   { id: "slide_01_welcome", label: "Welcome Slide", type: "DATA_DRIVEN", section: "Opening", templateKey: "welcome" },
   { id: "slide_02_national_anthem", label: "National Anthem", type: "DATA_DRIVEN", section: "Opening", templateKey: "video" },
-  { id: "slide_02b_phones_silent", label: "Please Keep Phones on Silent", type: "DATA_DRIVEN", section: "Opening", templateKey: "title_only" },
+  // slide_02b_phones_silent removed by migration 20260429c — was a duplicate
+  // of slide_17c_phones_on_silent (which uses image_slide). The 02b variant
+  // used title_only and silently dropped uploaded images. Migration moves
+  // any uploaded image to slide_17c then deletes 02b.
   { id: "slide_03_success_story", label: "Success Story", type: "DESIGNATION", section: "Opening" },
 
   // ══════════════════════════════════════════════════════════════
