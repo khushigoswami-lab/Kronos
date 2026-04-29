@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { useChapters, useCreateChapter, useDeleteChapter } from "@/hooks/useChapters";
+import { useChapters, useCreateChapter, useDeleteChapter, useRecalculateScores } from "@/hooks/useChapters";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -31,7 +31,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { ChapterForm } from "@/components/forms/ChapterForm";
 import { formatDate, formatCurrency } from "@/lib/utils";
-import { Plus, Search, Eye, Trash2, Loader2 } from "lucide-react";
+import { Plus, Search, Eye, Trash2, Loader2, Calculator } from "lucide-react";
 import { toast } from "sonner";
 
 export default function ChaptersPage() {
@@ -49,6 +49,8 @@ export default function ChaptersPage() {
 
   const createChapter = useCreateChapter();
   const deleteChapter = useDeleteChapter();
+  const recalculateScores = useRecalculateScores();
+  const [recalculatingId, setRecalculatingId] = useState<string | null>(null);
 
   const handleCreateChapter = async (formData: {
     name: string;
@@ -75,6 +77,30 @@ export default function ChaptersPage() {
       toast.success("Chapter deactivated successfully");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to deactivate chapter");
+    }
+  };
+
+  const handleRecalculateScores = async (id: string, name: string) => {
+    if (
+      !confirm(
+        `Recompute every monthly score for "${name}"? This may take 10-30 seconds.\n\n` +
+          `Use this after changing the chapter's annual fee (TYFCB scoring depends on it) or ` +
+          `after correcting underlying RawActivityData. Auto-recalc still happens after every ` +
+          `BNI fetch — this is the manual escape hatch.`,
+      )
+    ) {
+      return;
+    }
+    setRecalculatingId(id);
+    try {
+      const result = await recalculateScores.mutateAsync(id);
+      toast.success(
+        `Recalculated: ${result.monthsProcessed} months, ${result.membersProcessed} members for ${result.chapterName}`,
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to recalculate scores");
+    } finally {
+      setRecalculatingId(null);
     }
   };
 
@@ -197,6 +223,23 @@ export default function ChaptersPage() {
                               <Eye className="h-4 w-4" aria-hidden="true" />
                             </Button>
                           </Link>
+                          {chapter.status === "ACTIVE" && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="transition-colors duration-150"
+                              onClick={() => handleRecalculateScores(chapter.id, chapter.name)}
+                              disabled={recalculatingId !== null}
+                              aria-label={`Recalculate scores for ${chapter.name}`}
+                              title="Recalculate every monthly score from RawActivityData (use after changing the annual fee)"
+                            >
+                              {recalculatingId === chapter.id ? (
+                                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                              ) : (
+                                <Calculator className="h-4 w-4" aria-hidden="true" />
+                              )}
+                            </Button>
+                          )}
                           {chapter.status === "ACTIVE" && (
                             <Button
                               variant="ghost"
