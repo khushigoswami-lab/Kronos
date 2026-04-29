@@ -9,7 +9,12 @@ export const PPTX_MIMES = [
 
 export const IMAGE_MAX_BYTES = 10 * 1024 * 1024; // 10 MB
 export const VIDEO_MAX_BYTES = 600 * 1024 * 1024; // 600 MB (covers high-res anthem-style videos up to ~485 MB observed in real meeting decks)
-export const PPTX_MAX_BYTES = 250 * 1024 * 1024; // 250 MB (member decks with embedded video)
+export const PPTX_MAX_BYTES = 500 * 1024 * 1024; // 500 MB. Larger ceiling than 250 MB because /compress-pptx auto-shrinks oversized image bloat after upload. Truly massive (>500 MB) decks usually have embedded videos that won't shrink either way.
+
+// Files larger than this trigger the inline "will be auto-compressed" warning
+// in the upload UI. Threshold is the same for video + pptx because both go
+// through their own server-side compressor (transcode-video / compress-pptx).
+export const COMPRESS_WARN_THRESHOLD_BYTES = 100 * 1024 * 1024; // 100 MB
 
 export const FIELD_KEY_PATTERN = /^[a-zA-Z0-9_-]+$/;
 
@@ -120,4 +125,16 @@ export function buildFilename({ fieldKey, ext, uuid }) {
  */
 export function shouldTranscodeUpload(category) {
   return category === "video";
+}
+
+/**
+ * Should an upload of this category be sent to ppt-service /compress-pptx
+ * for image-bloat reduction?
+ *
+ * Only .pptx — the endpoint walks `ppt/media/*` and downsamples oversized
+ * embedded images (max 1920px, JPEG q85). Result is in-place atomic replace
+ * only when smaller (same safety belt as transcode-video).
+ */
+export function shouldCompressUpload(category) {
+  return category === "pptx";
 }

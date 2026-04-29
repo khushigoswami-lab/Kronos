@@ -17,7 +17,10 @@ const ALLOWED_TYPES: Record<FileCategory, string[]> = {
 const MAX_SIZES: Record<FileCategory, number> = {
   photo: 5 * 1024 * 1024, // 5MB
   logo: 5 * 1024 * 1024, // 5MB
-  video: 100 * 1024 * 1024, // 100MB
+  // Match VIDEO_MAX_BYTES in src/lib/uploads/slide-content-upload.mjs.
+  // Public-profile videos go through the same /transcode-video shrink
+  // pipeline now (see src/app/api/public/[token]/upload/route.ts).
+  video: 600 * 1024 * 1024, // 600MB
   product: 10 * 1024 * 1024, // 10MB
 };
 

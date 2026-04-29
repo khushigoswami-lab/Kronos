@@ -14,7 +14,14 @@ export interface UploadFileInput {
 export interface UploadFileResult {
   fileUrl: string;
   filename?: string;
+  /** Final size on disk (post-compression for pptx, post-transcode for video). */
   size?: number;
+  /** Original upload size before any server-side compression. */
+  originalSize?: number;
+  /** True when the server's /transcode-video shrank the file in place. */
+  transcoded?: boolean;
+  /** True when the server's /compress-pptx shrank the file in place. */
+  compressed?: boolean;
 }
 
 /**

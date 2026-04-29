@@ -4,14 +4,14 @@ import { useId, useRef, useState } from "react";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
-import { Presentation, Loader2, RefreshCw, Trash2 } from "lucide-react";
+import { Presentation, Loader2, RefreshCw, Trash2, Info } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { FieldProps } from "./types";
 import { uploadFileWithProgress } from "./upload";
 
 const ACCEPT =
   ".pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation";
-const HELP_TEXT = "PowerPoint .pptx only. Up to 250 MB.";
+const HELP_TEXT = "PowerPoint .pptx only. Up to 500 MB (over 100 MB will be auto-compressed).";
 
 function formatSize(bytes: number | undefined): string {
   if (!bytes || bytes <= 0) return "";
@@ -35,6 +35,8 @@ export function PptxUploadField({
   const [progress, setProgress] = useState(0);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [lastSize, setLastSize] = useState<number | undefined>(undefined);
+  const [compressed, setCompressed] = useState(false);
+  const [originalSize, setOriginalSize] = useState<number | undefined>(undefined);
 
   const url = value ?? field.default ?? "";
   const filename = url ? url.split("/").pop() ?? url : "";
@@ -49,6 +51,8 @@ export function PptxUploadField({
     setProgress(0);
     setUploadError(null);
     setLastSize(file.size);
+    setOriginalSize(file.size);
+    setCompressed(false);
     try {
       const result = await uploadFileWithProgress({
         chapterId,
@@ -58,6 +62,11 @@ export function PptxUploadField({
         onProgress: setProgress,
       });
       onChange(result.fileUrl);
+      // Server returns compressed=true + smaller size when /compress-pptx
+      // shrunk the deck. Show this so the user knows the file on disk
+      // isn't the same size as what they uploaded.
+      if (typeof result.size === "number") setLastSize(result.size);
+      if (result.compressed) setCompressed(true);
     } catch (e) {
       setUploadError(e instanceof Error ? e.message : "Upload failed");
     } finally {
@@ -72,6 +81,8 @@ export function PptxUploadField({
     onChange("");
     setUploadError(null);
     setLastSize(undefined);
+    setOriginalSize(undefined);
+    setCompressed(false);
   };
 
   const displayedError = error ?? uploadError ?? undefined;
@@ -107,6 +118,15 @@ export function PptxUploadField({
               <span className="text-xs text-muted-foreground shrink-0">{formatSize(lastSize)}</span>
             ) : null}
           </div>
+          {compressed && originalSize && lastSize ? (
+            <p className="text-xs text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
+              <Info className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              Auto-compressed from {formatSize(originalSize)} to {formatSize(lastSize)}
+              {originalSize > 0
+                ? ` (${Math.round((1 - lastSize / originalSize) * 100)}% smaller)`
+                : ""}
+            </p>
+          ) : null}
           <div className="flex gap-2">
             <Button
               type="button"

@@ -4,13 +4,20 @@ import { useId, useRef, useState } from "react";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
-import { FilmIcon, Loader2, RefreshCw, Trash2 } from "lucide-react";
+import { FilmIcon, Loader2, RefreshCw, Trash2, Info } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { FieldProps } from "./types";
 import { uploadFileWithProgress } from "./upload";
 
 const ACCEPT = "video/mp4,video/webm,video/quicktime";
-const HELP_TEXT = "MP4, WebM, MOV. Up to 200 MB.";
+const HELP_TEXT = "MP4, WebM, MOV. Up to 600 MB (over 100 MB will be auto-compressed to ~5 Mbps).";
+
+function formatSize(bytes: number | undefined): string {
+  if (!bytes || bytes <= 0) return "";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
 
 export function VideoUploadField({
   field,
@@ -26,6 +33,9 @@ export function VideoUploadField({
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [transcoded, setTranscoded] = useState(false);
+  const [originalSize, setOriginalSize] = useState<number | undefined>(undefined);
+  const [finalSize, setFinalSize] = useState<number | undefined>(undefined);
 
   const url = value ?? field.default ?? "";
   const filename = url ? url.split("/").pop() ?? url : "";
@@ -39,6 +49,9 @@ export function VideoUploadField({
     setBusy(true);
     setProgress(0);
     setUploadError(null);
+    setOriginalSize(file.size);
+    setFinalSize(file.size);
+    setTranscoded(false);
     try {
       const result = await uploadFileWithProgress({
         chapterId,
@@ -48,6 +61,8 @@ export function VideoUploadField({
         onProgress: setProgress,
       });
       onChange(result.fileUrl);
+      if (typeof result.size === "number") setFinalSize(result.size);
+      if (result.transcoded) setTranscoded(true);
     } catch (e) {
       setUploadError(e instanceof Error ? e.message : "Upload failed");
     } finally {
@@ -61,6 +76,9 @@ export function VideoUploadField({
     if (disabled || busy) return;
     onChange("");
     setUploadError(null);
+    setTranscoded(false);
+    setOriginalSize(undefined);
+    setFinalSize(undefined);
   };
 
   const displayedError = error ?? uploadError ?? undefined;
@@ -96,6 +114,15 @@ export function VideoUploadField({
           <p className="text-xs text-muted-foreground truncate" title={filename}>
             {filename}
           </p>
+          {transcoded && originalSize && finalSize ? (
+            <p className="text-xs text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
+              <Info className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              Auto-compressed from {formatSize(originalSize)} to {formatSize(finalSize)}
+              {originalSize > 0
+                ? ` (${Math.round((1 - finalSize / originalSize) * 100)}% smaller)`
+                : ""}
+            </p>
+          ) : null}
           <div className="flex gap-2">
             <Button
               type="button"
