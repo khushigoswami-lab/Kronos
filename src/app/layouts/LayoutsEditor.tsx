@@ -9,6 +9,7 @@ import { EditorWorkspace } from "./components/EditorWorkspace";
 import { defaultLayoutDocument, defaultLayoutName } from "@/lib/ppt/layout-defaults";
 import { TEMPLATE_KEYS, type TemplateKey } from "@/lib/ppt/template-slots";
 import type { MasterLayoutDocument } from "@/lib/ppt/master-layout";
+import { useEditorTool } from "./hooks/useEditorTool";
 
 const MIN_DESKTOP_WIDTH = 1024;
 const THEME_STORAGE_KEY = "kronos.editor-theme";
@@ -27,6 +28,7 @@ export function LayoutsEditor({ currentUser }: { currentUser: CurrentUser }) {
   const [theme, setTheme] = useState<EditorTheme>("dark");
   const [viewportWidth, setViewportWidth] = useState<number | null>(null);
   const [activeKey, setActiveKey] = useState<TemplateKey>("multi_person");
+  const { tool, setTool } = useEditorTool();
   void currentUser; // currentUser will scope save endpoints in A2.4.
 
   // Pre-populate the library with all 26 factory defaults until A2.4 wires
@@ -91,6 +93,8 @@ export function LayoutsEditor({ currentUser }: { currentUser: CurrentUser }) {
           library={library}
           activeKey={activeKey}
           onSelect={handleSelectLayout}
+          activeTool={tool}
+          onSelectTool={setTool}
         />
         {/* Re-mount workspace on activeKey change so useLayoutDocument re-initializes
             with the new document. A2.4 replaces this with stateful loading + autosave. */}
@@ -98,6 +102,8 @@ export function LayoutsEditor({ currentUser }: { currentUser: CurrentUser }) {
           key={activeKey}
           theme={theme}
           initialDocument={activeItem.document}
+          activeTool={tool}
+          onSelectTool={setTool}
         />
       </div>
     </div>
