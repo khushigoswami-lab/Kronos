@@ -549,7 +549,11 @@ def slide_schemas():
             'id': s['id'],
             'label': s['label'],
             'section': s.get('section', ''),
-            'template': s['template'],
+            # DESIGNATION-driven slides intentionally omit `template` in
+            # meeting_config (their template is supplied by RoleSlideMapping
+            # at render time). Use .get() so the schema endpoint serializes
+            # them as null rather than KeyError'ing.
+            'template': s.get('template'),
             'fields': s.get('fields', []),
             'multi': s.get('multi', False),
             'recurring_group': s.get('recurring_group', None),
@@ -675,7 +679,13 @@ def generate_full():
             if not should_render_slide(slide_id, enabled):
                 continue
 
-            default_template = slide_def['template']
+            # DESIGNATION slides may intentionally omit `template` in
+            # meeting_config — their template comes from RoleSlideMapping.templateKey
+            # injected as `_template_key` on each emitted slide data dict.
+            # Without .get() this KeyError'd whenever Node sent slide data for a
+            # DESIGNATION slide whose meeting_config entry has no template
+            # (e.g. slide_49b_silver_sponsor_video after the C13 conversion).
+            default_template = slide_def.get('template')
 
             # Render base slide + any overflow chunks (__2, __3, …) emitted by
             # Node's distributeEvenly for roles whose assigned members exceed
@@ -694,6 +704,13 @@ def generate_full():
                 # this the admin UI's per-mapping template picker is silently
                 # ignored at render time — picker lies, users get wrong layout.
                 template = data.get('_template_key') or default_template
+                if not template:
+                    # No static template AND Node sent no _template_key —
+                    # typically a DESIGNATION slide whose role has no members
+                    # assigned (or no role mapping at all). Skip silently
+                    # rather than KeyError'ing further down — same effect as
+                    # the slide being disabled.
+                    continue
 
                 # Handle multi-card slides
                 if '_cards' in data:
