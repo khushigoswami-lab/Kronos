@@ -24,6 +24,14 @@ services:
       - "--accesslog=true"
       - "--accesslog.format=json"
       - "--accesslog.filepath=/var/log/traefik/access.log"
+      # Cloudflare Tunnel terminates the public TCP connection in its own
+      # container, so without explicit header logging every access-log entry
+      # shows ClientHost=172.18.0.x (the cf-tunnel container) instead of the
+      # actual visitor IP. Keep CF-Connecting-IP (real client) and User-Agent
+      # so the log is useful for identifying scrapers / abusers.
+      - "--accesslog.fields.headers.defaultmode=drop"
+      - "--accesslog.fields.headers.names.Cf-Connecting-Ip=keep"
+      - "--accesslog.fields.headers.names.User-Agent=keep"
       - "--log.level=INFO"
     ports:
       - "80:80"
