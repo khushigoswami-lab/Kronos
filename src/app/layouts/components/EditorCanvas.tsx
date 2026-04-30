@@ -8,6 +8,8 @@ import {
   SLIDE_H_INCHES,
   type LayoutElement,
   type LayoutSlot,
+  type LayoutFontSpec,
+  type MasterLayoutDocument,
   type PhotoShape,
 } from "@/lib/ppt/master-layout";
 import type { LayoutDocumentState } from "../hooks/useLayoutDocument";
@@ -260,13 +262,18 @@ export function EditorCanvas({
               <SlotOverlay
                 key={slot.id}
                 slot={slot}
+                doc={docState.doc}
                 xy={xy}
                 dim={dim}
                 theme={theme}
                 interactive={!isCreating}
                 onSelect={() => docState.setSelection(slot.id)}
+                onDrag={(partial) => docState.updateSlotInteractive(slot.id, partial)}
+                onDragEnd={() => docState.commitInteractive()}
                 selected={docState.selectionId === slot.id}
                 pxPerInch={PX_PER_INCH * zoom}
+                slideOriginX={slideOrigin.x}
+                slideOriginY={slideOrigin.y}
               />
             ))}
 
@@ -502,22 +509,32 @@ const PX_PER_INCH_TO_PT = 96 / 72; // ≈ 1.333
 
 function SlotOverlay({
   slot,
+  doc,
   xy,
   dim,
   theme,
   selected,
   interactive,
   onSelect,
+  onDrag,
+  onDragEnd,
   pxPerInch,
+  slideOriginX,
+  slideOriginY,
 }: {
   slot: LayoutSlot;
+  doc: MasterLayoutDocument;
   xy: XYFn;
   dim: DimFn;
   theme: "dark" | "light";
   selected: boolean;
   interactive: boolean;
   onSelect: () => void;
+  onDrag: (partial: Partial<LayoutSlot>) => void;
+  onDragEnd: () => void;
   pxPerInch: number;
+  slideOriginX: number;
+  slideOriginY: number;
 }) {
   const accent = theme === "dark" ? "#F97316" : "#EA580C";
   const { x, y } = xy(slot.bbox.x, slot.bbox.y);
@@ -531,10 +548,17 @@ function SlotOverlay({
       x={x}
       y={y}
       listening={interactive}
+      draggable={interactive}
       onMouseDown={(e) => {
         e.cancelBubble = true;
         onSelect();
       }}
+      onDragMove={(e) => {
+        const xIn = (e.target.x() - slideOriginX) / pxPerInch;
+        const yIn = (e.target.y() - slideOriginY) / pxPerInch;
+        onDrag({ bbox: { ...slot.bbox, x: xIn, y: yIn } } as Partial<LayoutSlot>);
+      }}
+      onDragEnd={onDragEnd}
     >
       <Rect
         width={w}
@@ -558,8 +582,19 @@ function SlotOverlay({
         />
       </Group>
       {slot.kind === "photo_grid" ? (
-        <PhotoGridPreview slot={slot} bboxW={w} bboxH={h} pxPerInch={pxPerInch} accent={accent} />
+        <PhotoGridPreview
+          slot={slot}
+          doc={doc}
+          bboxW={w}
+          bboxH={h}
+          pxPerInch={pxPerInch}
+          accent={accent}
+        />
       ) : null}
+      {slot.kind === "title" || slot.kind === "subtitle" || slot.kind === "body" ? (
+        <SlotMockText slot={slot} bboxW={w} bboxH={h} pxPerInch={pxPerInch} />
+      ) : null}
+      {slot.kind === "names" ? <NamesSlotHint bboxW={w} bboxH={h} accent={accent} /> : null}
     </Group>
   );
 }
@@ -578,12 +613,14 @@ function humanizeKind(kind: LayoutSlot["kind"]): string {
 
 function PhotoGridPreview({
   slot,
+  doc,
   bboxW,
   bboxH,
   pxPerInch,
   accent,
 }: {
   slot: Extract<LayoutSlot, { kind: "photo_grid" }>;
+  doc: MasterLayoutDocument;
   bboxW: number;
   bboxH: number;
   pxPerInch: number;
@@ -596,21 +633,185 @@ function PhotoGridPreview({
     slot.photoShape,
     slot.gap,
   );
+
+  // If the layout has a `names` slot, render per-photo name strips under each
+  // photo using the names slot's defaultFont. This mirrors how Python actually
+  // renders multi-person slides (per-card text, not one big block) and lets
+  // admins see the auto-shrink behavior at design time.
+  const namesSlot = doc.slots.find((s) => s.kind === "names");
+  const namesFont = namesSlot && namesSlot.kind === "names" ? namesSlot.defaultFont : null;
+
   return (
     <>
-      {placedInches.map((p, i) => (
-        <PhotoMockShape
-          key={i}
-          x={p.x * pxPerInch}
-          y={p.y * pxPerInch}
-          w={p.w * pxPerInch}
-          h={p.h * pxPerInch}
-          shape={slot.photoShape}
-          cornerRadius={slot.cornerRadius ?? 0}
-          accent={accent}
-        />
-      ))}
+      {placedInches.map((p, i) => {
+        const px = p.x * pxPerInch;
+        const py = p.y * pxPerInch;
+        const pw = p.w * pxPerInch;
+        const ph = p.h * pxPerInch;
+        return (
+          <Group key={i}>
+            <PhotoMockShape
+              x={px}
+              y={py}
+              w={pw}
+              h={ph}
+              shape={slot.photoShape}
+              cornerRadius={slot.cornerRadius ?? 0}
+              accent={accent}
+            />
+            {namesFont ? (
+              <PerPhotoNameMock
+                photoX={px}
+                photoY={py}
+                photoW={pw}
+                photoH={ph}
+                index={i}
+                font={namesFont}
+                pxPerInch={pxPerInch}
+              />
+            ) : null}
+          </Group>
+        );
+      })}
     </>
+  );
+}
+
+// Mirror of templates_person.py:_add_multi_person_text_block fit ladder.
+// Floor at 9pt — at sizes below this the layout itself is broken; admin
+// needs to widen the names slot, drop max-per-slide, or set a display-name
+// override on the offending member (MemberProfile.displayFirstName/last).
+function fitFontPt(text: string, basePt: number, minPt = 9): number {
+  if (text.length <= 14) return basePt;
+  if (text.length <= 20) return Math.max(minPt, basePt - 2);
+  if (text.length <= 28) return Math.max(minPt, basePt - 4);
+  if (text.length <= 40) return Math.max(minPt, basePt - 6);
+  return minPt;
+}
+
+// Sample names with deliberately varied lengths so admins SEE the auto-shrink
+// across short/medium/long. Replaced by actual chapter members in A2.5.
+const MOCK_NAMES: ReadonlyArray<string> = [
+  "Sample Name",
+  "Long Member Name LLC",
+  "Subramanyam Co.",
+  "Member · Insurance",
+  "Practical Co.",
+  "Compact · Co",
+  "Short LLC",
+  "Member · Real Estate Solutions Inc.",
+  "Aanya · Architects",
+  "Karthik Rao · Audit",
+];
+
+const PT_TO_PX = 96 / 72; // 1pt = 1.333px at 96dpi
+
+function PerPhotoNameMock({
+  photoX,
+  photoY,
+  photoW,
+  photoH,
+  index,
+  font,
+  pxPerInch,
+}: {
+  photoX: number;
+  photoY: number;
+  photoW: number;
+  photoH: number;
+  index: number;
+  font: LayoutFontSpec;
+  pxPerInch: number;
+}) {
+  const name = MOCK_NAMES[index % MOCK_NAMES.length];
+  const fittedPt = fitFontPt(name, font.size);
+  const fittedPx = fittedPt * PT_TO_PX;
+  const TEXT_GAP_IN = 0.1; // matches _MULTI_PERSON_TEXT_GAP in Python
+  const ny = photoY + photoH + TEXT_GAP_IN * pxPerInch;
+  return (
+    <Text
+      x={photoX - photoW * 0.05}
+      y={ny}
+      width={photoW * 1.1}
+      height={fittedPx * 1.5}
+      text={name}
+      fontFamily={font.family}
+      fontSize={fittedPx}
+      fontStyle={font.weight >= 600 ? "bold" : "normal"}
+      fill={font.color}
+      align="center"
+      verticalAlign="top"
+      listening={false}
+    />
+  );
+}
+
+function NamesSlotHint({
+  bboxW,
+  bboxH,
+  accent,
+}: {
+  bboxW: number;
+  bboxH: number;
+  accent: string;
+}) {
+  // The names slot's bbox defines the y-band where per-photo names sit.
+  // We render a hint inside it so admins understand the slot's role.
+  return (
+    <Text
+      x={8}
+      y={bboxH / 2 - 7}
+      width={bboxW - 16}
+      text="Names auto-render under each photo · this slot sets typography"
+      fontFamily="JetBrains Mono"
+      fontSize={10}
+      fill={`${accent}AA`}
+      align="center"
+      listening={false}
+    />
+  );
+}
+
+const MOCK_TEXT_BY_KIND: Record<"title" | "subtitle" | "body", string> = {
+  title: "Slide Title",
+  subtitle: "Subtitle copy goes here",
+  body:
+    "Body text — fills with slide content at generation time. Admins set " +
+    "default font, color, and alignment here.",
+};
+
+function SlotMockText({
+  slot,
+  bboxW,
+  bboxH,
+}: {
+  slot: Extract<LayoutSlot, { kind: "title" | "subtitle" | "body" }>;
+  bboxW: number;
+  bboxH: number;
+  pxPerInch: number;
+}) {
+  const text = MOCK_TEXT_BY_KIND[slot.kind];
+  const font: LayoutFontSpec | undefined =
+    slot.kind === "body" ? slot.defaultFont : slot.defaultFont;
+  if (!font) return null;
+  const fittedPt = fitFontPt(text, font.size);
+  const fittedPx = fittedPt * PT_TO_PX;
+  return (
+    <Text
+      x={6}
+      y={6}
+      width={bboxW - 12}
+      height={bboxH - 12}
+      text={text}
+      fontFamily={font.family}
+      fontSize={fittedPx}
+      fontStyle={font.weight >= 600 ? "bold" : "normal"}
+      fill={font.color}
+      align={slot.kind === "body" ? "left" : "center"}
+      verticalAlign={slot.kind === "body" ? "top" : "middle"}
+      listening={false}
+      opacity={0.9}
+    />
   );
 }
 
