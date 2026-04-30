@@ -103,9 +103,6 @@ export function LayoutsEditor({ currentUser }: { currentUser: CurrentUser }) {
             library={library}
             activeKey={activeKey}
             onSelect={handleSelectLayout}
-            activeTool={tool}
-            onSelectTool={setTool}
-            onInsertAsset={(assetId) => setPendingAssetId(assetId)}
           />
           {/* Re-mount workspace on activeKey change so useLayoutDocument re-initializes
               with the new document. A2.9 replaces this with stateful loading + autosave. */}
@@ -119,6 +116,7 @@ export function LayoutsEditor({ currentUser }: { currentUser: CurrentUser }) {
             onPreviewCountChange={setPreviewCount}
             pendingAssetId={pendingAssetId}
             onPendingAssetConsumed={() => setPendingAssetId(null)}
+            onInsertAsset={(assetId) => setPendingAssetId(assetId)}
           />
         </div>
       </div>

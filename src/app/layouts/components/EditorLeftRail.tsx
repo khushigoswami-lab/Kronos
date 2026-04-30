@@ -1,17 +1,16 @@
 "use client";
 
-import { Plus, FolderOpen, Layers, Wrench, Image as ImageIcon } from "lucide-react";
+import { Plus, FolderOpen } from "lucide-react";
 import type { TemplateKey } from "@/lib/ppt/template-slots";
 import type { LibraryItem } from "../LayoutsEditor";
-import type { EditorTool } from "../hooks/useEditorTool";
 import { LayoutThumbnail } from "./LayoutThumbnail";
-import { AssetLibraryPanel } from "./AssetLibraryPanel";
 
 // PPT slide-master style library: every layout in the chapter shown as a
 // scannable thumbnail. Click to switch the active layout in the canvas.
 //
-// Categories mirror the plan's grouping (docs/plans/2026-04-29-...) so admins
-// can find related templates quickly. Section headers are non-interactive.
+// A2.8 reduced this rail to ONLY slides. Assets / Layers / Tools moved to
+// the right rail (tabbed) + a top toolbar above the canvas. Matches PPT
+// slide master ergonomics: slides on the left, setup on the right.
 
 const CATEGORY_ORDER: ReadonlyArray<{ label: string; keys: ReadonlyArray<TemplateKey> }> = [
   {
@@ -59,23 +58,17 @@ export function EditorLeftRail({
   library,
   activeKey,
   onSelect,
-  activeTool,
-  onSelectTool,
-  onInsertAsset,
 }: {
   library: LibraryItem[];
   activeKey: TemplateKey;
   onSelect: (key: TemplateKey) => void;
-  activeTool: EditorTool;
-  onSelectTool: (tool: EditorTool) => void;
-  onInsertAsset: (assetId: string) => void;
 }) {
   const byKey = new Map(library.map((l) => [l.templateKey, l]));
 
   return (
     <aside
       style={{
-        width: 280,
+        width: 248,
         flexShrink: 0,
         background: "var(--panel)",
         borderRight: "1px solid var(--border)",
@@ -84,7 +77,8 @@ export function EditorLeftRail({
         overflow: "hidden",
       }}
     >
-      <Section title="Library" icon={<FolderOpen size={14} />} action={<NewButton />} flex>
+      <Header />
+      <div style={{ flex: 1, overflow: "auto", padding: "0 12px 12px" }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
           {CATEGORY_ORDER.map(({ label, keys }) => (
             <div key={label}>
@@ -117,17 +111,32 @@ export function EditorLeftRail({
             </div>
           ))}
         </div>
-      </Section>
-      <Section title="Assets" icon={<ImageIcon size={14} />}>
-        <AssetLibraryPanel onInsertAsset={onInsertAsset} />
-      </Section>
-      <Section title="Layers" icon={<Layers size={14} />}>
-        <Empty>Layers panel lands in A2.8.</Empty>
-      </Section>
-      <Section title="Tools" icon={<Wrench size={14} />}>
-        <ToolsGrid activeTool={activeTool} onSelectTool={onSelectTool} />
-      </Section>
+      </div>
     </aside>
+  );
+}
+
+function Header() {
+  return (
+    <div
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: 8,
+        padding: "10px 12px",
+        fontSize: 11,
+        fontWeight: 600,
+        color: "var(--text-secondary)",
+        textTransform: "uppercase",
+        letterSpacing: 0.5,
+        flexShrink: 0,
+        borderBottom: "1px solid var(--border)",
+      }}
+    >
+      <FolderOpen size={14} />
+      <span style={{ flex: 1 }}>Slides</span>
+      <NewButton />
+    </div>
   );
 }
 
@@ -162,7 +171,7 @@ function LibraryRow({
         transition: "background-color 150ms, border-color 150ms",
       }}
     >
-      <LayoutThumbnail doc={item.document} width={232} active={active} />
+      <LayoutThumbnail doc={item.document} width={216} active={active} />
       <div
         style={{
           display: "flex",
@@ -202,57 +211,11 @@ function LibraryRow({
   );
 }
 
-function Section({
-  title,
-  icon,
-  action,
-  children,
-  flex,
-}: {
-  title: string;
-  icon: React.ReactNode;
-  action?: React.ReactNode;
-  children: React.ReactNode;
-  flex?: boolean;
-}) {
-  return (
-    <div
-      style={{
-        borderBottom: "1px solid var(--border)",
-        display: "flex",
-        flexDirection: "column",
-        minHeight: 0,
-        flex: flex ? "1 1 0" : "0 0 auto",
-      }}
-    >
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 8,
-          padding: "10px 12px",
-          fontSize: 11,
-          fontWeight: 600,
-          color: "var(--text-secondary)",
-          textTransform: "uppercase",
-          letterSpacing: 0.5,
-          flexShrink: 0,
-        }}
-      >
-        {icon}
-        <span style={{ flex: 1 }}>{title}</span>
-        {action}
-      </div>
-      <div style={{ overflow: "auto", padding: "0 12px 12px" }}>{children}</div>
-    </div>
-  );
-}
-
 function NewButton() {
   return (
     <button
       type="button"
-      title="Create new layout (A2.4)"
+      title="Create new slide layout (A2.9)"
       disabled
       style={{
         background: "transparent",
@@ -266,69 +229,5 @@ function NewButton() {
     >
       <Plus size={12} />
     </button>
-  );
-}
-
-function Empty({ children }: { children: React.ReactNode }) {
-  return (
-    <div style={{ fontSize: 12, color: "var(--text-muted)", padding: "8px 4px" }}>
-      {children}
-    </div>
-  );
-}
-
-const TOOL_BUTTONS: ReadonlyArray<{ tool: EditorTool; key: string; label: string; disabled?: boolean }> = [
-  { tool: "select", key: "V", label: "Select" },
-  { tool: "rect", key: "R", label: "Rect" },
-  { tool: "text", key: "T", label: "Text" },
-  { tool: "image", key: "I", label: "Image", disabled: true }, // A2.4 (asset library)
-  { tool: "line", key: "L", label: "Line" },
-  { tool: "ellipse", key: "O", label: "Ellipse" },
-];
-
-function ToolsGrid({
-  activeTool,
-  onSelectTool,
-}: {
-  activeTool: EditorTool;
-  onSelectTool: (tool: EditorTool) => void;
-}) {
-  return (
-    <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6 }}>
-      {TOOL_BUTTONS.map((t) => {
-        const active = activeTool === t.tool;
-        return (
-          <button
-            key={t.tool}
-            type="button"
-            onClick={() => !t.disabled && onSelectTool(t.tool)}
-            disabled={t.disabled}
-            title={t.disabled ? `${t.label} tool — needs asset library (A2.4)` : `${t.label} (${t.key})`}
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              alignItems: "center",
-              justifyContent: "center",
-              height: 48,
-              background: active ? "var(--selection)" : "var(--raised)",
-              borderRadius: 4,
-              border: "1px solid",
-              borderColor: active ? "var(--selection)" : "var(--border)",
-              color: active ? "#FFFFFF" : "var(--text-secondary)",
-              fontSize: 11,
-              cursor: t.disabled ? "not-allowed" : "pointer",
-              opacity: t.disabled ? 0.4 : 1,
-              fontFamily: "inherit",
-              transition: "background-color 150ms, color 150ms, border-color 150ms",
-            }}
-          >
-            <span className="editor-mono" style={{ fontSize: 14, fontWeight: 600 }}>
-              {t.key}
-            </span>
-            <span>{t.label}</span>
-          </button>
-        );
-      })}
-    </div>
   );
 }

@@ -28,7 +28,9 @@ export async function GET(request: NextRequest) {
       ? (requested ?? session.user.chapterId)
       : session.user.chapterId;
   if (!chapterId) {
-    return NextResponse.json({ error: "No chapter context" }, { status: 400 });
+    // Empty list — the editor's library panel renders fine with no assets,
+    // and a 400 here scared users into seeing "Failed to load: HTTP 400".
+    return NextResponse.json({ assets: [] });
   }
   if (
     session.user.role !== "SUPER_ADMIN" &&
