@@ -1,9 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Sliders, Layers as LayersIcon, Image as ImageIcon } from "lucide-react";
 import type { LayoutDocumentState } from "../hooks/useLayoutDocument";
-import type { EditorTool } from "../hooks/useEditorTool";
 import type {
   LayoutElement,
   LayoutSlot,
@@ -12,40 +9,28 @@ import type {
   PhotoShape,
 } from "@/lib/ppt/master-layout";
 import { PHOTO_SHAPES } from "@/lib/ppt/master-layout";
-import { LayersPanel } from "./LayersPanel";
-import { AssetLibraryPanel } from "./AssetLibraryPanel";
 
-// A2.9 restructure: the right rail now holds everything an admin needs to
-// edit a layout — tools at the top (always visible), then tabbed
-// Properties / Layers / Assets. The mid bar above the canvas is gone and
-// the left rail is slides-only. Selection auto-switches to Properties.
-
-type Tab = "properties" | "layers" | "assets";
+// MR-2a: simplified right rail. Members aren't IT/PowerPoint experts, so
+// we hide developer-y UI (tabs, tools strip, layers, asset library, IDs,
+// bbox numerics, schema version, hex color text inputs) and present only
+// the things admins actually need to tweak: background, the friendly name
+// of what they clicked on, and the styling that affects what shows up on
+// the slide.
+//
+// Element creation (text/shape/image) currently relies on the keyboard
+// shortcuts wired via useEditorTool (V/R/T/L/O). MR-2c will surface those
+// behind a friendly "+ Add" button if needed; for now the factory defaults
+// already include all the placeholders members need, so creation is rare.
 
 export function EditorRightRail({
   document,
   previewCount,
   onPreviewCountChange,
-  onInsertAsset,
-  activeTool,
-  onSelectTool,
 }: {
   document: LayoutDocumentState;
   previewCount: number;
   onPreviewCountChange: (n: number) => void;
-  onInsertAsset: (assetId: string) => void;
-  activeTool: EditorTool;
-  onSelectTool: (tool: EditorTool) => void;
 }) {
-  const [tab, setTab] = useState<Tab>("properties");
-
-  // Auto-switch to properties when something is selected so admins
-  // immediately see the bound fields without hunting for the tab.
-  const selectionId = document.selectionId;
-  useEffect(() => {
-    if (selectionId) setTab("properties");
-  }, [selectionId]);
-
   return (
     <aside
       style={{
@@ -58,156 +43,40 @@ export function EditorRightRail({
         overflow: "hidden",
       }}
     >
-      <ToolsStrip activeTool={activeTool} onSelectTool={onSelectTool} />
-      <TabStrip tab={tab} onChange={setTab} />
+      <div
+        style={{
+          height: 36,
+          display: "flex",
+          alignItems: "center",
+          gap: 8,
+          padding: "0 16px",
+          borderBottom: "1px solid var(--border)",
+          flexShrink: 0,
+          fontSize: 11,
+          fontWeight: 600,
+          color: "var(--text-secondary)",
+          textTransform: "uppercase",
+          letterSpacing: 0.5,
+        }}
+      >
+        Edit
+      </div>
       <div
         style={{
           flex: 1,
-          padding: tab === "layers" ? 12 : 16,
+          padding: 16,
           overflow: "auto",
           color: "var(--text-secondary)",
           fontSize: 12,
         }}
       >
-        {tab === "properties" && (
-          <PropertiesBody
-            document={document}
-            previewCount={previewCount}
-            onPreviewCountChange={onPreviewCountChange}
-          />
-        )}
-        {tab === "layers" && <LayersPanel document={document} />}
-        {tab === "assets" && <AssetLibraryPanel onInsertAsset={onInsertAsset} />}
+        <PropertiesBody
+          document={document}
+          previewCount={previewCount}
+          onPreviewCountChange={onPreviewCountChange}
+        />
       </div>
     </aside>
-  );
-}
-
-const TOOL_BUTTONS: ReadonlyArray<{
-  tool: EditorTool;
-  key: string;
-  label: string;
-  disabled?: boolean;
-}> = [
-  { tool: "select", key: "V", label: "Select" },
-  { tool: "rect", key: "R", label: "Rect" },
-  { tool: "text", key: "T", label: "Text" },
-  { tool: "image", key: "I", label: "Image", disabled: true },
-  { tool: "line", key: "L", label: "Line" },
-  { tool: "ellipse", key: "O", label: "Ellipse" },
-];
-
-function ToolsStrip({
-  activeTool,
-  onSelectTool,
-}: {
-  activeTool: EditorTool;
-  onSelectTool: (tool: EditorTool) => void;
-}) {
-  return (
-    <div
-      style={{
-        display: "flex",
-        alignItems: "center",
-        gap: 4,
-        padding: "8px 12px",
-        borderBottom: "1px solid var(--border)",
-        flexShrink: 0,
-      }}
-    >
-      {TOOL_BUTTONS.map((t) => {
-        const active = activeTool === t.tool;
-        return (
-          <button
-            key={t.tool}
-            type="button"
-            onClick={() => !t.disabled && onSelectTool(t.tool)}
-            disabled={t.disabled}
-            title={
-              t.disabled
-                ? `${t.label} — use Assets tab to insert images`
-                : `${t.label} (${t.key})`
-            }
-            style={{
-              flex: 1,
-              minWidth: 0,
-              display: "inline-flex",
-              flexDirection: "column",
-              alignItems: "center",
-              gap: 1,
-              height: 36,
-              padding: "3px 0",
-              background: active ? "var(--selection)" : "transparent",
-              color: active ? "#FFFFFF" : "var(--text-primary)",
-              border: "1px solid",
-              borderColor: active ? "var(--selection)" : "var(--border)",
-              borderRadius: 3,
-              fontFamily: "inherit",
-              cursor: t.disabled ? "not-allowed" : "pointer",
-              opacity: t.disabled ? 0.4 : 1,
-              transition: "background-color 150ms, color 150ms, border-color 150ms",
-              lineHeight: 1.1,
-            }}
-          >
-            <span className="editor-mono" style={{ fontWeight: 600, fontSize: 11 }}>
-              {t.key}
-            </span>
-            <span style={{ fontSize: 9, opacity: 0.85 }}>{t.label}</span>
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
-function TabStrip({ tab, onChange }: { tab: Tab; onChange: (t: Tab) => void }) {
-  const items: { id: Tab; label: string; icon: React.ReactNode }[] = [
-    { id: "properties", label: "Properties", icon: <Sliders size={13} /> },
-    { id: "layers", label: "Layers", icon: <LayersIcon size={13} /> },
-    { id: "assets", label: "Assets", icon: <ImageIcon size={13} /> },
-  ];
-  return (
-    <div
-      style={{
-        display: "flex",
-        borderBottom: "1px solid var(--border)",
-        flexShrink: 0,
-      }}
-    >
-      {items.map((it) => {
-        const active = it.id === tab;
-        return (
-          <button
-            key={it.id}
-            type="button"
-            onClick={() => onChange(it.id)}
-            style={{
-              flex: 1,
-              display: "inline-flex",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: 6,
-              height: 36,
-              background: "transparent",
-              color: active ? "var(--text-primary)" : "var(--text-secondary)",
-              border: "none",
-              borderBottom: "2px solid",
-              borderBottomColor: active ? "var(--selection)" : "transparent",
-              fontSize: 11,
-              fontWeight: active ? 600 : 500,
-              fontFamily: "inherit",
-              textTransform: "uppercase",
-              letterSpacing: 0.5,
-              cursor: "pointer",
-              transition: "color 150ms, border-color 150ms",
-            }}
-          >
-            {it.icon}
-            {it.label}
-          </button>
-        );
-      })}
-    </div>
   );
 }
 
@@ -221,7 +90,7 @@ function PropertiesBody({
   onPreviewCountChange: (n: number) => void;
 }) {
   const selected = findSelected(document);
-  if (!selected) return <LayoutLevelInspector document={document} />;
+  if (!selected) return <BackgroundInspector document={document} />;
   if (selected.kind === "element") {
     return (
       <ElementInspector
@@ -256,19 +125,19 @@ function findSelected(d: LayoutDocumentState):
 
 // ── Inspectors ─────────────────────────────────────────────────────────────
 
-function LayoutLevelInspector({ document }: { document: LayoutDocumentState }) {
+function BackgroundInspector({ document }: { document: LayoutDocumentState }) {
   const bg = document.doc.background;
   const setBg = (next: LayoutBackground) =>
     document.updateBackground ? document.updateBackground(next) : null;
   return (
     <div>
-      <Section title="Layout">
-        <Row label="Background type">
+      <Section title="Background">
+        <Row label="Type">
           <Select
             value={bg.type}
             options={[
               { value: "color", label: "Solid color" },
-              { value: "image", label: "Image asset" },
+              { value: "image", label: "Image" },
             ]}
             onChange={(v) => {
               if (v === bg.type) return;
@@ -282,37 +151,32 @@ function LayoutLevelInspector({ document }: { document: LayoutDocumentState }) {
         </Row>
         {bg.type === "color" ? (
           <Row label="Color">
-            <ColorInput
+            <ColorSwatch
               value={bg.value}
               onChange={(value) => setBg({ type: "color", value })}
             />
           </Row>
         ) : (
-          <>
-            <Row label="Asset ID" mono>
-              {bg.assetId}
-            </Row>
-            <Row label="Fit">
-              <Select
-                value={bg.fit}
-                options={[
-                  { value: "cover", label: "Cover" },
-                  { value: "contain", label: "Contain" },
-                  { value: "fill", label: "Stretch" },
-                ]}
-                onChange={(fit) =>
-                  setBg({ type: "image", assetId: bg.assetId, fit: fit as "cover" | "contain" | "fill" })
-                }
-              />
-            </Row>
-          </>
+          <Row label="Fit">
+            <Select
+              value={bg.fit}
+              options={[
+                { value: "cover", label: "Fill (crop to fit)" },
+                { value: "contain", label: "Fit (no crop)" },
+                { value: "fill", label: "Stretch" },
+              ]}
+              onChange={(fit) =>
+                setBg({
+                  type: "image",
+                  assetId: bg.assetId,
+                  fit: fit as "cover" | "contain" | "fill",
+                })
+              }
+            />
+          </Row>
         )}
-        <Row label="Elements">{document.doc.elements.length}</Row>
-        <Row label="Slots">{document.doc.slots.length}</Row>
       </Section>
-      <p style={{ fontStyle: "italic", marginTop: 16, color: "var(--text-muted)" }}>
-        Click an element or slot on the canvas to inspect it.
-      </p>
+      <Hint>Click any text or photo on the slide to edit it.</Hint>
     </div>
   );
 }
@@ -324,60 +188,41 @@ function ElementInspector({
   element: LayoutElement;
   onUpdate: (partial: Partial<LayoutElement>) => void;
 }) {
+  const friendlyTitle = humanizeElementType(element.type);
   return (
     <div>
-      <Section title={`Element · ${element.type}`}>
-        <Row label="ID" mono>
-          {element.id}
-        </Row>
-
-        {element.type !== "line" ? (
-          <BboxEditor
-            bbox={element.bbox}
-            onChange={(bbox) => onUpdate({ bbox } as Partial<LayoutElement>)}
-          />
-        ) : (
-          <>
-            <Row label="From x" mono>
-              {element.from.x.toFixed(2)} in
-            </Row>
-            <Row label="From y" mono>
-              {element.from.y.toFixed(2)} in
-            </Row>
-            <Row label="To x" mono>
-              {element.to.x.toFixed(2)} in
-            </Row>
-            <Row label="To y" mono>
-              {element.to.y.toFixed(2)} in
-            </Row>
-          </>
-        )}
+      <Section title={friendlyTitle}>
+        {element.type === "text" ? (
+          <Row label="Text">
+            <TextInput
+              value={element.text}
+              onChange={(text) => onUpdate({ text } as Partial<LayoutElement>)}
+              placeholder="Text content"
+            />
+          </Row>
+        ) : null}
       </Section>
 
       {(element.type === "rect" || element.type === "ellipse") && (
-        <Section title="Style">
+        <Section title="Color">
           {element.fill.type === "solid" ? (
             <Row label="Fill">
-              <ColorInput
+              <ColorSwatch
                 value={element.fill.color}
                 onChange={(color) =>
                   onUpdate({ fill: { type: "solid", color } } as Partial<LayoutElement>)
                 }
               />
             </Row>
-          ) : (
-            <Row label="Fill" mono>
-              gradient
-            </Row>
-          )}
+          ) : null}
           {element.type === "rect" ? (
             <Row label="Corner radius">
-              <NumberInput
+              <SmallNumber
                 value={element.cornerRadius ?? 0}
                 step={0.05}
                 min={0}
                 max={2}
-                suffix="in"
+                suffix='in'
                 onChange={(v) =>
                   onUpdate({ cornerRadius: v } as Partial<LayoutElement>)
                 }
@@ -389,15 +234,8 @@ function ElementInspector({
 
       {element.type === "text" && (
         <>
-          <Section title="Text">
-            <Row label="Content">
-              <TextInput
-                value={element.text}
-                onChange={(text) => onUpdate({ text } as Partial<LayoutElement>)}
-                placeholder="Text content"
-              />
-            </Row>
-            <Row label="Align">
+          <Section title="Alignment">
+            <Row label="Horizontal">
               <Select
                 value={element.align}
                 options={[
@@ -410,7 +248,7 @@ function ElementInspector({
                 }
               />
             </Row>
-            <Row label="V-align">
+            <Row label="Vertical">
               <Select
                 value={element.verticalAlign}
                 options={[
@@ -436,9 +274,9 @@ function ElementInspector({
       {(element.type === "rect" ||
         element.type === "ellipse" ||
         element.type === "line") && (
-        <Section title="Stroke">
+        <Section title="Border">
           <Row label="Color">
-            <ColorInput
+            <ColorSwatch
               value={
                 element.type === "line"
                   ? element.stroke.color
@@ -454,8 +292,8 @@ function ElementInspector({
               }}
             />
           </Row>
-          <Row label="Width">
-            <NumberInput
+          <Row label="Thickness">
+            <SmallNumber
               value={
                 element.type === "line"
                   ? element.stroke.width
@@ -479,6 +317,8 @@ function ElementInspector({
           </Row>
         </Section>
       )}
+
+      <Hint>Drag the element on the slide to move or resize it.</Hint>
     </div>
   );
 }
@@ -494,28 +334,22 @@ function SlotInspector({
   onPreviewCountChange: (n: number) => void;
   onUpdate: (partial: Partial<LayoutSlot>) => void;
 }) {
+  const friendlyTitle = humanizeSlotKind(slot.kind);
   return (
     <div>
-      <Section title={`Slot · ${slot.kind}`}>
-        <Row label="ID" mono>
-          {slot.id}
-        </Row>
+      <Section title={friendlyTitle}>
         <Row label="Label">
           <TextInput
             value={slot.label ?? ""}
             onChange={(label) => onUpdate({ label } as Partial<LayoutSlot>)}
-            placeholder="Optional friendly name"
+            placeholder="Optional name"
           />
         </Row>
-        <BboxEditor
-          bbox={slot.bbox}
-          onChange={(bbox) => onUpdate({ bbox } as Partial<LayoutSlot>)}
-        />
       </Section>
 
       {slot.kind === "photo_grid" && (
         <>
-          <Section title="Photo grid">
+          <Section title="Photo style">
             <Row label="Shape">
               <Select
                 value={slot.photoShape}
@@ -530,7 +364,7 @@ function SlotInspector({
             </Row>
             {slot.photoShape === "rounded_rect" ? (
               <Row label="Corner radius">
-                <NumberInput
+                <SmallNumber
                   value={slot.cornerRadius ?? 0.25}
                   step={0.05}
                   min={0}
@@ -542,8 +376,8 @@ function SlotInspector({
                 />
               </Row>
             ) : null}
-            <Row label="Gap">
-              <NumberInput
+            <Row label="Spacing">
+              <SmallNumber
                 value={slot.gap ?? 0.2}
                 step={0.05}
                 min={0}
@@ -553,15 +387,13 @@ function SlotInspector({
               />
             </Row>
           </Section>
-          <Section title="Preview count">
+          <Section title="Preview people">
             <CountSelector
               value={Math.min(previewCount, 8)}
               options={[2, 3, 4, 5, 6, 7, 8]}
               onChange={onPreviewCountChange}
             />
-            <p style={{ marginTop: 8, fontStyle: "italic", color: "var(--text-muted)", fontSize: 11 }}>
-              Max 8 per slide. Larger meetings paginate at generation time.
-            </p>
+            <Hint>Up to 8 per slide. More than 8 splits across multiple slides.</Hint>
           </Section>
         </>
       )}
@@ -580,13 +412,12 @@ function SlotInspector({
             }
           }
           onChange={(font) => onUpdate({ defaultFont: font } as Partial<LayoutSlot>)}
-          title="Default font"
         />
       )}
 
       {slot.kind === "title" || slot.kind === "subtitle" || slot.kind === "names" ? (
         <Section title="Alignment">
-          <Row label="H-align">
+          <Row label="Horizontal">
             <Select
               value={(slot as { align?: "left" | "center" | "right" }).align ?? "left"}
               options={[
@@ -601,79 +432,56 @@ function SlotInspector({
           </Row>
         </Section>
       ) : null}
+
+      <Hint>Drag the highlighted area on the slide to move or resize it.</Hint>
     </div>
   );
+}
+
+// Friendly names that hide the schema-level enums (slot kinds + element
+// types) from members. These are the labels they read in the inspector.
+
+function humanizeSlotKind(k: LayoutSlot["kind"]): string {
+  return {
+    photo_grid: "Photos",
+    names: "Names",
+    title: "Title",
+    subtitle: "Subtitle",
+    body: "Body text",
+    logo: "Logo",
+  }[k];
+}
+
+function humanizeElementType(t: LayoutElement["type"]): string {
+  return {
+    text: "Text",
+    image: "Image",
+    rect: "Rectangle",
+    ellipse: "Oval",
+    line: "Line",
+  }[t];
 }
 
 function humanizePhotoShape(s: PhotoShape): string {
   return {
     pill: "Pill (oval)",
     circle: "Circle",
-    rounded_rect: "Rounded rect",
+    rounded_rect: "Rounded rectangle",
     rect: "Rectangle",
   }[s];
 }
 
 // ── Reusable editors ──────────────────────────────────────────────────────
 
-function BboxEditor({
-  bbox,
-  onChange,
-}: {
-  bbox: { x: number; y: number; w: number; h: number };
-  onChange: (bbox: { x: number; y: number; w: number; h: number }) => void;
-}) {
-  return (
-    <>
-      <Row label="x">
-        <NumberInput
-          value={bbox.x}
-          step={0.05}
-          suffix="in"
-          onChange={(v) => onChange({ ...bbox, x: v })}
-        />
-      </Row>
-      <Row label="y">
-        <NumberInput
-          value={bbox.y}
-          step={0.05}
-          suffix="in"
-          onChange={(v) => onChange({ ...bbox, y: v })}
-        />
-      </Row>
-      <Row label="w">
-        <NumberInput
-          value={bbox.w}
-          step={0.05}
-          min={0.1}
-          suffix="in"
-          onChange={(v) => onChange({ ...bbox, w: v })}
-        />
-      </Row>
-      <Row label="h">
-        <NumberInput
-          value={bbox.h}
-          step={0.05}
-          min={0.1}
-          suffix="in"
-          onChange={(v) => onChange({ ...bbox, h: v })}
-        />
-      </Row>
-    </>
-  );
-}
-
 function FontEditor({
   font,
   onChange,
-  title = "Font",
 }: {
   font: LayoutFontSpec;
   onChange: (font: LayoutFontSpec) => void;
-  title?: string;
 }) {
   return (
-    <Section title={title}>
+    <Section title="Font">
       <Row label="Family">
         <Select
           value={font.family}
@@ -682,7 +490,7 @@ function FontEditor({
         />
       </Row>
       <Row label="Size">
-        <NumberInput
+        <SmallNumber
           value={font.size}
           step={1}
           min={4}
@@ -695,16 +503,16 @@ function FontEditor({
         <Select
           value={String(font.weight)}
           options={[
-            { value: "400", label: "Regular (400)" },
-            { value: "500", label: "Medium (500)" },
-            { value: "600", label: "Semibold (600)" },
-            { value: "700", label: "Bold (700)" },
+            { value: "400", label: "Regular" },
+            { value: "500", label: "Medium" },
+            { value: "600", label: "Semibold" },
+            { value: "700", label: "Bold" },
           ]}
           onChange={(w) => onChange({ ...font, weight: Number(w) as 400 | 500 | 600 | 700 })}
         />
       </Row>
       <Row label="Color">
-        <ColorInput
+        <ColorSwatch
           value={font.color}
           onChange={(color) => onChange({ ...font, color })}
         />
@@ -737,15 +545,7 @@ const FONT_OPTIONS = [
 
 // ── Form primitives ───────────────────────────────────────────────────────
 
-function Row({
-  label,
-  children,
-  mono,
-}: {
-  label: string;
-  children: React.ReactNode;
-  mono?: boolean;
-}) {
+function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div
       style={{
@@ -759,10 +559,9 @@ function Row({
         {label}
       </span>
       <span
-        className={mono ? "editor-mono" : undefined}
         style={{
           color: "var(--text-primary)",
-          fontSize: mono ? 11 : 12,
+          fontSize: 12,
           textAlign: "right",
           maxWidth: "65%",
           overflow: "hidden",
@@ -785,12 +584,10 @@ function Section({ title, children }: { title: string; children: React.ReactNode
     <div style={{ marginBottom: 20 }}>
       <div
         style={{
-          fontSize: 10,
+          fontSize: 11,
           fontWeight: 600,
-          color: "var(--text-muted)",
-          textTransform: "uppercase",
-          letterSpacing: 0.5,
-          marginBottom: 8,
+          color: "var(--text-primary)",
+          marginBottom: 10,
         }}
       >
         {title}
@@ -799,6 +596,23 @@ function Section({ title, children }: { title: string; children: React.ReactNode
         {children}
       </div>
     </div>
+  );
+}
+
+function Hint({ children }: { children: React.ReactNode }) {
+  return (
+    <p
+      style={{
+        marginTop: 16,
+        marginBottom: 0,
+        fontStyle: "italic",
+        color: "var(--text-muted)",
+        fontSize: 11,
+        lineHeight: 1.5,
+      }}
+    >
+      {children}
+    </p>
   );
 }
 
@@ -835,7 +649,7 @@ function TextInput({
   );
 }
 
-function NumberInput({
+function SmallNumber({
   value,
   onChange,
   step = 1,
@@ -862,7 +676,7 @@ function NumberInput({
           const v = parseFloat(e.target.value);
           if (Number.isFinite(v)) onChange(v);
         }}
-        style={{ ...inputStyle, width: 80, textAlign: "right" }}
+        style={{ ...inputStyle, width: 70, textAlign: "right" }}
       />
       {suffix ? (
         <span style={{ fontSize: 11, color: "var(--text-muted)" }}>{suffix}</span>
@@ -884,7 +698,7 @@ function Select({
     <select
       value={value}
       onChange={(e) => onChange(e.target.value)}
-      style={{ ...inputStyle, width: 140 }}
+      style={{ ...inputStyle, width: 160 }}
     >
       {options.map((o) => (
         <option key={o.value} value={o.value}>
@@ -895,7 +709,10 @@ function Select({
   );
 }
 
-function ColorInput({
+// Color picker — swatch only, no hex text input. The native color picker
+// modal already lets advanced users type a hex; surfacing it on the rail
+// just adds noise for the typical member.
+function ColorSwatch({
   value,
   onChange,
 }: {
@@ -903,34 +720,21 @@ function ColorInput({
   onChange: (v: string) => void;
 }) {
   return (
-    <span style={{ display: "inline-flex", gap: 4, alignItems: "center" }}>
-      <input
-        type="color"
-        value={value.length === 7 ? value : "#000000"}
-        onChange={(e) => onChange(e.target.value.toUpperCase())}
-        style={{
-          width: 28,
-          height: 24,
-          border: "1px solid var(--border)",
-          borderRadius: 3,
-          padding: 0,
-          background: "transparent",
-          cursor: "pointer",
-        }}
-      />
-      <input
-        type="text"
-        value={value}
-        onChange={(e) => {
-          const v = e.target.value;
-          if (/^#?[0-9a-fA-F]{0,8}$/.test(v)) {
-            onChange(v.startsWith("#") ? v.toUpperCase() : `#${v.toUpperCase()}`);
-          }
-        }}
-        style={{ ...inputStyle, width: 90 }}
-        className="editor-mono"
-      />
-    </span>
+    <input
+      type="color"
+      value={value.length === 7 ? value : "#000000"}
+      onChange={(e) => onChange(e.target.value.toUpperCase())}
+      title={value}
+      style={{
+        width: 36,
+        height: 24,
+        border: "1px solid var(--border)",
+        borderRadius: 3,
+        padding: 0,
+        background: "transparent",
+        cursor: "pointer",
+      }}
+    />
   );
 }
 
@@ -971,7 +775,7 @@ function CountSelector({
             onClick={() => onChange(n)}
             style={{
               flex: "0 0 auto",
-              minWidth: 28,
+              minWidth: 32,
               height: 28,
               borderRadius: 3,
               background: active ? "var(--selection)" : "var(--raised)",
