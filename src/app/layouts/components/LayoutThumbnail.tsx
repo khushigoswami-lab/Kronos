@@ -1,6 +1,7 @@
 "use client";
 
 import type { MasterLayoutDocument } from "@/lib/ppt/master-layout";
+import { resolveAssetUrl } from "../lib/seed-assets";
 
 // Compact SVG preview of a MasterLayoutDocument — used in the LeftRail
 // library list so admins can scan all layouts at a glance, PPT slide-master
@@ -27,6 +28,8 @@ export function LayoutThumbnail({
   const sy = height / SLIDE_H;
 
   const bgFill = doc.background.type === "color" ? doc.background.value : "#FFFFFF";
+  const bgImageUrl =
+    doc.background.type === "image" ? resolveAssetUrl(doc.background.assetId) : null;
 
   return (
     <svg
@@ -45,6 +48,16 @@ export function LayoutThumbnail({
           : "0 1px 2px rgba(0, 0, 0, 0.1)",
       }}
     >
+      {bgImageUrl ? (
+        <image
+          href={bgImageUrl}
+          x={0}
+          y={0}
+          width={width}
+          height={height}
+          preserveAspectRatio="xMidYMid slice"
+        />
+      ) : null}
       {/* Static elements in z-order */}
       {doc.elements.map((el) => {
         switch (el.type) {
@@ -101,7 +114,22 @@ export function LayoutThumbnail({
                 strokeWidth={Math.max(0.5, el.stroke.width * 0.4)}
               />
             );
-          case "image":
+          case "image": {
+            const url = resolveAssetUrl(el.assetId);
+            if (url) {
+              return (
+                <image
+                  key={el.id}
+                  href={url}
+                  x={el.bbox.x * sx}
+                  y={el.bbox.y * sy}
+                  width={el.bbox.w * sx}
+                  height={el.bbox.h * sy}
+                  opacity={el.opacity ?? 1}
+                  preserveAspectRatio="none"
+                />
+              );
+            }
             return (
               <rect
                 key={el.id}
@@ -115,6 +143,7 @@ export function LayoutThumbnail({
                 strokeDasharray="3 2"
               />
             );
+          }
           default:
             return null;
         }

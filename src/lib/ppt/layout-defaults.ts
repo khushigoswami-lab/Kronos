@@ -12,21 +12,34 @@ import { TEMPLATE_SLOT_SCHEMA, type TemplateKey } from "./template-slots";
 // Refer to docs/plans/2026-04-29-ppt-master-slide-editor.md (Phase A1, B seed).
 // ============================================================================
 
-// Layout 11 chrome bands (inches).
-// Header chrome: 0.0–1.21 (red band with #growbeyond + BNI KRONOS).
-// Footer chrome: 6.41–7.50 (red band with hashtags + LT19 logo + countdown).
-// These match SAFE_TOP/SAFE_BOTTOM derivations in ppt-service/theme.py.
-const HEADER_BAND_BOTTOM_Y = 1.21;
-const FOOTER_BAND_TOP_Y = 6.41;
+// Layout 11 chrome — extracted directly from kronos_theme.pptx (A2.5 seed).
+// scripts/extract-layout-11.py reads the .pptx and pulls these positions,
+// images, and bg.jpeg into public/static/seed-assets/. Numbers below are
+// the actual EMU coordinates from the .pptx, converted to inches:
+//
+//   Header image (#growbeyond + BNI KRONOS): (0.246, 0.273, 12.841, 0.944)"
+//   Footer image (red curve + hashtags + LT19 + countdown): (0, 6.413, 13.333, 1.087)"
+//   Background fill: theme_background.jpeg (radiating lines, full-bleed)
+//
+// Header & footer images are extracted PNG bitmaps. Reproducing them as
+// vector shapes would lose fidelity — using the actual artwork ensures the
+// editor preview matches what python-pptx produces today byte-for-byte.
 
-// Body safe zone (inches). Slots default to within this area.
+const SEED_ASSET_BG = "_seed/kronos-bg";
+const SEED_ASSET_HEADER = "_seed/kronos-header";
+const SEED_ASSET_FOOTER = "_seed/kronos-footer";
+
+// Layout 11 chrome geometry (extracted from kronos_theme.pptx — DO NOT TUNE).
+const CHROME_HEADER_BBOX = { x: 0.246, y: 0.273, w: 12.841, h: 0.944 };
+const CHROME_FOOTER_BBOX = { x: 0, y: 6.413, w: 13.333, h: 1.087 };
+
+// Body safe zone (inches). Slots default to within this area. Derived from
+// chrome geometry: header bottom + 0.13 padding, footer top - 0.10 padding.
 const SAFE_TOP = 1.35;
 const SAFE_BOTTOM = 6.31;
 const SAFE_LEFT = 0.5;
 const SAFE_RIGHT = SLIDE_W_INCHES - 0.5; // 12.833
 
-const BNI_RED = "#C8102E";
-const WHITE = "#FFFFFF";
 const SLATE_900 = "#0F172A";
 
 // Brand fonts. The Python service ships Manrope-derived fonts under
@@ -49,48 +62,25 @@ const bodyFont = (overrides: Partial<{ size: number; color: string }> = {}) => (
   color: overrides.color ?? SLATE_900,
 });
 
-// ── Chrome (top + bottom red bands) ─────────────────────────────────────────
+// ── Chrome — faithful Layout 11 reproduction via extracted images ──────────
 //
-// Reproduces an approximation of Layout 11. The actual layout-11 image fill
-// background (theme_background.jpeg) and detailed footer artwork is added
-// later when the editor's asset library is live (admin uploads + assigns).
+// The actual chrome (radiating-lines bg + header banner + footer artwork)
+// ships as 3 seed assets bundled with the editor. Byte-equivalent to today's
+// kronos_theme.pptx output until admin customizes.
 
 function chromeElements(): MasterLayoutDocument["elements"] {
   return [
     {
-      id: "chrome-header-band",
-      type: "rect",
-      bbox: { x: 0, y: 0, w: SLIDE_W_INCHES, h: HEADER_BAND_BOTTOM_Y },
-      fill: { type: "solid", color: BNI_RED },
+      id: "chrome-header-image",
+      type: "image",
+      bbox: CHROME_HEADER_BBOX,
+      assetId: SEED_ASSET_HEADER,
     },
     {
-      id: "chrome-header-text",
-      type: "text",
-      bbox: { x: 0.5, y: 0.4, w: SLIDE_W_INCHES - 1.0, h: 0.6 },
-      text: "BNI KRONOS",
-      font: { family: DEFAULT_FONT_FAMILY, size: 28, weight: 700, color: WHITE },
-      align: "center",
-      verticalAlign: "middle",
-    },
-    {
-      id: "chrome-footer-band",
-      type: "rect",
-      bbox: {
-        x: 0,
-        y: FOOTER_BAND_TOP_Y,
-        w: SLIDE_W_INCHES,
-        h: SLIDE_H_INCHES - FOOTER_BAND_TOP_Y,
-      },
-      fill: { type: "solid", color: BNI_RED },
-    },
-    {
-      id: "chrome-footer-hashtags",
-      type: "text",
-      bbox: { x: 0.5, y: FOOTER_BAND_TOP_Y + 0.2, w: SLIDE_W_INCHES - 1.0, h: 0.6 },
-      text: "#KronosFirst  #OneKronos100Possibilities  #BondingtoBusiness",
-      font: { family: DEFAULT_FONT_FAMILY, size: 14, weight: 500, color: WHITE },
-      align: "center",
-      verticalAlign: "middle",
+      id: "chrome-footer-image",
+      type: "image",
+      bbox: CHROME_FOOTER_BBOX,
+      assetId: SEED_ASSET_FOOTER,
     },
   ];
 }
@@ -370,7 +360,7 @@ export function defaultLayoutDocument(templateKey: TemplateKey): MasterLayoutDoc
   return {
     version: 1,
     size: { w: SLIDE_W_INCHES, h: SLIDE_H_INCHES, unit: "in" },
-    background: { type: "color", value: WHITE },
+    background: { type: "image", assetId: SEED_ASSET_BG, fit: "cover" },
     elements: chromeElements(),
     slots,
   };

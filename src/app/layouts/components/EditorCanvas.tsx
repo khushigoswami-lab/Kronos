@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Stage, Layer, Rect, Transformer, Line, Text, Ellipse, Group } from "react-konva";
+import { Stage, Layer, Rect, Transformer, Line, Text, Ellipse, Group, Image as KonvaImage } from "react-konva";
 import type Konva from "konva";
 import {
   SLIDE_W_INCHES,
@@ -9,12 +9,14 @@ import {
   type LayoutElement,
   type LayoutSlot,
   type LayoutFontSpec,
+  type LayoutBackground,
   type MasterLayoutDocument,
   type PhotoShape,
 } from "@/lib/ppt/master-layout";
 import type { LayoutDocumentState } from "../hooks/useLayoutDocument";
 import type { EditorTool } from "../hooks/useEditorTool";
 import { arrangePhotosInBbox } from "../lib/arrange-photos";
+import { useAssetImage } from "../lib/seed-assets";
 
 const PX_PER_INCH = 96;
 const SLIDE_W_PX = SLIDE_W_INCHES * PX_PER_INCH;
@@ -212,23 +214,14 @@ export function EditorCanvas({
           style={{ cursor: isCreating ? "crosshair" : "default" }}
         >
           <Layer>
-            {/* Slide surface with theme-driven shadow */}
-            <Rect
+            {/* Slide surface with theme-driven shadow + bg fill */}
+            <SlideBackground
               x={slideOrigin.x}
               y={slideOrigin.y}
-              width={SLIDE_W_PX * zoom}
-              height={SLIDE_H_PX * zoom}
-              fill={
-                docState.doc.background.type === "color"
-                  ? docState.doc.background.value
-                  : "#FFFFFF"
-              }
-              stroke={theme === "dark" ? "#334155" : "#E2E8F0"}
-              strokeWidth={1}
-              shadowColor="rgba(0,0,0,0.4)"
-              shadowBlur={20}
-              shadowOpacity={0.3}
-              listening={false}
+              w={SLIDE_W_PX * zoom}
+              h={SLIDE_H_PX * zoom}
+              background={docState.doc.background}
+              theme={theme}
             />
 
             {/* Document elements (z-order = array order) */}
@@ -462,43 +455,163 @@ function ElementShape({
         />
       );
     }
-    case "image":
-      // Images render once asset library lands in A2.4. For now they show
-      // as a placeholder rect with the assetId.
-      {
-        const { x, y } = xy(element.bbox.x, element.bbox.y);
-        return (
-          <Group
-            x={x}
-            y={y}
-            onMouseDown={(e) => {
-              e.cancelBubble = true;
-              onSelect();
-            }}
-            ref={(n) => registerRef(n)}
-            listening={interactive}
-            draggable={interactive}
-          >
-            <Rect
-              width={dim(element.bbox.w)}
-              height={dim(element.bbox.h)}
-              fill="rgba(148,163,184,0.15)"
-              stroke="rgba(148,163,184,0.5)"
-              strokeWidth={1}
-              dash={[6, 4]}
-            />
-            <Text
-              x={4}
-              y={4}
-              text={`Image: ${element.assetId.slice(0, 8)}`}
-              fontFamily="JetBrains Mono"
-              fontSize={11}
-              fill="rgba(148,163,184,0.8)"
-            />
-          </Group>
-        );
-      }
+    case "image": {
+      const { x, y } = xy(element.bbox.x, element.bbox.y);
+      return (
+        <ImageElementShape
+          x={x}
+          y={y}
+          width={dim(element.bbox.w)}
+          height={dim(element.bbox.h)}
+          assetId={element.assetId}
+          opacity={element.opacity ?? 1}
+          rotation={element.rotation ?? 0}
+          interactive={interactive}
+          onSelect={onSelect}
+          registerRef={registerRef}
+        />
+      );
+    }
   }
+}
+
+function ImageElementShape({
+  x,
+  y,
+  width,
+  height,
+  assetId,
+  opacity,
+  rotation,
+  interactive,
+  onSelect,
+  registerRef,
+}: {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  assetId: string;
+  opacity: number;
+  rotation: number;
+  interactive: boolean;
+  onSelect: () => void;
+  registerRef: (node: Konva.Node | null) => void;
+}) {
+  const img = useAssetImage(assetId);
+  const handleMouseDown = (e: Konva.KonvaEventObject<MouseEvent>) => {
+    e.cancelBubble = true;
+    onSelect();
+  };
+
+  if (img) {
+    return (
+      <KonvaImage
+        ref={(n) => registerRef(n)}
+        x={x}
+        y={y}
+        width={width}
+        height={height}
+        image={img}
+        opacity={opacity}
+        rotation={rotation}
+        listening={interactive}
+        draggable={interactive}
+        onMouseDown={handleMouseDown}
+      />
+    );
+  }
+
+  // Placeholder while loading or for unresolved (non-seed) assetIds.
+  return (
+    <Group
+      x={x}
+      y={y}
+      ref={(n) => registerRef(n)}
+      listening={interactive}
+      draggable={interactive}
+      onMouseDown={handleMouseDown}
+    >
+      <Rect
+        width={width}
+        height={height}
+        fill="rgba(148,163,184,0.15)"
+        stroke="rgba(148,163,184,0.5)"
+        strokeWidth={1}
+        dash={[6, 4]}
+      />
+      <Text
+        x={4}
+        y={4}
+        text={`Image · ${assetId}`}
+        fontFamily="JetBrains Mono"
+        fontSize={11}
+        fill="rgba(148,163,184,0.8)"
+      />
+    </Group>
+  );
+}
+
+function SlideBackground({
+  x,
+  y,
+  w,
+  h,
+  background,
+  theme,
+}: {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  background: LayoutBackground;
+  theme: "dark" | "light";
+}) {
+  const assetId = background.type === "image" ? background.assetId : null;
+  const img = useAssetImage(assetId);
+  const stroke = theme === "dark" ? "#334155" : "#E2E8F0";
+
+  if (background.type === "image" && img) {
+    return (
+      <Group listening={false}>
+        <Rect
+          x={x}
+          y={y}
+          width={w}
+          height={h}
+          fill="#FFFFFF"
+          stroke={stroke}
+          strokeWidth={1}
+          shadowColor="rgba(0,0,0,0.4)"
+          shadowBlur={20}
+          shadowOpacity={0.3}
+        />
+        <KonvaImage
+          x={x}
+          y={y}
+          width={w}
+          height={h}
+          image={img}
+        />
+      </Group>
+    );
+  }
+
+  return (
+    <Rect
+      x={x}
+      y={y}
+      width={w}
+      height={h}
+      fill={background.type === "color" ? background.value : "#FFFFFF"}
+      stroke={stroke}
+      strokeWidth={1}
+      shadowColor="rgba(0,0,0,0.4)"
+      shadowBlur={20}
+      shadowOpacity={0.3}
+      listening={false}
+    />
+  );
 }
 
 // font-pt → editor-canvas px conversion (rough — Konva fontSize is in px).

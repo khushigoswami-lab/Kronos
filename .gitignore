@@ -79,6 +79,7 @@ nul
 # Root-level images (test screenshots)
 *.png
 !public/images/*.png
+!public/static/seed-assets/*.png
 !ppt-service/static/assets/*.png
 !ppt-service/static/assets/icons/*.png
 
