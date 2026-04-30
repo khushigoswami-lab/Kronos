@@ -144,75 +144,81 @@ function defaultSlotsFor(templateKey: TemplateKey): LayoutSlot[] {
   const bodyW = SAFE_RIGHT - SAFE_LEFT;
   const bodyH = SAFE_BOTTOM - SAFE_TOP;
 
+  // Per-templateKey positions below are lifted from the Python builders in
+  // ppt-service/templates_*.py — admins should see what python-pptx will
+  // generate. When tuning here, update the Python builder in lockstep.
+
   switch (templateKey) {
-    // Photo + name templates — photo grid spans the full body. The Python
-    // photo arranger (templates_person.py:_MULTI_PERSON_LAYOUT) sizes photos
-    // against the full body region, and names render *under each photo*
-    // (per-card layout) — not in a separate band. Earlier we cut photo_grid
-    // height to 70% to leave room for a names band below; that scaled photos
-    // down to ~70% of their Python sizes. The names slot still exists for
-    // typography defaults but its bbox overlaps photo_grid (it's invisible
-    // sizing, used only as a font/color anchor for the per-photo name mock).
+    // Multi-person — photo grid spans full body so the per-count
+    // _MULTI_PERSON_LAYOUT table renders photos at canonical Python sizes
+    // (e.g., 1.7" × 2.13" for count=4). Per-photo names render under each
+    // photo via the canvas mock; the standalone names slot is a typography
+    // anchor (overlaps photo_grid, rendered invisibly by the canvas).
     case "multi_person":
-    case "single_person":
-    case "side_by_side":
-    case "sponsor":
-    case "visitor_welcome":
       return [
-        photoGridSlot({
-          x: SAFE_LEFT,
-          y: SAFE_TOP,
-          w: bodyW,
-          h: bodyH,
-        }),
-        namesSlot({
-          x: SAFE_LEFT,
-          y: SAFE_TOP,
-          w: bodyW,
-          h: bodyH,
-        }),
+        titleSlot({ x: 0.5, y: 0.35, w: 12.333, h: 0.9 }, 36),
+        photoGridSlot({ x: SAFE_LEFT, y: SAFE_TOP, w: bodyW, h: bodyH }),
+        namesSlot({ x: SAFE_LEFT, y: SAFE_TOP, w: bodyW, h: bodyH }),
+      ];
+
+    // Single-person — Python places one big photo on the LEFT, with name /
+    // role / company stacked on the RIGHT. Photo bbox (0.55, 1.50, 3.8, 4.5)
+    // matches templates_person.py exactly.
+    case "single_person":
+      return [
+        titleSlot({ x: 0.5, y: 0.35, w: 12.333, h: 0.9 }, 40),
+        photoGridSlot({ x: 0.55, y: 1.5, w: 3.8, h: 4.5 }),
+        namesSlot({ x: 5.0, y: 1.55, w: 7.5, h: 0.95 }),
+        subtitleSlot({ x: 5.0, y: 2.6, w: 7.5, h: 0.7 }), // role
+        bodySlot("slot-body", { x: 5.0, y: 3.4, w: 7.5, h: 0.8 }, 24), // company
+      ];
+
+    // Side-by-side ("Leadership Team" layout) — photo on the left, name +
+    // role on the right with a gray accent bar between (decorative; admins
+    // can add the bar as a static rect element).
+    case "side_by_side":
+      return [
+        titleSlot({ x: 0.5, y: 0.8, w: 12.333, h: 0.9 }, 38),
+        photoGridSlot({ x: 1.2, y: 1.5, w: 3.5, h: 4.2 }),
+        namesSlot({ x: 6.4, y: 2.3, w: 5.5, h: 1.0 }),
+        subtitleSlot({ x: 6.4, y: 3.5, w: 5.5, h: 1.0 }), // role
       ];
 
     case "presenter_card":
+      // Aliased to single_person in Python — same layout, no role text.
       return [
-        photoGridSlot({
-          x: SAFE_LEFT,
-          y: SAFE_TOP,
-          w: bodyW * 0.45,
-          h: bodyH,
-        }),
-        namesSlot({
-          x: SAFE_LEFT + bodyW * 0.5,
-          y: SAFE_TOP + bodyH * 0.25,
-          w: bodyW * 0.5,
-          h: bodyH * 0.3,
-        }),
-        subtitleSlot({
-          x: SAFE_LEFT + bodyW * 0.5,
-          y: SAFE_TOP + bodyH * 0.6,
-          w: bodyW * 0.5,
-          h: bodyH * 0.2,
-        }),
+        titleSlot({ x: 0.5, y: 0.35, w: 12.333, h: 0.9 }, 40),
+        photoGridSlot({ x: 0.55, y: 1.5, w: 3.8, h: 4.5 }),
+        namesSlot({ x: 5.0, y: 1.55, w: 7.5, h: 0.95 }),
+        subtitleSlot({ x: 5.0, y: 3.4, w: 7.5, h: 0.8 }),
       ];
 
+    // Champion — title at top, photo on the right, achievement banner on
+    // the left, name underneath at bottom-right.
     case "champion":
       return [
-        titleSlot(
-          { x: SAFE_LEFT, y: SAFE_TOP, w: bodyW, h: bodyH * 0.15 },
-          36,
-        ),
-        photoGridSlot({
-          x: SAFE_LEFT + bodyW * 0.3,
-          y: SAFE_TOP + bodyH * 0.18,
-          w: bodyW * 0.4,
-          h: bodyH * 0.5,
-        }),
-        namesSlot({
-          x: SAFE_LEFT,
-          y: SAFE_TOP + bodyH * 0.72,
-          w: bodyW,
-          h: bodyH * 0.28,
-        }),
+        titleSlot({ x: 0.5, y: 0.15, w: 12.333, h: 0.9 }, 38),
+        photoGridSlot({ x: 7.5, y: 1.5, w: 3.5, h: 4.0 }),
+        namesSlot({ x: 7.0, y: 5.7, w: 4.5, h: 0.5 }),
+        bodySlot("slot-body", { x: 0.8, y: 2.0, w: 5.5, h: 2.5 }, 28), // banner text
+      ];
+
+    // Sponsor — title top, photo center, name at bottom band.
+    case "sponsor":
+      return [
+        titleSlot({ x: 0.5, y: 0.15, w: 12.333, h: 0.9 }, 40),
+        photoGridSlot({ x: 5.167, y: 3.4, w: 3.0, h: 2.5 }), // (13.333-3)/2 = 5.167
+        namesSlot({ x: 2.5, y: 6.5, w: 8.333, h: 0.5 }),
+      ];
+
+    // Visitor welcome — title + tabular list of visitors. photo_grid is
+    // satisfied by a small photo region (used when visitors have headshots);
+    // names slot represents the visitor list area below.
+    case "visitor_welcome":
+      return [
+        titleSlot({ x: 0.5, y: 0.15, w: 12.333, h: 0.9 }, 40),
+        photoGridSlot({ x: SAFE_LEFT, y: SAFE_TOP, w: bodyW * 0.3, h: bodyH * 0.5 }),
+        namesSlot({ x: 1.5, y: 2.05, w: 10.333, h: 4.0 }),
       ];
 
     // Stats / number templates
