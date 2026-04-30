@@ -16,11 +16,15 @@ export function EditorWorkspace({
   initialDocument,
   activeTool,
   onSelectTool,
+  previewCount,
+  onPreviewCountChange,
 }: {
   theme: "dark" | "light";
   initialDocument: MasterLayoutDocument;
   activeTool: EditorTool;
   onSelectTool: (tool: EditorTool) => void;
+  previewCount: number;
+  onPreviewCountChange: (n: number) => void;
 }) {
   const docState = useLayoutDocument(initialDocument);
 
@@ -31,8 +35,13 @@ export function EditorWorkspace({
         document={docState}
         activeTool={activeTool}
         onSelectTool={onSelectTool}
+        previewCount={previewCount}
       />
-      <EditorRightRail document={docState} />
+      <EditorRightRail
+        document={docState}
+        previewCount={previewCount}
+        onPreviewCountChange={onPreviewCountChange}
+      />
     </>
   );
 }

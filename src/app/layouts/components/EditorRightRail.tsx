@@ -1,13 +1,27 @@
 "use client";
 
 import type { LayoutDocumentState } from "../hooks/useLayoutDocument";
-import type { LayoutElement, LayoutSlot } from "@/lib/ppt/master-layout";
+import type {
+  LayoutElement,
+  LayoutSlot,
+  LayoutFontSpec,
+  LayoutBackground,
+  PhotoShape,
+} from "@/lib/ppt/master-layout";
+import { PHOTO_SHAPES } from "@/lib/ppt/master-layout";
 
-// A2.2 wiring: shows the selected element or slot. Editing form fields land
-// in A2.5 when properties become bound state. For now this is a read-only
-// inspector to confirm selection is working.
+// A2.6: editable property forms. Every field is bound to the document via
+// updateSlot / updateElement; changes flow through the undo stack.
 
-export function EditorRightRail({ document }: { document: LayoutDocumentState }) {
+export function EditorRightRail({
+  document,
+  previewCount,
+  onPreviewCountChange,
+}: {
+  document: LayoutDocumentState;
+  previewCount: number;
+  onPreviewCountChange: (n: number) => void;
+}) {
   const selected = findSelected(document);
   return (
     <aside
@@ -46,12 +60,17 @@ export function EditorRightRail({ document }: { document: LayoutDocumentState })
         {!selected ? (
           <LayoutLevelInspector document={document} />
         ) : selected.kind === "element" ? (
-          <ElementInspector element={selected.element} />
+          <ElementInspector
+            element={selected.element}
+            onUpdate={(partial) => document.updateElement(selected.element.id, partial)}
+          />
         ) : (
           <SlotInspector
             slot={selected.slot}
-            onLabelChange={(label) =>
-              document.updateSlot(selected.slot.id, { label } as Partial<LayoutSlot>)
+            previewCount={previewCount}
+            onPreviewCountChange={onPreviewCountChange}
+            onUpdate={(partial) =>
+              document.updateSlot(selected.slot.id, partial as Partial<LayoutSlot>)
             }
           />
         )}
@@ -72,17 +91,61 @@ function findSelected(d: LayoutDocumentState):
   return null;
 }
 
+// ── Inspectors ─────────────────────────────────────────────────────────────
+
 function LayoutLevelInspector({ document }: { document: LayoutDocumentState }) {
+  const bg = document.doc.background;
+  const setBg = (next: LayoutBackground) =>
+    document.updateBackground ? document.updateBackground(next) : null;
   return (
     <div>
       <Section title="Layout">
-        <Field label="Background">
-          {document.doc.background.type === "color"
-            ? document.doc.background.value
-            : `image (${document.doc.background.assetId.slice(0, 8)})`}
-        </Field>
-        <Field label="Elements">{document.doc.elements.length}</Field>
-        <Field label="Slots">{document.doc.slots.length}</Field>
+        <Row label="Background type">
+          <Select
+            value={bg.type}
+            options={[
+              { value: "color", label: "Solid color" },
+              { value: "image", label: "Image asset" },
+            ]}
+            onChange={(v) => {
+              if (v === bg.type) return;
+              if (v === "color") {
+                setBg({ type: "color", value: "#FFFFFF" });
+              } else {
+                setBg({ type: "image", assetId: "_seed/kronos-bg", fit: "cover" });
+              }
+            }}
+          />
+        </Row>
+        {bg.type === "color" ? (
+          <Row label="Color">
+            <ColorInput
+              value={bg.value}
+              onChange={(value) => setBg({ type: "color", value })}
+            />
+          </Row>
+        ) : (
+          <>
+            <Row label="Asset ID" mono>
+              {bg.assetId}
+            </Row>
+            <Row label="Fit">
+              <Select
+                value={bg.fit}
+                options={[
+                  { value: "cover", label: "Cover" },
+                  { value: "contain", label: "Contain" },
+                  { value: "fill", label: "Stretch" },
+                ]}
+                onChange={(fit) =>
+                  setBg({ type: "image", assetId: bg.assetId, fit: fit as "cover" | "contain" | "fill" })
+                }
+              />
+            </Row>
+          </>
+        )}
+        <Row label="Elements">{document.doc.elements.length}</Row>
+        <Row label="Slots">{document.doc.slots.length}</Row>
       </Section>
       <p style={{ fontStyle: "italic", marginTop: 16, color: "var(--text-muted)" }}>
         Click an element or slot on the canvas to inspect it.
@@ -91,121 +154,466 @@ function LayoutLevelInspector({ document }: { document: LayoutDocumentState }) {
   );
 }
 
-function ElementInspector({ element }: { element: LayoutElement }) {
+function ElementInspector({
+  element,
+  onUpdate,
+}: {
+  element: LayoutElement;
+  onUpdate: (partial: Partial<LayoutElement>) => void;
+}) {
   return (
     <div>
       <Section title={`Element · ${element.type}`}>
-        <Field label="ID" mono>
+        <Row label="ID" mono>
           {element.id}
-        </Field>
+        </Row>
+
         {element.type !== "line" ? (
-          <>
-            <Field label="x" mono>
-              {element.bbox.x.toFixed(2)} in
-            </Field>
-            <Field label="y" mono>
-              {element.bbox.y.toFixed(2)} in
-            </Field>
-            <Field label="w" mono>
-              {element.bbox.w.toFixed(2)} in
-            </Field>
-            <Field label="h" mono>
-              {element.bbox.h.toFixed(2)} in
-            </Field>
-          </>
+          <BboxEditor
+            bbox={element.bbox}
+            onChange={(bbox) => onUpdate({ bbox } as Partial<LayoutElement>)}
+          />
         ) : (
-          <Field label="From → To" mono>
-            ({element.from.x.toFixed(2)}, {element.from.y.toFixed(2)}) → ({element.to.x.toFixed(2)},{" "}
-            {element.to.y.toFixed(2)})
-          </Field>
+          <>
+            <Row label="From x" mono>
+              {element.from.x.toFixed(2)} in
+            </Row>
+            <Row label="From y" mono>
+              {element.from.y.toFixed(2)} in
+            </Row>
+            <Row label="To x" mono>
+              {element.to.x.toFixed(2)} in
+            </Row>
+            <Row label="To y" mono>
+              {element.to.y.toFixed(2)} in
+            </Row>
+          </>
         )}
-        {element.type === "rect" || element.type === "ellipse" ? (
-          <Field label="Fill" mono>
-            {element.fill.type === "solid" ? element.fill.color : "gradient"}
-          </Field>
-        ) : null}
-        {element.type === "text" ? <Field label="Text">{element.text}</Field> : null}
       </Section>
-      <p style={{ fontStyle: "italic", marginTop: 16, color: "var(--text-muted)" }}>
-        Editable forms land in A2.5. Drag/resize on canvas works now.
-      </p>
+
+      {(element.type === "rect" || element.type === "ellipse") && (
+        <Section title="Style">
+          {element.fill.type === "solid" ? (
+            <Row label="Fill">
+              <ColorInput
+                value={element.fill.color}
+                onChange={(color) =>
+                  onUpdate({ fill: { type: "solid", color } } as Partial<LayoutElement>)
+                }
+              />
+            </Row>
+          ) : (
+            <Row label="Fill" mono>
+              gradient
+            </Row>
+          )}
+          {element.type === "rect" ? (
+            <Row label="Corner radius">
+              <NumberInput
+                value={element.cornerRadius ?? 0}
+                step={0.05}
+                min={0}
+                max={2}
+                suffix="in"
+                onChange={(v) =>
+                  onUpdate({ cornerRadius: v } as Partial<LayoutElement>)
+                }
+              />
+            </Row>
+          ) : null}
+        </Section>
+      )}
+
+      {element.type === "text" && (
+        <>
+          <Section title="Text">
+            <Row label="Content">
+              <TextInput
+                value={element.text}
+                onChange={(text) => onUpdate({ text } as Partial<LayoutElement>)}
+                placeholder="Text content"
+              />
+            </Row>
+            <Row label="Align">
+              <Select
+                value={element.align}
+                options={[
+                  { value: "left", label: "Left" },
+                  { value: "center", label: "Center" },
+                  { value: "right", label: "Right" },
+                ]}
+                onChange={(v) =>
+                  onUpdate({ align: v as "left" | "center" | "right" } as Partial<LayoutElement>)
+                }
+              />
+            </Row>
+            <Row label="V-align">
+              <Select
+                value={element.verticalAlign}
+                options={[
+                  { value: "top", label: "Top" },
+                  { value: "middle", label: "Middle" },
+                  { value: "bottom", label: "Bottom" },
+                ]}
+                onChange={(v) =>
+                  onUpdate({
+                    verticalAlign: v as "top" | "middle" | "bottom",
+                  } as Partial<LayoutElement>)
+                }
+              />
+            </Row>
+          </Section>
+          <FontEditor
+            font={element.font}
+            onChange={(font) => onUpdate({ font } as Partial<LayoutElement>)}
+          />
+        </>
+      )}
+
+      {(element.type === "rect" ||
+        element.type === "ellipse" ||
+        element.type === "line") && (
+        <Section title="Stroke">
+          <Row label="Color">
+            <ColorInput
+              value={
+                element.type === "line"
+                  ? element.stroke.color
+                  : (element.stroke?.color ?? "#000000")
+              }
+              onChange={(color) => {
+                if (element.type === "line") {
+                  onUpdate({ stroke: { ...element.stroke, color } } as Partial<LayoutElement>);
+                } else {
+                  const stroke = element.stroke ?? { color, width: 1 };
+                  onUpdate({ stroke: { ...stroke, color } } as Partial<LayoutElement>);
+                }
+              }}
+            />
+          </Row>
+          <Row label="Width">
+            <NumberInput
+              value={
+                element.type === "line"
+                  ? element.stroke.width
+                  : (element.stroke?.width ?? 0)
+              }
+              step={0.25}
+              min={0}
+              max={20}
+              suffix="pt"
+              onChange={(v) => {
+                if (element.type === "line") {
+                  onUpdate({
+                    stroke: { ...element.stroke, width: v },
+                  } as Partial<LayoutElement>);
+                } else {
+                  const stroke = element.stroke ?? { color: "#000000", width: 1 };
+                  onUpdate({ stroke: { ...stroke, width: v } } as Partial<LayoutElement>);
+                }
+              }}
+            />
+          </Row>
+        </Section>
+      )}
     </div>
   );
 }
 
 function SlotInspector({
   slot,
-  onLabelChange,
+  previewCount,
+  onPreviewCountChange,
+  onUpdate,
 }: {
   slot: LayoutSlot;
-  onLabelChange: (label: string) => void;
+  previewCount: number;
+  onPreviewCountChange: (n: number) => void;
+  onUpdate: (partial: Partial<LayoutSlot>) => void;
 }) {
   return (
     <div>
       <Section title={`Slot · ${slot.kind}`}>
-        <Field label="ID" mono>
+        <Row label="ID" mono>
           {slot.id}
-        </Field>
-        <LabelEditor value={slot.label ?? ""} onChange={onLabelChange} />
-        <Field label="x" mono>
-          {slot.bbox.x.toFixed(2)} in
-        </Field>
-        <Field label="y" mono>
-          {slot.bbox.y.toFixed(2)} in
-        </Field>
-        <Field label="w" mono>
-          {slot.bbox.w.toFixed(2)} in
-        </Field>
-        <Field label="h" mono>
-          {slot.bbox.h.toFixed(2)} in
-        </Field>
-        {slot.kind === "photo_grid" ? (
-          <>
-            <Field label="Photo shape">{slot.photoShape}</Field>
-            {slot.gap !== undefined ? (
-              <Field label="Gap" mono>
-                {slot.gap.toFixed(2)} in
-              </Field>
-            ) : null}
-          </>
-        ) : null}
+        </Row>
+        <Row label="Label">
+          <TextInput
+            value={slot.label ?? ""}
+            onChange={(label) => onUpdate({ label } as Partial<LayoutSlot>)}
+            placeholder="Optional friendly name"
+          />
+        </Row>
+        <BboxEditor
+          bbox={slot.bbox}
+          onChange={(bbox) => onUpdate({ bbox } as Partial<LayoutSlot>)}
+        />
       </Section>
-      <p style={{ fontStyle: "italic", marginTop: 16, color: "var(--text-muted)" }}>
-        Drag the slot on canvas to move it. Resize handles + shape controls
-        land in A2.6.
-      </p>
+
+      {slot.kind === "photo_grid" && (
+        <>
+          <Section title="Photo grid">
+            <Row label="Shape">
+              <Select
+                value={slot.photoShape}
+                options={PHOTO_SHAPES.map((s) => ({
+                  value: s,
+                  label: humanizePhotoShape(s),
+                }))}
+                onChange={(v) =>
+                  onUpdate({ photoShape: v as PhotoShape } as Partial<LayoutSlot>)
+                }
+              />
+            </Row>
+            {slot.photoShape === "rounded_rect" ? (
+              <Row label="Corner radius">
+                <NumberInput
+                  value={slot.cornerRadius ?? 0.25}
+                  step={0.05}
+                  min={0}
+                  max={1}
+                  suffix="in"
+                  onChange={(v) =>
+                    onUpdate({ cornerRadius: v } as Partial<LayoutSlot>)
+                  }
+                />
+              </Row>
+            ) : null}
+            <Row label="Gap">
+              <NumberInput
+                value={slot.gap ?? 0.2}
+                step={0.05}
+                min={0}
+                max={4}
+                suffix="in"
+                onChange={(v) => onUpdate({ gap: v } as Partial<LayoutSlot>)}
+              />
+            </Row>
+          </Section>
+          <Section title="Preview count">
+            <CountSelector
+              value={previewCount}
+              options={[2, 3, 4, 5, 6, 7, 8, 9, 10]}
+              onChange={onPreviewCountChange}
+            />
+            <p style={{ marginTop: 8, fontStyle: "italic", color: "var(--text-muted)", fontSize: 11 }}>
+              Editor preview only. Python uses the actual member count at
+              generation time.
+            </p>
+          </Section>
+        </>
+      )}
+
+      {(slot.kind === "title" ||
+        slot.kind === "subtitle" ||
+        slot.kind === "names" ||
+        slot.kind === "body") && (
+        <FontEditor
+          font={
+            (slot as { defaultFont?: LayoutFontSpec }).defaultFont ?? {
+              family: "Calibri",
+              size: 18,
+              weight: 400 as const,
+              color: "#0F172A",
+            }
+          }
+          onChange={(font) => onUpdate({ defaultFont: font } as Partial<LayoutSlot>)}
+          title="Default font"
+        />
+      )}
+
+      {slot.kind === "title" || slot.kind === "subtitle" || slot.kind === "names" ? (
+        <Section title="Alignment">
+          <Row label="H-align">
+            <Select
+              value={(slot as { align?: "left" | "center" | "right" }).align ?? "left"}
+              options={[
+                { value: "left", label: "Left" },
+                { value: "center", label: "Center" },
+                { value: "right", label: "Right" },
+              ]}
+              onChange={(v) =>
+                onUpdate({ align: v as "left" | "center" | "right" } as Partial<LayoutSlot>)
+              }
+            />
+          </Row>
+        </Section>
+      ) : null}
     </div>
   );
 }
 
-function LabelEditor({
-  value,
+function humanizePhotoShape(s: PhotoShape): string {
+  return {
+    pill: "Pill (oval)",
+    circle: "Circle",
+    rounded_rect: "Rounded rect",
+    rect: "Rectangle",
+  }[s];
+}
+
+// ── Reusable editors ──────────────────────────────────────────────────────
+
+function BboxEditor({
+  bbox,
   onChange,
 }: {
-  value: string;
-  onChange: (label: string) => void;
+  bbox: { x: number; y: number; w: number; h: number };
+  onChange: (bbox: { x: number; y: number; w: number; h: number }) => void;
 }) {
   return (
-    <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
-      <span style={{ color: "var(--text-muted)", fontSize: 11 }}>Label</span>
-      <input
-        type="text"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder="Optional friendly name"
+    <>
+      <Row label="x">
+        <NumberInput
+          value={bbox.x}
+          step={0.05}
+          suffix="in"
+          onChange={(v) => onChange({ ...bbox, x: v })}
+        />
+      </Row>
+      <Row label="y">
+        <NumberInput
+          value={bbox.y}
+          step={0.05}
+          suffix="in"
+          onChange={(v) => onChange({ ...bbox, y: v })}
+        />
+      </Row>
+      <Row label="w">
+        <NumberInput
+          value={bbox.w}
+          step={0.05}
+          min={0.1}
+          suffix="in"
+          onChange={(v) => onChange({ ...bbox, w: v })}
+        />
+      </Row>
+      <Row label="h">
+        <NumberInput
+          value={bbox.h}
+          step={0.05}
+          min={0.1}
+          suffix="in"
+          onChange={(v) => onChange({ ...bbox, h: v })}
+        />
+      </Row>
+    </>
+  );
+}
+
+function FontEditor({
+  font,
+  onChange,
+  title = "Font",
+}: {
+  font: LayoutFontSpec;
+  onChange: (font: LayoutFontSpec) => void;
+  title?: string;
+}) {
+  return (
+    <Section title={title}>
+      <Row label="Family">
+        <Select
+          value={font.family}
+          options={FONT_OPTIONS.map((f) => ({ value: f, label: f }))}
+          onChange={(family) => onChange({ ...font, family })}
+        />
+      </Row>
+      <Row label="Size">
+        <NumberInput
+          value={font.size}
+          step={1}
+          min={4}
+          max={200}
+          suffix="pt"
+          onChange={(size) => onChange({ ...font, size: Math.round(size) })}
+        />
+      </Row>
+      <Row label="Weight">
+        <Select
+          value={String(font.weight)}
+          options={[
+            { value: "400", label: "Regular (400)" },
+            { value: "500", label: "Medium (500)" },
+            { value: "600", label: "Semibold (600)" },
+            { value: "700", label: "Bold (700)" },
+          ]}
+          onChange={(w) => onChange({ ...font, weight: Number(w) as 400 | 500 | 600 | 700 })}
+        />
+      </Row>
+      <Row label="Color">
+        <ColorInput
+          value={font.color}
+          onChange={(color) => onChange({ ...font, color })}
+        />
+      </Row>
+      <Row label="Italic">
+        <Checkbox
+          checked={!!font.italic}
+          onChange={(italic) => onChange({ ...font, italic })}
+        />
+      </Row>
+    </Section>
+  );
+}
+
+const FONT_OPTIONS = [
+  "Calibri",
+  "Arial",
+  "Helvetica",
+  "Verdana",
+  "Tahoma",
+  "Trebuchet MS",
+  "Segoe UI",
+  "Times New Roman",
+  "Georgia",
+  "Cambria",
+  "Garamond",
+  "Courier New",
+  "Consolas",
+];
+
+// ── Form primitives ───────────────────────────────────────────────────────
+
+function Row({
+  label,
+  children,
+  mono,
+}: {
+  label: string;
+  children: React.ReactNode;
+  mono?: boolean;
+}) {
+  return (
+    <div
+      style={{
+        display: "flex",
+        justifyContent: "space-between",
+        gap: 8,
+        alignItems: "center",
+      }}
+    >
+      <span style={{ color: "var(--text-muted)", fontSize: 11, flexShrink: 0 }}>
+        {label}
+      </span>
+      <span
+        className={mono ? "editor-mono" : undefined}
         style={{
-          flex: 1,
-          maxWidth: "60%",
-          background: "var(--raised)",
-          border: "1px solid var(--border)",
-          borderRadius: 3,
-          padding: "3px 6px",
           color: "var(--text-primary)",
-          fontSize: 12,
-          fontFamily: "inherit",
-          outline: "none",
+          fontSize: mono ? 11 : 12,
+          textAlign: "right",
+          maxWidth: "65%",
+          overflow: "hidden",
+          textOverflow: "ellipsis",
+          whiteSpace: "nowrap",
+          display: "flex",
+          gap: 4,
+          alignItems: "center",
+          justifyContent: "flex-end",
         }}
-      />
+      >
+        {children}
+      </span>
     </div>
   );
 }
@@ -225,37 +633,200 @@ function Section({ title, children }: { title: string; children: React.ReactNode
       >
         {title}
       </div>
-      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>{children}</div>
+      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        {children}
+      </div>
     </div>
   );
 }
 
-function Field({
-  label,
-  children,
-  mono,
+const inputStyle: React.CSSProperties = {
+  background: "var(--raised)",
+  border: "1px solid var(--border)",
+  borderRadius: 3,
+  padding: "3px 6px",
+  color: "var(--text-primary)",
+  fontSize: 12,
+  fontFamily: "inherit",
+  outline: "none",
+  width: "100%",
+  boxSizing: "border-box",
+};
+
+function TextInput({
+  value,
+  onChange,
+  placeholder,
 }: {
-  label: string;
-  children: React.ReactNode;
-  mono?: boolean;
+  value: string;
+  onChange: (v: string) => void;
+  placeholder?: string;
 }) {
   return (
-    <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-      <span style={{ color: "var(--text-muted)", fontSize: 11 }}>{label}</span>
-      <span
-        className={mono ? "editor-mono" : undefined}
-        style={{
-          color: "var(--text-primary)",
-          fontSize: mono ? 11 : 12,
-          textAlign: "right",
-          maxWidth: "60%",
-          overflow: "hidden",
-          textOverflow: "ellipsis",
-          whiteSpace: "nowrap",
+    <input
+      type="text"
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      placeholder={placeholder}
+      style={{ ...inputStyle, width: 180 }}
+    />
+  );
+}
+
+function NumberInput({
+  value,
+  onChange,
+  step = 1,
+  min,
+  max,
+  suffix,
+}: {
+  value: number;
+  onChange: (v: number) => void;
+  step?: number;
+  min?: number;
+  max?: number;
+  suffix?: string;
+}) {
+  return (
+    <span style={{ display: "inline-flex", gap: 4, alignItems: "center" }}>
+      <input
+        type="number"
+        value={value}
+        step={step}
+        min={min}
+        max={max}
+        onChange={(e) => {
+          const v = parseFloat(e.target.value);
+          if (Number.isFinite(v)) onChange(v);
         }}
-      >
-        {children}
-      </span>
+        style={{ ...inputStyle, width: 80, textAlign: "right" }}
+      />
+      {suffix ? (
+        <span style={{ fontSize: 11, color: "var(--text-muted)" }}>{suffix}</span>
+      ) : null}
+    </span>
+  );
+}
+
+function Select({
+  value,
+  options,
+  onChange,
+}: {
+  value: string;
+  options: { value: string; label: string }[];
+  onChange: (v: string) => void;
+}) {
+  return (
+    <select
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      style={{ ...inputStyle, width: 140 }}
+    >
+      {options.map((o) => (
+        <option key={o.value} value={o.value}>
+          {o.label}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+function ColorInput({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+}) {
+  return (
+    <span style={{ display: "inline-flex", gap: 4, alignItems: "center" }}>
+      <input
+        type="color"
+        value={value.length === 7 ? value : "#000000"}
+        onChange={(e) => onChange(e.target.value.toUpperCase())}
+        style={{
+          width: 28,
+          height: 24,
+          border: "1px solid var(--border)",
+          borderRadius: 3,
+          padding: 0,
+          background: "transparent",
+          cursor: "pointer",
+        }}
+      />
+      <input
+        type="text"
+        value={value}
+        onChange={(e) => {
+          const v = e.target.value;
+          if (/^#?[0-9a-fA-F]{0,8}$/.test(v)) {
+            onChange(v.startsWith("#") ? v.toUpperCase() : `#${v.toUpperCase()}`);
+          }
+        }}
+        style={{ ...inputStyle, width: 90 }}
+        className="editor-mono"
+      />
+    </span>
+  );
+}
+
+function Checkbox({
+  checked,
+  onChange,
+}: {
+  checked: boolean;
+  onChange: (v: boolean) => void;
+}) {
+  return (
+    <input
+      type="checkbox"
+      checked={checked}
+      onChange={(e) => onChange(e.target.checked)}
+      style={{ cursor: "pointer" }}
+    />
+  );
+}
+
+function CountSelector({
+  value,
+  options,
+  onChange,
+}: {
+  value: number;
+  options: number[];
+  onChange: (v: number) => void;
+}) {
+  return (
+    <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+      {options.map((n) => {
+        const active = n === value;
+        return (
+          <button
+            key={n}
+            type="button"
+            onClick={() => onChange(n)}
+            style={{
+              flex: "0 0 auto",
+              minWidth: 28,
+              height: 28,
+              borderRadius: 3,
+              background: active ? "var(--selection)" : "var(--raised)",
+              color: active ? "#FFFFFF" : "var(--text-primary)",
+              border: "1px solid",
+              borderColor: active ? "var(--selection)" : "var(--border)",
+              cursor: "pointer",
+              fontSize: 12,
+              fontWeight: 500,
+              fontFamily: "inherit",
+              transition: "background-color 150ms",
+            }}
+          >
+            {n}
+          </button>
+        );
+      })}
     </div>
   );
 }

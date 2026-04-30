@@ -25,7 +25,8 @@ const SLIDE_H_PX = SLIDE_H_INCHES * PX_PER_INCH;
 // gets thumbnails for navigation; the main canvas's job is to make the active
 // slide as readable as possible.
 const PADDING_PX = 32;
-const MOCK_PHOTO_COUNT = 8; // matches the plan's "Canvas mock data preview" default
+// Mock photo count is now per-session state lifted to LayoutsEditor so admins
+// can preview at 2..10 members. Default 8 set in LayoutsEditor.
 
 function computeFitZoom(viewportW: number, viewportH: number): number {
   if (viewportW <= 0 || viewportH <= 0) return 0.5;
@@ -39,11 +40,13 @@ export function EditorCanvas({
   document: docState,
   activeTool,
   onSelectTool,
+  previewCount,
 }: {
   theme: "dark" | "light";
   document: LayoutDocumentState;
   activeTool: EditorTool;
   onSelectTool: (tool: EditorTool) => void;
+  previewCount: number;
 }) {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const [viewport, setViewport] = useState({ w: 0, h: 0 });
@@ -267,6 +270,7 @@ export function EditorCanvas({
                 pxPerInch={PX_PER_INCH * zoom}
                 slideOriginX={slideOrigin.x}
                 slideOriginY={slideOrigin.y}
+                previewCount={previewCount}
               />
             ))}
 
@@ -634,6 +638,7 @@ function SlotOverlay({
   pxPerInch,
   slideOriginX,
   slideOriginY,
+  previewCount,
 }: {
   slot: LayoutSlot;
   doc: MasterLayoutDocument;
@@ -648,6 +653,7 @@ function SlotOverlay({
   pxPerInch: number;
   slideOriginX: number;
   slideOriginY: number;
+  previewCount: number;
 }) {
   const accent = theme === "dark" ? "#F97316" : "#EA580C";
   const { x, y } = xy(slot.bbox.x, slot.bbox.y);
@@ -702,6 +708,7 @@ function SlotOverlay({
           bboxH={h}
           pxPerInch={pxPerInch}
           accent={accent}
+          previewCount={previewCount}
         />
       ) : null}
       {slot.kind === "title" || slot.kind === "subtitle" || slot.kind === "body" ? (
@@ -731,6 +738,7 @@ function PhotoGridPreview({
   bboxH,
   pxPerInch,
   accent,
+  previewCount,
 }: {
   slot: Extract<LayoutSlot, { kind: "photo_grid" }>;
   doc: MasterLayoutDocument;
@@ -738,11 +746,15 @@ function PhotoGridPreview({
   bboxH: number;
   pxPerInch: number;
   accent: string;
+  previewCount: number;
 }) {
+  // Clamp to arrange-photos supported range. Counts > 10 paginate at render
+  // time but the editor preview shows up to 10 (one slide's worth).
+  const safeCount = Math.max(1, Math.min(10, previewCount));
   // Compute mock photo positions in inches relative to the slot's bbox.
   const placedInches = arrangePhotosInBbox(
     { x: 0, y: 0, w: bboxW / pxPerInch, h: bboxH / pxPerInch },
-    MOCK_PHOTO_COUNT,
+    safeCount,
     slot.photoShape,
     slot.gap,
   );
@@ -779,7 +791,7 @@ function PhotoGridPreview({
                 photoW={pw}
                 photoH={ph}
                 index={i}
-                count={MOCK_PHOTO_COUNT}
+                count={safeCount}
                 font={namesFont}
                 pxPerInch={pxPerInch}
               />

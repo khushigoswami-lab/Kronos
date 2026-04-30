@@ -28,6 +28,7 @@ export function LayoutsEditor({ currentUser }: { currentUser: CurrentUser }) {
   const [theme, setTheme] = useState<EditorTheme>("dark");
   const [viewportWidth, setViewportWidth] = useState<number | null>(null);
   const [activeKey, setActiveKey] = useState<TemplateKey>("multi_person");
+  const [previewCount, setPreviewCount] = useState<number>(8);
   const { tool, setTool } = useEditorTool();
   void currentUser; // currentUser will scope save endpoints in A2.4.
 
@@ -104,6 +105,8 @@ export function LayoutsEditor({ currentUser }: { currentUser: CurrentUser }) {
           initialDocument={activeItem.document}
           activeTool={tool}
           onSelectTool={setTool}
+          previewCount={previewCount}
+          onPreviewCountChange={setPreviewCount}
         />
       </div>
     </div>
