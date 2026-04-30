@@ -22,6 +22,10 @@ vi.mock("@/lib/prisma", () => ({
   },
 }));
 
+vi.mock("@/lib/profile-snapshot", () => ({
+  snapshotMemberProfile: vi.fn().mockResolvedValue(null),
+}));
+
 vi.mock("@/lib/auth", () => ({
   auth: vi.fn(),
 }));
@@ -66,7 +70,14 @@ describe("PUT approve — allowedFields whitelist coverage", () => {
     vi.clearAllMocks();
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     vi.mocked(auth as any).mockResolvedValue(adminSession());
-    vi.mocked(prisma.$transaction).mockResolvedValue([]);
+    // Invoke the transaction callback with the mocked prisma client so the
+    // assertions on prisma.memberProfile.update / profileSubmission.update
+    // see the calls made inside the callback.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    vi.mocked(prisma.$transaction).mockImplementation(async (cb: any) => {
+      if (typeof cb === "function") return cb(prisma);
+      return [];
+    });
   });
 
   it("writes spouseDetails to MemberProfile when present in submittedData", async () => {

@@ -1,4 +1,4 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { resolveChapterByToken } from "@/lib/public-token";
 import { prisma } from "@/lib/prisma";
 import { ProfileForm } from "./ProfileForm";
@@ -13,6 +13,10 @@ export default async function ProfileFormPage({
   const chapter = await resolveChapterByToken(token);
   if (!chapter) notFound();
 
+  if (chapter.matchedBy === "token") {
+    redirect(`/profile/${chapter.slug}/${memberId}`);
+  }
+
   // Verify the member exists in this chapter
   const member = await prisma.member.findFirst({
     where: { id: memberId, chapterId: chapter.id, status: "ACTIVE" },
@@ -24,7 +28,7 @@ export default async function ProfileFormPage({
     <>
       <GooglePlacesScript />
       <ProfileForm
-        token={token}
+        token={chapter.slug}
         chapterName={chapter.name}
         preSelectedMemberId={memberId}
       />
