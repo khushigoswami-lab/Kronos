@@ -145,60 +145,48 @@ Background: prod root partition (48 GB) filled to 100% twice in 48 hours
 (2026-04-17, 2026-04-19) as deploys accumulated images + build cache. Postgres
 crashed both times. The guardrails below make that failure mode near-impossible.
 
-> **Note (2026-04-24):** The hourly `disk-alert.timer` is being retired in
-> favor of Prometheus-based alerts (see [Monitoring stack](#monitoring-stack-prometheus--grafana--alertmanager)
-> below). On a fresh install, **SKIP the `disk-alert.*` unit-file copies** —
-> only install `docker-cleanup.*`. The `disk-alert` install lines below are
-> kept for historical/debug reference and for operators restoring an older
-> VM snapshot. See also [Retirement of the old disk-alert timer](#retirement-of-the-old-disk-alert-timer).
-
 ### One-time install on the App VM
 
 After the guardrails PR is merged, SSH to the VM, pull the latest repo, and
-enable the two systemd timers:
+enable the docker-cleanup timer:
 
 ```bash
 ssh bni@192.168.2.25
 cd ~/bni-tlr
 git pull gitlab main
 
-# Scripts must be executable (git should preserve the exec bit; chmod if not)
-chmod +x scripts/deploy/docker-cleanup.sh scripts/deploy/disk-alert.sh
+# Script must be executable (git should preserve the exec bit; chmod if not)
+chmod +x scripts/deploy/docker-cleanup.sh
 
-# Install the systemd units
+# Install the systemd unit
 sudo cp scripts/deploy/docker-cleanup.service  /etc/systemd/system/
 sudo cp scripts/deploy/docker-cleanup.timer    /etc/systemd/system/
-sudo cp scripts/deploy/disk-alert.service      /etc/systemd/system/
-sudo cp scripts/deploy/disk-alert.timer        /etc/systemd/system/
 sudo systemctl daemon-reload
 
-# Enable + start both timers
+# Enable + start
 sudo systemctl enable --now docker-cleanup.timer
-sudo systemctl enable --now disk-alert.timer
 
 # Confirm scheduled
-systemctl list-timers | grep -E 'docker-cleanup|disk-alert'
+systemctl list-timers | grep docker-cleanup
 
-# Optional: configure Slack-compatible alert webhook (falls back to motd if unset)
-sudo mkdir -p /etc/bni-tlr
-sudo tee /etc/bni-tlr/disk-alert.env > /dev/null <<EOF
-DISK_ALERT_WEBHOOK_URL=https://hooks.slack.com/services/XXX/YYY/ZZZ
-EOF
-sudo chmod 600 /etc/bni-tlr/disk-alert.env
-
-# Trigger each once to verify
+# Trigger once to verify
 sudo systemctl start docker-cleanup.service
 journalctl -u docker-cleanup.service -n 20
-sudo systemctl start disk-alert.service
-journalctl -u disk-alert.service -n 10
 ```
+
+> **Note (2026-04-30):** the legacy hourly `disk-alert.{sh,service,timer}`
+> was retired in favor of Prometheus `DiskUsageHigh` / `DiskUsageCritical`
+> rules in `tds-infra`. Both the script and unit files are gone from this
+> repo as of MR !91. If you're restoring from an older VM snapshot that
+> still has the timer enabled, run
+> `sudo systemctl disable --now disk-alert.timer && sudo rm /etc/systemd/system/disk-alert.{service,timer}`.
 
 ### What each piece does
 
 | Layer | File | Purpose |
 |---|---|---|
 | **Prevention** | `scripts/deploy/docker-cleanup.sh` | Weekly (Sun 03:00 local). Prunes images untagged > 7d, caps build cache at 2 GB, drops stopped containers > 24h. |
-| **Early signal** | `scripts/deploy/disk-alert.sh` | Hourly. Warn at 80%, critical at 90%, destructive auto-prune at 95%. Webhook (if configured) + motd banner fallback. |
+| **Early signal** | Prometheus `DiskUsageHigh` (>85%, 10m) / `DiskUsageCritical` (>90%, 5m) | Configured in [`tds-infra/monitoring/prometheus/rules/alerts.yml`](https://192.168.2.30/tds/tds-infra/-/blob/main/monitoring/prometheus/rules/alerts.yml). Telegram via Alertmanager. |
 | **Deploy gate** | `scripts/deploy-zero-downtime.sh` `check_free_space()` | Refuses deploy when `/` ≥ 80%. `FORCE_DEPLOY=1` bypass for genuine emergencies. |
 
 ### Registry retention (authoritative: scheduled CI job)
@@ -355,27 +343,6 @@ The monitoring stack lives in the platform repo at [`tds/tds-infra`](https://192
 - **Data (host, NOT in repo):** `/opt/monitoring/data/{prometheus,grafana,alertmanager}` on the monitoring VM.
 - **Dashboards:** Grafana at `http://192.168.2.31:3000` (LAN only). Prometheus (`:9090`) and Alertmanager (`:9093`) bind to `127.0.0.1` only; reach them via `ssh -L` or Grafana's Explore tab.
 - **Kronos-specific notes** (Traefik access log, scrape inventory): [`tds-infra → projects/kronos/`](https://192.168.2.30/tds/tds-infra/-/tree/main/projects/kronos).
-
-### Retirement of the old disk-alert timer
-
-Once the new Prometheus alerts (`DiskUsageHigh`, `DockerContainerDown`,
-`PostgresTooManyConnections`, `HostMemoryHigh`, `PrometheusTargetDown`) are
-confirmed firing correctly to Telegram in production, retire the legacy
-hourly disk-alert timer on the App VM:
-
-```bash
-ssh bni@192.168.2.25
-sudo systemctl disable --now disk-alert.timer
-# Leave the unit files in place for ~1 week as rollback insurance.
-# Then, once confident Prometheus is reliable:
-sudo rm /etc/systemd/system/disk-alert.{service,timer}
-sudo systemctl daemon-reload
-```
-
-Keep in place:
-- `scripts/deploy/docker-cleanup.sh` + its timer (still the weekly prune).
-- The pre-deploy 80% disk gate in `scripts/deploy-zero-downtime.sh` (defence
-  in depth — an alert is not a deploy gate).
 
 ---
 
