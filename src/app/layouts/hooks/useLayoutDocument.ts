@@ -5,6 +5,7 @@ import type {
   MasterLayoutDocument,
   LayoutElement,
   LayoutSlot,
+  LayoutBackground,
 } from "@/lib/ppt/master-layout";
 import { useUndoRedo } from "./useUndoRedo";
 
@@ -31,6 +32,9 @@ export type LayoutDocumentState = {
   updateSlot: (id: string, partial: Partial<LayoutSlot>) => void;
   updateSlotInteractive: (id: string, partial: Partial<LayoutSlot>) => void;
   removeSlot: (id: string) => void;
+
+  // Document-level mutators.
+  updateBackground: (background: LayoutBackground) => void;
 
   // History.
   commitInteractive: () => void;
@@ -137,6 +141,11 @@ export function useLayoutDocument(initial: MasterLayoutDocument): LayoutDocument
     [transact],
   );
 
+  const updateBackground = useCallback(
+    (background: LayoutBackground) => transact((d) => ({ ...d, background })),
+    [transact],
+  );
+
   const markSaved = useCallback(() => setSavedSnapshot(doc), [doc]);
 
   return {
@@ -151,6 +160,7 @@ export function useLayoutDocument(initial: MasterLayoutDocument): LayoutDocument
     updateSlot,
     updateSlotInteractive,
     removeSlot,
+    updateBackground,
     commitInteractive: commit,
     undo: history.undo,
     redo: history.redo,
