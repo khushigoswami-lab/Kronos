@@ -392,13 +392,12 @@ function SlotInspector({
           </Section>
           <Section title="Preview count">
             <CountSelector
-              value={previewCount}
-              options={[2, 3, 4, 5, 6, 7, 8, 9, 10]}
+              value={Math.min(previewCount, 8)}
+              options={[2, 3, 4, 5, 6, 7, 8]}
               onChange={onPreviewCountChange}
             />
             <p style={{ marginTop: 8, fontStyle: "italic", color: "var(--text-muted)", fontSize: 11 }}>
-              Editor preview only. Python uses the actual member count at
-              generation time.
+              Max 8 per slide. Larger meetings paginate at generation time.
             </p>
           </Section>
         </>

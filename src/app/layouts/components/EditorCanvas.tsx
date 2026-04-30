@@ -748,9 +748,9 @@ function PhotoGridPreview({
   accent: string;
   previewCount: number;
 }) {
-  // Clamp to arrange-photos supported range. Counts > 10 paginate at render
-  // time but the editor preview shows up to 10 (one slide's worth).
-  const safeCount = Math.max(1, Math.min(10, previewCount));
+  // Cap at 8 — practical max-per-slide for Kronos layouts. Real meetings
+  // with more members paginate at generation time.
+  const safeCount = Math.max(1, Math.min(8, previewCount));
   // Compute mock photo positions in inches relative to the slot's bbox.
   const placedInches = arrangePhotosInBbox(
     { x: 0, y: 0, w: bboxW / pxPerInch, h: bboxH / pxPerInch },

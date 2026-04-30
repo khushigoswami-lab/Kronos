@@ -28,7 +28,10 @@ export function LayoutsEditor({ currentUser }: { currentUser: CurrentUser }) {
   const [theme, setTheme] = useState<EditorTheme>("dark");
   const [viewportWidth, setViewportWidth] = useState<number | null>(null);
   const [activeKey, setActiveKey] = useState<TemplateKey>("multi_person");
-  const [previewCount, setPreviewCount] = useState<number>(8);
+  // Photo count preview is capped at 8 — practical max-per-slide for
+  // Kronos layouts. Larger meetings paginate at generation time.
+  const [previewCount, setPreviewCountRaw] = useState<number>(8);
+  const setPreviewCount = (n: number) => setPreviewCountRaw(Math.max(2, Math.min(8, n)));
   const { tool, setTool } = useEditorTool();
   void currentUser; // currentUser will scope save endpoints in A2.4.
 
