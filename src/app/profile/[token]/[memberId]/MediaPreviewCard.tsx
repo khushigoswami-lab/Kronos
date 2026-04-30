@@ -244,7 +244,17 @@ function SingleMediaCard({
             memberId={memberId}
             category={category}
             value={value}
-            onChange={onChange}
+            onChange={(newUrl) => {
+              // Replacing the photo with a new file → reset crop coords so a
+              // stale (cropX, cropY, zoom) from the previous photo doesn't
+              // make the new one look off-center. We only reset on an actual
+              // URL change to a non-empty value (initial form load also fires
+              // onChange with the saved url; that's not a user upload).
+              if (newUrl && newUrl !== value) {
+                onCropChange?.({ x: 0.5, y: 0.5, zoom: 1 });
+              }
+              onChange(newUrl);
+            }}
           />
         </div>
       </>

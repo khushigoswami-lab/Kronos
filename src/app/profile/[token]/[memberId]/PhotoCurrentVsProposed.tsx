@@ -168,33 +168,30 @@ export function PhotoCurrentVsProposed({
       )}
 
       {showSinglePane ? (
-        <div className="relative">
-          <PhotoPositioner
-            url={url ? toServeUrl(url) : ""}
-            cropX={cropX}
-            cropY={cropY}
-            cropZoom={cropZoom}
-            onChange={handlePositionerChange}
-            onUploadClick={onUploadClick}
-            label={label}
-          />
-          {url && (
-            // Top-center inside the pill: the pill is rounded-full on a
-            // 3.8/4.5 frame, so top-right corners are masked off — the controls
-            // need to sit at the visible top of the ellipse instead.
-            <div
-              data-testid="photo-pill-controls"
-              className="absolute top-3 left-1/2 -translate-x-1/2 flex gap-1.5"
-            >
-              <OverlayButton onClick={onUploadClick} title="Replace">
-                <RefreshCw className="w-4 h-4" aria-hidden="true" />
-              </OverlayButton>
-              <OverlayButton onClick={onRemove} title="Remove">
-                <X className="w-4 h-4" aria-hidden="true" />
-              </OverlayButton>
-            </div>
-          )}
-        </div>
+        <PhotoPositioner
+          url={url ? toServeUrl(url) : ""}
+          cropX={cropX}
+          cropY={cropY}
+          cropZoom={cropZoom}
+          onChange={handlePositionerChange}
+          onUploadClick={onUploadClick}
+          label={label}
+          pillOverlay={
+            url ? (
+              <div
+                data-testid="photo-pill-controls"
+                className="absolute top-3 left-1/2 -translate-x-1/2 flex gap-1.5"
+              >
+                <OverlayButton onClick={onUploadClick} title="Replace">
+                  <RefreshCw className="w-4 h-4" aria-hidden="true" />
+                </OverlayButton>
+                <OverlayButton onClick={onRemove} title="Remove">
+                  <X className="w-4 h-4" aria-hidden="true" />
+                </OverlayButton>
+              </div>
+            ) : null
+          }
+        />
       ) : (
         <div
           data-testid="photo-current-vs-proposed-grid"
@@ -222,39 +219,43 @@ export function PhotoCurrentVsProposed({
 
           {/* Proposed — editable, with Pending badge + Revert */}
           <div className="flex flex-col gap-2">
-            <div className="relative">
-              <PhotoPositioner
-                url={url ? toServeUrl(url) : ""}
-                cropX={cropX}
-                cropY={cropY}
-                cropZoom={cropZoom}
-                onChange={handlePositionerChange}
-                onUploadClick={onUploadClick}
-                label={label}
-              />
-              {url && (
-                <div
-                  data-testid="photo-pill-controls"
-                  className="absolute top-3 left-1/2 -translate-x-1/2 flex gap-1.5"
-                >
-                  <OverlayButton onClick={onUploadClick} title="Replace">
-                    <RefreshCw className="w-4 h-4" aria-hidden="true" />
-                  </OverlayButton>
-                  <OverlayButton onClick={onRemove} title="Remove">
-                    <X className="w-4 h-4" aria-hidden="true" />
-                  </OverlayButton>
-                </div>
-              )}
-              {/* Pending badge sits at bottom-center of the visible pill —
-                  free of the top controls and clearly inside the ellipse. */}
-              <span
-                aria-label="Pending review"
-                data-testid="photo-pending-badge"
-                className="absolute bottom-3 left-1/2 -translate-x-1/2 bg-status-warning text-status-warning-foreground text-xs px-2 py-0.5 rounded-full font-medium shadow-md"
-              >
-                Pending review
-              </span>
-            </div>
+            <PhotoPositioner
+              url={url ? toServeUrl(url) : ""}
+              cropX={cropX}
+              cropY={cropY}
+              cropZoom={cropZoom}
+              onChange={handlePositionerChange}
+              onUploadClick={onUploadClick}
+              label={label}
+              pillOverlay={
+                <>
+                  {url && (
+                    <div
+                      data-testid="photo-pill-controls"
+                      className="absolute top-3 left-1/2 -translate-x-1/2 flex gap-1.5"
+                    >
+                      <OverlayButton onClick={onUploadClick} title="Replace">
+                        <RefreshCw className="w-4 h-4" aria-hidden="true" />
+                      </OverlayButton>
+                      <OverlayButton onClick={onRemove} title="Remove">
+                        <X className="w-4 h-4" aria-hidden="true" />
+                      </OverlayButton>
+                    </div>
+                  )}
+                  {/* Pending badge sits at bottom-center of the visible pill,
+                      INSIDE the pill frame so absolute bottom-3 anchors to
+                      the pill's bottom — not to the bottom of the outer
+                      wrapper which would put it under the slider. */}
+                  <span
+                    aria-label="Pending review"
+                    data-testid="photo-pending-badge"
+                    className="absolute bottom-3 left-1/2 -translate-x-1/2 bg-status-warning text-status-warning-foreground text-xs px-2 py-0.5 rounded-full font-medium shadow-md"
+                  >
+                    Pending review
+                  </span>
+                </>
+              }
+            />
             <div className="px-1 flex items-center justify-between gap-2">
               <div>
                 <p className="text-xs font-medium text-foreground">Proposed</p>
