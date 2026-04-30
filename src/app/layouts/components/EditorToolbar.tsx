@@ -1,16 +1,31 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowLeft, Sun, Moon, Eye, Save } from "lucide-react";
+import { ArrowLeft, Sun, Moon, Eye, Save, Undo2, Redo2 } from "lucide-react";
+
+// Top header bar. After the A2.9 restructure, this owns global UI status
+// (undo/redo, unsaved indicator) alongside the back link, theme toggle and
+// Save action — consolidating chrome that previously lived in a mid bar
+// above the canvas. Tools moved to the right rail.
 
 export function EditorToolbar({
   theme,
   onToggleTheme,
   layoutName,
+  canUndo,
+  canRedo,
+  onUndo,
+  onRedo,
+  isDirty,
 }: {
   theme: "dark" | "light";
   onToggleTheme: () => void;
   layoutName: string;
+  canUndo: boolean;
+  canRedo: boolean;
+  onUndo: () => void;
+  onRedo: () => void;
+  isDirty: boolean;
 }) {
   return (
     <header
@@ -44,7 +59,7 @@ export function EditorToolbar({
 
       <div style={{ width: 1, height: 24, background: "var(--border)" }} />
 
-      <div style={{ flex: 1, display: "flex", alignItems: "center", gap: 8 }}>
+      <div style={{ flex: 1, display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
         <span
           style={{
             fontSize: 14,
@@ -67,6 +82,38 @@ export function EditorToolbar({
           {layoutName}
         </span>
       </div>
+
+      <IconHeaderButton
+        title="Undo (Cmd/Ctrl + Z)"
+        onClick={onUndo}
+        disabled={!canUndo}
+      >
+        <Undo2 size={15} />
+      </IconHeaderButton>
+      <IconHeaderButton
+        title="Redo (Cmd/Ctrl + Shift + Z)"
+        onClick={onRedo}
+        disabled={!canRedo}
+      >
+        <Redo2 size={15} />
+      </IconHeaderButton>
+
+      {isDirty ? (
+        <span
+          className="editor-mono"
+          style={{
+            fontSize: 11,
+            color: "var(--slot-accent)",
+            padding: "0 4px",
+            whiteSpace: "nowrap",
+          }}
+          title="Unsaved changes"
+        >
+          ● unsaved
+        </span>
+      ) : null}
+
+      <div style={{ width: 1, height: 24, background: "var(--border)" }} />
 
       <ToolbarButton
         onClick={onToggleTheme}
@@ -121,6 +168,50 @@ function ToolbarButton({
         opacity: disabled ? 0.5 : 1,
         fontFamily: "inherit",
         transition: "background-color 150ms, color 150ms",
+      }}
+    >
+      {children}
+    </button>
+  );
+}
+
+function IconHeaderButton({
+  children,
+  onClick,
+  disabled,
+  title,
+}: {
+  children: React.ReactNode;
+  onClick: () => void;
+  disabled?: boolean;
+  title?: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      title={title}
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+        width: 32,
+        height: 32,
+        background: "transparent",
+        color: disabled ? "var(--text-muted)" : "var(--text-primary)",
+        border: "1px solid var(--border-strong)",
+        borderRadius: 4,
+        cursor: disabled ? "not-allowed" : "pointer",
+        opacity: disabled ? 0.4 : 1,
+        fontFamily: "inherit",
+        transition: "background-color 150ms",
+      }}
+      onMouseEnter={(e) => {
+        if (!disabled) e.currentTarget.style.background = "var(--raised)";
+      }}
+      onMouseLeave={(e) => {
+        e.currentTarget.style.background = "transparent";
       }}
     >
       {children}

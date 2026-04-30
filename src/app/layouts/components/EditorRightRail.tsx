@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Sliders, Layers as LayersIcon, Image as ImageIcon } from "lucide-react";
 import type { LayoutDocumentState } from "../hooks/useLayoutDocument";
+import type { EditorTool } from "../hooks/useEditorTool";
 import type {
   LayoutElement,
   LayoutSlot,
@@ -14,11 +15,10 @@ import { PHOTO_SHAPES } from "@/lib/ppt/master-layout";
 import { LayersPanel } from "./LayersPanel";
 import { AssetLibraryPanel } from "./AssetLibraryPanel";
 
-// A2.8: tabbed setup panel. All editing surfaces (Properties / Layers /
-// Assets) live in this right rail; the left rail is now slides only. Tab
-// auto-switches to Properties whenever the selection changes so the
-// inspector is always at the user's fingertips when they pick something
-// on the canvas.
+// A2.9 restructure: the right rail now holds everything an admin needs to
+// edit a layout — tools at the top (always visible), then tabbed
+// Properties / Layers / Assets. The mid bar above the canvas is gone and
+// the left rail is slides-only. Selection auto-switches to Properties.
 
 type Tab = "properties" | "layers" | "assets";
 
@@ -27,11 +27,15 @@ export function EditorRightRail({
   previewCount,
   onPreviewCountChange,
   onInsertAsset,
+  activeTool,
+  onSelectTool,
 }: {
   document: LayoutDocumentState;
   previewCount: number;
   onPreviewCountChange: (n: number) => void;
   onInsertAsset: (assetId: string) => void;
+  activeTool: EditorTool;
+  onSelectTool: (tool: EditorTool) => void;
 }) {
   const [tab, setTab] = useState<Tab>("properties");
 
@@ -54,6 +58,7 @@ export function EditorRightRail({
         overflow: "hidden",
       }}
     >
+      <ToolsStrip activeTool={activeTool} onSelectTool={onSelectTool} />
       <TabStrip tab={tab} onChange={setTab} />
       <div
         style={{
@@ -75,6 +80,83 @@ export function EditorRightRail({
         {tab === "assets" && <AssetLibraryPanel onInsertAsset={onInsertAsset} />}
       </div>
     </aside>
+  );
+}
+
+const TOOL_BUTTONS: ReadonlyArray<{
+  tool: EditorTool;
+  key: string;
+  label: string;
+  disabled?: boolean;
+}> = [
+  { tool: "select", key: "V", label: "Select" },
+  { tool: "rect", key: "R", label: "Rect" },
+  { tool: "text", key: "T", label: "Text" },
+  { tool: "image", key: "I", label: "Image", disabled: true },
+  { tool: "line", key: "L", label: "Line" },
+  { tool: "ellipse", key: "O", label: "Ellipse" },
+];
+
+function ToolsStrip({
+  activeTool,
+  onSelectTool,
+}: {
+  activeTool: EditorTool;
+  onSelectTool: (tool: EditorTool) => void;
+}) {
+  return (
+    <div
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: 4,
+        padding: "8px 12px",
+        borderBottom: "1px solid var(--border)",
+        flexShrink: 0,
+      }}
+    >
+      {TOOL_BUTTONS.map((t) => {
+        const active = activeTool === t.tool;
+        return (
+          <button
+            key={t.tool}
+            type="button"
+            onClick={() => !t.disabled && onSelectTool(t.tool)}
+            disabled={t.disabled}
+            title={
+              t.disabled
+                ? `${t.label} — use Assets tab to insert images`
+                : `${t.label} (${t.key})`
+            }
+            style={{
+              flex: 1,
+              minWidth: 0,
+              display: "inline-flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: 1,
+              height: 36,
+              padding: "3px 0",
+              background: active ? "var(--selection)" : "transparent",
+              color: active ? "#FFFFFF" : "var(--text-primary)",
+              border: "1px solid",
+              borderColor: active ? "var(--selection)" : "var(--border)",
+              borderRadius: 3,
+              fontFamily: "inherit",
+              cursor: t.disabled ? "not-allowed" : "pointer",
+              opacity: t.disabled ? 0.4 : 1,
+              transition: "background-color 150ms, color 150ms, border-color 150ms",
+              lineHeight: 1.1,
+            }}
+          >
+            <span className="editor-mono" style={{ fontWeight: 600, fontSize: 11 }}>
+              {t.key}
+            </span>
+            <span style={{ fontSize: 9, opacity: 0.85 }}>{t.label}</span>
+          </button>
+        );
+      })}
+    </div>
   );
 }
 
