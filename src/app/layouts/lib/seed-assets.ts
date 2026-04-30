@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useChapterAssets } from "./assets-context";
 
 // ============================================================================
 // Seed assets — built-in image assets that ship with the editor (extracted
@@ -74,8 +75,19 @@ export function useUrlImage(url: string | null): HTMLImageElement | null {
   return img;
 }
 
+/**
+ * Resolve any assetId to a URL: seed assets via the static prefix,
+ * per-chapter LayoutAsset IDs via the chapter assets context.
+ */
+export function useResolvedAssetUrl(assetId: string | null): string | null {
+  const { urlOf } = useChapterAssets();
+  if (!assetId) return null;
+  if (assetId.startsWith(SEED_ASSET_PREFIX)) return resolveAssetUrl(assetId);
+  return urlOf(assetId);
+}
+
 /** Convenience: load an image directly from an `assetId`. */
 export function useAssetImage(assetId: string | null): HTMLImageElement | null {
-  const url = assetId ? resolveAssetUrl(assetId) : null;
+  const url = useResolvedAssetUrl(assetId);
   return useUrlImage(url);
 }

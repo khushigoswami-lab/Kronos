@@ -1,10 +1,11 @@
 "use client";
 
-import { Plus, FolderOpen, Layers, Wrench } from "lucide-react";
+import { Plus, FolderOpen, Layers, Wrench, Image as ImageIcon } from "lucide-react";
 import type { TemplateKey } from "@/lib/ppt/template-slots";
 import type { LibraryItem } from "../LayoutsEditor";
 import type { EditorTool } from "../hooks/useEditorTool";
 import { LayoutThumbnail } from "./LayoutThumbnail";
+import { AssetLibraryPanel } from "./AssetLibraryPanel";
 
 // PPT slide-master style library: every layout in the chapter shown as a
 // scannable thumbnail. Click to switch the active layout in the canvas.
@@ -60,12 +61,14 @@ export function EditorLeftRail({
   onSelect,
   activeTool,
   onSelectTool,
+  onInsertAsset,
 }: {
   library: LibraryItem[];
   activeKey: TemplateKey;
   onSelect: (key: TemplateKey) => void;
   activeTool: EditorTool;
   onSelectTool: (tool: EditorTool) => void;
+  onInsertAsset: (assetId: string) => void;
 }) {
   const byKey = new Map(library.map((l) => [l.templateKey, l]));
 
@@ -115,8 +118,11 @@ export function EditorLeftRail({
           ))}
         </div>
       </Section>
+      <Section title="Assets" icon={<ImageIcon size={14} />}>
+        <AssetLibraryPanel onInsertAsset={onInsertAsset} />
+      </Section>
       <Section title="Layers" icon={<Layers size={14} />}>
-        <Empty>Layers panel lands in A2.5.</Empty>
+        <Empty>Layers panel lands in A2.8.</Empty>
       </Section>
       <Section title="Tools" icon={<Wrench size={14} />}>
         <ToolsGrid activeTool={activeTool} onSelectTool={onSelectTool} />
