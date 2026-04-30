@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { useLayoutDocument } from "../hooks/useLayoutDocument";
 import { EditorCanvas } from "./EditorCanvas";
 import { EditorRightRail } from "./EditorRightRail";
+import { CanvasTopToolbar } from "./CanvasTopToolbar";
 import type {
   MasterLayoutDocument,
   LayoutElement,
@@ -28,6 +29,7 @@ export function EditorWorkspace({
   onPreviewCountChange,
   pendingAssetId,
   onPendingAssetConsumed,
+  onInsertAsset,
 }: {
   theme: "dark" | "light";
   initialDocument: MasterLayoutDocument;
@@ -37,6 +39,7 @@ export function EditorWorkspace({
   onPreviewCountChange: (n: number) => void;
   pendingAssetId: string | null;
   onPendingAssetConsumed: () => void;
+  onInsertAsset: (assetId: string) => void;
 }) {
   const docState = useLayoutDocument(initialDocument);
   const { addElement, setSelection } = docState;
@@ -66,17 +69,33 @@ export function EditorWorkspace({
 
   return (
     <>
-      <EditorCanvas
-        theme={theme}
-        document={docState}
-        activeTool={activeTool}
-        onSelectTool={onSelectTool}
-        previewCount={previewCount}
-      />
+      <div
+        style={{
+          flex: 1,
+          display: "flex",
+          flexDirection: "column",
+          minHeight: 0,
+          minWidth: 0,
+        }}
+      >
+        <CanvasTopToolbar
+          activeTool={activeTool}
+          onSelectTool={onSelectTool}
+          document={docState}
+        />
+        <EditorCanvas
+          theme={theme}
+          document={docState}
+          activeTool={activeTool}
+          onSelectTool={onSelectTool}
+          previewCount={previewCount}
+        />
+      </div>
       <EditorRightRail
         document={docState}
         previewCount={previewCount}
         onPreviewCountChange={onPreviewCountChange}
+        onInsertAsset={onInsertAsset}
       />
     </>
   );

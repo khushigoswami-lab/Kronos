@@ -1,5 +1,7 @@
 "use client";
 
+import { useEffect, useState } from "react";
+import { Sliders, Layers as LayersIcon, Image as ImageIcon } from "lucide-react";
 import type { LayoutDocumentState } from "../hooks/useLayoutDocument";
 import type {
   LayoutElement,
@@ -9,20 +11,37 @@ import type {
   PhotoShape,
 } from "@/lib/ppt/master-layout";
 import { PHOTO_SHAPES } from "@/lib/ppt/master-layout";
+import { LayersPanel } from "./LayersPanel";
+import { AssetLibraryPanel } from "./AssetLibraryPanel";
 
-// A2.6: editable property forms. Every field is bound to the document via
-// updateSlot / updateElement; changes flow through the undo stack.
+// A2.8: tabbed setup panel. All editing surfaces (Properties / Layers /
+// Assets) live in this right rail; the left rail is now slides only. Tab
+// auto-switches to Properties whenever the selection changes so the
+// inspector is always at the user's fingertips when they pick something
+// on the canvas.
+
+type Tab = "properties" | "layers" | "assets";
 
 export function EditorRightRail({
   document,
   previewCount,
   onPreviewCountChange,
+  onInsertAsset,
 }: {
   document: LayoutDocumentState;
   previewCount: number;
   onPreviewCountChange: (n: number) => void;
+  onInsertAsset: (assetId: string) => void;
 }) {
-  const selected = findSelected(document);
+  const [tab, setTab] = useState<Tab>("properties");
+
+  // Auto-switch to properties when something is selected so admins
+  // immediately see the bound fields without hunting for the tab.
+  const selectionId = document.selectionId;
+  useEffect(() => {
+    if (selectionId) setTab("properties");
+  }, [selectionId]);
+
   return (
     <aside
       style={{
@@ -35,47 +54,109 @@ export function EditorRightRail({
         overflow: "hidden",
       }}
     >
-      <div
-        style={{
-          padding: "10px 16px",
-          fontSize: 11,
-          fontWeight: 600,
-          color: "var(--text-secondary)",
-          textTransform: "uppercase",
-          letterSpacing: 0.5,
-          borderBottom: "1px solid var(--border)",
-        }}
-      >
-        Properties
-      </div>
+      <TabStrip tab={tab} onChange={setTab} />
       <div
         style={{
           flex: 1,
-          padding: 16,
+          padding: tab === "layers" ? 12 : 16,
           overflow: "auto",
           color: "var(--text-secondary)",
           fontSize: 12,
         }}
       >
-        {!selected ? (
-          <LayoutLevelInspector document={document} />
-        ) : selected.kind === "element" ? (
-          <ElementInspector
-            element={selected.element}
-            onUpdate={(partial) => document.updateElement(selected.element.id, partial)}
-          />
-        ) : (
-          <SlotInspector
-            slot={selected.slot}
+        {tab === "properties" && (
+          <PropertiesBody
+            document={document}
             previewCount={previewCount}
             onPreviewCountChange={onPreviewCountChange}
-            onUpdate={(partial) =>
-              document.updateSlot(selected.slot.id, partial as Partial<LayoutSlot>)
-            }
           />
         )}
+        {tab === "layers" && <LayersPanel document={document} />}
+        {tab === "assets" && <AssetLibraryPanel onInsertAsset={onInsertAsset} />}
       </div>
     </aside>
+  );
+}
+
+function TabStrip({ tab, onChange }: { tab: Tab; onChange: (t: Tab) => void }) {
+  const items: { id: Tab; label: string; icon: React.ReactNode }[] = [
+    { id: "properties", label: "Properties", icon: <Sliders size={13} /> },
+    { id: "layers", label: "Layers", icon: <LayersIcon size={13} /> },
+    { id: "assets", label: "Assets", icon: <ImageIcon size={13} /> },
+  ];
+  return (
+    <div
+      style={{
+        display: "flex",
+        borderBottom: "1px solid var(--border)",
+        flexShrink: 0,
+      }}
+    >
+      {items.map((it) => {
+        const active = it.id === tab;
+        return (
+          <button
+            key={it.id}
+            type="button"
+            onClick={() => onChange(it.id)}
+            style={{
+              flex: 1,
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 6,
+              height: 36,
+              background: "transparent",
+              color: active ? "var(--text-primary)" : "var(--text-secondary)",
+              border: "none",
+              borderBottom: "2px solid",
+              borderBottomColor: active ? "var(--selection)" : "transparent",
+              fontSize: 11,
+              fontWeight: active ? 600 : 500,
+              fontFamily: "inherit",
+              textTransform: "uppercase",
+              letterSpacing: 0.5,
+              cursor: "pointer",
+              transition: "color 150ms, border-color 150ms",
+            }}
+          >
+            {it.icon}
+            {it.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function PropertiesBody({
+  document,
+  previewCount,
+  onPreviewCountChange,
+}: {
+  document: LayoutDocumentState;
+  previewCount: number;
+  onPreviewCountChange: (n: number) => void;
+}) {
+  const selected = findSelected(document);
+  if (!selected) return <LayoutLevelInspector document={document} />;
+  if (selected.kind === "element") {
+    return (
+      <ElementInspector
+        element={selected.element}
+        onUpdate={(partial) => document.updateElement(selected.element.id, partial)}
+      />
+    );
+  }
+  return (
+    <SlotInspector
+      slot={selected.slot}
+      previewCount={previewCount}
+      onPreviewCountChange={onPreviewCountChange}
+      onUpdate={(partial) =>
+        document.updateSlot(selected.slot.id, partial as Partial<LayoutSlot>)
+      }
+    />
   );
 }
 

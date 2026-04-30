@@ -297,15 +297,7 @@ export function EditorCanvas({
         </Stage>
       )}
 
-      <CanvasHud
-        zoom={zoom}
-        autoFit={autoFit}
-        canUndo={docState.canUndo}
-        canRedo={docState.canRedo}
-        isDirty={docState.isDirty}
-        onUndo={docState.undo}
-        onRedo={docState.redo}
-      />
+      <CanvasHud zoom={zoom} autoFit={autoFit} />
     </div>
   );
 }
@@ -1040,106 +1032,31 @@ function PhotoMockShape({
 
 // ── HUD ────────────────────────────────────────────────────────────────────
 
-function CanvasHud({
-  zoom,
-  autoFit,
-  canUndo,
-  canRedo,
-  isDirty,
-  onUndo,
-  onRedo,
-}: {
-  zoom: number;
-  autoFit: boolean;
-  canUndo: boolean;
-  canRedo: boolean;
-  isDirty: boolean;
-  onUndo: () => void;
-  onRedo: () => void;
-}) {
+function CanvasHud({ zoom, autoFit }: { zoom: number; autoFit: boolean }) {
   return (
-    <>
-      <div
-        className="editor-mono"
-        style={{
-          position: "absolute",
-          bottom: 12,
-          right: 16,
-          padding: "6px 10px",
-          background: "var(--panel)",
-          border: "1px solid var(--border)",
-          borderRadius: 4,
-          fontSize: 11,
-          color: "var(--text-secondary)",
-          display: "flex",
-          gap: 12,
-          alignItems: "center",
-        }}
-      >
-        <span>{Math.round(zoom * 100)}%</span>
-        <span style={{ opacity: 0.6 }}>•</span>
-        <span>13.33 × 7.5 in</span>
-        <span style={{ opacity: 0.6 }}>•</span>
-        <span>{autoFit ? "fit" : "manual"}</span>
-        {isDirty ? (
-          <>
-            <span style={{ opacity: 0.6 }}>•</span>
-            <span style={{ color: "var(--slot-accent)" }}>● dirty</span>
-          </>
-        ) : null}
-      </div>
-      <div
-        style={{
-          position: "absolute",
-          bottom: 12,
-          left: 16,
-          display: "flex",
-          gap: 6,
-        }}
-      >
-        <HudButton onClick={onUndo} disabled={!canUndo} title="Undo (Cmd/Ctrl+Z)">
-          ↶
-        </HudButton>
-        <HudButton onClick={onRedo} disabled={!canRedo} title="Redo (Cmd/Ctrl+Shift+Z)">
-          ↷
-        </HudButton>
-      </div>
-    </>
-  );
-}
-
-function HudButton({
-  children,
-  onClick,
-  disabled,
-  title,
-}: {
-  children: React.ReactNode;
-  onClick: () => void;
-  disabled?: boolean;
-  title?: string;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      title={title}
+    <div
+      className="editor-mono"
       style={{
-        height: 28,
-        width: 28,
-        borderRadius: 4,
+        position: "absolute",
+        bottom: 12,
+        right: 16,
+        padding: "6px 10px",
         background: "var(--panel)",
         border: "1px solid var(--border)",
+        borderRadius: 4,
+        fontSize: 11,
         color: "var(--text-secondary)",
-        cursor: disabled ? "not-allowed" : "pointer",
-        opacity: disabled ? 0.5 : 1,
-        fontSize: 14,
-        fontFamily: "inherit",
+        display: "flex",
+        gap: 12,
+        alignItems: "center",
       }}
     >
-      {children}
-    </button>
+      <span>{Math.round(zoom * 100)}%</span>
+      <span style={{ opacity: 0.6 }}>•</span>
+      <span>13.33 × 7.5 in</span>
+      <span style={{ opacity: 0.6 }}>•</span>
+      <span>{autoFit ? "fit" : "manual"}</span>
+    </div>
   );
 }
 
