@@ -254,6 +254,36 @@ describe("PhotoPositioner — accessibility", () => {
   });
 });
 
+describe("PhotoPositioner — image inline styles override Tailwind preflight", () => {
+  // Regression guard for a bug observed in prod after MR !99: Tailwind v4's
+  // preflight applies `img { max-width: 100% }` which silently capped the
+  // computed `width` (e.g. 271%) to 100%, distorting the image at zoom > 1
+  // and producing a "shifts left" appearance because the IMG box no longer
+  // matched the math the leftFrac translation assumed.
+  //
+  // The fix sets maxWidth/maxHeight: "none" inline so the inline width/height
+  // we compute actually win.
+  test("loaded-state inline style sets maxWidth and maxHeight to none", () => {
+    render(<PhotoPositioner {...baseProps} cropZoom={3} />);
+    const img = screen.getByTestId("photo-positioner-image") as HTMLImageElement;
+    Object.defineProperty(img, "naturalWidth", { value: 1000, configurable: true });
+    Object.defineProperty(img, "naturalHeight", { value: 1000, configurable: true });
+    fireEvent.load(img);
+    expect(img.style.maxWidth).toBe("none");
+    expect(img.style.maxHeight).toBe("none");
+  });
+
+  test("pre-load fallback style ALSO sets maxWidth/maxHeight to none", () => {
+    // Before the image loads, computePillImageStyle returns the
+    // objectFit:cover fallback. That branch must also disable max-width
+    // or the first-frame render would be subtly off.
+    render(<PhotoPositioner {...baseProps} />);
+    const img = screen.getByTestId("photo-positioner-image") as HTMLImageElement;
+    expect(img.style.maxWidth).toBe("none");
+    expect(img.style.maxHeight).toBe("none");
+  });
+});
+
 describe("PhotoPositioner — wheel zoom", () => {
   test("scrolling up (negative deltaY) increases zoom", () => {
     const onChange = vi.fn();
