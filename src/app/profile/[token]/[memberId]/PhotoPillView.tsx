@@ -56,11 +56,15 @@ export function computePillImageStyle(params: {
   const { imgDims, cropX, cropY, cropZoom } = params;
   if (!imgDims) {
     // Image hasn't loaded yet — fall back to object-cover style behaviour.
+    // maxWidth/maxHeight overrides Tailwind's preflight `img { max-width: 100% }`
+    // which would otherwise cap the image to the frame and distort it at zoom > 1.
     return {
       position: "absolute",
       inset: 0,
       width: "100%",
       height: "100%",
+      maxWidth: "none",
+      maxHeight: "none",
       objectFit: "cover",
     };
   }
@@ -87,6 +91,11 @@ export function computePillImageStyle(params: {
     top: `${topFrac * 100}%`,
     width: `${dispW * 100}%`,
     height: `${dispH * 100}%`,
+    // Tailwind v4 preflight applies `img { max-width: 100% }` which would
+    // cap dispW > 100% to 100% and stretch the image. Explicitly disable
+    // max-width/height so the inline width/height we computed actually wins.
+    maxWidth: "none",
+    maxHeight: "none",
     pointerEvents: "none",
     userSelect: "none",
   };
