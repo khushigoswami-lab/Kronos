@@ -16,7 +16,7 @@ Right after creating the MR. GitLab queues the merge for when the pipeline goes 
 
 `glab` CLI (if installed) does the same with `glab mr merge <iid> --auto-merge --remove-source-branch`. If glab isn't on PATH, fall back to the curl above.
 
-**`APPROVAL_CHECK_ENABLED` is currently false** in CI/CD variables (see [docs/runbooks/gitlab-ce.md](../runbooks/gitlab-ce.md)) so the approval job is `allow_failure: true` and doesn't block. If you ever turn it on, agents will need to also approve from a non-author admin PAT before MWPS can go through.
+**`APPROVAL_CHECK_ENABLED` is currently false** in CI/CD variables (see [tds/tds-infra → gitlab/runbook.md](https://192.168.2.30/tds/tds-infra/-/blob/main/gitlab/runbook.md)) so the approval job is `allow_failure: true` and doesn't block. If you ever turn it on, agents will need to also approve from a non-author admin PAT before MWPS can go through.
 
 ## How to use
 

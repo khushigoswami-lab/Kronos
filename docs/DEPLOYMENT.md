@@ -349,18 +349,12 @@ the prerequisites. That's the safe path.
 
 ## Monitoring stack (Prometheus + Grafana + Alertmanager)
 
-Prometheus + Grafana + Alertmanager stack for disk, container, and Postgres
-metrics with Telegram alerting (via a Telegram bot + destination chat).
+The monitoring stack lives in the platform repo at [`tds/tds-infra`](https://192.168.2.30/tds/tds-infra), running on a dedicated VM (`monitoring-server`, 192.168.2.31). It scrapes node_exporter, cAdvisor, postgres_exporter, Traefik, and blackbox probes for kronos.
 
-- **Configs:** `infra/monitoring/` in this repo (compose file, scrape config,
-  alert rules, Alertmanager routing, Grafana provisioning).
-- **Data (host, NOT in repo):** `/opt/monitoring/data/{prometheus,grafana,alertmanager}`.
-- **Dashboards:** Grafana at `http://<tailscale-ip>:3000` — behind Tailscale,
-  not public. Prometheus (`:9090`) and Alertmanager (`:9093`) bind to
-  `127.0.0.1` only; reach them via `ssh -L` or via Grafana's Explore tab.
-- **Install / migrate:** see [`infra/monitoring/README.md`](../infra/monitoring/README.md)
-  for the full first-install procedure, per-target-VM exporter setup, and the
-  rsync-based migration from the GitLab VM to a dedicated monitoring VM.
+- **Configs / runbook / install guide:** all in `tds-infra` ([monitoring/](https://192.168.2.30/tds/tds-infra/-/tree/main/monitoring), [runbooks/monitoring.md](https://192.168.2.30/tds/tds-infra/-/blob/main/runbooks/monitoring.md), [monitoring/README.md](https://192.168.2.30/tds/tds-infra/-/blob/main/monitoring/README.md)).
+- **Data (host, NOT in repo):** `/opt/monitoring/data/{prometheus,grafana,alertmanager}` on the monitoring VM.
+- **Dashboards:** Grafana at `http://192.168.2.31:3000` (LAN only). Prometheus (`:9090`) and Alertmanager (`:9093`) bind to `127.0.0.1` only; reach them via `ssh -L` or Grafana's Explore tab.
+- **Kronos-specific notes** (Traefik access log, scrape inventory): [`tds-infra → projects/kronos/`](https://192.168.2.30/tds/tds-infra/-/tree/main/projects/kronos).
 
 ### Retirement of the old disk-alert timer
 
@@ -550,6 +544,6 @@ To remove a service: reverse the above steps. Remove the service from the deploy
 
 - [README.md](../README.md) — Project overview, setup, workflow
 - [AGENT_EXECUTION_GUIDE.md](AGENT_EXECUTION_GUIDE.md) — Claude execution scaffolding (worktrees, pre-commit gates, MR/deploy watching)
-- [runbooks/gitlab-ce.md](runbooks/gitlab-ce.md) — GitLab CE tokens + CE approval quirks
-- [runbooks/monitoring.md](runbooks/monitoring.md) — Prometheus/Grafana/Alertmanager stack
+- [tds/tds-infra → gitlab/runbook.md](https://192.168.2.30/tds/tds-infra/-/blob/main/gitlab/runbook.md) — GitLab CE tokens + CE approval quirks (platform repo)
+- [tds/tds-infra → runbooks/monitoring.md](https://192.168.2.30/tds/tds-infra/-/blob/main/runbooks/monitoring.md) — Prometheus/Grafana/Alertmanager stack (platform repo)
 - [decisions/2026-04-24-infra-landed.md](decisions/2026-04-24-infra-landed.md) — MR !41 + !42 + !43 landing snapshot
