@@ -1,6 +1,12 @@
+/* External font @import must come BEFORE the Tailwind @imports — Tailwind v4
+ * inlines its CSS at build time, and any @import that follows the inlined
+ * content gets pushed into the middle of the bundled stylesheet, where the
+ * CSS spec disallows @import. Turbopack rejects that with a "Parsing CSS
+ * source code failed" 500 in dev. Keeping Google Fonts at line 1 keeps the
+ * @import at the top of the bundled output. */
+@import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&family=Geist+Mono:wght@400;500&display=swap');
 @import "../../node_modules/tailwindcss/index.css";
 @import "../../node_modules/tw-animate-css/dist/tw-animate.css";
-@import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&family=Geist+Mono:wght@400;500&display=swap');
 
 @custom-variant dark (&:is(.dark *));
 

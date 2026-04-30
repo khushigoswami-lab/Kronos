@@ -253,3 +253,119 @@ describe("PhotoPositioner — accessibility", () => {
     expect(frame.tabIndex).toBe(0);
   });
 });
+
+describe("PhotoPositioner — wheel zoom", () => {
+  test("scrolling up (negative deltaY) increases zoom", () => {
+    const onChange = vi.fn();
+    render(
+      <PhotoPositioner
+        {...baseProps}
+        cropX={0.5}
+        cropY={0.5}
+        cropZoom={2.0}
+        onChange={onChange}
+      />,
+    );
+    const frame = screen.getByTestId("photo-positioner-frame");
+    fireEvent.wheel(frame, { deltaY: -300 });
+    expect(onChange).toHaveBeenCalled();
+    const last = onChange.mock.calls.at(-1)![0];
+    expect(last.zoom).toBeGreaterThan(2.0);
+    expect(last.zoom).toBeLessThanOrEqual(5);
+  });
+
+  test("scrolling down (positive deltaY) decreases zoom", () => {
+    const onChange = vi.fn();
+    render(
+      <PhotoPositioner
+        {...baseProps}
+        cropX={0.5}
+        cropY={0.5}
+        cropZoom={3.0}
+        onChange={onChange}
+      />,
+    );
+    const frame = screen.getByTestId("photo-positioner-frame");
+    fireEvent.wheel(frame, { deltaY: 300 });
+    expect(onChange).toHaveBeenCalled();
+    const last = onChange.mock.calls.at(-1)![0];
+    expect(last.zoom).toBeLessThan(3.0);
+    expect(last.zoom).toBeGreaterThanOrEqual(1);
+  });
+
+  test("wheel zoom respects MAX_ZOOM=5 bound", () => {
+    const onChange = vi.fn();
+    render(
+      <PhotoPositioner
+        {...baseProps}
+        cropZoom={5.0}
+        onChange={onChange}
+      />,
+    );
+    const frame = screen.getByTestId("photo-positioner-frame");
+    fireEvent.wheel(frame, { deltaY: -10000 });
+    expect(onChange).toHaveBeenCalled();
+    const last = onChange.mock.calls.at(-1)![0];
+    expect(last.zoom).toBeLessThanOrEqual(5);
+  });
+
+  test("wheel zoom respects MIN_ZOOM=1 bound", () => {
+    const onChange = vi.fn();
+    render(
+      <PhotoPositioner
+        {...baseProps}
+        cropZoom={1.0}
+        onChange={onChange}
+      />,
+    );
+    const frame = screen.getByTestId("photo-positioner-frame");
+    fireEvent.wheel(frame, { deltaY: 10000 });
+    expect(onChange).toHaveBeenCalled();
+    const last = onChange.mock.calls.at(-1)![0];
+    expect(last.zoom).toBeGreaterThanOrEqual(1);
+  });
+
+  test("wheel on empty (no url) does NOT fire onChange", () => {
+    const onChange = vi.fn();
+    render(<PhotoPositioner {...baseProps} url="" onChange={onChange} />);
+    const frame = screen.getByTestId("photo-positioner-frame");
+    fireEvent.wheel(frame, { deltaY: -300 });
+    expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
+describe("PhotoPositioner — interaction hint", () => {
+  test("hint is rendered when url is set and user has not interacted", () => {
+    render(<PhotoPositioner {...baseProps} />);
+    expect(screen.getByTestId("photo-positioner-hint")).toBeTruthy();
+  });
+
+  test("hint is NOT rendered when url is empty", () => {
+    render(<PhotoPositioner {...baseProps} url="" />);
+    expect(screen.queryByTestId("photo-positioner-hint")).toBeNull();
+  });
+
+  test("hint disappears after the user wheel-zooms", () => {
+    render(<PhotoPositioner {...baseProps} cropZoom={2.0} />);
+    expect(screen.getByTestId("photo-positioner-hint")).toBeTruthy();
+    const frame = screen.getByTestId("photo-positioner-frame");
+    fireEvent.wheel(frame, { deltaY: -100 });
+    expect(screen.queryByTestId("photo-positioner-hint")).toBeNull();
+  });
+
+  test("hint disappears after the user drags", () => {
+    render(<PhotoPositioner {...baseProps} />);
+    expect(screen.getByTestId("photo-positioner-hint")).toBeTruthy();
+    const frame = screen.getByTestId("photo-positioner-frame");
+    fireEvent.pointerDown(frame, { pointerId: 1, clientX: 100, clientY: 100 });
+    expect(screen.queryByTestId("photo-positioner-hint")).toBeNull();
+  });
+
+  test("hint disappears after the user moves the slider", () => {
+    render(<PhotoPositioner {...baseProps} />);
+    expect(screen.getByTestId("photo-positioner-hint")).toBeTruthy();
+    const slider = screen.getByRole("slider", { name: /zoom/i });
+    fireEvent.change(slider, { target: { value: "2" } });
+    expect(screen.queryByTestId("photo-positioner-hint")).toBeNull();
+  });
+});
