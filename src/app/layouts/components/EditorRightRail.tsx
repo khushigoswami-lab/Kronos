@@ -48,7 +48,12 @@ export function EditorRightRail({ document }: { document: LayoutDocumentState })
         ) : selected.kind === "element" ? (
           <ElementInspector element={selected.element} />
         ) : (
-          <SlotInspector slot={selected.slot} />
+          <SlotInspector
+            slot={selected.slot}
+            onLabelChange={(label) =>
+              document.updateSlot(selected.slot.id, { label } as Partial<LayoutSlot>)
+            }
+          />
         )}
       </div>
     </aside>
@@ -128,14 +133,20 @@ function ElementInspector({ element }: { element: LayoutElement }) {
   );
 }
 
-function SlotInspector({ slot }: { slot: LayoutSlot }) {
+function SlotInspector({
+  slot,
+  onLabelChange,
+}: {
+  slot: LayoutSlot;
+  onLabelChange: (label: string) => void;
+}) {
   return (
     <div>
       <Section title={`Slot · ${slot.kind}`}>
         <Field label="ID" mono>
           {slot.id}
         </Field>
-        {slot.label ? <Field label="Label">{slot.label}</Field> : null}
+        <LabelEditor value={slot.label ?? ""} onChange={onLabelChange} />
         <Field label="x" mono>
           {slot.bbox.x.toFixed(2)} in
         </Field>
@@ -160,8 +171,41 @@ function SlotInspector({ slot }: { slot: LayoutSlot }) {
         ) : null}
       </Section>
       <p style={{ fontStyle: "italic", marginTop: 16, color: "var(--text-muted)" }}>
-        Slot resize and shape controls land in A2.5.
+        Drag the slot on canvas to move it. Resize handles + shape controls
+        land in A2.6.
       </p>
+    </div>
+  );
+}
+
+function LabelEditor({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (label: string) => void;
+}) {
+  return (
+    <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
+      <span style={{ color: "var(--text-muted)", fontSize: 11 }}>Label</span>
+      <input
+        type="text"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder="Optional friendly name"
+        style={{
+          flex: 1,
+          maxWidth: "60%",
+          background: "var(--raised)",
+          border: "1px solid var(--border)",
+          borderRadius: 3,
+          padding: "3px 6px",
+          color: "var(--text-primary)",
+          fontSize: 12,
+          fontFamily: "inherit",
+          outline: "none",
+        }}
+      />
     </div>
   );
 }
