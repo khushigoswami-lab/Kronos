@@ -100,16 +100,16 @@ export function EditorToolbar({
 
       {isDirty ? (
         <span
-          className="editor-mono"
           style={{
-            fontSize: 11,
+            fontSize: 12,
             color: "var(--slot-accent)",
-            padding: "0 4px",
+            padding: "0 6px",
             whiteSpace: "nowrap",
+            fontWeight: 500,
           }}
-          title="Unsaved changes"
+          title="You have unsaved changes"
         >
-          ● unsaved
+          Unsaved changes
         </span>
       ) : null}
 

@@ -9,11 +9,7 @@ import { EditorCanvas } from "./components/EditorCanvas";
 import { EditorRightRail } from "./components/EditorRightRail";
 import { defaultLayoutDocument, defaultLayoutName } from "@/lib/ppt/layout-defaults";
 import { TEMPLATE_KEYS, type TemplateKey } from "@/lib/ppt/template-slots";
-import type {
-  MasterLayoutDocument,
-  LayoutElement,
-  ImageElement,
-} from "@/lib/ppt/master-layout";
+import type { MasterLayoutDocument } from "@/lib/ppt/master-layout";
 import { useEditorTool, type EditorTool } from "./hooks/useEditorTool";
 import { useLayoutDocument } from "./hooks/useLayoutDocument";
 import { ChapterAssetsProvider } from "./lib/assets-context";
@@ -21,8 +17,6 @@ import { ChapterAssetsProvider } from "./lib/assets-context";
 const MIN_DESKTOP_WIDTH = 1024;
 const THEME_STORAGE_KEY = "kronos.editor-theme";
 const ACTIVE_LAYOUT_STORAGE_KEY = "kronos.editor-active-layout";
-const INSERTED_IMG_W = 4; // inches — sensible default for inserted images
-const INSERTED_IMG_H = 3;
 type EditorTheme = "dark" | "light";
 
 type CurrentUser = { id: string; role: string; chapterId: string | null };
@@ -42,15 +36,11 @@ export function LayoutsEditor({ currentUser }: { currentUser: CurrentUser }) {
   const [previewCount, setPreviewCountRaw] = useState<number>(8);
   const setPreviewCount = (n: number) => setPreviewCountRaw(Math.max(2, Math.min(8, n)));
   const { tool, setTool } = useEditorTool();
-  // Pending asset insert: when admin clicks an asset thumbnail in the library,
-  // we stage its id here. The active session consumes it in an effect to
-  // add an image element at slide center, then clears the staging slot.
-  const [pendingAssetId, setPendingAssetId] = useState<string | null>(null);
-  void currentUser; // currentUser will scope save endpoints in A2.9.
+  void currentUser; // currentUser will scope save endpoints in MR-2c.
 
-  // Pre-populate the library with all 26 factory defaults until A2.4 wires
-  // the API list. These are exactly what Phase B's seed migration creates
-  // per chapter, so admins see real content from day one.
+  // Pre-populate the library with the 26 factory defaults until MR-2c
+  // wires the real /api/master-layout list. These are exactly what Phase
+  // B's seed migration creates per chapter, so admins see real content.
   const library = useMemo<LibraryItem[]>(
     () =>
       TEMPLATE_KEYS.map((key) => ({
@@ -102,8 +92,8 @@ export function LayoutsEditor({ currentUser }: { currentUser: CurrentUser }) {
         style={{ height: "100vh", display: "flex", flexDirection: "column", overflow: "hidden" }}
       >
         {/* The session is keyed by activeKey so useLayoutDocument re-initializes
-            with the new document on layout switch. A2.9 will replace this with
-            stateful loading + autosave. */}
+            with the new document on layout switch. MR-2c replaces this with
+            stateful loading + autosave against /api/master-layout. */}
         <LayoutSession
           key={activeKey}
           initialDocument={activeItem.document}
@@ -117,9 +107,6 @@ export function LayoutsEditor({ currentUser }: { currentUser: CurrentUser }) {
           onSelectTool={setTool}
           previewCount={previewCount}
           onPreviewCountChange={setPreviewCount}
-          pendingAssetId={pendingAssetId}
-          onPendingAssetConsumed={() => setPendingAssetId(null)}
-          onInsertAsset={(assetId) => setPendingAssetId(assetId)}
         />
       </div>
     </ChapterAssetsProvider>
@@ -141,9 +128,6 @@ function LayoutSession({
   onSelectTool,
   previewCount,
   onPreviewCountChange,
-  pendingAssetId,
-  onPendingAssetConsumed,
-  onInsertAsset,
 }: {
   initialDocument: MasterLayoutDocument;
   layoutName: string;
@@ -156,35 +140,8 @@ function LayoutSession({
   onSelectTool: (tool: EditorTool) => void;
   previewCount: number;
   onPreviewCountChange: (n: number) => void;
-  pendingAssetId: string | null;
-  onPendingAssetConsumed: () => void;
-  onInsertAsset: (assetId: string) => void;
 }) {
   const docState = useLayoutDocument(initialDocument);
-  const { addElement, setSelection } = docState;
-
-  // When the user clicks an asset thumbnail, the parent stages its id here.
-  // Consume it by adding a new image element at slide center, then clearing
-  // the staging slot so subsequent clicks of the same asset still trigger.
-  useEffect(() => {
-    if (!pendingAssetId) return;
-    const slideW = initialDocument.size.w;
-    const slideH = initialDocument.size.h;
-    const newEl: ImageElement = {
-      id: `el-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-      type: "image",
-      bbox: {
-        x: (slideW - INSERTED_IMG_W) / 2,
-        y: (slideH - INSERTED_IMG_H) / 2,
-        w: INSERTED_IMG_W,
-        h: INSERTED_IMG_H,
-      },
-      assetId: pendingAssetId,
-    };
-    addElement(newEl as LayoutElement);
-    setSelection(newEl.id);
-    onPendingAssetConsumed();
-  }, [pendingAssetId, addElement, setSelection, onPendingAssetConsumed, initialDocument.size]);
 
   return (
     <>
@@ -225,9 +182,6 @@ function LayoutSession({
           document={docState}
           previewCount={previewCount}
           onPreviewCountChange={onPreviewCountChange}
-          onInsertAsset={onInsertAsset}
-          activeTool={activeTool}
-          onSelectTool={onSelectTool}
         />
       </div>
     </>
