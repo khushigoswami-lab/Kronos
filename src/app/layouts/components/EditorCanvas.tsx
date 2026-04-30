@@ -666,6 +666,7 @@ function PhotoGridPreview({
                 photoW={pw}
                 photoH={ph}
                 index={i}
+                count={MOCK_PHOTO_COUNT}
                 font={namesFont}
                 pxPerInch={pxPerInch}
               />
@@ -689,19 +690,31 @@ function fitFontPt(text: string, basePt: number, minPt = 9): number {
   return minPt;
 }
 
-// Sample names with deliberately varied lengths so admins SEE the auto-shrink
-// across short/medium/long. Replaced by actual chapter members in A2.5.
-const MOCK_NAMES: ReadonlyArray<string> = [
-  "Sample Name",
-  "Long Member Name LLC",
-  "Subramanyam Co.",
-  "Member · Insurance",
-  "Practical Co.",
-  "Compact · Co",
-  "Short LLC",
-  "Member · Real Estate Solutions Inc.",
-  "Aanya · Architects",
-  "Karthik Rao · Audit",
+// Mirror of templates_person.py:_multi_person_font_sizes — count-bucketed
+// (name_pt, role_pt) defaults. Smaller name_pt at higher counts; role_pt
+// trails name_pt by 2-5pt so the role line sits visually under the name.
+function multiPersonFontSizes(count: number): { namePt: number; rolePt: number } {
+  if (count <= 4) return { namePt: 18, rolePt: 13 };
+  if (count <= 6) return { namePt: 15, rolePt: 11 };
+  if (count <= 8) return { namePt: 13, rolePt: 11 };
+  return { namePt: 12, rolePt: 11 };
+}
+
+// Sample cards with varied name + role + company lengths so admins SEE the
+// auto-shrink across short/medium/long at design time. Replaced by actual
+// chapter members in A2.5+ when we wire to the API.
+type MockCard = { name: string; role: string; company: string };
+const MOCK_CARDS: ReadonlyArray<MockCard> = [
+  { name: "Aanya Mehta", role: "Architect", company: "Practical Architects LLP" },
+  { name: "Subramanyam Venkateswaran", role: "VP Membership", company: "Subramanyam Co." },
+  { name: "Karthik Rao", role: "Audit Lead", company: "Compact Audit Co." },
+  { name: "Priya Shah", role: "President", company: "Shah Insurance" },
+  { name: "Ramesh Kumar Industries", role: "Treasurer", company: "Long Member Co. Inc." },
+  { name: "Naveen Gupta", role: "Secretary", company: "Gupta Real Estate Solutions" },
+  { name: "Divya Iyer", role: "Sgt. at Arms", company: "Iyer Legal" },
+  { name: "Arvind Subbu", role: "VP Education", company: "Subbu Wellness" },
+  { name: "Meera Pai", role: "Mentor Coordinator", company: "Pai · Industries" },
+  { name: "Hemant Kapoor", role: "Visitor Host", company: "Kapoor Logistics" },
 ];
 
 const PT_TO_PX = 96 / 72; // 1pt = 1.333px at 96dpi
@@ -712,6 +725,7 @@ function PerPhotoNameMock({
   photoW,
   photoH,
   index,
+  count,
   font,
   pxPerInch,
 }: {
@@ -720,29 +734,64 @@ function PerPhotoNameMock({
   photoW: number;
   photoH: number;
   index: number;
+  count: number;
   font: LayoutFontSpec;
   pxPerInch: number;
 }) {
-  const name = MOCK_NAMES[index % MOCK_NAMES.length];
-  const fittedPt = fitFontPt(name, font.size);
-  const fittedPx = fittedPt * PT_TO_PX;
+  const card = MOCK_CARDS[index % MOCK_CARDS.length];
+  // Use count-bucketed defaults as the BASE; admin's slot defaultFont can
+  // override at the chapter level. For mock we honor admin's override but
+  // use the count-bucketed pair to keep name/role typography in proportion.
+  const buckets = multiPersonFontSizes(count);
+  const baseNamePt = font.size > 0 ? font.size : buckets.namePt;
+  const baseRolePt = Math.max(9, baseNamePt - (buckets.namePt - buckets.rolePt));
+
+  // Auto-shrink each line independently against the photo width budget.
+  const namePt = fitFontPt(card.name, baseNamePt);
+  // Role and company combined on line 2 (mirrors what Python ships).
+  const subText = `${card.role} · ${card.company}`;
+  const subPt = fitFontPt(subText, baseRolePt);
+
+  const namePx = namePt * PT_TO_PX;
+  const subPx = subPt * PT_TO_PX;
   const TEXT_GAP_IN = 0.1; // matches _MULTI_PERSON_TEXT_GAP in Python
   const ny = photoY + photoH + TEXT_GAP_IN * pxPerInch;
+  // Allow names to slightly overflow photo width (mirrors Python's
+  // wider text frame than photo). 110% of photo width.
+  const textWidth = photoW * 1.1;
+  const textX = photoX - photoW * 0.05;
+
   return (
-    <Text
-      x={photoX - photoW * 0.05}
-      y={ny}
-      width={photoW * 1.1}
-      height={fittedPx * 1.5}
-      text={name}
-      fontFamily={font.family}
-      fontSize={fittedPx}
-      fontStyle={font.weight >= 600 ? "bold" : "normal"}
-      fill={font.color}
-      align="center"
-      verticalAlign="top"
-      listening={false}
-    />
+    <>
+      <Text
+        x={textX}
+        y={ny}
+        width={textWidth}
+        height={namePx * 1.4}
+        text={card.name}
+        fontFamily={font.family}
+        fontSize={namePx}
+        fontStyle="bold"
+        fill={font.color}
+        align="center"
+        verticalAlign="top"
+        listening={false}
+      />
+      <Text
+        x={textX}
+        y={ny + namePx * 1.2}
+        width={textWidth}
+        height={subPx * 1.4}
+        text={subText}
+        fontFamily={font.family}
+        fontSize={subPx}
+        fill={font.color}
+        opacity={0.75}
+        align="center"
+        verticalAlign="top"
+        listening={false}
+      />
+    </>
   );
 }
 
