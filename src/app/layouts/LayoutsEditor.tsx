@@ -10,6 +10,7 @@ import { defaultLayoutDocument, defaultLayoutName } from "@/lib/ppt/layout-defau
 import { TEMPLATE_KEYS, type TemplateKey } from "@/lib/ppt/template-slots";
 import type { MasterLayoutDocument } from "@/lib/ppt/master-layout";
 import { useEditorTool } from "./hooks/useEditorTool";
+import { ChapterAssetsProvider } from "./lib/assets-context";
 
 const MIN_DESKTOP_WIDTH = 1024;
 const THEME_STORAGE_KEY = "kronos.editor-theme";
@@ -33,7 +34,11 @@ export function LayoutsEditor({ currentUser }: { currentUser: CurrentUser }) {
   const [previewCount, setPreviewCountRaw] = useState<number>(8);
   const setPreviewCount = (n: number) => setPreviewCountRaw(Math.max(2, Math.min(8, n)));
   const { tool, setTool } = useEditorTool();
-  void currentUser; // currentUser will scope save endpoints in A2.4.
+  // Pending asset insert: when admin clicks an asset thumbnail in the library,
+  // we stage its id here. The active workspace consumes it in an effect to
+  // add an image element at slide center, then clears the staging slot.
+  const [pendingAssetId, setPendingAssetId] = useState<string | null>(null);
+  void currentUser; // currentUser will scope save endpoints in A2.9.
 
   // Pre-populate the library with all 26 factory defaults until A2.4 wires
   // the API list. These are exactly what Phase B's seed migration creates
@@ -83,35 +88,40 @@ export function LayoutsEditor({ currentUser }: { currentUser: CurrentUser }) {
   }
 
   return (
-    <div
-      className={`editor-root ${theme === "light" ? "editor-light" : ""}`}
-      style={{ height: "100vh", display: "flex", flexDirection: "column", overflow: "hidden" }}
-    >
-      <EditorToolbar
-        theme={theme}
-        onToggleTheme={toggleTheme}
-        layoutName={activeItem.name}
-      />
-      <div style={{ flex: 1, display: "flex", overflow: "hidden", minHeight: 0 }}>
-        <EditorLeftRail
-          library={library}
-          activeKey={activeKey}
-          onSelect={handleSelectLayout}
-          activeTool={tool}
-          onSelectTool={setTool}
-        />
-        {/* Re-mount workspace on activeKey change so useLayoutDocument re-initializes
-            with the new document. A2.4 replaces this with stateful loading + autosave. */}
-        <EditorWorkspace
-          key={activeKey}
+    <ChapterAssetsProvider>
+      <div
+        className={`editor-root ${theme === "light" ? "editor-light" : ""}`}
+        style={{ height: "100vh", display: "flex", flexDirection: "column", overflow: "hidden" }}
+      >
+        <EditorToolbar
           theme={theme}
-          initialDocument={activeItem.document}
-          activeTool={tool}
-          onSelectTool={setTool}
-          previewCount={previewCount}
-          onPreviewCountChange={setPreviewCount}
+          onToggleTheme={toggleTheme}
+          layoutName={activeItem.name}
         />
+        <div style={{ flex: 1, display: "flex", overflow: "hidden", minHeight: 0 }}>
+          <EditorLeftRail
+            library={library}
+            activeKey={activeKey}
+            onSelect={handleSelectLayout}
+            activeTool={tool}
+            onSelectTool={setTool}
+            onInsertAsset={(assetId) => setPendingAssetId(assetId)}
+          />
+          {/* Re-mount workspace on activeKey change so useLayoutDocument re-initializes
+              with the new document. A2.9 replaces this with stateful loading + autosave. */}
+          <EditorWorkspace
+            key={activeKey}
+            theme={theme}
+            initialDocument={activeItem.document}
+            activeTool={tool}
+            onSelectTool={setTool}
+            previewCount={previewCount}
+            onPreviewCountChange={setPreviewCount}
+            pendingAssetId={pendingAssetId}
+            onPendingAssetConsumed={() => setPendingAssetId(null)}
+          />
+        </div>
       </div>
-    </div>
+    </ChapterAssetsProvider>
   );
 }

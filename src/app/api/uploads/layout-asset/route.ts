@@ -1,0 +1,231 @@
+import { NextRequest, NextResponse } from "next/server";
+import { auth } from "@/lib/auth";
+import { prisma } from "@/lib/prisma";
+import { writeFile, mkdir } from "fs/promises";
+import { createHash } from "crypto";
+import path from "path";
+import { Prisma } from "@prisma/client";
+
+// Editor's chapter-wide asset library. Stores PNG/JPG only (SVG deferred for
+// security review). Files land in public/uploads/layouts/<chapterId>/<sha256>.<ext>
+// and are SHA256-deduped per chapter — re-uploading the same file returns the
+// existing record without writing anything new.
+
+const MAX_BYTES = 10 * 1024 * 1024; // 10 MB
+const ALLOWED_EXT = new Set(["png", "jpg", "jpeg"]);
+const ALLOWED_MIME = new Set(["image/png", "image/jpeg"]);
+
+// GET /api/uploads/layout-asset — list current chapter's assets.
+export async function GET(request: NextRequest) {
+  const session = await auth();
+  if (!session?.user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  const { searchParams } = new URL(request.url);
+  const requested = searchParams.get("chapterId");
+  const chapterId =
+    session.user.role === "SUPER_ADMIN"
+      ? (requested ?? session.user.chapterId)
+      : session.user.chapterId;
+  if (!chapterId) {
+    return NextResponse.json({ error: "No chapter context" }, { status: 400 });
+  }
+  if (
+    session.user.role !== "SUPER_ADMIN" &&
+    requested &&
+    requested !== session.user.chapterId
+  ) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
+  const assets = await prisma.layoutAsset.findMany({
+    where: { chapterId },
+    orderBy: { createdAt: "desc" },
+    select: {
+      id: true,
+      filename: true,
+      originalName: true,
+      mimeType: true,
+      width: true,
+      height: true,
+      sizeBytes: true,
+      sha256: true,
+      tags: true,
+      createdAt: true,
+    },
+  });
+
+  const items = assets.map((a) => ({
+    ...a,
+    url: `/uploads/layouts/${chapterId}/${a.filename}`,
+  }));
+
+  return NextResponse.json({ assets: items });
+}
+
+// POST /api/uploads/layout-asset — upload a PNG/JPG. SHA256-dedup per chapter.
+export async function POST(request: NextRequest) {
+  try {
+    const session = await auth();
+    if (!session?.user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+    if (session.user.role !== "SUPER_ADMIN" && !session.user.chapterId) {
+      return NextResponse.json({ error: "No chapter context" }, { status: 400 });
+    }
+    const chapterId = session.user.chapterId ?? "";
+    if (!chapterId) {
+      return NextResponse.json({ error: "No chapter context" }, { status: 400 });
+    }
+
+    const formData = await request.formData();
+    const file = formData.get("file");
+    if (!(file instanceof File)) {
+      return NextResponse.json({ error: "file field required" }, { status: 400 });
+    }
+
+    // Validate type + size before reading bytes.
+    const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
+    if (!ALLOWED_EXT.has(ext)) {
+      return NextResponse.json(
+        { error: "Only PNG and JPG files are allowed" },
+        { status: 415 },
+      );
+    }
+    if (!ALLOWED_MIME.has(file.type)) {
+      return NextResponse.json(
+        { error: "MIME type does not match allowed set (png/jpeg)" },
+        { status: 415 },
+      );
+    }
+    if (file.size > MAX_BYTES) {
+      return NextResponse.json(
+        { error: `File exceeds ${MAX_BYTES / (1024 * 1024)}MB limit` },
+        { status: 413 },
+      );
+    }
+
+    const buf = Buffer.from(await file.arrayBuffer());
+    const sha256 = createHash("sha256").update(buf).digest("hex");
+    const normalizedExt = ext === "jpeg" ? "jpg" : ext;
+    const filename = `${sha256}.${normalizedExt}`;
+
+    // Dedup: if a row with the same chapterId+sha256 exists, return it.
+    const existing = await prisma.layoutAsset.findUnique({
+      where: { chapterId_sha256: { chapterId, sha256 } },
+    });
+    if (existing) {
+      return NextResponse.json(
+        {
+          asset: {
+            ...existing,
+            url: `/uploads/layouts/${chapterId}/${existing.filename}`,
+          },
+          deduped: true,
+        },
+        { status: 200 },
+      );
+    }
+
+    // Determine image dimensions (cheap header parse — no PIL/sharp dep).
+    const dim = sniffImageDimensions(buf, ext);
+    if (!dim) {
+      return NextResponse.json(
+        { error: "Could not parse image dimensions" },
+        { status: 422 },
+      );
+    }
+
+    // Write file to disk before DB insert — if file write fails we don't end
+    // up with a dangling DB row.
+    const uploadDir = path.join(process.cwd(), "public", "uploads", "layouts", chapterId);
+    await mkdir(uploadDir, { recursive: true });
+    const filePath = path.join(uploadDir, filename);
+    await writeFile(filePath, buf);
+
+    try {
+      const record = await prisma.layoutAsset.create({
+        data: {
+          chapterId,
+          filename,
+          originalName: file.name,
+          mimeType: file.type,
+          width: dim.w,
+          height: dim.h,
+          sizeBytes: buf.length,
+          sha256,
+          tags: [],
+          createdBy: session.user.id ?? null,
+        },
+      });
+
+      return NextResponse.json(
+        {
+          asset: {
+            ...record,
+            url: `/uploads/layouts/${chapterId}/${record.filename}`,
+          },
+          deduped: false,
+        },
+        { status: 201 },
+      );
+    } catch (e) {
+      // Race: another request created the same row between our findUnique and
+      // create. Fall through to a fresh lookup.
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
+        const fresh = await prisma.layoutAsset.findUnique({
+          where: { chapterId_sha256: { chapterId, sha256 } },
+        });
+        if (fresh) {
+          return NextResponse.json(
+            {
+              asset: {
+                ...fresh,
+                url: `/uploads/layouts/${chapterId}/${fresh.filename}`,
+              },
+              deduped: true,
+            },
+            { status: 200 },
+          );
+        }
+      }
+      throw e;
+    }
+  } catch (e) {
+    console.error("[POST /api/uploads/layout-asset] failed:", e);
+    return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
+  }
+}
+
+// Tiny PNG/JPEG header parser — avoids adding a new dep just for w/h.
+// Mirrors the technique used in ppt-service/theme.py:_image_aspect.
+function sniffImageDimensions(buf: Buffer, ext: string): { w: number; h: number } | null {
+  if (ext === "png") {
+    if (buf.length < 24) return null;
+    if (buf.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a") return null;
+    return {
+      w: buf.readUInt32BE(16),
+      h: buf.readUInt32BE(20),
+    };
+  }
+  if (ext === "jpg" || ext === "jpeg") {
+    if (buf.length < 4) return null;
+    if (buf[0] !== 0xff || buf[1] !== 0xd8) return null;
+    let i = 2;
+    while (i + 9 < buf.length) {
+      if (buf[i] !== 0xff) return null;
+      const seg = buf[i + 1];
+      // SOF segments encode width/height. Skip RST/COM/etc.
+      if (seg >= 0xc0 && seg <= 0xcf && seg !== 0xc4 && seg !== 0xc8 && seg !== 0xcc) {
+        return {
+          h: buf.readUInt16BE(i + 5),
+          w: buf.readUInt16BE(i + 7),
+        };
+      }
+      const segLen = buf.readUInt16BE(i + 2);
+      i += 2 + segLen;
+    }
+    return null;
+  }
+  return null;
+}
