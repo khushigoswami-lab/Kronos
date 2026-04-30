@@ -32,8 +32,9 @@ Landed on main at commit 9d64ee9f (2026-04-24) via three merged MRs:
 ## Landed since (follow-on closed 2026-04-25)
 
 - `disk-alert.timer` retired on bni-server — Prometheus alerting smoke-tested end-to-end (MR !49).
-- Monitoring stack migrated to dedicated `monitoring-server` at 192.168.2.31; old stack on GitLab VM decommissioned. Stack runs from `~/kronos/infra/monitoring/` on the new VM; all 6 scrape targets UP (MR !53).
-- Remaining: remove `scripts/deploy/disk-alert.sh` from repo after 2026-05-02.
+- Monitoring stack migrated to dedicated `monitoring-server` at 192.168.2.31; old stack on GitLab VM decommissioned. All scrape targets UP (MR !53).
+- Platform infra (monitoring + GitLab CE notes) split out of this repo into `tds/tds-infra` on 2026-04-30 (MR !90 here). Monitoring VM now clones `tds-infra` and runs the stack from `/home/sasha/tds-infra/monitoring/`.
+- `scripts/deploy/disk-alert.{sh,service,timer}` removed from this repo on 2026-04-30 (MR !91). Prometheus-side alerting validated in production (real `DiskUsageHigh` event on gitlab-vm fired + cleared correctly on 2026-04-30 after disk pressure was relieved).
 
 ## Reference docs
 
