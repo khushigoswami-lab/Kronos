@@ -237,6 +237,56 @@ describe("PhotoCurrentVsProposed — control positioning", () => {
     // Confirm we are NOT regressing back to top-2 left-2.
     expect(badge.className).not.toContain("top-2");
   });
+
+  test("Pending badge is rendered INSIDE the pill frame (not below the slider)", () => {
+    // Regression guard against the layout bug observed in prod after MR !95:
+    // when the badge was a sibling of <PhotoPositioner> inside a wrapper that
+    // also contained the slider, `bottom-3` anchored to the wrapper's bottom
+    // (under the slider) instead of the pill. Anchoring it inside the
+    // photo-positioner-frame element ensures `bottom-3` is relative to the
+    // pill itself.
+    const original = {
+      url: "/uploads/old.jpg",
+      cropX: 0.3,
+      cropY: 0.4,
+      cropZoom: 1,
+    };
+    render(
+      <PhotoCurrentVsProposed
+        {...baseProps}
+        original={original}
+        url="/uploads/new.jpg"
+        cropX={0.5}
+        cropY={0.5}
+        cropZoom={1.5}
+        onChange={() => {}}
+        onUploadClick={() => {}}
+        onRemove={() => {}}
+      />,
+    );
+    const frame = screen.getByTestId("photo-positioner-frame");
+    const badge = screen.getByTestId("photo-pending-badge");
+    expect(frame.contains(badge)).toBe(true);
+  });
+
+  test("Replace/Remove controls are rendered INSIDE the pill frame (single pane)", () => {
+    render(
+      <PhotoCurrentVsProposed
+        {...baseProps}
+        original={null}
+        url="/uploads/x.jpg"
+        cropX={0.5}
+        cropY={0.5}
+        cropZoom={1}
+        onChange={() => {}}
+        onUploadClick={() => {}}
+        onRemove={() => {}}
+      />,
+    );
+    const frame = screen.getByTestId("photo-positioner-frame");
+    const controls = screen.getByTestId("photo-pill-controls");
+    expect(frame.contains(controls)).toBe(true);
+  });
 });
 
 describe("PhotoCurrentVsProposed — header", () => {

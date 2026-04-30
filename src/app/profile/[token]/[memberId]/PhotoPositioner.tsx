@@ -51,6 +51,15 @@ export interface PhotoPositionerProps {
   label?: string;
   /** Image alt text. Defaults to label or "Member photo preview". */
   alt?: string;
+  /**
+   * Optional content rendered INSIDE the pill frame (above the image,
+   * below pointer-events). Use this for badges or controls that need to
+   * be positioned relative to the visible pill — e.g. `top-3 left-1/2
+   * -translate-x-1/2` puts something at the visual top-center of the
+   * ellipse, which doesn't work from the parent wrapper because the
+   * wrapper also contains the slider beneath the pill.
+   */
+  pillOverlay?: React.ReactNode;
 }
 
 const DEFAULT_X = 0.5;
@@ -139,6 +148,7 @@ export function PhotoPositioner({
   onUploadClick,
   label,
   alt,
+  pillOverlay,
 }: PhotoPositionerProps) {
   // Resolve nullable props to defaults for rendering math.
   const x = cropX ?? DEFAULT_X;
@@ -443,6 +453,10 @@ export function PhotoPositioner({
             <span className="text-xs font-medium">Add photo</span>
           </button>
         )}
+        {/* Caller-supplied overlay rendered inside the pill frame so absolute
+            positioning (e.g. top-3 / bottom-3) is relative to the visible
+            ellipse, not the outer wrapper that also contains the slider. */}
+        {pillOverlay}
       </div>
 
       {url && (
