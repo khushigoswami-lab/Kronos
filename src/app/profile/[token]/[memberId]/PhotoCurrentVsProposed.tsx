@@ -179,7 +179,13 @@ export function PhotoCurrentVsProposed({
             label={label}
           />
           {url && (
-            <div className="absolute top-2 right-2 flex gap-1.5">
+            // Top-center inside the pill: the pill is rounded-full on a
+            // 3.8/4.5 frame, so top-right corners are masked off — the controls
+            // need to sit at the visible top of the ellipse instead.
+            <div
+              data-testid="photo-pill-controls"
+              className="absolute top-3 left-1/2 -translate-x-1/2 flex gap-1.5"
+            >
               <OverlayButton onClick={onUploadClick} title="Replace">
                 <RefreshCw className="w-4 h-4" aria-hidden="true" />
               </OverlayButton>
@@ -226,14 +232,11 @@ export function PhotoCurrentVsProposed({
                 onUploadClick={onUploadClick}
                 label={label}
               />
-              <span
-                aria-label="Pending review"
-                className="absolute top-2 left-2 bg-status-warning text-status-warning-foreground text-xs px-2 py-0.5 rounded-full font-medium shadow-sm"
-              >
-                Pending review
-              </span>
               {url && (
-                <div className="absolute top-2 right-2 flex gap-1.5">
+                <div
+                  data-testid="photo-pill-controls"
+                  className="absolute top-3 left-1/2 -translate-x-1/2 flex gap-1.5"
+                >
                   <OverlayButton onClick={onUploadClick} title="Replace">
                     <RefreshCw className="w-4 h-4" aria-hidden="true" />
                   </OverlayButton>
@@ -242,6 +245,15 @@ export function PhotoCurrentVsProposed({
                   </OverlayButton>
                 </div>
               )}
+              {/* Pending badge sits at bottom-center of the visible pill —
+                  free of the top controls and clearly inside the ellipse. */}
+              <span
+                aria-label="Pending review"
+                data-testid="photo-pending-badge"
+                className="absolute bottom-3 left-1/2 -translate-x-1/2 bg-status-warning text-status-warning-foreground text-xs px-2 py-0.5 rounded-full font-medium shadow-md"
+              >
+                Pending review
+              </span>
             </div>
             <div className="px-1 flex items-center justify-between gap-2">
               <div>

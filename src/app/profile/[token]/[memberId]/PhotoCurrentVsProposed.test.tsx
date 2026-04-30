@@ -182,6 +182,63 @@ describe("PhotoCurrentVsProposed — two panes (diff)", () => {
   });
 });
 
+describe("PhotoCurrentVsProposed — control positioning", () => {
+  // Symptom verified 2026-04-30: previously top-2 right-2 placed buttons
+  // OUTSIDE the visible pill (rounded-full masks the corners). The fix moves
+  // them to the top-center of the visible ellipse via top-3 + left-1/2 +
+  // -translate-x-1/2. Pending badge moves to bottom-center to avoid clash.
+
+  test("Replace/Remove controls sit at top-center inside the pill (single pane)", () => {
+    render(
+      <PhotoCurrentVsProposed
+        {...baseProps}
+        original={null}
+        url="/uploads/x.jpg"
+        cropX={0.5}
+        cropY={0.5}
+        cropZoom={1}
+        onChange={() => {}}
+        onUploadClick={() => {}}
+        onRemove={() => {}}
+      />,
+    );
+    const controls = screen.getByTestId("photo-pill-controls");
+    expect(controls.className).toContain("top-3");
+    expect(controls.className).toContain("left-1/2");
+    expect(controls.className).toContain("-translate-x-1/2");
+    // Confirm we are NOT regressing back to top-2 right-2.
+    expect(controls.className).not.toContain("right-2");
+  });
+
+  test("Pending badge sits at bottom-center inside the pill (two-pane diff)", () => {
+    const original = {
+      url: "/uploads/old.jpg",
+      cropX: 0.3,
+      cropY: 0.4,
+      cropZoom: 1,
+    };
+    render(
+      <PhotoCurrentVsProposed
+        {...baseProps}
+        original={original}
+        url="/uploads/new.jpg"
+        cropX={0.5}
+        cropY={0.5}
+        cropZoom={1.5}
+        onChange={() => {}}
+        onUploadClick={() => {}}
+        onRemove={() => {}}
+      />,
+    );
+    const badge = screen.getByTestId("photo-pending-badge");
+    expect(badge.className).toContain("bottom-3");
+    expect(badge.className).toContain("left-1/2");
+    expect(badge.className).toContain("-translate-x-1/2");
+    // Confirm we are NOT regressing back to top-2 left-2.
+    expect(badge.className).not.toContain("top-2");
+  });
+});
+
 describe("PhotoCurrentVsProposed — header", () => {
   it("renders label / required asterisk / hint", () => {
     render(

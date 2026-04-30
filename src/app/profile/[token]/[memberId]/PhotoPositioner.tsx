@@ -30,7 +30,7 @@
  * No new dependencies; lucide-react RotateCcw + ImagePlus only.
  */
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ImagePlus, RotateCcw } from "lucide-react";
 import { computePillImageStyle } from "./PhotoPillView";
 
@@ -60,6 +60,9 @@ const MIN_ZOOM = 1;
 const MAX_ZOOM = 5;
 const KEY_PAN_STEP = 0.05;
 const KEY_ZOOM_STEP = 0.1;
+// Wheel sensitivity. Tuned so a typical trackpad notch (~deltaY 30-100) gives
+// a perceptible but non-jumpy zoom step.
+const WHEEL_ZOOM_SPEED = 0.0025;
 
 // Frame aspect: PPT photo placeholder is 3.8" x 4.5" (portrait).
 const FRAME_ASPECT_W = 3.8;
@@ -77,6 +80,13 @@ interface DragState {
   /** Source-fraction visible inside the frame (depends on src + frame aspect). */
   visibleW: number;
   visibleH: number;
+}
+
+/** Two-finger pinch state. Distance between fingers vs the zoom at that
+ *  moment lets us derive a target zoom on each move event. */
+interface PinchState {
+  startDistance: number;
+  startZoom: number;
 }
 
 /**
@@ -145,6 +155,20 @@ export function PhotoPositioner({
   // (event handlers attached via React close over render-time state).
   const dragRef = useRef<DragState | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+  // Active pointer positions, keyed by pointerId — needed to compute pinch
+  // distance when a second finger touches the frame.
+  const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const pinchRef = useRef<PinchState | null>(null);
+  // Whether the user has touched the photo positioner in this session. Drives
+  // the one-time "Drag · scroll to zoom" hint.
+  const [hasInteracted, setHasInteracted] = useState(false);
+  // Latest zoom + crop kept in a ref so the long-lived pinch-move handler
+  // can read fresh values without re-binding every render. Synced via effect
+  // (assignment during render trips the react-hooks rules).
+  const stateRef = useRef({ x, y, z, srcAspect, url });
+  useEffect(() => {
+    stateRef.current = { x, y, z, srcAspect, url };
+  });
 
   // ── Image transform: cover-size × zoom, translated so (x, y) of source maps
   // to the frame center. Shared with PhotoPillView via computePillImageStyle
@@ -163,14 +187,29 @@ export function PhotoPositioner({
       if (!url) return;
       const frame = frameRef.current;
       if (!frame) return;
-      // Always capture the pointer so cursor / move events stay attached to
-      // this element even if the image hasn't loaded yet. The dragRef is
-      // only populated when we have dimensions to do drag math against.
       try {
         frame.setPointerCapture(e.pointerId);
       } catch {
         /* jsdom or unsupported pointerId — non-fatal */
       }
+      pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      setHasInteracted(true);
+
+      // Two pointers down → switch from drag to pinch.
+      if (pointersRef.current.size === 2) {
+        const pts = Array.from(pointersRef.current.values());
+        const dx = pts[0].x - pts[1].x;
+        const dy = pts[0].y - pts[1].y;
+        pinchRef.current = {
+          startDistance: Math.hypot(dx, dy) || 1,
+          startZoom: z,
+        };
+        // Cancel any in-flight single-pointer drag so the photo doesn't lurch.
+        dragRef.current = null;
+        setIsDragging(false);
+        return;
+      }
+
       if (!imgDims) return;
       const rect = frame.getBoundingClientRect();
       const { visibleW, visibleH } = computeVisibleFractions(srcAspect, z);
@@ -192,11 +231,38 @@ export function PhotoPositioner({
 
   const handlePointerMove = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
+      // Always update the cached position so pinch distance stays current.
+      if (pointersRef.current.has(e.pointerId)) {
+        pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      }
+
+      // Pinch wins over drag while two pointers are down.
+      const pinch = pinchRef.current;
+      if (pinch && pointersRef.current.size === 2) {
+        const pts = Array.from(pointersRef.current.values());
+        const dx = pts[0].x - pts[1].x;
+        const dy = pts[0].y - pts[1].y;
+        const dist = Math.hypot(dx, dy) || 1;
+        const newZoom = Math.max(
+          MIN_ZOOM,
+          Math.min(MAX_ZOOM, pinch.startZoom * (dist / pinch.startDistance)),
+        );
+        const { visibleW, visibleH } = computeVisibleFractions(
+          stateRef.current.srcAspect,
+          newZoom,
+        );
+        const clamped = clampCrop(
+          stateRef.current.x,
+          stateRef.current.y,
+          visibleW,
+          visibleH,
+        );
+        onChange({ x: clamped.x, y: clamped.y, zoom: newZoom });
+        return;
+      }
+
       const drag = dragRef.current;
       if (!drag || drag.pointerId !== e.pointerId) return;
-      // Pixel delta → source-fraction delta. Image is displayed at cover×zoom
-      // so 1px on screen = 1 / (frameW × coverW × z) of the source width.
-      // visibleW already = 1 / (coverW × z), so dx_frac = dx_px / frameW * visibleW.
       const dx = e.clientX - drag.startClientX;
       const dy = e.clientY - drag.startClientY;
       const dxFrac = (dx / drag.frameWidthPx) * drag.visibleW;
@@ -212,22 +278,53 @@ export function PhotoPositioner({
 
   const handlePointerUp = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
-      const drag = dragRef.current;
-      if (!drag) return;
+      pointersRef.current.delete(e.pointerId);
       try {
         frameRef.current?.releasePointerCapture(e.pointerId);
       } catch {
         /* non-fatal */
       }
-      dragRef.current = null;
-      setIsDragging(false);
+      // End pinch when we drop below 2 pointers.
+      if (pointersRef.current.size < 2) {
+        pinchRef.current = null;
+      }
+      const drag = dragRef.current;
+      if (drag && drag.pointerId === e.pointerId) {
+        dragRef.current = null;
+        setIsDragging(false);
+      }
     },
     [],
   );
 
+  // ── Wheel zoom ─────────────────────────────────────────────────────────
+  // React's onWheel is registered as passive, so e.preventDefault() inside
+  // a synthetic handler is a no-op and the page would scroll. Attach the
+  // listener directly to the DOM node with passive: false so we can block
+  // page scroll while zooming the photo.
+  useEffect(() => {
+    const frame = frameRef.current;
+    if (!frame) return;
+    const onWheel = (e: WheelEvent) => {
+      const { url: u, srcAspect: a, x: cx, y: cy, z: cz } = stateRef.current;
+      if (!u) return;
+      e.preventDefault();
+      setHasInteracted(true);
+      // Negative deltaY → scroll up → zoom in.
+      const dz = -e.deltaY * WHEEL_ZOOM_SPEED;
+      const newZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, cz + dz));
+      const { visibleW, visibleH } = computeVisibleFractions(a, newZoom);
+      const clamped = clampCrop(cx, cy, visibleW, visibleH);
+      onChange({ x: clamped.x, y: clamped.y, zoom: newZoom });
+    };
+    frame.addEventListener("wheel", onWheel, { passive: false });
+    return () => frame.removeEventListener("wheel", onWheel);
+  }, [onChange]);
+
   // ── Zoom slider ───────────────────────────────────────────────────────
   const handleZoomChange = useCallback(
     (newZoom: number) => {
+      setHasInteracted(true);
       const clampedZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, newZoom));
       // Re-clamp current crop coords for the new zoom level.
       const { visibleW, visibleH } = computeVisibleFractions(
@@ -242,6 +339,7 @@ export function PhotoPositioner({
 
   // ── Reset ─────────────────────────────────────────────────────────────
   const handleReset = useCallback(() => {
+    setHasInteracted(true);
     onChange({ x: DEFAULT_X, y: DEFAULT_Y, zoom: DEFAULT_ZOOM });
   }, [onChange]);
 
@@ -348,30 +446,43 @@ export function PhotoPositioner({
       </div>
 
       {url && (
-        <div className="flex items-center gap-3 px-1">
-          <span aria-hidden="true" className="text-xs text-muted-foreground">
-            Zoom
-          </span>
-          <input
-            type="range"
-            min={MIN_ZOOM}
-            max={MAX_ZOOM}
-            step={0.05}
-            value={z}
-            onChange={(e) => handleZoomChange(parseFloat(e.target.value))}
-            aria-label="Zoom"
-            className="flex-1 h-1.5 bg-muted rounded-full appearance-none cursor-pointer accent-primary"
-          />
-          <button
-            type="button"
-            onClick={handleReset}
-            title="Reset position"
-            aria-label="Reset position"
-            className="p-1.5 rounded-full text-muted-foreground hover:text-foreground hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 cursor-pointer"
-          >
-            <RotateCcw className="w-4 h-4" aria-hidden="true" />
-          </button>
-        </div>
+        <>
+          <div className="flex items-center gap-3 px-1">
+            <span aria-hidden="true" className="text-xs text-muted-foreground">
+              Zoom
+            </span>
+            <input
+              type="range"
+              min={MIN_ZOOM}
+              max={MAX_ZOOM}
+              step={0.05}
+              value={z}
+              onChange={(e) => handleZoomChange(parseFloat(e.target.value))}
+              aria-label="Zoom"
+              className="flex-1 h-1.5 bg-muted rounded-full appearance-none cursor-pointer accent-primary"
+            />
+            <button
+              type="button"
+              onClick={handleReset}
+              title="Reset position"
+              aria-label="Reset position"
+              className="p-1.5 rounded-full text-muted-foreground hover:text-foreground hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 cursor-pointer"
+            >
+              <RotateCcw className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </div>
+          {/* One-time hint: visible until the user pans / wheels / pinches.
+              The aria-label on the frame already announces these, but a
+              visible cue helps sighted users find drag + wheel zoom. */}
+          {!hasInteracted && (
+            <p
+              data-testid="photo-positioner-hint"
+              className="text-[11px] text-muted-foreground/80 px-1 transition-opacity"
+            >
+              Drag to reposition · scroll or pinch to zoom
+            </p>
+          )}
+        </>
       )}
     </div>
   );
