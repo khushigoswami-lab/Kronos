@@ -277,12 +277,16 @@ describe("layout-defaults factory", () => {
     }
   });
 
-  it("non-Tier-C defaults always include header + footer chrome elements", () => {
+  it("every default includes seed-asset chrome (header + footer images, bg)", () => {
     for (const key of TEMPLATE_KEYS) {
       const doc = defaultLayoutDocument(key);
       const ids = new Set(doc.elements.map((e) => e.id));
-      expect(ids.has("chrome-header-band")).toBe(true);
-      expect(ids.has("chrome-footer-band")).toBe(true);
+      expect(ids.has("chrome-header-image")).toBe(true);
+      expect(ids.has("chrome-footer-image")).toBe(true);
+      expect(doc.background.type).toBe("image");
+      if (doc.background.type === "image") {
+        expect(doc.background.assetId).toBe("_seed/kronos-bg");
+      }
     }
   });
 
