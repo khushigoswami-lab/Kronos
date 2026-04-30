@@ -137,71 +137,17 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
   parsed.data.displayFirstName = titleCaseName(parsed.data.displayFirstName);
   parsed.data.displayLastName = titleCaseName(parsed.data.displayLastName);
 
-  // Compute diff against current profile
-  const currentProfile = await prisma.memberProfile.findUnique({
-    where: { memberId },
-  });
+  // Ensure MemberProfile exists before creating submission. Each
+  // ProfileSubmission row stores the FULL validated payload as a self-contained
+  // snapshot — combined with ProfileSnapshot rows captured at approval time,
+  // this gives us the complete history every form fill produced.
+  const currentProfile =
+    (await prisma.memberProfile.findUnique({ where: { memberId } })) ??
+    (await prisma.memberProfile.create({ data: { memberId } }));
 
-  let diff: Record<string, { old: unknown; new: unknown }> | null = null;
-  if (currentProfile) {
-    diff = {};
-    const currentData: Record<string, unknown> = {
-      displayFirstName: currentProfile.displayFirstName,
-      displayLastName: currentProfile.displayLastName,
-      phoneNumber: currentProfile.phoneNumber,
-      email: currentProfile.email,
-      bniCategory: currentProfile.bniCategory,
-      presentingCategory: currentProfile.presentingCategory,
-      joinDate: currentProfile.joinDate?.toISOString().split("T")[0],
-      productsServices: currentProfile.productsServices,
-      businessDescription: currentProfile.businessDescription,
-      officeAddressLine1: currentProfile.officeAddressLine1,
-      officeAddressLine2: currentProfile.officeAddressLine2,
-      officeArea: currentProfile.officeArea,
-      officeCity: currentProfile.officeCity,
-      officeState: currentProfile.officeState,
-      officeCountry: currentProfile.officeCountry,
-      memberPhotoUrl: currentProfile.memberPhotoUrl,
-      photoCropX: currentProfile.photoCropX,
-      photoCropY: currentProfile.photoCropY,
-      photoCropZoom: currentProfile.photoCropZoom,
-      companyLogoUrl: currentProfile.companyLogoUrl,
-      productServiceVideo: currentProfile.productServiceVideo,
-      productPhotos: currentProfile.productPhotos,
-      dateOfBirth: currentProfile.dateOfBirth?.toISOString().split("T")[0],
-      maritalStatus: currentProfile.maritalStatus,
-      hasChildren: currentProfile.hasChildren,
-      childrenDetails: currentProfile.childrenDetails,
-      hasParents: currentProfile.hasParents,
-      parentsDetails: currentProfile.parentsDetails,
-      spouseDetails: currentProfile.spouseDetails,
-      residenceAddressLine1: currentProfile.residenceAddressLine1,
-      residenceAddressLine2: currentProfile.residenceAddressLine2,
-      residenceArea: currentProfile.residenceArea,
-      residenceCity: currentProfile.residenceCity,
-      residenceState: currentProfile.residenceState,
-      residenceCountry: currentProfile.residenceCountry,
-    };
-
-    for (const [key, newVal] of Object.entries(parsed.data)) {
-      const oldVal = currentData[key];
-      if (JSON.stringify(oldVal) !== JSON.stringify(newVal)) {
-        diff[key] = { old: oldVal ?? null, new: newVal ?? null };
-      }
-    }
-
-    if (Object.keys(diff).length === 0) diff = null;
-  }
-
-  // Ensure MemberProfile exists before creating submission
-  const memberProfile = currentProfile ?? await prisma.memberProfile.create({
-    data: { memberId },
-  });
-
-  // Create submission
   const submission = await prisma.profileSubmission.create({
     data: {
-      memberProfileId: memberProfile.id,
+      memberProfileId: currentProfile.id,
       memberId,
       submittedData: parsed.data as unknown as Prisma.InputJsonValue,
       status: "PENDING",

@@ -1,4 +1,4 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { resolveChapterByToken } from "@/lib/public-token";
 import { prisma } from "@/lib/prisma";
 import { MemberSelector } from "./MemberSelector";
@@ -12,6 +12,10 @@ export default async function ProfileTokenPage({
 
   const chapter = await resolveChapterByToken(token);
   if (!chapter) notFound();
+
+  if (chapter.matchedBy === "token") {
+    redirect(`/profile/${chapter.slug}`);
+  }
 
   const members = await prisma.member.findMany({
     where: { chapterId: chapter.id, status: "ACTIVE" },
@@ -35,7 +39,7 @@ export default async function ProfileTokenPage({
   return (
     <MemberSelector
       chapterName={chapter.name}
-      token={token}
+      token={chapter.slug}
       members={memberList}
     />
   );

@@ -8,6 +8,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { reviewSubmissionSchema } from "@/lib/validations/profile";
+import { snapshotMemberProfile } from "@/lib/profile-snapshot";
 
 type Params = { chapterId: string; id: string };
 
@@ -124,13 +125,20 @@ export async function PUT(
         }
       }
 
-      // Update profile and submission in a transaction
-      await prisma.$transaction([
-        prisma.memberProfile.update({
+      // Snapshot the pre-approval profile, apply the change, mark submission
+      // approved — all atomic so the audit row matches the data on disk.
+      await prisma.$transaction(async (tx) => {
+        await snapshotMemberProfile(tx, {
+          memberId: submission.memberProfile.memberId,
+          submissionId: submission.id,
+          triggeredBy: session.user.id,
+          source: "pre_approval",
+        });
+        await tx.memberProfile.update({
           where: { id: submission.memberProfileId },
           data: profileUpdate,
-        }),
-        prisma.profileSubmission.update({
+        });
+        await tx.profileSubmission.update({
           where: { id },
           data: {
             status: "APPROVED",
@@ -138,8 +146,8 @@ export async function PUT(
             reviewedAt: new Date(),
             reviewNote,
           },
-        }),
-      ]);
+        });
+      });
     } else {
       // Just mark as rejected
       await prisma.profileSubmission.update({

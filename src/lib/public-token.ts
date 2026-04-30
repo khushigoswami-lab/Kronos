@@ -1,12 +1,38 @@
 import { prisma } from "@/lib/prisma";
 
-export async function resolveChapterByToken(token: string) {
-  if (!token || token.length < 10) return null;
+export type ResolvedChapter = {
+  id: string;
+  name: string;
+  slug: string;
+  meetingDay: "MONDAY" | "TUESDAY" | "WEDNESDAY" | "THURSDAY" | "FRIDAY" | "SATURDAY" | "SUNDAY";
+  membershipFee: unknown;
+  currency: string;
+  matchedBy: "slug" | "token";
+};
 
-  const chapter = await prisma.chapter.findUnique({
-    where: { publicToken: token },
-    select: { id: true, name: true, meetingDay: true, membershipFee: true, currency: true },
+// Resolves a chapter from a public URL segment that may be either:
+//   - the human-readable Chapter.slug (preferred, e.g. "kronos"), or
+//   - the legacy Chapter.publicToken (a random opaque string).
+// Returning matchedBy lets the page-level callers redirect legacy
+// token URLs to the slug URL so the address bar updates.
+export async function resolveChapterByToken(
+  input: string,
+): Promise<ResolvedChapter | null> {
+  if (!input || input.length < 2) return null;
+
+  const chapter = await prisma.chapter.findFirst({
+    where: { OR: [{ slug: input }, { publicToken: input }] },
+    select: {
+      id: true,
+      name: true,
+      slug: true,
+      meetingDay: true,
+      membershipFee: true,
+      currency: true,
+    },
   });
 
-  return chapter;
+  if (!chapter) return null;
+
+  return { ...chapter, matchedBy: chapter.slug === input ? "slug" : "token" };
 }

@@ -542,8 +542,9 @@ model ProfileSubmission {
   memberId        String?
   member          Member?       @relation(fields: [memberId], references: [id], onDelete: Cascade)
 
-  // All submitted fields stored as JSON (only changed fields)
-  submittedData Json // { field: newValue, ... }
+  // Full form payload at submission time — stored as a self-contained snapshot
+  // (every field, not a diff) so each row can stand alone as a backup.
+  submittedData Json
   status        ProfileSubmissionStatus @default(PENDING)
 
   // Review info
@@ -559,6 +560,27 @@ model ProfileSubmission {
   @@index([memberId])
   @@index([status])
   @@index([submittedAt])
+}
+
+// Append-only audit table. Every approved submission writes a snapshot of the
+// MemberProfile state BEFORE the approval applies. Combined with
+// ProfileSubmission's full payload, this gives us complete reconstructable
+// history for every form fill — independent of MemberProfile's current value.
+//
+// No FK relations: snapshots survive member/chapter deletion. memberId and
+// chapterId are recorded as plain string IDs at snapshot time.
+model ProfileSnapshot {
+  id           String   @id @default(uuid())
+  memberId     String
+  chapterId    String
+  snapshotJson Json
+  source       String // 'pre_approval' | 'admin_edit' | 'manual_export'
+  triggeredBy  String?
+  triggeredAt  DateTime @default(now())
+  submissionId String?
+
+  @@index([memberId, triggeredAt])
+  @@index([chapterId, triggeredAt])
 }
 
 // ============================================

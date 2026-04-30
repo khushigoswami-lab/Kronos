@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { titleCaseName } from "@/lib/utils";
+import { snapshotMemberProfile } from "@/lib/profile-snapshot";
 
 type RouteParams = { params: Promise<{ chapterId: string; id: string }> };
 
@@ -133,20 +134,26 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     profileUpdate.hasParents = profileData.hasParents === true || profileData.hasParents === "true";
   }
 
-  await prisma.$transaction([
-    prisma.memberProfile.update({
+  await prisma.$transaction(async (tx) => {
+    await snapshotMemberProfile(tx, {
+      memberId,
+      submissionId: submission.id,
+      triggeredBy: session.user.id,
+      source: "pre_approval",
+    });
+    await tx.memberProfile.update({
       where: { memberId },
       data: profileUpdate,
-    }),
-    prisma.profileSubmission.update({
+    });
+    await tx.profileSubmission.update({
       where: { id },
       data: {
         status: "APPROVED",
         reviewedBy: session.user.id,
         reviewedAt: new Date(),
       },
-    }),
-  ]);
+    });
+  });
 
   return NextResponse.json({ data: { status: "APPROVED" } });
 }
