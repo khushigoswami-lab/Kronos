@@ -1,6 +1,7 @@
 "use client";
 
-import { Plus, FolderOpen } from "lucide-react";
+import { useMemo, useState } from "react";
+import { Plus, FolderOpen, Search, X } from "lucide-react";
 import type { TemplateKey } from "@/lib/ppt/template-slots";
 import type { LibraryItem } from "../LayoutsEditor";
 import { LayoutThumbnail } from "./LayoutThumbnail";
@@ -63,7 +64,30 @@ export function EditorLeftRail({
   activeKey: TemplateKey;
   onSelect: (key: TemplateKey) => void;
 }) {
+  const [query, setQuery] = useState("");
   const byKey = new Map(library.map((l) => [l.templateKey, l]));
+
+  // Substring filter against name + templateKey, case-insensitive. With
+  // 26 layouts this is cheap; if the library grows we can swap for a
+  // proper fuzzy matcher later.
+  const visibleKeys = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return null; // null = show all
+    const matches = new Set<TemplateKey>();
+    for (const item of library) {
+      const hay = `${item.name} ${item.templateKey}`.toLowerCase();
+      if (hay.includes(q)) matches.add(item.templateKey);
+    }
+    return matches;
+  }, [library, query]);
+
+  // Categories with at least one visible key, plus their visible keys list.
+  const filteredCategories = CATEGORY_ORDER.map((cat) => {
+    const keys = visibleKeys
+      ? cat.keys.filter((k) => visibleKeys.has(k))
+      : cat.keys;
+    return { ...cat, keys };
+  }).filter((cat) => cat.keys.length > 0);
 
   return (
     <aside
@@ -78,41 +102,125 @@ export function EditorLeftRail({
       }}
     >
       <Header />
+      <SearchBar value={query} onChange={setQuery} />
       <div style={{ flex: 1, overflow: "auto", padding: "0 12px 12px" }}>
-        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-          {CATEGORY_ORDER.map(({ label, keys }) => (
-            <div key={label}>
-              <div
-                style={{
-                  fontSize: 10,
-                  fontWeight: 600,
-                  color: "var(--text-muted)",
-                  textTransform: "uppercase",
-                  letterSpacing: 0.5,
-                  margin: "8px 4px 4px",
-                }}
-              >
-                {label}
+        {filteredCategories.length === 0 ? (
+          <p
+            style={{
+              padding: "12px 4px",
+              color: "var(--text-muted)",
+              fontSize: 12,
+              fontStyle: "italic",
+            }}
+          >
+            No slides match &ldquo;{query}&rdquo;.
+          </p>
+        ) : (
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            {filteredCategories.map(({ label, keys }) => (
+              <div key={label}>
+                <div
+                  style={{
+                    fontSize: 10,
+                    fontWeight: 600,
+                    color: "var(--text-muted)",
+                    textTransform: "uppercase",
+                    letterSpacing: 0.5,
+                    margin: "8px 4px 4px",
+                  }}
+                >
+                  {label}
+                </div>
+                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                  {keys.map((key) => {
+                    const item = byKey.get(key);
+                    if (!item) return null;
+                    return (
+                      <LibraryRow
+                        key={key}
+                        item={item}
+                        active={activeKey === key}
+                        onClick={() => onSelect(key)}
+                      />
+                    );
+                  })}
+                </div>
               </div>
-              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                {keys.map((key) => {
-                  const item = byKey.get(key);
-                  if (!item) return null;
-                  return (
-                    <LibraryRow
-                      key={key}
-                      item={item}
-                      active={activeKey === key}
-                      onClick={() => onSelect(key)}
-                    />
-                  );
-                })}
-              </div>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        )}
       </div>
     </aside>
+  );
+}
+
+function SearchBar({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+}) {
+  return (
+    <div
+      style={{
+        padding: "8px 12px",
+        borderBottom: "1px solid var(--border)",
+        flexShrink: 0,
+      }}
+    >
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 6,
+          background: "var(--raised)",
+          border: "1px solid var(--border)",
+          borderRadius: 4,
+          padding: "4px 8px",
+        }}
+      >
+        <Search size={13} color="var(--text-muted)" />
+        <input
+          type="text"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder="Search slides"
+          style={{
+            flex: 1,
+            background: "transparent",
+            border: "none",
+            outline: "none",
+            color: "var(--text-primary)",
+            fontSize: 12,
+            fontFamily: "inherit",
+            minWidth: 0,
+          }}
+        />
+        {value ? (
+          <button
+            type="button"
+            onClick={() => onChange("")}
+            title="Clear search"
+            aria-label="Clear search"
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              width: 16,
+              height: 16,
+              padding: 0,
+              border: "none",
+              background: "transparent",
+              color: "var(--text-muted)",
+              cursor: "pointer",
+            }}
+          >
+            <X size={12} />
+          </button>
+        ) : null}
+      </div>
+    </div>
   );
 }
 
