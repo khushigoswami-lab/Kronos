@@ -52,9 +52,8 @@ Plans live in [docs/plans/YYYY-MM-DD-<topic>.md](docs/plans/). Completed plans d
 - Future PPT theme builder: [docs/architecture/theme-builder.md](docs/architecture/theme-builder.md)
 
 ### Runbooks (operational)
-- GitLab CE setup + tokens + CE approval quirks: [docs/runbooks/gitlab-ce.md](docs/runbooks/gitlab-ce.md)
-- Monitoring stack (Prometheus/Grafana/Alertmanager): [docs/runbooks/monitoring.md](docs/runbooks/monitoring.md)
 - Deployment + troubleshooting + safe migrations: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) (absorbed the old ZERO-DOWNTIME-DEPLOY-RUNBOOK on 2026-04-24)
+- **Platform infra (monitoring + GitLab CE)** lives in a separate repo: [`tds/tds-infra`](https://192.168.2.30/tds/tds-infra). Anything about Prometheus rules, alerts, dashboards, scrape targets, GitLab tokens / users / approval quirks, backup retention, etc. — go there. Local clone path on dev machine: `D:\Projects\TDS_Infra`.
 
 ### Decisions (historical record)
 - Infra work landed 2026-04-24 (MR !41/!42/!43): [docs/decisions/2026-04-24-infra-landed.md](docs/decisions/2026-04-24-infra-landed.md)

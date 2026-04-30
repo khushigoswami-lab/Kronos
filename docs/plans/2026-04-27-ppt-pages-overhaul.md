@@ -639,7 +639,7 @@ Final section: **end-to-end verification** (full `npm run build`, full deck gene
 ### Branch & MR strategy (confirmed)
 - Single feature branch (e.g., `feat/ppt-pages-overhaul`) in a single worktree under `.worktrees/ppt-pages-overhaul/`
 - Single MR to GitLab CE
-- Per CLAUDE.md: GitLab CE has approval quirks (see [docs/runbooks/gitlab-ce.md](docs/runbooks/gitlab-ce.md)); fully automated merge+deploy after approval
+- Per CLAUDE.md: GitLab CE has approval quirks (see [tds/tds-infra → gitlab/runbook.md](https://192.168.2.30/tds/tds-infra/-/blob/main/gitlab/runbook.md)); fully automated merge+deploy after approval
 - Worktree creation: `git worktree add .worktrees/ppt-pages-overhaul -b feat/ppt-pages-overhaul`
 - Pre-commit gate per [docs/AGENT_EXECUTION_GUIDE.md](docs/AGENT_EXECUTION_GUIDE.md): lint + tsc + tests + build before each commit
 

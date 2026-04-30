@@ -6,8 +6,9 @@
 # Traefik is never restarted during deploys — only app/worker/ppt-service roll.
 #
 # Access log is written to /var/log/traefik/access.log on the host (bind mounted)
-# in JSON format. See infra/traefik/access-log-logrotate.conf for rotation; install
-# instructions in docs/runbooks/monitoring.md → "Traefik access log".
+# in JSON format. Logrotate config + ops queries (real client IPs from
+# CF-Connecting-IP, etc.) live in the platform repo at
+# https://192.168.2.30/tds/tds-infra → projects/kronos/.
 # Traefik 2.x reopens the access log on SIGUSR1 (used by the logrotate postrotate).
 
 services:
