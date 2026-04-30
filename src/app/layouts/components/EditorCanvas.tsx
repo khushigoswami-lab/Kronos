@@ -266,6 +266,14 @@ export function EditorCanvas({
                 onSelect={() => docState.setSelection(slot.id)}
                 onDrag={(partial) => docState.updateSlotInteractive(slot.id, partial)}
                 onDragEnd={() => docState.commitInteractive()}
+                onTransformEnd={(partial) => {
+                  docState.updateSlotInteractive(slot.id, partial);
+                  docState.commitInteractive();
+                }}
+                registerRef={(node) => {
+                  if (node) elementRefs.current.set(slot.id, node);
+                  else elementRefs.current.delete(slot.id);
+                }}
                 selected={docState.selectionId === slot.id}
                 pxPerInch={PX_PER_INCH * zoom}
                 slideOriginX={slideOrigin.x}
@@ -627,6 +635,8 @@ function SlotOverlay({
   onSelect,
   onDrag,
   onDragEnd,
+  onTransformEnd,
+  registerRef,
   pxPerInch,
   slideOriginX,
   slideOriginY,
@@ -642,6 +652,8 @@ function SlotOverlay({
   onSelect: () => void;
   onDrag: (partial: Partial<LayoutSlot>) => void;
   onDragEnd: () => void;
+  onTransformEnd: (partial: Partial<LayoutSlot>) => void;
+  registerRef: (node: Konva.Node | null) => void;
   pxPerInch: number;
   slideOriginX: number;
   slideOriginY: number;
@@ -654,13 +666,61 @@ function SlotOverlay({
 
   const labelText = slot.label ?? humanizeKind(slot.kind);
 
+  // When a `names` slot shares the same bbox as a `photo_grid` slot in the
+  // same layout, names render *under each photo* (per-photo mock) — the
+  // standalone names region has no independent visual band. Drawing its
+  // dashed outline + center hint on top of the photos creates clutter and
+  // misleads the admin. Render only the small corner label tag instead so
+  // the slot stays selectable for typography.
+  const isCoLocatedNames =
+    slot.kind === "names" &&
+    doc.slots.some(
+      (s) =>
+        s.kind === "photo_grid" &&
+        s.bbox.x === slot.bbox.x &&
+        s.bbox.y === slot.bbox.y &&
+        s.bbox.w === slot.bbox.w &&
+        s.bbox.h === slot.bbox.h,
+    );
+
+  // Transform handler: convert the Group's scale into a bbox change in
+  // inches, then reset the scale (children re-render at their new sizes
+  // via the bbox prop on the next render).
+  const transformHandler = (node: Konva.Node) => {
+    const sx = node.scaleX();
+    const sy = node.scaleY();
+    node.scaleX(1);
+    node.scaleY(1);
+    const newW = (slot.bbox.w * sx);
+    const newH = (slot.bbox.h * sy);
+    const xIn = (node.x() - slideOriginX) / pxPerInch;
+    const yIn = (node.y() - slideOriginY) / pxPerInch;
+    onTransformEnd({
+      bbox: {
+        x: xIn,
+        y: yIn,
+        w: Math.max(0.05, newW),
+        h: Math.max(0.05, newH),
+      },
+    } as Partial<LayoutSlot>);
+  };
+
+  // Co-located names slot is non-interactive on the canvas — it would
+  // otherwise capture clicks meant for the photo_grid sitting underneath
+  // (slots paint in array order; names is rendered on top). Typography
+  // editing for the co-located names lands in the photo_grid inspector
+  // in MR-2b; for now the factory defaults are sensible.
+  const isInteractive = interactive && !isCoLocatedNames;
+
   return (
     <Group
+      ref={(n) => registerRef(isInteractive ? n : null)}
       x={x}
       y={y}
-      listening={interactive}
-      draggable={interactive}
+      listening={isInteractive}
+      draggable={isInteractive}
       onMouseDown={(e) => {
+        if (!isInteractive) return;
         e.cancelBubble = true;
         onSelect();
       }}
@@ -670,28 +730,32 @@ function SlotOverlay({
         onDrag({ bbox: { ...slot.bbox, x: xIn, y: yIn } } as Partial<LayoutSlot>);
       }}
       onDragEnd={onDragEnd}
+      onTransformEnd={(e) => transformHandler(e.target)}
     >
       <Rect
         width={w}
         height={h}
-        stroke={accent}
-        strokeWidth={selected ? 2 : 1.5}
-        dash={[8, 4]}
+        stroke={isCoLocatedNames ? "transparent" : accent}
+        strokeWidth={selected && !isCoLocatedNames ? 2 : 1.5}
+        dash={isCoLocatedNames ? undefined : [8, 4]}
         fill="rgba(0,0,0,0.001)" /* near-zero opacity makes the rect hit-testable */
         listening={interactive}
       />
-      {/* Slot label tag (top-left corner) */}
-      <Group y={-22}>
-        <Rect width={Math.min(w, labelText.length * 7 + 16)} height={18} fill={accent} cornerRadius={2} />
-        <Text
-          x={6}
-          y={3}
-          text={labelText}
-          fontFamily="JetBrains Mono"
-          fontSize={11}
-          fill="#FFFFFF"
-        />
-      </Group>
+      {/* Slot label tag (top-left corner). Hidden for co-located names so
+          the photos under it don't get a stray orange tag floating on top. */}
+      {isCoLocatedNames ? null : (
+        <Group y={-22}>
+          <Rect width={Math.min(w, labelText.length * 7 + 16)} height={18} fill={accent} cornerRadius={2} />
+          <Text
+            x={6}
+            y={3}
+            text={labelText}
+            fontFamily="JetBrains Mono"
+            fontSize={11}
+            fill="#FFFFFF"
+          />
+        </Group>
+      )}
       {slot.kind === "photo_grid" ? (
         <PhotoGridPreview
           slot={slot}
@@ -706,7 +770,9 @@ function SlotOverlay({
       {slot.kind === "title" || slot.kind === "subtitle" || slot.kind === "body" ? (
         <SlotMockText slot={slot} bboxW={w} bboxH={h} pxPerInch={pxPerInch} />
       ) : null}
-      {slot.kind === "names" ? <NamesSlotHint bboxW={w} bboxH={h} accent={accent} /> : null}
+      {slot.kind === "names" && !isCoLocatedNames ? (
+        <NamesSlotHint bboxW={w} bboxH={h} accent={accent} />
+      ) : null}
     </Group>
   );
 }

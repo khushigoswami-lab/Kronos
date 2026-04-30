@@ -145,7 +145,14 @@ function defaultSlotsFor(templateKey: TemplateKey): LayoutSlot[] {
   const bodyH = SAFE_BOTTOM - SAFE_TOP;
 
   switch (templateKey) {
-    // Photo + name templates — photo grid takes upper 70% of body, names below.
+    // Photo + name templates — photo grid spans the full body. The Python
+    // photo arranger (templates_person.py:_MULTI_PERSON_LAYOUT) sizes photos
+    // against the full body region, and names render *under each photo*
+    // (per-card layout) — not in a separate band. Earlier we cut photo_grid
+    // height to 70% to leave room for a names band below; that scaled photos
+    // down to ~70% of their Python sizes. The names slot still exists for
+    // typography defaults but its bbox overlaps photo_grid (it's invisible
+    // sizing, used only as a font/color anchor for the per-photo name mock).
     case "multi_person":
     case "single_person":
     case "side_by_side":
@@ -156,13 +163,13 @@ function defaultSlotsFor(templateKey: TemplateKey): LayoutSlot[] {
           x: SAFE_LEFT,
           y: SAFE_TOP,
           w: bodyW,
-          h: bodyH * 0.7,
+          h: bodyH,
         }),
         namesSlot({
           x: SAFE_LEFT,
-          y: SAFE_TOP + bodyH * 0.72,
+          y: SAFE_TOP,
           w: bodyW,
-          h: bodyH * 0.28,
+          h: bodyH,
         }),
       ];
 
