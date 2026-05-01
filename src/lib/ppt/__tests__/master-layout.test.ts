@@ -297,15 +297,15 @@ describe("layout-defaults factory", () => {
     }
   });
 
-  it("every default includes seed-asset chrome (header + footer images, bg)", () => {
+  it("every default is truly blank — no chrome elements, white background", () => {
+    // Truly-blank pivot: admin uploads/places kronos chrome themselves
+    // via the asset library, like a fresh PowerPoint deck.
     for (const key of TEMPLATE_KEYS) {
       const doc = defaultLayoutDocument(key);
-      const ids = new Set(doc.elements.map((e) => e.id));
-      expect(ids.has("chrome-header-image")).toBe(true);
-      expect(ids.has("chrome-footer-image")).toBe(true);
-      expect(doc.background.type).toBe("image");
-      if (doc.background.type === "image") {
-        expect(doc.background.assetId).toBe("_seed/kronos-bg");
+      expect(doc.elements).toHaveLength(0);
+      expect(doc.background.type).toBe("color");
+      if (doc.background.type === "color") {
+        expect(doc.background.value).toBe("#FFFFFF");
       }
     }
   });
