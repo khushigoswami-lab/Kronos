@@ -56,12 +56,13 @@ ensure_dest() {
 backup_db() {
   local out="$DAY_DIR/db.sql.gz"
   log "Streaming DB $DB_NAME → $DEST_HOST:$out"
-  # Stream pg_dump → gzip → ssh stdin. If any stage fails, set -o pipefail
-  # bubbles the error up and the script aborts before writing further files.
+  # pipefail bubbles any stage's failure; remote `cat > out` writes the file.
   docker exec "$DB_CONTAINER" pg_dump -U "$DB_USER" "$DB_NAME" \
     | gzip -c \
-    | ssh_dest "cat > '$out' && wc -c < '$out'" \
-    | xargs -I {} log "  DB dump: {} bytes"
+    | ssh_dest "cat > '$out'"
+  local sz
+  sz=$(ssh_dest "wc -c < '$out'")
+  log "  DB dump: ${sz} bytes"
 }
 
 backup_volume() {
@@ -72,12 +73,12 @@ backup_volume() {
   fi
   local out="$DAY_DIR/$vol.tgz"
   log "Streaming volume $vol → $DEST_HOST:$out"
-  # Run a throwaway alpine container with the volume mounted read-only and
-  # tar/gzip its contents straight to the destination via SSH.
   docker run --rm -v "$vol:/data:ro" alpine:3 \
     tar czf - -C /data . \
-    | ssh_dest "cat > '$out' && wc -c < '$out'" \
-    | xargs -I {} log "  $vol tar: {} bytes"
+    | ssh_dest "cat > '$out'"
+  local sz
+  sz=$(ssh_dest "wc -c < '$out'")
+  log "  ${vol} tar: ${sz} bytes"
 }
 
 prune_old() {
