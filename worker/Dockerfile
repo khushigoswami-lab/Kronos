@@ -1,34 +1,47 @@
-# BNI Fetch Worker - Playwright-based report downloader
-# Build context is the parent directory (GoGreen/)
-FROM mcr.microsoft.com/playwright:v1.57.0-jammy
+# BNI Fetch Worker - Playwright (Chromium-only) report downloader
+# Build context is the parent directory (kronos/), as before.
+#
+# Multi-stage:
+#   Stage 1 (deps):    install ALL deps for build (TypeScript needs dev deps)
+#   Stage 2 (build):   compile TS, generate Prisma, prune to production deps
+#   Stage 3 (runtime): node-slim + only Chromium (no Firefox/Webkit)
+#
+# Verified worker only uses Chromium - see worker/src/batch-download.ts and
+# worker/src/browser/manager.ts. If you ever add Firefox/Webkit code paths,
+# expand the `playwright install` line accordingly.
+#
+# Estimated size: ~1.2-1.5 GB (was 3.58 GB on the previous full-playwright base).
 
+# Stage 1: deps - install everything (build needs dev deps)
+FROM node:20-bookworm-slim AS deps
 WORKDIR /app
-
-# Copy package files from worker directory
 COPY worker/package.json worker/package-lock.json* ./
-
-# Install ALL dependencies (including dev for TypeScript build)
 RUN npm ci
 
-# Copy Prisma schema
+# Stage 2: build - generate Prisma, compile TS, prune dev deps
+FROM node:20-bookworm-slim AS build
+WORKDIR /app
+COPY worker/package.json worker/package-lock.json* ./
+COPY --from=deps /app/node_modules ./node_modules
 COPY prisma ./prisma/
-
-# Generate Prisma client
 RUN npx prisma generate
-
-# Copy worker source
 COPY worker/src ./src/
 COPY worker/tsconfig.json ./
+RUN npm run build && npm prune --production
 
-# Build TypeScript
-RUN npm run build
+# Stage 3: runtime - slim node + Chromium only
+FROM node:20-bookworm-slim AS runtime
+WORKDIR /app
+ENV NODE_ENV=production \
+    PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 
-# Remove dev dependencies after build
-RUN npm prune --production
+# Install Chromium + the OS deps it needs (fonts, audio libs, etc).
+# --with-deps uses apt under the hood, so we clean apt cache after.
+COPY --from=build /app/node_modules ./node_modules
+RUN npx playwright install chromium --with-deps && \
+    rm -rf /var/lib/apt/lists/*
 
-# Set environment
-ENV NODE_ENV=production
-ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+COPY --from=build /app/dist ./dist
+COPY --from=build /app/prisma ./prisma
 
-# Run worker
 CMD ["node", "dist/index.js"]
