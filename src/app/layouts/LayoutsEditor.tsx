@@ -38,6 +38,10 @@ export function LayoutsEditor({ currentUser }: { currentUser: CurrentUser }) {
   const [previewCount, setPreviewCountRaw] = useState<number>(8);
   const setPreviewCount = (n: number) =>
     setPreviewCountRaw(Math.max(2, Math.min(8, n)));
+  // Bumped after Reset-to-factory so the keyed LayoutSession remounts
+  // with the fresh document the server returned, instead of the stale
+  // copy in useLayoutDocument's history.
+  const [resetCounter, setResetCounter] = useState(0);
   const { tool, setTool } = useEditorTool();
   void currentUser; // currentUser context is enforced server-side via auth.
 
@@ -62,26 +66,19 @@ export function LayoutsEditor({ currentUser }: { currentUser: CurrentUser }) {
     setActiveId(matched ? matched.id : (library.layouts[0]?.id ?? null));
   }, [library.status.kind, library.layouts, activeId]);
 
-  // Lazy-load the active document so we don't blow the wire fetching all 26.
-  const [activeFull, setActiveFull] = useState<LayoutFull | null>(null);
+  // Derive the active layout's full document straight from the library
+  // cache. Lazy-load on miss. Pulling from cache (vs. holding a separate
+  // activeFull state) means cache updates from save / reset / rename
+  // automatically flow through to the editor without manual re-fetching.
+  const activeFull: LayoutFull | null = activeId
+    ? (library.getCached(activeId) ?? null)
+    : null;
   useEffect(() => {
-    let cancelled = false;
-    if (!activeId) {
-      setActiveFull(null);
-      return;
-    }
-    library
-      .ensureLoaded(activeId)
-      .then((full) => {
-        if (!cancelled) setActiveFull(full);
-      })
-      .catch(() => {
-        // If load fails, surface via library.status; per-doc errors aren't
-        // fatal for the rest of the library.
+    if (activeId && !library.getCached(activeId)) {
+      library.ensureLoaded(activeId).catch(() => {
+        // Per-doc errors surface via library.status; not fatal for the list.
       });
-    return () => {
-      cancelled = true;
-    };
+    }
   }, [activeId, library]);
 
   useEffect(() => {
@@ -136,10 +133,14 @@ export function LayoutsEditor({ currentUser }: { currentUser: CurrentUser }) {
           overflow: "hidden",
         }}
       >
-        {/* Re-mount the session whenever the active layout changes so
-            useLayoutDocument re-initializes cleanly with the new document. */}
+        {/* Re-mount the session whenever the active layout changes. The
+            resetCounter forces a remount after Reset to factory so the
+            doc state inside picks up the freshly-regenerated factory
+            document instead of the stale snapshot the hook was created
+            with. Regular saves do NOT remount (would clobber selection /
+            undo stack). */}
         <LayoutSession
-          key={activeFull.id}
+          key={`${activeFull.id}:${resetCounter}`}
           activeFull={activeFull}
           theme={theme}
           onToggleTheme={toggleTheme}
@@ -150,6 +151,7 @@ export function LayoutsEditor({ currentUser }: { currentUser: CurrentUser }) {
           previewCount={previewCount}
           onPreviewCountChange={setPreviewCount}
           library={library}
+          onResetActiveSession={() => setResetCounter((n) => n + 1)}
         />
       </div>
     </ChapterAssetsProvider>
@@ -206,6 +208,7 @@ function LayoutSession({
   previewCount,
   onPreviewCountChange,
   library,
+  onResetActiveSession,
 }: {
   activeFull: LayoutFull;
   theme: EditorTheme;
@@ -217,6 +220,7 @@ function LayoutSession({
   previewCount: number;
   onPreviewCountChange: (n: number) => void;
   library: LayoutLibrary;
+  onResetActiveSession: () => void;
 }) {
   const docState = useLayoutDocument(activeFull.document);
 
@@ -278,6 +282,16 @@ function LayoutSession({
               if (id === activeFull.id) {
                 const next = items.find((i) => i.id !== id);
                 if (next) onSelectLayout(next.id);
+              }
+            },
+            onResetToFactory: async (id) => {
+              await library.resetToFactory(id);
+              // The hook updated docCache + the list entry's updatedAt.
+              // Bump the reset counter via parent callback so the keyed
+              // LayoutSession remounts and useLayoutDocument re-initializes
+              // with the fresh doc.
+              if (id === activeFull.id) {
+                onResetActiveSession();
               }
             },
           }}

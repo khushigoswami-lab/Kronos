@@ -13,7 +13,9 @@ import {
   type LayoutListEntry,
 } from "../lib/api-client";
 import type { MasterLayoutDocument } from "@/lib/ppt/master-layout";
-import type { TemplateKey } from "@/lib/ppt/template-slots";
+import { TEMPLATE_KEYS, type TemplateKey } from "@/lib/ppt/template-slots";
+import { defaultLayoutDocument } from "@/lib/ppt/layout-defaults";
+import { parseTemplateKeyFromName } from "../lib/template-key-parse";
 
 // useLayoutLibrary — one-stop hook the editor calls to manage the chapter's
 // MasterLayout library. Handles list fetch + bootstrap on first open + the
@@ -58,6 +60,7 @@ export type LayoutLibrary = {
   rename: (id: string, name: string) => Promise<void>;
   archive: (id: string) => Promise<void>;
   duplicate: (id: string, newName: string) => Promise<LayoutFull>;
+  resetToFactory: (id: string) => Promise<LayoutFull>;
 };
 
 export function useLayoutLibrary(): LayoutLibrary {
@@ -214,6 +217,37 @@ export function useLayoutLibrary(): LayoutLibrary {
     [docCache, ensureLoaded, createNew],
   );
 
+  // Reset a layout's document to the factory default for its templateKey.
+  // Used when the factory itself has been improved (e.g. MR !110 fixed
+  // weekly_presentation to be photo-left + named text fields, but rows
+  // bootstrapped before that landed kept the old 4-body grid). Looks up
+  // templateKey first from `document.templateKey` (set by post-MR-2b
+  // factories), then falls back to parsing the layout's name.
+  const resetToFactory = useCallback(
+    async (id: string) => {
+      const cached = docCache[id] ?? (await ensureLoaded(id));
+      const tkFromDoc = cached.document.templateKey;
+      const tkFromName = parseTemplateKeyFromName(cached.name);
+      const tk = (tkFromDoc ?? tkFromName) as TemplateKey | undefined;
+      if (!tk || !(TEMPLATE_KEYS as readonly string[]).includes(tk)) {
+        throw {
+          status: 400,
+          message:
+            "Cannot reset — layout's slide type is unknown. Rename it to 'Default — <type>' or duplicate from a known layout.",
+          code: "OTHER",
+        } as ApiError;
+      }
+      const fresh = defaultLayoutDocument(tk);
+      const updated = await patchLayout(id, {
+        document: fresh,
+        expectedUpdatedAt: cached.updatedAt,
+      });
+      updateListEntry(updated);
+      return updated;
+    },
+    [docCache, ensureLoaded, updateListEntry],
+  );
+
   return useMemo(
     () => ({
       status,
@@ -228,6 +262,7 @@ export function useLayoutLibrary(): LayoutLibrary {
       rename,
       archive,
       duplicate,
+      resetToFactory,
     }),
     [
       status,
@@ -242,6 +277,7 @@ export function useLayoutLibrary(): LayoutLibrary {
       rename,
       archive,
       duplicate,
+      resetToFactory,
     ],
   );
 }

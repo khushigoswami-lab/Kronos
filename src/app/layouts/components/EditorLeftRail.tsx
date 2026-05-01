@@ -9,6 +9,7 @@ import {
   Copy as CopyIcon,
   Trash2,
   Pencil,
+  RotateCcw,
 } from "lucide-react";
 import type { TemplateKey } from "@/lib/ppt/template-slots";
 import type { LibraryItem } from "../LayoutsEditor";
@@ -69,6 +70,7 @@ export type LibraryActions = {
   onRename: (id: string, name: string) => Promise<void>;
   onCopy: (id: string, newName: string) => Promise<void>;
   onArchive: (id: string) => Promise<void>;
+  onResetToFactory: (id: string) => Promise<void>;
 };
 
 export function EditorLeftRail({
@@ -185,6 +187,22 @@ export function EditorLeftRail({
                         onArchive={async () => {
                           if (window.confirm(`Archive "${item.name}"?`)) {
                             await actions.onArchive(item.id);
+                          }
+                        }}
+                        onResetToFactory={async () => {
+                          if (
+                            window.confirm(
+                              `Reset "${item.name}" to factory default? Your edits to this layout will be lost.`,
+                            )
+                          ) {
+                            try {
+                              await actions.onResetToFactory(item.id);
+                            } catch (err) {
+                              alert(
+                                (err as { message?: string })?.message ??
+                                  "Reset failed",
+                              );
+                            }
                           }
                         }}
                       />
@@ -339,6 +357,7 @@ function LibraryRow({
   onCancelRename,
   onCopy,
   onArchive,
+  onResetToFactory,
 }: {
   item: LibraryItem;
   active: boolean;
@@ -349,6 +368,7 @@ function LibraryRow({
   onCancelRename: () => void;
   onCopy: () => void;
   onArchive: () => void | Promise<void>;
+  onResetToFactory: () => void | Promise<void>;
 }) {
   const displayName = item.name.replace(/^Default\s*[—-]\s*/, "");
   const [hover, setHover] = useState(false);
@@ -403,6 +423,7 @@ function LibraryRow({
           onRename={onStartRename}
           onCopy={onCopy}
           onArchive={onArchive}
+          onResetToFactory={onResetToFactory}
         />
       ) : null}
     </div>
@@ -459,10 +480,12 @@ function RowActions({
   onRename,
   onCopy,
   onArchive,
+  onResetToFactory,
 }: {
   onRename: () => void;
   onCopy: () => void;
   onArchive: () => void | Promise<void>;
+  onResetToFactory: () => void | Promise<void>;
 }) {
   return (
     <span style={{ display: "inline-flex", alignItems: "center", gap: 2 }}>
@@ -471,6 +494,9 @@ function RowActions({
       </RowActionButton>
       <RowActionButton title="Duplicate" onClick={onCopy}>
         <CopyIcon size={12} />
+      </RowActionButton>
+      <RowActionButton title="Reset to factory default" onClick={onResetToFactory}>
+        <RotateCcw size={12} />
       </RowActionButton>
       <RowActionButton title="Archive" onClick={onArchive} danger>
         <Trash2 size={12} />
