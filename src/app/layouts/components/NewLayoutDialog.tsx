@@ -1,26 +1,21 @@
 "use client";
 
 import { useState } from "react";
-import { TEMPLATE_KEYS, type TemplateKey } from "@/lib/ppt/template-slots";
 import { Modal, ModalActions, ModalButton, modalInputStyle } from "./Modal";
 
-// New-layout dialog. Admin picks the templateKey (so the factory can seed
-// the slot positions Python expects) and a friendly name. The name must
-// be unique within the chapter; the server returns 409 if it isn't and
-// we surface that inline.
+// New-layout dialog. After the truly-blank pivot the slide-type dropdown
+// is gone — every layout starts as a free-form blank canvas. Admins
+// give it a name, hit Create, then design what they need. (Binding
+// to per-meeting slide types happens later in slide-manager.)
 
 export function NewLayoutDialog({
   onClose,
   onSubmit,
 }: {
   onClose: () => void;
-  onSubmit: (input: {
-    name: string;
-    templateKey: TemplateKey;
-  }) => Promise<void>;
+  onSubmit: (input: { name: string }) => Promise<void>;
 }) {
-  const [templateKey, setTemplateKey] = useState<TemplateKey>("multi_person");
-  const [name, setName] = useState<string>("My multi-person layout");
+  const [name, setName] = useState<string>("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -29,7 +24,7 @@ export function NewLayoutDialog({
     setSubmitting(true);
     setError(null);
     try {
-      await onSubmit({ name: name.trim(), templateKey });
+      await onSubmit({ name: name.trim() });
       onClose();
     } catch (err) {
       setError((err as { message?: string })?.message ?? "Failed to create");
@@ -45,31 +40,12 @@ export function NewLayoutDialog({
           if (!submitting) void handleSubmit();
         }}
       >
-        <Field label="Slide type">
-          <select
-            value={templateKey}
-            onChange={(e) => {
-              const next = e.target.value as TemplateKey;
-              setTemplateKey(next);
-              if (name.startsWith("My ")) {
-                setName(`My ${next.replace(/_/g, " ")} layout`);
-              }
-            }}
-            style={modalInputStyle}
-          >
-            {TEMPLATE_KEYS.map((k) => (
-              <option key={k} value={k}>
-                {k.replace(/_/g, " ")}
-              </option>
-            ))}
-          </select>
-        </Field>
         <Field label="Name">
           <input
             type="text"
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder="Give it a name"
+            placeholder="e.g. Member of the week"
             autoFocus
             style={modalInputStyle}
           />

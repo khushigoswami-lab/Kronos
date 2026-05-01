@@ -130,8 +130,8 @@ export function LayoutsEditor({ currentUser }: { currentUser: CurrentUser }) {
       <ChapterAssetsProvider>
         <EmptyLibrary
           theme={theme}
-          onCreate={async ({ name, templateKey }) => {
-            const created = await library.createNew({ name, templateKey });
+          onCreate={async ({ name }) => {
+            const created = await library.createNew({ name });
             handleSelectLayout(created.id);
           }}
         />
@@ -187,7 +187,7 @@ function EmptyLibrary({
   onCreate,
 }: {
   theme: EditorTheme;
-  onCreate: (input: { name: string; templateKey: TemplateKey }) => Promise<void>;
+  onCreate: (input: { name: string }) => Promise<void>;
 }) {
   const [showDialog, setShowDialog] = useState(false);
   return (
@@ -364,8 +364,8 @@ function LayoutSession({
           activeId={activeFull.id}
           onSelect={onSelectLayout}
           actions={{
-            onCreate: async ({ name, templateKey }) => {
-              const created = await library.createNew({ name, templateKey });
+            onCreate: async ({ name }) => {
+              const created = await library.createNew({ name });
               onSelectLayout(created.id);
             },
             onRename: async (id, name) => {

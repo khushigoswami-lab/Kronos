@@ -66,7 +66,7 @@ const CATEGORY_ORDER: ReadonlyArray<{
 ];
 
 export type LibraryActions = {
-  onCreate: (input: { name: string; templateKey: TemplateKey }) => Promise<void>;
+  onCreate: (input: { name: string }) => Promise<void>;
   onRename: (id: string, name: string) => Promise<void>;
   onCopy: (id: string, newName: string) => Promise<void>;
   onArchive: (id: string) => Promise<void>;
@@ -240,8 +240,8 @@ export function EditorLeftRail({
       {showNewDialog ? (
         <NewLayoutDialog
           onClose={() => setShowNewDialog(false)}
-          onSubmit={async ({ name, templateKey }) => {
-            await actions.onCreate({ name, templateKey });
+          onSubmit={async ({ name }) => {
+            await actions.onCreate({ name });
           }}
         />
       ) : null}

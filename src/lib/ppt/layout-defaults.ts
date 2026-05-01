@@ -19,15 +19,17 @@ import type { TemplateKey } from "./template-slots";
 // ============================================================================
 
 /**
- * Returns a fully blank MasterLayoutDocument for the given templateKey:
- * white background, zero chrome elements, zero slots. The templateKey
- * is preserved on the document so the slide-manager dropdown can later
- * filter compatible layouts based on what slots admin chooses to place.
+ * Returns a fully blank MasterLayoutDocument: white background, zero
+ * chrome elements, zero slots. `templateKey` is now optional — admins
+ * create layouts as free-form designs and bind them to per-meeting
+ * slide types later in slide-manager. When supplied, the editor's
+ * Add-a-field shortcuts can pre-populate canonical names from that
+ * template; when omitted, a generic curated list is shown.
  */
-export function defaultLayoutDocument(templateKey: TemplateKey): MasterLayoutDocument {
+export function defaultLayoutDocument(templateKey?: TemplateKey): MasterLayoutDocument {
   return {
     version: 1,
-    templateKey,
+    ...(templateKey ? { templateKey } : {}),
     size: { w: SLIDE_W_INCHES, h: SLIDE_H_INCHES, unit: "in" },
     background: { type: "color", value: "#FFFFFF" },
     elements: [],
