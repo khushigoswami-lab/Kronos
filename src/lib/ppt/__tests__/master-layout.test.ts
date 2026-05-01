@@ -194,18 +194,30 @@ describe("template-slots compatibility", () => {
     expect(isLayoutCompatible(doc, "multi_person")).toBe(false); // missing names
   });
 
-  it("isLayoutCompatible: respects multiplicity for bespoke templates", () => {
-    const oneBody = minimalDoc([
+  it("isLayoutCompatible: weekly_presentation now needs photo_grid + names", () => {
+    // MR-2b shifted weekly_presentation from "4 body slots" to "photo + name"
+    // (named-contract schema). Stat / company / category / next_presenter
+    // boxes are optional body slots placed by name, not by index order.
+    const justBody = minimalDoc([
       { id: "b1", kind: "body", bbox: { x: 0, y: 0, w: 5, h: 1 } },
     ]);
-    const fourBodies = minimalDoc([
-      { id: "b1", kind: "body", bbox: { x: 0, y: 0, w: 5, h: 1 } },
-      { id: "b2", kind: "body", bbox: { x: 5, y: 0, w: 5, h: 1 } },
-      { id: "b3", kind: "body", bbox: { x: 0, y: 1, w: 5, h: 1 } },
-      { id: "b4", kind: "body", bbox: { x: 5, y: 1, w: 5, h: 1 } },
+    const photoAndName = minimalDoc([
+      {
+        id: "p",
+        kind: "photo_grid",
+        bbox: { x: 0, y: 0, w: 5, h: 4 },
+        photoShape: "pill",
+      },
+      {
+        id: "n",
+        kind: "names",
+        bbox: { x: 5, y: 0, w: 5, h: 1 },
+        defaultFont: { family: "X", size: 18, weight: 400, color: "#000" },
+        align: "center",
+      },
     ]);
-    expect(isLayoutCompatible(oneBody, "weekly_presentation")).toBe(false);
-    expect(isLayoutCompatible(fourBodies, "weekly_presentation")).toBe(true);
+    expect(isLayoutCompatible(justBody, "weekly_presentation")).toBe(false);
+    expect(isLayoutCompatible(photoAndName, "weekly_presentation")).toBe(true);
   });
 
   it("isLayoutCompatible: tier C accepts any document (no required slots)", () => {
@@ -215,12 +227,11 @@ describe("template-slots compatibility", () => {
     }
   });
 
-  it("missingRequiredSlots: lists every gap including multiplicity", () => {
-    const oneBody = minimalDoc([
-      { id: "b1", kind: "body", bbox: { x: 0, y: 0, w: 5, h: 1 } },
-    ]);
-    const missing = missingRequiredSlots(oneBody, "weekly_presentation");
-    expect(missing).toEqual(["body", "body", "body"]); // 3 more body slots needed
+  it("missingRequiredSlots: reports the named-contract requireds", () => {
+    const empty = minimalDoc([]);
+    const missing = missingRequiredSlots(empty, "weekly_presentation");
+    // Order doesn't matter for compatibility — sort for stable assert.
+    expect([...missing].sort()).toEqual(["names", "photo_grid"]);
   });
 
   it("compatibleTemplatesFor: hits the right subset", () => {
@@ -245,7 +256,9 @@ describe("template-slots compatibility", () => {
     expect(compat.has("sponsor")).toBe(true);
     expect(compat.has("stats")).toBe(false); // needs title + body
     expect(compat.has("welcome")).toBe(false); // needs body
-    expect(compat.has("weekly_presentation")).toBe(false); // needs 4 body slots
+    // After MR-2b weekly_presentation requires photo_grid + names (not 4 body
+    // slots) — and this layout supplies both, so it IS compatible now.
+    expect(compat.has("weekly_presentation")).toBe(true);
   });
 });
 
