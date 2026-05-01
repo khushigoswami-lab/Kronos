@@ -372,6 +372,7 @@ export function defaultLayoutDocument(templateKey: TemplateKey): MasterLayoutDoc
 
   return {
     version: 1,
+    templateKey,
     size: { w: SLIDE_W_INCHES, h: SLIDE_H_INCHES, unit: "in" },
     background: { type: "image", assetId: SEED_ASSET_BG, fit: "cover" },
     elements: chromeElements(),

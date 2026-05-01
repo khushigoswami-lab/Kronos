@@ -210,8 +210,19 @@ const sizeSchema = z.object({
   unit: z.literal("in"),
 });
 
+// Lazy import shape — avoiding a circular dep with template-slots.ts.
+// The string is validated at runtime; the constant of valid keys is
+// re-exported from template-slots.ts but we don't want it pulled in here.
+const templateKeyStringSchema = z.string().min(1).max(64);
+
 export const masterLayoutDocumentSchema = z.object({
   version: z.literal(1),
+  // Optional: which templateKey this layout is designed to render for.
+  // Persisted in the JSON document so the editor can categorize by purpose
+  // and the slide-manager can filter compatible layouts. Older docs without
+  // this field still validate; the editor falls back to parsing the layout's
+  // user-facing name.
+  templateKey: templateKeyStringSchema.optional(),
   size: sizeSchema,
   background: backgroundSchema,
   elements: z.array(elementSchema),
