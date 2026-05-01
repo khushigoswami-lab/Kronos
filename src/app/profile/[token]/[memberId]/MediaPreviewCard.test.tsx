@@ -125,7 +125,10 @@ describe("MediaPreviewCard — photo category", () => {
         onChange={onChange}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: /remove/i }));
+    // Two Remove buttons exist (icon-only inside pill + text button below
+    // the pill). Either should trigger removal — pick the explicit text
+    // button by testid for stability.
+    fireEvent.click(screen.getByTestId("photo-remove-button"));
     expect(onChange).toHaveBeenCalledWith("");
   });
 
@@ -188,6 +191,47 @@ describe("MediaPreviewCard — logo category", () => {
 
     const img = screen.getByTestId("media-preview-image") as HTMLImageElement;
     expect(img.className).toContain("object-contain");
+  });
+
+  test("logo preview is wrapped in a click-to-zoom button", () => {
+    render(
+      <MediaPreviewCard
+        {...singleBase}
+        category="logo"
+        value="/uploads/c/m/logo.png"
+        label="Company Logo"
+      />,
+    );
+    const zoomBtn = screen.getByTestId("media-preview-zoom-button");
+    expect(zoomBtn.tagName).toBe("BUTTON");
+    expect(zoomBtn.getAttribute("aria-label")).toMatch(/full size/i);
+  });
+
+  test("clicking logo preview opens a Dialog with the full-size image", () => {
+    render(
+      <MediaPreviewCard
+        {...singleBase}
+        category="logo"
+        value="/uploads/c/m/logo.png"
+        label="Company Logo"
+      />,
+    );
+    fireEvent.click(screen.getByTestId("media-preview-zoom-button"));
+    // Dialog renders as a modal; full-size img has the "(full size)" alt suffix.
+    const fullImg = screen.getByAltText(/full size/i);
+    expect(fullImg).toBeInTheDocument();
+  });
+
+  test("video preview is NOT wrapped in a zoom button (video has its own controls)", () => {
+    render(
+      <MediaPreviewCard
+        {...singleBase}
+        category="video"
+        value="/uploads/c/m/promo.mp4"
+        label="Promo"
+      />,
+    );
+    expect(screen.queryByTestId("media-preview-zoom-button")).toBeNull();
   });
 });
 
@@ -291,5 +335,81 @@ describe("MediaPreviewCard — product category (multi)", () => {
     fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
     // After close, the lightbox title should no longer be in the DOM.
     expect(screen.queryByText(/^Product image 1$/)).toBeNull();
+  });
+
+  test("Bulk-upload button is shown when there are empty slots, count matches", () => {
+    render(
+      <MediaPreviewCard
+        {...productBase}
+        category="product"
+        values={["/uploads/c/m/a.jpg", "/uploads/c/m/b.jpg"]}
+        onChangeMulti={() => {}}
+        maxItems={8}
+      />,
+    );
+    const bulk = screen.getByTestId("product-bulk-upload") as HTMLButtonElement;
+    expect(bulk).toBeInTheDocument();
+    // 8 - 2 = 6 remaining
+    expect(bulk.textContent).toMatch(/up to 6 photos/i);
+  });
+
+  test("Bulk-upload button uses singular 'photo' when only 1 slot remains", () => {
+    render(
+      <MediaPreviewCard
+        {...productBase}
+        category="product"
+        values={[
+          "/uploads/c/m/a.jpg",
+          "/uploads/c/m/b.jpg",
+          "/uploads/c/m/c.jpg",
+          "/uploads/c/m/d.jpg",
+          "/uploads/c/m/e.jpg",
+          "/uploads/c/m/f.jpg",
+          "/uploads/c/m/g.jpg",
+        ]}
+        onChangeMulti={() => {}}
+        maxItems={8}
+      />,
+    );
+    const bulk = screen.getByTestId("product-bulk-upload");
+    expect(bulk.textContent).toMatch(/up to 1 photo[^s]/i);
+  });
+
+  test("Bulk-upload button is hidden when grid is full", () => {
+    render(
+      <MediaPreviewCard
+        {...productBase}
+        category="product"
+        values={Array.from({ length: 8 }, (_, i) => `/uploads/c/m/p${i}.jpg`)}
+        onChangeMulti={() => {}}
+        maxItems={8}
+      />,
+    );
+    expect(screen.queryByTestId("product-bulk-upload")).toBeNull();
+  });
+
+  test("Bulk-upload picker has multiple attribute and image accept filter", () => {
+    const { container } = render(
+      <MediaPreviewCard
+        {...productBase}
+        category="product"
+        values={[]}
+        onChangeMulti={() => {}}
+        maxItems={8}
+      />,
+    );
+    // The hidden bulk input is a sibling of the visible button. We can't
+    // easily query it by role (it's hidden), so reach in via the test-id'd
+    // wrapper element's containing card.
+    const bulkBtn = screen.getByTestId("product-bulk-upload");
+    const wrapper = bulkBtn.closest("div");
+    expect(wrapper).not.toBeNull();
+    const input = wrapper!.querySelector('input[type="file"]') as HTMLInputElement;
+    expect(input).not.toBeNull();
+    expect(input.multiple).toBe(true);
+    expect(input.accept).toMatch(/image\/jpeg/);
+    expect(input.accept).toMatch(/image\/png/);
+    // container is unused but ensures no rendering errors
+    expect(container).toBeInTheDocument();
   });
 });

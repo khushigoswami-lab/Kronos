@@ -23,7 +23,7 @@
  */
 
 import { useCallback } from "react";
-import { Undo2, RefreshCw, X } from "lucide-react";
+import { Undo2, RefreshCw, X, Upload, Trash2 } from "lucide-react";
 import { PhotoPositioner } from "./PhotoPositioner";
 import { PhotoPillView } from "./PhotoPillView";
 
@@ -277,6 +277,36 @@ export function PhotoCurrentVsProposed({
           </div>
         </div>
       )}
+
+      {/* Explicit upload affordance below the pill(s). Discoverable text
+          buttons supplementing the icon-only Replace/Remove inside the
+          pill — members reported the in-pill icons weren't obvious enough
+          to find when looking for "how do I change my photo". */}
+      <div className="mt-3 sm:mt-4 flex flex-wrap items-center gap-2 pt-3 border-t border-border/60">
+        <button
+          type="button"
+          onClick={onUploadClick}
+          data-testid="photo-replace-button"
+          className="inline-flex items-center gap-1.5 px-3 h-10 rounded-lg bg-primary text-primary-foreground hover:bg-primary/85 transition-colors text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 cursor-pointer"
+        >
+          <Upload className="w-4 h-4" aria-hidden="true" />
+          {url ? "Replace photo" : "Upload photo"}
+        </button>
+        {url && (
+          <button
+            type="button"
+            onClick={onRemove}
+            data-testid="photo-remove-button"
+            className="inline-flex items-center gap-1.5 px-3 h-10 rounded-lg bg-card border border-border text-foreground hover:bg-muted hover:border-destructive/30 hover:text-destructive transition-colors text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 cursor-pointer"
+          >
+            <Trash2 className="w-4 h-4" aria-hidden="true" />
+            Remove
+          </button>
+        )}
+        <p className="text-[11px] text-muted-foreground/80 ml-auto">
+          JPEG, PNG, WebP — Max 5 MB
+        </p>
+      </div>
     </div>
   );
 }

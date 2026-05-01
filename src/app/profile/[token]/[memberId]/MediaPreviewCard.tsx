@@ -34,6 +34,8 @@ import {
   RefreshCw,
   X,
   Maximize2,
+  Upload,
+  Loader2,
 } from "lucide-react";
 import {
   Dialog,
@@ -188,6 +190,7 @@ function SingleMediaCard({
   originalPhoto,
 }: SingleMediaProps) {
   const uploadRef = useRef<FileUploadHandle>(null);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
   const hasValue = !!value;
   const displayUrl = toServeUrl(value);
   const altText = label
@@ -306,15 +309,33 @@ function SingleMediaCard({
                   Your browser does not support the video tag.
                 </video>
               ) : (
-                // Member-uploaded files served at runtime; next/image
-                // optimization doesn't apply to dynamic upload paths.
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={displayUrl}
-                  alt={altText}
-                  className="w-full h-full object-contain"
-                  data-testid="media-preview-image"
-                />
+                // Logo previews are click-to-zoom — same pattern as product
+                // tiles. Members reported they couldn't see fine detail in
+                // the small preview frame, so we expand to a full-size
+                // dialog on click. (Photo branch handled separately above.)
+                <button
+                  type="button"
+                  onClick={() => setLightboxOpen(true)}
+                  data-testid="media-preview-zoom-button"
+                  aria-label={`Open ${altText} at full size`}
+                  className="group relative w-full h-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 cursor-zoom-in"
+                >
+                  {/* Member-uploaded files served at runtime; next/image
+                      optimization doesn't apply to dynamic upload paths. */}
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={displayUrl}
+                    alt={altText}
+                    className="w-full h-full object-contain"
+                    data-testid="media-preview-image"
+                  />
+                  <span className="absolute inset-0 bg-black/0 group-hover:bg-black/15 transition-colors flex items-center justify-center opacity-0 group-hover:opacity-100">
+                    <Maximize2
+                      className="w-5 h-5 text-foreground/70 drop-shadow"
+                      aria-hidden="true"
+                    />
+                  </span>
+                </button>
               )
             ) : (
               <EmptyPreviewPlaceholder category={category} />
@@ -333,6 +354,52 @@ function SingleMediaCard({
           )}
         </div>
       </div>
+
+      {/* Logo lightbox — click preview to view full-size. Only mounted for
+          the logo branch (video has its own controls; photo uses
+          PhotoCurrentVsProposed). */}
+      {category === "logo" && (
+        <Dialog open={lightboxOpen} onOpenChange={setLightboxOpen}>
+          <DialogContent className="max-w-[90vw] sm:max-w-3xl p-0 overflow-hidden bg-white border-none">
+            <DialogTitle className="sr-only">{altText}</DialogTitle>
+            <DialogDescription className="sr-only">
+              Full-size company logo. Press Escape to close.
+            </DialogDescription>
+            {hasValue && (
+              <div className="relative">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={displayUrl}
+                  alt={`${altText} (full size)`}
+                  className="w-full max-h-[85vh] object-contain bg-white p-6"
+                />
+                <div className="absolute top-3 left-3 flex gap-2">
+                  <OverlayButton
+                    onClick={() => {
+                      setLightboxOpen(false);
+                      // Defer one tick so the dialog unmounts before the
+                      // file picker opens — same pattern as ProductGridCard.
+                      setTimeout(() => uploadRef.current?.openPicker(), 0);
+                    }}
+                    title="Replace"
+                  >
+                    <RefreshCw className="w-4 h-4" aria-hidden="true" />
+                  </OverlayButton>
+                  <OverlayButton
+                    onClick={() => {
+                      handleRemove();
+                      setLightboxOpen(false);
+                    }}
+                    title="Remove"
+                  >
+                    <X className="w-4 h-4" aria-hidden="true" />
+                  </OverlayButton>
+                </div>
+              </div>
+            )}
+          </DialogContent>
+        </Dialog>
+      )}
     </div>
   );
 }
@@ -352,6 +419,13 @@ function ProductGridCard({
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   // One ref per slot so each tile's "Replace" can target its own input.
   const uploadRefs = useRef<Array<FileUploadHandle | null>>([]);
+  // Bulk-upload: a separate hidden <input multiple> that lets the member
+  // pick several photos in one OS file dialog and uploads them all to the
+  // next available empty slots. Faster than clicking each tile.
+  const bulkInputRef = useRef<HTMLInputElement>(null);
+  const [bulkProgress, setBulkProgress] = useState<{ done: number; total: number } | null>(
+    null,
+  );
 
   const setRef = useCallback(
     (i: number) => (h: FileUploadHandle | null) => {
@@ -359,6 +433,43 @@ function ProductGridCard({
     },
     [],
   );
+
+  const remainingSlots = Math.max(0, maxItems - values.length);
+
+  async function handleBulkFiles(fileList: FileList) {
+    if (remainingSlots <= 0) return;
+    // Cap at remaining slots; ignore any extras the member picked.
+    const files = Array.from(fileList).slice(0, remainingSlots);
+    if (files.length === 0) return;
+
+    setBulkProgress({ done: 0, total: files.length });
+    const newUrls: string[] = [];
+
+    for (const file of files) {
+      try {
+        const formData = new FormData();
+        formData.append("file", file);
+        formData.append("memberId", memberId);
+        formData.append("category", "product");
+        const res = await fetch(`/api/public/${token}/upload`, {
+          method: "POST",
+          body: formData,
+        });
+        if (res.ok) {
+          const { url } = (await res.json()) as { url: string };
+          newUrls.push(url);
+        }
+      } catch {
+        /* swallow per-file failures so the rest of the batch still uploads */
+      }
+      setBulkProgress((p) => (p ? { ...p, done: p.done + 1 } : null));
+    }
+
+    if (newUrls.length > 0) {
+      onChangeMulti?.([...values, ...newUrls]);
+    }
+    setBulkProgress(null);
+  }
 
   // Render exactly maxItems tiles: populated ones for indices 0..values.length,
   // then empty upload tiles up to maxItems.
@@ -406,6 +517,49 @@ function ProductGridCard({
           {hint && (
             <p className="text-xs text-muted-foreground mt-0.5">{hint}</p>
           )}
+        </div>
+      )}
+
+      {/* Bulk upload row — picks N files in one OS dialog, fills consecutive
+          empty slots. Hides itself when the grid is full. */}
+      {remainingSlots > 0 && (
+        <div className="mb-3 flex flex-wrap items-center gap-3 pb-3 border-b border-border/60">
+          <button
+            type="button"
+            onClick={() => bulkInputRef.current?.click()}
+            disabled={bulkProgress !== null}
+            data-testid="product-bulk-upload"
+            className="inline-flex items-center gap-1.5 px-3 h-10 rounded-lg bg-primary text-primary-foreground hover:bg-primary/85 transition-colors text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 disabled:opacity-60 disabled:cursor-wait cursor-pointer"
+          >
+            {bulkProgress ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                Uploading {bulkProgress.done}/{bulkProgress.total}…
+              </>
+            ) : (
+              <>
+                <Upload className="w-4 h-4" aria-hidden="true" />
+                Upload up to {remainingSlots} {remainingSlots === 1 ? "photo" : "photos"} at once
+              </>
+            )}
+          </button>
+          <p className="text-[11px] text-muted-foreground">
+            JPEG, PNG, WebP, GIF — Max 10 MB each
+          </p>
+          <input
+            ref={bulkInputRef}
+            type="file"
+            multiple
+            accept="image/jpeg,image/png,image/webp,image/gif"
+            className="hidden"
+            onChange={(e) => {
+              if (e.target.files && e.target.files.length > 0) {
+                void handleBulkFiles(e.target.files);
+              }
+              // Reset so picking the same file twice still fires onChange.
+              if (bulkInputRef.current) bulkInputRef.current.value = "";
+            }}
+          />
         </div>
       )}
 
