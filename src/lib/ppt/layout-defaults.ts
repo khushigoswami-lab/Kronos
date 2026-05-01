@@ -228,104 +228,139 @@ function defaultSlotsFor(templateKey: TemplateKey): LayoutSlot[] {
         namesSlot("names", { x: 1.5, y: 2.05, w: 10.333, h: 4.0 }),
       ];
 
-    // Stats / number templates
+    // Stats — title at top, then up to 6 stat boxes laid out by Python in
+    // a 1+2+2+1 grid. The body slot is the full stat region; admins can
+    // place individual sub-boxes within it later.
     case "stats":
       return [
-        titleSlot("title", { x: SAFE_LEFT, y: SAFE_TOP, w: bodyW, h: bodyH * 0.2 }, 36),
-        bodySlot("body", {
-          x: SAFE_LEFT,
-          y: SAFE_TOP + bodyH * 0.25,
-          w: bodyW,
-          h: bodyH * 0.75,
-        }),
+        titleSlot("title", { x: 0.15, y: 0.15, w: 13.033, h: 0.9 }, 38),
+        bodySlot("body", { x: 1.5, y: 1.0, w: 10.333, h: 5.6 }),
       ];
 
+    // Member stats — name + company on the left, three stat boxes across.
+    // Mirrors templates_misc.py:build_member_stats_slide. The body slot is
+    // the full stat-row band; admins reposition the boxes within.
     case "member_stats":
+      return [
+        namesSlot("name", { x: 0.5, y: 0.8, w: 10.0, h: 0.7 }),
+        bodySlot("company", { x: 0.5, y: 1.55, w: 10.0, h: 0.5 }, 16),
+        photoGridSlot("photo", { x: SAFE_LEFT, y: 2.2, w: 0.01, h: 0.01 }),
+        bodySlot("body", { x: 0.7, y: 2.2, w: 11.7, h: 2.5 }),
+      ];
+
+    // Person stats — photo on left, four stacked stat boxes on right.
+    // Mirrors templates_content.py:build_person_stats_slide.
     case "person_stats":
       return [
-        photoGridSlot("photo", {
-          x: SAFE_LEFT,
-          y: SAFE_TOP,
-          w: bodyW * 0.4,
-          h: bodyH * 0.7,
-        }),
-        namesSlot("name", {
-          x: SAFE_LEFT,
-          y: SAFE_TOP + bodyH * 0.72,
-          w: bodyW * 0.4,
-          h: bodyH * 0.28,
-        }),
-        bodySlot("body", {
-          x: SAFE_LEFT + bodyW * 0.45,
-          y: SAFE_TOP,
-          w: bodyW * 0.55,
-          h: bodyH,
-        }),
+        titleSlot("title", { x: 0.15, y: 0.15, w: 13.033, h: 0.9 }, 38),
+        photoGridSlot("photo", { x: 0.75, y: 1.35, w: 4.0, h: 4.0 }),
+        namesSlot("name", { x: 5.0, y: 1.35, w: 4.5, h: 0.6 }),
+        bodySlot("body", { x: 5.0, y: 1.5, w: 4.5, h: 5.6 }),
       ];
 
+    // Big value — giant number centered, optional title above + label below.
     case "big_value":
       return [
-        bodySlot("body", { x: SAFE_LEFT, y: SAFE_TOP, w: bodyW, h: bodyH }, 72),
+        titleSlot("title", { x: 0.15, y: 0.15, w: 13.033, h: 0.9 }, 38),
+        bodySlot("body", { x: 0.5, y: 1.8, w: 12.333, h: 3.3 }, 200),
+        bodySlot("label", { x: 1.0, y: 5.2, w: 11.333, h: 0.9 }, 36),
       ];
 
-    // Content / text templates
+    // Welcome — large "WELCOME TO" + centered logo + date below.
     case "welcome":
+      return [
+        titleSlot("title", { x: 2.5, y: 0.8, w: 8.333, h: 0.8 }, 40),
+        bodySlot("body", { x: 2.5, y: 4.85, w: 8.333, h: 0.7 }, 32),
+      ];
+
+    // Text content — title + bullet body region.
     case "text_content":
+      return [
+        titleSlot("title", { x: 0.5, y: 0.15, w: 12.833, h: 0.9 }, 40),
+        bodySlot("body", { x: 1.0, y: 1.4, w: 9.333, h: 4.5 }, 20),
+      ];
+
     case "ethics":
+      return [
+        titleSlot("title", { x: 0.5, y: 0.15, w: 12.833, h: 0.9 }, 40),
+        bodySlot("body", { x: 0.5, y: 1.4, w: 9.333, h: 4.5 }, 18),
+      ];
+
     case "core_values":
+      return [
+        titleSlot("title", { x: 0.5, y: 0.15, w: 12.833, h: 0.9 }, 38),
+        bodySlot("body", { x: 0.95, y: 1.2, w: 11.4, h: 5.0 }, 28),
+      ];
+
     case "speaker_rotation":
+      return [
+        titleSlot("title", { x: 0.5, y: 0.2, w: 10.0, h: 0.8 }, 36),
+        bodySlot("body", { x: 0.333, y: 1.5, w: 12.667, h: 4.5 }, 24),
+      ];
+
     case "image_slide":
+      return [
+        titleSlot("title", { x: 0.5, y: 0.15, w: 12.833, h: 0.9 }, 38),
+        bodySlot("body", { x: 2.167, y: 1.3, w: 9.0, h: 5.0 }),
+      ];
+
+    // Renewal columns — title + 3 columns of names.
     case "renewal_columns":
+      return [
+        titleSlot("title", { x: 0.5, y: 0.15, w: 12.833, h: 0.9 }, 36),
+        subtitleSlot("subtitle", { x: 0.8, y: 1.1, w: 11.733, h: 0.5 }),
+        bodySlot("body", { x: 0.8, y: 1.9, w: 11.733, h: 4.5 }, 18),
+      ];
+
+    // Investment card — title + 2 cards side-by-side.
     case "investment_card":
-      return [bodySlot("body", { x: SAFE_LEFT, y: SAFE_TOP, w: bodyW, h: bodyH })];
+      return [
+        titleSlot("title", { x: 0.5, y: 0.15, w: 12.833, h: 0.9 }, 44),
+        bodySlot("body", { x: 0.4, y: 1.6, w: 12.6, h: 4.5 }, 28),
+      ];
 
     case "title_only":
-      return [titleSlot("title", { x: SAFE_LEFT, y: SAFE_TOP, w: bodyW, h: bodyH }, 48)];
+      return [
+        titleSlot("title", { x: 1.0, y: 1.5, w: 11.0, h: 1.5 }, 40),
+        subtitleSlot("subtitle", { x: 1.0, y: 2.5, w: 11.0, h: 1.5 }),
+      ];
 
+    // I-have — title above, "I have:" prompt subtitle, 5 fill-in lines as
+    // one body region. Each member's slide uses this layout.
     case "i_have":
       return [
-        titleSlot("title", { x: SAFE_LEFT, y: SAFE_TOP, w: bodyW, h: bodyH * 0.25 }, 36),
-        bodySlot("body", {
-          x: SAFE_LEFT,
-          y: SAFE_TOP + bodyH * 0.3,
-          w: bodyW,
-          h: bodyH * 0.7,
-        }),
+        titleSlot("title", { x: 0.5, y: 0.15, w: 12.833, h: 0.9 }, 38),
+        subtitleSlot("subtitle", { x: 2.0, y: 1.0, w: 9.0, h: 0.7 }),
+        bodySlot("body", { x: 2.0, y: 2.2, w: 9.333, h: 3.5 }, 32),
       ];
 
-    // Bespoke (multi-body) templates
+    // Weekly presentation — photo on the left, member info stacked on the
+    // right. Renders one slide per member presented at the meeting.
+    // Mirrors templates_weekly.py:build_weekly_presentation_slide PHOTO MODE.
     case "weekly_presentation":
       return [
-        bodySlot("slot_1", { x: SAFE_LEFT, y: SAFE_TOP, w: bodyW * 0.48, h: bodyH * 0.48 }),
-        bodySlot("slot_2", {
-          x: SAFE_LEFT + bodyW * 0.52,
-          y: SAFE_TOP,
-          w: bodyW * 0.48,
-          h: bodyH * 0.48,
-        }),
-        bodySlot("slot_3", {
-          x: SAFE_LEFT,
-          y: SAFE_TOP + bodyH * 0.52,
-          w: bodyW * 0.48,
-          h: bodyH * 0.48,
-        }),
-        bodySlot("slot_4", {
-          x: SAFE_LEFT + bodyW * 0.52,
-          y: SAFE_TOP + bodyH * 0.52,
-          w: bodyW * 0.48,
-          h: bodyH * 0.48,
-        }),
+        titleSlot("title", { x: 3.0, y: 0.55, w: 7.0, h: 0.75 }, 48),
+        photoGridSlot("photo", { x: 0.55, y: 1.5, w: 3.8, h: 4.5 }),
+        namesSlot("name", { x: 4.7, y: 1.55, w: 8.3, h: 0.95 }),
+        bodySlot("category", { x: 4.7, y: 2.6, w: 8.3, h: 0.95 }, 30),
+        bodySlot("company", { x: 4.7, y: 3.6, w: 8.3, h: 1.0 }, 26),
+        bodySlot("next_presenter", { x: 4.7, y: 4.65, w: 8.3, h: 0.85 }, 20),
       ];
 
+    // Referrals & testimonials — photo + name on the left, 3 stat boxes
+    // on the right. Mirrors templates_weekly.py:build_referrals_testimonials_slide
+    // PHOTO MODE.
     case "referrals_testimonials":
       return [
-        bodySlot("slot_1", { x: SAFE_LEFT, y: SAFE_TOP, w: bodyW * 0.48, h: bodyH }),
-        bodySlot("slot_2", {
-          x: SAFE_LEFT + bodyW * 0.52,
-          y: SAFE_TOP,
-          w: bodyW * 0.48,
-          h: bodyH,
-        }),
+        titleSlot("title", { x: 3.0, y: 0.55, w: 7.0, h: 0.75 }, 48),
+        photoGridSlot("photo", { x: 0.55, y: 1.5, w: 3.8, h: 4.5 }),
+        namesSlot("name", { x: 5.0, y: 1.55, w: 4.0, h: 0.95 }),
+        bodySlot("category", { x: 5.0, y: 2.6, w: 4.0, h: 0.7 }, 28),
+        bodySlot("company", { x: 5.0, y: 3.4, w: 4.0, h: 0.8 }, 24),
+        bodySlot("next_presenter", { x: 5.0, y: 4.3, w: 4.0, h: 0.7 }, 20),
+        bodySlot("stat_1", { x: 9.3, y: 1.5, w: 3.0, h: 1.15 }, 38),
+        bodySlot("stat_2", { x: 9.3, y: 2.8, w: 3.0, h: 1.15 }, 38),
+        bodySlot("stat_3", { x: 9.3, y: 4.1, w: 3.0, h: 1.15 }, 38),
       ];
 
     case "external_pptx":

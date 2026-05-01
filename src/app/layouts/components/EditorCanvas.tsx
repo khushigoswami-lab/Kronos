@@ -945,8 +945,10 @@ function PerPhotoNameMock({
   const subText = `${card.role} · ${card.company}`;
   const subPt = fitFontPt(subText, baseRolePt);
 
-  const namePx = namePt * PT_TO_PX;
-  const subPx = subPt * PT_TO_PX;
+  // Scale pt → canvas px through pxPerInch so names shrink with the
+  // canvas zoom and don't overshoot the row gap below each photo.
+  const namePx = (namePt * pxPerInch) / 72;
+  const subPx = (subPt * pxPerInch) / 72;
   const TEXT_GAP_IN = 0.1; // matches _MULTI_PERSON_TEXT_GAP in Python
   const ny = photoY + photoH + TEXT_GAP_IN * pxPerInch;
   // Allow names to slightly overflow photo width (mirrors Python's
@@ -1026,6 +1028,7 @@ function SlotMockText({
   slot,
   bboxW,
   bboxH,
+  pxPerInch,
 }: {
   slot: Extract<LayoutSlot, { kind: "title" | "subtitle" | "body" }>;
   bboxW: number;
@@ -1037,7 +1040,11 @@ function SlotMockText({
     slot.kind === "body" ? slot.defaultFont : slot.defaultFont;
   if (!font) return null;
   const fittedPt = fitFontPt(text, font.size);
-  const fittedPx = fittedPt * PT_TO_PX;
+  // Convert pt to canvas px through pxPerInch so the mock text scales
+  // with the canvas zoom (1pt = 1/72 inch). Without this the title
+  // rendered at full 96dpi while the slide chrome was scaled — making
+  // "Slide Title" look enormous over the photos at typical zoom.
+  const fittedPx = (fittedPt * pxPerInch) / 72;
   return (
     <Text
       x={6}
