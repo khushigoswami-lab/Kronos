@@ -1,19 +1,23 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { Plus, FolderOpen, Search, X } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
+import {
+  Plus,
+  FolderOpen,
+  Search,
+  X,
+  Copy as CopyIcon,
+  Trash2,
+  Pencil,
+} from "lucide-react";
 import type { TemplateKey } from "@/lib/ppt/template-slots";
 import type { LibraryItem } from "../LayoutsEditor";
+import { NewLayoutDialog, CopyLayoutDialog } from "./NewLayoutDialog";
 
 // Slides list — every layout in the chapter shown as a scannable row.
-// Click to switch the active layout in the canvas.
-//
-// MR-2c migrated from synthetic in-memory factory output to DB-backed list
-// entries. Thumbnails (which need the full document) were dropped in favour
-// of a compact name + template badge — eager-loading 26 documents on first
-// mount was wasteful, and the active layout's preview already renders in
-// the canvas. Server-rendered thumbnails come back in a follow-up via
-// MasterLayout.thumbnailUrl.
+// MR-2c.2 added inline rename, the + New layout dialog, copy/duplicate, and
+// archive actions. All operations go through the library-hook callbacks
+// passed in as props from LayoutsEditor.
 
 const CATEGORY_ORDER: ReadonlyArray<{
   label: string;
@@ -60,18 +64,29 @@ const CATEGORY_ORDER: ReadonlyArray<{
   },
 ];
 
+export type LibraryActions = {
+  onCreate: (input: { name: string; templateKey: TemplateKey }) => Promise<void>;
+  onRename: (id: string, name: string) => Promise<void>;
+  onCopy: (id: string, newName: string) => Promise<void>;
+  onArchive: (id: string) => Promise<void>;
+};
+
 export function EditorLeftRail({
   items,
   activeId,
   onSelect,
+  actions,
 }: {
   items: LibraryItem[];
   activeId: string;
   onSelect: (id: string) => void;
+  actions: LibraryActions;
 }) {
   const [query, setQuery] = useState("");
+  const [showNewDialog, setShowNewDialog] = useState(false);
+  const [copyTarget, setCopyTarget] = useState<LibraryItem | null>(null);
+  const [renameTargetId, setRenameTargetId] = useState<string | null>(null);
 
-  // Substring filter against name + templateKey, case-insensitive.
   const filteredItems = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return items;
@@ -81,9 +96,6 @@ export function EditorLeftRail({
     });
   }, [items, query]);
 
-  // Group by templateKey category. Items without a parsed templateKey land
-  // in "Custom" — these are admin-created layouts whose category we don't
-  // know until the document is loaded.
   const groupedByCategory = useMemo(() => {
     const groups = new Map<string, LibraryItem[]>();
     for (const cat of CATEGORY_ORDER) groups.set(cat.label, []);
@@ -119,7 +131,7 @@ export function EditorLeftRail({
         overflow: "hidden",
       }}
     >
-      <Header />
+      <Header onClickNew={() => setShowNewDialog(true)} />
       <SearchBar value={query} onChange={setQuery} />
       <div style={{ flex: 1, overflow: "auto", padding: "8px 8px 12px" }}>
         {visibleCategories.length === 0 ? (
@@ -159,7 +171,22 @@ export function EditorLeftRail({
                         key={item.id}
                         item={item}
                         active={activeId === item.id}
+                        renaming={renameTargetId === item.id}
                         onClick={() => onSelect(item.id)}
+                        onStartRename={() => setRenameTargetId(item.id)}
+                        onCommitRename={async (next) => {
+                          if (next && next !== item.name) {
+                            await actions.onRename(item.id, next);
+                          }
+                          setRenameTargetId(null);
+                        }}
+                        onCancelRename={() => setRenameTargetId(null)}
+                        onCopy={() => setCopyTarget(item)}
+                        onArchive={async () => {
+                          if (window.confirm(`Archive "${item.name}"?`)) {
+                            await actions.onArchive(item.id);
+                          }
+                        }}
                       />
                     ))}
                   </div>
@@ -169,6 +196,24 @@ export function EditorLeftRail({
           </div>
         )}
       </div>
+
+      {showNewDialog ? (
+        <NewLayoutDialog
+          onClose={() => setShowNewDialog(false)}
+          onSubmit={async ({ name, templateKey }) => {
+            await actions.onCreate({ name, templateKey });
+          }}
+        />
+      ) : null}
+      {copyTarget ? (
+        <CopyLayoutDialog
+          initialName={copyTarget.name.replace(/^Default\s*[—-]\s*/, "")}
+          onClose={() => setCopyTarget(null)}
+          onSubmit={async (name) => {
+            await actions.onCopy(copyTarget.id, name);
+          }}
+        />
+      ) : null}
     </aside>
   );
 }
@@ -243,7 +288,7 @@ function SearchBar({
   );
 }
 
-function Header() {
+function Header({ onClickNew }: { onClickNew: () => void }) {
   return (
     <div
       style={{
@@ -262,7 +307,24 @@ function Header() {
     >
       <FolderOpen size={14} />
       <span style={{ flex: 1 }}>Slides</span>
-      <NewButton />
+      <button
+        type="button"
+        onClick={onClickNew}
+        title="New slide layout"
+        aria-label="New slide layout"
+        style={{
+          background: "transparent",
+          border: "1px solid var(--border-strong)",
+          borderRadius: 4,
+          padding: "2px 6px",
+          color: "var(--text-primary)",
+          cursor: "pointer",
+          display: "inline-flex",
+          alignItems: "center",
+        }}
+      >
+        <Plus size={12} />
+      </button>
     </div>
   );
 }
@@ -270,70 +332,194 @@ function Header() {
 function LibraryRow({
   item,
   active,
+  renaming,
   onClick,
+  onStartRename,
+  onCommitRename,
+  onCancelRename,
+  onCopy,
+  onArchive,
 }: {
   item: LibraryItem;
   active: boolean;
+  renaming: boolean;
   onClick: () => void;
+  onStartRename: () => void;
+  onCommitRename: (next: string) => Promise<void> | void;
+  onCancelRename: () => void;
+  onCopy: () => void;
+  onArchive: () => void | Promise<void>;
 }) {
-  // Strip the "Default — " prefix for display so the friendly name
-  // ("multi_person", or admin's custom name) is what shows.
   const displayName = item.name.replace(/^Default\s*[—-]\s*/, "");
+  const [hover, setHover] = useState(false);
+
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      title={item.name}
+    <div
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => setHover(false)}
       style={{
+        position: "relative",
         display: "flex",
         alignItems: "center",
-        gap: 8,
-        padding: "8px 10px",
+        gap: 4,
+        padding: "6px 8px",
         background: active ? "var(--raised)" : "transparent",
         border: "1px solid",
         borderColor: active ? "var(--selection)" : "transparent",
         borderRadius: 4,
-        cursor: "pointer",
-        textAlign: "left",
-        color: "inherit",
-        fontFamily: "inherit",
+        cursor: renaming ? "text" : "pointer",
         transition: "background-color 150ms, border-color 150ms",
       }}
+      onClick={() => {
+        if (!renaming) onClick();
+      }}
     >
-      <span
-        style={{
-          fontSize: 12,
-          fontWeight: active ? 600 : 500,
-          color: "var(--text-primary)",
-          overflow: "hidden",
-          textOverflow: "ellipsis",
-          whiteSpace: "nowrap",
-          flex: 1,
-        }}
-      >
-        {displayName}
-      </span>
-    </button>
+      {renaming ? (
+        <RenameInput initial={item.name} onCommit={onCommitRename} onCancel={onCancelRename} />
+      ) : (
+        <span
+          onDoubleClick={(e) => {
+            e.stopPropagation();
+            onStartRename();
+          }}
+          title={`${item.name} — double-click to rename`}
+          style={{
+            fontSize: 12,
+            fontWeight: active ? 600 : 500,
+            color: "var(--text-primary)",
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+            whiteSpace: "nowrap",
+            flex: 1,
+            paddingLeft: 2,
+          }}
+        >
+          {displayName}
+        </span>
+      )}
+
+      {!renaming && hover ? (
+        <RowActions
+          onRename={onStartRename}
+          onCopy={onCopy}
+          onArchive={onArchive}
+        />
+      ) : null}
+    </div>
   );
 }
 
-function NewButton() {
+function RenameInput({
+  initial,
+  onCommit,
+  onCancel,
+}: {
+  initial: string;
+  onCommit: (next: string) => Promise<void> | void;
+  onCancel: () => void;
+}) {
+  const [value, setValue] = useState(initial);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  return (
+    <input
+      ref={inputRef}
+      autoFocus
+      type="text"
+      value={value}
+      onChange={(e) => setValue(e.target.value)}
+      onClick={(e) => e.stopPropagation()}
+      onBlur={() => onCommit(value.trim())}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          (e.currentTarget as HTMLInputElement).blur();
+        } else if (e.key === "Escape") {
+          e.preventDefault();
+          onCancel();
+        }
+      }}
+      style={{
+        flex: 1,
+        background: "var(--raised)",
+        border: "1px solid var(--selection)",
+        borderRadius: 3,
+        padding: "2px 6px",
+        color: "var(--text-primary)",
+        fontSize: 12,
+        fontFamily: "inherit",
+        outline: "none",
+        minWidth: 0,
+      }}
+    />
+  );
+}
+
+function RowActions({
+  onRename,
+  onCopy,
+  onArchive,
+}: {
+  onRename: () => void;
+  onCopy: () => void;
+  onArchive: () => void | Promise<void>;
+}) {
+  return (
+    <span style={{ display: "inline-flex", alignItems: "center", gap: 2 }}>
+      <RowActionButton title="Rename" onClick={onRename}>
+        <Pencil size={12} />
+      </RowActionButton>
+      <RowActionButton title="Duplicate" onClick={onCopy}>
+        <CopyIcon size={12} />
+      </RowActionButton>
+      <RowActionButton title="Archive" onClick={onArchive} danger>
+        <Trash2 size={12} />
+      </RowActionButton>
+    </span>
+  );
+}
+
+function RowActionButton({
+  children,
+  onClick,
+  title,
+  danger,
+}: {
+  children: React.ReactNode;
+  onClick: () => void | Promise<void>;
+  title: string;
+  danger?: boolean;
+}) {
   return (
     <button
       type="button"
-      title="Create new slide layout (coming next)"
-      disabled
+      title={title}
+      aria-label={title}
+      onClick={(e) => {
+        e.stopPropagation();
+        void onClick();
+      }}
       style={{
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+        width: 22,
+        height: 22,
+        padding: 0,
+        border: "none",
         background: "transparent",
-        border: "1px solid var(--border-strong)",
-        borderRadius: 4,
-        padding: "2px 6px",
-        color: "var(--text-secondary)",
-        cursor: "not-allowed",
-        opacity: 0.5,
+        color: danger ? "var(--danger)" : "var(--text-secondary)",
+        cursor: "pointer",
+        borderRadius: 3,
+      }}
+      onMouseEnter={(e) => {
+        e.currentTarget.style.background = "var(--border)";
+      }}
+      onMouseLeave={(e) => {
+        e.currentTarget.style.background = "transparent";
       }}
     >
-      <Plus size={12} />
+      {children}
     </button>
   );
 }
