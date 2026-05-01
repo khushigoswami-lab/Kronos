@@ -16,6 +16,9 @@ vi.mock("@/lib/prisma", () => ({
     },
     profileSubmission: {
       create: vi.fn(),
+      // Pending-replaces-pending lookup (added 2026-05-01).
+      findFirst: vi.fn(),
+      update: vi.fn(),
     },
     profileDraft: {
       deleteMany: vi.fn(),
@@ -71,6 +74,17 @@ beforeEach(() => {
     status: "PENDING",
     submittedAt: new Date("2026-04-27T11:00:00Z"),
   } as never);
+  // No existing pending by default — tests exercise the create branch.
+  // Tests that want to exercise the update branch override this mock.
+  vi.mocked(prisma.profileSubmission.findFirst).mockResolvedValue(null);
+  vi.mocked(prisma.profileSubmission.update).mockResolvedValue({
+    id: "submission-1-updated",
+    memberProfileId: PROFILE_ID,
+    memberId: MEMBER_ID,
+    submittedData: minimalValidPayload,
+    status: "PENDING",
+    submittedAt: new Date("2026-05-01T11:00:00Z"),
+  } as never);
   vi.mocked(prisma.profileDraft.deleteMany).mockResolvedValue({ count: 1 } as never);
 });
 
@@ -118,5 +132,51 @@ describe("POST /api/public/:token/members/:memberId/profile — draft cleanup si
     expect(prisma.profileSubmission.create).toHaveBeenCalledTimes(1);
     expect(errSpy).toHaveBeenCalled();
     errSpy.mockRestore();
+  });
+});
+
+describe("POST /api/public/:token/members/:memberId/profile — pending-replaces-pending", () => {
+  // The member-facing rule: at most ONE PENDING submission per member.
+  // Submitting again while a PENDING exists must update that row, not
+  // create a second one (which is what created Viral Shah's two-pending
+  // mess on 2026-05-01 before this guard).
+
+  it("CREATES a new submission when no PENDING exists", async () => {
+    vi.mocked(prisma.profileSubmission.findFirst).mockResolvedValue(null);
+
+    const res = await POST(makeRequest({ otpCode: "123456", ...minimalValidPayload }), params);
+
+    expect(res.status).toBe(200);
+    expect(prisma.profileSubmission.findFirst).toHaveBeenCalledWith({
+      where: { memberId: MEMBER_ID, status: "PENDING" },
+      orderBy: { submittedAt: "desc" },
+    });
+    expect(prisma.profileSubmission.create).toHaveBeenCalledTimes(1);
+    expect(prisma.profileSubmission.update).not.toHaveBeenCalled();
+  });
+
+  it("UPDATES the existing PENDING submission instead of creating a second one", async () => {
+    const existingId = "submission-existing-pending";
+    vi.mocked(prisma.profileSubmission.findFirst).mockResolvedValue({
+      id: existingId,
+      memberProfileId: PROFILE_ID,
+      memberId: MEMBER_ID,
+      status: "PENDING",
+      submittedAt: new Date("2026-05-01T06:32:00Z"),
+    } as never);
+
+    const res = await POST(makeRequest({ otpCode: "123456", ...minimalValidPayload }), params);
+
+    expect(res.status).toBe(200);
+    expect(prisma.profileSubmission.create).not.toHaveBeenCalled();
+    expect(prisma.profileSubmission.update).toHaveBeenCalledTimes(1);
+    expect(prisma.profileSubmission.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: existingId },
+        data: expect.objectContaining({
+          memberProfileId: PROFILE_ID,
+        }),
+      }),
+    );
   });
 });

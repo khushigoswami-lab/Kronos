@@ -126,7 +126,12 @@ export async function PUT(
       }
 
       // Snapshot the pre-approval profile, apply the change, mark submission
-      // approved — all atomic so the audit row matches the data on disk.
+      // approved, and auto-reject any other PENDING rows for the same
+      // member — all atomic so the audit row matches the data on disk and
+      // no zombie pendings outlive the approved one. The DB partial unique
+      // index on (memberId) WHERE status='PENDING' makes the sibling
+      // sweep redundant in normal operation, but covers existing legacy
+      // multi-pending rows from before the constraint landed.
       await prisma.$transaction(async (tx) => {
         await snapshotMemberProfile(tx, {
           memberId: submission.memberProfile.memberId,
@@ -145,6 +150,19 @@ export async function PUT(
             reviewedBy: session.user.id,
             reviewedAt: new Date(),
             reviewNote,
+          },
+        });
+        await tx.profileSubmission.updateMany({
+          where: {
+            memberId: submission.memberProfile.memberId,
+            status: "PENDING",
+            id: { not: id },
+          },
+          data: {
+            status: "REJECTED",
+            reviewedBy: session.user.id,
+            reviewedAt: new Date(),
+            rejectReason: "Superseded by approved submission",
           },
         });
       });

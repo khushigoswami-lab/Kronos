@@ -155,6 +155,22 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
         reviewedAt: new Date(),
       },
     });
+    // Auto-reject any other PENDING rows for the same member so a zombie
+    // pending doesn't outlive the approved one. See sibling route file
+    // for the full rationale.
+    await tx.profileSubmission.updateMany({
+      where: {
+        memberId,
+        status: "PENDING",
+        id: { not: id },
+      },
+      data: {
+        status: "REJECTED",
+        reviewedBy: session.user.id,
+        reviewedAt: new Date(),
+        rejectReason: "Superseded by approved submission",
+      },
+    });
   });
 
   return NextResponse.json({ data: { status: "APPROVED" } });

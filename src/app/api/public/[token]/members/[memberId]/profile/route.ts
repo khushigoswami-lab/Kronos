@@ -28,14 +28,22 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     return NextResponse.json({ error: "Member not found" }, { status: 404 });
   }
 
-  const profile = await prisma.memberProfile.findUnique({
-    where: { memberId },
-  });
+  const [profile, pending] = await Promise.all([
+    prisma.memberProfile.findUnique({ where: { memberId } }),
+    // The latest PENDING submission's submittedData becomes the form's
+    // pre-fill source when one exists — so a member returning to the form
+    // after submitting (and before admin approval) sees what they submitted,
+    // not the still-empty MemberProfile. The "Pending review" banner makes
+    // this clear in the UI.
+    prisma.profileSubmission.findFirst({
+      where: { memberId, status: "PENDING" },
+      orderBy: { submittedAt: "desc" },
+      select: { submittedData: true },
+    }),
+  ]);
 
-  // If no profile exists, return defaults from Member table.
-  // Use the same flat-column shape as the populated branch so the client's
-  // parseProfileResponseIntoFormData() works on either response.
-  if (!profile) {
+  // If no profile AND no pending exists, return defaults from Member table.
+  if (!profile && !pending) {
     return NextResponse.json({
       data: {
         displayFirstName: member.firstName,
@@ -51,48 +59,70 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     });
   }
 
+  // Build the base shape from MemberProfile (or empty when no profile yet).
+  const baseFromProfile: Record<string, unknown> = profile
+    ? {
+        displayFirstName: profile.displayFirstName,
+        displayLastName: profile.displayLastName,
+        companyName: member.company,
+        phoneNumber: profile.phoneNumber,
+        email: profile.email,
+        bniCategory: profile.bniCategory,
+        presentingCategory: profile.presentingCategory,
+        joinDate: (profile.joinDate || member.joinDate)?.toISOString().split("T")[0],
+        productsServices: profile.productsServices,
+        businessDescription: profile.businessDescription,
+        officeAddressLine1: profile.officeAddressLine1,
+        officeAddressLine2: profile.officeAddressLine2,
+        officeArea: profile.officeArea,
+        officeCity: profile.officeCity,
+        officeState: profile.officeState,
+        officeCountry: profile.officeCountry,
+        officeMapsLink: profile.officeMapsLink,
+        memberPhotoUrl: profile.memberPhotoUrl,
+        photoCropX: profile.photoCropX,
+        photoCropY: profile.photoCropY,
+        photoCropZoom: profile.photoCropZoom,
+        companyLogoUrl: profile.companyLogoUrl,
+        productServiceVideo: profile.productServiceVideo,
+        productPhotos: profile.productPhotos,
+        dateOfBirth: profile.dateOfBirth?.toISOString().split("T")[0],
+        maritalStatus: profile.maritalStatus,
+        hasChildren: profile.hasChildren,
+        childrenDetails: profile.childrenDetails,
+        hasParents: profile.hasParents,
+        parentsDetails: profile.parentsDetails,
+        spouseDetails: profile.spouseDetails,
+        residenceAddressLine1: profile.residenceAddressLine1,
+        residenceAddressLine2: profile.residenceAddressLine2,
+        residenceArea: profile.residenceArea,
+        residenceCity: profile.residenceCity,
+        residenceState: profile.residenceState,
+        residenceCountry: profile.residenceCountry,
+        residenceMapsLink: profile.residenceMapsLink,
+      }
+    : {
+        // No MemberProfile yet — minimal defaults from Member row so the
+        // form still pre-populates name / company / etc. before the
+        // pending overlay merges on top.
+        displayFirstName: member.firstName,
+        displayLastName: member.lastName,
+        companyName: member.company,
+        bniCategory: member.category,
+        email: member.email?.startsWith("pending-") ? "" : member.email,
+        joinDate: member.joinDate?.toISOString().split("T")[0],
+      };
+
+  // If a PENDING submission exists, overlay its submittedData so the
+  // member sees what they last submitted. The "Pending review" banner
+  // is what tells them this is awaiting approval, not yet live.
+  const data = pending
+    ? { ...baseFromProfile, ...(pending.submittedData as Record<string, unknown>) }
+    : baseFromProfile;
+
   return NextResponse.json({
-    data: {
-      displayFirstName: profile.displayFirstName,
-      displayLastName: profile.displayLastName,
-      companyName: member.company,
-      phoneNumber: profile.phoneNumber,
-      email: profile.email,
-      bniCategory: profile.bniCategory,
-      presentingCategory: profile.presentingCategory,
-      joinDate: (profile.joinDate || member.joinDate)?.toISOString().split("T")[0],
-      productsServices: profile.productsServices,
-      businessDescription: profile.businessDescription,
-      officeAddressLine1: profile.officeAddressLine1,
-      officeAddressLine2: profile.officeAddressLine2,
-      officeArea: profile.officeArea,
-      officeCity: profile.officeCity,
-      officeState: profile.officeState,
-      officeCountry: profile.officeCountry,
-      officeMapsLink: profile.officeMapsLink,
-      memberPhotoUrl: profile.memberPhotoUrl,
-      photoCropX: profile.photoCropX,
-      photoCropY: profile.photoCropY,
-      photoCropZoom: profile.photoCropZoom,
-      companyLogoUrl: profile.companyLogoUrl,
-      productServiceVideo: profile.productServiceVideo,
-      productPhotos: profile.productPhotos,
-      dateOfBirth: profile.dateOfBirth?.toISOString().split("T")[0],
-      maritalStatus: profile.maritalStatus,
-      hasChildren: profile.hasChildren,
-      childrenDetails: profile.childrenDetails,
-      hasParents: profile.hasParents,
-      parentsDetails: profile.parentsDetails,
-      spouseDetails: profile.spouseDetails,
-      residenceAddressLine1: profile.residenceAddressLine1,
-      residenceAddressLine2: profile.residenceAddressLine2,
-      residenceArea: profile.residenceArea,
-      residenceCity: profile.residenceCity,
-      residenceState: profile.residenceState,
-      residenceCountry: profile.residenceCountry,
-      residenceMapsLink: profile.residenceMapsLink,
-    },
-    hasExistingProfile: true,
+    data,
+    hasExistingProfile: !!profile,
   });
 }
 
@@ -147,14 +177,35 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     (await prisma.memberProfile.findUnique({ where: { memberId } })) ??
     (await prisma.memberProfile.create({ data: { memberId } }));
 
-  const submission = await prisma.profileSubmission.create({
-    data: {
-      memberProfileId: currentProfile.id,
-      memberId,
-      submittedData: parsed.data as unknown as Prisma.InputJsonValue,
-      status: "PENDING",
-    },
+  // Pending-replaces-pending: at most one PENDING submission per member at
+  // any time. If the member already has one, UPDATE it in place with the
+  // latest payload — don't create a second row that would confuse the
+  // admin reviewer. The DB partial unique index on (memberId) WHERE
+  // status='PENDING' is the last line of defence.
+  const existingPending = await prisma.profileSubmission.findFirst({
+    where: { memberId, status: "PENDING" },
+    orderBy: { submittedAt: "desc" },
   });
+
+  const submission = existingPending
+    ? await prisma.profileSubmission.update({
+        where: { id: existingPending.id },
+        data: {
+          submittedData: parsed.data as unknown as Prisma.InputJsonValue,
+          submittedAt: new Date(),
+          // Make sure memberProfileId is current — the row may pre-date a
+          // MemberProfile create above on a fresh member.
+          memberProfileId: currentProfile.id,
+        },
+      })
+    : await prisma.profileSubmission.create({
+        data: {
+          memberProfileId: currentProfile.id,
+          memberId,
+          submittedData: parsed.data as unknown as Prisma.InputJsonValue,
+          status: "PENDING",
+        },
+      });
 
   // Wipe any in-progress draft now that the member has submitted. The submission
   // is already committed at this point — a transient DB error here must NOT

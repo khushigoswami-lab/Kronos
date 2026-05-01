@@ -33,7 +33,9 @@ const FULL_FORM: ProfileFormData = {
   },
   photoUrl: "https://cdn.example.com/photo.jpg",
   companyLogoUrl: "https://cdn.example.com/logo.png",
-  videoUrl: "https://cdn.example.com/video.mp4",
+  // Showcase mode = photos. Setting videoUrl alongside non-empty
+  // productPhotos would now violate the XOR rule (Sasha 2026-05-01).
+  videoUrl: "",
   productPhotos: [
     "https://cdn.example.com/p1.jpg",
     "https://cdn.example.com/p2.jpg",
@@ -73,7 +75,8 @@ describe("buildProfileSubmissionPayload", () => {
     // Renames
     expect(out.phoneNumber).toBe("+91 98765 43210");
     expect(out.memberPhotoUrl).toBe("https://cdn.example.com/photo.jpg");
-    expect(out.productServiceVideo).toBe("https://cdn.example.com/video.mp4");
+    // FULL_FORM uses photos showcase, so video URL maps to undefined.
+    expect(out.productServiceVideo).toBeUndefined();
 
     // Flatten office address (lat/lng dropped — schema doesn't take them)
     expect(out.officeAddressLine1).toBe("Flat 4B, Trinity Towers");
@@ -249,11 +252,10 @@ describe("parseProfileResponseIntoFormData", () => {
       officeCountry: "India",
       memberPhotoUrl: "https://cdn.example.com/photo.jpg",
       companyLogoUrl: "https://cdn.example.com/logo.png",
+      // Round-trip uses VIDEO showcase. Photos and video are mutually
+      // exclusive (XOR) — refine() rejects both being set.
       productServiceVideo: "https://cdn.example.com/video.mp4",
-      productPhotos: [
-        "https://cdn.example.com/p1.jpg",
-        "https://cdn.example.com/p2.jpg",
-      ],
+      productPhotos: [],
       dateOfBirth: "1990-03-21",
       maritalStatus: "Married",
       hasChildren: true,
