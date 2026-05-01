@@ -1,66 +1,92 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import "./editor-theme.css";
 import { EditorToolbar } from "./components/EditorToolbar";
 import { EditorLeftRail } from "./components/EditorLeftRail";
 import { MobileFallback } from "./components/MobileFallback";
 import { EditorCanvas } from "./components/EditorCanvas";
 import { EditorRightRail } from "./components/EditorRightRail";
-import { defaultLayoutDocument, defaultLayoutName } from "@/lib/ppt/layout-defaults";
 import { TEMPLATE_KEYS, type TemplateKey } from "@/lib/ppt/template-slots";
 import type { MasterLayoutDocument } from "@/lib/ppt/master-layout";
 import { useEditorTool, type EditorTool } from "./hooks/useEditorTool";
 import { useLayoutDocument } from "./hooks/useLayoutDocument";
+import { useLayoutLibrary, type LayoutLibrary } from "./hooks/useLayoutLibrary";
+import type { LayoutFull, LayoutListEntry } from "./lib/api-client";
 import { ChapterAssetsProvider } from "./lib/assets-context";
 
 const MIN_DESKTOP_WIDTH = 1024;
 const THEME_STORAGE_KEY = "kronos.editor-theme";
-const ACTIVE_LAYOUT_STORAGE_KEY = "kronos.editor-active-layout";
+const ACTIVE_LAYOUT_ID_STORAGE_KEY = "kronos.editor-active-layout-id";
 type EditorTheme = "dark" | "light";
 
 type CurrentUser = { id: string; role: string; chapterId: string | null };
 
-export type LibraryItem = {
-  templateKey: TemplateKey;
-  name: string;
-  document: MasterLayoutDocument;
+// LibraryItem now mirrors the DB list entry plus a derived templateKey for
+// categorization in the left rail. Documents are loaded lazily by the
+// LayoutSession when the user selects a layout.
+export type LibraryItem = LayoutListEntry & {
+  templateKey: TemplateKey | null;
 };
 
 export function LayoutsEditor({ currentUser }: { currentUser: CurrentUser }) {
   const [theme, setTheme] = useState<EditorTheme>("dark");
   const [viewportWidth, setViewportWidth] = useState<number | null>(null);
-  const [activeKey, setActiveKey] = useState<TemplateKey>("multi_person");
+  const [activeId, setActiveId] = useState<string | null>(null);
   // Photo count preview is capped at 8 — practical max-per-slide for
   // Kronos layouts. Larger meetings paginate at generation time.
   const [previewCount, setPreviewCountRaw] = useState<number>(8);
-  const setPreviewCount = (n: number) => setPreviewCountRaw(Math.max(2, Math.min(8, n)));
+  const setPreviewCount = (n: number) =>
+    setPreviewCountRaw(Math.max(2, Math.min(8, n)));
   const { tool, setTool } = useEditorTool();
-  void currentUser; // currentUser will scope save endpoints in MR-2c.
+  void currentUser; // currentUser context is enforced server-side via auth.
 
-  // Pre-populate the library with the 26 factory defaults until MR-2c
-  // wires the real /api/master-layout list. These are exactly what Phase
-  // B's seed migration creates per chapter, so admins see real content.
-  const library = useMemo<LibraryItem[]>(
-    () =>
-      TEMPLATE_KEYS.map((key) => ({
-        templateKey: key,
-        name: defaultLayoutName(key),
-        document: defaultLayoutDocument(key),
-      })),
-    [],
-  );
+  const library = useLayoutLibrary();
 
-  const activeItem = library.find((l) => l.templateKey === activeKey) ?? library[0];
+  // Decorate list entries with parsed templateKey for left-rail categorization.
+  // Default layouts have predictable names ("Default — multi_person"); custom
+  // layouts the admin creates carry their templateKey in `document.templateKey`
+  // once loaded — until then they show as "Custom".
+  const items: LibraryItem[] = library.layouts.map((l) => ({
+    ...l,
+    templateKey: parseTemplateKeyFromName(l.name),
+  }));
+
+  // Resolve the active layout — sticky-by-id from localStorage, falling
+  // back to the first available layout once the list has loaded.
+  useEffect(() => {
+    if (library.status.kind !== "ready") return;
+    if (activeId && library.layouts.some((l) => l.id === activeId)) return;
+    const stored = window.localStorage.getItem(ACTIVE_LAYOUT_ID_STORAGE_KEY);
+    const matched = stored && library.layouts.find((l) => l.id === stored);
+    setActiveId(matched ? matched.id : (library.layouts[0]?.id ?? null));
+  }, [library.status.kind, library.layouts, activeId]);
+
+  // Lazy-load the active document so we don't blow the wire fetching all 26.
+  const [activeFull, setActiveFull] = useState<LayoutFull | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    if (!activeId) {
+      setActiveFull(null);
+      return;
+    }
+    library
+      .ensureLoaded(activeId)
+      .then((full) => {
+        if (!cancelled) setActiveFull(full);
+      })
+      .catch(() => {
+        // If load fails, surface via library.status; per-doc errors aren't
+        // fatal for the rest of the library.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeId, library]);
 
   useEffect(() => {
     const storedTheme = window.localStorage.getItem(THEME_STORAGE_KEY);
     if (storedTheme === "light" || storedTheme === "dark") setTheme(storedTheme);
-
-    const storedActive = window.localStorage.getItem(ACTIVE_LAYOUT_STORAGE_KEY);
-    if (storedActive && (TEMPLATE_KEYS as readonly string[]).includes(storedActive)) {
-      setActiveKey(storedActive as TemplateKey);
-    }
 
     const onResize = () => setViewportWidth(window.innerWidth);
     onResize();
@@ -76,40 +102,93 @@ export function LayoutsEditor({ currentUser }: { currentUser: CurrentUser }) {
     });
   };
 
-  const handleSelectLayout = (key: TemplateKey) => {
-    setActiveKey(key);
-    window.localStorage.setItem(ACTIVE_LAYOUT_STORAGE_KEY, key);
+  const handleSelectLayout = (id: string) => {
+    setActiveId(id);
+    window.localStorage.setItem(ACTIVE_LAYOUT_ID_STORAGE_KEY, id);
   };
 
   if (viewportWidth !== null && viewportWidth < MIN_DESKTOP_WIDTH) {
     return <MobileFallback theme={theme} />;
   }
 
+  if (library.status.kind === "loading") {
+    return <FullScreenStatus theme={theme}>Loading slides…</FullScreenStatus>;
+  }
+  if (library.status.kind === "error") {
+    return (
+      <FullScreenStatus theme={theme}>
+        Couldn&rsquo;t load slides: {library.status.message}
+      </FullScreenStatus>
+    );
+  }
+  if (!activeFull || activeFull.id !== activeId) {
+    return <FullScreenStatus theme={theme}>Loading layout…</FullScreenStatus>;
+  }
+
   return (
     <ChapterAssetsProvider>
       <div
         className={`editor-root ${theme === "light" ? "editor-light" : ""}`}
-        style={{ height: "100vh", display: "flex", flexDirection: "column", overflow: "hidden" }}
+        style={{
+          height: "100vh",
+          display: "flex",
+          flexDirection: "column",
+          overflow: "hidden",
+        }}
       >
-        {/* The session is keyed by activeKey so useLayoutDocument re-initializes
-            with the new document on layout switch. MR-2c replaces this with
-            stateful loading + autosave against /api/master-layout. */}
+        {/* Re-mount the session whenever the active layout changes so
+            useLayoutDocument re-initializes cleanly with the new document. */}
         <LayoutSession
-          key={activeKey}
-          initialDocument={activeItem.document}
-          layoutName={activeItem.name}
+          key={activeFull.id}
+          activeFull={activeFull}
           theme={theme}
           onToggleTheme={toggleTheme}
-          library={library}
-          activeKey={activeKey}
+          items={items}
           onSelectLayout={handleSelectLayout}
           activeTool={tool}
           onSelectTool={setTool}
           previewCount={previewCount}
           onPreviewCountChange={setPreviewCount}
+          library={library}
         />
       </div>
     </ChapterAssetsProvider>
+  );
+}
+
+function parseTemplateKeyFromName(name: string): TemplateKey | null {
+  // Default layouts ship as "Default — <templateKey>". Once the editor
+  // pulls the document, doc.templateKey overrides this heuristic.
+  const m = name.match(/^Default\s*[—-]\s*([a-z_]+)\s*$/i);
+  if (!m) return null;
+  const candidate = m[1].toLowerCase();
+  return (TEMPLATE_KEYS as readonly string[]).includes(candidate)
+    ? (candidate as TemplateKey)
+    : null;
+}
+
+function FullScreenStatus({
+  children,
+  theme,
+}: {
+  children: React.ReactNode;
+  theme: EditorTheme;
+}) {
+  return (
+    <div
+      className={`editor-root ${theme === "light" ? "editor-light" : ""}`}
+      style={{
+        height: "100vh",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        background: "var(--canvas-backdrop)",
+        color: "var(--text-secondary)",
+        fontSize: 14,
+      }}
+    >
+      {children}
+    </div>
   );
 }
 
@@ -117,48 +196,67 @@ export function LayoutsEditor({ currentUser }: { currentUser: CurrentUser }) {
 // canvas and right rail can all read undo/redo / isDirty / mutators from
 // a single source. Re-mounted by parent on layout switch via `key`.
 function LayoutSession({
-  initialDocument,
-  layoutName,
+  activeFull,
   theme,
   onToggleTheme,
-  library,
-  activeKey,
+  items,
   onSelectLayout,
   activeTool,
   onSelectTool,
   previewCount,
   onPreviewCountChange,
+  library,
 }: {
-  initialDocument: MasterLayoutDocument;
-  layoutName: string;
+  activeFull: LayoutFull;
   theme: EditorTheme;
   onToggleTheme: () => void;
-  library: LibraryItem[];
-  activeKey: TemplateKey;
-  onSelectLayout: (key: TemplateKey) => void;
+  items: LibraryItem[];
+  onSelectLayout: (id: string) => void;
   activeTool: EditorTool;
   onSelectTool: (tool: EditorTool) => void;
   previewCount: number;
   onPreviewCountChange: (n: number) => void;
+  library: LayoutLibrary;
 }) {
-  const docState = useLayoutDocument(initialDocument);
+  const docState = useLayoutDocument(activeFull.document);
+
+  // Save handler — reset transient save status whenever the doc moves so
+  // a "Saved" pip clears as soon as the admin starts editing again.
+  useEffect(() => {
+    if (
+      library.saveStatus.kind === "saved" ||
+      library.saveStatus.kind === "error" ||
+      library.saveStatus.kind === "stale"
+    ) {
+      // Auto-clear after a tick if the doc gets dirty again.
+      if (docState.isDirty) library.resetSaveStatus();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [docState.isDirty]);
+
+  const onSave = async () => {
+    await library.saveDocument(activeFull.id, docState.doc);
+    docState.markSaved();
+  };
 
   return (
     <>
       <EditorToolbar
         theme={theme}
         onToggleTheme={onToggleTheme}
-        layoutName={layoutName}
+        layoutName={activeFull.name}
         canUndo={docState.canUndo}
         canRedo={docState.canRedo}
         onUndo={docState.undo}
         onRedo={docState.redo}
         isDirty={docState.isDirty}
+        onSave={onSave}
+        saveStatus={library.saveStatus}
       />
       <div style={{ flex: 1, display: "flex", overflow: "hidden", minHeight: 0 }}>
         <EditorLeftRail
-          library={library}
-          activeKey={activeKey}
+          items={items}
+          activeId={activeFull.id}
           onSelect={onSelectLayout}
         />
         <div
@@ -187,3 +285,6 @@ function LayoutSession({
     </>
   );
 }
+
+// Re-export so other modules can refer to the document type alias.
+export type { MasterLayoutDocument };

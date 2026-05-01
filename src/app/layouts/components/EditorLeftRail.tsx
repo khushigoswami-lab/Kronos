@@ -4,16 +4,21 @@ import { useMemo, useState } from "react";
 import { Plus, FolderOpen, Search, X } from "lucide-react";
 import type { TemplateKey } from "@/lib/ppt/template-slots";
 import type { LibraryItem } from "../LayoutsEditor";
-import { LayoutThumbnail } from "./LayoutThumbnail";
 
-// PPT slide-master style library: every layout in the chapter shown as a
-// scannable thumbnail. Click to switch the active layout in the canvas.
+// Slides list — every layout in the chapter shown as a scannable row.
+// Click to switch the active layout in the canvas.
 //
-// A2.8 reduced this rail to ONLY slides. Assets / Layers / Tools moved to
-// the right rail (tabbed) + a top toolbar above the canvas. Matches PPT
-// slide master ergonomics: slides on the left, setup on the right.
+// MR-2c migrated from synthetic in-memory factory output to DB-backed list
+// entries. Thumbnails (which need the full document) were dropped in favour
+// of a compact name + template badge — eager-loading 26 documents on first
+// mount was wasteful, and the active layout's preview already renders in
+// the canvas. Server-rendered thumbnails come back in a follow-up via
+// MasterLayout.thumbnailUrl.
 
-const CATEGORY_ORDER: ReadonlyArray<{ label: string; keys: ReadonlyArray<TemplateKey> }> = [
+const CATEGORY_ORDER: ReadonlyArray<{
+  label: string;
+  keys: ReadonlyArray<TemplateKey>;
+}> = [
   {
     label: "People",
     keys: [
@@ -56,38 +61,51 @@ const CATEGORY_ORDER: ReadonlyArray<{ label: string; keys: ReadonlyArray<Templat
 ];
 
 export function EditorLeftRail({
-  library,
-  activeKey,
+  items,
+  activeId,
   onSelect,
 }: {
-  library: LibraryItem[];
-  activeKey: TemplateKey;
-  onSelect: (key: TemplateKey) => void;
+  items: LibraryItem[];
+  activeId: string;
+  onSelect: (id: string) => void;
 }) {
   const [query, setQuery] = useState("");
-  const byKey = new Map(library.map((l) => [l.templateKey, l]));
 
-  // Substring filter against name + templateKey, case-insensitive. With
-  // 26 layouts this is cheap; if the library grows we can swap for a
-  // proper fuzzy matcher later.
-  const visibleKeys = useMemo(() => {
+  // Substring filter against name + templateKey, case-insensitive.
+  const filteredItems = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return null; // null = show all
-    const matches = new Set<TemplateKey>();
-    for (const item of library) {
-      const hay = `${item.name} ${item.templateKey}`.toLowerCase();
-      if (hay.includes(q)) matches.add(item.templateKey);
-    }
-    return matches;
-  }, [library, query]);
+    if (!q) return items;
+    return items.filter((item) => {
+      const hay = `${item.name} ${item.templateKey ?? ""}`.toLowerCase();
+      return hay.includes(q);
+    });
+  }, [items, query]);
 
-  // Categories with at least one visible key, plus their visible keys list.
-  const filteredCategories = CATEGORY_ORDER.map((cat) => {
-    const keys = visibleKeys
-      ? cat.keys.filter((k) => visibleKeys.has(k))
-      : cat.keys;
-    return { ...cat, keys };
-  }).filter((cat) => cat.keys.length > 0);
+  // Group by templateKey category. Items without a parsed templateKey land
+  // in "Custom" — these are admin-created layouts whose category we don't
+  // know until the document is loaded.
+  const groupedByCategory = useMemo(() => {
+    const groups = new Map<string, LibraryItem[]>();
+    for (const cat of CATEGORY_ORDER) groups.set(cat.label, []);
+    groups.set("Custom", []);
+    for (const item of filteredItems) {
+      if (!item.templateKey) {
+        groups.get("Custom")!.push(item);
+        continue;
+      }
+      const cat = CATEGORY_ORDER.find((c) =>
+        c.keys.includes(item.templateKey as TemplateKey),
+      );
+      if (cat) groups.get(cat.label)!.push(item);
+      else groups.get("Custom")!.push(item);
+    }
+    return groups;
+  }, [filteredItems]);
+
+  const visibleCategories = [
+    ...CATEGORY_ORDER.map((c) => c.label),
+    "Custom",
+  ].filter((label) => (groupedByCategory.get(label)?.length ?? 0) > 0);
 
   return (
     <aside
@@ -103,8 +121,8 @@ export function EditorLeftRail({
     >
       <Header />
       <SearchBar value={query} onChange={setQuery} />
-      <div style={{ flex: 1, overflow: "auto", padding: "0 12px 12px" }}>
-        {filteredCategories.length === 0 ? (
+      <div style={{ flex: 1, overflow: "auto", padding: "8px 8px 12px" }}>
+        {visibleCategories.length === 0 ? (
           <p
             style={{
               padding: "12px 4px",
@@ -113,40 +131,41 @@ export function EditorLeftRail({
               fontStyle: "italic",
             }}
           >
-            No slides match &ldquo;{query}&rdquo;.
+            {query
+              ? `No slides match "${query}".`
+              : "No slides yet — click + to create one."}
           </p>
         ) : (
           <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-            {filteredCategories.map(({ label, keys }) => (
-              <div key={label}>
-                <div
-                  style={{
-                    fontSize: 10,
-                    fontWeight: 600,
-                    color: "var(--text-muted)",
-                    textTransform: "uppercase",
-                    letterSpacing: 0.5,
-                    margin: "8px 4px 4px",
-                  }}
-                >
-                  {label}
-                </div>
-                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                  {keys.map((key) => {
-                    const item = byKey.get(key);
-                    if (!item) return null;
-                    return (
+            {visibleCategories.map((label) => {
+              const groupItems = groupedByCategory.get(label) ?? [];
+              return (
+                <div key={label}>
+                  <div
+                    style={{
+                      fontSize: 10,
+                      fontWeight: 600,
+                      color: "var(--text-muted)",
+                      textTransform: "uppercase",
+                      letterSpacing: 0.5,
+                      margin: "8px 4px 4px",
+                    }}
+                  >
+                    {label}
+                  </div>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+                    {groupItems.map((item) => (
                       <LibraryRow
-                        key={key}
+                        key={item.id}
                         item={item}
-                        active={activeKey === key}
-                        onClick={() => onSelect(key)}
+                        active={activeId === item.id}
+                        onClick={() => onSelect(item.id)}
                       />
-                    );
-                  })}
+                    ))}
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>
@@ -257,6 +276,9 @@ function LibraryRow({
   active: boolean;
   onClick: () => void;
 }) {
+  // Strip the "Default — " prefix for display so the friendly name
+  // ("multi_person", or admin's custom name) is what shows.
+  const displayName = item.name.replace(/^Default\s*[—-]\s*/, "");
   return (
     <button
       type="button"
@@ -264,13 +286,12 @@ function LibraryRow({
       title={item.name}
       style={{
         display: "flex",
-        flexDirection: "column",
-        alignItems: "stretch",
-        gap: 6,
-        padding: 6,
+        alignItems: "center",
+        gap: 8,
+        padding: "8px 10px",
         background: active ? "var(--raised)" : "transparent",
         border: "1px solid",
-        borderColor: active ? "var(--selection)" : "var(--border)",
+        borderColor: active ? "var(--selection)" : "transparent",
         borderRadius: 4,
         cursor: "pointer",
         textAlign: "left",
@@ -279,42 +300,19 @@ function LibraryRow({
         transition: "background-color 150ms, border-color 150ms",
       }}
     >
-      <LayoutThumbnail doc={item.document} width={216} active={active} />
-      <div
+      <span
         style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: 8,
+          fontSize: 12,
+          fontWeight: active ? 600 : 500,
+          color: "var(--text-primary)",
+          overflow: "hidden",
+          textOverflow: "ellipsis",
+          whiteSpace: "nowrap",
+          flex: 1,
         }}
       >
-        <span
-          style={{
-            fontSize: 12,
-            fontWeight: 500,
-            color: "var(--text-primary)",
-            overflow: "hidden",
-            textOverflow: "ellipsis",
-            whiteSpace: "nowrap",
-            flex: 1,
-          }}
-        >
-          {item.name.replace(/^Default\s*—\s*/, "")}
-        </span>
-        <span
-          className="editor-mono"
-          style={{
-            fontSize: 9,
-            color: "var(--text-muted)",
-            background: "var(--raised)",
-            padding: "2px 5px",
-            borderRadius: 2,
-            border: "1px solid var(--border)",
-          }}
-        >
-          {item.document.slots.length}s · {item.document.elements.length}e
-        </span>
-      </div>
+        {displayName}
+      </span>
     </button>
   );
 }
@@ -323,7 +321,7 @@ function NewButton() {
   return (
     <button
       type="button"
-      title="Create new slide layout (A2.9)"
+      title="Create new slide layout (coming next)"
       disabled
       style={{
         background: "transparent",
