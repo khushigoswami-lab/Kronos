@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowLeft, Sun, Moon, Eye, Save, Undo2, Redo2 } from "lucide-react";
+import { ArrowLeft, Sun, Moon, Eye, Save, Undo2, Redo2, Check, AlertTriangle } from "lucide-react";
+import type { SaveStatus } from "../hooks/useLayoutLibrary";
 
 // Top header bar. After the A2.9 restructure, this owns global UI status
 // (undo/redo, unsaved indicator) alongside the back link, theme toggle and
@@ -17,6 +18,8 @@ export function EditorToolbar({
   onUndo,
   onRedo,
   isDirty,
+  onSave,
+  saveStatus,
 }: {
   theme: "dark" | "light";
   onToggleTheme: () => void;
@@ -26,7 +29,12 @@ export function EditorToolbar({
   onUndo: () => void;
   onRedo: () => void;
   isDirty: boolean;
+  onSave: () => void | Promise<void>;
+  saveStatus: SaveStatus;
 }) {
+  const saving = saveStatus.kind === "saving";
+  const saveLabel = saving ? "Saving…" : "Save";
+  const saveDisabled = saving || !isDirty;
   return (
     <header
       style={{
@@ -98,20 +106,7 @@ export function EditorToolbar({
         <Redo2 size={15} />
       </IconHeaderButton>
 
-      {isDirty ? (
-        <span
-          style={{
-            fontSize: 12,
-            color: "var(--slot-accent)",
-            padding: "0 6px",
-            whiteSpace: "nowrap",
-            fontWeight: 500,
-          }}
-          title="You have unsaved changes"
-        >
-          Unsaved changes
-        </span>
-      ) : null}
+      <SaveStatusPill isDirty={isDirty} status={saveStatus} />
 
       <div style={{ width: 1, height: 24, background: "var(--border)" }} />
 
@@ -125,11 +120,86 @@ export function EditorToolbar({
         <Eye size={16} />
         Preview
       </ToolbarButton>
-      <ToolbarButton title="Save (coming soon)" disabled primary>
+      <ToolbarButton
+        onClick={() => {
+          if (!saveDisabled) void onSave();
+        }}
+        title={saveDisabled ? "Nothing to save" : "Save changes"}
+        disabled={saveDisabled}
+        primary
+      >
         <Save size={16} />
-        Save
+        {saveLabel}
       </ToolbarButton>
     </header>
+  );
+}
+
+function SaveStatusPill({
+  isDirty,
+  status,
+}: {
+  isDirty: boolean;
+  status: SaveStatus;
+}) {
+  if (status.kind === "saving") {
+    return <Pill color="var(--text-secondary)">Saving…</Pill>;
+  }
+  if (status.kind === "saved" && !isDirty) {
+    return (
+      <Pill color="var(--success)">
+        <Check size={13} />
+        Saved
+      </Pill>
+    );
+  }
+  if (status.kind === "error") {
+    return (
+      <Pill color="var(--danger)" title={status.message}>
+        <AlertTriangle size={13} />
+        Save failed
+      </Pill>
+    );
+  }
+  if (status.kind === "stale") {
+    return (
+      <Pill color="var(--danger)" title="Server has a newer version. Refresh to merge.">
+        <AlertTriangle size={13} />
+        Out of date
+      </Pill>
+    );
+  }
+  if (isDirty) {
+    return <Pill color="var(--slot-accent)">Unsaved changes</Pill>;
+  }
+  return null;
+}
+
+function Pill({
+  children,
+  color,
+  title,
+}: {
+  children: React.ReactNode;
+  color: string;
+  title?: string;
+}) {
+  return (
+    <span
+      title={title}
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: 4,
+        fontSize: 12,
+        color,
+        padding: "0 6px",
+        whiteSpace: "nowrap",
+        fontWeight: 500,
+      }}
+    >
+      {children}
+    </span>
   );
 }
 
