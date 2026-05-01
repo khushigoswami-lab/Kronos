@@ -179,8 +179,166 @@ function BackgroundInspector({ document }: { document: LayoutDocumentState }) {
           </Row>
         )}
       </Section>
-      <Hint>Click any text or photo on the slide to edit it.</Hint>
+      <AddFieldsSection document={document} />
     </div>
+  );
+}
+
+// Module-level monotonic counter for new slot ids. Stable, side-effect
+// free at render time (the bumper is only invoked from event handlers,
+// never during render — keeps the React compiler / ESLint happy).
+let _slotIdSeq = 0;
+const nextSlotIdSeq = () => {
+  _slotIdSeq += 1;
+  return `${Date.now().toString(36)}${_slotIdSeq.toString(36)}`;
+};
+
+// Add-field shortcuts. Lists the canonical TEMPLATE_FIELDS for the active
+// layout's templateKey. Click a field → drop a slot on the slide with
+// that name pre-filled. Skips fields that are already placed (matched by
+// canonical name). When the templateKey is unknown (custom-named layout),
+// shows a generic hint instead.
+function AddFieldsSection({ document }: { document: LayoutDocumentState }) {
+  const templateKey = document.doc.templateKey;
+  const placedNames = new Set(document.doc.slots.map((s) => s.name).filter(Boolean));
+  const fields =
+    templateKey && (TEMPLATE_KEYS as readonly string[]).includes(templateKey)
+      ? TEMPLATE_FIELDS[templateKey as TemplateKey].filter(
+          (f) => !placedNames.has(f.name),
+        )
+      : [];
+
+  const onAdd = (field: { name: string; kind: string; label: string }) => {
+    const id = `slot-${field.name}-${nextSlotIdSeq()}`;
+    // Default-positioned drop in the body safe zone — admins move/resize
+    // after. Different kinds get different starter sizes.
+    const SAFE_LEFT = 0.5;
+    const SAFE_TOP = 1.35;
+    const bodyW = 12.333;
+    const bodyH = 4.96;
+    const baseFont = {
+      family: "Calibri",
+      size: 18,
+      weight: 500 as const,
+      color: "#0F172A",
+    };
+
+    if (field.kind === "photo_grid") {
+      document.addSlot({
+        id,
+        name: field.name,
+        kind: "photo_grid",
+        bbox: { x: SAFE_LEFT + 0.5, y: SAFE_TOP + 0.5, w: 4, h: 4 },
+        photoShape: "pill",
+        cornerRadius: 0.25,
+        gap: 0.2,
+      });
+    } else if (field.kind === "title") {
+      document.addSlot({
+        id,
+        name: field.name,
+        kind: "title",
+        bbox: { x: SAFE_LEFT, y: SAFE_TOP - 1.0, w: bodyW, h: 0.9 },
+        defaultFont: { ...baseFont, size: 36, weight: 700 },
+        align: "center",
+      });
+    } else if (field.kind === "subtitle") {
+      document.addSlot({
+        id,
+        name: field.name,
+        kind: "subtitle",
+        bbox: { x: SAFE_LEFT, y: SAFE_TOP + bodyH * 0.1, w: bodyW, h: 0.7 },
+        defaultFont: { ...baseFont, size: 22 },
+        align: "center",
+      });
+    } else if (field.kind === "names") {
+      document.addSlot({
+        id,
+        name: field.name,
+        kind: "names",
+        bbox: { x: SAFE_LEFT + 5, y: SAFE_TOP, w: 7, h: 1 },
+        defaultFont: { ...baseFont, size: 28, weight: 700 },
+        align: "left",
+      });
+    } else if (field.kind === "logo") {
+      document.addSlot({
+        id,
+        name: field.name,
+        kind: "logo",
+        bbox: { x: SAFE_LEFT + bodyW - 2, y: SAFE_TOP + bodyH - 1, w: 2, h: 1 },
+      });
+    } else if (field.kind === "body") {
+      document.addSlot({
+        id,
+        name: field.name,
+        kind: "body",
+        bbox: { x: SAFE_LEFT + 5, y: SAFE_TOP + 1.5, w: 7, h: 1 },
+        defaultFont: baseFont,
+      });
+    }
+    document.setSelection(id);
+  };
+
+  if (fields.length === 0) {
+    return (
+      <Hint>
+        {templateKey
+          ? "All fields for this slide type are placed. Click any text or photo on the slide to edit it."
+          : "Click any text or photo on the slide to edit it."}
+      </Hint>
+    );
+  }
+
+  return (
+    <Section title="Add a field">
+      <p
+        style={{
+          marginTop: -4,
+          marginBottom: 8,
+          fontStyle: "italic",
+          fontSize: 11,
+          color: "var(--text-muted)",
+          lineHeight: 1.5,
+        }}
+      >
+        Click to drop a labeled box on the slide. Move and style it after.
+      </p>
+      <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+        {fields.map((f) => (
+          <button
+            key={f.name}
+            type="button"
+            onClick={() => onAdd(f)}
+            title={f.hint ?? f.label}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              padding: "6px 8px",
+              background: "var(--raised)",
+              border: "1px solid var(--border)",
+              borderRadius: 4,
+              color: "var(--text-primary)",
+              fontFamily: "inherit",
+              fontSize: 12,
+              cursor: "pointer",
+              textAlign: "left",
+            }}
+          >
+            <span>+ {f.label}</span>
+            <span
+              className="editor-mono"
+              style={{
+                fontSize: 10,
+                color: "var(--text-muted)",
+              }}
+            >
+              {f.name}
+            </span>
+          </button>
+        ))}
+      </div>
+    </Section>
   );
 }
 

@@ -276,10 +276,17 @@ describe("layout-defaults factory", () => {
     }
   });
 
-  it("each default satisfies its own TEMPLATE_SLOT_SCHEMA required multiplicity", () => {
+  it("blank-factory defaults are compatible iff the templateKey requires zero slots", () => {
+    // After the blank-factory pivot, the bootstrapped row is a starting
+    // canvas — the admin builds the required slots themselves. So a
+    // blank doc is compatible only with templateKeys whose schema has
+    // no required slots (Tier C plus referrals_testimonials, which
+    // also has zero requireds post-MR-2b). Compatibility for the
+    // slide-manager dropdown is enforced at READ time, not factory time.
     for (const key of TEMPLATE_KEYS) {
       const doc = defaultLayoutDocument(key);
-      expect(isLayoutCompatible(doc, key)).toBe(true);
+      const expected = TEMPLATE_SLOT_SCHEMA[key].required.length === 0;
+      expect(isLayoutCompatible(doc, key)).toBe(expected);
     }
   });
 
