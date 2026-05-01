@@ -20,6 +20,7 @@ import {
 import { useRouter } from "next/navigation";
 import { MediaPreviewCard } from "./MediaPreviewCard";
 import { AddressField } from "./AddressField";
+import { MapsLocationPicker } from "./MapsLocationPicker";
 import { OtpModal } from "./OtpModal";
 import { DatePicker } from "@/components/ui/date-picker";
 import {
@@ -1074,6 +1075,21 @@ export function ProfileForm({
                   value={form.officeAddress}
                   onChange={(addr) => update("officeAddress", addr)}
                 />
+                <MapsLocationPicker
+                  label="Pin office location on Google Maps"
+                  value={form.officeAddress.mapsLink ?? ""}
+                  onChange={(link) =>
+                    update("officeAddress", { ...form.officeAddress, mapsLink: link })
+                  }
+                  addressParts={[
+                    form.officeAddress.line1,
+                    form.officeAddress.line2,
+                    form.officeAddress.area,
+                    form.officeAddress.city,
+                    form.officeAddress.state,
+                    form.officeAddress.country,
+                  ]}
+                />
 
                 {/* Company Logo — MediaPreviewCard 3:2 white card */}
                 <MediaPreviewCard
@@ -1454,6 +1470,23 @@ export function ProfileForm({
                   label="Residence Address"
                   value={form.residenceAddress}
                   onChange={(addr) => update("residenceAddress", addr)}
+                />
+                <MapsLocationPicker
+                  label="Pin residence location on Google Maps"
+                  value={form.residenceAddress.mapsLink ?? ""}
+                  onChange={(link) =>
+                    update("residenceAddress", { ...form.residenceAddress, mapsLink: link })
+                  }
+                  addressParts={[
+                    form.residenceAddress.line1,
+                    form.residenceAddress.line2,
+                    form.residenceAddress.area,
+                    form.residenceAddress.city,
+                    form.residenceAddress.state,
+                    form.residenceAddress.country,
+                  ]}
+                  showGeolocate
+                  geolocateLabel="I'm at home — use my location"
                 />
               </div>
             </section>
