@@ -452,7 +452,7 @@ describe("SUPER_ADMIN chapter fallback", () => {
     vi.mocked(auth as any).mockResolvedValue(superSession());
     vi.mocked(prisma.chapter.findFirst).mockResolvedValue({
       id: CHAPTER_ID,
-    } as { id: string });
+    } as any);
     vi.mocked(prisma.masterLayout.findMany).mockResolvedValue([mockLayoutRow]);
 
     const res = await listGET(makeRequest("GET", "http://x/api/master-layout"));
