@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { createMasterLayoutSchema } from "@/lib/validations/master-layout";
 import { defaultLayoutDocument } from "@/lib/ppt/layout-defaults";
+import { resolveChapterContext } from "./_chapter";
 
 // GET /api/master-layout — list MasterLayouts for the current user's chapter.
 // SUPER_ADMIN can pass `?chapterId=...` to read another chapter's library.
@@ -20,22 +21,11 @@ export async function GET(request: NextRequest) {
     const requestedChapterId = searchParams.get("chapterId");
     const includeArchived = searchParams.get("includeArchived") === "true";
 
-    let chapterId: string | null = null;
-    if (session.user.role === "SUPER_ADMIN") {
-      chapterId = requestedChapterId ?? session.user.chapterId ?? null;
-    } else {
-      if (requestedChapterId && requestedChapterId !== session.user.chapterId) {
-        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-      }
-      chapterId = session.user.chapterId ?? null;
+    const ctx = await resolveChapterContext(session, requestedChapterId);
+    if (!ctx.ok) {
+      return NextResponse.json({ error: ctx.error }, { status: ctx.status });
     }
-
-    if (!chapterId) {
-      return NextResponse.json(
-        { error: "No chapter context — set chapterId or assign user to a chapter" },
-        { status: 400 },
-      );
-    }
+    const chapterId = ctx.chapterId;
 
     const layouts = await prisma.masterLayout.findMany({
       where: {
@@ -82,30 +72,24 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const { searchParams } = new URL(request.url);
-    const requestedChapterId = searchParams.get("chapterId");
-
-    let chapterId: string | null = null;
-    if (session.user.role === "SUPER_ADMIN") {
-      chapterId = requestedChapterId ?? session.user.chapterId ?? null;
-    } else if (session.user.role === "CHAPTER_ADMIN") {
-      if (requestedChapterId && requestedChapterId !== session.user.chapterId) {
-        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-      }
-      chapterId = session.user.chapterId ?? null;
-    } else {
+    if (
+      session.user.role !== "SUPER_ADMIN" &&
+      session.user.role !== "CHAPTER_ADMIN"
+    ) {
       return NextResponse.json(
         { error: "Forbidden — admin role required to create layouts" },
         { status: 403 },
       );
     }
 
-    if (!chapterId) {
-      return NextResponse.json(
-        { error: "No chapter context — set chapterId or assign user to a chapter" },
-        { status: 400 },
-      );
+    const { searchParams } = new URL(request.url);
+    const requestedChapterId = searchParams.get("chapterId");
+
+    const ctx = await resolveChapterContext(session, requestedChapterId);
+    if (!ctx.ok) {
+      return NextResponse.json({ error: ctx.error }, { status: ctx.status });
     }
+    const chapterId = ctx.chapterId;
 
     const body = await request.json().catch(() => null);
     const parsed = createMasterLayoutSchema.safeParse(body);
