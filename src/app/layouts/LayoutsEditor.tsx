@@ -258,6 +258,29 @@ function LayoutSession({
           items={items}
           activeId={activeFull.id}
           onSelect={onSelectLayout}
+          actions={{
+            onCreate: async ({ name, templateKey }) => {
+              const created = await library.createNew({ name, templateKey });
+              onSelectLayout(created.id);
+            },
+            onRename: async (id, name) => {
+              await library.rename(id, name);
+            },
+            onCopy: async (id, newName) => {
+              const created = await library.duplicate(id, newName);
+              onSelectLayout(created.id);
+            },
+            onArchive: async (id) => {
+              await library.archive(id);
+              // If we just archived the active layout, fall back to the
+              // first remaining one (the parent's effect will pick a
+              // sensible new active when items[] changes).
+              if (id === activeFull.id) {
+                const next = items.find((i) => i.id !== id);
+                if (next) onSelectLayout(next.id);
+              }
+            },
+          }}
         />
         <div
           style={{
