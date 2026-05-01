@@ -17,6 +17,9 @@ vi.mock("@/lib/prisma", () => ({
       create: vi.fn(),
       update: vi.fn(),
     },
+    chapter: {
+      findFirst: vi.fn(),
+    },
   },
 }));
 
@@ -427,5 +430,56 @@ describe("POST /api/master-layout/bootstrap", () => {
       makeRequest("POST", "http://x/api/master-layout/bootstrap"),
     );
     expect(res.status).toBe(403);
+  });
+});
+
+// ── SUPER_ADMIN chapter fallback ────────────────────────────────────────────
+
+describe("SUPER_ADMIN chapter fallback", () => {
+  function superSession(): Session {
+    return {
+      user: {
+        id: "super-1",
+        role: "SUPER_ADMIN",
+        chapterId: null,
+        email: "super@test.com",
+      },
+      expires: "2099-01-01",
+    } as unknown as Session;
+  }
+
+  it("falls back to the first chapter when SUPER_ADMIN has no chapterId and none was requested", async () => {
+    vi.mocked(auth as any).mockResolvedValue(superSession());
+    vi.mocked(prisma.chapter.findFirst).mockResolvedValue({
+      id: CHAPTER_ID,
+    } as any);
+    vi.mocked(prisma.masterLayout.findMany).mockResolvedValue([mockLayoutRow]);
+
+    const res = await listGET(makeRequest("GET", "http://x/api/master-layout"));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.layouts).toHaveLength(1);
+    expect(prisma.chapter.findFirst).toHaveBeenCalled();
+  });
+
+  it("returns 400 only when no chapters exist on the install", async () => {
+    vi.mocked(auth as any).mockResolvedValue(superSession());
+    vi.mocked(prisma.chapter.findFirst).mockResolvedValue(null);
+
+    const res = await listGET(makeRequest("GET", "http://x/api/master-layout"));
+    expect(res.status).toBe(400);
+    const body = await res.json();
+    expect(body.error).toMatch(/no chapters exist/i);
+  });
+
+  it("honours explicit ?chapterId for SUPER_ADMIN without consulting the fallback", async () => {
+    vi.mocked(auth as any).mockResolvedValue(superSession());
+    vi.mocked(prisma.masterLayout.findMany).mockResolvedValue([mockLayoutRow]);
+
+    const res = await listGET(
+      makeRequest("GET", `http://x/api/master-layout?chapterId=${OTHER_CHAPTER_ID}`),
+    );
+    expect(res.status).toBe(200);
+    expect(prisma.chapter.findFirst).not.toHaveBeenCalled();
   });
 });

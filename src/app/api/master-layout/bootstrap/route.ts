@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { TEMPLATE_KEYS } from "@/lib/ppt/template-slots";
 import { defaultLayoutDocument, defaultLayoutName } from "@/lib/ppt/layout-defaults";
+import { resolveChapterContext } from "../_chapter";
 
 // POST /api/master-layout/bootstrap — idempotently seed the chapter with
 // the 26 factory-default MasterLayouts (one per templateKey). Skips any
@@ -19,30 +20,23 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const { searchParams } = new URL(request.url);
-    const requestedChapterId = searchParams.get("chapterId");
-
-    let chapterId: string | null = null;
-    if (session.user.role === "SUPER_ADMIN") {
-      chapterId = requestedChapterId ?? session.user.chapterId ?? null;
-    } else if (session.user.role === "CHAPTER_ADMIN") {
-      if (requestedChapterId && requestedChapterId !== session.user.chapterId) {
-        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-      }
-      chapterId = session.user.chapterId ?? null;
-    } else {
+    if (
+      session.user.role !== "SUPER_ADMIN" &&
+      session.user.role !== "CHAPTER_ADMIN"
+    ) {
       return NextResponse.json(
         { error: "Forbidden — admin role required to bootstrap layouts" },
         { status: 403 },
       );
     }
 
-    if (!chapterId) {
-      return NextResponse.json(
-        { error: "No chapter context — set chapterId or assign user to a chapter" },
-        { status: 400 },
-      );
+    const { searchParams } = new URL(request.url);
+    const requestedChapterId = searchParams.get("chapterId");
+    const ctx = await resolveChapterContext(session, requestedChapterId);
+    if (!ctx.ok) {
+      return NextResponse.json({ error: ctx.error }, { status: ctx.status });
     }
+    const chapterId = ctx.chapterId;
 
     // Read existing names so we know what to skip — keeps the fast path
     // free of P2002 churn when the bootstrap is called on a partially-seeded
