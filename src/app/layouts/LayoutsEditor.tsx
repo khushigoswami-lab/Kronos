@@ -294,6 +294,13 @@ function LayoutSession({
                 onResetActiveSession();
               }
             },
+            onResetAllDefaults: async () => {
+              const r = await library.resetAllDefaultsToFactory();
+              // Force-remount the active session so it picks up its
+              // freshly-regenerated factory doc.
+              onResetActiveSession();
+              return r;
+            },
           }}
         />
         <div

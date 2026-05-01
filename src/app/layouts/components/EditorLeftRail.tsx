@@ -71,6 +71,7 @@ export type LibraryActions = {
   onCopy: (id: string, newName: string) => Promise<void>;
   onArchive: (id: string) => Promise<void>;
   onResetToFactory: (id: string) => Promise<void>;
+  onResetAllDefaults: () => Promise<{ updated: number; skipped: number }>;
 };
 
 export function EditorLeftRail({
@@ -133,7 +134,28 @@ export function EditorLeftRail({
         overflow: "hidden",
       }}
     >
-      <Header onClickNew={() => setShowNewDialog(true)} />
+      <Header
+        onClickNew={() => setShowNewDialog(true)}
+        onClickRestoreAll={async () => {
+          if (
+            !window.confirm(
+              "Restore ALL default layouts to factory? Edits to default layouts will be lost. Custom layouts you created with + New are not affected.",
+            )
+          ) {
+            return;
+          }
+          try {
+            const r = await actions.onResetAllDefaults();
+            window.alert(
+              `Restored ${r.updated} layout${r.updated === 1 ? "" : "s"} to factory${r.skipped ? ` (skipped ${r.skipped} custom or unknown).` : "."}`,
+            );
+          } catch (err) {
+            window.alert(
+              (err as { message?: string })?.message ?? "Restore failed",
+            );
+          }
+        }}
+      />
       <SearchBar value={query} onChange={setQuery} />
       <div style={{ flex: 1, overflow: "auto", padding: "8px 8px 12px" }}>
         {visibleCategories.length === 0 ? (
@@ -306,13 +328,19 @@ function SearchBar({
   );
 }
 
-function Header({ onClickNew }: { onClickNew: () => void }) {
+function Header({
+  onClickNew,
+  onClickRestoreAll,
+}: {
+  onClickNew: () => void;
+  onClickRestoreAll: () => void | Promise<void>;
+}) {
   return (
     <div
       style={{
         display: "flex",
         alignItems: "center",
-        gap: 8,
+        gap: 6,
         padding: "10px 12px",
         fontSize: 11,
         fontWeight: 600,
@@ -325,6 +353,24 @@ function Header({ onClickNew }: { onClickNew: () => void }) {
     >
       <FolderOpen size={14} />
       <span style={{ flex: 1 }}>Slides</span>
+      <button
+        type="button"
+        onClick={onClickRestoreAll}
+        title="Restore all default layouts to factory"
+        aria-label="Restore all default layouts to factory"
+        style={{
+          background: "transparent",
+          border: "1px solid var(--border-strong)",
+          borderRadius: 4,
+          padding: "2px 6px",
+          color: "var(--text-primary)",
+          cursor: "pointer",
+          display: "inline-flex",
+          alignItems: "center",
+        }}
+      >
+        <RotateCcw size={12} />
+      </button>
       <button
         type="button"
         onClick={onClickNew}
