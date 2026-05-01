@@ -21,6 +21,7 @@ import { useRouter } from "next/navigation";
 import { MediaPreviewCard } from "./MediaPreviewCard";
 import { AddressField } from "./AddressField";
 import { MapsLocationPicker } from "./MapsLocationPicker";
+import { ProductMediaSection } from "./ProductMediaSection";
 import { OtpModal } from "./OtpModal";
 import { DatePicker } from "@/components/ui/date-picker";
 import {
@@ -1102,27 +1103,16 @@ export function ProfileForm({
                   hint="JPEG, PNG, WebP, SVG · Max 5 MB"
                 />
 
-                {/* Video — MediaPreviewCard 16:9 player */}
-                <MediaPreviewCard
+                {/* Products / Services Showcase — either-or picker:
+                    member chooses one of {photos, video}, never both.
+                    DB CHECK + zod refine enforce the rule on the wire too. */}
+                <ProductMediaSection
                   token={token}
                   memberId={selectedMemberId}
-                  category="video"
-                  value={form.videoUrl}
-                  onChange={(url) => update("videoUrl", url)}
-                  label="Product / Service Video"
-                  hint="MP4, WebM, MOV · Max 100 MB · 30 seconds recommended"
-                />
-
-                {/* Product Photos — MediaPreviewCard grid with lightbox */}
-                <MediaPreviewCard
-                  token={token}
-                  memberId={selectedMemberId}
-                  category="product"
-                  values={form.productPhotos}
-                  onChangeMulti={(urls) => update("productPhotos", urls)}
-                  maxItems={8}
-                  label="Photos for Products / Services"
-                  hint="JPEG, PNG, WebP, GIF · Max 10 MB each · Up to 8 images. Shown if no video is uploaded."
+                  videoUrl={form.videoUrl}
+                  onVideoChange={(url) => update("videoUrl", url)}
+                  productPhotos={form.productPhotos}
+                  onProductPhotosChange={(urls) => update("productPhotos", urls)}
                 />
               </>
             )}

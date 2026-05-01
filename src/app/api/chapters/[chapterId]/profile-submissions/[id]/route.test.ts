@@ -14,6 +14,8 @@ vi.mock("@/lib/prisma", () => ({
     profileSubmission: {
       findFirst: vi.fn(),
       update: vi.fn(),
+      // Auto-reject sibling pending rows on approval (added 2026-05-01).
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
     memberProfile: {
       update: vi.fn(),

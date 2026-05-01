@@ -1,6 +1,11 @@
 import { z } from "zod";
 
-// Schema for the public profile form submission
+// Schema for the public profile form submission.
+//
+// Note: a `.refine()` at the bottom enforces "Product video XOR Product
+// photos" — a profile populates either a video or a non-empty photos
+// array, never both (Sasha 2026-05-01). The DB has a matching CHECK
+// constraint as a last line of defence.
 export const profileSubmissionSchema = z.object({
   // BNI Details
   displayFirstName: z.string().min(1, "First name is required"),
@@ -64,7 +69,21 @@ export const profileSubmissionSchema = z.object({
   residenceState: z.string().optional(),
   residenceCountry: z.string().optional(),
   residenceMapsLink: z.string().max(2048).optional(),
-});
+}).refine(
+  (data) => {
+    // Either-or: a non-empty video URL is set, OR a non-empty photos
+    // array is set, OR neither — never both. NULL/empty string and
+    // missing/empty array both count as "not set".
+    const videoSet = !!(data.productServiceVideo && data.productServiceVideo.trim().length > 0);
+    const photosSet = Array.isArray(data.productPhotos) && data.productPhotos.length > 0;
+    return !(videoSet && photosSet);
+  },
+  {
+    message:
+      "Choose either a Product/Service video OR Product photos — not both.",
+    path: ["productServiceVideo"],
+  },
+);
 
 export type ProfileSubmissionInput = z.infer<typeof profileSubmissionSchema>;
 
