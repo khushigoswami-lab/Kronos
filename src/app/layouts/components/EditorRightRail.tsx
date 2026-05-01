@@ -193,11 +193,23 @@ const nextSlotIdSeq = () => {
   return `${Date.now().toString(36)}${_slotIdSeq.toString(36)}`;
 };
 
-// Add-field shortcuts. Lists the canonical TEMPLATE_FIELDS for the active
-// layout's templateKey. Click a field → drop a slot on the slide with
-// that name pre-filled. Skips fields that are already placed (matched by
-// canonical name). When the templateKey is unknown (custom-named layout),
-// shows a generic hint instead.
+// Add-field shortcuts. When the layout has a templateKey set, lists the
+// canonical TEMPLATE_FIELDS for that template (filtered to unplaced
+// names). When templateKey is missing — the truly-blank flow where
+// admins design free-form layouts — shows a generic curated list of
+// common fields, plus a "Custom name…" button so admins can always
+// drop a slot with a free-form canonical name.
+const COMMON_FIELDS = [
+  { name: "title", kind: "title", required: false, label: "Title" },
+  { name: "subtitle", kind: "subtitle", required: false, label: "Subtitle" },
+  { name: "name", kind: "names", required: false, label: "Name" },
+  { name: "photo", kind: "photo_grid", required: false, label: "Photo" },
+  { name: "company", kind: "body", required: false, label: "Company" },
+  { name: "category", kind: "body", required: false, label: "Category / role" },
+  { name: "body", kind: "body", required: false, label: "Body text" },
+  { name: "logo", kind: "logo", required: false, label: "Logo" },
+] as const;
+
 function AddFieldsSection({ document }: { document: LayoutDocumentState }) {
   const templateKey = document.doc.templateKey;
   const placedNames = new Set(document.doc.slots.map((s) => s.name).filter(Boolean));
@@ -206,7 +218,7 @@ function AddFieldsSection({ document }: { document: LayoutDocumentState }) {
       ? TEMPLATE_FIELDS[templateKey as TemplateKey].filter(
           (f) => !placedNames.has(f.name),
         )
-      : [];
+      : COMMON_FIELDS.filter((f) => !placedNames.has(f.name));
 
   const onAdd = (field: { name: string; kind: string; label: string }) => {
     const id = `slot-${field.name}-${nextSlotIdSeq()}`;
@@ -309,7 +321,7 @@ function AddFieldsSection({ document }: { document: LayoutDocumentState }) {
             key={f.name}
             type="button"
             onClick={() => onAdd(f)}
-            title={f.hint ?? f.label}
+            title={("hint" in f && f.hint) || f.label}
             style={{
               display: "flex",
               alignItems: "center",
