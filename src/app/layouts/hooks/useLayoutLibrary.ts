@@ -61,6 +61,7 @@ export type LayoutLibrary = {
   archive: (id: string) => Promise<void>;
   duplicate: (id: string, newName: string) => Promise<LayoutFull>;
   resetToFactory: (id: string) => Promise<LayoutFull>;
+  resetAllDefaultsToFactory: () => Promise<{ updated: number; skipped: number }>;
 };
 
 export function useLayoutLibrary(): LayoutLibrary {
@@ -217,6 +218,41 @@ export function useLayoutLibrary(): LayoutLibrary {
     [docCache, ensureLoaded, createNew],
   );
 
+  // Reset every default layout (parsed templateKey from name) back to the
+  // current factory output. Custom layouts the admin created are skipped —
+  // those names won't match the "Default — <templateKey>" pattern. Used
+  // when a factory improvement (like MR !110) needs to retroactively land
+  // on already-bootstrapped chapters without per-row hunting.
+  const resetAllDefaultsToFactory = useCallback(async () => {
+    let updated = 0;
+    let skipped = 0;
+    // Snapshot the list — `layouts` is reactive but we want a stable
+    // pass over the current set.
+    const snapshot = [...layouts];
+    for (const entry of snapshot) {
+      const tk = parseTemplateKeyFromName(entry.name);
+      if (!tk) {
+        skipped += 1;
+        continue;
+      }
+      try {
+        // Force-load doc so resetToFactory can read updatedAt for the lock.
+        await ensureLoaded(entry.id);
+        const fresh = defaultLayoutDocument(tk);
+        const cached = docCache[entry.id];
+        const result = await patchLayout(entry.id, {
+          document: fresh,
+          expectedUpdatedAt: cached?.updatedAt,
+        });
+        updateListEntry(result);
+        updated += 1;
+      } catch {
+        skipped += 1;
+      }
+    }
+    return { updated, skipped };
+  }, [layouts, docCache, ensureLoaded, updateListEntry]);
+
   // Reset a layout's document to the factory default for its templateKey.
   // Used when the factory itself has been improved (e.g. MR !110 fixed
   // weekly_presentation to be photo-left + named text fields, but rows
@@ -263,6 +299,7 @@ export function useLayoutLibrary(): LayoutLibrary {
       archive,
       duplicate,
       resetToFactory,
+      resetAllDefaultsToFactory,
     }),
     [
       status,
@@ -278,6 +315,7 @@ export function useLayoutLibrary(): LayoutLibrary {
       archive,
       duplicate,
       resetToFactory,
+      resetAllDefaultsToFactory,
     ],
   );
 }
