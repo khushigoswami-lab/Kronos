@@ -95,20 +95,22 @@ export const TEMPLATE_FIELDS: Readonly<Record<TemplateKey, ReadonlyArray<FieldSp
   member_stats: [
     { name: "title", kind: "title", required: false, label: "Title" },
     { name: "photo", kind: "photo_grid", required: true, label: "Photo" },
-    { name: "name", kind: "names", required: true, label: "Name" },
-    { name: "body", kind: "body", required: true, label: "Stats" },
+    { name: "name", kind: "names", required: true, label: "Member name" },
+    { name: "company", kind: "body", required: false, label: "Company name" },
+    { name: "body", kind: "body", required: true, label: "Stats region" },
     { name: "logo", kind: "logo", required: false, label: "Logo" },
   ],
   person_stats: [
     { name: "title", kind: "title", required: false, label: "Title" },
     { name: "photo", kind: "photo_grid", required: true, label: "Photo" },
-    { name: "name", kind: "names", required: true, label: "Name" },
-    { name: "body", kind: "body", required: true, label: "Stats" },
+    { name: "name", kind: "names", required: true, label: "Member name" },
+    { name: "body", kind: "body", required: true, label: "Stats region" },
     { name: "logo", kind: "logo", required: false, label: "Logo" },
   ],
   big_value: [
     { name: "title", kind: "title", required: false, label: "Title" },
     { name: "body", kind: "body", required: true, label: "Value" },
+    { name: "label", kind: "body", required: false, label: "Caption" },
     { name: "logo", kind: "logo", required: false, label: "Logo" },
   ],
 
@@ -126,11 +128,13 @@ export const TEMPLATE_FIELDS: Readonly<Record<TemplateKey, ReadonlyArray<FieldSp
   ],
   title_only: [
     { name: "title", kind: "title", required: true, label: "Title" },
+    { name: "subtitle", kind: "subtitle", required: false, label: "Subtitle" },
     { name: "logo", kind: "logo", required: false, label: "Logo" },
   ],
   i_have: [
     { name: "title", kind: "title", required: true, label: "Title" },
-    { name: "body", kind: "body", required: true, label: "Lines" },
+    { name: "subtitle", kind: "subtitle", required: false, label: "Prompt (e.g. 'I have:')" },
+    { name: "body", kind: "body", required: true, label: "Fill-in lines" },
     { name: "logo", kind: "logo", required: false, label: "Logo" },
   ],
   ethics: [
@@ -155,6 +159,7 @@ export const TEMPLATE_FIELDS: Readonly<Record<TemplateKey, ReadonlyArray<FieldSp
   ],
   renewal_columns: [
     { name: "title", kind: "title", required: false, label: "Title" },
+    { name: "subtitle", kind: "subtitle", required: false, label: "Subtitle" },
     { name: "body", kind: "body", required: true, label: "Columns" },
     { name: "logo", kind: "logo", required: false, label: "Logo" },
   ],
@@ -166,20 +171,29 @@ export const TEMPLATE_FIELDS: Readonly<Record<TemplateKey, ReadonlyArray<FieldSp
 
   // ── Bespoke (multiple body slots, indexed) ────────────────────────────────
 
+  // Weekly presentation — one slide per presenter at the meeting. Photo
+  // left, member info stacked on the right (mirrors templates_weekly.py).
   weekly_presentation: [
+    { name: "title", kind: "title", required: false, label: "Title" },
+    { name: "photo", kind: "photo_grid", required: true, label: "Member photo" },
+    { name: "name", kind: "names", required: true, label: "Member name" },
+    { name: "category", kind: "body", required: false, label: "BNI category" },
+    { name: "company", kind: "body", required: false, label: "Company name" },
+    { name: "next_presenter", kind: "body", required: false, label: "Next presenter" },
+    { name: "logo", kind: "logo", required: false, label: "Logo" },
+  ],
+  // Referrals & testimonials — photo + member info on the left, three
+  // stat boxes (Referrals / 1-2-1s / CEUs) stacked on the right.
+  referrals_testimonials: [
     { name: "title", kind: "title", required: false, label: "Title" },
     { name: "photo", kind: "photo_grid", required: false, label: "Member photo" },
     { name: "name", kind: "names", required: false, label: "Member name" },
-    { name: "slot_1", kind: "body", required: true, label: "Region 1 — member of week" },
-    { name: "slot_2", kind: "body", required: true, label: "Region 2 — stats" },
-    { name: "slot_3", kind: "body", required: true, label: "Region 3 — agenda" },
-    { name: "slot_4", kind: "body", required: true, label: "Region 4 — extras" },
-    { name: "logo", kind: "logo", required: false, label: "Logo" },
-  ],
-  referrals_testimonials: [
-    { name: "title", kind: "title", required: false, label: "Title" },
-    { name: "slot_1", kind: "body", required: true, label: "Region 1 — referrals" },
-    { name: "slot_2", kind: "body", required: true, label: "Region 2 — testimonials" },
+    { name: "category", kind: "body", required: false, label: "BNI category" },
+    { name: "company", kind: "body", required: false, label: "Company name" },
+    { name: "next_presenter", kind: "body", required: false, label: "Next presenter" },
+    { name: "stat_1", kind: "body", required: false, label: "Stat 1 — Referrals" },
+    { name: "stat_2", kind: "body", required: false, label: "Stat 2 — 1-2-1s" },
+    { name: "stat_3", kind: "body", required: false, label: "Stat 3 — CEUs" },
     { name: "logo", kind: "logo", required: false, label: "Logo" },
   ],
 

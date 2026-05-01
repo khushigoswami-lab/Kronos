@@ -52,14 +52,16 @@ export const TEMPLATE_SLOT_SCHEMA = {
   renewal_columns: { required: ["body"], optional: ["title", "logo"] },
   investment_card: { required: ["body"], optional: ["title", "logo"] },
 
-  // Bespoke (multi-body templates — Python reads by slot index/order)
+  // Per-member templates (one slide per presenter at the meeting).
+  // MR-2b moved away from index-order body slots toward named fields
+  // (photo / name / company / category / next_presenter / stat_*).
   weekly_presentation: {
-    required: ["body", "body", "body", "body"],
-    optional: ["photo_grid", "names", "title", "logo"],
+    required: ["photo_grid", "names"],
+    optional: ["title", "body", "logo"],
   },
   referrals_testimonials: {
-    required: ["body", "body"],
-    optional: ["title", "logo"],
+    required: [],
+    optional: ["photo_grid", "names", "title", "body", "logo"],
   },
 
   // Tier C — chrome-only (no required content slots)
