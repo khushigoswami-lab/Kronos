@@ -9,6 +9,8 @@ import type {
   PhotoShape,
 } from "@/lib/ppt/master-layout";
 import { PHOTO_SHAPES } from "@/lib/ppt/master-layout";
+import { TEMPLATE_KEYS, type TemplateKey } from "@/lib/ppt/template-slots";
+import { TEMPLATE_FIELDS } from "@/lib/ppt/template-fields";
 
 // MR-2a: simplified right rail. Members aren't IT/PowerPoint experts, so
 // we hide developer-y UI (tabs, tools strip, layers, asset library, IDs,
@@ -102,6 +104,7 @@ function PropertiesBody({
   return (
     <SlotInspector
       slot={selected.slot}
+      templateKey={document.doc.templateKey}
       previewCount={previewCount}
       onPreviewCountChange={onPreviewCountChange}
       onUpdate={(partial) =>
@@ -325,25 +328,77 @@ function ElementInspector({
 
 function SlotInspector({
   slot,
+  templateKey,
   previewCount,
   onPreviewCountChange,
   onUpdate,
 }: {
   slot: LayoutSlot;
+  templateKey?: string;
   previewCount: number;
   onPreviewCountChange: (n: number) => void;
   onUpdate: (partial: Partial<LayoutSlot>) => void;
 }) {
   const friendlyTitle = humanizeSlotKind(slot.kind);
+  // Canonical name picker — surfaced from TEMPLATE_FIELDS for the active
+  // templateKey. Filters to the current slot.kind so admins only see
+  // sensible options (e.g. a `body` slot won't list "photo"). Custom names
+  // are still allowed via the free-text input.
+  const fieldOptions =
+    templateKey && (TEMPLATE_KEYS as readonly string[]).includes(templateKey)
+      ? TEMPLATE_FIELDS[templateKey as TemplateKey].filter(
+          (f) => f.kind === slot.kind,
+        )
+      : [];
+  const currentName = slot.name ?? "";
+  const isCustom =
+    currentName !== "" &&
+    !fieldOptions.some((f) => f.name === currentName);
+
   return (
     <div>
       <Section title={friendlyTitle}>
-        <Row label="Label">
-          <TextInput
-            value={slot.label ?? ""}
-            onChange={(label) => onUpdate({ label } as Partial<LayoutSlot>)}
-            placeholder="Optional name"
-          />
+        <Row label="Field name">
+          <span style={{ display: "inline-flex", flexDirection: "column", gap: 4 }}>
+            <Select
+              value={isCustom ? "__custom__" : currentName}
+              options={[
+                { value: "", label: "(unnamed)" },
+                ...fieldOptions.map((f) => ({
+                  value: f.name,
+                  label: `${f.label} — ${f.name}`,
+                })),
+                { value: "__custom__", label: "Custom…" },
+              ]}
+              onChange={(v) => {
+                if (v === "__custom__") {
+                  onUpdate({ name: currentName || "custom" } as Partial<LayoutSlot>);
+                } else if (v === "") {
+                  onUpdate({ name: undefined } as Partial<LayoutSlot>);
+                } else {
+                  onUpdate({ name: v } as Partial<LayoutSlot>);
+                }
+              }}
+            />
+            {isCustom ? (
+              <TextInput
+                value={currentName}
+                onChange={(raw) => {
+                  // Slugify on type so the UI never shows uppercase / spaces.
+                  const slug = raw
+                    .trim()
+                    .toLowerCase()
+                    .replace(/[^a-z0-9_]+/g, "_")
+                    .replace(/^_+|_+$/g, "")
+                    .slice(0, 64);
+                  onUpdate({
+                    name: slug || undefined,
+                  } as Partial<LayoutSlot>);
+                }}
+                placeholder="e.g. company_name"
+              />
+            ) : null}
+          </span>
         </Row>
       </Section>
 
