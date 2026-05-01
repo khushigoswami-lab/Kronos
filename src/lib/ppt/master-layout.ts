@@ -139,9 +139,23 @@ const elementSchema = z.discriminatedUnion("type", [
 export const SLOT_KINDS = ["photo_grid", "names", "title", "subtitle", "body", "logo"] as const;
 export type SlotKind = (typeof SLOT_KINDS)[number];
 
+// Canonical field name — lowercase, slug-cased, max 64 chars. Python's
+// builders look up slots by this name (e.g., "title", "name", "photos",
+// "company_logo"). Optional in the schema for backwards compat with
+// pre-MR-2b documents; the editor falls back to slot.kind for display.
+const slotName = z
+  .string()
+  .min(1)
+  .max(64)
+  .regex(/^[a-z0-9][a-z0-9_]*$/, "name must be lowercase, slug-cased")
+  .optional();
+
 const slotBase = {
   id: z.string().min(1),
-  label: z.string().max(120).optional(), // admin-given, editor display only
+  /** Canonical name Python uses to find this slot's data. Optional for legacy. */
+  name: slotName,
+  /** @deprecated Pre-MR-2b admin-given label. Kept for backwards compat. */
+  label: z.string().max(120).optional(),
   bbox: bboxSchema,
 };
 

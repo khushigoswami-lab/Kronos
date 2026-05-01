@@ -86,9 +86,18 @@ function chromeElements(): MasterLayoutDocument["elements"] {
 }
 
 // ── Slot factories ──────────────────────────────────────────────────────────
+//
+// MR-2b: each factory now takes a canonical `name` (e.g. "title", "name",
+// "photo", "company") that Python uses as the lookup key for slot data.
+// Names are pulled from src/lib/ppt/template-fields.ts:TEMPLATE_FIELDS so
+// the editor's contract and the factory's seeding are the single source.
 
-const photoGridSlot = (bbox: { x: number; y: number; w: number; h: number }): LayoutSlot => ({
-  id: "slot-photo-grid",
+const photoGridSlot = (
+  name: string,
+  bbox: { x: number; y: number; w: number; h: number },
+): LayoutSlot => ({
+  id: `slot-${name}`,
+  name,
   kind: "photo_grid",
   bbox,
   photoShape: "pill",
@@ -97,26 +106,36 @@ const photoGridSlot = (bbox: { x: number; y: number; w: number; h: number }): La
 });
 
 const titleSlot = (
+  name: string,
   bbox: { x: number; y: number; w: number; h: number },
   size = 32,
 ): LayoutSlot => ({
-  id: "slot-title",
+  id: `slot-${name}`,
+  name,
   kind: "title",
   bbox,
   defaultFont: titleFont({ size }),
   align: "center",
 });
 
-const subtitleSlot = (bbox: { x: number; y: number; w: number; h: number }): LayoutSlot => ({
-  id: "slot-subtitle",
+const subtitleSlot = (
+  name: string,
+  bbox: { x: number; y: number; w: number; h: number },
+): LayoutSlot => ({
+  id: `slot-${name}`,
+  name,
   kind: "subtitle",
   bbox,
   defaultFont: bodyFont({ size: 20 }),
   align: "center",
 });
 
-const namesSlot = (bbox: { x: number; y: number; w: number; h: number }): LayoutSlot => ({
-  id: "slot-names",
+const namesSlot = (
+  name: string,
+  bbox: { x: number; y: number; w: number; h: number },
+): LayoutSlot => ({
+  id: `slot-${name}`,
+  name,
   kind: "names",
   bbox,
   defaultFont: bodyFont({ size: 22, color: SLATE_900 }),
@@ -124,11 +143,12 @@ const namesSlot = (bbox: { x: number; y: number; w: number; h: number }): Layout
 });
 
 const bodySlot = (
-  id: string,
+  name: string,
   bbox: { x: number; y: number; w: number; h: number },
   size?: number,
 ): LayoutSlot => ({
-  id,
+  id: `slot-${name}`,
+  name,
   kind: "body",
   bbox,
   defaultFont: bodyFont(size !== undefined ? { size } : {}),
@@ -149,83 +169,70 @@ function defaultSlotsFor(templateKey: TemplateKey): LayoutSlot[] {
   // generate. When tuning here, update the Python builder in lockstep.
 
   switch (templateKey) {
-    // Multi-person — photo grid spans full body so the per-count
-    // _MULTI_PERSON_LAYOUT table renders photos at canonical Python sizes
-    // (e.g., 1.7" × 2.13" for count=4). Per-photo names render under each
-    // photo via the canvas mock; the standalone names slot is a typography
-    // anchor (overlaps photo_grid, rendered invisibly by the canvas).
+    // Multi-person
     case "multi_person":
       return [
-        titleSlot({ x: 0.5, y: 0.35, w: 12.333, h: 0.9 }, 36),
-        photoGridSlot({ x: SAFE_LEFT, y: SAFE_TOP, w: bodyW, h: bodyH }),
-        namesSlot({ x: SAFE_LEFT, y: SAFE_TOP, w: bodyW, h: bodyH }),
+        titleSlot("title", { x: 0.5, y: 0.35, w: 12.333, h: 0.9 }, 36),
+        photoGridSlot("photos", { x: SAFE_LEFT, y: SAFE_TOP, w: bodyW, h: bodyH }),
+        namesSlot("names", { x: SAFE_LEFT, y: SAFE_TOP, w: bodyW, h: bodyH }),
       ];
 
-    // Single-person — Python places one big photo on the LEFT, with name /
-    // role / company stacked on the RIGHT. Photo bbox (0.55, 1.50, 3.8, 4.5)
-    // matches templates_person.py exactly.
+    // Single-person — photo left, name/role/company stacked on the right.
     case "single_person":
       return [
-        titleSlot({ x: 0.5, y: 0.35, w: 12.333, h: 0.9 }, 40),
-        photoGridSlot({ x: 0.55, y: 1.5, w: 3.8, h: 4.5 }),
-        namesSlot({ x: 5.0, y: 1.55, w: 7.5, h: 0.95 }),
-        subtitleSlot({ x: 5.0, y: 2.6, w: 7.5, h: 0.7 }), // role
-        bodySlot("slot-body", { x: 5.0, y: 3.4, w: 7.5, h: 0.8 }, 24), // company
+        titleSlot("title", { x: 0.5, y: 0.35, w: 12.333, h: 0.9 }, 40),
+        photoGridSlot("photo", { x: 0.55, y: 1.5, w: 3.8, h: 4.5 }),
+        namesSlot("name", { x: 5.0, y: 1.55, w: 7.5, h: 0.95 }),
+        subtitleSlot("role", { x: 5.0, y: 2.6, w: 7.5, h: 0.7 }),
+        bodySlot("company", { x: 5.0, y: 3.4, w: 7.5, h: 0.8 }, 24),
       ];
 
-    // Side-by-side ("Leadership Team" layout) — photo on the left, name +
-    // role on the right with a gray accent bar between (decorative; admins
-    // can add the bar as a static rect element).
+    // Side-by-side — photo left, name + role right.
     case "side_by_side":
       return [
-        titleSlot({ x: 0.5, y: 0.8, w: 12.333, h: 0.9 }, 38),
-        photoGridSlot({ x: 1.2, y: 1.5, w: 3.5, h: 4.2 }),
-        namesSlot({ x: 6.4, y: 2.3, w: 5.5, h: 1.0 }),
-        subtitleSlot({ x: 6.4, y: 3.5, w: 5.5, h: 1.0 }), // role
+        titleSlot("title", { x: 0.5, y: 0.8, w: 12.333, h: 0.9 }, 38),
+        photoGridSlot("photo", { x: 1.2, y: 1.5, w: 3.5, h: 4.2 }),
+        namesSlot("name", { x: 6.4, y: 2.3, w: 5.5, h: 1.0 }),
+        subtitleSlot("role", { x: 6.4, y: 3.5, w: 5.5, h: 1.0 }),
       ];
 
     case "presenter_card":
-      // Aliased to single_person in Python — same layout, no role text.
       return [
-        titleSlot({ x: 0.5, y: 0.35, w: 12.333, h: 0.9 }, 40),
-        photoGridSlot({ x: 0.55, y: 1.5, w: 3.8, h: 4.5 }),
-        namesSlot({ x: 5.0, y: 1.55, w: 7.5, h: 0.95 }),
-        subtitleSlot({ x: 5.0, y: 3.4, w: 7.5, h: 0.8 }),
+        titleSlot("title", { x: 0.5, y: 0.35, w: 12.333, h: 0.9 }, 40),
+        photoGridSlot("photo", { x: 0.55, y: 1.5, w: 3.8, h: 4.5 }),
+        namesSlot("name", { x: 5.0, y: 1.55, w: 7.5, h: 0.95 }),
+        subtitleSlot("subtitle", { x: 5.0, y: 3.4, w: 7.5, h: 0.8 }),
       ];
 
-    // Champion — title at top, photo on the right, achievement banner on
-    // the left, name underneath at bottom-right.
+    // Champion — title at top, photo right, banner left, name bottom-right.
     case "champion":
       return [
-        titleSlot({ x: 0.5, y: 0.15, w: 12.333, h: 0.9 }, 38),
-        photoGridSlot({ x: 7.5, y: 1.5, w: 3.5, h: 4.0 }),
-        namesSlot({ x: 7.0, y: 5.7, w: 4.5, h: 0.5 }),
-        bodySlot("slot-body", { x: 0.8, y: 2.0, w: 5.5, h: 2.5 }, 28), // banner text
+        titleSlot("title", { x: 0.5, y: 0.15, w: 12.333, h: 0.9 }, 38),
+        photoGridSlot("photo", { x: 7.5, y: 1.5, w: 3.5, h: 4.0 }),
+        namesSlot("name", { x: 7.0, y: 5.7, w: 4.5, h: 0.5 }),
+        bodySlot("body", { x: 0.8, y: 2.0, w: 5.5, h: 2.5 }, 28),
       ];
 
-    // Sponsor — title top, photo center, name at bottom band.
+    // Sponsor — title top, photo center, name at bottom.
     case "sponsor":
       return [
-        titleSlot({ x: 0.5, y: 0.15, w: 12.333, h: 0.9 }, 40),
-        photoGridSlot({ x: 5.167, y: 3.4, w: 3.0, h: 2.5 }), // (13.333-3)/2 = 5.167
-        namesSlot({ x: 2.5, y: 6.5, w: 8.333, h: 0.5 }),
+        titleSlot("title", { x: 0.5, y: 0.15, w: 12.333, h: 0.9 }, 40),
+        photoGridSlot("photo", { x: 5.167, y: 3.4, w: 3.0, h: 2.5 }),
+        namesSlot("name", { x: 2.5, y: 6.5, w: 8.333, h: 0.5 }),
       ];
 
-    // Visitor welcome — title + tabular list of visitors. photo_grid is
-    // satisfied by a small photo region (used when visitors have headshots);
-    // names slot represents the visitor list area below.
     case "visitor_welcome":
       return [
-        titleSlot({ x: 0.5, y: 0.15, w: 12.333, h: 0.9 }, 40),
-        photoGridSlot({ x: SAFE_LEFT, y: SAFE_TOP, w: bodyW * 0.3, h: bodyH * 0.5 }),
-        namesSlot({ x: 1.5, y: 2.05, w: 10.333, h: 4.0 }),
+        titleSlot("title", { x: 0.5, y: 0.15, w: 12.333, h: 0.9 }, 40),
+        photoGridSlot("photo", { x: SAFE_LEFT, y: SAFE_TOP, w: bodyW * 0.3, h: bodyH * 0.5 }),
+        namesSlot("names", { x: 1.5, y: 2.05, w: 10.333, h: 4.0 }),
       ];
 
     // Stats / number templates
     case "stats":
       return [
-        titleSlot({ x: SAFE_LEFT, y: SAFE_TOP, w: bodyW, h: bodyH * 0.2 }, 36),
-        bodySlot("slot-body", {
+        titleSlot("title", { x: SAFE_LEFT, y: SAFE_TOP, w: bodyW, h: bodyH * 0.2 }, 36),
+        bodySlot("body", {
           x: SAFE_LEFT,
           y: SAFE_TOP + bodyH * 0.25,
           w: bodyW,
@@ -236,19 +243,19 @@ function defaultSlotsFor(templateKey: TemplateKey): LayoutSlot[] {
     case "member_stats":
     case "person_stats":
       return [
-        photoGridSlot({
+        photoGridSlot("photo", {
           x: SAFE_LEFT,
           y: SAFE_TOP,
           w: bodyW * 0.4,
           h: bodyH * 0.7,
         }),
-        namesSlot({
+        namesSlot("name", {
           x: SAFE_LEFT,
           y: SAFE_TOP + bodyH * 0.72,
           w: bodyW * 0.4,
           h: bodyH * 0.28,
         }),
-        bodySlot("slot-body", {
+        bodySlot("body", {
           x: SAFE_LEFT + bodyW * 0.45,
           y: SAFE_TOP,
           w: bodyW * 0.55,
@@ -258,11 +265,7 @@ function defaultSlotsFor(templateKey: TemplateKey): LayoutSlot[] {
 
     case "big_value":
       return [
-        bodySlot(
-          "slot-body",
-          { x: SAFE_LEFT, y: SAFE_TOP, w: bodyW, h: bodyH },
-          72,
-        ),
+        bodySlot("body", { x: SAFE_LEFT, y: SAFE_TOP, w: bodyW, h: bodyH }, 72),
       ];
 
     // Content / text templates
@@ -274,15 +277,15 @@ function defaultSlotsFor(templateKey: TemplateKey): LayoutSlot[] {
     case "image_slide":
     case "renewal_columns":
     case "investment_card":
-      return [bodySlot("slot-body", { x: SAFE_LEFT, y: SAFE_TOP, w: bodyW, h: bodyH })];
+      return [bodySlot("body", { x: SAFE_LEFT, y: SAFE_TOP, w: bodyW, h: bodyH })];
 
     case "title_only":
-      return [titleSlot({ x: SAFE_LEFT, y: SAFE_TOP, w: bodyW, h: bodyH }, 48)];
+      return [titleSlot("title", { x: SAFE_LEFT, y: SAFE_TOP, w: bodyW, h: bodyH }, 48)];
 
     case "i_have":
       return [
-        titleSlot({ x: SAFE_LEFT, y: SAFE_TOP, w: bodyW, h: bodyH * 0.25 }, 36),
-        bodySlot("slot-body", {
+        titleSlot("title", { x: SAFE_LEFT, y: SAFE_TOP, w: bodyW, h: bodyH * 0.25 }, 36),
+        bodySlot("body", {
           x: SAFE_LEFT,
           y: SAFE_TOP + bodyH * 0.3,
           w: bodyW,
@@ -290,24 +293,23 @@ function defaultSlotsFor(templateKey: TemplateKey): LayoutSlot[] {
         }),
       ];
 
-    // Bespoke (multi-body) templates — admin places + relabels
+    // Bespoke (multi-body) templates
     case "weekly_presentation":
-      // 2x2 grid of body regions in the safe zone
       return [
-        bodySlot("slot-body-1", { x: SAFE_LEFT, y: SAFE_TOP, w: bodyW * 0.48, h: bodyH * 0.48 }),
-        bodySlot("slot-body-2", {
+        bodySlot("slot_1", { x: SAFE_LEFT, y: SAFE_TOP, w: bodyW * 0.48, h: bodyH * 0.48 }),
+        bodySlot("slot_2", {
           x: SAFE_LEFT + bodyW * 0.52,
           y: SAFE_TOP,
           w: bodyW * 0.48,
           h: bodyH * 0.48,
         }),
-        bodySlot("slot-body-3", {
+        bodySlot("slot_3", {
           x: SAFE_LEFT,
           y: SAFE_TOP + bodyH * 0.52,
           w: bodyW * 0.48,
           h: bodyH * 0.48,
         }),
-        bodySlot("slot-body-4", {
+        bodySlot("slot_4", {
           x: SAFE_LEFT + bodyW * 0.52,
           y: SAFE_TOP + bodyH * 0.52,
           w: bodyW * 0.48,
@@ -317,8 +319,8 @@ function defaultSlotsFor(templateKey: TemplateKey): LayoutSlot[] {
 
     case "referrals_testimonials":
       return [
-        bodySlot("slot-body-1", { x: SAFE_LEFT, y: SAFE_TOP, w: bodyW * 0.48, h: bodyH }),
-        bodySlot("slot-body-2", {
+        bodySlot("slot_1", { x: SAFE_LEFT, y: SAFE_TOP, w: bodyW * 0.48, h: bodyH }),
+        bodySlot("slot_2", {
           x: SAFE_LEFT + bodyW * 0.52,
           y: SAFE_TOP,
           w: bodyW * 0.48,
@@ -326,14 +328,12 @@ function defaultSlotsFor(templateKey: TemplateKey): LayoutSlot[] {
         }),
       ];
 
-    // Tier C — chrome only, no content slots
     case "external_pptx":
     case "video":
     case "sponsor_video_sequence":
       return [];
 
     default: {
-      // Exhaustiveness check at compile time
       const _exhaustive: never = templateKey;
       void _exhaustive;
       return [];
