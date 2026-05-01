@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  bootstrapLayouts,
   createLayout,
   deleteLayout,
   getLayout,
@@ -61,7 +60,7 @@ export type LayoutLibrary = {
   archive: (id: string) => Promise<void>;
   duplicate: (id: string, newName: string) => Promise<LayoutFull>;
   resetToFactory: (id: string) => Promise<LayoutFull>;
-  resetAllDefaultsToFactory: () => Promise<{ updated: number; skipped: number }>;
+  clearAllLayouts: () => Promise<{ archived: number; skipped: number }>;
 };
 
 export function useLayoutLibrary(): LayoutLibrary {
@@ -73,14 +72,12 @@ export function useLayoutLibrary(): LayoutLibrary {
   const refresh = useCallback(async () => {
     try {
       const list = await listLayouts();
-      if (list.needsBootstrap) {
-        // Empty chapter library — seed factory defaults so admins start with
-        // real persisted content rather than an in-memory playground.
-        const seeded = await bootstrapLayouts();
-        setLayouts(seeded.layouts);
-      } else {
-        setLayouts(list.layouts);
-      }
+      // Auto-bootstrap removed — admins now start with an empty library
+      // and click + New to build their first layout from a blank canvas.
+      // (See layout-defaults.ts for the model.) The bootstrap endpoint
+      // still exists for power users / seed scripts but isn't called
+      // on first open anymore.
+      setLayouts(list.layouts);
       setStatus({ kind: "ready" });
     } catch (err) {
       const msg = (err as ApiError)?.message ?? "Failed to load layouts";
@@ -218,40 +215,26 @@ export function useLayoutLibrary(): LayoutLibrary {
     [docCache, ensureLoaded, createNew],
   );
 
-  // Reset every default layout (parsed templateKey from name) back to the
-  // current factory output. Custom layouts the admin created are skipped —
-  // those names won't match the "Default — <templateKey>" pattern. Used
-  // when a factory improvement (like MR !110) needs to retroactively land
-  // on already-bootstrapped chapters without per-row hunting.
-  const resetAllDefaultsToFactory = useCallback(async () => {
-    let updated = 0;
+  // Archive every active layout in the chapter library — clears the
+  // slate so the admin can build their own slide masters from scratch.
+  // Counts how many were archived; any errors are silent skips. The
+  // local list shrinks to empty on success.
+  const clearAllLayouts = useCallback(async () => {
+    let archived = 0;
     let skipped = 0;
-    // Snapshot the list — `layouts` is reactive but we want a stable
-    // pass over the current set.
     const snapshot = [...layouts];
     for (const entry of snapshot) {
-      const tk = parseTemplateKeyFromName(entry.name);
-      if (!tk) {
-        skipped += 1;
-        continue;
-      }
       try {
-        // Force-load doc so resetToFactory can read updatedAt for the lock.
-        await ensureLoaded(entry.id);
-        const fresh = defaultLayoutDocument(tk);
-        const cached = docCache[entry.id];
-        const result = await patchLayout(entry.id, {
-          document: fresh,
-          expectedUpdatedAt: cached?.updatedAt,
-        });
-        updateListEntry(result);
-        updated += 1;
+        await deleteLayout(entry.id);
+        archived += 1;
       } catch {
         skipped += 1;
       }
     }
-    return { updated, skipped };
-  }, [layouts, docCache, ensureLoaded, updateListEntry]);
+    setLayouts([]);
+    setDocCache({});
+    return { archived, skipped };
+  }, [layouts]);
 
   // Reset a layout's document to the factory default for its templateKey.
   // Used when the factory itself has been improved (e.g. MR !110 fixed
@@ -299,7 +282,7 @@ export function useLayoutLibrary(): LayoutLibrary {
       archive,
       duplicate,
       resetToFactory,
-      resetAllDefaultsToFactory,
+      clearAllLayouts,
     }),
     [
       status,
@@ -315,7 +298,7 @@ export function useLayoutLibrary(): LayoutLibrary {
       archive,
       duplicate,
       resetToFactory,
-      resetAllDefaultsToFactory,
+      clearAllLayouts,
     ],
   );
 }
