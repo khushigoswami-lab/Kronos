@@ -569,6 +569,80 @@ def _add_pptx_hyperlink(shape, relative_target):
     hlink.set("action", "ppaction://hlinkpres")
 
 
+# ── Click actions on photos / shapes (A2.10) ────────────────────────────────
+#
+# Lets a member's photo on (e.g.) a multi_person slide jump straight to
+# their video / weekly_presentation slide when the deck is shown in
+# slideshow mode — no separate "click here to play" interstitial needed.
+# Two flavors: internal slide jump and external URL. Both work on Picture
+# (``<p:pic>``) and Shape (``<p:sp>``) elements; ``cNvPr`` lives under
+# different parents so the helpers walk both.
+
+def _add_shape_internal_slide_link(shape, target_slide):
+    """Make clicking ``shape`` jump to ``target_slide`` in the same deck.
+
+    Writes ``ppaction://hlinksldjump`` on ``<a:hlinkClick>`` plus a slide
+    relationship from this slide to ``target_slide``. Returns the rel id
+    on success or ``None`` if the shape couldn't be tagged (defensive —
+    some custom shape constructions skip ``cNvPr``).
+    """
+    return _set_shape_click_action(
+        shape,
+        target=target_slide.part,
+        action="ppaction://hlinksldjump",
+        reltype="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide",
+        is_external=False,
+    )
+
+
+def _add_shape_url_link(shape, url):
+    """Make clicking ``shape`` open an external URL.
+
+    Useful when a chapter wants member photos to point at YouTube / Vimeo
+    instead of an embedded video slide. Returns the rel id or ``None``.
+    """
+    return _set_shape_click_action(
+        shape,
+        target=url,
+        action=None,  # plain URL hyperlink; no ppaction attribute
+        reltype="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink",
+        is_external=True,
+    )
+
+
+def _set_shape_click_action(shape, target, action, reltype, is_external):
+    """Generic click-action installer used by the helpers above."""
+    from lxml import etree
+    slide_part = shape.part
+    rel_id = slide_part.relate_to(
+        target,
+        reltype=reltype,
+        is_external=is_external,
+    )
+    cNvPr = _find_cNvPr(shape._element)
+    if cNvPr is None:
+        return None
+    existing = cNvPr.find(qn("a:hlinkClick"))
+    if existing is not None:
+        cNvPr.remove(existing)
+    hlink = etree.SubElement(cNvPr, qn("a:hlinkClick"))
+    hlink.set(qn("r:id"), rel_id)
+    if action:
+        hlink.set("action", action)
+    return rel_id
+
+
+def _find_cNvPr(element):
+    """Locate ``cNvPr`` under either ``nvSpPr`` (shapes) or ``nvPicPr`` (pictures)."""
+    for parent_tag in ("p:nvSpPr", "p:nvPicPr"):
+        parent = element.find(qn(parent_tag))
+        if parent is not None:
+            cNvPr = parent.find(qn("p:cNvPr"))
+            if cNvPr is not None:
+                return cNvPr
+    return None
+
+
 def _add_title(slide, text, font_size=38, color=RED, top=0.35, bold=True, italic=False):
     """Add a centered title at the top of the slide."""
     title_w = SLIDE_W - Inches(1.0)
@@ -637,6 +711,7 @@ def _add_rounded_photo(
     slide, image_path, left, top, width, height,
     border_color=None, ring_color_hex=None, ring_pt=2,
     crop_x=None, crop_y=None, crop_zoom=None,
+    click_target_slide=None, click_url=None,
 ):
     """Add a photo with pill-shaped (roundRect adj=50000) crop and a border.
 
@@ -658,6 +733,14 @@ def _add_rounded_photo(
     which slice of the source ends up in that box. NULL on any of the
     three falls back to the default behaviour (whole image scaled to fill,
     cropped by the roundRect shape only — visually identical to before).
+
+    A2.10: Optional ``click_target_slide`` / ``click_url`` kwargs make the
+    photo a hyperlink in slideshow mode. Set ``click_target_slide`` to
+    another slide in the deck (e.g. a member's video / weekly_presentation
+    slide) so clicking the photo skips straight there. Set ``click_url``
+    to point at an external video URL instead. ``click_target_slide``
+    wins when both are supplied. Returns the picture/placeholder shape
+    so callers can attach further click actions or rels themselves.
     """
     from lxml import etree
 
@@ -746,6 +829,7 @@ def _add_rounded_photo(
         lnClr.set('val', line_hex_xml)
         # Empty effects list (matches reference)
         etree.SubElement(spPr, qn('a:effectLst'))
+        target_shape = pic
     else:
         ph = slide.shapes.add_shape(
             MSO_SHAPE.ROUNDED_RECTANGLE,
@@ -764,6 +848,17 @@ def _add_rounded_photo(
         p.font.size = Pt(12)
         p.font.color.rgb = GRAY
         p.alignment = PP_ALIGN.CENTER
+        target_shape = ph
+
+    # A2.10 — optional click action. Internal slide jump wins over URL
+    # when both are supplied (more useful for the "click photo to play
+    # the member's video" flow that motivated this).
+    if click_target_slide is not None:
+        _add_shape_internal_slide_link(target_shape, click_target_slide)
+    elif click_url:
+        _add_shape_url_link(target_shape, click_url)
+
+    return target_shape
 
 
 def _add_label(slide, text, left, top, width, font_size=16, color=BLACK, bold=True, align=PP_ALIGN.CENTER):
