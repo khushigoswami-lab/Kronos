@@ -71,7 +71,7 @@ export type LibraryActions = {
   onCopy: (id: string, newName: string) => Promise<void>;
   onArchive: (id: string) => Promise<void>;
   onResetToFactory: (id: string) => Promise<void>;
-  onResetAllDefaults: () => Promise<{ updated: number; skipped: number }>;
+  onClearLibrary: () => Promise<{ archived: number; skipped: number }>;
 };
 
 export function EditorLeftRail({
@@ -136,22 +136,22 @@ export function EditorLeftRail({
     >
       <Header
         onClickNew={() => setShowNewDialog(true)}
-        onClickRestoreAll={async () => {
+        onClickClear={async () => {
           if (
             !window.confirm(
-              "Restore ALL default layouts to factory? Edits to default layouts will be lost. Custom layouts you created with + New are not affected.",
+              "Archive ALL slide layouts in this chapter and start fresh? You can rebuild from + New afterward. (Custom assets you uploaded are kept.)",
             )
           ) {
             return;
           }
           try {
-            const r = await actions.onResetAllDefaults();
+            const r = await actions.onClearLibrary();
             window.alert(
-              `Restored ${r.updated} layout${r.updated === 1 ? "" : "s"} to factory${r.skipped ? ` (skipped ${r.skipped} custom or unknown).` : "."}`,
+              `Cleared ${r.archived} layout${r.archived === 1 ? "" : "s"}${r.skipped ? ` (${r.skipped} skipped).` : "."}`,
             );
           } catch (err) {
             window.alert(
-              (err as { message?: string })?.message ?? "Restore failed",
+              (err as { message?: string })?.message ?? "Clear failed",
             );
           }
         }}
@@ -330,10 +330,10 @@ function SearchBar({
 
 function Header({
   onClickNew,
-  onClickRestoreAll,
+  onClickClear,
 }: {
   onClickNew: () => void;
-  onClickRestoreAll: () => void | Promise<void>;
+  onClickClear: () => void | Promise<void>;
 }) {
   return (
     <div
@@ -355,21 +355,21 @@ function Header({
       <span style={{ flex: 1 }}>Slides</span>
       <button
         type="button"
-        onClick={onClickRestoreAll}
-        title="Restore all default layouts to factory"
-        aria-label="Restore all default layouts to factory"
+        onClick={onClickClear}
+        title="Clear library — archive every layout"
+        aria-label="Clear library — archive every layout"
         style={{
           background: "transparent",
           border: "1px solid var(--border-strong)",
           borderRadius: 4,
           padding: "2px 6px",
-          color: "var(--text-primary)",
+          color: "var(--danger)",
           cursor: "pointer",
           display: "inline-flex",
           alignItems: "center",
         }}
       >
-        <RotateCcw size={12} />
+        <Trash2 size={12} />
       </button>
       <button
         type="button"
