@@ -33,8 +33,12 @@ export function Modal({
       style={{
         position: "fixed",
         inset: 0,
-        background: "rgba(15, 23, 42, 0.6)",
-        backdropFilter: "blur(2px)",
+        // Solid 88% backdrop with a real blur so the dialog gets
+        // proper visual focus — the previous 60% / 2px blur let too
+        // much canvas chrome bleed through behind the form.
+        background: "rgba(8, 12, 22, 0.88)",
+        backdropFilter: "blur(8px)",
+        WebkitBackdropFilter: "blur(8px)",
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
@@ -49,10 +53,13 @@ export function Modal({
           width,
           maxWidth: "calc(100vw - 32px)",
           maxHeight: "calc(100vh - 32px)",
+          // Fully opaque panel so the dialog stands out cleanly even
+          // if the backdrop's blur doesn't render (older browsers).
           background: "var(--panel)",
-          border: "1px solid var(--border)",
+          border: "1px solid var(--border-strong, var(--border))",
           borderRadius: 8,
-          boxShadow: "0 20px 60px rgba(0, 0, 0, 0.4)",
+          boxShadow:
+            "0 24px 72px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.02)",
           color: "var(--text-primary)",
           display: "flex",
           flexDirection: "column",

@@ -162,7 +162,14 @@ export function useLayoutLibrary(): LayoutLibrary {
       templateKey?: TemplateKey;
       document?: MasterLayoutDocument;
     }) => {
-      const created = await createLayout(input);
+      // Server's createMasterLayoutSchema requires either templateKey or
+      // document. After the truly-blank pivot the dialog only collects a
+      // name, so synthesize a blank document client-side. (Duplicate flow
+      // already passes its own document; templateKey-routed callers can
+      // still pass templateKey only.)
+      const document =
+        input.document ?? defaultLayoutDocument(input.templateKey);
+      const created = await createLayout({ ...input, document });
       // Prepend the new entry so it shows at the top of the list.
       setLayouts((prev) => [
         {
