@@ -18,6 +18,9 @@ export interface AddressData {
   // Captured by Google Places autocomplete; not persisted server-side.
   lat?: number;
   lng?: number;
+  // Optional Google Maps link the member pinned for this address. Stored
+  // verbatim — could be a Maps URL, a "lat,lng" pair, or a Plus Code.
+  mapsLink?: string;
 }
 
 export interface ChildData {
@@ -75,6 +78,7 @@ export interface ProfileGetResponse {
   officeCity?: string | null;
   officeState?: string | null;
   officeCountry?: string | null;
+  officeMapsLink?: string | null;
 
   memberPhotoUrl?: string | null;
   companyLogoUrl?: string | null;
@@ -100,6 +104,7 @@ export interface ProfileGetResponse {
   residenceCity?: string | null;
   residenceState?: string | null;
   residenceCountry?: string | null;
+  residenceMapsLink?: string | null;
 }
 
 export const EMPTY_PROFILE_FORM: ProfileFormData = {
@@ -139,7 +144,7 @@ function emptyToUndef(v: string | null | undefined): string | undefined {
 function hasAnyValue(addr: AddressData | undefined): boolean {
   if (!addr) return false;
   return Boolean(
-    addr.line1 || addr.line2 || addr.area || addr.city || addr.state || addr.country
+    addr.line1 || addr.line2 || addr.area || addr.city || addr.state || addr.country || addr.mapsLink
   );
 }
 
@@ -172,6 +177,7 @@ function flattenOfficeAddress(
   | "officeCity"
   | "officeState"
   | "officeCountry"
+  | "officeMapsLink"
 > {
   return {
     officeAddressLine1: emptyToUndef(addr.line1),
@@ -180,6 +186,7 @@ function flattenOfficeAddress(
     officeCity: emptyToUndef(addr.city),
     officeState: emptyToUndef(addr.state),
     officeCountry: emptyToUndef(addr.country),
+    officeMapsLink: emptyToUndef(addr.mapsLink),
   };
 }
 
@@ -193,6 +200,7 @@ function flattenResidenceAddress(
   | "residenceCity"
   | "residenceState"
   | "residenceCountry"
+  | "residenceMapsLink"
 > {
   return {
     residenceAddressLine1: emptyToUndef(addr.line1),
@@ -201,6 +209,7 @@ function flattenResidenceAddress(
     residenceCity: emptyToUndef(addr.city),
     residenceState: emptyToUndef(addr.state),
     residenceCountry: emptyToUndef(addr.country),
+    residenceMapsLink: emptyToUndef(addr.mapsLink),
   };
 }
 
@@ -309,6 +318,7 @@ export function parseProfileResponseIntoFormData(
     city: data.officeCity ?? undefined,
     state: data.officeState ?? undefined,
     country: data.officeCountry ?? undefined,
+    mapsLink: data.officeMapsLink ?? undefined,
   };
   const residenceAddress: AddressData = {
     line1: data.residenceAddressLine1 ?? undefined,
@@ -317,6 +327,7 @@ export function parseProfileResponseIntoFormData(
     city: data.residenceCity ?? undefined,
     state: data.residenceState ?? undefined,
     country: data.residenceCountry ?? undefined,
+    mapsLink: data.residenceMapsLink ?? undefined,
   };
 
   const productPhotos = Array.isArray(data.productPhotos)

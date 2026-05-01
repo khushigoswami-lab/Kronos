@@ -486,6 +486,10 @@ model MemberProfile {
   officeCity         String?
   officeState        String?
   officeCountry      String?
+  // Optional Google Maps link the member pasted (or generated via geolocation).
+  // Stored verbatim so we don't depend on Google's URL format staying stable;
+  // the form parses it for display but persists the original.
+  officeMapsLink     String?
 
   // Company Logo (JPEG, PNG, WebP, SVG - Max 5 MB)
   companyLogoUrl String?
@@ -512,6 +516,7 @@ model MemberProfile {
   residenceCity         String?
   residenceState        String?
   residenceCountry      String?
+  residenceMapsLink     String? // see officeMapsLink
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

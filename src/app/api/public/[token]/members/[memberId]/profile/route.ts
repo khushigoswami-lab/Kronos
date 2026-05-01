@@ -69,6 +69,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       officeCity: profile.officeCity,
       officeState: profile.officeState,
       officeCountry: profile.officeCountry,
+      officeMapsLink: profile.officeMapsLink,
       memberPhotoUrl: profile.memberPhotoUrl,
       photoCropX: profile.photoCropX,
       photoCropY: profile.photoCropY,
@@ -89,6 +90,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       residenceCity: profile.residenceCity,
       residenceState: profile.residenceState,
       residenceCountry: profile.residenceCountry,
+      residenceMapsLink: profile.residenceMapsLink,
     },
     hasExistingProfile: true,
   });

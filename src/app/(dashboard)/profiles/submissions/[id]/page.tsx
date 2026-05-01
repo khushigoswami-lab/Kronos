@@ -7,7 +7,8 @@ import { useProfileSubmission, useReviewSubmission } from "@/hooks/useMemberProf
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Loader2, ArrowLeft, Check, X } from "lucide-react";
+import { Loader2, ArrowLeft, Check, X, ExternalLink } from "lucide-react";
+import { parseMapsLink } from "@/lib/maps-link";
 
 // Human-readable field labels
 const FIELD_LABELS: Record<string, string> = {
@@ -27,6 +28,7 @@ const FIELD_LABELS: Record<string, string> = {
   officeCity: "Office City",
   officeState: "Office State",
   officeCountry: "Office Country",
+  officeMapsLink: "Office (Google Maps)",
   memberPhotoUrl: "Member Photo",
   companyLogoUrl: "Company Logo",
   productServiceVideo: "Product/Service Video",
@@ -43,7 +45,43 @@ const FIELD_LABELS: Record<string, string> = {
   residenceCity: "Residence City",
   residenceState: "Residence State",
   residenceCountry: "Residence Country",
+  residenceMapsLink: "Residence (Google Maps)",
 };
+
+function isMapsLinkField(key: string): boolean {
+  return key === "officeMapsLink" || key === "residenceMapsLink";
+}
+
+function MapsLinkCell({ value }: { value: string }) {
+  const parsed = parseMapsLink(value);
+  // If we recognised it, build a clean canonical Maps URL we can link to.
+  // For URL-kind we just use the raw URL; for coords we synthesize a search.
+  // For plus_code we use plus.codes.
+  let href: string;
+  let summary: string;
+  if (parsed && parsed.kind === "coords") {
+    href = `https://www.google.com/maps?q=${parsed.lat.toFixed(6)},${parsed.lng.toFixed(6)}`;
+    summary = `${parsed.lat.toFixed(4)}°, ${parsed.lng.toFixed(4)}°`;
+  } else if (parsed && parsed.kind === "plus_code") {
+    href = `https://plus.codes/${encodeURIComponent(parsed.code)}`;
+    summary = `Plus Code ${parsed.code}`;
+  } else {
+    href = value;
+    // Truncate long URLs for readability.
+    summary = value.length > 60 ? value.slice(0, 57) + "…" : value;
+  }
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="inline-flex items-center gap-1 text-blue-400 hover:text-blue-300 hover:underline break-all"
+    >
+      <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+      <span>{summary}</span>
+    </a>
+  );
+}
 
 function formatValue(key: string, value: unknown): string {
   if (value === null || value === undefined || value === "") return "—";
@@ -174,6 +212,8 @@ export default function SubmissionDetailPage() {
                         {isImageField(key) && currentVal ? (
                           // eslint-disable-next-line @next/next/no-img-element
                           <img src={String(currentVal)} alt={key} className="h-16 w-16 object-cover rounded" />
+                        ) : isMapsLinkField(key) && currentVal ? (
+                          <MapsLinkCell value={String(currentVal)} />
                         ) : (
                           formatValue(key, currentVal)
                         )}
@@ -182,6 +222,8 @@ export default function SubmissionDetailPage() {
                         {isImageField(key) && submittedVal ? (
                           // eslint-disable-next-line @next/next/no-img-element
                           <img src={String(submittedVal)} alt={key} className="h-16 w-16 object-cover rounded" />
+                        ) : isMapsLinkField(key) && submittedVal ? (
+                          <MapsLinkCell value={String(submittedVal)} />
                         ) : (
                           formatValue(key, submittedVal)
                         )}

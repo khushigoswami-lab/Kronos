@@ -28,6 +28,11 @@ export const profileSubmissionSchema = z.object({
   officeCity: z.string().optional(),
   officeState: z.string().optional(),
   officeCountry: z.string().optional(),
+  // Free-form Google Maps link or coords / Plus Code the member pasted.
+  // We accept any non-empty string; the form parses for display but the
+  // server stores it verbatim so a future Google URL change doesn't break
+  // historical records. Cap at 2KB to keep zod-friendly and DB-friendly.
+  officeMapsLink: z.string().max(2048).optional(),
 
   // Media URLs (set by upload handlers)
   memberPhotoUrl: z.string().optional(),
@@ -58,6 +63,7 @@ export const profileSubmissionSchema = z.object({
   residenceCity: z.string().optional(),
   residenceState: z.string().optional(),
   residenceCountry: z.string().optional(),
+  residenceMapsLink: z.string().max(2048).optional(),
 });
 
 export type ProfileSubmissionInput = z.infer<typeof profileSubmissionSchema>;
