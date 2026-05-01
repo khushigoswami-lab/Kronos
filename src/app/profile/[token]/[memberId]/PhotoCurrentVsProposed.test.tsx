@@ -289,6 +289,80 @@ describe("PhotoCurrentVsProposed — control positioning", () => {
   });
 });
 
+describe("PhotoCurrentVsProposed — explicit Replace/Remove text buttons", () => {
+  // Members reported the icon-only Replace inside the pill wasn't obvious
+  // enough; we now also expose a labelled text button below the pill.
+
+  test("renders 'Upload photo' text button when url is empty", () => {
+    const onUploadClick = vi.fn();
+    render(
+      <PhotoCurrentVsProposed
+        {...baseProps}
+        url=""
+        original={null}
+        cropX={null}
+        cropY={null}
+        cropZoom={null}
+        onChange={() => {}}
+        onUploadClick={onUploadClick}
+      />,
+    );
+    const btn = screen.getByTestId("photo-replace-button");
+    expect(btn.textContent).toMatch(/upload photo/i);
+    fireEvent.click(btn);
+    expect(onUploadClick).toHaveBeenCalledTimes(1);
+  });
+
+  test("renders 'Replace photo' text button when url is set", () => {
+    const onUploadClick = vi.fn();
+    render(
+      <PhotoCurrentVsProposed
+        {...baseProps}
+        url="/uploads/c/m/photo.jpg"
+        original={null}
+        cropX={0.5}
+        cropY={0.5}
+        cropZoom={1}
+        onChange={() => {}}
+        onUploadClick={onUploadClick}
+      />,
+    );
+    const btn = screen.getByTestId("photo-replace-button");
+    expect(btn.textContent).toMatch(/replace photo/i);
+    fireEvent.click(btn);
+    expect(onUploadClick).toHaveBeenCalledTimes(1);
+  });
+
+  test("Remove text button is shown only when url is set", () => {
+    const { rerender } = render(
+      <PhotoCurrentVsProposed
+        {...baseProps}
+        url=""
+        original={null}
+        cropX={null}
+        cropY={null}
+        cropZoom={null}
+        onChange={() => {}}
+      />,
+    );
+    expect(screen.queryByTestId("photo-remove-button")).toBeNull();
+
+    rerender(
+      <PhotoCurrentVsProposed
+        {...baseProps}
+        url="/uploads/c/m/photo.jpg"
+        original={null}
+        cropX={0.5}
+        cropY={0.5}
+        cropZoom={1}
+        onChange={() => {}}
+        onRemove={() => {}}
+      />,
+    );
+    expect(screen.getByTestId("photo-remove-button")).toBeInTheDocument();
+  });
+});
+
 describe("PhotoCurrentVsProposed — header", () => {
   it("renders label / required asterisk / hint", () => {
     render(
