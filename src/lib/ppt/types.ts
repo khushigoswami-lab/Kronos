@@ -144,10 +144,16 @@ export function buildSlideData(
     case "single_person": {
       const m = members[0];
       if (!m) return {};
-      const companyName = (m.profile?.companyName || m.company || "").trim();
-      const category = (
-        m.profile?.presentingCategory || m.profile?.bniCategory || m.category || ""
-      ).trim();
+      // Bug A (2026-05-03): MEMBER_NAME mode must suppress company + category
+      // so Python's top_weighted check (templates_person.py:138) does not fire
+      // and the bottom-weighted Name + Photo layout is used instead.
+      const isNameOnly = displayMode === "MEMBER_NAME";
+      const companyName = isNameOnly
+        ? ""
+        : (m.profile?.companyName || m.company || "").trim();
+      const category = isNameOnly
+        ? ""
+        : (m.profile?.presentingCategory || m.profile?.bniCategory || m.category || "").trim();
       // ROLE_TITLE mode carries the role explicitly so the Python template
       // can render the 4-row layout (Role / Name / Category / Company).
       // Other modes leave role empty — Python falls through to the 3-row
@@ -158,7 +164,7 @@ export function buildSlideData(
       return {
         name: fullName(m),
         role,
-        subtitle: resolveSubtitle(m, roleName, displayMode), // back-compat
+        subtitle: isNameOnly ? "" : resolveSubtitle(m, roleName, displayMode),   // back-compat field
         company: companyName,
         category,
         photo: photo(m),
@@ -179,17 +185,21 @@ export function buildSlideData(
     case "side_by_side": {
       const m = members[0];
       if (!m) return {};
-      const companyName = (m.profile?.companyName || m.company || "").trim();
-      const category = (
-        m.profile?.presentingCategory || m.profile?.bniCategory || m.category || ""
-      ).trim();
+      // Bug A (2026-05-03): same suppression as single_person above.
+      const isNameOnly = displayMode === "MEMBER_NAME";
+      const companyName = isNameOnly
+        ? ""
+        : (m.profile?.companyName || m.company || "").trim();
+      const category = isNameOnly
+        ? ""
+        : (m.profile?.presentingCategory || m.profile?.bniCategory || m.category || "").trim();
       const role = displayMode === "ROLE_TITLE"
         ? resolveRoleSubtitle(roleName, m.subRoleTitle)
         : "";
       return {
         name: fullName(m),
         role,
-        subtitle: resolveSubtitle(m, roleName, displayMode), // back-compat
+        subtitle: isNameOnly ? "" : resolveSubtitle(m, roleName, displayMode),   // back-compat field
         company: companyName,
         category,
         photo: photo(m),

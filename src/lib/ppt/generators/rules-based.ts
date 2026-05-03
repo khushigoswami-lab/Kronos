@@ -79,7 +79,9 @@ export async function buildRulesBasedSlides(
       const memberName = weeklyMemberNames[i];
       const member = members.find((m) => fullName(m) === memberName);
       const profile = member?.profile;
-      const nextMemberName = weeklyMemberNames[i + 1] || weeklyMemberNames[0];
+      // C8 (2026-05-03): no wrap-around — last slide gets no next_presenter.
+      // Python's `if next_pres:` check then skips rendering the line entirely.
+      const nextMemberName = weeklyMemberNames[i + 1] ?? "";
       const ringColor = member?.id ? ringColorByMemberId.get(member.id) ?? null : null;
 
       weeklyCards.push({
@@ -146,7 +148,9 @@ export async function buildRulesBasedSlides(
       const member = members.find((m) => fullName(m) === memberName);
       const profile = member?.profile;
       const slips = slipsMap.get(normalizeName(memberName));
-      const nextMemberName = weeklyMemberNames[i + 1] || weeklyMemberNames[0];
+      // C8 (2026-05-03): no wrap-around — last slide gets no next_presenter.
+      // Python's `if next_pres:` check then skips rendering the line entirely.
+      const nextMemberName = weeklyMemberNames[i + 1] ?? "";
       const ringColor = member?.id ? ringColorByMemberId.get(member.id) ?? null : null;
 
       rtCards.push({
