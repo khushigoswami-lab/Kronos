@@ -436,38 +436,8 @@ def _add_chrome(slide):
 
 
 def _add_bg(slide):
-    """Set the radiating lines as the slide background image fill.
-    This sits behind layout shapes (top/bottom bars) so they remain visible.
-    Structure: p:sld > p:cSld > p:bg (before p:spTree)"""
-    if not os.path.exists(THEME_BG):
-        return
-    from lxml import etree
-
-    # Add the image as a relationship on the slide part
-    image_part, rId = slide.part.get_or_add_image_part(THEME_BG)
-
-    # Get p:cSld element (NOT p:sld)
-    cSld = slide.element.find(qn('p:cSld'))
-    if cSld is None:
-        return
-
-    # Remove existing p:bg if any
-    existing_bg = cSld.find(qn('p:bg'))
-    if existing_bg is not None:
-        cSld.remove(existing_bg)
-
-    # Create p:bg with blipFill (image fill)
-    bg_elem = etree.SubElement(cSld, qn('p:bg'))
-    bgPr = etree.SubElement(bg_elem, qn('p:bgPr'))
-    blipFill = etree.SubElement(bgPr, qn('a:blipFill'))
-    blip = etree.SubElement(blipFill, qn('a:blip'))
-    blip.set(qn('r:embed'), rId)
-    stretch = etree.SubElement(blipFill, qn('a:stretch'))
-    etree.SubElement(stretch, qn('a:fillRect'))
-    etree.SubElement(bgPr, qn('a:effectLst'))
-
-    # Move p:bg to first child of p:cSld (before p:spTree)
-    cSld.insert(0, bg_elem)
+    # Background baked into kronos_theme.pptx layout 11 via scripts/bake-theme-background.py.
+    return
 
 
 def _generate_black_poster(width=640, height=360):
