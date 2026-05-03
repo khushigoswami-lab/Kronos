@@ -52,6 +52,21 @@ const nextConfig: NextConfig = {
     ],
   },
 
+  // Bug B fix (2026-05-03): Next.js standalone mode indexes /public ONCE at
+  // container startup, so files written to volume-mounted upload dirs
+  // (/app/public/uploads/{members,profile,slide-content}/...) AFTER startup
+  // return 404 from static serving. Wire /uploads/* to the existing
+  // /api/uploads/[...path] route as an afterFiles fallthrough — fast path
+  // (built-in /public file) still hits Next.js static; uploads written
+  // post-startup hit the API route which reads from disk on-demand.
+  async rewrites() {
+    return {
+      afterFiles: [
+        { source: "/uploads/:path*", destination: "/api/uploads/:path*" },
+      ],
+    };
+  },
+
   // Security headers
   async headers() {
     return [
