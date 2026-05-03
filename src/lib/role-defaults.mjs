@@ -197,4 +197,76 @@ export const DEFAULT_ROLES = [
       { slideId: "slide_49b_silver_sponsor_video", displayOrder: 1, templateKey: "sponsor_video_sequence" },
     ],
   },
+  // ── C17: Individual Silver Sponsor roles A-F ──────────────────────
+  // Replaces the slot-based Silver Sponsor 2 and 3 pattern with 6 independent
+  // roles, one per sponsor. Each maps to its own sponsor_video_sequence slide
+  // (card + video). maxPerSlide=1 enforces one sponsor per slide.
+  // Silver Sponsor 2 and 3 are deprecated (isActive=false) in migration
+  // 20260504_silver_sponsor_six_roles; admin reassigns via /designations.
+  {
+    name: "Silver Sponsor A",
+    slug: "silver-sponsor-a",
+    allowMultiple: false,
+    frequency: "WEEKLY",
+    displayMode: "ROLE_TITLE",
+    maxPerSlide: 1,
+    slideMappings: [
+      { slideId: "slide_07a_silver_sponsor_a", displayOrder: 1, templateKey: "sponsor_video_sequence" },
+    ],
+  },
+  {
+    name: "Silver Sponsor B",
+    slug: "silver-sponsor-b",
+    allowMultiple: false,
+    frequency: "WEEKLY",
+    displayMode: "ROLE_TITLE",
+    maxPerSlide: 1,
+    slideMappings: [
+      { slideId: "slide_07b_silver_sponsor_b", displayOrder: 1, templateKey: "sponsor_video_sequence" },
+    ],
+  },
+  {
+    name: "Silver Sponsor C",
+    slug: "silver-sponsor-c",
+    allowMultiple: false,
+    frequency: "WEEKLY",
+    displayMode: "ROLE_TITLE",
+    maxPerSlide: 1,
+    slideMappings: [
+      { slideId: "slide_07c_silver_sponsor_c", displayOrder: 1, templateKey: "sponsor_video_sequence" },
+    ],
+  },
+  {
+    name: "Silver Sponsor D",
+    slug: "silver-sponsor-d",
+    allowMultiple: false,
+    frequency: "WEEKLY",
+    displayMode: "ROLE_TITLE",
+    maxPerSlide: 1,
+    slideMappings: [
+      { slideId: "slide_07d_silver_sponsor_d", displayOrder: 1, templateKey: "sponsor_video_sequence" },
+    ],
+  },
+  {
+    name: "Silver Sponsor E",
+    slug: "silver-sponsor-e",
+    allowMultiple: false,
+    frequency: "WEEKLY",
+    displayMode: "ROLE_TITLE",
+    maxPerSlide: 1,
+    slideMappings: [
+      { slideId: "slide_07e_silver_sponsor_e", displayOrder: 1, templateKey: "sponsor_video_sequence" },
+    ],
+  },
+  {
+    name: "Silver Sponsor F",
+    slug: "silver-sponsor-f",
+    allowMultiple: false,
+    frequency: "WEEKLY",
+    displayMode: "ROLE_TITLE",
+    maxPerSlide: 1,
+    slideMappings: [
+      { slideId: "slide_07f_silver_sponsor_f", displayOrder: 1, templateKey: "sponsor_video_sequence" },
+    ],
+  },
 ];

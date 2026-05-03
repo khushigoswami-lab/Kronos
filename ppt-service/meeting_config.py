@@ -127,6 +127,88 @@ MEETING_SLIDES = [
         ],
     },
 
+    # 7a–7f. Silver Sponsor A–F (C17: individual roles, one sponsor per slide)
+    # Each renders a single sponsor card + video via sponsor_video_sequence.
+    # DESIGNATION slides; template comes from RoleSlideMapping.templateKey.
+    {
+        "id": "slide_07a_silver_sponsor_a",
+        "order": 7.1,
+        "label": "Silver Sponsor A",
+        "section": "Announcements & Sponsors",
+        "template": "sponsor_video_sequence",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Silver Sponsor A"},
+            {"key": "sponsor_videos", "label": "Sponsor Videos", "type": "sponsor_videos"},
+            {"key": "people", "label": "Members", "type": "person_list", "count": 1,
+             "person_fields": ["name", "photo"]},
+        ],
+    },
+    {
+        "id": "slide_07b_silver_sponsor_b",
+        "order": 7.2,
+        "label": "Silver Sponsor B",
+        "section": "Announcements & Sponsors",
+        "template": "sponsor_video_sequence",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Silver Sponsor B"},
+            {"key": "sponsor_videos", "label": "Sponsor Videos", "type": "sponsor_videos"},
+            {"key": "people", "label": "Members", "type": "person_list", "count": 1,
+             "person_fields": ["name", "photo"]},
+        ],
+    },
+    {
+        "id": "slide_07c_silver_sponsor_c",
+        "order": 7.3,
+        "label": "Silver Sponsor C",
+        "section": "Announcements & Sponsors",
+        "template": "sponsor_video_sequence",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Silver Sponsor C"},
+            {"key": "sponsor_videos", "label": "Sponsor Videos", "type": "sponsor_videos"},
+            {"key": "people", "label": "Members", "type": "person_list", "count": 1,
+             "person_fields": ["name", "photo"]},
+        ],
+    },
+    {
+        "id": "slide_07d_silver_sponsor_d",
+        "order": 7.4,
+        "label": "Silver Sponsor D",
+        "section": "Announcements & Sponsors",
+        "template": "sponsor_video_sequence",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Silver Sponsor D"},
+            {"key": "sponsor_videos", "label": "Sponsor Videos", "type": "sponsor_videos"},
+            {"key": "people", "label": "Members", "type": "person_list", "count": 1,
+             "person_fields": ["name", "photo"]},
+        ],
+    },
+    {
+        "id": "slide_07e_silver_sponsor_e",
+        "order": 7.5,
+        "label": "Silver Sponsor E",
+        "section": "Announcements & Sponsors",
+        "template": "sponsor_video_sequence",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Silver Sponsor E"},
+            {"key": "sponsor_videos", "label": "Sponsor Videos", "type": "sponsor_videos"},
+            {"key": "people", "label": "Members", "type": "person_list", "count": 1,
+             "person_fields": ["name", "photo"]},
+        ],
+    },
+    {
+        "id": "slide_07f_silver_sponsor_f",
+        "order": 7.6,
+        "label": "Silver Sponsor F",
+        "section": "Announcements & Sponsors",
+        "template": "sponsor_video_sequence",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Silver Sponsor F"},
+            {"key": "sponsor_videos", "label": "Sponsor Videos", "type": "sponsor_videos"},
+            {"key": "people", "label": "Members", "type": "person_list", "count": 1,
+             "person_fields": ["name", "photo"]},
+        ],
+    },
+
     # 8. Chapter Partners (grid with roles, max 8 per slide)
     {
         "id": "slide_08_chapter_partners",
