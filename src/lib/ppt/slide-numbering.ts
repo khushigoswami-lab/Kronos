@@ -67,11 +67,6 @@ export async function fetchSlideNumbering(
   chapterId: string,
   defs: NumberingSlideDef[]
 ): Promise<Record<string, SlideRange>> {
-  // One DB round-trip for active members used by per-member DATA_DRIVEN slides
-  const activeMemberCount = await prisma.member.count({
-    where: { chapterId, status: "ACTIVE" },
-  });
-
   // C9 (2026-05-03): use seating-order length for per-member DATA_DRIVEN slides
   // when a PUBLISHED seating exists. activeMemberCount overcounts (e.g. 85 vs
   // the ~50 typically seated). Falls back to 1 when no seating — the user can
