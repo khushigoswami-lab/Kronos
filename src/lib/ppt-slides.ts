@@ -43,6 +43,13 @@ export const SLIDE_CATALOG: SlideSpec[] = [
   { id: "slide_05b_title_sponsor_video", label: "Title Sponsor Video", type: "DATA_DRIVEN", section: "Announcements & Sponsors", templateKey: "video" },
   { id: "slide_06_gold_sponsor", label: "Gold Sponsor", type: "DESIGNATION", section: "Announcements & Sponsors" },
   { id: "slide_07_silver_sponsors", label: "Silver Sponsor 1", type: "DESIGNATION", section: "Announcements & Sponsors" },
+  // C17: Individual Silver Sponsor A-F slides (one sponsor per slide)
+  { id: "slide_07a_silver_sponsor_a", label: "Silver Sponsor A", type: "DESIGNATION", section: "Announcements & Sponsors" },
+  { id: "slide_07b_silver_sponsor_b", label: "Silver Sponsor B", type: "DESIGNATION", section: "Announcements & Sponsors" },
+  { id: "slide_07c_silver_sponsor_c", label: "Silver Sponsor C", type: "DESIGNATION", section: "Announcements & Sponsors" },
+  { id: "slide_07d_silver_sponsor_d", label: "Silver Sponsor D", type: "DESIGNATION", section: "Announcements & Sponsors" },
+  { id: "slide_07e_silver_sponsor_e", label: "Silver Sponsor E", type: "DESIGNATION", section: "Announcements & Sponsors" },
+  { id: "slide_07f_silver_sponsor_f", label: "Silver Sponsor F", type: "DESIGNATION", section: "Announcements & Sponsors" },
   { id: "slide_08_chapter_partners", label: "Chapter Partners", type: "DESIGNATION", section: "Announcements & Sponsors" },
   { id: "slide_09_visitor_gifting_partners", label: "Visitor Gifting Partners", type: "DESIGNATION", section: "Announcements & Sponsors" },
 
