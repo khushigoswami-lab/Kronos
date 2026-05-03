@@ -1219,6 +1219,22 @@ MEETING_SLIDES = [
         ],
     },
 
+    # 60a. Fastest Finger First (C19) — DESIGNATION slide; single_person per member.
+    # Interleaved between R&T cards by the generator, not a standalone slide.
+    {
+        "id": "slide_60a_fastest_finger_first",
+        "order": 60.5,
+        "label": "Fastest Finger First",
+        "section": "Referrals & Testimonials",
+        "template": "single_person",
+        "multi": False,
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Fastest Finger First"},
+            {"key": "name", "label": "Name", "type": "text"},
+            {"key": "photo", "label": "Photo", "type": "photo"},
+        ],
+    },
+
     # 66.1. Power Slots (evenly distributed among R&T slides)
     {
         "id": "slide_66b_power_slot",

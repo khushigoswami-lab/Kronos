@@ -173,6 +173,8 @@ export const SLIDE_CATALOG: SlideSpec[] = [
   { id: "slide_64_president_announcement_10", label: "President Announcement", type: "DESIGNATION", section: "Referrals & Testimonials" },
   { id: "slide_65_i_have", label: "Referrals & Testimonials \u2014 I Have", type: "DATA_DRIVEN", section: "Referrals & Testimonials", templateKey: "i_have" },
   { id: "slide_66_referrals_testimonials", label: "Referrals & Testimonials", type: "RULES_BASED", section: "Referrals & Testimonials", templateKey: "referrals_testimonials" },
+  // C19: Fastest Finger First — DESIGNATION slide; interleaves between R&T cards
+  { id: "slide_60a_fastest_finger_first", label: "Fastest Finger First", type: "DESIGNATION", section: "Referrals & Testimonials" },
   { id: "slide_66b_power_slot", label: "Power Slot", type: "DATA_DRIVEN", section: "Referrals & Testimonials", templateKey: "multi_person" },
 
   // ══════════════════════════════════════════════════════════════
