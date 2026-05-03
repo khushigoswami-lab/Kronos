@@ -183,9 +183,15 @@ export async function fetchSlideNumbering(
         // (e.g. referral count, member count for a tier) — the generator always
         // emits exactly 1 slide when data is present. For slide_37_champions, count
         // equals the number of champion categories rendered, so use it directly.
+        // C20: slide_03a_birthdays paginates at 8 per page → ceil(count/8) slides.
         const isMultiSlide = def.slideKey === "slide_37_champions";
+        const isBirthdays = def.slideKey === "slide_03a_birthdays";
         const rawCount = rulesEntry(rulesBasedCounts).count;
-        counts[def.slideKey] = isMultiSlide ? rawCount : (rawCount > 0 ? 1 : 0);
+        if (isBirthdays) {
+          counts[def.slideKey] = rawCount > 0 ? Math.ceil(rawCount / 8) : 0;
+        } else {
+          counts[def.slideKey] = isMultiSlide ? rawCount : (rawCount > 0 ? 1 : 0);
+        }
       } else {
         // RULES_BASED slide we don't have a rule-counter for — default to 1
         // so it still appears in the numbering. Same safe fallback the pure

@@ -2,6 +2,15 @@
 // Inputs come from the health endpoint which loads them once per request.
 
 export const RULES_BASED_MAP = {
+  // C20: Birthday Announcement — proxy count (members with any DOB set).
+  // Actual window filter runs at generation time; this gives "data present" signal.
+  // Multi-slide: ceil(count/8) rendered positions. Health shows OK if any DOBs exist.
+  slide_03a_birthdays: (c) => ({
+    count: c.upcomingBirthdayMembers ?? 0,
+    note: (c.upcomingBirthdayMembers ?? 0) === 0
+      ? "No active members have a date of birth set — slide will not render"
+      : "",
+  }),
   slide_37_champions: (c) => {
     const total =
       (c.championMostReferrals ?? 0) +
