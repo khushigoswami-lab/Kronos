@@ -246,38 +246,17 @@ def _path_under_allowed_root(abs_path):
     return False
 
 
-@app.route('/transcode-video', methods=['POST'])
-def transcode_video():
-    """Re-encode a slide-content video in place using H.264 CRF 23 + AAC 128k.
+def _transcode_video_in_background(abs_src):
+    """Re-encode `abs_src` in place via ffmpeg. Runs in a daemon thread so the
+    /transcode-video HTTP endpoint can return 202 immediately.
 
-    Body: {"path": "/app/public/uploads/slide-content/.../file.mp4"}
-
-    Path safety: the absolute realpath must live under SLIDE_CONTENT_ROOT.
-    Without this guard a caller could pass /etc/passwd and we'd happily
-    truncate it.
-
-    The output replaces the input atomically only when it's smaller. If the
-    re-encode produces a larger file (already-tiny clip, weird codec) we
-    keep the original — never destroy data.
+    The atomic os.replace() at the end means the file URL stays valid
+    throughout — partial output never overwrites the original. If the
+    encode is larger than the original (already-tiny clip), we keep the
+    original.
     """
     try:
-        payload = request.get_json(silent=True) or {}
-        src = payload.get('path', '')
-        if not isinstance(src, str) or not src:
-            return jsonify({'error': 'path required'}), 400
-
-        if not os.path.exists(src):
-            return jsonify({'error': f'file not found: {src}'}), 404
-
-        # Path-injection guard: the absolute realpath must be inside one
-        # of the allowed upload roots (slide-content OR public-profile
-        # uploads). Without this guard a caller could pass /etc/passwd.
-        abs_src = os.path.realpath(src)
-        if not _path_under_allowed_root(abs_src):
-            return jsonify({'error': 'path outside upload root'}), 403
-
         original_size = os.path.getsize(abs_src)
-
         import imageio_ffmpeg, subprocess
         ffmpeg_bin = imageio_ffmpeg.get_ffmpeg_exe()
         tmp_out = abs_src + '.transcoded.mp4'
@@ -291,15 +270,15 @@ def transcode_video():
             '-movflags', '+faststart',
             tmp_out,
         ]
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=1800)
         if result.returncode != 0:
             if os.path.exists(tmp_out):
                 os.remove(tmp_out)
-            log.error(f'ffmpeg transcode failed: {result.stderr[-500:]}')
-            return jsonify({
-                'error': 'transcode failed',
-                'stderr_tail': result.stderr[-500:],
-            }), 500
+            log.error(
+                f'Background transcode failed for {abs_src}: '
+                f'{result.stderr[-500:]}'
+            )
+            return
 
         new_size = os.path.getsize(tmp_out)
         if new_size >= original_size:
@@ -308,26 +287,64 @@ def transcode_video():
                 f'Skipping swap — re-encode not smaller '
                 f'({new_size} >= {original_size}): {abs_src}'
             )
-            return jsonify({
-                'transcoded': False,
-                'reason': 'transcoded size not smaller than original',
-                'original_size': original_size,
-                'new_size': new_size,
-            })
+            return
 
-        # Atomic in-place replace.
+        # Atomic in-place replace — file URL stays valid throughout.
         os.replace(tmp_out, abs_src)
         reduction_pct = round((1 - new_size / original_size) * 100, 1)
         log.info(
-            f'Transcoded {abs_src}: {original_size} -> {new_size} '
-            f'({reduction_pct}% smaller)'
+            f'Background transcode complete {abs_src}: '
+            f'{original_size} -> {new_size} ({reduction_pct}% smaller)'
         )
+    except Exception as e:
+        log.error(f'Background transcode crashed for {abs_src}: {e}', exc_info=True)
+
+
+@app.route('/transcode-video', methods=['POST'])
+def transcode_video():
+    """Kick off a background re-encode and return 202 Accepted immediately.
+
+    Body: {"path": "/app/public/uploads/slide-content/.../file.mp4"}
+
+    C2 (2026-05-03): now async. The actual ffmpeg work runs in a daemon
+    thread — the HTTP response returns within milliseconds so callers
+    (Node upload route) don't block on multi-minute encodes for large
+    files. The atomic os.replace() at the end guarantees the file URL
+    stays valid throughout, so the slide-manager preview player keeps
+    working even mid-encode.
+
+    Path safety: the absolute realpath must live under SLIDE_CONTENT_ROOT.
+    Without this guard a caller could pass /etc/passwd and we'd happily
+    transcode it. Validation runs synchronously (on the request thread)
+    so callers still get a 400/404/403 for bad input.
+    """
+    import threading
+    try:
+        payload = request.get_json(silent=True) or {}
+        src = payload.get('path', '')
+        if not isinstance(src, str) or not src:
+            return jsonify({'error': 'path required'}), 400
+
+        if not os.path.exists(src):
+            return jsonify({'error': f'file not found: {src}'}), 404
+
+        # Path-injection guard.
+        abs_src = os.path.realpath(src)
+        if not _path_under_allowed_root(abs_src):
+            return jsonify({'error': 'path outside upload root'}), 403
+
+        # Hand off to the daemon thread and return immediately.
+        threading.Thread(
+            target=_transcode_video_in_background,
+            args=(abs_src,),
+            daemon=True,
+            name=f'transcode-{os.path.basename(abs_src)}',
+        ).start()
+
         return jsonify({
-            'transcoded': True,
-            'original_size': original_size,
-            'new_size': new_size,
-            'reduction_pct': reduction_pct,
-        })
+            'status': 'transcoding',
+            'path': abs_src,
+        }), 202
 
     except Exception as e:
         log.error(f'Transcode endpoint failed: {e}', exc_info=True)
