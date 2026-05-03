@@ -3,10 +3,15 @@ import os
 import json
 from datetime import datetime
 
+from lxml import etree
 from pptx.util import Inches, Pt
 from pptx.dml.color import RGBColor
 from pptx.enum.text import PP_ALIGN, MSO_ANCHOR
 from pptx.enum.shapes import MSO_SHAPE
+
+# C6 (2026-05-03): cascade-by-paragraph animation for quote slides.
+# python-pptx has no animation API, so we emit raw <p:timing> XML.
+_P_NS = "http://schemas.openxmlformats.org/presentationml/2006/main"
 
 from theme import (
     RED, DARK_RED, BLACK, WHITE, GRAY, DARK_GRAY,
@@ -629,7 +634,71 @@ def build_quote_slide(prs, data=None):
             run.font.size = font_size
             run.font.color.rgb = DARK_GRAY
 
+    # C6 (2026-05-03): auto-cascade animation — each line appears 1500ms
+    # after the previous on slide entry. Skip for single-line quotes.
+    if len(lines) > 1:
+        _add_quote_cascade_animation(slide, txBox, num_paragraphs=len(lines), delay_ms=1500)
+
     return slide
+
+
+def _add_quote_cascade_animation(slide, shape, num_paragraphs, delay_ms=1500):
+    """Inject a per-paragraph cascade-appear animation into the slide.
+
+    The first paragraph appears on slide entry (delay=0); each subsequent
+    paragraph appears delay_ms milliseconds after the previous. Implemented
+    by emitting raw <p:timing> XML since python-pptx has no animation API.
+
+    The presetID=1 / presetClass="entr" combination is PowerPoint's
+    "Appear" entrance effect — the simplest cross-version-compatible
+    animation. Each effect targets a single paragraph via <p:pRg st=N end=N>.
+    """
+    shape_id = shape.shape_id
+    nsmap = {'p': _P_NS}
+
+    effect_xml_parts = []
+    for i in range(num_paragraphs):
+        delay = 0 if i == 0 else delay_ms
+        # First paragraph runs as "afterEffect" of slide-start;
+        # subsequent paragraphs as "afterEffect" with their own delay.
+        effect_xml_parts.append(f"""
+        <p:par xmlns:p="{_P_NS}">
+          <p:cTn id="{10 + i * 10}" presetID="1" presetClass="entr" presetSubtype="0"
+                 fill="hold" grpId="0" nodeType="afterEffect">
+            <p:stCondLst><p:cond delay="{delay}"/></p:stCondLst>
+            <p:childTnLst>
+              <p:set>
+                <p:cBhvr>
+                  <p:cTn id="{11 + i * 10}" dur="1" fill="hold"/>
+                  <p:tgtEl><p:spTgt spid="{shape_id}"><p:txEl><p:pRg st="{i}" end="{i}"/></p:txEl></p:spTgt></p:tgtEl>
+                  <p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst>
+                </p:cBhvr>
+                <p:to><p:strVal val="visible"/></p:to>
+              </p:set>
+            </p:childTnLst>
+          </p:cTn>
+        </p:par>""".strip())
+
+    timing_xml = f"""<p:timing xmlns:p="{_P_NS}">
+      <p:tnLst>
+        <p:par>
+          <p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot">
+            <p:childTnLst>
+              <p:seq concurrent="1" nextAc="seek">
+                <p:cTn id="2" dur="indefinite" nodeType="mainSeq">
+                  <p:childTnLst>{''.join(effect_xml_parts)}</p:childTnLst>
+                </p:cTn>
+                <p:prevCondLst><p:cond evt="onPrev" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:prevCondLst>
+                <p:nextCondLst><p:cond evt="onNext" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:nextCondLst>
+              </p:seq>
+            </p:childTnLst>
+          </p:cTn>
+        </p:par>
+      </p:tnLst>
+    </p:timing>"""
+
+    timing_el = etree.fromstring(timing_xml)
+    slide._element.append(timing_el)
 
 
 def build_sponsor_slide(prs, data=None):
