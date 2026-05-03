@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { SlideData, MemberForSlide, resolvePhotoPath, resolveUploadPath, fullName, normalizeName } from "../types";
+import { loadPublishedSeatingMembers } from "../seating-members";
 import { resolveCategorySubtitle } from "../resolve-category-subtitle";
 import { filterConsecutiveGreenMembers } from "../rules/consecutive-green-members";
 import { previousCalendarMonth } from "../rules/previous-calendar-month";
@@ -42,26 +43,26 @@ const CLUB_TIERS = [
   { min: 4, label: "Silver Club", slideKey: "slide_18_silver_club" },
 ] as const;
 
-/**
- * Build rules-based slides: weekly presentation, champions, green smiley, club tiers.
- */
 export async function buildRulesBasedSlides(
   slides: Record<string, SlideData>,
   chapterId: string,
   members: MemberForSlide[],
-  body: { meetingDate?: string; weeklyMembers?: string[] }
+  body: { meetingDate?: string; weeklyMembers?: string[] },
+  seatingMembers?: MemberForSlide[] | null
 ): Promise<void> {
   // ── Weekly Presentation slides ──
-  const seatingOrder = await loadSeatingOrder();
-  const weeklyMemberNames = resolveWeeklyMemberOrder(members, body, seatingOrder ?? undefined);
+  // seatingMembers is pre-loaded by the caller (auto-generate/route.ts) to avoid
+  // a duplicate DB round-trip. If not provided, load here.
+  const resolvedSeatingMembers = seatingMembers !== undefined
+    ? seatingMembers
+    : await loadPublishedSeatingMembers(chapterId);
+  const weeklyMembers = resolveWeeklyMembers(members, body, resolvedSeatingMembers ?? undefined);
 
-  if (weeklyMemberNames.length > 0) {
+  if (weeklyMembers.length > 0) {
     // Build a memberId → photo_ring_color hex lookup for the PREVIOUS-month
     // MonthlyScore of every presenting member. Absent score ⇒ null (renders
     // the legacy 2pt #BFBFBF grey border on the main photo).
-    const weeklyMemberIds = weeklyMemberNames
-      .map((n) => members.find((m) => fullName(m) === n)?.id)
-      .filter((v): v is string => Boolean(v));
+    const weeklyMemberIds = weeklyMembers.map((m) => m.id).filter((v): v is string => Boolean(v));
     const ringPrevMonth = prevMonthKeyFromMeetingDate(body.meetingDate);
     const ringScoreRows = weeklyMemberIds.length > 0
       ? await prisma.monthlyScore.findMany({
@@ -75,18 +76,18 @@ export async function buildRulesBasedSlides(
     }
 
     const weeklyCards: Record<string, unknown>[] = [];
-    for (let i = 0; i < weeklyMemberNames.length; i++) {
-      const memberName = weeklyMemberNames[i];
-      const member = members.find((m) => fullName(m) === memberName);
+    for (let i = 0; i < weeklyMembers.length; i++) {
+      const member = weeklyMembers[i];
       const profile = member?.profile;
       // C8 (2026-05-03): no wrap-around — last slide gets no next_presenter.
       // Python's `if next_pres:` check then skips rendering the line entirely.
-      const nextMemberName = weeklyMemberNames[i + 1] ?? "";
+      const nextMember = weeklyMembers[i + 1] ?? null;
+      const nextMemberName = nextMember ? fullName(nextMember) : "";
       const ringColor = member?.id ? ringColorByMemberId.get(member.id) ?? null : null;
 
       weeklyCards.push({
         member_id: member?.id ?? "",
-        name: memberName,
+        name: fullName(member),
         company: profile?.companyName || member?.company || "",
         business_type: resolveCategorySubtitle({
           presentingCategory: profile?.presentingCategory,
@@ -123,17 +124,13 @@ export async function buildRulesBasedSlides(
     if (latestRaw) {
       const rows = await prisma.rawActivityData.findMany({
         where: { reportType: "MONTHLY", reportMonth: latestRaw.reportMonth },
-        select: {
-          rawRowData: true,
-          member: { select: { firstName: true, lastName: true } },
-        },
+        select: { memberId: true, rawRowData: true },
       });
       for (const row of rows) {
         const rawData = row.rawRowData as Record<string, unknown> | null;
         const slipsDraft = rawData?.slipsDraft as Record<string, number> | undefined;
         if (slipsDraft) {
-          const name = `${row.member.firstName} ${row.member.lastName}`;
-          slipsMap.set(normalizeName(name), {
+          slipsMap.set(row.memberId, {
             referralsGiven: slipsDraft.referralsGiven ?? 0,
             oneToOnes: slipsDraft.oneToOnes ?? 0,
             ceus: slipsDraft.ceus ?? 0,
@@ -143,19 +140,19 @@ export async function buildRulesBasedSlides(
     }
 
     const rtCards: Record<string, unknown>[] = [];
-    for (let i = 0; i < weeklyMemberNames.length; i++) {
-      const memberName = weeklyMemberNames[i];
-      const member = members.find((m) => fullName(m) === memberName);
+    for (let i = 0; i < weeklyMembers.length; i++) {
+      const member = weeklyMembers[i];
       const profile = member?.profile;
-      const slips = slipsMap.get(normalizeName(memberName));
+      const slips = member.id ? slipsMap.get(member.id) : undefined;
       // C8 (2026-05-03): no wrap-around — last slide gets no next_presenter.
       // Python's `if next_pres:` check then skips rendering the line entirely.
-      const nextMemberName = weeklyMemberNames[i + 1] ?? "";
+      const nextMember = weeklyMembers[i + 1] ?? null;
+      const nextMemberName = nextMember ? fullName(nextMember) : "";
       const ringColor = member?.id ? ringColorByMemberId.get(member.id) ?? null : null;
 
       rtCards.push({
         member_id: member?.id ?? "",
-        name: memberName,
+        name: fullName(member),
         company: profile?.companyName || member?.company || "",
         business_type: resolveCategorySubtitle({
           presentingCategory: profile?.presentingCategory,
@@ -483,52 +480,34 @@ async function buildConsecutiveGreenSlide(
   };
 }
 
-/**
- * Resolve the ordered sequence of member names for the weekly presentation.
- * Priority: explicit `body.weeklyMembers` → seating order (matched by normalized name,
- * with unmatched members appended) → alphabetical members list.
- * Shared by slide_46 and slide_66.
- */
-function resolveWeeklyMemberOrder(
-  members: MemberForSlide[],
+function resolveWeeklyMembers(
+  activeMembers: MemberForSlide[],
   body: { weeklyMembers?: string[] },
-  seatingOrder: string[] | undefined
-): string[] {
+  seatingMembers: MemberForSlide[] | undefined
+): MemberForSlide[] {
+  // Manual override: name-based (from ppt-builder UI input), match against active members
   if (body.weeklyMembers && body.weeklyMembers.length > 0) {
-    return body.weeklyMembers;
-  }
-  if (seatingOrder) {
-    const membersByNorm = new Map(members.map((m) => [normalizeName(fullName(m)), fullName(m)]));
-    const ordered: string[] = [];
+    const membersByNorm = new Map(activeMembers.map((m) => [normalizeName(fullName(m)), m]));
+    const ordered: MemberForSlide[] = [];
     const matched = new Set<string>();
-    for (const seatName of seatingOrder) {
-      const dbName = membersByNorm.get(normalizeName(seatName));
-      if (dbName && !matched.has(dbName)) {
-        ordered.push(dbName);
-        matched.add(dbName);
+    for (const name of body.weeklyMembers) {
+      const m = membersByNorm.get(normalizeName(name));
+      if (m && m.id && !matched.has(m.id)) {
+        ordered.push(m);
+        matched.add(m.id);
       }
     }
-    for (const m of members) {
-      const fn = fullName(m);
-      if (!matched.has(fn)) ordered.push(fn);
+    for (const m of activeMembers) {
+      if (m.id && !matched.has(m.id)) ordered.push(m);
     }
     return ordered;
   }
-  return members.map((m) => fullName(m));
-}
-
-/** Load seating order from DB if available */
-async function loadSeatingOrder(): Promise<string[] | null> {
-  try {
-    const rows = await prisma.seatingArrangement.findMany({
-      orderBy: { seat: "asc" },
-      select: { memberName: true },
-    });
-    if (rows.length > 0) {
-      return rows.map((r) => r.memberName);
-    }
-  } catch {
-    // No seating data — fall back to alphabetical
+  // Published seating: already in seat order, may include non-ACTIVE members
+  if (seatingMembers && seatingMembers.length > 0) {
+    const seenIds = new Set(seatingMembers.map((m) => m.id));
+    const extras = activeMembers.filter((m) => !seenIds.has(m.id));
+    return [...seatingMembers, ...extras];
   }
-  return null;
+  // No seating: alphabetical active members
+  return activeMembers;
 }

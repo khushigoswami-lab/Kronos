@@ -73,7 +73,7 @@ export async function fetchSlideNumbering(
   // re-publish if they want accurate numbering.
   const seating = await prisma.seatingOrder.findFirst({
     where: { chapterId, status: "PUBLISHED" },
-    select: { _count: { select: { assignments: true } } },
+    select: { _count: { select: { assignments: { where: { memberId: { not: null } } } } } },
   });
   const weeklySlideCount = seating?._count?.assignments ?? 1;
 
