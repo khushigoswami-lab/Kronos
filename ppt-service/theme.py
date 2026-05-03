@@ -23,7 +23,7 @@ from pptx.oxml.ns import qn
 
 
 _TITLE_GLUE_RE = re.compile(
-    r'\b(Dr\.?|DR\.?|dr\.?|CA\.?|CS\.?|LVH\.?|LT\.?|VP\.?|ST\.?|BNI\.?|IT\.?|HR\.?)([A-Za-z])'
+    r'\b(Dr\.?|DR\.?|dr\.?|CA\.?|CS\.?|LVH\.?|LT\.?|VP\.?|ST\.?|BNI\.?|IT\.?|HR\.?)(?=[A-Z])'
 )
 
 
@@ -36,7 +36,7 @@ def title_case(text: str) -> str:
     if not text:
         return text
     # Insert a missing space between a prefix and the name: "Dr.Binny" -> "Dr. Binny".
-    spaced = _TITLE_GLUE_RE.sub(lambda m: f'{m.group(1)} {m.group(2)}', text.strip())
+    spaced = _TITLE_GLUE_RE.sub(lambda m: f'{m.group(1)} ', text.strip())
     spaced = re.sub(r'\s+', ' ', spaced)
     KEEP_UPPER = {'CA', 'CS', 'LVH', 'LT', 'VP', 'ST', 'BNI', 'IT', 'HR'}
     words = spaced.split()
@@ -159,19 +159,33 @@ def generate_countdown_video(duration=30, size=400, output_dir=None):
 
     fontsize = int(size * 0.7)  # Large number filling the box
 
+    # Ding fires at exactly t=0 (timer expiry = end of video).
+    # adelay shifts the 0.5s sine by (duration - 0.5) seconds, then apad fills
+    # to match the video length so -t trims both streams cleanly.
+    ding_delay_ms = int((duration - 0.5) * 1000)
+
     cmd = [
         FFMPEG, '-y',
         '-f', 'lavfi',
         '-i', f'color=c=0x000000:s={size}x{size}:d={duration}:r=30',
-        '-vf', (
-            # Countdown number centered, large, no red bar
-            f"drawtext=text='%{{eif\\:{duration}-t\\:d}}':"
+        '-f', 'lavfi',
+        '-i', f'sine=frequency=880:duration=0.5:sample_rate=44100',
+        '-filter_complex', (
+            # Video: countdown number centered, large
+            f"[0:v]drawtext=text='%{{eif\\:{duration}-t\\:d}}':"
             f"fontsize={fontsize}:fontcolor=white:"
-            f"x=(w-tw)/2:y=(h-th)/2"
+            f"x=(w-tw)/2:y=(h-th)/2[v];"
+            # Audio: delay the ding so it lands at the very end (t=0 expiry)
+            f"[1:a]adelay={ding_delay_ms}|{ding_delay_ms},"
+            f"apad=pad_dur={duration}[a]"
         ),
+        '-map', '[v]',
+        '-map', '[a]',
         '-c:v', 'libx264',
         '-preset', 'ultrafast',
         '-pix_fmt', 'yuv420p',
+        '-c:a', 'aac',
+        '-b:a', '128k',
         '-t', str(duration),
         output_path,
     ]
@@ -422,38 +436,8 @@ def _add_chrome(slide):
 
 
 def _add_bg(slide):
-    """Set the radiating lines as the slide background image fill.
-    This sits behind layout shapes (top/bottom bars) so they remain visible.
-    Structure: p:sld > p:cSld > p:bg (before p:spTree)"""
-    if not os.path.exists(THEME_BG):
-        return
-    from lxml import etree
-
-    # Add the image as a relationship on the slide part
-    image_part, rId = slide.part.get_or_add_image_part(THEME_BG)
-
-    # Get p:cSld element (NOT p:sld)
-    cSld = slide.element.find(qn('p:cSld'))
-    if cSld is None:
-        return
-
-    # Remove existing p:bg if any
-    existing_bg = cSld.find(qn('p:bg'))
-    if existing_bg is not None:
-        cSld.remove(existing_bg)
-
-    # Create p:bg with blipFill (image fill)
-    bg_elem = etree.SubElement(cSld, qn('p:bg'))
-    bgPr = etree.SubElement(bg_elem, qn('p:bgPr'))
-    blipFill = etree.SubElement(bgPr, qn('a:blipFill'))
-    blip = etree.SubElement(blipFill, qn('a:blip'))
-    blip.set(qn('r:embed'), rId)
-    stretch = etree.SubElement(blipFill, qn('a:stretch'))
-    etree.SubElement(stretch, qn('a:fillRect'))
-    etree.SubElement(bgPr, qn('a:effectLst'))
-
-    # Move p:bg to first child of p:cSld (before p:spTree)
-    cSld.insert(0, bg_elem)
+    # Background baked into kronos_theme.pptx layout 11 via scripts/bake-theme-background.py.
+    return
 
 
 def _generate_black_poster(width=640, height=360):

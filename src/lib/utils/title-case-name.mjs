@@ -3,10 +3,10 @@ const DR_VARIANTS = new Set(["DR", "DR.", "Dr", "Dr.", "dr", "dr."]);
 
 // Build a regex fragment that matches any title prefix (with optional dot)
 // followed directly (no whitespace) by a letter. Used to insert the missing space.
-const TITLE_GLUE_RE = /\b(Dr\.?|DR\.?|dr\.?|CA\.?|CS\.?|LVH\.?|LT\.?|VP\.?|ST\.?|BNI\.?|IT\.?|HR\.?)([A-Za-z])/g;
+const TITLE_GLUE_RE = /\b(Dr\.?|DR\.?|dr\.?|CA\.?|CS\.?|LVH\.?|LT\.?|VP\.?|ST\.?|BNI\.?|IT\.?|HR\.?)(?=[A-Z])/g;
 
 function insertSpaceAfterTitle(raw) {
-  return raw.replace(TITLE_GLUE_RE, (_, title, nextLetter) => `${title} ${nextLetter}`);
+  return raw.replace(TITLE_GLUE_RE, (_, title) => `${title} `);
 }
 
 /**

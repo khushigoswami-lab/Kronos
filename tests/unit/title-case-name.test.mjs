@@ -30,8 +30,8 @@ test("CA prefix stays all-caps, no dot", () => {
   assert.equal(titleCaseName("ca saharsh gandhi"), "CA Saharsh Gandhi");
 });
 
-test("CS prefix no space gets spaced", () => {
-  assert.equal(titleCaseName("CSjaymeen trivedi"), "CS Jaymeen Trivedi");
+test("CS prefix no space gets spaced (uppercase name start)", () => {
+  assert.equal(titleCaseName("CSJaymeen Trivedi"), "CS Jaymeen Trivedi");
 });
 
 test("title with trailing dot after CA is dropped (convention: no dot)", () => {
@@ -56,4 +56,21 @@ test("single word title-case", () => {
 
 test("extra whitespace collapses", () => {
   assert.equal(titleCaseName("  Dr.   ronak    patel  "), "Dr. Ronak Patel");
+});
+
+// C13 regression: prefix glue must not split words like Dream/Drama
+test("Dream Motors is not split into Dr. Eam Motors", () => {
+  assert.equal(titleCaseName("Dream Motors"), "Dream Motors");
+});
+
+test("Drama Queen is not split into Dr. Ama Queen", () => {
+  assert.equal(titleCaseName("Drama Queen"), "Drama Queen");
+});
+
+test("Dr. Binny Shah still works after regex fix", () => {
+  assert.equal(titleCaseName("Dr. Binny Shah"), "Dr. Binny Shah");
+});
+
+test("CA Sharma still works after regex fix", () => {
+  assert.equal(titleCaseName("CA Sharma"), "CA Sharma");
 });
