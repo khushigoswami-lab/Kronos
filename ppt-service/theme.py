@@ -159,19 +159,33 @@ def generate_countdown_video(duration=30, size=400, output_dir=None):
 
     fontsize = int(size * 0.7)  # Large number filling the box
 
+    # Ding fires at exactly t=0 (timer expiry = end of video).
+    # adelay shifts the 0.5s sine by (duration - 0.5) seconds, then apad fills
+    # to match the video length so -t trims both streams cleanly.
+    ding_delay_ms = int((duration - 0.5) * 1000)
+
     cmd = [
         FFMPEG, '-y',
         '-f', 'lavfi',
         '-i', f'color=c=0x000000:s={size}x{size}:d={duration}:r=30',
-        '-vf', (
-            # Countdown number centered, large, no red bar
-            f"drawtext=text='%{{eif\\:{duration}-t\\:d}}':"
+        '-f', 'lavfi',
+        '-i', f'sine=frequency=880:duration=0.5:sample_rate=44100',
+        '-filter_complex', (
+            # Video: countdown number centered, large
+            f"[0:v]drawtext=text='%{{eif\\:{duration}-t\\:d}}':"
             f"fontsize={fontsize}:fontcolor=white:"
-            f"x=(w-tw)/2:y=(h-th)/2"
+            f"x=(w-tw)/2:y=(h-th)/2[v];"
+            # Audio: delay the ding so it lands at the very end (t=0 expiry)
+            f"[1:a]adelay={ding_delay_ms}|{ding_delay_ms},"
+            f"apad=pad_dur={duration}[a]"
         ),
+        '-map', '[v]',
+        '-map', '[a]',
         '-c:v', 'libx264',
         '-preset', 'ultrafast',
         '-pix_fmt', 'yuv420p',
+        '-c:a', 'aac',
+        '-b:a', '128k',
         '-t', str(duration),
         output_path,
     ]
