@@ -67,15 +67,28 @@ export async function fetchSlideNumbering(
   chapterId: string,
   defs: NumberingSlideDef[]
 ): Promise<Record<string, SlideRange>> {
-  // C9 (2026-05-03): use seating-order length for per-member DATA_DRIVEN slides
-  // when a PUBLISHED seating exists. activeMemberCount overcounts (e.g. 85 vs
-  // the ~50 typically seated). Falls back to 1 when no seating — the user can
-  // re-publish if they want accurate numbering.
+  // C9 fix: mirror the generator's mergeSeatingWithActive logic — seated members
+  // first, then active members who have no seat assignment. Using only the seating
+  // count undercounted by the number of active-but-unseated members (2 in prod).
   const seating = await prisma.seatingOrder.findFirst({
     where: { chapterId, status: "PUBLISHED" },
-    select: { _count: { select: { assignments: { where: { memberId: { not: null } } } } } },
+    select: {
+      assignments: {
+        where: { memberId: { not: null } },
+        select: { memberId: true },
+      },
+    },
   });
-  const weeklySlideCount = seating?._count?.assignments ?? 1;
+  let weeklySlideCount: number;
+  if (seating) {
+    const seatingMemberIds = seating.assignments.map((a) => a.memberId!);
+    const extraActiveCount = await prisma.member.count({
+      where: { status: "ACTIVE", id: { notIn: seatingMemberIds } },
+    });
+    weeklySlideCount = seatingMemberIds.length + extraActiveCount;
+  } else {
+    weeklySlideCount = 1;
+  }
 
   // One DB round-trip for all role-slide mappings in this chapter. We key by
   // the mapping's `slideId` (which stores the slideKey, not the SlideDefinition
