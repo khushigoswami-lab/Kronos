@@ -139,9 +139,13 @@ export async function fetchSlideNumbering(
     const rulesEntry = RULES_BASED_ENTRIES[def.slideKey];
     if (def.slideType === "RULES_BASED" || rulesEntry) {
       if (rulesEntry) {
-        // C9 (2026-05-03): use the actual count. e.g. champions can produce
-        // N slides (one per champion); collapsing to 1 undercounted the deck.
-        counts[def.slideKey] = rulesEntry(rulesBasedCounts).count;
+        // C9 (2026-05-03): for most RULES_BASED slides, count is a data quantity
+        // (e.g. referral count, member count for a tier) — the generator always
+        // emits exactly 1 slide when data is present. For slide_37_champions, count
+        // equals the number of champion categories rendered, so use it directly.
+        const isMultiSlide = def.slideKey === "slide_37_champions";
+        const rawCount = rulesEntry(rulesBasedCounts).count;
+        counts[def.slideKey] = isMultiSlide ? rawCount : (rawCount > 0 ? 1 : 0);
       } else {
         // RULES_BASED slide we don't have a rule-counter for — default to 1
         // so it still appears in the numbering. Same safe fallback the pure
