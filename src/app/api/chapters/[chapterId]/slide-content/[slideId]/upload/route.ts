@@ -98,24 +98,19 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     let didCompress = false;
 
     if (shouldTranscodeUpload(validation.category)) {
-      try {
-        const res = await fetch(`${PPT_SERVICE_URL}/transcode-video`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ path: filePath }),
-        });
-        if (res.ok) {
-          const body = (await res.json()) as { transcoded?: boolean; new_size?: number };
-          if (body.transcoded && typeof body.new_size === "number") {
-            postProcessedSize = body.new_size;
-            didTranscode = true;
-          }
-        } else {
-          console.warn(`Transcode call returned ${res.status} for ${filePath}`);
-        }
-      } catch (err) {
-        console.warn(`Transcode call failed for ${filePath}:`, err);
-      }
+      // C2 (2026-05-03): fire-and-forget. Sync transcode of large videos
+      // (up to 600 MB) blew past the 300s route maxDuration and left files
+      // in a partial-replaced state, breaking the slide-manager preview
+      // player. The Python /transcode-video endpoint now returns 202
+      // immediately and runs ffmpeg in a daemon thread; the atomic
+      // os.replace() at the end keeps the file URL valid throughout.
+      // didTranscode stays false in the response — we don't know the
+      // outcome yet. Slide-manager UI no longer relies on this flag.
+      fetch(`${PPT_SERVICE_URL}/transcode-video`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path: filePath }),
+      }).catch((err) => console.warn(`Transcode call failed for ${filePath}:`, err));
     } else if (shouldCompressUpload(validation.category)) {
       try {
         const res = await fetch(`${PPT_SERVICE_URL}/compress-pptx`, {
