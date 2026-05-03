@@ -405,20 +405,26 @@ def build_big_value_slide(prs, data=None):
         val_str = str(value)
         # Auto-scale to match April reference: 200pt for short ("116"), 140pt
         # for medium (~"1,23,456"), 100pt for long TYFCB-style ("1,14,48,808").
+        # C4 (2026-05-03): added 80pt and 60pt tiers so Indian-style
+        # "5,17,51,08,294" / "Rs. 5,17,51,08,294/-" don't wrap onto a 2nd line.
         if len(val_str) <= 6:
             val_size = Pt(200)
         elif len(val_str) <= 10:
             val_size = Pt(140)
         elif len(val_str) <= 14:
             val_size = Pt(100)
+        elif len(val_str) <= 18:
+            val_size = Pt(80)
         else:
-            val_size = Pt(72)
+            val_size = Pt(60)
         val_box = slide.shapes.add_textbox(
             left=Inches(0.5), top=Inches(1.8),
             width=SLIDE_W - Inches(1.0), height=Inches(3.3),
         )
         tf = val_box.text_frame
-        tf.word_wrap = True
+        # C4: word_wrap=False is the structural guarantee that long Indian-style
+        # numbers stay on one line — even if the auto-shrunk font is borderline.
+        tf.word_wrap = False
         tf.vertical_anchor = MSO_ANCHOR.MIDDLE
         p = tf.paragraphs[0]
         p.text = val_str
