@@ -22,6 +22,7 @@ from templates_content import (
 from templates_weekly import (
     build_weekly_presentation_slide, build_referrals_testimonials_slide,
 )
+from templates_power_slot import build_power_slot_slide
 from templates_misc import (
     build_visitor_welcome_slide, build_title_only_slide,
     build_i_have_slide, build_speaker_rotation_slide,
@@ -61,6 +62,7 @@ TEMPLATE_MAP = {
     'investment_card': build_investment_card_slide,
     'sponsor_video_sequence': build_sponsor_unit,
     'blank': build_blank_slide,
+    'power_slot': build_power_slot_slide,
 }
 
 

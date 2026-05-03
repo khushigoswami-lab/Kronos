@@ -151,6 +151,7 @@ def build_weekly_presentation_slide(prs, data=None):
     Member weekly presentation slide with two layouts:
     - PHOTO MODE (no video): photo left, name + business right, timer badge
     - VIDEO MODE (video uploaded): dark sidebar left, video fills right ~80%
+    - POWER SLOT (C18): dispatched when data['__unit'] == 'power_slot'
     data: {
         'title': 'Weekly Presentation',
         'name': 'Stavan Pandya',
@@ -164,6 +165,13 @@ def build_weekly_presentation_slide(prs, data=None):
     }
     """
     data = data or {}
+
+    # C18: Power Slot cards are interleaved into the weekly _cards array.
+    # Dispatch to the dedicated power_slot template rather than attempting
+    # to render them as a member card.
+    if data.get('__unit') == 'power_slot':
+        from templates_power_slot import build_power_slot_slide
+        return build_power_slot_slide(prs, data)
     timer = int(data.get('timer', 30))
     intro_path = _resolve_intro(data, timer)
     video_path = intro_path or data.get('video_path', '')
