@@ -88,3 +88,24 @@ test("non-object override is treated as empty (defensive)", () => {
     });
   }
 });
+
+// C18: slide_46a_power_slots appears in the enabled dict when isEnabled=true
+test("slide_46a_power_slots enabled → appears in dict as true", () => {
+  const defs = [
+    { slideKey: "slide_46_weekly_presentation", isEnabled: true },
+    { slideKey: "slide_46a_power_slots", isEnabled: true },
+    { slideKey: "slide_47_did_we_skip", isEnabled: true },
+  ];
+  const result = buildEnabledDict(defs, {});
+  assert.equal(result["slide_46a_power_slots"], true);
+});
+
+// C18: slide_46a_power_slots disabled → appears in dict as false (not missing)
+test("slide_46a_power_slots disabled → appears in dict as false", () => {
+  const defs = [
+    { slideKey: "slide_46_weekly_presentation", isEnabled: true },
+    { slideKey: "slide_46a_power_slots", isEnabled: false },
+  ];
+  const result = buildEnabledDict(defs, {});
+  assert.equal(result["slide_46a_power_slots"], false);
+});

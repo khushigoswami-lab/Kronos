@@ -12,6 +12,7 @@ import { PersonListField } from "./PersonListField";
 import { VisitorListField } from "./VisitorListField";
 import { SlotListField } from "./SlotListField";
 import { SponsorVideosField } from "./SponsorVideosField";
+import { PowerSlotsField, type PowerSlotItem } from "./PowerSlotsField";
 
 export function DynamicField(props: FieldProps) {
   switch (props.field.type) {
@@ -38,6 +39,8 @@ export function DynamicField(props: FieldProps) {
       return <SlotListField {...(props as FieldProps<import("./types").SlotItem[]>)} />;
     case "sponsor_videos":
       return <SponsorVideosField {...(props as FieldProps<Record<string, string>>)} />;
+    case "power_slots":
+      return <PowerSlotsField {...(props as FieldProps<PowerSlotItem[]>)} />;
     case "hidden":
       return null;
     default:
@@ -68,4 +71,6 @@ export { PersonListField } from "./PersonListField";
 export { VisitorListField } from "./VisitorListField";
 export { SlotListField } from "./SlotListField";
 export { SponsorVideosField } from "./SponsorVideosField";
+export { PowerSlotsField } from "./PowerSlotsField";
+export type { PowerSlotItem } from "./PowerSlotsField";
 export { uploadFile, uploadFileWithProgress } from "./upload";

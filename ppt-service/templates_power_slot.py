@@ -1,0 +1,196 @@
+"""
+C18 — Power Slot slide template.
+Renders a single interleaved media card (video / image / pptx) between
+weekly_presentation slides.
+
+All three types share:
+  - Theme background (via _add_bg)
+  - Header: title caption just below top edge (RED, Calibri, 36pt)
+  - Footer: "Next Presenter" line at the bottom (NEXT_GRAY, 20pt)
+
+Media zone: approx left=0.5", top=1.35", width=12.33", height=5.0"
+(same inset region used by the titled-video template in templates_content.py)
+"""
+import os
+
+from pptx.util import Inches, Pt
+from pptx.dml.color import RGBColor
+from pptx.enum.text import PP_ALIGN, MSO_ANCHOR
+from pptx.enum.shapes import MSO_SHAPE
+
+from theme import (
+    RED, DARK_RED, BLACK, WHITE, GRAY, DARK_GRAY, NEXT_GRAY,
+    SLIDE_W, SLIDE_H,
+    _add_bg, _add_title, _add_label,
+    _add_video_with_black_bg,
+    fit_font_size,
+)
+
+# ── Content area constants ────────────────────────────────────────────────────
+# Mirrors the titled-video inset from templates_content.py:
+#   vid_left=2.0", vid_top=1.35", vid_w=9.333", vid_h=5.0"
+# For power slots we use a wider zone that fills the content area:
+_MEDIA_LEFT = Inches(0.5)
+_MEDIA_TOP = Inches(1.35)
+_MEDIA_W = Inches(12.33)
+_MEDIA_H = Inches(4.9)
+
+# Footer "Next Presenter" line position
+_NEXT_TOP = Inches(6.45)
+_NEXT_H = Inches(0.75)
+
+
+def _add_next_presenter_line(slide, next_pres: str):
+    """Add the 'Next Presenter – NAME' line at the bottom of the slide."""
+    if not next_pres:
+        return
+    full_next = f"Next Presenter – {next_pres}"
+    box = slide.shapes.add_textbox(
+        left=int(Inches(0.5)),
+        top=int(_NEXT_TOP),
+        width=int(SLIDE_W - Inches(1.0)),
+        height=int(_NEXT_H),
+    )
+    tf = box.text_frame
+    tf.vertical_anchor = MSO_ANCHOR.MIDDLE
+    p = tf.paragraphs[0]
+    p.text = full_next
+    p.font.size = fit_font_size(
+        full_next, 20,
+        [(30, 20), (40, 18), (55, 17), (70, 16), (90, 15), (120, 14)],
+    )
+    p.font.color.rgb = NEXT_GRAY
+    p.font.bold = False
+    p.font.name = "Calibri"
+    p.alignment = PP_ALIGN.LEFT
+
+
+def build_power_slot_slide(prs, data=None):
+    """
+    Build a Power Slot slide for one media item (video / image / pptx).
+
+    data keys:
+        __unit (str): must be "power_slot"
+        title (str): caption shown in the header area
+        media_path (str): absolute path to the media file
+        media_type (str): "video" | "image" | "pptx"
+        next_presenter (str): name shown in the footer line
+    """
+    data = data or {}
+    slide = prs.slides.add_slide(prs.slide_layouts[11])
+    _add_bg(slide)
+
+    title = (data.get("title") or "Power Slot").strip()
+    media_path = data.get("media_path") or ""
+    media_type = (data.get("media_type") or "video").lower()
+    next_pres = data.get("next_presenter") or ""
+
+    # Header title
+    _add_title(slide, title, font_size=36, color=RED, top=0.2)
+
+    # ── Media zone dispatch ───────────────────────────────────────────────────
+
+    if media_type == "image":
+        _build_image_zone(slide, media_path)
+
+    elif media_type == "video":
+        _build_video_zone(slide, media_path)
+
+    else:
+        # pptx — "Start Presentation" hyperlink button (external_pptx pattern)
+        _build_pptx_zone(slide, media_path)
+
+    # Footer next-presenter line
+    _add_next_presenter_line(slide, next_pres)
+
+    return slide
+
+
+# ── Zone builders ─────────────────────────────────────────────────────────────
+
+def _build_image_zone(slide, image_path: str):
+    """Center an image in the content area. Falls back to a grey placeholder."""
+    if image_path and os.path.exists(image_path):
+        # Add picture and let python-pptx clip/fit naturally within the zone.
+        slide.shapes.add_picture(
+            image_path,
+            left=int(_MEDIA_LEFT),
+            top=int(_MEDIA_TOP),
+            width=int(_MEDIA_W),
+            height=int(_MEDIA_H),
+        )
+    else:
+        # Placeholder rectangle when no image is uploaded
+        ph = slide.shapes.add_shape(
+            MSO_SHAPE.RECTANGLE,
+            left=int(_MEDIA_LEFT), top=int(_MEDIA_TOP),
+            width=int(_MEDIA_W), height=int(_MEDIA_H),
+        )
+        ph.fill.solid()
+        ph.fill.fore_color.rgb = RGBColor(0x33, 0x33, 0x33)
+        ph.line.fill.background()
+        _add_label(
+            slide, "No image uploaded",
+            left=_MEDIA_LEFT, top=_MEDIA_TOP + (_MEDIA_H - Inches(0.5)) / 2,
+            width=_MEDIA_W, font_size=20, color=GRAY, bold=False,
+        )
+
+
+def _build_video_zone(slide, video_path: str):
+    """Embed a centered video in the content area with autoplay."""
+    _add_video_with_black_bg(
+        slide, video_path,
+        left=_MEDIA_LEFT, top=_MEDIA_TOP,
+        width=_MEDIA_W, height=_MEDIA_H,
+        autoplay=True,
+    )
+
+
+def _build_pptx_zone(slide, pptx_path: str):
+    """Render a 'Start Presentation' hyperlink button, mirroring external_pptx."""
+    from theme import _add_pptx_hyperlink
+
+    pptx_rel_target = ""
+    if pptx_path:
+        pptx_rel_target = f"./presentations/{os.path.basename(pptx_path)}"
+
+    btn_w = Inches(8.0)
+    btn_h = Inches(3.0)
+    btn_left = int((SLIDE_W - btn_w) / 2)
+    btn_top = int(_MEDIA_TOP + (_MEDIA_H - btn_h) / 2)
+
+    btn = slide.shapes.add_shape(
+        MSO_SHAPE.ROUNDED_RECTANGLE,
+        left=btn_left, top=btn_top,
+        width=int(btn_w), height=int(btn_h),
+    )
+    btn.fill.solid()
+    if pptx_rel_target:
+        btn.fill.fore_color.rgb = RED
+        btn_label = "▶  Start Presentation"
+    else:
+        btn.fill.fore_color.rgb = GRAY
+        btn_label = "No presentation uploaded"
+    btn.line.fill.background()
+
+    tf = btn.text_frame
+    tf.word_wrap = True
+    tf.vertical_anchor = MSO_ANCHOR.MIDDLE
+    p = tf.paragraphs[0]
+    p.text = btn_label
+    p.font.size = Pt(40)
+    p.font.bold = True
+    p.font.color.rgb = WHITE
+    p.alignment = PP_ALIGN.CENTER
+
+    if pptx_rel_target:
+        _add_pptx_hyperlink(btn, pptx_rel_target)
+
+    _add_label(
+        slide,
+        "Click to play in slideshow mode",
+        left=Inches(0.5),
+        top=btn_top + btn_h + Inches(0.2),
+        width=SLIDE_W - Inches(1.0),
+        font_size=14, color=GRAY, bold=False,
+    )

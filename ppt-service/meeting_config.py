@@ -831,6 +831,21 @@ MEETING_SLIDES = [
         ],
     },
 
+    # 46a. Power Slot Media — interleaved between weekly_presentation slides.
+    # Config holds the media list: { "power_slots": [{ "order", "title", "media_path", "media_type" }] }
+    # multi=True because the generator splices N power_slot cards into the weekly _cards array.
+    {
+        "id": "slide_46a_power_slots",
+        "order": 46.5,
+        "label": "Power Slot Media",
+        "section": "Weekly Presentation",
+        "template": "power_slot",
+        "multi": True,
+        "fields": [
+            {"key": "power_slots", "label": "Power Slots", "type": "power_slots"},
+        ],
+    },
+
     # 47. Did We Skip Anyone (two-part: black title + red subtitle per PLAN.md)
     {
         "id": "slide_47_did_we_skip",

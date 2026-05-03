@@ -90,6 +90,19 @@ export async function fetchSlideNumbering(
     weeklySlideCount = 1;
   }
 
+  // C18: load power slot config so that slide_46a_power_slots contributes its
+  // slot count to the slide numbering (each slot = 1 rendered slide position).
+  const psRow = await prisma.slideDefinition.findUnique({
+    where: { chapterId_slideKey: { chapterId, slideKey: "slide_46a_power_slots" } },
+    select: { isEnabled: true, config: true },
+  });
+  const powerSlotCount: number = (() => {
+    if (!psRow?.isEnabled) return 0;
+    const config = psRow.config as Record<string, unknown> | null;
+    if (!config || !Array.isArray(config.power_slots)) return 0;
+    return (config.power_slots as unknown[]).length;
+  })();
+
   // One DB round-trip for all role-slide mappings in this chapter. We key by
   // the mapping's `slideId` (which stores the slideKey, not the SlideDefinition
   // primary key — see generators/designation.ts for the same convention).
@@ -151,6 +164,12 @@ export async function fetchSlideNumbering(
     // DB even though it generates one rendered slide per seated member.
     if (PER_ACTIVE_MEMBER_SLIDES.has(def.slideKey)) {
       counts[def.slideKey] = weeklySlideCount;
+      continue;
+    }
+
+    // C18: power slot slides — one rendered position per enabled slot.
+    if (def.slideKey === "slide_46a_power_slots") {
+      counts[def.slideKey] = powerSlotCount;
       continue;
     }
 
