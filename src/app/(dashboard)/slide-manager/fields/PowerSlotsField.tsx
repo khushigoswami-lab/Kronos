@@ -255,6 +255,8 @@ export function PowerSlotsField({
   disabled,
 }: FieldProps<PowerSlotItem[]>) {
   const slots: PowerSlotItem[] = Array.isArray(value) ? value : [];
+  // Monotonic counter for stable row IDs — avoids impure Date.now() during render
+  const rowIdCounter = useRef(0);
 
   // Ensure every slot has a stable _rowId
   const slotsWithIds = slots.map((s, i) => ({
@@ -276,7 +278,7 @@ export function PowerSlotsField({
       title: "",
       media_path: "",
       media_type: "video",
-      _rowId: `ps-new-${Date.now()}`,
+      _rowId: `ps-new-${++rowIdCounter.current}`,
     };
     onChange(rebuildOrders([...slotsWithIds, newSlot]));
   };
