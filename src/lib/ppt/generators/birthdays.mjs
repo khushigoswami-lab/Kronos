@@ -91,7 +91,7 @@ function formatDobDdMmm(dob) {
  * Generate birthday announcement slide data.
  *
  * @param {{ chapterId: string, anchorDate: string | Date, prisma: object }} opts
- * @returns {Promise<Array<{ _people: Array, title: string }> | null>}
+ * @returns {Promise<Array<{ people: Array, title: string }> | null>}
  *   Array of page objects (one per slide, max 8 people each), or null if none.
  */
 export async function generateBirthdaySlides({ chapterId, anchorDate, prisma }) {
