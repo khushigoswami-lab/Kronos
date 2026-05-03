@@ -31,6 +31,7 @@ export async function GET() {
             productPhotos: true,
             displayFirstName: true,
             displayLastName: true,
+            dateOfBirth: true,
           },
         },
       },

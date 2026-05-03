@@ -7,6 +7,7 @@ import { previousCalendarMonth } from "../rules/previous-calendar-month";
 import { topByMetric } from "../rules/top-by-metric";
 import { colorStatusToHex, prevMonthKeyFromMeetingDate } from "../rules/photo-ring-color";
 import { computeInterleavedPositions } from "../interleave-positions.mjs";
+import { generateBirthdaySlides } from "./birthdays.mjs";
 
 // Line-2 label for rules-based slides: returns the company name. Falls back
 // to the resolved category when company is blank so cards still have a
@@ -218,6 +219,45 @@ export async function buildRulesBasedSlides(
         photo_ring_color: ringColor,
       });
     }
+    // ── C19: Fastest Finger First interleave into R&T cards ──
+    // Load active FFF designations ordered by display order. Each gets their
+    // own single_person slide (MEMBER_NAME mode: name + photo, no role text)
+    // spliced evenly into the R&T card array using the same formula as C18.
+    const fffAssignments = await prisma.chapterDesignation.findMany({
+      where: {
+        chapterId,
+        roleDefinition: { slug: "fastest-finger-first" },
+        member: { status: "ACTIVE" },
+      },
+      include: { member: { include: { profile: true } } },
+      orderBy: { order: "asc" },
+    });
+
+    if (fffAssignments.length > 0) {
+      const fffPositions = computeInterleavedPositions(rtCards.length, fffAssignments.length);
+      // Insert from end so earlier indices don't shift
+      for (let k = fffPositions.length - 1; k >= 0; k--) {
+        const assignment = fffAssignments[k];
+        const insertIdx = fffPositions[k] - 1; // convert 1-based → 0-based
+        const cardBeforeIdx = insertIdx - 1;
+        const nextRtName = (rtCards[insertIdx] as Record<string, unknown>)?.name as string ?? "";
+
+        // Rewire the R&T card immediately before the FFF slide
+        if (cardBeforeIdx >= 0 && rtCards[cardBeforeIdx]) {
+          (rtCards[cardBeforeIdx] as Record<string, unknown>).next_presenter = "Fastest Finger First";
+        }
+
+        // Splice in the FFF card
+        rtCards.splice(insertIdx, 0, {
+          __unit: "fff",
+          name: fullName(assignment.member),
+          photo: resolvePhotoPath(assignment.member.profile?.memberPhotoUrl),
+          title: "Fastest Finger First",
+          next_presenter: nextRtName,
+        } as unknown as Record<string, unknown>);
+      }
+    }
+
     slides["slide_66_referrals_testimonials"] = { _cards: rtCards };
   }
 
@@ -382,6 +422,22 @@ export async function buildRulesBasedSlides(
 
   if (championCards.length > 0) {
     slides["slide_37_champions"] = { _cards: championCards };
+  }
+
+  // ── C20: Birthday Announcement — upcoming birthdays in meeting window ──
+  // Window: day after meetingDate through chapter's next meeting day (inclusive).
+  // Uses chapter.meetingDay to find the next occurrence. Returns null when no
+  // birthdays fall in the window, which prevents the slide from appearing.
+  const birthdayPages = await generateBirthdaySlides({
+    chapterId,
+    anchorDate: body.meetingDate ?? new Date().toISOString().slice(0, 10),
+    prisma,
+  });
+  if (birthdayPages) {
+    birthdayPages.forEach((page: { people: unknown[]; title: string }, i: number) => {
+      const key = i === 0 ? "slide_03a_birthdays" : `slide_03a_birthdays__${i + 1}`;
+      slides[key] = page as SlideData;
+    });
   }
 
   // ── Green Smiley Members — GREEN in 3 consecutive months EXCLUDING current month ──

@@ -269,4 +269,19 @@ export const DEFAULT_ROLES = [
       { slideId: "slide_07f_silver_sponsor_f", displayOrder: 1, templateKey: "sponsor_video_sequence" },
     ],
   },
+  // ── C19: Fastest Finger First — interleaves between R&T slides ────────────
+  // Each assigned member gets their own single_person slide inserted between
+  // referrals_testimonials cards using the same evenly-spaced interleave
+  // formula as C18 power slots. MEMBER_NAME displayMode: name + photo only,
+  // no role subtitle under the name.
+  {
+    name: "Fastest Finger First",
+    slug: "fastest-finger-first",
+    allowMultiple: true,
+    frequency: "WEEKLY",
+    displayMode: "MEMBER_NAME",
+    maxPerSlide: 1,
+    templateKey: "single_person",
+    slideMappings: [{ slideId: "slide_60a_fastest_finger_first", displayOrder: 1 }],
+  },
 ];

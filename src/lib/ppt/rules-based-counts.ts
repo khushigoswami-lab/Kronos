@@ -41,6 +41,13 @@ export type RulesBasedCounts = {
   championMost121s: number; // slide_37_champions (Most 1-2-1s tied winners)
   championMostVisitors: number; // slide_37_champions (Most Visitors tied winners)
   championMostTyfcb: number; // slide_37_champions (Most TYFCB tied winners)
+  // C20: Birthday Announcement — number of active members with birthday in
+  // the upcoming meeting window. 0 = slide hidden; ceil(n/8) = rendered pages.
+  // NOTE: This count is computed WITHOUT the window calculation at health-check
+  // time because the health check doesn't know the generation date. We use
+  // "members with any dateOfBirth set and ACTIVE" as a proxy; the actual
+  // filter happens at generation time. This gives a conservative estimate.
+  upcomingBirthdayMembers: number; // slide_03a_birthdays
 };
 
 async function countConsecutiveGreen(
@@ -93,6 +100,7 @@ export async function loadRulesBasedCounts(chapterId: string): Promise<RulesBase
       championMost121s: 0,
       championMostVisitors: 0,
       championMostTyfcb: 0,
+      upcomingBirthdayMembers: 0,
     };
   }
 
@@ -198,6 +206,17 @@ export async function loadRulesBasedCounts(chapterId: string): Promise<RulesBase
     champRows.map((r) => ({ memberId: r.memberId, value: Number(r.tyfcbValue), member: {} }))
   ).length;
 
+  // ── C20: count active members with a dateOfBirth set ──
+  // At health-check time we don't know the generation date, so we use the
+  // presence of any dateOfBirth as a proxy. The actual window filter runs
+  // at generation time — this just tells slide-health "data is plausible".
+  const upcomingBirthdayMembers = await prisma.memberProfile.count({
+    where: {
+      member: { chapterId, status: "ACTIVE" },
+      dateOfBirth: { not: null },
+    },
+  });
+
   return {
     latestMonth: latestMonth.month,
     greenSmiley,
@@ -215,5 +234,6 @@ export async function loadRulesBasedCounts(chapterId: string): Promise<RulesBase
     championMost121s,
     championMostVisitors,
     championMostTyfcb,
+    upcomingBirthdayMembers,
   };
 }

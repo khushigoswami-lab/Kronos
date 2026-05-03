@@ -501,6 +501,51 @@ def build_weekly_presentation_slide(prs, data=None):
     return slide
 
 
+def _build_fff_slide(prs, data):
+    """
+    C19: Fastest Finger First — renders via single_person template in
+    MEMBER_NAME mode (photo + name only, no role/subtitle/company).
+    The slide title 'Fastest Finger First' is passed via the 'title' key.
+    Next presenter line reuses the standard R&T next_presenter helper.
+    """
+    from templates_person import build_single_person_slide
+
+    # Build single_person data — MEMBER_NAME mode means NO role/subtitle/company.
+    # Passing only title, name, photo gives the clean centred-name layout.
+    sp_data = {
+        'title': data.get('title', 'Fastest Finger First'),
+        'name': data.get('name', ''),
+        'photo': data.get('photo', ''),
+        # MEMBER_NAME mode: deliberately omit role, subtitle, company, category
+        # so the single_person template renders name + photo only.
+    }
+    slide = build_single_person_slide(prs, sp_data)
+
+    # Overlay the next_presenter line on the slide (same style as R&T photo mode).
+    # Reuse the standard bottom-bar colour and font used in R&T and weekly slides.
+    next_pres = data.get('next_presenter', '')
+    if next_pres and slide is not None:
+        full_next = f'Next Presenter – {next_pres}'
+        COL_LEFT = Inches(5.0)
+        COL_W = Inches(7.5)
+        next_box = slide.shapes.add_textbox(
+            left=int(COL_LEFT), top=int(Inches(4.30)),
+            width=int(COL_W), height=int(Inches(0.70)),
+        )
+        tf = next_box.text_frame
+        tf.word_wrap = True
+        tf.vertical_anchor = MSO_ANCHOR.MIDDLE
+        p = tf.paragraphs[0]
+        p.text = full_next
+        p.font.size = Pt(18)
+        p.font.color.rgb = NEXT_GRAY
+        p.font.bold = False
+        p.font.name = 'Calibri'
+        p.alignment = PP_ALIGN.LEFT
+
+    return slide
+
+
 def build_referrals_testimonials_slide(prs, data=None):
     """
     Member Referrals & Testimonials slide -- extends weekly_presentation
@@ -520,6 +565,13 @@ def build_referrals_testimonials_slide(prs, data=None):
     }
     """
     data = data or {}
+
+    # C19: Fastest Finger First cards are interleaved into the R&T _cards array.
+    # Dispatch to the dedicated FFF builder rather than attempting to render them
+    # as a regular R&T member card.
+    if data.get('__unit') == 'fff':
+        return _build_fff_slide(prs, data)
+
     timer = int(data.get('timer', 15))
     intro_path = _resolve_intro(data, timer)
     video_path = intro_path or data.get('video_path', '')
