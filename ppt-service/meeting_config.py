@@ -841,6 +841,9 @@ MEETING_SLIDES = [
         "section": "Weekly Presentation",
         "template": "power_slot",
         "multi": True,
+        "fields": [
+            {"key": "power_slots", "label": "Power Slots", "type": "power_slots"},
+        ],
     },
 
     # 47. Did We Skip Anyone (two-part: black title + red subtitle per PLAN.md)
