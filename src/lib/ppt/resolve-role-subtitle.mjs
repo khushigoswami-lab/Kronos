@@ -3,17 +3,22 @@
  * slide's displayMode is ROLE_TITLE.
  *
  * If the assignment has its own sub-role title (e.g. "Go Green Coordinator"
- * inside a "Membership Committee" role), that wins. Otherwise the parent
- * role name is used as the fallback.
+ * inside a "Membership Committee" role), that wins.
  *
- * Whitespace-only sub-role titles fall back to the role name so accidental
- * blanks don't become mysterious blank lines on slides.
+ * C5 (2026-05-03): blank/null/undefined/whitespace-only subRoleTitle now
+ * returns "" (empty string). Previously it fell back to the parent role
+ * name, but Sasha wants roles like "Visitor Host Team" or "Mentor" to
+ * render each member with only name + photo when no sub-role title is
+ * set on the assignment. The slide title itself ("Visitor Host Team")
+ * announces the role; per-member subtitles stay blank by default.
  *
- * @param {string} roleName
+ * The roleName param is retained for API compatibility (callers don't
+ * need to change) but is no longer used.
+ *
+ * @param {string} _roleName  retained for API compatibility (unused)
  * @param {string | null | undefined} subRoleTitle
  * @returns {string}
  */
-export function resolveRoleSubtitle(roleName, subRoleTitle) {
-  const trimmed = (subRoleTitle ?? "").trim();
-  return trimmed.length > 0 ? trimmed : roleName;
+export function resolveRoleSubtitle(_roleName, subRoleTitle) {
+  return (subRoleTitle ?? "").trim();
 }

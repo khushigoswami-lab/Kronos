@@ -64,11 +64,19 @@ test("COMPANY_INFO returns empty string when nothing available", () => {
   assert.equal(resolveSubtitle(member, "President", "COMPANY_INFO"), "");
 });
 
-test("ROLE_TITLE returns role name unchanged", () => {
+test("ROLE_TITLE with blank sub-role title returns empty string (C5: no role-name fallback)", () => {
   const member = makeMember({
     profile: { companyName: "Acme Inc", presentingCategory: "Construction" },
   });
-  assert.equal(resolveSubtitle(member, "Membership Committee", "ROLE_TITLE"), "Membership Committee");
+  assert.equal(resolveSubtitle(member, "Membership Committee", "ROLE_TITLE"), "");
+});
+
+test("ROLE_TITLE with non-empty sub-role title returns the sub-role title (C5)", () => {
+  const member = makeMember({ subRoleTitle: "Go Green Coordinator" });
+  assert.equal(
+    resolveSubtitle(member, "Membership Committee", "ROLE_TITLE"),
+    "Go Green Coordinator",
+  );
 });
 
 test("MEMBER_NAME returns first + last name", () => {
