@@ -129,6 +129,7 @@ export const SLIDE_CATALOG: SlideSpec[] = [
   // ══════════════════════════════════════════════════════════════
   { id: "slide_45_weekly_presentation_title", label: "Weekly Presentation", type: "DATA_DRIVEN", section: "Weekly Presentation", templateKey: "title_only" },
   { id: "slide_46_weekly_presentation", label: "Weekly Presentation Member Slides", type: "RULES_BASED", section: "Weekly Presentation", templateKey: "weekly_presentation" },
+  { id: "slide_46a_power_slots", label: "Power Slot Media", type: "DATA_DRIVEN", section: "Weekly Presentation", templateKey: "power_slot" },
   { id: "slide_47_did_we_skip", label: "Did We Skip Anyone?", type: "DATA_DRIVEN", section: "Weekly Presentation", templateKey: "title_only" },
 
   // ══════════════════════════════════════════════════════════════
