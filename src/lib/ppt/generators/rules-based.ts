@@ -7,6 +7,7 @@ import { previousCalendarMonth } from "../rules/previous-calendar-month";
 import { topByMetric } from "../rules/top-by-metric";
 import { colorStatusToHex, prevMonthKeyFromMeetingDate } from "../rules/photo-ring-color";
 import { computeInterleavedPositions } from "../interleave-positions.mjs";
+import { generateBirthdaySlides } from "./birthdays.mjs";
 
 // Line-2 label for rules-based slides: returns the company name. Falls back
 // to the resolved category when company is blank so cards still have a
@@ -421,6 +422,22 @@ export async function buildRulesBasedSlides(
 
   if (championCards.length > 0) {
     slides["slide_37_champions"] = { _cards: championCards };
+  }
+
+  // ── C20: Birthday Announcement — upcoming birthdays in meeting window ──
+  // Window: day after meetingDate through chapter's next meeting day (inclusive).
+  // Uses chapter.meetingDay to find the next occurrence. Returns null when no
+  // birthdays fall in the window, which prevents the slide from appearing.
+  const birthdayPages = await generateBirthdaySlides({
+    chapterId,
+    anchorDate: body.meetingDate ?? new Date().toISOString().slice(0, 10),
+    prisma,
+  });
+  if (birthdayPages) {
+    birthdayPages.forEach((page: { _people: unknown[]; title: string }, i: number) => {
+      const key = i === 0 ? "slide_03a_birthdays" : `slide_03a_birthdays__${i + 1}`;
+      slides[key] = page as SlideData;
+    });
   }
 
   // ── Green Smiley Members — GREEN in 3 consecutive months EXCLUDING current month ──
