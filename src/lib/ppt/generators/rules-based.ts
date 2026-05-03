@@ -143,7 +143,7 @@ export async function buildRulesBasedSlides(
     for (let i = 0; i < weeklyMembers.length; i++) {
       const member = weeklyMembers[i];
       const profile = member?.profile;
-      const slips = slipsMap.get(member.id);
+      const slips = member.id ? slipsMap.get(member.id) : undefined;
       // C8 (2026-05-03): no wrap-around — last slide gets no next_presenter.
       // Python's `if next_pres:` check then skips rendering the line entirely.
       const nextMember = weeklyMembers[i + 1] ?? null;
@@ -492,13 +492,13 @@ function resolveWeeklyMembers(
     const matched = new Set<string>();
     for (const name of body.weeklyMembers) {
       const m = membersByNorm.get(normalizeName(name));
-      if (m && !matched.has(m.id)) {
+      if (m && m.id && !matched.has(m.id)) {
         ordered.push(m);
         matched.add(m.id);
       }
     }
     for (const m of activeMembers) {
-      if (!matched.has(m.id)) ordered.push(m);
+      if (m.id && !matched.has(m.id)) ordered.push(m);
     }
     return ordered;
   }

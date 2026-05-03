@@ -216,7 +216,7 @@ export async function GET() {
     // Re-order members by published seating if available
     const seatingMembers = await loadPublishedSeatingMembers(chapterId);
     const orderedMembers = seatingMembers
-      ? mergeSeatingWithActive(seatingMembers as typeof members, members)
+      ? mergeSeatingWithActive(seatingMembers, members as unknown as MemberForSlide[])
       : members;
     const unmatchedSeats: string[] = []; // kept in response shape for API compat
 
