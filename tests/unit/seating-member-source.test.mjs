@@ -36,6 +36,12 @@ test("seating-members.ts orders by seatNumber", () => {
   assert.ok(seatingMembersSrc.includes("seatNumber"), "seating-members.ts must order by seatNumber");
 });
 
+test("seating-members.ts selects photo crop fields from profile", () => {
+  assert.ok(seatingMembersSrc.includes("photoCropX"), "SEATING_MEMBER_SELECT must include photoCropX");
+  assert.ok(seatingMembersSrc.includes("photoCropY"), "SEATING_MEMBER_SELECT must include photoCropY");
+  assert.ok(seatingMembersSrc.includes("photoCropZoom"), "SEATING_MEMBER_SELECT must include photoCropZoom");
+});
+
 test("slide-numbering.ts filters empty seats in assignment count", () => {
   assert.ok(
     slideNumberingSrc.includes('memberId: { not: null }'),

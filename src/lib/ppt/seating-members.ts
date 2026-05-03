@@ -18,6 +18,9 @@ const SEATING_MEMBER_SELECT = {
       productPhotos: true,
       displayFirstName: true,
       displayLastName: true,
+      photoCropX: true,
+      photoCropY: true,
+      photoCropZoom: true,
     },
   },
 } as const;
