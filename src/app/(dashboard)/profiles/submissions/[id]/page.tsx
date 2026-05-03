@@ -39,6 +39,7 @@ const FIELD_LABELS: Record<string, string> = {
   childrenDetails: "Children Details",
   hasParents: "Parents",
   parentsDetails: "Parents Details",
+  spouseDetails: "Spouse Details",
   residenceAddressLine1: "Residence Address Line 1",
   residenceAddressLine2: "Residence Address Line 2",
   residenceArea: "Residence Area / Locality",
@@ -130,8 +131,11 @@ export default function SubmissionDetailPage() {
   const currentProfile = submission.memberProfile as Record<string, unknown>;
   const member = submission.memberProfile.member;
 
-  // Determine which fields changed
-  const allFields = Object.keys(submittedData);
+  // photoCropX/Y/Zoom are positioning metadata for the member photo — admins
+  // review the photo itself, not the numeric crop coordinates. Hide them so
+  // the diff table stays focused on member-typed content.
+  const HIDDEN_FROM_DIFF = new Set(["photoCropX", "photoCropY", "photoCropZoom"]);
+  const allFields = Object.keys(submittedData).filter((k) => !HIDDEN_FROM_DIFF.has(k));
 
   const handleReview = (status: "APPROVED" | "REJECTED") => {
     if (!chapterId) return;
