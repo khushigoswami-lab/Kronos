@@ -1393,6 +1393,24 @@ MEETING_SLIDES = [
             {"key": "photo", "label": "Photo", "type": "photo"},
         ],
     },
+    # 3a. Birthday Announcement (C20) — RULES_BASED, multi_person grid.
+    # Positioned between president_announcement (75) and training_announcement (76).
+    # Generator builds birthday cards for the upcoming meeting window; slide
+    # is omitted entirely when no birthdays fall in the window.
+    {
+        "id": "slide_03a_birthdays",
+        "order": 75.5,
+        "label": "Birthday Announcement",
+        "section": "Announcements",
+        "template": "multi_person",
+        "multi": True,
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Birthday Announcement"},
+            {"key": "people", "label": "Members", "type": "person_list", "count": 8,
+             "person_fields": ["name", "role", "photo"]},
+        ],
+    },
+
     {
         "id": "slide_76_training_announcement",
         "order": 76,

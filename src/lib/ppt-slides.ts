@@ -198,6 +198,8 @@ export const SLIDE_CATALOG: SlideSpec[] = [
   // Announcements
   // ══════════════════════════════════════════════════════════════
   { id: "slide_75_president_announcement_12", label: "President Announcement", type: "DESIGNATION", section: "Announcements" },
+  // C20: Birthday Announcement — RULES_BASED slide between president and training
+  { id: "slide_03a_birthdays", label: "Birthday Announcement", type: "RULES_BASED", section: "Announcements", templateKey: "multi_person" },
   { id: "slide_76_training_announcement", label: "Training Announcement", type: "DESIGNATION", section: "Announcements" },
   { id: "slide_77_training_event_detail", label: "Training Event Detail", type: "DATA_DRIVEN", section: "Announcements", templateKey: "image_slide" },
   { id: "slide_78_event_announcement", label: "Event Announcement", type: "DESIGNATION", section: "Announcements" },
