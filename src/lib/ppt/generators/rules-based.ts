@@ -6,6 +6,7 @@ import { filterConsecutiveGreenMembers } from "../rules/consecutive-green-member
 import { previousCalendarMonth } from "../rules/previous-calendar-month";
 import { topByMetric } from "../rules/top-by-metric";
 import { colorStatusToHex, prevMonthKeyFromMeetingDate } from "../rules/photo-ring-color";
+import { computeInterleavedPositions } from "../interleave-positions.mjs";
 
 // Line-2 label for rules-based slides: returns the company name. Falls back
 // to the resolved category when company is blank so cards still have a
@@ -111,6 +112,46 @@ export async function buildRulesBasedSlides(
         photo_ring_color: ringColor,
       });
     }
+    // ── C18: Power Slot interleave into weekly cards ──
+    // Load slide_46a_power_slots config from DB. If enabled + has slots,
+    // splice them into weeklyCards at evenly-spaced positions and rewire
+    // next_presenter on the surrounding cards.
+    const psRow = await prisma.slideDefinition.findUnique({
+      where: { chapterId_slideKey: { chapterId, slideKey: "slide_46a_power_slots" } },
+      select: { isEnabled: true, config: true },
+    });
+    const powerSlots: Array<{ order: number; title?: string; media_path: string; media_type: string }> =
+      psRow?.isEnabled && Array.isArray((psRow.config as Record<string, unknown>)?.power_slots)
+        ? [...((psRow.config as Record<string, unknown>).power_slots as typeof powerSlots)].sort(
+            (a, b) => (a.order ?? 0) - (b.order ?? 0)
+          )
+        : [];
+
+    if (powerSlots.length > 0) {
+      const positions = computeInterleavedPositions(weeklyCards.length, powerSlots.length);
+      // Insert from the end so earlier indices don't shift
+      for (let k = positions.length - 1; k >= 0; k--) {
+        const ps = powerSlots[k];
+        const insertIdx = positions[k] - 1; // convert 1-based → 0-based
+        const cardBeforeIdx = insertIdx - 1;
+        const nextWeeklyName = (weeklyCards[insertIdx] as Record<string, unknown>)?.name as string ?? "";
+        const psTitle = (ps.title?.trim()) ? ps.title.trim() : `Power Slot ${k + 1}`;
+
+        // Rewire the weekly card immediately before the power slot
+        if (cardBeforeIdx >= 0 && weeklyCards[cardBeforeIdx]) {
+          (weeklyCards[cardBeforeIdx] as Record<string, unknown>).next_presenter = psTitle;
+        }
+        // Splice in the power slot card
+        weeklyCards.splice(insertIdx, 0, {
+          __unit: "power_slot",
+          title: psTitle,
+          media_path: ps.media_path,
+          media_type: ps.media_type,
+          next_presenter: nextWeeklyName,
+        } as Record<string, unknown>);
+      }
+    }
+
     slides["slide_46_weekly_presentation"] = { _cards: weeklyCards };
 
     // ── Referrals & Testimonials (15s timer + slips data) ──
