@@ -29,11 +29,15 @@
 /** @type {DefaultRole[]} */
 export const DEFAULT_ROLES = [
   {
+    // C1 (2026-05-03): displayMode flipped ROLE_TITLE → MEMBER_NAME so each
+    // member card shows only name + photo. The slide title (e.g. "President
+    // Announcement 1") still announces the context — per-member subtitles
+    // are now suppressed, matching how Sasha runs the meeting.
     name: "President",
     slug: "president",
     allowMultiple: false,
     frequency: "TENURE",
-    displayMode: "ROLE_TITLE",
+    displayMode: "MEMBER_NAME",
     slideMappings: [
       { slideId: "slide_04_president_announcement_1", displayOrder: 1 },
       { slideId: "slide_10_president_announcement_2", displayOrder: 2 },

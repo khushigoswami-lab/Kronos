@@ -197,7 +197,6 @@ export async function buildRulesBasedSlides(
     slides["slide_58_referral_last_month"] = {
       title: "Referral Passed Last Month",
       value: String(totalReferrals),
-      label: `${palmsRows.length} Active Members`,
     };
   }
 
