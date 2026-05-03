@@ -24,7 +24,7 @@ test("single_person with MEMBER_NAME suppresses company + category", () => {
   const data = buildSlideData("single_person", [m], "President", "MEMBER_NAME");
   assert.equal(data.company, "", "company must be empty in MEMBER_NAME mode");
   assert.equal(data.category, "", "category must be empty in MEMBER_NAME mode");
-  assert.equal(data.subtitle, "", "subtitle must be empty in MEMBER_NAME mode");  // ADD THIS
+  assert.equal(data.subtitle, "", "subtitle must be empty in MEMBER_NAME mode");
   assert.equal(data.name, "Gaurang Shah");
   assert.equal(data.role, "");
 });
@@ -46,5 +46,5 @@ test("side_by_side with MEMBER_NAME suppresses company + category", () => {
   const data = buildSlideData("side_by_side", [m], "President", "MEMBER_NAME");
   assert.equal(data.company, "");
   assert.equal(data.category, "");
-  assert.equal(data.subtitle, "");  // ADD THIS
+  assert.equal(data.subtitle, "");
 });
