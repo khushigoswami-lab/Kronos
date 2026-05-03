@@ -133,6 +133,14 @@ export async function fetchSlideNumbering(
       continue;
     }
 
+    // Per-member slides are checked first — before the RULES_BASED type gate —
+    // because slide_46_weekly_presentation carries slideType=RULES_BASED in the
+    // DB even though it generates one rendered slide per seated member.
+    if (PER_ACTIVE_MEMBER_SLIDES.has(def.slideKey)) {
+      counts[def.slideKey] = weeklySlideCount;
+      continue;
+    }
+
     // Rules-based slides (both explicitly typed RULES_BASED and DATA_DRIVEN
     // slides that are keyed into RULES_BASED_MAP) should number 0 when the
     // underlying rule would produce no rows.
@@ -174,11 +182,6 @@ export async function fetchSlideNumbering(
         maxPerSlide: mapping.roleDefinition.maxPerSlide,
         videoCount,
       });
-      continue;
-    }
-
-    if (def.slideType === "DATA_DRIVEN" && PER_ACTIVE_MEMBER_SLIDES.has(def.slideKey)) {
-      counts[def.slideKey] = weeklySlideCount;
       continue;
     }
 
