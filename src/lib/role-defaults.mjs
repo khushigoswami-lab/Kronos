@@ -21,7 +21,7 @@
  * @property {string} slug                    Lower-kebab-case, unique per chapter
  * @property {boolean} allowMultiple
  * @property {"WEEKLY" | "MONTHLY" | "TENURE"} frequency
- * @property {"ROLE_TITLE" | "COMPANY_INFO" | "MEMBER_NAME"} displayMode
+ * @property {"ROLE_TITLE" | "COMPANY_INFO" | "MEMBER_NAME" | "COMPANY_ONLY"} displayMode
  * @property {number} [maxPerSlide]           Defaults to 8 in the schema
  * @property {DefaultRoleSlideMapping[]} slideMappings
  */

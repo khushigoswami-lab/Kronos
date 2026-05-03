@@ -3,7 +3,7 @@ import { resolveRoleSubtitle } from "./resolve-role-subtitle.mjs";
 import { resolveCategorySubtitle } from "./resolve-category-subtitle.mjs";
 
 export type SlideData = Record<string, unknown>;
-export type DisplayMode = "ROLE_TITLE" | "COMPANY_INFO" | "MEMBER_NAME";
+export type DisplayMode = "ROLE_TITLE" | "COMPANY_INFO" | "MEMBER_NAME" | "COMPANY_ONLY";
 
 export interface MemberForSlide {
   id?: string;
@@ -119,6 +119,10 @@ export function resolveSubtitle(
     }
     case "MEMBER_NAME":
       return `${member.firstName} ${member.lastName}`;
+    case "COMPANY_ONLY": {
+      const company = (member.profile?.companyName || member.company || "").trim();
+      return company;
+    }
     default:
       return roleName;
   }
@@ -144,14 +148,14 @@ export function buildSlideData(
     case "single_person": {
       const m = members[0];
       if (!m) return {};
-      // Bug A (2026-05-03): MEMBER_NAME mode must suppress company + category
-      // so Python's top_weighted check (templates_person.py:138) does not fire
-      // and the bottom-weighted Name + Photo layout is used instead.
+      // MEMBER_NAME: suppress company + category (name + photo only layout).
+      // COMPANY_ONLY: suppress category but keep company (e.g. Title Sponsor).
       const isNameOnly = displayMode === "MEMBER_NAME";
+      const isCompanyOnly = displayMode === "COMPANY_ONLY";
       const companyName = isNameOnly
         ? ""
         : (m.profile?.companyName || m.company || "").trim();
-      const category = isNameOnly
+      const category = (isNameOnly || isCompanyOnly)
         ? ""
         : (m.profile?.presentingCategory || m.profile?.bniCategory || m.category || "").trim();
       // ROLE_TITLE mode carries the role explicitly so the Python template
@@ -164,7 +168,7 @@ export function buildSlideData(
       return {
         name: fullName(m),
         role,
-        subtitle: isNameOnly ? "" : resolveSubtitle(m, roleName, displayMode),   // back-compat field
+        subtitle: (isNameOnly || isCompanyOnly) ? "" : resolveSubtitle(m, roleName, displayMode),   // back-compat field
         company: companyName,
         category,
         photo: photo(m),
@@ -185,12 +189,12 @@ export function buildSlideData(
     case "side_by_side": {
       const m = members[0];
       if (!m) return {};
-      // Bug A (2026-05-03): same suppression as single_person above.
       const isNameOnly = displayMode === "MEMBER_NAME";
+      const isCompanyOnly = displayMode === "COMPANY_ONLY";
       const companyName = isNameOnly
         ? ""
         : (m.profile?.companyName || m.company || "").trim();
-      const category = isNameOnly
+      const category = (isNameOnly || isCompanyOnly)
         ? ""
         : (m.profile?.presentingCategory || m.profile?.bniCategory || m.category || "").trim();
       const role = displayMode === "ROLE_TITLE"
@@ -199,7 +203,7 @@ export function buildSlideData(
       return {
         name: fullName(m),
         role,
-        subtitle: isNameOnly ? "" : resolveSubtitle(m, roleName, displayMode),   // back-compat field
+        subtitle: (isNameOnly || isCompanyOnly) ? "" : resolveSubtitle(m, roleName, displayMode),   // back-compat field
         company: companyName,
         category,
         photo: photo(m),
