@@ -23,7 +23,7 @@ from pptx.oxml.ns import qn
 
 
 _TITLE_GLUE_RE = re.compile(
-    r'\b(Dr\.?|DR\.?|dr\.?|CA\.?|CS\.?|LVH\.?|LT\.?|VP\.?|ST\.?|BNI\.?|IT\.?|HR\.?)([A-Za-z])'
+    r'\b(Dr\.?|DR\.?|dr\.?|CA\.?|CS\.?|LVH\.?|LT\.?|VP\.?|ST\.?|BNI\.?|IT\.?|HR\.?)(?=[A-Z])'
 )
 
 
@@ -36,7 +36,7 @@ def title_case(text: str) -> str:
     if not text:
         return text
     # Insert a missing space between a prefix and the name: "Dr.Binny" -> "Dr. Binny".
-    spaced = _TITLE_GLUE_RE.sub(lambda m: f'{m.group(1)} {m.group(2)}', text.strip())
+    spaced = _TITLE_GLUE_RE.sub(lambda m: f'{m.group(1)} ', text.strip())
     spaced = re.sub(r'\s+', ' ', spaced)
     KEEP_UPPER = {'CA', 'CS', 'LVH', 'LT', 'VP', 'ST', 'BNI', 'IT', 'HR'}
     words = spaced.split()
