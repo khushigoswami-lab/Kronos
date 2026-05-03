@@ -43,9 +43,6 @@ const CLUB_TIERS = [
   { min: 4, label: "Silver Club", slideKey: "slide_18_silver_club" },
 ] as const;
 
-/**
- * Build rules-based slides: weekly presentation, champions, green smiley, club tiers.
- */
 export async function buildRulesBasedSlides(
   slides: Record<string, SlideData>,
   chapterId: string,
@@ -127,17 +124,13 @@ export async function buildRulesBasedSlides(
     if (latestRaw) {
       const rows = await prisma.rawActivityData.findMany({
         where: { reportType: "MONTHLY", reportMonth: latestRaw.reportMonth },
-        select: {
-          rawRowData: true,
-          member: { select: { firstName: true, lastName: true } },
-        },
+        select: { memberId: true, rawRowData: true },
       });
       for (const row of rows) {
         const rawData = row.rawRowData as Record<string, unknown> | null;
         const slipsDraft = rawData?.slipsDraft as Record<string, number> | undefined;
         if (slipsDraft) {
-          const name = `${row.member.firstName} ${row.member.lastName}`;
-          slipsMap.set(normalizeName(name), {
+          slipsMap.set(row.memberId, {
             referralsGiven: slipsDraft.referralsGiven ?? 0,
             oneToOnes: slipsDraft.oneToOnes ?? 0,
             ceus: slipsDraft.ceus ?? 0,
@@ -150,7 +143,7 @@ export async function buildRulesBasedSlides(
     for (let i = 0; i < weeklyMembers.length; i++) {
       const member = weeklyMembers[i];
       const profile = member?.profile;
-      const slips = slipsMap.get(normalizeName(fullName(member)));
+      const slips = slipsMap.get(member.id);
       // C8 (2026-05-03): no wrap-around — last slide gets no next_presenter.
       // Python's `if next_pres:` check then skips rendering the line entirely.
       const nextMember = weeklyMembers[i + 1] ?? null;
@@ -487,12 +480,6 @@ async function buildConsecutiveGreenSlide(
   };
 }
 
-/**
- * Resolve the ordered sequence of members for the weekly presentation.
- * Priority: explicit `body.weeklyMembers` (name-matched) → published seating
- * (ID-matched, seat order) → alphabetical active members.
- * Shared by slide_46 and slide_66.
- */
 function resolveWeeklyMembers(
   activeMembers: MemberForSlide[],
   body: { weeklyMembers?: string[] },
@@ -505,13 +492,13 @@ function resolveWeeklyMembers(
     const matched = new Set<string>();
     for (const name of body.weeklyMembers) {
       const m = membersByNorm.get(normalizeName(name));
-      if (m && !matched.has(m.id ?? fullName(m))) {
+      if (m && !matched.has(m.id)) {
         ordered.push(m);
-        matched.add(m.id ?? fullName(m));
+        matched.add(m.id);
       }
     }
     for (const m of activeMembers) {
-      if (!matched.has(m.id ?? fullName(m))) ordered.push(m);
+      if (!matched.has(m.id)) ordered.push(m);
     }
     return ordered;
   }

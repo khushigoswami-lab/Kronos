@@ -25,12 +25,8 @@ const SEATING_MEMBER_SELECT = {
   },
 } as const;
 
-/**
- * Returns members assigned to seats in the latest published SeatingOrder,
- * in ascending seat-number order. Includes members of any status so that
- * newly-added members appear in the weekly deck before BNI syncs them to ACTIVE.
- * Returns null when no published seating exists (caller falls back to ACTIVE members).
- */
+// Returns seated members in seat order for any status — new members appear in the
+// deck before BNI syncs them to ACTIVE. null = no published seating (caller falls back).
 export async function loadPublishedSeatingMembers(
   chapterId: string
 ): Promise<MemberForSlide[] | null> {
@@ -50,16 +46,10 @@ export async function loadPublishedSeatingMembers(
 
   if (!seating || seating.assignments.length === 0) return null;
 
-  return seating.assignments
-    .filter((a): a is typeof a & { member: NonNullable<typeof a.member> } => a.member !== null)
-    .map((a) => a.member as MemberForSlide);
+  // `where: { memberId: { not: null } }` in the query guarantees member is non-null here.
+  return seating.assignments.map((a) => a.member as MemberForSlide);
 }
 
-/**
- * Merge seating members (primary, in seat order) with active members (for any
- * active member not in the seating, appended at the end). Deduped by member ID.
- * Used by the GET preview handler to build the full ordered member list.
- */
 export function mergeSeatingWithActive(
   seatingMembers: MemberForSlide[],
   activeMembers: MemberForSlide[]
