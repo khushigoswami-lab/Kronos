@@ -4,8 +4,8 @@ import {
   buildDesignationSlides,
   buildRulesBasedSlides,
   buildDataDrivenSlides,
-  normalizeName,
 } from "@/lib/ppt";
+import { loadPublishedSeatingMembers, mergeSeatingWithActive } from "@/lib/ppt/seating-members";
 import type { SlideData, MemberForSlide } from "@/lib/ppt";
 import {
   buildBundleResponse,
@@ -213,35 +213,12 @@ export async function GET() {
         .map(([memberId, v]) => ({ memberId, totalScore: v.totalScore, member: v.member }));
     })();
 
-    // Re-order members by seating arrangement if available
-    const seatingOrder = await loadSeatingOrder();
-    let orderedMembers = members;
-    const unmatchedSeats: string[] = [];
-
-    if (seatingOrder) {
-      const membersByNorm = new Map(
-        members.map((m) => [normalizeName(`${m.firstName} ${m.lastName}`), m])
-      );
-      const ordered: typeof members = [];
-      const matched = new Set<string>();
-      for (const seatName of seatingOrder) {
-        const member = membersByNorm.get(normalizeName(seatName));
-        if (member) {
-          const fn = `${member.firstName} ${member.lastName}`;
-          if (!matched.has(fn)) {
-            ordered.push(member);
-            matched.add(fn);
-          }
-        } else {
-          unmatchedSeats.push(seatName);
-        }
-      }
-      for (const m of members) {
-        const fn = `${m.firstName} ${m.lastName}`;
-        if (!matched.has(fn)) ordered.push(m);
-      }
-      orderedMembers = ordered;
-    }
+    // Re-order members by published seating if available
+    const seatingMembers = await loadPublishedSeatingMembers(chapterId);
+    const orderedMembers = seatingMembers
+      ? mergeSeatingWithActive(seatingMembers as typeof members, members)
+      : members;
+    const unmatchedSeats: string[] = []; // kept in response shape for API compat
 
     return NextResponse.json({
       members: orderedMembers,
@@ -253,7 +230,7 @@ export async function GET() {
       })),
       latestMonth: latestMonth?.month ?? null,
       roleSlideMap,
-      seatingOrder: seatingOrder ? true : false,
+      seatingOrder: seatingMembers !== null,
       unmatchedSeats,
     });
   } catch (e) {
@@ -279,8 +256,10 @@ export async function POST(request: NextRequest) {
     // 1. Designation-based slides (roles → people on slides)
     const autoFilledRoles = await buildDesignationSlides(slides, chapterId);
 
+    const seatingMembers = await loadPublishedSeatingMembers(chapterId);
+
     // 2. Rules-based slides (weekly presentation, champions, green smiley, clubs)
-    await buildRulesBasedSlides(slides, chapterId, members as MemberForSlide[], body);
+    await buildRulesBasedSlides(slides, chapterId, members as MemberForSlide[], body, seatingMembers as MemberForSlide[] | null);
 
     // 3. Data-driven slides (welcome, referrals, stats)
     await buildDataDrivenSlides(slides, members as MemberForSlide[], body, chapterId);
@@ -501,18 +480,3 @@ export function buildDownloadFilename(now: Date = new Date()): string {
   return `BNI_Kronos_Meeting_${get("year")}-${get("month")}-${get("day")}_${hour}-${get("minute")}-${get("second")}.pptx`;
 }
 
-/** Load seating order from DB if available */
-async function loadSeatingOrder(): Promise<string[] | null> {
-  try {
-    const rows = await prisma.seatingArrangement.findMany({
-      orderBy: { seat: "asc" },
-      select: { memberName: true },
-    });
-    if (rows.length > 0) {
-      return rows.map((r) => r.memberName);
-    }
-  } catch {
-    // No seating data
-  }
-  return null;
-}
