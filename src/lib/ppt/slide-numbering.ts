@@ -67,10 +67,15 @@ export async function fetchSlideNumbering(
   chapterId: string,
   defs: NumberingSlideDef[]
 ): Promise<Record<string, SlideRange>> {
-  // One DB round-trip for active members used by per-member DATA_DRIVEN slides
-  const activeMemberCount = await prisma.member.count({
-    where: { chapterId, status: "ACTIVE" },
+  // C9 (2026-05-03): use seating-order length for per-member DATA_DRIVEN slides
+  // when a PUBLISHED seating exists. activeMemberCount overcounts (e.g. 85 vs
+  // the ~50 typically seated). Falls back to 1 when no seating — the user can
+  // re-publish if they want accurate numbering.
+  const seating = await prisma.seatingOrder.findFirst({
+    where: { chapterId, status: "PUBLISHED" },
+    select: { _count: { select: { assignments: true } } },
   });
+  const weeklySlideCount = seating?._count?.assignments ?? 1;
 
   // One DB round-trip for all role-slide mappings in this chapter. We key by
   // the mapping's `slideId` (which stores the slideKey, not the SlideDefinition
@@ -134,7 +139,13 @@ export async function fetchSlideNumbering(
     const rulesEntry = RULES_BASED_ENTRIES[def.slideKey];
     if (def.slideType === "RULES_BASED" || rulesEntry) {
       if (rulesEntry) {
-        counts[def.slideKey] = rulesEntry(rulesBasedCounts).count > 0 ? 1 : 0;
+        // C9 (2026-05-03): for most RULES_BASED slides, count is a data quantity
+        // (e.g. referral count, member count for a tier) — the generator always
+        // emits exactly 1 slide when data is present. For slide_37_champions, count
+        // equals the number of champion categories rendered, so use it directly.
+        const isMultiSlide = def.slideKey === "slide_37_champions";
+        const rawCount = rulesEntry(rulesBasedCounts).count;
+        counts[def.slideKey] = isMultiSlide ? rawCount : (rawCount > 0 ? 1 : 0);
       } else {
         // RULES_BASED slide we don't have a rule-counter for — default to 1
         // so it still appears in the numbering. Same safe fallback the pure
@@ -167,7 +178,7 @@ export async function fetchSlideNumbering(
     }
 
     if (def.slideType === "DATA_DRIVEN" && PER_ACTIVE_MEMBER_SLIDES.has(def.slideKey)) {
-      counts[def.slideKey] = activeMemberCount;
+      counts[def.slideKey] = weeklySlideCount;
       continue;
     }
 
