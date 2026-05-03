@@ -59,7 +59,7 @@ export const DEFAULT_ROLES = [
     slug: "vice-president",
     allowMultiple: false,
     frequency: "TENURE",
-    displayMode: "ROLE_TITLE",
+    displayMode: "MEMBER_NAME",
     slideMappings: [{ slideId: "slide_11_leadership_team", displayOrder: 1 }],
   },
   {
@@ -67,7 +67,7 @@ export const DEFAULT_ROLES = [
     slug: "secretary-treasurer",
     allowMultiple: false,
     frequency: "TENURE",
-    displayMode: "ROLE_TITLE",
+    displayMode: "MEMBER_NAME",
     slideMappings: [
       { slideId: "slide_13_leadership_team_2", displayOrder: 1 },
       { slideId: "slide_81_st_announcement", displayOrder: 2 },
