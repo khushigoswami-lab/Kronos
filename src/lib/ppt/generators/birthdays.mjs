@@ -146,9 +146,11 @@ export async function generateBirthdaySlides({ chapterId, anchorDate, prisma }) 
     pages.push(cards.slice(i, i + PAGE_SIZE));
   }
 
+  // Emit standard multi_person shape: { title, people: [...] }
+  // The `people` key matches what build_multi_person_slide() reads from data.
   return pages.map((pageCards) => ({
-    _people: pageCards,
     title: "Birthday Announcement",
+    people: pageCards,
   }));
 }
 

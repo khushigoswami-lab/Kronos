@@ -78,7 +78,7 @@ test("5 qualifying → 1 page, 5 cards, title=Birthday Announcement", async () =
   assert.ok(result, "should return pages");
   assert.equal(result.length, 1, "should return 1 page");
   assert.equal(result[0].title, "Birthday Announcement");
-  assert.equal(result[0]._people.length, 5);
+  assert.equal(result[0].people.length, 5);
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -96,8 +96,8 @@ test("12 qualifying → 2 pages (8 + 4)", async () => {
   });
   assert.ok(result, "should return pages");
   assert.equal(result.length, 2, "should return 2 pages");
-  assert.equal(result[0]._people.length, 8);
-  assert.equal(result[1]._people.length, 4);
+  assert.equal(result[0].people.length, 8);
+  assert.equal(result[1].people.length, 4);
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -119,7 +119,7 @@ test("generate Wed 2026-05-06: anchor excluded, Thu included, Wed 05-13 included
     prisma,
   });
 
-  const names = result ? result.flatMap(p => p._people.map(c => c.name)) : [];
+  const names = result ? result.flatMap(p => p.people.map(c => c.name)) : [];
   assert.ok(names.includes("ThursdayOK X"), `Expected ThursdayOK X in ${JSON.stringify(names)}`);
   assert.ok(names.includes("WedOK X"), `Expected WedOK X in ${JSON.stringify(names)}`);
   assert.ok(!names.includes("AnchorDay X"), `Should exclude anchor day: ${JSON.stringify(names)}`);
@@ -145,7 +145,7 @@ test("generate Mon 2026-05-04: Tue included, Wed included, Mon anchor excluded, 
     prisma,
   });
 
-  const names = result ? result.flatMap(p => p._people.map(c => c.name)) : [];
+  const names = result ? result.flatMap(p => p.people.map(c => c.name)) : [];
   assert.ok(names.includes("TueStar X"), `Expected TueStar X in ${JSON.stringify(names)}`);
   assert.ok(names.includes("WedStar X"), `Expected WedStar X in ${JSON.stringify(names)}`);
   assert.ok(!names.includes("MonAnchor X"), `Should exclude anchor: ${JSON.stringify(names)}`);
@@ -169,7 +169,7 @@ test("dateOfBirth 1990-05-12 → role = '12-May'", async () => {
   });
 
   assert.ok(result, "should return pages");
-  const card = result[0]._people[0];
+  const card = result[0].people[0];
   assert.equal(card.role, "12-May", `Expected '12-May', got '${card.role}'`);
 });
 

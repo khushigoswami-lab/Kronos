@@ -434,7 +434,7 @@ export async function buildRulesBasedSlides(
     prisma,
   });
   if (birthdayPages) {
-    birthdayPages.forEach((page: { _people: unknown[]; title: string }, i: number) => {
+    birthdayPages.forEach((page: { people: unknown[]; title: string }, i: number) => {
       const key = i === 0 ? "slide_03a_birthdays" : `slide_03a_birthdays__${i + 1}`;
       slides[key] = page as SlideData;
     });
