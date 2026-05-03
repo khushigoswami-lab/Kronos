@@ -164,7 +164,7 @@ export function buildSlideData(
       return {
         name: fullName(m),
         role,
-        subtitle: resolveSubtitle(m, roleName, displayMode), // back-compat
+        subtitle: isNameOnly ? "" : resolveSubtitle(m, roleName, displayMode),   // back-compat field
         company: companyName,
         category,
         photo: photo(m),
@@ -199,7 +199,7 @@ export function buildSlideData(
       return {
         name: fullName(m),
         role,
-        subtitle: resolveSubtitle(m, roleName, displayMode), // back-compat
+        subtitle: isNameOnly ? "" : resolveSubtitle(m, roleName, displayMode),   // back-compat field
         company: companyName,
         category,
         photo: photo(m),
