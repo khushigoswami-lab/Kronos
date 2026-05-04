@@ -20,6 +20,7 @@ import { SlideHealthBanner } from "./SlideHealthBanner";
 import { SlideContentPanel } from "./SlideContentPanel";
 import { applySlideUpdate } from "./applySlideUpdate";
 import { buildSlideToggleHandler } from "./slideToggleHandler";
+import { isEditableContent } from "./isEditableContent";
 import {
   DndContext,
   closestCorners,
@@ -127,8 +128,12 @@ function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, isPe
   const linkedRole = health?.linkedRole;
   const showHealthPill = health && health.status !== "OK";
   const hasHealthExtras = Boolean(showHealthPill || linkedRole);
-  const isDataDriven = slide.slideType === "DATA_DRIVEN";
-  const hasContent = isDataDriven && Object.keys(slide.config ?? {}).length > 0;
+  // Round 5 N3: gate covers DATA_DRIVEN AND STATIC — both are "VP/admin
+  // uploads content" rows. STATIC was previously excluded which left Silver
+  // Sponsor A-F video slides (seeded as STATIC, templateKey="video") with no
+  // way to open the upload sheet.
+  const isEditable = isEditableContent(slide);
+  const hasContent = isEditable && Object.keys(slide.config ?? {}).length > 0;
 
   return (
     <div
@@ -163,7 +168,7 @@ function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, isPe
               Custom
             </Badge>
           )}
-          {isDataDriven && (
+          {isEditable && (
             hasContent ? (
               <Badge
                 variant="outline"
@@ -240,7 +245,7 @@ function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, isPe
       })()}
 
       <div className="flex items-center gap-1.5 shrink-0">
-        {isDataDriven && (
+        {isEditable && (
           <Button
             variant="ghost"
             size="sm"
