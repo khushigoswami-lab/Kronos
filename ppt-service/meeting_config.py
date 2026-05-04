@@ -130,6 +130,11 @@ MEETING_SLIDES = [
     # 7a–7f. Silver Sponsor A–F (C17: individual roles, one sponsor per slide)
     # Each renders a single sponsor name card via presenter_card.
     # DESIGNATION slides; template comes from RoleSlideMapping.templateKey.
+    #
+    # C28 (2026-05-04): The rendered slide title is collapsed to "Silver Sponsor"
+    # (all 6 identical) so the deck reads as a series of equally-weighted sponsor
+    # cards. The catalog `label` keeps the A/B/C/D/E/F suffix so the
+    # /slide-manager and /designations admin UIs can still tell the slots apart.
     {
         "id": "slide_07a_silver_sponsor_a",
         "order": 7.1,
@@ -137,7 +142,7 @@ MEETING_SLIDES = [
         "section": "Announcements & Sponsors",
         "template": "presenter_card",
         "fields": [
-            {"key": "title", "label": "Title", "type": "text", "default": "Silver Sponsor A"},
+            {"key": "title", "label": "Title", "type": "text", "default": "Silver Sponsor"},
             {"key": "name", "label": "Name", "type": "text"},
             {"key": "photo", "label": "Photo", "type": "photo"},
             {"key": "company", "label": "Company", "type": "text"},
@@ -162,7 +167,7 @@ MEETING_SLIDES = [
         "section": "Announcements & Sponsors",
         "template": "presenter_card",
         "fields": [
-            {"key": "title", "label": "Title", "type": "text", "default": "Silver Sponsor B"},
+            {"key": "title", "label": "Title", "type": "text", "default": "Silver Sponsor"},
             {"key": "name", "label": "Name", "type": "text"},
             {"key": "photo", "label": "Photo", "type": "photo"},
             {"key": "company", "label": "Company", "type": "text"},
@@ -187,7 +192,7 @@ MEETING_SLIDES = [
         "section": "Announcements & Sponsors",
         "template": "presenter_card",
         "fields": [
-            {"key": "title", "label": "Title", "type": "text", "default": "Silver Sponsor C"},
+            {"key": "title", "label": "Title", "type": "text", "default": "Silver Sponsor"},
             {"key": "name", "label": "Name", "type": "text"},
             {"key": "photo", "label": "Photo", "type": "photo"},
             {"key": "company", "label": "Company", "type": "text"},
@@ -212,7 +217,7 @@ MEETING_SLIDES = [
         "section": "Announcements & Sponsors",
         "template": "presenter_card",
         "fields": [
-            {"key": "title", "label": "Title", "type": "text", "default": "Silver Sponsor D"},
+            {"key": "title", "label": "Title", "type": "text", "default": "Silver Sponsor"},
             {"key": "name", "label": "Name", "type": "text"},
             {"key": "photo", "label": "Photo", "type": "photo"},
             {"key": "company", "label": "Company", "type": "text"},
@@ -237,7 +242,7 @@ MEETING_SLIDES = [
         "section": "Announcements & Sponsors",
         "template": "presenter_card",
         "fields": [
-            {"key": "title", "label": "Title", "type": "text", "default": "Silver Sponsor E"},
+            {"key": "title", "label": "Title", "type": "text", "default": "Silver Sponsor"},
             {"key": "name", "label": "Name", "type": "text"},
             {"key": "photo", "label": "Photo", "type": "photo"},
             {"key": "company", "label": "Company", "type": "text"},
@@ -262,7 +267,7 @@ MEETING_SLIDES = [
         "section": "Announcements & Sponsors",
         "template": "presenter_card",
         "fields": [
-            {"key": "title", "label": "Title", "type": "text", "default": "Silver Sponsor F"},
+            {"key": "title", "label": "Title", "type": "text", "default": "Silver Sponsor"},
             {"key": "name", "label": "Name", "type": "text"},
             {"key": "photo", "label": "Photo", "type": "photo"},
             {"key": "company", "label": "Company", "type": "text"},
