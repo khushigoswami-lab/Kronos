@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useCallback } from "react";
+import { useState, useMemo, useCallback, useEffect } from "react";
 import Link from "next/link";
 import { useChapterContext } from "@/contexts/ChapterContext";
 import {
@@ -404,6 +404,14 @@ function showsTemplatePicker(slideType: string): boolean {
   return slideType === "STATIC";
 }
 
+// Returns the id of the last slide in a section, or "__start__" if the section is empty.
+function lastSlideIdInSection(slides: SlideDefinition[], sectionName: string): string {
+  const inSection = slides
+    .filter((s) => s.section === sectionName)
+    .sort((a, b) => a.displayOrder - b.displayOrder);
+  return inSection.length > 0 ? inSection[inSection.length - 1].id : "__start__";
+}
+
 interface AddSlideDialogProps {
   open: boolean;
   onClose: () => void;
@@ -425,12 +433,16 @@ function AddSlideDialog({ open, onClose, onAdd, sections, isPending, slides }: A
   const [slideType, setSlideType] = useState("STATIC");
   const [section, setSection] = useState(sections[0] || "");
   const [templateKey, setTemplateKey] = useState<TemplateKey>("image_slide");
-  const [insertAfterId, setInsertAfterId] = useState<string>(() => {
-    const inSection = slides
-      .filter((s) => s.section === (sections[0] || ""))
-      .sort((a, b) => a.displayOrder - b.displayOrder);
-    return inSection.length > 0 ? inSection[inSection.length - 1].id : "__start__";
-  });
+  const [insertAfterId, setInsertAfterId] = useState<string>("__start__");
+
+  // Re-derive defaults each time the dialog opens so stale mount-time values
+  // (empty slides array) don't persist across opens.
+  useEffect(() => {
+    if (!open) return;
+    const defaultSection = sections[0] || "";
+    setSection(defaultSection);
+    setInsertAfterId(lastSlideIdInSection(slides, defaultSection));
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pickerVisible = showsTemplatePicker(slideType);
 
@@ -458,6 +470,8 @@ function AddSlideDialog({ open, onClose, onAdd, sections, isPending, slides }: A
 
     if (insertAfterId === "__start__") {
       if (sectionSlides.length > 0) {
+        // Pass the first slide's order — the server shifts it and everything ≥ it up by 1,
+        // so the new slide lands before it.
         displayOrder = sectionSlides[0].displayOrder;
       }
     } else {
@@ -475,8 +489,7 @@ function AddSlideDialog({ open, onClose, onAdd, sections, isPending, slides }: A
     });
     setLabel("");
     setTemplateKey("image_slide");
-    const resetSection = slides.filter((s) => s.section === section).sort((a, b) => a.displayOrder - b.displayOrder);
-    setInsertAfterId(resetSection.length > 0 ? resetSection[resetSection.length - 1].id : "__start__");
+    // section and insertAfterId are re-derived by the useEffect on next open.
     onClose();
   };
 
@@ -507,12 +520,7 @@ function AddSlideDialog({ open, onClose, onAdd, sections, isPending, slides }: A
               <Label>Section</Label>
               <Select value={section} onValueChange={(v) => {
                 setSection(v);
-                const inSection = slides
-                  .filter((s) => s.section === v)
-                  .sort((a, b) => a.displayOrder - b.displayOrder);
-                setInsertAfterId(
-                  inSection.length > 0 ? inSection[inSection.length - 1].id : "__start__"
-                );
+                setInsertAfterId(lastSlideIdInSection(slides, v));
               }}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
@@ -524,9 +532,9 @@ function AddSlideDialog({ open, onClose, onAdd, sections, isPending, slides }: A
             </div>
           </div>
           <div className="space-y-2">
-            <Label>Insert after</Label>
+            <Label htmlFor="insert-after-select">Insert after</Label>
             <Select value={insertAfterId} onValueChange={setInsertAfterId}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectTrigger id="insert-after-select"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="__start__">— Beginning of section —</SelectItem>
                 {slides
@@ -537,6 +545,9 @@ function AddSlideDialog({ open, onClose, onAdd, sections, isPending, slides }: A
                   ))}
               </SelectContent>
             </Select>
+            <p className="text-xs text-muted-foreground">
+              New slide will be inserted immediately after the selected item.
+            </p>
           </div>
           {pickerVisible && (
             <div className="space-y-2">
@@ -557,9 +568,11 @@ function AddSlideDialog({ open, onClose, onAdd, sections, isPending, slides }: A
                   ))}
                 </SelectContent>
               </Select>
-              <p className="text-xs text-muted-foreground">
-                Determines how the slide renders. Upload an image in Slide Content after creating.
-              </p>
+              {templateKey === "image_slide" && (
+                <p className="text-xs text-muted-foreground">
+                  Upload an image in Slide Content after creating.
+                </p>
+              )}
             </div>
           )}
         </div>
