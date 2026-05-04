@@ -29,38 +29,40 @@
 /** @type {DefaultRole[]} */
 export const DEFAULT_ROLES = [
   {
-    // C1 (2026-05-03): displayMode flipped ROLE_TITLE → MEMBER_NAME so each
-    // member card shows only name + photo. The slide title (e.g. "President
-    // Announcement 1") still announces the context — per-member subtitles
-    // are now suppressed, matching how Sasha runs the meeting.
+    // C22 (2026-05-05): switch to sponsor_card template (bottom-weighted
+    // layout: photo left, "President" subtitle in BLACK top-right, red dash,
+    // name in RED bottom-right). displayMode=ROLE_TITLE so the subtitle
+    // renders the role label ("President") under the configurable text slot.
     name: "President",
     slug: "president",
     allowMultiple: false,
     frequency: "TENURE",
-    displayMode: "MEMBER_NAME",
+    displayMode: "ROLE_TITLE",
     slideMappings: [
-      { slideId: "slide_04_president_announcement_1", displayOrder: 1 },
-      { slideId: "slide_10_president_announcement_2", displayOrder: 2 },
-      { slideId: "slide_16_president_announcement_3", displayOrder: 3 },
-      { slideId: "slide_24_president_announcement_4", displayOrder: 4 },
-      { slideId: "slide_27_president_announcement_5", displayOrder: 5 },
-      { slideId: "slide_36_president_announcement_6", displayOrder: 6 },
-      { slideId: "slide_38_president_announcement_7", displayOrder: 7 },
-      { slideId: "slide_41_president_announcement_8", displayOrder: 8 },
-      { slideId: "slide_48_president_announcement_9", displayOrder: 9 },
-      { slideId: "slide_64_president_announcement_10", displayOrder: 10 },
-      { slideId: "slide_68_president_announcement_11", displayOrder: 11 },
-      { slideId: "slide_75_president_announcement_12", displayOrder: 12 },
-      { slideId: "slide_91_president_announcement_13", displayOrder: 13 },
+      { slideId: "slide_04_president_announcement_1", displayOrder: 1, templateKey: "sponsor_card" },
+      { slideId: "slide_10_president_announcement_2", displayOrder: 2, templateKey: "sponsor_card" },
+      { slideId: "slide_16_president_announcement_3", displayOrder: 3, templateKey: "sponsor_card" },
+      { slideId: "slide_24_president_announcement_4", displayOrder: 4, templateKey: "sponsor_card" },
+      { slideId: "slide_27_president_announcement_5", displayOrder: 5, templateKey: "sponsor_card" },
+      { slideId: "slide_36_president_announcement_6", displayOrder: 6, templateKey: "sponsor_card" },
+      { slideId: "slide_38_president_announcement_7", displayOrder: 7, templateKey: "sponsor_card" },
+      { slideId: "slide_41_president_announcement_8", displayOrder: 8, templateKey: "sponsor_card" },
+      { slideId: "slide_48_president_announcement_9", displayOrder: 9, templateKey: "sponsor_card" },
+      { slideId: "slide_64_president_announcement_10", displayOrder: 10, templateKey: "sponsor_card" },
+      { slideId: "slide_68_president_announcement_11", displayOrder: 11, templateKey: "sponsor_card" },
+      { slideId: "slide_75_president_announcement_12", displayOrder: 12, templateKey: "sponsor_card" },
+      { slideId: "slide_91_president_announcement_13", displayOrder: 13, templateKey: "sponsor_card" },
     ],
   },
   {
+    // C23 (2026-05-05): switch to sponsor_card template. displayMode=ROLE_TITLE
+    // so the subtitle renders "Vice President" in BLACK top-right.
     name: "Vice President",
     slug: "vice-president",
     allowMultiple: false,
     frequency: "TENURE",
-    displayMode: "MEMBER_NAME",
-    slideMappings: [{ slideId: "slide_11_leadership_team", displayOrder: 1 }],
+    displayMode: "ROLE_TITLE",
+    slideMappings: [{ slideId: "slide_11_leadership_team", displayOrder: 1, templateKey: "sponsor_card" }],
   },
   {
     name: "Secretary / Treasurer",

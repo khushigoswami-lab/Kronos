@@ -223,6 +223,37 @@ export function buildSlideData(
         category,
       };
     }
+    case "sponsor_card": {
+      // Bottom-weighted layout: photo left, subtitle (BLACK) top-right,
+      // red accent dash, member name (RED) bottom-right.
+      // subtitle is computed from displayMode:
+      //   COMPANY_INFO → company name (or Member.company fallback)
+      //   ROLE_TITLE   → subRoleTitle when set, else roleName (unlike C5
+      //                  which suppressed roleName — here the role name IS
+      //                  the configurable text to show, e.g. "President")
+      //   MEMBER_NAME  → "" (name-only; subtitle row suppressed)
+      //   COMPANY_ONLY → "" (company-only; subtitle row suppressed)
+      const m = members[0];
+      if (!m) return {};
+      let subtitle = "";
+      if (displayMode === "COMPANY_INFO") {
+        subtitle = (m.profile?.companyName || m.company || "").trim();
+      } else if (displayMode === "ROLE_TITLE") {
+        // Use subRoleTitle when set; fall back to the role name so that
+        // e.g. a President card without a custom sub-role title shows "President"
+        // rather than a blank subtitle.
+        const sub = (m.subRoleTitle ?? "").trim();
+        subtitle = sub || roleName;
+      }
+      // MEMBER_NAME and COMPANY_ONLY → subtitle stays ""
+      return {
+        title: roleName,
+        name: fullName(m),
+        photo: photo(m),
+        ...cropFields(m),
+        subtitle,
+      };
+    }
     default:
       return {};
   }

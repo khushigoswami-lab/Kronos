@@ -1,7 +1,9 @@
-// Asserts the President role uses MEMBER_NAME displayMode (no role title,
-// no business info under each member). C1: per-member subtitle is blank;
-// only the slide title (e.g. "President Announcement 1") appears, plus
-// each member's name + photo.
+// Asserts the President role configuration.
+//
+// C1 (2026-05-03): displayMode was flipped ROLE_TITLE → MEMBER_NAME.
+// C22 (2026-05-05): displayMode flipped back to ROLE_TITLE with sponsor_card
+// template so the slide renders the bottom-weighted layout: photo left, role
+// subtitle ("President") in BLACK top-right, name in RED bottom-right.
 //
 // Run with: npm run test:node
 
@@ -13,10 +15,10 @@ function findRole(slug) {
   return DEFAULT_ROLES.find((r) => r.slug === slug);
 }
 
-test("President role uses MEMBER_NAME displayMode (C1)", () => {
+test("President role uses ROLE_TITLE displayMode (C22 supersedes C1)", () => {
   const role = findRole("president");
   assert.ok(role, "president role must exist in DEFAULT_ROLES");
-  assert.equal(role.displayMode, "MEMBER_NAME");
+  assert.equal(role.displayMode, "ROLE_TITLE");
 });
 
 test("President role still maps to all 13 President Announcement slides", () => {
