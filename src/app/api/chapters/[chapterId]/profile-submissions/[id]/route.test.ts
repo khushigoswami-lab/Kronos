@@ -140,4 +140,34 @@ describe("PUT approve — allowedFields whitelist coverage", () => {
     expect(updateCall.data).not.toHaveProperty("otpCode");
     expect(updateCall.data).not.toHaveProperty("randomEvilField");
   });
+
+  it("writes specificAsk, generalAsk, specificGive when present in submittedData", async () => {
+    // Same bug class as spouseDetails: if allowedFields doesn't include
+    // these new one-liners, the admin approval silently drops them.
+    vi.mocked(prisma.profileSubmission.findFirst).mockResolvedValue({
+      id: SUBMISSION_ID,
+      memberProfile: { memberId: MEMBER_ID },
+      submittedData: {
+        displayFirstName: "Asha",
+        displayLastName: "Patel",
+        specificAsk: "Intro to a CFO at a Series-B SaaS company in Ahmedabad",
+        generalAsk: "More referrals from healthcare professionals",
+        specificGive: "Free 30-min ops review for any chapter member this week",
+      },
+    } as unknown as Awaited<ReturnType<typeof prisma.profileSubmission.findFirst>>);
+
+    const res = await PUT(makeRequest({ action: "approve" }), { params });
+
+    expect(res.status).toBe(200);
+    expect(prisma.memberProfile.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { memberId: MEMBER_ID },
+        data: expect.objectContaining({
+          specificAsk: "Intro to a CFO at a Series-B SaaS company in Ahmedabad",
+          generalAsk: "More referrals from healthcare professionals",
+          specificGive: "Free 30-min ops review for any chapter member this week",
+        }),
+      }),
+    );
+  });
 });

@@ -97,6 +97,9 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
   const allowedFields = [
     "displayFirstName", "displayLastName", "companyName", "phoneNumber", "email",
     "bniCategory", "presentingCategory", "productsServices", "businessDescription",
+    // BNI Asks & Gives — three one-line networking fields. Must be in the
+    // whitelist or the admin's approval action silently drops them.
+    "specificAsk", "generalAsk", "specificGive",
     "officeAddressLine1", "officeAddressLine2", "officeArea", "officeCity", "officeState", "officeCountry",
     "officeMapsLink",
     "companyLogoUrl", "memberPhotoUrl", "productServiceVideo", "productPhotos",
