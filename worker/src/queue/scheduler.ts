@@ -7,7 +7,6 @@ import {
   getSchedulingPhase,
   getFrequencyForPhase,
   calculateNextFetchTimeAligned,
-  shouldFetchNow,
   type FrequencyConfig,
   type MeetingDay as MeetingDayType,
 } from "../utils/meeting-schedule";
@@ -82,24 +81,38 @@ async function evaluateMeetingDaySchedule(
   const meetings = getMeetingDaysInRange(now, meetingDay);
 
   // Determine current phase based on proximity to NEXT meeting
-  // Phases: default (24h), t_minus_3 (6h), t_minus_2 (4h), t_minus_1 (2h)
+  // Phases: default (12h x2/day), t_minus_3 (6h), t_minus_2 (4h), t_minus_1 (2h)
+  // Note: meeting day itself is t_minus_1 (daysUntilMeeting = 0 ≤ 1)
   const phase = getSchedulingPhase(now, meetings);
 
   // Get frequency for this phase (with optional custom config)
   const customConfig = schedule.frequencyConfig as Record<string, FrequencyConfig> | null;
   const frequency = getFrequencyForPhase(phase, customConfig);
 
-  // Check if we should run now (based on lastScheduledAt)
-  const shouldRun = shouldFetchNow(schedule.lastScheduledAt, frequency, now);
+  // Build report types list
+  const reportTypes: BniReportType[] = [];
+  if (schedule.autoFetchPalms) reportTypes.push("PALMS");
+  if (schedule.autoFetchSponsor) reportTypes.push("SPONSOR");
+  if (schedule.autoFetchSlipsAudit) reportTypes.push("SLIPS_AUDIT");
 
-  if (shouldRun) {
-    // Create a job for this schedule
-    const reportTypes: BniReportType[] = [];
-    if (schedule.autoFetchPalms) reportTypes.push("PALMS");
-    if (schedule.autoFetchSponsor) reportTypes.push("SPONSOR");
-    if (schedule.autoFetchSlipsAudit) reportTypes.push("SLIPS_AUDIT");
+  if (reportTypes.length > 0) {
+    // Skip creation if a pending/processing job already covers these report types —
+    // prevents duplicates when a retry is queued and the schedule window fires again.
+    const existingJob = await prisma.bniFetchJob.findFirst({
+      where: {
+        chapterId: schedule.chapterId,
+        status: { in: ["PENDING", "PROCESSING"] },
+        reportTypes: { hasSome: reportTypes },
+      },
+    });
 
-    if (reportTypes.length > 0) {
+    if (existingJob) {
+      logger.debug("Skipping job creation — active job already covers report types", {
+        scheduleId: schedule.id,
+        existingJobId: existingJob.id,
+        reportTypes,
+      });
+    } else {
       await prisma.bniFetchJob.create({
         data: {
           chapterId: schedule.chapterId,
@@ -119,47 +132,47 @@ async function evaluateMeetingDaySchedule(
         reportTypes,
       });
     }
+  }
 
-    // Profile data reports: run on T-1 (day before meeting) and T+2 (2 days after)
-    // Only create if not already pending/processing
-    if (phase === "t_minus_1") {
-      await createProfileFetchJobIfNeeded(schedule.chapterId, "pre-meeting");
-    } else if (phase === "default") {
-      // Check if we're 2 days after the most recent meeting
-      const pastMeetings = meetings
-        .filter((m) => m.date <= now)
-        .sort((a, b) => b.date.getTime() - a.date.getTime());
+  // Profile data reports: run on T-1 (meeting day + day before) and T+2 (2 days after)
+  // Only create if not already pending/processing
+  if (phase === "t_minus_1") {
+    await createProfileFetchJobIfNeeded(schedule.chapterId, "pre-meeting");
+  } else if (phase === "default") {
+    // Check if we're 2 days after the most recent meeting
+    const pastMeetings = meetings
+      .filter((m) => m.date <= now)
+      .sort((a, b) => b.date.getTime() - a.date.getTime());
 
-      if (pastMeetings.length > 0) {
-        const daysSinceMeeting = Math.floor(
-          (now.getTime() - pastMeetings[0].date.getTime()) / (1000 * 60 * 60 * 24)
-        );
-        if (daysSinceMeeting === 2) {
-          await createProfileFetchJobIfNeeded(schedule.chapterId, "post-meeting");
-        }
+    if (pastMeetings.length > 0) {
+      const daysSinceMeeting = Math.floor(
+        (now.getTime() - pastMeetings[0].date.getTime()) / (1000 * 60 * 60 * 24)
+      );
+      if (daysSinceMeeting === 2) {
+        await createProfileFetchJobIfNeeded(schedule.chapterId, "post-meeting");
       }
     }
-
-    // Calculate next run time:
-    // - Default phase: midnight IST + small jitter
-    // - Aggressive phases (T-3, T-2, T-1): interval-based with jitter
-    const nextRun = calculateNextFetchTimeAligned(phase, frequency, now);
-
-    await prisma.bniFetchSchedule.update({
-      where: { id: schedule.id },
-      data: {
-        lastScheduledAt: now,
-        nextScheduledAt: nextRun,
-        lastSchedulingPhase: phase,
-      },
-    });
-
-    logger.debug("Schedule updated", {
-      scheduleId: schedule.id,
-      phase,
-      nextScheduledAt: nextRun.toISOString(),
-    });
   }
+
+  // Always advance nextScheduledAt so the outer query does not re-fire this
+  // schedule on every poll cycle. nextScheduledAt is the single scheduling
+  // authority — no secondary shouldFetchNow guard needed.
+  const nextRun = calculateNextFetchTimeAligned(phase, frequency, now);
+
+  await prisma.bniFetchSchedule.update({
+    where: { id: schedule.id },
+    data: {
+      lastScheduledAt: now,
+      nextScheduledAt: nextRun,
+      lastSchedulingPhase: phase,
+    },
+  });
+
+  logger.debug("Schedule updated", {
+    scheduleId: schedule.id,
+    phase,
+    nextScheduledAt: nextRun.toISOString(),
+  });
 }
 
 /**

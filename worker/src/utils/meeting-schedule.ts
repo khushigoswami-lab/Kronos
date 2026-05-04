@@ -162,7 +162,7 @@ export function getNextMeeting(
   for (const meeting of meetings) {
     const meetingDate = new Date(meeting.date);
     meetingDate.setHours(0, 0, 0, 0);
-    if (meetingDate > today) {
+    if (meetingDate >= today) {
       return meeting;
     }
   }

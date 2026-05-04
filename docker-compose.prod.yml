@@ -126,6 +126,8 @@ services:
       - POLL_INTERVAL_MS=30000
 
     depends_on:
+      app:
+        condition: service_healthy
       db:
         condition: service_healthy
 
