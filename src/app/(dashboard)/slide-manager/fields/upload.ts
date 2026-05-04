@@ -52,13 +52,49 @@ export interface UploadFileWithProgressInput extends UploadFileInput {
   onProgress?: (percent: number) => void;
   /** Optional ref out so the caller can abort the upload. */
   signal?: AbortSignal;
+  /**
+   * Called before each retry with the attempt number and max retries.
+   * Use to display a "Retrying…" toast or similar UI feedback.
+   */
+  onRetry?: (info: { attempt: number; max: number }) => void;
+}
+
+// ──────────────────────────────────────────────────────────────
+// Retry constants (C21 upload resilience)
+// ──────────────────────────────────────────────────────────────
+
+const MAX_RETRIES = 3;
+const BACKOFF_MS: [number, number, number] = [1000, 2000, 4000];
+
+const sleep = (ms: number): Promise<void> =>
+  new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Returns true for errors that are worth retrying:
+ *  - NetworkError  — XHR onerror fired (e.g. connection reset mid-upload)
+ *  - 502/503/504   — transient gateway / service-unavailable responses
+ *
+ * 4xx client errors are not retried (the server rejected the request for
+ * a reason that won't change on retry).
+ */
+function isRetryableError(err: unknown): boolean {
+  if (err && typeof err === "object") {
+    if ((err as { name?: string }).name === "NetworkError") return true;
+    const status = (err as { status?: number }).status;
+    if (typeof status === "number" && [502, 503, 504].includes(status))
+      return true;
+  }
+  return false;
 }
 
 /**
  * XMLHttpRequest-based uploader so callers (videos) can render a real
  * progress bar. Mirrors the contract of `uploadFile`.
+ *
+ * This is the raw XHR layer — call `uploadFileWithProgress` (below) which
+ * wraps this with retry logic.
  */
-export function uploadFileWithProgress({
+function uploadFileWithProgressInner({
   chapterId,
   slideId,
   fieldKey,
@@ -93,10 +129,16 @@ export function uploadFileWithProgress({
         } catch {
           // keep raw text
         }
-        reject(new Error(msg));
+        const err = new Error(msg) as Error & { status: number };
+        err.status = xhr.status;
+        reject(err);
       }
     };
-    xhr.onerror = () => reject(new Error("Network error"));
+    xhr.onerror = () => {
+      const err = new Error("Network error") as Error & { name: string };
+      err.name = "NetworkError";
+      reject(err);
+    };
     xhr.onabort = () => reject(new Error("Upload aborted"));
 
     if (signal) {
@@ -112,6 +154,38 @@ export function uploadFileWithProgress({
     form.append("fieldKey", fieldKey);
     xhr.send(form);
   });
+}
+
+/**
+ * XMLHttpRequest-based uploader with automatic retry on transient errors.
+ *
+ * Retries up to MAX_RETRIES (3) times with exponential backoff (1s/2s/4s)
+ * on NetworkError and HTTP 502/503/504. Client errors (4xx) are not retried.
+ *
+ * Calls `opts.onRetry({ attempt, max })` before each retry so the UI can
+ * show a toast. Resets the progress bar to 0 on each retry via `onProgress(0)`.
+ */
+export async function uploadFileWithProgress(
+  opts: UploadFileWithProgressInput,
+): Promise<UploadFileResult> {
+  let lastErr: unknown;
+
+  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+    if (attempt > 0) {
+      opts.onRetry?.({ attempt, max: MAX_RETRIES });
+      await sleep(BACKOFF_MS[attempt - 1]);
+      opts.onProgress?.(0);
+    }
+
+    try {
+      return await uploadFileWithProgressInner(opts);
+    } catch (err) {
+      lastErr = err;
+      if (!isRetryableError(err)) throw err; // non-retryable: bail immediately
+    }
+  }
+
+  throw lastErr;
 }
 
 async function safeReadError(res: Response): Promise<string> {
