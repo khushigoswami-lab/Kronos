@@ -943,12 +943,18 @@ function SortableAssignmentRow({ assignment, role, autoFocusTitle, isDuplicate, 
           <GripVertical className="h-3.5 w-3.5" />
         </button>
         <span className="font-medium text-sm truncate">{assignment.memberName}</span>
-        {role.allowMultiple && (
+        {(role.allowMultiple || role.displayMode === "ROLE_TITLE") && (
           <Input
             ref={titleInputRef}
             value={assignment.title ?? ""}
             onChange={(e) => onTitleChange(assignment.clientId, e.target.value)}
-            placeholder={isDuplicate ? "Type a distinct sub-role" : "Sub-role (optional)"}
+            placeholder={
+              isDuplicate
+                ? "Type a distinct sub-role"
+                : role.allowMultiple
+                ? "Sub-role (optional)"
+                : "Custom subtitle (optional, defaults to role name)"
+            }
             className={cn(
               "h-7 text-xs max-w-[180px] ml-1",
               isDuplicate && "border-destructive focus-visible:ring-destructive",

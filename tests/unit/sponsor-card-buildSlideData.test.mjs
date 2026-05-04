@@ -2,7 +2,13 @@
 //
 // C22+C23+C24 (2026-05-05) — buildSlideData for templateKey="sponsor_card".
 //
-// Expected output shape: { title, name, photo, subtitle }
+// Expected output shape: { name, photo, subtitle } — NOTE: `title` is
+// intentionally OMITTED so Python's per-slide default-fill (in app.py)
+// injects `meeting_config.py`'s `title.default` (e.g. "President
+// Announcement #N", "Title Sponsor"). Including title here would block
+// that injection and pin slides to the role name (regression fix N1
+// 2026-05-04).
+//
 //   - displayMode=COMPANY_INFO  → subtitle = company name
 //   - displayMode=ROLE_TITLE    → subtitle = role name (or subRoleTitle if set)
 //   - displayMode=MEMBER_NAME   → subtitle = ""
@@ -54,7 +60,21 @@ test("buildSlideData sponsor_card COMPANY_INFO → subtitle = company name", () 
   assert.equal(data.name, "Raj Shah");
   assert.equal(data.subtitle, "Shah Industries");
   assert.ok("photo" in data, "photo key must be present");
-  assert.ok("title" in data, "title key must be present");
+  assert.ok(!("title" in data), "title key must be OMITTED (so Python default-fill injects meeting_config title)");
+});
+
+test("buildSlideData sponsor_card omits `title` for every displayMode (regression N1 2026-05-04)", () => {
+  // Including `title` in the returned object would shadow the Python
+  // default-fill in app.py, which is what injects "President Announcement #N",
+  // "Title Sponsor", "Networking Education", etc. Verify omission across modes.
+  const m = makeMember({ profile: { companyName: "Acme Co" } });
+  for (const mode of ["COMPANY_INFO", "ROLE_TITLE", "MEMBER_NAME", "COMPANY_ONLY"]) {
+    const data = buildSlideData("sponsor_card", [m], "President", mode);
+    assert.ok(!("title" in data), `displayMode=${mode}: title key must be OMITTED`);
+    assert.ok("name" in data, `displayMode=${mode}: name key must be present`);
+    assert.ok("photo" in data, `displayMode=${mode}: photo key must be present`);
+    assert.ok("subtitle" in data, `displayMode=${mode}: subtitle key must be present`);
+  }
 });
 
 test("buildSlideData sponsor_card COMPANY_INFO falls back to Member.company when profile.companyName blank", () => {

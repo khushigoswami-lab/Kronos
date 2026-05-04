@@ -246,8 +246,13 @@ export function buildSlideData(
         subtitle = sub || roleName;
       }
       // MEMBER_NAME and COMPANY_ONLY → subtitle stays ""
+      // NOTE (N1 2026-05-04): we deliberately OMIT `title` here so Python's
+      // per-slide default-fill in app.py injects the meeting_config.py
+      // `title.default` (e.g. "President Announcement #N", "Title Sponsor",
+      // "Networking Education"). Including `title: roleName` previously
+      // shadowed the default-fill and pinned the slide to the bare role name
+      // — e.g. "President" instead of "President Announcement #N".
       return {
-        title: roleName,
         name: fullName(m),
         photo: photo(m),
         ...cropFields(m),
