@@ -6,6 +6,7 @@ import {
   computeDesignationSlideCount,
   SPONSOR_SEQUENCE_TEMPLATES,
 } from "./designation-slide-count.mjs";
+import { slideHasMissingRequiredAsset } from "./slide-asset-check.mjs";
 
 // Shape of each entry in RULES_BASED_MAP (imported from slide-health.mjs, which
 // is authored as a .mjs so node:test can consume it without TS tooling).
@@ -152,9 +153,37 @@ export async function fetchSlideNumbering(
   // SLIPS totals, PALMS referrals). Same loader as the slide-health endpoint.
   const rulesBasedCounts = await loadRulesBasedCounts(chapterId);
 
+  // M12 (C25/C26): asset-required DATA_DRIVEN slides (image_slide, video) that
+  // have no uploaded asset are skipped from generation. Mirror that here so
+  // the slide-numbering UI shows "—" for those rows instead of stealing a
+  // position from a slide that won't appear in the deck.
+  const assetMissingKeys = new Set<string>();
+  const assetCheckTemplates = new Set(["image_slide", "video"]);
+  const assetCheckCandidates = defs.filter(
+    (d) => d.isEnabled && assetCheckTemplates.has(d.templateKey)
+  );
+  if (assetCheckCandidates.length > 0) {
+    const configs = await prisma.slideDefinition.findMany({
+      where: {
+        chapterId,
+        slideKey: { in: assetCheckCandidates.map((d) => d.slideKey) },
+      },
+      select: { slideKey: true, templateKey: true, config: true },
+    });
+    for (const row of configs) {
+      if (slideHasMissingRequiredAsset(row.slideKey, row.templateKey, row.config)) {
+        assetMissingKeys.add(row.slideKey);
+      }
+    }
+  }
+
   const counts: Record<string, number> = {};
   for (const def of defs) {
     if (!def.isEnabled) {
+      counts[def.slideKey] = 0;
+      continue;
+    }
+    if (assetMissingKeys.has(def.slideKey)) {
       counts[def.slideKey] = 0;
       continue;
     }
