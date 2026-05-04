@@ -50,7 +50,18 @@ export function computeSlideNumberingPure(defs, counts) {
       continue;
     }
 
+    // Base key keeps the full range so existing consumers ("Slides N–M") work.
     ranges[def.slideKey] = { start: pos, end: pos + count - 1 };
+
+    // C27.2: emit individual page entries (__2, __3, …) for multi-page slides
+    // so the /slide-manager UI can show a numbered row for each physical page.
+    // Page 1 is the base key itself; overflow pages start at index 2.
+    if (count > 1) {
+      for (let page = 2; page <= count; page++) {
+        ranges[`${def.slideKey}__${page}`] = { start: pos + page - 1, end: pos + page - 1 };
+      }
+    }
+
     pos += count;
   }
 
