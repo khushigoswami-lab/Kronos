@@ -289,6 +289,45 @@ function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, isPe
   );
 }
 
+// ── Synthetic page-overflow row ──
+//
+// For multi-page slides (designation overflow, birthday pagination, per-member
+// slides) the numbering output now contains __2, __3, … entries alongside the
+// base key. This read-only row renders each overflow page so the user can see
+// the exact slide number for every physical page in the generated deck.
+
+interface PageOverflowRowProps {
+  label: string;
+  range: SlideRange;
+}
+
+function PageOverflowRow({ label, range }: PageOverflowRowProps) {
+  return (
+    <div
+      className="flex items-center gap-3 px-3 py-1.5 rounded-lg border border-dashed border-muted bg-muted/20 opacity-70"
+      aria-label={`Page overflow: ${label}`}
+    >
+      {/* Indent spacer — aligns with SortableSlide content after the grip and icon */}
+      <span className="w-4 shrink-0" aria-hidden="true" />
+      <span className="w-7 shrink-0" aria-hidden="true" />
+
+      <div className="flex-1 min-w-0">
+        <span className="text-[11px] text-muted-foreground truncate">{label}</span>
+      </div>
+
+      <span
+        className="hidden sm:inline-block shrink-0 text-[11px] tabular-nums text-muted-foreground min-w-[5.5rem] text-right"
+        title={`Page overflow position in generated PPT: Slide ${range.start}`}
+      >
+        {`Slide ${range.start}`}
+      </span>
+
+      {/* Filler to keep column widths aligned with SortableSlide action area */}
+      <div className="flex items-center gap-1.5 shrink-0 w-[4.5rem]" aria-hidden="true" />
+    </div>
+  );
+}
+
 // ── Section Group ──
 
 interface SectionGroupProps {
@@ -336,20 +375,44 @@ function SectionGroup({ section, slides, onToggle, onDelete, onClone, onEditCont
           )}
         >
           <SortableContext items={slides.map((s) => s.id)} strategy={verticalListSortingStrategy}>
-            {slides.map((slide) => (
-              <SortableSlide
-                key={slide.id}
-                slide={slide}
-                onToggle={onToggle}
-                onDelete={onDelete}
-                onClone={onClone}
-                onEditContent={onEditContent}
-                isPending={isPending}
-                isCloning={isCloning}
-                health={healthBySlide.get(slide.slideKey)}
-                range={numbering[slide.slideKey]}
-              />
-            ))}
+            {slides.map((slide) => {
+              const baseRange = numbering[slide.slideKey];
+              // Collect __2, __3, … overflow page entries emitted by the
+              // numbering layer for multi-page slides (C27.2).
+              const overflowRows: { key: string; range: SlideRange }[] = [];
+              if (baseRange && baseRange.start > 0) {
+                let page = 2;
+                while (true) {
+                  const overflowKey = `${slide.slideKey}__${page}`;
+                  const overflowRange = numbering[overflowKey];
+                  if (!overflowRange || overflowRange.start <= 0) break;
+                  overflowRows.push({ key: overflowKey, range: overflowRange });
+                  page++;
+                }
+              }
+              return (
+                <div key={slide.id}>
+                  <SortableSlide
+                    slide={slide}
+                    onToggle={onToggle}
+                    onDelete={onDelete}
+                    onClone={onClone}
+                    onEditContent={onEditContent}
+                    isPending={isPending}
+                    isCloning={isCloning}
+                    health={healthBySlide.get(slide.slideKey)}
+                    range={baseRange}
+                  />
+                  {overflowRows.map(({ key, range }) => (
+                    <PageOverflowRow
+                      key={key}
+                      label={`${slide.label} (page ${key.split("__").at(-1)})`}
+                      range={range}
+                    />
+                  ))}
+                </div>
+              );
+            })}
           </SortableContext>
         </div>
       )}

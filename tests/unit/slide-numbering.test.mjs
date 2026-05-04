@@ -53,11 +53,11 @@ test("multi-render slide (DESIGNATION overflow) gets a range", () => {
     slide_17_extended_lt: 3,
     slide_20_closing: 1,
   };
-  assert.deepEqual(computeSlideNumberingPure(defs, counts), {
-    slide_01_welcome: { start: 1, end: 1 },
-    slide_17_extended_lt: { start: 2, end: 4 },
-    slide_20_closing: { start: 5, end: 5 },
-  });
+  // C27.2: result also contains __2/__3 overflow keys; check base keys by name.
+  const result = computeSlideNumberingPure(defs, counts);
+  assert.deepEqual(result["slide_01_welcome"], { start: 1, end: 1 });
+  assert.deepEqual(result["slide_17_extended_lt"], { start: 2, end: 4 });
+  assert.deepEqual(result["slide_20_closing"], { start: 5, end: 5 });
 });
 
 test("weekly-presentation style slide with 85 active members spans 85 positions", () => {
@@ -71,11 +71,11 @@ test("weekly-presentation style slide with 85 active members spans 85 positions"
     slide_46_weekly_presentation: 85,
     slide_47_outro: 1,
   };
-  assert.deepEqual(computeSlideNumberingPure(defs, counts), {
-    slide_45_intro: { start: 1, end: 1 },
-    slide_46_weekly_presentation: { start: 2, end: 86 },
-    slide_47_outro: { start: 87, end: 87 },
-  });
+  // C27.2: result also contains __2..__85 overflow keys; check base keys by name.
+  const result = computeSlideNumberingPure(defs, counts);
+  assert.deepEqual(result["slide_45_intro"], { start: 1, end: 1 });
+  assert.deepEqual(result["slide_46_weekly_presentation"], { start: 2, end: 86 });
+  assert.deepEqual(result["slide_47_outro"], { start: 87, end: 87 });
 });
 
 // ── Disabled slides: skipped entirely (no slot) ─────────────────────────────
@@ -134,11 +134,11 @@ test("positions follow the display order of the input list", () => {
     { slideKey: "m", slideType: "STATIC", templateKey: "t", isEnabled: true },
   ];
   const counts = { z: 2, a: 1, m: 3 };
-  assert.deepEqual(computeSlideNumberingPure(defs, counts), {
-    z: { start: 1, end: 2 },
-    a: { start: 3, end: 3 },
-    m: { start: 4, end: 6 },
-  });
+  // C27.2: result also contains __2 overflow keys; check base keys by name.
+  const result = computeSlideNumberingPure(defs, counts);
+  assert.deepEqual(result["z"], { start: 1, end: 2 });
+  assert.deepEqual(result["a"], { start: 3, end: 3 });
+  assert.deepEqual(result["m"], { start: 4, end: 6 });
 });
 
 // ── Rules-based zero-count fallback ─────────────────────────────────────────
@@ -184,12 +184,14 @@ test("realistic mixed: static + overflowing designation + per-member data-driven
     slide_46_weekly_presentation: 85, // 85 active members
     slide_99_thanks: 1,
   };
-  assert.deepEqual(computeSlideNumberingPure(defs, counts), {
-    slide_01_welcome: { start: 1, end: 1 },
-    slide_11_leadership_team: { start: 2, end: 2 },
-    slide_17_extended_lt: { start: 3, end: 5 },
-    slide_disabled: { start: 0, end: 0 },
-    slide_46_weekly_presentation: { start: 6, end: 90 },
-    slide_99_thanks: { start: 91, end: 91 },
-  });
+  const result = computeSlideNumberingPure(defs, counts);
+  // Check base-key positions (unchanged from pre-C27.2).
+  // C27.2: the result also contains __2/__3/… overflow keys — not checked
+  // exhaustively here; see slide-numbering-pagination.test.mjs for that.
+  assert.deepEqual(result["slide_01_welcome"], { start: 1, end: 1 });
+  assert.deepEqual(result["slide_11_leadership_team"], { start: 2, end: 2 });
+  assert.deepEqual(result["slide_17_extended_lt"], { start: 3, end: 5 });
+  assert.deepEqual(result["slide_disabled"], { start: 0, end: 0 });
+  assert.deepEqual(result["slide_46_weekly_presentation"], { start: 6, end: 90 });
+  assert.deepEqual(result["slide_99_thanks"], { start: 91, end: 91 });
 });
