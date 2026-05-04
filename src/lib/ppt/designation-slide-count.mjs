@@ -16,6 +16,7 @@ export const SINGLE_MEMBER_TEMPLATES = new Set([
   "single_person",
   "presenter_card",
   "side_by_side",
+  "sponsor_card",
 ]);
 
 /**
