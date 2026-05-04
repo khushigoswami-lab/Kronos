@@ -90,6 +90,23 @@ const nextConfig: NextConfig = {
           },
         ],
       },
+      // N6: COEP/COOP for /slide-manager so ffmpeg.wasm can use
+      // SharedArrayBuffer to compress videos client-side before upload.
+      // Scoped (NOT global) — applying COEP globally would block third-
+      // party iframes / cross-origin images on other pages.
+      {
+        source: "/slide-manager/:path*",
+        headers: [
+          {
+            key: "Cross-Origin-Embedder-Policy",
+            value: "require-corp",
+          },
+          {
+            key: "Cross-Origin-Opener-Policy",
+            value: "same-origin",
+          },
+        ],
+      },
     ];
   },
 
