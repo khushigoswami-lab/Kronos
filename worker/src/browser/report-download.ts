@@ -36,6 +36,17 @@ export async function downloadPalmsReport(
     await dismissOpenDialogs(page);
 
     // Click the Reports menu icon (4th item in navigation)
+    const navItemsPalms = await page.evaluate(() => {
+      const lis = document.querySelectorAll("li");
+      return Array.from(lis).slice(0, 10).map((li, i) => ({
+        index: i + 1,
+        hasMuiBox: !!li.querySelector(".MuiBox-root"),
+        hasSvg: !!li.querySelector(".MuiBox-root > svg"),
+        text: li.textContent?.trim().slice(0, 50) || "",
+      }));
+    });
+    logger.info("Nav items before PALMS Reports click", { url: page.url(), navItemsPalms });
+
     logger.debug("Clicking Reports menu");
     await page.locator("li:nth-child(4) > .MuiBox-root > svg").click();
     await mediumDelay();
@@ -771,6 +782,18 @@ async function navigateToChapterReports(page: Page): Promise<void> {
 
   // Dismiss any open dialogs/iframes from previous reports
   await dismissOpenDialogs(page);
+
+  // Capture page state for debugging nav selector issues
+  const navItems = await page.evaluate(() => {
+    const lis = document.querySelectorAll("li");
+    return Array.from(lis).slice(0, 10).map((li, i) => ({
+      index: i + 1,
+      hasMuiBox: !!li.querySelector(".MuiBox-root"),
+      hasSvg: !!li.querySelector(".MuiBox-root > svg"),
+      text: li.textContent?.trim().slice(0, 50) || "",
+    }));
+  });
+  logger.info("Nav items at Reports navigation point", { url: page.url(), navItems });
 
   logger.debug("Clicking Reports menu");
   await page.locator("li:nth-child(4) > .MuiBox-root > svg").click();
