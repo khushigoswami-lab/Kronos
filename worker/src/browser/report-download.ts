@@ -35,6 +35,10 @@ export async function downloadPalmsReport(
     // Dismiss any open dialogs from previous reports
     await dismissOpenDialogs(page);
 
+    // Return to dashboard so li:nth-child(4) resolves to the Reports icon
+    // (SLIPS_AUDIT leaves the page deep in the Operations section)
+    await navigateToDashboard(page);
+
     // Click the Reports menu icon (4th item in navigation)
     const navItemsPalms = await page.evaluate(() => {
       const lis = document.querySelectorAll("li");
@@ -543,6 +547,9 @@ export async function downloadSponsorReport(
     // Dismiss any open dialogs from previous reports
     await dismissOpenDialogs(page);
 
+    // Return to dashboard so li:nth-child(4) resolves to the Reports icon
+    await navigateToDashboard(page);
+
     // Click the Reports menu icon (4th item in navigation)
     logger.debug("Clicking Reports menu");
     await page.locator("li:nth-child(4) > .MuiBox-root > svg").click();
@@ -775,6 +782,22 @@ async function dismissOpenDialogs(page: Page): Promise<void> {
 }
 
 /**
+ * Navigate to the BNI Connect dashboard to reset page state.
+ * Each report download function must call this before clicking any sidebar nav
+ * icon, because prior reports (especially SLIPS_AUDIT which navigates through
+ * the Operations section) leave the browser on a non-dashboard URL where
+ * li:nth-child(N) targets a completely different DOM structure.
+ */
+async function navigateToDashboard(page: Page): Promise<void> {
+  const origin = new URL(page.url()).origin;
+  await page.goto(`${origin}/web/dashboard`, {
+    waitUntil: "domcontentloaded",
+    timeout: 15000,
+  });
+  await mediumDelay();
+}
+
+/**
  * Helper: Navigate to Reports > Chapter tab
  */
 async function navigateToChapterReports(page: Page): Promise<void> {
@@ -782,6 +805,9 @@ async function navigateToChapterReports(page: Page): Promise<void> {
 
   // Dismiss any open dialogs/iframes from previous reports
   await dismissOpenDialogs(page);
+
+  // Return to dashboard so li:nth-child(4) resolves to the Reports icon
+  await navigateToDashboard(page);
 
   // Capture page state for debugging nav selector issues
   const navItems = await page.evaluate(() => {
