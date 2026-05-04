@@ -741,7 +741,7 @@ MEETING_SLIDES = [
         "section": "Stats & Education",
         "template": "external_pptx",
         "fields": [
-            {"key": "title", "label": "Title", "type": "text", "default": "Networking Education"},
+            {"key": "title", "label": "Title", "type": "text", "default": "Networking Education Slides"},
             {"key": "pptx_path", "label": "PowerPoint File", "type": "pptx"},
         ],
     },
