@@ -9,8 +9,15 @@ import { FilmIcon, Loader2, RefreshCw, Trash2, Users, Info } from "lucide-react"
 import { cn } from "@/lib/utils";
 import type { FieldProps } from "./types";
 import { uploadFileWithProgress } from "./upload";
+import {
+  VIDEO_MAX_BYTES,
+  COMPRESS_WARN_THRESHOLD_BYTES,
+} from "@/lib/uploads/slide-content-upload";
+import { formatUploadCap } from "./formatUploadCap";
 
 const ACCEPT = "video/mp4,video/webm,video/quicktime";
+const VIDEO_CAP_LABEL = formatUploadCap(VIDEO_MAX_BYTES);
+const COMPRESS_THRESHOLD_LABEL = formatUploadCap(COMPRESS_WARN_THRESHOLD_BYTES);
 
 interface Sponsor {
   id: string;
@@ -143,7 +150,7 @@ export function SponsorVideosField({
         <p id={`${id}-error`} className="text-xs text-destructive">{error}</p>
       ) : null}
       <p className="text-xs text-muted-foreground">
-        One video per sponsor. MP4 / WebM / MOV. Up to 600 MB; over 100 MB is auto-compressed to ~5 Mbps.
+        One video per sponsor. MP4 / WebM / MOV. Up to {VIDEO_CAP_LABEL}; over {COMPRESS_THRESHOLD_LABEL} is auto-compressed to ~5 Mbps.
         Sponsors with no upload simply skip their video slide in the deck.
       </p>
     </div>

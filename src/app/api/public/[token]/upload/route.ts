@@ -8,9 +8,11 @@ import { saveFile, validateFile, FileCategory } from "@/lib/upload";
 const UPLOAD_DIR = process.env.UPLOAD_DIR || "./uploads";
 const PPT_SERVICE_URL = process.env.PPT_SERVICE_URL || "http://127.0.0.1:5051";
 
-// Allow large video uploads (matched to MAX_SIZES.video = 600 MB) to finish
+// Allow large video uploads (matched to MAX_SIZES.video = 1 GB) to finish
 // before being shrunk by /transcode-video. Default route timeout would
 // otherwise cut off a multi-hundred-MB multipart upload mid-transfer.
+// (C21/N4: bumped from 600 MB to 1 GB in src/lib/upload.ts to match the
+// slide-content-upload.mjs VIDEO_MAX_BYTES cap.)
 export const runtime = "nodejs";
 export const maxDuration = 300;
 

@@ -792,7 +792,7 @@ def build_renewal_columns_slide(prs, data=None):
     """
     3-column layout for Secretary Treasurer Upcoming Renewals.
     data: {
-        'title': 'Secretary Treasurer\\'s Report',
+        'title': 'Secretary Treasurer’s Report',
         'subtitle': 'Upcoming Renewals:',
         'col1_header': 'Members who Renewed',
         'col1_names': 'Name1\\nName2\\nName3',
@@ -806,7 +806,7 @@ def build_renewal_columns_slide(prs, data=None):
     slide = prs.slides.add_slide(prs.slide_layouts[11])
     _add_bg(slide)
 
-    title = data.get('title', "Secretary Treasurer's Report")
+    title = data.get('title', "Secretary Treasurer’s Report")
     _add_title(slide, title, font_size=36, color=RED, top=0.15, bold=True)
 
     # Subtitle

@@ -8,10 +8,16 @@ import { Presentation, Loader2, RefreshCw, Trash2, Info } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { FieldProps } from "./types";
 import { uploadFileWithProgress } from "./upload";
+import {
+  PPTX_MAX_BYTES,
+  COMPRESS_WARN_THRESHOLD_BYTES,
+} from "@/lib/uploads/slide-content-upload";
+import { formatUploadCap } from "./formatUploadCap";
 
 const ACCEPT =
   ".pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation";
-const HELP_TEXT = "PowerPoint .pptx only. Up to 500 MB (over 100 MB will be auto-compressed).";
+// Derived from cap constants — single source of truth.
+const HELP_TEXT = `PowerPoint .pptx only. Up to ${formatUploadCap(PPTX_MAX_BYTES)} (over ${formatUploadCap(COMPRESS_WARN_THRESHOLD_BYTES)} will be auto-compressed).`;
 
 function formatSize(bytes: number | undefined): string {
   if (!bytes || bytes <= 0) return "";

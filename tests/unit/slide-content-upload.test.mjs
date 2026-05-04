@@ -14,9 +14,9 @@ import {
 
 const ONE_MB = 1024 * 1024;
 
-// --- validateUpload: accepts each image MIME under 10 MB ---
+// --- validateUpload: accepts each image MIME under the image size cap ---
 for (const mime of IMAGE_MIMES) {
-  test(`validateUpload accepts image MIME ${mime} under 10 MB`, () => {
+  test(`validateUpload accepts image MIME ${mime} under cap`, () => {
     const result = validateUpload({
       mime,
       size: 5 * ONE_MB,
@@ -60,7 +60,7 @@ test("validateUpload rejects unknown MIME with 415", () => {
 });
 
 // --- validateUpload: rejects oversize image with 413 ---
-test("validateUpload rejects oversize image (>10 MB) with 413", () => {
+test("validateUpload rejects oversize image (>cap) with 413", () => {
   const result = validateUpload({
     mime: "image/jpeg",
     size: IMAGE_MAX_BYTES + 1,

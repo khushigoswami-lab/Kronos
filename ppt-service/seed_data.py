@@ -178,7 +178,7 @@ data = {
 
         # ── ST REPORT DETAILS ──
         "slide_71_st_renewals": {
-            "title": "Secretary Treasurer's Report", "subtitle": "Upcoming Renewals:",
+            "title": "Secretary Treasurer’s Report", "subtitle": "Upcoming Renewals:",
             "col1_header": "Members who Renewed", "col1_names": "Gaurang Shah\nStavan Pandya\nKinnari Soni",
             "col2_header": "Renewal for April", "col2_names": "Anuj Anjaria\nChirag Shah",
             "col3_header": "Renewal for May", "col3_names": "Viral Shah\nBhaumik Patel\nDhruv Shah",
