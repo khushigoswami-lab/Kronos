@@ -3,6 +3,9 @@ import {
   collectAssetPaths as _collectAssetPaths,
   diffAssetPaths as _diffAssetPaths,
   deleteAssetFiles as _deleteAssetFiles,
+  rewriteAssetPaths as _rewriteAssetPaths,
+  filterUnreferencedPaths as _filterUnreferencedPaths,
+  planSlideAssetCopy as _planSlideAssetCopy,
 } from "./slide-content-assets.mjs";
 
 export const ASSET_PREFIX: string = _ASSET_PREFIX;
@@ -34,4 +37,39 @@ export function deleteAssetFiles(
   options?: DeleteAssetFilesOptions
 ): Promise<DeleteAssetFilesResult> {
   return _deleteAssetFiles(paths, options) as Promise<DeleteAssetFilesResult>;
+}
+
+export function rewriteAssetPaths(
+  value: unknown,
+  mapping: Record<string, string>
+): unknown {
+  return _rewriteAssetPaths(value, mapping);
+}
+
+export function filterUnreferencedPaths(
+  paths: string[],
+  otherConfigs: unknown[]
+): string[] {
+  return _filterUnreferencedPaths(paths, otherConfigs) as string[];
+}
+
+export interface SlideAssetCopyPlan {
+  copies: Array<{ from: string; to: string }>;
+  pathMapping: Record<string, string>;
+}
+
+export function planSlideAssetCopy(
+  srcConfig: unknown,
+  chapterId: string,
+  srcSlideKey: string,
+  dstSlideKey: string,
+  options?: { uuid?: () => string }
+): SlideAssetCopyPlan {
+  return _planSlideAssetCopy(
+    srcConfig,
+    chapterId,
+    srcSlideKey,
+    dstSlideKey,
+    options
+  ) as SlideAssetCopyPlan;
 }
