@@ -24,3 +24,19 @@ def test_dr_binny_shah_still_works():
 def test_ca_sharma_still_works():
     """'CA Sharma' must still produce 'CA Sharma' after the regex fix."""
     assert title_case("CA Sharma") == "CA Sharma"
+
+
+# C13 all-caps DB input regression: all-caps words must not be split
+def test_dream_motors_all_caps_not_split():
+    """'DREAM MOTORS' (all-caps DB input) must not become 'Dr. Eam Motors'."""
+    assert title_case("DREAM MOTORS") == "Dream Motors"
+
+
+def test_drama_club_all_caps_not_split():
+    """'DRAMA CLUB' (all-caps DB input) must not become 'Dr. Ama Club'."""
+    assert title_case("DRAMA CLUB") == "Drama Club"
+
+
+def test_dr_binny_shah_all_caps_normalized():
+    """'DR BINNY SHAH' (all-caps prefix + name) must normalize to 'Dr. Binny Shah'."""
+    assert title_case("DR BINNY SHAH") == "Dr. Binny Shah"

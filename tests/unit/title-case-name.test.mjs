@@ -74,3 +74,16 @@ test("Dr. Binny Shah still works after regex fix", () => {
 test("CA Sharma still works after regex fix", () => {
   assert.equal(titleCaseName("CA Sharma"), "CA Sharma");
 });
+
+// C13 all-caps DB input regression: all-caps words must not be split
+test("all-caps DREAM MOTORS is not split (DB input)", () => {
+  assert.equal(titleCaseName("DREAM MOTORS"), "Dream Motors");
+});
+
+test("all-caps DRAMA CLUB is not split (DB input)", () => {
+  assert.equal(titleCaseName("DRAMA CLUB"), "Drama Club");
+});
+
+test("all-caps DR BINNY SHAH gets Dr. prefix (DB input)", () => {
+  assert.equal(titleCaseName("DR BINNY SHAH"), "Dr. Binny Shah");
+});

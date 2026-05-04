@@ -1,13 +1,17 @@
 const KEEP_UPPER = new Set(["CA", "CS", "LVH", "LT", "VP", "ST", "BNI", "IT", "HR"]);
 const DR_VARIANTS = new Set(["DR", "DR.", "Dr", "Dr.", "dr", "dr."]);
 
-// Build a regex fragment that matches any title prefix (with optional dot)
-// followed directly (no whitespace) by a letter. Used to insert the missing space.
-const TITLE_GLUE_RE = /\b(Dr\.?|DR\.?|dr\.?|CA\.?|CS\.?|LVH\.?|LT\.?|VP\.?|ST\.?|BNI\.?|IT\.?|HR\.?)(?=[A-Z])/g;
+// Pre-pass A: split "PREFIX.NAME" at the dot, regardless of case.
+// e.g. "DR.BINNY" → "DR. BINNY", "CA.Saharsh" → "CA. Saharsh".
+// The dot is an unambiguous structural marker — no lookahead ambiguity.
+const TITLE_DOT_GLUE_RE = /\b(Dr|DR|dr|CA|CS|LVH|LT|VP|ST|BNI|IT|HR)\.([A-Za-z])/g;
 
-function insertSpaceAfterTitle(raw) {
-  return raw.replace(TITLE_GLUE_RE, (_, title) => `${title} `);
-}
+// Pre-pass B: split "PREFIXName" (no dot, no space) where the name starts with
+// cap+lower — the signature of a proper name ("CSJaymeen" → "CS Jaymeen").
+// (?=[A-Z][a-z]) is safe against all-caps words: "DREAM" has lookahead "EA"
+// (A is uppercase), "DRAMA" has "AM" (M uppercase) — both fail. "CSJaymeen"
+// has lookahead "Ja" (a is lowercase) — passes correctly.
+const TITLE_NOSPACE_GLUE_RE = /\b(Dr\.?|DR\.?|dr\.?|CA\.?|CS\.?|LVH\.?|LT\.?|VP\.?|ST\.?|BNI\.?|IT\.?|HR\.?)(?=[A-Z][a-z])/g;
 
 /**
  * Normalize a name for display:
@@ -23,8 +27,16 @@ function insertSpaceAfterTitle(raw) {
  */
 export function titleCaseName(text) {
   if (!text) return text;
-  const spaced = insertSpaceAfterTitle(text.trim()).replace(/\s+/g, " ");
-  return spaced
+  // Step 1a: split "PREFIX.NAME" at the dot (handles "DR.BINNY", "CA.Saharsh").
+  const dotSplit = text.trim().replace(TITLE_DOT_GLUE_RE, (_, pfx, letter) => `${pfx}. ${letter}`);
+  // Step 1b: split "PREFIXName" where name starts cap+lower (handles "CSJaymeen").
+  //          Safe against all-caps: "DREAM" lookahead "EA" (A≠lower) → no match.
+  const fullySplit = dotSplit.replace(TITLE_NOSPACE_GLUE_RE, (_, pfx) => `${pfx} `);
+  // Step 2: collapse whitespace.
+  const collapsed = fullySplit.replace(/\s+/g, " ");
+  // Step 3: title-case each whitespace-separated word. All prefix+name tokens are
+  // already space-separated, so each word is individually normalised.
+  return collapsed
     .split(" ")
     .map((w) => {
       if (!w) return w;
