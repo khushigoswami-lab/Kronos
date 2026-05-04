@@ -74,19 +74,27 @@ def build_sponsor_unit(prs, data=None):
     """Dispatcher for one sponsor_video_sequence unit.
 
     Reads ``data["__unit"]`` and delegates to the appropriate builder.
-    Raises ``ValueError`` for unknown/missing discriminators so mis-configured
-    payloads surface loudly instead of silently producing a blank slide.
+    When ``__unit`` is absent the slide is enabled in the DB but the role
+    has no members assigned yet — skip silently rather than crashing.
+    Raises ``ValueError`` only for unrecognised discriminator values.
     """
     if not data or not isinstance(data, dict):
         raise ValueError(
             'build_sponsor_unit requires a dict with a __unit discriminator'
         )
     unit = data.get('__unit')
+    if unit is None:
+        # Role is enabled but no members are assigned — nothing to render.
+        import logging
+        logging.getLogger(__name__).warning(
+            'build_sponsor_unit: __unit missing — role has no members assigned; skipping slide'
+        )
+        return None
     if unit == 'name':
         return build_sponsor_name_card_slide(prs, data)
     if unit == 'video':
         return build_sponsor_video_slide(prs, data)
     raise ValueError(
-        f'build_sponsor_unit: unknown or missing __unit (got {unit!r}); '
+        f'build_sponsor_unit: unknown __unit value {unit!r}; '
         'expected "name" or "video"'
     )
