@@ -8,9 +8,16 @@ import { FilmIcon, Loader2, RefreshCw, Trash2, Info } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { FieldProps } from "./types";
 import { uploadFileWithProgress } from "./upload";
+import {
+  VIDEO_MAX_BYTES,
+  COMPRESS_WARN_THRESHOLD_BYTES,
+} from "@/lib/uploads/slide-content-upload";
+import { formatUploadCap } from "./formatUploadCap";
 
 const ACCEPT = "video/mp4,video/webm,video/quicktime";
-const HELP_TEXT = "MP4, WebM, MOV. Up to 600 MB (over 100 MB will be auto-compressed to ~5 Mbps).";
+// HELP_TEXT is derived from the cap constants so a future bump in
+// slide-content-upload.mjs propagates to the UI without an extra edit.
+const HELP_TEXT = `MP4, WebM, MOV. Up to ${formatUploadCap(VIDEO_MAX_BYTES)} (over ${formatUploadCap(COMPRESS_WARN_THRESHOLD_BYTES)} will be auto-compressed to ~5 Mbps).`;
 
 function formatSize(bytes: number | undefined): string {
   if (!bytes || bytes <= 0) return "";

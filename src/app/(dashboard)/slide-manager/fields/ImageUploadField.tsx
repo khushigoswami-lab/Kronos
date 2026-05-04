@@ -7,9 +7,13 @@ import { ImagePlus, Loader2, RefreshCw, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { FieldProps } from "./types";
 import { uploadFile } from "./upload";
+import { IMAGE_MAX_BYTES } from "@/lib/uploads/slide-content-upload";
+import { formatUploadCap } from "./formatUploadCap";
 
 const ACCEPT = "image/jpeg,image/png,image/webp,image/gif";
-const HELP_TEXT = "JPG, PNG, WebP, GIF. Up to 10 MB.";
+// Help text is derived from the cap constants in slide-content-upload.mjs
+// so the UI never desyncs from the real validator (C21: 50 MB, was 10 MB).
+const HELP_TEXT = `JPG, PNG, WebP, GIF. Up to ${formatUploadCap(IMAGE_MAX_BYTES)}.`;
 
 export function ImageUploadField({
   field,

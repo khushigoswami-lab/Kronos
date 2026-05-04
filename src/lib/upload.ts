@@ -14,14 +14,18 @@ const ALLOWED_TYPES: Record<FileCategory, string[]> = {
   product: ["image/jpeg", "image/png", "image/webp", "image/gif"],
 };
 
-const MAX_SIZES: Record<FileCategory, number> = {
-  photo: 5 * 1024 * 1024, // 5MB
-  logo: 5 * 1024 * 1024, // 5MB
-  // Match VIDEO_MAX_BYTES in src/lib/uploads/slide-content-upload.mjs.
+// Exported so that src/lib/__tests__/upload-runtime-caps.test.ts can pin
+// the linkage to slide-content-upload.mjs (single source of truth for caps).
+export const MAX_SIZES: Record<FileCategory, number> = {
+  photo: 5 * 1024 * 1024, // 5 MB (UX guardrail — member portraits don't need 50 MB raws)
+  logo: 5 * 1024 * 1024, // 5 MB (same — chapter/sponsor logos)
+  // Must equal VIDEO_MAX_BYTES in src/lib/uploads/slide-content-upload.mjs.
   // Public-profile videos go through the same /transcode-video shrink
   // pipeline now (see src/app/api/public/[token]/upload/route.ts).
-  video: 600 * 1024 * 1024, // 600MB
-  product: 10 * 1024 * 1024, // 10MB
+  // C21 (N4): bumped 600 MB → 1 GB to match the slide-content cap after
+  // the M10 desync confused users uploading 700 MB sponsor reels.
+  video: 1024 * 1024 * 1024, // 1 GB
+  product: 10 * 1024 * 1024, // 10 MB (product/service photos — slightly larger than portraits)
 };
 
 /**

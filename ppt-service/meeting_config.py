@@ -1110,16 +1110,16 @@ MEETING_SLIDES = [
     },
 
     # ══════════════════════════════════════════════════════════════
-    # 60-63. Secretary Treasurer's Report, Speaker Rotation, Feature Presentation, Launch Pad
+    # 60-63. Secretary Treasurer’s Report, Speaker Rotation, Feature Presentation, Launch Pad
     # ══════════════════════════════════════════════════════════════
     {
         "id": "slide_60_st_report",
         "order": 60,
-        "label": "Secretary Treasurer's Report",
+        "label": "Secretary Treasurer’s Report",
         "section": "ST Report",
         "template": "title_only",
         "fields": [
-            {"key": "title", "label": "Title", "type": "text", "default": "Secretary Treasurer's Report"},
+            {"key": "title", "label": "Title", "type": "text", "default": "Secretary Treasurer’s Report"},
         ],
     },
     {
@@ -1385,16 +1385,16 @@ MEETING_SLIDES = [
     },
 
     # ══════════════════════════════════════════════════════════════
-    # 70-74. Secretary Treasurer's Report Details
+    # 70-74. Secretary Treasurer’s Report Details
     # ══════════════════════════════════════════════════════════════
     {
         "id": "slide_70_st_report_2",
         "order": 70,
-        "label": "Secretary Treasurer's Report",
+        "label": "Secretary Treasurer’s Report",
         "section": "ST Report Details",
         "template": "title_only",
         "fields": [
-            {"key": "title", "label": "Title", "type": "text", "default": "Secretary Treasurer's Report"},
+            {"key": "title", "label": "Title", "type": "text", "default": "Secretary Treasurer’s Report"},
         ],
     },
     {
@@ -1404,7 +1404,7 @@ MEETING_SLIDES = [
         "section": "ST Report Details",
         "template": "renewal_columns",
         "fields": [
-            {"key": "title", "label": "Title", "type": "text", "default": "Secretary Treasurer's Report"},
+            {"key": "title", "label": "Title", "type": "text", "default": "Secretary Treasurer’s Report"},
             {"key": "subtitle", "label": "Subtitle", "type": "text", "default": "Upcoming Renewals:"},
             {"key": "col1_header", "label": "Column 1 Header", "type": "text", "default": "Members who Renewed"},
             {"key": "col1_names", "label": "Column 1 Names (one per line)", "type": "textarea"},
