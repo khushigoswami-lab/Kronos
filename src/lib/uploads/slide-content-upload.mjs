@@ -7,9 +7,9 @@ export const PPTX_MIMES = [
   "application/vnd.openxmlformats-officedocument.presentationml.presentation",
 ];
 
-export const IMAGE_MAX_BYTES = 10 * 1024 * 1024; // 10 MB
-export const VIDEO_MAX_BYTES = 600 * 1024 * 1024; // 600 MB (covers high-res anthem-style videos up to ~485 MB observed in real meeting decks)
-export const PPTX_MAX_BYTES = 500 * 1024 * 1024; // 500 MB. Larger ceiling than 250 MB because /compress-pptx auto-shrinks oversized image bloat after upload. Truly massive (>500 MB) decks usually have embedded videos that won't shrink either way.
+export const IMAGE_MAX_BYTES = 50 * 1024 * 1024; // 50 MB (C21: bumped from 10 MB for high-res sponsor logos / backdrops)
+export const VIDEO_MAX_BYTES = 1024 * 1024 * 1024; // 1 GB (C21: bumped from 600 MB — real meeting videos hit 450-500 MB; 1 GB gives headroom)
+export const PPTX_MAX_BYTES = 500 * 1024 * 1024; // 500 MB. /compress-pptx auto-shrinks oversized image bloat after upload.
 
 // Files larger than this trigger the inline "will be auto-compressed" warning
 // in the upload UI. Threshold is the same for video + pptx because both go

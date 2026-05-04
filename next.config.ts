@@ -24,8 +24,8 @@ const nextConfig: NextConfig = {
   experimental: {
     cpus: 2, // Max 2 CPU cores for compilation
     workerThreads: false, // Disable worker threads
-    // Allow request bodies up to 600 MB so slide-content uploads can
-    // accept videos up to VIDEO_MAX_BYTES (600 MB) before the per-type
+    // Allow request bodies up to 1 GB so slide-content uploads can
+    // accept videos up to VIDEO_MAX_BYTES (1 GB) before the per-type
     // validator in src/lib/uploads/slide-content-upload.mjs runs. The
     // default of 10 MB silently truncated multipart bodies and threw
     // "Failed to parse body as FormData" 500s for pptx > 10 MB.
@@ -36,7 +36,10 @@ const nextConfig: NextConfig = {
     // latter is a legacy alias referenced by some docs but absent from
     // 16.1.1's server build). Use a plain integer (bytes); the string
     // form '600mb' is not accepted by 16.1.1.
-    proxyClientMaxBodySize: 629145600, // 600 MB (= 600 * 1024 * 1024)
+    //
+    // C21: bumped from 600 MB to 1 GB to cover VIDEO_MAX_BYTES (1 GB)
+    // after production incidents with 450-500 MB videos erroring out.
+    proxyClientMaxBodySize: 1073741824, // 1 GB (= 1024 * 1024 * 1024)
   },
 
   // Reduce memory footprint during development
