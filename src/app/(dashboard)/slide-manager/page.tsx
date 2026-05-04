@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useCallback } from "react";
+import { useState, useMemo, useCallback, useEffect } from "react";
 import Link from "next/link";
 import { useChapterContext } from "@/contexts/ChapterContext";
 import {
@@ -386,6 +386,11 @@ const TEMPLATE_OPTIONS = [
     label: "Big number",
     description: "Single large metric or value",
   },
+  {
+    value: "blank",
+    label: "Blank",
+    description: "Themed background only — fill in PowerPoint after generating",
+  },
 ] as const;
 
 type TemplateKey = (typeof TEMPLATE_OPTIONS)[number]["value"];
@@ -399,6 +404,14 @@ function showsTemplatePicker(slideType: string): boolean {
   return slideType === "STATIC";
 }
 
+// Returns the id of the last slide in a section, or "__start__" if the section is empty.
+function lastSlideIdInSection(slides: SlideDefinition[], sectionName: string): string {
+  const inSection = slides
+    .filter((s) => s.section === sectionName)
+    .sort((a, b) => a.displayOrder - b.displayOrder);
+  return inSection.length > 0 ? inSection[inSection.length - 1].id : "__start__";
+}
+
 interface AddSlideDialogProps {
   open: boolean;
   onClose: () => void;
@@ -408,16 +421,28 @@ interface AddSlideDialogProps {
     section: string;
     templateKey: string;
     config?: Record<string, unknown>;
+    displayOrder?: number;
   }) => void;
   sections: string[];
   isPending: boolean;
+  slides: SlideDefinition[];
 }
 
-function AddSlideDialog({ open, onClose, onAdd, sections, isPending }: AddSlideDialogProps) {
+function AddSlideDialog({ open, onClose, onAdd, sections, isPending, slides }: AddSlideDialogProps) {
   const [label, setLabel] = useState("");
   const [slideType, setSlideType] = useState("STATIC");
   const [section, setSection] = useState(sections[0] || "");
   const [templateKey, setTemplateKey] = useState<TemplateKey>("image_slide");
+  const [insertAfterId, setInsertAfterId] = useState<string>("__start__");
+
+  // Re-derive defaults each time the dialog opens so stale mount-time values
+  // (empty slides array) don't persist across opens.
+  useEffect(() => {
+    if (!open) return;
+    const defaultSection = sections[0] || "";
+    setSection(defaultSection);
+    setInsertAfterId(lastSlideIdInSection(slides, defaultSection));
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pickerVisible = showsTemplatePicker(slideType);
 
@@ -438,15 +463,33 @@ function AddSlideDialog({ open, onClose, onAdd, sections, isPending }: AddSlideD
     const config: Record<string, unknown> | undefined =
       outTemplateKey === "image_slide" ? { full_slide: "true" } : undefined;
 
+    let displayOrder: number | undefined;
+    const sectionSlides = slides
+      .filter((s) => s.section === section)
+      .sort((a, b) => a.displayOrder - b.displayOrder);
+
+    if (insertAfterId === "__start__") {
+      if (sectionSlides.length > 0) {
+        // Pass the first slide's order — the server shifts it and everything ≥ it up by 1,
+        // so the new slide lands before it.
+        displayOrder = sectionSlides[0].displayOrder;
+      }
+    } else {
+      const target = slides.find((s) => s.id === insertAfterId);
+      if (target) displayOrder = target.displayOrder + 1;
+    }
+
     onAdd({
       label: label.trim(),
       slideType,
       section,
       templateKey: outTemplateKey,
       config,
+      displayOrder,
     });
     setLabel("");
     setTemplateKey("image_slide");
+    // section and insertAfterId are re-derived by the useEffect on next open.
     onClose();
   };
 
@@ -475,7 +518,10 @@ function AddSlideDialog({ open, onClose, onAdd, sections, isPending }: AddSlideD
             </div>
             <div className="space-y-2">
               <Label>Section</Label>
-              <Select value={section} onValueChange={setSection}>
+              <Select value={section} onValueChange={(v) => {
+                setSection(v);
+                setInsertAfterId(lastSlideIdInSection(slides, v));
+              }}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {sections.map((s) => (
@@ -484,6 +530,24 @@ function AddSlideDialog({ open, onClose, onAdd, sections, isPending }: AddSlideD
                 </SelectContent>
               </Select>
             </div>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="insert-after-select">Insert after</Label>
+            <Select value={insertAfterId} onValueChange={setInsertAfterId}>
+              <SelectTrigger id="insert-after-select"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__start__">— Beginning of section —</SelectItem>
+                {slides
+                  .filter((s) => s.section === section)
+                  .sort((a, b) => a.displayOrder - b.displayOrder)
+                  .map((s) => (
+                    <SelectItem key={s.id} value={s.id}>{s.label}</SelectItem>
+                  ))}
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-muted-foreground">
+              New slide will be inserted immediately after the selected item.
+            </p>
           </div>
           {pickerVisible && (
             <div className="space-y-2">
@@ -504,9 +568,11 @@ function AddSlideDialog({ open, onClose, onAdd, sections, isPending }: AddSlideD
                   ))}
                 </SelectContent>
               </Select>
-              <p className="text-xs text-muted-foreground">
-                Determines how the slide renders. Upload an image in Slide Content after creating.
-              </p>
+              {templateKey === "image_slide" && (
+                <p className="text-xs text-muted-foreground">
+                  Upload an image in Slide Content after creating.
+                </p>
+              )}
             </div>
           )}
         </div>
@@ -722,7 +788,14 @@ export default function SlideManagerPage() {
     setHasUnsavedChanges(false);
   };
 
-  const handleAddSlide = async (slideData: { label: string; slideType: string; section: string; templateKey: string; config?: Record<string, unknown> }) => {
+  const handleAddSlide = async (slideData: {
+    label: string;
+    slideType: string;
+    section: string;
+    templateKey: string;
+    config?: Record<string, unknown>;
+    displayOrder?: number;
+  }) => {
     await createSlide.mutateAsync(slideData);
     // After creating, reset local state to pick up new slide from server
     setLocalSlides(null);
@@ -890,6 +963,7 @@ export default function SlideManagerPage() {
         onAdd={handleAddSlide}
         sections={sections}
         isPending={createSlide.isPending}
+        slides={slides}
       />
 
       {/* Slide Content Editor Panel */}
