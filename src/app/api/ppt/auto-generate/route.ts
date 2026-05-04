@@ -15,6 +15,7 @@ import {
 import { SLIDE_SPEC_MAP } from "@/lib/ppt-slides";
 import { applySlideStyleOverrides } from "@/lib/ppt/slide-style-overrides";
 import { buildEnabledDict } from "@/lib/ppt/build-enabled-dict";
+import { slideHasMissingRequiredAsset } from "@/lib/ppt/slide-asset-check";
 
 // Fields that the designation generator owns — config must not override these
 // for DESIGNATION slides. Keeping them in config causes stale data after role
@@ -294,6 +295,7 @@ export async function POST(request: NextRequest) {
         section: true,
         isCustom: true,
         isEnabled: true,
+        config: true,
       },
     });
     const slideOrder = allSlideDefs.map((d) => d.slideKey);
@@ -381,7 +383,28 @@ export async function POST(request: NextRequest) {
     // disabled rows) so every known slide_id has an explicit boolean. Without
     // this, missing keys flowed into Python's legacy `enabled.get(id, True)`
     // default and disabled slides leaked into the deck (Task C10).
-    const enabledDict = buildEnabledDict(allSlideDefs, body.enabled);
+    //
+    // M12 (C25/C26): also flip image_slide / video DATA_DRIVEN slides to
+    // disabled when their config carries no uploaded asset. Without this,
+    // build_image_slide(full_slide=true) and build_video_slide(no video) emit
+    // a near-blank or all-black slide that breaks the deck flow. Skipping is
+    // consistent with slide-numbering's "count=0 → no position" convention.
+    const slideDefsForEnabled = allSlideDefs.map((def) => {
+      const finalSlideData = slides[def.slideKey] || {};
+      const slideAsConfig = Object.keys(finalSlideData).length > 0
+        ? finalSlideData
+        : (def.config ?? {});
+      const missingAsset = slideHasMissingRequiredAsset(
+        def.slideKey,
+        def.templateKey,
+        slideAsConfig
+      );
+      return {
+        slideKey: def.slideKey,
+        isEnabled: def.isEnabled && !missingAsset,
+      };
+    });
+    const enabledDict = buildEnabledDict(slideDefsForEnabled, body.enabled);
 
     const meetingData = {
       slides,

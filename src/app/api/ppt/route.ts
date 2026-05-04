@@ -2,6 +2,7 @@ import path from "path";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { buildEnabledDict } from "@/lib/ppt/build-enabled-dict";
+import { slideHasMissingRequiredAsset } from "@/lib/ppt/slide-asset-check";
 
 const PPT_SERVICE_URL = process.env.PPT_SERVICE_URL || "http://127.0.0.1:5051";
 
@@ -27,10 +28,26 @@ async function enrichEnabledDict(body: unknown): Promise<unknown> {
     if (!chapter) return body;
     const slideDefs = await prisma.slideDefinition.findMany({
       where: { chapterId: chapter.id },
-      select: { slideKey: true, isEnabled: true },
+      select: { slideKey: true, isEnabled: true, templateKey: true, config: true },
+    });
+    // M12 (C25/C26): flip image_slide / video DATA_DRIVEN slides to disabled
+    // when their config carries no uploaded asset. The body's `slides` map
+    // (populated by the /ppt-builder UI) wins over saved config when present —
+    // mirror that precedence here so a freshly-uploaded image flows through.
+    const bodySlides =
+      ((body as Record<string, unknown>).slides as Record<string, unknown> | undefined) ?? {};
+    const effectiveDefs = slideDefs.map((def) => {
+      const liveSlide = bodySlides[def.slideKey];
+      const cfg =
+        liveSlide && typeof liveSlide === "object" && !Array.isArray(liveSlide) &&
+        Object.keys(liveSlide as Record<string, unknown>).length > 0
+          ? liveSlide
+          : def.config;
+      const missingAsset = slideHasMissingRequiredAsset(def.slideKey, def.templateKey, cfg);
+      return { slideKey: def.slideKey, isEnabled: def.isEnabled && !missingAsset };
     });
     (body as Record<string, unknown>).enabled = buildEnabledDict(
-      slideDefs,
+      effectiveDefs,
       (body as Record<string, unknown>).enabled,
     );
   } catch (e) {
