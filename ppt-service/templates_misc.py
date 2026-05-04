@@ -939,3 +939,9 @@ def build_investment_card_slide(prs, data=None):
             p.space_after = Pt(8)
 
     return slide
+
+
+def build_blank_slide(prs, data=None):
+    slide = prs.slides.add_slide(prs.slide_layouts[11])
+    _add_bg(slide)
+    return slide
