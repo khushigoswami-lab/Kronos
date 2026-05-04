@@ -128,19 +128,31 @@ MEETING_SLIDES = [
     },
 
     # 7a–7f. Silver Sponsor A–F (C17: individual roles, one sponsor per slide)
-    # Each renders a single sponsor card + video via sponsor_video_sequence.
+    # Each renders a single sponsor name card via presenter_card.
     # DESIGNATION slides; template comes from RoleSlideMapping.templateKey.
     {
         "id": "slide_07a_silver_sponsor_a",
         "order": 7.1,
         "label": "Silver Sponsor A",
         "section": "Announcements & Sponsors",
-        "template": "sponsor_video_sequence",
+        "template": "presenter_card",
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Silver Sponsor A"},
-            {"key": "sponsor_videos", "label": "Sponsor Videos", "type": "sponsor_videos"},
-            {"key": "people", "label": "Members", "type": "person_list", "count": 1,
-             "person_fields": ["name", "photo"]},
+            {"key": "name", "label": "Name", "type": "text"},
+            {"key": "photo", "label": "Photo", "type": "photo"},
+            {"key": "company", "label": "Company", "type": "text"},
+            {"key": "category", "label": "Category", "type": "text"},
+        ],
+    },
+    # 7a video. Silver Sponsor A Video (static; VP uploads directly)
+    {
+        "id": "slide_07a_silver_sponsor_a_video",
+        "order": 7.15,
+        "label": "Silver Sponsor A Video",
+        "section": "Announcements & Sponsors",
+        "template": "video",
+        "fields": [
+            {"key": "video_path", "label": "Video", "type": "video"},
         ],
     },
     {
@@ -148,12 +160,24 @@ MEETING_SLIDES = [
         "order": 7.2,
         "label": "Silver Sponsor B",
         "section": "Announcements & Sponsors",
-        "template": "sponsor_video_sequence",
+        "template": "presenter_card",
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Silver Sponsor B"},
-            {"key": "sponsor_videos", "label": "Sponsor Videos", "type": "sponsor_videos"},
-            {"key": "people", "label": "Members", "type": "person_list", "count": 1,
-             "person_fields": ["name", "photo"]},
+            {"key": "name", "label": "Name", "type": "text"},
+            {"key": "photo", "label": "Photo", "type": "photo"},
+            {"key": "company", "label": "Company", "type": "text"},
+            {"key": "category", "label": "Category", "type": "text"},
+        ],
+    },
+    # 7b video. Silver Sponsor B Video (static; VP uploads directly)
+    {
+        "id": "slide_07b_silver_sponsor_b_video",
+        "order": 7.25,
+        "label": "Silver Sponsor B Video",
+        "section": "Announcements & Sponsors",
+        "template": "video",
+        "fields": [
+            {"key": "video_path", "label": "Video", "type": "video"},
         ],
     },
     {
@@ -161,12 +185,24 @@ MEETING_SLIDES = [
         "order": 7.3,
         "label": "Silver Sponsor C",
         "section": "Announcements & Sponsors",
-        "template": "sponsor_video_sequence",
+        "template": "presenter_card",
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Silver Sponsor C"},
-            {"key": "sponsor_videos", "label": "Sponsor Videos", "type": "sponsor_videos"},
-            {"key": "people", "label": "Members", "type": "person_list", "count": 1,
-             "person_fields": ["name", "photo"]},
+            {"key": "name", "label": "Name", "type": "text"},
+            {"key": "photo", "label": "Photo", "type": "photo"},
+            {"key": "company", "label": "Company", "type": "text"},
+            {"key": "category", "label": "Category", "type": "text"},
+        ],
+    },
+    # 7c video. Silver Sponsor C Video (static; VP uploads directly)
+    {
+        "id": "slide_07c_silver_sponsor_c_video",
+        "order": 7.35,
+        "label": "Silver Sponsor C Video",
+        "section": "Announcements & Sponsors",
+        "template": "video",
+        "fields": [
+            {"key": "video_path", "label": "Video", "type": "video"},
         ],
     },
     {
@@ -174,12 +210,24 @@ MEETING_SLIDES = [
         "order": 7.4,
         "label": "Silver Sponsor D",
         "section": "Announcements & Sponsors",
-        "template": "sponsor_video_sequence",
+        "template": "presenter_card",
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Silver Sponsor D"},
-            {"key": "sponsor_videos", "label": "Sponsor Videos", "type": "sponsor_videos"},
-            {"key": "people", "label": "Members", "type": "person_list", "count": 1,
-             "person_fields": ["name", "photo"]},
+            {"key": "name", "label": "Name", "type": "text"},
+            {"key": "photo", "label": "Photo", "type": "photo"},
+            {"key": "company", "label": "Company", "type": "text"},
+            {"key": "category", "label": "Category", "type": "text"},
+        ],
+    },
+    # 7d video. Silver Sponsor D Video (static; VP uploads directly)
+    {
+        "id": "slide_07d_silver_sponsor_d_video",
+        "order": 7.45,
+        "label": "Silver Sponsor D Video",
+        "section": "Announcements & Sponsors",
+        "template": "video",
+        "fields": [
+            {"key": "video_path", "label": "Video", "type": "video"},
         ],
     },
     {
@@ -187,12 +235,24 @@ MEETING_SLIDES = [
         "order": 7.5,
         "label": "Silver Sponsor E",
         "section": "Announcements & Sponsors",
-        "template": "sponsor_video_sequence",
+        "template": "presenter_card",
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Silver Sponsor E"},
-            {"key": "sponsor_videos", "label": "Sponsor Videos", "type": "sponsor_videos"},
-            {"key": "people", "label": "Members", "type": "person_list", "count": 1,
-             "person_fields": ["name", "photo"]},
+            {"key": "name", "label": "Name", "type": "text"},
+            {"key": "photo", "label": "Photo", "type": "photo"},
+            {"key": "company", "label": "Company", "type": "text"},
+            {"key": "category", "label": "Category", "type": "text"},
+        ],
+    },
+    # 7e video. Silver Sponsor E Video (static; VP uploads directly)
+    {
+        "id": "slide_07e_silver_sponsor_e_video",
+        "order": 7.55,
+        "label": "Silver Sponsor E Video",
+        "section": "Announcements & Sponsors",
+        "template": "video",
+        "fields": [
+            {"key": "video_path", "label": "Video", "type": "video"},
         ],
     },
     {
@@ -200,12 +260,24 @@ MEETING_SLIDES = [
         "order": 7.6,
         "label": "Silver Sponsor F",
         "section": "Announcements & Sponsors",
-        "template": "sponsor_video_sequence",
+        "template": "presenter_card",
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Silver Sponsor F"},
-            {"key": "sponsor_videos", "label": "Sponsor Videos", "type": "sponsor_videos"},
-            {"key": "people", "label": "Members", "type": "person_list", "count": 1,
-             "person_fields": ["name", "photo"]},
+            {"key": "name", "label": "Name", "type": "text"},
+            {"key": "photo", "label": "Photo", "type": "photo"},
+            {"key": "company", "label": "Company", "type": "text"},
+            {"key": "category", "label": "Category", "type": "text"},
+        ],
+    },
+    # 7f video. Silver Sponsor F Video (static; VP uploads directly)
+    {
+        "id": "slide_07f_silver_sponsor_f_video",
+        "order": 7.65,
+        "label": "Silver Sponsor F Video",
+        "section": "Announcements & Sponsors",
+        "template": "video",
+        "fields": [
+            {"key": "video_path", "label": "Video", "type": "video"},
         ],
     },
 

@@ -199,10 +199,13 @@ export const DEFAULT_ROLES = [
   },
   // ── C17: Individual Silver Sponsor roles A-F ──────────────────────
   // Replaces the slot-based Silver Sponsor 2 and 3 pattern with 6 independent
-  // roles, one per sponsor. Each maps to its own sponsor_video_sequence slide
-  // (card + video). maxPerSlide=1 enforces one sponsor per slide.
+  // roles, one per sponsor. Each maps to its own presenter_card name-card slide.
+  // maxPerSlide=1 enforces one sponsor per slide.
   // Silver Sponsor 2 and 3 are deprecated (isActive=false) in migration
   // 20260504_silver_sponsor_six_roles; admin reassigns via /designations.
+  // The paired video slides (slide_07a_silver_sponsor_a_video through
+  // slide_07f_silver_sponsor_f_video) are STATIC and VP-uploaded — they do
+  // NOT have role slide mappings here.
   {
     name: "Silver Sponsor A",
     slug: "silver-sponsor-a",
@@ -211,7 +214,7 @@ export const DEFAULT_ROLES = [
     displayMode: "ROLE_TITLE",
     maxPerSlide: 1,
     slideMappings: [
-      { slideId: "slide_07a_silver_sponsor_a", displayOrder: 1, templateKey: "sponsor_video_sequence" },
+      { slideId: "slide_07a_silver_sponsor_a", displayOrder: 1, templateKey: "presenter_card" },
     ],
   },
   {
@@ -222,7 +225,7 @@ export const DEFAULT_ROLES = [
     displayMode: "ROLE_TITLE",
     maxPerSlide: 1,
     slideMappings: [
-      { slideId: "slide_07b_silver_sponsor_b", displayOrder: 1, templateKey: "sponsor_video_sequence" },
+      { slideId: "slide_07b_silver_sponsor_b", displayOrder: 1, templateKey: "presenter_card" },
     ],
   },
   {
@@ -233,7 +236,7 @@ export const DEFAULT_ROLES = [
     displayMode: "ROLE_TITLE",
     maxPerSlide: 1,
     slideMappings: [
-      { slideId: "slide_07c_silver_sponsor_c", displayOrder: 1, templateKey: "sponsor_video_sequence" },
+      { slideId: "slide_07c_silver_sponsor_c", displayOrder: 1, templateKey: "presenter_card" },
     ],
   },
   {
@@ -244,7 +247,7 @@ export const DEFAULT_ROLES = [
     displayMode: "ROLE_TITLE",
     maxPerSlide: 1,
     slideMappings: [
-      { slideId: "slide_07d_silver_sponsor_d", displayOrder: 1, templateKey: "sponsor_video_sequence" },
+      { slideId: "slide_07d_silver_sponsor_d", displayOrder: 1, templateKey: "presenter_card" },
     ],
   },
   {
@@ -255,7 +258,7 @@ export const DEFAULT_ROLES = [
     displayMode: "ROLE_TITLE",
     maxPerSlide: 1,
     slideMappings: [
-      { slideId: "slide_07e_silver_sponsor_e", displayOrder: 1, templateKey: "sponsor_video_sequence" },
+      { slideId: "slide_07e_silver_sponsor_e", displayOrder: 1, templateKey: "presenter_card" },
     ],
   },
   {
@@ -266,7 +269,7 @@ export const DEFAULT_ROLES = [
     displayMode: "ROLE_TITLE",
     maxPerSlide: 1,
     slideMappings: [
-      { slideId: "slide_07f_silver_sponsor_f", displayOrder: 1, templateKey: "sponsor_video_sequence" },
+      { slideId: "slide_07f_silver_sponsor_f", displayOrder: 1, templateKey: "presenter_card" },
     ],
   },
   // ── C19: Fastest Finger First — interleaves between R&T slides ────────────

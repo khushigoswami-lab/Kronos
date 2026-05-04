@@ -50,6 +50,14 @@ export const SLIDE_CATALOG: SlideSpec[] = [
   { id: "slide_07d_silver_sponsor_d", label: "Silver Sponsor D", type: "DESIGNATION", section: "Announcements & Sponsors" },
   { id: "slide_07e_silver_sponsor_e", label: "Silver Sponsor E", type: "DESIGNATION", section: "Announcements & Sponsors" },
   { id: "slide_07f_silver_sponsor_f", label: "Silver Sponsor F", type: "DESIGNATION", section: "Announcements & Sponsors" },
+  // C17: Silver Sponsor A-F video slides — STATIC, VP-uploaded, paired with each name-card above.
+  // isEnabled defaults to false on sync (templateKey === "video" rule in seedDefaultSlides).
+  { id: "slide_07a_silver_sponsor_a_video", label: "Silver Sponsor A Video", type: "STATIC", section: "Announcements & Sponsors", templateKey: "video" },
+  { id: "slide_07b_silver_sponsor_b_video", label: "Silver Sponsor B Video", type: "STATIC", section: "Announcements & Sponsors", templateKey: "video" },
+  { id: "slide_07c_silver_sponsor_c_video", label: "Silver Sponsor C Video", type: "STATIC", section: "Announcements & Sponsors", templateKey: "video" },
+  { id: "slide_07d_silver_sponsor_d_video", label: "Silver Sponsor D Video", type: "STATIC", section: "Announcements & Sponsors", templateKey: "video" },
+  { id: "slide_07e_silver_sponsor_e_video", label: "Silver Sponsor E Video", type: "STATIC", section: "Announcements & Sponsors", templateKey: "video" },
+  { id: "slide_07f_silver_sponsor_f_video", label: "Silver Sponsor F Video", type: "STATIC", section: "Announcements & Sponsors", templateKey: "video" },
   { id: "slide_08_chapter_partners", label: "Chapter Partners", type: "DESIGNATION", section: "Announcements & Sponsors" },
   { id: "slide_09_visitor_gifting_partners", label: "Visitor Gifting Partners", type: "DESIGNATION", section: "Announcements & Sponsors" },
 
