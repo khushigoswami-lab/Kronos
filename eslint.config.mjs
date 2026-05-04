@@ -22,6 +22,8 @@ const eslintConfig = defineConfig([
     ".claude/**",
     // Compiled worker output (separate subproject; gitignored)
     "worker/dist/**",
+    // Vendored ffmpeg.wasm runtime (third-party, not our code to lint)
+    "public/ffmpeg/**",
   ]),
   // Custom rule overrides
   {

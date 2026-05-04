@@ -4,6 +4,8 @@
  * `POST /api/chapters/:chapterId/slide-content/:slideId/upload` route.
  */
 
+import { compressVideo, shouldCompress } from "./compress-video";
+
 export interface UploadFileInput {
   chapterId: string;
   slideId: string;
@@ -186,6 +188,93 @@ export async function uploadFileWithProgress(
   }
 
   throw lastErr;
+}
+
+// ──────────────────────────────────────────────────────────────
+// N6: Client-side video compression (ffmpeg.wasm)
+// ──────────────────────────────────────────────────────────────
+
+const HARD_BODY_CAP_BYTES = 100 * 1024 * 1024; // Cloudflare Tunnel cap
+
+export interface UploadVideoWithCompressionInput
+  extends UploadFileWithProgressInput {
+  /** Called repeatedly with 0–100 during the (optional) compression stage. */
+  onCompressProgress?: (percent: number) => void;
+  /**
+   * Hint that the file is a video. When true AND the file exceeds the
+   * 95 MB threshold AND the feature flag is on, the file is compressed
+   * with ffmpeg.wasm before upload.
+   */
+  isVideo?: boolean;
+}
+
+/**
+ * True iff client-side video compression is enabled. Set
+ * `NEXT_PUBLIC_ENABLE_CLIENT_VIDEO_COMPRESS=false` in the env to disable
+ * (instant rollback path).
+ *
+ * Inlined at build time by Next.js — the comparison happens in the bundle,
+ * so this is essentially a compile-time constant in production.
+ */
+function isClientCompressionEnabled(): boolean {
+  return process.env.NEXT_PUBLIC_ENABLE_CLIENT_VIDEO_COMPRESS !== "false";
+}
+
+/**
+ * Wrapper around `uploadFileWithProgress` that compresses videos > 95 MB
+ * client-side before upload. Falls through to the plain uploader for
+ * smaller files or when compression is disabled / unsupported.
+ *
+ * Two-stage progress UX:
+ *   1. `onCompressProgress(0..100)` while ffmpeg.wasm encodes
+ *   2. `onProgress(0..100)` while the resulting blob uploads
+ *
+ * On unsupported browsers (no SharedArrayBuffer, etc.) the helper throws
+ * a user-readable message rather than silently bypassing the cap and
+ * letting the upload fail at the edge.
+ */
+export async function uploadVideoWithCompression(
+  opts: UploadVideoWithCompressionInput,
+): Promise<UploadFileResult> {
+  const file = opts.file;
+  const needsCompression =
+    opts.isVideo === true &&
+    shouldCompress(file.size) &&
+    isClientCompressionEnabled();
+
+  if (!needsCompression) {
+    return uploadFileWithProgress(opts);
+  }
+
+  let compressed: Blob;
+  try {
+    compressed = await compressVideo(file, {
+      onProgress: opts.onCompressProgress,
+      signal: opts.signal,
+    });
+  } catch (err) {
+    if (err instanceof Error && err.message === "UNSUPPORTED_BROWSER") {
+      throw new Error(
+        "Files larger than 100 MB are not supported on this browser. " +
+          "Please upload from a desktop with a recent version of Chrome, Firefox, or Edge.",
+      );
+    }
+    throw err;
+  }
+
+  if (compressed.size > HARD_BODY_CAP_BYTES) {
+    throw new Error(
+      "Video is too long to fit under the 100 MB upload cap, even after compression. " +
+        "Please trim the clip or split it into shorter segments before uploading.",
+    );
+  }
+
+  // Wrap the compressed Blob in a File so the server still sees a sensible
+  // filename and the FormData multipart boundary works the same way.
+  const newName = file.name.replace(/\.[^.]+$/, "") + ".compressed.mp4";
+  const newFile = new File([compressed], newName, { type: "video/mp4" });
+
+  return uploadFileWithProgress({ ...opts, file: newFile });
 }
 
 async function safeReadError(res: Response): Promise<string> {

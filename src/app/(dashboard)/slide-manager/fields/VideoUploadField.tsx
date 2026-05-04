@@ -7,7 +7,8 @@ import { Progress } from "@/components/ui/progress";
 import { FilmIcon, Loader2, RefreshCw, Trash2, Info } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { FieldProps } from "./types";
-import { uploadFileWithProgress } from "./upload";
+import { uploadVideoWithCompression } from "./upload";
+import { shouldCompress } from "./compress-video";
 import {
   VIDEO_MAX_BYTES,
   COMPRESS_WARN_THRESHOLD_BYTES,
@@ -39,6 +40,8 @@ export function VideoUploadField({
   const inputRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
+  const [compressing, setCompressing] = useState(false);
+  const [compressProgress, setCompressProgress] = useState(0);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [transcoded, setTranscoded] = useState(false);
   const [originalSize, setOriginalSize] = useState<number | undefined>(undefined);
@@ -55,17 +58,28 @@ export function VideoUploadField({
   const handleFile = async (file: File) => {
     setBusy(true);
     setProgress(0);
+    setCompressProgress(0);
+    setCompressing(shouldCompress(file.size));
     setUploadError(null);
     setOriginalSize(file.size);
     setFinalSize(file.size);
     setTranscoded(false);
     try {
-      const result = await uploadFileWithProgress({
+      const result = await uploadVideoWithCompression({
         chapterId,
         slideId,
         fieldKey: field.key,
         file,
-        onProgress: setProgress,
+        isVideo: true,
+        onCompressProgress: (pct) => {
+          setCompressProgress(pct);
+          if (pct >= 100) setCompressing(false);
+        },
+        onProgress: (pct) => {
+          // First non-zero upload progress means compression is done.
+          if (pct > 0) setCompressing(false);
+          setProgress(pct);
+        },
       });
       onChange(result.fileUrl);
       if (typeof result.size === "number") setFinalSize(result.size);
@@ -75,6 +89,8 @@ export function VideoUploadField({
     } finally {
       setBusy(false);
       setProgress(0);
+      setCompressProgress(0);
+      setCompressing(false);
       if (inputRef.current) inputRef.current.value = "";
     }
   };
@@ -161,9 +177,16 @@ export function VideoUploadField({
         <div className="flex flex-col gap-2 rounded-md border border-border bg-muted/30 p-4">
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
             <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-            <span>Uploading… {progress}%</span>
+            <span>
+              {compressing
+                ? `Compressing video… ${compressProgress}%`
+                : `Uploading… ${progress}%`}
+            </span>
           </div>
-          <Progress value={progress} aria-label="Upload progress" />
+          <Progress
+            value={compressing ? compressProgress : progress}
+            aria-label={compressing ? "Compression progress" : "Upload progress"}
+          />
         </div>
       ) : (
         <button
