@@ -386,6 +386,11 @@ const TEMPLATE_OPTIONS = [
     label: "Big number",
     description: "Single large metric or value",
   },
+  {
+    value: "blank",
+    label: "Blank",
+    description: "Themed background only — fill in PowerPoint after generating",
+  },
 ] as const;
 
 type TemplateKey = (typeof TEMPLATE_OPTIONS)[number]["value"];
@@ -408,16 +413,24 @@ interface AddSlideDialogProps {
     section: string;
     templateKey: string;
     config?: Record<string, unknown>;
+    displayOrder?: number;
   }) => void;
   sections: string[];
   isPending: boolean;
+  slides: SlideDefinition[];
 }
 
-function AddSlideDialog({ open, onClose, onAdd, sections, isPending }: AddSlideDialogProps) {
+function AddSlideDialog({ open, onClose, onAdd, sections, isPending, slides }: AddSlideDialogProps) {
   const [label, setLabel] = useState("");
   const [slideType, setSlideType] = useState("STATIC");
   const [section, setSection] = useState(sections[0] || "");
   const [templateKey, setTemplateKey] = useState<TemplateKey>("image_slide");
+  const [insertAfterId, setInsertAfterId] = useState<string>(() => {
+    const inSection = slides
+      .filter((s) => s.section === (sections[0] || ""))
+      .sort((a, b) => a.displayOrder - b.displayOrder);
+    return inSection.length > 0 ? inSection[inSection.length - 1].id : "__start__";
+  });
 
   const pickerVisible = showsTemplatePicker(slideType);
 
@@ -438,15 +451,32 @@ function AddSlideDialog({ open, onClose, onAdd, sections, isPending }: AddSlideD
     const config: Record<string, unknown> | undefined =
       outTemplateKey === "image_slide" ? { full_slide: "true" } : undefined;
 
+    let displayOrder: number | undefined;
+    const sectionSlides = slides
+      .filter((s) => s.section === section)
+      .sort((a, b) => a.displayOrder - b.displayOrder);
+
+    if (insertAfterId === "__start__") {
+      if (sectionSlides.length > 0) {
+        displayOrder = sectionSlides[0].displayOrder;
+      }
+    } else {
+      const target = slides.find((s) => s.id === insertAfterId);
+      if (target) displayOrder = target.displayOrder + 1;
+    }
+
     onAdd({
       label: label.trim(),
       slideType,
       section,
       templateKey: outTemplateKey,
       config,
+      displayOrder,
     });
     setLabel("");
     setTemplateKey("image_slide");
+    const resetSection = slides.filter((s) => s.section === section).sort((a, b) => a.displayOrder - b.displayOrder);
+    setInsertAfterId(resetSection.length > 0 ? resetSection[resetSection.length - 1].id : "__start__");
     onClose();
   };
 
@@ -475,7 +505,15 @@ function AddSlideDialog({ open, onClose, onAdd, sections, isPending }: AddSlideD
             </div>
             <div className="space-y-2">
               <Label>Section</Label>
-              <Select value={section} onValueChange={setSection}>
+              <Select value={section} onValueChange={(v) => {
+                setSection(v);
+                const inSection = slides
+                  .filter((s) => s.section === v)
+                  .sort((a, b) => a.displayOrder - b.displayOrder);
+                setInsertAfterId(
+                  inSection.length > 0 ? inSection[inSection.length - 1].id : "__start__"
+                );
+              }}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {sections.map((s) => (
@@ -484,6 +522,21 @@ function AddSlideDialog({ open, onClose, onAdd, sections, isPending }: AddSlideD
                 </SelectContent>
               </Select>
             </div>
+          </div>
+          <div className="space-y-2">
+            <Label>Insert after</Label>
+            <Select value={insertAfterId} onValueChange={setInsertAfterId}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__start__">— Beginning of section —</SelectItem>
+                {slides
+                  .filter((s) => s.section === section)
+                  .sort((a, b) => a.displayOrder - b.displayOrder)
+                  .map((s) => (
+                    <SelectItem key={s.id} value={s.id}>{s.label}</SelectItem>
+                  ))}
+              </SelectContent>
+            </Select>
           </div>
           {pickerVisible && (
             <div className="space-y-2">
@@ -722,7 +775,14 @@ export default function SlideManagerPage() {
     setHasUnsavedChanges(false);
   };
 
-  const handleAddSlide = async (slideData: { label: string; slideType: string; section: string; templateKey: string; config?: Record<string, unknown> }) => {
+  const handleAddSlide = async (slideData: {
+    label: string;
+    slideType: string;
+    section: string;
+    templateKey: string;
+    config?: Record<string, unknown>;
+    displayOrder?: number;
+  }) => {
     await createSlide.mutateAsync(slideData);
     // After creating, reset local state to pick up new slide from server
     setLocalSlides(null);
@@ -890,6 +950,7 @@ export default function SlideManagerPage() {
         onAdd={handleAddSlide}
         sections={sections}
         isPending={createSlide.isPending}
+        slides={slides}
       />
 
       {/* Slide Content Editor Panel */}
