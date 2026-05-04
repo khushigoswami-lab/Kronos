@@ -5,6 +5,7 @@
 // arbitrary-file delete.
 
 import path from "node:path";
+import { randomUUID } from "node:crypto";
 
 export const ASSET_PREFIX = "/uploads/slide-content/";
 
@@ -125,4 +126,115 @@ export async function deleteAssetFiles(paths, options = {}) {
   }
 
   return { deleted, skipped, failed };
+}
+
+/**
+ * Recursively walk a JSON-shaped value and return a deep copy with every
+ * matching string replaced according to `mapping`. Strings that do not
+ * appear in `mapping` (including non-asset strings) are left untouched.
+ *
+ * Used by the clone API to rewrite a cloned slide's config so its asset
+ * paths point at the clone's own slide directory rather than at the
+ * source's directory.
+ *
+ * @param {unknown} value
+ * @param {Record<string, string>} mapping  oldPath → newPath
+ * @returns {unknown}
+ */
+export function rewriteAssetPaths(value, mapping) {
+  if (value === null || value === undefined) return value;
+  if (typeof value === "string") {
+    const remap = mapping[value];
+    return typeof remap === "string" ? remap : value;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => rewriteAssetPaths(item, mapping));
+  }
+  if (typeof value === "object") {
+    const out = {};
+    for (const k of Object.keys(value)) {
+      out[k] = rewriteAssetPaths(value[k], mapping);
+    }
+    return out;
+  }
+  return value;
+}
+
+/**
+ * Filter out asset paths that are still referenced by ANY of the configs in
+ * `otherConfigs`. Used as defense-in-depth in PUT/DELETE so we never unlink
+ * a file a sibling SlideDefinition (e.g. an old-style clone created before
+ * Fix B that still shares the source's asset directory) is using.
+ *
+ * @param {string[]} paths
+ * @param {Array<unknown>} otherConfigs
+ * @returns {string[]}
+ */
+export function filterUnreferencedPaths(paths, otherConfigs) {
+  if (!Array.isArray(paths) || paths.length === 0) return [];
+  const referenced = new Set();
+  for (const cfg of otherConfigs) {
+    if (cfg === null || cfg === undefined) continue;
+    for (const p of collectAssetPaths(cfg)) referenced.add(p);
+  }
+  return paths.filter((p) => !referenced.has(p));
+}
+
+/**
+ * Plan a per-asset copy from a source slide's directory to the destination
+ * slide's directory. Returns:
+ *   • copies[]:   { from, to } string pairs for fs.copyFile
+ *   • pathMapping: { oldPath: newPath } map ready for rewriteAssetPaths()
+ *
+ * Only paths that live under `/uploads/slide-content/<chapterId>/<srcSlideKey>/`
+ * are planned. Paths under another slide's directory (e.g. a clone-of-a-clone
+ * referencing a third slide's assets) are left alone — we won't move someone
+ * else's files. New filenames preserve the original extension and use a fresh
+ * UUID so they never collide with existing files in the destination dir.
+ *
+ * Repeated paths are de-duplicated: each unique source path produces exactly
+ * one copy entry, but every reference to it gets the same new path in the
+ * mapping.
+ *
+ * @param {unknown} srcConfig
+ * @param {string} chapterId
+ * @param {string} srcSlideKey
+ * @param {string} dstSlideKey
+ * @param {{ uuid?: () => string }} [options]  optional UUID fn for tests
+ * @returns {{ copies: Array<{from: string; to: string}>, pathMapping: Record<string, string> }}
+ */
+export function planSlideAssetCopy(
+  srcConfig,
+  chapterId,
+  srcSlideKey,
+  dstSlideKey,
+  options = {}
+) {
+  const uuid = options.uuid ?? randomUUID;
+  const srcDir = `${ASSET_PREFIX}${chapterId}/${srcSlideKey}/`;
+  const dstDir = `${ASSET_PREFIX}${chapterId}/${dstSlideKey}/`;
+  const all = collectAssetPaths(srcConfig);
+
+  /** @type {Array<{from: string; to: string}>} */
+  const copies = [];
+  /** @type {Record<string, string>} */
+  const pathMapping = {};
+  const seen = new Set();
+
+  for (const p of all) {
+    if (!p.startsWith(srcDir)) continue;
+    if (seen.has(p)) continue;
+    seen.add(p);
+    const filename = p.slice(srcDir.length);
+    // Preserve extension; everything before the last dot is replaced with a
+    // fresh UUID so there's no chance of colliding with an existing file
+    // in the destination directory.
+    const dot = filename.lastIndexOf(".");
+    const ext = dot >= 0 ? filename.slice(dot) : "";
+    const to = `${dstDir}${uuid()}${ext}`;
+    copies.push({ from: p, to });
+    pathMapping[p] = to;
+  }
+
+  return { copies, pathMapping };
 }
