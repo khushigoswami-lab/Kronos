@@ -942,6 +942,7 @@ def build_investment_card_slide(prs, data=None):
 
 
 def build_blank_slide(prs, data=None):
+    """Blank slide — layout 11 background only, no content."""
     slide = prs.slides.add_slide(prs.slide_layouts[11])
     _add_bg(slide)
     return slide

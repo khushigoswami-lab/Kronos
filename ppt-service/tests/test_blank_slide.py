@@ -13,14 +13,17 @@ from slide_templates import TEMPLATE_MAP
 
 
 def _new_prs():
-    return Presentation(THEME_PATH)
+    if os.path.exists(THEME_PATH):
+        return Presentation(THEME_PATH)
+    return Presentation()
 
 
 def test_blank_slide_returns_one_slide():
     prs = _new_prs()
-    slide = build_blank_slide(prs)
-    assert slide is not None
-    assert len(prs.slides) == 1
+    before = len(prs.slides)
+    result = build_blank_slide(prs)
+    assert result is not None
+    assert len(prs.slides) == before + 1
 
 
 def test_blank_slide_registered_in_template_map():
