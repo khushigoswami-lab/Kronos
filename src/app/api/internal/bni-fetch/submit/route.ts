@@ -15,6 +15,11 @@ import { MemberMatcher } from "@/lib/import/member-matcher";
 import { normalizeName } from "@/lib/import/fuzzy-match";
 import { recalculateAllScores } from "@/lib/scoring/calculator";
 import { titleCaseName } from "@/lib/utils";
+import {
+  aggregatePalmsRow,
+  type PalmsBase,
+  type SlipsDraft,
+} from "./aggregate";
 
 // Internal API key for worker authentication
 const WORKER_API_KEY = process.env.WORKER_API_KEY;
@@ -389,34 +394,6 @@ async function processPalmsHtml(
     );
     if (!palmsRow) continue;
 
-    const totalMeetings =
-      palmsRow.presentCount +
-      palmsRow.absentCount +
-      palmsRow.lateCount +
-      palmsRow.medicalCount +
-      palmsRow.substituteCount;
-
-    const attendedMeetings =
-      palmsRow.presentCount + palmsRow.lateCount + palmsRow.substituteCount;
-    const attendanceRate =
-      totalMeetings > 0 ? (attendedMeetings / totalMeetings) * 100 : 0;
-
-    const referralsGiven =
-      palmsRow.referralsGivenInside + palmsRow.referralsGivenOutside;
-
-    // Store PALMS base values in rawRowData so SLIPS can add on top (order-independent)
-    const palmsBase = {
-      attendanceCount: attendedMeetings,
-      totalMeetings,
-      referralsGiven,
-      referralsReceived:
-        palmsRow.referralsReceivedInside + palmsRow.referralsReceivedOutside,
-      oneToOnes: palmsRow.oneToOnes,
-      ceus: palmsRow.ceus,
-      visitorsInvited: palmsRow.visitors,
-      tyfcbValue: palmsRow.tyfcbValue,
-    };
-
     // Check if SLIPS_DRAFT data was already imported for this month
     const existing = await prisma.rawActivityData.findUnique({
       where: {
@@ -428,20 +405,29 @@ async function processPalmsHtml(
       },
     });
 
-    const existingRaw = (existing?.rawRowData as Record<string, unknown> | null) ?? {};
+    const existingRaw =
+      (existing?.rawRowData as Record<string, unknown> | null) ?? {};
+    const prevPalmsBase = existingRaw.palmsBase
+      ? (existingRaw.palmsBase as PalmsBase)
+      : null;
     const slipsDraft = existingRaw.slipsDraft
-      ? (existingRaw.slipsDraft as Record<string, number>)
+      ? (existingRaw.slipsDraft as SlipsDraft)
       : null;
 
-    // Final values = PALMS base + SLIPS draft (if available)
-    const finalAttendanceCount = attendedMeetings + (slipsDraft?.attendanceCount ?? 0);
-    const finalTotalMeetings = totalMeetings + (slipsDraft?.totalMeetings ?? 0);
-    const finalAttendanceRate = finalTotalMeetings > 0
-      ? (finalAttendanceCount / finalTotalMeetings) * 100 : 0;
+    const {
+      palmsBase,
+      effectiveSlipsDraft,
+      slipsCovered,
+      finalAttendanceCount,
+      finalTotalMeetings,
+      finalAttendanceRate,
+    } = aggregatePalmsRow(palmsRow, prevPalmsBase, slipsDraft);
 
-    // Preserve any existing rawRowData keys (e.g. lifetimeSponsorships set by
-    // SPONSOR) — only override the palmsBase + slipsDraft slots we own here.
-    const mergedRaw = { ...existingRaw, palmsBase, slipsDraft } as Prisma.InputJsonValue;
+    // Preserve other rawRowData keys (e.g. lifetimeSponsorships from SPONSOR);
+    // drop slipsDraft once PALMS has subsumed it.
+    const mergedRaw = (slipsCovered
+      ? { ...existingRaw, palmsBase, slipsDraft: null }
+      : { ...existingRaw, palmsBase, slipsDraft }) as unknown as Prisma.InputJsonValue;
 
     await prisma.rawActivityData.upsert({
       where: {
@@ -459,14 +445,23 @@ async function processPalmsHtml(
         attendanceRate: new Prisma.Decimal(finalAttendanceRate),
         attendanceCount: finalAttendanceCount,
         totalMeetings: finalTotalMeetings,
-        referralsGiven: referralsGiven + (slipsDraft?.referralsGiven ?? 0),
+        referralsGiven:
+          palmsBase.referralsGiven + (effectiveSlipsDraft?.referralsGiven ?? 0),
         referralsReceived:
-          palmsBase.referralsReceived + (slipsDraft?.referralsReceived ?? 0),
-        oneToOnes: palmsRow.oneToOnes + (slipsDraft?.oneToOnes ?? 0),
+          palmsBase.referralsReceived +
+          (effectiveSlipsDraft?.referralsReceived ?? 0),
+        oneToOnes:
+          palmsBase.oneToOnes + (effectiveSlipsDraft?.oneToOnes ?? 0),
         weeksInPeriod: 4,
-        ceus: new Prisma.Decimal(palmsRow.ceus + (slipsDraft?.ceus ?? 0)),
-        visitorsInvited: palmsRow.visitors + (slipsDraft?.visitorsInvited ?? 0),
-        tyfcbValue: new Prisma.Decimal(palmsRow.tyfcbValue + (slipsDraft?.tyfcbValue ?? 0)),
+        ceus: new Prisma.Decimal(
+          palmsBase.ceus + (effectiveSlipsDraft?.ceus ?? 0)
+        ),
+        visitorsInvited:
+          palmsBase.visitorsInvited +
+          (effectiveSlipsDraft?.visitorsInvited ?? 0),
+        tyfcbValue: new Prisma.Decimal(
+          palmsBase.tyfcbValue + (effectiveSlipsDraft?.tyfcbValue ?? 0)
+        ),
         sponsorships: 0,
         source: ImportSource.BNI_AUTOMATION,
         importBatchId: importBatch.id,
@@ -477,13 +472,22 @@ async function processPalmsHtml(
         attendanceRate: new Prisma.Decimal(finalAttendanceRate),
         attendanceCount: finalAttendanceCount,
         totalMeetings: finalTotalMeetings,
-        referralsGiven: referralsGiven + (slipsDraft?.referralsGiven ?? 0),
+        referralsGiven:
+          palmsBase.referralsGiven + (effectiveSlipsDraft?.referralsGiven ?? 0),
         referralsReceived:
-          palmsBase.referralsReceived + (slipsDraft?.referralsReceived ?? 0),
-        oneToOnes: palmsRow.oneToOnes + (slipsDraft?.oneToOnes ?? 0),
-        ceus: new Prisma.Decimal(palmsRow.ceus + (slipsDraft?.ceus ?? 0)),
-        visitorsInvited: palmsRow.visitors + (slipsDraft?.visitorsInvited ?? 0),
-        tyfcbValue: new Prisma.Decimal(palmsRow.tyfcbValue + (slipsDraft?.tyfcbValue ?? 0)),
+          palmsBase.referralsReceived +
+          (effectiveSlipsDraft?.referralsReceived ?? 0),
+        oneToOnes:
+          palmsBase.oneToOnes + (effectiveSlipsDraft?.oneToOnes ?? 0),
+        ceus: new Prisma.Decimal(
+          palmsBase.ceus + (effectiveSlipsDraft?.ceus ?? 0)
+        ),
+        visitorsInvited:
+          palmsBase.visitorsInvited +
+          (effectiveSlipsDraft?.visitorsInvited ?? 0),
+        tyfcbValue: new Prisma.Decimal(
+          palmsBase.tyfcbValue + (effectiveSlipsDraft?.tyfcbValue ?? 0)
+        ),
         source: ImportSource.BNI_AUTOMATION,
         importBatchId: importBatch.id,
         importedBy: resolveImportUser(userId),
@@ -809,8 +813,13 @@ async function processSlipsAuditHtml(
     );
     if (!row) continue;
 
-    // Slips Draft: single meeting data (P/A/L/M/S = 0 or 1)
-    const attended = row.presentCount + row.lateCount + row.substituteCount;
+    // Slips Draft: single meeting data (P/A/L/M/S = 0 or 1).
+    // Medical (M) counts toward attended — matches PALMS aggregation.
+    const attended =
+      row.presentCount +
+      row.lateCount +
+      row.medicalCount +
+      row.substituteCount;
     const referralsGiven = row.referralsGivenInside + row.referralsGivenOutside;
     const referralsReceived = row.referralsReceivedInside + row.referralsReceivedOutside;
 
