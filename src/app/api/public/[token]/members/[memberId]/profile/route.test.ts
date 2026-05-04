@@ -180,3 +180,41 @@ describe("POST /api/public/:token/members/:memberId/profile — pending-replaces
     );
   });
 });
+
+describe("POST /api/public/:token/members/:memberId/profile — BNI Asks & Gives persistence", () => {
+  // Three new one-line networking fields. Verify they survive the full POST
+  // path: schema validation → submittedData on the new ProfileSubmission row.
+
+  it("persists specificAsk, generalAsk, specificGive to submittedData", async () => {
+    const asks = {
+      specificAsk: "Intro to a CFO at a Series-B SaaS company in Ahmedabad",
+      generalAsk: "More referrals from healthcare professionals",
+      specificGive: "Free 30-min ops review for any chapter member this week",
+    };
+
+    const res = await POST(
+      makeRequest({ otpCode: "123456", ...minimalValidPayload, ...asks }),
+      params,
+    );
+
+    expect(res.status).toBe(200);
+    expect(prisma.profileSubmission.create).toHaveBeenCalledTimes(1);
+    const createCall = vi.mocked(prisma.profileSubmission.create).mock.calls[0][0];
+    expect(createCall.data.submittedData).toMatchObject(asks);
+  });
+
+  it("rejects 201-char value (zod max(200) guard)", async () => {
+    const tooLong = "x".repeat(201);
+    const res = await POST(
+      makeRequest({
+        otpCode: "123456",
+        ...minimalValidPayload,
+        specificAsk: tooLong,
+      }),
+      params,
+    );
+
+    expect(res.status).toBe(400);
+    expect(prisma.profileSubmission.create).not.toHaveBeenCalled();
+  });
+});

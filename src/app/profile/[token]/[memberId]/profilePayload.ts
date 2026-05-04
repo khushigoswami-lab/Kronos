@@ -39,6 +39,9 @@ export interface ProfileFormData {
   joinDate: string;
   productsServices: string;
   businessDescription: string;
+  specificAsk: string;
+  generalAsk: string;
+  specificGive: string;
   officeAddress: AddressData;
   photoUrl: string;
   // Photo crop positioning (PhotoPositioner). null on all three = render
@@ -71,6 +74,9 @@ export interface ProfileGetResponse {
   joinDate?: string | null;
   productsServices?: string | null;
   businessDescription?: string | null;
+  specificAsk?: string | null;
+  generalAsk?: string | null;
+  specificGive?: string | null;
 
   officeAddressLine1?: string | null;
   officeAddressLine2?: string | null;
@@ -118,6 +124,9 @@ export const EMPTY_PROFILE_FORM: ProfileFormData = {
   joinDate: "",
   productsServices: "",
   businessDescription: "",
+  specificAsk: "",
+  generalAsk: "",
+  specificGive: "",
   officeAddress: {},
   photoUrl: "",
   photoCropX: null,
@@ -263,6 +272,9 @@ export function buildProfileSubmissionPayload(
     presentingCategory: form.presentingCategory,
     productsServices: emptyToUndef(form.productsServices),
     businessDescription: emptyToUndef(form.businessDescription),
+    specificAsk: emptyToUndef(form.specificAsk),
+    generalAsk: emptyToUndef(form.generalAsk),
+    specificGive: emptyToUndef(form.specificGive),
 
     ...officeAddress,
     ...residenceAddress,
@@ -345,6 +357,9 @@ export function parseProfileResponseIntoFormData(
     joinDate: data.joinDate ?? "",
     productsServices: data.productsServices ?? "",
     businessDescription: data.businessDescription ?? "",
+    specificAsk: data.specificAsk ?? "",
+    generalAsk: data.generalAsk ?? "",
+    specificGive: data.specificGive ?? "",
     officeAddress,
     photoUrl: data.memberPhotoUrl ?? "",
     photoCropX: data.photoCropX ?? null,

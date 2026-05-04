@@ -480,6 +480,11 @@ model MemberProfile {
   productsServices    String? // Textarea - list of products/services
   businessDescription String? // Textarea - short bio
 
+  // BNI Asks & Gives — three one-line networking statements (max 200 chars).
+  specificAsk  String?
+  generalAsk   String?
+  specificGive String?
+
   // Office Address (structured)
   officeAddressLine1 String? // Flat / Floor No., Building Name
   officeAddressLine2 String? // Landmark, Street

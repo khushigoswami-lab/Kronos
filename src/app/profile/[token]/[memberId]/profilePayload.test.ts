@@ -21,6 +21,9 @@ const FULL_FORM: ProfileFormData = {
   joinDate: "2024-06-15",
   productsServices: "Custom web apps; Ayurveda consulting",
   businessDescription: "Bespoke software for boutique clinics.",
+  specificAsk: "Intro to a CFO at a Series-B SaaS company in Ahmedabad",
+  generalAsk: "More referrals from healthcare professionals",
+  specificGive: "Free 30-min ops review for any chapter member this week",
   officeAddress: {
     line1: "Flat 4B, Trinity Towers",
     line2: "Near City Mall, MG Road",
@@ -115,6 +118,9 @@ describe("buildProfileSubmissionPayload", () => {
     expect(out.presentingCategory).toBe("Web Development, Ayurveda");
     expect(out.productsServices).toBe("Custom web apps; Ayurveda consulting");
     expect(out.businessDescription).toBe("Bespoke software for boutique clinics.");
+    expect(out.specificAsk).toBe(FULL_FORM.specificAsk);
+    expect(out.generalAsk).toBe(FULL_FORM.generalAsk);
+    expect(out.specificGive).toBe(FULL_FORM.specificGive);
     expect(out.dateOfBirth).toBe("1990-03-21");
     expect(out.joinDate).toBe("2024-06-15");
     expect(out.productPhotos).toEqual([
@@ -244,6 +250,9 @@ describe("parseProfileResponseIntoFormData", () => {
       joinDate: "2024-06-15",
       productsServices: "Custom web apps; Ayurveda consulting",
       businessDescription: "Bespoke software for boutique clinics.",
+      specificAsk: "Intro to a CFO at a Series-B SaaS company in Ahmedabad",
+      generalAsk: "More referrals from healthcare professionals",
+      specificGive: "Free 30-min ops review for any chapter member this week",
       officeAddressLine1: "Flat 4B, Trinity Towers",
       officeAddressLine2: "Near City Mall, MG Road",
       officeArea: "Navrangpura",
@@ -313,5 +322,39 @@ describe("parseProfileResponseIntoFormData", () => {
     expect(payload.photoCropX).toBe(0.31);
     expect(payload.photoCropY).toBe(0.62);
     expect(payload.photoCropZoom).toBe(2.25);
+
+    // BNI Asks & Gives — round-trip server → form → payload preserves the
+    // three one-line strings unchanged.
+    expect(form.specificAsk).toBe(serverData.specificAsk);
+    expect(form.generalAsk).toBe(serverData.generalAsk);
+    expect(form.specificGive).toBe(serverData.specificGive);
+    expect(payload.specificAsk).toBe(serverData.specificAsk);
+    expect(payload.generalAsk).toBe(serverData.generalAsk);
+    expect(payload.specificGive).toBe(serverData.specificGive);
+  });
+});
+
+describe("profilePayload — BNI Asks & Gives empty handling", () => {
+  it("treats empty strings as 'not provided' (omits from payload)", () => {
+    const out = buildProfileSubmissionPayload(
+      { ...FULL_FORM, specificAsk: "", generalAsk: "", specificGive: "" },
+      true,
+      true,
+    );
+    expect(out.specificAsk).toBeUndefined();
+    expect(out.generalAsk).toBeUndefined();
+    expect(out.specificGive).toBeUndefined();
+  });
+
+  it("server null fields parse to empty strings on the form", () => {
+    const serverData: ProfileGetResponse = {
+      specificAsk: null,
+      generalAsk: null,
+      specificGive: null,
+    };
+    const form = parseProfileResponseIntoFormData(serverData);
+    expect(form.specificAsk).toBe("");
+    expect(form.generalAsk).toBe("");
+    expect(form.specificGive).toBe("");
   });
 });

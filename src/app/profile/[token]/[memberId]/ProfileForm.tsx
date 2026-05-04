@@ -1070,6 +1070,52 @@ export function ProfileForm({
                   />
                 </div>
 
+                {/* BNI Asks & Gives */}
+                <div className="pt-2 pb-1">
+                  <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    BNI Asks &amp; Gives
+                  </h3>
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-foreground mb-1">
+                    Specific Ask
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={200}
+                    value={form.specificAsk}
+                    onChange={(e) => update("specificAsk", e.target.value)}
+                    className={inputClass}
+                    placeholder="e.g. Intro to a CFO at a Series-B SaaS company in Ahmedabad"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-foreground mb-1">
+                    General Ask
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={200}
+                    value={form.generalAsk}
+                    onChange={(e) => update("generalAsk", e.target.value)}
+                    className={inputClass}
+                    placeholder="e.g. More referrals from healthcare professionals"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-foreground mb-1">
+                    Specific Give
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={200}
+                    value={form.specificGive}
+                    onChange={(e) => update("specificGive", e.target.value)}
+                    className={inputClass}
+                    placeholder="e.g. Free 30-min ops review for any chapter member this week"
+                  />
+                </div>
+
                 {/* Office Address */}
                 <AddressField
                   label="Office Address"

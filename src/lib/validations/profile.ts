@@ -26,6 +26,12 @@ export const profileSubmissionSchema = z.object({
   productsServices: z.string().optional(),
   businessDescription: z.string().optional(),
 
+  // BNI Asks & Gives — three short networking statements stated at every
+  // BNI meeting. Capped at 200 chars so the form treats them as one-liners.
+  specificAsk: z.string().max(200, "Max 200 characters").optional(),
+  generalAsk: z.string().max(200, "Max 200 characters").optional(),
+  specificGive: z.string().max(200, "Max 200 characters").optional(),
+
   // Office Address
   officeAddressLine1: z.string().optional(),
   officeAddressLine2: z.string().optional(),
