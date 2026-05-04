@@ -1,6 +1,7 @@
 // @vitest-environment node
 import {
   getNextMeeting,
+  getNextMeetingDay,
   getSchedulingPhase,
   getMeetingDaysInRange,
   getMeetingDaysInMonth,
@@ -112,5 +113,44 @@ describe("getSchedulingPhase", () => {
     const meetings = getMeetingDaysInRange(thursday, "WEDNESDAY");
     const phase = getSchedulingPhase(thursday, meetings);
     expect(phase).toBe("default");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// getNextMeetingDay — returns the upcoming meeting date (for SLIPS_AUDIT)
+// ---------------------------------------------------------------------------
+
+describe("getNextMeetingDay", () => {
+  test("returns this Wednesday when called on Monday (2 days before)", () => {
+    const monday = new Date(2026, 4, 4, 10, 0, 0); // May 4
+    const result = getNextMeetingDay("WEDNESDAY", monday);
+    expect(result.getDate()).toBe(6); // May 6
+    expect(result.getMonth()).toBe(4);
+  });
+
+  test("returns this Wednesday when called on Tuesday (1 day before)", () => {
+    const tuesday = new Date(2026, 4, 5, 10, 0, 0); // May 5
+    const result = getNextMeetingDay("WEDNESDAY", tuesday);
+    expect(result.getDate()).toBe(6); // May 6
+  });
+
+  test("returns today when called on the meeting day itself (Wednesday)", () => {
+    const wednesday = new Date(2026, 4, 6, 10, 0, 0); // May 6
+    const result = getNextMeetingDay("WEDNESDAY", wednesday);
+    expect(result.getDate()).toBe(6); // same day
+  });
+
+  test("returns NEXT Wednesday when called the day after the meeting (Thursday)", () => {
+    const thursday = new Date(2026, 4, 7, 10, 0, 0); // May 7
+    const result = getNextMeetingDay("WEDNESDAY", thursday);
+    expect(result.getDate()).toBe(13); // May 13
+  });
+
+  test("result is midnight-normalised (no time component)", () => {
+    const monday = new Date(2026, 4, 4, 15, 30, 0); // afternoon
+    const result = getNextMeetingDay("WEDNESDAY", monday);
+    expect(result.getHours()).toBe(0);
+    expect(result.getMinutes()).toBe(0);
+    expect(result.getSeconds()).toBe(0);
   });
 });

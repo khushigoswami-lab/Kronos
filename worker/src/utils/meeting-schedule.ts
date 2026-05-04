@@ -359,6 +359,30 @@ export function getMostRecentMeetingDay(
 }
 
 /**
+ * Returns the next upcoming occurrence of the chapter meeting day.
+ * On the meeting day itself returns today; the day after returns next week.
+ * Used by SLIPS_AUDIT to select the upcoming meeting on the BNI portal calendar.
+ */
+export function getNextMeetingDay(
+  meetingDay: MeetingDay,
+  asOfDate: Date = new Date()
+): Date {
+  const today = new Date(asOfDate);
+  today.setHours(0, 0, 0, 0);
+  const dayOfWeek = today.getDay();
+  const targetDay = meetingDayToNumber(meetingDay);
+
+  let daysUntil = targetDay - dayOfWeek;
+  if (daysUntil < 0) {
+    daysUntil += 7;
+  }
+
+  const meetingDate = new Date(today);
+  meetingDate.setDate(today.getDate() + daysUntil);
+  return meetingDate;
+}
+
+/**
  * Format a Date for logging purposes
  */
 export function formatDateForLog(date: Date): string {

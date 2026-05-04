@@ -3,7 +3,7 @@ import { BniReportType, MeetingDay } from "@prisma/client";
 import { logger } from "../utils/logger";
 import { shortDelay, mediumDelay, longDelay } from "../utils/delays";
 import {
-  getMostRecentMeetingDay as getMostRecentMeetingDayUtil,
+  getNextMeetingDay as getNextMeetingDayUtil,
   type MeetingDay as MeetingDayType,
 } from "../utils/meeting-schedule";
 
@@ -357,7 +357,7 @@ export async function downloadSlipsAuditReport(
     // ================================================
     const targetDate = meetingDate
       ? new Date(meetingDate)
-      : getMostRecentMeetingDayUtil(chapterMeetingDay as MeetingDayType);
+      : getNextMeetingDayUtil(chapterMeetingDay as MeetingDayType);
 
     logger.debug("Selecting meeting date", {
       targetDate: targetDate.toISOString(),
