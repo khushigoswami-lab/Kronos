@@ -226,8 +226,8 @@ rollback:
 
 # --- Maintenance stage (scheduled pipelines only) ---
 
-# Enforce registry-side retention: keep `latest` + 10 most-recent tags per
-# repository, delete anything tagged older than 14d. Runs only on a
+# Enforce registry-side retention: keep `latest` + 5 most-recent tags per
+# repository, delete anything tagged older than 7d. Runs only on a
 # scheduled pipeline with MAINTENANCE_JOB=registry-cleanup so it cannot
 # accidentally fire on merges or MRs. MAINTENANCE_PAT must be a project
 # PAT with api scope (set as a masked CI/CD variable).
@@ -256,6 +256,12 @@ registry-cleanup:
           "$CI_API_V4_URL/projects/$CI_PROJECT_ID/registry/repositories/${repo_id}/tags" \
           --data-urlencode "name_regex_delete=.*" \
           --data-urlencode "name_regex_keep=latest" \
-          --data-urlencode "keep_n=10" \
-          --data-urlencode "older_than=14d"
+          --data-urlencode "keep_n=5" \
+          --data-urlencode "older_than=7d"
       done
+    # Blob GC: tag deletion via API only removes tag references; the underlying
+    # filesystem blobs remain until gitlab-ctl registry-garbage-collect runs.
+    # This job does NOT automate GC (that would require GITLAB_SSH_KEY + known_hosts
+    # setup as additional CI variables). Run the following manually on 192.168.2.30
+    # after this job completes to actually reclaim disk space:
+    - echo "NOTE: Run 'sudo gitlab-ctl registry-garbage-collect -m' on 192.168.2.30 to free disk after tag deletion"
