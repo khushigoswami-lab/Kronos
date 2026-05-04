@@ -22,8 +22,20 @@ from pptx.enum.shapes import MSO_SHAPE
 from pptx.oxml.ns import qn
 
 
-_TITLE_GLUE_RE = re.compile(
-    r'\b(Dr\.?|DR\.?|dr\.?|CA\.?|CS\.?|LVH\.?|LT\.?|VP\.?|ST\.?|BNI\.?|IT\.?|HR\.?)(?=[A-Z])'
+# Pre-pass A: split "PREFIX.NAME" at the dot, regardless of case.
+# e.g. "DR.BINNY" -> "DR. BINNY", "CA.Saharsh" -> "CA. Saharsh".
+# The dot is an unambiguous structural marker — no lookahead ambiguity.
+_TITLE_DOT_GLUE_RE = re.compile(
+    r'\b(Dr|DR|dr|CA|CS|LVH|LT|VP|ST|BNI|IT|HR)\.([A-Za-z])'
+)
+
+# Pre-pass B: split "PREFIXName" (no dot, no space) where the name starts with
+# cap+lower — the signature of a proper name ("CSJaymeen" -> "CS Jaymeen").
+# (?=[A-Z][a-z]) is safe against all-caps words: "DREAM" has lookahead "EA"
+# (A is uppercase), "DRAMA" has "AM" (M uppercase) — both fail. "CSJaymeen"
+# has lookahead "Ja" (a is lowercase) — passes correctly.
+_TITLE_NOSPACE_GLUE_RE = re.compile(
+    r'\b(Dr\.?|DR\.?|dr\.?|CA\.?|CS\.?|LVH\.?|LT\.?|VP\.?|ST\.?|BNI\.?|IT\.?|HR\.?)(?=[A-Z][a-z])'
 )
 
 
@@ -35,11 +47,17 @@ def title_case(text: str) -> str:
     """
     if not text:
         return text
-    # Insert a missing space between a prefix and the name: "Dr.Binny" -> "Dr. Binny".
-    spaced = _TITLE_GLUE_RE.sub(lambda m: f'{m.group(1)} ', text.strip())
-    spaced = re.sub(r'\s+', ' ', spaced)
     KEEP_UPPER = {'CA', 'CS', 'LVH', 'LT', 'VP', 'ST', 'BNI', 'IT', 'HR'}
-    words = spaced.split()
+    # Step 1a: split "PREFIX.NAME" at the dot (handles "DR.BINNY", "CA.Saharsh").
+    dot_split = _TITLE_DOT_GLUE_RE.sub(lambda m: f'{m.group(1)}. {m.group(2)}', text.strip())
+    # Step 1b: split "PREFIXName" where name starts cap+lower (handles "CSJaymeen").
+    #          Safe against all-caps: "DREAM" lookahead "EA" (A != lower) -> no match.
+    fully_split = _TITLE_NOSPACE_GLUE_RE.sub(lambda m: f'{m.group(1)} ', dot_split)
+    # Step 2: collapse whitespace.
+    collapsed = re.sub(r'\s+', ' ', fully_split)
+    # Step 3: title-case each whitespace-separated word. All prefix+name tokens are
+    # already space-separated, so each word is individually normalised.
+    words = collapsed.split()
     result = []
     for w in words:
         stripped = w.rstrip('.')
