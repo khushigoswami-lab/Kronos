@@ -2,7 +2,10 @@ import path from "path";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { buildEnabledDict } from "@/lib/ppt/build-enabled-dict";
-import { slideHasMissingRequiredAsset } from "@/lib/ppt/slide-asset-check";
+import {
+  slideHasMissingRequiredAsset,
+  isInterleaveOnlySlide,
+} from "@/lib/ppt/slide-asset-check";
 
 const PPT_SERVICE_URL = process.env.PPT_SERVICE_URL || "http://127.0.0.1:5051";
 
@@ -43,8 +46,10 @@ async function enrichEnabledDict(body: unknown): Promise<unknown> {
         Object.keys(liveSlide as Record<string, unknown>).length > 0
           ? liveSlide
           : def.config;
-      const missingAsset = slideHasMissingRequiredAsset(def.slideKey, def.templateKey, cfg);
-      return { slideKey: def.slideKey, isEnabled: def.isEnabled && !missingAsset };
+      const skipFromDeck =
+        slideHasMissingRequiredAsset(def.slideKey, def.templateKey, cfg)
+        || isInterleaveOnlySlide(def.slideKey, def.templateKey);
+      return { slideKey: def.slideKey, isEnabled: def.isEnabled && !skipFromDeck };
     });
     (body as Record<string, unknown>).enabled = buildEnabledDict(
       effectiveDefs,
