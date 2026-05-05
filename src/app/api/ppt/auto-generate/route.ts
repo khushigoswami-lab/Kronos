@@ -15,7 +15,10 @@ import {
 import { SLIDE_SPEC_MAP } from "@/lib/ppt-slides";
 import { applySlideStyleOverrides } from "@/lib/ppt/slide-style-overrides";
 import { buildEnabledDict } from "@/lib/ppt/build-enabled-dict";
-import { slideHasMissingRequiredAsset } from "@/lib/ppt/slide-asset-check";
+import {
+  slideHasMissingRequiredAsset,
+  isInterleaveOnlySlide,
+} from "@/lib/ppt/slide-asset-check";
 import { deriveCloneTitle } from "@/lib/ppt/clone-title-helper";
 
 // Fields that the designation generator owns — config must not override these
@@ -434,7 +437,36 @@ export async function POST(request: NextRequest) {
 
     // For the generate call, rewrite /uploads/... → absolute filesystem paths
     // so Python can open the files.
-    const resolvedMeetingData = resolveAssetPathsDeep(meetingData);
+    const resolvedMeetingData = resolveAssetPathsDeep(meetingData) as {
+      slides: Record<string, unknown>;
+      enabled: Record<string, boolean>;
+      slide_order: string[];
+      custom_slide_defs: unknown[];
+    };
+
+    // Round 7 M27 (C34/C36 regression after M26 narrowed M21):
+    // Re-suppress standalone deck rendering of interleave-only slides AFTER
+    // the asset-resolution walker has already traversed their configs. The
+    // walker has now embedded any /uploads/... media into the payload; this
+    // post-walk step flips Python's `enabled[slideKey]` to false so
+    // `should_render_slide()` skips emitting the blank standalone card.
+    //
+    // Two slides are affected:
+    //   - slide_46a_power_slots (templateKey="power_slot") — items consumed
+    //     by the slide_46_weekly_presentation interleave (Round 4 M8).
+    //   - slide_60a_fastest_finger_first — assignments consumed by the
+    //     slide_66_referrals_testimonials interleave (Round 4 M9).
+    //
+    // Why post-walk and not in skipFromDeck above: M26 (C41) found that
+    // computing skipFromDeck=true at enabled-dict time broke media
+    // embedding for the 5 power-slot items. Doing it here, AFTER
+    // resolveAssetPathsDeep, gets us both — embedding works AND blank
+    // standalones don't ship.
+    for (const def of allSlideDefs) {
+      if (isInterleaveOnlySlide(def.slideKey, def.templateKey)) {
+        resolvedMeetingData.enabled[def.slideKey] = false;
+      }
+    }
 
     const genRes = await fetch(`${PPT_SERVICE_URL}/generate-full`, {
       method: "POST",

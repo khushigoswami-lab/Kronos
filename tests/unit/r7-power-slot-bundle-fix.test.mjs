@@ -1,22 +1,22 @@
 /**
- * Round 7 M26 — C41 Power Slot bundle asset embed fix.
+ * Round 7 M26 — C41 Power Slot bundle asset embed fix (load-bearing invariant).
  *
- * Round 6 M21 wired isInterleaveOnlySlide() into THREE deck-build routes.
- * That skip is correct ONLY for the standalone-render route (`/api/ppt`); for
- * the bundle and auto-generate paths it flips isEnabled=false on
+ * Round 6 M21 wired isInterleaveOnlySlide() into THREE deck-build routes'
+ * skipFromDeck OR-expression. That skip flips isEnabled=false on
  * slide_46a_power_slots, which prevents the asset-resolution walker from
  * traversing config.power_slots[] — so the 5 media files never get embedded.
  *
- * M26 narrows the scope: REMOVE isInterleaveOnlySlide from
+ * M26 narrowed the scope by REMOVING isInterleaveOnlySlide from the
+ * skipFromDeck expression in:
  *  - src/app/api/ppt/generate-bundle/route.ts
  *  - src/app/api/ppt/auto-generate/route.ts
- * KEEP it intact in
- *  - src/app/api/ppt/route.ts (standalone-render)
+ * (KEEP it intact in src/app/api/ppt/route.ts — standalone-render path.)
  *
- * These tests are static-analysis tests against the route files: they assert
- * the import shape and the skipFromDeck OR-expression semantics. They are
- * cheap and stable — the actual deck-build logic is exercised by the
- * downstream prod verification described in the plan.
+ * Round 7 M27 then re-introduced the import + a POST-walk suppression step
+ * (after `resolveAssetPathsDeep`) so blank Power Slot + FFF standalone slides
+ * stop emitting in the deck. The M26 invariant tests below were updated to
+ * focus ONLY on the skipFromDeck OR-expression; the import-shape tests were
+ * relaxed because the helper is now legitimately used post-walk.
  *
  * Run with:  npm run test:unit  (vitest run)  or  node --test tests/unit/**\/*.test.mjs
  */
@@ -37,46 +37,36 @@ const BUNDLE_ROUTE = "src/app/api/ppt/generate-bundle/route.ts";
 const AUTO_GEN_ROUTE = "src/app/api/ppt/auto-generate/route.ts";
 const STANDALONE_ROUTE = "src/app/api/ppt/route.ts";
 
+// Helper: extract the skipFromDeck assignment expression body (between `=` and
+// the terminating semicolon). Lets us test the M26 invariant without false
+// positives from the M27 post-walk usage of isInterleaveOnlySlide elsewhere
+// in the same file.
+function skipFromDeckExpression(src) {
+  const m = src.match(/const\s+skipFromDeck\s*=\s*([\s\S]*?);/);
+  return m ? m[1] : null;
+}
+
 // ── Bundle path ─────────────────────────────────────────────────────────────
-test("generate-bundle does NOT import isInterleaveOnlySlide", () => {
+test("generate-bundle skipFromDeck does NOT OR with isInterleaveOnlySlide (M26 invariant)", () => {
   const src = read(BUNDLE_ROUTE);
-  // Import block from @/lib/ppt/slide-asset-check must not include the
-  // isInterleaveOnlySlide name.
   const importBlock = src.match(/from\s+["']@\/lib\/ppt\/slide-asset-check["']/);
   assert.ok(importBlock, "expected an import from @/lib/ppt/slide-asset-check");
+  const expr = skipFromDeckExpression(src);
+  assert.ok(expr !== null, "expected `const skipFromDeck = ...;` in bundle route");
   assert.ok(
-    !/isInterleaveOnlySlide/.test(src),
-    "generate-bundle/route.ts must not reference isInterleaveOnlySlide (M26)"
-  );
-});
-
-test("generate-bundle skipFromDeck is single-helper (no || isInterleaveOnlySlide)", () => {
-  const src = read(BUNDLE_ROUTE);
-  // Find the skipFromDeck assignment and assert it does NOT OR with
-  // isInterleaveOnlySlide. We scan the literal text.
-  assert.ok(/const\s+skipFromDeck\s*=/.test(src), "expected `const skipFromDeck =` in bundle route");
-  // The OR-expression with isInterleaveOnlySlide must be absent.
-  assert.ok(
-    !/skipFromDeck[\s\S]*?\|\|\s*isInterleaveOnlySlide/.test(src),
-    "generate-bundle skipFromDeck must not OR with isInterleaveOnlySlide (M26)"
+    !/isInterleaveOnlySlide/.test(expr),
+    "generate-bundle skipFromDeck (enabled-dict computation) must not include isInterleaveOnlySlide — that breaks asset embedding (M26 narrowed M21 to fix C41)"
   );
 });
 
 // ── Auto-generate path ──────────────────────────────────────────────────────
-test("auto-generate does NOT import isInterleaveOnlySlide", () => {
+test("auto-generate skipFromDeck does NOT OR with isInterleaveOnlySlide (M26 invariant)", () => {
   const src = read(AUTO_GEN_ROUTE);
+  const expr = skipFromDeckExpression(src);
+  assert.ok(expr !== null, "expected `const skipFromDeck = ...;` in auto-generate route");
   assert.ok(
-    !/isInterleaveOnlySlide/.test(src),
-    "auto-generate/route.ts must not reference isInterleaveOnlySlide (M26)"
-  );
-});
-
-test("auto-generate skipFromDeck is single-helper (no || isInterleaveOnlySlide)", () => {
-  const src = read(AUTO_GEN_ROUTE);
-  assert.ok(/const\s+skipFromDeck\s*=/.test(src), "expected `const skipFromDeck =` in auto-generate route");
-  assert.ok(
-    !/skipFromDeck[\s\S]*?\|\|\s*isInterleaveOnlySlide/.test(src),
-    "auto-generate skipFromDeck must not OR with isInterleaveOnlySlide (M26)"
+    !/isInterleaveOnlySlide/.test(expr),
+    "auto-generate skipFromDeck (enabled-dict computation) must not include isInterleaveOnlySlide — that breaks asset embedding (M26 narrowed M21 to fix C41)"
   );
 });
 

@@ -19,7 +19,10 @@ import {
 } from "@/lib/ppt/bundle";
 import { prisma } from "@/lib/prisma";
 import { buildEnabledDict } from "@/lib/ppt/build-enabled-dict";
-import { slideHasMissingRequiredAsset } from "@/lib/ppt/slide-asset-check";
+import {
+  slideHasMissingRequiredAsset,
+  isInterleaveOnlySlide,
+} from "@/lib/ppt/slide-asset-check";
 
 const PPT_SERVICE_URL = process.env.PPT_SERVICE_URL || "http://127.0.0.1:5051";
 
@@ -44,13 +47,25 @@ export async function POST(request: NextRequest) {
   // We swallow DB errors here so a broken Prisma connection doesn't break the
   // generate path — the ppt-service legacy fallback in should_render_slide()
   // remains as deep defense.
+  //
+  // M27: hoist slideDefs out of the try-block so the post-walk
+  // isInterleaveOnlySlide pass below can iterate the same catalog. If the DB
+  // read fails we fall through with `slideDefs = []` and the post-walk skip
+  // becomes a no-op — Python's M26 null-guard still suppresses the empty
+  // `power_slots` shape (defense-in-depth).
+  let slideDefs: Array<{
+    slideKey: string;
+    isEnabled: boolean;
+    templateKey: string | null;
+    config: unknown;
+  }> = [];
   try {
     const chapter = await prisma.chapter.findFirst({
       where: { status: "ACTIVE" },
       select: { id: true },
     });
     if (chapter) {
-      const slideDefs = await prisma.slideDefinition.findMany({
+      slideDefs = await prisma.slideDefinition.findMany({
         where: { chapterId: chapter.id },
         select: { slideKey: true, isEnabled: true, templateKey: true, config: true },
       });
@@ -87,6 +102,30 @@ export async function POST(request: NextRequest) {
   // After that mutation, rewrite /uploads/... → absolute filesystem paths
   // so ppt-service can open them.
   body = resolveAssetPathsDeep(body);
+
+  // Round 7 M27 (C34/C36 regression after M26 narrowed M21):
+  // Re-suppress standalone deck rendering of interleave-only slides AFTER the
+  // asset-resolution walker has already traversed their configs. By the time
+  // we reach this point, the walker has rewritten any `/uploads/...` strings
+  // inside `slide_46a_power_slots.power_slots[].media_path` (and FFF) to
+  // absolute paths so Python can embed them. Flipping `enabled[slideKey]` to
+  // false here only affects Python's deck-emit decision in
+  // should_render_slide() — the bytes are already encoded into the payload.
+  //
+  // Why post-walk and not via skipFromDeck above: M26 (C41) found that
+  // computing skipFromDeck=true at enabled-dict time broke media embedding
+  // for the 5 power-slot items. The post-walk approach gets us both —
+  // embedding works AND blank standalones don't ship.
+  if (body && typeof body === "object" && !Array.isArray(body)) {
+    const enabled = (body as Record<string, unknown>).enabled;
+    if (enabled && typeof enabled === "object" && !Array.isArray(enabled)) {
+      for (const def of slideDefs) {
+        if (isInterleaveOnlySlide(def.slideKey, def.templateKey)) {
+          (enabled as Record<string, boolean>)[def.slideKey] = false;
+        }
+      }
+    }
+  }
 
   const genRes = await fetch(`${PPT_SERVICE_URL}/generate-full`, {
     method: "POST",
