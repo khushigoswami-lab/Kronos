@@ -46,6 +46,10 @@ export interface PalmsReportData {
     dateFrom: string;
     dateTo: string;
     headerRow: number;
+    // Slips Audit reports include a status (Draft / Complete) parsed from
+    // the `<!-- Status: ... -->` HTML comment. Used to decide whether the
+    // slip is in-progress (cache as slipsDraft) or finalized (PALMS owns it).
+    status?: string;
   };
   members: PalmsReportRow[];
   totalRows: number;

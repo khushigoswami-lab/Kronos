@@ -13,7 +13,7 @@ import { BniReportType, ImportSource, Prisma } from "@prisma/client";
 import { parseHtmlPalmsReport, parseHtmlSponsorReport } from "@/lib/import/html-parser";
 import { MemberMatcher } from "@/lib/import/member-matcher";
 import { normalizeName } from "@/lib/import/fuzzy-match";
-import { recalculateAllScores } from "@/lib/scoring/calculator";
+import { recalculateAllScores, getRolling6Months } from "@/lib/scoring/calculator";
 import { titleCaseName } from "@/lib/utils";
 import {
   aggregatePalmsRow,
@@ -301,6 +301,22 @@ async function processPalmsHtml(
 
   const palmsData = parseResult.data;
 
+  // Need the chapter's meeting day for the date-aware slipsDraft check.
+  const chapter = await prisma.chapter.findUnique({
+    where: { id: chapterId },
+    select: { meetingDay: true },
+  });
+  if (!chapter) {
+    return {
+      success: false,
+      membersProcessed: 0,
+      membersMatched: 0,
+      membersCreated: 0,
+      errors: [`Chapter not found: ${chapterId}`],
+    };
+  }
+  const meetingDay = chapter.meetingDay;
+
   // Get ALL chapter members for matching (not just active)
   const members = await prisma.member.findMany({
     where: { chapterId },
@@ -421,7 +437,10 @@ async function processPalmsHtml(
       finalAttendanceCount,
       finalTotalMeetings,
       finalAttendanceRate,
-    } = aggregatePalmsRow(palmsRow, prevPalmsBase, slipsDraft);
+    } = aggregatePalmsRow(palmsRow, prevPalmsBase, slipsDraft, {
+      reportMonth,
+      meetingDay,
+    });
 
     // Preserve other rawRowData keys (e.g. lifetimeSponsorships from SPONSOR);
     // drop slipsDraft once PALMS has subsumed it.
@@ -544,13 +563,11 @@ async function processSponsorHtml(
 
   const matcher = new MemberMatcher(members);
 
-  // Calculate the rolling 6-month scoring window (past 5 months + current month)
-  const now = new Date();
-  const sixMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 5, 1);
+  // Rolling 6-month scoring window — same set the calculator uses.
+  const rollingMonths = getRolling6Months(reportMonth);
 
-  // Parse applicationDate from individual records to count within scoring window
+  // Parse applicationDate from individual records (DD/MM/YYYY or DD/MM/YY).
   function parseAppDate(dateStr: string): Date | null {
-    // Formats: DD/MM/YYYY or DD/MM/YY
     const match = dateStr.match(/(\d{1,2})\/(\d{1,2})\/(\d{2,4})/);
     if (!match) return null;
     const day = parseInt(match[1], 10);
@@ -560,32 +577,51 @@ async function processSponsorHtml(
     return new Date(year, month, day);
   }
 
-  // Build per-sponsor counts: lifetime (from aggregated) and rolling 6-month (from records)
-  const sponsorLifetime = new Map<string, number>();
-  const sponsorRolling = new Map<string, number>();
+  function appDateToYearMonth(d: Date): string {
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+  }
 
-  // Lifetime counts from aggregated data
+  // Build per-sponsor counts:
+  // - lifetime  (for rawRowData.lifetimeSponsorships, used by PPT)
+  // - per-month (for the sponsorships integer, summed by the calculator)
+  const sponsorLifetime = new Map<string, number>();
+  const sponsorPerMonth = new Map<string, Map<string, number>>(); // sponsor → (month → count)
+
   for (const agg of sponsorData.aggregatedByMember) {
     sponsorLifetime.set(normalizeName(agg.sponsorName), agg.totalSponsored);
   }
 
-  // Rolling 6-month counts from individual records filtered by applicationDate
   for (const record of sponsorData.records) {
     const appDate = parseAppDate(record.applicationDate || "");
-    if (appDate && appDate >= sixMonthsAgo) {
-      const key = normalizeName(record.sponsorName);
-      sponsorRolling.set(key, (sponsorRolling.get(key) || 0) + 1);
-    }
+    if (!appDate) continue;
+    const ym = appDateToYearMonth(appDate);
+    if (!rollingMonths.includes(ym)) continue;
+    const key = normalizeName(record.sponsorName);
+    if (!sponsorPerMonth.has(key)) sponsorPerMonth.set(key, new Map());
+    const inner = sponsorPerMonth.get(key)!;
+    inner.set(ym, (inner.get(ym) ?? 0) + 1);
   }
 
-  // Match sponsors to members and update their data
+  // Step 1 — wipe stale `sponsorships` across the rolling window for the whole
+  // chapter. Self-heals members whose count is wrong from prior buggy runs.
+  await prisma.rawActivityData.updateMany({
+    where: {
+      chapterId,
+      reportMonth: { in: rollingMonths },
+      reportType: "MONTHLY",
+    },
+    data: { sponsorships: 0 },
+  });
+
+  // Step 2 — for each matched sponsor, write per-month counts.
   let membersUpdated = 0;
   const unmatchedSponsors: string[] = [];
 
   for (const [normalizedName, lifetimeCount] of sponsorLifetime.entries()) {
-    const sponsorName = sponsorData.aggregatedByMember.find(
-      (a) => normalizeName(a.sponsorName) === normalizedName
-    )?.sponsorName || normalizedName;
+    const sponsorName =
+      sponsorData.aggregatedByMember.find(
+        (a) => normalizeName(a.sponsorName) === normalizedName
+      )?.sponsorName || normalizedName;
 
     const matchResult = matcher.matchName(sponsorName);
 
@@ -594,22 +630,21 @@ async function processSponsorHtml(
       continue;
     }
 
-    // Use rolling 6-month count for scoring (RawActivityData.sponsorships)
-    const rollingCount = sponsorRolling.get(normalizedName) || 0;
+    const monthCounts = sponsorPerMonth.get(normalizedName);
+    if (monthCounts) {
+      for (const [month, count] of monthCounts.entries()) {
+        await prisma.rawActivityData.updateMany({
+          where: {
+            memberId: matchResult.memberId,
+            reportMonth: month,
+            reportType: "MONTHLY",
+          },
+          data: { sponsorships: count },
+        });
+      }
+    }
 
-    // Update scoring data with rolling 6-month count
-    await prisma.rawActivityData.updateMany({
-      where: {
-        memberId: matchResult.memberId,
-        reportMonth,
-        reportType: "MONTHLY",
-      },
-      data: {
-        sponsorships: rollingCount,
-      },
-    });
-
-    // Merge lifetime count into rawRowData without overwriting existing fields
+    // lifetimeSponsorships in rawRowData (for PPT generation, unaffected by the scoring fix).
     const existing = await prisma.rawActivityData.findFirst({
       where: { memberId: matchResult.memberId, reportMonth, reportType: "MONTHLY" },
       select: { id: true, rawRowData: true },
@@ -804,6 +839,14 @@ async function processSlipsAuditHtml(
     },
   });
 
+  // Slip status drives whether we cache it as a "live" slipsDraft.
+  // - Draft (or unknown): in-progress data; cache as slipsDraft so the next
+  //   PALMS scrape can layer it on top until BNI locks the meeting.
+  // - Complete: BNI has already locked this meeting. PALMS owns it. Clear
+  //   any cached slipsDraft for matched members so we don't double-count.
+  const slipStatus = slipsData.metadata?.status;
+  const isCompleteStatus = slipStatus === "Complete";
+
   // Upsert attendance data for matched members
   for (const match of slipsMatch.matched) {
     if (!match.memberId) continue;
@@ -812,6 +855,32 @@ async function processSlipsAuditHtml(
       (m) => normalizeName(m.fullName) === normalizeName(match.inputName)
     );
     if (!row) continue;
+
+    // For Complete-status slips: clear any cached slipsDraft for this
+    // member-month and skip the merge — PALMS now owns the data.
+    if (isCompleteStatus) {
+      const existing = await prisma.rawActivityData.findUnique({
+        where: {
+          memberId_reportMonth_reportType: {
+            memberId: match.memberId,
+            reportMonth: meetingMonth,
+            reportType: "MONTHLY",
+          },
+        },
+        select: { id: true, rawRowData: true },
+      });
+      if (existing?.rawRowData) {
+        const raw = existing.rawRowData as Record<string, unknown>;
+        if ("slipsDraft" in raw && raw.slipsDraft !== null) {
+          const cleared = { ...raw, slipsDraft: null };
+          await prisma.rawActivityData.update({
+            where: { id: existing.id },
+            data: { rawRowData: cleared as unknown as Prisma.InputJsonValue },
+          });
+        }
+      }
+      continue;
+    }
 
     // Slips Draft: single meeting data (P/A/L/M/S = 0 or 1).
     // Medical (M) counts toward attended — matches PALMS aggregation.
@@ -823,8 +892,11 @@ async function processSlipsAuditHtml(
     const referralsGiven = row.referralsGivenInside + row.referralsGivenOutside;
     const referralsReceived = row.referralsReceivedInside + row.referralsReceivedOutside;
 
-    // Store slips draft values separately so they survive PALMS overwrites
+    // Store slips draft values separately so they survive PALMS overwrites.
+    // meetingDate enables the date-aware "PALMS has caught up" check at
+    // PALMS-submit time (see aggregate.ts:palmsCoversSlipDate).
     const slipsDraft = {
+      meetingDate: meetingDate,
       attendanceCount: attended,
       totalMeetings: 1,
       referralsGiven,
