@@ -84,6 +84,7 @@ export function parseHtmlPalmsReport(htmlContent: string): HtmlParseResult {
         dateFrom: metadata.dateFrom || "",
         dateTo: metadata.dateTo || "",
         headerRow: headerIndex,
+        status: metadata.status,
       },
       members,
       totalRows: members.length,

@@ -60,6 +60,39 @@ export function countWeekdaysInRange(
 }
 
 /**
+ * Compute the date of the Nth meeting day in a given month.
+ * E.g., computeNthMeetingDayOfMonth("2026-05", 1, "WEDNESDAY") → May 6, 2026.
+ *
+ * Returns null if the month doesn't have an Nth occurrence of the meeting day
+ * (e.g., asking for the 5th Wednesday in a month that has only 4).
+ *
+ * Used by the slipsDraft date-aware safety net: PALMS covers a slip's meeting
+ * once palmsTotalMeetings has reached or exceeded the meeting at slipDate.
+ */
+export function computeNthMeetingDayOfMonth(
+  month: string,
+  n: number,
+  meetingDay: MeetingDay
+): Date | null {
+  if (n <= 0) return null;
+  const { start, end } = getMonthDateRange(month);
+  const targetDow = meetingDayToNumber(meetingDay);
+
+  const firstOccurrence = new Date(start);
+  const startDow = firstOccurrence.getDay();
+  const daysUntilTarget = (targetDow - startDow + 7) % 7;
+  firstOccurrence.setDate(firstOccurrence.getDate() + daysUntilTarget);
+
+  if (firstOccurrence > end) return null;
+
+  const nthOccurrence = new Date(firstOccurrence);
+  nthOccurrence.setDate(nthOccurrence.getDate() + (n - 1) * 7);
+
+  if (nthOccurrence > end) return null;
+  return nthOccurrence;
+}
+
+/**
  * Get the start and end dates for a month string (e.g., "2025-01")
  */
 export function getMonthDateRange(month: string): { start: Date; end: Date } {

@@ -3,6 +3,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { updateChapterSchema } from "@/lib/validations/chapter";
 import { Prisma } from "@prisma/client";
+import { recalculateAllScores } from "@/lib/scoring/calculator";
 
 type RouteParams = { params: Promise<{ chapterId: string }> };
 
@@ -87,6 +88,8 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     const body = await request.json();
     const data = updateChapterSchema.parse(body);
 
+    const oldFee = Number(existingChapter.membershipFee);
+
     const chapter = await prisma.chapter.update({
       where: { id: chapterId },
       data: {
@@ -107,6 +110,18 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
         },
       },
     });
+
+    // If membershipFee changed, recalculate all scores (TYFCB ratio uses fee
+    // as denominator). Fire-and-forget; the calculator skips csv-import rows
+    // so frozen BNI-published values aren't disturbed.
+    if (
+      data.membershipFee !== undefined &&
+      Number(data.membershipFee) !== oldFee
+    ) {
+      recalculateAllScores(chapterId).catch((err) =>
+        console.error("Score recalculation failed after fee change:", err)
+      );
+    }
 
     return NextResponse.json({ data: chapter });
   } catch (error) {
