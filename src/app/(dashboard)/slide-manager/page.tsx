@@ -426,23 +426,45 @@ function SectionGroup({ section, slides, onToggle, onDelete, onClone, onEditCont
 }
 
 // ── Add Slide Dialog ──
+//
+// M22 (R6): the Add Slide dialog only creates STATIC custom slides. The
+// 4-option Type picker (DATA_DRIVEN / DESIGNATION / RULES_BASED / STATIC)
+// is gone — those slide types are managed in their dedicated editors and
+// can't be created ad-hoc. The user picks Section, Insert After (anchor
+// for displayOrder placement), and Template (default `"blank"` — a clean
+// canvas they can fill in later).
 
-// Template options available when the picker is shown (STATIC slides only).
-// Order is frequency-based: image_slide is the most common case (announcements,
-// logos, full-bleed artwork like "Please Keep Phones on Silent"), so it's
-// first and set as the default. DATA_DRIVEN/RULES_BASED are rule-coupled and
-// DESIGNATION picks its template in the Designations editor — for those types
-// the picker is hidden and templateKey defaults to a safe value.
+import {
+  buildAddSlideSubmitPayload,
+  INSERT_AT_END,
+} from "./buildAddSlideSubmitPayload";
+
+// All template options the simplified Add Slide flow exposes.
+//   blank          — clean canvas (default; see ppt-service templates_misc.py)
+//   title_only     — centered title card
+//   image_slide    — full-bleed image (logos, announcements)
+//   text_content   — title + bullet list
+//   big_value      — single large metric / number
+//
+// Order matches the brief: blank first (default), then the four content
+// templates in roughly increasing complexity. Listing all five (rather than
+// blank-only) honours the user's "Template you can choose as per need"
+// guidance — freedom without re-introducing the 4-type Type picker.
 const TEMPLATE_OPTIONS = [
   {
-    value: "image_slide",
-    label: "Image slide",
-    description: "Full-bleed image (logos, announcements, custom artwork)",
+    value: "blank",
+    label: "Blank",
+    description: "Themed background only — start from a clean canvas",
   },
   {
     value: "title_only",
     label: "Title only",
     description: "Centered title card, no image",
+  },
+  {
+    value: "image_slide",
+    label: "Image slide",
+    description: "Full-bleed image (logos, announcements, custom artwork)",
   },
   {
     value: "text_content",
@@ -454,31 +476,11 @@ const TEMPLATE_OPTIONS = [
     label: "Big number",
     description: "Single large metric or value",
   },
-  {
-    value: "blank",
-    label: "Blank",
-    description: "Themed background only — fill in PowerPoint after generating",
-  },
 ] as const;
 
 type TemplateKey = (typeof TEMPLATE_OPTIONS)[number]["value"];
 
-// slideTypes where the user chooses the template in this dialog.
-// DESIGNATION: multi_person vs single_person is set per-role in the
-//              Designations editor, so we hide here and send "".
-// DATA_DRIVEN / RULES_BASED: the template is tied to the rule — default to
-//              title_only and hide (admins editing these know the coupling).
-function showsTemplatePicker(slideType: string): boolean {
-  return slideType === "STATIC";
-}
-
-// Returns the id of the last slide in a section, or "__start__" if the section is empty.
-function lastSlideIdInSection(slides: SlideDefinition[], sectionName: string): string {
-  const inSection = slides
-    .filter((s) => s.section === sectionName)
-    .sort((a, b) => a.displayOrder - b.displayOrder);
-  return inSection.length > 0 ? inSection[inSection.length - 1].id : "__start__";
-}
+const DEFAULT_TEMPLATE_KEY: TemplateKey = "blank";
 
 interface AddSlideDialogProps {
   open: boolean;
@@ -496,159 +498,143 @@ interface AddSlideDialogProps {
   slides: SlideDefinition[];
 }
 
-function AddSlideDialog({ open, onClose, onAdd, sections, isPending, slides }: AddSlideDialogProps) {
+export function AddSlideDialog({ open, onClose, onAdd, sections, isPending, slides }: AddSlideDialogProps) {
   const [label, setLabel] = useState("");
-  const [slideType, setSlideType] = useState("STATIC");
   const [section, setSection] = useState(sections[0] || "");
-  const [templateKey, setTemplateKey] = useState<TemplateKey>("image_slide");
-  const [insertAfterId, setInsertAfterId] = useState<string>("__start__");
+  const [templateKey, setTemplateKey] = useState<TemplateKey>(DEFAULT_TEMPLATE_KEY);
+  // Default to "End of deck" — the safest, no-surprises placement. Users who
+  // care about position can pick a specific slide; everyone else gets a
+  // predictable append.
+  const [insertAfterId, setInsertAfterId] = useState<string>(INSERT_AT_END);
 
   // Re-derive defaults each time the dialog opens so stale mount-time values
-  // (empty slides array) don't persist across opens.
+  // (empty slides array, deleted section) don't persist across opens.
   useEffect(() => {
     if (!open) return;
-    const defaultSection = sections[0] || "";
-    setSection(defaultSection);
-    setInsertAfterId(lastSlideIdInSection(slides, defaultSection));
+    setSection(sections[0] || "");
+    setTemplateKey(DEFAULT_TEMPLATE_KEY);
+    setInsertAfterId(INSERT_AT_END);
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const pickerVisible = showsTemplatePicker(slideType);
 
   const handleAdd = () => {
     if (!label.trim()) return;
-    // For non-STATIC types, templateKey is set elsewhere (DESIGNATION) or
-    // coupled to the rule (DATA_DRIVEN/RULES_BASED). Send "" for DESIGNATION
-    // per the recent API change; title_only is a safe default for the others.
-    let outTemplateKey: string = templateKey;
-    if (slideType === "DESIGNATION") {
-      outTemplateKey = "";
-    } else if (!pickerVisible) {
-      outTemplateKey = "title_only";
-    }
-
-    // image_slide default: stamp full_slide=true so the uploaded image fills
-    // the whole slide (matches the "Please Keep Phones on Silent" use case).
-    const config: Record<string, unknown> | undefined =
-      outTemplateKey === "image_slide" ? { full_slide: "true" } : undefined;
-
-    let displayOrder: number | undefined;
-    const sectionSlides = slides
-      .filter((s) => s.section === section)
-      .sort((a, b) => a.displayOrder - b.displayOrder);
-
-    if (insertAfterId === "__start__") {
-      if (sectionSlides.length > 0) {
-        // Pass the first slide's order — the server shifts it and everything ≥ it up by 1,
-        // so the new slide lands before it.
-        displayOrder = sectionSlides[0].displayOrder;
-      }
-    } else {
-      const target = slides.find((s) => s.id === insertAfterId);
-      if (target) displayOrder = target.displayOrder + 1;
-    }
-
-    onAdd({
-      label: label.trim(),
-      slideType,
-      section,
-      templateKey: outTemplateKey,
-      config,
-      displayOrder,
-    });
+    const payload = buildAddSlideSubmitPayload(
+      { label, section, templateKey, insertAfterId },
+      slides
+    );
+    onAdd(payload);
     setLabel("");
-    setTemplateKey("image_slide");
-    // section and insertAfterId are re-derived by the useEffect on next open.
+    setTemplateKey(DEFAULT_TEMPLATE_KEY);
+    setInsertAfterId(INSERT_AT_END);
     onClose();
   };
+
+  // Slides in the chosen section, sorted by displayOrder, used to populate
+  // the "Insert After" dropdown. Cross-section moves aren't part of this
+  // dialog — the chosen Section is authoritative.
+  const sectionSlides = slides
+    .filter((s) => s.section === section)
+    .sort((a, b) => a.displayOrder - b.displayOrder);
 
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Add Custom Slide</DialogTitle>
+          <DialogTitle>Add a Slide</DialogTitle>
+          <p className="text-sm text-muted-foreground pt-1">
+            Creates a custom static slide. Pick a template to start from — you
+            can edit the slide content after it&apos;s added.
+          </p>
         </DialogHeader>
         <div className="space-y-4 py-2">
           <div className="space-y-2">
-            <Label>Slide Name</Label>
-            <Input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="e.g., Special Announcement" />
+            <Label htmlFor="add-slide-name">
+              Slide name <span className="text-destructive">*</span>
+            </Label>
+            <Input
+              id="add-slide-name"
+              value={label}
+              onChange={(e) => setLabel(e.target.value)}
+              placeholder="e.g., Special Announcement"
+              autoFocus
+            />
           </div>
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label>Type</Label>
-              <Select value={slideType} onValueChange={setSlideType}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {Object.entries(TYPE_CONFIG).map(([key, cfg]) => (
-                    <SelectItem key={key} value={key}>{cfg.label}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-2">
-              <Label>Section</Label>
-              <Select value={section} onValueChange={(v) => {
+          <div className="space-y-2">
+            <Label htmlFor="add-slide-section">Section</Label>
+            <Select
+              value={section}
+              onValueChange={(v) => {
                 setSection(v);
-                setInsertAfterId(lastSlideIdInSection(slides, v));
-              }}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {sections.map((s) => (
-                    <SelectItem key={s} value={s}>{s}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+                // Reset the anchor when section changes — the previous
+                // insert-after target may not exist in the new section.
+                setInsertAfterId(INSERT_AT_END);
+              }}
+            >
+              <SelectTrigger id="add-slide-section"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {sections.map((s) => (
+                  <SelectItem key={s} value={s}>{s}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
           <div className="space-y-2">
             <Label htmlFor="insert-after-select">Insert after</Label>
             <Select value={insertAfterId} onValueChange={setInsertAfterId}>
               <SelectTrigger id="insert-after-select"><SelectValue /></SelectTrigger>
               <SelectContent>
-                <SelectItem value="__start__">— Beginning of section —</SelectItem>
-                {slides
-                  .filter((s) => s.section === section)
-                  .sort((a, b) => a.displayOrder - b.displayOrder)
-                  .map((s) => (
+                <SelectItem value={INSERT_AT_END}>End of deck</SelectItem>
+                {sectionSlides.length === 0 ? (
+                  <div className="px-2 py-1.5 text-xs text-muted-foreground">
+                    No slides in this section yet.
+                  </div>
+                ) : (
+                  sectionSlides.map((s) => (
                     <SelectItem key={s.id} value={s.id}>{s.label}</SelectItem>
-                  ))}
+                  ))
+                )}
               </SelectContent>
             </Select>
             <p className="text-xs text-muted-foreground">
-              New slide will be inserted immediately after the selected item.
+              The new slide will appear immediately after the selected item.
             </p>
           </div>
-          {pickerVisible && (
-            <div className="space-y-2">
-              <Label>Template</Label>
-              <Select
-                value={templateKey}
-                onValueChange={(v) => setTemplateKey(v as TemplateKey)}
-              >
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {TEMPLATE_OPTIONS.map((opt) => (
-                    <SelectItem key={opt.value} value={opt.value}>
-                      <div className="flex flex-col">
-                        <span className="font-medium">{opt.label}</span>
-                        <span className="text-xs text-muted-foreground">{opt.description}</span>
-                      </div>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {templateKey === "image_slide" && (
-                <p className="text-xs text-muted-foreground">
-                  Upload an image in Slide Content after creating.
-                </p>
-              )}
-            </div>
-          )}
+          <div className="space-y-2">
+            <Label htmlFor="add-slide-template">Template</Label>
+            <Select
+              value={templateKey}
+              onValueChange={(v) => setTemplateKey(v as TemplateKey)}
+            >
+              <SelectTrigger id="add-slide-template"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {TEMPLATE_OPTIONS.map((opt) => (
+                  <SelectItem key={opt.value} value={opt.value}>
+                    <div className="flex flex-col">
+                      <span className="font-medium">{opt.label}</span>
+                      <span className="text-xs text-muted-foreground">{opt.description}</span>
+                    </div>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {templateKey === "image_slide" && (
+              <p className="text-xs text-muted-foreground">
+                Upload an image in Slide Content after the slide is added.
+              </p>
+            )}
+            {templateKey === "blank" && (
+              <p className="text-xs text-muted-foreground">
+                Renders just the theme background and chrome. Switch templates
+                later in Slide Content if you change your mind.
+              </p>
+            )}
+          </div>
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>Cancel</Button>
           <Button onClick={handleAdd} disabled={!label.trim() || isPending}>
             {isPending && <Loader2 className="h-4 w-4 animate-spin mr-1" />}
-            Add Slide
+            Add slide
           </Button>
         </DialogFooter>
       </DialogContent>
