@@ -16,6 +16,7 @@ import { SLIDE_SPEC_MAP } from "@/lib/ppt-slides";
 import { applySlideStyleOverrides } from "@/lib/ppt/slide-style-overrides";
 import { buildEnabledDict } from "@/lib/ppt/build-enabled-dict";
 import { slideHasMissingRequiredAsset } from "@/lib/ppt/slide-asset-check";
+import { deriveCloneTitle } from "@/lib/ppt/clone-title-helper";
 
 // Fields that the designation generator owns — config must not override these
 // for DESIGNATION slides. Keeping them in config causes stale data after role
@@ -308,20 +309,26 @@ export async function POST(request: NextRequest) {
     // need from slide_data. See meeting_config.py for the full field schema.
     const customSlideDefs = allSlideDefs
       .filter((d) => d.isCustom)
-      .map((d) => ({
-        id: d.slideKey,
-        template: d.templateKey || "title_only",
-        label: d.label,
-        section: d.section,
-        fields: [
-          { key: "title", type: "text", default: "" },
-          { key: "image", type: "photo" },
-          { key: "video_path", type: "video" },
-          { key: "full_slide", type: "hidden", default: "" },
-          { key: "value", type: "text", default: "" },
-          { key: "label", type: "text", default: "" },
-        ],
-      }));
+      .map((d) => {
+        // M19: Strip trailing " (Copy)" the clone API appends so the rendered
+        // title matches the original slide's title rather than the in-UI label.
+        // See src/lib/ppt/clone-title-helper.ts for the load-bearing transform.
+        const titleDefault = deriveCloneTitle(d.label);
+        return {
+          id: d.slideKey,
+          template: d.templateKey || "title_only",
+          label: d.label,
+          section: d.section,
+          fields: [
+            { key: "title", type: "text", default: titleDefault },
+            { key: "image", type: "photo" },
+            { key: "video_path", type: "video" },
+            { key: "full_slide", type: "hidden", default: "" },
+            { key: "value", type: "text", default: "" },
+            { key: "label", type: "text", default: "" },
+          ],
+        };
+      });
     for (const def of slideDefsWithContent) {
       const cfg = def.config;
       if (!cfg || typeof cfg !== "object" || Array.isArray(cfg)) continue;
