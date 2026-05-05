@@ -6,7 +6,8 @@
 -- Idempotent: NOT EXISTS guard on insert, IS DISTINCT FROM on update.
 
 -- Step 1: Ensure LVH has a RoleSlideMapping row pointing at slide_14
-INSERT INTO "RoleSlideMapping" ("id", "roleDefinitionId", "slideId", "templateKey", "displayMode", "displayOrder", "createdAt", "updatedAt")
+-- NOTE: RoleSlideMapping schema has only createdAt — no updatedAt column.
+INSERT INTO "RoleSlideMapping" ("id", "roleDefinitionId", "slideId", "templateKey", "displayMode", "displayOrder", "createdAt")
 SELECT
   gen_random_uuid(),
   rd.id,
@@ -14,7 +15,6 @@ SELECT
   'sponsor_card',
   'COMPANY_INFO'::"SlideDisplayMode",
   0,
-  NOW(),
   NOW()
 FROM "RoleDefinition" rd
 WHERE rd.slug = 'lvh'
