@@ -76,12 +76,15 @@ export const DEFAULT_ROLES = [
     ],
   },
   {
+    // C30 (2026-05-05): switch to sponsor_card template (photo left,
+    // subtitle in BLACK top-right, red dash, member name in RED bottom-right).
+    // Aligns LVH's solo-host slide with Title Sponsor's visual style.
     name: "LVH",
     slug: "lvh",
     allowMultiple: true,
     frequency: "WEEKLY",
     displayMode: "ROLE_TITLE",
-    slideMappings: [{ slideId: "slide_14_visitor_host_lead", displayOrder: 1 }],
+    slideMappings: [{ slideId: "slide_14_visitor_host_lead", displayOrder: 1, templateKey: "sponsor_card" }],
   },
   {
     name: "Visitor Host",
@@ -108,12 +111,15 @@ export const DEFAULT_ROLES = [
     slideMappings: [{ slideId: "slide_17_extended_lt", displayOrder: 1 }],
   },
   {
+    // C31 (2026-05-05): switch to sponsor_card template — same bottom-weighted
+    // layout as President / Vice President. Subtitle renders the role title
+    // ("Mentor Coordinator") in BLACK top-right; member name in RED bottom-right.
     name: "Mentor Coordinator",
     slug: "mentor-coordinator",
     allowMultiple: false,
     frequency: "TENURE",
     displayMode: "COMPANY_INFO",
-    slideMappings: [{ slideId: "slide_22_mentor_coordinator", displayOrder: 1 }],
+    slideMappings: [{ slideId: "slide_22_mentor_coordinator", displayOrder: 1, templateKey: "sponsor_card" }],
   },
   {
     name: "Mentor",
