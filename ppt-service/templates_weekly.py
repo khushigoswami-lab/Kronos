@@ -414,9 +414,12 @@ def build_weekly_presentation_slide(prs, data=None):
             _set_text_frame_defaults(tf, anchor=MSO_ANCHOR.TOP)
             p = tf.paragraphs[0]
             p.text = name
+            # C38: tightened fit-ladder so long names don't wrap to 2 lines
+            # within the 0.95" name-band height. 18-char names cap at 38pt
+            # (was 56pt). Short names (≤16 chars) still hit 44pt.
             p.font.size = fit_font_size(
-                name, 56,
-                [(18, 56), (24, 48), (30, 40), (40, 32), (60, 28), (80, 24)],
+                name, 44,
+                [(16, 44), (20, 38), (26, 32), (35, 28), (50, 24), (70, 22), (90, 20)],
             )
             p.font.color.rgb = RED
             p.font.bold = True
@@ -519,7 +522,13 @@ def _build_fff_slide(prs, data):
         # MEMBER_NAME mode: deliberately omit role, subtitle, company, category
         # so the single_person template renders name + photo only.
     }
-    slide = build_single_person_slide(prs, sp_data)
+    # C37: shift the legacy bottom-weighted name UP from 4.62" to 4.05" so it
+    # clears the Next-Presenter overlay (top=4.30" h=0.70") added below.
+    # 4.05" + 0.60" height = 4.65" bottom <= 4.30" overlay top is impossible,
+    # so we use 4.05" for the top to put the name's bottom at 4.65"... actually
+    # 4.05 + 0.60 = 4.65 still overlaps 4.30. Use a tighter top so name sits
+    # ABOVE the overlay: name_top=3.65 puts bottom at 4.25 <= 4.30 overlay top.
+    slide = build_single_person_slide(prs, sp_data, name_top=3.65)
 
     # Overlay the next_presenter line on the slide (same style as R&T photo mode).
     # Reuse the standard bottom-bar colour and font used in R&T and weekly slides.
@@ -835,9 +844,12 @@ def build_referrals_testimonials_slide(prs, data=None):
             _set_text_frame_defaults(tf)
             p = tf.paragraphs[0]
             p.text = name
+            # C38: tightened fit-ladder for the 4.0"-wide R&T name frame so
+            # 14-18 char names (e.g. "Abhishek Mandhania") shrink to 32pt
+            # rather than 38pt (which overflowed the narrowed column).
             p.font.size = fit_font_size(
                 name, 44,
-                [(14, 44), (18, 38), (24, 32), (30, 28), (40, 24), (60, 22), (80, 20)],
+                [(12, 44), (14, 38), (18, 32), (24, 28), (30, 24), (50, 20), (80, 18)],
             )
             p.font.color.rgb = RED
             p.font.bold = True

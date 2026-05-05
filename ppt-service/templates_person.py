@@ -82,7 +82,7 @@ def _coerce_int(value, default):
         return default
 
 
-def build_single_person_slide(prs, data=None):
+def build_single_person_slide(prs, data=None, *, name_top=4.62):
     """
     Single person with photo LEFT and name/role RIGHT.
 
@@ -100,6 +100,9 @@ def build_single_person_slide(prs, data=None):
     2. Legacy bottom-weighted (preserved, when BOTH company and category are
        empty): subtitle above the name at y=4.62" with the red accent line.
        Used by Launch Pad / plain presenter cards where only the name matters.
+       Override the name's top edge via the `name_top` kwarg (default 4.62"),
+       e.g. FFF passes name_top=4.05 so the name sits above the
+       Next-Presenter overlay at top=4.30".
 
     data keys:
         title (str): slide title (red by default)
@@ -112,6 +115,12 @@ def build_single_person_slide(prs, data=None):
         company (str): optional; triggers top-weighted layout when present
         category (str): optional; triggers top-weighted layout when present
         photo (str): absolute path to member photo
+
+    Keyword args:
+        name_top (float): top edge of the name text frame in inches, ONLY
+            applies to the legacy bottom-weighted layout (no company/category).
+            Default 4.62" preserves prior behavior. FFF passes 4.05" to clear
+            the Next-Presenter overlay at top=4.30".
     """
     data = data or {}
     slide = prs.slides.add_slide(prs.slide_layouts[11])
@@ -262,7 +271,7 @@ def build_single_person_slide(prs, data=None):
     name = data.get('name', '')
     if name:
         name_box = slide.shapes.add_textbox(
-            left=int(Inches(4.79)), top=int(Inches(4.62)),
+            left=int(Inches(4.79)), top=int(Inches(name_top)),
             width=int(Inches(7.5)), height=Inches(0.60),
         )
         tf = name_box.text_frame

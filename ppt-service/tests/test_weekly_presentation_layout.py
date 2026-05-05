@@ -149,8 +149,10 @@ def test_weekly_presentation_photo_unchanged():
     _assert_close(_emu_to_in(hit.top), 1.50, label='photo top')
 
 
-def test_weekly_presentation_short_name_uses_max_font_56():
-    """C6: short name (<=18 chars) should use new max font of 56pt (was 44pt)."""
+def test_weekly_presentation_short_name_uses_max_font_44():
+    """M23: short name (<=16 chars) should use the new max font of 44pt.
+    Previous C6 ladder peaked at 56pt; M23 retuned the ladder to 44pt
+    so 18-char names stay one line within the 0.95" name band."""
     prs = _new_prs()
     data = {
         'title': 'Weekly Presentation',
@@ -166,11 +168,11 @@ def test_weekly_presentation_short_name_uses_max_font_56():
     name_tb = _find_textbox_containing(slide, 'Sasha Patel')
     assert name_tb is not None
     pt = name_tb.text_frame.paragraphs[0].font.size.pt
-    assert pt == 56, f"short name should render at 56pt, got {pt}pt"
+    assert pt == 44, f"short name should render at 44pt, got {pt}pt"
 
 
 def test_weekly_presentation_long_name_shrinks_and_fits():
-    """C6: long Kronos-style name 25+ chars must shrink (not stay at 56) AND
+    """M23: long Kronos-style name 25+ chars must shrink (not stay at 44) AND
     its font shouldn't drop below the smallest threshold (>= 20pt)."""
     prs = _new_prs()
     long_name = 'Dr. Vishwanath Krishnamurthy'  # 28 chars
@@ -188,8 +190,8 @@ def test_weekly_presentation_long_name_shrinks_and_fits():
     name_tb = _find_textbox_containing(slide, long_name)
     assert name_tb is not None
     pt = name_tb.text_frame.paragraphs[0].font.size.pt
-    # Must have shrunk from max (56pt)
-    assert pt < 56, f"long name should shrink below 56pt, got {pt}pt"
+    # Must have shrunk from max (44pt)
+    assert pt < 44, f"long name should shrink below 44pt, got {pt}pt"
     # Should still be readable (>= 20pt floor)
     assert pt >= 20, f"long name shrunk too far, got {pt}pt"
 
