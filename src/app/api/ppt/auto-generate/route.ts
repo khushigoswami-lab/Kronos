@@ -15,7 +15,10 @@ import {
 import { SLIDE_SPEC_MAP } from "@/lib/ppt-slides";
 import { applySlideStyleOverrides } from "@/lib/ppt/slide-style-overrides";
 import { buildEnabledDict } from "@/lib/ppt/build-enabled-dict";
-import { slideHasMissingRequiredAsset } from "@/lib/ppt/slide-asset-check";
+import {
+  slideHasMissingRequiredAsset,
+  isInterleaveOnlySlide,
+} from "@/lib/ppt/slide-asset-check";
 import { deriveCloneTitle } from "@/lib/ppt/clone-title-helper";
 
 // Fields that the designation generator owns — config must not override these
@@ -401,14 +404,15 @@ export async function POST(request: NextRequest) {
       const slideAsConfig = Object.keys(finalSlideData).length > 0
         ? finalSlideData
         : (def.config ?? {});
-      const missingAsset = slideHasMissingRequiredAsset(
-        def.slideKey,
-        def.templateKey,
-        slideAsConfig
-      );
+      const skipFromDeck =
+        slideHasMissingRequiredAsset(
+          def.slideKey,
+          def.templateKey,
+          slideAsConfig
+        ) || isInterleaveOnlySlide(def.slideKey, def.templateKey);
       return {
         slideKey: def.slideKey,
-        isEnabled: def.isEnabled && !missingAsset,
+        isEnabled: def.isEnabled && !skipFromDeck,
       };
     });
     const enabledDict = buildEnabledDict(slideDefsForEnabled, body.enabled);

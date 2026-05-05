@@ -76,3 +76,32 @@ function pickStr(cfg, key) {
   const v = cfg[key];
   return typeof v === "string" ? v.trim() : "";
 }
+
+// Slides whose data is fully consumed by an interleave step into a parent
+// slide — standalone render produces a blank/duplicate slide.
+//   - templateKey "power_slot" (Round 4 M8): slide_46a_power_slots's items
+//     are inserted into slide_46_weekly_presentation _cards.
+//   - slideKey "slide_60a_fastest_finger_first" (Round 4 M9): a DESIGNATION
+//     slide with no own templateKey; assignments are interleaved into
+//     slide_66_referrals_testimonials _cards. Skip by slideKey because the
+//     resolved templateKey is "single_person" (shared with many other
+//     slides — cannot skip by template).
+const INTERLEAVE_ONLY_TEMPLATE_KEYS = new Set(["power_slot"]);
+const INTERLEAVE_ONLY_SLIDE_KEYS = new Set(["slide_60a_fastest_finger_first"]);
+
+/**
+ * True when this slide should NOT be rendered as a standalone slide because
+ * its data is interleaved into a parent slide. /slide-manager numbering is
+ * intentionally preserved (slide-numbering.ts is untouched) so admins still
+ * see the slide in the UI — only the deck-build path skips it.
+ *
+ * @param {string} slideKey
+ * @param {string | null | undefined} templateKey
+ * @returns {boolean}
+ */
+export function isInterleaveOnlySlide(slideKey, templateKey) {
+  return (
+    INTERLEAVE_ONLY_SLIDE_KEYS.has(slideKey) ||
+    (typeof templateKey === "string" && INTERLEAVE_ONLY_TEMPLATE_KEYS.has(templateKey))
+  );
+}
