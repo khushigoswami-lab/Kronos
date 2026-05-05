@@ -69,14 +69,41 @@ def build_power_slot_slide(prs, data=None):
     """
     Build a Power Slot slide for one media item (video / image / pptx).
 
-    data keys:
+    Per-item interleave shape (templates_weekly.py:174):
         __unit (str): must be "power_slot"
         title (str): caption shown in the header area
         media_path (str): absolute path to the media file
         media_type (str): "video" | "image" | "pptx"
         next_presenter (str): name shown in the footer line
+
+    Catalog standalone-dispatch shape (slide_46a_power_slots.config):
+        power_slots (list): array of {order, title, media_path, media_type}.
+
+    Round 7 M26 — defense-in-depth null guard. The slide's items are normally
+    consumed by the weekly_presentation interleave (Round 4 M8); standalone
+    catalog dispatch with empty data would otherwise emit a blank slide. This
+    guard is the structural fix for the Round 6 C34 'blank slide between Did
+    We Skip and Visitor Introductions' bug, replacing M21's enabled-dict skip
+    in bundle + auto-generate paths (which had the side effect of breaking
+    media embedding — Round 7 C41).
+
+    Returns:
+        None when called with empty data, OR with a 'power_slots' array key
+        whose array is empty (catalog dispatch with no slots configured).
+        Otherwise returns the rendered Slide object.
     """
     data = data or {}
+    # Catalog standalone shape carries 'power_slots' (an array). Empty array →
+    # nothing to render → skip. Non-empty array falls through to the existing
+    # standalone-render logic.
+    if "power_slots" in data:
+        if not data.get("power_slots"):
+            return None
+    # Per-item interleave shape carries flat media keys. With NEITHER a
+    # 'power_slots' array NOR any media metadata, there's nothing to render —
+    # return None so app.py's None-skip kicks in instead of emitting a blank.
+    elif not data.get("media_path") and not data.get("media_type"):
+        return None
     slide = prs.slides.add_slide(prs.slide_layouts[11])
     _add_bg(slide)
 
