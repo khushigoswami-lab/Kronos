@@ -7,7 +7,8 @@
 
 DO $$
 DECLARE
-  kronos_id UUID := (SELECT id FROM "Chapter" WHERE slug = 'kronos');
+  -- Chapter.id is text (cuid), not uuid — match the actual column type.
+  kronos_id text := (SELECT id FROM "Chapter" WHERE slug = 'kronos');
   already_applied BOOLEAN;
 BEGIN
   SELECT EXISTS (
