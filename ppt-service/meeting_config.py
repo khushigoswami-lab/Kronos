@@ -718,6 +718,23 @@ MEETING_SLIDES = [
         ],
     },
 
+    # 34. Education Slot — multi-asset slide; dispatches to video/image/pptx renderers.
+    # Render rules: video → full-bleed (National Anthem); image → constrained
+    # (NOT full-bleed); pptx → external pptx merge. Skips if no asset uploaded.
+    {
+        "id": "slide_34_education_slot",
+        "order": 34,
+        "label": "Education Slot",
+        "section": "Stats & Education",
+        "template": "education_slot",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Education Slot"},
+            {"key": "video_path", "label": "Video File (optional)", "type": "video"},
+            {"key": "image", "label": "Image (optional)", "type": "photo"},
+            {"key": "pptx_path", "label": "PowerPoint File (optional)", "type": "pptx"},
+        ],
+    },
+
     # 35. Networking Education (italic title per PLAN.md)
     {
         "id": "slide_35_networking_education",

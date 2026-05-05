@@ -61,6 +61,16 @@ export function slideHasMissingRequiredAsset(slideKey, templateKey, config) {
     return vid.length === 0;
   }
 
+  if (templateKey === "education_slot") {
+    // Round 7 / M25 — multi-asset slide. Renders iff ANY of the three
+    // optional assets is set. Title alone does not satisfy.
+    const hasAny =
+      pickStr(cfg, "video_path").length > 0 ||
+      pickStr(cfg, "image").length > 0 ||
+      pickStr(cfg, "pptx_path").length > 0;
+    return !hasAny;
+  }
+
   // Other templates handle missing data with "No Photo" placeholders or
   // similar — they still produce a meaningful slide, so don't skip.
   return false;
