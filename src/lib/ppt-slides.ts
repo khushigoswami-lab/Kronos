@@ -266,5 +266,44 @@ export const getSlidesByType = (type: SlideType) => SLIDE_CATALOG.filter((s) => 
 /** Filter slides by section */
 export const getSlidesBySection = (section: string) => SLIDE_CATALOG.filter((s) => s.section === section);
 
-/** All unique section names in order */
-export const SLIDE_SECTIONS = [...new Set(SLIDE_CATALOG.map((s) => s.section))];
+/**
+ * Canonical, exhaustive list of all PPT slide sections in the order they
+ * appear in the rendered deck. R9 / M29 made this explicit (was previously
+ * derived dynamically from SLIDE_CATALOG) so:
+ *   - section-block enforcement in /slide-manager can rely on a stable
+ *     ordering source (canonical sections render first, orphan sections
+ *     render last alphabetically),
+ *   - the Move-to-section dropdown menu always offers the same 22 options
+ *     regardless of which sections happen to have slides today,
+ *   - TypeScript can narrow strings to CanonicalSection where useful.
+ *
+ * Adding a section: append to this array AND update SLIDE_CATALOG entries.
+ * Removing a section: remove from here AND migrate any chapters that still
+ * have rows pointing at it (they'd otherwise render as "orphan" rows).
+ */
+export const SLIDE_SECTIONS = [
+  "Opening",
+  "Announcements & Sponsors",
+  "Leadership Team",
+  "Clubs & Recognition",
+  "Extended LT",
+  "Mentors",
+  "Sponsor Break",
+  "Stats & Education",
+  "Champions",
+  "Closing",
+  "Weekly Presentation",
+  "Post-Weekly",
+  "VP Report",
+  "ST Report",
+  "Speaker Rotation",
+  "Referrals & Testimonials",
+  "Reports & Closing",
+  "ST Report Details",
+  "Weekly Stats",
+  "Announcements",
+  "Final Closing",
+  "Templates",
+] as const;
+
+export type CanonicalSection = (typeof SLIDE_SECTIONS)[number];

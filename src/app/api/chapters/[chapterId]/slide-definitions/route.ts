@@ -3,7 +3,58 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { seedDefaultSlides } from "@/lib/seedRoleDefaults";
 import { fetchSlideNumbering } from "@/lib/ppt/slide-numbering";
+import { SLIDE_SECTIONS } from "@/lib/ppt-slides";
 import { z } from "zod";
+
+/**
+ * R9 / M29 — when a chapter has NO slides yet in the target section, derive
+ * the new slide's displayOrder from the canonical block boundary: walk
+ * SLIDE_SECTIONS backwards from the target section, pick the largest
+ * displayOrder among earlier-canonical-section slides, and return + 1.
+ *
+ * Falls back to displayOrder = 1 when no prior canonical section has any
+ * slides for this chapter (target is the first non-empty section in the
+ * canonical sequence — or the chapter is essentially empty).
+ *
+ * tx is the Prisma transaction client passed in by the caller; this helper
+ * is always invoked from inside `prisma.$transaction` so the boundary
+ * lookup is consistent with the subsequent shift + insert.
+ */
+async function computeSectionBoundaryDisplayOrder(
+  // Use a structural type so vi.mock(prisma) hoists work in tests.
+  tx: { slideDefinition: { findFirst: typeof prisma.slideDefinition.findFirst } },
+  chapterId: string,
+  targetSection: string,
+): Promise<number> {
+  const targetIdx = SLIDE_SECTIONS.indexOf(
+    targetSection as (typeof SLIDE_SECTIONS)[number],
+  );
+
+  // Orphan target (not in canonical list): place at end of deck. The
+  // canonical-block invariant doesn't apply to orphan rows by definition.
+  if (targetIdx === -1) {
+    const last = await tx.slideDefinition.findFirst({
+      where: { chapterId },
+      orderBy: { displayOrder: "desc" },
+      select: { displayOrder: true },
+    });
+    return (last?.displayOrder ?? 0) + 1;
+  }
+
+  // Walk earlier canonical sections, newest-first, and grab the max
+  // displayOrder of any section that has slides.
+  for (let i = targetIdx - 1; i >= 0; i -= 1) {
+    const prev = await tx.slideDefinition.findFirst({
+      where: { chapterId, section: SLIDE_SECTIONS[i] },
+      orderBy: { displayOrder: "desc" },
+      select: { displayOrder: true },
+    });
+    if (prev) return prev.displayOrder + 1;
+  }
+
+  // No prior canonical section has any slides: this is the very first row.
+  return 1;
+}
 
 interface RouteParams {
   params: Promise<{ chapterId: string }>;
@@ -101,36 +152,65 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     // Auto-generate slideKey if not provided
     const slideKey = validated.slideKey || `slide_custom_${Date.now()}`;
 
-    // Auto-assign displayOrder if not provided: insert after the last slide or at specified position
-    let displayOrder = validated.displayOrder;
-    if (displayOrder === undefined) {
-      const last = await prisma.slideDefinition.findFirst({
-        where: { chapterId },
-        orderBy: { displayOrder: "desc" },
-        select: { displayOrder: true },
-      });
-      displayOrder = (last?.displayOrder ?? 0) + 1;
-    } else {
-      // Shift existing slides down to make room
-      await prisma.slideDefinition.updateMany({
-        where: { chapterId, displayOrder: { gte: displayOrder } },
+    // R9 / M29 — placement is now section-block aware. The shift + insert
+    // run in a single transaction so a concurrent insert on the same
+    // chapter can't observe a half-applied state. Three cases:
+    //
+    //   (a) Caller passed an explicit displayOrder (e.g. "Insert after
+    //       slide X" from the Add Slide dialog) — honour it as-is and
+    //       shift the rest of the deck by +1, same as before.
+    //
+    //   (b) No explicit displayOrder, target section already has slides:
+    //       new slide lands at max(same-section displayOrder) + 1, shift
+    //       any rows at >= that position by +1.
+    //
+    //   (c) No explicit displayOrder, target section is empty: walk the
+    //       canonical SLIDE_SECTIONS list backwards from the target and
+    //       insert just after the last canonical predecessor's last slide.
+    //       Default 1 if no predecessor exists.
+    const slide = await prisma.$transaction(async (tx) => {
+      let newDisplayOrder: number;
+      if (validated.displayOrder !== undefined) {
+        newDisplayOrder = validated.displayOrder;
+      } else {
+        const lastInSection = await tx.slideDefinition.findFirst({
+          where: { chapterId, section: validated.section },
+          orderBy: { displayOrder: "desc" },
+          select: { displayOrder: true },
+        });
+        if (lastInSection) {
+          newDisplayOrder = lastInSection.displayOrder + 1;
+        } else {
+          newDisplayOrder = await computeSectionBoundaryDisplayOrder(
+            tx,
+            chapterId,
+            validated.section,
+          );
+        }
+      }
+
+      // Shift any rows that now collide with newDisplayOrder by +1. When
+      // appending past the end (newDisplayOrder > current max) this is a
+      // no-op — updateMany matches zero rows.
+      await tx.slideDefinition.updateMany({
+        where: { chapterId, displayOrder: { gte: newDisplayOrder } },
         data: { displayOrder: { increment: 1 } },
       });
-    }
 
-    const slide = await prisma.slideDefinition.create({
-      data: {
-        chapterId,
-        slideKey,
-        label: validated.label,
-        slideType: validated.slideType,
-        section: validated.section,
-        templateKey: validated.templateKey,
-        displayOrder,
-        isEnabled: validated.isEnabled ?? true,
-        isCustom: true,
-        config: validated.config ?? {} as Record<string, unknown>,
-      },
+      return tx.slideDefinition.create({
+        data: {
+          chapterId,
+          slideKey,
+          label: validated.label,
+          slideType: validated.slideType,
+          section: validated.section,
+          templateKey: validated.templateKey,
+          displayOrder: newDisplayOrder,
+          isEnabled: validated.isEnabled ?? true,
+          isCustom: true,
+          config: validated.config ?? ({} as Record<string, unknown>),
+        },
+      });
     });
 
     return NextResponse.json({ data: slide }, { status: 201 });
