@@ -21,8 +21,13 @@ import { SlideContentPanel } from "./SlideContentPanel";
 import { applySlideUpdate } from "./applySlideUpdate";
 import { buildSlideToggleHandler } from "./slideToggleHandler";
 import { isEditableContent } from "./isEditableContent";
-import { computeDragEndUpdate } from "@/lib/slide-manager/compute-drag-end-update";
 import { countSlideChanges } from "@/lib/slide-manager/count-slide-changes";
+import { groupSlidesBySection } from "@/lib/slide-manager/group-slides-by-section";
+import {
+  buildHandleSectionBlockDragEnd,
+  buildHandleMoveSlide,
+} from "@/lib/slide-manager/section-block-handlers";
+import { SLIDE_SECTIONS } from "@/lib/ppt-slides";
 import { UnsavedChangesBar } from "@/components/layout/UnsavedChangesBar";
 import { toast } from "sonner";
 import {
@@ -67,6 +72,7 @@ import {
   ChevronDown,
   ChevronRight,
   Copy,
+  FolderInput,
   GripVertical,
   Loader2,
   Plus,
@@ -82,6 +88,14 @@ import {
   Users,
   Pencil,
 } from "lucide-react";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 
 // ── Constants ──
@@ -101,6 +115,8 @@ interface SortableSlideProps {
   onDelete: (id: string) => void;
   onClone: (id: string) => void;
   onEditContent: (slide: SlideDefinition) => void;
+  onMoveToSection: (slideId: string, targetSection: string) => void;
+  orphanSections: string[];
   isPending: boolean;
   isCloning: boolean;
   health?: SlideHealthRow;
@@ -115,7 +131,7 @@ function formatSlideRange(range: SlideRange | undefined): string | null {
   return `Slides ${range.start}\u2013${range.end}`;
 }
 
-function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, isPending, isCloning, health, range }: SortableSlideProps) {
+function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onMoveToSection, orphanSections, isPending, isCloning, health, range }: SortableSlideProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: slide.id,
     data: { section: slide.section },
@@ -261,6 +277,57 @@ function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, isPe
             <Pencil className="h-3.5 w-3.5" />
           </Button>
         )}
+        {/*
+          R9 / M29 — Move-to-section dropdown. Always rendered (not
+          hover-revealed) so the action is discoverable; tap target is
+          44pt-equivalent on mobile via the responsive height.
+        */}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              onPointerDown={(e) => e.stopPropagation()}
+              disabled={isPending}
+              aria-label={`Move ${slide.label} to a different section`}
+              title="Move to section…"
+              className="h-11 w-11 sm:h-9 sm:w-9 p-0 cursor-pointer text-muted-foreground hover:text-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            >
+              <FolderInput className="h-4 w-4" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-56">
+            <DropdownMenuLabel>Move to section</DropdownMenuLabel>
+            <DropdownMenuSeparator />
+            {SLIDE_SECTIONS.filter((s) => s !== slide.section).map((s) => (
+              <DropdownMenuItem
+                key={s}
+                onClick={() => onMoveToSection(slide.id, s)}
+              >
+                {s}
+              </DropdownMenuItem>
+            ))}
+            {orphanSections.filter((s) => s !== slide.section).length > 0 && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuLabel className="text-xs italic text-muted-foreground">
+                  Orphan sections
+                </DropdownMenuLabel>
+                {orphanSections
+                  .filter((s) => s !== slide.section)
+                  .map((s) => (
+                    <DropdownMenuItem
+                      key={s}
+                      onClick={() => onMoveToSection(slide.id, s)}
+                      className="italic"
+                    >
+                      {s}
+                    </DropdownMenuItem>
+                  ))}
+              </>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
         <Button
           variant="ghost"
           size="sm"
@@ -341,17 +408,20 @@ function PageOverflowRow({ label, range }: PageOverflowRowProps) {
 interface SectionGroupProps {
   section: string;
   slides: SlideDefinition[];
+  isOrphan: boolean;
   onToggle: (id: string, enabled: boolean) => void;
   onDelete: (id: string) => void;
   onClone: (id: string) => void;
   onEditContent: (slide: SlideDefinition) => void;
+  onMoveToSection: (slideId: string, targetSection: string) => void;
+  orphanSections: string[];
   isPending: boolean;
   isCloning: boolean;
   healthBySlide: Map<string, SlideHealthRow>;
   numbering: Record<string, SlideRange>;
 }
 
-function SectionGroup({ section, slides, onToggle, onDelete, onClone, onEditContent, isPending, isCloning, healthBySlide, numbering }: SectionGroupProps) {
+function SectionGroup({ section, slides, isOrphan, onToggle, onDelete, onClone, onEditContent, onMoveToSection, orphanSections, isPending, isCloning, healthBySlide, numbering }: SectionGroupProps) {
   const [collapsed, setCollapsed] = useState(false);
   const enabledCount = slides.filter((s) => s.isEnabled).length;
   const { active } = useDndContext();
@@ -369,6 +439,14 @@ function SectionGroup({ section, slides, onToggle, onDelete, onClone, onEditCont
       >
         {collapsed ? <ChevronRight className="h-4 w-4 text-muted-foreground" /> : <ChevronDown className="h-4 w-4 text-muted-foreground" />}
         <span className="text-sm font-semibold">{section}</span>
+        {isOrphan && (
+          <span
+            className="text-xs italic text-muted-foreground"
+            title="This section is not part of the canonical PPT structure"
+          >
+            (orphan)
+          </span>
+        )}
         <Badge variant="secondary" className="text-[10px] px-1.5 py-0 h-4 ml-auto">
           {enabledCount}/{slides.length}
         </Badge>
@@ -406,6 +484,8 @@ function SectionGroup({ section, slides, onToggle, onDelete, onClone, onEditCont
                     onDelete={onDelete}
                     onClone={onClone}
                     onEditContent={onEditContent}
+                    onMoveToSection={onMoveToSection}
+                    orphanSections={orphanSections}
                     isPending={isPending}
                     isCloning={isCloning}
                     health={healthBySlide.get(slide.slideKey)}
@@ -718,20 +798,25 @@ export default function SlideManagerPage() {
     return filtered;
   }, [slides, search, typeFilter, showDisabled]);
 
-  // Group by section preserving order
-  const groupedSlides = useMemo(() => {
-    const groups: { section: string; slides: SlideDefinition[] }[] = [];
-    const sectionMap = new Map<string, SlideDefinition[]>();
+  // R9 / M29 — group by canonical SLIDE_SECTIONS order, hide empty
+  // canonical sections, render orphan sections last with a subtle
+  // "(orphan)" suffix. Pure logic lives in groupSlidesBySection so the
+  // ordering is unit-tested without mounting this page.
+  const groupedSlides = useMemo(
+    () => groupSlidesBySection(filteredSlides),
+    [filteredSlides],
+  );
 
-    for (const slide of filteredSlides) {
-      if (!sectionMap.has(slide.section)) {
-        sectionMap.set(slide.section, []);
-        groups.push({ section: slide.section, slides: sectionMap.get(slide.section)! });
-      }
-      sectionMap.get(slide.section)!.push(slide);
+  // Orphan sections derived from CURRENT localSlides (not just filtered) so
+  // the Move-to-section menu offers them even when filters hide rows.
+  const orphanSections = useMemo(() => {
+    const canonical = new Set<string>(SLIDE_SECTIONS);
+    const seen = new Set<string>();
+    for (const s of slides) {
+      if (!canonical.has(s.section)) seen.add(s.section);
     }
-    return groups;
-  }, [filteredSlides]);
+    return [...seen].sort();
+  }, [slides]);
 
   // Stats
   const totalEnabled = slides.filter((s) => s.isEnabled).length;
@@ -742,18 +827,44 @@ export default function SlideManagerPage() {
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
   );
 
-  const handleDragEnd = (event: DragEndEvent) => {
-    const { active, over } = event;
-    if (!over || !localSlides) return;
-    const next = computeDragEndUpdate(
-      localSlides,
-      String(active.id),
-      String(over.id),
-    );
-    if (!next) return;
-    setLocalSlides(next);
-    setHasUnsavedChanges(true);
-  };
+  // R9 / M29 — drag-end + move-to-section handlers come from the testable
+  // builders in @/lib/slide-manager/section-block-handlers. Both builders
+  // re-flatten into canonical section blocks and re-emit displayOrder so
+  // the local preview stays section-clean. Wrapping in useMemo gives a
+  // stable identity per render-cycle (deps tracked via getSlides closure).
+  const sectionBlockDragEnd = useMemo(
+    () =>
+      buildHandleSectionBlockDragEnd<SlideDefinition>({
+        getSlides: () => localSlides,
+        setSlides: (next) => setLocalSlides(next),
+        setHasUnsavedChanges: (dirty) => setHasUnsavedChanges(dirty),
+        toastSuccess: (msg) => toast.success(msg),
+      }),
+    [localSlides],
+  );
+
+  const handleDragEnd = useCallback(
+    (event: DragEndEvent) => {
+      const { active, over } = event;
+      if (!over) return;
+      sectionBlockDragEnd({
+        activeId: String(active.id),
+        overId: String(over.id),
+      });
+    },
+    [sectionBlockDragEnd],
+  );
+
+  const handleMoveSlide = useMemo(
+    () =>
+      buildHandleMoveSlide<SlideDefinition>({
+        getSlides: () => localSlides,
+        setSlides: (next) => setLocalSlides(next),
+        setHasUnsavedChanges: (dirty) => setHasUnsavedChanges(dirty),
+        toastSuccess: (msg) => toast.success(msg),
+      }),
+    [localSlides],
+  );
 
   // Post-deploy fix #5: toggling enable/disable used to mutate local state
   // only; users had to click "Save Changes" to persist (and reportedly
@@ -971,15 +1082,18 @@ export default function SlideManagerPage() {
             onDragEnd={handleDragEnd}
           >
             <div className="space-y-4">
-              {groupedSlides.map(({ section, slides: sectionSlides }) => (
+              {groupedSlides.map(({ section, slides: sectionSlides, isOrphan }) => (
                 <SectionGroup
                   key={section}
                   section={section}
                   slides={sectionSlides}
+                  isOrphan={isOrphan}
                   onToggle={handleToggle}
                   onDelete={handleDelete}
                   onClone={handleClone}
                   onEditContent={setContentSlide}
+                  onMoveToSection={handleMoveSlide}
+                  orphanSections={orphanSections}
                   isPending={isPending}
                   isCloning={cloneSlide.isPending}
                   healthBySlide={healthBySlide}
