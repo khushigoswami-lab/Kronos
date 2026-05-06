@@ -58,42 +58,51 @@ BEGIN
       CONTINUE;
     END IF;
 
-    -- Step 1: park every row at displayOrder - 1000000. We pick a constant
-    -- offset (not row-id-derived) because (a) there is no UNIQUE on
-    -- displayOrder so we don't need uniqueness here, and (b) preserving
-    -- the original relative ordering as a tiebreaker is what we WANT —
-    -- ties broken by original displayOrder give us natural within-section
-    -- ordering in step 2.
-    UPDATE "SlideDefinition"
-       SET "displayOrder" = "displayOrder" - 1000000
-     WHERE "chapterId" = ch.id;
+    -- Per-chapter EXCEPTION block. A failure on a single chapter (e.g.
+    -- trigger error, lock timeout) RAISE NOTICE's and continues to the
+    -- next chapter rather than aborting the whole migration. Negative
+    -- displayOrder rows from a partially-applied chapter remain
+    -- detectable post-migration via WHERE displayOrder < 0.
+    BEGIN
+      -- Step 1: park every row at displayOrder - 1000000. We pick a constant
+      -- offset (not row-id-derived) because (a) there is no UNIQUE on
+      -- displayOrder so we don't need uniqueness here, and (b) preserving
+      -- the original relative ordering as a tiebreaker is what we WANT —
+      -- ties broken by original displayOrder give us natural within-section
+      -- ordering in step 2.
+      UPDATE "SlideDefinition"
+         SET "displayOrder" = "displayOrder" - 1000000
+       WHERE "chapterId" = ch.id;
 
-    -- Step 2: assign new displayOrder via CTE. Canonical section index is
-    -- primary; within-section the original (parked) displayOrder is the
-    -- tiebreaker. Orphan sections sort by section name alphabetically and
-    -- come after canonical sections (CASE returns 999 for them).
-    WITH ordered AS (
-      SELECT
-        id,
-        ROW_NUMBER() OVER (
-          ORDER BY
-            CASE
-              WHEN array_position(canonical, section) IS NULL THEN 999
-              ELSE array_position(canonical, section)
-            END,
-            section,                         -- alphabetical within orphan group
-            ("displayOrder" + 1000000)       -- restored original order tiebreaker
-        ) AS new_order
-      FROM "SlideDefinition"
-      WHERE "chapterId" = ch.id
-    )
-    UPDATE "SlideDefinition" sd
-       SET "displayOrder" = o.new_order,
-           "updatedAt" = NOW()
-      FROM ordered o
-     WHERE sd.id = o.id;
+      -- Step 2: assign new displayOrder via CTE. Canonical section index is
+      -- primary; within-section the original (parked) displayOrder is the
+      -- tiebreaker. Orphan sections sort by section name alphabetically and
+      -- come after canonical sections (CASE returns 999 for them).
+      WITH ordered AS (
+        SELECT
+          id,
+          ROW_NUMBER() OVER (
+            ORDER BY
+              CASE
+                WHEN array_position(canonical, section) IS NULL THEN 999
+                ELSE array_position(canonical, section)
+              END,
+              section,                         -- alphabetical within orphan group
+              ("displayOrder" + 1000000)       -- restored original order tiebreaker
+          ) AS new_order
+        FROM "SlideDefinition"
+        WHERE "chapterId" = ch.id
+      )
+      UPDATE "SlideDefinition" sd
+         SET "displayOrder" = o.new_order,
+             "updatedAt" = NOW()
+        FROM ordered o
+       WHERE sd.id = o.id;
 
-    GET DIAGNOSTICS rn_count = ROW_COUNT;
-    RAISE NOTICE 'Round 9 chapter %: re-flattened % rows', ch.slug, rn_count;
+      GET DIAGNOSTICS rn_count = ROW_COUNT;
+      RAISE NOTICE 'Round 9 chapter %: re-flattened % rows', ch.slug, rn_count;
+    EXCEPTION WHEN OTHERS THEN
+      RAISE NOTICE 'Round 9 chapter %: re-flatten FAILED (%) — skipping; rows may remain at parked displayOrder < 0', ch.slug, SQLERRM;
+    END;
   END LOOP;
 END $$;

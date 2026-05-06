@@ -33,9 +33,15 @@ describe("R8 M28 — slide-manager page adopts UnsavedChangesBar", () => {
     );
   });
 
-  it("imports the compute-drag-end-update pure helper", () => {
+  it("imports the section-block handler builders that wrap compute-drag-end-update", () => {
+    // R9 / M29: page.tsx no longer imports computeDragEndUpdate directly;
+    // it consumes the testable handler builders from
+    // section-block-handlers.ts, which internally call computeDragEndUpdate.
     expect(PAGE_SRC).toMatch(
-      /import\s*\{\s*computeDragEndUpdate\s*\}\s*from\s*"@\/lib\/slide-manager\/compute-drag-end-update"/,
+      /buildHandleSectionBlockDragEnd[\s\S]*?from\s*"@\/lib\/slide-manager\/section-block-handlers"/,
+    );
+    expect(PAGE_SRC).toMatch(
+      /buildHandleMoveSlide[\s\S]*?from\s*"@\/lib\/slide-manager\/section-block-handlers"/,
     );
   });
 

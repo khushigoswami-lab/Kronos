@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { Prisma } from "@prisma/client";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { seedDefaultSlides } from "@/lib/seedRoleDefaults";
@@ -21,8 +22,7 @@ import { z } from "zod";
  * lookup is consistent with the subsequent shift + insert.
  */
 async function computeSectionBoundaryDisplayOrder(
-  // Use a structural type so vi.mock(prisma) hoists work in tests.
-  tx: { slideDefinition: { findFirst: typeof prisma.slideDefinition.findFirst } },
+  tx: Prisma.TransactionClient,
   chapterId: string,
   targetSection: string,
 ): Promise<number> {

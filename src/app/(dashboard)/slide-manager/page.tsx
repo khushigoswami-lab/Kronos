@@ -21,10 +21,12 @@ import { SlideContentPanel } from "./SlideContentPanel";
 import { applySlideUpdate } from "./applySlideUpdate";
 import { buildSlideToggleHandler } from "./slideToggleHandler";
 import { isEditableContent } from "./isEditableContent";
-import { computeDragEndUpdate } from "@/lib/slide-manager/compute-drag-end-update";
 import { countSlideChanges } from "@/lib/slide-manager/count-slide-changes";
-import { flattenIntoSectionBlocks } from "@/lib/slide-manager/section-flatten";
 import { groupSlidesBySection } from "@/lib/slide-manager/group-slides-by-section";
+import {
+  buildHandleSectionBlockDragEnd,
+  buildHandleMoveSlide,
+} from "@/lib/slide-manager/section-block-handlers";
 import { SLIDE_SECTIONS } from "@/lib/ppt-slides";
 import { UnsavedChangesBar } from "@/components/layout/UnsavedChangesBar";
 import { toast } from "sonner";
@@ -825,53 +827,43 @@ export default function SlideManagerPage() {
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
   );
 
-  const handleDragEnd = (event: DragEndEvent) => {
-    const { active, over } = event;
-    if (!over || !localSlides) return;
-    const sourceSection = localSlides.find((s) => s.id === String(active.id))?.section;
-    const next = computeDragEndUpdate(
-      localSlides,
-      String(active.id),
-      String(over.id),
-    );
-    if (!next) return;
-    // R9 / M29 — re-flatten so the persisted local preview maintains
-    // contiguous section blocks even when a drop crossed a section
-    // boundary. displayOrder is then re-emitted 1..N over the flat result.
-    const reflatten = flattenIntoSectionBlocks(next);
-    const withNewOrder = reflatten.map((s, i) => ({ ...s, displayOrder: i + 1 }));
-    setLocalSlides(withNewOrder);
-    setHasUnsavedChanges(true);
+  // R9 / M29 — drag-end + move-to-section handlers come from the testable
+  // builders in @/lib/slide-manager/section-block-handlers. Both builders
+  // re-flatten into canonical section blocks and re-emit displayOrder so
+  // the local preview stays section-clean. Wrapping in useMemo gives a
+  // stable identity per render-cycle (deps tracked via getSlides closure).
+  const sectionBlockDragEnd = useMemo(
+    () =>
+      buildHandleSectionBlockDragEnd<SlideDefinition>({
+        getSlides: () => localSlides,
+        setSlides: (next) => setLocalSlides(next),
+        setHasUnsavedChanges: (dirty) => setHasUnsavedChanges(dirty),
+        toastSuccess: (msg) => toast.success(msg),
+      }),
+    [localSlides],
+  );
 
-    const dragged = withNewOrder.find((s) => s.id === String(active.id));
-    if (dragged && sourceSection !== undefined && sourceSection !== dragged.section) {
-      toast.success(`Moved to ${dragged.section}`);
-    }
-  };
-
-  // R9 / M29 — Move-to-section dropdown handler. Bumps the moved slide
-  // to the deck-wide max + 1 displayOrder so the section flattener
-  // places it at the END of the target section's block.
-  const handleMoveSlide = useCallback(
-    (slideId: string, targetSection: string) => {
-      setLocalSlides((current) => {
-        if (!current) return current;
-        const maxDisplayOrder = current.reduce(
-          (m, s) => (s.displayOrder > m ? s.displayOrder : m),
-          0,
-        );
-        const updated = current.map((s) =>
-          s.id === slideId
-            ? { ...s, section: targetSection, displayOrder: maxDisplayOrder + 1 }
-            : s,
-        );
-        const reflatten = flattenIntoSectionBlocks(updated);
-        return reflatten.map((s, i) => ({ ...s, displayOrder: i + 1 }));
+  const handleDragEnd = useCallback(
+    (event: DragEndEvent) => {
+      const { active, over } = event;
+      if (!over) return;
+      sectionBlockDragEnd({
+        activeId: String(active.id),
+        overId: String(over.id),
       });
-      setHasUnsavedChanges(true);
-      toast.success(`Moved to ${targetSection}`);
     },
-    [],
+    [sectionBlockDragEnd],
+  );
+
+  const handleMoveSlide = useMemo(
+    () =>
+      buildHandleMoveSlide<SlideDefinition>({
+        getSlides: () => localSlides,
+        setSlides: (next) => setLocalSlides(next),
+        setHasUnsavedChanges: (dirty) => setHasUnsavedChanges(dirty),
+        toastSuccess: (msg) => toast.success(msg),
+      }),
+    [localSlides],
   );
 
   // Post-deploy fix #5: toggling enable/disable used to mutate local state
