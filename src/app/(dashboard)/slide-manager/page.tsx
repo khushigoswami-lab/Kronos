@@ -21,6 +21,10 @@ import { SlideContentPanel } from "./SlideContentPanel";
 import { applySlideUpdate } from "./applySlideUpdate";
 import { buildSlideToggleHandler } from "./slideToggleHandler";
 import { isEditableContent } from "./isEditableContent";
+import { computeDragEndUpdate } from "@/lib/slide-manager/compute-drag-end-update";
+import { countSlideChanges } from "@/lib/slide-manager/count-slide-changes";
+import { UnsavedChangesBar } from "@/components/layout/UnsavedChangesBar";
+import { toast } from "sonner";
 import {
   DndContext,
   closestCorners,
@@ -66,7 +70,6 @@ import {
   GripVertical,
   Loader2,
   Plus,
-  Save,
   Search,
   Trash2,
   Eye,
@@ -742,45 +745,13 @@ export default function SlideManagerPage() {
   const handleDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
     if (!over || !localSlides) return;
-
-    const oldIndex = localSlides.findIndex((s) => s.id === active.id);
-    if (oldIndex === -1) return;
-
-    // Resolve drop target: either an item (SortableItem id) or a section
-    // container (id prefixed with "section:").
-    let targetSection: string;
-    let newIndex: number;
-    const overId = String(over.id);
-
-    if (overId.startsWith("section:")) {
-      targetSection = overId.slice("section:".length);
-      // Append at the end of that section.
-      const lastIndexInSection = localSlides
-        .map((s, i) => ({ section: s.section, i }))
-        .filter((e) => e.section === targetSection)
-        .map((e) => e.i)
-        .pop();
-      newIndex = lastIndexInSection !== undefined ? lastIndexInSection + 1 : localSlides.length;
-      if (newIndex > oldIndex) newIndex--; // account for removal
-    } else {
-      if (active.id === over.id) return;
-      const dstSlide = localSlides.find((s) => s.id === over.id);
-      if (!dstSlide) return;
-      targetSection = dstSlide.section;
-      newIndex = localSlides.findIndex((s) => s.id === over.id);
-    }
-
-    if (newIndex === -1) return;
-    if (oldIndex === newIndex && localSlides[oldIndex].section === targetSection) return;
-
-    const updated = [...localSlides];
-    const [moved] = updated.splice(oldIndex, 1);
-    const movedWithSection = { ...moved, section: targetSection };
-    updated.splice(newIndex, 0, movedWithSection);
-
-    // Update display order
-    const reordered = updated.map((s, i) => ({ ...s, displayOrder: i + 1 }));
-    setLocalSlides(reordered);
+    const next = computeDragEndUpdate(
+      localSlides,
+      String(active.id),
+      String(over.id),
+    );
+    if (!next) return;
+    setLocalSlides(next);
     setHasUnsavedChanges(true);
   };
 
@@ -807,14 +778,14 @@ export default function SlideManagerPage() {
     }
   };
 
-  const handleSave = async () => {
+  const handleSave = useCallback(async () => {
     if (!localSlides) return;
 
     try {
-      // Save order
-      await reorderSlides.mutateAsync(localSlides.map((s) => s.id));
-
-      // Save enable/disable + section changes
+      // Update per-slide section/isEnabled BEFORE the bulk reorder. The
+      // reorder mutation's onSuccess invalidates the slide query, so running
+      // it last means the resulting refetch sees an authoritative server
+      // state — no brief window where a stale section is rendered.
       const original = data?.data ?? [];
       const originalMap = new Map(original.map((s) => [s.id, s]));
       const updates = localSlides
@@ -831,11 +802,17 @@ export default function SlideManagerPage() {
         );
 
       await Promise.all(updates);
+      await reorderSlides.mutateAsync(localSlides.map((s) => s.id));
+
       setHasUnsavedChanges(false);
-    } catch {
-      // Error handled by mutation
+      // Drop the local snapshot so the next render picks up the authoritative
+      // server state from the invalidation refetch.
+      setLocalSlides(null);
+      toast.success("Slide changes saved");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to save slide changes");
     }
-  };
+  }, [localSlides, data, updateSlide, reorderSlides]);
 
   const handleDiscard = () => {
     initLocalState();
@@ -868,6 +845,12 @@ export default function SlideManagerPage() {
   };
 
   const isPending = updateSlide.isPending || reorderSlides.isPending || deleteSlide.isPending;
+  const isSaving = updateSlide.isPending || reorderSlides.isPending;
+
+  const changeCount = useMemo(
+    () => countSlideChanges(data?.data ?? [], localSlides ?? []),
+    [data, localSlides],
+  );
 
   if (isLoading) {
     return (
@@ -878,7 +861,22 @@ export default function SlideManagerPage() {
   }
 
   return (
-    <div className="space-y-6 max-w-4xl">
+    <div
+      className={cn(
+        "space-y-6 max-w-4xl",
+        // Reserve space for the sticky save bar so its fixed position doesn't
+        // obscure page content while dirty. Mirrors /designations.
+        hasUnsavedChanges && "pb-24 sm:pb-0 sm:pt-20",
+      )}
+    >
+      <UnsavedChangesBar
+        hasChanges={hasUnsavedChanges}
+        changeCount={changeCount}
+        isSaving={isSaving}
+        canSave={true}
+        onSave={handleSave}
+      />
+
       {/* Header */}
       <div className="flex items-start justify-between">
         <div>
@@ -888,21 +886,15 @@ export default function SlideManagerPage() {
           </p>
         </div>
         <div className="flex items-center gap-2">
+          {hasUnsavedChanges && (
+            <Button variant="ghost" size="sm" onClick={handleDiscard} disabled={isPending}>
+              Discard
+            </Button>
+          )}
           <Button variant="outline" size="sm" onClick={() => setAddDialogOpen(true)} className="gap-1.5">
             <Plus className="h-4 w-4" />
             Add Slide
           </Button>
-          {hasUnsavedChanges && (
-            <>
-              <Button variant="ghost" size="sm" onClick={handleDiscard} disabled={isPending}>
-                Discard
-              </Button>
-              <Button size="sm" onClick={handleSave} disabled={isPending} className="gap-1.5">
-                {isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-                Save Changes
-              </Button>
-            </>
-          )}
         </div>
       </div>
 
@@ -923,11 +915,6 @@ export default function SlideManagerPage() {
           <span className="font-medium">{totalSlides}</span>
           <span className="text-muted-foreground">total</span>
         </div>
-        {hasUnsavedChanges && (
-          <Badge variant="secondary" className="bg-amber-500/10 text-amber-600 border-amber-500/20">
-            Unsaved changes
-          </Badge>
-        )}
       </div>
 
       {/* Slide Health Banner */}
