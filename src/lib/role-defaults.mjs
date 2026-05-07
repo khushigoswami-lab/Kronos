@@ -295,4 +295,21 @@ export const DEFAULT_ROLES = [
     templateKey: "single_person",
     slideMappings: [{ slideId: "slide_60a_fastest_finger_first", displayOrder: 1 }],
   },
+  // ── R11 M35 (2026-05-07): Champions of the Month → DESIGNATION ────────
+  // Replaces the legacy STATIC `champion` template (chevron banner +
+  // single hard-coded member) with auto-switching `champions_auto`
+  // template that branches by member count: 1 → sponsor_card-style;
+  // 2-6 → grid (2x1, 3x1, 2x2, 3x2). VP self-services assignment via
+  // /designations. maxPerSlide=6 caps the visible grid.
+  {
+    name: "Champions of the Month",
+    slug: "champions-of-the-month",
+    allowMultiple: true,
+    frequency: "MONTHLY",
+    displayMode: "COMPANY_INFO",
+    maxPerSlide: 6,
+    slideMappings: [
+      { slideId: "slide_37_champions", displayOrder: 1, templateKey: "champions_auto" },
+    ],
+  },
 ];

@@ -120,7 +120,12 @@ export const SLIDE_CATALOG: SlideSpec[] = [
   // Champions
   // ══════════════════════════════════════════════════════════════
   { id: "slide_36_president_announcement_6", label: "President Announcement", type: "DESIGNATION", section: "Champions" },
-  { id: "slide_37_champions", label: "Champions of the Month", type: "RULES_BASED", section: "Champions", templateKey: "champion" },
+  // R11 M35 (2026-05-07): Champions of the Month converted to DESIGNATION.
+  // VP self-services member assignment via /designations; the
+  // `champions_auto` Python template (set on RoleSlideMapping.templateKey)
+  // branches by count — 1 → sponsor_card-style; 2-6 → grid.
+  // DESIGNATION rows have no catalog templateKey by convention.
+  { id: "slide_37_champions", label: "Champions of the Month", type: "DESIGNATION", section: "Champions" },
 
   // ══════════════════════════════════════════════════════════════
   // Closing

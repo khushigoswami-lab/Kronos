@@ -34,6 +34,7 @@ from templates_misc import (
 from templates_blank import build_blank_slide
 from templates_sponsors import build_sponsor_unit
 from templates_sponsor_card import build_sponsor_card_slide
+from templates_champions import build_champions_auto_slide
 
 TEMPLATE_MAP = {
     'welcome': build_welcome_slide,
@@ -52,6 +53,7 @@ TEMPLATE_MAP = {
     'text_content': build_text_content_slide,
     'quote': build_quote_slide,
     'champion': build_champion_slide,
+    'champions_auto': build_champions_auto_slide,
     'visitor_welcome': build_visitor_welcome_slide,
     'title_only': build_title_only_slide,
     'i_have': build_i_have_slide,
