@@ -107,15 +107,16 @@ async function main() {
 
   const members = await prisma.member.findMany({
     where: { chapterId: chapter.id, status: "ACTIVE" },
-    select: { id: true, fullName: true },
+    select: { id: true, firstName: true, lastName: true },
   });
   console.log(`Active members in DB: ${members.length}\n`);
 
   const memberIndex = new Map<string, { id: string; fullName: string }[]>();
   for (const m of members) {
-    const key = normalizeName(m.fullName);
+    const fullName = `${m.firstName} ${m.lastName}`.trim();
+    const key = normalizeName(fullName);
     const arr = memberIndex.get(key) ?? [];
-    arr.push(m);
+    arr.push({ id: m.id, fullName });
     memberIndex.set(key, arr);
   }
 
