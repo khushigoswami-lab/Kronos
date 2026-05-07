@@ -156,20 +156,35 @@ FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()
 COUNTDOWN_CACHE = {}  # cache generated countdown videos by duration
 
 
-def generate_countdown_video(duration=30, size=400, output_dir=None):
+def generate_countdown_video(duration=30, size=400, output_dir=None, audio_mode='trailing'):
     """
-    Generate a prominent countdown video with:
-    - Dark semi-transparent background
-    - Large white countdown number (30 -> 0)
-    - Red shrinking progress bar at bottom
-    - Red accent ring around number
-    Caches by (duration, size) to avoid regenerating.
+    Generate a prominent countdown video with a centered white number (D -> 0)
+    on a black background.
+
+    Audio modes (M36):
+      - 'trailing'  Option-B-hot dual-cue: 0.3s ding at t=(D-2.3)s while timer
+                    reads "2", 1.0s gap of silence, then a 1.0s loud beep at
+                    t=(D-1.0)s while timer reads "1" (ends exactly at video end).
+                    Levels (peak/RMS): ding −9/−12 dBFS, loud −1/−4 dBFS via
+                    ffmpeg sine + alimiter. For 80-person hall PA. Default.
+      - 'silent'    Identical visuals, no audio stream (-an). Used by R&T where
+                    the countdown must not interrupt the presenter.
+
+    Caches by (duration, size, audio_mode) — the mode is part of the filename
+    so trailing and silent variants do not collide.
     """
+    if audio_mode not in ('trailing', 'silent'):
+        raise ValueError(
+            f"audio_mode must be 'trailing' or 'silent', got {audio_mode!r}"
+        )
+
     if output_dir is None:
         output_dir = os.path.join(ASSETS_DIR)
     os.makedirs(output_dir, exist_ok=True)
 
-    output_path = os.path.join(output_dir, f'countdown_{duration}s_{size}px.mp4')
+    output_path = os.path.join(
+        output_dir, f'countdown_{duration}s_{size}px_{audio_mode}.mp4'
+    )
 
     # Return cached if exists
     if os.path.exists(output_path) and output_path in COUNTDOWN_CACHE:
@@ -177,36 +192,71 @@ def generate_countdown_video(duration=30, size=400, output_dir=None):
 
     fontsize = int(size * 0.7)  # Large number filling the box
 
-    # Ding fires at exactly t=0 (timer expiry = end of video).
-    # adelay shifts the 0.5s sine by (duration - 0.5) seconds, then apad fills
-    # to match the video length so -t trims both streams cleanly.
-    ding_delay_ms = int((duration - 0.5) * 1000)
+    if audio_mode == 'silent':
+        # Visuals only — no audio track at all.
+        cmd = [
+            FFMPEG, '-y',
+            '-f', 'lavfi',
+            '-i', f'color=c=0x000000:s={size}x{size}:d={duration}:r=30',
+            '-filter_complex', (
+                f"[0:v]drawtext=text='%{{eif\\:{duration}-t\\:d}}':"
+                f"fontsize={fontsize}:fontcolor=white:"
+                f"x=(w-tw)/2:y=(h-th)/2[v]"
+            ),
+            '-map', '[v]',
+            '-c:v', 'libx264',
+            '-preset', 'ultrafast',
+            '-pix_fmt', 'yuv420p',
+            '-an',
+            '-t', str(duration),
+            output_path,
+        ]
+    else:
+        # 'trailing' — Option-B-hot dual-cue (M36). Locked levels & timing:
+        #   ding:      0.3s 880Hz, vol×4.0 → alimiter ceiling 0.355 (≈ −9 dBFS peak)
+        #              starts at t=(D-2.3)s
+        #   loud beep: 1.0s 880Hz, vol×11.0 → alimiter ceiling 0.89  (≈ −1 dBFS peak)
+        #              starts at t=(D-1.0)s, ends exactly at video end
+        #   1.0s silence gap between the two cues.
+        # Offsets are computed from D so the same code path serves D=15 (R&T)
+        # and D=30 (weekly) without changes.
+        ding_delay_ms = int((duration - 2.3) * 1000)
+        loud_delay_ms = int((duration - 1.0) * 1000)
 
-    cmd = [
-        FFMPEG, '-y',
-        '-f', 'lavfi',
-        '-i', f'color=c=0x000000:s={size}x{size}:d={duration}:r=30',
-        '-f', 'lavfi',
-        '-i', f'sine=frequency=880:duration=0.5:sample_rate=44100',
-        '-filter_complex', (
-            # Video: countdown number centered, large
-            f"[0:v]drawtext=text='%{{eif\\:{duration}-t\\:d}}':"
-            f"fontsize={fontsize}:fontcolor=white:"
-            f"x=(w-tw)/2:y=(h-th)/2[v];"
-            # Audio: delay the ding so it lands at the very end (t=0 expiry)
-            f"[1:a]adelay={ding_delay_ms}|{ding_delay_ms},"
-            f"apad=pad_dur={duration}[a]"
-        ),
-        '-map', '[v]',
-        '-map', '[a]',
-        '-c:v', 'libx264',
-        '-preset', 'ultrafast',
-        '-pix_fmt', 'yuv420p',
-        '-c:a', 'aac',
-        '-b:a', '128k',
-        '-t', str(duration),
-        output_path,
-    ]
+        cmd = [
+            FFMPEG, '-y',
+            '-f', 'lavfi',
+            '-i', f'color=c=0x000000:s={size}x{size}:d={duration}:r=30',
+            '-f', 'lavfi',
+            '-i', 'sine=frequency=880:duration=0.3:sample_rate=44100',
+            '-f', 'lavfi',
+            '-i', 'sine=frequency=880:duration=1.0:sample_rate=44100',
+            '-filter_complex', (
+                # Video: countdown number centered, large
+                f"[0:v]drawtext=text='%{{eif\\:{duration}-t\\:d}}':"
+                f"fontsize={fontsize}:fontcolor=white:"
+                f"x=(w-tw)/2:y=(h-th)/2[v];"
+                # Ding: gain → true-peak limit at −9 dBFS → delay to its slot
+                f"[1:a]volume=4.0,alimiter=limit=0.355:level=disabled,"
+                f"adelay={ding_delay_ms}|{ding_delay_ms}[a1];"
+                # Loud beep: gain → true-peak limit at −1 dBFS → delay to its slot
+                f"[2:a]volume=11.0,alimiter=limit=0.89:level=disabled,"
+                f"adelay={loud_delay_ms}|{loud_delay_ms}[a2];"
+                # Mix without normalization so the limiter ceilings are preserved,
+                # then pad audio with silence to cover the full video duration.
+                f"[a1][a2]amix=inputs=2:duration=longest:normalize=0,"
+                f"apad=pad_dur={duration}[a]"
+            ),
+            '-map', '[v]',
+            '-map', '[a]',
+            '-c:v', 'libx264',
+            '-preset', 'ultrafast',
+            '-pix_fmt', 'yuv420p',
+            '-c:a', 'aac',
+            '-b:a', '128k',
+            '-t', str(duration),
+            output_path,
+        ]
 
     result = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
     if result.returncode != 0:
