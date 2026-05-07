@@ -510,60 +510,71 @@ function SectionGroup({ section, slides, isOrphan, onToggle, onDelete, onClone, 
 
 // ── Add Slide Dialog ──
 //
-// M22 (R6): the Add Slide dialog only creates STATIC custom slides. The
-// 4-option Type picker (DATA_DRIVEN / DESIGNATION / RULES_BASED / STATIC)
-// is gone — those slide types are managed in their dedicated editors and
-// can't be created ad-hoc. The user picks Section, Insert After (anchor
-// for displayOrder placement), and Template (default `"blank"` — a clean
-// canvas they can fill in later).
+// R10 / M31: 2-step picker.
+//
+//   Step 1: a 5-card grid (a Blank+Text / b Blank+Image / c Designation /
+//           d Video / e PowerPoint Embed). Click navigates to step 2.
+//   Step 2: per-option configuration form with a universal optional title.
+//
+// Each option maps to (slideType, templateKey) per the M31 spec table:
+//   a → STATIC   / blank
+//   b → STATIC   / image_slide
+//   c → DESIGNATION / single_person OR multi_person (radio)
+//   d → STATIC   / video
+//   e → STATIC   / external_pptx
+//
+// Insert position: new slides land at the END of the chosen section block
+// (Round 9 invariant). The server's POST handler computes the
+// section-end displayOrder when no explicit value is sent — the dialog
+// therefore omits displayOrder entirely.
 
 import {
-  buildAddSlideSubmitPayload,
-  INSERT_AT_END,
-} from "./buildAddSlideSubmitPayload";
+  AddSlideOptionCard,
+  type AddSlideOptionValue,
+} from "@/components/slide-manager/AddSlideOptionCard";
+import {
+  AddSlideStep2Form,
+  type AddSlideSubmitData,
+} from "@/components/slide-manager/AddSlideStep2Form";
+import { Square, Image as ImageIcon, Crown as CrownIcon, Video, Presentation } from "lucide-react";
 
-// All template options the simplified Add Slide flow exposes.
-//   blank          — clean canvas (default; see ppt-service templates_misc.py)
-//   title_only     — centered title card
-//   image_slide    — full-bleed image (logos, announcements)
-//   text_content   — title + bullet list
-//   big_value      — single large metric / number
-//
-// Order matches the brief: blank first (default), then the four content
-// templates in roughly increasing complexity. Listing all five (rather than
-// blank-only) honours the user's "Template you can choose as per need"
-// guidance — freedom without re-introducing the 4-type Type picker.
-const TEMPLATE_OPTIONS = [
+const OPTION_DEFINITIONS: {
+  value: AddSlideOptionValue;
+  label: string;
+  description: string;
+  icon: React.ReactNode;
+}[] = [
   {
-    value: "blank",
-    label: "Blank",
-    description: "Themed background only — start from a clean canvas",
+    value: "a",
+    label: "Blank + Text",
+    description: "Themed canvas with optional title and centered body text.",
+    icon: <Square className="h-4 w-4" />,
   },
   {
-    value: "title_only",
-    label: "Title only",
-    description: "Centered title card, no image",
+    value: "b",
+    label: "Blank + Image",
+    description: "Themed canvas with an uploaded image (logos, banners, art).",
+    icon: <ImageIcon className="h-4 w-4" />,
   },
   {
-    value: "image_slide",
-    label: "Image slide",
-    description: "Full-bleed image (logos, announcements, custom artwork)",
+    value: "c",
+    label: "Designation",
+    description: "Role slide for one or multiple members; assigned later.",
+    icon: <CrownIcon className="h-4 w-4" />,
   },
   {
-    value: "text_content",
-    label: "Bullet list",
-    description: "Title with bullet points",
+    value: "d",
+    label: "Video",
+    description: "Embedded video clip with optional full-bleed mode.",
+    icon: <Video className="h-4 w-4" />,
   },
   {
-    value: "big_value",
-    label: "Big number",
-    description: "Single large metric or value",
+    value: "e",
+    label: "PowerPoint Embed",
+    description: "Click-to-launch external .pptx during the meeting.",
+    icon: <Presentation className="h-4 w-4" />,
   },
-] as const;
-
-type TemplateKey = (typeof TEMPLATE_OPTIONS)[number]["value"];
-
-const DEFAULT_TEMPLATE_KEY: TemplateKey = "blank";
+];
 
 interface AddSlideDialogProps {
   open: boolean;
@@ -581,145 +592,91 @@ interface AddSlideDialogProps {
   slides: SlideDefinition[];
 }
 
-export function AddSlideDialog({ open, onClose, onAdd, sections, isPending, slides }: AddSlideDialogProps) {
-  const [label, setLabel] = useState("");
-  const [section, setSection] = useState(sections[0] || "");
-  const [templateKey, setTemplateKey] = useState<TemplateKey>(DEFAULT_TEMPLATE_KEY);
-  // Default to "End of deck" — the safest, no-surprises placement. Users who
-  // care about position can pick a specific slide; everyone else gets a
-  // predictable append.
-  const [insertAfterId, setInsertAfterId] = useState<string>(INSERT_AT_END);
+// `slides` prop is retained on the public type (tests + parent callers pass
+// it) but R10 doesn't need it — Round 9's section-block invariant places
+// new slides at the end of the chosen section automatically. Kept around
+// in case a future "Insert After X" affordance returns.
+export function AddSlideDialog({ open, onClose, onAdd, sections, isPending }: AddSlideDialogProps) {
+  // Two-step state machine.
+  const [step, setStep] = useState<1 | 2>(1);
+  const [option, setOption] = useState<AddSlideOptionValue | null>(null);
 
-  // Re-derive defaults each time the dialog opens so stale mount-time values
-  // (empty slides array, deleted section) don't persist across opens.
+  // Reset to step 1 each time the dialog opens.
   useEffect(() => {
     if (!open) return;
-    setSection(sections[0] || "");
-    setTemplateKey(DEFAULT_TEMPLATE_KEY);
-    setInsertAfterId(INSERT_AT_END);
-  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+    setStep(1);
+    setOption(null);
+  }, [open]);
 
-  const handleAdd = () => {
-    if (!label.trim()) return;
-    const payload = buildAddSlideSubmitPayload(
-      { label, section, templateKey, insertAfterId },
-      slides
-    );
-    onAdd(payload);
-    setLabel("");
-    setTemplateKey(DEFAULT_TEMPLATE_KEY);
-    setInsertAfterId(INSERT_AT_END);
+  const handleOptionPick = (v: AddSlideOptionValue) => {
+    setOption(v);
+    setStep(2);
+  };
+
+  const handleBack = () => {
+    setStep(1);
+    setOption(null);
+  };
+
+  const handleSubmit = (data: AddSlideSubmitData) => {
+    // Pass through to onAdd. displayOrder is intentionally omitted so the
+    // server places the new slide at the END of its section block per the
+    // Round 9 invariant.
+    onAdd({
+      label: data.label,
+      slideType: data.slideType,
+      section: data.section,
+      templateKey: data.templateKey,
+      config: data.config,
+    });
     onClose();
   };
 
-  // Slides in the chosen section, sorted by displayOrder, used to populate
-  // the "Insert After" dropdown. Cross-section moves aren't part of this
-  // dialog — the chosen Section is authoritative.
-  const sectionSlides = slides
-    .filter((s) => s.section === section)
-    .sort((a, b) => a.displayOrder - b.displayOrder);
-
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
-      <DialogContent>
+      <DialogContent className="max-w-2xl">
         <DialogHeader>
-          <DialogTitle>Add a Slide</DialogTitle>
+          <DialogTitle>{step === 1 ? "Add a Slide" : "Slide Details"}</DialogTitle>
           <p className="text-sm text-muted-foreground pt-1">
-            Creates a custom static slide. Pick a template to start from — you
-            can edit the slide content after it&apos;s added.
+            {step === 1
+              ? "Pick a slide type. You can edit and upload assets after creation."
+              : "Fill in the details. The slide is placed at the end of the chosen section."}
           </p>
         </DialogHeader>
-        <div className="space-y-4 py-2">
-          <div className="space-y-2">
-            <Label htmlFor="add-slide-name">
-              Slide name <span className="text-destructive">*</span>
-            </Label>
-            <Input
-              id="add-slide-name"
-              value={label}
-              onChange={(e) => setLabel(e.target.value)}
-              placeholder="e.g., Special Announcement"
-              autoFocus
-            />
+
+        {step === 1 && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 py-2">
+            {OPTION_DEFINITIONS.map((opt) => (
+              <AddSlideOptionCard
+                key={opt.value}
+                value={opt.value}
+                label={opt.label}
+                description={opt.description}
+                icon={opt.icon}
+                selected={option === opt.value}
+                onClick={() => handleOptionPick(opt.value)}
+              />
+            ))}
           </div>
-          <div className="space-y-2">
-            <Label htmlFor="add-slide-section">Section</Label>
-            <Select
-              value={section}
-              onValueChange={(v) => {
-                setSection(v);
-                // Reset the anchor when section changes — the previous
-                // insert-after target may not exist in the new section.
-                setInsertAfterId(INSERT_AT_END);
-              }}
-            >
-              <SelectTrigger id="add-slide-section"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                {sections.map((s) => (
-                  <SelectItem key={s} value={s}>{s}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="insert-after-select">Insert after</Label>
-            <Select value={insertAfterId} onValueChange={setInsertAfterId}>
-              <SelectTrigger id="insert-after-select"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value={INSERT_AT_END}>End of deck</SelectItem>
-                {sectionSlides.length === 0 ? (
-                  <div className="px-2 py-1.5 text-xs text-muted-foreground">
-                    No slides in this section yet.
-                  </div>
-                ) : (
-                  sectionSlides.map((s) => (
-                    <SelectItem key={s.id} value={s.id}>{s.label}</SelectItem>
-                  ))
-                )}
-              </SelectContent>
-            </Select>
-            <p className="text-xs text-muted-foreground">
-              The new slide will appear immediately after the selected item.
-            </p>
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="add-slide-template">Template</Label>
-            <Select
-              value={templateKey}
-              onValueChange={(v) => setTemplateKey(v as TemplateKey)}
-            >
-              <SelectTrigger id="add-slide-template"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                {TEMPLATE_OPTIONS.map((opt) => (
-                  <SelectItem key={opt.value} value={opt.value}>
-                    <div className="flex flex-col">
-                      <span className="font-medium">{opt.label}</span>
-                      <span className="text-xs text-muted-foreground">{opt.description}</span>
-                    </div>
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            {templateKey === "image_slide" && (
-              <p className="text-xs text-muted-foreground">
-                Upload an image in Slide Content after the slide is added.
-              </p>
-            )}
-            {templateKey === "blank" && (
-              <p className="text-xs text-muted-foreground">
-                Renders just the theme background and chrome. Switch templates
-                later in Slide Content if you change your mind.
-              </p>
-            )}
-          </div>
-        </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose}>Cancel</Button>
-          <Button onClick={handleAdd} disabled={!label.trim() || isPending}>
-            {isPending && <Loader2 className="h-4 w-4 animate-spin mr-1" />}
-            Add slide
-          </Button>
-        </DialogFooter>
+        )}
+
+        {step === 2 && option && (
+          <AddSlideStep2Form
+            option={option}
+            sections={sections.length ? sections : SLIDE_SECTIONS.slice()}
+            defaultSection={sections[0]}
+            isPending={isPending}
+            onCancel={onClose}
+            onBack={handleBack}
+            onSubmit={handleSubmit}
+          />
+        )}
+
+        {step === 1 && (
+          <DialogFooter>
+            <Button variant="outline" onClick={onClose}>Cancel</Button>
+          </DialogFooter>
+        )}
       </DialogContent>
     </Dialog>
   );

@@ -13,7 +13,7 @@ from pptx import Presentation
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from templates_misc import build_blank_slide  # noqa: E402
+from templates_blank import build_blank_slide  # noqa: E402
 
 THEME_PATH = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))),

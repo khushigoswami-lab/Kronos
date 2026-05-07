@@ -30,8 +30,8 @@ from templates_misc import (
     build_big_value_slide, build_core_values_slide,
     build_image_slide, build_member_stats_slide,
     build_renewal_columns_slide, build_investment_card_slide,
-    build_blank_slide,
 )
+from templates_blank import build_blank_slide
 from templates_sponsors import build_sponsor_unit
 from templates_sponsor_card import build_sponsor_card_slide
 
