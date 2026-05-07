@@ -74,7 +74,10 @@ describe("M22 — AddSlideDialog DOM contract", () => {
     expect(screen.queryByRole("option", { name: /Data Driven/i })).toBeNull();
   });
 
-  it("renders an Insert After select", () => {
+  // R10 / M31 — replaces M22's "Insert after" select. New slides land at the
+  // END of the chosen section block (Round 9 invariant); there is no anchor
+  // picker. This test now verifies the absence of that legacy control.
+  it("does NOT render an Insert After select (R10 places at section end)", () => {
     render(
       <AddSlideDialog
         open
@@ -85,11 +88,7 @@ describe("M22 — AddSlideDialog DOM contract", () => {
         slides={SLIDES}
       />
     );
-    // Either the visible label "Insert after" / "Insert After" exists, or
-    // the select has an aria label / id we can find. We're permissive on
-    // capitalisation but strict on the words.
-    const label = screen.getByText(/Insert\s+after/i);
-    expect(label).toBeInTheDocument();
+    expect(screen.queryByText(/Insert\s+after/i)).toBeNull();
   });
 });
 
@@ -173,11 +172,12 @@ describe("M22 — buildAddSlideSubmitPayload", () => {
   });
 });
 
-describe("M22 — Default templateKey is 'blank'", () => {
-  // The dialog's initial state should default to the blank template so
-  // users hitting "Add Slide" → "Add" without changing anything end up with
-  // a clean canvas (matching the simplification goal).
-  it("AddSlideDialog renders with blank as the selected template", () => {
+describe("R10 — Step 1 no longer has a Template select", () => {
+  // R10/M31 replaced the Template select with a 5-card option grid. The
+  // 'blank' template still exists (option a routes to it) but the user
+  // never picks it from a Select dropdown. This test guards against
+  // accidental reintroduction of the old picker.
+  it("AddSlideDialog step 1 has no Template select", () => {
     render(
       <AddSlideDialog
         open
@@ -188,9 +188,7 @@ describe("M22 — Default templateKey is 'blank'", () => {
         slides={SLIDES}
       />
     );
-    // The Template select renders the chosen option's label as the visible
-    // value. With templateKey="blank" the label is "Blank".
-    const blankOption = screen.getAllByText("Blank")[0];
-    expect(blankOption).toBeInTheDocument();
+    // Old picker had a visible "Template" label tied to its select trigger.
+    expect(screen.queryByText(/^Template$/)).toBeNull();
   });
 });
