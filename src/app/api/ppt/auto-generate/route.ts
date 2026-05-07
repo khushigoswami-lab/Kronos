@@ -19,7 +19,7 @@ import {
   slideHasMissingRequiredAsset,
   isInterleaveOnlySlide,
 } from "@/lib/ppt/slide-asset-check";
-import { deriveCloneTitle } from "@/lib/ppt/clone-title-helper";
+import { deriveCloneTitle, looksLikeClone } from "@/lib/ppt/clone-title-helper";
 
 // Fields that the designation generator owns — config must not override these
 // for DESIGNATION slides. Keeping them in config causes stale data after role
@@ -313,10 +313,15 @@ export async function POST(request: NextRequest) {
     const customSlideDefs = allSlideDefs
       .filter((d) => d.isCustom)
       .map((d) => {
-        // M19: Strip trailing " (Copy)" the clone API appends so the rendered
-        // title matches the original slide's title rather than the in-UI label.
+        // M19 / R11 M33: Strip trailing " (Copy)" the clone API appends so the
+        // rendered title matches the original slide's title rather than the
+        // in-UI label. R11 M33 narrowed this: ONLY fire for labels that look
+        // like clones (i.e. end in "(Copy)"). For fresh custom slides whose
+        // label is just a UI-row description (e.g. "Just a slide"), pass an
+        // empty default so the renderer falls through to its empty-title
+        // default rather than leaking the row label into the deck title.
         // See src/lib/ppt/clone-title-helper.ts for the load-bearing transform.
-        const titleDefault = deriveCloneTitle(d.label);
+        const titleDefault = looksLikeClone(d.label) ? deriveCloneTitle(d.label) : "";
         return {
           id: d.slideKey,
           template: d.templateKey || "title_only",

@@ -233,9 +233,14 @@ export async function fetchSlideNumbering(
     if (def.slideType === "DESIGNATION") {
       const mapping = mappingBySlideKey.get(def.slideKey);
       if (!mapping) {
-        // No role assigned — slide will render empty or skip. Treat as 0 so
-        // we don't mis-allocate a position to a row that won't appear.
-        counts[def.slideKey] = 0;
+        // R11 M33: Phantom DESIGNATION (no RoleSlideMapping) renders as a
+        // placeholder slide regardless. Python's slide_templates.py emits a
+        // slide whenever `template_name in TEMPLATE_MAP` (lines 72-107) — the
+        // empty-data path doesn't short-circuit. Pre-R11 we returned 0 here,
+        // which compounded a +1 deck offset for every subsequent slide past
+        // the phantom. Now we return 1 to match the renderer's behavior so
+        // the helper's slide # matches the deck position 1:1.
+        counts[def.slideKey] = 1;
         continue;
       }
       const memberCount = mapping.roleDefinition._count.designations;
