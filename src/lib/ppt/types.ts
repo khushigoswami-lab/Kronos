@@ -186,6 +186,25 @@ export function buildSlideData(
         })),
       };
     }
+    case "champions_auto": {
+      // R11 M35: Champions of the Month auto-switches by member count.
+      // 0 → empty placeholder; 1 → sponsor_card-style; 2-6 → grid.
+      // The Python template auto-pluralizes the title from `count`, so
+      // we only set `title` when displayMode would benefit (we leave it
+      // blank to let the template pick "Champion of the Month" /
+      // "Champions of the Month" based on len(members)).
+      return {
+        members: members.map((m) => ({
+          name: fullName(m),
+          role: displayMode === "MEMBER_NAME"
+            ? ""
+            : resolveSubtitle(m, roleName, displayMode),
+          company: (m.profile?.companyName || m.company || "").trim(),
+          photo: photo(m),
+          ...cropFields(m),
+        })),
+      };
+    }
     case "side_by_side": {
       const m = members[0];
       if (!m) return {};

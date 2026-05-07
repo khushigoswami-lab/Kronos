@@ -24,8 +24,15 @@ export const SINGLE_MEMBER_TEMPLATES = new Set([
  * multiple slides when a role has more members than `maxPerSlide`.
  * `grid` / `committee` retired 2026-04-18; all configs migrated to
  * `multi_person`.
+ *
+ * `champions_auto` (R11 M35): renders 0..6 members on a SINGLE slide
+ * (auto-switching between sponsor_card-style for N=1 and a grid for
+ * N≥2). With maxPerSlide=6 the role yields exactly one rendered slide
+ * for any assignment count up to 6; beyond that the generator splits
+ * additional pages (the Python template defensively caps each slide
+ * at 6 to keep the grid sane).
  */
-export const MULTI_MEMBER_TEMPLATES = new Set(["multi_person"]);
+export const MULTI_MEMBER_TEMPLATES = new Set(["multi_person", "champions_auto"]);
 
 /**
  * Templates that emit an interleaved sequence of "name" + "video" units per
