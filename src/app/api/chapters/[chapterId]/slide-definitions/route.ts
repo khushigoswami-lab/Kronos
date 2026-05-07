@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { auth } from "@/lib/auth";
+import { getSessionUser } from "@/lib/auth/get-session-user";
 import { prisma } from "@/lib/prisma";
 import { seedDefaultSlides } from "@/lib/seedRoleDefaults";
 import { fetchSlideNumbering } from "@/lib/ppt/slide-numbering";
 import { SLIDE_SECTIONS } from "@/lib/ppt-slides";
+import { resolveEditHistory } from "@/lib/slide-manager/resolve-edit-history";
 import { z } from "zod";
 
 /**
@@ -108,6 +110,113 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       orderBy: { displayOrder: "asc" },
     });
 
+    // R11 / M34 — gather edit-history candidates for every slide in this
+    // chapter. For DESIGNATION rows, the badge takes MAX of (slide,
+    // matching RoleSlideMapping, latest ChapterDesignation for the linked
+    // role). Two extra round-trips keep the join shape simple — every
+    // mapping is keyed by slideKey, every designation by roleDefinitionId.
+    const allMappings = await prisma.roleSlideMapping.findMany({
+      where: { roleDefinition: { chapterId } },
+      select: {
+        slideId: true,
+        roleDefinitionId: true,
+        updatedAt: true,
+        updatedBy: true,
+      },
+    });
+    const mappingsBySlideKey = new Map<
+      string,
+      { roleDefinitionId: string; updatedAt: Date; updatedBy: string | null }
+    >();
+    for (const m of allMappings) {
+      // RoleSlideMapping.slideId is @unique, so one mapping per slide.
+      mappingsBySlideKey.set(m.slideId, {
+        roleDefinitionId: m.roleDefinitionId,
+        updatedAt: m.updatedAt,
+        updatedBy: m.updatedBy,
+      });
+    }
+    // Latest ChapterDesignation per role: simple MAX-by-role pass.
+    const allDesignations = await prisma.chapterDesignation.findMany({
+      where: { chapterId },
+      select: {
+        roleDefinitionId: true,
+        updatedAt: true,
+        updatedBy: true,
+      },
+      orderBy: { updatedAt: "desc" },
+    });
+    const designationByRole = new Map<
+      string,
+      { updatedAt: Date; updatedBy: string | null }
+    >();
+    for (const d of allDesignations) {
+      // findMany above is sorted desc, so first hit wins.
+      if (!designationByRole.has(d.roleDefinitionId)) {
+        designationByRole.set(d.roleDefinitionId, {
+          updatedAt: d.updatedAt,
+          updatedBy: d.updatedBy,
+        });
+      }
+    }
+
+    // Resolve User.id → display name in a single batch read.
+    const userIds = new Set<string>();
+    for (const s of slides) if (s.updatedBy) userIds.add(s.updatedBy);
+    for (const m of allMappings) if (m.updatedBy) userIds.add(m.updatedBy);
+    for (const d of allDesignations) if (d.updatedBy) userIds.add(d.updatedBy);
+    const users =
+      userIds.size > 0
+        ? await prisma.user.findMany({
+            where: { id: { in: [...userIds] } },
+            select: { id: true, firstName: true, lastName: true, email: true },
+          })
+        : [];
+    const userNameById = new Map<string, string>();
+    for (const u of users) {
+      const composed = `${u.firstName ?? ""} ${u.lastName ?? ""}`.trim();
+      userNameById.set(u.id, composed || (u.email?.split("@")[0] ?? u.id));
+    }
+
+    const slideTypeByKey = new Map(slides.map((s) => [s.slideKey, s.slideType]));
+
+    function nameFor(id: string | null): string | null {
+      if (!id) return null;
+      return userNameById.get(id) ?? null;
+    }
+
+    const slidesWithHistory = slides.map((s) => {
+      const candidates = [
+        { updatedAt: s.updatedAt, updatedBy: nameFor(s.updatedBy) },
+      ];
+      if (slideTypeByKey.get(s.slideKey) === "DESIGNATION") {
+        const mapping = mappingsBySlideKey.get(s.slideKey);
+        if (mapping) {
+          candidates.push({
+            updatedAt: mapping.updatedAt,
+            updatedBy: nameFor(mapping.updatedBy),
+          });
+          const designation = designationByRole.get(mapping.roleDefinitionId);
+          if (designation) {
+            candidates.push({
+              updatedAt: designation.updatedAt,
+              updatedBy: nameFor(designation.updatedBy),
+            });
+          }
+        }
+      }
+      const history = resolveEditHistory(candidates);
+      return {
+        ...s,
+        // Strip the raw User.id from the wire — the client only needs the
+        // resolved display name. Keeps the response payload tighter and
+        // avoids leaking ids that aren't otherwise referenceable from the
+        // /slide-manager view.
+        updatedBy: history.updatedBy,
+        updatedAt: history.updatedAt ?? s.updatedAt.toISOString(),
+      };
+    });
+
     // Get unique sections in order
     const sections = [...new Set(slides.map((s) => s.section))];
 
@@ -125,7 +234,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       : slides;
     const numbering = await fetchSlideNumbering(chapterId, allForNumbering);
 
-    return NextResponse.json({ data: slides, sections, numbering });
+    return NextResponse.json({ data: slidesWithHistory, sections, numbering });
   } catch (error) {
     console.error("Error fetching slide definitions:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
@@ -148,6 +257,10 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
 
     const body = await request.json();
     const validated = createSlideSchema.parse(body);
+
+    // R11 / M34 — capture the mutating admin so /slide-manager can show
+    // "Updated <time> by <name>" on this row going forward.
+    const actor = await getSessionUser();
 
     // Auto-generate slideKey if not provided
     const slideKey = validated.slideKey || `slide_custom_${Date.now()}`;
@@ -209,6 +322,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
           isEnabled: validated.isEnabled ?? true,
           isCustom: true,
           config: validated.config ?? ({} as Record<string, unknown>),
+          updatedBy: actor?.id ?? null,
         },
       });
     });

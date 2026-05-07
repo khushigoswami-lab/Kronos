@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
+import { getSessionUser } from "@/lib/auth/get-session-user";
 import { prisma } from "@/lib/prisma";
 import {
   collectAssetPaths,
@@ -75,9 +76,14 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
 
     const oldConfig = existing.config;
 
+    // R11 / M34 — record who made the edit. Falls back to null when the
+    // mutation is reached without a session (defensive; this route is
+    // session-gated above, so in practice actor is non-null here).
+    const actor = await getSessionUser();
+
     const slide = await prisma.slideDefinition.update({
       where: { id: slideId },
-      data: validated,
+      data: { ...validated, updatedBy: actor?.id ?? null },
     });
 
     // Fire-and-forget: delete any asset files that were replaced or removed

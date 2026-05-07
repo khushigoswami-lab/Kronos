@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
+import { getSessionUser } from "@/lib/auth/get-session-user";
 import { prisma } from "@/lib/prisma";
 import { z } from "zod";
 
@@ -28,12 +29,17 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     const body = await request.json();
     const { orderedIds } = reorderSchema.parse(body);
 
+    // R11 / M34 — reorder counts as an edit too (the row's displayOrder
+    // changed); stamp updatedBy so the edit-history badge reflects whoever
+    // dragged the slide.
+    const actor = await getSessionUser();
+
     // Update display order in a transaction
     await prisma.$transaction(
       orderedIds.map((id, index) =>
         prisma.slideDefinition.update({
           where: { id },
-          data: { displayOrder: index + 1 },
+          data: { displayOrder: index + 1, updatedBy: actor?.id ?? null },
         })
       )
     );

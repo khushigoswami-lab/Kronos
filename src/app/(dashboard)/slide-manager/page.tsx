@@ -21,6 +21,7 @@ import { SlideContentPanel } from "./SlideContentPanel";
 import { applySlideUpdate } from "./applySlideUpdate";
 import { buildSlideToggleHandler } from "./slideToggleHandler";
 import { isEditableContent } from "./isEditableContent";
+import { EditHistoryBadge } from "@/components/slide-manager/EditHistoryBadge";
 import { countSlideChanges } from "@/lib/slide-manager/count-slide-changes";
 import { groupSlidesBySection } from "@/lib/slide-manager/group-slides-by-section";
 import {
@@ -262,6 +263,14 @@ function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onMo
         }
         return null;
       })()}
+
+      {/*
+        R11 / M34 — refined-minimalism inline edit-history meta chip.
+        Sits between slide-position label and the action cluster so the
+        eye scans handle → title → meta → position → history → actions.
+        Hidden on <sm to keep mobile rows uncluttered.
+      */}
+      <EditHistoryBadge updatedAt={slide.updatedAt} updatedBy={slide.updatedBy} />
 
       <div className="flex items-center gap-1.5 shrink-0">
         {isEditable && (

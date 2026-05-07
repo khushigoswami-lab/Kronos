@@ -14,6 +14,16 @@ export interface SlideDefinition {
   isEnabled: boolean;
   isCustom: boolean;
   config: Record<string, unknown>;
+  /**
+   * R11 / M34 — last-edit metadata for the /slide-manager edit-history
+   * badge. For DESIGNATION rows the API resolves MAX of
+   * (SlideDefinition.updatedAt, latest RoleSlideMapping.updatedAt for the
+   * slideKey, latest ChapterDesignation.updatedAt for the linked role) and
+   * pairs it with the matching editor's display name. updatedBy is null
+   * for legacy / cron / system writes and renders as relative-time only.
+   */
+  updatedAt?: string | null;
+  updatedBy?: string | null;
 }
 
 /** Cumulative 1-based position(s) of a row in the final rendered deck. */

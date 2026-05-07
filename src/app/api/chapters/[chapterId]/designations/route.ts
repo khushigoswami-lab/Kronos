@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
+import { getSessionUser } from "@/lib/auth/get-session-user";
 import { prisma } from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
@@ -96,6 +97,11 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
 
     const body = await request.json();
 
+    // R11 / M34 — every designation write stamps `updatedBy` so the
+    // /slide-manager DESIGNATION row's badge can MAX(slide, mapping,
+    // designation) timestamps and resolve the latest editor.
+    const actor = await getSessionUser();
+
     // Support both single assignment and bulk
     if (body.assignments) {
       const parsed = bulkSchema.parse(body);
@@ -113,6 +119,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
               isPrimary: a.isPrimary,
               order: i,
               title: a.title ?? null,
+              updatedBy: actor?.id ?? null,
             })),
           });
         }
@@ -136,7 +143,11 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     const designation = existing
       ? await prisma.chapterDesignation.update({
           where: { id: existing.id },
-          data: { isPrimary: parsed.isPrimary, title: parsed.title ?? null },
+          data: {
+            isPrimary: parsed.isPrimary,
+            title: parsed.title ?? null,
+            updatedBy: actor?.id ?? null,
+          },
           include: {
             roleDefinition: {
               select: {
@@ -154,6 +165,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
             roleDefinitionId: parsed.roleDefinitionId,
             isPrimary: parsed.isPrimary,
             title: parsed.title ?? null,
+            updatedBy: actor?.id ?? null,
           },
           include: {
             roleDefinition: {

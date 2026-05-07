@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
+import { getSessionUser } from "@/lib/auth/get-session-user";
 import { prisma } from "@/lib/prisma";
 import { z } from "zod";
 import { SLIDE_SPEC_MAP, type SlideType } from "@/lib/ppt-slides";
@@ -101,6 +102,10 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     const body = await request.json();
     const parsed = mappingSchema.parse(body);
 
+    // R11 / M34 — capture the editing admin for every replicated mapping
+    // row so /slide-manager DESIGNATION badges reflect the latest mapper.
+    const actor = await getSessionUser();
+
     await prisma.$transaction(async (tx) => {
       // Enforce: (1) only DESIGNATION slides may be linked to roles,
       //         (2) each slide can be linked to at most one role (exclusivity).
@@ -145,6 +150,7 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
             displayOrder: m.displayOrder,
             displayMode: m.displayMode,
             templateKey: m.templateKey ?? null,
+            updatedBy: actor?.id ?? null,
           })),
         });
       }
