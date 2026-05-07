@@ -12,8 +12,6 @@ import subprocess
 import tempfile
 from datetime import datetime
 
-import imageio_ffmpeg
-
 from pptx import Presentation
 from pptx.util import Inches, Pt, Emu
 from pptx.dml.color import RGBColor
@@ -152,7 +150,11 @@ def _image_aspect(path):
         return None
     return None
 
-FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()
+# Use system ffmpeg (7.1.3 in container) instead of imageio_ffmpeg bundled binary
+# (imageio_ffmpeg bundles ffmpeg 4.2.2 which lacks amix normalize=0 support,
+# causing countdown audio to silently fail).
+FFMPEG = "/usr/bin/ffmpeg"
+
 COUNTDOWN_CACHE = {}  # cache generated countdown videos by duration
 
 
