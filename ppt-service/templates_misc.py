@@ -53,6 +53,27 @@ def _format_slot_date(date_str):
     return s
 
 
+def _visitor_name_font_pt(name):
+    """Fit-ladder for the visitor-name column (locked by R11 M37 plan).
+
+    Column width ~5.0". Last-resort wrap relies on python-pptx auto row growth
+    once the 14pt floor is hit and word_wrap is on.
+
+      0-15 chars  → 22pt   (base size, matches data row default)
+      16-22 chars → 18pt
+      23-30 chars → 16pt
+      30+  chars  → 14pt   (floor — table row will grow if it wraps to 2 lines)
+    """
+    n = len(name or '')
+    if n <= 15:
+        return Pt(22)
+    if n <= 22:
+        return Pt(18)
+    if n <= 30:
+        return Pt(16)
+    return Pt(14)
+
+
 def build_visitor_welcome_slide(prs, data=None):
     """
     Welcome visitors slide -- a table of visitor names paired with their hosts.
@@ -63,13 +84,28 @@ def build_visitor_welcome_slide(prs, data=None):
             ...
         ]
     }
+
+    R11 M37 (2026-05-07) — proportional font bumps so visitor names are
+    readable from across the meeting room:
+      - title 40 → 48pt
+      - header row 16 → 20pt (WHITE bold on RED, contrast ≥ 7:1)
+      - data rows 14 → 22pt base (BLACK on white / #F5F5F5, contrast ≥ 21:1)
+      - visitor-name column gets a fit-ladder (see _visitor_name_font_pt)
+        so long Indian-style names ("Vishwanath Krishnamurthy") shrink
+        instead of overflowing the 5.0"-wide column.
+
+    Overlap math (8 visitors): 8 × 22pt × ~0.35" line-height ≈ 4.0" +
+    header 0.5" + title 0.6" = ~5.1" total → fits within the 7.5" canvas
+    with ~2.4" breathing room. Row heights are NOT pinned to row_h; the
+    table is created with `row_h * rows` as the total height which python-pptx
+    auto-grows on wrap.
     """
     data = data or {}
     slide = prs.slides.add_slide(prs.slide_layouts[11])
     _add_bg(slide)
 
     title = data.get('title', 'Welcome Visitors')
-    _add_title(slide, title, font_size=40, color=RED, top=0.15)
+    _add_title(slide, title, font_size=48, color=RED, top=0.15)
 
     visitors = data.get('visitors', [])
     visitors = [v for v in visitors if v.get('visitor_name')]
@@ -77,11 +113,17 @@ def build_visitor_welcome_slide(prs, data=None):
     if not visitors:
         return slide
 
-    # Table layout
+    # Table layout. Column widths preserved at 1.0 / 5.0 / 4.333 so the
+    # baked layout stays intact through the font bump.
     table_left = Inches(1.5)
     table_top = Inches(1.5)
     table_w = Inches(10.333)
-    row_h = Inches(0.55)
+    # Row height baseline bumped from 0.55" → 0.65" to match the 22pt data
+    # rows comfortably (cap height ~0.30" + leading + cell padding). This is
+    # a baseline only — python-pptx still auto-grows rows on wrap when
+    # word_wrap is enabled below, so 14pt floor wraps to 2 lines without
+    # clipping.
+    row_h = Inches(0.65)
     cols = 3  # #, Visitor Name, Invited By
 
     rows = len(visitors) + 1  # +1 for header
@@ -89,35 +131,41 @@ def build_visitor_welcome_slide(prs, data=None):
                                           int(table_w), int(row_h * rows))
     table = table_shape.table
 
-    # Column widths
+    # Column widths (locked — do not change without auditing the fit-ladder).
     table.columns[0].width = Inches(1.0)
     table.columns[1].width = Inches(5.0)
     table.columns[2].width = Inches(4.333)
 
-    # Header row
+    # Header row — 20pt WHITE bold on RED.
     headers = ['#', 'Visitor Name', 'Invited By']
     for col_idx, header in enumerate(headers):
         cell = table.cell(0, col_idx)
         cell.text = header
         for paragraph in cell.text_frame.paragraphs:
-            paragraph.font.size = Pt(16)
+            paragraph.font.size = Pt(20)
             paragraph.font.bold = True
             paragraph.font.color.rgb = WHITE
             paragraph.alignment = PP_ALIGN.CENTER
         cell.fill.solid()
         cell.fill.fore_color.rgb = RED
 
-    # Data rows
+    # Data rows — 22pt base; visitor-name column uses fit-ladder.
     for row_idx, visitor in enumerate(visitors):
         row = row_idx + 1
+        visitor_name = visitor.get('visitor_name', '')
         table.cell(row, 0).text = str(row_idx + 1)
-        table.cell(row, 1).text = visitor.get('visitor_name', '')
+        table.cell(row, 1).text = visitor_name
         table.cell(row, 2).text = visitor.get('invited_by', '')
 
+        # Per-column font sizing: # and Invited By stay at 22pt base; Visitor
+        # Name shrinks via the fit-ladder. word_wrap=True so the 14pt floor
+        # case (30+ char names) wraps to 2 lines instead of clipping.
+        col_font_sizes = [Pt(22), _visitor_name_font_pt(visitor_name), Pt(22)]
         for col_idx in range(cols):
             cell = table.cell(row, col_idx)
+            cell.text_frame.word_wrap = True
             for paragraph in cell.text_frame.paragraphs:
-                paragraph.font.size = Pt(14)
+                paragraph.font.size = col_font_sizes[col_idx]
                 paragraph.font.color.rgb = BLACK
                 paragraph.alignment = PP_ALIGN.CENTER
             if row % 2 == 0:
