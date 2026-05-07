@@ -33,13 +33,21 @@ def _resolve_intro(data, timer):
     return str(intro) if intro else ''
 
 
-def _add_countdown_badge(slide, timer, left, top, width, height):
+def _add_countdown_badge(slide, timer, left, top, width, height, audio_mode='trailing'):
     """Add countdown badge — square video with countdown.
-    Video auto-plays on slide entry, stays at 0, doesn't block navigation."""
+    Video auto-plays on slide entry, stays at 0, doesn't block navigation.
+
+    audio_mode (M36):
+      - 'trailing' (default): end-of-timer dual-cue audio for weekly slides.
+      - 'silent':             no audio stream — used by R&T (countdown must
+                              not interrupt the presenter).
+    """
     from lxml import etree
 
     try:
-        countdown_path = generate_countdown_video(duration=timer, size=240)
+        countdown_path = generate_countdown_video(
+            duration=timer, size=240, audio_mode=audio_mode,
+        )
         poster_path = _generate_countdown_poster(duration=timer, size=240)
 
         # Embed countdown video
@@ -771,7 +779,8 @@ def build_referrals_testimonials_slide(prs, data=None):
         timer_h = Inches(0.65)
         timer_left = int(SLIDE_W - timer_w - Inches(0.2))
         timer_top = int(bottom_top + (BOTTOM_H - timer_h) / 2)
-        _add_countdown_badge(slide, timer, timer_left, timer_top, timer_w, timer_h)
+        # M36: R&T countdown is SILENT (must not interrupt presenter audio).
+        _add_countdown_badge(slide, timer, timer_left, timer_top, timer_w, timer_h, audio_mode='silent')
 
         next_pres = data.get('next_presenter', '')
         if next_pres:
@@ -945,10 +954,11 @@ def build_referrals_testimonials_slide(prs, data=None):
 
             # Countdown badge — very bottom, between LT19 logo and right edge.
             # FFF cards skip the timer (no presentation countdown).
+            # M36: R&T countdown is SILENT (must not interrupt presenter audio).
             timer_w = Inches(1.3)
             timer_h = Inches(1.3)
             timer_left = Inches(10.2)
             timer_top = SLIDE_H - timer_h
-            _add_countdown_badge(slide, timer, timer_left, timer_top, timer_w, timer_h)
+            _add_countdown_badge(slide, timer, timer_left, timer_top, timer_w, timer_h, audio_mode='silent')
 
     return slide
