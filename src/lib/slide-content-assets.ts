@@ -58,18 +58,24 @@ export interface SlideAssetCopyPlan {
   pathMapping: Record<string, string>;
 }
 
+/**
+ * @param srcSlideDir source slide UUID (SlideDefinition.id), NOT slideKey.
+ *   This must match the directory segment used by the upload route — see the
+ *   JSDoc on the underlying .mjs implementation for the full story.
+ * @param dstSlideDir destination slide UUID (SlideDefinition.id), NOT slideKey.
+ */
 export function planSlideAssetCopy(
   srcConfig: unknown,
   chapterId: string,
-  srcSlideKey: string,
-  dstSlideKey: string,
+  srcSlideDir: string,
+  dstSlideDir: string,
   options?: { uuid?: () => string }
 ): SlideAssetCopyPlan {
   return _planSlideAssetCopy(
     srcConfig,
     chapterId,
-    srcSlideKey,
-    dstSlideKey,
+    srcSlideDir,
+    dstSlideDir,
     options
   ) as SlideAssetCopyPlan;
 }
