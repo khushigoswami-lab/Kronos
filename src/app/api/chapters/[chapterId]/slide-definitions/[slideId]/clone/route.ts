@@ -7,6 +7,7 @@ import {
   planSlideAssetCopy,
   rewriteAssetPaths,
 } from "@/lib/slide-content-assets";
+import { deriveCloneTitle } from "@/lib/ppt/clone-title-helper";
 import type { Prisma } from "@prisma/client";
 
 interface RouteParams {
@@ -15,8 +16,8 @@ interface RouteParams {
 
 // POST /api/chapters/:chapterId/slide-definitions/:slideId/clone
 // Duplicates a SlideDefinition with a new unique slideKey, "(Copy)" label
-// suffix, inherits section/templateKey/config/isEnabled/slideType, and is
-// placed immediately after the source in displayOrder.
+// suffix, inherits section/templateKey/config/isEnabled/slideType/masterLayoutId,
+// and is placed immediately after the source in displayOrder.
 //
 // Round 5 N2:
 //   • Replicates the source's RoleSlideMapping rows so DESIGNATION clones
@@ -29,6 +30,19 @@ interface RouteParams {
 //     config to point at those new paths. Without this the clone shares
 //     file references with the source — editing/deleting the source
 //     unlinks files the clone depends on, leaving it blank.
+//
+// Round 10 / M30 fixes:
+//   • The asset planner is now keyed by SlideDefinition.id (UUID) — that's
+//     the directory segment the upload route writes to. Previously it was
+//     keyed by slideKey, so the prefix match silently produced no copies
+//     and clones shared files with their source. See
+//     tests/unit/slide-asset-clone-plan.test.mjs and
+//     __tests__/r10-clone-asset-paths.test.ts.
+//   • masterLayoutId is now copied to the clone (was being dropped, so
+//     clones of slides with custom master layouts fell back to defaults).
+//   • Belt-and-suspenders title fallback: when the source has no
+//     config.title, the clone's config.title is filled in from
+//     deriveCloneTitle(src.label) so it doesn't render as "Announcement".
 export async function POST(_request: NextRequest, { params }: RouteParams) {
   try {
     const session = await auth();
@@ -56,20 +70,26 @@ export async function POST(_request: NextRequest, { params }: RouteParams) {
 
     const cloneSlideKey = `${src.slideKey}__clone_${Date.now()}`;
 
-    // Plan the asset copy BEFORE creating the row so we can store the rewritten
-    // config from the start. The plan may be empty (no assets); that's fine —
-    // both copies[] and pathMapping{} return empty in that case.
-    const assetPlan = planSlideAssetCopy(
-      src.config,
-      chapterId,
-      src.slideKey,
-      cloneSlideKey,
-    );
-    const rewrittenConfig =
-      assetPlan.copies.length > 0
-        ? rewriteAssetPaths(src.config, assetPlan.pathMapping)
-        : src.config;
+    // Title fallback. Only fill in when the source's config has NO `title`
+    // key at all (or it's null/undefined). An explicit empty string is left
+    // as-is — it's a user choice, not a missing field.
+    const srcConfigObj =
+      src.config && typeof src.config === "object" && !Array.isArray(src.config)
+        ? (src.config as Record<string, unknown>)
+        : {};
+    const hasTitleKey =
+      Object.prototype.hasOwnProperty.call(srcConfigObj, "title") &&
+      srcConfigObj.title !== null &&
+      srcConfigObj.title !== undefined;
+    const initialConfig: Record<string, unknown> = hasTitleKey
+      ? { ...srcConfigObj }
+      : { ...srcConfigObj, title: deriveCloneTitle(src.label) };
 
+    // Create the clone row first so we have its id (UUID) — that's the
+    // directory segment we need for the asset copy plan, since uploads are
+    // stored under /uploads/slide-content/<chapterId>/<slide.id>/. The
+    // initial config still references the SOURCE's asset directory; the
+    // update below rewrites it once the physical copies are done.
     const clone = await prisma.slideDefinition.create({
       data: {
         chapterId,
@@ -81,7 +101,8 @@ export async function POST(_request: NextRequest, { params }: RouteParams) {
         isEnabled: src.isEnabled,
         isCustom: true,
         displayOrder: src.displayOrder + 1,
-        config: (rewrittenConfig ?? {}) as Prisma.InputJsonValue,
+        masterLayoutId: src.masterLayoutId,
+        config: initialConfig as Prisma.InputJsonValue,
       },
     });
 
@@ -109,6 +130,17 @@ export async function POST(_request: NextRequest, { params }: RouteParams) {
       });
     }
 
+    // Plan the asset copy keyed by SlideDefinition.id (UUID) — that's the
+    // dir segment used by the upload route. Passing slideKey here was the
+    // R10 bug: stored paths never matched, so copies = [] and clones shared
+    // files with their source.
+    const assetPlan = planSlideAssetCopy(
+      src.config,
+      chapterId,
+      src.id,
+      clone.id,
+    );
+
     // Copy asset files into the clone's slide directory. Awaited because the
     // clone is useless if the files aren't there. Errors are logged but don't
     // roll back the row — the user can edit the slide to fix any missing
@@ -121,7 +153,7 @@ export async function POST(_request: NextRequest, { params }: RouteParams) {
         "uploads",
         "slide-content",
         chapterId,
-        cloneSlideKey,
+        clone.id,
       );
       try {
         await mkdir(cloneDirAbs, { recursive: true });
@@ -137,6 +169,19 @@ export async function POST(_request: NextRequest, { params }: RouteParams) {
           console.error(`Clone asset copy failed (${from} → ${to}):`, err);
         }
       }
+
+      // Rewrite the clone's config so its asset paths point at the clone's
+      // own UUID directory rather than the source's. Run rewrite on the
+      // initialConfig (which already includes the title fallback if any) so
+      // we don't drop that fallback during the rewrite.
+      const rewrittenConfig = rewriteAssetPaths(
+        initialConfig,
+        assetPlan.pathMapping,
+      );
+      await prisma.slideDefinition.update({
+        where: { id: clone.id },
+        data: { config: rewrittenConfig as Prisma.InputJsonValue },
+      });
     }
 
     return NextResponse.json({ data: clone }, { status: 201 });

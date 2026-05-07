@@ -186,7 +186,7 @@ export function filterUnreferencedPaths(paths, otherConfigs) {
  *   • copies[]:   { from, to } string pairs for fs.copyFile
  *   • pathMapping: { oldPath: newPath } map ready for rewriteAssetPaths()
  *
- * Only paths that live under `/uploads/slide-content/<chapterId>/<srcSlideKey>/`
+ * Only paths that live under `/uploads/slide-content/<chapterId>/<srcSlideDir>/`
  * are planned. Paths under another slide's directory (e.g. a clone-of-a-clone
  * referencing a third slide's assets) are left alone — we won't move someone
  * else's files. New filenames preserve the original extension and use a fresh
@@ -196,23 +196,34 @@ export function filterUnreferencedPaths(paths, otherConfigs) {
  * one copy entry, but every reference to it gets the same new path in the
  * mapping.
  *
+ * IMPORTANT: `srcSlideDir` and `dstSlideDir` are the directory segments used
+ * by the upload route — i.e. SlideDefinition.id (the UUID primary key), NOT
+ * SlideDefinition.slideKey. See
+ * src/app/api/chapters/[chapterId]/slide-content/[slideId]/upload/route.ts
+ * which calls `path.join("uploads", "slide-content", chapterId, slideId)`
+ * with `slideId` resolved from the dynamic [slideId] route param — that's the
+ * UUID. Round 10 / M30 fixed a bug where the clone API passed `src.slideKey`
+ * here, causing the prefix match to silently fail (copies = [], no files
+ * actually copied). See tests/unit/slide-asset-clone-plan.test.mjs's
+ * "matches paths keyed by SlideDefinition.id (UUID)" regression test.
+ *
  * @param {unknown} srcConfig
  * @param {string} chapterId
- * @param {string} srcSlideKey
- * @param {string} dstSlideKey
+ * @param {string} srcSlideDir  source slide UUID (SlideDefinition.id), not slideKey
+ * @param {string} dstSlideDir  destination slide UUID (SlideDefinition.id), not slideKey
  * @param {{ uuid?: () => string }} [options]  optional UUID fn for tests
  * @returns {{ copies: Array<{from: string; to: string}>, pathMapping: Record<string, string> }}
  */
 export function planSlideAssetCopy(
   srcConfig,
   chapterId,
-  srcSlideKey,
-  dstSlideKey,
+  srcSlideDir,
+  dstSlideDir,
   options = {}
 ) {
   const uuid = options.uuid ?? randomUUID;
-  const srcDir = `${ASSET_PREFIX}${chapterId}/${srcSlideKey}/`;
-  const dstDir = `${ASSET_PREFIX}${chapterId}/${dstSlideKey}/`;
+  const srcDir = `${ASSET_PREFIX}${chapterId}/${srcSlideDir}/`;
+  const dstDir = `${ASSET_PREFIX}${chapterId}/${dstSlideDir}/`;
   const all = collectAssetPaths(srcConfig);
 
   /** @type {Array<{from: string; to: string}>} */
