@@ -172,10 +172,16 @@ def build_external_pptx_slide(prs, data=None):
         if pptx_path:
             pptx_rel_target = f"./presentations/{os.path.basename(pptx_path)}"
 
-    btn_w = Inches(8.0)
-    btn_h = Inches(3.5)
+    # Compact pill (5.5" x 1.1") \u2014 replaces the prior 8" x 3.5" billboard
+    # rectangle so the play target is recognizable in slideshow mode without
+    # dominating the canvas. Vertical center sits at ~4.0" Y (top=3.45")
+    # which lands neatly between the title (top=0.5") and the subcaption
+    # (top=6.0"). Brand-red fill + white play icon keeps the call-to-action
+    # obvious without the 90s-billboard feel.
+    btn_w = Inches(5.5)
+    btn_h = Inches(1.1)
     btn_left = int((SLIDE_W - btn_w) / 2)
-    btn_top = Inches(2.2)
+    btn_top = Inches(3.45)
     btn = slide.shapes.add_shape(
         MSO_SHAPE.ROUNDED_RECTANGLE,
         left=btn_left, top=btn_top,
@@ -197,7 +203,7 @@ def build_external_pptx_slide(prs, data=None):
     tf.vertical_anchor = MSO_ANCHOR.MIDDLE
     p = tf.paragraphs[0]
     p.text = btn_label
-    p.font.size = Pt(48)
+    p.font.size = Pt(28)
     p.font.bold = True
     p.font.color.rgb = WHITE
     p.alignment = PP_ALIGN.CENTER
