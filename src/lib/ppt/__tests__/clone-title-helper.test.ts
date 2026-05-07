@@ -15,6 +15,10 @@ describe("deriveCloneTitle (M19)", () => {
   });
 
   it("returns a non-clone-named custom slide label unchanged", () => {
+    // Helper itself is unchanged in R11 M33 (the narrowing happens at the
+    // auto-generate call site via `looksLikeClone`). The clone/route.ts
+    // caller still needs the verbatim-fallback behavior when the source
+    // slide's label has no "(Copy)" suffix and no config.title.
     expect(deriveCloneTitle("Just A Name")).toBe("Just A Name");
   });
 

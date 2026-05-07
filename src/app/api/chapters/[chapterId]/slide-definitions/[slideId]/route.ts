@@ -176,6 +176,22 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
       }
     }
 
+    // R11 M33: cascade DELETE the RoleSlideMapping rows whose `slideId` field
+    // points at this slide's slideKey. RoleSlideMapping.slideId stores
+    // slideKey strings (NOT a Prisma FK to SlideDefinition.id — see
+    // schema.prisma + generators/designation.ts), so the database does not
+    // cascade them automatically. Without this cleanup, every clone-then-
+    // delete leaves orphan mappings that pollute /numbering and /slide-health
+    // queries (the R10 verification report flagged this).
+    //
+    // Order matters: mappings deleted FIRST, then the SlideDefinition row.
+    // If the second delete fails after the first succeeds, the user can
+    // retry — orphan mappings without a backing slide are still preferable
+    // to mappings clinging to a deleted slide row.
+    await prisma.roleSlideMapping.deleteMany({
+      where: { slideId: existing.slideKey },
+    });
+
     await prisma.slideDefinition.delete({ where: { id: slideId } });
 
     return NextResponse.json({ success: true });

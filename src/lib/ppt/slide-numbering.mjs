@@ -20,6 +20,14 @@
  * zero-count rows get the sentinel `{ start: 0, end: 0 }` so the UI can
  * render "—" without gaps in the numbering of sibling rows.
  *
+ * R11 M33 INVARIANT — the renderer at ppt-service/slide_templates.py:72-107
+ * ALWAYS emits a slide when `template_name in TEMPLATE_MAP`, even when the
+ * data behind it is empty. The .ts caller (`fetchSlideNumbering`) MUST
+ * therefore pass count=1 (NOT 0) for DESIGNATION rows that have no
+ * RoleSlideMapping — those still render a placeholder slide. If callers
+ * pass count=0 for such phantoms, the helper's slide # will drift below
+ * the actual deck position by the number of phantoms that precede it.
+ *
  * Authored as a `.mjs` module so `node:test` can consume it without a
  * TypeScript runtime. The sibling `slide-numbering.ts` re-exports it.
  *

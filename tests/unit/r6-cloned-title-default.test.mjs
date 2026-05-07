@@ -6,6 +6,16 @@
 // transformation via the small exported helper at
 // src/lib/ppt/clone-title-helper.ts.
 //
+// R11 M33 narrowed the auto-generate CALL SITE (not the helper itself) via a
+// new `looksLikeClone(label)` guard: the route now only invokes
+// deriveCloneTitle when the label ends with "(Copy)". Fresh user-created
+// custom slides get an empty title default, letting the renderer fall
+// through to its empty-title path. The helper itself keeps its M19 verbatim-
+// fallback behavior because clone/route.ts still uses it as a fallback for
+// cloned slides whose source has no config.title. The vitest counterpart for
+// the narrowing logic lives at
+// src/lib/ppt/__tests__/r11-clone-title-narrowing.test.ts.
+//
 // Run with: node --test tests/unit/r6-cloned-title-default.test.mjs
 //
 // We can't easily import the .ts helper from a .mjs node:test file without
@@ -40,7 +50,7 @@ test("M19 case 2: double suffix strips only the trailing one", () => {
   assert.equal(deriveCloneTitle("X (Copy) (Copy)"), "X (Copy)");
 });
 
-test("M19 case 3: non-clone-named custom slide label unchanged", () => {
+test("M19 case 3: non-clone-named custom slide label unchanged (helper-only contract)", () => {
   assert.equal(deriveCloneTitle("Just A Name"), "Just A Name");
 });
 
