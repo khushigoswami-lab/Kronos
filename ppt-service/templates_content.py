@@ -108,8 +108,19 @@ def build_video_slide(prs, data=None):
 
     title = data.get('title', '')
     video_path = data.get('video_path', '')
+    # Round 10 / M31 — explicit `full_bleed` override. When the key is absent
+    # we fall back to the legacy heuristic (title-bearing → inset, no-title →
+    # full-bleed) so existing meeting_config callers behave exactly as
+    # before. When present, the boolean is authoritative.
+    full_bleed_raw = data.get('full_bleed', None)
+    if full_bleed_raw is None:
+        full_bleed = not bool(title)
+    elif isinstance(full_bleed_raw, bool):
+        full_bleed = full_bleed_raw
+    else:
+        full_bleed = str(full_bleed_raw).lower() in ('true', '1', 'yes')
 
-    if title:
+    if not full_bleed and title:
         # Inset variant: theme background + red title bar + inset video frame.
         _add_bg(slide)
         # top=0.15 (was 0.35) — title sits closer to top edge so it doesn't

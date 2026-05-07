@@ -127,17 +127,6 @@ def build_visitor_welcome_slide(prs, data=None):
     return slide
 
 
-def build_blank_slide(prs, data=None):
-    """
-    Empty canvas with theme background + Layout 11's baked-in header/footer
-    chrome. Intended as a clone source — admins clone this in /slide-manager
-    and customize the copy without modifying the original.
-    """
-    slide = prs.slides.add_slide(prs.slide_layouts[11])
-    _add_bg(slide)
-    return slide
-
-
 def build_title_only_slide(prs, data=None):
     """
     Simple slide with a large centered title + optional subtitle.
