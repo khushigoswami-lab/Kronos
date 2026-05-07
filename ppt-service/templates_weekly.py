@@ -575,17 +575,24 @@ def build_referrals_testimonials_slide(prs, data=None):
     """
     data = data or {}
 
-    # C19: Fastest Finger First cards are interleaved into the R&T _cards array.
-    # Dispatch to the dedicated FFF builder rather than attempting to render them
-    # as a regular R&T member card.
-    if data.get('__unit') == 'fff':
-        return _build_fff_slide(prs, data)
+    # R11 M38: Fastest Finger First cards are interleaved into the R&T _cards
+    # array (Round 4 M9). They share the R&T PHOTO MODE per-card geometry
+    # exactly so visual rhythm matches — only Category, Company and Stats are
+    # omitted. Detection: explicit __unit=='fff' marker injected upstream.
+    is_fff = data.get('__unit') == 'fff'
 
-    timer = int(data.get('timer', 15))
-    intro_path = _resolve_intro(data, timer)
-    video_path = intro_path or data.get('video_path', '')
-    _is_url = video_path and (video_path.startswith('http://') or video_path.startswith('https://'))
-    has_video = video_path and not _is_url and os.path.exists(video_path)
+    if is_fff:
+        # Force PHOTO MODE (no countdown video, no intro media path) so FFF
+        # always renders via the same per-card geometry as photo-mode R&T.
+        timer = 0
+        video_path = ''
+        has_video = False
+    else:
+        timer = int(data.get('timer', 15))
+        intro_path = _resolve_intro(data, timer)
+        video_path = intro_path or data.get('video_path', '')
+        _is_url = video_path and (video_path.startswith('http://') or video_path.startswith('https://'))
+        has_video = video_path and not _is_url and os.path.exists(video_path)
 
     # --- helper to draw one stat box ---
     def _draw_stat_box(slide, left, top, width, height, value, label):
@@ -857,8 +864,9 @@ def build_referrals_testimonials_slide(prs, data=None):
             p.alignment = PP_ALIGN.LEFT
 
         # Category / Business Type — BLACK, bold, Calibri (28 → 14)
+        # R11 M38: FFF cards intentionally omit Category.
         biz_type = data.get('business_type', '')
-        if biz_type:
+        if biz_type and not is_fff:
             short_biz = biz_type.split('>')[-1].strip() if '>' in biz_type else biz_type
             biz_box = slide.shapes.add_textbox(
                 left=int(COL_LEFT), top=int(Inches(2.60)),
@@ -878,8 +886,9 @@ def build_referrals_testimonials_slide(prs, data=None):
             p.alignment = PP_ALIGN.LEFT
 
         # Company — RED, regular, Calibri (24 → 14)
+        # R11 M38: FFF cards intentionally omit Company.
         company = data.get('company', '')
-        if company:
+        if company and not is_fff:
             comp_box = slide.shapes.add_textbox(
                 left=int(COL_LEFT), top=int(Inches(3.40)),
                 width=int(COL_W), height=int(Inches(0.80)),
@@ -919,24 +928,27 @@ def build_referrals_testimonials_slide(prs, data=None):
             p.alignment = PP_ALIGN.LEFT
 
         # Stats stacked vertically on the right column
-        stat_data = [
-            (data.get('referrals', '\u2014'), 'Referrals'),
-            (data.get('one_to_ones', '\u2014'), '1-2-1s'),
-            (data.get('ceus', '\u2014'), 'CEUs'),
-        ]
-        box_w = STAT_W
-        box_h = Inches(1.15)
-        box_gap = Inches(0.15)
-        box_start_top = Inches(1.5)
-        for i, (val, lbl) in enumerate(stat_data):
-            bx_top = box_start_top + i * (box_h + box_gap)
-            _draw_stat_box(slide, STAT_LEFT, bx_top, box_w, box_h, val, lbl)
+        # R11 M38: FFF cards intentionally omit the Stats column.
+        if not is_fff:
+            stat_data = [
+                (data.get('referrals', '\u2014'), 'Referrals'),
+                (data.get('one_to_ones', '\u2014'), '1-2-1s'),
+                (data.get('ceus', '\u2014'), 'CEUs'),
+            ]
+            box_w = STAT_W
+            box_h = Inches(1.15)
+            box_gap = Inches(0.15)
+            box_start_top = Inches(1.5)
+            for i, (val, lbl) in enumerate(stat_data):
+                bx_top = box_start_top + i * (box_h + box_gap)
+                _draw_stat_box(slide, STAT_LEFT, bx_top, box_w, box_h, val, lbl)
 
-        # Countdown badge — very bottom, between LT19 logo and right edge
-        timer_w = Inches(1.3)
-        timer_h = Inches(1.3)
-        timer_left = Inches(10.2)
-        timer_top = SLIDE_H - timer_h
-        _add_countdown_badge(slide, timer, timer_left, timer_top, timer_w, timer_h)
+            # Countdown badge — very bottom, between LT19 logo and right edge.
+            # FFF cards skip the timer (no presentation countdown).
+            timer_w = Inches(1.3)
+            timer_h = Inches(1.3)
+            timer_left = Inches(10.2)
+            timer_top = SLIDE_H - timer_h
+            _add_countdown_badge(slide, timer, timer_left, timer_top, timer_w, timer_h)
 
     return slide
