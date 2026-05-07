@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
+import { getSessionUser } from "@/lib/auth/get-session-user";
 import { prisma } from "@/lib/prisma";
 import { z } from "zod";
 
@@ -109,6 +110,9 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       }
     }
 
+    // R11 / M34 — stamp the creating admin on the new role.
+    const actor = await getSessionUser();
+
     const role = await prisma.roleDefinition.create({
       data: {
         chapterId,
@@ -119,6 +123,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         displayOrder,
         ...(resolvedMaxPerSlide !== undefined ? { maxPerSlide: resolvedMaxPerSlide } : {}),
         ...(parsed.displayMode !== undefined ? { displayMode: parsed.displayMode } : {}),
+        updatedBy: actor?.id ?? null,
       },
     });
 

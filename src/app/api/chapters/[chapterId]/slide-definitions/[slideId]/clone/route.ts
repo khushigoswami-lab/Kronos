@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import path from "node:path";
 import { copyFile, mkdir } from "node:fs/promises";
 import { auth } from "@/lib/auth";
+import { getSessionUser } from "@/lib/auth/get-session-user";
 import { prisma } from "@/lib/prisma";
 import {
   planSlideAssetCopy,
@@ -61,6 +62,12 @@ export async function POST(_request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Slide definition not found" }, { status: 404 });
     }
 
+    // R11 / M34 — record the cloning admin on the new SlideDefinition + the
+    // replicated RoleSlideMapping rows. updateMany shift below intentionally
+    // does NOT set updatedBy — those rows are only being shifted to make
+    // room, not edited in any meaningful sense.
+    const actor = await getSessionUser();
+
     // Shift all later slides down by 1 to make room for the clone immediately
     // after the source.
     await prisma.slideDefinition.updateMany({
@@ -103,6 +110,7 @@ export async function POST(_request: NextRequest, { params }: RouteParams) {
         displayOrder: src.displayOrder + 1,
         masterLayoutId: src.masterLayoutId,
         config: initialConfig as Prisma.InputJsonValue,
+        updatedBy: actor?.id ?? null,
       },
     });
 
@@ -126,6 +134,7 @@ export async function POST(_request: NextRequest, { params }: RouteParams) {
           templateKey: m.templateKey,
           displayMode: m.displayMode,
           displayOrder: m.displayOrder,
+          updatedBy: actor?.id ?? null,
         })),
       });
     }
@@ -180,7 +189,10 @@ export async function POST(_request: NextRequest, { params }: RouteParams) {
       );
       await prisma.slideDefinition.update({
         where: { id: clone.id },
-        data: { config: rewrittenConfig as Prisma.InputJsonValue },
+        data: {
+          config: rewrittenConfig as Prisma.InputJsonValue,
+          updatedBy: actor?.id ?? null,
+        },
       });
     }
 

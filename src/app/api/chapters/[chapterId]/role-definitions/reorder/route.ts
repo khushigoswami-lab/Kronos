@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
+import { getSessionUser } from "@/lib/auth/get-session-user";
 import { prisma } from "@/lib/prisma";
 import { z } from "zod";
 
@@ -36,11 +37,15 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Invalid role IDs for this chapter" }, { status: 400 });
     }
 
+    // R11 / M34 — reorder counts as an edit; stamp updatedBy on each touched
+    // role so /slide-manager DESIGNATION badges reflect the reordering admin.
+    const actor = await getSessionUser();
+
     await prisma.$transaction(
       parsed.orderedIds.map((id, index) =>
         prisma.roleDefinition.update({
           where: { id },
-          data: { displayOrder: index },
+          data: { displayOrder: index, updatedBy: actor?.id ?? null },
         })
       )
     );

@@ -613,6 +613,9 @@ model RoleDefinition {
   displayMode   SlideDisplayMode @default(COMPANY_INFO)
   createdAt     DateTime         @default(now())
   updatedAt     DateTime         @updatedAt
+  // R11 / M34 — last-mutator user id (User.id) for /slide-manager edit history.
+  // Nullable: legacy rows pre-migration + cron / system writes carry NULL.
+  updatedBy     String?
 
   designations       ChapterDesignation[]
   slideMappings      RoleSlideMapping[]
@@ -632,6 +635,12 @@ model RoleSlideMapping {
   displayMode      SlideDisplayMode @default(COMPANY_INFO)
   templateKey      String? // Per-mapping override; null = use SLIDE_SPEC_MAP catalog value
   createdAt        DateTime         @default(now())
+  // R11 / M34 — track last edit + last editor for /slide-manager DESIGNATION
+  // row badge. updatedAt is backfilled from createdAt for legacy rows by the
+  // 20260507_edit_history_columns migration so MAX(slide,mapping,designation)
+  // always has a usable value.
+  updatedAt        DateTime         @default(now()) @updatedAt
+  updatedBy        String?
 
   @@index([roleDefinitionId])
 }
@@ -653,6 +662,9 @@ model ChapterDesignation {
   order            Int            @default(0)
   createdAt        DateTime       @default(now())
   updatedAt        DateTime       @updatedAt
+  // R11 / M34 — last-mutator user id (User.id) for /slide-manager edit
+  // history. Nullable for the same reasons as RoleDefinition.updatedBy.
+  updatedBy        String?
 
   @@index([chapterId, roleDefinitionId])
   @@index([memberId])
@@ -774,6 +786,9 @@ model SlideDefinition {
   masterLayout   MasterLayout? @relation(fields: [masterLayoutId], references: [id], onDelete: SetNull)
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
+  // R11 / M34 — last-mutator user id (User.id) for /slide-manager edit
+  // history. Nullable for cron / migration / system writes.
+  updatedBy      String?
 
   @@unique([chapterId, slideKey])
   @@index([chapterId, slideType])

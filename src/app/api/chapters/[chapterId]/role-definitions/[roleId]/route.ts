@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
+import { getSessionUser } from "@/lib/auth/get-session-user";
 import { prisma } from "@/lib/prisma";
 import { z } from "zod";
 
@@ -88,9 +89,13 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Role definition not found" }, { status: 404 });
     }
 
+    // R11 / M34 — stamp the editing admin so /slide-manager DESIGNATION
+    // rows reflect "Updated <time> by <name>" via the joined max-timestamp.
+    const actor = await getSessionUser();
+
     const role = await prisma.roleDefinition.update({
       where: { id: roleId },
-      data: parsed,
+      data: { ...parsed, updatedBy: actor?.id ?? null },
     });
 
     return NextResponse.json({ data: role });
