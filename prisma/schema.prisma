@@ -133,6 +133,13 @@ model Chapter {
   publicToken   String?       @unique
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
+  // R12-architecture: slide_keys in render order from the most recent
+  // /generate-full response. Source of truth for /slide-manager numbering;
+  // replaces the duplicated Node-side computation that drifted whenever
+  // Python's renderer changed. Empty / null until the first regen completes.
+  // generatedAt is the server-side timestamp captured when the deck shipped.
+  // Schema: { slideKeys: string[]; generatedAt: string (ISO); slidesCount: number }
+  lastDeckNumbering Json?
 
   users           User[]
   members         Member[]

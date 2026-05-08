@@ -802,6 +802,13 @@ export default function SlideManagerPage() {
   const slides = localSlides ?? data?.data ?? [];
   const sections = data?.sections ?? [];
   const numbering = data?.numbering ?? {};
+  // R12-architecture: numbering is captured from the last /generate-full
+  // run (Chapter.lastDeckNumbering on the server). Surfaced here so the UI
+  // can show "as of <time>" and a hint when the user has made changes
+  // since — making it explicit that "Slide 295" reflects a real deck
+  // position, not a guess.
+  const numberingGeneratedAt = data?.numberingGeneratedAt ?? null;
+  const numberingSlidesCount = data?.numberingSlidesCount ?? null;
 
   // Sync from server when data changes and no local edits
   const serverSlides = data?.data;
@@ -1062,7 +1069,7 @@ export default function SlideManagerPage() {
       </div>
 
       {/* Stats Bar */}
-      <div className="flex items-center gap-4 text-sm">
+      <div className="flex items-center gap-4 text-sm flex-wrap">
         <div className="flex items-center gap-1.5">
           <Eye className="h-4 w-4 text-emerald-500" />
           <span className="font-medium">{totalEnabled}</span>
@@ -1078,6 +1085,32 @@ export default function SlideManagerPage() {
           <span className="font-medium">{totalSlides}</span>
           <span className="text-muted-foreground">total</span>
         </div>
+        {/* Deck-position freshness indicator. The "Slide N" badges below
+            are sourced from the LAST regenerated deck — surfaced here so
+            the user can tell whether they're looking at fresh numbers. */}
+        {numberingGeneratedAt ? (
+          <div
+            className="flex items-center gap-1.5 text-xs text-muted-foreground ml-auto"
+            title={`Slide positions reflect the deck generated at ${new Date(numberingGeneratedAt).toLocaleString()} (${numberingSlidesCount} slides). Regenerate to refresh after changes.`}
+          >
+            <Database className="h-3 w-3" />
+            <span>
+              Positions as of{" "}
+              {new Date(numberingGeneratedAt).toLocaleString(undefined, {
+                month: "short",
+                day: "numeric",
+                hour: "numeric",
+                minute: "2-digit",
+                hour12: true,
+              })}
+            </span>
+          </div>
+        ) : (
+          <div className="flex items-center gap-1.5 text-xs text-muted-foreground ml-auto">
+            <Database className="h-3 w-3" />
+            <span>Generate a deck to populate slide positions.</span>
+          </div>
+        )}
       </div>
 
       {/* Slide Health Banner */}
