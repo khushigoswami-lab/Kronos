@@ -106,12 +106,29 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     // row so /slide-manager DESIGNATION badges reflect the latest mapper.
     const actor = await getSessionUser();
 
+    // R12-followup: custom DESIGNATION slides created via /slide-manager
+    // aren't in SLIDE_CATALOG, so SLIDE_SPEC_MAP returns undefined and the
+    // legacy validation rejected the link with "got unknown". Fetch the
+    // chapter's SlideDefinition rows once up-front and trust the persisted
+    // `slideType` instead — covers system-seeded + admin-added rows alike.
+    const chapterSlideRows =
+      (await prisma.slideDefinition.findMany({
+        where: { chapterId, slideKey: { in: parsed.mappings.map((m) => m.slideId) } },
+        select: { slideKey: true, slideType: true },
+      })) ?? [];
+    const chapterSlideTypes = new Map<string, SlideType>(
+      chapterSlideRows.map((s) => [s.slideKey, s.slideType as SlideType]),
+    );
+
     await prisma.$transaction(async (tx) => {
       // Enforce: (1) only DESIGNATION slides may be linked to roles,
       //         (2) each slide can be linked to at most one role (exclusivity).
       for (const m of parsed.mappings) {
-        const spec = SLIDE_SPEC_MAP.get(m.slideId);
-        const slideType: SlideType | undefined = spec?.type;
+        // Prefer the chapter's persisted slideType; fall back to the static
+        // catalog so legacy callers passing slide_ids that exist only in
+        // SLIDE_CATALOG still validate cleanly.
+        const slideType: SlideType | undefined =
+          chapterSlideTypes.get(m.slideId) ?? SLIDE_SPEC_MAP.get(m.slideId)?.type;
 
         const v = canRoleLinkToSlide({ slideType });
         if (!v.ok) {

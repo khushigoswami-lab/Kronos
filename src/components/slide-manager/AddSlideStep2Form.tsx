@@ -49,6 +49,17 @@ export type AddSlideSubmitData = {
   section: string;
   templateKey: string;
   config: Record<string, unknown>;
+  /**
+   * R12-followup: file picked in step 2. AddSlideDialog finishes the
+   * upload using the freshly-created slideId and rewrites config[fieldKey]
+   * to the resulting `/uploads/...` URL. Without this, the staged filename
+   * was left in `config.*_pending_filename` and the deck silently rendered
+   * without the asset until the admin re-opened the pencil to upload.
+   */
+  pendingUpload?: {
+    file: File;
+    fieldKey: "image" | "video_path" | "pptx_path";
+  } | null;
 };
 
 export interface AddSlideStep2FormProps {
@@ -126,6 +137,7 @@ export function AddSlideStep2Form({
 
     let slideType: "STATIC" | "DESIGNATION" = "STATIC";
     let templateKey = "blank";
+    let pendingUpload: AddSlideSubmitData["pendingUpload"] = null;
 
     switch (option) {
       case "a":
@@ -137,7 +149,12 @@ export function AddSlideStep2Form({
         // Round 9 baseline stored full_slide as the string "true" for the
         // legacy "phones on silent" default. Preserve that wire shape.
         config.full_slide = fullSlide ? "true" : "false";
-        if (imageFile) config.image_pending_filename = imageFile.name;
+        if (imageFile) {
+          // Stash the filename for the in-flight UI feedback; the parent
+          // dialog actually uploads + writes config.image post-create.
+          config.image_pending_filename = imageFile.name;
+          pendingUpload = { file: imageFile, fieldKey: "image" };
+        }
         break;
       case "c":
         slideType = "DESIGNATION";
@@ -147,11 +164,17 @@ export function AddSlideStep2Form({
       case "d":
         templateKey = "video";
         config.full_bleed = fullBleed;
-        if (videoFile) config.video_pending_filename = videoFile.name;
+        if (videoFile) {
+          config.video_pending_filename = videoFile.name;
+          pendingUpload = { file: videoFile, fieldKey: "video_path" };
+        }
         break;
       case "e":
         templateKey = "external_pptx";
-        if (pptxFile) config.pptx_pending_filename = pptxFile.name;
+        if (pptxFile) {
+          config.pptx_pending_filename = pptxFile.name;
+          pendingUpload = { file: pptxFile, fieldKey: "pptx_path" };
+        }
         break;
     }
 
@@ -161,6 +184,7 @@ export function AddSlideStep2Form({
       section,
       templateKey,
       config,
+      pendingUpload,
     });
   }
 
@@ -242,7 +266,7 @@ export function AddSlideStep2Form({
               <p className="text-xs text-destructive">{imageError}</p>
             )}
             <p className="text-xs text-muted-foreground">
-              Upload happens after the slide is created (open the pencil icon).
+              Uploads with the slide — no extra step.
             </p>
           </div>
           <div className="flex items-center gap-3">
@@ -311,7 +335,7 @@ export function AddSlideStep2Form({
               <p className="text-xs text-destructive">{videoError}</p>
             )}
             <p className="text-xs text-muted-foreground">
-              Upload happens after the slide is created (open the pencil icon).
+              Uploads with the slide — no extra step.
             </p>
           </div>
           <div className="flex items-center gap-3">

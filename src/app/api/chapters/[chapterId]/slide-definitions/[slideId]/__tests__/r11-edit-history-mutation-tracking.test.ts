@@ -152,6 +152,11 @@ describe("R11 M34 — role-slide-mapping PUT writes updatedBy", () => {
       id: ROLE_ID,
       chapterId: CHAPTER_ID,
     } as never);
+    // R12-followup: route now pre-fetches chapter SlideDefinitions so it
+    // can validate custom DESIGNATION slides (those not in SLIDE_CATALOG).
+    // Empty result here means the validator falls back to SLIDE_SPEC_MAP
+    // for the catalog-known slide_04_president_announcement_1 fixture.
+    vi.mocked(prisma.slideDefinition.findMany).mockResolvedValue([] as never);
 
     // Capture the createMany call from inside the $transaction callback.
     const txCreateMany = vi.fn().mockResolvedValue({ count: 0 });

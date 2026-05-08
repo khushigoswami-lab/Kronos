@@ -22,6 +22,7 @@ import { SlideContentPanel } from "./SlideContentPanel";
 import { applySlideUpdate } from "./applySlideUpdate";
 import { buildSlideToggleHandler } from "./slideToggleHandler";
 import { isEditableContent } from "./isEditableContent";
+import { uploadFileWithProgress } from "./fields/upload";
 import { collectOverflowRows } from "@/lib/slide-manager/collect-overflow-rows";
 import { EditHistoryBadge } from "@/components/slide-manager/EditHistoryBadge";
 import { countSlideChanges } from "@/lib/slide-manager/count-slide-changes";
@@ -669,6 +670,16 @@ interface AddSlideDialogProps {
     templateKey: string;
     config?: Record<string, unknown>;
     displayOrder?: number;
+    /**
+     * R12-followup: file picked in step 2. The page-level handler runs the
+     * upload using the freshly-created slideId and writes config[fieldKey]
+     * to the resulting `/uploads/...` URL — so the deck has the asset on
+     * the very next regen, no extra pencil round-trip.
+     */
+    pendingUpload?: {
+      file: File;
+      fieldKey: "image" | "video_path" | "pptx_path";
+    } | null;
   }) => void;
   sections: string[];
   isPending: boolean;
@@ -711,6 +722,7 @@ export function AddSlideDialog({ open, onClose, onAdd, sections, isPending }: Ad
       section: data.section,
       templateKey: data.templateKey,
       config: data.config,
+      pendingUpload: data.pendingUpload,
     });
     onClose();
   };
@@ -985,8 +997,51 @@ export default function SlideManagerPage() {
     templateKey: string;
     config?: Record<string, unknown>;
     displayOrder?: number;
+    pendingUpload?: {
+      file: File;
+      fieldKey: "image" | "video_path" | "pptx_path";
+    } | null;
   }) => {
-    await createSlide.mutateAsync(slideData);
+    const { pendingUpload, ...createPayload } = slideData;
+    const created = (await createSlide.mutateAsync(createPayload)) as {
+      data?: { id?: string };
+    };
+    const newSlideId = created?.data?.id;
+
+    // R12-followup: if step 2 staged a file, finish the upload using the
+    // freshly-minted slideId and patch the slide's config so the deck
+    // renders with the asset on the very next regen. Errors here surface
+    // as a toast — the slide itself is created, the admin can retry the
+    // upload via the pencil. Without this, image/video/pptx slides shipped
+    // empty (the deck builder saw config.*_pending_filename, not the URL
+    // its templates actually look up).
+    if (pendingUpload && newSlideId && selectedChapterId) {
+      try {
+        const result = await uploadFileWithProgress({
+          chapterId: selectedChapterId,
+          slideId: newSlideId,
+          fieldKey: pendingUpload.fieldKey,
+          file: pendingUpload.file,
+        });
+        const nextConfig: Record<string, unknown> = {
+          ...(slideData.config ?? {}),
+          [pendingUpload.fieldKey]: result.fileUrl,
+        };
+        // Drop the *_pending_filename hint now that the upload landed —
+        // its only purpose was UI feedback during the in-flight create.
+        delete nextConfig.image_pending_filename;
+        delete nextConfig.video_pending_filename;
+        delete nextConfig.pptx_pending_filename;
+        await updateSlide.mutateAsync({ slideId: newSlideId, config: nextConfig });
+      } catch (err) {
+        toast.error(
+          err instanceof Error
+            ? `Slide created but upload failed: ${err.message}. Retry from the pencil.`
+            : "Slide created but upload failed. Retry from the pencil.",
+        );
+      }
+    }
+
     // mutateAsync's onSuccess only INVALIDATES the query — the refetch is
     // async, so dropping localSlides immediately would re-init from the
     // stale cache (showing the old list until the refetch lands and the

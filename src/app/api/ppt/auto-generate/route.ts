@@ -327,11 +327,18 @@ export async function POST(request: NextRequest) {
           template: d.templateKey || "title_only",
           label: d.label,
           section: d.section,
+          // Generic superset of fields any custom-slide template might
+          // consume. Python uses it only for default-application; missing
+          // entries skip the default-fill, the value still flows through.
+          // R12-followup: added pptx_path + full_bleed so external_pptx
+          // and video custom slides aren't silently misconfigured.
           fields: [
             { key: "title", type: "text", default: titleDefault },
             { key: "image", type: "photo" },
             { key: "video_path", type: "video" },
+            { key: "pptx_path", type: "pptx" },
             { key: "full_slide", type: "hidden", default: "" },
+            { key: "full_bleed", type: "hidden", default: "" },
             { key: "value", type: "text", default: "" },
             { key: "label", type: "text", default: "" },
           ],
