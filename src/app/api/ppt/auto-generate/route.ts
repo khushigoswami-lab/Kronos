@@ -478,13 +478,41 @@ export async function POST(request: NextRequest) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(resolvedMeetingData),
     });
-    const genData = (await genRes.json()) as { filename?: string; error?: string; slides_count?: number };
+    const genData = (await genRes.json()) as {
+      filename?: string;
+      error?: string;
+      slides_count?: number;
+      slide_keys?: (string | null)[];
+    };
 
     if (genData.error || !genData.filename || !genData.filename.endsWith(".pptx")) {
       return NextResponse.json(
         { error: genData.error || "ppt-service did not return a .pptx filename" },
         { status: 500 },
       );
+    }
+
+    // R12-architecture: cache the deck's slide_keys-per-position on the
+    // Chapter row so /slide-manager numbering reads from authoritative
+    // Python output rather than re-deriving the count via a shadow
+    // implementation. `slide_keys` is aligned 1:1 with `prs.slides` (the
+    // actual rendered deck). Best-effort write — a cache failure must not
+    // block returning the deck to the user.
+    if (Array.isArray(genData.slide_keys) && genData.slide_keys.length > 0) {
+      try {
+        await prisma.chapter.update({
+          where: { id: chapterId },
+          data: {
+            lastDeckNumbering: {
+              slideKeys: genData.slide_keys,
+              slidesCount: genData.slides_count ?? genData.slide_keys.length,
+              generatedAt: new Date().toISOString(),
+            },
+          },
+        });
+      } catch (cacheErr) {
+        console.error("[auto-generate] Failed to cache deck numbering:", cacheErr);
+      }
     }
 
     // Fetch the generated deck and return a bundle (zip if external slides, pptx otherwise).

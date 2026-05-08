@@ -73,16 +73,32 @@ TEMPLATE_MAP = {
 
 
 def build_full_presentation(slides_config, output_path=None):
-    """Build a complete BNI Kronos presentation from a list of slide configs."""
+    """Build a complete BNI Kronos presentation from a list of slide configs.
+
+    Each entry in `slides_config` may carry an `_origin_id` (the SlideDefinition
+    slideKey it came from) so the caller can map rendered slides back to their
+    /slide-manager rows. We track len(prs.slides) before/after every builder
+    call and stamp each rendered slide with its origin in `prs._origin_keys`,
+    a list aligned 1:1 with `prs.slides`. /generate-full reads this list to
+    return slide_keys_per_position to Node, which caches it on the Chapter
+    row and serves it as the authoritative numbering for /slide-manager.
+    """
     prs = Presentation(THEME_PATH) if os.path.exists(THEME_PATH) else Presentation()
     prs.slide_width = SLIDE_W
     prs.slide_height = SLIDE_H
 
     NAME_KEYS = {'name', 'sponsor_name', 'next_presenter', 'company', 'business_type', 'subtitle'}
 
+    # Aligned 1:1 with prs.slides — for each rendered slide, the slideKey of
+    # the SlideDefinition it came from. Builders that emit multiple slides
+    # for one slides_config entry (weekly_presentation interleaving, R&T with
+    # FFF, multi-card variants) get the same origin repeated.
+    origin_keys = []
+
     for slide_cfg in slides_config:
         template_name = slide_cfg.get('template', 'welcome')
         data = slide_cfg.get('data', {})
+        origin_id = slide_cfg.get('_origin_id')
 
         # Title-case name fields
         for key in NAME_KEYS:
@@ -115,7 +131,15 @@ def build_full_presentation(slides_config, output_path=None):
 
         builder_fn = TEMPLATE_MAP.get(template_name)
         if builder_fn:
+            before = len(prs.slides)
             builder_fn(prs, data)
+            after = len(prs.slides)
+            for _ in range(after - before):
+                origin_keys.append(origin_id)
+
+    # Stash the per-slide origin list on the Presentation so the caller can
+    # read it without re-parsing. Custom attribute — python-pptx ignores it.
+    prs._origin_keys = origin_keys
 
     if output_path:
         prs.save(output_path)

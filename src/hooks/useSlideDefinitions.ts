@@ -37,8 +37,20 @@ export interface SlideDefinitionsResponse {
    * older server builds — consumers should treat missing numbering as "not
    * available" rather than empty. A `{ start: 0, end: 0 }` entry means the
    * row produces no rendered slides (disabled, or empty data).
+   *
+   * R12-architecture: positions are sourced from Chapter.lastDeckNumbering,
+   * a per-position list of slide keys captured at the last successful
+   * /generate-full. The map is only as fresh as the last regen — see
+   * `numberingGeneratedAt` for the timestamp surfaced in /slide-manager.
+   * Slides created or modified after the last regen render with `—` in the
+   * position column until the next regen.
    */
   numbering?: Record<string, SlideRange>;
+  /** ISO timestamp of the last /generate-full that populated `numbering`,
+   *  or null when no deck has been generated yet. */
+  numberingGeneratedAt?: string | null;
+  /** Total slides in the deck the cache was captured from. */
+  numberingSlidesCount?: number | null;
 }
 
 export function useSlideDefinitions(chapterId: string | null, enabledOnly = false) {

@@ -986,7 +986,7 @@ def generate_full():
                                 defaults_list = field.get('defaults')
                                 if defaults_list and not card.get(key):
                                     card[key] = list(defaults_list)
-                        slides_config.append({'template': template, 'data': card})
+                        slides_config.append({'template': template, 'data': card, '_origin_id': render_id})
                     else:
                         # Non-person slides: each card becomes its own slide
                         for card_data in cards:
@@ -1003,7 +1003,7 @@ def generate_full():
                                     defaults_list = field.get('defaults')
                                     if defaults_list and not card.get(key):
                                         card[key] = list(defaults_list)
-                            slides_config.append({'template': template, 'data': card})
+                            slides_config.append({'template': template, 'data': card, '_origin_id': render_id})
                     continue
 
                 # Apply defaults from config
@@ -1029,7 +1029,7 @@ def generate_full():
                 if template == 'ethics' and 'items' in data and isinstance(data['items'], str):
                     data['items'] = [line.strip() for line in data['items'].split('\n') if line.strip()]
 
-                slides_config.append({'template': template, 'data': data})
+                slides_config.append({'template': template, 'data': data, '_origin_id': render_id})
 
         if not slides_config:
             return jsonify({'error': 'No slides to generate'}), 400
@@ -1042,11 +1042,26 @@ def generate_full():
 
         prs = build_full_presentation(slides_config, output_path)
 
+        # R12-architecture: ordered slide_keys aligned 1:1 with prs.slides.
+        # Node persists this on Chapter.lastDeckNumbering and serves it as
+        # the authoritative numbering for /slide-manager — so the UI never
+        # drifts from the actual deck again. Strip overflow suffixes (e.g.
+        # `slide_X__2`) back to their base key so the cache groups every
+        # rendered page under the SlideDefinition that owns it.
+        raw_keys = list(getattr(prs, '_origin_keys', []))
+        slide_keys = []
+        for key in raw_keys:
+            if isinstance(key, str) and '__' in key:
+                slide_keys.append(key.split('__', 1)[0])
+            else:
+                slide_keys.append(key)
+
         log.info(f"Full meeting PPT generated: {filename} ({len(prs.slides)} slides)")
         return jsonify({
             'url': f'/static/downloads/{filename}',
             'filename': filename,
             'slides_count': len(prs.slides),
+            'slide_keys': slide_keys,
         })
 
     except Exception as e:

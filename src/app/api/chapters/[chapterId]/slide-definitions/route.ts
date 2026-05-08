@@ -4,7 +4,10 @@ import { auth } from "@/lib/auth";
 import { getSessionUser } from "@/lib/auth/get-session-user";
 import { prisma } from "@/lib/prisma";
 import { seedDefaultSlides } from "@/lib/seedRoleDefaults";
-import { fetchSlideNumbering } from "@/lib/ppt/slide-numbering";
+import {
+  buildNumberingFromCache,
+  parseCachedDeckNumbering,
+} from "@/lib/ppt/deck-numbering-from-cache";
 import { SLIDE_SECTIONS } from "@/lib/ppt-slides";
 import { resolveEditHistory } from "@/lib/slide-manager/resolve-edit-history";
 import { z } from "zod";
@@ -220,21 +223,32 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     // Get unique sections in order
     const sections = [...new Set(slides.map((s) => s.section))];
 
-    // Compute rendered-slide numbering against the full (unfiltered) list so
-    // positions reflect the final deck — not the currently filtered view.
-    // A separate read is necessary when filters are active; in the common
-    // unfiltered case we reuse `slides`.
-    const hasFilters = Boolean(slideType || section) || enabledOnly;
-    const allForNumbering = hasFilters
-      ? await prisma.slideDefinition.findMany({
-          where: { chapterId },
-          orderBy: { displayOrder: "asc" },
-          select: { slideKey: true, slideType: true, templateKey: true, isEnabled: true },
-        })
-      : slides;
-    const numbering = await fetchSlideNumbering(chapterId, allForNumbering);
+    // R12-architecture: numbering comes from Chapter.lastDeckNumbering,
+    // which is written by /api/ppt/auto-generate after a successful Python
+    // /generate-full call. The cached `slideKeys` array is aligned 1:1
+    // with the rendered .pptx, so /slide-manager positions are guaranteed
+    // to match the deck the admin actually downloaded — no shadow Node-side
+    // computation that can drift when the Python renderer changes.
+    //
+    // Fresh chapters with no regen yet, or slides created/disabled since
+    // the last regen, return an empty range from the helper. The UI shows
+    // "—" for those rows; admins regen to refresh positions.
+    const chapterRow = await prisma.chapter.findUnique({
+      where: { id: chapterId },
+      select: { lastDeckNumbering: true },
+    });
+    const cache = parseCachedDeckNumbering(chapterRow?.lastDeckNumbering);
+    const numbering = buildNumberingFromCache(cache);
 
-    return NextResponse.json({ data: slidesWithHistory, sections, numbering });
+    return NextResponse.json({
+      data: slidesWithHistory,
+      sections,
+      numbering,
+      // Surfaced as a small staleness indicator in /slide-manager; null
+      // until the first regen completes.
+      numberingGeneratedAt: cache?.generatedAt ?? null,
+      numberingSlidesCount: cache?.slidesCount ?? null,
+    });
   } catch (error) {
     console.error("Error fetching slide definitions:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
