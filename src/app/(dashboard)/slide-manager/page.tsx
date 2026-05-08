@@ -21,6 +21,7 @@ import { SlideContentPanel } from "./SlideContentPanel";
 import { applySlideUpdate } from "./applySlideUpdate";
 import { buildSlideToggleHandler } from "./slideToggleHandler";
 import { isEditableContent } from "./isEditableContent";
+import { collectOverflowRows } from "@/lib/slide-manager/collect-overflow-rows";
 import { EditHistoryBadge } from "@/components/slide-manager/EditHistoryBadge";
 import { countSlideChanges } from "@/lib/slide-manager/count-slide-changes";
 import { groupSlidesBySection } from "@/lib/slide-manager/group-slides-by-section";
@@ -108,6 +109,16 @@ const TYPE_CONFIG = {
   STATIC: { label: "Static", icon: FileText, color: "text-slate-500", bg: "bg-slate-500/10" },
 } as const;
 
+// R12 / Change B2 — friendly labels surfaced in the InfoChip column for
+// custom STATIC slides. Falls back to "Custom" if a templateKey is added
+// later that doesn't appear here.
+const TEMPLATE_LABEL_MAP: Record<string, string> = {
+  image_slide: "Image slide",
+  title_only: "Title only",
+  text_content: "Text + bullets",
+  big_value: "Big value",
+};
+
 // ── Sortable Slide Item ──
 
 interface SortableSlideProps {
@@ -146,14 +157,98 @@ function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onMo
   const typeConfig = TYPE_CONFIG[slide.slideType];
   const TypeIcon = typeConfig.icon;
   const linkedRole = health?.linkedRole;
-  const showHealthPill = health && health.status !== "OK";
-  const hasHealthExtras = Boolean(showHealthPill || linkedRole);
-  // Round 5 N3: gate covers DATA_DRIVEN AND STATIC — both are "VP/admin
-  // uploads content" rows. STATIC was previously excluded which left Silver
-  // Sponsor A-F video slides (seeded as STATIC, templateKey="video") with no
-  // way to open the upload sheet.
+  // R12 / Change A — gate also covers custom DESIGNATION rows so admins can
+  // edit the display label of admin-added rows like "Dhurandhar of Kronos".
   const isEditable = isEditableContent(slide);
   const hasContent = isEditable && Object.keys(slide.config ?? {}).length > 0;
+
+  // R12 / Change B3 — single contextual chip per slide type. Health issues
+  // override the type-specific chip so red flags always win the slot.
+  const infoChip = (() => {
+    if (health && health.status !== "OK") {
+      return <SlideHealthPill status={health.status} issue={health.issue} />;
+    }
+    switch (slide.slideType) {
+      case "DATA_DRIVEN":
+        return hasContent ? (
+          <Badge
+            variant="outline"
+            className="text-[10px] px-1.5 py-0 h-4 shrink-0 border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+          >
+            Content set
+          </Badge>
+        ) : (
+          <Badge
+            variant="outline"
+            className="text-[10px] px-1.5 py-0 h-4 shrink-0 border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400"
+          >
+            Needs content
+          </Badge>
+        );
+      case "DESIGNATION":
+        return linkedRole ? (
+          <Link
+            href={`/designations?highlight=${linkedRole.id}`}
+            aria-label={`Go to role ${linkedRole.name} in Designations`}
+            className="cursor-pointer rounded-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          >
+            <Badge
+              variant="secondary"
+              className="h-6 gap-1 font-medium hover:bg-secondary/60 transition-colors duration-200"
+            >
+              <Users className="h-3 w-3" aria-hidden="true" />
+              <span className="truncate max-w-[7rem]">{linkedRole.name}</span>
+              <span className="text-muted-foreground">· {linkedRole.memberCount}</span>
+            </Badge>
+          </Link>
+        ) : (
+          <Link
+            href="/designations"
+            className="cursor-pointer rounded-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          >
+            <span className="text-[10px] text-muted-foreground/50 underline underline-offset-2 hover:text-muted-foreground transition-colors duration-150">
+              No role linked
+            </span>
+          </Link>
+        );
+      case "STATIC":
+        if (slide.isCustom) {
+          const templateLabel =
+            TEMPLATE_LABEL_MAP[slide.templateKey ?? ""] ?? "Custom";
+          return (
+            <Badge
+              variant="outline"
+              className="text-[10px] px-1.5 py-0 h-4 shrink-0 font-normal"
+            >
+              {templateLabel}
+            </Badge>
+          );
+        }
+        return null;
+      case "RULES_BASED":
+        if (range && range.start > 0) {
+          const total = range.end - range.start + 1;
+          return (
+            <Badge
+              variant="outline"
+              className="text-[10px] px-1.5 py-0 h-4 shrink-0 font-normal text-muted-foreground"
+            >
+              {total} {total === 1 ? "slide" : "slides"}
+            </Badge>
+          );
+        }
+        return (
+          <Badge
+            variant="outline"
+            className="text-[10px] px-1.5 py-0 h-4 shrink-0 font-normal text-muted-foreground"
+          >
+            Per member
+          </Badge>
+        );
+      default:
+        return null;
+    }
+  })();
 
   return (
     <div
@@ -174,69 +269,32 @@ function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onMo
         <GripVertical className="h-4 w-4" />
       </button>
 
-      <div className={cn("flex items-center justify-center w-7 h-7 rounded-md shrink-0", typeConfig.bg)}>
+      <div
+        title={typeConfig.label}
+        className={cn(
+          "flex items-center justify-center w-7 h-7 rounded-md shrink-0",
+          typeConfig.bg,
+        )}
+      >
         <TypeIcon className={cn("h-3.5 w-3.5", typeConfig.color)} />
       </div>
 
-      <div className="flex-1 min-w-0">
-        <div className="flex items-center gap-2 flex-wrap">
-          <span className={cn("text-sm font-medium truncate", !slide.isEnabled && "line-through text-muted-foreground")}>
-            {slide.label}
-          </span>
-          {slide.isCustom && (
-            <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4 shrink-0">
-              Custom
-            </Badge>
-          )}
-          {isEditable && (
-            hasContent ? (
-              <Badge
-                variant="outline"
-                className="text-[10px] px-1.5 py-0 h-4 shrink-0 border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-              >
-                Content set
-              </Badge>
-            ) : (
-              <Badge
-                variant="outline"
-                className="text-[10px] px-1.5 py-0 h-4 shrink-0 border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400"
-              >
-                Needs content
-              </Badge>
-            )
-          )}
-        </div>
-        <span className={cn("text-[10px] font-medium mt-0.5", typeConfig.color)}>{typeConfig.label}</span>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <span className={cn("text-sm font-medium truncate", !slide.isEnabled && "line-through text-muted-foreground")}>
+          {slide.label}
+        </span>
       </div>
 
-      {hasHealthExtras && (
-        <div className="flex flex-col lg:flex-row gap-1 lg:gap-2 lg:items-center shrink-0 max-w-[55%] lg:max-w-none">
-          {showHealthPill && (
-            <SlideHealthPill status={health!.status} issue={health!.issue} />
-          )}
-          {linkedRole && (
-            <Link
-              href={`/designations?highlight=${linkedRole.id}`}
-              aria-label={`Go to role ${linkedRole.name} in Designations`}
-              className="cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 rounded-md"
-            >
-              <Badge
-                variant="secondary"
-                className="h-6 gap-1 font-medium hover:bg-secondary/60 transition-colors duration-200"
-              >
-                <Users className="h-3 w-3" aria-hidden="true" />
-                <span className="truncate max-w-[10rem]">{linkedRole.name}</span>
-                <span className="text-muted-foreground">· {linkedRole.memberCount}</span>
-              </Badge>
-            </Link>
-          )}
-        </div>
-      )}
+      {/* InfoChip — fixed-width slot at lg+ keeps the toggle column-aligned
+          across rows regardless of which chip variant is rendered. */}
+      <div className="hidden lg:flex items-center shrink-0 min-w-[10rem] max-w-[10rem]">
+        {infoChip}
+      </div>
 
-      {/* Rendered slide position indicator. Sits just before the actions
-          cluster so the eye can scan left→right (handle → title → meta →
-          position → actions). Tabular numerals keep digits column-aligned
-          across rows; em-dash for rows that produce no rendered slides. */}
+      {/* Rendered slide position indicator. Tabular numerals keep digits
+          column-aligned across rows. Em-dash variants cover three states:
+          (a) range provided but produces zero rendered slides
+          (b) range not yet computed (newly added custom slide). */}
       {(() => {
         const label = formatSlideRange(range);
         if (label) {
@@ -249,13 +307,25 @@ function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onMo
             </span>
           );
         }
-        // Show em-dash for disabled / zero-count so rows stay aligned.
         if (range && range.start === 0) {
           return (
             <span
               aria-hidden="true"
               className="hidden sm:inline-block shrink-0 text-[11px] tabular-nums text-muted-foreground/50 min-w-[5.5rem] text-right"
               title={slide.isEnabled ? "No rendered slides (empty data)" : "Disabled — not rendered"}
+            >
+              &mdash;
+            </span>
+          );
+        }
+        // R12 / Change C — newly added custom slides have no numbering yet;
+        // still reserve the column so the row stays aligned.
+        if (!range && slide.isEnabled) {
+          return (
+            <span
+              aria-hidden="true"
+              className="hidden sm:inline-block shrink-0 text-[11px] tabular-nums text-muted-foreground/50 min-w-[5.5rem] text-right"
+              title="Position not yet computed — save the slide order to update"
             >
               &mdash;
             </span>
@@ -273,19 +343,24 @@ function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onMo
       <EditHistoryBadge updatedAt={slide.updatedAt} updatedBy={slide.updatedBy} />
 
       <div className="flex items-center gap-1.5 shrink-0">
-        {isEditable && (
-          <Button
-            variant="ghost"
-            size="sm"
-            onPointerDown={(e) => e.stopPropagation()}
-            onClick={() => onEditContent(slide)}
-            disabled={isPending}
-            aria-label={`Edit content for ${slide.label}`}
-            className="h-11 w-11 sm:h-7 sm:w-7 p-0 cursor-pointer text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-          >
-            <Pencil className="h-3.5 w-3.5" />
-          </Button>
-        )}
+        {/* R12 / Change B4 — pencil always reserves its slot; invisible +
+            pointer-events-none when the slide isn't editable so the toggle
+            stays at the same horizontal position across all rows. */}
+        <Button
+          variant="ghost"
+          size="sm"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={() => isEditable && onEditContent(slide)}
+          disabled={isPending || !isEditable}
+          aria-label={`Edit content for ${slide.label}`}
+          className={cn(
+            "h-11 w-11 sm:h-7 sm:w-7 p-0 cursor-pointer text-muted-foreground hover:text-foreground",
+            "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+            !isEditable && "invisible pointer-events-none",
+          )}
+        >
+          <Pencil className="h-3.5 w-3.5" />
+        </Button>
         {/*
           R9 / M29 — Move-to-section dropdown. Always rendered (not
           hover-revealed) so the action is discoverable; tap target is
@@ -357,17 +432,21 @@ function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onMo
           disabled={isPending}
           className="scale-75"
         />
-        {slide.isCustom && (
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => onDelete(slide.id)}
-            disabled={isPending}
-            className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-          </Button>
-        )}
+        {/* R12 / Change B4 — delete always reserves its slot; invisible +
+            pointer-events-none when the slide isn't custom. */}
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => slide.isCustom && onDelete(slide.id)}
+          disabled={isPending || !slide.isCustom}
+          aria-label={slide.isCustom ? `Delete ${slide.label}` : undefined}
+          className={cn(
+            "h-7 w-7 p-0 text-muted-foreground hover:text-destructive",
+            !slide.isCustom && "invisible pointer-events-none",
+          )}
+        >
+          <Trash2 className="h-3.5 w-3.5" />
+        </Button>
       </div>
     </div>
   );
@@ -472,19 +551,11 @@ function SectionGroup({ section, slides, isOrphan, onToggle, onDelete, onClone, 
           <SortableContext items={slides.map((s) => s.id)} strategy={verticalListSortingStrategy}>
             {slides.map((slide) => {
               const baseRange = numbering[slide.slideKey];
-              // Collect __2, __3, … overflow page entries emitted by the
-              // numbering layer for multi-page slides (C27.2).
-              const overflowRows: { key: string; range: SlideRange }[] = [];
-              if (baseRange && baseRange.start > 0) {
-                let page = 2;
-                while (true) {
-                  const overflowKey = `${slide.slideKey}__${page}`;
-                  const overflowRange = numbering[overflowKey];
-                  if (!overflowRange || overflowRange.start <= 0) break;
-                  overflowRows.push({ key: overflowKey, range: overflowRange });
-                  page++;
-                }
-              }
+              // R12 / Change D — overflow collection is gated by
+              // MAX_VISIBLE_PAGES so 69-member rows (Weekly Pres, R&T) no
+              // longer render 68 sub-rows of clutter. Helper is unit-tested
+              // in src/lib/slide-manager/collect-overflow-rows.ts.
+              const overflowRows = collectOverflowRows(slide.slideKey, numbering);
               return (
                 <div key={slide.id}>
                   <SortableSlide
