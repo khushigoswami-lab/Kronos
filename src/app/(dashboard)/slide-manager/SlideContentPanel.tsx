@@ -126,43 +126,71 @@ export function SlideContentPanel({
                       Member assignments come from the Designations page. Only the display label is editable here.
                     </p>
                   )}
-                  {staticFields.map((field) => (
-                    <div key={field.key} className="flex flex-col gap-1.5">
-                      <Label htmlFor={`field-${field.key}`}>{field.label}</Label>
-                      {field.type === "textarea" ? (
-                        <Textarea
-                          id={`field-${field.key}`}
-                          value={(draft[field.key] as string) ?? ""}
-                          onChange={(e) => handleFieldChange(field.key, e.target.value)}
+                  {staticFields.map((field) => {
+                    // Image / video / pptx route through the existing
+                    // DynamicField uploaders so admins get the same drag-
+                    // drop, progress, and validation surface as DATA_DRIVEN
+                    // slides. Synthesize a minimal PythonFieldDef-compatible
+                    // descriptor for each.
+                    if (
+                      field.type === "image" ||
+                      field.type === "video" ||
+                      field.type === "pptx"
+                    ) {
+                      return (
+                        <DynamicField
+                          key={field.key}
+                          field={{
+                            key: field.key,
+                            label: field.label,
+                            type: field.type === "image" ? "photo" : field.type,
+                          }}
+                          value={draft[field.key]}
+                          onChange={(v) => handleFieldChange(field.key, v)}
+                          chapterId={chapterId}
+                          slideId={slide.id}
                           disabled={saving}
                         />
-                      ) : field.type === "toggle" ? (
-                        <Switch
-                          id={`field-${field.key}`}
-                          checked={
-                            // Toggle defaults to ON unless config explicitly
-                            // stores "false" (mirrors python-pptx full_slide
-                            // boolean handling).
-                            (draft[field.key] as string | boolean | undefined) === false ||
-                            (draft[field.key] as string | undefined) === "false"
-                              ? false
-                              : Boolean(draft[field.key]) || draft[field.key] === undefined
-                          }
-                          onCheckedChange={(v) =>
-                            handleFieldChange(field.key, v ? "true" : "false")
-                          }
-                          disabled={saving}
-                        />
-                      ) : (
-                        <Input
-                          id={`field-${field.key}`}
-                          value={(draft[field.key] as string) ?? ""}
-                          onChange={(e) => handleFieldChange(field.key, e.target.value)}
-                          disabled={saving}
-                        />
-                      )}
-                    </div>
-                  ))}
+                      );
+                    }
+                    return (
+                      <div key={field.key} className="flex flex-col gap-1.5">
+                        <Label htmlFor={`field-${field.key}`}>{field.label}</Label>
+                        {field.type === "textarea" ? (
+                          <Textarea
+                            id={`field-${field.key}`}
+                            value={(draft[field.key] as string) ?? ""}
+                            onChange={(e) => handleFieldChange(field.key, e.target.value)}
+                            disabled={saving}
+                          />
+                        ) : field.type === "toggle" ? (
+                          <Switch
+                            id={`field-${field.key}`}
+                            checked={
+                              // Toggle defaults to ON unless config explicitly
+                              // stores "false" (mirrors python-pptx full_slide
+                              // boolean handling).
+                              (draft[field.key] as string | boolean | undefined) === false ||
+                              (draft[field.key] as string | undefined) === "false"
+                                ? false
+                                : Boolean(draft[field.key]) || draft[field.key] === undefined
+                            }
+                            onCheckedChange={(v) =>
+                              handleFieldChange(field.key, v ? "true" : "false")
+                            }
+                            disabled={saving}
+                          />
+                        ) : (
+                          <Input
+                            id={`field-${field.key}`}
+                            value={(draft[field.key] as string) ?? ""}
+                            onChange={(e) => handleFieldChange(field.key, e.target.value)}
+                            disabled={saving}
+                          />
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               ) : (
                 <>
