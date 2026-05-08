@@ -113,6 +113,11 @@ build-verify:
 # Build all 3 service images and push to GitLab container registry (main only)
 build:
   stage: build
+  # ffmpeg in ppt-service pulls ~200 Debian deps. On a cold runner cache (e.g.
+  # right after a runner restart or fresh install) the apt download alone can
+  # exceed the default 30m job timeout. 60m gives 2x headroom over warm-cache
+  # builds (~6m total) so a single cold start can't break a deploy.
+  timeout: 60m
   tags:
     - docker
   rules:
