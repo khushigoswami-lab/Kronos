@@ -81,15 +81,27 @@ export function EditHistoryBadge({
   if (Number.isNaN(date.getTime())) return null;
 
   const relative = formatRelative(date);
-  const absoluteIso = date.toISOString();
+  // Render the tooltip in the user's local clock format — admins live in
+  // IST and were squinting at the UTC ISO string. `toLocaleString()` with
+  // explicit options stays stable regardless of locale defaults.
+  const absoluteLocal = date.toLocaleString(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: true,
+    timeZoneName: "short",
+  });
   const trimmedName = (updatedBy ?? "").trim();
   const hasName = trimmedName.length > 0;
 
-  // Tooltip content combines absolute timestamp + full name. Side="left"
-  // keeps the tooltip from overlapping the action cluster on the right.
+  // Tooltip content combines absolute local timestamp + full name.
+  // Side="left" keeps the tooltip from overlapping the action cluster.
   const tooltipText = hasName
-    ? `${absoluteIso} · ${trimmedName}`
-    : absoluteIso;
+    ? `${absoluteLocal} · ${trimmedName}`
+    : absoluteLocal;
 
   return (
     <Tooltip delayDuration={200}>

@@ -2,6 +2,7 @@
 
 import { useState, useMemo, useCallback, useEffect } from "react";
 import Link from "next/link";
+import { useQueryClient } from "@tanstack/react-query";
 import { useChapterContext } from "@/contexts/ChapterContext";
 import {
   useSlideDefinitions,
@@ -190,15 +191,15 @@ function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onMo
           <Link
             href={`/designations?highlight=${linkedRole.id}`}
             aria-label={`Go to role ${linkedRole.name} in Designations`}
-            className="cursor-pointer rounded-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            className="block min-w-0 max-w-full cursor-pointer rounded-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
           >
             <Badge
               variant="secondary"
-              className="h-6 gap-1 font-medium hover:bg-secondary/60 transition-colors duration-200"
+              className="h-6 max-w-full gap-1 font-medium hover:bg-secondary/60 transition-colors duration-200 whitespace-nowrap"
             >
-              <Users className="h-3 w-3" aria-hidden="true" />
-              <span className="truncate max-w-[7rem]">{linkedRole.name}</span>
-              <span className="text-muted-foreground">· {linkedRole.memberCount}</span>
+              <Users className="h-3 w-3 shrink-0" aria-hidden="true" />
+              <span className="truncate min-w-0">{linkedRole.name}</span>
+              <span className="text-muted-foreground shrink-0">· {linkedRole.memberCount}</span>
             </Badge>
           </Link>
         ) : (
@@ -286,8 +287,10 @@ function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onMo
       </div>
 
       {/* InfoChip — fixed-width slot at lg+ keeps the toggle column-aligned
-          across rows regardless of which chip variant is rendered. */}
-      <div className="hidden lg:flex items-center shrink-0 min-w-[10rem] max-w-[10rem]">
+          across rows regardless of which chip variant is rendered. min-w-0
+          on the slot lets the inner badge's truncate kick in for long role
+          names like "Visitor Gifting Partners" without wrapping to 2 lines. */}
+      <div className="hidden lg:flex items-center shrink-0 w-[10rem] min-w-0 overflow-hidden">
         {infoChip}
       </div>
 
@@ -766,6 +769,7 @@ export function AddSlideDialog({ open, onClose, onAdd, sections, isPending }: Ad
 
 export default function SlideManagerPage() {
   const { selectedChapterId } = useChapterContext();
+  const queryClient = useQueryClient();
   const { data, isLoading } = useSlideDefinitions(selectedChapterId, false);
   const { data: health } = useSlideHealth();
   const updateSlide = useUpdateSlide(selectedChapterId);
@@ -976,7 +980,14 @@ export default function SlideManagerPage() {
     displayOrder?: number;
   }) => {
     await createSlide.mutateAsync(slideData);
-    // After creating, reset local state to pick up new slide from server
+    // mutateAsync's onSuccess only INVALIDATES the query — the refetch is
+    // async, so dropping localSlides immediately would re-init from the
+    // stale cache (showing the old list until the refetch lands and the
+    // user reloads the page). Force the refetch to complete before we
+    // clear localSlides so the new slide is visible right away.
+    await queryClient.refetchQueries({
+      queryKey: ["slide-definitions", selectedChapterId],
+    });
     setLocalSlides(null);
     setHasUnsavedChanges(false);
   };
@@ -984,7 +995,11 @@ export default function SlideManagerPage() {
   const handleClone = async (slideId: string) => {
     try {
       await cloneSlide.mutateAsync(slideId);
-      // After cloning, reset local state to pick up the new slide from server
+      // Same race as handleAddSlide above — wait for the refetch so the
+      // cloned row appears without a manual page reload.
+      await queryClient.refetchQueries({
+        queryKey: ["slide-definitions", selectedChapterId],
+      });
       setLocalSlides(null);
       setHasUnsavedChanges(false);
     } catch {

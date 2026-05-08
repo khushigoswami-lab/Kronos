@@ -208,18 +208,21 @@ export async function fetchSlideNumbering(
     const rulesEntry = RULES_BASED_ENTRIES[def.slideKey];
     if (def.slideType === "RULES_BASED" || rulesEntry) {
       if (rulesEntry) {
-        // C9 (2026-05-03): for most RULES_BASED slides, count is a data quantity
-        // (e.g. referral count, member count for a tier) — the generator always
-        // emits exactly 1 slide when data is present. For slide_37_champions, count
-        // equals the number of champion categories rendered, so use it directly.
-        // C20: slide_03a_birthdays paginates at 8 per page → ceil(count/8) slides.
-        const isMultiSlide = def.slideKey === "slide_37_champions";
+        // For RULES_BASED slides, rawCount is a data quantity (e.g. referral
+        // count, member count for a tier, sum of champion winners across
+        // categories) — the generator emits exactly 1 slide when data is
+        // present and 0 when it isn't. R11 M35: slide_37_champions used to
+        // render one slide per category, but champions_auto now puts ALL
+        // winners on a single grid slide regardless of count, so numbering
+        // matches every other RULES_BASED slide here.
+        // C20: slide_03a_birthdays is the lone exception — paginates at 8
+        // per page → ceil(count/8) slides.
         const isBirthdays = def.slideKey === "slide_03a_birthdays";
         const rawCount = rulesEntry(rulesBasedCounts).count;
         if (isBirthdays) {
           counts[def.slideKey] = rawCount > 0 ? Math.ceil(rawCount / 8) : 0;
         } else {
-          counts[def.slideKey] = isMultiSlide ? rawCount : (rawCount > 0 ? 1 : 0);
+          counts[def.slideKey] = rawCount > 0 ? 1 : 0;
         }
       } else {
         // RULES_BASED slide we don't have a rule-counter for — default to 1
