@@ -7,6 +7,10 @@ import { useDesignations, useSaveDesignations, type Designation } from "@/hooks/
 import {
   useRoleDefinitions,
   useCreateRole,
+  // R12-followup: SlideAdder consults the chapter's SlideDefinition list to
+  // surface custom DESIGNATION slides alongside the static SLIDE_CATALOG.
+  // Imported below from useSlideDefinitions; this comment marks the why so
+  // future readers don't try to revert to catalog-only.
   useUpdateRole,
   useDeleteRole,
   useUpdateSlideMappings,
@@ -15,6 +19,7 @@ import {
   type SlideDisplayMode,
 } from "@/hooks/useRoleDefinitions";
 import { useMembers } from "@/hooks/useMembers";
+import { useSlideDefinitions } from "@/hooks/useSlideDefinitions";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -1606,6 +1611,7 @@ function RoleEditDialog({ role, chapterId, onClose, onRequestDelete }: RoleEditD
                 <SlideAdder
                   existingSlideIds={slideMappings.map((m) => m.slideId)}
                   currentRoleId={role.id}
+                  chapterId={chapterId}
                   onAdd={(slideId, templateKey) => {
                     setSlideMappings((prev) => [
                       ...prev,
@@ -1676,6 +1682,13 @@ interface SlideAdderProps {
    * When creating a new role, pass `null` — every slide linked elsewhere is disabled.
    */
   currentRoleId?: string | null;
+  /**
+   * R12-followup: chapter scope used to fetch SlideDefinition rows so custom
+   * DESIGNATION slides created via /slide-manager show up in the picker too.
+   * Required — without it, admin-added DESIGNATION rows (e.g. "Dhurandhar of
+   * Kronos") silently disappear from the link UI.
+   */
+  chapterId: string;
 }
 
 interface SlideCandidate {
@@ -1683,9 +1696,10 @@ interface SlideCandidate {
   label: string;
   disabled: boolean;
   owningRoleName: string | null;
+  isCustom: boolean;
 }
 
-function SlideAdder({ existingSlideIds, onAdd, currentRoleId = null }: SlideAdderProps) {
+function SlideAdder({ existingSlideIds, onAdd, currentRoleId = null, chapterId }: SlideAdderProps) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [selectedSlide, setSelectedSlide] = useState<string | null>(null);
@@ -1696,13 +1710,31 @@ function SlideAdder({ existingSlideIds, onAdd, currentRoleId = null }: SlideAdde
   const inputRef = useRef<HTMLInputElement>(null);
 
   const { data: health } = useSlideHealth();
+  // R12-followup: pull the chapter's full slide list so we can include custom
+  // DESIGNATION rows (admin-added via /slide-manager Add Slide). The static
+  // SLIDE_CATALOG is the system seed only and silently hides them.
+  const { data: slideDefsResp } = useSlideDefinitions(chapterId, false);
 
-  // Only DESIGNATION slides may be linked to a role (enforced server-side in
-  // src/app/api/chapters/[chapterId]/role-definitions/[roleId]/slide-mappings/route.ts).
-  const designationSlides = useMemo(
-    () => SLIDE_CATALOG.filter((s) => s.type === "DESIGNATION"),
-    []
-  );
+  // Build a unified DESIGNATION-only catalog: system seeds keyed off
+  // SLIDE_CATALOG (so labels stay consistent across pages), plus any custom
+  // DESIGNATION slides from the chapter's SlideDefinition table that aren't
+  // already in the catalog.
+  const designationSlides = useMemo(() => {
+    const seen = new Set<string>();
+    const out: { id: string; label: string; isCustom: boolean }[] = [];
+    for (const s of SLIDE_CATALOG) {
+      if (s.type !== "DESIGNATION") continue;
+      seen.add(s.id);
+      out.push({ id: s.id, label: s.label, isCustom: false });
+    }
+    for (const s of slideDefsResp?.data ?? []) {
+      if (s.slideType !== "DESIGNATION") continue;
+      if (seen.has(s.slideKey)) continue;
+      seen.add(s.slideKey);
+      out.push({ id: s.slideKey, label: s.label, isCustom: true });
+    }
+    return out;
+  }, [slideDefsResp]);
 
   const availableSlides: SlideCandidate[] = useMemo(() => {
     const existingSet = new Set(existingSlideIds);
@@ -1720,6 +1752,7 @@ function SlideAdder({ existingSlideIds, onAdd, currentRoleId = null }: SlideAdde
           label: s.label,
           disabled,
           owningRoleName: disabled ? linkedRole?.name ?? null : null,
+          isCustom: s.isCustom,
         };
       });
   }, [existingSlideIds, designationSlides, health?.rows, currentRoleId]);
@@ -2113,6 +2146,7 @@ function RoleCreateDialog({ chapterId, onClose }: RoleCreateDialogProps) {
           <SlideAdder
             existingSlideIds={slideMappings.map((m) => m.slideId)}
             currentRoleId={null}
+            chapterId={chapterId}
             onAdd={(slideId, templateKey) => {
               setSlideMappings((prev) => [
                 ...prev,
