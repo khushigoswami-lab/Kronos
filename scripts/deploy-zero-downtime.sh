@@ -222,6 +222,11 @@ docker compose $COMPOSE_FILES run --rm --no-deps app npx prisma migrate deploy
 log_info "Prisma migrations complete"
 
 # -- Step 9: Rolling update app (true zero-downtime via scale) ---------------
+# Remove stopped/exited app containers first — they occupy name slots and
+# cause a Conflict error when compose tries to scale to 2. Running containers
+# are unaffected; docker compose rm skips them.
+# shellcheck disable=SC2086
+docker compose $COMPOSE_FILES rm --force app 2>/dev/null || true
 log_info "Scaling app to 2 instances (old + new)..."
 # shellcheck disable=SC2086
 docker compose $COMPOSE_FILES up -d --no-deps --scale app=2 --no-recreate app
@@ -258,6 +263,8 @@ fi
 assert_service_image app || rollback_and_exit "app post-swap image assertion failed"
 
 # -- Step 10: Rolling update ppt-service (same scale pattern) ----------------
+# shellcheck disable=SC2086
+docker compose $COMPOSE_FILES rm --force ppt-service 2>/dev/null || true
 log_info "Scaling ppt-service to 2 instances..."
 # shellcheck disable=SC2086
 docker compose $COMPOSE_FILES up -d --no-deps --scale ppt-service=2 --no-recreate ppt-service
