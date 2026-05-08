@@ -10,12 +10,17 @@ import {
 } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Switch } from "@/components/ui/switch";
 import { useSchemaForSlide } from "@/hooks/useSlideSchemas";
 import {
   useUpdateSlide,
   type SlideDefinition,
 } from "@/hooks/useSlideDefinitions";
 import { DynamicField } from "./fields";
+import { resolveStaticFields } from "./resolveStaticFields";
 
 interface Props {
   slide: SlideDefinition | null;
@@ -38,8 +43,18 @@ export function SlideContentPanel({
   onOpenChange,
   onSaved,
 }: Props) {
+  // R12 / Change E — custom STATIC and custom DESIGNATION rows skip the
+  // Python schema entirely and use a small per-templateKey form. Non-custom
+  // STATIC (e.g. Silver Sponsor video) and DATA_DRIVEN keep loading the
+  // Python schema so existing upload flows are unchanged.
+  const isStaticEditable =
+    !!slide &&
+    slide.isCustom &&
+    (slide.slideType === "STATIC" || slide.slideType === "DESIGNATION");
+  const staticFields = isStaticEditable ? resolveStaticFields(slide?.templateKey) : null;
+
   const { schema, isLoading: schemaLoading, error: schemaError } =
-    useSchemaForSlide(slide?.slideKey);
+    useSchemaForSlide(isStaticEditable ? null : slide?.slideKey);
   const updateSlide = useUpdateSlide(chapterId);
   const [draft, setDraft] = useState<Record<string, unknown>>({});
   const [dirty, setDirty] = useState(false);
@@ -99,47 +114,96 @@ export function SlideContentPanel({
             <SheetHeader>
               <SheetTitle>{slide.label}</SheetTitle>
               <div className="flex gap-2 items-center text-xs mt-1">
-                <Badge variant="outline">{slide.templateKey}</Badge>
+                <Badge variant="outline">{slide.templateKey || "custom"}</Badge>
                 {dirty && <Badge variant="secondary">Unsaved</Badge>}
               </div>
             </SheetHeader>
             <div className="px-4 py-6 space-y-6">
-              {schemaLoading && (
-                <div className="text-sm text-muted-foreground">
-                  Loading fields…
+              {staticFields ? (
+                <div className="flex flex-col gap-4">
+                  {slide.slideType === "DESIGNATION" && (
+                    <p className="text-xs text-muted-foreground">
+                      Member assignments come from the Designations page. Only the display label is editable here.
+                    </p>
+                  )}
+                  {staticFields.map((field) => (
+                    <div key={field.key} className="flex flex-col gap-1.5">
+                      <Label htmlFor={`field-${field.key}`}>{field.label}</Label>
+                      {field.type === "textarea" ? (
+                        <Textarea
+                          id={`field-${field.key}`}
+                          value={(draft[field.key] as string) ?? ""}
+                          onChange={(e) => handleFieldChange(field.key, e.target.value)}
+                          disabled={saving}
+                        />
+                      ) : field.type === "toggle" ? (
+                        <Switch
+                          id={`field-${field.key}`}
+                          checked={
+                            // Toggle defaults to ON unless config explicitly
+                            // stores "false" (mirrors python-pptx full_slide
+                            // boolean handling).
+                            (draft[field.key] as string | boolean | undefined) === false ||
+                            (draft[field.key] as string | undefined) === "false"
+                              ? false
+                              : Boolean(draft[field.key]) || draft[field.key] === undefined
+                          }
+                          onCheckedChange={(v) =>
+                            handleFieldChange(field.key, v ? "true" : "false")
+                          }
+                          disabled={saving}
+                        />
+                      ) : (
+                        <Input
+                          id={`field-${field.key}`}
+                          value={(draft[field.key] as string) ?? ""}
+                          onChange={(e) => handleFieldChange(field.key, e.target.value)}
+                          disabled={saving}
+                        />
+                      )}
+                    </div>
+                  ))}
                 </div>
+              ) : (
+                <>
+                  {schemaLoading && (
+                    <div className="text-sm text-muted-foreground">
+                      Loading fields…
+                    </div>
+                  )}
+                  {schemaError && (
+                    <div className="text-sm text-destructive">
+                      Could not load schema: {schemaError instanceof Error ? schemaError.message : String(schemaError)}
+                    </div>
+                  )}
+                  {!schemaLoading && !schemaError && !schema && (
+                    <p className="text-sm text-muted-foreground">
+                      This slide isn&apos;t editable here — its content comes from
+                      designations, member data, or scheduled rules.
+                    </p>
+                  )}
+                  {schema?.fields
+                    .filter((f) => f.type !== "hidden")
+                    .map((f) => (
+                      <DynamicField
+                        key={f.key}
+                        field={f}
+                        value={draft[f.key]}
+                        onChange={(v) => handleFieldChange(f.key, v)}
+                        chapterId={chapterId}
+                        slideId={slide.id}
+                        disabled={saving}
+                      />
+                    ))}
+                </>
               )}
-              {schemaError && (
-                <div className="text-sm text-destructive">
-                  Could not load schema: {schemaError instanceof Error ? schemaError.message : String(schemaError)}
-                </div>
-              )}
-              {!schemaLoading && !schemaError && !schema && (
-                <p className="text-sm text-muted-foreground">
-                  This slide isn&apos;t editable here — its content comes from
-                  designations, member data, or scheduled rules.
-                </p>
-              )}
-              {schema?.fields
-                .filter((f) => f.type !== "hidden")
-                .map((f) => (
-                  <DynamicField
-                    key={f.key}
-                    field={f}
-                    value={draft[f.key]}
-                    onChange={(v) => handleFieldChange(f.key, v)}
-                    chapterId={chapterId}
-                    slideId={slide.id}
-                    disabled={saving}
-                  />
-                ))}
               {saveError && (
                 <div className="text-sm text-destructive border border-destructive/30 bg-destructive/10 rounded p-2">
                   {saveError}
                 </div>
               )}
             </div>
-            {schema && (
+            {(staticFields || schema) && (
               <SheetFooter>
                 <Button
                   variant="outline"

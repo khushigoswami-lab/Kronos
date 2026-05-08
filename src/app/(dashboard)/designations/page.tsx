@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useMemo, useCallback, useRef, useEffect } from "react";
+import { useState, useMemo, useCallback, useRef, useEffect, Suspense } from "react";
+import { useSearchParams } from "next/navigation";
 import { useChapterContext } from "@/contexts/ChapterContext";
 import { useDesignations, useSaveDesignations, type Designation } from "@/hooks/useDesignations";
 import {
@@ -30,6 +31,12 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
+import {
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from "@/components/ui/tabs";
 import {
   Dialog,
   DialogContent,
@@ -67,6 +74,7 @@ import { sortRolesForManage } from "@/lib/designations/sort-roles-for-manage";
 import { summarizeAssignments } from "@/lib/designations/summarize-assignments";
 import { findDuplicateAssignments } from "@/lib/designations/find-duplicate-assignments";
 import { countAssignmentChanges } from "@/lib/designations/count-assignment-changes";
+import { resolveHighlightTab } from "@/lib/designations/resolve-highlight-tab";
 import { UnsavedChangesBar } from "@/components/layout/UnsavedChangesBar";
 import { toast } from "sonner";
 import {
@@ -168,7 +176,29 @@ function newClientId(): string {
 
 // --- Page Component ---
 
+// Next.js 15 requires useSearchParams() to live inside a Suspense boundary,
+// so the page is split into a thin export that provides the boundary and a
+// client-only inner component that owns all the data + URL state. The
+// fallback matches the existing "loading" affordance.
 export default function DesignationsPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex items-center justify-center py-12">
+          <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+        </div>
+      }
+    >
+      <DesignationsPageInner />
+    </Suspense>
+  );
+}
+
+type FrequencyTabValue = "ALL" | "WEEKLY" | "MONTHLY" | "TENURE" | "MANAGE";
+
+function DesignationsPageInner() {
+  const searchParams = useSearchParams();
+  const highlightRoleId = searchParams.get("highlight");
   const { selectedChapterId } = useChapterContext();
   // Always fetch inactive roles too — frequency groups filter to active only, Manage Roles shows all.
   const { data: rolesData, isLoading: loadingRoles } = useRoleDefinitions(selectedChapterId, { includeInactive: true });
@@ -184,7 +214,6 @@ export default function DesignationsPage() {
   const [baselineAssignments, setBaselineAssignments] = useState<RoleAssignment[]>([]);
   const [initialized, setInitialized] = useState(false);
   const [hasChanges, setHasChanges] = useState(false);
-  const [manageRolesOpen, setManageRolesOpen] = useState(false);
   const [editingRole, setEditingRole] = useState<RoleDefinition | null>(null);
   const [creatingRole, setCreatingRole] = useState(false);
   const [deletingRole, setDeletingRole] = useState<RoleDefinition | null>(null);
@@ -193,6 +222,32 @@ export default function DesignationsPage() {
   const [justAddedClientId, setJustAddedClientId] = useState<string | null>(null);
 
   const roleDefinitions = useMemo(() => rolesData?.data ?? [], [rolesData]);
+
+  // R12 / Change F+G2 — when /designations is opened with `?highlight=<roleId>`,
+  // auto-switch to the role's frequency tab, scroll its card into view, and
+  // pulse a focus ring for ~2.5s. Tab switch happens FIRST so the card refs
+  // exist when the scroll effect runs.
+  const [activeTab, setActiveTab] = useState<FrequencyTabValue>("ALL");
+  const [highlightedRoleId, setHighlightedRoleId] = useState<string | null>(null);
+  const roleCardRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+
+  useEffect(() => {
+    const target = resolveHighlightTab(highlightRoleId, roleDefinitions);
+    if (target) setActiveTab(target);
+  }, [highlightRoleId, roleDefinitions]);
+
+  useEffect(() => {
+    if (!highlightRoleId || !initialized) return;
+    const t = setTimeout(() => {
+      const el = roleCardRefs.current.get(highlightRoleId);
+      if (!el) return;
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+      setHighlightedRoleId(highlightRoleId);
+      const t2 = setTimeout(() => setHighlightedRoleId(null), 2500);
+      return () => clearTimeout(t2);
+    }, 350); // wait for tab switch + render
+    return () => clearTimeout(t);
+  }, [highlightRoleId, initialized, activeTab]);
 
   // Initialize local state from server data
   useEffect(() => {
@@ -340,6 +395,17 @@ export default function DesignationsPage() {
     [baselineAssignments, assignments],
   );
 
+  // R12 / Change G1 — counts surfaced as small badges next to each
+  // frequency tab (active roles only). Manage tab shows everything via the
+  // existing sortRolesForManage helper, so it doesn't need a count badge.
+  const tabCounts = useMemo(() => {
+    return {
+      WEEKLY: roleDefinitions.filter((r) => r.isActive && r.frequency === "WEEKLY").length,
+      MONTHLY: roleDefinitions.filter((r) => r.isActive && r.frequency === "MONTHLY").length,
+      TENURE: roleDefinitions.filter((r) => r.isActive && r.frequency === "TENURE").length,
+    };
+  }, [roleDefinitions]);
+
   if (!selectedChapterId) {
     return (
       <div className="flex flex-col items-center justify-center py-12">
@@ -418,121 +484,190 @@ export default function DesignationsPage() {
         )}
       </div>
 
-      {/* Role groups by frequency */}
-      {FREQUENCY_GROUPS.map((group) => {
-        const groupRoles = roleDefinitions.filter(
-          (r) => r.frequency === group.key && r.isActive,
-        );
-        if (groupRoles.length === 0) return null;
+      {/* R12 / Change G1 — frequency groups now live inside a tabbed
+          surface so the page is no longer a giant scroll. The "All" tab is
+          identical to the previous stacked layout (preserved for users
+          relying on muscle memory); the per-frequency tabs hide everything
+          else; the "Manage" tab takes over from the bottom Collapsible. */}
+      <Tabs
+        value={activeTab}
+        onValueChange={(v) => setActiveTab(v as FrequencyTabValue)}
+      >
+        <TabsList className="mb-4 flex flex-wrap h-auto gap-1">
+          <TabsTrigger value="ALL">All</TabsTrigger>
+          <TabsTrigger value="WEEKLY">
+            Weekly
+            {tabCounts.WEEKLY > 0 && (
+              <Badge variant="secondary" className="ml-1.5 h-4 text-[10px] px-1.5 py-0">
+                {tabCounts.WEEKLY}
+              </Badge>
+            )}
+          </TabsTrigger>
+          <TabsTrigger value="MONTHLY">
+            Monthly
+            {tabCounts.MONTHLY > 0 && (
+              <Badge variant="secondary" className="ml-1.5 h-4 text-[10px] px-1.5 py-0">
+                {tabCounts.MONTHLY}
+              </Badge>
+            )}
+          </TabsTrigger>
+          <TabsTrigger value="TENURE">
+            Tenure
+            {tabCounts.TENURE > 0 && (
+              <Badge variant="secondary" className="ml-1.5 h-4 text-[10px] px-1.5 py-0">
+                {tabCounts.TENURE}
+              </Badge>
+            )}
+          </TabsTrigger>
+          <TabsTrigger value="MANAGE">
+            <Settings className="h-3.5 w-3.5 mr-1.5" />
+            Manage
+          </TabsTrigger>
+        </TabsList>
 
-        return (
-          <Card key={group.key}>
-            <CardHeader className="pb-3">
-              <div className="flex items-center gap-2">
-                <span className={cn("h-2.5 w-2.5 rounded-full", group.bgColor)} />
-                <CardTitle className="text-lg">{group.label}</CardTitle>
-              </div>
-              <p className="text-sm text-muted-foreground">{group.description}</p>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              {groupRoles
-                .sort((a, b) => a.displayOrder - b.displayOrder)
-                .map((role) => (
-                  <RoleSection
-                    key={role.id}
-                    role={role}
-                    chapterId={selectedChapterId}
-                    assignments={getAssignmentsForRole(role.id)}
-                    members={members}
-                    justAddedClientId={justAddedClientId}
-                    duplicateClientIds={duplicateClientIds}
-                    onAdd={addMemberToRole}
-                    onRemove={removeAssignment}
-                    onReorder={reorderAssignmentsInRole}
-                    onTitleChange={setAssignmentTitle}
-                    onRequestDelete={() => setDeletingRole(role)}
-                  />
-                ))}
-            </CardContent>
-          </Card>
-        );
-      })}
+        {/* ALL — preserves the previous stacked layout */}
+        <TabsContent value="ALL" className="space-y-4">
+          {FREQUENCY_GROUPS.map((group) => {
+            const groupRoles = roleDefinitions.filter(
+              (r) => r.frequency === group.key && r.isActive,
+            );
+            if (groupRoles.length === 0) return null;
 
-      {/* Manage Roles */}
-      <Collapsible open={manageRolesOpen} onOpenChange={setManageRolesOpen}>
-        <Card>
-          <CollapsibleTrigger asChild>
-            <CardHeader className="cursor-pointer hover:bg-muted/50 transition-colors">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Settings className="h-5 w-5 text-muted-foreground" />
-                  <CardTitle className="text-lg">Manage Roles</CardTitle>
-                </div>
-                <ChevronDown className={cn("h-5 w-5 text-muted-foreground transition-transform", manageRolesOpen && "rotate-180")} />
-              </div>
-            </CardHeader>
-          </CollapsibleTrigger>
-          <CollapsibleContent>
-            <CardContent className="pt-0">
-              <div className="space-y-2">
-                {sortRolesForManage(roleDefinitions).map((role) => (
-                  <div
-                    key={role.id}
-                    className={cn(
-                      "flex items-center justify-between px-3 py-2.5 rounded-md border",
-                      !role.isActive && "opacity-60"
-                    )}
-                  >
-                    <div className="flex items-center gap-3">
-                      <span className="font-medium text-sm">{role.name}</span>
-                      {role.allowMultiple && (
-                        <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4">Multi</Badge>
-                      )}
-                      <Badge variant="secondary" className="text-[10px] px-1.5 py-0 h-4">
-                        {role.frequency.toLowerCase()}
-                      </Badge>
-                      {!role.isActive && (
-                        <Badge variant="destructive" className="text-[10px] px-1.5 py-0 h-4">Inactive</Badge>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-1">
-                      {!role.isActive && (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => setDeletingRole(role)}
-                          className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
-                          aria-label={`Delete role ${role.name}`}
-                          title="Delete permanently"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
-                      )}
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => setEditingRole(role)}
-                        className="h-7 text-xs"
-                      >
-                        Edit
-                      </Button>
-                    </div>
+            return (
+              <Card key={group.key}>
+                <CardHeader className="pb-3">
+                  <div className="flex items-center gap-2">
+                    <span className={cn("h-2.5 w-2.5 rounded-full", group.bgColor)} />
+                    <CardTitle className="text-lg">{group.label}</CardTitle>
                   </div>
-                ))}
-              </div>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setCreatingRole(true)}
-                className="mt-4 gap-1"
+                  <p className="text-sm text-muted-foreground">{group.description}</p>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  {groupRoles
+                    .sort((a, b) => a.displayOrder - b.displayOrder)
+                    .map((role) => (
+                      <RoleSection
+                        key={role.id}
+                        role={role}
+                        chapterId={selectedChapterId}
+                        assignments={getAssignmentsForRole(role.id)}
+                        members={members}
+                        justAddedClientId={justAddedClientId}
+                        duplicateClientIds={duplicateClientIds}
+                        onAdd={addMemberToRole}
+                        onRemove={removeAssignment}
+                        onReorder={reorderAssignmentsInRole}
+                        onTitleChange={setAssignmentTitle}
+                        onRequestEdit={() => setEditingRole(role)}
+                        onRequestDelete={() => setDeletingRole(role)}
+                        cardRef={(el) => {
+                          if (el) roleCardRefs.current.set(role.id, el);
+                          else roleCardRefs.current.delete(role.id);
+                        }}
+                        highlightActive={highlightedRoleId === role.id}
+                      />
+                    ))}
+                </CardContent>
+              </Card>
+            );
+          })}
+        </TabsContent>
+
+        {/* Per-frequency tabs — flat list, no Card wrapper */}
+        {(["WEEKLY", "MONTHLY", "TENURE"] as const).map((freq) => (
+          <TabsContent key={freq} value={freq} className="space-y-4">
+            {roleDefinitions
+              .filter((r) => r.isActive && r.frequency === freq)
+              .sort((a, b) => a.displayOrder - b.displayOrder)
+              .map((role) => (
+                <RoleSection
+                  key={role.id}
+                  role={role}
+                  chapterId={selectedChapterId}
+                  assignments={getAssignmentsForRole(role.id)}
+                  members={members}
+                  justAddedClientId={justAddedClientId}
+                  duplicateClientIds={duplicateClientIds}
+                  onAdd={addMemberToRole}
+                  onRemove={removeAssignment}
+                  onReorder={reorderAssignmentsInRole}
+                  onTitleChange={setAssignmentTitle}
+                  onRequestEdit={() => setEditingRole(role)}
+                  onRequestDelete={() => setDeletingRole(role)}
+                  cardRef={(el) => {
+                    if (el) roleCardRefs.current.set(role.id, el);
+                    else roleCardRefs.current.delete(role.id);
+                  }}
+                  highlightActive={highlightedRoleId === role.id}
+                />
+              ))}
+            {roleDefinitions.filter((r) => r.isActive && r.frequency === freq).length === 0 && (
+              <p className="text-sm text-muted-foreground italic py-6 text-center">
+                No active {freq.toLowerCase()} roles. Create one from the Manage tab.
+              </p>
+            )}
+          </TabsContent>
+        ))}
+
+        {/* MANAGE — content from the legacy Manage Roles Collapsible */}
+        <TabsContent value="MANAGE" className="space-y-2">
+          <div className="space-y-2">
+            {sortRolesForManage(roleDefinitions).map((role) => (
+              <div
+                key={role.id}
+                className={cn(
+                  "flex items-center justify-between px-3 py-2.5 rounded-md border",
+                  !role.isActive && "opacity-60",
+                )}
               >
-                <Plus className="h-3.5 w-3.5" />
-                Add New Role
-              </Button>
-            </CardContent>
-          </CollapsibleContent>
-        </Card>
-      </Collapsible>
+                <div className="flex items-center gap-3">
+                  <span className="font-medium text-sm">{role.name}</span>
+                  {role.allowMultiple && (
+                    <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4">Multi</Badge>
+                  )}
+                  <Badge variant="secondary" className="text-[10px] px-1.5 py-0 h-4">
+                    {role.frequency.toLowerCase()}
+                  </Badge>
+                  {!role.isActive && (
+                    <Badge variant="destructive" className="text-[10px] px-1.5 py-0 h-4">Inactive</Badge>
+                  )}
+                </div>
+                <div className="flex items-center gap-1">
+                  {!role.isActive && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setDeletingRole(role)}
+                      className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
+                      aria-label={`Delete role ${role.name}`}
+                      title="Delete permanently"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  )}
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setEditingRole(role)}
+                    className="h-7 text-xs"
+                  >
+                    Edit
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setCreatingRole(true)}
+            className="mt-4 gap-1"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Add New Role
+          </Button>
+        </TabsContent>
+      </Tabs>
 
       {/* Edit Role Dialog */}
       {editingRole && (
@@ -581,10 +716,20 @@ interface RoleSectionProps {
   onRemove: (clientId: string) => void;
   onReorder: (roleDefId: string, activeClientId: string, overClientId: string) => void;
   onTitleChange: (clientId: string, title: string) => void;
+  /** R12 — wired to setEditingRole at the page level. Replaces the inline
+   *  edit affordance that used to live in the bottom Manage Roles list. */
+  onRequestEdit: () => void;
   onRequestDelete: () => void;
+  /** R12 / Change F — page-level Map<roleId, HTMLDivElement> ref so the
+   *  scroll-into-view effect can find the right card. Receives null when
+   *  the card unmounts. */
+  cardRef?: (el: HTMLDivElement | null) => void;
+  /** R12 / Change F — when true, the card paints a primary ring for ~2.5s
+   *  to call attention to itself after a slide-manager deep link. */
+  highlightActive?: boolean;
 }
 
-function RoleSection({ role, chapterId, assignments, members, justAddedClientId, duplicateClientIds, onAdd, onRemove, onReorder, onTitleChange, onRequestDelete }: RoleSectionProps) {
+function RoleSection({ role, chapterId, assignments, members, justAddedClientId, duplicateClientIds, onAdd, onRemove, onReorder, onTitleChange, onRequestEdit, onRequestDelete, cardRef, highlightActive }: RoleSectionProps) {
   const [addingMember, setAddingMember] = useState(false);
   const [expanded, setExpanded] = useState(false);
   // When user picks a member already assigned to this allowMultiple role, we
@@ -666,120 +811,174 @@ function RoleSection({ role, chapterId, assignments, members, justAddedClientId,
 
   return (
     <div
+      ref={cardRef}
       className={cn(
-        "border rounded-lg p-4",
+        "border rounded-lg p-4 motion-safe:transition-all motion-safe:duration-300",
         !role.isActive && "opacity-60",
         roleHasDuplicates && "border-destructive/60 bg-destructive/5",
+        // R12 / Change F — primary-ring pulse triggered by ?highlight= deep
+        // links from /slide-manager. Stays visible ~2.5s, then fades out.
+        highlightActive && "ring-2 ring-primary ring-offset-2 bg-primary/5",
       )}
     >
-      <div className="flex items-start justify-between mb-2 gap-2">
-        <div className="flex items-center gap-2 flex-wrap min-w-0">
-          <h3 className="font-medium text-sm text-foreground">{role.name}</h3>
-          {!role.isActive && (
-            <Badge variant="destructive" className="text-[10px] px-1.5 py-0 h-4">Inactive</Badge>
-          )}
-          {roleHasDuplicates && (
-            <Badge
-              variant="destructive"
-              className="text-[10px] px-1.5 py-0 h-4 gap-1"
-              title="Two or more rows share a member + sub-role combination. Give each a distinct sub-role to save."
+      {/* R12 / Change G3 — header is a clean 5-element row:
+          name + duplicate/inactive/member badges + spacer + gear + Add.
+          DisplayMode selector, MaxPerSlide control, slide-mapping list,
+          lastUpdated, Edit/Delete and the "Needs review" indicator all
+          moved into the gear Popover so the always-visible row is short. */}
+      <div className="flex items-center gap-2 mb-2 flex-wrap">
+        <h3 className="font-medium text-sm text-foreground">{role.name}</h3>
+        {!role.isActive && (
+          <Badge variant="destructive" className="text-[10px] px-1.5 py-0 h-4">Inactive</Badge>
+        )}
+        {roleHasDuplicates && (
+          <Badge
+            variant="destructive"
+            className="text-[10px] px-1.5 py-0 h-4 gap-1"
+            title="Two or more rows share a member + sub-role combination. Give each a distinct sub-role to save."
+          >
+            <AlertCircle className="h-2.5 w-2.5" />
+            {duplicateInRoleCount} {duplicateInRoleCount === 1 ? "row needs" : "rows need"} a distinct sub-role
+          </Badge>
+        )}
+        {!roleHasDuplicates && summary.total > 0 && !summary.hasDuplicates && (
+          <Badge variant="secondary" className="text-[10px] px-1.5 py-0 h-4">
+            {summary.total} {summary.total === 1 ? "member" : "members"}
+          </Badge>
+        )}
+        {!roleHasDuplicates && summary.hasDuplicates && (
+          <Badge
+            variant="outline"
+            title="Some members are assigned more than once with different sub-roles."
+            className="text-[10px] px-1.5 py-0 h-4 gap-1 border-indigo-500/40 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300"
+          >
+            <Users2 className="h-2.5 w-2.5" />
+            {summary.total} assignments · {summary.uniqueMembers} {summary.uniqueMembers === 1 ? "member" : "members"}
+          </Badge>
+        )}
+
+        <div className="flex-1" />
+
+        <Popover>
+          <PopoverTrigger asChild>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
+              aria-label={`Settings for ${role.name}`}
+              title="Role settings"
             >
-              <AlertCircle className="h-2.5 w-2.5" />
-              {duplicateInRoleCount} {duplicateInRoleCount === 1 ? "row needs" : "rows need"} a distinct sub-role
-            </Badge>
-          )}
-          {!roleHasDuplicates && summary.total > 0 && !summary.hasDuplicates && (
-            <Badge variant="secondary" className="text-[10px] px-1.5 py-0 h-4">
-              {summary.total} {summary.total === 1 ? "member" : "members"}
-            </Badge>
-          )}
-          {!roleHasDuplicates && summary.hasDuplicates && (
-            <Badge
-              variant="outline"
-              title="Some members are assigned more than once with different sub-roles."
-              className="text-[10px] px-1.5 py-0 h-4 gap-1 border-indigo-500/40 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300"
-            >
-              <Users2 className="h-2.5 w-2.5" />
-              {summary.total} assignments · {summary.uniqueMembers} {summary.uniqueMembers === 1 ? "member" : "members"}
-            </Badge>
-          )}
-          {role.slideMappings.length > 0 && (
-            <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4 text-muted-foreground">
-              {role.slideMappings.length} {role.slideMappings.length === 1 ? "slide" : "slides"}
-            </Badge>
-          )}
-          {review && (
-            <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4 border-amber-500 text-amber-600">
-              Needs review
-            </Badge>
-          )}
-          {showMaxPerSlide && (
-            <MaxPerSlidePopover role={role} chapterId={chapterId} />
-          )}
-          {showDisplayMode && (
-            <div className="flex items-center gap-1">
-              <span className="text-[10px] text-muted-foreground">Subtitle:</span>
-              <Select
-                value={role.displayMode}
-                onValueChange={(v) => handleDisplayModeChange(v as SlideDisplayMode)}
-                disabled={updateRole.isPending}
-              >
-                <SelectTrigger className="h-6 text-[10px] px-2 w-[120px]" aria-label="Slide display mode">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {DISPLAY_MODE_OPTIONS.map((opt) => (
-                    <SelectItem key={opt.value} value={opt.value} className="text-xs">
-                      {opt.label}
-                    </SelectItem>
+              <Settings className="h-3.5 w-3.5" />
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent className="w-72 space-y-4" align="end">
+            <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
+              Role Settings
+            </p>
+
+            {showDisplayMode && (
+              <div className="space-y-1">
+                <Label className="text-xs">Subtitle display mode</Label>
+                <Select
+                  value={role.displayMode}
+                  onValueChange={(v) => handleDisplayModeChange(v as SlideDisplayMode)}
+                  disabled={updateRole.isPending}
+                >
+                  <SelectTrigger className="h-8 text-xs" aria-label="Slide display mode">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {DISPLAY_MODE_OPTIONS.map((opt) => (
+                      <SelectItem key={opt.value} value={opt.value} className="text-xs">
+                        {opt.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+
+            {showMaxPerSlide && (
+              <div className="space-y-1">
+                <Label className="text-xs">Max members per slide</Label>
+                <MaxPerSlideInline role={role} chapterId={chapterId} />
+              </div>
+            )}
+
+            {role.slideMappings.length > 0 && (
+              <div className="space-y-1">
+                <p className="text-xs text-muted-foreground">
+                  Linked to {role.slideMappings.length} slide
+                  {role.slideMappings.length === 1 ? "" : "s"}
+                </p>
+                <div className="max-h-[120px] overflow-y-auto space-y-0.5">
+                  {role.slideMappings.map((m) => (
+                    <p
+                      key={m.slideId}
+                      className="text-xs text-muted-foreground pl-2 truncate"
+                      title={m.slideId}
+                    >
+                      · {SLIDE_LABEL_MAP.get(m.slideId) ?? m.slideId}
+                    </p>
                   ))}
-                </SelectContent>
-              </Select>
-            </div>
-          )}
-        </div>
-        <div className="flex items-center gap-1 shrink-0">
-          <span className="text-[10px] text-muted-foreground mr-1">
-            {timeAgo(role.lastUpdated)}
-          </span>
-          {!role.isActive ? (
-            <>
+                </div>
+              </div>
+            )}
+
+            <p className="text-xs text-muted-foreground">
+              Last updated: {timeAgo(role.lastUpdated)}
+              {review && (
+                <span className="ml-1 text-amber-600 dark:text-amber-500">⚠ Needs review</span>
+              )}
+            </p>
+
+            <div className="flex gap-2 pt-1 border-t">
+              {!role.isActive ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="flex-1"
+                  onClick={handleReactivate}
+                  disabled={updateRole.isPending}
+                >
+                  <RotateCcw className="h-3.5 w-3.5 mr-1" />
+                  Reactivate
+                </Button>
+              ) : (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="flex-1"
+                  onClick={onRequestEdit}
+                  disabled={updateRole.isPending}
+                >
+                  Edit role
+                </Button>
+              )}
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={handleReactivate}
-                disabled={updateRole.isPending}
-                className="gap-1 text-xs h-7"
-                aria-label={`Reactivate ${role.name}`}
-              >
-                <RotateCcw className="h-3 w-3" />
-                Reactivate
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
+                className="text-destructive hover:text-destructive"
                 onClick={onRequestDelete}
-                className="gap-1 text-xs h-7 text-muted-foreground hover:text-destructive"
                 aria-label={`Delete ${role.name}`}
               >
-                <Trash2 className="h-3 w-3" />
-                Delete
+                <Trash2 className="h-3.5 w-3.5" />
               </Button>
-            </>
-          ) : (
-            canAdd && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setAddingMember(true)}
-                className="gap-1 text-xs h-7"
-              >
-                <Plus className="h-3 w-3" />
-                Add
-              </Button>
-            )
-          )}
-        </div>
+            </div>
+          </PopoverContent>
+        </Popover>
+
+        {role.isActive && canAdd && (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setAddingMember(true)}
+            className="gap-1 text-xs h-7"
+          >
+            <Plus className="h-3 w-3" />
+            Add
+          </Button>
+        )}
       </div>
 
       {assignments.length === 0 && !addingMember && (
@@ -979,15 +1178,18 @@ function SortableAssignmentRow({ assignment, role, autoFocusTitle, isDuplicate, 
   );
 }
 
-// --- Max Per Slide Popover ---
+// --- Max Per Slide controls ---
+//
+// R12 / Change G3 — the popover-trigger version is no longer used (controls
+// moved into the role settings gear popover). The inline version is what
+// the gear popover renders directly.
 
-interface MaxPerSlidePopoverProps {
+interface MaxPerSlideInlineProps {
   role: RoleDefinition;
   chapterId: string;
 }
 
-function MaxPerSlidePopover({ role, chapterId }: MaxPerSlidePopoverProps) {
-  const [open, setOpen] = useState(false);
+function MaxPerSlideInline({ role, chapterId }: MaxPerSlideInlineProps) {
   const [value, setValue] = useState<number>(role.maxPerSlide);
   const updateRole = useUpdateRole(chapterId);
 
@@ -1006,44 +1208,28 @@ function MaxPerSlidePopover({ role, chapterId }: MaxPerSlidePopoverProps) {
   };
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          className="inline-flex items-center rounded-md border bg-background text-[10px] px-1.5 py-0 h-4 text-muted-foreground hover:text-foreground hover:bg-accent transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-primary/50"
-          aria-label={`Max per slide: ${role.maxPerSlide}. Click to edit.`}
-        >
-          Max/slide: {role.maxPerSlide}
-        </button>
-      </PopoverTrigger>
-      <PopoverContent className="w-64 p-3" align="start">
-        <div className="space-y-2">
-          <Label htmlFor={`max-per-slide-${role.id}`} className="text-xs">
-            Max members per slide
-          </Label>
-          <Input
-            id={`max-per-slide-${role.id}`}
-            type="number"
-            min={1}
-            max={50}
-            value={value}
-            onChange={(e) => setValue(Number(e.target.value))}
-            onBlur={() => commit(value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                commit(value);
-              }
-            }}
-            disabled={updateRole.isPending}
-            className="h-8 text-sm"
-          />
-          <p className="text-[10px] text-muted-foreground leading-relaxed">
-            Members over this limit split to additional slides.
-          </p>
-        </div>
-      </PopoverContent>
-    </Popover>
+    <div className="space-y-1">
+      <Input
+        id={`max-per-slide-inline-${role.id}`}
+        type="number"
+        min={1}
+        max={50}
+        value={value}
+        onChange={(e) => setValue(Number(e.target.value))}
+        onBlur={() => commit(value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            commit(value);
+          }
+        }}
+        disabled={updateRole.isPending}
+        className="h-8 text-sm"
+      />
+      <p className="text-[10px] text-muted-foreground leading-relaxed">
+        Members over this limit split to additional slides.
+      </p>
+    </div>
   );
 }
 
