@@ -9,6 +9,7 @@ import {
   FIELD_KEY_PATTERN as _FIELD_KEY_PATTERN,
   PATH_SEGMENT_PATTERN as _PATH_SEGMENT_PATTERN,
   validateUpload as _validateUpload,
+  validateUploadBytes as _validateUploadBytes,
   buildFilename as _buildFilename,
   isSafePathSegment as _isSafePathSegment,
   shouldTranscodeUpload as _shouldTranscodeUpload,
@@ -44,6 +45,17 @@ export type ValidateUploadResult =
 
 export function validateUpload(input: ValidateUploadInput): ValidateUploadResult {
   return _validateUpload(input) as ValidateUploadResult;
+}
+
+export type ValidateUploadBytesResult =
+  | { ok: true }
+  | { ok: false; status: 415; error: string };
+
+export function validateUploadBytes(
+  bytes: Buffer | Uint8Array | null,
+  category: UploadCategory | string,
+): ValidateUploadBytesResult {
+  return _validateUploadBytes(bytes, category) as ValidateUploadBytesResult;
 }
 
 export interface BuildFilenameInput {
