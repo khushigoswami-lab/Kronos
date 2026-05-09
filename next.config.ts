@@ -55,6 +55,18 @@ const nextConfig: NextConfig = {
     ],
   },
 
+  // R13 MR-B (2026-05-08): /designations renamed to /assignments. 307
+  // (temporary) redirects keep deep links + bookmarks working until users
+  // adopt the new URL. Temporary (not 308) so we can flip targets in a
+  // future round without browser permanent-cache surprises. The query
+  // string is preserved automatically by Next.js.
+  async redirects() {
+    return [
+      { source: "/designations", destination: "/assignments", permanent: false },
+      { source: "/designations/:path*", destination: "/assignments/:path*", permanent: false },
+    ];
+  },
+
   // Bug B fix (2026-05-03): Next.js standalone mode indexes /public ONCE at
   // container startup, so files written to volume-mounted upload dirs
   // (/app/public/uploads/{members,profile,slide-content}/...) AFTER startup

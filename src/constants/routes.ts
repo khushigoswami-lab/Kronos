@@ -63,8 +63,8 @@ export const DASHBOARD_NAV: NavItem[] = [
     description: "Review member profile submissions",
   },
   {
-    title: "Designations",
-    href: "/designations",
+    title: "Assignments",
+    href: "/assignments",
     icon: Crown,
     description: "Assign chapter roles and designations",
   },
