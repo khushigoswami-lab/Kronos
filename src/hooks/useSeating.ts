@@ -167,6 +167,44 @@ async function deleteDraft(
   }
 }
 
+// ─── CSV import ──────────────────────────────────────────────────────────────
+
+export type CsvImportError = { row: number; message: string };
+
+export class CsvImportValidationError extends Error {
+  errors: CsvImportError[];
+  constructor(errors: CsvImportError[]) {
+    super("CSV validation failed");
+    this.name = "CsvImportValidationError";
+    this.errors = errors;
+  }
+}
+
+async function importCsv(
+  chapterId: string,
+  csv: string
+): Promise<{ data: SeatingOrder; imported: number }> {
+  const response = await fetch(
+    `/api/chapters/${chapterId}/seating/import-csv`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ csv }),
+    }
+  );
+  if (!response.ok) {
+    const payload = (await response.json().catch(() => ({}))) as {
+      error?: string;
+      errors?: CsvImportError[];
+    };
+    if (Array.isArray(payload.errors) && payload.errors.length > 0) {
+      throw new CsvImportValidationError(payload.errors);
+    }
+    throw new Error(payload.error || "Failed to import CSV");
+  }
+  return response.json();
+}
+
 // ─── Query hooks ──────────────────────────────────────────────────────────────
 
 export function useCurrentDraft(chapterId: string) {
@@ -268,6 +306,17 @@ export function useDeleteDraft(chapterId: string) {
   return useMutation({
     mutationFn: ({ orderId }: { orderId: string }) =>
       deleteDraft(chapterId, orderId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: seatingKeys.all(chapterId) });
+    },
+  });
+}
+
+export function useImportCsv(chapterId: string) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ csv }: { csv: string }) => importCsv(chapterId, csv),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: seatingKeys.all(chapterId) });
     },

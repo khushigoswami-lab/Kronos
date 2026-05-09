@@ -1,12 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { FileUp } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { LayoutConfig } from "@/components/seating/LayoutConfig";
 import { AtAGlance } from "@/components/seating/AtAGlance";
+import { ShuffleButton } from "@/components/seating/ShuffleButton";
 import type { ResolvedAssignment, SeatingLayout } from "@/types/seating";
 
 // ─── Prop types ─────────────────────────────────────────────────────────────
+
+type ActiveMember = { id: string; firstName: string; lastName: string };
 
 type SidePanelProps = {
   layout: SeatingLayout;
@@ -16,8 +20,14 @@ type SidePanelProps = {
   onVisitorCountChange: (count: number) => void;
   visitorCount: number;
   onRandomize: () => void;
+  isRandomizing?: boolean;
   onApplyPrevious: () => void;
   onResetDraft: () => void;
+  onImportCsv: () => void;
+  /** Active chapter members — populates showrunner picker. */
+  activeMembers?: ActiveMember[];
+  showrunnerMemberId?: string | null;
+  onShowrunnerChange?: (memberId: string | null) => void;
 };
 
 // ─── Section header ──────────────────────────────────────────────────────────
@@ -44,11 +54,12 @@ function SectionHeader({ children }: { children: React.ReactNode }) {
 
 type ActionButtonProps = {
   label: string;
-  symbol: string;
+  symbol?: string;
+  icon?: React.ReactNode;
   onClick: () => void;
 };
 
-function ActionButton({ label, symbol, onClick }: ActionButtonProps) {
+function ActionButton({ label, symbol, icon, onClick }: ActionButtonProps) {
   return (
     <button
       type="button"
@@ -73,17 +84,22 @@ function ActionButton({ label, symbol, onClick }: ActionButtonProps) {
         el.style.borderColor = "var(--border)";
       }}
     >
-      <span>{label}</span>
-      <span
-        aria-hidden="true"
-        style={{
-          color: "var(--text-subtle, var(--muted-foreground))",
-          fontFamily: "var(--font-mono, 'Geist Mono', monospace)",
-          marginLeft: "8px",
-        }}
-      >
-        {symbol}
+      <span className="flex items-center gap-2">
+        {icon}
+        {label}
       </span>
+      {symbol && (
+        <span
+          aria-hidden="true"
+          style={{
+            color: "var(--text-subtle, var(--muted-foreground))",
+            fontFamily: "var(--font-mono, 'Geist Mono', monospace)",
+            marginLeft: "8px",
+          }}
+        >
+          {symbol}
+        </span>
+      )}
     </button>
   );
 }
@@ -161,8 +177,13 @@ export function SidePanel({
   onVisitorCountChange,
   visitorCount,
   onRandomize,
+  isRandomizing = false,
   onApplyPrevious,
   onResetDraft,
+  onImportCsv,
+  activeMembers,
+  showrunnerMemberId,
+  onShowrunnerChange,
 }: SidePanelProps) {
   return (
     <aside
@@ -179,8 +200,14 @@ export function SidePanel({
       }}
       aria-label="Seating controls"
     >
-      {/* 1 — Layout · This Meeting */}
-      <LayoutConfig layout={layout} onChange={onLayoutChange} />
+      {/* 1 — Layout · This Meeting (now also hosts the showrunner picker) */}
+      <LayoutConfig
+        layout={layout}
+        onChange={onLayoutChange}
+        activeMembers={activeMembers}
+        showrunnerMemberId={showrunnerMemberId}
+        onShowrunnerChange={onShowrunnerChange}
+      />
 
       {/* 2 — Visitors */}
       <div className="panel-section">
@@ -201,10 +228,15 @@ export function SidePanel({
       {isDraft && (
         <div className="panel-section">
           <SectionHeader>Draft Actions</SectionHeader>
+          <ShuffleButton
+            disabled={!isDraft}
+            isPending={isRandomizing}
+            onConfirm={onRandomize}
+          />
           <ActionButton
-            label="Randomize free seats"
-            symbol="⇆"
-            onClick={onRandomize}
+            label="Import from CSV"
+            icon={<FileUp className="w-3 h-3" />}
+            onClick={onImportCsv}
           />
           <ActionButton
             label="Apply previous month"
