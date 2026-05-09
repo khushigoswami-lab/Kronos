@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
+import Link from "next/link";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -692,6 +693,27 @@ export default function PPTBuilderPage() {
 
   return (
     <div className="space-y-4 pb-20">
+      {/* R13 MR-A — Auto-Generate moved to /slide-manager.
+          The page stays accessible (manual builder + form-based flows still
+          work) but the primary auto-generate flow now lives on Slide
+          Manager. This banner steers regular users to the new home. */}
+      <div
+        role="status"
+        className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-900 dark:text-amber-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2"
+      >
+        <span>
+          <strong className="font-medium">Moved to Slide Manager.</strong>{" "}
+          The auto-generate flow now lives on the Slide Manager page. This
+          page remains available for the manual builder and legacy flows.
+        </span>
+        <Link
+          href="/slide-manager"
+          className="inline-flex items-center gap-1 text-sm font-medium text-amber-700 dark:text-amber-200 hover:underline whitespace-nowrap"
+        >
+          Open Slide Manager →
+        </Link>
+      </div>
+
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
