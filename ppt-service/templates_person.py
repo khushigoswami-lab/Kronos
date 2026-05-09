@@ -183,6 +183,35 @@ def build_single_person_slide(prs, data=None, *, name_top=4.62):
             p.font.bold = bold
             p.alignment = PP_ALIGN.LEFT
 
+        def _add_accent(top_in):
+            """Red accent rectangle just above the Name row.
+
+            Matches the legacy bottom-weighted layout's accent (top=4.50",
+            just above name at 4.62") so single_person renders the red
+            line consistently across BOTH layout branches. Without this,
+            top-weighted slides (anything with company OR category) lost
+            the brand accent — an architectural gap that the templateKey
+            migration alone cannot fix for cards that carry company info.
+            """
+            r = slide.shapes.add_shape(
+                MSO_SHAPE.RECTANGLE,
+                left=int(Inches(5.0)), top=int(Inches(top_in)),
+                width=int(Inches(0.84)), height=int(Inches(0.05)),
+            )
+            r.fill.solid()
+            r.fill.fore_color.rgb = RED
+            r.line.fill.background()
+
+        # Defensive gate: skip accent on empty cards (no name AND no
+        # role/category/company). Mirrors the bottom-weighted branch's
+        # `if legacy_subtitle` gate for empty Launch Pad placeholders.
+        has_any_text = bool(
+            (data.get('name', '') or '').strip()
+            or role_for_top
+            or category
+            or company
+        )
+
         if role_for_top:
             # ROLE_TITLE mode — four rows.
             # Role y=1.55 h=0.75 28pt BLACK bold
@@ -191,6 +220,9 @@ def build_single_person_slide(prs, data=None, *, name_top=4.62):
                 size=28, color=BLACK, bold=True,
                 floor_thresholds=[(20, 28), (30, 24), (45, 20), (60, 17), (80, 15), (100, 14)],
             )
+            # Red accent line at y=2.30" (between Role bottom @2.30 and Name top @2.40).
+            if has_any_text:
+                _add_accent(2.30)
             # Name y=2.40 h=0.95 44pt RED bold (floor 9)
             _add_row(
                 data.get('name', ''), 2.40, 0.95,
@@ -211,6 +243,10 @@ def build_single_person_slide(prs, data=None, *, name_top=4.62):
             )
         else:
             # COMPANY_INFO / MEMBER_NAME — three rows, Name at top.
+            # Red accent line at y=1.45" (just above Name @ y=1.55), mirroring
+            # the bottom-weighted layout's accent placement just above the name.
+            if has_any_text:
+                _add_accent(1.45)
             # Name y=1.55 h=0.95 44pt RED bold
             _add_row(
                 data.get('name', ''), 1.55, 0.95,
