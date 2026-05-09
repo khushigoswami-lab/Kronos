@@ -1,7 +1,6 @@
 import {
   LayoutDashboard,
   TrendingUp,
-  BarChart3,
   Calculator,
   // Upload, // Commented out - Upload page hidden from nav but still accessible
   Settings,
@@ -38,12 +37,6 @@ export const DASHBOARD_NAV: NavItem[] = [
     href: "/evolution",
     icon: TrendingUp,
     description: "Month-over-month score trends",
-  },
-  {
-    title: "Summary",
-    href: "/summary",
-    icon: BarChart3,
-    description: "Charts and analytics overview",
   },
   {
     title: "Scoring System",
