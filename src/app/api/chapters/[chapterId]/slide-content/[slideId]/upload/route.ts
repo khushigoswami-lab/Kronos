@@ -17,6 +17,7 @@ import { randomUUID } from "crypto";
 import { auth } from "@/lib/auth";
 import {
   validateUpload,
+  validateUploadBytes,
   buildFilename,
   isSafePathSegment,
   shouldTranscodeUpload,
@@ -71,6 +72,19 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: validation.error }, { status: validation.status });
     }
 
+    // 2026-05-09: also inspect the body's magic bytes. MIME + extension
+    // alone let a Mac AppleDouble sidecar (xattr resource fork) through
+    // as "valid pptx" — a real Mac user uploaded one, the deck shipped
+    // 299 bytes of `com.apple.quarantine` metadata as the linked .pptx,
+    // and PowerPoint failed at hyperlink time with "found a problem with
+    // content". Buffer the bytes once here so the magic check + later
+    // writeFile share the same allocation.
+    const bytes = Buffer.from(await file.arrayBuffer());
+    const magicCheck = validateUploadBytes(bytes, validation.category);
+    if (!magicCheck.ok) {
+      return NextResponse.json({ error: magicCheck.error }, { status: magicCheck.status });
+    }
+
     const filename = buildFilename({
       fieldKey,
       ext: validation.ext,
@@ -81,9 +95,8 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     const uploadDir = path.join(process.cwd(), "public", "uploads", "slide-content", chapterId, slideId);
     await mkdir(uploadDir, { recursive: true });
 
-    const bytes = await file.arrayBuffer();
     const filePath = path.join(uploadDir, filename);
-    await writeFile(filePath, Buffer.from(bytes));
+    await writeFile(filePath, bytes);
 
     const fileUrl = `/${path.posix.join(relDir, filename)}`;
 
