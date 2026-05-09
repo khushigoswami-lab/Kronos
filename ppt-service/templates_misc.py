@@ -74,43 +74,31 @@ def _visitor_name_font_pt(name):
     return Pt(14)
 
 
-def build_visitor_welcome_slide(prs, data=None):
-    """
-    Welcome visitors slide -- a table of visitor names paired with their hosts.
-    data: {
-        'title': 'Welcome Visitors',
-        'visitors': [
-            {'visitor_name': 'John', 'invited_by': 'Mike'},
-            ...
-        ]
-    }
+# R13 MR-E (2026-05-09) — visitor pagination threshold.
+# Locked at 6 per slide so row 7+ never crosses SAFE_BOTTOM=6.31". With the
+# R11 M37 layout (title 0.15" + table_top 1.5" + 0.65" rows including the
+# header), the last data row of a 6-visitor table bottoms at:
+#   1.5" + (1 header + 6 data) × 0.65" = 1.5" + 4.55" = 6.05"  → ≤ 6.31" ✓
+# 7 rows would bottom at 6.70" → 0.39" past safe zone, so paginate.
+VISITORS_PER_SLIDE = 6
 
-    R11 M37 (2026-05-07) — proportional font bumps so visitor names are
-    readable from across the meeting room:
-      - title 40 → 48pt
-      - header row 16 → 20pt (WHITE bold on RED, contrast ≥ 7:1)
-      - data rows 14 → 22pt base (BLACK on white / #F5F5F5, contrast ≥ 21:1)
-      - visitor-name column gets a fit-ladder (see _visitor_name_font_pt)
-        so long Indian-style names ("Vishwanath Krishnamurthy") shrink
-        instead of overflowing the 5.0"-wide column.
 
-    Overlap math (8 visitors): 8 × 22pt × ~0.35" line-height ≈ 4.0" +
-    header 0.5" + title 0.6" = ~5.1" total → fits within the 7.5" canvas
-    with ~2.4" breathing room. Row heights are NOT pinned to row_h; the
-    table is created with `row_h * rows` as the total height which python-pptx
-    auto-grows on wrap.
+def _build_single_visitor_slide(prs, title, chunk, chunk_offset):
+    """Render ONE visitor-welcome slide for `chunk` (max VISITORS_PER_SLIDE).
+
+    `chunk_offset` is the 0-based index of the first visitor in this chunk
+    relative to the full visitor list. Used to print continuous global row
+    numbers (slide 1 shows #1–6, slide 2 shows #7–12, etc.) so the audience
+    can mentally track total visitor count without re-counting per slide.
+
+    Returns the slide so callers can stamp metadata if needed.
     """
-    data = data or {}
     slide = prs.slides.add_slide(prs.slide_layouts[11])
     _add_bg(slide)
 
-    title = data.get('title', 'Welcome Visitors')
     _add_title(slide, title, font_size=48, color=RED, top=0.15)
 
-    visitors = data.get('visitors', [])
-    visitors = [v for v in visitors if v.get('visitor_name')]
-
-    if not visitors:
+    if not chunk:
         return slide
 
     # Table layout. Column widths preserved at 1.0 / 5.0 / 4.333 so the
@@ -126,7 +114,7 @@ def build_visitor_welcome_slide(prs, data=None):
     row_h = Inches(0.65)
     cols = 3  # #, Visitor Name, Invited By
 
-    rows = len(visitors) + 1  # +1 for header
+    rows = len(chunk) + 1  # +1 for header
     table_shape = slide.shapes.add_table(rows, cols, int(table_left), int(table_top),
                                           int(table_w), int(row_h * rows))
     table = table_shape.table
@@ -150,10 +138,14 @@ def build_visitor_welcome_slide(prs, data=None):
         cell.fill.fore_color.rgb = RED
 
     # Data rows — 22pt base; visitor-name column uses fit-ladder.
-    for row_idx, visitor in enumerate(visitors):
+    for row_idx, visitor in enumerate(chunk):
         row = row_idx + 1
         visitor_name = visitor.get('visitor_name', '')
-        table.cell(row, 0).text = str(row_idx + 1)
+        # Global numbering across paginated slides (R13 MR-E): slide 1 =
+        # #1..6, slide 2 = #7..12, etc. When chunk_offset=0 (≤6 visitors,
+        # single-slide path) this collapses to the legacy 1..N numbering
+        # so the byte-output matches the pre-MR-E baseline exactly.
+        table.cell(row, 0).text = str(chunk_offset + row_idx + 1)
         table.cell(row, 1).text = visitor_name
         table.cell(row, 2).text = visitor.get('invited_by', '')
 
@@ -173,6 +165,59 @@ def build_visitor_welcome_slide(prs, data=None):
                 cell.fill.fore_color.rgb = RGBColor(0xF5, 0xF5, 0xF5)
 
     return slide
+
+
+def build_visitor_welcome_slide(prs, data=None):
+    """
+    Welcome visitors slide -- a table of visitor names paired with their hosts.
+    data: {
+        'title': 'Welcome Visitors',
+        'visitors': [
+            {'visitor_name': 'John', 'invited_by': 'Mike'},
+            ...
+        ]
+    }
+
+    R11 M37 (2026-05-07) — proportional font bumps so visitor names are
+    readable from across the meeting room:
+      - title 40 → 48pt
+      - header row 16 → 20pt (WHITE bold on RED, contrast ≥ 7:1)
+      - data rows 14 → 22pt base (BLACK on white / #F5F5F5, contrast ≥ 21:1)
+      - visitor-name column gets a fit-ladder (see _visitor_name_font_pt)
+        so long Indian-style names ("Vishwanath Krishnamurthy") shrink
+        instead of overflowing the 5.0"-wide column.
+
+    R13 MR-E (2026-05-09) — paginate at VISITORS_PER_SLIDE (=6) so a
+    7th-row table never crosses SAFE_BOTTOM=6.31". 1–6 visitors → 1 slide
+    (byte-equivalent to pre-R13 output). 7+ visitors → ceil(N/6) slides
+    via straight chunks: slide 1 = visitors 1-6, slide 2 = visitors 7-12,
+    etc. Row numbers run continuously (#1..N) across slides. Title is
+    repeated on every page (no "(continued)" suffix — the row-#
+    continuity is enough context for the audience).
+
+    Overlap math (6 visitors, single slide): table_top 1.5" +
+    (1 header + 6 data) × 0.65" = 6.05" → ≤ SAFE_BOTTOM 6.31" ✓
+    """
+    data = data or {}
+
+    title = data.get('title', 'Welcome Visitors')
+    visitors = data.get('visitors', [])
+    visitors = [v for v in visitors if v.get('visitor_name')]
+
+    # Empty-list path: still emit one (empty) slide so the slide-numbering
+    # cache stays aligned with the SlideDefinition catalog and the audience
+    # sees a recognisable title page rather than a silently-skipped slide.
+    if not visitors:
+        return _build_single_visitor_slide(prs, title, [], 0)
+
+    # Straight chunks of VISITORS_PER_SLIDE — slide 1 = first 6, slide 2 =
+    # next 6, etc. Intentionally NOT distributeEvenly([7], 6) → [4,3]; the
+    # locked decision is "first 6 on slide 1, next 6 on slide 2".
+    last_slide = None
+    for chunk_start in range(0, len(visitors), VISITORS_PER_SLIDE):
+        chunk = visitors[chunk_start:chunk_start + VISITORS_PER_SLIDE]
+        last_slide = _build_single_visitor_slide(prs, title, chunk, chunk_start)
+    return last_slide
 
 
 def build_title_only_slide(prs, data=None):
