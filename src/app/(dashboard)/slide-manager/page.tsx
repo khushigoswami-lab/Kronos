@@ -347,24 +347,36 @@ function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onMo
       <EditHistoryBadge updatedAt={slide.updatedAt} updatedBy={slide.updatedBy} />
 
       <div className="flex items-center gap-1.5 shrink-0">
-        {/* R12 / Change B4 — pencil always reserves its slot; invisible +
-            pointer-events-none when the slide isn't editable so the toggle
-            stays at the same horizontal position across all rows. */}
-        <Button
-          variant="ghost"
-          size="sm"
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={() => isEditable && onEditContent(slide)}
-          disabled={isPending || !isEditable}
-          aria-label={`Edit content for ${slide.label}`}
-          className={cn(
-            "h-11 w-11 sm:h-7 sm:w-7 p-0 cursor-pointer text-muted-foreground hover:text-foreground",
-            "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
-            !isEditable && "invisible pointer-events-none",
-          )}
-        >
-          <Pencil className="h-3.5 w-3.5" />
-        </Button>
+        {/* R12 / Change B4 (revised 2026-05-09) — explicit width-reserving
+            <span> placeholders for non-rendered action slots, replacing the
+            earlier `invisible pointer-events-none` button approach. The
+            disabled-Button-with-visibility-hidden variant was being collapsed
+            in flex layout in some scenarios, leaving toggles at different X
+            positions across rows. Plain spans guarantee the slot reservation
+            regardless of CSS engine quirks. Pencil + delete + clone all
+            normalised to the same h-11 sm:h-7 responsive size so the cluster
+            is column-aligned across every row type. */}
+        {isEditable ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={() => onEditContent(slide)}
+            disabled={isPending}
+            aria-label={`Edit content for ${slide.label}`}
+            className={cn(
+              "h-11 w-11 sm:h-7 sm:w-7 p-0 cursor-pointer text-muted-foreground hover:text-foreground",
+              "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+            )}
+          >
+            <Pencil className="h-3.5 w-3.5" />
+          </Button>
+        ) : (
+          <span
+            aria-hidden="true"
+            className="h-11 w-11 sm:h-7 sm:w-7 shrink-0 inline-block"
+          />
+        )}
         {/*
           R9 / M29 — Move-to-section dropdown. Always rendered (not
           hover-revealed) so the action is discoverable; tap target is
@@ -426,7 +438,7 @@ function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onMo
           }}
           disabled={isPending || isCloning}
           aria-label="Clone slide"
-          className="h-7 w-7 p-0 cursor-pointer text-muted-foreground hover:text-foreground opacity-0 group-hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 motion-safe:transition-opacity"
+          className="h-11 w-11 sm:h-7 sm:w-7 p-0 cursor-pointer text-muted-foreground hover:text-foreground opacity-0 group-hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 motion-safe:transition-opacity"
         >
           <Copy className="h-3.5 w-3.5" />
         </Button>
@@ -436,21 +448,26 @@ function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onMo
           disabled={isPending}
           className="scale-75"
         />
-        {/* R12 / Change B4 — delete always reserves its slot; invisible +
-            pointer-events-none when the slide isn't custom. */}
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => slide.isCustom && onDelete(slide.id)}
-          disabled={isPending || !slide.isCustom}
-          aria-label={slide.isCustom ? `Delete ${slide.label}` : undefined}
-          className={cn(
-            "h-7 w-7 p-0 text-muted-foreground hover:text-destructive",
-            !slide.isCustom && "invisible pointer-events-none",
-          )}
-        >
-          <Trash2 className="h-3.5 w-3.5" />
-        </Button>
+        {/* R12 / Change B4 — delete slot via explicit placeholder when the
+            slide isn't custom (see pencil note above for why we don't use
+            invisible buttons here anymore). */}
+        {slide.isCustom ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => onDelete(slide.id)}
+            disabled={isPending}
+            aria-label={`Delete ${slide.label}`}
+            className="h-11 w-11 sm:h-7 sm:w-7 p-0 text-muted-foreground hover:text-destructive"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+          </Button>
+        ) : (
+          <span
+            aria-hidden="true"
+            className="h-11 w-11 sm:h-7 sm:w-7 shrink-0 inline-block"
+          />
+        )}
       </div>
     </div>
   );
