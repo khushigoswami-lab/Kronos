@@ -22,6 +22,7 @@ import { SlideContentPanel } from "./SlideContentPanel";
 import { applySlideUpdate } from "./applySlideUpdate";
 import { buildSlideToggleHandler } from "./slideToggleHandler";
 import { isEditableContent } from "./isEditableContent";
+import { resolveSlideRangeDisplay } from "./resolveSlideRangeDisplay";
 import { uploadFileWithProgress } from "./fields/upload";
 import { collectOverflowRows } from "@/lib/slide-manager/collect-overflow-rows";
 import { EditHistoryBadge } from "@/components/slide-manager/EditHistoryBadge";
@@ -135,14 +136,6 @@ interface SortableSlideProps {
   isCloning: boolean;
   health?: SlideHealthRow;
   range?: SlideRange;
-}
-
-// Format a slide range as "Slide 9" / "Slides 22-24" using an en-dash.
-// Returns null for ranges that shouldn't be displayed (zero or invalid).
-function formatSlideRange(range: SlideRange | undefined): string | null {
-  if (!range || range.start <= 0) return null;
-  if (range.start === range.end) return `Slide ${range.start}`;
-  return `Slides ${range.start}\u2013${range.end}`;
 }
 
 function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onMoveToSection, orphanSections, isPending, isCloning, health, range }: SortableSlideProps) {
@@ -296,46 +289,24 @@ function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onMo
       </div>
 
       {/* Rendered slide position indicator. Tabular numerals keep digits
-          column-aligned across rows. Em-dash variants cover three states:
-          (a) range provided but produces zero rendered slides
-          (b) range not yet computed (newly added custom slide). */}
+          column-aligned across rows. The slot ALWAYS renders so the action
+          cluster stays column-aligned across enabled, disabled, and
+          not-yet-numbered rows alike (2026-05-09: disabled "Sponsor Break"
+          rows were collapsing this slot, shifting toggles left). */}
       {(() => {
-        const label = formatSlideRange(range);
-        if (label) {
-          return (
-            <span
-              className="hidden sm:inline-block shrink-0 text-[11px] tabular-nums text-muted-foreground min-w-[5.5rem] text-right"
-              title={`Position in generated PPT: ${label}`}
-            >
-              {label}
-            </span>
-          );
-        }
-        if (range && range.start === 0) {
-          return (
-            <span
-              aria-hidden="true"
-              className="hidden sm:inline-block shrink-0 text-[11px] tabular-nums text-muted-foreground/50 min-w-[5.5rem] text-right"
-              title={slide.isEnabled ? "No rendered slides (empty data)" : "Disabled — not rendered"}
-            >
-              &mdash;
-            </span>
-          );
-        }
-        // R12 / Change C — newly added custom slides have no numbering yet;
-        // still reserve the column so the row stays aligned.
-        if (!range && slide.isEnabled) {
-          return (
-            <span
-              aria-hidden="true"
-              className="hidden sm:inline-block shrink-0 text-[11px] tabular-nums text-muted-foreground/50 min-w-[5.5rem] text-right"
-              title="Position not yet computed — save the slide order to update"
-            >
-              &mdash;
-            </span>
-          );
-        }
-        return null;
+        const display = resolveSlideRangeDisplay(range, slide.isEnabled);
+        return (
+          <span
+            aria-hidden={display.isPlaceholder ? "true" : undefined}
+            className={cn(
+              "hidden sm:inline-block shrink-0 text-[11px] tabular-nums min-w-[5.5rem] text-right",
+              display.isPlaceholder ? "text-muted-foreground/50" : "text-muted-foreground",
+            )}
+            title={display.tooltip}
+          >
+            {display.label}
+          </span>
+        );
       })()}
 
       {/*
