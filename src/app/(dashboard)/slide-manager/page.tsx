@@ -19,6 +19,7 @@ import type { SlideHealthRow } from "@/lib/ppt/slide-health";
 import { SlideHealthPill } from "./SlideHealthPill";
 import { SlideHealthBanner } from "./SlideHealthBanner";
 import { SlideContentPanel } from "./SlideContentPanel";
+import { GenerateDeckPanel } from "@/components/ppt/GenerateDeckPanel";
 import { applySlideUpdate } from "./applySlideUpdate";
 import { buildSlideToggleHandler } from "./slideToggleHandler";
 import { isEditableContent } from "./isEditableContent";
@@ -1110,6 +1111,14 @@ export default function SlideManagerPage() {
           </Button>
         </div>
       </div>
+
+      {/* Generate Deck panel — R13 MR-A
+          Top-of-page strip that drives /api/ppt/auto-generate. Lives above
+          the R12 row IA (InfoChip + Actions) so the most-used flow on this
+          page is the first thing the user sees. The legacy /ppt-builder
+          page still loads (with a deprecation banner) but no longer hosts
+          the active button. */}
+      <GenerateDeckPanel />
 
       {/* Stats Bar */}
       <div className="flex items-center gap-4 text-sm flex-wrap">
