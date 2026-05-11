@@ -1,9 +1,17 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useCallback } from "react";
+import {
+  DndContext,
+  PointerSensor,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from "@dnd-kit/core";
 import type { ResolvedAssignment, SeatingLayout } from "@/types/seating";
 import { buildColumnOrder } from "@/lib/seating/seat-layout";
 import { SeatCell } from "./SeatCell";
+import { SeatChip } from "./SeatChip";
 import { HeadTable } from "./HeadTable";
 
 export type SeatingChartProps = {
@@ -11,6 +19,17 @@ export type SeatingChartProps = {
   assignments: ResolvedAssignment[];
   selectedSeat?: number;
   onSeatClick?: (seatNumber: number) => void;
+  /**
+   * When true, seats are rendered as interactive SeatChips with drag-drop +
+   * lock toggle. When false (read-only), original SeatCell visuals are used.
+   */
+  editable?: boolean;
+  /** Member ID currently designated as showrunner — gets a star indicator. */
+  showrunnerMemberId?: string | null;
+  /** Drag-end callback — fires once per successful drop with the two seats to swap. */
+  onSwap?: (sourceSeat: number, targetSeat: number) => void;
+  /** Lock toggle for an individual seat (called when the user clicks the lock icon). */
+  onLockToggle?: (seatNumber: number) => void;
 };
 
 /** Column header labels */
@@ -24,7 +43,6 @@ const COLUMN_LABELS: Record<string, string> = {
 };
 
 // Width of the head table row: 3 SeatCells × 104px + 2 × 3px gap = 318px.
-// The center spacer uses this width so the head table aligns perfectly beneath the gap.
 const HEAD_TABLE_WIDTH = 3 * 104 + 2 * 3;
 
 /** Build a lookup map from seat number → ResolvedAssignment for O(1) access. */
@@ -70,7 +88,19 @@ function ColumnLabel({ label }: { label: string }) {
   );
 }
 
-/** One arm column (label + seat cells). */
+type ArmColumnProps = {
+  label: string;
+  seats: number[];
+  aMap: Map<number, ResolvedAssignment>;
+  selectedSeat?: number;
+  onSeatClick?: (n: number) => void;
+  animDelay: string;
+  editable: boolean;
+  showrunnerMemberId: string | null;
+  onLockToggle?: (n: number) => void;
+};
+
+/** One arm column (label + seat cells). Renders SeatChip when editable, plain SeatCell otherwise. */
 function ArmColumn({
   label,
   seats,
@@ -78,14 +108,10 @@ function ArmColumn({
   selectedSeat,
   onSeatClick,
   animDelay,
-}: {
-  label: string;
-  seats: number[];
-  aMap: Map<number, ResolvedAssignment>;
-  selectedSeat?: number;
-  onSeatClick?: (n: number) => void;
-  animDelay: string;
-}) {
+  editable,
+  showrunnerMemberId,
+  onLockToggle,
+}: ArmColumnProps) {
   return (
     <div
       className="seating-col"
@@ -94,7 +120,21 @@ function ArmColumn({
       <ColumnLabel label={label} />
       {seats.map((n) => {
         const a = aMap.get(n) ?? emptyAssignment(n);
-        return (
+        const isShowrunner =
+          showrunnerMemberId !== null &&
+          a.member !== null &&
+          a.member.id === showrunnerMemberId;
+        return editable ? (
+          <SeatChip
+            key={n}
+            assignment={a}
+            isShowrunner={isShowrunner}
+            draggable
+            isSelected={selectedSeat === n}
+            onClick={onSeatClick}
+            onLockToggle={onLockToggle}
+          />
+        ) : (
           <SeatCell
             key={n}
             assignment={a}
@@ -115,13 +155,18 @@ function ArmColumn({
  * outside the outer ring on each side.
  * The Leadership Team sits horizontally at the bottom centre: VP | President | ST.
  *
- * Auto-scales to fit the available container height.
+ * Auto-scales to fit the available container height. When `editable` is true,
+ * wraps the entire chart in a DndContext so seats can be drag-swapped.
  */
 export function SeatingChart({
   layout,
   assignments,
   selectedSeat,
   onSeatClick,
+  editable = false,
+  showrunnerMemberId = null,
+  onSwap,
+  onLockToggle,
 }: SeatingChartProps) {
   const cols = buildColumnOrder(layout);
   const aMap = buildAssignmentMap(assignments);
@@ -159,6 +204,29 @@ export function SeatingChart({
     return () => ro.disconnect();
   }, [layout]);
 
+  // Drag-drop sensors — small distance to avoid hijacking ordinary clicks.
+  const sensors = useSensors(
+    useSensor(PointerSensor, {
+      activationConstraint: { distance: 6 },
+    }),
+  );
+
+  const handleDragEnd = useCallback(
+    (e: DragEndEvent) => {
+      if (!onSwap) return;
+      const { active, over } = e;
+      if (!over || active.id === over.id) return;
+      const sourceSeat = (active.data.current as { seatNumber?: number } | undefined)
+        ?.seatNumber;
+      const targetSeat = (over.data.current as { seatNumber?: number } | undefined)
+        ?.seatNumber;
+      if (typeof sourceSeat === "number" && typeof targetSeat === "number") {
+        onSwap(sourceSeat, targetSeat);
+      }
+    },
+    [onSwap],
+  );
+
   // Animation delays: outermost columns animate first (stagger inward toward centre)
   const delays = hasMiddle
     ? { outerLeft: "0ms", middleLeft: "30ms", innerLeft: "70ms", innerRight: "110ms", middleRight: "150ms", outerRight: "190ms", head: "230ms" }
@@ -185,7 +253,7 @@ export function SeatingChart({
     }
   `;
 
-  return (
+  const chart = (
     <div
       ref={containerRef}
       style={{ width: "100%", height: "100%", display: "flex", alignItems: "flex-start", justifyContent: "center" }}
@@ -205,7 +273,6 @@ export function SeatingChart({
       >
         {/* ── Arm columns ── */}
         <div style={{ display: "flex", alignItems: "flex-end", gap: "6px" }}>
-
           {/* Outer Left (outermost arm column) */}
           <ArmColumn
             label={COLUMN_LABELS.outerLeft}
@@ -214,6 +281,9 @@ export function SeatingChart({
             selectedSeat={selectedSeat}
             onSeatClick={onSeatClick}
             animDelay={delays.outerLeft}
+            editable={editable}
+            showrunnerMemberId={showrunnerMemberId}
+            onLockToggle={onLockToggle}
           />
 
           {/* Middle Left (optional, between outer and inner) */}
@@ -225,6 +295,9 @@ export function SeatingChart({
               selectedSeat={selectedSeat}
               onSeatClick={onSeatClick}
               animDelay={delays.middleLeft!}
+              editable={editable}
+              showrunnerMemberId={showrunnerMemberId}
+              onLockToggle={onLockToggle}
             />
           )}
 
@@ -236,6 +309,9 @@ export function SeatingChart({
             selectedSeat={selectedSeat}
             onSeatClick={onSeatClick}
             animDelay={delays.innerLeft}
+            editable={editable}
+            showrunnerMemberId={showrunnerMemberId}
+            onLockToggle={onLockToggle}
           />
 
           {/* Centre gap — matches head table width so LT row aligns beneath */}
@@ -249,6 +325,9 @@ export function SeatingChart({
             selectedSeat={selectedSeat}
             onSeatClick={onSeatClick}
             animDelay={delays.innerRight}
+            editable={editable}
+            showrunnerMemberId={showrunnerMemberId}
+            onLockToggle={onLockToggle}
           />
 
           {/* Middle Right (optional, between inner and outer) */}
@@ -260,6 +339,9 @@ export function SeatingChart({
               selectedSeat={selectedSeat}
               onSeatClick={onSeatClick}
               animDelay={delays.middleRight!}
+              editable={editable}
+              showrunnerMemberId={showrunnerMemberId}
+              onLockToggle={onLockToggle}
             />
           )}
 
@@ -271,8 +353,10 @@ export function SeatingChart({
             selectedSeat={selectedSeat}
             onSeatClick={onSeatClick}
             animDelay={delays.outerRight}
+            editable={editable}
+            showrunnerMemberId={showrunnerMemberId}
+            onLockToggle={onLockToggle}
           />
-
         </div>
 
         {/* ── Head Table — horizontal row at bottom centre ── */}
@@ -288,5 +372,13 @@ export function SeatingChart({
         </div>
       </div>
     </div>
+  );
+
+  if (!editable) return chart;
+
+  return (
+    <DndContext sensors={sensors} onDragEnd={handleDragEnd}>
+      {chart}
+    </DndContext>
   );
 }

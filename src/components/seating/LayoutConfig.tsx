@@ -1,12 +1,26 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Star } from "lucide-react";
 import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import type { SeatingLayout } from "@/types/seating";
+
+type ActiveMember = { id: string; firstName: string; lastName: string };
 
 type LayoutConfigProps = {
   layout: SeatingLayout;
   onChange: (layout: SeatingLayout) => void;
+  /** Active members of the chapter — used to populate the showrunner picker. */
+  activeMembers?: ActiveMember[];
+  showrunnerMemberId?: string | null;
+  onShowrunnerChange?: (memberId: string | null) => void;
 };
 
 type Mode = "same" | "perRing";
@@ -81,7 +95,13 @@ function RingInput({
   );
 }
 
-export function LayoutConfig({ layout, onChange }: LayoutConfigProps) {
+export function LayoutConfig({
+  layout,
+  onChange,
+  activeMembers,
+  showrunnerMemberId,
+  onShowrunnerChange,
+}: LayoutConfigProps) {
   const [mode, setMode] = useState<Mode>("perRing");
 
   const handleModeChange = useCallback(
@@ -219,6 +239,55 @@ export function LayoutConfig({ layout, onChange }: LayoutConfigProps) {
         LT always at head (3 fixed). L/R mirror by ring. Middle = 0 → no third
         ring.
       </p>
+
+      {/* Showrunner picker — only rendered when caller provides the data */}
+      {activeMembers && onShowrunnerChange && (
+        <div className="mt-3 pt-3 border-t" style={{ borderColor: "var(--border)" }}>
+          <label
+            className="flex items-center gap-1 mb-1 text-[10px]"
+            style={{
+              fontFamily: "var(--font-mono, 'Geist Mono', monospace)",
+              fontWeight: 600,
+              letterSpacing: "0.18em",
+              textTransform: "uppercase",
+              color: "var(--text-subtle, var(--muted-foreground))",
+            }}
+          >
+            <Star size={10} className="shrink-0" />
+            Showrunner
+          </label>
+          <Select
+            value={showrunnerMemberId ?? "__none__"}
+            onValueChange={(v) =>
+              onShowrunnerChange(v === "__none__" ? null : v)
+            }
+          >
+            <SelectTrigger
+              className="w-full h-8 text-[12px]"
+              style={{ background: "var(--card)", borderColor: "var(--border)" }}
+            >
+              <SelectValue placeholder="None" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__none__">None</SelectItem>
+              {activeMembers.map((m) => (
+                <SelectItem key={m.id} value={m.id}>
+                  {m.firstName} {m.lastName}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <p
+            className="mt-1 leading-[1.4]"
+            style={{
+              fontSize: "10px",
+              color: "var(--text-subtle, var(--muted-foreground))",
+            }}
+          >
+            A red star will mark this member&apos;s seat in the chart.
+          </p>
+        </div>
+      )}
     </div>
   );
 }

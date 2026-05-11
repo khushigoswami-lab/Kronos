@@ -1,17 +1,13 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Loader2 } from "lucide-react";
+import { Loader2, Smartphone } from "lucide-react";
 
 import { useChapterContext } from "@/contexts/ChapterContext";
 import { SeatingChart } from "@/components/seating/SeatingChart";
 import { SidePanel } from "@/components/seating/SidePanel";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
+import { ImportCsvDialog } from "@/components/seating/ImportCsvDialog";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -29,12 +25,16 @@ import {
   useApplyPrevious,
   useRandomize,
   useDeleteDraft,
+  useSaveDraft,
   useUpdateLayoutDefaults,
   seatingKeys,
 } from "@/hooks/useSeating";
 import type { ResolvedAssignment, SeatingLayout, SeatingOrder } from "@/types/seating";
 import { computeEffectiveLayout } from "@/lib/seating/seat-layout";
 import { useMembers } from "@/hooks/useMembers";
+
+/** Tailwind sm breakpoint — drag/edit disabled below this. */
+const DESKTOP_MIN_PX = 768;
 
 // ─── Create-draft helper (POST /api/chapters/:id/seating) ───────────────────
 
@@ -259,8 +259,9 @@ export default function SeatingPage() {
   const { data: layoutDefaults, isLoading: layoutLoading } = useLayoutDefaults(
     chapterId ?? ""
   );
-  const { data: activeMembersData } = useMembers(chapterId, { status: "ACTIVE", limit: 1 });
+  const { data: activeMembersData } = useMembers(chapterId, { status: "ACTIVE", limit: 200 });
   const activeMemberCount = activeMembersData?.pagination.total ?? 0;
+  const activeMembers = activeMembersData?.data ?? [];
 
   // ── Local state ──
   const [selectedSeat, setSelectedSeat] = useState<number | null>(null);
@@ -269,8 +270,25 @@ export default function SeatingPage() {
   const [popoverOpen, setPopoverOpen] = useState(false);
   const [confirmPublish, setConfirmPublish] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [importCsvOpen, setImportCsvOpen] = useState(false);
   const [visitorCount, setVisitorCount] = useState(0);
   const anchorRef = useRef<HTMLElement | null>(null);
+
+  // ── Mobile detection (read-only below 768px) ──
+  const [isDesktop, setIsDesktop] = useState(true);
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const mq = window.matchMedia(`(min-width: ${DESKTOP_MIN_PX}px)`);
+    const update = () => setIsDesktop(mq.matches);
+    update();
+    if (mq.addEventListener) {
+      mq.addEventListener("change", update);
+      return () => mq.removeEventListener("change", update);
+    }
+    // Older Safari
+    mq.addListener(update);
+    return () => mq.removeListener(update);
+  }, []);
 
   // ── Stored layout (user-configured max capacity per ring) ──
   const storedLayout: SeatingLayout = layoutDefaults
@@ -309,6 +327,7 @@ export default function SeatingPage() {
   const applyPreviousMut = useApplyPrevious(chapterId ?? "");
   const randomizeMut = useRandomize(chapterId ?? "");
   const deleteDraftMut = useDeleteDraft(chapterId ?? "");
+  const saveDraftMut = useSaveDraft(chapterId ?? "");
   const updateLayoutMut = useUpdateLayoutDefaults(chapterId ?? "");
 
   // ── Handlers ──
@@ -368,6 +387,83 @@ export default function SeatingPage() {
     if (!chapterId) return;
     createDraftMut.mutate();
   }, [chapterId, createDraftMut]);
+
+  const handleImportCsv = useCallback(() => {
+    setImportCsvOpen(true);
+  }, []);
+
+  const handleShowrunnerChange = useCallback(
+    (memberId: string | null) => {
+      if (!chapterId) return;
+      updateLayoutMut.mutate({ showrunnerMemberId: memberId });
+    },
+    [chapterId, updateLayoutMut],
+  );
+
+  /**
+   * Swap two seats in the current draft. Optimistic — call the saveDraft
+   * mutation with the swapped assignments. On error react-query invalidation
+   * will rehydrate the original.
+   */
+  const handleSeatSwap = useCallback(
+    (sourceSeat: number, targetSeat: number) => {
+      if (!draft?.id || !chapterId) return;
+      // Build a fresh assignments map with the two seats swapped.
+      const next: ResolvedAssignment[] = assignments.map((a) => {
+        if (a.seatNumber === sourceSeat) {
+          const target = assignments.find((x) => x.seatNumber === targetSeat);
+          return {
+            ...a,
+            assignmentType: target?.assignmentType ?? "EMPTY",
+            member: target?.member ?? null,
+            role: target?.role ?? null,
+            isVisitorAnchor: target?.isVisitorAnchor ?? false,
+          };
+        }
+        if (a.seatNumber === targetSeat) {
+          const source = assignments.find((x) => x.seatNumber === sourceSeat);
+          return {
+            ...a,
+            assignmentType: source?.assignmentType ?? "EMPTY",
+            member: source?.member ?? null,
+            role: source?.role ?? null,
+            isVisitorAnchor: source?.isVisitorAnchor ?? false,
+          };
+        }
+        return a;
+      });
+
+      saveDraftMut.mutate({
+        orderId: draft.id,
+        assignments: next,
+      });
+    },
+    [draft, chapterId, assignments, saveDraftMut],
+  );
+
+  /**
+   * Toggle PERSON_LOCKED <-> FREE for a seat. Lock requires a member; toggling
+   * on an empty seat is a no-op.
+   */
+  const handleLockToggle = useCallback(
+    (seatNumber: number) => {
+      if (!draft?.id || !chapterId) return;
+      const current = assignments.find((a) => a.seatNumber === seatNumber);
+      if (!current || current.assignmentType === "EMPTY") return;
+      const isLocked =
+        current.assignmentType === "PERSON_LOCKED" ||
+        current.assignmentType === "ROLE_LOCKED";
+      const next: ResolvedAssignment[] = assignments.map((a) => {
+        if (a.seatNumber !== seatNumber) return a;
+        return {
+          ...a,
+          assignmentType: isLocked ? "FREE" : "PERSON_LOCKED",
+        };
+      });
+      saveDraftMut.mutate({ orderId: draft.id, assignments: next });
+    },
+    [draft, chapterId, assignments, saveDraftMut],
+  );
 
   // ── Loading state ──
   const isLoading = chapterLoading || draftLoading || layoutLoading;
@@ -751,11 +847,39 @@ export default function SeatingPage() {
               </div>
             )}
 
+            {/* Mobile banner — read-only below the desktop breakpoint */}
+            {!isDesktop && isDraft && (
+              <div
+                role="status"
+                style={{
+                  marginBottom: "12px",
+                  padding: "10px 14px",
+                  borderRadius: "6px",
+                  background: "var(--card)",
+                  border: "1px solid var(--seating-lock-strong, var(--border))",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "10px",
+                  color: "var(--foreground)",
+                }}
+              >
+                <Smartphone size={16} aria-hidden="true" />
+                <span style={{ fontSize: "12px", lineHeight: 1.4 }}>
+                  <strong>Edit on desktop.</strong> Drag, lock, and shuffle are
+                  disabled on small screens — viewing only.
+                </span>
+              </div>
+            )}
+
             <SeatingChart
               layout={currentLayout}
               assignments={assignments}
               selectedSeat={selectedSeat ?? undefined}
               onSeatClick={handleSeatClick}
+              editable={isDraft && isDesktop}
+              showrunnerMemberId={layoutDefaults?.showrunnerMemberId ?? null}
+              onSwap={handleSeatSwap}
+              onLockToggle={handleLockToggle}
             />
           </section>
 
@@ -768,8 +892,13 @@ export default function SeatingPage() {
             onVisitorCountChange={setVisitorCount}
             visitorCount={visitorCount}
             onRandomize={handleRandomize}
+            isRandomizing={randomizeMut.isPending}
             onApplyPrevious={handleApplyPrevious}
             onResetDraft={handleResetDraft}
+            onImportCsv={handleImportCsv}
+            activeMembers={activeMembers}
+            showrunnerMemberId={layoutDefaults?.showrunnerMemberId ?? null}
+            onShowrunnerChange={handleShowrunnerChange}
           />
         </div>
       </div>
@@ -807,6 +936,15 @@ export default function SeatingPage() {
         onConfirm={handleResetConfirmed}
         onCancel={() => setConfirmReset(false)}
       />
+
+      {/* ── CSV import dialog ── */}
+      {chapterId && (
+        <ImportCsvDialog
+          open={importCsvOpen}
+          chapterId={chapterId}
+          onOpenChange={setImportCsvOpen}
+        />
+      )}
     </>
   );
 }
