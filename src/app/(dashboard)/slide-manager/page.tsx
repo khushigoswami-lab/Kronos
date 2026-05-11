@@ -3,6 +3,7 @@
 import { useState, useMemo, useCallback, useEffect } from "react";
 import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
+import { useSession } from "next-auth/react";
 import { useChapterContext } from "@/contexts/ChapterContext";
 import {
   useSlideDefinitions,
@@ -770,6 +771,8 @@ export function AddSlideDialog({ open, onClose, onAdd, sections, isPending }: Ad
 
 export default function SlideManagerPage() {
   const { selectedChapterId } = useChapterContext();
+  const { data: session } = useSession();
+  const isSuperAdmin = session?.user?.role === "SUPER_ADMIN";
   const queryClient = useQueryClient();
   const { data, isLoading } = useSlideDefinitions(selectedChapterId, false);
   const { data: health } = useSlideHealth();
@@ -1165,8 +1168,10 @@ export default function SlideManagerPage() {
         )}
       </div>
 
-      {/* Slide Health Banner */}
-      <SlideHealthBanner rows={health?.rows ?? []} onScrollToFirst={handleScrollToFirstIssue} />
+      {/* Slide Health Banner — super-admin diagnostic; chapter admins don't need this clutter */}
+      {isSuperAdmin && (
+        <SlideHealthBanner rows={health?.rows ?? []} onScrollToFirst={handleScrollToFirstIssue} />
+      )}
 
       {/* Filters */}
       <Card>
