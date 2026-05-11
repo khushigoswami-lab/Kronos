@@ -31,3 +31,36 @@ describe("DASHBOARD_NAV (R13 MR-D)", () => {
     expect(hrefs).toContain("/settings");
   });
 });
+
+/**
+ * Post-R13 cleanup: /ppt-builder and /layouts are super-admin-only.
+ * /ppt-builder is deprecated (generate moved to /slide-manager, CSV
+ * import moved to /seating). /layouts is the global PPT template
+ * editor — chapter admins have no use for it. Both routes stay
+ * accessible via direct URL for super admins.
+ */
+describe("DASHBOARD_NAV super-admin-only entries", () => {
+  it("/ppt-builder is gated superAdminOnly", () => {
+    const entry = DASHBOARD_NAV.find((item) => item.href === "/ppt-builder");
+    expect(entry).toBeDefined();
+    expect(entry?.superAdminOnly).toBe(true);
+  });
+
+  it("/layouts is gated superAdminOnly", () => {
+    const entry = DASHBOARD_NAV.find((item) => item.href === "/layouts");
+    expect(entry).toBeDefined();
+    expect(entry?.superAdminOnly).toBe(true);
+  });
+
+  it("chapter-admin-facing entries remain ungated", () => {
+    const expectChapterAdmin = (href: string) => {
+      const e = DASHBOARD_NAV.find((i) => i.href === href);
+      expect(e).toBeDefined();
+      expect(e?.superAdminOnly).not.toBe(true);
+    };
+    expectChapterAdmin("/seating");
+    expectChapterAdmin("/slide-manager");
+    expectChapterAdmin("/assignments");
+    expectChapterAdmin("/members");
+  });
+});
