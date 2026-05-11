@@ -85,12 +85,14 @@ export const DASHBOARD_NAV: NavItem[] = [
     href: "/layouts",
     icon: Frame,
     description: "Design reusable PPT master slide layouts",
+    superAdminOnly: true,
   },
   {
     title: "PPT Builder",
     href: "/ppt-builder",
     icon: Presentation,
     description: "Build and export presentation slides",
+    superAdminOnly: true,
   },
   {
     title: "Settings",

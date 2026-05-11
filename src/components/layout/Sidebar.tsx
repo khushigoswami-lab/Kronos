@@ -43,7 +43,7 @@ export function Sidebar({ onClose }: SidebarProps) {
           </p>
         </div>
 
-        {DASHBOARD_NAV.map((item) => {
+        {DASHBOARD_NAV.filter((item) => !item.superAdminOnly || isSuperAdmin).map((item) => {
           const isActive = pathname === item.href;
           const Icon = item.icon;
 
