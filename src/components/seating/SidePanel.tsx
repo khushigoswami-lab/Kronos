@@ -224,7 +224,28 @@ export function SidePanel({
         </p>
       </div>
 
-      {/* 3 — Draft Actions (only shown when in draft mode) */}
+      {/* 3 — Import (always available; route creates a draft if none exists) */}
+      <div className="panel-section">
+        <SectionHeader>Import</SectionHeader>
+        <ActionButton
+          label="Import from CSV"
+          icon={<FileUp className="w-3 h-3" />}
+          onClick={onImportCsv}
+        />
+        <p
+          className="mt-1 leading-[1.4]"
+          style={{
+            fontSize: "10px",
+            color: "var(--text-subtle, var(--muted-foreground))",
+          }}
+        >
+          {isDraft
+            ? "Replaces the current draft. Publish to make it live."
+            : "Creates a new draft from the CSV. Publish to make it live."}
+        </p>
+      </div>
+
+      {/* 4 — Draft Actions (only shown when in draft mode) */}
       {isDraft && (
         <div className="panel-section">
           <SectionHeader>Draft Actions</SectionHeader>
@@ -232,11 +253,6 @@ export function SidePanel({
             disabled={!isDraft}
             isPending={isRandomizing}
             onConfirm={onRandomize}
-          />
-          <ActionButton
-            label="Import from CSV"
-            icon={<FileUp className="w-3 h-3" />}
-            onClick={onImportCsv}
           />
           <ActionButton
             label="Apply previous month"

@@ -4,15 +4,19 @@ import type { SeatingLayout, GridColumn, GridPosition } from "@/types/seating";
  * Builds the ordered seat-number arrays for each column.
  *
  * BNI seat-numbering convention (from reference layout, audience's perspective):
+ * Seats are numbered by PROXIMITY to the head table — low numbers are nearest,
+ * high numbers are farthest. So the ring order in seat-number space is:
+ *   head → inner → middle → outer
+ *
  *   Seats 1..ltSeats        → head table (1=President centre, 2=VP left, 3=ST right)
  *   Inner-LEFT              → odd  numbers from 5, ascending (5, 7, 9…)  row 0 = near head
  *   Inner-RIGHT             → even numbers from 4, ascending (4, 6, 8…)  row 0 = near head
- *   Outer-LEFT              → odd  numbers continuing after inner-left (57…)
- *                             stored ascending [low→high]; HIGH number is nearest head.
- *   Outer-RIGHT             → even numbers continuing after inner-right (56…)
- *                             same ascending / consumer-reverses-for-display rule.
- *   Middle-LEFT (optional)  → odd  numbers continuing after outer-left (111…)
- *   Middle-RIGHT (optional) → even numbers continuing after outer-right (110…)
+ *   Middle-LEFT (optional)  → odd  numbers continuing after inner-left
+ *   Middle-RIGHT (optional) → even numbers continuing after inner-right
+ *   Outer-LEFT              → odd  numbers continuing after middle-left (or after
+ *                             inner-left if no middle ring). stored ascending [low→high];
+ *                             HIGH number is nearest head.
+ *   Outer-RIGHT             → even numbers continuing after middle-right
  *
  * "row 0" is always the seat NEAREST the head table in each column.
  */
@@ -47,12 +51,31 @@ export function buildColumnOrder(layout: SeatingLayout): {
     (_, i) => innerRightStart + i * 2,
   );
 
-  // Outer columns continue from where inner left off.
+  // Middle columns continue from where inner left off (empty when middlePerSide=0).
   const innerLeftLast = innerLeftStart + 2 * (innerPerSide - 1);
-  const outerLeftStart = innerLeftLast + 2; // next odd
-
   const innerRightLast = innerRightStart + 2 * (innerPerSide - 1);
-  const outerRightStart = innerRightLast + 2; // next even
+
+  const middleLeftStart = innerLeftLast + 2;   // next odd after innerLeft
+  const middleRightStart = innerRightLast + 2; // next even after innerRight
+
+  const middleLeft: number[] = middlePerSide > 0
+    ? Array.from({ length: middlePerSide }, (_, i) => middleLeftStart + i * 2)
+    : [];
+
+  const middleRight: number[] = middlePerSide > 0
+    ? Array.from({ length: middlePerSide }, (_, i) => middleRightStart + i * 2)
+    : [];
+
+  // Outer columns continue from where middle left off (or inner if no middle ring).
+  const lastBeforeOuterLeft = middlePerSide > 0
+    ? middleLeftStart + 2 * (middlePerSide - 1)
+    : innerLeftLast;
+  const lastBeforeOuterRight = middlePerSide > 0
+    ? middleRightStart + 2 * (middlePerSide - 1)
+    : innerRightLast;
+
+  const outerLeftStart = lastBeforeOuterLeft + 2;   // next odd
+  const outerRightStart = lastBeforeOuterRight + 2; // next even
 
   // Outer arrays stored ascending [low … high]; HIGH is nearest head.
   const outerLeft: number[] = Array.from(
@@ -64,21 +87,6 @@ export function buildColumnOrder(layout: SeatingLayout): {
     { length: outerPerSide },
     (_, i) => outerRightStart + i * 2,
   );
-
-  // Middle columns continue from where outer left off (empty when middlePerSide=0).
-  const outerLeftLast = outerLeftStart + 2 * (outerPerSide - 1);
-  const middleLeftStart = outerLeftLast + 2; // next odd after outerLeft
-
-  const outerRightLast = outerRightStart + 2 * (outerPerSide - 1);
-  const middleRightStart = outerRightLast + 2; // next even after outerRight
-
-  const middleLeft: number[] = middlePerSide > 0
-    ? Array.from({ length: middlePerSide }, (_, i) => middleLeftStart + i * 2)
-    : [];
-
-  const middleRight: number[] = middlePerSide > 0
-    ? Array.from({ length: middlePerSide }, (_, i) => middleRightStart + i * 2)
-    : [];
 
   return { middleLeft, outerLeft, innerLeft, head, innerRight, outerRight, middleRight };
 }
@@ -152,7 +160,7 @@ const SEAT_BUFFER = 10;
  * inward so the chart shows only as many seats as needed.
  *
  * totalNeeded = activeMemberCount + SEAT_BUFFER + visitorCount
- * Rings are filled inner → outer → middle (matching physical proximity to head).
+ * Rings are filled inner → middle → outer (matching physical proximity to head).
  * Each ring is capped at its value in maxLayout.
  */
 export function computeEffectiveLayout(
@@ -165,9 +173,9 @@ export function computeEffectiveLayout(
 
   const innerPerSide = Math.min(sideNeeded, maxLayout.innerPerSide);
   const remainingAfterInner = Math.max(0, sideNeeded - innerPerSide);
-  const outerPerSide = Math.min(remainingAfterInner, maxLayout.outerPerSide);
-  const remainingAfterOuter = Math.max(0, remainingAfterInner - outerPerSide);
-  const middlePerSide = Math.min(remainingAfterOuter, maxLayout.middlePerSide);
+  const middlePerSide = Math.min(remainingAfterInner, maxLayout.middlePerSide);
+  const remainingAfterMiddle = Math.max(0, remainingAfterInner - middlePerSide);
+  const outerPerSide = Math.min(remainingAfterMiddle, maxLayout.outerPerSide);
 
   return { ltSeats: maxLayout.ltSeats, innerPerSide, outerPerSide, middlePerSide };
 }
