@@ -72,10 +72,10 @@ export function computeSlideStatus(input) {
   if (type === "DESIGNATION") {
     if (mappings.length > 1) {
       const names = mappings.map((m) => m.roleName).join(", ");
-      return { status: "CONFLICT", issue: `Mapped to multiple roles: ${names}. Fix in Designations page.` };
+      return { status: "CONFLICT", issue: `Mapped to multiple roles: ${names}. Fix in Assignments page.` };
     }
     if (mappings.length === 0) {
-      return { status: "UNMAPPED", issue: "No role linked. Link a role in the Designations page." };
+      return { status: "UNMAPPED", issue: "No role linked. Link a role in the Assignments page." };
     }
     const m = mappings[0];
     if (m.memberCount === 0) {

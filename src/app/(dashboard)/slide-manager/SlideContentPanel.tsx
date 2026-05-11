@@ -123,7 +123,7 @@ export function SlideContentPanel({
                 <div className="flex flex-col gap-4">
                   {slide.slideType === "DESIGNATION" && (
                     <p className="text-xs text-muted-foreground">
-                      Member assignments come from the Designations page. Only the display label is editable here.
+                      Member assignments come from the Assignments page. Only the display label is editable here.
                     </p>
                   )}
                   {staticFields.map((field) => {

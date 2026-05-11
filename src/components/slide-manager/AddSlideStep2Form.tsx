@@ -310,7 +310,7 @@ export function AddSlideStep2Form({
             </label>
           </div>
           <p className="text-xs text-muted-foreground">
-            Assign the role on the Designations page after creating the slide.
+            Assign the role on the Assignments page after creating the slide.
           </p>
         </div>
       )}

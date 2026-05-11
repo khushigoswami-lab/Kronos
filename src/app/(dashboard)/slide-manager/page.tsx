@@ -183,8 +183,8 @@ function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onMo
       case "DESIGNATION":
         return linkedRole ? (
           <Link
-            href={`/designations?highlight=${linkedRole.id}`}
-            aria-label={`Go to role ${linkedRole.name} in Designations`}
+            href={`/assignments?highlight=${linkedRole.id}`}
+            aria-label={`Go to role ${linkedRole.name} in Assignments`}
             className="block min-w-0 max-w-full cursor-pointer rounded-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
           >
             <Badge
@@ -198,7 +198,7 @@ function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onMo
           </Link>
         ) : (
           <Link
-            href="/designations"
+            href="/assignments"
             className="cursor-pointer rounded-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
           >
             <span className="text-[10px] text-muted-foreground/50 underline underline-offset-2 hover:text-muted-foreground transition-colors duration-150">

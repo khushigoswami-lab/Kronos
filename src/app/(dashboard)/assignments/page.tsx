@@ -386,9 +386,9 @@ function DesignationsPageInner() {
       // next edit. Without this the sticky bar's counter would persist even
       // though the DB is now in sync.
       setBaselineAssignments(assignments);
-      toast.success("Designations saved");
+      toast.success("Assignments saved");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to save designations");
+      toast.error(err instanceof Error ? err.message : "Failed to save assignments");
     }
   }, [selectedChapterId, hasDuplicates, saveMutation, assignments]);
 
@@ -458,7 +458,7 @@ function DesignationsPageInner() {
         <div>
           <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
             <Crown className="h-6 w-6" />
-            Designations
+            Assignments
           </h1>
           <p className="text-muted-foreground mt-1">
             Assign chapter roles and leadership positions. These feed into PPT slides automatically.
