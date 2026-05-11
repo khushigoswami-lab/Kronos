@@ -348,3 +348,128 @@ def test_presenter_card_uses_top_weighted_layout():
     slide = prs.slides[0]
     name_tb = _find_textbox_containing(slide, 'Jane Smith')
     _assert_close(_emu_to_in(name_tb.top), 1.55, label='presenter name top')
+
+
+# ── R13 / MR-F red accent line on single_person ──────────────────────
+#
+# The bottom-weighted (legacy) branch has always drawn a red accent
+# rectangle just above the name. The top-weighted branch (added when
+# company info became part of the right column) lost that accent. R13
+# MR-F restores the accent in BOTH branches so the brand red line is
+# consistent regardless of card content.
+#
+# Geometry contract (must hold across all sub-branches):
+#   - shape: MSO_SHAPE.RECTANGLE, fill RED, no border
+#   - width = 0.84", height = 0.05"
+#   - left  = 5.0" (top-weighted) or 4.90" (legacy bottom-weighted)
+#   - top   = 2.30" (top-weighted, role mode — between Role and Name)
+#           = 1.45" (top-weighted, no-role mode — just above Name)
+#           = 4.50" (legacy bottom-weighted — unchanged)
+
+
+def _accent_rects(slide):
+    """Return AUTO_SHAPE rectangles whose dimensions match the red accent
+    line spec (0.84" x 0.05", fill RED). Photo-placeholder rectangles
+    differ by both size and fill so they never collide."""
+    from pptx.enum.shapes import MSO_SHAPE_TYPE
+    hits = []
+    for s in slide.shapes:
+        if s.shape_type != MSO_SHAPE_TYPE.AUTO_SHAPE:
+            continue
+        if not (
+            abs(_emu_to_in(s.width) - 0.84) < 0.02
+            and abs(_emu_to_in(s.height) - 0.05) < 0.02
+        ):
+            continue
+        try:
+            fc = s.fill.fore_color.rgb
+        except (AttributeError, TypeError):
+            continue
+        if _hex(fc) != _hex(RED):
+            continue
+        hits.append(s)
+    return hits
+
+
+def test_red_line_top_weighted_with_role():
+    """ROLE_TITLE mode (role + company set) renders the red accent rect
+    just above the Name row at y=2.30"."""
+    prs = _new_prs()
+    data = {
+        'title': 'Leadership',
+        'name': 'Jane Smith',
+        'role': 'President',
+        'company': 'Acme Inc',
+        'category': 'Construction',
+        'photo': '',
+    }
+    build_single_person_slide(prs, data)
+    slide = prs.slides[0]
+    accents = _accent_rects(slide)
+    assert len(accents) == 1, f"expected 1 red accent rect, got {len(accents)}"
+    a = accents[0]
+    _assert_close(_emu_to_in(a.left), 5.00, label='accent left (role mode)')
+    _assert_close(_emu_to_in(a.top), 2.30, label='accent top (role mode)')
+
+
+def test_red_line_top_weighted_without_role():
+    """COMPANY_INFO / MEMBER_NAME mode (company set, role blank) renders
+    the red accent rect just above the Name row at y=1.45"."""
+    prs = _new_prs()
+    data = {
+        'name': 'Jane Smith',
+        'company': 'Acme Inc',
+        'category': 'Construction',
+        'photo': '',
+    }
+    build_single_person_slide(prs, data)
+    slide = prs.slides[0]
+    accents = _accent_rects(slide)
+    assert len(accents) == 1, f"expected 1 red accent rect, got {len(accents)}"
+    a = accents[0]
+    _assert_close(_emu_to_in(a.left), 5.00, label='accent left (no-role mode)')
+    _assert_close(_emu_to_in(a.top), 1.45, label='accent top (no-role mode)')
+
+
+def test_red_line_bottom_weighted():
+    """Regression: legacy bottom-weighted layout (no company AND no
+    category, subtitle present) still renders the red accent rect at the
+    historical position (4.90", 4.50"). Behavior preserved verbatim."""
+    prs = _new_prs()
+    data = {
+        'name': 'John Doe',
+        'subtitle': 'President',
+        'photo': '',
+    }
+    build_single_person_slide(prs, data)
+    slide = prs.slides[0]
+    accents = _accent_rects(slide)
+    assert len(accents) == 1, f"expected 1 red accent rect, got {len(accents)}"
+    a = accents[0]
+    _assert_close(_emu_to_in(a.left), 4.90, label='accent left (legacy)')
+    _assert_close(_emu_to_in(a.top), 4.50, label='accent top (legacy)')
+
+
+def test_no_red_line_empty_card():
+    """Defensive: empty card (no name, no role, no company, no category)
+    must NOT draw an accent rect — same gating as the legacy branch's
+    `if legacy_subtitle` guard."""
+    prs = _new_prs()
+    # Force the top-weighted branch by passing an empty company string
+    # would not work (bool('') is False). Instead pass a category-like
+    # truthy value via the only path that reaches top-weighted: company.
+    # An empty card by definition has no company/category/role/name, so
+    # we can only exercise the legacy branch's empty case here. The
+    # top-weighted branch is unreachable when all four fields are blank
+    # (gate falls through to legacy), which already has its own gate.
+    data = {
+        'name': '',
+        'subtitle': '',
+        'photo': '',
+    }
+    build_single_person_slide(prs, data)
+    slide = prs.slides[0]
+    accents = _accent_rects(slide)
+    assert len(accents) == 0, (
+        f"expected 0 accent rects on empty card, got {len(accents)}"
+    )
