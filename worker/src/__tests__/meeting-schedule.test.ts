@@ -5,6 +5,7 @@ import {
   getSchedulingPhase,
   getMeetingDaysInRange,
   getMeetingDaysInMonth,
+  isAtT1EveningAnchor,
   type MeetingDayInfo,
 } from "../utils/meeting-schedule";
 
@@ -152,5 +153,62 @@ describe("getNextMeetingDay", () => {
     expect(result.getHours()).toBe(0);
     expect(result.getMinutes()).toBe(0);
     expect(result.getSeconds()).toBe(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// isAtT1EveningAnchor — guaranteed-fetch window the evening before a meeting
+// ---------------------------------------------------------------------------
+
+describe("isAtT1EveningAnchor", () => {
+  // For Asia/Kolkata (UTC+5:30), 21:30 IST = 16:00 UTC.
+  // 2026-05-12 is a Tuesday — i.e., T-1 for a Wednesday-meeting chapter.
+
+  test("returns true at 21:30 IST on Tuesday (T-1 for Wednesday meeting)", () => {
+    const at2130Ist = new Date("2026-05-12T16:00:00Z"); // 21:30 IST
+    expect(isAtT1EveningAnchor(at2130Ist, "WEDNESDAY", "Asia/Kolkata")).toBe(true);
+  });
+
+  test("returns true at 23:00 IST on Tuesday (still T-1 evening)", () => {
+    const at2300Ist = new Date("2026-05-12T17:30:00Z"); // 23:00 IST
+    expect(isAtT1EveningAnchor(at2300Ist, "WEDNESDAY", "Asia/Kolkata")).toBe(true);
+  });
+
+  test("returns false at 21:29 IST on Tuesday (1 minute before anchor)", () => {
+    const at2129Ist = new Date("2026-05-12T15:59:00Z"); // 21:29 IST
+    expect(isAtT1EveningAnchor(at2129Ist, "WEDNESDAY", "Asia/Kolkata")).toBe(false);
+  });
+
+  test("returns false at 14:00 IST on Tuesday (T-1 but well before anchor)", () => {
+    const at1400Ist = new Date("2026-05-12T08:30:00Z"); // 14:00 IST
+    expect(isAtT1EveningAnchor(at1400Ist, "WEDNESDAY", "Asia/Kolkata")).toBe(false);
+  });
+
+  test("returns false on Wednesday (the meeting day itself, not T-1)", () => {
+    const at2130OnMeetingDay = new Date("2026-05-13T16:00:00Z"); // 21:30 IST Wed
+    expect(isAtT1EveningAnchor(at2130OnMeetingDay, "WEDNESDAY", "Asia/Kolkata")).toBe(false);
+  });
+
+  test("returns false on Monday (T-2 day, not T-1)", () => {
+    const at2200Mon = new Date("2026-05-11T16:30:00Z"); // 22:00 IST Mon
+    expect(isAtT1EveningAnchor(at2200Mon, "WEDNESDAY", "Asia/Kolkata")).toBe(false);
+  });
+
+  test("correctly anchors per chapter timezone — 21:30 New York != 21:30 Kolkata", () => {
+    // 2026-05-12 21:30 America/New_York = 2026-05-13 01:30 UTC.
+    // For a Wednesday-meeting chapter in NY: Tuesday 21:30 local IS T-1 anchor.
+    const at2130Ny = new Date("2026-05-13T01:30:00Z");
+    expect(isAtT1EveningAnchor(at2130Ny, "WEDNESDAY", "America/New_York")).toBe(true);
+    // Same instant evaluated in Kolkata is already 07:00 IST Wednesday —
+    // that's the meeting day, NOT T-1.
+    expect(isAtT1EveningAnchor(at2130Ny, "WEDNESDAY", "Asia/Kolkata")).toBe(false);
+  });
+
+  test("matches different chapter meeting days correctly", () => {
+    // Sunday 21:30 IST is T-1 for a Monday-meeting chapter
+    const sun2130 = new Date("2026-05-10T16:00:00Z");
+    expect(isAtT1EveningAnchor(sun2130, "MONDAY", "Asia/Kolkata")).toBe(true);
+    // Same Sunday 21:30 IST is NOT T-1 for a Wednesday-meeting chapter
+    expect(isAtT1EveningAnchor(sun2130, "WEDNESDAY", "Asia/Kolkata")).toBe(false);
   });
 });
