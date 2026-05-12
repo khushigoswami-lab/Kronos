@@ -71,14 +71,47 @@ export const DEFAULT_FREQUENCY_CONFIG: Record<SchedulingPhase, FrequencyConfig> 
  * T-1 evening anchor — the guaranteed fetch window late on the day before
  * a meeting. Fires once per T-1 day in addition to the regular cadence so
  * a final pre-meeting Slips Audit always runs, regardless of earlier failures.
+ *
+ * These constants are the fallback defaults used by `isAtT1EveningAnchor`
+ * when no per-chapter `SlipCutoffConfig` is supplied (and by other code that
+ * still references the pre-R14 hardcoded behavior).
  */
 export const T1_EVENING_ANCHOR_HOUR = 21;
 export const T1_EVENING_ANCHOR_MINUTE = 30;
 
 /**
- * Returns true when "now" is on the day BEFORE the chapter's meeting day
- * (evaluated in the chapter's timezone) AND the local time is at/after the
- * T-1 evening anchor (21:30 chapter-tz).
+ * Per-chapter slip-data cutoff config. When omitted, the T-1 21:30 default applies
+ * (matching the pre-R14 hardcoded behavior).
+ */
+export interface SlipCutoffConfig {
+  /** Days before meeting (non-positive). -1 = day before, 0 = meeting day. Range -7..0. */
+  slipCutoffDayOffset?: number;
+  /** 24-hour HH:MM in chapter timezone. */
+  slipCutoffTimeOfDay?: string;
+}
+
+/**
+ * Parse a 24-hour "HH:MM" string into hour + minute components.
+ * Returns null on malformed input so callers can fall back to defaults.
+ */
+function parseHHMM(s: string): { hour: number; minute: number } | null {
+  const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(s);
+  if (!m) return null;
+  return { hour: parseInt(m[1], 10), minute: parseInt(m[2], 10) };
+}
+
+/**
+ * Returns true when "now" is on the chapter's slip-cutoff day (relative to
+ * the next meeting, evaluated in the chapter's timezone) AND the local time
+ * is at/after the configured cutoff time.
+ *
+ * With no `cutoffConfig` argument, behavior matches the pre-R14 hardcoded
+ * defaults: T-1 day at/after 21:30 chapter-tz (the "evening anchor").
+ *
+ * With a `cutoffConfig` argument, `slipCutoffDayOffset` (non-positive) shifts
+ * the cutoff day relative to the meeting (-1 = day before, 0 = meeting day),
+ * and `slipCutoffTimeOfDay` ("HH:MM", 24-hour, chapter timezone) sets the
+ * cutoff time. Malformed or missing fields fall back to the defaults above.
  *
  * Caller is responsible for de-duplicating fires (e.g. by querying for an
  * existing T1_EVENING_ANCHOR-typed job within the last ~20 hours).
@@ -87,6 +120,7 @@ export function isAtT1EveningAnchor(
   now: Date,
   meetingDay: MeetingDay,
   timezone: string,
+  cutoffConfig?: SlipCutoffConfig,
 ): boolean {
   // Format current instant in chapter timezone to extract weekday + hour + minute
   const fmt = new Intl.DateTimeFormat("en-GB", {
@@ -114,12 +148,22 @@ export function isAtT1EveningAnchor(
   if (currentDayNum === undefined) return false;
 
   const meetingDayNum = meetingDayToNumber(meetingDay);
-  // T-1 if today is exactly 1 day before meeting day in chapter tz
   const daysUntilMeeting = (meetingDayNum - currentDayNum + 7) % 7;
-  if (daysUntilMeeting !== 1) return false;
+
+  // Day-of-cutoff: dayOffset is non-positive; cutoff fires on
+  // meetingDate + dayOffset, i.e. daysUntilMeeting === -dayOffset.
+  const dayOffset = cutoffConfig?.slipCutoffDayOffset ?? -1;
+  if (daysUntilMeeting !== -dayOffset) return false;
+
+  // Time-of-cutoff: fall back to legacy constants on missing or malformed input.
+  const parsed = cutoffConfig?.slipCutoffTimeOfDay
+    ? parseHHMM(cutoffConfig.slipCutoffTimeOfDay)
+    : null;
+  const anchorHour = parsed?.hour ?? T1_EVENING_ANCHOR_HOUR;
+  const anchorMinute = parsed?.minute ?? T1_EVENING_ANCHOR_MINUTE;
 
   const nowMinutes = hour * 60 + minute;
-  const anchorMinutes = T1_EVENING_ANCHOR_HOUR * 60 + T1_EVENING_ANCHOR_MINUTE;
+  const anchorMinutes = anchorHour * 60 + anchorMinute;
   return nowMinutes >= anchorMinutes;
 }
 

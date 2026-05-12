@@ -1,5 +1,11 @@
 // @vitest-environment node
-import { vi, describe, test, expect, beforeEach } from "vitest";
+import { vi, describe, test, expect, beforeEach, afterEach } from "vitest";
+
+// Pin time to a Thursday in "default" phase (4 days before next Wed meeting) so
+// the time-sensitive scheduler branches (T-1 anchor, profile-fetch on t_minus_1)
+// don't fire and the dedupe/phase-transition assertions stay deterministic
+// regardless of when the suite runs.
+const PINNED_THURSDAY = new Date("2026-05-07T10:00:00Z");
 
 // Mock prisma before importing the scheduler
 vi.mock("../db/prisma", () => ({
@@ -70,6 +76,10 @@ function makeSchedule(overrides: Partial<{
 describe("evaluateSchedules — phase transition", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.useFakeTimers().setSystemTime(PINNED_THURSDAY);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   test("creates a job when nextScheduledAt is overdue even if lastScheduledAt is recent (< minInterval)", async () => {
@@ -137,6 +147,10 @@ describe("evaluateSchedules — phase transition", () => {
 describe("evaluateSchedules — deduplication", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.useFakeTimers().setSystemTime(PINNED_THURSDAY);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   test("does not create a job when a pending job already exists for the same chapter", async () => {

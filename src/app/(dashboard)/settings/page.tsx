@@ -2,6 +2,7 @@
 
 import { ProfileTab } from "@/components/settings/ProfileTab";
 import { BniAutomationTab } from "@/components/settings/BniAutomationTab";
+import { SchedulingTab } from "@/components/settings/SchedulingTab";
 import { ChapterPPTDefaultsTab } from "@/components/settings/ChapterPPTDefaultsTab";
 
 export default function SettingsPage() {
@@ -22,6 +23,12 @@ export default function SettingsPage() {
       <div>
         <h2 className="text-lg font-semibold text-foreground mb-4">BNI Automation</h2>
         <BniAutomationTab />
+      </div>
+
+      {/* Scheduling Section */}
+      <div>
+        <h2 className="text-lg font-semibold text-foreground mb-4">Scheduling</h2>
+        <SchedulingTab />
       </div>
 
       {/* PPT Defaults Section */}

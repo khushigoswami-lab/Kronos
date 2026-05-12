@@ -121,25 +121,29 @@ model User {
 }
 
 model Chapter {
-  id            String        @id @default(uuid())
-  name          String
-  slug          String        @unique
-  membershipFee Decimal       @default(0)
-  currency      String        @default("USD")
-  timezone      String        @default("UTC")
-  meetingDay    MeetingDay    @default(WEDNESDAY)
-  status        ChapterStatus @default(ACTIVE)
-  settings      Json          @default("{}")
-  publicToken   String?       @unique
-  createdAt     DateTime      @default(now())
-  updatedAt     DateTime      @updatedAt
+  id                  String        @id @default(uuid())
+  name                String
+  slug                String        @unique
+  membershipFee       Decimal       @default(0)
+  currency            String        @default("USD")
+  timezone            String        @default("UTC")
+  meetingDay          MeetingDay    @default(WEDNESDAY)
+  /// R14 / MR-A — day offset (relative to meetingDay) for the slip-data cutoff anchor; -1 = day before meeting.
+  slipCutoffDayOffset Int           @default(-1)
+  /// R14 / MR-A — chapter-local time-of-day "HH:MM" for the slip-data cutoff anchor (default 21:30 matches pre-R14 hardcoded behavior).
+  slipCutoffTimeOfDay String        @default("21:30")
+  status              ChapterStatus @default(ACTIVE)
+  settings            Json          @default("{}")
+  publicToken         String?       @unique
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
   // R12-architecture: slide_keys in render order from the most recent
   // /generate-full response. Source of truth for /slide-manager numbering;
   // replaces the duplicated Node-side computation that drifted whenever
   // Python's renderer changed. Empty / null until the first regen completes.
   // generatedAt is the server-side timestamp captured when the deck shipped.
   // Schema: { slideKeys: string[]; generatedAt: string (ISO); slidesCount: number }
-  lastDeckNumbering Json?
+  lastDeckNumbering   Json?
 
   users           User[]
   members         Member[]

@@ -80,6 +80,8 @@ async function evaluateMeetingDaySchedule(
     timezone: string;
     chapter: {
       meetingDay: MeetingDay;
+      slipCutoffDayOffset: number;
+      slipCutoffTimeOfDay: string;
     };
   },
   now: Date
@@ -150,7 +152,15 @@ async function evaluateMeetingDaySchedule(
   // Fires at most once per T-1 day per chapter (deduped via triggerType + window).
   if (
     schedule.autoFetchSlipsAudit &&
-    isAtT1EveningAnchor(now, schedule.chapter.meetingDay as MeetingDayType, schedule.timezone)
+    isAtT1EveningAnchor(
+      now,
+      schedule.chapter.meetingDay as MeetingDayType,
+      schedule.timezone,
+      {
+        slipCutoffDayOffset: schedule.chapter.slipCutoffDayOffset,
+        slipCutoffTimeOfDay: schedule.chapter.slipCutoffTimeOfDay,
+      },
+    )
   ) {
     const recentAnchor = await prisma.bniFetchJob.findFirst({
       where: {
