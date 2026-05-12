@@ -6,7 +6,13 @@ dotenv.config();
 import { config } from "./config";
 import { logger } from "./utils/logger";
 import { prisma } from "./db/prisma";
-import { claimNextJob, releaseStaleJobs } from "./queue/poller";
+import {
+  claimNextJob,
+  releaseStaleJobs,
+  rescheduleJob,
+  decideCutoffWindowAction,
+  computeRescheduleAfterWindow,
+} from "./queue/poller";
 import { processJob, handleJobResult } from "./queue/processor";
 import { evaluateSchedules } from "./queue/scheduler";
 import { BrowserManager } from "./browser/manager";
@@ -45,6 +51,31 @@ async function main(): Promise<void> {
       const job = await claimNextJob();
 
       if (job) {
+        // R14 / MR-B — post-cutoff guard. Even if a non-SLIPS_AUDIT job was
+        // queued just BEFORE cutoff, if we are now INSIDE the cutoff window
+        // we must not execute it (would pull post-cutoff slip edits and
+        // corrupt this week's scoring snapshot). Reschedule past the window.
+        const now = new Date();
+        const action = decideCutoffWindowAction(now, job);
+        if (action === "reschedule") {
+          const rescheduledFor = computeRescheduleAfterWindow(now, {
+            meetingDay: job.chapter.meetingDay as never,
+            timezone: job.chapter.timezone,
+            slipCutoffDayOffset: job.chapter.slipCutoffDayOffset,
+            slipCutoffTimeOfDay: job.chapter.slipCutoffTimeOfDay,
+          });
+          const delayMs = Math.max(0, rescheduledFor.getTime() - now.getTime());
+          await rescheduleJob(job.id, delayMs);
+          logger.info("Cutoff window: rescheduling non-SLIPS_AUDIT job until window closes", {
+            jobId: job.id,
+            chapterId: job.chapterId,
+            reportTypes: job.reportTypes,
+            triggerType: job.triggerType,
+            rescheduledFor: rescheduledFor.toISOString(),
+          });
+          continue;
+        }
+
         logger.info("Processing job", {
           jobId: job.id,
           chapterId: job.chapterId,
