@@ -212,3 +212,66 @@ describe("isAtT1EveningAnchor", () => {
     expect(isAtT1EveningAnchor(sun2130, "WEDNESDAY", "Asia/Kolkata")).toBe(false);
   });
 });
+
+// ---------------------------------------------------------------------------
+// isAtT1EveningAnchor — custom cutoff config (per-chapter R14 settings)
+// ---------------------------------------------------------------------------
+
+describe("isAtT1EveningAnchor — custom cutoff config", () => {
+  // For Asia/Kolkata (UTC+5:30), 21:30 IST = 16:00 UTC.
+  // For America/New_York in May 2026 (EDT, UTC-4), 09:00 NY = 13:00 UTC.
+
+  test("custom dayOffset = -2 with default time: Monday 21:30 IST true, Tuesday 21:30 IST false", () => {
+    // Wednesday meeting; chapter set cutoff to 2 days before at default 21:30.
+    const cfg = { slipCutoffDayOffset: -2 };
+    // Monday 2026-05-11 21:30 IST → 16:00 UTC. T-2 day for Wed meeting → true.
+    const mon2130Ist = new Date("2026-05-11T16:00:00Z");
+    expect(isAtT1EveningAnchor(mon2130Ist, "WEDNESDAY", "Asia/Kolkata", cfg)).toBe(true);
+    // Tuesday 2026-05-12 21:30 IST → 16:00 UTC. Now T-1 (not T-2) → false.
+    const tue2130Ist = new Date("2026-05-12T16:00:00Z");
+    expect(isAtT1EveningAnchor(tue2130Ist, "WEDNESDAY", "Asia/Kolkata", cfg)).toBe(false);
+  });
+
+  test("custom timeOfDay = '18:00' with default day: Tuesday 18:00 IST true, 17:59 false, 21:30 still true", () => {
+    // Wednesday meeting; chapter set cutoff to T-1 at 18:00 IST.
+    const cfg = { slipCutoffTimeOfDay: "18:00" };
+    // Tuesday 2026-05-12 18:00 IST → 12:30 UTC.
+    const tue1800Ist = new Date("2026-05-12T12:30:00Z");
+    expect(isAtT1EveningAnchor(tue1800Ist, "WEDNESDAY", "Asia/Kolkata", cfg)).toBe(true);
+    // Tuesday 2026-05-12 17:59 IST → 12:29 UTC.
+    const tue1759Ist = new Date("2026-05-12T12:29:00Z");
+    expect(isAtT1EveningAnchor(tue1759Ist, "WEDNESDAY", "Asia/Kolkata", cfg)).toBe(false);
+    // Tuesday 2026-05-12 21:30 IST → 16:00 UTC — still after 18:00 → true.
+    const tue2130Ist = new Date("2026-05-12T16:00:00Z");
+    expect(isAtT1EveningAnchor(tue2130Ist, "WEDNESDAY", "Asia/Kolkata", cfg)).toBe(true);
+  });
+
+  test("both customized for Monday-meeting NY chapter: dayOffset = -3, time '09:00'", () => {
+    // Monday 2026-05-11 meeting in America/New_York (EDT, UTC-4).
+    // Cutoff: 3 days before (Friday) at 09:00 NY.
+    const cfg = { slipCutoffDayOffset: -3, slipCutoffTimeOfDay: "09:00" };
+    // Friday 2026-05-08 09:00 NY → 13:00 UTC.
+    const fri0900Ny = new Date("2026-05-08T13:00:00Z");
+    expect(isAtT1EveningAnchor(fri0900Ny, "MONDAY", "America/New_York", cfg)).toBe(true);
+    // Friday 2026-05-08 08:59 NY → 12:59 UTC.
+    const fri0859Ny = new Date("2026-05-08T12:59:00Z");
+    expect(isAtT1EveningAnchor(fri0859Ny, "MONDAY", "America/New_York", cfg)).toBe(false);
+    // Saturday 2026-05-09 09:00 NY → 13:00 UTC. T-2 (not T-3) → false.
+    const sat0900Ny = new Date("2026-05-09T13:00:00Z");
+    expect(isAtT1EveningAnchor(sat0900Ny, "MONDAY", "America/New_York", cfg)).toBe(false);
+  });
+
+  test("dayOffset = 0 (same-day cutoff): Wed 07:00 IST true, 06:59 false, Tue 21:30 false", () => {
+    // Wednesday meeting; chapter set cutoff to meeting day at 07:00 IST.
+    const cfg = { slipCutoffDayOffset: 0, slipCutoffTimeOfDay: "07:00" };
+    // Wednesday 2026-05-13 07:00 IST → 01:30 UTC.
+    const wed0700Ist = new Date("2026-05-13T01:30:00Z");
+    expect(isAtT1EveningAnchor(wed0700Ist, "WEDNESDAY", "Asia/Kolkata", cfg)).toBe(true);
+    // Wednesday 2026-05-13 06:59 IST → 01:29 UTC.
+    const wed0659Ist = new Date("2026-05-13T01:29:00Z");
+    expect(isAtT1EveningAnchor(wed0659Ist, "WEDNESDAY", "Asia/Kolkata", cfg)).toBe(false);
+    // Tuesday 2026-05-12 21:30 IST → 16:00 UTC. T-1 (not T-0) → false.
+    const tue2130Ist = new Date("2026-05-12T16:00:00Z");
+    expect(isAtT1EveningAnchor(tue2130Ist, "WEDNESDAY", "Asia/Kolkata", cfg)).toBe(false);
+  });
+});
