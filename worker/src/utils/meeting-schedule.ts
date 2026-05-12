@@ -68,6 +68,62 @@ export const DEFAULT_FREQUENCY_CONFIG: Record<SchedulingPhase, FrequencyConfig> 
 };
 
 /**
+ * T-1 evening anchor — the guaranteed fetch window late on the day before
+ * a meeting. Fires once per T-1 day in addition to the regular cadence so
+ * a final pre-meeting Slips Audit always runs, regardless of earlier failures.
+ */
+export const T1_EVENING_ANCHOR_HOUR = 21;
+export const T1_EVENING_ANCHOR_MINUTE = 30;
+
+/**
+ * Returns true when "now" is on the day BEFORE the chapter's meeting day
+ * (evaluated in the chapter's timezone) AND the local time is at/after the
+ * T-1 evening anchor (21:30 chapter-tz).
+ *
+ * Caller is responsible for de-duplicating fires (e.g. by querying for an
+ * existing T1_EVENING_ANCHOR-typed job within the last ~20 hours).
+ */
+export function isAtT1EveningAnchor(
+  now: Date,
+  meetingDay: MeetingDay,
+  timezone: string,
+): boolean {
+  // Format current instant in chapter timezone to extract weekday + hour + minute
+  const fmt = new Intl.DateTimeFormat("en-GB", {
+    timeZone: timezone,
+    weekday: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+  const parts: Record<string, string> = {};
+  for (const p of fmt.formatToParts(now)) parts[p.type] = p.value;
+
+  const hourRaw = parts.hour ?? "0";
+  // Intl with hour12:false can emit "24" for midnight on some runtimes — normalize.
+  const hour = hourRaw === "24" ? 0 : parseInt(hourRaw, 10);
+  const minute = parseInt(parts.minute ?? "0", 10);
+  const weekday = parts.weekday;
+
+  if (!weekday || Number.isNaN(hour) || Number.isNaN(minute)) return false;
+
+  const weekdayToNum: Record<string, number> = {
+    Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6,
+  };
+  const currentDayNum = weekdayToNum[weekday];
+  if (currentDayNum === undefined) return false;
+
+  const meetingDayNum = meetingDayToNumber(meetingDay);
+  // T-1 if today is exactly 1 day before meeting day in chapter tz
+  const daysUntilMeeting = (meetingDayNum - currentDayNum + 7) % 7;
+  if (daysUntilMeeting !== 1) return false;
+
+  const nowMinutes = hour * 60 + minute;
+  const anchorMinutes = T1_EVENING_ANCHOR_HOUR * 60 + T1_EVENING_ANCHOR_MINUTE;
+  return nowMinutes >= anchorMinutes;
+}
+
+/**
  * Calculate all meeting days in a given month
  *
  * @param year - Year (e.g., 2026)

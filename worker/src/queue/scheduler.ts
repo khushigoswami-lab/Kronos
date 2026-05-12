@@ -7,9 +7,17 @@ import {
   getSchedulingPhase,
   getFrequencyForPhase,
   calculateNextFetchTimeAligned,
+  isAtT1EveningAnchor,
   type FrequencyConfig,
   type MeetingDay as MeetingDayType,
 } from "../utils/meeting-schedule";
+
+/**
+ * Look-back window for de-duplicating the T-1 evening anchor. Chapters meet
+ * weekly so 20h safely covers all T-1 evaluations within a single meeting cycle
+ * without colliding with the previous week's anchor.
+ */
+const T1_ANCHOR_DEDUPE_WINDOW_MS = 20 * 60 * 60 * 1000;
 
 export async function evaluateSchedules(): Promise<void> {
   const now = new Date();
@@ -69,6 +77,7 @@ async function evaluateMeetingDaySchedule(
     autoFetchSlipsAudit: boolean;
     lastScheduledAt: Date | null;
     frequencyConfig: unknown;
+    timezone: string;
     chapter: {
       meetingDay: MeetingDay;
     };
@@ -130,6 +139,51 @@ async function evaluateMeetingDaySchedule(
         phase,
         frequency,
         reportTypes,
+      });
+    }
+  }
+
+  // Belt-and-braces: guarantee a SLIPS_AUDIT fetch close to meeting time.
+  // On T-1 day, at/after 21:30 chapter-local-time, ensure exactly one
+  // SLIPS_AUDIT-typed job (alongside PALMS/SPONSOR when enabled) has been
+  // queued — regardless of whether the regular 2h cadence succeeded earlier.
+  // Fires at most once per T-1 day per chapter (deduped via triggerType + window).
+  if (
+    schedule.autoFetchSlipsAudit &&
+    isAtT1EveningAnchor(now, schedule.chapter.meetingDay as MeetingDayType, schedule.timezone)
+  ) {
+    const recentAnchor = await prisma.bniFetchJob.findFirst({
+      where: {
+        chapterId: schedule.chapterId,
+        triggerType: "T1_EVENING_ANCHOR",
+        createdAt: { gt: new Date(now.getTime() - T1_ANCHOR_DEDUPE_WINDOW_MS) },
+      },
+    });
+    if (!recentAnchor) {
+      const anchorReportTypes: BniReportType[] = ["SLIPS_AUDIT"];
+      if (schedule.autoFetchPalms) anchorReportTypes.push("PALMS");
+      if (schedule.autoFetchSponsor) anchorReportTypes.push("SPONSOR");
+      await prisma.bniFetchJob.create({
+        data: {
+          chapterId: schedule.chapterId,
+          reportTypes: anchorReportTypes,
+          status: "PENDING",
+          priority: 1,
+          triggeredBy: "SYSTEM",
+          triggerType: "T1_EVENING_ANCHOR",
+        },
+      });
+      logger.info("T-1 evening anchor SLIPS_AUDIT job created", {
+        scheduleId: schedule.id,
+        chapterId: schedule.chapterId,
+        timezone: schedule.timezone,
+        reportTypes: anchorReportTypes,
+      });
+    } else {
+      logger.debug("T-1 evening anchor already fired in dedupe window", {
+        scheduleId: schedule.id,
+        chapterId: schedule.chapterId,
+        existingJobId: recentAnchor.id,
       });
     }
   }
