@@ -11,6 +11,7 @@ import {
   type FrequencyConfig,
   type MeetingDay as MeetingDayType,
 } from "../utils/meeting-schedule";
+import { isInCutoffWindow } from "../utils/cutoff-window";
 
 /**
  * Look-back window for de-duplicating the T-1 evening anchor. Chapters meet
@@ -100,11 +101,39 @@ async function evaluateMeetingDaySchedule(
   const customConfig = schedule.frequencyConfig as Record<string, FrequencyConfig> | null;
   const frequency = getFrequencyForPhase(phase, customConfig);
 
+  // R14: are we currently inside the chapter's cutoff window?
+  // Window = [cutoff time on cutoff day, end of meeting day], chapter-tz.
+  // Inside the window the *regular cadence* is restricted to SLIPS_AUDIT only;
+  // PALMS / SPONSOR / CHAPTER_ROSTER / MEMBER_TRAINING are not fetched again
+  // (their final value was locked by the T-1 anchor full fetch at cutoff).
+  // The T-1 anchor block below still fires at the moment the window opens.
+  const inCutoffWindow = isInCutoffWindow(now, {
+    meetingDay: schedule.chapter.meetingDay as MeetingDayType,
+    timezone: schedule.timezone,
+    slipCutoffDayOffset: schedule.chapter.slipCutoffDayOffset,
+    slipCutoffTimeOfDay: schedule.chapter.slipCutoffTimeOfDay,
+  });
+
   // Build report types list
   const reportTypes: BniReportType[] = [];
-  if (schedule.autoFetchPalms) reportTypes.push("PALMS");
-  if (schedule.autoFetchSponsor) reportTypes.push("SPONSOR");
-  if (schedule.autoFetchSlipsAudit) reportTypes.push("SLIPS_AUDIT");
+  if (inCutoffWindow) {
+    if (schedule.autoFetchSlipsAudit) reportTypes.push("SLIPS_AUDIT");
+    // PALMS, SPONSOR, CHAPTER_ROSTER, MEMBER_TRAINING skipped during cutoff window.
+    const skipped: BniReportType[] = [];
+    if (schedule.autoFetchPalms) skipped.push("PALMS");
+    if (schedule.autoFetchSponsor) skipped.push("SPONSOR");
+    if (skipped.length > 0) {
+      logger.debug("Skipping non-SLIPS_AUDIT reportTypes during cutoff window", {
+        scheduleId: schedule.id,
+        chapterId: schedule.chapterId,
+        skippedReportTypes: skipped,
+      });
+    }
+  } else {
+    if (schedule.autoFetchPalms) reportTypes.push("PALMS");
+    if (schedule.autoFetchSponsor) reportTypes.push("SPONSOR");
+    if (schedule.autoFetchSlipsAudit) reportTypes.push("SLIPS_AUDIT");
+  }
 
   if (reportTypes.length > 0) {
     // Skip creation if a pending/processing job already covers these report types —
@@ -199,9 +228,22 @@ async function evaluateMeetingDaySchedule(
   }
 
   // Profile data reports: run on T-1 (meeting day + day before) and T+2 (2 days after)
-  // Only create if not already pending/processing
+  // Only create if not already pending/processing.
+  //
+  // R14: suppress the pre-meeting (CHAPTER_ROSTER + MEMBER_TRAINING) fetch
+  // inside the cutoff window — those report types are excluded from the
+  // post-cutoff cadence (they were captured by the T-1 anchor's full fetch).
+  // The post-meeting (T+2) fetch lives in the "default" phase, which only
+  // engages after the window has closed, so it is left untouched.
   if (phase === "t_minus_1") {
-    await createProfileFetchJobIfNeeded(schedule.chapterId, "pre-meeting");
+    if (!inCutoffWindow) {
+      await createProfileFetchJobIfNeeded(schedule.chapterId, "pre-meeting");
+    } else {
+      logger.debug("Skipping pre-meeting profile fetch during cutoff window", {
+        scheduleId: schedule.id,
+        chapterId: schedule.chapterId,
+      });
+    }
   } else if (phase === "default") {
     // Check if we're 2 days after the most recent meeting
     const pastMeetings = meetings
