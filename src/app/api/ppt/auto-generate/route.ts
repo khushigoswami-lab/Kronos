@@ -20,6 +20,8 @@ import {
   isInterleaveOnlySlide,
 } from "@/lib/ppt/slide-asset-check";
 import { deriveCloneTitle, looksLikeClone } from "@/lib/ppt/clone-title-helper";
+import { computeCutoffTimestamp } from "@/lib/ppt/cutoff-timestamp";
+import type { MeetingDay } from "@prisma/client";
 
 // Fields that the designation generator owns — config must not override these
 // for DESIGNATION slides. Keeping them in config causes stale data after role
@@ -54,6 +56,74 @@ export const maxDuration = 300;
 async function getChapterId(): Promise<string> {
   const chapter = await prisma.chapter.findFirst({ where: { status: "ACTIVE" }, select: { id: true } });
   return chapter?.id ?? "default";
+}
+
+/**
+ * Richer chapter fetch that includes the slip-cutoff configuration needed by
+ * `computeCutoffForRequest` (R14 MR-C). Returns null if no ACTIVE chapter is
+ * present so callers can decide how to surface the failure.
+ */
+type ChapterWithCutoff = {
+  id: string;
+  meetingDay: MeetingDay;
+  timezone: string;
+  slipCutoffDayOffset: number;
+  slipCutoffTimeOfDay: string;
+};
+
+async function getChapter(): Promise<ChapterWithCutoff | null> {
+  return prisma.chapter.findFirst({
+    where: { status: "ACTIVE" },
+    select: {
+      id: true,
+      meetingDay: true,
+      timezone: true,
+      slipCutoffDayOffset: true,
+      slipCutoffTimeOfDay: true,
+    },
+  });
+}
+
+/**
+ * R14 MR-C helper: turn a request body + chapter into the slip-cutoff Date the
+ * data-layer loaders should filter by.
+ *
+ * - Returns `undefined` when no `meetingDate` is in the body. The downstream
+ *   loaders (`loadRulesBasedCounts`, `buildRulesBasedSlides`) interpret that
+ *   as "no filter — match pre-R14 behavior". This preserves backward compat
+ *   for legacy callers that don't pass a meeting date.
+ * - Throws `Error("Invalid meeting date for chapter meetingDay")` if the
+ *   parsed weekday doesn't line up with the chapter's configured meetingDay.
+ *   The POST handler converts this to a 400.
+ * - Throws `Error("Invalid meeting date")` if the string can't be parsed.
+ *
+ * Extracted from the POST handler so the cutoff-computation path is unit-
+ * testable without standing up every dependency the route pulls in.
+ */
+export function computeCutoffForRequest(
+  body: { meetingDate?: unknown },
+  chapter: Pick<
+    ChapterWithCutoff,
+    "meetingDay" | "timezone" | "slipCutoffDayOffset" | "slipCutoffTimeOfDay"
+  >,
+): Date | undefined {
+  const raw = typeof body.meetingDate === "string" ? body.meetingDate.trim() : "";
+  if (!raw) return undefined;
+
+  // Parse as a calendar date in UTC. `new Date("YYYY-MM-DD")` is spec-defined
+  // as UTC midnight, so the weekday derived from it matches the calendar day
+  // regardless of where the server lives.
+  const parsed = new Date(raw);
+  if (Number.isNaN(parsed.getTime())) {
+    throw new Error("Invalid meeting date");
+  }
+
+  return computeCutoffTimestamp(parsed, {
+    meetingDay: chapter.meetingDay,
+    timezone: chapter.timezone,
+    slipCutoffDayOffset: chapter.slipCutoffDayOffset,
+    slipCutoffTimeOfDay: chapter.slipCutoffTimeOfDay,
+  });
 }
 
 /** Shared member select shape used by both GET and POST */
@@ -247,7 +317,31 @@ export async function GET() {
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    const chapterId = await getChapterId();
+    const chapter = await getChapter();
+    const chapterId = chapter?.id ?? "default";
+
+    // R14 MR-C: derive the slip-cutoff timestamp from `body.meetingDate` and
+    // the chapter's cutoff config. `undefined` means "no filter" (legacy
+    // behavior; happens when a caller omits meetingDate). If the meeting date
+    // doesn't fall on the chapter's configured meetingDay, surface a 400
+    // rather than letting computeCutoffTimestamp's throw bubble as a 500.
+    let cutoff: Date | undefined;
+    if (chapter) {
+      try {
+        cutoff = computeCutoffForRequest(body, chapter);
+      } catch {
+        return NextResponse.json(
+          { error: "Invalid meeting date for chapter meetingDay" },
+          { status: 400 },
+        );
+      }
+    }
+    if (cutoff) {
+      console.info("[ppt] applying slip-cutoff filter", {
+        meetingDate: body.meetingDate,
+        cutoff: cutoff.toISOString(),
+      });
+    }
 
     // Fetch all active members with profile data
     const members = await prisma.member.findMany({
@@ -264,7 +358,16 @@ export async function POST(request: NextRequest) {
     const seatingMembers = await loadPublishedSeatingMembers(chapterId);
 
     // 2. Rules-based slides (weekly presentation, champions, green smiley, clubs)
-    await buildRulesBasedSlides(slides, chapterId, members as MemberForSlide[], body, seatingMembers as MemberForSlide[] | null);
+    //    Pass the R14 cutoff so RawActivityData reads filter to rows imported
+    //    before the slip-cutoff anchor (or unfiltered when cutoff is undefined).
+    await buildRulesBasedSlides(
+      slides,
+      chapterId,
+      members as MemberForSlide[],
+      body,
+      seatingMembers as MemberForSlide[] | null,
+      cutoff,
+    );
 
     // 3. Data-driven slides (welcome, referrals, stats)
     await buildDataDrivenSlides(slides, members as MemberForSlide[], body, chapterId);

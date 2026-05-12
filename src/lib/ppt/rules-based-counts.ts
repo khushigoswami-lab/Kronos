@@ -77,7 +77,16 @@ async function countConsecutiveGreen(
   ).length;
 }
 
-export async function loadRulesBasedCounts(chapterId: string): Promise<RulesBasedCounts> {
+export async function loadRulesBasedCounts(
+  chapterId: string,
+  cutoff?: Date,
+): Promise<RulesBasedCounts> {
+  // R14: when a cutoff is supplied, every RawActivityData read is constrained
+  // to rows imported strictly before the cutoff. Non-deck callers
+  // (slide-health, slide-numbering) pass no cutoff, preserving the legacy
+  // "show all available data" semantic.
+  const importedAtFilter = cutoff ? { importedAt: { lt: cutoff } } : {};
+
   const latestMonth = await prisma.monthlyScore.findFirst({
     orderBy: { month: "desc" },
     select: { month: true },
@@ -110,7 +119,12 @@ export async function loadRulesBasedCounts(chapterId: string): Promise<RulesBase
   // Club tiers: count members per tier by lifetimeSponsorships range.
   // Each tier is HIGHEST-tier-only (member in 12+ counts only for Double Diamond).
   const rawRows = await prisma.rawActivityData.findMany({
-    where: { chapterId, reportMonth: latestMonth.month, reportType: "MONTHLY" },
+    where: {
+      chapterId,
+      reportMonth: latestMonth.month,
+      reportType: "MONTHLY",
+      ...importedAtFilter,
+    },
     select: { rawRowData: true },
   });
   let silverClubMembers = 0;
@@ -142,6 +156,7 @@ export async function loadRulesBasedCounts(chapterId: string): Promise<RulesBase
       reportType: "MONTHLY",
       reportMonth: prevMonth,
       member: { status: "ACTIVE" },
+      ...importedAtFilter,
     },
     select: { referralsGiven: true },
   });
@@ -156,7 +171,12 @@ export async function loadRulesBasedCounts(chapterId: string): Promise<RulesBase
   ).map((m) => m.id);
 
   const slipsRows = await prisma.rawActivityData.findMany({
-    where: { chapterId, reportType: "SLIPS_AUDIT", memberId: { in: activeIds } },
+    where: {
+      chapterId,
+      reportType: "SLIPS_AUDIT",
+      memberId: { in: activeIds },
+      ...importedAtFilter,
+    },
     orderBy: { importedAt: "desc" },
     select: {
       memberId: true,
@@ -183,6 +203,7 @@ export async function loadRulesBasedCounts(chapterId: string): Promise<RulesBase
       reportType: "MONTHLY",
       reportMonth: prevMonth,
       member: { status: "ACTIVE" },
+      ...importedAtFilter,
     },
     select: {
       memberId: true,
