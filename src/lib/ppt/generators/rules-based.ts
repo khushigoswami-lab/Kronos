@@ -50,8 +50,14 @@ export async function buildRulesBasedSlides(
   chapterId: string,
   members: MemberForSlide[],
   body: { meetingDate?: string; weeklyMembers?: string[] },
-  seatingMembers?: MemberForSlide[] | null
+  seatingMembers?: MemberForSlide[] | null,
+  cutoff?: Date,
 ): Promise<void> {
+  // R14 (MR-C): when `cutoff` is provided, every RawActivityData read excludes
+  // rows imported at or after the cutoff timestamp. When undefined, the filter
+  // is an empty object so the original query semantics are preserved.
+  const importedAtFilter = cutoff ? { importedAt: { lt: cutoff } } : {};
+
   // ── Weekly Presentation slides ──
   // seatingMembers is pre-loaded by the caller (auto-generate/route.ts) to avoid
   // a duplicate DB round-trip. If not provided, load here.
@@ -157,7 +163,7 @@ export async function buildRulesBasedSlides(
 
     // ── Referrals & Testimonials (15s timer + slips data) ──
     const latestRaw = await prisma.rawActivityData.findFirst({
-      where: { reportType: "MONTHLY" },
+      where: { reportType: "MONTHLY", ...importedAtFilter },
       orderBy: { reportMonth: "desc" },
       select: { reportMonth: true },
     });
@@ -165,7 +171,7 @@ export async function buildRulesBasedSlides(
     const slipsMap = new Map<string, { referralsGiven: number; oneToOnes: number; ceus: number }>();
     if (latestRaw) {
       const rows = await prisma.rawActivityData.findMany({
-        where: { reportType: "MONTHLY", reportMonth: latestRaw.reportMonth },
+        where: { reportType: "MONTHLY", reportMonth: latestRaw.reportMonth, ...importedAtFilter },
         select: { memberId: true, rawRowData: true },
       });
       for (const row of rows) {
@@ -270,6 +276,7 @@ export async function buildRulesBasedSlides(
       reportType: "MONTHLY",
       reportMonth: prevMonth,
       member: { status: "ACTIVE" },
+      ...importedAtFilter,
     },
     select: { referralsGiven: true },
   });
@@ -291,7 +298,7 @@ export async function buildRulesBasedSlides(
   ).map((m) => m.id);
 
   const slipsRows = await prisma.rawActivityData.findMany({
-    where: { chapterId, reportType: "SLIPS_AUDIT", memberId: { in: activeIds } },
+    where: { chapterId, reportType: "SLIPS_AUDIT", memberId: { in: activeIds }, ...importedAtFilter },
     orderBy: { importedAt: "desc" },
     select: {
       memberId: true,
@@ -370,6 +377,7 @@ export async function buildRulesBasedSlides(
       reportType: "MONTHLY",
       reportMonth: prevMonth,
       member: { status: "ACTIVE" },
+      ...importedAtFilter,
     },
     select: {
       memberId: true,
@@ -449,7 +457,7 @@ export async function buildRulesBasedSlides(
   // ── Club Tiers (Silver/Gold/Vilfredo/Diamond) from lifetime sponsor data ──
   // Read lifetimeSponsorships from rawRowData of the latest RawActivityData per member
   const latestRawData = await prisma.rawActivityData.findMany({
-    where: { chapterId, reportMonth: latestMonth.month, reportType: "MONTHLY" },
+    where: { chapterId, reportMonth: latestMonth.month, reportType: "MONTHLY", ...importedAtFilter },
     select: {
       memberId: true,
       rawRowData: true,
