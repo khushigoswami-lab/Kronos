@@ -1,17 +1,24 @@
 import type { Metadata, Viewport } from "next";
-import { Fraunces, Geist_Mono } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 import { Providers } from "./providers";
 
-const fraunces = Fraunces({
-  subsets: ["latin"],
+// Self-hosted variable fonts. Extracted from @fontsource-variable/fraunces +
+// @fontsource-variable/geist-mono and committed to src/app/fonts/. Avoids
+// next/font/google's build-time fetch from fonts.googleapis.com, which fails
+// non-deterministically on the GitLab CE runner (the same runner-side DNS
+// flake hit MR-C's deploy + MR-D twice). To refresh: temporarily
+// `npm install --save-exact @fontsource-variable/fraunces @fontsource-variable/geist-mono`,
+// copy the relevant .woff2 files from node_modules/@fontsource-variable/<font>/files/
+// into src/app/fonts/, then uninstall the packages.
+const fraunces = localFont({
+  src: "./fonts/fraunces-latin-opsz-variable.woff2",
   variable: "--font-display",
   display: "swap",
-  axes: ["opsz"],
 });
 
-const geistMono = Geist_Mono({
-  subsets: ["latin"],
+const geistMono = localFont({
+  src: "./fonts/geist-mono-latin-wght-variable.woff2",
   variable: "--font-mono",
   display: "swap",
 });
