@@ -3,7 +3,12 @@
 
 # Stage 1: Dependencies
 FROM node:20-alpine AS deps
-RUN apk add --no-cache libc6-compat openssl
+# Install gcompat (provides libc6-compat) + openssl from vendored .apk files
+# instead of fetching from dl-cdn.alpinelinux.org at build time. The CDN
+# resolves transiently from this runner and broke 3 of the last 5 pipelines
+# (MR-C deploy + MR-D ×2). Refresh procedure: see docker/vendor/README.md.
+COPY docker/vendor/*.apk /tmp/vendor/
+RUN apk add --no-network --no-cache /tmp/vendor/*.apk && rm -rf /tmp/vendor
 WORKDIR /app
 
 # Copy package files
@@ -12,7 +17,8 @@ RUN npm ci --only=production
 
 # Stage 2: Builder
 FROM node:20-alpine AS builder
-RUN apk add --no-cache libc6-compat openssl
+COPY docker/vendor/*.apk /tmp/vendor/
+RUN apk add --no-network --no-cache /tmp/vendor/*.apk && rm -rf /tmp/vendor
 WORKDIR /app
 
 # Copy package files and install ALL dependencies (including devDependencies)
@@ -34,7 +40,9 @@ RUN npm run build
 # Stage 3: Runner
 FROM node:20-alpine AS runner
 # su-exec is used by the entrypoint to drop privileges after perm fixups.
-RUN apk add --no-cache libc6-compat openssl su-exec
+# Same vendored-.apk pattern as the deps/builder stages.
+COPY docker/vendor/*.apk /tmp/vendor/
+RUN apk add --no-network --no-cache /tmp/vendor/*.apk && rm -rf /tmp/vendor
 WORKDIR /app
 
 ARG IMAGE_TAG=dev
