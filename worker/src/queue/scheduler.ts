@@ -11,7 +11,7 @@ import {
   type FrequencyConfig,
   type MeetingDay as MeetingDayType,
 } from "../utils/meeting-schedule";
-import { isInCutoffWindow } from "../utils/cutoff-window";
+import { isInCutoffWindow, computeCutoffWindowStart } from "../utils/cutoff-window";
 
 /**
  * Look-back window for de-duplicating the T-1 evening anchor. Chapters meet
@@ -146,11 +146,43 @@ async function evaluateMeetingDaySchedule(
       },
     });
 
+    // R14 MR-D: inside the cutoff window, once a SLIPS_AUDIT-touching job has
+    // completed successfully (either the T-1 anchor or an earlier cadence
+    // attempt), stop creating more cadence jobs for the rest of the window.
+    // The anchor + the optional retry path handles failure; the cadence's job
+    // is just belt-and-braces, and once the data is in, it's pointless to keep
+    // polling BNI Connect every 2h for the rest of the cutoff window.
+    let successfulJobInWindow = null;
+    if (!existingJob && inCutoffWindow) {
+      const windowStart = computeCutoffWindowStart(now, {
+        meetingDay: schedule.chapter.meetingDay as MeetingDayType,
+        timezone: schedule.timezone,
+        slipCutoffDayOffset: schedule.chapter.slipCutoffDayOffset,
+        slipCutoffTimeOfDay: schedule.chapter.slipCutoffTimeOfDay,
+      });
+      if (windowStart) {
+        successfulJobInWindow = await prisma.bniFetchJob.findFirst({
+          where: {
+            chapterId: schedule.chapterId,
+            status: "COMPLETED",
+            reportTypes: { hasSome: ["SLIPS_AUDIT"] },
+            createdAt: { gte: windowStart },
+          },
+        });
+      }
+    }
+
     if (existingJob) {
       logger.debug("Skipping job creation — active job already covers report types", {
         scheduleId: schedule.id,
         existingJobId: existingJob.id,
         reportTypes,
+      });
+    } else if (successfulJobInWindow) {
+      logger.debug("Skipping job creation — successful SLIPS_AUDIT already completed in current cutoff window", {
+        scheduleId: schedule.id,
+        chapterId: schedule.chapterId,
+        successfulJobId: successfulJobInWindow.id,
       });
     } else {
       await prisma.bniFetchJob.create({

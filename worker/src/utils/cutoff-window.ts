@@ -156,3 +156,62 @@ export function isInCutoffWindow(now: Date, chapter: ChapterScheduleInfo): boole
   //   minsToWindowStart ≤ 0 ≤ minsToWindowEnd
   return minsToWindowStart <= 0 && 0 <= minsToWindowEnd;
 }
+
+/**
+ * Returns the UTC instant at which the chapter's *current* cutoff window
+ * started, or `null` if `now` is not inside a window. Used by the scheduler
+ * to dedupe cadence jobs against successful fetches that occurred since the
+ * window opened ("once we have one successful SLIPS_AUDIT in this window,
+ * stop creating more cadence jobs").
+ *
+ * Implementation note: we derive the start as `now + minsToWindowStart`
+ * (signed minute offset). This is pure arithmetic on a UTC `Date`, so it's
+ * DST-immune for the same reason `isInCutoffWindow` is: we never convert a
+ * chapter-local wall-clock back to UTC ourselves.
+ */
+export function computeCutoffWindowStart(now: Date, chapter: ChapterScheduleInfo): Date | null {
+  const fmt = new Intl.DateTimeFormat("en-GB", {
+    timeZone: chapter.timezone,
+    weekday: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+  const parts: Record<string, string> = {};
+  for (const p of fmt.formatToParts(now)) parts[p.type] = p.value;
+
+  const hourRaw = parts.hour ?? "0";
+  const hour = hourRaw === "24" ? 0 : parseInt(hourRaw, 10);
+  const minute = parseInt(parts.minute ?? "0", 10);
+  const weekday = parts.weekday;
+  if (!weekday || Number.isNaN(hour) || Number.isNaN(minute)) return null;
+
+  const weekdayToNum: Record<string, number> = {
+    Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6,
+  };
+  const currentDayNum = weekdayToNum[weekday];
+  if (currentDayNum === undefined) return null;
+
+  const dayOffset = chapter.slipCutoffDayOffset ?? -1;
+  const parsedTime = chapter.slipCutoffTimeOfDay
+    ? parseHHMM(chapter.slipCutoffTimeOfDay)
+    : null;
+  const cutoffHour = parsedTime?.hour ?? T1_EVENING_ANCHOR_HOUR;
+  const cutoffMinute = parsedTime?.minute ?? T1_EVENING_ANCHOR_MINUTE;
+
+  const meetingDayNum = meetingDayToNumber(chapter.meetingDay);
+  const daysUntilMeeting = (meetingDayNum - currentDayNum + 7) % 7;
+
+  const nowMinOfDay = hour * 60 + minute;
+  const meetingEndMinOfDay = 23 * 60 + 59;
+
+  const minsToWindowEnd =
+    daysUntilMeeting * MIN_PER_DAY + (meetingEndMinOfDay - nowMinOfDay);
+  const minsToWindowStart =
+    minsToWindowEnd + dayOffset * MIN_PER_DAY + (cutoffHour * 60 + cutoffMinute - meetingEndMinOfDay);
+
+  // Not in window — no current window start to report.
+  if (!(minsToWindowStart <= 0 && 0 <= minsToWindowEnd)) return null;
+
+  return new Date(now.getTime() + minsToWindowStart * 60_000);
+}
