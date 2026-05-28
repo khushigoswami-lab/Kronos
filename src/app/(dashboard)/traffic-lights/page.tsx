@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, Suspense } from "react";
+import { useState, useEffect, useMemo, Suspense } from "react";
 import dynamic from "next/dynamic";
 import { useChapterContext } from "@/contexts/ChapterContext";
 import { useDataRange } from "@/hooks/useDataRange";
@@ -17,15 +17,15 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { AlertCircle, ChevronLeft, ChevronRight, Radio } from "lucide-react";
+import { PeriodSelector, buildPeriodEntries } from "@/components/scorecard/PeriodSelector";
+import { PeriodTransitionBanner } from "@/components/scorecard/PeriodTransitionBanner";
+import { InProgressBadge } from "@/components/scorecard/InProgressBadge";
+import { usePeriodTransition } from "@/hooks/usePeriodTransition";
+import { getCurrentPeriodMonth } from "@/lib/utils/current-period";
 
 function formatMonth(yyyyMm: string): string {
   const [y, m] = yyyyMm.split("-").map(Number);
   return new Date(y, m - 1, 1).toLocaleDateString("en-US", { month: "short", year: "numeric" });
-}
-
-function currentMonth(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
 }
 
 function monthMinus(yyyyMm: string, months: number): string {
@@ -41,7 +41,7 @@ const MemberImprovementModal = dynamic(
 );
 
 function TrafficLightsContent() {
-  const { selectedChapterId } = useChapterContext();
+  const { selectedChapterId, selectedChapter } = useChapterContext();
   const [sortBy, setSortBy] = useState("totalScore");
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("desc");
   const [page, setPage] = useState(1);
@@ -51,12 +51,46 @@ function TrafficLightsContent() {
   const [countdown, setCountdown] = useState(30);
   const LIVE_INTERVAL = 30_000; // 30 seconds
 
-  // Get available data range (used to label the score period)
+  // R15 MR-D — meeting-day-aware "current period" (NOT naive calendar month).
+  const currentPeriodMonth = useMemo(() => {
+    if (selectedChapter) {
+      return getCurrentPeriodMonth(
+        new Date(),
+        selectedChapter.meetingDay,
+        selectedChapter.timezone,
+        selectedChapter.slipCutoffTimeOfDay,
+      );
+    }
+    // Fallback if no chapter loaded yet: naive calendar month.
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+  }, [selectedChapter]);
+
+  // Get available data range (used to gate Past/Current selector entries)
   const { data: dataRangeInfo } = useDataRange(selectedChapterId);
 
-  const endMonth = dataRangeInfo?.latestMonth ?? currentMonth();
-  const startMonth = monthMinus(endMonth, 5);
+  // R15 MR-D — user-selected period anchors the 3-entry dropdown.
+  const [selectedEndMonth, setSelectedEndMonth] = useState<string | null>(null);
+  const effectiveEndMonth = selectedEndMonth
+    ?? dataRangeInfo?.latestMonth
+    ?? currentPeriodMonth;
+
+  const startMonth = monthMinus(effectiveEndMonth, 5);
+  const endMonth = effectiveEndMonth;
   const dateRange = { startMonth, endMonth };
+
+  // Detect period rollover for the transition banner.
+  const { previousPeriod, shouldShow: showBanner, dismiss: dismissBanner } =
+    usePeriodTransition(currentPeriodMonth);
+
+  // Build the 3-entry dropdown; flag past as disabled if no data exists for it.
+  const periodEntries = useMemo(() => {
+    return buildPeriodEntries(currentPeriodMonth, {
+      pastDisabled: dataRangeInfo?.earliestMonth
+        ? monthMinus(currentPeriodMonth, 1) < dataRangeInfo.earliestMonth
+        : false,
+    });
+  }, [currentPeriodMonth, dataRangeInfo?.earliestMonth]);
 
   // Countdown ticker for live mode
   useEffect(() => {
@@ -137,6 +171,36 @@ function TrafficLightsContent() {
             {liveMode ? `Live (${countdown}s)` : "Live"}
           </Button>
         </div>
+      </div>
+
+      {/* R15 MR-D — Period transition banner (rollover notice) */}
+      {showBanner && previousPeriod && (
+        <PeriodTransitionBanner
+          previousPeriod={previousPeriod}
+          currentPeriod={currentPeriodMonth}
+          onViewPast={() => {
+            dismissBanner();
+            setSelectedEndMonth(previousPeriod);
+          }}
+          onDismiss={dismissBanner}
+        />
+      )}
+
+      {/* R15 MR-D — Past/Current/Future period browser */}
+      <div className="flex flex-wrap items-center gap-3">
+        <PeriodSelector
+          entries={periodEntries}
+          value={effectiveEndMonth}
+          onChange={(endMonth) => {
+            setSelectedEndMonth(endMonth);
+            setPage(1);
+          }}
+        />
+        {effectiveEndMonth === currentPeriodMonth && (
+          // /traffic-lights is chapter-wide — show simple "In progress" without
+          // per-member counts (the per-member count belongs on /public/<member>).
+          <InProgressBadge />
+        )}
       </div>
 
       {/* Error State */}

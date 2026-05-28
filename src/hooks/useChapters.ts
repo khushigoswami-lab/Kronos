@@ -23,6 +23,7 @@ interface Chapter {
   currency: string;
   timezone: string;
   meetingDay: MeetingDay;
+  slipCutoffTimeOfDay?: string;
   status: "ACTIVE" | "INACTIVE";
   settings: Record<string, unknown>;
   createdAt: string;
