@@ -7,6 +7,8 @@ export type ResolvedChapter = {
   meetingDay: "MONDAY" | "TUESDAY" | "WEDNESDAY" | "THURSDAY" | "FRIDAY" | "SATURDAY" | "SUNDAY";
   membershipFee: unknown;
   currency: string;
+  timezone: string;
+  slipCutoffTimeOfDay: string;
   matchedBy: "slug" | "token";
 };
 
@@ -29,6 +31,8 @@ export async function resolveChapterByToken(
       meetingDay: true,
       membershipFee: true,
       currency: true,
+      timezone: true,
+      slipCutoffTimeOfDay: true,
     },
   });
 

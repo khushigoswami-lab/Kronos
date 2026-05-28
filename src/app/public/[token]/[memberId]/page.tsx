@@ -3,6 +3,9 @@ import Link from "next/link";
 import { resolveChapterByToken } from "@/lib/public-token";
 import { prisma } from "@/lib/prisma";
 import { LiveImprovementDashboard } from "@/components/members/LiveImprovementDashboard";
+import { ScorecardPeriodControls } from "@/components/scorecard/ScorecardPeriodControls";
+import { buildPeriodEntries } from "@/components/scorecard/PeriodSelector";
+import { getCurrentPeriodMonth } from "@/lib/utils/current-period";
 import { ArrowLeft } from "lucide-react";
 
 export const metadata = { robots: "noindex, nofollow" };
@@ -16,10 +19,13 @@ const STATUS_STYLES: Record<string, { bg: string; text: string; label: string; g
 
 export default async function PublicMemberScorePage({
   params,
+  searchParams,
 }: {
   params: Promise<{ token: string; memberId: string }>;
+  searchParams: Promise<{ period?: string }>;
 }) {
   const { token, memberId } = await params;
+  const { period: requestedPeriod } = await searchParams;
   const chapter = await resolveChapterByToken(token);
   if (!chapter) notFound();
   // Old opaque-token URLs get redirected to the friendly slug URL so the
@@ -34,14 +40,55 @@ export default async function PublicMemberScorePage({
   });
   if (!member) notFound();
 
+  // R15 MR-D — compute the chapter's "current period" (meeting-day-aware), then
+  // resolve the period to display: explicit ?period query wins; otherwise
+  // default to the in-progress current period; otherwise fall back to the
+  // latest existing MonthlyScore for the member.
+  const currentPeriod = getCurrentPeriodMonth(
+    new Date(),
+    chapter.meetingDay,
+    chapter.timezone,
+    chapter.slipCutoffTimeOfDay,
+  );
+
+  const selectedPeriod = requestedPeriod ?? currentPeriod;
+
   const monthlyScore = await prisma.monthlyScore.findFirst({
-    where: { memberId: member.id },
-    orderBy: { month: "desc" },
+    where: { memberId: member.id, month: selectedPeriod },
   });
 
+  // Fallback: if explicit period requested but no score for it, OR no current
+  // period score exists yet, fall back to the latest available.
+  const fallbackScore = monthlyScore
+    ? null
+    : await prisma.monthlyScore.findFirst({
+        where: { memberId: member.id },
+        orderBy: { month: "desc" },
+      });
+
+  const displayedScore = monthlyScore ?? fallbackScore;
   const memberName = `${member.firstName} ${member.lastName}`.trim();
 
-  if (!monthlyScore) {
+  // Build the 3-entry period dropdown anchored at the in-progress period.
+  // Past is greyed out if no MonthlyScore exists for it (newer chapters).
+  const pastEnd = (() => {
+    const [y, m] = currentPeriod.split("-").map(Number);
+    const d = new Date(Date.UTC(y, m - 2, 1));
+    return `${d.getUTCFullYear()}-${(d.getUTCMonth() + 1).toString().padStart(2, "0")}`;
+  })();
+  const pastScoreExists = await prisma.monthlyScore.findFirst({
+    where: { memberId: member.id, month: pastEnd },
+    select: { id: true },
+  });
+  const periodEntries = buildPeriodEntries(currentPeriod, {
+    pastDisabled: !pastScoreExists,
+  });
+
+  // Selected period might be the fallback if requested doesn't exist —
+  // align the selector to the actually-displayed value.
+  const effectiveSelected = displayedScore?.month ?? selectedPeriod;
+
+  if (!displayedScore) {
     return (
       <div className="px-4 py-6 sm:px-6">
         <Link
@@ -57,10 +104,10 @@ export default async function PublicMemberScorePage({
     );
   }
 
-  const config = STATUS_STYLES[monthlyScore.colorStatus] ?? STATUS_STYLES.GREY;
+  const config = STATUS_STYLES[displayedScore.colorStatus] ?? STATUS_STYLES.GREY;
   const enrichedScore = {
-    ...monthlyScore,
-    tyfcbValue: Number(monthlyScore.tyfcbRatio),
+    ...displayedScore,
+    tyfcbValue: Number(displayedScore.tyfcbRatio),
     membershipFee: chapter.membershipFee ? Number(chapter.membershipFee) : 0,
     currency: chapter.currency ?? "GBP",
   };
@@ -77,21 +124,21 @@ export default async function PublicMemberScorePage({
       </Link>
 
       {/* Member Header */}
-      <div className="mt-5 mb-6 flex items-center gap-4 lg:gap-6">
+      <div className="mt-5 mb-4 flex items-center gap-4 lg:gap-6">
         {/* Score circle */}
         <div className="relative w-16 h-16 lg:w-20 lg:h-20 shrink-0">
           <svg className="w-16 h-16 lg:w-20 lg:h-20 -rotate-90" viewBox="0 0 40 40">
             <circle cx="20" cy="20" r="17" fill="none" stroke="currentColor" strokeWidth="2.5" className="text-muted" />
             <circle
               cx="20" cy="20" r="17" fill="none" strokeWidth="2.5"
-              strokeDasharray={`${(monthlyScore.totalScore / 100) * 2 * Math.PI * 17} ${2 * Math.PI * 17}`}
+              strokeDasharray={`${(displayedScore.totalScore / 100) * 2 * Math.PI * 17} ${2 * Math.PI * 17}`}
               strokeLinecap="round"
               className={config.text}
               stroke="currentColor"
             />
           </svg>
           <span className="absolute inset-0 flex items-center justify-center text-lg lg:text-xl font-bold text-foreground">
-            {monthlyScore.totalScore}
+            {displayedScore.totalScore}
           </span>
         </div>
 
@@ -103,6 +150,16 @@ export default async function PublicMemberScorePage({
             {config.label}
           </span>
         </div>
+      </div>
+
+      {/* R15 MR-D — period browser + in-progress badge + transition banner */}
+      <div className="mb-4">
+        <ScorecardPeriodControls
+          selectedPeriod={effectiveSelected}
+          currentPeriod={currentPeriod}
+          entries={periodEntries}
+          meetingsSoFar={displayedScore.meetingsInPeriod}
+        />
       </div>
 
       {/* Score Breakdown */}

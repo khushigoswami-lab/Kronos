@@ -3,6 +3,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { batchActivityDataSchema } from "@/lib/validations/activity-data";
 import { calculateChapterScores } from "@/lib/scoring/calculator";
+import { getCurrentPeriodMonth } from "@/lib/utils/current-period";
 
 interface RouteParams {
   params: Promise<{ chapterId: string }>;
@@ -116,8 +117,33 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
 
     // Auto-recalculate scores for the chapter and month
     let scoreResults = null;
+    let currentMonthScoreResults = null;
     try {
       scoreResults = await calculateChapterScores(chapterId, input.reportMonth);
+
+      // R15 MR-D — also recompute the in-progress current period score whenever
+      // the import is for a *different* month, because new past-month data
+      // shifts the rolling 6-month window the in-progress score depends on.
+      // Idempotent: calculateChapterScores upserts.
+      const chapter = await prisma.chapter.findUnique({
+        where: { id: chapterId },
+        select: { meetingDay: true, timezone: true, slipCutoffTimeOfDay: true },
+      });
+      if (chapter) {
+        const currentMonth = getCurrentPeriodMonth(
+          new Date(),
+          chapter.meetingDay,
+          chapter.timezone,
+          chapter.slipCutoffTimeOfDay,
+        );
+        if (currentMonth !== input.reportMonth) {
+          try {
+            currentMonthScoreResults = await calculateChapterScores(chapterId, currentMonth);
+          } catch (currErr) {
+            console.error("Error recalculating in-progress current-month scores:", currErr);
+          }
+        }
+      }
     } catch (scoreError) {
       console.error("Error calculating chapter scores:", scoreError);
       // Continue - data was saved, score calculation failed
@@ -132,6 +158,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         failed: results.failed,
         errors: results.errors.length > 0 ? results.errors : undefined,
         scoreCalculation: scoreResults,
+        currentMonthScoreCalculation: currentMonthScoreResults,
       },
     }, { status: 201 });
   } catch (error) {
