@@ -46,6 +46,8 @@ interface TrafficLightMember {
   company: string;
   totalScore: number;
   colorStatus: string;
+  // R15 MR-A: actual rolling-window meeting count; null for legacy pre-backfill rows.
+  meetingsInPeriod: number | null;
   metrics: {
     attendance: MetricData & { rate: number };
     oneToOne: MetricData & { perWeek: number };
@@ -256,6 +258,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
         company: score.member.company,
         totalScore: score.totalScore,
         colorStatus: score.colorStatus.toLowerCase(),
+        meetingsInPeriod: score.meetingsInPeriod,
         metrics: {
           attendance: {
             rate: Number(score.attendanceRate),

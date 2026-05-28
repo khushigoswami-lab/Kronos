@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/tooltip";
 import { Threshold } from "@/lib/validations/scoring-rules";
 import { getThresholdInfo, getAllRemainingThresholds } from "@/lib/utils/threshold-helpers";
+import { getEffectiveMeetingsInPeriod } from "@/lib/utils/improvement-calculator";
 
 interface ScoreCellProps {
   score: number;
@@ -22,6 +23,9 @@ interface ScoreCellProps {
   size?: "sm" | "md" | "lg";
   thresholds?: Threshold[];
   metricLabel?: string;
+  // R15 MR-A: actual rolling-window meeting count for tenure-aware actionable
+  // text. Null/missing -> falls back to 26 via getEffectiveMeetingsInPeriod.
+  meetingsInPeriod?: number | null;
   // TYFCB enrichment data for showing currency amounts
   tyfcbValue?: number;
   membershipFee?: number;
@@ -39,20 +43,22 @@ export function ScoreCell({
   size = "md",
   thresholds,
   metricLabel,
+  meetingsInPeriod,
   tyfcbValue,
   membershipFee,
   currency,
 }: ScoreCellProps) {
   const isGreyState = color === "#9e9e9e" || color === "var(--traffic-grey)";
+  const effectiveMeetings = getEffectiveMeetingsInPeriod({ meetingsInPeriod });
 
   // Calculate threshold information if thresholds are provided
   const thresholdInfo = thresholds
-    ? getThresholdInfo(rawValue, score, maxScore, thresholds, formatRawValue, metricLabel)
+    ? getThresholdInfo(rawValue, score, maxScore, thresholds, formatRawValue, effectiveMeetings, metricLabel)
     : null;
 
   // Get all remaining thresholds for showing complete improvement path
   const allRemainingSteps = metricLabel && thresholds
-    ? getAllRemainingThresholds(metricLabel, rawValue, score, thresholds, 10, {
+    ? getAllRemainingThresholds(metricLabel, rawValue, score, thresholds, effectiveMeetings, 10, {
         tyfcbValue,
         membershipFee,
         currency,

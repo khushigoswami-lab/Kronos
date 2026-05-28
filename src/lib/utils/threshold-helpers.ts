@@ -72,7 +72,8 @@ export function getThresholdInfo(
   maxScore: number,
   thresholds: Threshold[],
   formatValue: (value: number) => string,
-  metricLabel?: string
+  meetingsInPeriod: number,
+  metricLabel?: string,
 ): {
   currentBand: string;
   nextThreshold: string | null;
@@ -101,7 +102,8 @@ export function getThresholdInfo(
         rawValue,
         nextThreshold.minValue,
         currentBand,
-        undefined
+        meetingsInPeriod,
+        undefined,
       );
     } else {
       // Fallback to old format if no metric label
@@ -144,13 +146,13 @@ function getActionableMessage(
   currentValue: number,
   targetValue: number,
   currentBandName: string | null,
+  meetingsInPeriod: number,
   additionalData?: {
     tyfcbValue?: number;
     membershipFee?: number;
     currency?: string;
   }
 ): string {
-  const weeksInPeriod = 26; // 6-month period
 
   // Determine tier text: "next tier" if same color, otherwise use color name with "Band"
   const tierText = currentBandName === nextBandName ? "next tier" : `${nextBandName} Band`;
@@ -162,8 +164,8 @@ function getActionableMessage(
 
     case "1-2-1s": {
       // Show total count over 26 weeks instead of per-week
-      const totalTarget = Math.ceil(targetValue * weeksInPeriod);
-      const currentTotal = Math.round(currentValue * weeksInPeriod);
+      const totalTarget = Math.ceil(targetValue * meetingsInPeriod);
+      const currentTotal = Math.round(currentValue * meetingsInPeriod);
       const needed = Math.max(1, totalTarget - currentTotal);
       const moreText = currentTotal > 0 ? ' more' : '';
       return `Do ${needed}${moreText} 1-2-1${needed !== 1 ? 's' : ''} to reach ${tierText}`;
@@ -171,8 +173,8 @@ function getActionableMessage(
 
     case "CEUs": {
       // Show total count over 26 weeks instead of per-week
-      const totalTarget = Math.ceil(targetValue * weeksInPeriod);
-      const currentTotal = Math.round(currentValue * weeksInPeriod);
+      const totalTarget = Math.ceil(targetValue * meetingsInPeriod);
+      const currentTotal = Math.round(currentValue * meetingsInPeriod);
       const needed = Math.max(1, totalTarget - currentTotal);
       const moreText = currentTotal > 0 ? ' more' : '';
       return `Complete ${needed}${moreText} CEU${needed !== 1 ? 's' : ''} to reach ${tierText}`;
@@ -180,8 +182,8 @@ function getActionableMessage(
 
     case "Referrals": {
       // Show total count over 26 weeks instead of per-week
-      const totalTarget = Math.ceil(targetValue * weeksInPeriod);
-      const currentTotal = Math.round(currentValue * weeksInPeriod);
+      const totalTarget = Math.ceil(targetValue * meetingsInPeriod);
+      const currentTotal = Math.round(currentValue * meetingsInPeriod);
       const needed = Math.max(1, totalTarget - currentTotal);
       const moreText = currentTotal > 0 ? ' more' : '';
       return `Give ${needed}${moreText} referral${needed !== 1 ? 's' : ''} to reach ${tierText}`;
@@ -240,12 +242,13 @@ export function getAllRemainingThresholds(
   currentValue: number,
   currentScore: number,
   thresholds: Threshold[],
+  meetingsInPeriod: number,
   limit: number = 10, // Show all by default
   additionalData?: {
     tyfcbValue?: number;
     membershipFee?: number;
     currency?: string;
-  }
+  },
 ): ThresholdStepInfo[] {
   const steps: ThresholdStepInfo[] = [];
 
@@ -269,7 +272,8 @@ export function getAllRemainingThresholds(
           currentValue,
           threshold.minValue,
           currentColorName,
-          additionalData
+          meetingsInPeriod,
+          additionalData,
         );
         steps.push({
           message,

@@ -16,6 +16,7 @@ import {
 } from "@/lib/constants/ceu-methods";
 import {
   calculateImprovementOpportunities,
+  getEffectiveMeetingsInPeriod,
   type ImprovementOpportunity,
 } from "@/lib/utils/improvement-calculator";
 import { cn } from "@/lib/utils";
@@ -34,7 +35,7 @@ export function ImprovementSuggestions({
   const opportunities = useMemo(
     () => calculateImprovementOpportunities(
       monthlyScore,
-      26, // weeks in period
+      getEffectiveMeetingsInPeriod(monthlyScore),
       {
         tyfcbValue: monthlyScore.tyfcbValue,
         membershipFee: monthlyScore.membershipFee,
