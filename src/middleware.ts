@@ -1,6 +1,7 @@
 import NextAuth from "next-auth";
 import { authConfig } from "@/lib/auth.config";
 import { NextResponse } from "next/server";
+import { isPublicChapterSlugPath } from "@/lib/public-chapter-slugs";
 
 /**
  * Edge-compatible middleware using lightweight auth config.
@@ -37,7 +38,12 @@ export default function middleware(request: any) {
   const { pathname } = request.nextUrl;
 
   // Handle public routes — no auth, but rate limit + no-index
-  if (pathname.startsWith("/public") || pathname.startsWith("/profile") || pathname.startsWith("/api/public")) {
+  if (
+    pathname.startsWith("/public") ||
+    pathname.startsWith("/profile") ||
+    pathname.startsWith("/api/public") ||
+    isPublicChapterSlugPath(pathname)
+  ) {
     const ip =
       request.headers.get("cf-connecting-ip") ||
       request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
