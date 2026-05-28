@@ -39,6 +39,23 @@ export interface ImprovementOpportunity {
 }
 
 /**
+ * R15 — Resolve the effective rolling-window meeting count for a MonthlyScore,
+ * falling back to 26 (a tenured chapter's typical 6-month total) when the
+ * persisted value is missing. Use this anywhere the UI multiplies a per-week
+ * rate by a window length to produce an absolute target ("Give 3 more refs").
+ *
+ * Hard Rule #7: no cap. 27, 28+ are legitimate values (extra training events).
+ * Trust the persisted value.
+ */
+export function getEffectiveMeetingsInPeriod(
+  monthlyScore: { meetingsInPeriod?: number | null } | null | undefined,
+): number {
+  const raw = monthlyScore?.meetingsInPeriod;
+  if (raw == null || raw <= 0) return 26;
+  return raw;
+}
+
+/**
  * Get color name from hex color
  */
 function getColorName(color: string): string {
@@ -116,7 +133,7 @@ function generateStepActionText(
   metricName: MetricName,
   targetValue: number,
   currentValue: number,
-  weeksInPeriod: number,
+  meetingsInPeriod: number,
   tierColorName: string,
   currentTierColorName: string | null,
   pointsGain: number,
@@ -133,24 +150,24 @@ function generateStepActionText(
     case "attendance":
       return `Attend ${targetValue.toFixed(0)}% to reach ${tierText} +${pointsGain}`;
     case "one_to_one": {
-      // Calculate total needed: targetValue (per-week) * weeksInPeriod
-      const totalNeeded = Math.ceil(targetValue * weeksInPeriod);
-      const currentTotal = Math.round(currentValue * weeksInPeriod);
+      // Calculate total needed: targetValue (per-week) * meetingsInPeriod
+      const totalNeeded = Math.ceil(targetValue * meetingsInPeriod);
+      const currentTotal = Math.round(currentValue * meetingsInPeriod);
       const needed = Math.max(1, totalNeeded - currentTotal);
       // Only say "more" if they already have some
       const moreText = currentTotal > 0 ? " more" : "";
       return `Do ${needed}${moreText} 1-2-1${needed !== 1 ? "s" : ""} to reach ${tierText} +${pointsGain}`;
     }
     case "ceu": {
-      const totalNeeded = Math.ceil(targetValue * weeksInPeriod);
-      const currentTotal = Math.round(currentValue * weeksInPeriod);
+      const totalNeeded = Math.ceil(targetValue * meetingsInPeriod);
+      const currentTotal = Math.round(currentValue * meetingsInPeriod);
       const needed = Math.max(1, totalNeeded - currentTotal);
       const moreText = currentTotal > 0 ? " more" : "";
       return `Complete ${needed}${moreText} CEU${needed !== 1 ? "s" : ""} to reach ${tierText} +${pointsGain}`;
     }
     case "referral": {
-      const totalNeeded = Math.ceil(targetValue * weeksInPeriod);
-      const currentTotal = Math.round(currentValue * weeksInPeriod);
+      const totalNeeded = Math.ceil(targetValue * meetingsInPeriod);
+      const currentTotal = Math.round(currentValue * meetingsInPeriod);
       const needed = Math.max(1, totalNeeded - currentTotal);
       const moreText = currentTotal > 0 ? " more" : "";
       return `Give ${needed}${moreText} referral${needed !== 1 ? "s" : ""} to reach ${tierText} +${pointsGain}`;
@@ -192,7 +209,7 @@ function generateStepActionText(
  */
 export function calculateImprovementOpportunities(
   monthlyScore: any, // MonthlyScore from Prisma (flat format)
-  weeksInPeriod: number = 26, // Default to 26 weeks (6 months)
+  meetingsInPeriod: number, // Required; resolve via getEffectiveMeetingsInPeriod()
   additionalData?: {
     tyfcbValue?: number;
     membershipFee?: number;
@@ -296,7 +313,7 @@ export function calculateImprovementOpportunities(
         metricName,
         threshold.minValue,
         metricData.value,
-        weeksInPeriod,
+        meetingsInPeriod,
         tierColorName,
         currentTierColorName,
         pointsGain,

@@ -12,6 +12,7 @@ import { Target, TrendingUp, Award, BookOpen } from "lucide-react";
 import { CEUMethodsDialog } from "./CEUMethodsDialog";
 import {
   calculateImprovementOpportunities,
+  getEffectiveMeetingsInPeriod,
   type ImprovementOpportunity,
   type TierInfo,
 } from "@/lib/utils/improvement-calculator";
@@ -35,17 +36,18 @@ export function LiveImprovementDashboard({
   monthlyScore,
   className,
 }: LiveImprovementDashboardProps) {
+  const meetingsInPeriod = getEffectiveMeetingsInPeriod(monthlyScore);
   const opportunities = useMemo(
     () => calculateImprovementOpportunities(
       monthlyScore,
-      26, // weeks in period
+      meetingsInPeriod,
       {
         tyfcbValue: monthlyScore.tyfcbValue,
         membershipFee: monthlyScore.membershipFee,
         currency: monthlyScore.currency,
       }
     ),
-    [monthlyScore]
+    [monthlyScore, meetingsInPeriod]
   );
 
   // Calculate total score and max possible
@@ -159,7 +161,11 @@ export function LiveImprovementDashboard({
       {/* Individual Metric Cards - responsive grid */}
       <div className="grid gap-3 sm:gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
         {opportunities.map((opp) => (
-          <MetricProgressCard key={opp.metricName} opportunity={opp} />
+          <MetricProgressCard
+            key={opp.metricName}
+            opportunity={opp}
+            meetingsInPeriod={meetingsInPeriod}
+          />
         ))}
       </div>
     </div>
@@ -168,6 +174,7 @@ export function LiveImprovementDashboard({
 
 interface MetricProgressCardProps {
   opportunity: ImprovementOpportunity;
+  meetingsInPeriod: number;
 }
 
 // Get background color class from tier color
@@ -183,7 +190,7 @@ function getTierBgColor(color: string): string {
   return "bg-traffic-grey";
 }
 
-function MetricProgressCard({ opportunity }: MetricProgressCardProps) {
+function MetricProgressCard({ opportunity, meetingsInPeriod }: MetricProgressCardProps) {
   const {
     metricLabel,
     metricName,
@@ -196,22 +203,24 @@ function MetricProgressCard({ opportunity }: MetricProgressCardProps) {
     currentTierIndex,
   } = opportunity;
 
-  // Format current value as a clear count/percentage
+  // Format current value as a clear count/percentage. The per-rate values
+  // are multiplied by the actual rolling-window meeting count (R15 MR-A) so
+  // newly-inducted members see realistic absolute totals instead of the
+  // tenured-member assumption of 26.
   const formatCurrentStatus = (value: number, metric: string): { value: string; label: string } => {
     switch (metric) {
       case "attendance":
         return { value: `${value.toFixed(0)}%`, label: "attendance" };
       case "one_to_one": {
-        // Show actual count based on 26-week period
-        const total = Math.round(value * 26);
+        const total = Math.round(value * meetingsInPeriod);
         return { value: `${total}`, label: total === 1 ? "1-2-1" : "1-2-1s" };
       }
       case "ceu": {
-        const total = Math.round(value * 26);
+        const total = Math.round(value * meetingsInPeriod);
         return { value: `${total}`, label: total === 1 ? "CEU" : "CEUs" };
       }
       case "referral": {
-        const total = Math.round(value * 26);
+        const total = Math.round(value * meetingsInPeriod);
         return { value: `${total}`, label: total === 1 ? "referral" : "referrals" };
       }
       case "tyfcb":

@@ -52,6 +52,8 @@ interface TrafficLightMember {
   company: string;
   totalScore: number;
   colorStatus: string;
+  // R15 MR-A: actual rolling-window meeting count; null for legacy pre-backfill rows.
+  meetingsInPeriod?: number | null;
   metrics: {
     attendance: MetricData & { rate: number };
     oneToOne: MetricData & { perWeek: number };
@@ -163,6 +165,7 @@ const MemberRow = memo(function MemberRow({
           size="sm"
           thresholds={DEFAULT_SCORING_RULES.attendance.thresholds}
           metricLabel="Attendance"
+          meetingsInPeriod={member.meetingsInPeriod}
         />
       </TableCell>
       <TableCell className="text-center">
@@ -175,6 +178,7 @@ const MemberRow = memo(function MemberRow({
           size="sm"
           thresholds={DEFAULT_SCORING_RULES.one_to_one.thresholds}
           metricLabel="1-2-1s"
+          meetingsInPeriod={member.meetingsInPeriod}
         />
       </TableCell>
       <TableCell className="text-center">
@@ -187,6 +191,7 @@ const MemberRow = memo(function MemberRow({
           size="sm"
           thresholds={DEFAULT_SCORING_RULES.ceu.thresholds}
           metricLabel="CEUs"
+          meetingsInPeriod={member.meetingsInPeriod}
         />
       </TableCell>
       <TableCell className="text-center">
@@ -199,6 +204,7 @@ const MemberRow = memo(function MemberRow({
           size="sm"
           thresholds={DEFAULT_SCORING_RULES.referral.thresholds}
           metricLabel="Referrals"
+          meetingsInPeriod={member.meetingsInPeriod}
         />
       </TableCell>
       <TableCell className="text-center hidden md:table-cell">
