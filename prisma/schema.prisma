@@ -258,6 +258,7 @@ model MonthlyScore {
   sponsorScore        Int
   sponsorCount        Int
   totalScore          Int
+  meetingsInPeriod    Int?
   colorStatus         ColorStatus
   calculatedAt        DateTime    @default(now())
   scoringRulesVersion String

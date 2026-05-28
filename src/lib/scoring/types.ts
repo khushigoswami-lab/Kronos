@@ -72,6 +72,9 @@ export interface MonthlyScoreResult {
   visitor: MetricScore & { count: number };
   sponsor: MetricScore & { count: number };
   totalScore: number;
+  // Sum of meetingsInMonth across the rolling 6-month window. This is the real
+  // denominator used to convert per-week rates into absolute counts in the UI.
+  meetingsInPeriod: number;
   colorStatus: ColorStatus;
   totalScoreColor: string;
 }
