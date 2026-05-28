@@ -8,12 +8,18 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { Target, TrendingUp, Award, BookOpen } from "lucide-react";
+import { Target, TrendingUp, Award, BookOpen, ChevronDown } from "lucide-react";
 import { CEUMethodsDialog } from "./CEUMethodsDialog";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
 import {
   calculateImprovementOpportunities,
   getEffectiveMeetingsInPeriod,
   type ImprovementOpportunity,
+  type ThresholdStep,
   type TierInfo,
 } from "@/lib/utils/improvement-calculator";
 import { getTotalScoreBandInfo } from "@/lib/utils/threshold-helpers";
@@ -190,7 +196,49 @@ function getTierBgColor(color: string): string {
   return "bg-traffic-grey";
 }
 
-function MetricProgressCard({ opportunity, meetingsInPeriod }: MetricProgressCardProps) {
+interface StepRowProps {
+  step: ThresholdStep;
+  isPrimary: boolean;
+}
+
+function StepRow({ step, isPrimary }: StepRowProps) {
+  return (
+    <div
+      data-testid="improvement-step-row"
+      className={cn(
+        "flex items-start gap-2 text-xs sm:text-sm p-2 rounded-lg",
+        isPrimary ? "bg-muted/50" : "bg-muted/30",
+      )}
+    >
+      <div
+        className={cn(
+          "flex-shrink-0 w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full mt-0.5",
+          getTierBgColor(step.color),
+        )}
+      />
+      <div className="flex-1 min-w-0">
+        <p
+          className={cn(
+            "leading-tight",
+            isPrimary ? "font-medium" : "text-muted-foreground",
+          )}
+        >
+          {step.actionText}
+        </p>
+      </div>
+      <span
+        className={cn(
+          "flex-shrink-0 font-semibold",
+          isPrimary ? "text-status-success-text" : "text-muted-foreground",
+        )}
+      >
+        +{step.pointsGain}
+      </span>
+    </div>
+  );
+}
+
+export function MetricProgressCard({ opportunity, meetingsInPeriod }: MetricProgressCardProps) {
   const {
     metricLabel,
     metricName,
@@ -281,40 +329,33 @@ function MetricProgressCard({ opportunity, meetingsInPeriod }: MetricProgressCar
         {steps.length > 0 && (
           <div className="space-y-1.5 sm:space-y-2">
             {steps.slice(0, 3).map((step, index) => (
-              <div
-                key={index}
-                className={cn(
-                  "flex items-start gap-2 text-xs sm:text-sm p-2 rounded-lg",
-                  index === 0 ? "bg-muted/50" : "bg-muted/30"
-                )}
-              >
-                {/* Color indicator for tier */}
-                <div
-                  className={cn(
-                    "flex-shrink-0 w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full mt-0.5",
-                    getTierBgColor(step.color)
-                  )}
-                />
-                <div className="flex-1 min-w-0">
-                  <p className={cn(
-                    "leading-tight",
-                    index === 0 ? "font-medium" : "text-muted-foreground"
-                  )}>
-                    {step.actionText}
-                  </p>
-                </div>
-                <span className={cn(
-                  "flex-shrink-0 font-semibold",
-                  index === 0 ? "text-status-success-text" : "text-muted-foreground"
-                )}>
-                  +{step.pointsGain}
-                </span>
-              </div>
+              <StepRow key={index} step={step} isPrimary={index === 0} />
             ))}
             {steps.length > 3 && (
-              <p className="text-[10px] sm:text-xs text-muted-foreground text-center">
-                +{steps.length - 3} more tier{steps.length - 3 !== 1 ? "s" : ""} available
-              </p>
+              <Collapsible className="space-y-1.5 sm:space-y-2">
+                <CollapsibleContent className="space-y-1.5 sm:space-y-2">
+                  {steps.slice(3).map((step, index) => (
+                    <StepRow
+                      key={index + 3}
+                      step={step}
+                      isPrimary={false}
+                    />
+                  ))}
+                </CollapsibleContent>
+                <CollapsibleTrigger
+                  className="group flex items-center justify-center gap-1 w-full text-[10px] sm:text-xs text-muted-foreground hover:text-foreground transition-colors py-1"
+                  data-testid="improvement-tiers-toggle"
+                >
+                  <ChevronDown className="h-3 w-3 sm:h-3.5 sm:w-3.5 transition-transform group-data-[state=open]:rotate-180" />
+                  <span className="group-data-[state=open]:hidden">
+                    View {steps.length - 3} more tier
+                    {steps.length - 3 !== 1 ? "s" : ""}
+                  </span>
+                  <span className="group-data-[state=closed]:hidden">
+                    Show less
+                  </span>
+                </CollapsibleTrigger>
+              </Collapsible>
             )}
 
             {/* CEU earning methods link */}
