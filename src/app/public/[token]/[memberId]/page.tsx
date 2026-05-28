@@ -1,4 +1,4 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import { resolveChapterByToken } from "@/lib/public-token";
 import { prisma } from "@/lib/prisma";
@@ -22,6 +22,11 @@ export default async function PublicMemberScorePage({
   const { token, memberId } = await params;
   const chapter = await resolveChapterByToken(token);
   if (!chapter) notFound();
+  // Old opaque-token URLs get redirected to the friendly slug URL so the
+  // address bar matches what's shared going forward. Bookmarks keep working.
+  if (chapter.matchedBy === "token") {
+    redirect(`/public/${chapter.slug}/${memberId}`);
+  }
 
   const member = await prisma.member.findFirst({
     where: { id: memberId, chapterId: chapter.id },

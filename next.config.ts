@@ -78,6 +78,17 @@ const nextConfig: NextConfig = {
     return {
       afterFiles: [
         { source: "/uploads/:path*", destination: "/api/uploads/:path*" },
+        // Friendly chapter URLs: /kronos and /kronos/<memberId> serve the
+        // existing public scorecard. `afterFiles` only applies when no
+        // filesystem route matches, so /settings, /seating, /traffic-lights,
+        // etc. keep working. Slug is constrained to lowercase + digits +
+        // dashes; memberId to UUID-shape characters so we don't accidentally
+        // capture noise paths.
+        {
+          source: "/:slug([a-z0-9-]+)/:memberId([a-f0-9-]+)",
+          destination: "/public/:slug/:memberId",
+        },
+        { source: "/:slug([a-z0-9-]+)", destination: "/public/:slug" },
       ],
     };
   },
