@@ -388,6 +388,7 @@ export async function calculateMemberScore(
     visitor,
     sponsor,
     totalScore,
+    meetingsInPeriod: totalMeetingsInPeriod,
     colorStatus,
     totalScoreColor,
   };
@@ -434,6 +435,7 @@ export async function storeMonthlyScore(
       sponsorScore: result.sponsor.score,
       sponsorCount: result.sponsor.count,
       totalScore: result.totalScore,
+      meetingsInPeriod: result.meetingsInPeriod,
       colorStatus: result.colorStatus,
       calculatedAt: new Date(),
       scoringRulesVersion: "1.0",
@@ -457,6 +459,7 @@ export async function storeMonthlyScore(
       sponsorScore: result.sponsor.score,
       sponsorCount: result.sponsor.count,
       totalScore: result.totalScore,
+      meetingsInPeriod: result.meetingsInPeriod,
       colorStatus: result.colorStatus,
       scoringRulesVersion: "1.0",
     },
