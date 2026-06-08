@@ -5,7 +5,7 @@ import { resolveChapterByToken } from "@/lib/public-token";
 import { prisma } from "@/lib/prisma";
 import { LiveImprovementDashboard } from "@/components/members/LiveImprovementDashboard";
 import { ScorecardPeriodControls } from "@/components/scorecard/ScorecardPeriodControls";
-import { buildPeriodEntries } from "@/components/scorecard/PeriodSelector";
+import { buildPeriodEntries } from "@/lib/utils/period-utils";
 import { getCurrentPeriodMonth } from "@/lib/utils/current-period";
 import { ArrowLeft } from "lucide-react";
 
