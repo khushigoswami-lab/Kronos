@@ -1,3 +1,4 @@
+import { describe, it, expect } from "vitest";
 import { buildPeriodEntries } from "@/lib/utils/period-utils";
 
 describe("buildPeriodEntries for leaderboard", () => {
