@@ -360,7 +360,7 @@ def build_weekly_presentation_slide(prs, data=None):
         tf.word_wrap = True
         p = tf.paragraphs[0]
         p.text = data.get('title', 'Weekly Presentation')
-        p.font.size = Pt(48)
+        p.font.size = Pt(30)
         p.font.color.rgb = RED
         p.font.bold = True
         p.font.name = 'Calibri'
@@ -383,10 +383,11 @@ def build_weekly_presentation_slide(prs, data=None):
 
         # ── Right column — 4 stacked fields, no-overlap layout ──
         # Field        Top     Height  Base  Floor  Color       Weight
-        # Name         1.55    0.95    56pt  24pt   RED         Bold
-        # Category     2.60    0.95    30pt  18pt   BLACK       Bold
-        # Company      3.60    1.00    26pt  17pt   RED         Regular
-        # Next Pres.   4.65    0.85    20pt  14pt   NEXT_GRAY   Regular
+        # Name         1.55    0.95    44pt  20pt   RED         Bold     (unchanged)
+        # Category     2.60    1.10    40pt  18pt   BLACK       Bold
+        # Company      3.75    1.30    48pt  20pt   RED         Bold
+        # Next Pres.   5.10    0.85    20pt  14pt   NEXT_GRAY   Regular  (unchanged)
+        # SAFE_BOTTOM check: Next Pres bottom = 5.10 + 0.85 = 5.95" < 6.31" ✓
         # Post-deploy fix #3: category/company/next-presenter boxes were
         # overflowing into the next field when the dynamic font happened to
         # wrap a long string to two lines (boxes were 0.70/0.80/0.70" tall,
@@ -434,48 +435,48 @@ def build_weekly_presentation_slide(prs, data=None):
             p.font.name = 'Calibri'
             p.alignment = PP_ALIGN.LEFT
 
-        # Category / Business Type — BLACK, bold, Calibri (30 → 18)
-        # Fix #3: max 36→30pt, height 0.70"→0.95", anchor MIDDLE so wraps
-        # don't bleed into the company box below. Top stays at 2.60".
+        # Category / Business Type — BLACK, bold, Calibri (40 → 18)
+        # R16: max 30→40pt, height 0.95"→1.10" to fit worst-case 2-line wrap.
+        # Top stays at 2.60".
         biz_type = data.get('business_type', '')
         if biz_type:
             short_biz = biz_type.split('>')[-1].strip() if '>' in biz_type else biz_type
             biz_box = slide.shapes.add_textbox(
                 left=int(COL_LEFT), top=int(Inches(2.60)),
-                width=int(COL_W), height=int(Inches(0.95)),
+                width=int(COL_W), height=int(Inches(1.10)),
             )
             tf = biz_box.text_frame
             _set_text_frame_defaults(tf)
             p = tf.paragraphs[0]
             p.text = short_biz
             p.font.size = fit_font_size(
-                short_biz, 30,
-                [(20, 30), (30, 26), (45, 22), (60, 20), (80, 19), (100, 18)],
+                short_biz, 40,
+                [(15, 40), (22, 34), (32, 28), (45, 24), (60, 22), (80, 20), (100, 18)],
             )
             p.font.color.rgb = BLACK
             p.font.bold = True
             p.font.name = 'Calibri'
             p.alignment = PP_ALIGN.LEFT
 
-        # Company — RED, regular, Calibri (26 → 17)
-        # Fix #3: max 30→26pt, height 0.80"→1.0", anchor MIDDLE. Top shifts
-        # 3.40"→3.60" to keep clearance above the now-taller category box.
+        # Company — RED, bold, Calibri (48 → 20)
+        # R16: max 26→48pt, bold False→True, top 3.60"→3.75" (category bottom
+        # 3.70" + 0.05" gap), height 1.0"→1.30".
         company = data.get('company', '')
         if company:
             comp_box = slide.shapes.add_textbox(
-                left=int(COL_LEFT), top=int(Inches(3.60)),
-                width=int(COL_W), height=int(Inches(1.0)),
+                left=int(COL_LEFT), top=int(Inches(3.75)),
+                width=int(COL_W), height=int(Inches(1.30)),
             )
             tf = comp_box.text_frame
             _set_text_frame_defaults(tf)
             p = tf.paragraphs[0]
             p.text = company
             p.font.size = fit_font_size(
-                company, 26,
-                [(25, 26), (40, 23), (55, 21), (70, 19), (90, 18), (120, 17)],
+                company, 48,
+                [(15, 48), (22, 40), (32, 34), (45, 28), (60, 24), (80, 22), (100, 20)],
             )
             p.font.color.rgb = RED
-            p.font.bold = False
+            p.font.bold = True
             p.font.name = 'Calibri'
             p.alignment = PP_ALIGN.LEFT
 
@@ -486,7 +487,7 @@ def build_weekly_presentation_slide(prs, data=None):
         if next_pres:
             full_next = f"Next Presenter \u2013 {next_pres}"
             next_box = slide.shapes.add_textbox(
-                left=int(COL_LEFT), top=int(Inches(4.65)),
+                left=int(COL_LEFT), top=int(Inches(5.10)),
                 width=int(COL_W), height=int(Inches(0.85)),
             )
             tf = next_box.text_frame
@@ -810,7 +811,7 @@ def build_referrals_testimonials_slide(prs, data=None):
         tf.word_wrap = True
         p = tf.paragraphs[0]
         p.text = data.get('title', 'Referrals & Testimonials')
-        p.font.size = Pt(48)
+        p.font.size = Pt(30)
         p.font.color.rgb = RED
         p.font.bold = True
         p.font.name = 'Calibri'
@@ -879,15 +880,15 @@ def build_referrals_testimonials_slide(prs, data=None):
             short_biz = biz_type.split('>')[-1].strip() if '>' in biz_type else biz_type
             biz_box = slide.shapes.add_textbox(
                 left=int(COL_LEFT), top=int(Inches(2.60)),
-                width=int(COL_W), height=int(Inches(0.70)),
+                width=int(COL_W), height=int(Inches(0.90)),
             )
             tf = biz_box.text_frame
             _set_text_frame_defaults(tf)
             p = tf.paragraphs[0]
             p.text = short_biz
             p.font.size = fit_font_size(
-                short_biz, 28,
-                [(14, 28), (20, 24), (30, 20), (45, 17), (60, 15), (80, 14)],
+                short_biz, 40,
+                [(12, 40), (18, 34), (26, 28), (38, 24), (55, 20), (70, 18), (90, 16)],
             )
             p.font.color.rgb = BLACK
             p.font.bold = True
@@ -899,19 +900,19 @@ def build_referrals_testimonials_slide(prs, data=None):
         company = data.get('company', '')
         if company and not is_fff:
             comp_box = slide.shapes.add_textbox(
-                left=int(COL_LEFT), top=int(Inches(3.40)),
-                width=int(COL_W), height=int(Inches(0.80)),
+                left=int(COL_LEFT), top=int(Inches(3.55)),
+                width=int(COL_W), height=int(Inches(1.10)),
             )
             tf = comp_box.text_frame
             _set_text_frame_defaults(tf)
             p = tf.paragraphs[0]
             p.text = company
             p.font.size = fit_font_size(
-                company, 24,
-                [(18, 24), (28, 20), (40, 18), (55, 16), (75, 15), (100, 14)],
+                company, 48,
+                [(10, 48), (15, 40), (22, 34), (32, 28), (45, 24), (60, 20), (80, 18)],
             )
             p.font.color.rgb = RED
-            p.font.bold = False
+            p.font.bold = True
             p.font.name = 'Calibri'
             p.alignment = PP_ALIGN.LEFT
 
@@ -920,7 +921,7 @@ def build_referrals_testimonials_slide(prs, data=None):
         if next_pres:
             full_next = f"Next Presenter \u2013 {next_pres}"
             next_box = slide.shapes.add_textbox(
-                left=int(COL_LEFT), top=int(Inches(4.30)),
+                left=int(COL_LEFT), top=int(Inches(4.70)),
                 width=int(COL_W), height=int(Inches(0.70)),
             )
             tf = next_box.text_frame

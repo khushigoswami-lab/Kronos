@@ -196,14 +196,14 @@ def test_weekly_presentation_long_name_shrinks_and_fits():
     assert pt >= 20, f"long name shrunk too far, got {pt}pt"
 
 
-def test_weekly_presentation_category_max_font_30():
-    """Fix #3: short category renders at 30pt (was C6=36pt). Lowered cap
-    reduces the chance of long-string wraps that previously overflowed."""
+def test_weekly_presentation_category_max_font_40():
+    """R16: short category renders at 40pt (was Fix#3=30pt). Increased per
+    design direction to balance weight with larger Company Name."""
     prs = _new_prs()
     data = {
         'title': 'Weekly Presentation',
         'name': 'Sasha Patel',
-        'business_type': 'Software',  # short, well under threshold
+        'business_type': 'Software',  # 8 chars — well under 15-char threshold
         'company': 'Acme',
         'next_presenter': 'Vipul P',
         'photo': '',
@@ -214,27 +214,49 @@ def test_weekly_presentation_category_max_font_30():
     cat_tb = _find_textbox_containing(slide, 'Software')
     assert cat_tb is not None
     pt = cat_tb.text_frame.paragraphs[0].font.size.pt
-    assert pt == 30, f"short category should render at 30pt, got {pt}pt"
+    assert pt == 40, f"short category should render at 40pt, got {pt}pt"
 
 
-def test_weekly_presentation_company_max_font_26():
-    """Fix #3: short company renders at 26pt (was C6=30pt)."""
+def test_weekly_presentation_company_max_font_48():
+    """R16: short company renders at 48pt (was Fix#3=26pt). Bold flag also set."""
     prs = _new_prs()
     data = {
         'title': 'Weekly Presentation',
         'name': 'Sasha Patel',
         'business_type': 'Software',
-        'company': 'Acme Inc',  # short
+        'company': 'Acme',  # 4 chars — under 15-char threshold
         'next_presenter': 'Vipul P',
         'photo': '',
         'timer': 30,
     }
     build_weekly_presentation_slide(prs, data)
     slide = prs.slides[0]
-    co_tb = _find_textbox_containing(slide, 'Acme Inc')
+    co_tb = _find_textbox_containing(slide, 'Acme')
     assert co_tb is not None
     pt = co_tb.text_frame.paragraphs[0].font.size.pt
-    assert pt == 26, f"short company should render at 26pt, got {pt}pt"
+    assert pt == 48, f"short company should render at 48pt, got {pt}pt"
+    bold = co_tb.text_frame.paragraphs[0].font.bold
+    assert bold is True, f"company should be bold, got bold={bold}"
+
+
+def test_weekly_presentation_title_font_30():
+    """R16: title renders at 30pt (was 48pt)."""
+    prs = _new_prs()
+    data = {
+        'title': 'Weekly Presentation',
+        'name': 'Sasha Patel',
+        'business_type': 'Software',
+        'company': 'Acme',
+        'next_presenter': 'Vipul P',
+        'photo': '',
+        'timer': 30,
+    }
+    build_weekly_presentation_slide(prs, data)
+    slide = prs.slides[0]
+    title_tb = _find_textbox_containing(slide, 'Weekly Presentation')
+    assert title_tb is not None
+    pt = title_tb.text_frame.paragraphs[0].font.size.pt
+    assert pt == 30, f"title should render at 30pt, got {pt}pt"
 
 
 def test_weekly_presentation_next_presenter_max_font_20():
