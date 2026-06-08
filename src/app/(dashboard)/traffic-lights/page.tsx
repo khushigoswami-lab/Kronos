@@ -17,7 +17,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { AlertCircle, ChevronLeft, ChevronRight, Radio } from "lucide-react";
-import { PeriodSelector, buildPeriodEntries } from "@/components/scorecard/PeriodSelector";
+import { PeriodSelector } from "@/components/scorecard/PeriodSelector";
+import { buildPeriodEntries } from "@/lib/utils/period-utils";
 import { PeriodTransitionBanner } from "@/components/scorecard/PeriodTransitionBanner";
 import { InProgressBadge } from "@/components/scorecard/InProgressBadge";
 import { usePeriodTransition } from "@/hooks/usePeriodTransition";
