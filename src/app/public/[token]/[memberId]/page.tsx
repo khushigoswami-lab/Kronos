@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import { resolveChapterByToken } from "@/lib/public-token";
@@ -153,13 +154,16 @@ export default async function PublicMemberScorePage({
       </div>
 
       {/* R15 MR-D — period browser + in-progress badge + transition banner */}
+      {/* Suspense required: ScorecardPeriodControls uses useSearchParams() */}
       <div className="mb-4">
-        <ScorecardPeriodControls
-          selectedPeriod={effectiveSelected}
-          currentPeriod={currentPeriod}
-          entries={periodEntries}
-          meetingsSoFar={displayedScore.meetingsInPeriod}
-        />
+        <Suspense fallback={null}>
+          <ScorecardPeriodControls
+            selectedPeriod={effectiveSelected}
+            currentPeriod={currentPeriod}
+            entries={periodEntries}
+            meetingsSoFar={displayedScore.meetingsInPeriod}
+          />
+        </Suspense>
       </div>
 
       {/* Score Breakdown */}
