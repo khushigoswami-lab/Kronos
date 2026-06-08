@@ -136,7 +136,7 @@ def test_rnt_category_still_rendered():
     assert _approx_emu(cat_box.left, 5.0)
 
 
-# ── Company STILL rendered at top≈3.40 ───────────────────────────────────
+# ── Company STILL rendered at top≈3.55 (R16: was 3.40) ──────────────────
 def test_rnt_company_still_rendered():
     prs = _new_prs()
     _build_full_rnt_card(prs)
@@ -144,11 +144,11 @@ def test_rnt_company_still_rendered():
 
     comp_box = _find_textbox_containing(slide, "Acme Corp")
     assert comp_box is not None, "R&T company textbox not found"
-    assert _approx_emu(comp_box.top, 3.40)
+    assert _approx_emu(comp_box.top, 3.55)
     assert _approx_emu(comp_box.left, 5.0)
 
 
-# ── Next Presenter at original coords ────────────────────────────────────
+# ── Next Presenter at R16 coords (top 4.70, was 4.30) ────────────────────
 def test_rnt_next_presenter_unchanged():
     prs = _new_prs()
     _build_full_rnt_card(prs)
@@ -156,7 +156,7 @@ def test_rnt_next_presenter_unchanged():
 
     next_box = _find_textbox_containing(slide, "Next Presenter")
     assert next_box is not None
-    assert _approx_emu(next_box.top, 4.30)
+    assert _approx_emu(next_box.top, 4.70)
     assert _approx_emu(next_box.left, 5.0)
     assert _approx_emu(next_box.width, 4.0)
 

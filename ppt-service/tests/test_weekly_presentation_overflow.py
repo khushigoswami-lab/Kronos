@@ -102,8 +102,8 @@ def test_weekly_presentation_dynamic_boxes_use_middle_anchor():
         )
 
 
-def test_weekly_presentation_category_max_30pt():
-    """Lowered cap: short category renders at 30pt (was 36pt)."""
+def test_weekly_presentation_category_max_40pt():
+    """R16: short category renders at 40pt (was Fix#3=30pt)."""
     prs = _new_prs()
     build_weekly_presentation_slide(prs, {
         'title': 'Weekly Presentation',
@@ -118,11 +118,11 @@ def test_weekly_presentation_category_max_30pt():
     tb = _find_textbox_containing(slide, 'Software')
     assert tb is not None
     pt = tb.text_frame.paragraphs[0].font.size.pt
-    assert pt == 30, f"short category should render at 30pt, got {pt}pt"
+    assert pt == 40, f"short category should render at 40pt, got {pt}pt"
 
 
-def test_weekly_presentation_company_max_26pt():
-    """Lowered cap: short company renders at 26pt (was 30pt)."""
+def test_weekly_presentation_company_max_48pt():
+    """R16: short company renders at 48pt (was Fix#3=26pt)."""
     prs = _new_prs()
     build_weekly_presentation_slide(prs, {
         'title': 'Weekly Presentation',
@@ -137,7 +137,7 @@ def test_weekly_presentation_company_max_26pt():
     tb = _find_textbox_containing(slide, 'Acme Inc')
     assert tb is not None
     pt = tb.text_frame.paragraphs[0].font.size.pt
-    assert pt == 26, f"short company should render at 26pt, got {pt}pt"
+    assert pt == 48, f"short company should render at 48pt, got {pt}pt"
 
 
 def test_weekly_presentation_next_presenter_max_20pt():

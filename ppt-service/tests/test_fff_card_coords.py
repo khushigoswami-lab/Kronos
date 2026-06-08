@@ -151,7 +151,8 @@ def test_fff_name_at_left_5_top_155_w_4_h_095():
 
 
 # ── Next Presenter coords ─────────────────────────────────────────────────
-def test_fff_next_presenter_at_left_5_top_43_w_4_h_07():
+def test_fff_next_presenter_at_left_5_top_47_w_4_h_07():
+    """R16: top 4.30"→4.70" (cascade from taller R&T company box)."""
     prs = _new_prs()
     _build_fff_card(prs)
     slide = prs.slides[-1]
@@ -162,8 +163,8 @@ def test_fff_next_presenter_at_left_5_top_43_w_4_h_07():
     assert _approx_emu(next_box.left, 5.0), (
         f"FFF next-presenter left should be ~Inches(5.0), got {next_box.left}"
     )
-    assert _approx_emu(next_box.top, 4.30), (
-        f"FFF next-presenter top should be ~Inches(4.30), got {next_box.top}"
+    assert _approx_emu(next_box.top, 4.70), (
+        f"FFF next-presenter top should be ~Inches(4.70), got {next_box.top}"
     )
     assert _approx_emu(next_box.width, 4.0), (
         f"FFF next-presenter width should be ~Inches(4.0), got {next_box.width}"

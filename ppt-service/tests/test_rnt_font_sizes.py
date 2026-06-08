@@ -1,0 +1,75 @@
+"""R16: Font size regression tests for R&T (Referrals & Testimonials) slide."""
+import os
+import sys
+
+THIS_DIR = os.path.dirname(os.path.abspath(__file__))
+PPT_SERVICE_DIR = os.path.dirname(THIS_DIR)
+if PPT_SERVICE_DIR not in sys.path:
+    sys.path.insert(0, PPT_SERVICE_DIR)
+
+from pptx import Presentation
+from theme import THEME_PATH
+from templates_weekly import build_referrals_testimonials_slide
+
+
+def _new_prs():
+    return Presentation(THEME_PATH)
+
+
+def _find_textbox_containing(slide, text):
+    for shape in slide.shapes:
+        if shape.has_text_frame:
+            for para in shape.text_frame.paragraphs:
+                if para.text and text in para.text:
+                    return shape
+    return None
+
+
+def _rnt_data():
+    return {
+        'title': 'Referrals & Testimonials',
+        'name': 'Sasha Patel',
+        'business_type': 'Software',
+        'company': 'Acme',
+        'next_presenter': 'Vipul P',
+        'photo': '',
+        'referrals': '5',
+        'one_to_ones': '3',
+        'ceus': '2',
+        'timer': 15,
+    }
+
+
+def test_rnt_title_font_30():
+    """R16: R&T title renders at 30pt (was 48pt)."""
+    prs = _new_prs()
+    build_referrals_testimonials_slide(prs, _rnt_data())
+    slide = prs.slides[0]
+    tb = _find_textbox_containing(slide, 'Referrals & Testimonials')
+    assert tb is not None
+    pt = tb.text_frame.paragraphs[0].font.size.pt
+    assert pt == 30, f"R&T title should render at 30pt, got {pt}pt"
+
+
+def test_rnt_category_max_font_40():
+    """R16: short R&T category renders at 40pt (was 28pt)."""
+    prs = _new_prs()
+    build_referrals_testimonials_slide(prs, _rnt_data())
+    slide = prs.slides[0]
+    tb = _find_textbox_containing(slide, 'Software')
+    assert tb is not None
+    pt = tb.text_frame.paragraphs[0].font.size.pt
+    assert pt == 40, f"R&T category should render at 40pt, got {pt}pt"
+
+
+def test_rnt_company_max_font_48():
+    """R16: short R&T company renders at 48pt (was 24pt). Bold."""
+    prs = _new_prs()
+    build_referrals_testimonials_slide(prs, _rnt_data())
+    slide = prs.slides[0]
+    tb = _find_textbox_containing(slide, 'Acme')
+    assert tb is not None
+    pt = tb.text_frame.paragraphs[0].font.size.pt
+    assert pt == 48, f"R&T company should render at 48pt, got {pt}pt"
+    bold = tb.text_frame.paragraphs[0].font.bold
+    assert bold is True, f"R&T company should be bold, got bold={bold}"
