@@ -6,7 +6,7 @@
 # nightly. No local intermediate files (no extra disk pressure on prod).
 # Retention: rolling N days on the destination only.
 #
-# Designed to run on the prod VM (192.168.2.25) via cron at 02:00 IST.
+# Designed to run on the prod VM (192.168.0.40) via cron at 02:00 IST.
 #
 # This script is intentionally TEMPORARY — once the new PPT pipeline is
 # verified end-to-end on a clean restore, both this script and the cron
@@ -16,7 +16,7 @@
 set -euo pipefail
 
 # ── Config (env-overridable for testing) ─────────────────────────────────────
-DEST_HOST="${BACKUP_DEST_HOST:-bni@192.168.2.30}"
+DEST_HOST="${BACKUP_DEST_HOST:-gitlab@192.168.0.25}"
 DEST_DIR="${BACKUP_DEST_DIR:-/srv/backups/kronos}"
 RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-7}"
 
