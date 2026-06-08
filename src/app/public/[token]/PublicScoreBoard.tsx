@@ -21,19 +21,6 @@ const STATUS_CONFIG: Record<string, { bg: string; ring: string; text: string; la
   GREY: { bg: "bg-traffic-grey", ring: "ring-traffic-grey/30", text: "text-traffic-grey", label: "Grey" },
 };
 
-function formatMonth(month: string): string {
-  const [year, m] = month.split("-");
-  const date = new Date(Number(year), Number(m) - 1);
-  return date.toLocaleDateString("en-US", { month: "long", year: "numeric" });
-}
-
-function formatMonthShort(month: string): string {
-  const [year, m] = month.split("-");
-  const date = new Date(Number(year), Number(m) - 1);
-  const short = date.toLocaleDateString("en-US", { month: "short" });
-  return `${short} '${year.slice(2)}`;
-}
-
 function TrendIndicator({ current, previous }: { current: number; previous: number | null }) {
   if (previous === null) return null;
 
@@ -106,14 +93,12 @@ function RankBadge({ rank }: { rank: number }) {
 
 export function PublicScoreBoard({
   chapterName,
-  month,
-  earliestMonth,
+  periodLabel,
   members,
   token,
 }: {
   chapterName: string;
-  month: string;
-  earliestMonth: string;
+  periodLabel: string;
   members: MemberScore[];
   token: string;
 }) {
@@ -140,11 +125,7 @@ export function PublicScoreBoard({
               <h1 className="text-2xl sm:text-3xl font-bold text-foreground tracking-tight">
                 {chapterName}
               </h1>
-              <p className="text-sm text-muted-foreground mt-0.5">
-                {earliestMonth !== month
-                  ? `${formatMonthShort(earliestMonth)} \u2013 ${formatMonthShort(month)}`
-                  : formatMonth(month)}
-              </p>
+              <p className="text-sm text-muted-foreground mt-0.5">{periodLabel}</p>
             </div>
             <div className="flex items-center gap-2.5 text-xs">
               <span className="text-muted-foreground font-medium">{members.length}</span>

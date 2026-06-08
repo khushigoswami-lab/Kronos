@@ -1,16 +1,23 @@
+import { Suspense } from "react";
 import { notFound, redirect } from "next/navigation";
 import { resolveChapterByToken } from "@/lib/public-token";
 import { prisma } from "@/lib/prisma";
+import { getCurrentPeriodMonth } from "@/lib/utils/current-period";
+import { addMonths, buildPeriodEntries, formatPeriodRange } from "@/lib/utils/period-utils";
 import { PublicScoreBoard } from "./PublicScoreBoard";
+import { PublicScoreboardControls } from "@/components/scorecard/PublicScoreboardControls";
 
 export const metadata = { robots: "noindex, nofollow" };
 
 export default async function PublicScoreBoardPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ token: string }>;
+  searchParams: Promise<{ period?: string }>;
 }) {
   const { token } = await params;
+  const { period: requestedPeriod } = await searchParams;
   const chapter = await resolveChapterByToken(token);
   if (!chapter) notFound();
   // Old opaque-token URLs get redirected to the friendly slug URL so the
@@ -19,13 +26,23 @@ export default async function PublicScoreBoardPage({
     redirect(`/public/${chapter.slug}`);
   }
 
-  const latestScore = await prisma.monthlyScore.findFirst({
+  // Meeting-day-aware current period (same as member scorecard).
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const currentPeriod = getCurrentPeriodMonth(
+    new Date(),
+    chapter.meetingDay,
+    chapter.timezone,
+    (chapter as any).slipCutoffTimeOfDay,
+  );
+
+  const selectedPeriod = requestedPeriod ?? currentPeriod;
+
+  const anyScore = await prisma.monthlyScore.findFirst({
     where: { chapterId: chapter.id },
-    orderBy: { month: "desc" },
-    select: { month: true },
+    select: { id: true },
   });
 
-  if (!latestScore) {
+  if (!anyScore) {
     return (
       <div className="text-center py-12">
         <h1 className="text-2xl font-bold mb-2">{chapter.name}</h1>
@@ -34,13 +51,19 @@ export default async function PublicScoreBoardPage({
     );
   }
 
-  // Calculate rolling 6-month scoring window start (past 5 + current month)
-  const [latestYear, latestMon] = latestScore.month.split("-").map(Number);
-  const windowStart = new Date(latestYear, latestMon - 6, 1); // 5 months back
-  const scoringStartMonth = `${windowStart.getFullYear()}-${String(windowStart.getMonth() + 1).padStart(2, "0")}`;
+  // Past period disabled in the dropdown if no scores exist for it (newer chapters).
+  const pastEnd = addMonths(currentPeriod, -1);
+  const pastScoreExists = await prisma.monthlyScore.findFirst({
+    where: { chapterId: chapter.id, month: pastEnd },
+    select: { id: true },
+  });
+  const periodEntries = buildPeriodEntries(currentPeriod, {
+    pastDisabled: !pastScoreExists,
+  });
 
+  // Trend arrows relative to the displayed period — not hardcoded to latest.
   const previousMonth = await prisma.monthlyScore.findFirst({
-    where: { chapterId: chapter.id, month: { lt: latestScore.month } },
+    where: { chapterId: chapter.id, month: { lt: selectedPeriod } },
     orderBy: { month: "desc" },
     select: { month: true },
   });
@@ -59,7 +82,7 @@ export default async function PublicScoreBoardPage({
   const scores = await prisma.monthlyScore.findMany({
     where: {
       chapterId: chapter.id,
-      month: latestScore.month,
+      month: selectedPeriod,
       member: { status: "ACTIVE" },
     },
     include: {
@@ -78,12 +101,20 @@ export default async function PublicScoreBoardPage({
   }));
 
   return (
-    <PublicScoreBoard
-      chapterName={chapter.name}
-      month={latestScore.month}
-      earliestMonth={scoringStartMonth}
-      members={members}
-      token={token}
-    />
+    <>
+      <Suspense fallback={null}>
+        <PublicScoreboardControls
+          selectedPeriod={selectedPeriod}
+          currentPeriod={currentPeriod}
+          entries={periodEntries}
+        />
+      </Suspense>
+      <PublicScoreBoard
+        chapterName={chapter.name}
+        periodLabel={formatPeriodRange(selectedPeriod)}
+        members={members}
+        token={token}
+      />
+    </>
   );
 }
