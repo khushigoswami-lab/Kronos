@@ -17,6 +17,7 @@ if PPT_SERVICE_DIR not in sys.path:
 
 from pptx import Presentation
 from pptx.util import Inches
+from pptx.enum.text import MSO_ANCHOR
 
 from templates_weekly import build_weekly_presentation_slide
 from theme import THEME_PATH, RED
@@ -277,3 +278,46 @@ def test_weekly_presentation_next_presenter_max_font_20():
     assert np_tb is not None
     pt = np_tb.text_frame.paragraphs[0].font.size.pt
     assert pt == 20, f"short next-presenter should render at 20pt, got {pt}pt"
+
+
+def test_weekly_title_box_spans_banner_band():
+    """R16 fix: title box top=0.27", height=0.94", anchor=MIDDLE."""
+    prs = _new_prs()
+    build_weekly_presentation_slide(prs, {
+        'title': 'Weekly Presentation', 'name': 'A B', 'business_type': 'IT',
+        'company': 'Acme', 'next_presenter': 'X Y', 'photo': '', 'timer': 30,
+    })
+    slide = prs.slides[0]
+    tb = _find_textbox_containing(slide, 'Weekly Presentation')
+    assert tb is not None
+    assert abs(tb.top - int(Inches(0.27))) < 5000, f"top={tb.top}"
+    assert abs(tb.height - int(Inches(0.94))) < 5000, f"height={tb.height}"
+    assert tb.text_frame.vertical_anchor == MSO_ANCHOR.MIDDLE
+
+
+def test_weekly_category_medium_length_stays_at_max_font():
+    """R16 fix: 18-char category must stay at 40pt (was dropping to 34pt)."""
+    prs = _new_prs()
+    build_weekly_presentation_slide(prs, {
+        'title': 'Weekly Presentation', 'name': 'A B',
+        'business_type': 'Financial Planning',
+        'company': 'Acme', 'next_presenter': 'X Y', 'photo': '', 'timer': 30,
+    })
+    slide = prs.slides[0]
+    tb = _find_textbox_containing(slide, 'Financial Planning')
+    pt = tb.text_frame.paragraphs[0].font.size.pt
+    assert pt == 40, f"18-char category should be 40pt, got {pt}pt"
+
+
+def test_weekly_company_medium_length_stays_at_max_font():
+    """R16 fix: 19-char company must stay at 48pt (was dropping to 40pt)."""
+    prs = _new_prs()
+    build_weekly_presentation_slide(prs, {
+        'title': 'Weekly Presentation', 'name': 'A B', 'business_type': 'IT',
+        'company': 'TechnoDoc Solutions',
+        'next_presenter': 'X Y', 'photo': '', 'timer': 30,
+    })
+    slide = prs.slides[0]
+    tb = _find_textbox_containing(slide, 'TechnoDoc Solutions')
+    pt = tb.text_frame.paragraphs[0].font.size.pt
+    assert pt == 48, f"19-char company should be 48pt, got {pt}pt"

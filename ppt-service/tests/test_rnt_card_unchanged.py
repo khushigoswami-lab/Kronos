@@ -1,8 +1,8 @@
 """R11 M38 regression: non-FFF R&T cards must keep rendering Category,
 Company, and Stats at their existing R&T PHOTO MODE coordinates.
 
-Coordinates per Round 6 baseline F:
-  - Title: top=0.55, left=3.0, w=7.0
+Coordinates (R16 fix: title spans full banner band):
+  - Title: top=0.27, left=3.0, w=7.0, h=0.94  (R16 fix: was top=0.55, h=0.75)
   - Photo: left=0.55, top=1.5, w=3.8, h=4.5
   - Name:  left=5.0, top=1.55, w=4.0, h=0.95
   - Category (business_type): top=2.60
@@ -78,7 +78,7 @@ def test_rnt_title_unchanged():
     title_box = _find_textbox_containing(slide, "Member Referrals & Testimonials")
     assert title_box is not None, "R&T title textbox not found"
 
-    assert _approx_emu(title_box.top, 0.55)
+    assert _approx_emu(title_box.top, 0.27)
     assert _approx_emu(title_box.left, 3.0)
     assert _approx_emu(title_box.width, 7.0)
 

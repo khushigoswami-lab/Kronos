@@ -1,9 +1,9 @@
 """R11 M38: FFF cards must align coordinates with R&T PHOTO MODE.
 
 User feedback: "title is a bit low; next presenter and name should be at
-proper coordinates". Per the locked baseline F (Round 6 PHOTO MODE):
+proper coordinates". Per the locked baseline (R16 fix: title centered in banner):
 
-  - Title: top=0.55, left=3.0, w=7.0, h=0.75
+  - Title: top=0.27, left=3.0, w=7.0, h=0.94  (R16 fix: was top=0.55, h=0.75)
   - Photo: left=0.55, top=1.5,  w=3.8, h=4.5
   - Name:  left=5.0, top=1.55, w=4.0, h=0.95
   - Next:  left=5.0, top=4.30, w=4.0, h=0.70
@@ -69,7 +69,8 @@ def _build_fff_card(prs):
 
 
 # ── Title coords ──────────────────────────────────────────────────────────
-def test_fff_title_at_top_055_left_3_w_7():
+def test_fff_title_at_top_027_left_3_w_7():
+    """R16 fix: FFF title box moved to top=0.27" to span full banner band."""
     prs = _new_prs()
     _build_fff_card(prs)
     slide = prs.slides[-1]
@@ -77,8 +78,8 @@ def test_fff_title_at_top_055_left_3_w_7():
     title_box = _find_textbox_containing(slide, "Fastest Finger First")
     assert title_box is not None, "FFF title textbox not found on slide"
 
-    assert _approx_emu(title_box.top, 0.55), (
-        f"FFF title top should be ~Inches(0.55), got {title_box.top} "
+    assert _approx_emu(title_box.top, 0.27), (
+        f"FFF title top should be ~Inches(0.27), got {title_box.top} "
         f"(={title_box.top / 914400:.3f}\")"
     )
     assert _approx_emu(title_box.left, 3.0), (

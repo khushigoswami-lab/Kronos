@@ -8,6 +8,8 @@ if PPT_SERVICE_DIR not in sys.path:
     sys.path.insert(0, PPT_SERVICE_DIR)
 
 from pptx import Presentation
+from pptx.util import Inches
+from pptx.enum.text import MSO_ANCHOR
 from theme import THEME_PATH
 from templates_weekly import build_referrals_testimonials_slide
 
@@ -73,3 +75,37 @@ def test_rnt_company_max_font_48():
     assert pt == 48, f"R&T company should render at 48pt, got {pt}pt"
     bold = tb.text_frame.paragraphs[0].font.bold
     assert bold is True, f"R&T company should be bold, got bold={bold}"
+
+
+def test_rnt_title_box_spans_banner_band():
+    """R16 fix: R&T title box top=0.27", height=0.94", anchor=MIDDLE."""
+    prs = _new_prs()
+    build_referrals_testimonials_slide(prs, _rnt_data())
+    slide = prs.slides[0]
+    tb = _find_textbox_containing(slide, 'Referrals & Testimonials')
+    assert tb is not None
+    assert abs(tb.top - int(Inches(0.27))) < 5000, f"top={tb.top}"
+    assert abs(tb.height - int(Inches(0.94))) < 5000, f"height={tb.height}"
+    assert tb.text_frame.vertical_anchor == MSO_ANCHOR.MIDDLE
+
+
+def test_rnt_category_medium_length_stays_at_max_font():
+    """R16 fix: 13-char R&T category must stay at 40pt (was dropping to 34pt)."""
+    prs = _new_prs()
+    data = {**_rnt_data(), 'business_type': 'Web Developer'}
+    build_referrals_testimonials_slide(prs, data)
+    slide = prs.slides[0]
+    tb = _find_textbox_containing(slide, 'Web Developer')
+    pt = tb.text_frame.paragraphs[0].font.size.pt
+    assert pt == 40, f"13-char R&T category should be 40pt, got {pt}pt"
+
+
+def test_rnt_company_medium_length_stays_at_max_font():
+    """R16 fix: 13-char R&T company must stay at 48pt (was dropping to 34pt)."""
+    prs = _new_prs()
+    data = {**_rnt_data(), 'company': 'TechnoDoc Ltd'}
+    build_referrals_testimonials_slide(prs, data)
+    slide = prs.slides[0]
+    tb = _find_textbox_containing(slide, 'TechnoDoc Ltd')
+    pt = tb.text_frame.paragraphs[0].font.size.pt
+    assert pt == 48, f"13-char R&T company should be 48pt, got {pt}pt"
