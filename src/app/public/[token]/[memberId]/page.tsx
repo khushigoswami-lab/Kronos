@@ -161,7 +161,6 @@ export default async function PublicMemberScorePage({
             selectedPeriod={effectiveSelected}
             currentPeriod={currentPeriod}
             entries={periodEntries}
-            meetingsSoFar={displayedScore.meetingsInPeriod}
           />
         </Suspense>
       </div>

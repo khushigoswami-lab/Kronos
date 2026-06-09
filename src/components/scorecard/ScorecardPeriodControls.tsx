@@ -14,11 +14,6 @@ interface ScorecardPeriodControlsProps {
   currentPeriod: string;
   /** 3-entry dropdown options (past / current / future). */
   entries: PeriodEntry[];
-  /** Meetings completed so far in the in-progress month (R15 MR-A). Null if not backfilled. */
-  meetingsSoFar?: number | null;
-  /** Estimated expected meetings in the period (typically 26 for 6mo, but
-   *  per-page math may pass a refined value). */
-  meetingsExpected?: number;
 }
 
 /**
@@ -31,8 +26,6 @@ export function ScorecardPeriodControls({
   selectedPeriod,
   currentPeriod,
   entries,
-  meetingsSoFar,
-  meetingsExpected = 26,
 }: ScorecardPeriodControlsProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -66,11 +59,8 @@ export function ScorecardPeriodControls({
           value={selectedPeriod}
           onChange={(endMonth) => navigateToPeriod(endMonth)}
         />
-        {selectedPeriod === currentPeriod && meetingsSoFar != null && (
-          <InProgressBadge
-            meetingsSoFar={meetingsSoFar}
-            meetingsExpected={meetingsExpected}
-          />
+        {selectedPeriod === currentPeriod && (
+          <InProgressBadge />
         )}
       </div>
     </div>
