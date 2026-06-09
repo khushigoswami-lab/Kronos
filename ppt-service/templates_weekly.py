@@ -351,13 +351,18 @@ def build_weekly_presentation_slide(prs, data=None):
         # === PHOTO MODE LAYOUT (no video) ===
         _add_bg(slide)
 
-        # Title — centered, RED, bold, Calibri
+        # Title — centered RED bold, vertically centered in banner band (0.27"–1.21").
         txBox = slide.shapes.add_textbox(
-            left=Inches(3.0), top=Inches(0.55),
-            width=Inches(7.0), height=Inches(0.75),
+            left=Inches(3.0), top=Inches(0.27),
+            width=Inches(7.0), height=Inches(0.94),
         )
         tf = txBox.text_frame
         tf.word_wrap = True
+        tf.vertical_anchor = MSO_ANCHOR.MIDDLE
+        tf.margin_left = 0
+        tf.margin_right = 0
+        tf.margin_top = 0
+        tf.margin_bottom = 0
         p = tf.paragraphs[0]
         p.text = data.get('title', 'Weekly Presentation')
         p.font.size = Pt(30)
@@ -451,7 +456,7 @@ def build_weekly_presentation_slide(prs, data=None):
             p.text = short_biz
             p.font.size = fit_font_size(
                 short_biz, 40,
-                [(15, 40), (22, 34), (32, 28), (45, 24), (60, 22), (80, 20), (100, 18)],
+                [(28, 40), (40, 34), (54, 28), (68, 24), (80, 22), (94, 20), (110, 18)],
             )
             p.font.color.rgb = BLACK
             p.font.bold = True
@@ -473,7 +478,7 @@ def build_weekly_presentation_slide(prs, data=None):
             p.text = company
             p.font.size = fit_font_size(
                 company, 48,
-                [(15, 48), (22, 40), (32, 34), (45, 28), (60, 24), (80, 22), (100, 20)],
+                [(24, 48), (36, 40), (48, 34), (60, 28), (72, 24), (86, 22), (100, 20)],
             )
             p.font.color.rgb = RED
             p.font.bold = True
@@ -802,13 +807,18 @@ def build_referrals_testimonials_slide(prs, data=None):
         # === PHOTO MODE — photo left, name/business center, stats right ===
         _add_bg(slide)
 
-        # Title — centered, RED, bold, Calibri
+        # Title — centered RED bold, vertically centered in banner band (0.27"–1.21").
         txBox = slide.shapes.add_textbox(
-            left=Inches(3.0), top=Inches(0.55),
-            width=Inches(7.0), height=Inches(0.75),
+            left=Inches(3.0), top=Inches(0.27),
+            width=Inches(7.0), height=Inches(0.94),
         )
         tf = txBox.text_frame
         tf.word_wrap = True
+        tf.vertical_anchor = MSO_ANCHOR.MIDDLE
+        tf.margin_left = 0
+        tf.margin_right = 0
+        tf.margin_top = 0
+        tf.margin_bottom = 0
         p = tf.paragraphs[0]
         p.text = data.get('title', 'Referrals & Testimonials')
         p.font.size = Pt(30)
@@ -888,7 +898,7 @@ def build_referrals_testimonials_slide(prs, data=None):
             p.text = short_biz
             p.font.size = fit_font_size(
                 short_biz, 40,
-                [(12, 40), (18, 34), (26, 28), (38, 24), (55, 20), (70, 18), (90, 16)],
+                [(16, 40), (24, 34), (32, 28), (42, 24), (56, 20), (70, 18), (88, 16)],
             )
             p.font.color.rgb = BLACK
             p.font.bold = True
@@ -909,7 +919,7 @@ def build_referrals_testimonials_slide(prs, data=None):
             p.text = company
             p.font.size = fit_font_size(
                 company, 48,
-                [(10, 48), (15, 40), (22, 34), (32, 28), (45, 24), (60, 20), (80, 18)],
+                [(13, 48), (20, 40), (28, 34), (38, 28), (50, 24), (64, 20), (80, 18)],
             )
             p.font.color.rgb = RED
             p.font.bold = True
