@@ -4,8 +4,12 @@ import { ProfileTab } from "@/components/settings/ProfileTab";
 import { BniAutomationTab } from "@/components/settings/BniAutomationTab";
 import { SchedulingTab } from "@/components/settings/SchedulingTab";
 import { ChapterPPTDefaultsTab } from "@/components/settings/ChapterPPTDefaultsTab";
+import { MeetingAudioCard } from "@/components/audio/MeetingAudioCard";
+import { useChapterContext } from "@/contexts/ChapterContext";
 
 export default function SettingsPage() {
+  const { selectedChapterId } = useChapterContext();
+
   return (
     <div className="space-y-6">
       <div>
@@ -36,6 +40,17 @@ export default function SettingsPage() {
         <h2 className="text-lg font-semibold text-foreground mb-4">PPT Defaults</h2>
         <ChapterPPTDefaultsTab />
       </div>
+
+      {/* Meeting Audio Section — Weekly Presentation soundtrack upload */}
+      {selectedChapterId && (
+        <div>
+          <h2 className="text-lg font-semibold text-foreground mb-1">Meeting Audio</h2>
+          <p className="text-sm text-muted-foreground mb-4">
+            Upload background music for the Weekly Presentation countdown timer. R&amp;T slides are permanently silent.
+          </p>
+          <MeetingAudioCard chapterId={selectedChapterId} />
+        </div>
+      )}
     </div>
   );
 }
