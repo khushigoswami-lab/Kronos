@@ -24,6 +24,7 @@ vi.mock("@/lib/prisma", () => ({
     rawActivityData: { findFirst: vi.fn(), findMany: vi.fn() },
     monthlyScore: { findFirst: vi.fn(), findMany: vi.fn() },
     slideDefinition: { findUnique: vi.fn() },
+    chapterAudioTrack: { findUnique: vi.fn() },
     chapterDesignation: { findMany: vi.fn() },
     member: { findMany: vi.fn() },
   },
@@ -82,6 +83,7 @@ beforeEach(() => {
   } as never);
   vi.mocked(prisma.monthlyScore.findMany).mockResolvedValue([] as never);
   vi.mocked(prisma.slideDefinition.findUnique).mockResolvedValue(null as never);
+  vi.mocked(prisma.chapterAudioTrack.findUnique).mockResolvedValue(null as never);
   vi.mocked(prisma.chapterDesignation.findMany).mockResolvedValue([] as never);
   vi.mocked(prisma.member.findMany).mockResolvedValue([] as never);
 });

@@ -158,7 +158,8 @@ FFMPEG = "/usr/bin/ffmpeg"
 COUNTDOWN_CACHE = {}  # cache generated countdown videos by duration
 
 
-def generate_countdown_video(duration=30, size=400, output_dir=None, audio_mode='trailing'):
+def generate_countdown_video(duration=30, size=400, output_dir=None,
+                              audio_mode='trailing', audio_file=None):
     """
     Generate a prominent countdown video with a centered white number (D -> 0)
     on a black background.
@@ -172,9 +173,16 @@ def generate_countdown_video(duration=30, size=400, output_dir=None, audio_mode=
       - 'silent'    Identical visuals, no audio stream (-an). Used by R&T where
                     the countdown must not interrupt the presenter.
 
-    Caches by (duration, size, audio_mode) — the mode is part of the filename
-    so trailing and silent variants do not collide.
+    audio_file (optional): absolute path to a chapter-uploaded audio file
+      (MP3/WAV/AAC/OGG). When provided with audio_mode='silent', the audio is
+      trimmed/padded to exactly `duration` seconds and mixed into the video via
+      FFmpeg. The cache key includes a sha256 hash of the audio file path so
+      replacing the file produces a fresh video.
+
+    Caches by (duration, size, audio_mode, audio_hash) — variants do not collide.
     """
+    import hashlib
+
     if audio_mode not in ('trailing', 'silent'):
         raise ValueError(
             f"audio_mode must be 'trailing' or 'silent', got {audio_mode!r}"
@@ -184,9 +192,15 @@ def generate_countdown_video(duration=30, size=400, output_dir=None, audio_mode=
         output_dir = os.path.join(ASSETS_DIR)
     os.makedirs(output_dir, exist_ok=True)
 
-    output_path = os.path.join(
-        output_dir, f'countdown_{duration}s_{size}px_{audio_mode}.mp4'
-    )
+    # Cache key includes audio hash so replacing the uploaded file busts the cache.
+    audio_hash = ''
+    if audio_file and os.path.exists(audio_file):
+        with open(audio_file, 'rb') as fh:
+            audio_hash = hashlib.sha256(fh.read()).hexdigest()[:8]
+
+    cache_key = f'{duration}s_{size}px_{audio_mode}_{audio_hash}' if audio_hash else \
+                f'{duration}s_{size}px_{audio_mode}'
+    output_path = os.path.join(output_dir, f'countdown_{cache_key}.mp4')
 
     # Return cached if exists
     if os.path.exists(output_path) and output_path in COUNTDOWN_CACHE:
@@ -195,6 +209,13 @@ def generate_countdown_video(duration=30, size=400, output_dir=None, audio_mode=
     fontsize = int(size * 0.7)  # Large number filling the box
 
     if audio_mode == 'silent':
+        # Determine where to write the silent video: if audio will be mixed in
+        # we need a temp path first; otherwise write directly to output_path.
+        if audio_file and os.path.exists(audio_file):
+            silent_path = output_path + '.silent.mp4'
+        else:
+            silent_path = output_path
+
         # Visuals only — no audio track at all.
         cmd = [
             FFMPEG, '-y',
@@ -211,7 +232,7 @@ def generate_countdown_video(duration=30, size=400, output_dir=None, audio_mode=
             '-pix_fmt', 'yuv420p',
             '-an',
             '-t', str(duration),
-            output_path,
+            silent_path,
         ]
     else:
         # 'trailing' — Option-B-hot dual-cue (M36). Locked levels & timing:
@@ -263,6 +284,31 @@ def generate_countdown_video(duration=30, size=400, output_dir=None, audio_mode=
     result = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
     if result.returncode != 0:
         raise RuntimeError(f"Countdown video generation failed: {result.stderr}")
+
+    # If a chapter audio file was provided and we're in silent mode, mix it in.
+    # The silent video was written to silent_path; we now mux audio → output_path.
+    if audio_mode == 'silent' and audio_file and os.path.exists(audio_file):
+        mix_cmd = [
+            FFMPEG, '-y',
+            '-i', silent_path,
+            '-i', audio_file,
+            '-filter_complex',
+            f'[1:a]atrim=0:{duration},apad=pad_dur={duration}[music]',
+            '-map', '0:v',
+            '-map', '[music]',
+            '-c:v', 'copy',
+            '-c:a', 'aac',
+            '-b:a', '192k',
+            '-t', str(duration),
+            output_path,
+        ]
+        mix_result = subprocess.run(mix_cmd, capture_output=True, text=True, timeout=120)
+        try:
+            os.remove(silent_path)
+        except OSError:
+            pass
+        if mix_result.returncode != 0:
+            raise RuntimeError(f"Audio mix failed: {mix_result.stderr}")
 
     COUNTDOWN_CACHE[output_path] = True
     return output_path

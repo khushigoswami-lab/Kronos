@@ -33,7 +33,8 @@ def _resolve_intro(data, timer):
     return str(intro) if intro else ''
 
 
-def _add_countdown_badge(slide, timer, left, top, width, height, audio_mode='trailing'):
+def _add_countdown_badge(slide, timer, left, top, width, height,
+                         audio_mode='trailing', audio_file=None):
     """Add countdown badge — square video with countdown.
     Video auto-plays on slide entry, stays at 0, doesn't block navigation.
 
@@ -41,12 +42,17 @@ def _add_countdown_badge(slide, timer, left, top, width, height, audio_mode='tra
       - 'trailing' (default): end-of-timer dual-cue audio for weekly slides.
       - 'silent':             no audio stream — used by R&T (countdown must
                               not interrupt the presenter).
+
+    audio_file: absolute path to a chapter-uploaded track (MP3/WAV/AAC/OGG).
+      When set and audio_mode='silent', the track is trimmed/padded to the
+      timer duration and mixed into the video. Has no effect when audio_mode
+      is 'trailing' (trailing mode controls its own audio cues).
     """
     from lxml import etree
 
     try:
         countdown_path = generate_countdown_video(
-            duration=timer, size=240, audio_mode=audio_mode,
+            duration=timer, size=240, audio_mode=audio_mode, audio_file=audio_file,
         )
         poster_path = _generate_countdown_poster(duration=timer, size=240)
 
@@ -181,6 +187,7 @@ def build_weekly_presentation_slide(prs, data=None):
         from templates_power_slot import build_power_slot_slide
         return build_power_slot_slide(prs, data)
     timer = int(data.get('timer', 30))
+    audio_file = data.get('audio_file', None)
     intro_path = _resolve_intro(data, timer)
     video_path = intro_path or data.get('video_path', '')
     _is_url = video_path and (video_path.startswith('http://') or video_path.startswith('https://'))
@@ -330,7 +337,7 @@ def build_weekly_presentation_slide(prs, data=None):
         timer_left = int(SLIDE_W - timer_w - Inches(0.2))
         timer_top = int(bottom_top + (BOTTOM_H - timer_h) / 2)
         _add_countdown_badge(slide, timer, timer_left, timer_top, timer_w, timer_h,
-                             audio_mode='silent')
+                             audio_mode='silent', audio_file=audio_file)
 
         # "Next Presenter" text (left portion of red bar)
         next_pres = data.get('next_presenter', '')
@@ -510,7 +517,7 @@ def build_weekly_presentation_slide(prs, data=None):
         timer_left = Inches(10.2)
         timer_top = SLIDE_H - timer_h
         _add_countdown_badge(slide, timer, timer_left, timer_top, timer_w, timer_h,
-                             audio_mode='silent')
+                             audio_mode='silent', audio_file=audio_file)
 
     return slide
 

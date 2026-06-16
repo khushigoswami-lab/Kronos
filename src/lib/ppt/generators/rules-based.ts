@@ -83,6 +83,13 @@ export async function buildRulesBasedSlides(
       ringColorByMemberId.set(r.memberId, colorStatusToHex(r.colorStatus));
     }
 
+    // Look up chapter soundtrack — filePath is the absolute on-disk path that
+    // Python's FFmpeg mix step needs (not the stream URL).
+    const audioTrack = await prisma.chapterAudioTrack.findUnique({
+      where: { chapterId },
+      select: { filePath: true },
+    });
+
     const weeklyCards: Record<string, unknown>[] = [];
     for (let i = 0; i < weeklyMembers.length; i++) {
       const member = weeklyMembers[i];
@@ -117,6 +124,7 @@ export async function buildRulesBasedSlides(
         timer: "30",
         next_presenter: nextMemberName,
         photo_ring_color: ringColor,
+        audio_file: audioTrack?.filePath ?? null,
       });
     }
     // ── C18: Power Slot interleave into weekly cards ──

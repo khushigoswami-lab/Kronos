@@ -100,6 +100,56 @@ def test_cache_key_separates_modes():
         assert os.path.exists(p_trail) and os.path.exists(p_silent)
 
 
+def test_countdown_with_audio_file_has_audio_stream():
+    """When audio_file is provided, the countdown video must contain an audio stream."""
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tone_path = os.path.join(tmpdir, 'test_tone.mp3')
+        subprocess.run([
+            FFMPEG, '-y', '-f', 'lavfi',
+            '-i', 'sine=frequency=440:duration=5:sample_rate=44100',
+            '-c:a', 'mp3', tone_path,
+        ], check=True)
+
+        path = generate_countdown_video(duration=10, size=240, output_dir=tmpdir,
+                                        audio_file=tone_path)
+        assert _has_audio(path), "Countdown with audio_file must have audio stream"
+
+
+def test_countdown_audio_is_trimmed_to_duration():
+    """Mixed audio must not exceed countdown duration (long audio gets trimmed)."""
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tone_path = os.path.join(tmpdir, 'test_tone_long.mp3')
+        subprocess.run([
+            FFMPEG, '-y', '-f', 'lavfi',
+            '-i', 'sine=frequency=440:duration=60:sample_rate=44100',
+            '-c:a', 'mp3', tone_path,
+        ], check=True)
+
+        path = generate_countdown_video(duration=10, size=240, output_dir=tmpdir,
+                                        audio_file=tone_path)
+        result = subprocess.run(
+            [FFMPEG, '-i', path, '-v', 'quiet', '-show_entries', 'format=duration',
+             '-of', 'default=noprint_wrappers=1:nokey=1', '-f', 'ffprobe_pipe', '-'],
+            capture_output=True, text=True
+        )
+        # Use -show_format via ffprobe-style flags — fall back to stream probe
+        r2 = subprocess.run([FFMPEG, '-i', path], capture_output=True, text=True)
+        info = r2.stderr
+        import re
+        m = re.search(r'Duration:\s*(\d+):(\d+):(\d+\.\d+)', info)
+        assert m, f"Could not parse duration from: {info[:500]}"
+        total = int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))
+        assert total <= 11, f"Video must be ~10s, got {total}s"
+
+
+def test_countdown_without_audio_file_stays_silent():
+    """When no audio_file is provided, countdown stays silent (no audio stream)."""
+    with tempfile.TemporaryDirectory() as tmpdir:
+        path = generate_countdown_video(duration=10, size=240, output_dir=tmpdir,
+                                        audio_file=None)
+        assert not _has_audio(path), "No audio_file → no audio stream"
+
+
 def test_weekly_presentation_countdown_is_silent():
     """All _add_countdown_badge calls in templates_weekly.py must pass
     audio_mode='silent' explicitly — no implicit 'trailing' default allowed.
