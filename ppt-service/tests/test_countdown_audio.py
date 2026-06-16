@@ -98,3 +98,33 @@ def test_cache_key_separates_modes():
         assert p_trail != p_silent, \
             f"trailing and silent must cache to distinct paths; got both = {p_trail}"
         assert os.path.exists(p_trail) and os.path.exists(p_silent)
+
+
+def test_weekly_presentation_countdown_is_silent():
+    """All _add_countdown_badge calls in templates_weekly.py must pass
+    audio_mode='silent' explicitly — no implicit 'trailing' default allowed.
+    Regression guard: adding a new countdown badge without audio_mode='silent'
+    would reintroduce ding/beep sounds in Weekly Presentation slides."""
+    import ast as ast_mod
+    src_path = os.path.join(os.path.dirname(__file__), '..', 'templates_weekly.py')
+    with open(src_path) as f:
+        code = f.read()
+    tree = ast_mod.parse(code)
+    violations = []
+    for node in ast_mod.walk(tree):
+        if isinstance(node, ast_mod.Call):
+            func = node.func
+            if isinstance(func, ast_mod.Name) and func.id == '_add_countdown_badge':
+                has_silent = any(
+                    kw.arg == 'audio_mode' and
+                    isinstance(kw.value, ast_mod.Constant) and
+                    kw.value.value == 'silent'
+                    for kw in node.keywords
+                )
+                if not has_silent:
+                    violations.append(f"Line {node.lineno}: missing audio_mode='silent'")
+    assert not violations, (
+        "Weekly template has _add_countdown_badge calls without explicit "
+        "audio_mode='silent' — countdown will produce ding/beep sounds:\n"
+        + '\n'.join(violations)
+    )
