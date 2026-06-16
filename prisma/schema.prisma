@@ -166,6 +166,7 @@ model Chapter {
   seatingOrders         SeatingOrder[]
   seatingAvoidancePairs SeatingAvoidancePair[]
   seatingLayoutDefaults SeatingLayoutDefaults?
+  audioTracks           ChapterAudioTrack[]
 
   @@index([slug])
   @@index([status])
@@ -874,4 +875,19 @@ model ProfileOtp {
   createdAt DateTime @default(now())
 
   @@index([memberId])
+}
+
+// Chapter audio track — one per chapter (Weekly Presentation countdown music).
+// Stored outside public/ on the audio_uploads Docker volume; served auth-gated
+// via /api/chapters/:id/audio-tracks/:trackId/stream.
+model ChapterAudioTrack {
+  id        String   @id @default(cuid())
+  chapterId String   @unique
+  chapter   Chapter  @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  filename  String // original filename shown in the UI
+  filePath  String // absolute server path: /app/uploads/audio/{chapterId}/{uuid}.ext
+  mimeType  String
+  sizeBytes Int
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }
