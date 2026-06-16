@@ -329,7 +329,8 @@ def build_weekly_presentation_slide(prs, data=None):
         timer_h = Inches(0.65)
         timer_left = int(SLIDE_W - timer_w - Inches(0.2))
         timer_top = int(bottom_top + (BOTTOM_H - timer_h) / 2)
-        _add_countdown_badge(slide, timer, timer_left, timer_top, timer_w, timer_h)
+        _add_countdown_badge(slide, timer, timer_left, timer_top, timer_w, timer_h,
+                             audio_mode='silent')
 
         # "Next Presenter" text (left portion of red bar)
         next_pres = data.get('next_presenter', '')
@@ -508,7 +509,8 @@ def build_weekly_presentation_slide(prs, data=None):
         timer_h = Inches(1.3)
         timer_left = Inches(10.2)
         timer_top = SLIDE_H - timer_h
-        _add_countdown_badge(slide, timer, timer_left, timer_top, timer_w, timer_h)
+        _add_countdown_badge(slide, timer, timer_left, timer_top, timer_w, timer_h,
+                             audio_mode='silent')
 
     return slide
 
