@@ -20,6 +20,24 @@ These were surfaced by the planning discovery pass (2026-06-17) and **must be re
 
 ---
 
+## Provisioning status — bni-staging (LIVE 2026-06-17)
+
+| Field | Value |
+|-------|-------|
+| Hostname | `bni-staging` |
+| IP | `192.168.0.41/24` — gateway `.1`, DNS `.71` + `8.8.8.8` |
+| Network switch | External (same switch as `BNI-TLR-SERVER`) |
+| OS | Ubuntu 26.04 LTS cloud image |
+| Docker | 29.5.3 + compose plugin |
+| RAM / swap | 8 GB static + 2 GB swap |
+| Disk | 80 GB VHDX |
+| SSH user | `sasha` (sudo + docker group) |
+| SSH key (Hyper-V host) | `E:\Virtual\bni-staging\bni-staging_ed25519` |
+| Secure Boot | Off |
+| **MR-B status** | **NOT YET DONE** — repo clone → `next`, secrets, stack bring-up still pending |
+
+---
+
 ## ⛔ Hard Rules (read first — every MR follows them)
 
 1. **Verify before acting.** If reality contradicts this plan, STOP and call AskUserQuestion. Several facts live **only on the VM** (cloudflared config, `.env.production` secrets, the live `~/bni-tlr` checkout, the prod scraper's DB schedule rows) — these are the explicit pre-flight `ssh` checks in §Pre-flight, not assumptions.
@@ -50,7 +68,7 @@ These were surfaced by the planning discovery pass (2026-06-17) and **must be re
 | 10 | Old VM fate | After cutover, **old VM → permanent staging** (validate future changes before prod) | user 2026-06-17 |
 | 11 | Cutover mechanism | **Cloudflare Tunnel route reassignment** (host-independent), not A-record DNS | finding #1 |
 | 12 | Access gate | Greenfield, **manual Cloudflare dashboard** (Zero Trust app + policy); no IaC | finding #2 |
-| 13 | Provisioning host | **Hyper-V now** — clone the Debian-13 Docker template. The tds-infra Proxmox plan is separate and not blocking | user 2026-06-17 |
+| 13 | Provisioning host | **Hyper-V — `bni-staging` LIVE 2026-06-17** (Ubuntu 26.04, IP 192.168.0.41, SSH user `sasha`). The tds-infra Proxmox plan is separate and not blocking | user 2026-06-17 |
 
 ---
 
@@ -142,7 +160,7 @@ simplify
 Unlike a code-only round, this migration has irreducible VM/dashboard state. Run these **read-only** checks first and record the values into the executing chat; ABORT and ask if any contradict Decisions Locked.
 
 ```bash
-# A. Confirm the live prod SSH target + repo dir (CLAUDE.md=.0.40, DEPLOYMENT.md=.2.25 — resolve it)
+# A. Confirm the live prod SSH target + repo dir (RESOLVED: prod=192.168.0.40, staging=192.168.0.41)
 ssh bni@192.168.0.40 'hostname; ls -d ~/bni-tlr && cd ~/bni-tlr && git remote -v && git rev-parse --abbrev-ref HEAD'
 
 # B. Read the cloudflared tunnel config — how kronos.* ingress maps, single host vs wildcard
