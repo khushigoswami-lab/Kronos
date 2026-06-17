@@ -28,7 +28,7 @@ services:
       start_period: 30s
     labels:
       - "traefik.enable=true"
-      - "traefik.http.routers.app.rule=Host(`kronos.letsdoitsmartly.com`)"
+      - "traefik.http.routers.app.rule=Host(`${PUBLIC_HOSTNAME:-kronos.letsdoitsmartly.com}`)"
       - "traefik.http.routers.app.entrypoints=web"
       - "traefik.http.routers.app.middlewares=retry@docker"
       - "traefik.http.middlewares.retry.retry.attempts=4"

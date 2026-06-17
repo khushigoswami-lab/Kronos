@@ -110,6 +110,16 @@ rollback_and_exit() {
     fi
 }
 
+# -- Smoke-test URL builder -------------------------------------------------
+# Returns the health-check URL for smoke tests. Honors $PUBLIC_HOSTNAME so the
+# same deploy script works on both VMs during blue/green migration:
+# - unset (current prod) → https://kronos.letsdoitsmartly.com/api/health
+# - PUBLIC_HOSTNAME=bni.letsdoitsmartly.com (new VM) → bni URL
+# Set PUBLIC_HOSTNAME in each VM's .env.docker; it must match NEXTAUTH_URL.
+get_smoke_url() {
+    echo "https://${PUBLIC_HOSTNAME:-kronos.letsdoitsmartly.com}/api/health"
+}
+
 # -- Pre-deploy free-space gate ---------------------------------------------
 # Refuses to deploy when root partition is > 80% full. Converts silent
 # disk-full outages (Postgres PANICs on WAL checkpoint, app stuck 503)
@@ -304,10 +314,11 @@ log_info "bni-worker restarted"
 assert_service_image bni-worker || rollback_and_exit "bni-worker post-restart image assertion failed"
 
 # -- Step 12: Smoke test ----------------------------------------------------
-log_info "Running smoke test against https://kronos.letsdoitsmartly.com/api/health..."
+SMOKE_URL=$(get_smoke_url)
+log_info "Running smoke test against $SMOKE_URL..."
 SMOKE_OK=false
 for i in $(seq 1 5); do
-    if curl -sf https://kronos.letsdoitsmartly.com/api/health > /dev/null 2>&1; then
+    if curl -sf "$SMOKE_URL" > /dev/null 2>&1; then
         SMOKE_OK=true
         log_info "Smoke test passed on attempt $i"
         break

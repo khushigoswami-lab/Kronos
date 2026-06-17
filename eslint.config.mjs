@@ -20,6 +20,8 @@ const eslintConfig = defineConfig([
     ".worktrees/**",
     // Claude settings + internal agent worktree cache
     ".claude/**",
+    // Local build/dev caches (gitignored; not source code)
+    ".cache/**",
     // Compiled worker output (separate subproject; gitignored)
     "worker/dist/**",
     // Vendored ffmpeg.wasm runtime (third-party, not our code to lint)
