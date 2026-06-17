@@ -14,6 +14,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 DEPLOY_SCRIPT="$REPO_ROOT/scripts/deploy-zero-downtime.sh"
+ROLLBACK_SCRIPT="$REPO_ROOT/scripts/rollback.sh"
 
 FAILS=0
 TESTS=0
@@ -600,6 +601,60 @@ MOCK
     [[ "$got" == "ctr-old" ]]
 ) && pass "oldest_container_id: picks old container when ps lists new-first (bug reproducer)" \
   || fail "oldest_container_id: picks old container when ps lists new-first (bug reproducer)"
+
+# ---------------------------------------------------------------------------
+# PUBLIC_HOSTNAME: smoke URL honors $PUBLIC_HOSTNAME (deploy script)
+# ---------------------------------------------------------------------------
+# Drives the addition of get_smoke_url() to deploy-zero-downtime.sh so the
+# smoke test URL is env-driven and the same image can serve bni.* on the new VM.
+(
+    set -euo pipefail
+    export PUBLIC_HOSTNAME="bni.letsdoitsmartly.com"
+    # shellcheck disable=SC1090
+    source <(awk '/^get_smoke_url\(\)/,/^}$/' "$DEPLOY_SCRIPT")
+    got=$(get_smoke_url)
+    [[ "$got" == "https://bni.letsdoitsmartly.com/api/health" ]]
+) && pass "deploy smoke_url: honors PUBLIC_HOSTNAME env var" \
+  || fail "deploy smoke_url: honors PUBLIC_HOSTNAME env var"
+
+# ---------------------------------------------------------------------------
+# PUBLIC_HOSTNAME: smoke URL defaults to kronos when unset (deploy script)
+# ---------------------------------------------------------------------------
+(
+    set -euo pipefail
+    unset PUBLIC_HOSTNAME
+    # shellcheck disable=SC1090
+    source <(awk '/^get_smoke_url\(\)/,/^}$/' "$DEPLOY_SCRIPT")
+    got=$(get_smoke_url)
+    [[ "$got" == "https://kronos.letsdoitsmartly.com/api/health" ]]
+) && pass "deploy smoke_url: defaults to kronos.letsdoitsmartly.com when PUBLIC_HOSTNAME unset" \
+  || fail "deploy smoke_url: defaults to kronos.letsdoitsmartly.com when PUBLIC_HOSTNAME unset"
+
+# ---------------------------------------------------------------------------
+# PUBLIC_HOSTNAME: smoke URL honors $PUBLIC_HOSTNAME (rollback script)
+# ---------------------------------------------------------------------------
+(
+    set -euo pipefail
+    export PUBLIC_HOSTNAME="bni.letsdoitsmartly.com"
+    # shellcheck disable=SC1090
+    source <(awk '/^get_smoke_url\(\)/,/^}$/' "$ROLLBACK_SCRIPT")
+    got=$(get_smoke_url)
+    [[ "$got" == "https://bni.letsdoitsmartly.com/api/health" ]]
+) && pass "rollback smoke_url: honors PUBLIC_HOSTNAME env var" \
+  || fail "rollback smoke_url: honors PUBLIC_HOSTNAME env var"
+
+# ---------------------------------------------------------------------------
+# PUBLIC_HOSTNAME: smoke URL defaults to kronos when unset (rollback script)
+# ---------------------------------------------------------------------------
+(
+    set -euo pipefail
+    unset PUBLIC_HOSTNAME
+    # shellcheck disable=SC1090
+    source <(awk '/^get_smoke_url\(\)/,/^}$/' "$ROLLBACK_SCRIPT")
+    got=$(get_smoke_url)
+    [[ "$got" == "https://kronos.letsdoitsmartly.com/api/health" ]]
+) && pass "rollback smoke_url: defaults to kronos.letsdoitsmartly.com when PUBLIC_HOSTNAME unset" \
+  || fail "rollback smoke_url: defaults to kronos.letsdoitsmartly.com when PUBLIC_HOSTNAME unset"
 
 echo
 echo "Ran $TESTS tests, $FAILS failures"

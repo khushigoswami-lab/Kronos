@@ -155,6 +155,13 @@ if [[ -n "$OLD_PPT" ]]; then
     log_info "Old ppt-service removed"
 fi
 
+# -- Smoke-test URL builder -------------------------------------------------
+# Returns the health-check URL for smoke tests. Mirrors the same helper in
+# deploy-zero-downtime.sh so both scripts stay in sync on the active hostname.
+get_smoke_url() {
+    echo "https://${PUBLIC_HOSTNAME:-kronos.letsdoitsmartly.com}/api/health"
+}
+
 # -- Step 9: Graceful restart worker ----------------------------------------
 log_info "Rolling back bni-worker (SIGTERM -> graceful shutdown -> new start)..."
 # shellcheck disable=SC2086
@@ -162,10 +169,11 @@ docker compose $COMPOSE_FILES up -d --no-deps bni-worker
 log_info "bni-worker rolled back"
 
 # -- Step 10: Smoke test ----------------------------------------------------
-log_info "Running smoke test against https://kronos.letsdoitsmartly.com/api/health..."
+SMOKE_URL=$(get_smoke_url)
+log_info "Running smoke test against $SMOKE_URL..."
 SMOKE_OK=false
 for i in $(seq 1 5); do
-    if curl -sf https://kronos.letsdoitsmartly.com/api/health > /dev/null 2>&1; then
+    if curl -sf "$SMOKE_URL" > /dev/null 2>&1; then
         SMOKE_OK=true
         log_info "Smoke test passed on attempt $i"
         break
