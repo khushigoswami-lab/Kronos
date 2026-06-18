@@ -23,6 +23,7 @@ workflow:
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     - if: $CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE != "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == "next" && $CI_PIPELINE_SOURCE != "merge_request_event"
     - if: $CI_COMMIT_TAG
 
 stages:
@@ -148,6 +149,34 @@ build:
     # does not ship bash.
     - sh scripts/ci/check-image-size.sh
 
+# Build all 3 service images for staging and push to GitLab container registry (next only).
+# Tags images with $CI_COMMIT_SHORT_SHA and `next-latest` — never collides with prod's `latest`.
+build-next:
+  stage: build
+  timeout: 60m
+  tags:
+    - docker
+  rules:
+    - if: $CI_COMMIT_BRANCH == "next" && $CI_PIPELINE_SOURCE != "schedule"
+  script:
+    - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+    # App (Next.js) — use layer cache from previous staging build
+    - docker pull $CI_REGISTRY_IMAGE/app:next-latest || true
+    - docker build --cache-from $CI_REGISTRY_IMAGE/app:next-latest --build-arg IMAGE_TAG=$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/app:$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/app:next-latest .
+    - docker push $CI_REGISTRY_IMAGE/app:$CI_COMMIT_SHORT_SHA
+    - docker push $CI_REGISTRY_IMAGE/app:next-latest
+    # PPT service
+    - docker pull $CI_REGISTRY_IMAGE/ppt-service:next-latest || true
+    - docker build --cache-from $CI_REGISTRY_IMAGE/ppt-service:next-latest -t $CI_REGISTRY_IMAGE/ppt-service:$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/ppt-service:next-latest ./ppt-service
+    - docker push $CI_REGISTRY_IMAGE/ppt-service:$CI_COMMIT_SHORT_SHA
+    - docker push $CI_REGISTRY_IMAGE/ppt-service:next-latest
+    # Worker (Dockerfile at worker/Dockerfile, context is project root)
+    - docker pull $CI_REGISTRY_IMAGE/worker:next-latest || true
+    - docker build --cache-from $CI_REGISTRY_IMAGE/worker:next-latest -t $CI_REGISTRY_IMAGE/worker:$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/worker:next-latest -f worker/Dockerfile .
+    - docker push $CI_REGISTRY_IMAGE/worker:$CI_COMMIT_SHORT_SHA
+    - docker push $CI_REGISTRY_IMAGE/worker:next-latest
+    - sh scripts/ci/check-image-size.sh
+
 # --- Test stage ---
 
 # AI-powered code review via Claude Sonnet (advisory only, never blocks merge)
@@ -195,6 +224,32 @@ deploy:
         "echo '--- pre-deploy disk ---' && df -h / /var/lib/docker 2>/dev/null | tail -2"
     - ssh -i "$DEPLOY_SSH_KEY" -o StrictHostKeyChecking=no $DEPLOY_USER@$DEPLOY_HOST
         "cd ~/bni-tlr && git pull gitlab main &&
+        CI_REGISTRY=$CI_REGISTRY
+        CI_REGISTRY_USER=$CI_REGISTRY_USER
+        CI_REGISTRY_PASSWORD=$CI_REGISTRY_PASSWORD
+        CI_REGISTRY_IMAGE=$CI_REGISTRY_IMAGE
+        ./scripts/deploy-zero-downtime.sh $CI_COMMIT_SHORT_SHA"
+
+# Deploy to staging VM (.41) via SSH (auto-triggers on pushes to next)
+# Zero-downtime deploy — pulls registry images built by build-next.
+deploy-next:
+  stage: deploy
+  image: alpine:latest
+  tags:
+    - docker
+  rules:
+    - if: $CI_COMMIT_BRANCH == "next"
+  environment:
+    name: staging
+    url: https://bni.letsdoitsmartly.com
+  before_script:
+    - apk add --no-cache openssh-client
+    - sed -i 's/\r$//' "$DEPLOY_SSH_KEY_NEXT"
+    - chmod 600 "$DEPLOY_SSH_KEY_NEXT"
+    - mkdir -p ~/.ssh && chmod 700 ~/.ssh
+  script:
+    - ssh -i "$DEPLOY_SSH_KEY_NEXT" -o StrictHostKeyChecking=no $DEPLOY_USER_NEXT@$DEPLOY_HOST_NEXT
+        "cd ~/bni-tlr && git pull gitlab next &&
         CI_REGISTRY=$CI_REGISTRY
         CI_REGISTRY_USER=$CI_REGISTRY_USER
         CI_REGISTRY_PASSWORD=$CI_REGISTRY_PASSWORD
