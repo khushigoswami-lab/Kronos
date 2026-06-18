@@ -6,6 +6,8 @@ import {
   getMeetingDaysInRange,
   getMeetingDaysInMonth,
   isAtT1EveningAnchor,
+  getFrequencyForPhase,
+  DEFAULT_FREQUENCY_CONFIG,
   type MeetingDayInfo,
 } from "../utils/meeting-schedule";
 
@@ -273,5 +275,31 @@ describe("isAtT1EveningAnchor — custom cutoff config", () => {
     // Tuesday 2026-05-12 21:30 IST → 16:00 UTC. T-1 (not T-0) → false.
     const tue2130Ist = new Date("2026-05-12T16:00:00Z");
     expect(isAtT1EveningAnchor(tue2130Ist, "WEDNESDAY", "Asia/Kolkata", cfg)).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// getFrequencyForPhase — DB frequencyConfig overrides DEFAULT_FREQUENCY_CONFIG
+// ---------------------------------------------------------------------------
+
+describe("getFrequencyForPhase", () => {
+  test("returns DEFAULT_FREQUENCY_CONFIG when no customConfig provided", () => {
+    expect(getFrequencyForPhase("default")).toEqual(DEFAULT_FREQUENCY_CONFIG.default);
+    expect(getFrequencyForPhase("t_minus_1")).toEqual(DEFAULT_FREQUENCY_CONFIG.t_minus_1);
+  });
+
+  test("returns DEFAULT_FREQUENCY_CONFIG when customConfig is null", () => {
+    expect(getFrequencyForPhase("default", null)).toEqual(DEFAULT_FREQUENCY_CONFIG.default);
+  });
+
+  test("returns DB override when customConfig has an entry for the phase", () => {
+    const dbOverride = { intervalHours: 3, jitterPercent: 5 };
+    const customConfig = { default: dbOverride };
+    expect(getFrequencyForPhase("default", customConfig)).toEqual(dbOverride);
+  });
+
+  test("falls back to default when customConfig exists but has no entry for the phase", () => {
+    const customConfig = { t_minus_3: { intervalHours: 1, jitterPercent: 0 } };
+    expect(getFrequencyForPhase("default", customConfig)).toEqual(DEFAULT_FREQUENCY_CONFIG.default);
   });
 });
