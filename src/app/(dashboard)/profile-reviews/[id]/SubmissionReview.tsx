@@ -5,6 +5,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { useChapterContext } from "@/contexts/ChapterContext";
 import { useProfileSubmission, useReviewSubmission } from "@/hooks/useProfileSubmissions";
+import { computeSubmissionDiff } from "@/lib/profile-reviews/computeSubmissionDiff";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -144,16 +145,10 @@ export default function SubmissionReview({ id }: SubmissionReviewProps) {
   const submission = data.data;
   const currentProfile = data.currentProfile || {};
   const submittedData = submission.submittedData || {};
-  // Compute diff dynamically: a field is "changed" when the submitted value
-  // differs from what's currently on the member profile.
-  const diff: Record<string, boolean> = {};
-  for (const field of Object.keys(FIELD_LABELS)) {
-    const submitted = submittedData[field];
-    const current = (currentProfile as any)[field];
-    if (submitted !== undefined) {
-      diff[field] = JSON.stringify(submitted) !== JSON.stringify(current ?? null);
-    }
-  }
+  const diff = computeSubmissionDiff(
+    submittedData as Record<string, unknown>,
+    currentProfile as Record<string, unknown>,
+  );
   const isReviewed = submission.status !== "PENDING";
 
   const allFields = Array.from(
