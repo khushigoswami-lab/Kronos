@@ -195,10 +195,12 @@ model Member {
   profileOtps        ProfileOtp[]
   designations       ChapterDesignation[]
 
-  seatingAssignments  SeatingAssignment[]
-  seatingAvoidanceA   SeatingAvoidancePair[]  @relation("SeatingAvoidanceA")
-  seatingAvoidanceB   SeatingAvoidancePair[]  @relation("SeatingAvoidanceB")
-  seatingShowrunnerOf SeatingLayoutDefaults[] @relation("SeatingShowrunner")
+  seatingAssignments   SeatingAssignment[]
+  seatingAvoidanceA    SeatingAvoidancePair[]  @relation("SeatingAvoidanceA")
+  seatingAvoidanceB    SeatingAvoidancePair[]  @relation("SeatingAvoidanceB")
+  seatingShowrunnerOf  SeatingLayoutDefaults[] @relation("SeatingShowrunner")
+  seatingShowrunner2Of SeatingLayoutDefaults[] @relation("SeatingShowrunner2")
+  seatingShowrunner3Of SeatingLayoutDefaults[] @relation("SeatingShowrunner3")
 
   @@unique([chapterId, email])
   @@index([chapterId])
@@ -771,10 +773,16 @@ model SeatingLayoutDefaults {
   innerPerSide       Int      @default(26)
   middlePerSide      Int      @default(0)
   outerPerSide       Int      @default(27)
-  showrunnerMemberId String?
-  showrunnerMember   Member?  @relation("SeatingShowrunner", fields: [showrunnerMemberId], references: [id], onDelete: SetNull)
-  createdAt          DateTime @default(now())
-  updatedAt          DateTime @updatedAt
+  memberCount         Int      @default(106)
+  columnCount         Int      @default(4)
+  showrunnerMemberId  String?
+  showrunnerMember    Member?  @relation("SeatingShowrunner",  fields: [showrunnerMemberId],  references: [id], onDelete: SetNull)
+  showrunner2MemberId String?
+  showrunner2Member   Member?  @relation("SeatingShowrunner2", fields: [showrunner2MemberId], references: [id], onDelete: SetNull)
+  showrunner3MemberId String?
+  showrunner3Member   Member?  @relation("SeatingShowrunner3", fields: [showrunner3MemberId], references: [id], onDelete: SetNull)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
 }
 
 // ============================================

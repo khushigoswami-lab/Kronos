@@ -306,6 +306,22 @@ export default function SeatingPage() {
     ? computeEffectiveLayout(storedLayout, activeMemberCount, visitorCount)
     : storedLayout;
 
+  // ── Column count + member count for the layout config panel ──
+  const configuredColumnCount = layoutDefaults?.columnCount ?? 4;
+  const configuredLtSeats = layoutDefaults?.ltSeats ?? 3;
+  // Ring-seat count = active members minus LT occupants; falls back to stored value while loading.
+  const configuredMemberCount =
+    activeMemberCount > 0
+      ? Math.max(4, activeMemberCount - configuredLtSeats)
+      : (layoutDefaults?.memberCount ?? 106);
+
+  // ── Showrunners (up to 3 slots) ──
+  const showrunnerMemberIds: (string | null)[] = [
+    layoutDefaults?.showrunnerMemberId ?? null,
+    layoutDefaults?.showrunner2MemberId ?? null,
+    layoutDefaults?.showrunner3MemberId ?? null,
+  ];
+
   // ── The active seating data: prefer draft, fall back to published ──
   const activeOrder = draft ?? published ?? null;
   const assignments: ResolvedAssignment[] = activeOrder?.assignments ?? [];
@@ -316,7 +332,7 @@ export default function SeatingPage() {
     activeOrder?.monthLabel ??
     new Date().toLocaleString("en-US", { month: "long", year: "numeric" });
 
-  // Showrunner from layout defaults
+  // Showrunner display name (slot 1 for header/chart, back-compat)
   const showrunner = layoutDefaults?.showrunnerMember
     ? `${layoutDefaults.showrunnerMember.firstName} ${layoutDefaults.showrunnerMember.lastName}`
     : null;
@@ -341,16 +357,12 @@ export default function SeatingPage() {
     [assignments]
   );
 
-  const handleLayoutChange = useCallback(
-    (layout: SeatingLayout) => {
+  const handleColumnCountChange = useCallback(
+    (count: number) => {
       if (!chapterId) return;
-      updateLayoutMut.mutate({
-        innerPerSide: layout.innerPerSide,
-        middlePerSide: layout.middlePerSide,
-        outerPerSide: layout.outerPerSide,
-      });
+      updateLayoutMut.mutate({ columnCount: count });
     },
-    [chapterId, updateLayoutMut]
+    [chapterId, updateLayoutMut],
   );
 
   const handleRandomize = useCallback(() => {
@@ -393,9 +405,10 @@ export default function SeatingPage() {
   }, []);
 
   const handleShowrunnerChange = useCallback(
-    (memberId: string | null) => {
+    (idx: number, memberId: string | null) => {
       if (!chapterId) return;
-      updateLayoutMut.mutate({ showrunnerMemberId: memberId });
+      const keys = ["showrunnerMemberId", "showrunner2MemberId", "showrunner3MemberId"] as const;
+      updateLayoutMut.mutate({ [keys[idx]]: memberId });
     },
     [chapterId, updateLayoutMut],
   );
@@ -883,12 +896,11 @@ export default function SeatingPage() {
             />
           </section>
 
-          {/* Side panel — uses storedLayout so LayoutConfig shows max capacity for editing */}
+          {/* Side panel */}
           <SidePanel
             layout={storedLayout}
             assignments={assignments}
             isDraft={isDraft}
-            onLayoutChange={handleLayoutChange}
             onVisitorCountChange={setVisitorCount}
             visitorCount={visitorCount}
             onRandomize={handleRandomize}
@@ -897,7 +909,10 @@ export default function SeatingPage() {
             onResetDraft={handleResetDraft}
             onImportCsv={handleImportCsv}
             activeMembers={activeMembers}
-            showrunnerMemberId={layoutDefaults?.showrunnerMemberId ?? null}
+            memberCount={configuredMemberCount}
+            columnCount={configuredColumnCount}
+            onColumnCountChange={handleColumnCountChange}
+            showrunnerMemberIds={showrunnerMemberIds}
             onShowrunnerChange={handleShowrunnerChange}
           />
         </div>

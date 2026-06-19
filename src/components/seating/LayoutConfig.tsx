@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Star } from "lucide-react";
-import { Input } from "@/components/ui/input";
+import { useState } from "react";
+import { Plus, Star, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import {
   Select,
   SelectContent,
@@ -10,139 +10,45 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import type { SeatingLayout } from "@/types/seating";
 
 type ActiveMember = { id: string; firstName: string; lastName: string };
 
 type LayoutConfigProps = {
-  layout: SeatingLayout;
-  onChange: (layout: SeatingLayout) => void;
-  /** Active members of the chapter — used to populate the showrunner picker. */
+  /** Total ring-seat member count (excludes LT). */
+  memberCount: number;
+  columnCount: number;
+  ltSeats: number;
+  onColumnCountChange: (count: number) => void;
+  /** Active members of the chapter — used to populate showrunner pickers. */
   activeMembers?: ActiveMember[];
-  showrunnerMemberId?: string | null;
-  onShowrunnerChange?: (memberId: string | null) => void;
+  /** Array of up to 3 showrunner member IDs (null = slot not set). */
+  showrunnerMemberIds?: (string | null)[];
+  onShowrunnerChange?: (idx: number, memberId: string | null) => void;
 };
 
-type Mode = "same" | "perRing";
-
-/**
- * Controlled number input that shows a local string for editing but
- * commits a parsed integer on blur / after debounce.
- */
-function RingInput({
-  label,
-  value,
-  onCommit,
-}: {
-  label: string;
-  value: number;
-  onCommit: (v: number) => void;
-}) {
-  const [local, setLocal] = useState(String(value));
-
-  // Keep local in sync when parent value changes (e.g. mode switch)
-  useEffect(() => {
-    setLocal(String(value));
-  }, [value]);
-
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const handleChange = useCallback(
-    (e: React.ChangeEvent<HTMLInputElement>) => {
-      const raw = e.target.value;
-      setLocal(raw);
-      if (debounceRef.current) clearTimeout(debounceRef.current);
-      debounceRef.current = setTimeout(() => {
-        const parsed = parseInt(raw, 10);
-        const safe = isNaN(parsed) || parsed < 0 ? 0 : parsed;
-        onCommit(safe);
-      }, 300);
-    },
-    [onCommit],
-  );
-
-  const handleBlur = useCallback(() => {
-    if (debounceRef.current) clearTimeout(debounceRef.current);
-    const parsed = parseInt(local, 10);
-    const safe = isNaN(parsed) || parsed < 0 ? 0 : parsed;
-    setLocal(String(safe));
-    onCommit(safe);
-  }, [local, onCommit]);
-
-  return (
-    <div className="grid grid-cols-[1fr_auto] items-center gap-2 py-[3px]">
-      <label
-        className="text-[12px] leading-tight"
-        style={{ color: "var(--foreground)" }}
-      >
-        {label}
-      </label>
-      <Input
-        type="number"
-        min={0}
-        max={40}
-        value={local}
-        onChange={handleChange}
-        onBlur={handleBlur}
-        className="w-14 h-[26px] px-2 py-0 text-right text-[12px] font-medium"
-        style={{
-          fontFamily: "var(--font-mono, 'Geist Mono', monospace)",
-          background: "var(--card)",
-          borderColor: "var(--border)",
-        }}
-      />
-    </div>
-  );
-}
-
 export function LayoutConfig({
-  layout,
-  onChange,
+  memberCount,
+  columnCount,
+  ltSeats,
+  onColumnCountChange,
   activeMembers,
-  showrunnerMemberId,
+  showrunnerMemberIds = [],
   onShowrunnerChange,
 }: LayoutConfigProps) {
-  const [mode, setMode] = useState<Mode>("perRing");
+  const rowsPerColumn = columnCount > 0 ? Math.ceil(memberCount / columnCount) : 0;
 
-  const handleModeChange = useCallback(
-    (next: Mode) => {
-      setMode(next);
-      if (next === "same") {
-        // Collapse all three rings to the current inner value
-        onChange({
-          ...layout,
-          middlePerSide: layout.innerPerSide,
-          outerPerSide: layout.innerPerSide,
-        });
-      }
-    },
-    [layout, onChange],
-  );
+  // Number of visible showrunner pickers — starts at 1 or the count already filled
+  const [slotCount, setSlotCount] = useState(() => {
+    const filled = [showrunnerMemberIds[0], showrunnerMemberIds[1], showrunnerMemberIds[2]]
+      .filter(Boolean).length;
+    return Math.max(1, filled);
+  });
 
-  const handleSameChange = useCallback(
-    (v: number) => {
-      onChange({
-        ...layout,
-        innerPerSide: v,
-        middlePerSide: v,
-        outerPerSide: v,
-      });
-    },
-    [layout, onChange],
-  );
-
-  const handleInnerChange = useCallback(
-    (v: number) => onChange({ ...layout, innerPerSide: v }),
-    [layout, onChange],
-  );
-  const handleMiddleChange = useCallback(
-    (v: number) => onChange({ ...layout, middlePerSide: v }),
-    [layout, onChange],
-  );
-  const handleOuterChange = useCallback(
-    (v: number) => onChange({ ...layout, outerPerSide: v }),
-    [layout, onChange],
-  );
+  const sorted = activeMembers
+    ? [...activeMembers].sort((a, b) =>
+        `${a.firstName} ${a.lastName}`.localeCompare(`${b.firstName} ${b.lastName}`)
+      )
+    : [];
 
   return (
     <div className="panel-section">
@@ -162,72 +68,54 @@ export function LayoutConfig({
         Layout · This Meeting
       </h3>
 
-      {/* Segmented toggle */}
-      <div
-        className="flex gap-[2px] p-[2px] rounded-[5px] mb-[6px]"
-        style={{
-          background: "var(--card)",
-          border: "1px solid var(--border)",
-        }}
-        role="group"
-        aria-label="Layout mode"
-      >
-        {(["same", "perRing"] as Mode[]).map((m) => {
-          const active = mode === m;
-          return (
-            <button
-              key={m}
-              type="button"
-              onClick={() => handleModeChange(m)}
-              aria-pressed={active}
-              className="flex-1 py-1 px-2 text-center rounded-[3px] cursor-pointer transition-all duration-150"
-              style={{
-                fontFamily: "var(--font-mono, 'Geist Mono', monospace)",
-                fontSize: "10px",
-                fontWeight: 500,
-                letterSpacing: "0.04em",
-                textTransform: "uppercase",
-                color: active ? "var(--bni-red)" : "var(--muted-foreground)",
-                background: active ? "rgba(207,32,46,0.10)" : "transparent",
-                boxShadow: active ? "inset 0 0 0 1px var(--bni-red)" : "none",
-                border: "none",
-              }}
-            >
-              {m === "same" ? "All same" : "Per ring"}
-            </button>
-          );
-        })}
+      {/* Members — read-only, auto-derived from active roster */}
+      <div className="grid grid-cols-[1fr_auto] items-center gap-2 py-[3px]">
+        <label
+          className="text-[12px] leading-tight"
+          style={{ color: "var(--foreground)" }}
+        >
+          Members
+        </label>
+        <span
+          className="w-14 text-right text-[12px] font-medium"
+          style={{
+            fontFamily: "var(--font-mono, 'Geist Mono', monospace)",
+            color: "var(--foreground)",
+          }}
+        >
+          {memberCount + ltSeats}
+        </span>
       </div>
 
-      {/* "All same" mode — single input */}
-      {mode === "same" && (
-        <RingInput
-          label="Seats per side, every ring"
-          value={layout.innerPerSide}
-          onCommit={handleSameChange}
-        />
-      )}
-
-      {/* "Per ring" mode — three inputs */}
-      {mode === "perRing" && (
-        <>
-          <RingInput
-            label="Inner ring · per side"
-            value={layout.innerPerSide}
-            onCommit={handleInnerChange}
-          />
-          <RingInput
-            label="Middle ring · per side"
-            value={layout.middlePerSide}
-            onCommit={handleMiddleChange}
-          />
-          <RingInput
-            label="Outer ring · per side"
-            value={layout.outerPerSide}
-            onCommit={handleOuterChange}
-          />
-        </>
-      )}
+      {/* Columns dropdown */}
+      <div className="grid grid-cols-[1fr_auto] items-center gap-2 py-[3px]">
+        <label
+          className="text-[12px] leading-tight"
+          style={{ color: "var(--foreground)" }}
+        >
+          Columns
+        </label>
+        <Select
+          value={String(columnCount)}
+          onValueChange={(v) => onColumnCountChange(Number(v))}
+        >
+          <SelectTrigger
+            className="w-14 h-[26px] text-[12px] px-2"
+            style={{
+              fontFamily: "var(--font-mono, 'Geist Mono', monospace)",
+              background: "var(--card)",
+              borderColor: "var(--border)",
+            }}
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="2" className="text-xs">2</SelectItem>
+            <SelectItem value="4" className="text-xs">4</SelectItem>
+            <SelectItem value="6" className="text-xs">6</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
 
       <p
         className="mt-1 leading-[1.4]"
@@ -236,47 +124,116 @@ export function LayoutConfig({
           color: "var(--text-subtle, var(--muted-foreground))",
         }}
       >
-        LT always at head (3 fixed). L/R mirror by ring. Middle = 0 → no third
-        ring.
+        {rowsPerColumn} rows × {columnCount} columns = {memberCount} seats
+        {ltSeats > 0 ? ` + ${ltSeats} LT` : ""}.
       </p>
 
-      {/* Showrunner picker — only rendered when caller provides the data */}
+      {/* Showrunner pickers (1–3 dynamic slots) */}
       {activeMembers && onShowrunnerChange && (
         <div className="mt-3 pt-3 border-t" style={{ borderColor: "var(--border)" }}>
-          <label
-            className="flex items-center gap-1 mb-1 text-[10px]"
+          <div
             style={{
-              fontFamily: "var(--font-mono, 'Geist Mono', monospace)",
-              fontWeight: 600,
-              letterSpacing: "0.18em",
-              textTransform: "uppercase",
-              color: "var(--text-subtle, var(--muted-foreground))",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              marginBottom: "6px",
             }}
           >
-            <Star size={10} className="shrink-0" />
-            Showrunner
-          </label>
-          <Select
-            value={showrunnerMemberId ?? "__none__"}
-            onValueChange={(v) =>
-              onShowrunnerChange(v === "__none__" ? null : v)
-            }
-          >
-            <SelectTrigger
-              className="w-full h-8 text-[12px]"
-              style={{ background: "var(--card)", borderColor: "var(--border)" }}
+            <label
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "4px",
+                fontFamily: "var(--font-mono, 'Geist Mono', monospace)",
+                fontSize: "9px",
+                fontWeight: 600,
+                letterSpacing: "0.18em",
+                textTransform: "uppercase" as const,
+                color: "var(--text-subtle, var(--muted-foreground))",
+              }}
             >
-              <SelectValue placeholder="None" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="__none__">None</SelectItem>
-              {activeMembers.map((m) => (
-                <SelectItem key={m.id} value={m.id}>
-                  {m.firstName} {m.lastName}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+              <Star size={9} className="shrink-0" />
+              Showrunner
+            </label>
+            {slotCount < 3 && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setSlotCount((n) => Math.min(3, n + 1))}
+                style={{ height: "20px", padding: "0 6px", fontSize: "10px", gap: "3px" }}
+                title="Add showrunner slot"
+              >
+                <Plus size={10} /> Add
+              </Button>
+            )}
+          </div>
+
+          <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+            {Array.from({ length: slotCount }, (_, idx) => {
+              const currentId = showrunnerMemberIds[idx] ?? null;
+              const usedIds = new Set(
+                showrunnerMemberIds.filter((id, i) => id && i !== idx)
+              );
+              const available = sorted.filter((m) => !usedIds.has(m.id));
+
+              return (
+                <div key={idx} style={{ display: "flex", gap: "4px", alignItems: "center" }}>
+                  <Select
+                    value={currentId ?? "__none__"}
+                    onValueChange={(v) =>
+                      onShowrunnerChange(idx, v === "__none__" ? null : v)
+                    }
+                  >
+                    <SelectTrigger
+                      className="flex-1 h-8 text-[12px]"
+                      style={{ background: "var(--card)", borderColor: "var(--border)" }}
+                    >
+                      <SelectValue placeholder="None" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__none__">None</SelectItem>
+                      {available.map((m) => (
+                        <SelectItem key={m.id} value={m.id}>
+                          {m.firstName} {m.lastName}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+
+                  {/* Remove button — only slots beyond the first can be removed */}
+                  {idx > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onShowrunnerChange(idx, null);
+                        setSlotCount((n) => n - 1);
+                      }}
+                      aria-label="Remove showrunner slot"
+                      style={{
+                        background: "none",
+                        border: "none",
+                        cursor: "pointer",
+                        color: "var(--muted-foreground)",
+                        padding: "0",
+                        display: "flex",
+                        alignItems: "center",
+                        flexShrink: 0,
+                      }}
+                      onMouseEnter={(e) => {
+                        e.currentTarget.style.color = "var(--destructive)";
+                      }}
+                      onMouseLeave={(e) => {
+                        e.currentTarget.style.color = "var(--muted-foreground)";
+                      }}
+                    >
+                      <X size={12} />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
           <p
             className="mt-1 leading-[1.4]"
             style={{
@@ -284,7 +241,7 @@ export function LayoutConfig({
               color: "var(--text-subtle, var(--muted-foreground))",
             }}
           >
-            A red star will mark this member&apos;s seat in the chart.
+            A red star marks showrunner seats in the chart.
           </p>
         </div>
       )}

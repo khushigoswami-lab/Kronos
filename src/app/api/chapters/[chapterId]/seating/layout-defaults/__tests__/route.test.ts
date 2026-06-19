@@ -300,4 +300,179 @@ describe("PUT /api/chapters/:chapterId/seating/layout-defaults", () => {
     );
     expect(res.status).toBe(403);
   });
+
+  // ── New: memberCount + columnCount fields ──
+
+  it("PUT memberCount+columnCount derives ring sizes via deriveRingLayout", async () => {
+    // 106 members, 4 columns → innerPerSide=27, middlePerSide=0, outerPerSide=26
+    mockPrisma.seatingLayoutDefaults.findUnique.mockResolvedValue(null); // no existing row
+    const upserted = {
+      id: "row-uuid-10",
+      chapterId: CHAPTER_ID,
+      ltSeats: 3,
+      memberCount: 106,
+      columnCount: 4,
+      innerPerSide: 27,
+      middlePerSide: 0,
+      outerPerSide: 26,
+      showrunnerMemberId: null,
+      showrunner2MemberId: null,
+      showrunner3MemberId: null,
+      showrunnerMember: null,
+      showrunner2Member: null,
+      showrunner3Member: null,
+      updatedAt: new Date(),
+    };
+    mockPrisma.seatingLayoutDefaults.upsert.mockResolvedValue(upserted);
+
+    const res = await PUT(
+      makePutRequest(CHAPTER_ID, { memberCount: 106, columnCount: 4 }),
+      makeParams(CHAPTER_ID),
+    );
+    const body = await res.json();
+
+    expect(res.status).toBe(200);
+    const call = mockPrisma.seatingLayoutDefaults.upsert.mock.calls[0][0];
+    // Route must have derived ring sizes from deriveRingLayout(106, 4, 3)
+    expect(call.create.innerPerSide).toBe(27);
+    expect(call.create.middlePerSide).toBe(0);
+    expect(call.create.outerPerSide).toBe(26);
+    expect(body.data.memberCount).toBe(106);
+    expect(body.data.columnCount).toBe(4);
+  });
+
+  it("PUT with explicit ring values but no memberCount/columnCount keeps explicit values", async () => {
+    mockPrisma.seatingLayoutDefaults.findUnique.mockResolvedValue(null);
+    const upserted = {
+      id: "row-uuid-11",
+      chapterId: CHAPTER_ID,
+      ltSeats: 3,
+      memberCount: 106,
+      columnCount: 4,
+      innerPerSide: 20,
+      middlePerSide: 5,
+      outerPerSide: 22,
+      showrunnerMemberId: null,
+      showrunner2MemberId: null,
+      showrunner3MemberId: null,
+      showrunnerMember: null,
+      showrunner2Member: null,
+      showrunner3Member: null,
+      updatedAt: new Date(),
+    };
+    mockPrisma.seatingLayoutDefaults.upsert.mockResolvedValue(upserted);
+
+    const res = await PUT(
+      makePutRequest(CHAPTER_ID, { innerPerSide: 20, middlePerSide: 5, outerPerSide: 22 }),
+      makeParams(CHAPTER_ID),
+    );
+
+    expect(res.status).toBe(200);
+    const call = mockPrisma.seatingLayoutDefaults.upsert.mock.calls[0][0];
+    // No memberCount/columnCount in body → no derivation → explicit values used
+    expect(call.create.innerPerSide).toBe(20);
+    expect(call.create.middlePerSide).toBe(5);
+    expect(call.create.outerPerSide).toBe(22);
+  });
+
+  it("PUT showrunner2MemberId persists it", async () => {
+    const MEMBER_ID2 = "b1234567-1234-4567-89ab-bcdef0123456";
+    mockPrisma.seatingLayoutDefaults.findUnique.mockResolvedValue(null);
+    const upserted = {
+      id: "row-uuid-12",
+      chapterId: CHAPTER_ID,
+      ltSeats: 3,
+      memberCount: 106,
+      columnCount: 4,
+      innerPerSide: 26,
+      middlePerSide: 0,
+      outerPerSide: 27,
+      showrunnerMemberId: null,
+      showrunner2MemberId: MEMBER_ID2,
+      showrunner3MemberId: null,
+      showrunnerMember: null,
+      showrunner2Member: { id: MEMBER_ID2, firstName: "Neha", lastName: "Shah" },
+      showrunner3Member: null,
+      updatedAt: new Date(),
+    };
+    mockPrisma.seatingLayoutDefaults.upsert.mockResolvedValue(upserted);
+
+    const res = await PUT(
+      makePutRequest(CHAPTER_ID, { showrunner2MemberId: MEMBER_ID2 }),
+      makeParams(CHAPTER_ID),
+    );
+    const body = await res.json();
+
+    expect(res.status).toBe(200);
+    const call = mockPrisma.seatingLayoutDefaults.upsert.mock.calls[0][0];
+    expect(call.create.showrunner2MemberId).toBe(MEMBER_ID2);
+    expect(body.data.showrunner2MemberId).toBe(MEMBER_ID2);
+    expect(body.data.showrunner2Member?.firstName).toBe("Neha");
+  });
+
+  it("PUT showrunner3MemberId persists it and clears when set to null", async () => {
+    const MEMBER_ID3 = "c9876543-9876-4321-abcd-fedcba987654";
+    mockPrisma.seatingLayoutDefaults.findUnique.mockResolvedValue(null);
+    const upserted = {
+      id: "row-uuid-13",
+      chapterId: CHAPTER_ID,
+      ltSeats: 3,
+      memberCount: 106,
+      columnCount: 4,
+      innerPerSide: 26,
+      middlePerSide: 0,
+      outerPerSide: 27,
+      showrunnerMemberId: null,
+      showrunner2MemberId: null,
+      showrunner3MemberId: null,
+      showrunnerMember: null,
+      showrunner2Member: null,
+      showrunner3Member: null,
+      updatedAt: new Date(),
+    };
+    mockPrisma.seatingLayoutDefaults.upsert.mockResolvedValue(upserted);
+
+    const res = await PUT(
+      makePutRequest(CHAPTER_ID, { showrunner3MemberId: null }),
+      makeParams(CHAPTER_ID),
+    );
+    const body = await res.json();
+
+    expect(res.status).toBe(200);
+    const call = mockPrisma.seatingLayoutDefaults.upsert.mock.calls[0][0];
+    expect(call.create.showrunner3MemberId).toBeNull();
+    expect(body.data.showrunner3MemberId).toBeNull();
+  });
+
+  it("GET returns showrunner2Member and showrunner3Member in response", async () => {
+    const MEMBER_ID2 = "b1234567-1234-4567-89ab-bcdef0123456";
+    const stored = {
+      id: "row-uuid-14",
+      chapterId: CHAPTER_ID,
+      ltSeats: 3,
+      memberCount: 106,
+      columnCount: 4,
+      innerPerSide: 26,
+      middlePerSide: 0,
+      outerPerSide: 27,
+      showrunnerMemberId: null,
+      showrunner2MemberId: MEMBER_ID2,
+      showrunner3MemberId: null,
+      showrunnerMember: null,
+      showrunner2Member: { id: MEMBER_ID2, firstName: "Neha", lastName: "Shah" },
+      showrunner3Member: null,
+      updatedAt: new Date("2026-06-19T10:00:00Z"),
+    };
+    mockPrisma.seatingLayoutDefaults.findUnique.mockResolvedValue(stored);
+
+    const res = await GET(makeGetRequest(CHAPTER_ID), makeParams(CHAPTER_ID));
+    const body = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(body.data.showrunner2MemberId).toBe(MEMBER_ID2);
+    expect(body.data.showrunner2Member?.firstName).toBe("Neha");
+    expect(body.data.showrunner3Member).toBeNull();
+    expect(body.data.memberCount).toBe(106);
+    expect(body.data.columnCount).toBe(4);
+  });
 });

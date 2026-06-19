@@ -153,6 +153,41 @@ export function seatToGridPosition(
   return { column: "head" as GridColumn, row: -1 };
 }
 
+/**
+ * Derives ring sizes from a simple member count + column count.
+ *
+ * columnCount must be 2, 4, or 6 (always even — left/right pairs).
+ * colsPerSide maps to: 2→1 ring, 4→2 rings (inner+outer), 6→3 rings.
+ * Total regular seats produced ≈ memberCount (within 1 per side due to ceiling).
+ */
+export function deriveRingLayout(
+  memberCount: number,
+  columnCount: number,
+  ltSeats: number = 3,
+): SeatingLayout {
+  const colsPerSide = Math.max(1, Math.min(3, Math.round(columnCount / 2)));
+  const seatsPerSide = Math.ceil(memberCount / 2);
+
+  let innerPerSide: number, middlePerSide: number, outerPerSide: number;
+
+  if (colsPerSide === 1) {
+    innerPerSide = seatsPerSide;
+    middlePerSide = 0;
+    outerPerSide = 0;
+  } else if (colsPerSide === 2) {
+    innerPerSide = Math.ceil(seatsPerSide / 2);
+    middlePerSide = 0;
+    outerPerSide = seatsPerSide - innerPerSide;
+  } else {
+    innerPerSide = Math.ceil(seatsPerSide / 3);
+    const rest = seatsPerSide - innerPerSide;
+    middlePerSide = Math.ceil(rest / 2);
+    outerPerSide = rest - middlePerSide;
+  }
+
+  return { ltSeats, innerPerSide, middlePerSide, outerPerSide };
+}
+
 const SEAT_BUFFER = 10;
 
 /**

@@ -16,7 +16,6 @@ type SidePanelProps = {
   layout: SeatingLayout;
   assignments: ResolvedAssignment[];
   isDraft: boolean;
-  onLayoutChange: (layout: SeatingLayout) => void;
   onVisitorCountChange: (count: number) => void;
   visitorCount: number;
   onRandomize: () => void;
@@ -24,10 +23,14 @@ type SidePanelProps = {
   onApplyPrevious: () => void;
   onResetDraft: () => void;
   onImportCsv: () => void;
-  /** Active chapter members — populates showrunner picker. */
+  /** Active chapter members — populates showrunner pickers. */
   activeMembers?: ActiveMember[];
-  showrunnerMemberId?: string | null;
-  onShowrunnerChange?: (memberId: string | null) => void;
+  memberCount: number;
+  columnCount: number;
+  onColumnCountChange: (count: number) => void;
+  /** Up to 3 showrunner member IDs (null = slot not set). */
+  showrunnerMemberIds?: (string | null)[];
+  onShowrunnerChange?: (idx: number, memberId: string | null) => void;
 };
 
 // ─── Section header ──────────────────────────────────────────────────────────
@@ -173,7 +176,6 @@ export function SidePanel({
   layout,
   assignments,
   isDraft,
-  onLayoutChange,
   onVisitorCountChange,
   visitorCount,
   onRandomize,
@@ -182,7 +184,10 @@ export function SidePanel({
   onResetDraft,
   onImportCsv,
   activeMembers,
-  showrunnerMemberId,
+  memberCount,
+  columnCount,
+  onColumnCountChange,
+  showrunnerMemberIds = [],
   onShowrunnerChange,
 }: SidePanelProps) {
   return (
@@ -200,12 +205,14 @@ export function SidePanel({
       }}
       aria-label="Seating controls"
     >
-      {/* 1 — Layout · This Meeting (now also hosts the showrunner picker) */}
+      {/* 1 — Layout · This Meeting (column picker + member count + multi-showrunner) */}
       <LayoutConfig
-        layout={layout}
-        onChange={onLayoutChange}
+        memberCount={memberCount}
+        columnCount={columnCount}
+        ltSeats={layout.ltSeats}
+        onColumnCountChange={onColumnCountChange}
         activeMembers={activeMembers}
-        showrunnerMemberId={showrunnerMemberId}
+        showrunnerMemberIds={showrunnerMemberIds}
         onShowrunnerChange={onShowrunnerChange}
       />
 
