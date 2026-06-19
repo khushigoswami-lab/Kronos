@@ -2,7 +2,8 @@
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback } from "react";
-import { PeriodSelector, type PeriodEntry } from "./PeriodSelector";
+import PeriodSelector from "./PeriodSelector";
+import { type PeriodEntry } from "@/lib/utils/period-utils";
 import { PeriodTransitionBanner } from "./PeriodTransitionBanner";
 import { InProgressBadge } from "./InProgressBadge";
 import { usePeriodTransition } from "@/hooks/usePeriodTransition";

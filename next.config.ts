@@ -78,12 +78,13 @@ const nextConfig: NextConfig = {
     return {
       afterFiles: [
         { source: "/uploads/:path*", destination: "/api/uploads/:path*" },
-        // Friendly chapter URLs: /kronos and /kronos/<memberId> serve the
-        // existing public scorecard. `afterFiles` only applies when no
-        // filesystem route matches, so /settings, /seating, /traffic-lights,
-        // etc. keep working. Slug is constrained to lowercase + digits +
-        // dashes; memberId to UUID-shape characters so we don't accidentally
-        // capture noise paths.
+      ],
+      // `fallback` runs after ALL routes (static AND dynamic) have been tried.
+      // The chapter slug catch-all must live here so that real app routes like
+      // /members/[id] and /profile-reviews/[id] are matched first.
+      // (`afterFiles` fires before dynamic [id] routes, which caused those
+      // pages to 404 — the slug regex matched their UUID segments.)
+      fallback: [
         {
           source: "/:slug([a-z0-9-]+)/:memberId([a-f0-9-]+)",
           destination: "/public/:slug/:memberId",
