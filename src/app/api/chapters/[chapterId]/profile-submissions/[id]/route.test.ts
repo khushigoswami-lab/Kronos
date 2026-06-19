@@ -1,9 +1,12 @@
-// Regression tests for the profile-submissions approval/rejection endpoint.
+// Regression tests for the profile-submissions GET + PUT endpoint.
 //
-// Specifically guards against the data-loss bug where a field on the form
-// (e.g. spouseDetails) is collected, validated, stored in submittedData, but
-// silently NOT written to MemberProfile on approval because allowedFields
-// is missing the entry.
+// GET tests guard the "currentProfile source by status" contract:
+//   APPROVED  → pre_approval snapshot (so the before/after diff is preserved)
+//   PENDING   → live memberProfile
+//   REJECTED  → live memberProfile
+//
+// PUT tests guard the allowedFields whitelist so submitted data is not silently
+// dropped when approve writes to MemberProfile.
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
@@ -20,6 +23,9 @@ vi.mock("@/lib/prisma", () => ({
     memberProfile: {
       update: vi.fn(),
     },
+    profileSnapshot: {
+      findFirst: vi.fn(),
+    },
     $transaction: vi.fn(),
   },
 }));
@@ -34,7 +40,7 @@ vi.mock("@/lib/auth", () => ({
 
 import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
-import { PUT } from "./route";
+import { GET, PUT } from "./route";
 
 const CHAPTER_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const SUBMISSION_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -54,7 +60,14 @@ function adminSession(chapterId = CHAPTER_ID): Session {
   } as unknown as Session;
 }
 
-function makeRequest(body: unknown): NextRequest {
+function makeGetRequest(): NextRequest {
+  return new NextRequest(
+    `http://localhost/api/chapters/${CHAPTER_ID}/profile-submissions/${SUBMISSION_ID}`,
+    { method: "GET" },
+  );
+}
+
+function makePutRequest(body: unknown): NextRequest {
   return new NextRequest(
     `http://localhost/api/chapters/${CHAPTER_ID}/profile-submissions/${SUBMISSION_ID}`,
     {
@@ -66,6 +79,106 @@ function makeRequest(body: unknown): NextRequest {
 }
 
 const params = Promise.resolve({ chapterId: CHAPTER_ID, id: SUBMISSION_ID });
+
+// Shared shape for a full submission returned by the findFirst include.
+function makeSubmission(status: "APPROVED" | "PENDING" | "REJECTED") {
+  return {
+    id: SUBMISSION_ID,
+    status,
+    submittedData: { displayFirstName: "New Name", displayLastName: "New Last" },
+    memberProfile: {
+      memberId: MEMBER_ID,
+      displayFirstName: "Live Name",
+      displayLastName: "Live Last",
+      member: {
+        id: MEMBER_ID,
+        firstName: "Live",
+        lastName: "Name",
+        company: "Acme",
+        chapterId: CHAPTER_ID,
+      },
+    },
+    reviewer: null,
+  };
+}
+
+describe("GET submission detail — currentProfile source by status", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    vi.mocked(auth as any).mockResolvedValue(adminSession());
+  });
+
+  it("APPROVED submission returns pre_approval snapshot snapshotJson as currentProfile", async () => {
+    const preApprovalSnapshot = {
+      id: "snap-1",
+      snapshotJson: { displayFirstName: "Old Name", displayLastName: "Old Last" },
+      source: "pre_approval",
+      submissionId: SUBMISSION_ID,
+    };
+
+    vi.mocked(prisma.profileSubmission.findFirst).mockResolvedValue(
+      makeSubmission("APPROVED") as unknown as Awaited<ReturnType<typeof prisma.profileSubmission.findFirst>>,
+    );
+    vi.mocked(prisma.profileSnapshot.findFirst).mockResolvedValue(
+      preApprovalSnapshot as unknown as Awaited<ReturnType<typeof prisma.profileSnapshot.findFirst>>,
+    );
+
+    const res = await GET(makeGetRequest(), { params });
+    const body = await res.json();
+
+    expect(res.status).toBe(200);
+    // currentProfile must come from the snapshot, not the live memberProfile
+    expect(body.currentProfile).toEqual(preApprovalSnapshot.snapshotJson);
+    // The live memberProfile name ("Live Name") must NOT appear as currentProfile
+    expect(body.currentProfile.displayFirstName).toBe("Old Name");
+  });
+
+  it("APPROVED submission with no snapshot falls back to live memberProfile", async () => {
+    vi.mocked(prisma.profileSubmission.findFirst).mockResolvedValue(
+      makeSubmission("APPROVED") as unknown as Awaited<ReturnType<typeof prisma.profileSubmission.findFirst>>,
+    );
+    // No snapshot exists (first-ever profile created via approval)
+    vi.mocked(prisma.profileSnapshot.findFirst).mockResolvedValue(null);
+
+    const res = await GET(makeGetRequest(), { params });
+    const body = await res.json();
+
+    expect(res.status).toBe(200);
+    // Falls back to the live memberProfile
+    expect(body.currentProfile.displayFirstName).toBe("Live Name");
+  });
+
+  it("PENDING submission returns live memberProfile without querying snapshot", async () => {
+    vi.mocked(prisma.profileSubmission.findFirst).mockResolvedValue(
+      makeSubmission("PENDING") as unknown as Awaited<ReturnType<typeof prisma.profileSubmission.findFirst>>,
+    );
+    vi.mocked(prisma.profileSnapshot.findFirst).mockResolvedValue(null);
+
+    const res = await GET(makeGetRequest(), { params });
+    const body = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(body.currentProfile.displayFirstName).toBe("Live Name");
+    // Snapshot should not be queried for PENDING
+    expect(prisma.profileSnapshot.findFirst).not.toHaveBeenCalled();
+  });
+
+  it("REJECTED submission returns live memberProfile without querying snapshot", async () => {
+    vi.mocked(prisma.profileSubmission.findFirst).mockResolvedValue(
+      makeSubmission("REJECTED") as unknown as Awaited<ReturnType<typeof prisma.profileSubmission.findFirst>>,
+    );
+    vi.mocked(prisma.profileSnapshot.findFirst).mockResolvedValue(null);
+
+    const res = await GET(makeGetRequest(), { params });
+    const body = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(body.currentProfile.displayFirstName).toBe("Live Name");
+    // Snapshot should not be queried for REJECTED
+    expect(prisma.profileSnapshot.findFirst).not.toHaveBeenCalled();
+  });
+});
 
 describe("PUT approve — allowedFields whitelist coverage", () => {
   beforeEach(() => {
@@ -102,7 +215,7 @@ describe("PUT approve — allowedFields whitelist coverage", () => {
       },
     } as unknown as Awaited<ReturnType<typeof prisma.profileSubmission.findFirst>>);
 
-    const res = await PUT(makeRequest({ action: "approve" }), { params });
+    const res = await PUT(makePutRequest({ action: "approve" }), { params });
 
     expect(res.status).toBe(200);
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
@@ -134,7 +247,7 @@ describe("PUT approve — allowedFields whitelist coverage", () => {
       },
     } as unknown as Awaited<ReturnType<typeof prisma.profileSubmission.findFirst>>);
 
-    await PUT(makeRequest({ action: "approve" }), { params });
+    await PUT(makePutRequest({ action: "approve" }), { params });
 
     const updateCall = vi.mocked(prisma.memberProfile.update).mock.calls[0][0];
     expect(updateCall.data).not.toHaveProperty("otpCode");
@@ -156,7 +269,7 @@ describe("PUT approve — allowedFields whitelist coverage", () => {
       },
     } as unknown as Awaited<ReturnType<typeof prisma.profileSubmission.findFirst>>);
 
-    const res = await PUT(makeRequest({ action: "approve" }), { params });
+    const res = await PUT(makePutRequest({ action: "approve" }), { params });
 
     expect(res.status).toBe(200);
     expect(prisma.memberProfile.update).toHaveBeenCalledWith(
