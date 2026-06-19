@@ -27,6 +27,7 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
           member: { select: { id: true, firstName: true, lastName: true, company: true, chapterId: true } },
         },
       },
+      reviewer: { select: { id: true, firstName: true, lastName: true } },
     },
   });
 
@@ -38,7 +39,6 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
     data: {
       ...submission,
       member: submission.memberProfile.member,
-      reviewer: submission.reviewedBy ? { id: submission.reviewedBy } : null,
     },
     currentProfile: submission.memberProfile,
   });

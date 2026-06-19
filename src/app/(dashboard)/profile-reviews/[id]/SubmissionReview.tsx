@@ -15,40 +15,49 @@ import {
   XCircle,
 } from "lucide-react";
 
+// Keys must match the DB column names used in submittedData (profilePayload.ts)
+// and in MemberProfile (currentProfile).
 const FIELD_LABELS: Record<string, string> = {
   displayFirstName: "Display First Name",
   displayLastName: "Display Last Name",
   companyName: "Company Name",
-  phone: "Phone Number",
+  phoneNumber: "Phone Number",
   email: "Email",
   bniCategory: "BNI Category",
   presentingCategory: "Display Category",
   joinDate: "Join Date",
   productsServices: "Products / Services",
   businessDescription: "Business Description",
-  officeAddress: "Office Address",
-  residenceAddress: "Residence Address",
-  photoUrl: "Member Photo",
+  specificAsk: "Specific Ask",
+  generalAsk: "General Ask",
+  specificGive: "Specific Give",
+  officeAddressLine1: "Office Address Line 1",
+  officeAddressLine2: "Office Address Line 2",
+  officeArea: "Office Area",
+  officeCity: "Office City",
+  officeState: "Office State",
+  officeCountry: "Office Country",
+  officeMapsLink: "Office Maps Link",
+  residenceAddressLine1: "Residence Address Line 1",
+  residenceAddressLine2: "Residence Address Line 2",
+  residenceArea: "Residence Area",
+  residenceCity: "Residence City",
+  residenceState: "Residence State",
+  residenceCountry: "Residence Country",
+  residenceMapsLink: "Residence Maps Link",
+  memberPhotoUrl: "Member Photo",
   companyLogoUrl: "Company Logo",
-  videoUrl: "Product/Service Video",
+  productServiceVideo: "Product/Service Video",
   productPhotos: "Product Photos",
   dateOfBirth: "Date of Birth",
   maritalStatus: "Marital Status",
-  spouse: "Spouse Details",
-  children: "Children Details",
-  parents: "Parents Details",
+  spouseDetails: "Spouse Details",
+  childrenDetails: "Children Details",
+  parentsDetails: "Parents Details",
 };
 
-const FILE_FIELDS = ["photoUrl", "companyLogoUrl", "videoUrl", "productPhotos"];
-const ADDRESS_FIELDS = ["officeAddress", "residenceAddress"];
-const PERSON_FIELDS = ["spouse", "children", "parents"];
-
-function formatAddress(addr: any): string {
-  if (!addr) return "—";
-  if (typeof addr === "string") return addr;
-  const parts = [addr.line1, addr.line2, addr.city, addr.state, addr.zip, addr.country].filter(Boolean);
-  return parts.join(", ") || "—";
-}
+const FILE_FIELDS = ["memberPhotoUrl", "companyLogoUrl", "productServiceVideo", "productPhotos"];
+const PERSON_FIELDS = ["spouseDetails", "childrenDetails", "parentsDetails"];
 
 function formatPersonField(value: any): string {
   if (!value) return "—";
@@ -77,7 +86,7 @@ function renderFieldValue(field: string, value: any): React.ReactNode {
         </div>
       );
     }
-    if (field === "videoUrl") {
+    if (field === "productServiceVideo") {
       return (
         <a href={value} target="_blank" rel="noopener noreferrer" className="text-status-info-text underline break-all">
           {value}
@@ -87,7 +96,6 @@ function renderFieldValue(field: string, value: any): React.ReactNode {
     return <Image src={value} alt={field} width={80} height={80} className="rounded border object-cover" />;
   }
 
-  if (ADDRESS_FIELDS.includes(field)) return <span>{formatAddress(value)}</span>;
   if (PERSON_FIELDS.includes(field)) return <span>{formatPersonField(value)}</span>;
 
   return <span>{String(value)}</span>;
@@ -135,8 +143,17 @@ export default function SubmissionReview({ id }: SubmissionReviewProps) {
 
   const submission = data.data;
   const currentProfile = data.currentProfile || {};
-  const submittedData = { ...submission.data, ...submission.files };
-  const diff: Record<string, boolean> = submission.diff || {};
+  const submittedData = submission.submittedData || {};
+  // Compute diff dynamically: a field is "changed" when the submitted value
+  // differs from what's currently on the member profile.
+  const diff: Record<string, boolean> = {};
+  for (const field of Object.keys(FIELD_LABELS)) {
+    const submitted = submittedData[field];
+    const current = (currentProfile as any)[field];
+    if (submitted !== undefined) {
+      diff[field] = JSON.stringify(submitted) !== JSON.stringify(current ?? null);
+    }
+  }
   const isReviewed = submission.status !== "PENDING";
 
   const allFields = Array.from(
@@ -168,7 +185,7 @@ export default function SubmissionReview({ id }: SubmissionReviewProps) {
             {submission.member.firstName} {submission.member.lastName}
           </h1>
           <p className="text-sm text-muted-foreground">
-            Submitted {new Date(submission.createdAt).toLocaleDateString()}
+            Submitted {new Date(submission.submittedAt).toLocaleDateString()}
           </p>
         </div>
       </div>

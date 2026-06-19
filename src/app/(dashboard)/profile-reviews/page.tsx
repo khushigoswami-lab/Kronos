@@ -117,7 +117,7 @@ export default function ProfileReviewsPage() {
                   </div>
                   <div className="flex items-center gap-3">
                     <span className="text-sm text-muted-foreground">
-                      {new Date(submission.createdAt).toLocaleDateString()}
+                      {new Date(submission.submittedAt).toLocaleDateString()}
                     </span>
                     <Badge
                       variant={

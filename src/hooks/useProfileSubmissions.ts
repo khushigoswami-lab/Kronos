@@ -5,15 +5,13 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 interface ProfileSubmission {
   id: string;
   memberId: string;
-  data: any;
-  files: any;
+  submittedData: Record<string, unknown>;
   status: "PENDING" | "APPROVED" | "REJECTED";
-  diff: any;
   reviewedBy: string | null;
-  reviewer: { firstName: string; lastName: string } | null;
+  reviewer: { id: string; firstName: string; lastName: string } | null;
   reviewedAt: string | null;
   rejectReason: string | null;
-  createdAt: string;
+  submittedAt: string;
   member: {
     id: string;
     firstName: string;
