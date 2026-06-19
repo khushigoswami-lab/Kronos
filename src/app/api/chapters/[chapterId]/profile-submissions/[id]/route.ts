@@ -35,12 +35,26 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
     return NextResponse.json({ error: "Submission not found" }, { status: 404 });
   }
 
+  // For APPROVED submissions, use the pre-approval snapshot as "before" so the
+  // diff table shows the original values, not the already-overwritten live state.
+  // For PENDING/REJECTED the live profile is still accurate (no mutation happened).
+  let currentProfile: unknown = submission.memberProfile;
+  if (submission.status === "APPROVED") {
+    const snapshot = await prisma.profileSnapshot.findFirst({
+      where: { submissionId: id, source: "pre_approval" },
+      orderBy: { triggeredAt: "desc" },
+    });
+    if (snapshot) {
+      currentProfile = snapshot.snapshotJson;
+    }
+  }
+
   return NextResponse.json({
     data: {
       ...submission,
       member: submission.memberProfile.member,
     },
-    currentProfile: submission.memberProfile,
+    currentProfile,
   });
 }
 
