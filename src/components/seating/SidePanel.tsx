@@ -24,10 +24,11 @@ type SidePanelProps = {
   onApplyPrevious: () => void;
   onResetDraft: () => void;
   onImportCsv: () => void;
-  /** Active chapter members — populates showrunner picker. */
+  /** Active chapter members — populates showrunner pickers. */
   activeMembers?: ActiveMember[];
-  showrunnerMemberId?: string | null;
-  onShowrunnerChange?: (memberId: string | null) => void;
+  /** Up to 3 showrunner member IDs (null = slot not set). */
+  showrunnerMemberIds?: (string | null)[];
+  onShowrunnerChange?: (idx: number, memberId: string | null) => void;
 };
 
 // ─── Section header ──────────────────────────────────────────────────────────
@@ -182,7 +183,7 @@ export function SidePanel({
   onResetDraft,
   onImportCsv,
   activeMembers,
-  showrunnerMemberId,
+  showrunnerMemberIds = [],
   onShowrunnerChange,
 }: SidePanelProps) {
   return (
@@ -200,12 +201,12 @@ export function SidePanel({
       }}
       aria-label="Seating controls"
     >
-      {/* 1 — Layout · This Meeting (now also hosts the showrunner picker) */}
+      {/* 1 — Layout · This Meeting (ring inputs + multi-showrunner) */}
       <LayoutConfig
         layout={layout}
         onChange={onLayoutChange}
         activeMembers={activeMembers}
-        showrunnerMemberId={showrunnerMemberId}
+        showrunnerMemberIds={showrunnerMemberIds}
         onShowrunnerChange={onShowrunnerChange}
       />
 
@@ -267,7 +268,7 @@ export function SidePanel({
         </div>
       )}
 
-      {/* 4 — At a Glance */}
+      {/* 5 — At a Glance */}
       <AtAGlance assignments={assignments} layout={layout} />
     </aside>
   );

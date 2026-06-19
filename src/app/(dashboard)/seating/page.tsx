@@ -306,6 +306,13 @@ export default function SeatingPage() {
     ? computeEffectiveLayout(storedLayout, activeMemberCount, visitorCount)
     : storedLayout;
 
+  // ── Showrunners (up to 3 slots) ──
+  const showrunnerMemberIds: (string | null)[] = [
+    layoutDefaults?.showrunnerMemberId ?? null,
+    layoutDefaults?.showrunner2MemberId ?? null,
+    layoutDefaults?.showrunner3MemberId ?? null,
+  ];
+
   // ── The active seating data: prefer draft, fall back to published ──
   const activeOrder = draft ?? published ?? null;
   const assignments: ResolvedAssignment[] = activeOrder?.assignments ?? [];
@@ -316,7 +323,7 @@ export default function SeatingPage() {
     activeOrder?.monthLabel ??
     new Date().toLocaleString("en-US", { month: "long", year: "numeric" });
 
-  // Showrunner from layout defaults
+  // Showrunner display name (slot 1 for header/chart, back-compat)
   const showrunner = layoutDefaults?.showrunnerMember
     ? `${layoutDefaults.showrunnerMember.firstName} ${layoutDefaults.showrunnerMember.lastName}`
     : null;
@@ -350,7 +357,7 @@ export default function SeatingPage() {
         outerPerSide: layout.outerPerSide,
       });
     },
-    [chapterId, updateLayoutMut]
+    [chapterId, updateLayoutMut],
   );
 
   const handleRandomize = useCallback(() => {
@@ -393,9 +400,10 @@ export default function SeatingPage() {
   }, []);
 
   const handleShowrunnerChange = useCallback(
-    (memberId: string | null) => {
+    (idx: number, memberId: string | null) => {
       if (!chapterId) return;
-      updateLayoutMut.mutate({ showrunnerMemberId: memberId });
+      const keys = ["showrunnerMemberId", "showrunner2MemberId", "showrunner3MemberId"] as const;
+      updateLayoutMut.mutate({ [keys[idx]]: memberId });
     },
     [chapterId, updateLayoutMut],
   );
@@ -877,7 +885,7 @@ export default function SeatingPage() {
               selectedSeat={selectedSeat ?? undefined}
               onSeatClick={handleSeatClick}
               editable={isDraft && isDesktop}
-              showrunnerMemberId={layoutDefaults?.showrunnerMemberId ?? null}
+              showrunnerMemberIds={showrunnerMemberIds}
               onSwap={handleSeatSwap}
               onLockToggle={handleLockToggle}
             />
@@ -897,7 +905,7 @@ export default function SeatingPage() {
             onResetDraft={handleResetDraft}
             onImportCsv={handleImportCsv}
             activeMembers={activeMembers}
-            showrunnerMemberId={layoutDefaults?.showrunnerMemberId ?? null}
+            showrunnerMemberIds={showrunnerMemberIds}
             onShowrunnerChange={handleShowrunnerChange}
           />
         </div>

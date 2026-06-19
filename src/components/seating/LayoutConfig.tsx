@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Star } from "lucide-react";
+import { Plus, Star, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
 import {
   Select,
   SelectContent,
@@ -17,18 +18,15 @@ type ActiveMember = { id: string; firstName: string; lastName: string };
 type LayoutConfigProps = {
   layout: SeatingLayout;
   onChange: (layout: SeatingLayout) => void;
-  /** Active members of the chapter — used to populate the showrunner picker. */
+  /** Active members of the chapter — used to populate showrunner pickers. */
   activeMembers?: ActiveMember[];
-  showrunnerMemberId?: string | null;
-  onShowrunnerChange?: (memberId: string | null) => void;
+  /** Array of up to 3 showrunner member IDs (null = slot not set). */
+  showrunnerMemberIds?: (string | null)[];
+  onShowrunnerChange?: (idx: number, memberId: string | null) => void;
 };
 
 type Mode = "same" | "perRing";
 
-/**
- * Controlled number input that shows a local string for editing but
- * commits a parsed integer on blur / after debounce.
- */
 function RingInput({
   label,
   value,
@@ -40,7 +38,6 @@ function RingInput({
 }) {
   const [local, setLocal] = useState(String(value));
 
-  // Keep local in sync when parent value changes (e.g. mode switch)
   useEffect(() => {
     setLocal(String(value));
   }, [value]);
@@ -99,7 +96,7 @@ export function LayoutConfig({
   layout,
   onChange,
   activeMembers,
-  showrunnerMemberId,
+  showrunnerMemberIds = [],
   onShowrunnerChange,
 }: LayoutConfigProps) {
   const [mode, setMode] = useState<Mode>("perRing");
@@ -108,7 +105,6 @@ export function LayoutConfig({
     (next: Mode) => {
       setMode(next);
       if (next === "same") {
-        // Collapse all three rings to the current inner value
         onChange({
           ...layout,
           middlePerSide: layout.innerPerSide,
@@ -143,6 +139,26 @@ export function LayoutConfig({
     (v: number) => onChange({ ...layout, outerPerSide: v }),
     [layout, onChange],
   );
+
+  // Number of visible showrunner pickers — starts at 1 or the count already filled
+  const [slotCount, setSlotCount] = useState(() => {
+    const filled = [showrunnerMemberIds[0], showrunnerMemberIds[1], showrunnerMemberIds[2]]
+      .filter(Boolean).length;
+    return Math.max(1, filled);
+  });
+
+  // Part C: sync slotCount up when a refetch fills more slots than currently shown
+  useEffect(() => {
+    const filled = [showrunnerMemberIds[0], showrunnerMemberIds[1], showrunnerMemberIds[2]]
+      .filter(Boolean).length;
+    setSlotCount((prev) => Math.max(prev, Math.max(1, filled)));
+  }, [showrunnerMemberIds]);
+
+  const sorted = activeMembers
+    ? [...activeMembers].sort((a, b) =>
+        `${a.firstName} ${a.lastName}`.localeCompare(`${b.firstName} ${b.lastName}`)
+      )
+    : [];
 
   return (
     <div className="panel-section">
@@ -240,43 +256,112 @@ export function LayoutConfig({
         ring.
       </p>
 
-      {/* Showrunner picker — only rendered when caller provides the data */}
+      {/* Showrunner pickers (1–3 dynamic slots) */}
       {activeMembers && onShowrunnerChange && (
         <div className="mt-3 pt-3 border-t" style={{ borderColor: "var(--border)" }}>
-          <label
-            className="flex items-center gap-1 mb-1 text-[10px]"
+          <div
             style={{
-              fontFamily: "var(--font-mono, 'Geist Mono', monospace)",
-              fontWeight: 600,
-              letterSpacing: "0.18em",
-              textTransform: "uppercase",
-              color: "var(--text-subtle, var(--muted-foreground))",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              marginBottom: "6px",
             }}
           >
-            <Star size={10} className="shrink-0" />
-            Showrunner
-          </label>
-          <Select
-            value={showrunnerMemberId ?? "__none__"}
-            onValueChange={(v) =>
-              onShowrunnerChange(v === "__none__" ? null : v)
-            }
-          >
-            <SelectTrigger
-              className="w-full h-8 text-[12px]"
-              style={{ background: "var(--card)", borderColor: "var(--border)" }}
+            <label
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "4px",
+                fontFamily: "var(--font-mono, 'Geist Mono', monospace)",
+                fontSize: "9px",
+                fontWeight: 600,
+                letterSpacing: "0.18em",
+                textTransform: "uppercase" as const,
+                color: "var(--text-subtle, var(--muted-foreground))",
+              }}
             >
-              <SelectValue placeholder="None" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="__none__">None</SelectItem>
-              {activeMembers.map((m) => (
-                <SelectItem key={m.id} value={m.id}>
-                  {m.firstName} {m.lastName}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+              <Star size={9} className="shrink-0" />
+              Showrunner
+            </label>
+            {slotCount < 3 && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setSlotCount((n) => Math.min(3, n + 1))}
+                style={{ height: "20px", padding: "0 6px", fontSize: "10px", gap: "3px" }}
+                title="Add showrunner slot"
+              >
+                <Plus size={10} /> Add
+              </Button>
+            )}
+          </div>
+
+          <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+            {Array.from({ length: slotCount }, (_, idx) => {
+              const currentId = showrunnerMemberIds[idx] ?? null;
+              const usedIds = new Set(
+                showrunnerMemberIds.filter((id, i) => id && i !== idx)
+              );
+              const available = sorted.filter((m) => !usedIds.has(m.id));
+
+              return (
+                <div key={idx} style={{ display: "flex", gap: "4px", alignItems: "center" }}>
+                  <Select
+                    value={currentId ?? "__none__"}
+                    onValueChange={(v) =>
+                      onShowrunnerChange(idx, v === "__none__" ? null : v)
+                    }
+                  >
+                    <SelectTrigger
+                      className="flex-1 h-8 text-[12px]"
+                      style={{ background: "var(--card)", borderColor: "var(--border)" }}
+                    >
+                      <SelectValue placeholder="None" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__none__">None</SelectItem>
+                      {available.map((m) => (
+                        <SelectItem key={m.id} value={m.id}>
+                          {m.firstName} {m.lastName}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+
+                  {/* Remove button — only slots beyond the first can be removed */}
+                  {idx > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onShowrunnerChange(idx, null);
+                        setSlotCount((n) => n - 1);
+                      }}
+                      aria-label="Remove showrunner slot"
+                      style={{
+                        background: "none",
+                        border: "none",
+                        cursor: "pointer",
+                        color: "var(--muted-foreground)",
+                        padding: "0",
+                        display: "flex",
+                        alignItems: "center",
+                        flexShrink: 0,
+                      }}
+                      onMouseEnter={(e) => {
+                        e.currentTarget.style.color = "var(--destructive)";
+                      }}
+                      onMouseLeave={(e) => {
+                        e.currentTarget.style.color = "var(--muted-foreground)";
+                      }}
+                    >
+                      <X size={12} />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
           <p
             className="mt-1 leading-[1.4]"
             style={{
@@ -284,7 +369,7 @@ export function LayoutConfig({
               color: "var(--text-subtle, var(--muted-foreground))",
             }}
           >
-            A red star will mark this member&apos;s seat in the chart.
+            A red star marks showrunner seats in the chart.
           </p>
         </div>
       )}

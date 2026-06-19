@@ -149,6 +149,7 @@ describe("PUT /api/chapters/:chapterId/seating/layout-defaults", () => {
   });
 
   it("creates defaults on first call (upsert with create path)", async () => {
+    mockPrisma.seatingLayoutDefaults.findUnique.mockResolvedValue(null);
     const upserted = {
       id: "row-uuid-2",
       chapterId: CHAPTER_ID,
@@ -158,6 +159,10 @@ describe("PUT /api/chapters/:chapterId/seating/layout-defaults", () => {
       outerPerSide: 27,
       showrunnerMemberId: null,
       showrunnerMember: null,
+      showrunner2MemberId: null,
+      showrunner2Member: null,
+      showrunner3MemberId: null,
+      showrunner3Member: null,
       updatedAt: new Date(),
     };
     mockPrisma.seatingLayoutDefaults.upsert.mockResolvedValue(upserted);
@@ -180,7 +185,45 @@ describe("PUT /api/chapters/:chapterId/seating/layout-defaults", () => {
     expect(body.data.ltSeats).toBe(3);
   });
 
+  it("preserves existing ring values when a partial PUT only updates showrunner", async () => {
+    const existingRow = {
+      id: "row-uuid-existing",
+      chapterId: CHAPTER_ID,
+      ltSeats: 2,
+      innerPerSide: 20,
+      middlePerSide: 5,
+      outerPerSide: 22,
+      showrunnerMemberId: null,
+      showrunner2MemberId: null,
+      showrunner3MemberId: null,
+    };
+    mockPrisma.seatingLayoutDefaults.findUnique.mockResolvedValue(existingRow);
+    const upserted = {
+      ...existingRow,
+      showrunnerMemberId: MEMBER_ID,
+      showrunnerMember: { id: MEMBER_ID, firstName: "Ravi", lastName: "Patel" },
+      showrunner2Member: null,
+      showrunner3Member: null,
+      updatedAt: new Date(),
+    };
+    mockPrisma.seatingLayoutDefaults.upsert.mockResolvedValue(upserted);
+
+    const res = await PUT(
+      makePutRequest(CHAPTER_ID, { showrunnerMemberId: MEMBER_ID }),
+      makeParams(CHAPTER_ID),
+    );
+
+    expect(res.status).toBe(200);
+    const call = mockPrisma.seatingLayoutDefaults.upsert.mock.calls[0][0];
+    // Ring values must come from existing row, not defaults
+    expect(call.create.innerPerSide).toBe(20);
+    expect(call.create.middlePerSide).toBe(5);
+    expect(call.create.outerPerSide).toBe(22);
+    expect(call.create.showrunnerMemberId).toBe(MEMBER_ID);
+  });
+
   it("updates existing defaults (same upsert path)", async () => {
+    mockPrisma.seatingLayoutDefaults.findUnique.mockResolvedValue(null);
     const upserted = {
       id: "row-uuid-3",
       chapterId: CHAPTER_ID,
@@ -194,6 +237,10 @@ describe("PUT /api/chapters/:chapterId/seating/layout-defaults", () => {
         firstName: "Ravi",
         lastName: "Patel",
       },
+      showrunner2MemberId: null,
+      showrunner2Member: null,
+      showrunner3MemberId: null,
+      showrunner3Member: null,
       updatedAt: new Date(),
     };
     mockPrisma.seatingLayoutDefaults.upsert.mockResolvedValue(upserted);
@@ -234,6 +281,7 @@ describe("PUT /api/chapters/:chapterId/seating/layout-defaults", () => {
   });
 
   it("accepts middlePerSide = 0 (zero is valid)", async () => {
+    mockPrisma.seatingLayoutDefaults.findUnique.mockResolvedValue(null);
     const upserted = {
       id: "row-uuid-4",
       chapterId: CHAPTER_ID,
@@ -243,6 +291,10 @@ describe("PUT /api/chapters/:chapterId/seating/layout-defaults", () => {
       outerPerSide: 27,
       showrunnerMemberId: null,
       showrunnerMember: null,
+      showrunner2MemberId: null,
+      showrunner2Member: null,
+      showrunner3MemberId: null,
+      showrunner3Member: null,
       updatedAt: new Date(),
     };
     mockPrisma.seatingLayoutDefaults.upsert.mockResolvedValue(upserted);
@@ -255,6 +307,7 @@ describe("PUT /api/chapters/:chapterId/seating/layout-defaults", () => {
   });
 
   it("clears showrunnerMemberId when set to null", async () => {
+    mockPrisma.seatingLayoutDefaults.findUnique.mockResolvedValue(null);
     const upserted = {
       id: "row-uuid-5",
       chapterId: CHAPTER_ID,
@@ -264,6 +317,10 @@ describe("PUT /api/chapters/:chapterId/seating/layout-defaults", () => {
       outerPerSide: 27,
       showrunnerMemberId: null,
       showrunnerMember: null,
+      showrunner2MemberId: null,
+      showrunner2Member: null,
+      showrunner3MemberId: null,
+      showrunner3Member: null,
       updatedAt: new Date(),
     };
     mockPrisma.seatingLayoutDefaults.upsert.mockResolvedValue(upserted);
@@ -299,5 +356,99 @@ describe("PUT /api/chapters/:chapterId/seating/layout-defaults", () => {
       makeParams(CHAPTER_ID),
     );
     expect(res.status).toBe(403);
+  });
+
+  // ── Multi-showrunner: slot 2 and slot 3 persist and clear correctly ──
+
+  it("PUT showrunner2MemberId persists it", async () => {
+    const MEMBER_ID2 = "b1234567-1234-4567-89ab-bcdef0123456";
+    mockPrisma.seatingLayoutDefaults.findUnique.mockResolvedValue(null);
+    const upserted = {
+      id: "row-uuid-12",
+      chapterId: CHAPTER_ID,
+      ltSeats: 3,
+      innerPerSide: 26,
+      middlePerSide: 0,
+      outerPerSide: 27,
+      showrunnerMemberId: null,
+      showrunner2MemberId: MEMBER_ID2,
+      showrunner3MemberId: null,
+      showrunnerMember: null,
+      showrunner2Member: { id: MEMBER_ID2, firstName: "Neha", lastName: "Shah" },
+      showrunner3Member: null,
+      updatedAt: new Date(),
+    };
+    mockPrisma.seatingLayoutDefaults.upsert.mockResolvedValue(upserted);
+
+    const res = await PUT(
+      makePutRequest(CHAPTER_ID, { showrunner2MemberId: MEMBER_ID2 }),
+      makeParams(CHAPTER_ID),
+    );
+    const body = await res.json();
+
+    expect(res.status).toBe(200);
+    const call = mockPrisma.seatingLayoutDefaults.upsert.mock.calls[0][0];
+    expect(call.create.showrunner2MemberId).toBe(MEMBER_ID2);
+    expect(body.data.showrunner2MemberId).toBe(MEMBER_ID2);
+    expect(body.data.showrunner2Member?.firstName).toBe("Neha");
+  });
+
+  it("PUT showrunner3MemberId clears when set to null", async () => {
+    mockPrisma.seatingLayoutDefaults.findUnique.mockResolvedValue(null);
+    const upserted = {
+      id: "row-uuid-13",
+      chapterId: CHAPTER_ID,
+      ltSeats: 3,
+      innerPerSide: 26,
+      middlePerSide: 0,
+      outerPerSide: 27,
+      showrunnerMemberId: null,
+      showrunner2MemberId: null,
+      showrunner3MemberId: null,
+      showrunnerMember: null,
+      showrunner2Member: null,
+      showrunner3Member: null,
+      updatedAt: new Date(),
+    };
+    mockPrisma.seatingLayoutDefaults.upsert.mockResolvedValue(upserted);
+
+    const res = await PUT(
+      makePutRequest(CHAPTER_ID, { showrunner3MemberId: null }),
+      makeParams(CHAPTER_ID),
+    );
+    const body = await res.json();
+
+    expect(res.status).toBe(200);
+    const call = mockPrisma.seatingLayoutDefaults.upsert.mock.calls[0][0];
+    expect(call.create.showrunner3MemberId).toBeNull();
+    expect(body.data.showrunner3MemberId).toBeNull();
+  });
+
+  it("GET returns showrunner2Member and showrunner3Member in response", async () => {
+    const MEMBER_ID2 = "b1234567-1234-4567-89ab-bcdef0123456";
+    const stored = {
+      id: "row-uuid-14",
+      chapterId: CHAPTER_ID,
+      ltSeats: 3,
+      innerPerSide: 26,
+      middlePerSide: 0,
+      outerPerSide: 27,
+      showrunnerMemberId: null,
+      showrunner2MemberId: MEMBER_ID2,
+      showrunner3MemberId: null,
+      showrunnerMember: null,
+      showrunner2Member: { id: MEMBER_ID2, firstName: "Neha", lastName: "Shah" },
+      showrunner3Member: null,
+      updatedAt: new Date("2026-06-19T10:00:00Z"),
+    };
+    mockPrisma.seatingLayoutDefaults.findUnique.mockResolvedValue(stored);
+
+    const res = await GET(makeGetRequest(CHAPTER_ID), makeParams(CHAPTER_ID));
+    const body = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(body.data.showrunner2MemberId).toBe(MEMBER_ID2);
+    expect(body.data.showrunner2Member?.firstName).toBe("Neha");
+    expect(body.data.showrunner3Member).toBeNull();
   });
 });

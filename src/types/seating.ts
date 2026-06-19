@@ -32,6 +32,10 @@ export type SeatingLayoutDefaults = {
   outerPerSide: number;
   showrunnerMemberId: string | null;
   showrunnerMember: { id: string; firstName: string; lastName: string } | null;
+  showrunner2MemberId: string | null;
+  showrunner2Member: { id: string; firstName: string; lastName: string } | null;
+  showrunner3MemberId: string | null;
+  showrunner3Member: { id: string; firstName: string; lastName: string } | null;
 };
 
 // Pure function: seat number → grid position

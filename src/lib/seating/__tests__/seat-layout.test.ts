@@ -400,3 +400,4 @@ describe("computeEffectiveLayout", () => {
     expect(eff.ltSeats).toBe(MAX_LAYOUT.ltSeats);
   });
 });
+
