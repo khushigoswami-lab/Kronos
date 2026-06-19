@@ -769,12 +769,10 @@ model SeatingLayoutDefaults {
   id                 String   @id @default(uuid())
   chapterId          String   @unique
   chapter            Chapter  @relation(fields: [chapterId], references: [id], onDelete: Cascade)
-  ltSeats            Int      @default(3)
-  innerPerSide       Int      @default(26)
-  middlePerSide      Int      @default(0)
-  outerPerSide       Int      @default(27)
-  memberCount         Int      @default(106)
-  columnCount         Int      @default(4)
+  ltSeats             Int      @default(3)
+  innerPerSide        Int      @default(26)
+  middlePerSide       Int      @default(0)
+  outerPerSide        Int      @default(27)
   showrunnerMemberId  String?
   showrunnerMember    Member?  @relation("SeatingShowrunner",  fields: [showrunnerMemberId],  references: [id], onDelete: SetNull)
   showrunner2MemberId String?

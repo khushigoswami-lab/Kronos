@@ -1,0 +1,69 @@
+import { describe, it, expect, beforeAll } from "vitest";
+import { render, screen } from "@testing-library/react";
+import { SeatingChart } from "../SeatingChart";
+import type { ResolvedAssignment, SeatingLayout } from "@/types/seating";
+
+// SeatingChart uses ResizeObserver for auto-scaling — stub it for jsdom.
+beforeAll(() => {
+  global.ResizeObserver = class ResizeObserver {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+});
+
+// Small layout: 1 LT seat + 2 inner per side + 2 outer per side.
+// With ltSeats=1: innerRight=[2,4], innerLeft=[3,5], outerRight=[6,8], outerLeft=[7,9]
+const LAYOUT: SeatingLayout = {
+  ltSeats: 1,
+  innerPerSide: 2,
+  middlePerSide: 0,
+  outerPerSide: 2,
+};
+
+const ID1 = "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa";
+const ID2 = "bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb";
+const ID3 = "cccccccc-cccc-4ccc-cccc-cccccccccccc";
+const ID4 = "dddddddd-dddd-4ddd-dddd-dddddddddddd";
+
+function makeAssignment(seatNumber: number, memberId: string): ResolvedAssignment {
+  return {
+    seatNumber,
+    assignmentType: "FREE",
+    member: { id: memberId, firstName: "Member", lastName: String(seatNumber) },
+    role: null,
+    isVisitorAnchor: false,
+  };
+}
+
+// All 3 showrunners in arm seats (not the LT head table seat):
+// seat 2 = innerRight[0] → ID1
+// seat 3 = innerLeft[0]  → ID2
+// seat 4 = innerRight[1] → ID3
+// seat 5 = innerLeft[1]  → ID4 (non-showrunner)
+const assignments: ResolvedAssignment[] = [
+  makeAssignment(2, ID1),
+  makeAssignment(3, ID2),
+  makeAssignment(4, ID3),
+  makeAssignment(5, ID4),
+];
+
+describe("SeatingChart — multi-showrunner star indicators", () => {
+  it("stars all 3 showrunner seats and leaves non-showrunner seats unstarred", () => {
+    render(
+      <SeatingChart
+        layout={LAYOUT}
+        assignments={assignments}
+        editable
+        showrunnerMemberIds={[ID1, ID2, ID3]}
+      />,
+    );
+
+    // All 3 showrunner seats must render the aria-label="Showrunner" star
+    const stars = screen.getAllByLabelText("Showrunner");
+    expect(stars).toHaveLength(3);
+
+    // queryAllByLabelText returning exactly 3 (not 4) confirms ID4 is not starred
+    expect(screen.queryAllByLabelText("Showrunner")).toHaveLength(3);
+  });
+});

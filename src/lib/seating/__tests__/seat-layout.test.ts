@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildColumnOrder, seatToGridPosition, computeEffectiveLayout, deriveRingLayout } from "../seat-layout";
+import { buildColumnOrder, seatToGridPosition, computeEffectiveLayout } from "../seat-layout";
 import type { SeatingLayout } from "@/types/seating";
 
 // Small 3x3 layout for predictable math
@@ -401,59 +401,3 @@ describe("computeEffectiveLayout", () => {
   });
 });
 
-describe("deriveRingLayout", () => {
-  // columnCount=2 → 1 col per side (inner only)
-  it("columnCount=2, memberCount=60 → single ring (inner only)", () => {
-    // colsPerSide=1, seatsPerSide=ceil(60/2)=30
-    const layout = deriveRingLayout(60, 2);
-    expect(layout.ltSeats).toBe(3);
-    expect(layout.innerPerSide).toBe(30);
-    expect(layout.middlePerSide).toBe(0);
-    expect(layout.outerPerSide).toBe(0);
-  });
-
-  // columnCount=4 → 2 cols per side (inner + outer, no middle)
-  it("columnCount=4, memberCount=106 → inner + outer, no middle (Kronos defaults)", () => {
-    // colsPerSide=2, seatsPerSide=ceil(106/2)=53
-    // innerPerSide=ceil(53/2)=27, outerPerSide=53-27=26
-    const layout = deriveRingLayout(106, 4);
-    expect(layout.ltSeats).toBe(3);
-    expect(layout.innerPerSide).toBe(27);
-    expect(layout.middlePerSide).toBe(0);
-    expect(layout.outerPerSide).toBe(26);
-  });
-
-  // columnCount=6 → 3 cols per side (inner + middle + outer)
-  it("columnCount=6, memberCount=90 → three rings", () => {
-    // colsPerSide=3, seatsPerSide=ceil(90/2)=45
-    // innerPerSide=ceil(45/3)=15, rest=30, middlePerSide=ceil(30/2)=15, outerPerSide=15
-    const layout = deriveRingLayout(90, 6);
-    expect(layout.ltSeats).toBe(3);
-    expect(layout.innerPerSide).toBe(15);
-    expect(layout.middlePerSide).toBe(15);
-    expect(layout.outerPerSide).toBe(15);
-  });
-
-  it("total seats ≈ memberCount (within 1 per side rounding)", () => {
-    const layout = deriveRingLayout(106, 4);
-    const total =
-      layout.innerPerSide * 2 +
-      layout.middlePerSide * 2 +
-      layout.outerPerSide * 2;
-    // 106 members, 2 rings (inner+outer per side) → total seats covers memberCount
-    expect(total).toBe(106);
-  });
-
-  it("respects custom ltSeats", () => {
-    const layout = deriveRingLayout(60, 2, 5);
-    expect(layout.ltSeats).toBe(5);
-  });
-
-  it("odd memberCount rounds up correctly", () => {
-    // memberCount=11, columnCount=2 → seatsPerSide=ceil(11/2)=6, inner only
-    const layout = deriveRingLayout(11, 2);
-    expect(layout.innerPerSide).toBe(6);
-    expect(layout.middlePerSide).toBe(0);
-    expect(layout.outerPerSide).toBe(0);
-  });
-});

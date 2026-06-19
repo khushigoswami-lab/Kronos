@@ -306,15 +306,6 @@ export default function SeatingPage() {
     ? computeEffectiveLayout(storedLayout, activeMemberCount, visitorCount)
     : storedLayout;
 
-  // ── Column count + member count for the layout config panel ──
-  const configuredColumnCount = layoutDefaults?.columnCount ?? 4;
-  const configuredLtSeats = layoutDefaults?.ltSeats ?? 3;
-  // Ring-seat count = active members minus LT occupants; falls back to stored value while loading.
-  const configuredMemberCount =
-    activeMemberCount > 0
-      ? Math.max(4, activeMemberCount - configuredLtSeats)
-      : (layoutDefaults?.memberCount ?? 106);
-
   // ── Showrunners (up to 3 slots) ──
   const showrunnerMemberIds: (string | null)[] = [
     layoutDefaults?.showrunnerMemberId ?? null,
@@ -357,10 +348,14 @@ export default function SeatingPage() {
     [assignments]
   );
 
-  const handleColumnCountChange = useCallback(
-    (count: number) => {
+  const handleLayoutChange = useCallback(
+    (layout: SeatingLayout) => {
       if (!chapterId) return;
-      updateLayoutMut.mutate({ columnCount: count });
+      updateLayoutMut.mutate({
+        innerPerSide: layout.innerPerSide,
+        middlePerSide: layout.middlePerSide,
+        outerPerSide: layout.outerPerSide,
+      });
     },
     [chapterId, updateLayoutMut],
   );
@@ -890,17 +885,18 @@ export default function SeatingPage() {
               selectedSeat={selectedSeat ?? undefined}
               onSeatClick={handleSeatClick}
               editable={isDraft && isDesktop}
-              showrunnerMemberId={layoutDefaults?.showrunnerMemberId ?? null}
+              showrunnerMemberIds={showrunnerMemberIds}
               onSwap={handleSeatSwap}
               onLockToggle={handleLockToggle}
             />
           </section>
 
-          {/* Side panel */}
+          {/* Side panel — uses storedLayout so LayoutConfig shows max capacity for editing */}
           <SidePanel
             layout={storedLayout}
             assignments={assignments}
             isDraft={isDraft}
+            onLayoutChange={handleLayoutChange}
             onVisitorCountChange={setVisitorCount}
             visitorCount={visitorCount}
             onRandomize={handleRandomize}
@@ -909,9 +905,6 @@ export default function SeatingPage() {
             onResetDraft={handleResetDraft}
             onImportCsv={handleImportCsv}
             activeMembers={activeMembers}
-            memberCount={configuredMemberCount}
-            columnCount={configuredColumnCount}
-            onColumnCountChange={handleColumnCountChange}
             showrunnerMemberIds={showrunnerMemberIds}
             onShowrunnerChange={handleShowrunnerChange}
           />

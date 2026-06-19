@@ -1,9 +1,3 @@
--- AddColumn memberCount to SeatingLayoutDefaults (additive, safe default)
-ALTER TABLE "SeatingLayoutDefaults" ADD COLUMN "memberCount" INTEGER NOT NULL DEFAULT 106;
-
--- AddColumn columnCount to SeatingLayoutDefaults (additive, safe default)
-ALTER TABLE "SeatingLayoutDefaults" ADD COLUMN "columnCount" INTEGER NOT NULL DEFAULT 4;
-
 -- AddColumn showrunner2MemberId (nullable, no breaking change)
 ALTER TABLE "SeatingLayoutDefaults" ADD COLUMN "showrunner2MemberId" TEXT;
 

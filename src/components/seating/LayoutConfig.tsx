@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Plus, Star, X } from "lucide-react";
+import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -10,15 +11,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import type { SeatingLayout } from "@/types/seating";
 
 type ActiveMember = { id: string; firstName: string; lastName: string };
 
 type LayoutConfigProps = {
-  /** Total ring-seat member count (excludes LT). */
-  memberCount: number;
-  columnCount: number;
-  ltSeats: number;
-  onColumnCountChange: (count: number) => void;
+  layout: SeatingLayout;
+  onChange: (layout: SeatingLayout) => void;
   /** Active members of the chapter — used to populate showrunner pickers. */
   activeMembers?: ActiveMember[];
   /** Array of up to 3 showrunner member IDs (null = slot not set). */
@@ -26,16 +25,120 @@ type LayoutConfigProps = {
   onShowrunnerChange?: (idx: number, memberId: string | null) => void;
 };
 
+type Mode = "same" | "perRing";
+
+function RingInput({
+  label,
+  value,
+  onCommit,
+}: {
+  label: string;
+  value: number;
+  onCommit: (v: number) => void;
+}) {
+  const [local, setLocal] = useState(String(value));
+
+  useEffect(() => {
+    setLocal(String(value));
+  }, [value]);
+
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const handleChange = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      const raw = e.target.value;
+      setLocal(raw);
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+      debounceRef.current = setTimeout(() => {
+        const parsed = parseInt(raw, 10);
+        const safe = isNaN(parsed) || parsed < 0 ? 0 : parsed;
+        onCommit(safe);
+      }, 300);
+    },
+    [onCommit],
+  );
+
+  const handleBlur = useCallback(() => {
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    const parsed = parseInt(local, 10);
+    const safe = isNaN(parsed) || parsed < 0 ? 0 : parsed;
+    setLocal(String(safe));
+    onCommit(safe);
+  }, [local, onCommit]);
+
+  return (
+    <div className="grid grid-cols-[1fr_auto] items-center gap-2 py-[3px]">
+      <label
+        className="text-[12px] leading-tight"
+        style={{ color: "var(--foreground)" }}
+      >
+        {label}
+      </label>
+      <Input
+        type="number"
+        min={0}
+        max={40}
+        value={local}
+        onChange={handleChange}
+        onBlur={handleBlur}
+        className="w-14 h-[26px] px-2 py-0 text-right text-[12px] font-medium"
+        style={{
+          fontFamily: "var(--font-mono, 'Geist Mono', monospace)",
+          background: "var(--card)",
+          borderColor: "var(--border)",
+        }}
+      />
+    </div>
+  );
+}
+
 export function LayoutConfig({
-  memberCount,
-  columnCount,
-  ltSeats,
-  onColumnCountChange,
+  layout,
+  onChange,
   activeMembers,
   showrunnerMemberIds = [],
   onShowrunnerChange,
 }: LayoutConfigProps) {
-  const rowsPerColumn = columnCount > 0 ? Math.ceil(memberCount / columnCount) : 0;
+  const [mode, setMode] = useState<Mode>("perRing");
+
+  const handleModeChange = useCallback(
+    (next: Mode) => {
+      setMode(next);
+      if (next === "same") {
+        onChange({
+          ...layout,
+          middlePerSide: layout.innerPerSide,
+          outerPerSide: layout.innerPerSide,
+        });
+      }
+    },
+    [layout, onChange],
+  );
+
+  const handleSameChange = useCallback(
+    (v: number) => {
+      onChange({
+        ...layout,
+        innerPerSide: v,
+        middlePerSide: v,
+        outerPerSide: v,
+      });
+    },
+    [layout, onChange],
+  );
+
+  const handleInnerChange = useCallback(
+    (v: number) => onChange({ ...layout, innerPerSide: v }),
+    [layout, onChange],
+  );
+  const handleMiddleChange = useCallback(
+    (v: number) => onChange({ ...layout, middlePerSide: v }),
+    [layout, onChange],
+  );
+  const handleOuterChange = useCallback(
+    (v: number) => onChange({ ...layout, outerPerSide: v }),
+    [layout, onChange],
+  );
 
   // Number of visible showrunner pickers — starts at 1 or the count already filled
   const [slotCount, setSlotCount] = useState(() => {
@@ -43,6 +146,13 @@ export function LayoutConfig({
       .filter(Boolean).length;
     return Math.max(1, filled);
   });
+
+  // Part C: sync slotCount up when a refetch fills more slots than currently shown
+  useEffect(() => {
+    const filled = [showrunnerMemberIds[0], showrunnerMemberIds[1], showrunnerMemberIds[2]]
+      .filter(Boolean).length;
+    setSlotCount((prev) => Math.max(prev, Math.max(1, filled)));
+  }, [showrunnerMemberIds]);
 
   const sorted = activeMembers
     ? [...activeMembers].sort((a, b) =>
@@ -68,54 +178,72 @@ export function LayoutConfig({
         Layout · This Meeting
       </h3>
 
-      {/* Members — read-only, auto-derived from active roster */}
-      <div className="grid grid-cols-[1fr_auto] items-center gap-2 py-[3px]">
-        <label
-          className="text-[12px] leading-tight"
-          style={{ color: "var(--foreground)" }}
-        >
-          Members
-        </label>
-        <span
-          className="w-14 text-right text-[12px] font-medium"
-          style={{
-            fontFamily: "var(--font-mono, 'Geist Mono', monospace)",
-            color: "var(--foreground)",
-          }}
-        >
-          {memberCount + ltSeats}
-        </span>
+      {/* Segmented toggle */}
+      <div
+        className="flex gap-[2px] p-[2px] rounded-[5px] mb-[6px]"
+        style={{
+          background: "var(--card)",
+          border: "1px solid var(--border)",
+        }}
+        role="group"
+        aria-label="Layout mode"
+      >
+        {(["same", "perRing"] as Mode[]).map((m) => {
+          const active = mode === m;
+          return (
+            <button
+              key={m}
+              type="button"
+              onClick={() => handleModeChange(m)}
+              aria-pressed={active}
+              className="flex-1 py-1 px-2 text-center rounded-[3px] cursor-pointer transition-all duration-150"
+              style={{
+                fontFamily: "var(--font-mono, 'Geist Mono', monospace)",
+                fontSize: "10px",
+                fontWeight: 500,
+                letterSpacing: "0.04em",
+                textTransform: "uppercase",
+                color: active ? "var(--bni-red)" : "var(--muted-foreground)",
+                background: active ? "rgba(207,32,46,0.10)" : "transparent",
+                boxShadow: active ? "inset 0 0 0 1px var(--bni-red)" : "none",
+                border: "none",
+              }}
+            >
+              {m === "same" ? "All same" : "Per ring"}
+            </button>
+          );
+        })}
       </div>
 
-      {/* Columns dropdown */}
-      <div className="grid grid-cols-[1fr_auto] items-center gap-2 py-[3px]">
-        <label
-          className="text-[12px] leading-tight"
-          style={{ color: "var(--foreground)" }}
-        >
-          Columns
-        </label>
-        <Select
-          value={String(columnCount)}
-          onValueChange={(v) => onColumnCountChange(Number(v))}
-        >
-          <SelectTrigger
-            className="w-14 h-[26px] text-[12px] px-2"
-            style={{
-              fontFamily: "var(--font-mono, 'Geist Mono', monospace)",
-              background: "var(--card)",
-              borderColor: "var(--border)",
-            }}
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="2" className="text-xs">2</SelectItem>
-            <SelectItem value="4" className="text-xs">4</SelectItem>
-            <SelectItem value="6" className="text-xs">6</SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
+      {/* "All same" mode — single input */}
+      {mode === "same" && (
+        <RingInput
+          label="Seats per side, every ring"
+          value={layout.innerPerSide}
+          onCommit={handleSameChange}
+        />
+      )}
+
+      {/* "Per ring" mode — three inputs */}
+      {mode === "perRing" && (
+        <>
+          <RingInput
+            label="Inner ring · per side"
+            value={layout.innerPerSide}
+            onCommit={handleInnerChange}
+          />
+          <RingInput
+            label="Middle ring · per side"
+            value={layout.middlePerSide}
+            onCommit={handleMiddleChange}
+          />
+          <RingInput
+            label="Outer ring · per side"
+            value={layout.outerPerSide}
+            onCommit={handleOuterChange}
+          />
+        </>
+      )}
 
       <p
         className="mt-1 leading-[1.4]"
@@ -124,8 +252,8 @@ export function LayoutConfig({
           color: "var(--text-subtle, var(--muted-foreground))",
         }}
       >
-        {rowsPerColumn} rows × {columnCount} columns = {memberCount} seats
-        {ltSeats > 0 ? ` + ${ltSeats} LT` : ""}.
+        LT always at head (3 fixed). L/R mirror by ring. Middle = 0 → no third
+        ring.
       </p>
 
       {/* Showrunner pickers (1–3 dynamic slots) */}

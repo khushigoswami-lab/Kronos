@@ -24,8 +24,8 @@ export type SeatingChartProps = {
    * lock toggle. When false (read-only), original SeatCell visuals are used.
    */
   editable?: boolean;
-  /** Member ID currently designated as showrunner — gets a star indicator. */
-  showrunnerMemberId?: string | null;
+  /** Member IDs designated as showrunners (up to 3) — each gets a star indicator. */
+  showrunnerMemberIds?: (string | null)[];
   /** Drag-end callback — fires once per successful drop with the two seats to swap. */
   onSwap?: (sourceSeat: number, targetSeat: number) => void;
   /** Lock toggle for an individual seat (called when the user clicks the lock icon). */
@@ -96,7 +96,7 @@ type ArmColumnProps = {
   onSeatClick?: (n: number) => void;
   animDelay: string;
   editable: boolean;
-  showrunnerMemberId: string | null;
+  showrunnerMemberIds: (string | null)[];
   onLockToggle?: (n: number) => void;
 };
 
@@ -109,7 +109,7 @@ function ArmColumn({
   onSeatClick,
   animDelay,
   editable,
-  showrunnerMemberId,
+  showrunnerMemberIds,
   onLockToggle,
 }: ArmColumnProps) {
   return (
@@ -121,9 +121,8 @@ function ArmColumn({
       {seats.map((n) => {
         const a = aMap.get(n) ?? emptyAssignment(n);
         const isShowrunner =
-          showrunnerMemberId !== null &&
           a.member !== null &&
-          a.member.id === showrunnerMemberId;
+          showrunnerMemberIds.some((id) => id != null && id === a.member?.id);
         return editable ? (
           <SeatChip
             key={n}
@@ -164,7 +163,7 @@ export function SeatingChart({
   selectedSeat,
   onSeatClick,
   editable = false,
-  showrunnerMemberId = null,
+  showrunnerMemberIds = [],
   onSwap,
   onLockToggle,
 }: SeatingChartProps) {
@@ -282,7 +281,7 @@ export function SeatingChart({
             onSeatClick={onSeatClick}
             animDelay={delays.outerLeft}
             editable={editable}
-            showrunnerMemberId={showrunnerMemberId}
+            showrunnerMemberIds={showrunnerMemberIds}
             onLockToggle={onLockToggle}
           />
 
@@ -296,7 +295,7 @@ export function SeatingChart({
               onSeatClick={onSeatClick}
               animDelay={delays.middleLeft!}
               editable={editable}
-              showrunnerMemberId={showrunnerMemberId}
+              showrunnerMemberIds={showrunnerMemberIds}
               onLockToggle={onLockToggle}
             />
           )}
@@ -310,7 +309,7 @@ export function SeatingChart({
             onSeatClick={onSeatClick}
             animDelay={delays.innerLeft}
             editable={editable}
-            showrunnerMemberId={showrunnerMemberId}
+            showrunnerMemberIds={showrunnerMemberIds}
             onLockToggle={onLockToggle}
           />
 
@@ -326,7 +325,7 @@ export function SeatingChart({
             onSeatClick={onSeatClick}
             animDelay={delays.innerRight}
             editable={editable}
-            showrunnerMemberId={showrunnerMemberId}
+            showrunnerMemberIds={showrunnerMemberIds}
             onLockToggle={onLockToggle}
           />
 
@@ -340,7 +339,7 @@ export function SeatingChart({
               onSeatClick={onSeatClick}
               animDelay={delays.middleRight!}
               editable={editable}
-              showrunnerMemberId={showrunnerMemberId}
+              showrunnerMemberIds={showrunnerMemberIds}
               onLockToggle={onLockToggle}
             />
           )}
@@ -354,7 +353,7 @@ export function SeatingChart({
             onSeatClick={onSeatClick}
             animDelay={delays.outerRight}
             editable={editable}
-            showrunnerMemberId={showrunnerMemberId}
+            showrunnerMemberIds={showrunnerMemberIds}
             onLockToggle={onLockToggle}
           />
         </div>

@@ -16,6 +16,7 @@ type SidePanelProps = {
   layout: SeatingLayout;
   assignments: ResolvedAssignment[];
   isDraft: boolean;
+  onLayoutChange: (layout: SeatingLayout) => void;
   onVisitorCountChange: (count: number) => void;
   visitorCount: number;
   onRandomize: () => void;
@@ -25,9 +26,6 @@ type SidePanelProps = {
   onImportCsv: () => void;
   /** Active chapter members — populates showrunner pickers. */
   activeMembers?: ActiveMember[];
-  memberCount: number;
-  columnCount: number;
-  onColumnCountChange: (count: number) => void;
   /** Up to 3 showrunner member IDs (null = slot not set). */
   showrunnerMemberIds?: (string | null)[];
   onShowrunnerChange?: (idx: number, memberId: string | null) => void;
@@ -176,6 +174,7 @@ export function SidePanel({
   layout,
   assignments,
   isDraft,
+  onLayoutChange,
   onVisitorCountChange,
   visitorCount,
   onRandomize,
@@ -184,9 +183,6 @@ export function SidePanel({
   onResetDraft,
   onImportCsv,
   activeMembers,
-  memberCount,
-  columnCount,
-  onColumnCountChange,
   showrunnerMemberIds = [],
   onShowrunnerChange,
 }: SidePanelProps) {
@@ -205,12 +201,10 @@ export function SidePanel({
       }}
       aria-label="Seating controls"
     >
-      {/* 1 — Layout · This Meeting (column picker + member count + multi-showrunner) */}
+      {/* 1 — Layout · This Meeting (ring inputs + multi-showrunner) */}
       <LayoutConfig
-        memberCount={memberCount}
-        columnCount={columnCount}
-        ltSeats={layout.ltSeats}
-        onColumnCountChange={onColumnCountChange}
+        layout={layout}
+        onChange={onLayoutChange}
         activeMembers={activeMembers}
         showrunnerMemberIds={showrunnerMemberIds}
         onShowrunnerChange={onShowrunnerChange}
@@ -274,7 +268,7 @@ export function SidePanel({
         </div>
       )}
 
-      {/* 4 — At a Glance */}
+      {/* 5 — At a Glance */}
       <AtAGlance assignments={assignments} layout={layout} />
     </aside>
   );
