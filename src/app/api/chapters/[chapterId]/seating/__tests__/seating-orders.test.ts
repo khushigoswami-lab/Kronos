@@ -299,4 +299,25 @@ describe("POST /api/chapters/:chapterId/seating?from=<orderId>", () => {
     expect(res.status).toBe(201);
     expect(json.data.monthLabel).toBe("June 2026");
   });
+
+  it("returns 409 if a draft already exists when cloning", async () => {
+    // findFirst returns an existing draft (the guard fires before findUnique)
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    vi.mocked(prisma.seatingOrder.findFirst as any).mockResolvedValue({
+      id: "existing-draft",
+    });
+
+    const req = makeRequest(
+      "POST",
+      `http://localhost/api/chapters/${CHAPTER_ID}/seating?from=${ORDER_ID_1}`,
+      {}
+    );
+    const res = await POST(req, {
+      params: Promise.resolve({ chapterId: CHAPTER_ID }),
+    });
+    const json = await res.json();
+
+    expect(res.status).toBe(409);
+    expect(json.error).toMatch(/draft already exists/i);
+  });
 });

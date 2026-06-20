@@ -108,6 +108,18 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Chapter not found" }, { status: 404 });
     }
 
+    // Guard: reject if a draft already exists
+    const existingDraft = await prisma.seatingOrder.findFirst({
+      where: { chapterId, status: "DRAFT" },
+      select: { id: true },
+    });
+    if (existingDraft) {
+      return NextResponse.json(
+        { error: "A draft already exists. Reset it before creating a new one." },
+        { status: 409 },
+      );
+    }
+
     const { searchParams } = new URL(request.url);
     const fromParam = searchParams.get("from");
     const fromPublished = fromParam === "published";
