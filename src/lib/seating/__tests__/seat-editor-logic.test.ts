@@ -1,0 +1,217 @@
+import { describe, it, expect } from "vitest";
+import {
+  applyAssign,
+  applyClear,
+  getSeatedMemberIds,
+  isEditable,
+} from "../seat-editor-logic";
+import type { ResolvedAssignment } from "@/types/seating";
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+function makeAssignment(
+  seatNumber: number,
+  opts: Partial<ResolvedAssignment> = {},
+): ResolvedAssignment {
+  return {
+    seatNumber,
+    assignmentType: "FREE",
+    member: null,
+    role: null,
+    isVisitorAnchor: false,
+    ...opts,
+  };
+}
+
+const MEMBER_POOL: Array<{ id: string; firstName: string; lastName: string }> = [
+  { id: "m1", firstName: "Alice", lastName: "Smith" },
+  { id: "m2", firstName: "Bob", lastName: "Jones" },
+  { id: "m3", firstName: "Carol", lastName: "Williams" },
+];
+
+// ---------------------------------------------------------------------------
+// applyAssign
+// ---------------------------------------------------------------------------
+
+describe("applyAssign()", () => {
+  it("sets correct member on target seat, sets type FREE, preserves other seats", () => {
+    const assignments: ResolvedAssignment[] = [
+      makeAssignment(1, { assignmentType: "EMPTY" }),
+      makeAssignment(2, { assignmentType: "EMPTY" }),
+      makeAssignment(3, { assignmentType: "EMPTY" }),
+    ];
+
+    const result = applyAssign(assignments, 2, "m1", MEMBER_POOL);
+
+    const seat2 = result.find((a) => a.seatNumber === 2)!;
+    expect(seat2.assignmentType).toBe("FREE");
+    expect(seat2.member).toEqual({ id: "m1", firstName: "Alice", lastName: "Smith" });
+    expect(seat2.role).toBeNull();
+
+    // Other seats unchanged
+    const seat1 = result.find((a) => a.seatNumber === 1)!;
+    expect(seat1.assignmentType).toBe("EMPTY");
+    expect(seat1.member).toBeNull();
+
+    const seat3 = result.find((a) => a.seatNumber === 3)!;
+    expect(seat3.assignmentType).toBe("EMPTY");
+    expect(seat3.member).toBeNull();
+  });
+
+  it("preserves isVisitorAnchor when assigning a member", () => {
+    const assignments: ResolvedAssignment[] = [
+      makeAssignment(5, { assignmentType: "EMPTY", isVisitorAnchor: true }),
+    ];
+
+    const result = applyAssign(assignments, 5, "m2", MEMBER_POOL);
+
+    const seat5 = result.find((a) => a.seatNumber === 5)!;
+    expect(seat5.isVisitorAnchor).toBe(true);
+    expect(seat5.member?.id).toBe("m2");
+  });
+
+  it("is a no-op when seatNumber does not exist in assignments", () => {
+    const assignments: ResolvedAssignment[] = [
+      makeAssignment(1, { assignmentType: "EMPTY" }),
+    ];
+
+    const result = applyAssign(assignments, 99, "m1", MEMBER_POOL);
+
+    expect(result).toEqual(assignments);
+  });
+
+  it("nulls role when assigning a member (clears any previous role)", () => {
+    const assignments: ResolvedAssignment[] = [
+      makeAssignment(7, {
+        assignmentType: "ROLE_LOCKED",
+        role: { id: "r1", name: "President", slug: "president" },
+      }),
+    ];
+
+    const result = applyAssign(assignments, 7, "m3", MEMBER_POOL);
+
+    const seat7 = result.find((a) => a.seatNumber === 7)!;
+    expect(seat7.role).toBeNull();
+    expect(seat7.member?.id).toBe("m3");
+    expect(seat7.assignmentType).toBe("FREE");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// applyClear
+// ---------------------------------------------------------------------------
+
+describe("applyClear()", () => {
+  it("sets EMPTY, nulls member and role, preserves isVisitorAnchor", () => {
+    const assignments: ResolvedAssignment[] = [
+      makeAssignment(3, {
+        assignmentType: "PERSON_LOCKED",
+        member: { id: "m1", firstName: "Alice", lastName: "Smith" },
+        isVisitorAnchor: true,
+      }),
+    ];
+
+    const result = applyClear(assignments, 3);
+
+    const seat3 = result.find((a) => a.seatNumber === 3)!;
+    expect(seat3.assignmentType).toBe("EMPTY");
+    expect(seat3.member).toBeNull();
+    expect(seat3.role).toBeNull();
+    expect(seat3.isVisitorAnchor).toBe(true);
+  });
+
+  it("preserves other seats when clearing one seat", () => {
+    const assignments: ResolvedAssignment[] = [
+      makeAssignment(1, {
+        assignmentType: "FREE",
+        member: { id: "m1", firstName: "Alice", lastName: "Smith" },
+      }),
+      makeAssignment(2, {
+        assignmentType: "FREE",
+        member: { id: "m2", firstName: "Bob", lastName: "Jones" },
+      }),
+    ];
+
+    const result = applyClear(assignments, 1);
+
+    // seat 1 cleared
+    const seat1 = result.find((a) => a.seatNumber === 1)!;
+    expect(seat1.assignmentType).toBe("EMPTY");
+    expect(seat1.member).toBeNull();
+
+    // seat 2 untouched
+    const seat2 = result.find((a) => a.seatNumber === 2)!;
+    expect(seat2.assignmentType).toBe("FREE");
+    expect(seat2.member?.id).toBe("m2");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// getSeatedMemberIds
+// ---------------------------------------------------------------------------
+
+describe("getSeatedMemberIds()", () => {
+  it("returns IDs of all seats that have a non-null member", () => {
+    const assignments: ResolvedAssignment[] = [
+      makeAssignment(1, { member: { id: "m1", firstName: "Alice", lastName: "Smith" } }),
+      makeAssignment(2, { member: null }),
+      makeAssignment(3, { member: { id: "m3", firstName: "Carol", lastName: "Williams" } }),
+      makeAssignment(4, { assignmentType: "EMPTY", member: null }),
+    ];
+
+    const ids = getSeatedMemberIds(assignments);
+
+    expect(ids).toHaveLength(2);
+    expect(ids).toContain("m1");
+    expect(ids).toContain("m3");
+  });
+
+  it("returns empty array when no seats have a member", () => {
+    const assignments: ResolvedAssignment[] = [
+      makeAssignment(1, { assignmentType: "EMPTY", member: null }),
+      makeAssignment(2, { assignmentType: "EMPTY", member: null }),
+    ];
+
+    const ids = getSeatedMemberIds(assignments);
+
+    expect(ids).toHaveLength(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// isEditable
+// ---------------------------------------------------------------------------
+
+describe("isEditable()", () => {
+  it("returns false for ROLE_LOCKED even when isDraft is true", () => {
+    const assignment = makeAssignment(1, { assignmentType: "ROLE_LOCKED" });
+    expect(isEditable(assignment, true)).toBe(false);
+  });
+
+  it("returns true for FREE seat when isDraft is true", () => {
+    const assignment = makeAssignment(1, { assignmentType: "FREE" });
+    expect(isEditable(assignment, true)).toBe(true);
+  });
+
+  it("returns false for FREE seat when isDraft is false (published order)", () => {
+    const assignment = makeAssignment(1, { assignmentType: "FREE" });
+    expect(isEditable(assignment, false)).toBe(false);
+  });
+
+  it("returns true for EMPTY seat when isDraft is true", () => {
+    const assignment = makeAssignment(1, { assignmentType: "EMPTY" });
+    expect(isEditable(assignment, true)).toBe(true);
+  });
+
+  it("returns true for PERSON_LOCKED seat when isDraft is true", () => {
+    const assignment = makeAssignment(1, { assignmentType: "PERSON_LOCKED" });
+    expect(isEditable(assignment, true)).toBe(true);
+  });
+
+  it("returns false for ROLE_LOCKED even when isDraft is false", () => {
+    const assignment = makeAssignment(1, { assignmentType: "ROLE_LOCKED" });
+    expect(isEditable(assignment, false)).toBe(false);
+  });
+});

@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Loader2, Smartphone } from "lucide-react";
 
 import { useChapterContext } from "@/contexts/ChapterContext";
 import { SeatingChart } from "@/components/seating/SeatingChart";
+import { SeatEditor } from "@/components/seating/SeatEditor";
 import { SidePanel } from "@/components/seating/SidePanel";
 import { ImportCsvDialog } from "@/components/seating/ImportCsvDialog";
 import { Button } from "@/components/ui/button";
@@ -59,144 +60,6 @@ function useCreateDraft(chapterId: string) {
       queryClient.invalidateQueries({ queryKey: seatingKeys.all(chapterId) });
     },
   });
-}
-
-// ─── Seat-info popover ────────────────────────────────────────────────────────
-
-type SeatPopoverProps = {
-  seatNumber: number | null;
-  assignment: ResolvedAssignment | null;
-  anchorRef: React.RefObject<HTMLElement | null>;
-  open: boolean;
-  onClose: () => void;
-};
-
-function SeatPopover({ seatNumber, assignment, open, onClose }: SeatPopoverProps) {
-  if (!open || seatNumber === null) return null;
-
-  const name = assignment?.member
-    ? `${assignment.member.firstName} ${assignment.member.lastName}`
-    : assignment?.role?.name ?? "—";
-
-  const padded = String(seatNumber).padStart(3, "0");
-  const type = assignment?.assignmentType ?? "EMPTY";
-
-  return (
-    <div
-      style={{
-        position: "fixed",
-        inset: 0,
-        zIndex: 40,
-        pointerEvents: "none",
-      }}
-      onClick={onClose}
-    >
-      {/* We can't anchor to the exact seat easily here — use a centered overlay instead.
-          Phase 4 will replace this with a proper anchored Popover. */}
-      <div
-        role="dialog"
-        aria-modal="false"
-        aria-label={`Seat ${padded} info`}
-        style={{
-          position: "fixed",
-          bottom: "24px",
-          left: "50%",
-          transform: "translateX(-50%)",
-          background: "var(--card)",
-          border: "1px solid var(--border-strong, var(--border))",
-          borderRadius: "8px",
-          padding: "12px 16px",
-          minWidth: "220px",
-          boxShadow: "0 8px 24px rgba(0,0,0,0.4)",
-          pointerEvents: "auto",
-          zIndex: 41,
-        }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Header row */}
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            marginBottom: "8px",
-          }}
-        >
-          <span
-            style={{
-              fontFamily: "var(--font-mono, 'Geist Mono', monospace)",
-              fontSize: "10px",
-              color: "var(--muted-foreground)",
-              letterSpacing: "0.08em",
-            }}
-          >
-            Seat {padded}
-          </span>
-          <button
-            onClick={onClose}
-            style={{
-              background: "none",
-              border: "none",
-              cursor: "pointer",
-              color: "var(--muted-foreground)",
-              fontSize: "14px",
-              lineHeight: 1,
-              padding: "0 2px",
-            }}
-            aria-label="Close popover"
-          >
-            ×
-          </button>
-        </div>
-
-        {/* Name */}
-        <p
-          style={{
-            fontFamily: "var(--font-display, 'Fraunces', serif)",
-            fontSize: "15px",
-            fontWeight: 500,
-            color: "var(--foreground)",
-            margin: "0 0 4px 0",
-            letterSpacing: "-0.01em",
-          }}
-        >
-          {name}
-        </p>
-
-        {/* Assignment type */}
-        <p
-          style={{
-            fontSize: "11px",
-            color: "var(--muted-foreground)",
-            margin: "0 0 10px 0",
-          }}
-        >
-          {type === "PERSON_LOCKED"
-            ? "Person locked"
-            : type === "ROLE_LOCKED"
-              ? `Role locked${assignment?.role ? ` · ${assignment.role.name}` : ""}`
-              : type === "FREE"
-                ? "Free seat"
-                : "Empty"}
-          {assignment?.isVisitorAnchor && " · Visitor anchor"}
-        </p>
-
-        {/* Phase 4 placeholder */}
-        <p
-          style={{
-            fontSize: "10px",
-            color: "var(--text-subtle, var(--muted-foreground))",
-            borderTop: "1px dashed var(--border)",
-            paddingTop: "8px",
-            margin: 0,
-            fontStyle: "italic",
-          }}
-        >
-          Lock / Visitor / Clear — coming in Phase 4
-        </p>
-      </div>
-    </div>
-  );
 }
 
 // ─── Confirm dialog ───────────────────────────────────────────────────────────
@@ -272,8 +135,6 @@ export default function SeatingPage() {
   const [confirmReset, setConfirmReset] = useState(false);
   const [importCsvOpen, setImportCsvOpen] = useState(false);
   const [visitorCount, setVisitorCount] = useState(0);
-  const anchorRef = useRef<HTMLElement | null>(null);
-
   // ── Mobile detection (read-only below 768px) ──
   const [isDesktop, setIsDesktop] = useState(true);
   useEffect(() => {
@@ -339,6 +200,38 @@ export default function SeatingPage() {
       setPopoverOpen(true);
     },
     [assignments]
+  );
+
+  const handleSeatAssign = useCallback(
+    (seatNumber: number, memberId: string) => {
+      if (!draft?.id || !chapterId) return;
+      const next: ResolvedAssignment[] = assignments.map((a) => {
+        if (a.seatNumber !== seatNumber) return a;
+        const member = activeMembers.find((m) => m.id === memberId) ?? null;
+        return {
+          ...a,
+          assignmentType: "FREE" as const,
+          member: member
+            ? { id: member.id, firstName: member.firstName, lastName: member.lastName }
+            : null,
+          role: null,
+        };
+      });
+      saveDraftMut.mutate({ orderId: draft.id, assignments: next });
+    },
+    [draft, chapterId, assignments, activeMembers, saveDraftMut],
+  );
+
+  const handleSeatClear = useCallback(
+    (seatNumber: number) => {
+      if (!draft?.id || !chapterId) return;
+      const next: ResolvedAssignment[] = assignments.map((a) => {
+        if (a.seatNumber !== seatNumber) return a;
+        return { ...a, assignmentType: "EMPTY" as const, member: null, role: null };
+      });
+      saveDraftMut.mutate({ orderId: draft.id, assignments: next });
+    },
+    [draft, chapterId, assignments, saveDraftMut],
   );
 
   const handleLayoutChange = useCallback(
@@ -903,12 +796,16 @@ export default function SeatingPage() {
         </div>
       </div>
 
-      {/* ── Seat popover (Phase 3 stub) ── */}
-      <SeatPopover
+      {/* ── Seat editor (Phase 4) ── */}
+      <SeatEditor
         seatNumber={selectedSeat}
         assignment={selectedAssignment}
-        anchorRef={anchorRef}
         open={popoverOpen}
+        isDraft={isDraft}
+        activeMembers={activeMembers}
+        seatedMemberIds={assignments.filter((a) => a.member != null).map((a) => a.member!.id)}
+        onAssign={handleSeatAssign}
+        onClear={handleSeatClear}
         onClose={() => {
           setPopoverOpen(false);
           setSelectedSeat(null);
