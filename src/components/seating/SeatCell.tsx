@@ -1,5 +1,6 @@
 "use client";
 
+import { Star } from "lucide-react";
 import type { ResolvedAssignment } from "@/types/seating";
 
 export type SeatCellProps = {
@@ -8,6 +9,8 @@ export type SeatCellProps = {
   onClick?: (seatNumber: number) => void;
   /** When true, renders a "P" badge indicating power team membership. */
   isPowerTeam?: boolean;
+  /** When true, renders a showrunner star (matches the SeatChip star used in arm seats). */
+  isShowrunner?: boolean;
 };
 
 /** Derives the display name from the resolved assignment. */
@@ -52,7 +55,13 @@ function resolveVariant(a: ResolvedAssignment): string {
   return "free";
 }
 
-export function SeatCell({ assignment, isSelected = false, onClick, isPowerTeam = false }: SeatCellProps) {
+export function SeatCell({
+  assignment,
+  isSelected = false,
+  onClick,
+  isPowerTeam = false,
+  isShowrunner = false,
+}: SeatCellProps) {
   const name = resolveName(assignment);
   const tag = resolveTag(assignment);
   const variant = resolveVariant(assignment);
@@ -179,6 +188,25 @@ export function SeatCell({ assignment, isSelected = false, onClick, isPowerTeam 
           }}
         >
           {tag}
+        </span>
+      )}
+
+      {/* Showrunner star — top-left corner (matches SeatChip; clears the top-right tag) */}
+      {isShowrunner && variant !== "empty" && (
+        <span
+          aria-label="Showrunner"
+          title="Showrunner"
+          style={{
+            position: "absolute",
+            top: "1px",
+            left: "1px",
+            color: "var(--bni-red, #CF202E)",
+            pointerEvents: "none",
+            display: "flex",
+            alignItems: "center",
+          }}
+        >
+          <Star size={9} fill="currentColor" strokeWidth={1.5} />
         </span>
       )}
 

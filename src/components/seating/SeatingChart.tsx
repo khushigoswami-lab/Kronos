@@ -383,6 +383,8 @@ export function SeatingChart({
             assignments={headAssignments}
             selectedSeat={selectedSeat}
             onSeatClick={onSeatClick}
+            showrunnerMemberIds={showrunnerMemberIds}
+            powerTeamMemberIds={powerTeamMemberIds}
           />
         </div>
       </div>
