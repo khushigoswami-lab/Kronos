@@ -78,6 +78,7 @@ export function AvoidancePairsSection({ chapterId, activeMembers }: Props) {
         <select
           value={memberAId}
           onChange={(e) => setMemberAId(e.target.value)}
+          aria-label="Select member A"
           style={{
             width: "100%",
             height: "28px",
@@ -101,6 +102,7 @@ export function AvoidancePairsSection({ chapterId, activeMembers }: Props) {
         <select
           value={memberBId}
           onChange={(e) => setMemberBId(e.target.value)}
+          aria-label="Select member B"
           style={{
             width: "100%",
             height: "28px",
