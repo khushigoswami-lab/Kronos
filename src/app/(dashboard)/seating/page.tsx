@@ -32,6 +32,7 @@ import {
 } from "@/hooks/useSeating";
 import type { ResolvedAssignment, SeatingLayout, SeatingOrder } from "@/types/seating";
 import { computeEffectiveLayout } from "@/lib/seating/seat-layout";
+import { applyAssign, applyClear } from "@/lib/seating/seat-editor-logic";
 import { useMembers } from "@/hooks/useMembers";
 
 /** Tailwind sm breakpoint — drag/edit disabled below this. */
@@ -205,18 +206,7 @@ export default function SeatingPage() {
   const handleSeatAssign = useCallback(
     (seatNumber: number, memberId: string) => {
       if (!draft?.id || !chapterId) return;
-      const next: ResolvedAssignment[] = assignments.map((a) => {
-        if (a.seatNumber !== seatNumber) return a;
-        const member = activeMembers.find((m) => m.id === memberId) ?? null;
-        return {
-          ...a,
-          assignmentType: "FREE" as const,
-          member: member
-            ? { id: member.id, firstName: member.firstName, lastName: member.lastName }
-            : null,
-          role: null,
-        };
-      });
+      const next = applyAssign(assignments, seatNumber, memberId, activeMembers);
       saveDraftMut.mutate({ orderId: draft.id, assignments: next });
     },
     [draft, chapterId, assignments, activeMembers, saveDraftMut],
@@ -225,10 +215,7 @@ export default function SeatingPage() {
   const handleSeatClear = useCallback(
     (seatNumber: number) => {
       if (!draft?.id || !chapterId) return;
-      const next: ResolvedAssignment[] = assignments.map((a) => {
-        if (a.seatNumber !== seatNumber) return a;
-        return { ...a, assignmentType: "EMPTY" as const, member: null, role: null };
-      });
+      const next = applyClear(assignments, seatNumber);
       saveDraftMut.mutate({ orderId: draft.id, assignments: next });
     },
     [draft, chapterId, assignments, saveDraftMut],
