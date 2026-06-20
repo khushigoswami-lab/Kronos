@@ -26,6 +26,8 @@ export type SeatingChartProps = {
   editable?: boolean;
   /** Member IDs designated as showrunners (up to 3) — each gets a star indicator. */
   showrunnerMemberIds?: (string | null)[];
+  /** Member IDs in the power team — each gets a "P" badge. */
+  powerTeamMemberIds?: string[];
   /** Drag-end callback — fires once per successful drop with the two seats to swap. */
   onSwap?: (sourceSeat: number, targetSeat: number) => void;
   /** Lock toggle for an individual seat (called when the user clicks the lock icon). */
@@ -97,6 +99,7 @@ type ArmColumnProps = {
   animDelay: string;
   editable: boolean;
   showrunnerMemberIds: (string | null)[];
+  powerTeamMemberIds: string[];
   onLockToggle?: (n: number) => void;
 };
 
@@ -110,6 +113,7 @@ function ArmColumn({
   animDelay,
   editable,
   showrunnerMemberIds,
+  powerTeamMemberIds,
   onLockToggle,
 }: ArmColumnProps) {
   return (
@@ -123,11 +127,15 @@ function ArmColumn({
         const isShowrunner =
           a.member !== null &&
           showrunnerMemberIds.some((id) => id != null && id === a.member?.id);
+        const isPowerTeam =
+          a.member !== null &&
+          powerTeamMemberIds.includes(a.member.id);
         return editable ? (
           <SeatChip
             key={n}
             assignment={a}
             isShowrunner={isShowrunner}
+            isPowerTeam={isPowerTeam}
             draggable
             isSelected={selectedSeat === n}
             onClick={onSeatClick}
@@ -139,6 +147,7 @@ function ArmColumn({
             assignment={a}
             isSelected={selectedSeat === n}
             onClick={onSeatClick}
+            isPowerTeam={isPowerTeam}
           />
         );
       })}
@@ -164,6 +173,7 @@ export function SeatingChart({
   onSeatClick,
   editable = false,
   showrunnerMemberIds = [],
+  powerTeamMemberIds = [],
   onSwap,
   onLockToggle,
 }: SeatingChartProps) {
@@ -282,6 +292,7 @@ export function SeatingChart({
             animDelay={delays.outerLeft}
             editable={editable}
             showrunnerMemberIds={showrunnerMemberIds}
+            powerTeamMemberIds={powerTeamMemberIds}
             onLockToggle={onLockToggle}
           />
 
@@ -296,6 +307,7 @@ export function SeatingChart({
               animDelay={delays.middleLeft!}
               editable={editable}
               showrunnerMemberIds={showrunnerMemberIds}
+              powerTeamMemberIds={powerTeamMemberIds}
               onLockToggle={onLockToggle}
             />
           )}
@@ -310,6 +322,7 @@ export function SeatingChart({
             animDelay={delays.innerLeft}
             editable={editable}
             showrunnerMemberIds={showrunnerMemberIds}
+            powerTeamMemberIds={powerTeamMemberIds}
             onLockToggle={onLockToggle}
           />
 
@@ -326,6 +339,7 @@ export function SeatingChart({
             animDelay={delays.innerRight}
             editable={editable}
             showrunnerMemberIds={showrunnerMemberIds}
+            powerTeamMemberIds={powerTeamMemberIds}
             onLockToggle={onLockToggle}
           />
 
@@ -340,6 +354,7 @@ export function SeatingChart({
               animDelay={delays.middleRight!}
               editable={editable}
               showrunnerMemberIds={showrunnerMemberIds}
+              powerTeamMemberIds={powerTeamMemberIds}
               onLockToggle={onLockToggle}
             />
           )}
@@ -354,6 +369,7 @@ export function SeatingChart({
             animDelay={delays.outerRight}
             editable={editable}
             showrunnerMemberIds={showrunnerMemberIds}
+            powerTeamMemberIds={powerTeamMemberIds}
             onLockToggle={onLockToggle}
           />
         </div>
@@ -367,6 +383,8 @@ export function SeatingChart({
             assignments={headAssignments}
             selectedSeat={selectedSeat}
             onSeatClick={onSeatClick}
+            showrunnerMemberIds={showrunnerMemberIds}
+            powerTeamMemberIds={powerTeamMemberIds}
           />
         </div>
       </div>

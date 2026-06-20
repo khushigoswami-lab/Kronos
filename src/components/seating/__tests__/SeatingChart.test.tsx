@@ -67,3 +67,102 @@ describe("SeatingChart — multi-showrunner star indicators", () => {
     expect(screen.queryAllByLabelText("Showrunner")).toHaveLength(3);
   });
 });
+
+describe("SeatingChart — power team P badge", () => {
+  it("renders P badge for power team members and not for others", () => {
+    // ID1 and ID2 are power team; ID3 and ID4 are not
+    render(
+      <SeatingChart
+        layout={LAYOUT}
+        assignments={assignments}
+        editable
+        showrunnerMemberIds={[]}
+        powerTeamMemberIds={[ID1, ID2]}
+      />,
+    );
+
+    // 2 power team seats must render the aria-label="Power Team" badge
+    const badges = screen.getAllByLabelText("Power Team");
+    expect(badges).toHaveLength(2);
+
+    // Exactly 2, confirming ID3 and ID4 don't get the badge
+    expect(screen.queryAllByLabelText("Power Team")).toHaveLength(2);
+  });
+
+  it("renders no P badges when powerTeamMemberIds is empty", () => {
+    render(
+      <SeatingChart
+        layout={LAYOUT}
+        assignments={assignments}
+        editable
+        showrunnerMemberIds={[]}
+        powerTeamMemberIds={[]}
+      />,
+    );
+
+    expect(screen.queryAllByLabelText("Power Team")).toHaveLength(0);
+  });
+
+  it("preserves showrunner stars independently of power team badges", () => {
+    // ID1 is both a showrunner AND power team
+    render(
+      <SeatingChart
+        layout={LAYOUT}
+        assignments={assignments}
+        editable
+        showrunnerMemberIds={[ID1]}
+        powerTeamMemberIds={[ID1]}
+      />,
+    );
+
+    expect(screen.getAllByLabelText("Showrunner")).toHaveLength(1);
+    expect(screen.getAllByLabelText("Power Team")).toHaveLength(1);
+  });
+});
+
+describe("SeatingChart — head table showrunner star + power team badge", () => {
+  // ltSeats=3 → head seats are 1 (President), 2 (VP), 3 (Sec/Treasurer).
+  const HEAD_LAYOUT: SeatingLayout = {
+    ltSeats: 3,
+    innerPerSide: 1,
+    middlePerSide: 0,
+    outerPerSide: 0,
+  };
+
+  // Seat 1 → ID1 (showrunner AND power team), Seat 2 → ID2 (plain — neither).
+  // Seat 3 is left empty. Arm seats (4,5) are unassigned → no indicators there.
+  const headAssignments: ResolvedAssignment[] = [
+    makeAssignment(1, ID1),
+    makeAssignment(2, ID2),
+  ];
+
+  it("renders the showrunner star and P badge on the head seat hosting a power-team showrunner", () => {
+    render(
+      <SeatingChart
+        layout={HEAD_LAYOUT}
+        assignments={headAssignments}
+        showrunnerMemberIds={[ID1]}
+        powerTeamMemberIds={[ID1]}
+      />,
+    );
+
+    // Exactly one of each — from ID1's head seat. ID2 (plain) adds neither.
+    expect(screen.getAllByLabelText("Showrunner")).toHaveLength(1);
+    expect(screen.getAllByLabelText("Power Team")).toHaveLength(1);
+  });
+
+  it("renders neither indicator when no head member is a showrunner or power team", () => {
+    render(
+      <SeatingChart
+        layout={HEAD_LAYOUT}
+        assignments={headAssignments}
+        showrunnerMemberIds={[]}
+        powerTeamMemberIds={[]}
+      />,
+    );
+
+    // Plain head members show neither a star nor a P badge.
+    expect(screen.queryAllByLabelText("Showrunner")).toHaveLength(0);
+    expect(screen.queryAllByLabelText("Power Team")).toHaveLength(0);
+  });
+});

@@ -167,6 +167,7 @@ model Chapter {
   seatingOrders         SeatingOrder[]
   seatingAvoidancePairs SeatingAvoidancePair[]
   seatingLayoutDefaults SeatingLayoutDefaults?
+  seatingPowerTeam      SeatingPowerTeamMember[]
   audioTracks           ChapterAudioTrack[]
 
   @@index([slug])
@@ -202,6 +203,7 @@ model Member {
   seatingShowrunnerOf  SeatingLayoutDefaults[] @relation("SeatingShowrunner")
   seatingShowrunner2Of SeatingLayoutDefaults[] @relation("SeatingShowrunner2")
   seatingShowrunner3Of SeatingLayoutDefaults[] @relation("SeatingShowrunner3")
+  seatingPowerTeam     SeatingPowerTeamMember[]
 
   @@unique([chapterId, email])
   @@index([chapterId])
@@ -782,6 +784,19 @@ model SeatingLayoutDefaults {
   showrunner3Member   Member?  @relation("SeatingShowrunner3", fields: [showrunner3MemberId], references: [id], onDelete: SetNull)
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
+}
+
+model SeatingPowerTeamMember {
+  id        String   @id @default(cuid())
+  chapterId String
+  memberId  String
+  createdAt DateTime @default(now())
+
+  chapter Chapter @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  member  Member  @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@unique([chapterId, memberId])
+  @@index([chapterId])
 }
 
 // ============================================

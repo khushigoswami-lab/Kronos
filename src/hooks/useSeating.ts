@@ -16,6 +16,8 @@ export const seatingKeys = {
     ["seating", chapterId, "published"] as const,
   layoutDefaults: (chapterId: string) =>
     ["seating", chapterId, "layout-defaults"] as const,
+  powerTeam: (chapterId: string) =>
+    ["seating", chapterId, "power-team"] as const,
 };
 
 // ─── Input types ──────────────────────────────────────────────────────────────
@@ -319,6 +321,74 @@ export function useImportCsv(chapterId: string) {
     mutationFn: ({ csv }: { csv: string }) => importCsv(chapterId, csv),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: seatingKeys.all(chapterId) });
+    },
+  });
+}
+
+// ─── Power Team API helpers ───────────────────────────────────────────────────
+
+export type PowerTeamMember = {
+  id: string;
+  memberId: string;
+  member: { id: string; firstName: string; lastName: string };
+};
+
+async function fetchPowerTeam(chapterId: string): Promise<PowerTeamMember[]> {
+  const response = await fetch(`/api/chapters/${chapterId}/seating/power-team`);
+  if (!response.ok) throw new Error("Failed to fetch power team");
+  const json = await response.json();
+  return json.data;
+}
+
+async function addPowerTeamMember(chapterId: string, memberId: string): Promise<PowerTeamMember> {
+  const response = await fetch(`/api/chapters/${chapterId}/seating/power-team`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ memberId }),
+  });
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    throw new Error((err as { error?: string }).error || "Failed to add power team member");
+  }
+  return ((await response.json()) as { data: PowerTeamMember }).data;
+}
+
+async function removePowerTeamMember(chapterId: string, memberId: string): Promise<void> {
+  const response = await fetch(
+    `/api/chapters/${chapterId}/seating/power-team/${memberId}`,
+    { method: "DELETE" }
+  );
+  if (!response.ok) throw new Error("Failed to remove power team member");
+}
+
+// ─── Power Team hooks ─────────────────────────────────────────────────────────
+
+export function usePowerTeam(chapterId: string) {
+  return useQuery({
+    queryKey: seatingKeys.powerTeam(chapterId),
+    queryFn: () => fetchPowerTeam(chapterId),
+    enabled: !!chapterId,
+  });
+}
+
+export function useAddPowerTeamMember(chapterId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ memberId }: { memberId: string }) =>
+      addPowerTeamMember(chapterId, memberId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: seatingKeys.powerTeam(chapterId) });
+    },
+  });
+}
+
+export function useRemovePowerTeamMember(chapterId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ memberId }: { memberId: string }) =>
+      removePowerTeamMember(chapterId, memberId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: seatingKeys.powerTeam(chapterId) });
     },
   });
 }
