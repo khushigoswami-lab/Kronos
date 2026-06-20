@@ -1,4 +1,4 @@
-// Unit tests for the photo / upload path resolvers.
+// Unit tests for the photo / upload path resolvers, resolveSubtitle, and buildSlideData.
 //
 // Why this exists: in production the app container writes uploads to
 // /app/uploads (UPLOAD_DIR) but the PPT service mounts the same volume
@@ -11,7 +11,35 @@
 
 import { describe, it, expect } from "vitest";
 import path from "path";
-import { resolvePhotoPath, resolveUploadPath } from "./types";
+import { resolvePhotoPath, resolveUploadPath, resolveSubtitle, buildSlideData, type MemberForSlide } from "./types";
+
+// ── Shared test fixture ──────────────────────────────────────────────────────
+
+function makeMember(overrides: Partial<MemberForSlide> & { profileOverrides?: Record<string, unknown> } = {}): MemberForSlide {
+  const { profileOverrides, ...memberOverrides } = overrides;
+  const profile = profileOverrides === null
+    ? null
+    : {
+        memberPhotoUrl: null,
+        companyLogoUrl: null,
+        companyName: "Acme Corp",
+        presentingCategory: "Technology",
+        bniCategory: null,
+        productServiceVideo: null,
+        displayFirstName: null,
+        displayLastName: null,
+        ...(profileOverrides ?? {}),
+      };
+  return {
+    firstName: "Jane",
+    lastName: "Doe",
+    company: "Acme Corp",
+    category: "Technology",
+    subRoleTitle: null,
+    profile,
+    ...memberOverrides,
+  };
+}
 
 describe("resolvePhotoPath", () => {
   it("strips the public/ segment for /uploads/ URLs", () => {
@@ -57,5 +85,68 @@ describe("resolveUploadPath", () => {
     expect(resolveUploadPath(null)).toBe("");
     expect(resolveUploadPath(undefined)).toBe("");
     expect(resolveUploadPath("")).toBe("");
+  });
+});
+
+// ── resolveSubtitle — BLANK display mode ─────────────────────────────────────
+
+describe("resolveSubtitle — BLANK mode", () => {
+  it("returns empty string regardless of member data", () => {
+    const member = makeMember();
+    expect(resolveSubtitle(member, "President", "BLANK")).toBe("");
+  });
+
+  it("returns empty string even when company and category are set", () => {
+    const member = makeMember({
+      profileOverrides: { companyName: "Acme Corp", presentingCategory: "Technology" },
+    });
+    expect(resolveSubtitle(member, "Door Open", "BLANK")).toBe("");
+  });
+
+  it("returns empty string even when subRoleTitle is set", () => {
+    const member = makeMember({ subRoleTitle: "Custom Title" });
+    expect(resolveSubtitle(member, "Leadership", "BLANK")).toBe("");
+  });
+});
+
+// ── buildSlideData — BLANK display mode ──────────────────────────────────────
+
+describe("buildSlideData single_person — BLANK mode", () => {
+  it("sets subtitle, company, category, and role to empty strings", () => {
+    const member = makeMember({
+      profileOverrides: { companyName: "Acme Corp", presentingCategory: "Technology" },
+    });
+    const data = buildSlideData("single_person", [member], "President", "BLANK");
+    expect(data.subtitle).toBe("");
+    expect(data.company).toBe("");
+    expect(data.category).toBe("");
+    expect(data.role).toBe("");
+  });
+
+  it("still populates name and photo", () => {
+    const member = makeMember({
+      firstName: "Jane",
+      lastName: "Doe",
+      profileOverrides: { memberPhotoUrl: "/uploads/c/m/jane.jpg", companyName: "Corp" },
+    });
+    const data = buildSlideData("single_person", [member], "President", "BLANK");
+    expect(data.name).toBe("Jane Doe");
+    expect(typeof data.photo).toBe("string");
+    expect(data.photo).not.toBe("");
+  });
+});
+
+describe("buildSlideData multi_person — BLANK mode", () => {
+  it("sets role to empty string for each person", () => {
+    const members = [
+      makeMember({ firstName: "Alice", lastName: "A", profileOverrides: { companyName: "Corp A" } }),
+      makeMember({ firstName: "Bob", lastName: "B", profileOverrides: { companyName: "Corp B" } }),
+    ];
+    const data = buildSlideData("multi_person", members, "Leadership Team", "BLANK");
+    const people = data.people as Array<{ name: string; role: string }>;
+    expect(people).toHaveLength(2);
+    for (const person of people) {
+      expect(person.role).toBe("");
+    }
   });
 });

@@ -1,0 +1,1 @@
+ALTER TYPE "SlideDisplayMode" ADD VALUE IF NOT EXISTS 'BLANK';
