@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ResolvedAssignment } from "@/types/seating";
 import { isEditable } from "@/lib/seating/seat-editor-logic";
 
 type Member = { id: string; firstName: string; lastName: string };
+
+type RoleOption = { id: string; name: string; slug: string; allowMultiple: boolean };
 
 type SeatEditorProps = {
   seatNumber: number | null;
@@ -14,8 +16,13 @@ type SeatEditorProps = {
   activeMembers: Member[];
   /** IDs of members that already have a seat assigned */
   seatedMemberIds: string[];
+  /** Active roles available to lock onto this seat */
+  roles: RoleOption[];
+  /** IDs of roles already ROLE_LOCKED in current assignments */
+  lockedRoleIds: string[];
   onAssign: (seatNumber: number, memberId: string) => void;
   onClear: (seatNumber: number) => void;
+  onRoleLock: (seatNumber: number, roleId: string, roleName: string, roleSlug: string) => void;
   onClose: () => void;
 };
 
@@ -26,14 +33,22 @@ export function SeatEditor({
   isDraft,
   activeMembers,
   seatedMemberIds,
+  roles,
+  lockedRoleIds,
   onAssign,
   onClear,
+  onRoleLock,
   onClose,
 }: SeatEditorProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
+  const [selectedRoleId, setSelectedRoleId] = useState<string>("");
+
   useEffect(() => {
-    if (open) dialogRef.current?.focus();
-  }, [open]);
+    if (open) {
+      dialogRef.current?.focus();
+      setSelectedRoleId(""); // reset role picker each time editor opens or seat changes
+    }
+  }, [open, seatNumber]);
 
   if (!open || seatNumber === null) return null;
 
@@ -219,6 +234,100 @@ export function SeatEditor({
               >
                 Clear seat
               </button>
+            )}
+
+            {/* ── Role-lock subsection ── */}
+            {roles.length > 0 && (
+              <div style={{ marginBottom: "10px" }}>
+                <label
+                  htmlFor="seat-role-select"
+                  style={{
+                    display: "block",
+                    fontSize: "9px",
+                    fontFamily: "var(--font-mono, 'Geist Mono', monospace)",
+                    letterSpacing: "0.08em",
+                    color: "var(--muted-foreground)",
+                    textTransform: "uppercase",
+                    margin: "0 0 5px 0",
+                  }}
+                >
+                  Lock role
+                </label>
+                <select
+                  id="seat-role-select"
+                  value={selectedRoleId}
+                  onChange={(e) => setSelectedRoleId(e.target.value)}
+                  style={{
+                    display: "block",
+                    width: "100%",
+                    height: "26px",
+                    background: "var(--card)",
+                    border: "1px solid var(--border)",
+                    borderRadius: "4px",
+                    fontSize: "12px",
+                    color: "var(--foreground)",
+                    marginBottom: "5px",
+                    padding: "0 6px",
+                    fontFamily: "inherit",
+                    cursor: "pointer",
+                  }}
+                >
+                  <option value="">— pick role —</option>
+                  {[...roles]
+                    .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }))
+                    .map((r) => {
+                      const alreadyLocked = !r.allowMultiple && lockedRoleIds.includes(r.id);
+                      return (
+                        <option key={r.id} value={r.id} disabled={alreadyLocked}>
+                          {r.name}{alreadyLocked ? " (already assigned)" : ""}
+                        </option>
+                      );
+                    })}
+                </select>
+                <button
+                  type="button"
+                  disabled={!selectedRoleId}
+                  onClick={() => {
+                    if (!selectedRoleId || seatNumber === null) return;
+                    const role = roles.find((r) => r.id === selectedRoleId);
+                    if (!role) return;
+                    onRoleLock(seatNumber, role.id, role.name, role.slug);
+                    onClose();
+                  }}
+                  style={{
+                    display: "block",
+                    width: "100%",
+                    padding: "5px 8px",
+                    borderRadius: "4px",
+                    border: "1px solid var(--bni-red, #CF202E)",
+                    background: "transparent",
+                    color: selectedRoleId
+                      ? "var(--bni-red, #CF202E)"
+                      : "var(--muted-foreground)",
+                    fontSize: "12px",
+                    fontWeight: 600,
+                    fontFamily: "inherit",
+                    cursor: selectedRoleId ? "pointer" : "default",
+                    opacity: selectedRoleId ? 1 : 0.45,
+                    transition: "color 100ms ease, background 100ms ease",
+                    letterSpacing: "0.02em",
+                  }}
+                  onMouseEnter={(e) => {
+                    if (selectedRoleId) {
+                      e.currentTarget.style.background = "rgba(207,32,46,0.08)";
+                      e.currentTarget.style.color = "var(--bni-red, #CF202E)";
+                    }
+                  }}
+                  onMouseLeave={(e) => {
+                    if (selectedRoleId) {
+                      e.currentTarget.style.background = "transparent";
+                      e.currentTarget.style.color = "";
+                    }
+                  }}
+                >
+                  Lock
+                </button>
+              </div>
             )}
 
             {/* Member picker label */}

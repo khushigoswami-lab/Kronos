@@ -35,8 +35,9 @@ import {
 } from "@/hooks/useSeating";
 import type { ResolvedAssignment, SeatingLayout, SeatingOrder } from "@/types/seating";
 import { computeEffectiveLayout } from "@/lib/seating/seat-layout";
-import { applyAssign, applyClear, getSeatedMemberIds } from "@/lib/seating/seat-editor-logic";
+import { applyAssign, applyClear, applyRoleLock, getSeatedMemberIds } from "@/lib/seating/seat-editor-logic";
 import { useMembers } from "@/hooks/useMembers";
+import { useRoleDefinitions } from "@/hooks/useRoleDefinitions";
 
 /** Tailwind sm breakpoint — drag/edit disabled below this. */
 const DESKTOP_MIN_PX = 768;
@@ -130,6 +131,9 @@ export default function SeatingPage() {
   const activeMemberCount = activeMembersData?.pagination.total ?? 0;
   const activeMembers = activeMembersData?.data ?? [];
 
+  const { data: roleDefsData } = useRoleDefinitions(chapterId ?? null);
+  const activeRoles = (roleDefsData?.data ?? []).filter((r) => r.isActive);
+
   // ── Local state ──
   const [selectedSeat, setSelectedSeat] = useState<number | null>(null);
   const [selectedAssignment, setSelectedAssignment] =
@@ -188,6 +192,14 @@ export default function SeatingPage() {
     [assignments],
   );
 
+  const lockedRoleIds = useMemo(
+    () =>
+      assignments
+        .filter((a) => a.assignmentType === "ROLE_LOCKED" && a.role != null)
+        .map((a) => a.role!.id),
+    [assignments],
+  );
+
   // Month label for the header
   const monthLabel =
     activeOrder?.monthLabel ??
@@ -238,6 +250,15 @@ export default function SeatingPage() {
     (seatNumber: number) => {
       if (!draft?.id || !chapterId) return;
       const next = applyClear(assignments, seatNumber);
+      saveDraftMut.mutate({ orderId: draft.id, assignments: next });
+    },
+    [draft, chapterId, assignments, saveDraftMut],
+  );
+
+  const handleRoleLock = useCallback(
+    (seatNumber: number, roleId: string, roleName: string, roleSlug: string) => {
+      if (!draft?.id || !chapterId) return;
+      const next = applyRoleLock(assignments, seatNumber, roleId, roleName, roleSlug);
       saveDraftMut.mutate({ orderId: draft.id, assignments: next });
     },
     [draft, chapterId, assignments, saveDraftMut],
@@ -835,8 +856,11 @@ export default function SeatingPage() {
         isDraft={isDraft}
         activeMembers={activeMembers}
         seatedMemberIds={seatedMemberIds}
+        roles={activeRoles}
+        lockedRoleIds={lockedRoleIds}
         onAssign={handleSeatAssign}
         onClear={handleSeatClear}
+        onRoleLock={handleRoleLock}
         onClose={() => {
           setPopoverOpen(false);
           setSelectedSeat(null);

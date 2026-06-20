@@ -64,6 +64,35 @@ export function getSeatedMemberIds(assignments: ResolvedAssignment[]): string[] 
 }
 
 /**
+ * Apply a role lock to `seatNumber`.
+ * Sets assignmentType to "ROLE_LOCKED", sets role, clears member,
+ * preserves isVisitorAnchor.
+ * No-op if the seat is already locked to the same role (same roleId).
+ * If seatNumber does not exist in the array, returns the original array unchanged.
+ */
+export function applyRoleLock(
+  assignments: ResolvedAssignment[],
+  seatNumber: number,
+  roleId: string,
+  roleName: string,
+  roleSlug: string,
+): ResolvedAssignment[] {
+  const target = assignments.find((a) => a.seatNumber === seatNumber);
+  if (!target) return assignments;
+  if (target.assignmentType === "PERSON_LOCKED") return assignments;
+  return assignments.map((a) => {
+    if (a.seatNumber !== seatNumber) return a;
+    if (a.assignmentType === "ROLE_LOCKED" && a.role?.id === roleId) return a; // no-op if already this role
+    return {
+      ...a,
+      assignmentType: "ROLE_LOCKED" as const,
+      member: null,
+      role: { id: roleId, name: roleName, slug: roleSlug },
+    };
+  });
+}
+
+/**
  * Returns true if this seat can be edited (assign/clear).
  * - ROLE_LOCKED seats are always read-only (head table)
  * - Published orders (isDraft=false) are always read-only
