@@ -10,6 +10,8 @@ import json
 import time
 import tempfile
 import logging
+import hashlib
+import threading
 
 from flask import Flask, request, render_template, jsonify, send_file
 from slide_templates import build_full_presentation, TEMPLATE_MAP
@@ -21,6 +23,12 @@ logging.basicConfig(
     format='%(asctime)s %(levelname)s: %(message)s',
 )
 log = logging.getLogger(__name__)
+
+# In-memory PNG cache for /preview-slide. Keyed by MD5 of rendered slide payload.
+# Avoids re-running LibreOffice for the same slide data within a container lifetime.
+_preview_cache: dict[str, bytes] = {}
+_preview_cache_lock = threading.Lock()
+_PREVIEW_CACHE_MAX = 80
 
 app = Flask(__name__)
 app.config['MAX_CONTENT_LENGTH'] = 100 * 1024 * 1024  # 100MB
@@ -54,6 +62,47 @@ def cleanup_old_downloads(max_age_seconds: int = 86400) -> None:
 # f"{baseSlideId}__{n}" (n starting at 2). Python must render them
 # alongside the base slide; meeting_config.py only knows the base IDs.
 OVERFLOW_KEY_RE = re.compile(r'^(?P<base>.+)__(?P<idx>\d+)$')
+
+_POISONED_PUBLIC_RE = re.compile(r'^(?:/app(?:/public)?)?/uploads/(members|profile|slide-content)/')
+
+
+def _resolve_media_path(url_path):
+    """Convert a URL-style upload path to an absolute container filesystem path.
+
+    Mirrors the resolveAssetPaths() logic in src/app/api/ppt/route.ts so that
+    /preview-slide renders photos correctly even though it reads meeting-data
+    directly (without the Node-side path resolution that generate-full does).
+
+      /uploads/(members|profile|slide-content)/... -> /app/public/uploads/...
+      /uploads/...                                  -> /app/uploads/...
+      /member-photos/...                            -> /app/public/member-photos/...
+      Already-absolute /app/... paths               -> unchanged (from stale meeting-data)
+    """
+    if not url_path or not isinstance(url_path, str):
+        return url_path
+    if _POISONED_PUBLIC_RE.match(url_path):
+        rel = re.sub(r'^/app(?:/public)?', '', url_path)
+        return '/app/public' + rel
+    if url_path.startswith('/uploads/members/') or \
+       url_path.startswith('/uploads/profile/') or \
+       url_path.startswith('/uploads/slide-content/'):
+        return '/app/public' + url_path
+    if url_path.startswith('/uploads/'):
+        return '/app' + url_path
+    if url_path.startswith('/member-photos/'):
+        return '/app/public' + url_path
+    return url_path
+
+
+def _resolve_media_paths_deep(obj):
+    """Recursively walk obj and resolve URL-style photo paths to container paths."""
+    if isinstance(obj, str):
+        return _resolve_media_path(obj)
+    if isinstance(obj, list):
+        return [_resolve_media_paths_deep(item) for item in obj]
+    if isinstance(obj, dict):
+        return {k: _resolve_media_paths_deep(v) for k, v in obj.items()}
+    return obj
 
 
 def _collect_overflow_keys(slide_data, base_id):
@@ -1069,6 +1118,183 @@ def generate_full():
         tb = traceback.format_exc()
         log.error(f"Full generation failed: {e}\n{tb}")
         return jsonify({'error': str(e), 'traceback': tb}), 500
+
+
+@app.route('/preview-slide', methods=['POST'])
+def preview_slide():
+    """Generate a PNG preview of a single slide using LibreOffice headless.
+
+    Payload:
+      slideKey      – ID of the slide (matches MEETING_SLIDES[*].id)
+      data          – slide data dict (from meeting-data or SlideDefinition.config)
+      customSlideDef – optional {template, label, fields} for custom slides
+    """
+    import subprocess
+    import shutil
+
+    try:
+        payload = request.get_json(silent=True) or {}
+        slide_key = payload.get('slideKey', '')
+        slide_data = payload.get('data') or {}
+        custom_def = payload.get('customSlideDef')
+
+        if not isinstance(slide_data, dict):
+            slide_data = {}
+
+        # Resolve the slide definition
+        if custom_def and isinstance(custom_def, dict):
+            slide_def = {
+                'id': slide_key,
+                'label': custom_def.get('label', slide_key),
+                'template': custom_def.get('template', 'title_only'),
+                'fields': custom_def.get('fields', []),
+                'section': 'Custom',
+            }
+        else:
+            slide_def = next((s for s in MEETING_SLIDES if s['id'] == slide_key), None)
+            if not slide_def:
+                return jsonify({'error': f'Unknown slide: {slide_key}'}), 404
+
+        template = slide_data.get('_template_key') or slide_def.get('template')
+        if not template:
+            return jsonify({'error': 'Cannot determine slide template'}), 400
+
+        # Apply config defaults (same logic as generate-full)
+        for field in slide_def.get('fields', []):
+            key = field['key']
+            if key not in slide_data or not slide_data[key]:
+                default = field.get('default', '')
+                if default:
+                    slide_data[key] = default
+            if field.get('type') in ('stat_list', 'person_list', 'slot_list'):
+                defaults_list = field.get('defaults')
+                if defaults_list and not slide_data.get(key):
+                    slide_data[key] = list(defaults_list)
+
+        # For multi-card slides use the first card's data for the preview
+        if '_cards' in slide_data:
+            cards = slide_data.get('_cards', [])
+            slide_data = dict(cards[0]) if cards and isinstance(cards[0], dict) else {}
+
+        # Some fields arrive as JSON-encoded strings (e.g. people list from meeting-data).
+        for k, v in list(slide_data.items()):
+            if isinstance(v, str) and len(v) > 1 and v[0] in ('[', '{'):
+                try:
+                    slide_data[k] = json.loads(v)
+                except (json.JSONDecodeError, ValueError):
+                    pass
+
+        # Convert URL-style photo paths to absolute container filesystem paths.
+        slide_data = _resolve_media_paths_deep(slide_data)
+
+        slides_config = [{'template': template, 'data': slide_data, '_origin_id': slide_key}]
+
+        cache_key = hashlib.md5(
+            json.dumps(slides_config, sort_keys=True, default=str).encode()
+        ).hexdigest()
+
+        with _preview_cache_lock:
+            if cache_key in _preview_cache:
+                from flask import Response as _Resp
+                return _Resp(_preview_cache[cache_key], mimetype='image/png')
+
+        tmp_dir = tempfile.mkdtemp(prefix='ppt_preview_')
+        try:
+            pptx_path = os.path.join(tmp_dir, 'preview.pptx')
+            build_full_presentation(slides_config, pptx_path)
+
+            png_dir = os.path.join(tmp_dir, 'png')
+            os.makedirs(png_dir, exist_ok=True)
+
+            lo_profile = f"file:///tmp/lo_profile_{uuid.uuid4().hex}"
+            result = subprocess.run(
+                [
+                    'soffice', '--headless', '--norestore',
+                    f'-env:UserInstallation={lo_profile}',
+                    '--convert-to', 'png:impress_png_Export',
+                    '--outdir', png_dir,
+                    pptx_path,
+                ],
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
+            if result.returncode != 0:
+                log.error(f'LibreOffice failed (rc={result.returncode}): {result.stderr}')
+                return jsonify({'error': 'Slide rendering failed', 'detail': result.stderr}), 500
+
+            png_files = sorted(f for f in os.listdir(png_dir) if f.endswith('.png'))
+            if not png_files:
+                log.error(f'LibreOffice produced no PNG files. stderr: {result.stderr}')
+                return jsonify({'error': 'Rendering produced no image'}), 500
+
+            png_path = os.path.join(png_dir, png_files[0])
+            with open(png_path, 'rb') as fh:
+                png_bytes = fh.read()
+
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+        with _preview_cache_lock:
+            if len(_preview_cache) >= _PREVIEW_CACHE_MAX:
+                _preview_cache.pop(next(iter(_preview_cache)))
+            _preview_cache[cache_key] = png_bytes
+
+        from flask import Response
+        return Response(png_bytes, mimetype='image/png')
+
+    except subprocess.TimeoutExpired:
+        return jsonify({'error': 'Rendering timed out (>120 s)'}), 504
+    except Exception as e:
+        log.error(f'preview_slide failed: {e}', exc_info=True)
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/preview-pptx-file', methods=['POST'])
+def preview_pptx_file():
+    """Convert an uploaded PPTX file into a PNG of its first slide."""
+    import subprocess
+    import shutil
+    import tempfile
+    import uuid
+    try:
+        if 'file' not in request.files:
+            return jsonify({'error': 'No file'}), 400
+        file = request.files['file']
+        tmp_dir = tempfile.mkdtemp(prefix='ppt_preview_file_')
+        try:
+            pptx_path = os.path.join(tmp_dir, 'input.pptx')
+            file.save(pptx_path)
+            png_dir = os.path.join(tmp_dir, 'png')
+            os.makedirs(png_dir, exist_ok=True)
+
+            lo_profile = f"file:///tmp/lo_profile_{uuid.uuid4().hex}"
+            cmd = [
+                'soffice', '--headless', '--norestore',
+                f'-env:UserInstallation={lo_profile}',
+                '--convert-to', 'png:impress_png_Export',
+                '--outdir', png_dir,
+                pptx_path
+            ]
+            result = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+            if result.returncode != 0:
+                log.error(f'LibreOffice failed in preview_pptx_file: {result.stderr}')
+                return jsonify({'error': 'Conversion failed', 'detail': result.stderr}), 500
+
+            png_files = sorted(f for f in os.listdir(png_dir) if f.endswith('.png'))
+            if not png_files:
+                return jsonify({'error': 'No PNG produced'}), 500
+
+            with open(os.path.join(png_dir, png_files[0]), 'rb') as fh:
+                png_bytes = fh.read()
+
+            from flask import Response
+            return Response(png_bytes, mimetype='image/png')
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+    except Exception as e:
+        log.error(f'preview_pptx_file failed: {e}', exc_info=True)
+        return jsonify({'error': str(e)}), 500
 
 
 if __name__ == '__main__':

@@ -1,8 +1,15 @@
 FROM python:3.12-slim
 
-# Install FFmpeg for video processing
+# Install FFmpeg for video processing + LibreOffice Impress for slide-preview PNG rendering
 RUN apt-get update && \
-    apt-get install -y --no-install-recommends ffmpeg wget && \
+    apt-get install -y --no-install-recommends ffmpeg wget libreoffice-impress fonts-liberation && \
+    rm -rf /var/lib/apt/lists/*
+
+# Additional fonts for better LibreOffice PPTX rendering accuracy:
+# fonts-noto-core: Google Noto fonts (broad Unicode, good fallback)
+# fonts-urw-base35: URW PostScript fonts including Nimbus Sans (metric-equivalent to Arial)
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends fonts-noto-core fonts-urw-base35 && \
     rm -rf /var/lib/apt/lists/*
 
 # Shared 'uploads' group (gid 2000) — matches the app container's gid so

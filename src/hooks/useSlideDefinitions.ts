@@ -2,6 +2,8 @@
 
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 
+export const SLIDE_PREVIEW_QUERY_KEY = "slide-preview";
+
 export interface SlideDefinition {
   id: string;
   chapterId: string;
@@ -106,6 +108,7 @@ export function useUpdateSlide(chapterId: string | null) {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["slide-definitions", chapterId] });
+      queryClient.invalidateQueries({ queryKey: [SLIDE_PREVIEW_QUERY_KEY, chapterId] });
     },
   });
 }
@@ -160,5 +163,34 @@ export function useCloneSlide(chapterId: string | null) {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["slide-definitions", chapterId] });
     },
+  });
+}
+
+export async function fetchSlidePreview(chapterId: string, slideKey: string, page = 1): Promise<string> {
+  const pageParam = page > 1 ? `&page=${page}` : "";
+  const res = await fetch(
+    `/api/ppt/preview-slide/${encodeURIComponent(slideKey)}?chapterId=${encodeURIComponent(chapterId)}${pageParam}`,
+  );
+  if (!res.ok) {
+    const body = await res.text().catch(() => `HTTP ${res.status}`);
+    throw new Error(body || `HTTP ${res.status}`);
+  }
+  const blob = await res.blob();
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as string);
+    reader.onerror = reject;
+    reader.readAsDataURL(blob);
+  });
+}
+
+export function useSlidePreview(chapterId: string | null, slideKey: string | null, enabled: boolean, page = 1) {
+  return useQuery({
+    queryKey: [SLIDE_PREVIEW_QUERY_KEY, chapterId, slideKey, page],
+    queryFn: () => fetchSlidePreview(chapterId!, slideKey!, page),
+    enabled: enabled && !!chapterId && !!slideKey,
+    staleTime: Infinity,
+    gcTime: 10 * 60 * 1000,
+    retry: 1,
   });
 }
