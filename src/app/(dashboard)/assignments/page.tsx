@@ -122,6 +122,7 @@ const FREQUENCY_GROUPS = [
 const DISPLAY_MODE_OPTIONS: { value: SlideDisplayMode; label: string }[] = [
   { value: "COMPANY_INFO", label: "Company Info" },
   { value: "ROLE_TITLE", label: "Role Title" },
+  { value: "BLANK", label: "Blank" },
 ];
 
 const MULTI_SLIDE_TEMPLATES = new Set(["multi_person"]);

@@ -78,6 +78,7 @@ enum SlideDisplayMode {
   COMPANY_INFO // Show company + category (e.g., "ABC Corp - Insurance")
   MEMBER_NAME // Show just the member's full name
   COMPANY_ONLY // Show company name only — no category (e.g., Title Sponsor)
+  BLANK // Show nothing below the name — name + photo only
 }
 
 // BNI Automation Enums

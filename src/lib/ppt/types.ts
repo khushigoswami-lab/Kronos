@@ -3,7 +3,7 @@ import { resolveRoleSubtitle } from "./resolve-role-subtitle.mjs";
 import { resolveCategorySubtitle } from "./resolve-category-subtitle.mjs";
 
 export type SlideData = Record<string, unknown>;
-export type DisplayMode = "ROLE_TITLE" | "COMPANY_INFO" | "MEMBER_NAME" | "COMPANY_ONLY";
+export type DisplayMode = "ROLE_TITLE" | "COMPANY_INFO" | "MEMBER_NAME" | "COMPANY_ONLY" | "BLANK";
 
 export interface MemberForSlide {
   id?: string;
@@ -123,6 +123,8 @@ export function resolveSubtitle(
       const company = (member.profile?.companyName || member.company || "").trim();
       return company;
     }
+    case "BLANK":
+      return "";
     default:
       return roleName;
   }
@@ -150,12 +152,14 @@ export function buildSlideData(
       if (!m) return {};
       // MEMBER_NAME: suppress company + category (name + photo only layout).
       // COMPANY_ONLY: suppress category but keep company (e.g. Title Sponsor).
+      // BLANK: suppress everything — name + photo only, no subtitle/role/company/category.
       const isNameOnly = displayMode === "MEMBER_NAME";
+      const isBlank = displayMode === "BLANK";
       const isCompanyOnly = displayMode === "COMPANY_ONLY";
-      const companyName = isNameOnly
+      const companyName = (isNameOnly || isBlank)
         ? ""
         : (m.profile?.companyName || m.company || "").trim();
-      const category = (isNameOnly || isCompanyOnly)
+      const category = (isNameOnly || isCompanyOnly || isBlank)
         ? ""
         : (m.profile?.presentingCategory || m.profile?.bniCategory || m.category || "").trim();
       // ROLE_TITLE mode carries the role explicitly so the Python template
@@ -168,7 +172,7 @@ export function buildSlideData(
       return {
         name: fullName(m),
         role,
-        subtitle: (isNameOnly || isCompanyOnly) ? "" : resolveSubtitle(m, roleName, displayMode),   // back-compat field
+        subtitle: (isNameOnly || isCompanyOnly || isBlank) ? "" : resolveSubtitle(m, roleName, displayMode),   // back-compat field
         company: companyName,
         category,
         photo: photo(m),
@@ -196,10 +200,13 @@ export function buildSlideData(
       return {
         members: members.map((m) => ({
           name: fullName(m),
-          role: displayMode === "MEMBER_NAME"
+          role: (displayMode === "MEMBER_NAME" || displayMode === "BLANK")
             ? ""
             : resolveSubtitle(m, roleName, displayMode),
-          company: (m.profile?.companyName || m.company || "").trim(),
+          // BLANK: suppress company (name + photo only). Mirrors single_person.
+          company: displayMode === "BLANK"
+            ? ""
+            : (m.profile?.companyName || m.company || "").trim(),
           photo: photo(m),
           ...cropFields(m),
         })),
@@ -209,11 +216,12 @@ export function buildSlideData(
       const m = members[0];
       if (!m) return {};
       const isNameOnly = displayMode === "MEMBER_NAME";
+      const isBlank = displayMode === "BLANK";
       const isCompanyOnly = displayMode === "COMPANY_ONLY";
-      const companyName = isNameOnly
+      const companyName = (isNameOnly || isBlank)
         ? ""
         : (m.profile?.companyName || m.company || "").trim();
-      const category = (isNameOnly || isCompanyOnly)
+      const category = (isNameOnly || isCompanyOnly || isBlank)
         ? ""
         : (m.profile?.presentingCategory || m.profile?.bniCategory || m.category || "").trim();
       const role = displayMode === "ROLE_TITLE"
@@ -222,7 +230,7 @@ export function buildSlideData(
       return {
         name: fullName(m),
         role,
-        subtitle: (isNameOnly || isCompanyOnly) ? "" : resolveSubtitle(m, roleName, displayMode),   // back-compat field
+        subtitle: (isNameOnly || isCompanyOnly || isBlank) ? "" : resolveSubtitle(m, roleName, displayMode),   // back-compat field
         company: companyName,
         category,
         photo: photo(m),
@@ -232,8 +240,10 @@ export function buildSlideData(
     case "presenter_card": {
       const m = members[0];
       if (!m) return {};
-      const companyName = m.profile?.companyName || m.company || "";
-      const category = m.profile?.presentingCategory || m.profile?.bniCategory || m.category || "";
+      // BLANK: suppress company + category (name + photo only). Mirrors single_person.
+      const isBlank = displayMode === "BLANK";
+      const companyName = isBlank ? "" : (m.profile?.companyName || m.company || "");
+      const category = isBlank ? "" : (m.profile?.presentingCategory || m.profile?.bniCategory || m.category || "");
       return {
         name: fullName(m),
         photo: photo(m),

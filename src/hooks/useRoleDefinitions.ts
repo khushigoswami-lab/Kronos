@@ -22,7 +22,7 @@ export function isConflictError(err: unknown): err is ApiError {
   return err instanceof ApiError && err.status === 409;
 }
 
-export type SlideDisplayMode = "ROLE_TITLE" | "COMPANY_INFO" | "MEMBER_NAME";
+export type SlideDisplayMode = "ROLE_TITLE" | "COMPANY_INFO" | "MEMBER_NAME" | "BLANK";
 
 export interface SlideMapping {
   id: string;

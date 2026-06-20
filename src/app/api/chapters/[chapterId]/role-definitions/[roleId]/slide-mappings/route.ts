@@ -24,7 +24,7 @@ const mappingSchema = z.object({
     z.object({
       slideId: z.string().min(1),
       displayOrder: z.number().int().min(0).default(0),
-      displayMode: z.enum(["ROLE_TITLE", "COMPANY_INFO", "MEMBER_NAME"]).default("COMPANY_INFO"),
+      displayMode: z.enum(["ROLE_TITLE", "COMPANY_INFO", "MEMBER_NAME", "BLANK"]).default("COMPANY_INFO"),
       // Per-mapping template override. Null / omitted = use SLIDE_SPEC_MAP
       // catalog value in the generator (e.g. "multi_person" for
       // slide_11_leadership_team). Set to "single_person" / "multi_person"

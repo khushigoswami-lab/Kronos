@@ -13,7 +13,7 @@ const createRoleSchema = z.object({
   allowMultiple: z.boolean(),
   frequency: z.enum(["WEEKLY", "MONTHLY", "TENURE"]),
   maxPerSlide: z.number().int().min(1).max(50).optional(),
-  displayMode: z.enum(["ROLE_TITLE", "COMPANY_INFO", "MEMBER_NAME"]).optional(),
+  displayMode: z.enum(["ROLE_TITLE", "COMPANY_INFO", "MEMBER_NAME", "BLANK"]).optional(),
 });
 
 function slugify(name: string): string {
