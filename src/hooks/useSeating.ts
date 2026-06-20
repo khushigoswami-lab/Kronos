@@ -7,6 +7,25 @@ import type {
   ResolvedAssignment,
 } from "@/types/seating";
 
+// ─── History types ────────────────────────────────────────────────────────────
+
+export type SeatingOrderSummary = {
+  id: string;
+  chapterId: string;
+  status: "PUBLISHED";
+  monthLabel: string | null;
+  publishedAt: string | null;
+  createdAt: string;
+  _count: { assignments: number };
+};
+
+type Pagination = {
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+};
+
 // ─── Query key factory ────────────────────────────────────────────────────────
 
 export const seatingKeys = {
@@ -18,6 +37,8 @@ export const seatingKeys = {
     ["seating", chapterId, "layout-defaults"] as const,
   powerTeam: (chapterId: string) =>
     ["seating", chapterId, "power-team"] as const,
+  orders: (chapterId: string) =>
+    ["seating", chapterId, "orders"] as const,
 };
 
 // ─── Input types ──────────────────────────────────────────────────────────────
@@ -389,6 +410,44 @@ export function useRemovePowerTeamMember(chapterId: string) {
       removePowerTeamMember(chapterId, memberId),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: seatingKeys.powerTeam(chapterId) });
+    },
+  });
+}
+
+// ─── History hooks ────────────────────────────────────────────────────────────
+
+export function useSeatingOrders(chapterId: string, page = 1) {
+  return useQuery({
+    queryKey: seatingKeys.orders(chapterId),
+    queryFn: async () => {
+      const res = await fetch(
+        `/api/chapters/${chapterId}/seating/orders?page=${page}&limit=10`
+      );
+      if (!res.ok) throw new Error("Failed to fetch seating history");
+      return res.json() as Promise<{
+        data: SeatingOrderSummary[];
+        pagination: Pagination;
+      }>;
+    },
+    enabled: !!chapterId,
+  });
+}
+
+export function useRestoreOrder(chapterId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (orderId: string) =>
+      fetch(`/api/chapters/${chapterId}/seating?from=${orderId}`, {
+        method: "POST",
+      }).then((r) =>
+        r.ok
+          ? r.json()
+          : r.json().then((e: { error?: string }) => {
+              throw new Error(e.error ?? "Failed to restore order");
+            })
+      ),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: seatingKeys.all(chapterId) });
     },
   });
 }

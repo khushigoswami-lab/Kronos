@@ -204,6 +204,10 @@ describe("POST /api/chapters/:chapterId/seating", () => {
   });
 
   it("POST with ?from=published seeds draft with same seat count as published", async () => {
+    // First findFirst call is the draft-existence guard (returns null = no existing draft)
+    // Second findFirst call fetches the published order to seed from
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    vi.mocked(prisma.seatingOrder.findFirst as any).mockResolvedValueOnce(null);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     vi.mocked(prisma.seatingOrder.findFirst as any).mockResolvedValueOnce(mockPublishedOrder);
     const seededDraft = {
