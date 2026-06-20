@@ -9,6 +9,7 @@ import { SeatingChart } from "@/components/seating/SeatingChart";
 import { SeatEditor } from "@/components/seating/SeatEditor";
 import { SidePanel } from "@/components/seating/SidePanel";
 import { ImportCsvDialog } from "@/components/seating/ImportCsvDialog";
+import { HistoryPanel } from "@/components/seating/HistoryPanel";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -143,6 +144,7 @@ export default function SeatingPage() {
   const [confirmPublish, setConfirmPublish] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const [importCsvOpen, setImportCsvOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [visitorCount, setVisitorCount] = useState(0);
   // MR-4: draft ↔ published view toggle
   const [viewingPublished, setViewingPublished] = useState(false);
@@ -674,6 +676,7 @@ export default function SeatingPage() {
           <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
             <button
               type="button"
+              onClick={() => setHistoryOpen(true)}
               style={{
                 fontFamily: "inherit",
                 fontSize: "12px",
@@ -937,6 +940,16 @@ export default function SeatingPage() {
           open={importCsvOpen}
           chapterId={chapterId}
           onOpenChange={setImportCsvOpen}
+        />
+      )}
+
+      {/* ── History panel ── */}
+      {chapterId && (
+        <HistoryPanel
+          chapterId={chapterId}
+          open={historyOpen}
+          onClose={() => setHistoryOpen(false)}
+          hasDraft={isDraft}
         />
       )}
     </>

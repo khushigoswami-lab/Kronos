@@ -109,7 +109,44 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     }
 
     const { searchParams } = new URL(request.url);
-    const fromPublished = searchParams.get("from") === "published";
+    const fromParam = searchParams.get("from");
+    const fromPublished = fromParam === "published";
+    const fromOrderId = fromParam && fromParam !== "published" ? fromParam : null;
+
+    if (fromOrderId) {
+      // Clone from a specific published order (by ID)
+      const sourceOrder = await prisma.seatingOrder.findUnique({
+        where: { id: fromOrderId, chapterId, status: "PUBLISHED" },
+        include: { assignments: true },
+      });
+
+      if (!sourceOrder) {
+        return NextResponse.json(
+          { error: "Source order not found" },
+          { status: 404 }
+        );
+      }
+
+      const newOrder = await prisma.seatingOrder.create({
+        data: {
+          chapterId,
+          status: "DRAFT",
+          monthLabel: sourceOrder.monthLabel,
+          assignments: {
+            create: sourceOrder.assignments.map((a) => ({
+              seatNumber: a.seatNumber,
+              assignmentType: a.assignmentType,
+              memberId: a.memberId,
+              roleDefinitionId: a.roleDefinitionId,
+              isVisitorAnchor: a.isVisitorAnchor,
+            })),
+          },
+        },
+        include: { assignments: true },
+      });
+
+      return NextResponse.json({ data: newOrder }, { status: 201 });
+    }
 
     if (fromPublished) {
       // Seed assignments from the current PUBLISHED order
