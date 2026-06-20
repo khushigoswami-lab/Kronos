@@ -150,3 +150,54 @@ describe("buildSlideData multi_person — BLANK mode", () => {
     }
   });
 });
+
+describe("buildSlideData champions_auto — BLANK mode", () => {
+  it("sets company to empty string for each champion even when set", () => {
+    const members = [
+      makeMember({ firstName: "Alice", lastName: "A", profileOverrides: { companyName: "Corp A", presentingCategory: "Tech" } }),
+      makeMember({ firstName: "Bob", lastName: "B", profileOverrides: { companyName: "Corp B", presentingCategory: "Law" } }),
+    ];
+    const data = buildSlideData("champions_auto", members, "Champion of the Month", "BLANK");
+    const champions = data.members as Array<{ name: string; role: string; company: string }>;
+    expect(champions).toHaveLength(2);
+    for (const champion of champions) {
+      expect(champion.company).toBe("");
+    }
+  });
+
+  it("still populates name and photo under BLANK", () => {
+    const member = makeMember({
+      firstName: "Jane",
+      lastName: "Doe",
+      profileOverrides: { memberPhotoUrl: "/uploads/c/m/jane.jpg", companyName: "Corp" },
+    });
+    const data = buildSlideData("champions_auto", [member], "Champion of the Month", "BLANK");
+    const champions = data.members as Array<{ name: string; photo: string }>;
+    expect(champions[0].name).toBe("Jane Doe");
+    expect(typeof champions[0].photo).toBe("string");
+    expect(champions[0].photo).not.toBe("");
+  });
+});
+
+describe("buildSlideData presenter_card — BLANK mode", () => {
+  it("sets company and category to empty strings even when set", () => {
+    const member = makeMember({
+      profileOverrides: { companyName: "Acme Corp", presentingCategory: "Technology" },
+    });
+    const data = buildSlideData("presenter_card", [member], "Presenter", "BLANK");
+    expect(data.company).toBe("");
+    expect(data.category).toBe("");
+  });
+
+  it("still populates name and photo under BLANK", () => {
+    const member = makeMember({
+      firstName: "Jane",
+      lastName: "Doe",
+      profileOverrides: { memberPhotoUrl: "/uploads/c/m/jane.jpg", companyName: "Corp", presentingCategory: "Tech" },
+    });
+    const data = buildSlideData("presenter_card", [member], "Presenter", "BLANK");
+    expect(data.name).toBe("Jane Doe");
+    expect(typeof data.photo).toBe("string");
+    expect(data.photo).not.toBe("");
+  });
+});

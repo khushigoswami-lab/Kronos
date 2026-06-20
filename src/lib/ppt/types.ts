@@ -203,7 +203,10 @@ export function buildSlideData(
           role: (displayMode === "MEMBER_NAME" || displayMode === "BLANK")
             ? ""
             : resolveSubtitle(m, roleName, displayMode),
-          company: (m.profile?.companyName || m.company || "").trim(),
+          // BLANK: suppress company (name + photo only). Mirrors single_person.
+          company: displayMode === "BLANK"
+            ? ""
+            : (m.profile?.companyName || m.company || "").trim(),
           photo: photo(m),
           ...cropFields(m),
         })),
@@ -237,8 +240,10 @@ export function buildSlideData(
     case "presenter_card": {
       const m = members[0];
       if (!m) return {};
-      const companyName = m.profile?.companyName || m.company || "";
-      const category = m.profile?.presentingCategory || m.profile?.bniCategory || m.category || "";
+      // BLANK: suppress company + category (name + photo only). Mirrors single_person.
+      const isBlank = displayMode === "BLANK";
+      const companyName = isBlank ? "" : (m.profile?.companyName || m.company || "");
+      const category = isBlank ? "" : (m.profile?.presentingCategory || m.profile?.bniCategory || m.category || "");
       return {
         name: fullName(m),
         photo: photo(m),
