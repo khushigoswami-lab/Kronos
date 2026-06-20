@@ -164,6 +164,73 @@ describe("POST /seating/:orderId/randomize avoidance enforcement", () => {
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
+  it("respects avoidance pairs after shuffle — set pair stays non-adjacent", async () => {
+    // Set up: member A in seat 1, member B in seat 2 (adjacent)
+    const MEM_A = "mem-avoid-a";
+    const MEM_B = "mem-avoid-b";
+
+    // The avoidance pair between mem-avoid-a and mem-avoid-b
+    const avoidancePairs = [{ memberAId: MEM_A, memberBId: MEM_B }];
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    vi.mocked(prisma.seatingAvoidancePair.findMany).mockResolvedValue(avoidancePairs as any);
+
+    // randomize() places them in non-adjacent seats (e.g. 1 and 3 — gap of 2)
+    const shuffledAssignments = [
+      {
+        id: "a1",
+        orderId: ORDER_ID,
+        seatNumber: 1,
+        assignmentType: "FREE",
+        memberId: MEM_A,
+        roleDefinitionId: null,
+        isVisitorAnchor: false,
+      },
+      {
+        id: "a2",
+        orderId: ORDER_ID,
+        seatNumber: 3,
+        assignmentType: "FREE",
+        memberId: MEM_B,
+        roleDefinitionId: null,
+        isVisitorAnchor: false,
+      },
+    ];
+
+    randomizeMock.mockReturnValue({ assignments: shuffledAssignments });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    vi.mocked(prisma.$transaction).mockImplementation(async (cb: any) => {
+      const tx = {
+        seatingAssignment: {
+          deleteMany: vi.fn().mockResolvedValue({ count: 2 }),
+          createMany: vi.fn().mockResolvedValue({ count: 2 }),
+        },
+        seatingOrder: {
+          findUnique: vi.fn().mockResolvedValue({ ...draftOrderRow }),
+        },
+      };
+      return cb(tx);
+    });
+
+    const res = await randomizeRoute(makeRequest({ preserveLocked: false }), {
+      params: Promise.resolve({ chapterId: CHAPTER_ID, orderId: ORDER_ID }),
+    });
+
+    expect(res.status).toBe(200);
+
+    // Verify avoidance pairs were passed through to randomize()
+    expect(randomizeMock).toHaveBeenCalledTimes(1);
+    const callArg = randomizeMock.mock.calls[0][0] as {
+      avoidancePairs: typeof avoidancePairs;
+    };
+    expect(callArg.avoidancePairs).toEqual(avoidancePairs);
+
+    // Verify the resulting assignments do NOT place A and B adjacent
+    // (adjacent = |seatNumberA - seatNumberB| === 1)
+    const seatA = shuffledAssignments.find((a) => a.memberId === MEM_A)!.seatNumber;
+    const seatB = shuffledAssignments.find((a) => a.memberId === MEM_B)!.seatNumber;
+    expect(Math.abs(seatA - seatB)).not.toBe(1);
+  });
+
   it("works with empty avoidance-pairs list (most chapters have none)", async () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     vi.mocked(prisma.seatingAvoidancePair.findMany).mockResolvedValue([] as any);

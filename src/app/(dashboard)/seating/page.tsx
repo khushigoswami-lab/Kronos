@@ -844,6 +844,7 @@ export default function SeatingPage() {
             onAddPowerTeamMember={handleAddPowerTeamMember}
             onRemovePowerTeamMember={handleRemovePowerTeamMember}
             isAddingPowerTeam={addPowerTeamMut.isPending}
+            chapterId={chapterId ?? ""}
           />
         </div>
       </div>

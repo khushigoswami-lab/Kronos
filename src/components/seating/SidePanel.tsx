@@ -14,6 +14,7 @@ import {
 import { LayoutConfig } from "@/components/seating/LayoutConfig";
 import { AtAGlance } from "@/components/seating/AtAGlance";
 import { ShuffleButton } from "@/components/seating/ShuffleButton";
+import { AvoidancePairsSection } from "@/components/seating/AvoidancePairsSection";
 import type { ResolvedAssignment, SeatingLayout } from "@/types/seating";
 import type { PowerTeamMember } from "@/hooks/useSeating";
 
@@ -43,6 +44,8 @@ type SidePanelProps = {
   onAddPowerTeamMember?: (memberId: string) => void;
   onRemovePowerTeamMember?: (memberId: string) => void;
   isAddingPowerTeam?: boolean;
+  /** Chapter ID — required for avoidance-pairs section. */
+  chapterId: string;
 };
 
 // ─── Section header ──────────────────────────────────────────────────────────
@@ -337,6 +340,7 @@ export function SidePanel({
   onAddPowerTeamMember,
   onRemovePowerTeamMember,
   isAddingPowerTeam = false,
+  chapterId,
 }: SidePanelProps) {
   return (
     <aside
@@ -419,6 +423,9 @@ export function SidePanel({
           />
         </div>
       )}
+
+      {/* 4.5 — Avoidance Pairs */}
+      <AvoidancePairsSection chapterId={chapterId} activeMembers={activeMembers ?? []} />
 
       {/* 5 — Power Team */}
       {onAddPowerTeamMember && onRemovePowerTeamMember && (
