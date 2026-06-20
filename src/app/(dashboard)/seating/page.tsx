@@ -38,6 +38,7 @@ import { computeEffectiveLayout } from "@/lib/seating/seat-layout";
 import { applyAssign, applyClear, applyRoleLock, getSeatedMemberIds } from "@/lib/seating/seat-editor-logic";
 import { useMembers } from "@/hooks/useMembers";
 import { useRoleDefinitions } from "@/hooks/useRoleDefinitions";
+import { getDisplayAssignments, isChartEditable } from "./seating-config-logic";
 
 /** Tailwind sm breakpoint — drag/edit disabled below this. */
 const DESKTOP_MIN_PX = 768;
@@ -143,6 +144,10 @@ export default function SeatingPage() {
   const [confirmReset, setConfirmReset] = useState(false);
   const [importCsvOpen, setImportCsvOpen] = useState(false);
   const [visitorCount, setVisitorCount] = useState(0);
+  // MR-4: draft ↔ published view toggle
+  const [viewingPublished, setViewingPublished] = useState(false);
+  // MR-4: shuffle ignore-locks toggle
+  const [ignoreLocks, setIgnoreLocks] = useState(false);
   // ── Mobile detection (read-only below 768px) ──
   const [isDesktop, setIsDesktop] = useState(true);
   useEffect(() => {
@@ -187,6 +192,18 @@ export default function SeatingPage() {
   const assignments: ResolvedAssignment[] = activeOrder?.assignments ?? [];
   const isDraft = !!draft;
 
+  // MR-4: reset published-view toggle whenever the draft is deleted
+  useEffect(() => {
+    if (!isDraft) setViewingPublished(false);
+  }, [isDraft]);
+
+  // MR-4: display assignments respect draft/published view toggle
+  const displayAssignments: ResolvedAssignment[] = getDisplayAssignments(
+    draft ?? null,
+    published ?? null,
+    viewingPublished,
+  );
+
   const seatedMemberIds = useMemo(
     () => getSeatedMemberIds(assignments),
     [assignments],
@@ -229,12 +246,12 @@ export default function SeatingPage() {
   // ── Handlers ──
   const handleSeatClick = useCallback(
     (seatNumber: number) => {
-      const a = assignments.find((x) => x.seatNumber === seatNumber) ?? null;
+      const a = displayAssignments.find((x) => x.seatNumber === seatNumber) ?? null;
       setSelectedSeat(seatNumber);
       setSelectedAssignment(a);
       setPopoverOpen(true);
     },
-    [assignments]
+    [displayAssignments]
   );
 
   const handleSeatAssign = useCallback(
@@ -268,6 +285,7 @@ export default function SeatingPage() {
     (layout: SeatingLayout) => {
       if (!chapterId) return;
       updateLayoutMut.mutate({
+        ltSeats: layout.ltSeats,
         innerPerSide: layout.innerPerSide,
         middlePerSide: layout.middlePerSide,
         outerPerSide: layout.outerPerSide,
@@ -278,8 +296,8 @@ export default function SeatingPage() {
 
   const handleRandomize = useCallback(() => {
     if (!draft?.id || !chapterId) return;
-    randomizeMut.mutate({ orderId: draft.id });
-  }, [draft, chapterId, randomizeMut]);
+    randomizeMut.mutate({ orderId: draft.id, preserveLocked: !ignoreLocks });
+  }, [draft, chapterId, randomizeMut, ignoreLocks]);
 
   const handleApplyPrevious = useCallback(() => {
     if (!chapterId) return;
@@ -680,6 +698,27 @@ export default function SeatingPage() {
               History
             </button>
 
+            {/* MR-4: Draft ↔ Published view toggle — only shown when both exist */}
+            {isDraft && published && (
+              <button
+                type="button"
+                onClick={() => setViewingPublished((v) => !v)}
+                style={{
+                  fontFamily: "inherit",
+                  fontSize: "11px",
+                  fontWeight: 500,
+                  padding: "5px 10px",
+                  borderRadius: "5px",
+                  border: `1px solid ${viewingPublished ? "var(--bni-red, #CF202E)" : "var(--border)"}`,
+                  background: viewingPublished ? "rgba(207,32,46,0.08)" : "transparent",
+                  color: viewingPublished ? "var(--bni-red, #CF202E)" : "var(--foreground)",
+                  cursor: "pointer",
+                }}
+              >
+                {viewingPublished ? "Draft" : "View published"}
+              </button>
+            )}
+
             {isDraft && (
               <button
                 type="button"
@@ -813,10 +852,10 @@ export default function SeatingPage() {
 
             <SeatingChart
               layout={currentLayout}
-              assignments={assignments}
+              assignments={displayAssignments}
               selectedSeat={selectedSeat ?? undefined}
               onSeatClick={handleSeatClick}
-              editable={isDraft && isDesktop}
+              editable={isChartEditable(isDraft, isDesktop, viewingPublished)}
               showrunnerMemberIds={showrunnerMemberIds}
               powerTeamMemberIds={powerTeamMemberIds}
               onSwap={handleSeatSwap}
@@ -827,7 +866,7 @@ export default function SeatingPage() {
           {/* Side panel — uses storedLayout so LayoutConfig shows max capacity for editing */}
           <SidePanel
             layout={storedLayout}
-            assignments={assignments}
+            assignments={displayAssignments}
             isDraft={isDraft}
             onLayoutChange={handleLayoutChange}
             onVisitorCountChange={setVisitorCount}
@@ -845,6 +884,8 @@ export default function SeatingPage() {
             onRemovePowerTeamMember={handleRemovePowerTeamMember}
             isAddingPowerTeam={addPowerTeamMut.isPending}
             chapterId={chapterId ?? ""}
+            ignoreLocks={ignoreLocks}
+            onIgnoreLocksChange={setIgnoreLocks}
           />
         </div>
       </div>
@@ -854,7 +895,7 @@ export default function SeatingPage() {
         seatNumber={selectedSeat}
         assignment={selectedAssignment}
         open={popoverOpen}
-        isDraft={isDraft}
+        isDraft={isDraft && !viewingPublished}
         activeMembers={activeMembers}
         seatedMemberIds={seatedMemberIds}
         roles={activeRoles}
