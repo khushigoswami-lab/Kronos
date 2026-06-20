@@ -192,6 +192,11 @@ export default function SeatingPage() {
   const assignments: ResolvedAssignment[] = activeOrder?.assignments ?? [];
   const isDraft = !!draft;
 
+  // MR-4: reset published-view toggle whenever the draft is deleted
+  useEffect(() => {
+    if (!isDraft) setViewingPublished(false);
+  }, [isDraft]);
+
   // MR-4: display assignments respect draft/published view toggle
   const displayAssignments: ResolvedAssignment[] = getDisplayAssignments(
     draft ?? null,
