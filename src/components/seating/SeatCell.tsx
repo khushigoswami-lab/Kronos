@@ -6,6 +6,8 @@ export type SeatCellProps = {
   assignment: ResolvedAssignment;
   isSelected?: boolean;
   onClick?: (seatNumber: number) => void;
+  /** When true, renders a "P" badge indicating power team membership. */
+  isPowerTeam?: boolean;
 };
 
 /** Derives the display name from the resolved assignment. */
@@ -50,7 +52,7 @@ function resolveVariant(a: ResolvedAssignment): string {
   return "free";
 }
 
-export function SeatCell({ assignment, isSelected = false, onClick }: SeatCellProps) {
+export function SeatCell({ assignment, isSelected = false, onClick, isPowerTeam = false }: SeatCellProps) {
   const name = resolveName(assignment);
   const tag = resolveTag(assignment);
   const variant = resolveVariant(assignment);
@@ -177,6 +179,28 @@ export function SeatCell({ assignment, isSelected = false, onClick }: SeatCellPr
           }}
         >
           {tag}
+        </span>
+      )}
+
+      {/* Power Team badge — bottom-left "P" indicator */}
+      {isPowerTeam && variant !== "empty" && (
+        <span
+          aria-label="Power Team"
+          title="Power Team"
+          style={{
+            position: "absolute",
+            bottom: "2px",
+            left: "3px",
+            fontFamily: "var(--font-mono, 'Geist Mono', monospace)",
+            fontSize: "6px",
+            fontWeight: 700,
+            letterSpacing: "0.06em",
+            textTransform: "uppercase",
+            color: "var(--seating-power-team, #7C3AED)",
+            pointerEvents: "none",
+          }}
+        >
+          P
         </span>
       )}
     </div>

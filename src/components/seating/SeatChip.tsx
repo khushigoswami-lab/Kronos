@@ -15,6 +15,8 @@ export type SeatChipProps = {
   onClick?: (seatNumber: number) => void;
   /** Click on the lock icon — toggles PERSON_LOCKED <-> FREE. */
   onLockToggle?: (seatNumber: number) => void;
+  /** True when this member is in the power team (renders a "P" badge on the seat cell). */
+  isPowerTeam?: boolean;
 };
 
 /**
@@ -35,6 +37,7 @@ export function SeatChip({
   isSelected,
   onClick,
   onLockToggle,
+  isPowerTeam = false,
 }: SeatChipProps) {
   const seatId = `seat-${assignment.seatNumber}`;
   const isLocked =
@@ -93,6 +96,7 @@ export function SeatChip({
         assignment={assignment}
         isSelected={isSelected}
         onClick={onClick}
+        isPowerTeam={isPowerTeam}
       />
 
       {/* Showrunner star — top-left corner, doesn't conflict with the tag in top-right */}
