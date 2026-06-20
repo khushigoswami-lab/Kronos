@@ -339,4 +339,16 @@ describe("applyRoleLock()", () => {
     expect(seat2.role).toEqual({ id: "r2", name: "VP Education", slug: "vp-education" });
     expect(seat2.member).toBeNull();
   });
+
+  it("no-ops on a PERSON_LOCKED seat (person lock cannot be overwritten by role lock)", () => {
+    const assignments: ResolvedAssignment[] = [
+      makeAssignment(1, {
+        assignmentType: "PERSON_LOCKED",
+        member: { id: "m1", firstName: "Alice", lastName: "Smith" },
+      }),
+    ];
+    const result = applyRoleLock(assignments, 1, "role-1", "President", "pres");
+    expect(result[0].assignmentType).toBe("PERSON_LOCKED");
+    expect(result[0].member?.id).toBe("m1");
+  });
 });

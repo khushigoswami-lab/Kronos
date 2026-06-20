@@ -192,6 +192,14 @@ export default function SeatingPage() {
     [assignments],
   );
 
+  const lockedRoleIds = useMemo(
+    () =>
+      assignments
+        .filter((a) => a.assignmentType === "ROLE_LOCKED" && a.role != null)
+        .map((a) => a.role!.id),
+    [assignments],
+  );
+
   // Month label for the header
   const monthLabel =
     activeOrder?.monthLabel ??
@@ -849,6 +857,7 @@ export default function SeatingPage() {
         activeMembers={activeMembers}
         seatedMemberIds={seatedMemberIds}
         roles={activeRoles}
+        lockedRoleIds={lockedRoleIds}
         onAssign={handleSeatAssign}
         onClear={handleSeatClear}
         onRoleLock={handleRoleLock}

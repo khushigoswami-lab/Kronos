@@ -6,7 +6,7 @@ import { isEditable } from "@/lib/seating/seat-editor-logic";
 
 type Member = { id: string; firstName: string; lastName: string };
 
-type RoleOption = { id: string; name: string; slug: string };
+type RoleOption = { id: string; name: string; slug: string; allowMultiple: boolean };
 
 type SeatEditorProps = {
   seatNumber: number | null;
@@ -18,6 +18,8 @@ type SeatEditorProps = {
   seatedMemberIds: string[];
   /** Active roles available to lock onto this seat */
   roles: RoleOption[];
+  /** IDs of roles already ROLE_LOCKED in current assignments */
+  lockedRoleIds: string[];
   onAssign: (seatNumber: number, memberId: string) => void;
   onClear: (seatNumber: number) => void;
   onRoleLock: (seatNumber: number, roleId: string, roleName: string, roleSlug: string) => void;
@@ -32,6 +34,7 @@ export function SeatEditor({
   activeMembers,
   seatedMemberIds,
   roles,
+  lockedRoleIds,
   onAssign,
   onClear,
   onRoleLock,
@@ -43,9 +46,9 @@ export function SeatEditor({
   useEffect(() => {
     if (open) {
       dialogRef.current?.focus();
-      setSelectedRoleId(""); // reset role picker each time editor opens
+      setSelectedRoleId(""); // reset role picker each time editor opens or seat changes
     }
-  }, [open]);
+  }, [open, seatNumber]);
 
   if (!open || seatNumber === null) return null;
 
@@ -236,8 +239,10 @@ export function SeatEditor({
             {/* ── Role-lock subsection ── */}
             {roles.length > 0 && (
               <div style={{ marginBottom: "10px" }}>
-                <p
+                <label
+                  htmlFor="seat-role-select"
                   style={{
+                    display: "block",
                     fontSize: "9px",
                     fontFamily: "var(--font-mono, 'Geist Mono', monospace)",
                     letterSpacing: "0.08em",
@@ -247,8 +252,9 @@ export function SeatEditor({
                   }}
                 >
                   Lock role
-                </p>
+                </label>
                 <select
+                  id="seat-role-select"
                   value={selectedRoleId}
                   onChange={(e) => setSelectedRoleId(e.target.value)}
                   style={{
@@ -268,12 +274,15 @@ export function SeatEditor({
                 >
                   <option value="">— pick role —</option>
                   {[...roles]
-                    .sort((a, b) => a.name.localeCompare(b.name))
-                    .map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.name}
-                      </option>
-                    ))}
+                    .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }))
+                    .map((r) => {
+                      const alreadyLocked = !r.allowMultiple && lockedRoleIds.includes(r.id);
+                      return (
+                        <option key={r.id} value={r.id} disabled={alreadyLocked}>
+                          {r.name}{alreadyLocked ? " (already assigned)" : ""}
+                        </option>
+                      );
+                    })}
                 </select>
                 <button
                   type="button"
@@ -298,7 +307,7 @@ export function SeatEditor({
                     fontSize: "12px",
                     fontWeight: 600,
                     fontFamily: "inherit",
-                    cursor: selectedRoleId ? "pointer" : "not-allowed",
+                    cursor: selectedRoleId ? "pointer" : "default",
                     opacity: selectedRoleId ? 1 : 0.45,
                     transition: "color 100ms ease, background 100ms ease",
                     letterSpacing: "0.02em",
@@ -312,6 +321,7 @@ export function SeatEditor({
                   onMouseLeave={(e) => {
                     if (selectedRoleId) {
                       e.currentTarget.style.background = "transparent";
+                      e.currentTarget.style.color = "";
                     }
                   }}
                 >

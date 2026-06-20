@@ -77,6 +77,9 @@ export function applyRoleLock(
   roleName: string,
   roleSlug: string,
 ): ResolvedAssignment[] {
+  const target = assignments.find((a) => a.seatNumber === seatNumber);
+  if (!target) return assignments;
+  if (target.assignmentType === "PERSON_LOCKED") return assignments;
   return assignments.map((a) => {
     if (a.seatNumber !== seatNumber) return a;
     if (a.assignmentType === "ROLE_LOCKED" && a.role?.id === roleId) return a; // no-op if already this role
