@@ -31,10 +31,14 @@ function RingInput({
   label,
   value,
   onCommit,
+  min = 0,
+  max = 40,
 }: {
   label: string;
   value: number;
   onCommit: (v: number) => void;
+  min?: number;
+  max?: number;
 }) {
   const [local, setLocal] = useState(String(value));
 
@@ -51,20 +55,20 @@ function RingInput({
       if (debounceRef.current) clearTimeout(debounceRef.current);
       debounceRef.current = setTimeout(() => {
         const parsed = parseInt(raw, 10);
-        const safe = isNaN(parsed) || parsed < 0 ? 0 : parsed;
+        const safe = isNaN(parsed) || parsed < min ? min : parsed > max ? max : parsed;
         onCommit(safe);
       }, 300);
     },
-    [onCommit],
+    [onCommit, min, max],
   );
 
   const handleBlur = useCallback(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
     const parsed = parseInt(local, 10);
-    const safe = isNaN(parsed) || parsed < 0 ? 0 : parsed;
+    const safe = isNaN(parsed) || parsed < min ? min : parsed > max ? max : parsed;
     setLocal(String(safe));
     onCommit(safe);
-  }, [local, onCommit]);
+  }, [local, onCommit, min, max]);
 
   return (
     <div className="grid grid-cols-[1fr_auto] items-center gap-2 py-[3px]">
@@ -76,8 +80,8 @@ function RingInput({
       </label>
       <Input
         type="number"
-        min={0}
-        max={40}
+        min={min}
+        max={max}
         value={local}
         onChange={handleChange}
         onBlur={handleBlur}
@@ -127,6 +131,10 @@ export function LayoutConfig({
     [layout, onChange],
   );
 
+  const handleLtSeatsChange = useCallback(
+    (v: number) => onChange({ ...layout, ltSeats: v }),
+    [layout, onChange],
+  );
   const handleInnerChange = useCallback(
     (v: number) => onChange({ ...layout, innerPerSide: v }),
     [layout, onChange],
@@ -217,16 +225,32 @@ export function LayoutConfig({
 
       {/* "All same" mode — single input */}
       {mode === "same" && (
-        <RingInput
-          label="Seats per side, every ring"
-          value={layout.innerPerSide}
-          onCommit={handleSameChange}
-        />
+        <>
+          <RingInput
+            label="Head table · seats"
+            value={layout.ltSeats}
+            onCommit={handleLtSeatsChange}
+            min={1}
+            max={10}
+          />
+          <RingInput
+            label="Seats per side, every ring"
+            value={layout.innerPerSide}
+            onCommit={handleSameChange}
+          />
+        </>
       )}
 
-      {/* "Per ring" mode — three inputs */}
+      {/* "Per ring" mode — four inputs */}
       {mode === "perRing" && (
         <>
+          <RingInput
+            label="Head table · seats"
+            value={layout.ltSeats}
+            onCommit={handleLtSeatsChange}
+            min={1}
+            max={10}
+          />
           <RingInput
             label="Inner ring · per side"
             value={layout.innerPerSide}
@@ -252,8 +276,7 @@ export function LayoutConfig({
           color: "var(--text-subtle, var(--muted-foreground))",
         }}
       >
-        LT always at head (3 fixed). L/R mirror by ring. Middle = 0 → no third
-        ring.
+        LT seats at head. L/R mirror by ring. Middle = 0 → no third ring.
       </p>
 
       {/* Showrunner pickers (1–3 dynamic slots) */}

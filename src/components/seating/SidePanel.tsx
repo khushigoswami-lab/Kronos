@@ -46,6 +46,9 @@ type SidePanelProps = {
   isAddingPowerTeam?: boolean;
   /** Chapter ID — required for avoidance-pairs section. */
   chapterId: string;
+  /** MR-4: Shuffle ignore-locks toggle */
+  ignoreLocks?: boolean;
+  onIgnoreLocksChange?: (v: boolean) => void;
 };
 
 // ─── Section header ──────────────────────────────────────────────────────────
@@ -341,6 +344,8 @@ export function SidePanel({
   onRemovePowerTeamMember,
   isAddingPowerTeam = false,
   chapterId,
+  ignoreLocks = false,
+  onIgnoreLocksChange,
 }: SidePanelProps) {
   return (
     <aside
@@ -406,6 +411,31 @@ export function SidePanel({
       {isDraft && (
         <div className="panel-section">
           <SectionHeader>Draft Actions</SectionHeader>
+          {onIgnoreLocksChange !== undefined && (
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "6px" }}>
+              <span style={{ fontSize: "11px", color: "var(--foreground)" }}>Ignore locks when shuffling</span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={ignoreLocks}
+                onClick={() => onIgnoreLocksChange(!ignoreLocks)}
+                style={{
+                  width: "32px", height: "18px", borderRadius: "9px",
+                  border: "none", cursor: "pointer",
+                  background: ignoreLocks ? "var(--bni-red, #CF202E)" : "var(--border)",
+                  position: "relative", flexShrink: 0,
+                  transition: "background 150ms ease",
+                }}
+              >
+                <span style={{
+                  position: "absolute", top: "2px",
+                  left: ignoreLocks ? "16px" : "2px",
+                  width: "14px", height: "14px", borderRadius: "50%",
+                  background: "white", transition: "left 150ms ease",
+                }} />
+              </button>
+            </div>
+          )}
           <ShuffleButton
             disabled={!isDraft}
             isPending={isRandomizing}
