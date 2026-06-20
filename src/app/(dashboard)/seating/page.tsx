@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Loader2, Smartphone } from "lucide-react";
 
@@ -32,7 +32,7 @@ import {
 } from "@/hooks/useSeating";
 import type { ResolvedAssignment, SeatingLayout, SeatingOrder } from "@/types/seating";
 import { computeEffectiveLayout } from "@/lib/seating/seat-layout";
-import { applyAssign, applyClear } from "@/lib/seating/seat-editor-logic";
+import { applyAssign, applyClear, getSeatedMemberIds } from "@/lib/seating/seat-editor-logic";
 import { useMembers } from "@/hooks/useMembers";
 
 /** Tailwind sm breakpoint — drag/edit disabled below this. */
@@ -172,6 +172,11 @@ export default function SeatingPage() {
   const activeOrder = draft ?? published ?? null;
   const assignments: ResolvedAssignment[] = activeOrder?.assignments ?? [];
   const isDraft = !!draft;
+
+  const seatedMemberIds = useMemo(
+    () => getSeatedMemberIds(assignments),
+    [assignments],
+  );
 
   // Month label for the header
   const monthLabel =
@@ -790,7 +795,7 @@ export default function SeatingPage() {
         open={popoverOpen}
         isDraft={isDraft}
         activeMembers={activeMembers}
-        seatedMemberIds={assignments.filter((a) => a.member != null).map((a) => a.member!.id)}
+        seatedMemberIds={seatedMemberIds}
         onAssign={handleSeatAssign}
         onClear={handleSeatClear}
         onClose={() => {

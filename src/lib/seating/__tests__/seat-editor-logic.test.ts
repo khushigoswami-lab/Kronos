@@ -82,7 +82,7 @@ describe("applyAssign()", () => {
     expect(result).toEqual(assignments);
   });
 
-  it("nulls role when assigning a member (clears any previous role)", () => {
+  it("does not assign to a ROLE_LOCKED seat (no-op)", () => {
     const assignments: ResolvedAssignment[] = [
       makeAssignment(7, {
         assignmentType: "ROLE_LOCKED",
@@ -93,9 +93,17 @@ describe("applyAssign()", () => {
     const result = applyAssign(assignments, 7, "m3", MEMBER_POOL);
 
     const seat7 = result.find((a) => a.seatNumber === 7)!;
-    expect(seat7.role).toBeNull();
-    expect(seat7.member?.id).toBe("m3");
-    expect(seat7.assignmentType).toBe("FREE");
+    expect(seat7.assignmentType).toBe("ROLE_LOCKED");
+    expect(seat7.member).toBeNull();
+  });
+
+  it("applyAssign with unknown memberId sets member to null", () => {
+    const assignments: ResolvedAssignment[] = [
+      makeAssignment(1, { assignmentType: "FREE" }),
+    ];
+    const result = applyAssign(assignments, 1, "unknown-id", []);
+    expect(result[0].member).toBeNull();
+    expect(result[0].assignmentType).toBe("FREE");
   });
 });
 
@@ -120,6 +128,13 @@ describe("applyClear()", () => {
     expect(seat3.member).toBeNull();
     expect(seat3.role).toBeNull();
     expect(seat3.isVisitorAnchor).toBe(true);
+  });
+
+  it("is a no-op when seatNumber does not exist in assignments", () => {
+    const assignments: ResolvedAssignment[] = [makeAssignment(1, { assignmentType: "FREE" })];
+    const result = applyClear(assignments, 99);
+    expect(result).toHaveLength(1);
+    expect(result[0].seatNumber).toBe(1);
   });
 
   it("preserves other seats when clearing one seat", () => {
@@ -177,6 +192,16 @@ describe("getSeatedMemberIds()", () => {
     const ids = getSeatedMemberIds(assignments);
 
     expect(ids).toHaveLength(0);
+  });
+
+  it("handles duplicate member assignments (same member in two seats)", () => {
+    const m = { id: "m1", firstName: "A", lastName: "B" };
+    const assignments: ResolvedAssignment[] = [
+      makeAssignment(1, { member: m }),
+      makeAssignment(2, { member: m }),
+    ];
+    const ids = getSeatedMemberIds(assignments);
+    expect(ids).toEqual(["m1", "m1"]);
   });
 });
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import type { ResolvedAssignment } from "@/types/seating";
 import { isEditable } from "@/lib/seating/seat-editor-logic";
 
@@ -29,6 +30,11 @@ export function SeatEditor({
   onClear,
   onClose,
 }: SeatEditorProps) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (open) dialogRef.current?.focus();
+  }, [open]);
+
   if (!open || seatNumber === null) return null;
 
   const padded = String(seatNumber).padStart(3, "0");
@@ -62,9 +68,11 @@ export function SeatEditor({
       onClick={onClose}
     >
       <div
+        ref={dialogRef}
         role="dialog"
-        aria-modal="false"
+        aria-modal="true"
         aria-label={`Seat ${padded} editor`}
+        tabIndex={-1}
         style={{
           position: "fixed",
           bottom: "24px",
@@ -82,6 +90,7 @@ export function SeatEditor({
           zIndex: 41,
         }}
         onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}
       >
         {/* ── Header row ── */}
         <div
@@ -235,8 +244,6 @@ export function SeatEditor({
                 flexDirection: "column",
                 gap: "1px",
               }}
-              role="listbox"
-              aria-label="Select member"
             >
               {activeMembers.length === 0 && (
                 <p
@@ -261,11 +268,8 @@ export function SeatEditor({
                   <button
                     key={m.id}
                     type="button"
-                    role="option"
-                    aria-selected={isCurrentOccupant}
                     disabled={showSeatedBadge}
                     onClick={() => {
-                      if (showSeatedBadge) return;
                       onAssign(seatNumber, m.id);
                       onClose();
                     }}

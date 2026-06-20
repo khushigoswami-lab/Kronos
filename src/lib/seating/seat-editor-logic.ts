@@ -18,13 +18,14 @@ export function applyAssign(
   memberId: string,
   memberPool: MemberStub[],
 ): ResolvedAssignment[] {
-  const seatExists = assignments.some((a) => a.seatNumber === seatNumber);
-  if (!seatExists) return assignments;
+  const target = assignments.find((a) => a.seatNumber === seatNumber);
+  if (!target || target.assignmentType === "ROLE_LOCKED") return assignments;
 
   const member = memberPool.find((m) => m.id === memberId) ?? null;
 
   return assignments.map((a) => {
     if (a.seatNumber !== seatNumber) return a;
+
     return {
       ...a,
       assignmentType: "FREE" as const,
@@ -59,9 +60,7 @@ export function applyClear(
  * Returns the IDs of all members currently assigned to a seat.
  */
 export function getSeatedMemberIds(assignments: ResolvedAssignment[]): string[] {
-  return assignments
-    .filter((a) => a.member !== null)
-    .map((a) => a.member!.id);
+  return assignments.flatMap((a) => (a.member ? [a.member.id] : []));
 }
 
 /**
