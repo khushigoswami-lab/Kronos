@@ -20,6 +20,7 @@ import type { SlideHealthRow } from "@/lib/ppt/slide-health";
 import { SlideHealthPill } from "./SlideHealthPill";
 import { SlideHealthBanner } from "./SlideHealthBanner";
 import { SlideContentPanel } from "./SlideContentPanel";
+import { SlidePreviewPanel } from "./SlidePreviewPanel";
 import { GenerateDeckPanel } from "@/components/ppt/GenerateDeckPanel";
 import { applySlideUpdate } from "./applySlideUpdate";
 import { buildSlideToggleHandler } from "./slideToggleHandler";
@@ -132,15 +133,17 @@ interface SortableSlideProps {
   onDelete: (id: string) => void;
   onClone: (id: string) => void;
   onEditContent: (slide: SlideDefinition) => void;
+  onPreviewContent: (slide: SlideDefinition) => void;
   onMoveToSection: (slideId: string, targetSection: string) => void;
   orphanSections: string[];
   isPending: boolean;
   isCloning: boolean;
   health?: SlideHealthRow;
   range?: SlideRange;
+  chapterId: string;
 }
 
-function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onMoveToSection, orphanSections, isPending, isCloning, health, range }: SortableSlideProps) {
+function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onPreviewContent, onMoveToSection, orphanSections, isPending, isCloning, health, range, chapterId }: SortableSlideProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: slide.id,
     data: { section: slide.section },
@@ -320,6 +323,27 @@ function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onMo
       <EditHistoryBadge updatedAt={slide.updatedAt} updatedBy={slide.updatedBy} />
 
       <div className="flex items-center gap-1.5 shrink-0">
+        {/* Eye — preview: always rendered on every row type */}
+        <Button
+          variant="ghost"
+          size="sm"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={() => onPreviewContent(slide)}
+          onMouseEnter={() => {
+            if (slide.templateKey !== "video") {
+              const img = new Image();
+              img.src = `/api/ppt/preview-slide/${encodeURIComponent(slide.slideKey)}?chapterId=${encodeURIComponent(chapterId)}&page=1&t=${encodeURIComponent(slide.updatedAt ?? "")}`;
+            }
+          }}
+          disabled={isPending}
+          aria-label={`Preview ${slide.label}`}
+          className={cn(
+            "h-11 w-11 sm:h-7 sm:w-7 p-0 cursor-pointer text-muted-foreground hover:text-foreground",
+            "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+          )}
+        >
+          <Eye className="h-3.5 w-3.5" />
+        </Button>
         {/* R12 / Change B4 (revised 2026-05-09) — explicit width-reserving
             <span> placeholders for non-rendered action slots, replacing the
             earlier `invisible pointer-events-none` button approach. The
@@ -495,15 +519,17 @@ interface SectionGroupProps {
   onDelete: (id: string) => void;
   onClone: (id: string) => void;
   onEditContent: (slide: SlideDefinition) => void;
+  onPreviewContent: (slide: SlideDefinition) => void;
   onMoveToSection: (slideId: string, targetSection: string) => void;
   orphanSections: string[];
   isPending: boolean;
   isCloning: boolean;
   healthBySlide: Map<string, SlideHealthRow>;
   numbering: Record<string, SlideRange>;
+  chapterId: string;
 }
 
-function SectionGroup({ section, slides, isOrphan, onToggle, onDelete, onClone, onEditContent, onMoveToSection, orphanSections, isPending, isCloning, healthBySlide, numbering }: SectionGroupProps) {
+function SectionGroup({ section, slides, isOrphan, onToggle, onDelete, onClone, onEditContent, onPreviewContent, onMoveToSection, orphanSections, isPending, isCloning, healthBySlide, numbering, chapterId }: SectionGroupProps) {
   const [collapsed, setCollapsed] = useState(false);
   const enabledCount = slides.filter((s) => s.isEnabled).length;
   const { active } = useDndContext();
@@ -558,12 +584,14 @@ function SectionGroup({ section, slides, isOrphan, onToggle, onDelete, onClone, 
                     onDelete={onDelete}
                     onClone={onClone}
                     onEditContent={onEditContent}
+                    onPreviewContent={onPreviewContent}
                     onMoveToSection={onMoveToSection}
                     orphanSections={orphanSections}
                     isPending={isPending}
                     isCloning={isCloning}
                     health={healthBySlide.get(slide.slideKey)}
                     range={baseRange}
+                    chapterId={chapterId}
                   />
                   {overflowRows.map(({ key, range }) => (
                     <PageOverflowRow
@@ -801,6 +829,8 @@ export default function SlideManagerPage() {
   const [localSlides, setLocalSlides] = useState<SlideDefinition[] | null>(null);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [contentSlide, setContentSlide] = useState<SlideDefinition | null>(null);
+  const [previewSlide, setPreviewSlide] = useState<SlideDefinition | null>(null);
+  const [previewTotalPages, setPreviewTotalPages] = useState(1);
 
   // Use local state for drag-and-drop (save on explicit action)
   const slides = localSlides ?? data?.data ?? [];
@@ -1234,12 +1264,18 @@ export default function SlideManagerPage() {
                   onDelete={handleDelete}
                   onClone={handleClone}
                   onEditContent={setContentSlide}
+                  onPreviewContent={(slide) => {
+                    const baseRange = numbering[slide.slideKey];
+                    setPreviewTotalPages(baseRange ? Math.max(1, baseRange.end - baseRange.start + 1) : 1);
+                    setPreviewSlide(slide);
+                  }}
                   onMoveToSection={handleMoveSlide}
                   orphanSections={orphanSections}
                   isPending={isPending}
                   isCloning={cloneSlide.isPending}
                   healthBySlide={healthBySlide}
                   numbering={numbering}
+                  chapterId={selectedChapterId ?? ""}
                 />
               ))}
               {groupedSlides.length === 0 && (
@@ -1272,6 +1308,19 @@ export default function SlideManagerPage() {
         onSaved={(update) =>
           setLocalSlides((prev) => applySlideUpdate(prev, update))
         }
+      />
+
+      {/* Slide Preview Panel */}
+      <SlidePreviewPanel
+        slide={previewSlide}
+        chapterId={selectedChapterId ?? ""}
+        open={!!previewSlide}
+        onOpenChange={(open) => !open && setPreviewSlide(null)}
+        totalPages={previewTotalPages}
+        onEditContent={(slide) => {
+          setPreviewSlide(null);
+          setContentSlide(slide);
+        }}
       />
     </div>
   );

@@ -16,7 +16,7 @@ import {
 import type { LayoutDocumentState } from "../hooks/useLayoutDocument";
 import type { EditorTool } from "../hooks/useEditorTool";
 import { arrangePhotosInBbox } from "../lib/arrange-photos";
-import { useAssetImage } from "../lib/seed-assets";
+import { useAssetImage, useUrlImage } from "../lib/seed-assets";
 
 const PX_PER_INCH = 96;
 const SLIDE_W_PX = SLIDE_W_INCHES * PX_PER_INCH;
@@ -722,6 +722,13 @@ function SlotOverlay({
   // in MR-2b; for now the factory defaults are sensible.
   const isInteractive = interactive && !isCoLocatedNames;
 
+  // ppt_slot preview: load the PPTX file thumbnail via the preview-pptx-file route.
+  const slotKind = slot.kind as string;
+  const pptSrc = slotKind === "ppt_slot" && "src" in slot && (slot as unknown as { src?: string }).src
+    ? `/api/ppt/preview-pptx-file?src=${encodeURIComponent((slot as unknown as { src: string }).src)}`
+    : null;
+  const pptImg = useUrlImage(pptSrc);
+
   return (
     <Group
       ref={(n) => registerRef(isInteractive ? n : null)}
@@ -783,20 +790,73 @@ function SlotOverlay({
       {slot.kind === "names" && !isCoLocatedNames ? (
         <NamesSlotHint bboxW={w} bboxH={h} accent={accent} />
       ) : null}
+      {slotKind === "ppt_slot" ? (
+        pptImg ? (
+          <KonvaImage image={pptImg} width={w} height={h} listening={false} />
+        ) : (
+          <MediaSlotPreview bboxW={w} bboxH={h} icon="📊" label="PPT" color="#10B981" />
+        )
+      ) : null}
     </Group>
   );
 }
 
-function humanizeKind(kind: LayoutSlot["kind"]): string {
-  const map: Record<LayoutSlot["kind"], string> = {
+function humanizeKind(kind: LayoutSlot["kind"] | string): string {
+  const map: Record<string, string> = {
     photo_grid: "Photo grid",
     names: "Names",
     title: "Title",
     subtitle: "Subtitle",
     body: "Body",
     logo: "Logo",
+    ppt_slot: "PPT",
   };
-  return map[kind];
+  return map[kind] ?? kind;
+}
+
+function MediaSlotPreview({
+  bboxW,
+  bboxH,
+  icon,
+  label,
+  color,
+}: {
+  bboxW: number;
+  bboxH: number;
+  icon: string;
+  label: string;
+  color: string;
+}) {
+  const iconSize = Math.min(32, bboxH * 0.25, bboxW * 0.15);
+  const labelSize = Math.max(9, iconSize * 0.42);
+  return (
+    <>
+      <Rect width={bboxW} height={bboxH} fill={color} opacity={0.12} listening={false} />
+      <Text
+        x={0}
+        y={bboxH / 2 - iconSize - 4}
+        width={bboxW}
+        text={icon}
+        fontSize={iconSize}
+        align="center"
+        fill={color}
+        opacity={0.65}
+        listening={false}
+      />
+      <Text
+        x={0}
+        y={bboxH / 2 + 6}
+        width={bboxW}
+        text={label}
+        fontFamily="JetBrains Mono"
+        fontSize={labelSize}
+        align="center"
+        fill={color}
+        opacity={0.65}
+        listening={false}
+      />
+    </>
+  );
 }
 
 function PhotoGridPreview({
