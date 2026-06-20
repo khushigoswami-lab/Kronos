@@ -1,0 +1,348 @@
+"use client";
+
+import { useEffect, useRef } from "react";
+import type { ResolvedAssignment } from "@/types/seating";
+import { isEditable } from "@/lib/seating/seat-editor-logic";
+
+type Member = { id: string; firstName: string; lastName: string };
+
+type SeatEditorProps = {
+  seatNumber: number | null;
+  assignment: ResolvedAssignment | null;
+  open: boolean;
+  isDraft: boolean;
+  activeMembers: Member[];
+  /** IDs of members that already have a seat assigned */
+  seatedMemberIds: string[];
+  onAssign: (seatNumber: number, memberId: string) => void;
+  onClear: (seatNumber: number) => void;
+  onClose: () => void;
+};
+
+export function SeatEditor({
+  seatNumber,
+  assignment,
+  open,
+  isDraft,
+  activeMembers,
+  seatedMemberIds,
+  onAssign,
+  onClear,
+  onClose,
+}: SeatEditorProps) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (open) dialogRef.current?.focus();
+  }, [open]);
+
+  if (!open || seatNumber === null) return null;
+
+  const padded = String(seatNumber).padStart(3, "0");
+  const type = assignment?.assignmentType ?? "EMPTY";
+  const editable = assignment ? isEditable(assignment, isDraft) : false;
+
+  const name = assignment?.member
+    ? `${assignment.member.firstName} ${assignment.member.lastName}`
+    : assignment?.role?.name ?? "—";
+
+  // Type label shown in the info line
+  const typeLabel =
+    type === "PERSON_LOCKED"
+      ? "Person locked"
+      : type === "ROLE_LOCKED"
+        ? `Role locked${assignment?.role ? ` · ${assignment.role.name}` : ""}`
+        : type === "FREE"
+          ? "Free seat"
+          : "Empty";
+
+  const hasAssignedMember = assignment?.member != null;
+
+  return (
+    <div
+      style={{
+        position: "fixed",
+        inset: 0,
+        zIndex: 40,
+        pointerEvents: "none",
+      }}
+      onClick={onClose}
+    >
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Seat ${padded} editor`}
+        tabIndex={-1}
+        style={{
+          position: "fixed",
+          bottom: "24px",
+          left: "50%",
+          transform: "translateX(-50%)",
+          background: "var(--card)",
+          border: "1px solid var(--border-strong, var(--border))",
+          borderRadius: "8px",
+          padding: "12px 16px",
+          minWidth: "260px",
+          maxWidth: "340px",
+          width: "calc(100vw - 48px)",
+          boxShadow: "0 8px 24px rgba(0,0,0,0.4)",
+          pointerEvents: "auto",
+          zIndex: 41,
+        }}
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}
+      >
+        {/* ── Header row ── */}
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            marginBottom: "6px",
+          }}
+        >
+          <span
+            style={{
+              fontFamily: "var(--font-mono, 'Geist Mono', monospace)",
+              fontSize: "10px",
+              color: "var(--muted-foreground)",
+              letterSpacing: "0.08em",
+            }}
+          >
+            Seat {padded}
+          </span>
+          <button
+            onClick={onClose}
+            style={{
+              background: "none",
+              border: "none",
+              cursor: "pointer",
+              color: "var(--muted-foreground)",
+              fontSize: "16px",
+              lineHeight: 1,
+              padding: "0 2px",
+            }}
+            aria-label="Close seat editor"
+          >
+            ×
+          </button>
+        </div>
+
+        {/* ── Current occupant name ── */}
+        <p
+          style={{
+            fontFamily: "var(--font-display, 'Fraunces', serif)",
+            fontSize: "15px",
+            fontWeight: 500,
+            color: "var(--foreground)",
+            margin: "0 0 2px 0",
+            letterSpacing: "-0.01em",
+          }}
+        >
+          {name}
+        </p>
+
+        {/* ── Assignment type + visitor anchor ── */}
+        <p
+          style={{
+            fontSize: "11px",
+            color: "var(--muted-foreground)",
+            margin: "0 0 10px 0",
+          }}
+        >
+          {typeLabel}
+          {assignment?.isVisitorAnchor && " · Visitor anchor"}
+          {!isDraft && (
+            <span
+              style={{
+                marginLeft: "6px",
+                padding: "1px 5px",
+                background: "var(--card)",
+                border: "1px solid var(--border)",
+                borderRadius: "3px",
+                fontSize: "9px",
+                fontFamily: "var(--font-mono, 'Geist Mono', monospace)",
+                letterSpacing: "0.08em",
+                color: "var(--muted-foreground)",
+              }}
+            >
+              Published
+            </span>
+          )}
+        </p>
+
+        {/* ── Info-only mode: ROLE_LOCKED or published order ── */}
+        {!editable && (
+          <p
+            style={{
+              fontSize: "10px",
+              color: "var(--text-subtle, var(--muted-foreground))",
+              borderTop: "1px dashed var(--border)",
+              paddingTop: "8px",
+              margin: 0,
+              fontStyle: "italic",
+            }}
+          >
+            {type === "ROLE_LOCKED"
+              ? "Head table seat — role is fixed, cannot be reassigned."
+              : "Create a draft to edit seating."}
+          </p>
+        )}
+
+        {/* ── Edit controls ── */}
+        {editable && (
+          <div style={{ borderTop: "1px solid var(--border)", paddingTop: "10px" }}>
+            {/* Clear button (only when a member is assigned) */}
+            {hasAssignedMember && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClear(seatNumber);
+                  onClose();
+                }}
+                style={{
+                  display: "block",
+                  width: "100%",
+                  textAlign: "left",
+                  padding: "6px 8px",
+                  marginBottom: "8px",
+                  borderRadius: "5px",
+                  border: "1px solid var(--destructive, #b91c1c)",
+                  background: "transparent",
+                  color: "var(--destructive, #b91c1c)",
+                  fontSize: "11px",
+                  fontWeight: 600,
+                  cursor: "pointer",
+                  fontFamily: "inherit",
+                  letterSpacing: "0.02em",
+                }}
+              >
+                Clear seat
+              </button>
+            )}
+
+            {/* Member picker label */}
+            <p
+              style={{
+                fontSize: "9px",
+                fontFamily: "var(--font-mono, 'Geist Mono', monospace)",
+                letterSpacing: "0.08em",
+                color: "var(--muted-foreground)",
+                textTransform: "uppercase",
+                margin: "0 0 6px 0",
+              }}
+            >
+              {hasAssignedMember ? "Change to…" : "Assign member"}
+            </p>
+
+            {/* Scrollable member list */}
+            <div
+              style={{
+                maxHeight: "240px",
+                overflowY: "auto",
+                display: "flex",
+                flexDirection: "column",
+                gap: "1px",
+              }}
+            >
+              {activeMembers.length === 0 && (
+                <p
+                  style={{
+                    fontSize: "11px",
+                    color: "var(--muted-foreground)",
+                    fontStyle: "italic",
+                    padding: "4px 0",
+                    margin: 0,
+                  }}
+                >
+                  No active members found.
+                </p>
+              )}
+              {activeMembers.map((m) => {
+                const alreadySeated = seatedMemberIds.includes(m.id);
+                const isCurrentOccupant = assignment?.member?.id === m.id;
+                // exclude current occupant from "already seated" — they are already in this seat
+                const showSeatedBadge = alreadySeated && !isCurrentOccupant;
+
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    disabled={showSeatedBadge}
+                    onClick={() => {
+                      onAssign(seatNumber, m.id);
+                      onClose();
+                    }}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      width: "100%",
+                      textAlign: "left",
+                      padding: "5px 8px",
+                      borderRadius: "4px",
+                      border: isCurrentOccupant
+                        ? "1px solid var(--bni-red, #CF202E)"
+                        : "1px solid transparent",
+                      background: isCurrentOccupant
+                        ? "rgba(207,32,46,0.08)"
+                        : "transparent",
+                      color: showSeatedBadge
+                        ? "var(--muted-foreground)"
+                        : "var(--foreground)",
+                      fontSize: "10px",
+                      fontFamily: "inherit",
+                      cursor: showSeatedBadge ? "not-allowed" : "pointer",
+                      opacity: showSeatedBadge ? 0.55 : 1,
+                      transition: "background 100ms ease, border-color 100ms ease",
+                    }}
+                    onMouseEnter={(e) => {
+                      if (!showSeatedBadge && !isCurrentOccupant) {
+                        e.currentTarget.style.background = "var(--accent, rgba(207,32,46,0.06))";
+                        e.currentTarget.style.borderColor = "var(--border)";
+                      }
+                    }}
+                    onMouseLeave={(e) => {
+                      if (!showSeatedBadge && !isCurrentOccupant) {
+                        e.currentTarget.style.background = "transparent";
+                        e.currentTarget.style.borderColor = "transparent";
+                      }
+                    }}
+                  >
+                    <span>
+                      {m.firstName} {m.lastName}
+                    </span>
+                    {showSeatedBadge && (
+                      <span
+                        style={{
+                          fontSize: "9px",
+                          fontFamily: "var(--font-mono, 'Geist Mono', monospace)",
+                          letterSpacing: "0.06em",
+                          color: "var(--muted-foreground)",
+                        }}
+                      >
+                        seated
+                      </span>
+                    )}
+                    {isCurrentOccupant && (
+                      <span
+                        style={{
+                          fontSize: "9px",
+                          fontFamily: "var(--font-mono, 'Geist Mono', monospace)",
+                          letterSpacing: "0.06em",
+                          color: "var(--bni-red, #CF202E)",
+                        }}
+                      >
+                        here
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

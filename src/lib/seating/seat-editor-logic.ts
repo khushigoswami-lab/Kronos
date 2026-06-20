@@ -1,0 +1,78 @@
+/**
+ * Pure, side-effect-free helpers for the per-seat assignment editor.
+ * All functions return new arrays — no mutation.
+ */
+
+import type { ResolvedAssignment } from "@/types/seating";
+
+type MemberStub = { id: string; firstName: string; lastName: string };
+
+/**
+ * Assign `memberId` to `seatNumber`.
+ * Sets assignmentType to "FREE", nulls role, preserves isVisitorAnchor.
+ * If the seat is not found, returns the original array unchanged.
+ */
+export function applyAssign(
+  assignments: ResolvedAssignment[],
+  seatNumber: number,
+  memberId: string,
+  memberPool: MemberStub[],
+): ResolvedAssignment[] {
+  const target = assignments.find((a) => a.seatNumber === seatNumber);
+  if (!target || target.assignmentType === "ROLE_LOCKED") return assignments;
+
+  const member = memberPool.find((m) => m.id === memberId) ?? null;
+
+  return assignments.map((a) => {
+    if (a.seatNumber !== seatNumber) return a;
+
+    return {
+      ...a,
+      assignmentType: "FREE" as const,
+      member: member
+        ? { id: member.id, firstName: member.firstName, lastName: member.lastName }
+        : null,
+      role: null,
+    };
+  });
+}
+
+/**
+ * Clear the assignment at `seatNumber`.
+ * Sets assignmentType to "EMPTY", nulls member and role, preserves isVisitorAnchor.
+ */
+export function applyClear(
+  assignments: ResolvedAssignment[],
+  seatNumber: number,
+): ResolvedAssignment[] {
+  return assignments.map((a) => {
+    if (a.seatNumber !== seatNumber) return a;
+    return {
+      ...a,
+      assignmentType: "EMPTY" as const,
+      member: null,
+      role: null,
+    };
+  });
+}
+
+/**
+ * Returns the IDs of all members currently assigned to a seat.
+ */
+export function getSeatedMemberIds(assignments: ResolvedAssignment[]): string[] {
+  return assignments.flatMap((a) => (a.member ? [a.member.id] : []));
+}
+
+/**
+ * Returns true if this seat can be edited (assign/clear).
+ * - ROLE_LOCKED seats are always read-only (head table)
+ * - Published orders (isDraft=false) are always read-only
+ */
+export function isEditable(
+  assignment: ResolvedAssignment,
+  isDraft: boolean,
+): boolean {
+  if (!isDraft) return false;
+  if (assignment.assignmentType === "ROLE_LOCKED") return false;
+  return true;
+}
