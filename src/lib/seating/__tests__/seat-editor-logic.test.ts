@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   applyAssign,
   applyClear,
+  applyRoleLock,
   getSeatedMemberIds,
   isEditable,
 } from "../seat-editor-logic";
@@ -238,5 +239,104 @@ describe("isEditable()", () => {
   it("returns false for ROLE_LOCKED even when isDraft is false", () => {
     const assignment = makeAssignment(1, { assignmentType: "ROLE_LOCKED" });
     expect(isEditable(assignment, false)).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// applyRoleLock
+// ---------------------------------------------------------------------------
+
+describe("applyRoleLock()", () => {
+  it("sets ROLE_LOCKED + role, clears member", () => {
+    const assignments: ResolvedAssignment[] = [
+      makeAssignment(3, {
+        assignmentType: "FREE",
+        member: { id: "m1", firstName: "Alice", lastName: "Smith" },
+        role: null,
+      }),
+    ];
+
+    const result = applyRoleLock(assignments, 3, "r1", "President", "president");
+
+    const seat3 = result.find((a) => a.seatNumber === 3)!;
+    expect(seat3.assignmentType).toBe("ROLE_LOCKED");
+    expect(seat3.member).toBeNull();
+    expect(seat3.role).toEqual({ id: "r1", name: "President", slug: "president" });
+  });
+
+  it("no-op if already locked to the same role", () => {
+    const assignment = makeAssignment(5, {
+      assignmentType: "ROLE_LOCKED",
+      role: { id: "r2", name: "VP Membership", slug: "vp-membership" },
+    });
+    const assignments: ResolvedAssignment[] = [assignment];
+
+    const result = applyRoleLock(assignments, 5, "r2", "VP Membership", "vp-membership");
+
+    // Should return the exact same object reference (no-op path)
+    expect(result[0]).toBe(assignment);
+  });
+
+  it("returns array unchanged for non-existent seat", () => {
+    const assignments: ResolvedAssignment[] = [
+      makeAssignment(1, { assignmentType: "EMPTY" }),
+      makeAssignment(2, { assignmentType: "FREE" }),
+    ];
+
+    const result = applyRoleLock(assignments, 99, "r1", "President", "president");
+
+    // Every element should be the same reference
+    expect(result[0]).toBe(assignments[0]);
+    expect(result[1]).toBe(assignments[1]);
+    expect(result).toHaveLength(2);
+  });
+
+  it("preserves isVisitorAnchor when applying role lock", () => {
+    const assignments: ResolvedAssignment[] = [
+      makeAssignment(7, {
+        assignmentType: "FREE",
+        member: { id: "m2", firstName: "Bob", lastName: "Jones" },
+        isVisitorAnchor: true,
+      }),
+    ];
+
+    const result = applyRoleLock(assignments, 7, "r3", "Treasurer", "treasurer");
+
+    const seat7 = result.find((a) => a.seatNumber === 7)!;
+    expect(seat7.isVisitorAnchor).toBe(true);
+    expect(seat7.assignmentType).toBe("ROLE_LOCKED");
+  });
+
+  it("changes from FREE to ROLE_LOCKED and updates to a different role", () => {
+    const assignments: ResolvedAssignment[] = [
+      makeAssignment(10, {
+        assignmentType: "FREE",
+        member: null,
+        role: null,
+      }),
+    ];
+
+    const result = applyRoleLock(assignments, 10, "r4", "Secretary", "secretary");
+
+    const seat10 = result.find((a) => a.seatNumber === 10)!;
+    expect(seat10.assignmentType).toBe("ROLE_LOCKED");
+    expect(seat10.role).toEqual({ id: "r4", name: "Secretary", slug: "secretary" });
+    expect(seat10.member).toBeNull();
+  });
+
+  it("overwrites an existing ROLE_LOCKED seat with a different role", () => {
+    const assignments: ResolvedAssignment[] = [
+      makeAssignment(2, {
+        assignmentType: "ROLE_LOCKED",
+        role: { id: "r1", name: "President", slug: "president" },
+      }),
+    ];
+
+    const result = applyRoleLock(assignments, 2, "r2", "VP Education", "vp-education");
+
+    const seat2 = result.find((a) => a.seatNumber === 2)!;
+    expect(seat2.assignmentType).toBe("ROLE_LOCKED");
+    expect(seat2.role).toEqual({ id: "r2", name: "VP Education", slug: "vp-education" });
+    expect(seat2.member).toBeNull();
   });
 });
