@@ -1,8 +1,18 @@
-"use client";
+﻿"use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Loader2, Smartphone } from "lucide-react";
+import {
+  Loader2,
+  Smartphone,
+  Shuffle,
+  FileUp,
+  RotateCcw,
+  Trash2,
+  History,
+  ChevronLeft,
+  ChevronRight,
+} from "lucide-react";
 
 import { useChapterContext } from "@/contexts/ChapterContext";
 import { SeatingChart } from "@/components/seating/SeatingChart";
@@ -41,10 +51,10 @@ import { useMembers } from "@/hooks/useMembers";
 import { useRoleDefinitions } from "@/hooks/useRoleDefinitions";
 import { getDisplayAssignments, isChartEditable } from "./seating-config-logic";
 
-/** Tailwind sm breakpoint — drag/edit disabled below this. */
+/** Tailwind sm breakpoint -- drag/edit disabled below this. */
 const DESKTOP_MIN_PX = 768;
 
-// ─── Create-draft helper (POST /api/chapters/:id/seating) ───────────────────
+// --- Create-draft helper (POST /api/chapters/:id/seating) -------------------
 
 async function createDraft(chapterId: string): Promise<SeatingOrder> {
   const res = await fetch(`/api/chapters/${chapterId}/seating`, {
@@ -69,7 +79,7 @@ function useCreateDraft(chapterId: string) {
   });
 }
 
-// ─── Confirm dialog ───────────────────────────────────────────────────────────
+// --- Confirm dialog ----------------------------------------------------------
 
 type ConfirmDialogProps = {
   open: boolean;
@@ -113,13 +123,13 @@ function ConfirmDialog({
   );
 }
 
-// ─── Main page ────────────────────────────────────────────────────────────────
+// --- Main page ---------------------------------------------------------------
 
 export default function SeatingPage() {
   const { selectedChapterId: chapterId, isLoading: chapterLoading } =
     useChapterContext();
 
-  // ── Data queries ──
+  // -- Data queries --
   const {
     data: draft,
     isLoading: draftLoading,
@@ -136,7 +146,7 @@ export default function SeatingPage() {
   const { data: roleDefsData } = useRoleDefinitions(chapterId ?? null);
   const activeRoles = (roleDefsData?.data ?? []).filter((r) => r.isActive);
 
-  // ── Local state ──
+  // -- Local state --
   const [selectedSeat, setSelectedSeat] = useState<number | null>(null);
   const [selectedAssignment, setSelectedAssignment] =
     useState<ResolvedAssignment | null>(null);
@@ -146,11 +156,11 @@ export default function SeatingPage() {
   const [importCsvOpen, setImportCsvOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [visitorCount, setVisitorCount] = useState(0);
-  // MR-4: draft ↔ published view toggle
+  // MR-4: draft vs published view toggle
   const [viewingPublished, setViewingPublished] = useState(false);
   // MR-4: shuffle ignore-locks toggle
   const [ignoreLocks, setIgnoreLocks] = useState(false);
-  // ── Mobile detection (read-only below 768px) ──
+  // -- Mobile detection (read-only below 768px) --
   const [isDesktop, setIsDesktop] = useState(true);
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -166,7 +176,47 @@ export default function SeatingPage() {
     return () => mq.removeListener(update);
   }, []);
 
-  // ── Stored layout (user-configured max capacity per ring) ──
+  // Responsive breakpoints
+  const [showLeftRail, setShowLeftRail] = useState(false);
+  const [showRightRail, setShowRightRail] = useState(true);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const leftMq = window.matchMedia("(min-width: 1440px)");
+    const rightMq = window.matchMedia("(min-width: 1024px)");
+    const updateLeft = () => setShowLeftRail(leftMq.matches);
+    const updateRight = () => setShowRightRail(rightMq.matches);
+    updateLeft(); updateRight();
+    leftMq.addEventListener("change", updateLeft);
+    rightMq.addEventListener("change", updateRight);
+    return () => {
+      leftMq.removeEventListener("change", updateLeft);
+      rightMq.removeEventListener("change", updateRight);
+    };
+  }, []);
+
+  // Collapse state (persisted)
+  const [leftCollapsed, setLeftCollapsed] = useState(() => {
+    try { return typeof window !== "undefined" && localStorage.getItem("seating:rail:left:collapsed") === "true"; }
+    catch { return false; }
+  });
+  const [rightCollapsed, setRightCollapsed] = useState(() => {
+    try { return typeof window !== "undefined" && localStorage.getItem("seating:rail:right:collapsed") === "true"; }
+    catch { return false; }
+  });
+
+  const toggleLeft = () => setLeftCollapsed(v => {
+    const next = !v;
+    try { localStorage.setItem("seating:rail:left:collapsed", String(next)); } catch {}
+    return next;
+  });
+  const toggleRight = () => setRightCollapsed(v => {
+    const next = !v;
+    try { localStorage.setItem("seating:rail:right:collapsed", String(next)); } catch {}
+    return next;
+  });
+
+  // -- Stored layout (user-configured max capacity per ring) --
   const storedLayout: SeatingLayout = layoutDefaults
     ? {
         ltSeats: layoutDefaults.ltSeats,
@@ -176,20 +226,20 @@ export default function SeatingPage() {
       }
     : { ltSeats: 3, innerPerSide: 26, middlePerSide: 0, outerPerSide: 27 };
 
-  // ── Effective layout for SeatingChart: trimmed to active members + buffer + visitors ──
-  // Falls back to storedLayout when member count isn't loaded yet.
+  // -- Effective layout for SeatingChart: trimmed to active members + buffer + visitors --
+  // Falls back to storedLayout when member count is not loaded yet.
   const currentLayout: SeatingLayout = activeMemberCount > 0
     ? computeEffectiveLayout(storedLayout, activeMemberCount, visitorCount)
     : storedLayout;
 
-  // ── Showrunners (up to 3 slots) ──
+  // -- Showrunners (up to 3 slots) --
   const showrunnerMemberIds: (string | null)[] = [
     layoutDefaults?.showrunnerMemberId ?? null,
     layoutDefaults?.showrunner2MemberId ?? null,
     layoutDefaults?.showrunner3MemberId ?? null,
   ];
 
-  // ── The active seating data: prefer draft, fall back to published ──
+  // -- The active seating data: prefer draft, fall back to published --
   const activeOrder = draft ?? published ?? null;
   const assignments: ResolvedAssignment[] = activeOrder?.assignments ?? [];
   const isDraft = !!draft;
@@ -229,12 +279,12 @@ export default function SeatingPage() {
     ? `${layoutDefaults.showrunnerMember.firstName} ${layoutDefaults.showrunnerMember.lastName}`
     : null;
 
-  // ── Power Team data ──
+  // -- Power Team data --
   const { data: powerTeamData } = usePowerTeam(chapterId ?? "");
   const powerTeamMembers = powerTeamData ?? [];
   const powerTeamMemberIds = powerTeamMembers.map((pt) => pt.memberId);
 
-  // ── Mutations ──
+  // -- Mutations --
   const createDraftMut = useCreateDraft(chapterId ?? "");
   const publishMut = usePublishDraft(chapterId ?? "");
   const applyPreviousMut = useApplyPrevious(chapterId ?? "");
@@ -245,7 +295,7 @@ export default function SeatingPage() {
   const addPowerTeamMut = useAddPowerTeamMember(chapterId ?? "");
   const removePowerTeamMut = useRemovePowerTeamMember(chapterId ?? "");
 
-  // ── Handlers ──
+  // -- Handlers --
   const handleSeatClick = useCallback(
     (seatNumber: number) => {
       const a = displayAssignments.find((x) => x.seatNumber === seatNumber) ?? null;
@@ -345,7 +395,7 @@ export default function SeatingPage() {
   );
 
   /**
-   * Swap two seats in the current draft. Optimistic — call the saveDraft
+   * Swap two seats in the current draft. Optimistic -- call the saveDraft
    * mutation with the swapped assignments. On error react-query invalidation
    * will rehydrate the original.
    */
@@ -402,7 +452,7 @@ export default function SeatingPage() {
   );
 
   /**
-   * Toggle PERSON_LOCKED <-> FREE for a seat. Lock requires a member; toggling
+   * Toggle PERSON_LOCKED vs FREE for a seat. Lock requires a member; toggling
    * on an empty seat is a no-op.
    */
   const handleLockToggle = useCallback(
@@ -425,7 +475,7 @@ export default function SeatingPage() {
     [draft, chapterId, assignments, saveDraftMut],
   );
 
-  // ── Loading state ──
+  // -- Loading state --
   const isLoading = chapterLoading || draftLoading || layoutLoading;
 
   if (isLoading) {
@@ -449,7 +499,7 @@ export default function SeatingPage() {
             letterSpacing: "0.06em",
           }}
         >
-          Loading seating…
+          Loading seating...
         </span>
       </div>
     );
@@ -491,7 +541,7 @@ export default function SeatingPage() {
     );
   }
 
-  // ── No data at all — show "Start new seating" CTA ──
+  // -- No data at all -- show "Start new seating" CTA --
   if (!draft && !published) {
     return (
       <div
@@ -538,7 +588,7 @@ export default function SeatingPage() {
           {createDraftMut.isPending ? (
             <>
               <Loader2 className="animate-spin mr-2" style={{ width: 14, height: 14 }} />
-              Creating…
+              Creating...
             </>
           ) : (
             "Start new seating"
@@ -548,12 +598,12 @@ export default function SeatingPage() {
     );
   }
 
-  // ─────────────────────────────────────────────────────────────────────────────
+  // ---------------------------------------------------------------------------
   // Full page layout
-  // ─────────────────────────────────────────────────────────────────────────────
+  // ---------------------------------------------------------------------------
   return (
     <>
-      {/* ── Page wrapper — full viewport height minus sidebar ── */}
+      {/* -- Page wrapper -- full viewport height minus sidebar -- */}
       <div
         style={{
           display: "flex",
@@ -563,60 +613,80 @@ export default function SeatingPage() {
           overflow: "hidden",
         }}
       >
-        {/* ── Header ── */}
+        {/* -- Toolbar -- */}
         <header
           style={{
+            position: "sticky",
+            top: 0,
+            zIndex: 10,
+            background: "var(--background)",
             borderBottom: "1px solid var(--border)",
-            padding: "14px 24px",
-            display: "grid",
-            gridTemplateColumns: "auto 1fr auto",
+            height: "var(--seating-toolbar-h)",
+            display: "flex",
             alignItems: "center",
-            gap: "24px",
+            padding: "0 20px",
+            gap: "12px",
             flexShrink: 0,
           }}
         >
-          {/* Left: page title + draft badge */}
-          <h1
+          {/* LEFT: title + draft badge + venue chips */}
+          <div
             style={{
-              fontFamily: "var(--font-display, 'Fraunces', serif)",
-              fontWeight: 500,
-              fontSize: "22px",
-              letterSpacing: "-0.02em",
-              lineHeight: 1,
-              margin: 0,
-              fontVariationSettings: '"opsz" 144',
+              flexShrink: 0,
               display: "flex",
               alignItems: "center",
-              gap: 0,
-              whiteSpace: "nowrap",
+              gap: "12px",
             }}
           >
-            <span>Seating</span>
-            <span
+            {/* Title + month */}
+            <div
               style={{
-                color: "var(--text-subtle, var(--muted-foreground))",
-                margin: "0 8px",
-                fontWeight: 300,
+                display: "flex",
+                alignItems: "center",
+                gap: 0,
+                whiteSpace: "nowrap",
               }}
             >
-              ·
-            </span>
-            <span
-              style={{
-                color: "var(--muted-foreground)",
-                fontStyle: "italic",
-                fontWeight: 400,
-                fontSize: "20px",
-              }}
-            >
-              {monthLabel}
-            </span>
+              <span
+                style={{
+                  fontFamily: "var(--font-display, 'Fraunces', serif)",
+                  fontWeight: 500,
+                  fontSize: "18px",
+                  letterSpacing: "-0.01em",
+                  lineHeight: 1,
+                }}
+              >
+                Seating
+              </span>
+              <span
+                style={{
+                  color: "var(--muted-foreground)",
+                  margin: "0 6px",
+                  fontFamily: "var(--font-display, 'Fraunces', serif)",
+                  fontSize: "18px",
+                  fontWeight: 300,
+                }}
+              >
+                {"·"}
+              </span>
+              <span
+                style={{
+                  fontFamily: "var(--font-display, 'Fraunces', serif)",
+                  fontSize: "16px",
+                  fontStyle: "italic",
+                  fontWeight: 400,
+                  color: "var(--muted-foreground)",
+                }}
+              >
+                {monthLabel}
+              </span>
+            </div>
+
+            {/* Draft badge */}
             {isDraft && (
               <span
                 style={{
                   display: "inline-block",
-                  verticalAlign: "middle",
-                  marginLeft: "10px",
                   padding: "2px 8px",
                   fontFamily: "var(--font-mono, 'Geist Mono', monospace)",
                   fontSize: "9px",
@@ -632,152 +702,309 @@ export default function SeatingPage() {
                 Draft
               </span>
             )}
-          </h1>
 
-          {/* Center: venue/meeting meta */}
-          <div
-            style={{
-              fontFamily: "var(--font-mono, 'Geist Mono', monospace)",
-              fontSize: "11px",
-              color: "var(--muted-foreground)",
-              textAlign: "center",
-            }}
-          >
-            <span
-              style={{
-                fontFamily: "var(--font-display, 'Fraunces', serif)",
-                fontSize: "13px",
-                fontStyle: "italic",
-                color: "var(--foreground)",
-                fontWeight: 500,
-                marginRight: "8px",
-              }}
-            >
-              Kronos · Wed
-            </span>
-            <span style={{ color: "var(--text-subtle, var(--muted-foreground))", margin: "0 6px" }}>·</span>
-            LT {currentLayout.ltSeats}
-            <span style={{ color: "var(--text-subtle, var(--muted-foreground))", margin: "0 6px" }}>·</span>
-            Inner {currentLayout.innerPerSide} · Outer {currentLayout.outerPerSide}
-            {showrunner && (
-              <>
-                <span style={{ color: "var(--text-subtle, var(--muted-foreground))", margin: "0 6px" }}>·</span>
-                Showrunner:{" "}
-                <span
-                  style={{ color: "var(--bni-red, #CF202E)", fontWeight: 600 }}
-                >
-                  {showrunner}
-                </span>
-              </>
-            )}
-          </div>
-
-          {/* Right: actions */}
-          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-            <button
-              type="button"
-              onClick={() => setHistoryOpen(true)}
-              style={{
-                fontFamily: "inherit",
-                fontSize: "12px",
-                fontWeight: 500,
-                padding: "6px 12px",
-                borderRadius: "5px",
-                border: "1px solid var(--border)",
-                background: "transparent",
-                color: "var(--foreground)",
-                cursor: "pointer",
-                transition: "all 150ms ease",
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.background = "var(--accent, var(--card))";
-                e.currentTarget.style.borderColor = "var(--border-strong, var(--border))";
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.background = "transparent";
-                e.currentTarget.style.borderColor = "var(--border)";
-              }}
-            >
-              History
-            </button>
-
-            {/* MR-4: Draft ↔ Published view toggle — only shown when both exist */}
-            {isDraft && published && (
-              <button
-                type="button"
-                onClick={() => setViewingPublished((v) => !v)}
+            {/* Venue chips */}
+            <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
+              <span
                 style={{
-                  fontFamily: "inherit",
-                  fontSize: "11px",
-                  fontWeight: 500,
-                  padding: "5px 10px",
-                  borderRadius: "5px",
-                  border: `1px solid ${viewingPublished ? "var(--bni-red, #CF202E)" : "var(--border)"}`,
-                  background: viewingPublished ? "rgba(207,32,46,0.08)" : "transparent",
-                  color: viewingPublished ? "var(--bni-red, #CF202E)" : "var(--foreground)",
-                  cursor: "pointer",
+                  fontFamily: "var(--font-mono, 'Geist Mono', monospace)",
+                  fontSize: "10px",
+                  padding: "1px 6px",
+                  border: "1px solid var(--border)",
+                  borderRadius: "3px",
+                  color: "var(--muted-foreground)",
+                  whiteSpace: "nowrap",
                 }}
               >
+                LT {currentLayout.ltSeats}
+              </span>
+              <span
+                style={{
+                  fontFamily: "var(--font-mono, 'Geist Mono', monospace)",
+                  fontSize: "10px",
+                  padding: "1px 6px",
+                  border: "1px solid var(--border)",
+                  borderRadius: "3px",
+                  color: "var(--muted-foreground)",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Inner {currentLayout.innerPerSide}
+              </span>
+              <span
+                style={{
+                  fontFamily: "var(--font-mono, 'Geist Mono', monospace)",
+                  fontSize: "10px",
+                  padding: "1px 6px",
+                  border: "1px solid var(--border)",
+                  borderRadius: "3px",
+                  color: "var(--muted-foreground)",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Outer {currentLayout.outerPerSide}
+              </span>
+              {showrunner && (
+                <span
+                  title={showrunner}
+                  style={{
+                    fontFamily: "var(--font-mono, 'Geist Mono', monospace)",
+                    fontSize: "10px",
+                    padding: "1px 6px",
+                    border: "1px solid var(--border)",
+                    borderRadius: "3px",
+                    color: "var(--bni-red, #CF202E)",
+                    whiteSpace: "nowrap",
+                    cursor: "default",
+                  }}
+                >
+                  {"★"} {showrunner}
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* CENTER: action buttons */}
+          <div
+            style={{
+              flex: 1,
+              display: "flex",
+              alignItems: "center",
+              gap: "8px",
+              justifyContent: "center",
+            }}
+          >
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleRandomize}
+              disabled={!isDraft || randomizeMut.isPending}
+              aria-label="Shuffle seating"
+            >
+              {randomizeMut.isPending ? (
+                <Loader2 className="animate-spin" style={{ width: 14, height: 14, marginRight: 4 }} />
+              ) : (
+                <Shuffle style={{ width: 14, height: 14, marginRight: 4 }} />
+              )}
+              Shuffle
+            </Button>
+
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleImportCsv}
+              disabled={!isDraft}
+              aria-label="Import CSV"
+            >
+              <FileUp style={{ width: 14, height: 14, marginRight: 4 }} />
+              Import CSV
+            </Button>
+
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleApplyPrevious}
+              disabled={!isDraft || applyPreviousMut.isPending}
+              aria-label="Apply previous seating"
+            >
+              {applyPreviousMut.isPending ? (
+                <Loader2 className="animate-spin" style={{ width: 14, height: 14, marginRight: 4 }} />
+              ) : (
+                <RotateCcw style={{ width: 14, height: 14, marginRight: 4 }} />
+              )}
+              Apply Previous
+            </Button>
+
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleResetDraft}
+              disabled={!isDraft}
+              aria-label="Reset draft"
+            >
+              <Trash2 style={{ width: 14, height: 14, marginRight: 4 }} />
+              Reset
+            </Button>
+          </div>
+
+          {/* RIGHT: history + toggle + publish/new-draft */}
+          <div
+            style={{
+              flexShrink: 0,
+              display: "flex",
+              alignItems: "center",
+              gap: "8px",
+            }}
+          >
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setHistoryOpen(true)}
+              aria-label="View history"
+            >
+              <History style={{ width: 14, height: 14, marginRight: 4 }} />
+              History
+            </Button>
+
+            {/* MR-4: Draft vs Published view toggle -- only shown when both exist */}
+            {isDraft && published && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setViewingPublished((v) => !v)}
+                style={
+                  viewingPublished
+                    ? {
+                        borderColor: "var(--bni-red, #CF202E)",
+                        background: "rgba(207,32,46,0.08)",
+                        color: "var(--bni-red, #CF202E)",
+                      }
+                    : {}
+                }
+              >
                 {viewingPublished ? "Draft" : "View published"}
-              </button>
+              </Button>
             )}
 
+            {/* Publish button (when draft exists) */}
             {isDraft && (
-              <button
-                type="button"
+              <Button
+                size="sm"
                 onClick={handlePublish}
                 disabled={publishMut.isPending}
                 style={{
-                  fontFamily: "inherit",
-                  fontSize: "12px",
-                  fontWeight: 600,
-                  padding: "6px 12px",
-                  borderRadius: "5px",
-                  border: "1px solid var(--bni-red, #CF202E)",
                   background: "var(--bni-red, #CF202E)",
                   color: "white",
-                  cursor: publishMut.isPending ? "not-allowed" : "pointer",
-                  transition: "all 150ms ease",
-                  opacity: publishMut.isPending ? 0.7 : 1,
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "6px",
-                }}
-                onMouseEnter={(e) => {
-                  if (!publishMut.isPending) {
-                    e.currentTarget.style.background = "#B91C28";
-                    e.currentTarget.style.borderColor = "#B91C28";
-                    e.currentTarget.style.boxShadow = "0 0 0 3px rgba(207,32,46,0.22)";
-                  }
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.background = "var(--bni-red, #CF202E)";
-                  e.currentTarget.style.borderColor = "var(--bni-red, #CF202E)";
-                  e.currentTarget.style.boxShadow = "none";
+                  border: "none",
                 }}
               >
                 {publishMut.isPending && (
-                  <Loader2 className="animate-spin" style={{ width: 12, height: 12 }} />
+                  <Loader2 className="animate-spin" style={{ width: 12, height: 12, marginRight: 4 }} />
                 )}
                 Publish
-              </button>
+              </Button>
+            )}
+
+            {/* New draft button (when only published exists) */}
+            {!isDraft && published && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleStartNew}
+                disabled={createDraftMut.isPending}
+                style={{
+                  borderColor: "var(--bni-red, #CF202E)",
+                  color: "var(--bni-red, #CF202E)",
+                }}
+              >
+                {createDraftMut.isPending && (
+                  <Loader2 className="animate-spin" style={{ width: 12, height: 12, marginRight: 4 }} />
+                )}
+                New draft
+              </Button>
             )}
           </div>
         </header>
 
-        {/* ── Main body: chart + side panel ── */}
+        {/* -- Body: 3-zone flex layout -- */}
         <div
           style={{
-            display: "grid",
-            gridTemplateColumns: "1fr 290px",
+            display: "flex",
+            flexDirection: "row",
             flex: 1,
             minHeight: 0,
             overflow: "hidden",
           }}
         >
-          {/* Chart canvas — fills available height; SeatingChart auto-scales */}
+          {/* LEFT ASIDE: roster placeholder */}
+          {showLeftRail && (
+            <aside
+              style={{
+                width: leftCollapsed ? "36px" : "var(--seating-rail-w)",
+                transition: "width 240ms cubic-bezier(0.4,0,0.2,1)",
+                overflow: "hidden",
+                flexShrink: 0,
+                borderRight: "1px solid var(--border)",
+                position: "relative",
+              }}
+            >
+              {!leftCollapsed && (
+                <>
+                  {/* Placeholder content */}
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      height: "100%",
+                      paddingRight: "20px",
+                    }}
+                  >
+                    <span
+                      style={{
+                        fontFamily: "var(--font-mono, 'Geist Mono', monospace)",
+                        fontSize: "9px",
+                        textTransform: "uppercase",
+                        letterSpacing: "0.16em",
+                        color: "var(--muted-foreground)",
+                      }}
+                    >
+                      ROSTER
+                    </span>
+                  </div>
+                  {/* Collapse handle on right edge */}
+                  <button
+                    type="button"
+                    onClick={toggleLeft}
+                    aria-label="Collapse roster rail"
+                    style={{
+                      position: "absolute",
+                      top: 0,
+                      right: 0,
+                      width: "20px",
+                      height: "100%",
+                      background: "transparent",
+                      border: "none",
+                      borderLeft: "1px solid var(--border)",
+                      cursor: "pointer",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      padding: 0,
+                    }}
+                  >
+                    <ChevronLeft style={{ width: 16, height: 16, color: "var(--muted-foreground)" }} />
+                  </button>
+                </>
+              )}
+              {leftCollapsed && (
+                <button
+                  type="button"
+                  onClick={toggleLeft}
+                  aria-label="Expand roster rail"
+                  style={{
+                    width: "100%",
+                    height: "100%",
+                    background: "transparent",
+                    border: "none",
+                    cursor: "pointer",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    padding: 0,
+                  }}
+                >
+                  <ChevronRight style={{ width: 16, height: 16, color: "var(--muted-foreground)" }} />
+                </button>
+              )}
+            </aside>
+          )}
+
+          {/* CENTER: chart canvas */}
           <section
             style={{
+              flex: 1,
+              minWidth: 0,
               padding: "12px 16px 12px",
               overflow: "hidden",
               display: "flex",
@@ -824,12 +1051,12 @@ export default function SeatingPage() {
                     whiteSpace: "nowrap",
                   }}
                 >
-                  {createDraftMut.isPending ? "Creating…" : "New draft"}
+                  {createDraftMut.isPending ? "Creating..." : "New draft"}
                 </button>
               </div>
             )}
 
-            {/* Mobile banner — read-only below the desktop breakpoint */}
+            {/* Mobile banner -- read-only below the desktop breakpoint */}
             {!isDesktop && isDraft && (
               <div
                 role="status"
@@ -848,7 +1075,7 @@ export default function SeatingPage() {
                 <Smartphone size={16} aria-hidden="true" />
                 <span style={{ fontSize: "12px", lineHeight: 1.4 }}>
                   <strong>Edit on desktop.</strong> Drag, lock, and shuffle are
-                  disabled on small screens — viewing only.
+                  disabled on small screens -- viewing only.
                 </span>
               </div>
             )}
@@ -866,34 +1093,96 @@ export default function SeatingPage() {
             />
           </section>
 
-          {/* Side panel — uses storedLayout so LayoutConfig shows max capacity for editing */}
-          <SidePanel
-            layout={storedLayout}
-            assignments={displayAssignments}
-            isDraft={isDraft}
-            onLayoutChange={handleLayoutChange}
-            onVisitorCountChange={setVisitorCount}
-            visitorCount={visitorCount}
-            onRandomize={handleRandomize}
-            isRandomizing={randomizeMut.isPending}
-            onApplyPrevious={handleApplyPrevious}
-            onResetDraft={handleResetDraft}
-            onImportCsv={handleImportCsv}
-            activeMembers={activeMembers}
-            showrunnerMemberIds={showrunnerMemberIds}
-            onShowrunnerChange={handleShowrunnerChange}
-            powerTeamMembers={powerTeamMembers}
-            onAddPowerTeamMember={handleAddPowerTeamMember}
-            onRemovePowerTeamMember={handleRemovePowerTeamMember}
-            isAddingPowerTeam={addPowerTeamMut.isPending}
-            chapterId={chapterId ?? ""}
-            ignoreLocks={ignoreLocks}
-            onIgnoreLocksChange={setIgnoreLocks}
-          />
+          {/* RIGHT ASIDE: config rail */}
+          {showRightRail && (
+            <aside
+              style={{
+                width: rightCollapsed ? "36px" : "var(--seating-rail-w)",
+                transition: "width 240ms cubic-bezier(0.4,0,0.2,1)",
+                overflow: "hidden",
+                flexShrink: 0,
+                borderLeft: "1px solid var(--border)",
+                position: "relative",
+                display: "flex",
+                flexDirection: "row",
+              }}
+            >
+              {!rightCollapsed && (
+                <>
+                  {/* SidePanel fills the rail */}
+                  <div style={{ flex: 1, overflow: "auto", minWidth: 0 }}>
+                    <SidePanel
+                      layout={storedLayout}
+                      assignments={displayAssignments}
+                      isDraft={isDraft}
+                      onLayoutChange={handleLayoutChange}
+                      onVisitorCountChange={setVisitorCount}
+                      visitorCount={visitorCount}
+                      onRandomize={handleRandomize}
+                      isRandomizing={randomizeMut.isPending}
+                      onApplyPrevious={handleApplyPrevious}
+                      onResetDraft={handleResetDraft}
+                      onImportCsv={handleImportCsv}
+                      activeMembers={activeMembers}
+                      showrunnerMemberIds={showrunnerMemberIds}
+                      onShowrunnerChange={handleShowrunnerChange}
+                      powerTeamMembers={powerTeamMembers}
+                      onAddPowerTeamMember={handleAddPowerTeamMember}
+                      onRemovePowerTeamMember={handleRemovePowerTeamMember}
+                      isAddingPowerTeam={addPowerTeamMut.isPending}
+                      chapterId={chapterId ?? ""}
+                      ignoreLocks={ignoreLocks}
+                      onIgnoreLocksChange={setIgnoreLocks}
+                    />
+                  </div>
+                  {/* Collapse handle on right edge */}
+                  <button
+                    type="button"
+                    onClick={toggleRight}
+                    aria-label="Collapse config rail"
+                    style={{
+                      width: "20px",
+                      flexShrink: 0,
+                      background: "transparent",
+                      border: "none",
+                      borderLeft: "1px solid var(--border)",
+                      cursor: "pointer",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      padding: 0,
+                    }}
+                  >
+                    <ChevronRight style={{ width: 16, height: 16, color: "var(--muted-foreground)" }} />
+                  </button>
+                </>
+              )}
+              {rightCollapsed && (
+                <button
+                  type="button"
+                  onClick={toggleRight}
+                  aria-label="Expand config rail"
+                  style={{
+                    width: "100%",
+                    height: "100%",
+                    background: "transparent",
+                    border: "none",
+                    cursor: "pointer",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    padding: 0,
+                  }}
+                >
+                  <ChevronLeft style={{ width: 16, height: 16, color: "var(--muted-foreground)" }} />
+                </button>
+              )}
+            </aside>
+          )}
         </div>
       </div>
 
-      {/* ── Seat editor (Phase 4) ── */}
+      {/* -- Seat editor (Phase 4) -- */}
       <SeatEditor
         seatNumber={selectedSeat}
         assignment={selectedAssignment}
@@ -913,7 +1202,7 @@ export default function SeatingPage() {
         }}
       />
 
-      {/* ── Publish confirm dialog ── */}
+      {/* -- Publish confirm dialog -- */}
       <ConfirmDialog
         open={confirmPublish}
         title="Publish seating?"
@@ -923,7 +1212,7 @@ export default function SeatingPage() {
         onCancel={() => setConfirmPublish(false)}
       />
 
-      {/* ── Reset draft confirm dialog ── */}
+      {/* -- Reset draft confirm dialog -- */}
       <ConfirmDialog
         open={confirmReset}
         title="Reset draft?"
@@ -934,7 +1223,7 @@ export default function SeatingPage() {
         onCancel={() => setConfirmReset(false)}
       />
 
-      {/* ── CSV import dialog ── */}
+      {/* -- CSV import dialog -- */}
       {chapterId && (
         <ImportCsvDialog
           open={importCsvOpen}
@@ -943,7 +1232,7 @@ export default function SeatingPage() {
         />
       )}
 
-      {/* ── History panel ── */}
+      {/* -- History panel -- */}
       {chapterId && (
         <HistoryPanel
           chapterId={chapterId}
