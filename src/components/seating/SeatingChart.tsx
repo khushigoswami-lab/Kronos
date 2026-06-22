@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useLayoutEffect, useRef, useState, useCallback } from "react";
 import {
   DndContext,
   PointerSensor,
@@ -9,7 +9,7 @@ import {
   type DragEndEvent,
 } from "@dnd-kit/core";
 import type { ResolvedAssignment, SeatingLayout } from "@/types/seating";
-import { buildColumnOrder } from "@/lib/seating/seat-layout";
+import { buildColumnOrder, computeArmWrap } from "@/lib/seating/seat-layout";
 import { SeatCell } from "./SeatCell";
 import { SeatChip } from "./SeatChip";
 import { HeadTable } from "./HeadTable";
@@ -44,8 +44,40 @@ const COLUMN_LABELS: Record<string, string> = {
   middleRight: "R Mid",
 };
 
-// Width of the head table row: 3 SeatCells × 104px + 2 × 3px gap = 318px.
-const HEAD_TABLE_WIDTH = 3 * 104 + 2 * 3;
+// ─── Geometry constants ────────────────────────────────────────────────────────
+const SEAT_H = 22;             // px — SeatCell height (fixed; matches SeatCell.tsx)
+const ROW_GAP = 1;             // px — gap between rows within an ArmColumn
+const COL_GAP_PX = 6;         // px — gap between arm columns in the arm flex row
+const HEAD_SEAT_GAP = 3;      // px — gap between SeatCells in HeadTable (HeadTable.tsx line 73)
+const MIN_SEAT_W = 84;        // px — floor to keep seats legible on small screens
+const MAX_SEAT_W = 144;       // px — cap to prevent comically wide seats at 1920px
+const CENTER_GAP_FRAC = 0.35; // fraction of availW allocated to center gap when fraction dominates
+const CENTER_GAP_MAX = 520;   // px — absolute maximum center gap
+const COL_LABEL_H = 14;      // px — ColumnLabel rendered height (7px text + 4mb + 3pb)
+const HEAD_TABLE_H = 56;     // px — HeadTable rendered height (LT label + designation + seat)
+const CHART_PAD_TB = 8;      // px — chartRef total vertical padding (padding: "4px 0")
+
+type ArmWrap = { rowsPerCol: number; numCols: number };
+
+type ChartGeom = {
+  seatW: number;
+  centerGap: number;
+  scale: number;
+  innerWrap: ArmWrap;
+  outerWrap: ArmWrap;
+  middleWrap: ArmWrap;
+};
+
+const DEFAULT_GEOM: ChartGeom = {
+  seatW: 104,
+  centerGap: 318, // 3 × 104 + 2 × 3
+  scale: 1,
+  innerWrap: { rowsPerCol: 99, numCols: 1 },
+  outerWrap: { rowsPerCol: 99, numCols: 1 },
+  middleWrap: { rowsPerCol: 99, numCols: 1 },
+};
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
 
 /** Build a lookup map from seat number → ResolvedAssignment for O(1) access. */
 function buildAssignmentMap(
@@ -69,6 +101,68 @@ function emptyAssignment(seatNumber: number): ResolvedAssignment {
   };
 }
 
+/**
+ * Splits a flat seat array into sub-column chunks for arm-wrap rendering.
+ * Preserves order — chunk[0] = topmost seats (farthest from head table).
+ */
+function chunkSeats(seats: number[], rowsPerCol: number): number[][] {
+  if (seats.length === 0 || rowsPerCol <= 0 || seats.length <= rowsPerCol) {
+    return [seats];
+  }
+  const result: number[][] = [];
+  for (let i = 0; i < seats.length; i += rowsPerCol) {
+    result.push(seats.slice(i, i + rowsPerCol));
+  }
+  return result;
+}
+
+/**
+ * Computes seatW and centerGap that together fill availW exactly.
+ *
+ * Constraint A: N×seatW + N×COL_GAP + centerGap = availW
+ * Constraint B: centerGap ≥ headTableW = 3×seatW + 2×HEAD_SEAT_GAP
+ *               centerGap ≤ CENTER_GAP_MAX
+ *               (fraction fallback: min(CENTER_GAP_MAX, availW×CENTER_GAP_FRAC))
+ *
+ * We try the fraction-dominant case first; if the head table is wider, we solve
+ * the head-table-dominant case algebraically, then clamp seatW and fill remaining
+ * space back into centerGap.
+ */
+function solveGeom(
+  availW: number,
+  N: number,
+): { seatW: number; centerGap: number } {
+  if (N === 0 || availW <= 0) {
+    return { seatW: 104, centerGap: 3 * 104 + 2 * HEAD_SEAT_GAP };
+  }
+
+  // Fraction-dominant attempt: centerGap = clamp(fraction, _, max)
+  const fracGap = Math.min(CENTER_GAP_MAX, availW * CENTER_GAP_FRAC);
+  const fracS = (availW - N * COL_GAP_PX - fracGap) / N;
+  const headW_frac = 3 * fracS + 2 * HEAD_SEAT_GAP;
+
+  let seatW: number;
+  let centerGap: number;
+
+  if (headW_frac <= fracGap) {
+    // Fraction dominates: head table fits inside fraction gap
+    seatW = Math.max(MIN_SEAT_W, Math.min(MAX_SEAT_W, Math.round(fracS)));
+    centerGap = Math.max(3 * seatW + 2 * HEAD_SEAT_GAP, fracGap);
+  } else {
+    // Head-table dominates: solve (N+3)×s + N×g + 2×htGap = W
+    const htS = (availW - N * COL_GAP_PX - 2 * HEAD_SEAT_GAP) / (N + 3);
+    seatW = Math.max(MIN_SEAT_W, Math.min(MAX_SEAT_W, Math.round(htS)));
+    // After clamping seatW, fill remaining width into centerGap
+    const remaining = availW - N * (seatW + COL_GAP_PX);
+    const minGap = 3 * seatW + 2 * HEAD_SEAT_GAP;
+    centerGap = Math.max(minGap, Math.min(CENTER_GAP_MAX, remaining));
+  }
+
+  return { seatW, centerGap };
+}
+
+// ─── Sub-components ───────────────────────────────────────────────────────────
+
 /** Small monospaced label above each column. */
 function ColumnLabel({ label }: { label: string }) {
   return (
@@ -83,6 +177,7 @@ function ColumnLabel({ label }: { label: string }) {
         marginBottom: "4px",
         paddingBottom: "3px",
         borderBottom: "1px dashed var(--border)",
+        minWidth: 0,
       }}
     >
       {label}
@@ -155,6 +250,8 @@ function ArmColumn({
   );
 }
 
+// ─── SeatingChart ─────────────────────────────────────────────────────────────
+
 /**
  * SeatingChart — BNI C-shape layout.
  *
@@ -163,8 +260,11 @@ function ArmColumn({
  * outside the outer ring on each side.
  * The Leadership Team sits horizontally at the bottom centre: VP | President | ST.
  *
- * Auto-scales to fit the available container height. When `editable` is true,
- * wraps the entire chart in a DndContext so seats can be drag-swapped.
+ * Fills the available container on BOTH axes (width + height), with upscaling
+ * allowed so short rosters grow to fill 16:9. Arms that exceed the row budget
+ * wrap rightward into adjacent sub-columns (arm-wrap), and seat width is fluid
+ * — computed to fill the available width. When `editable` is true, wraps the
+ * entire chart in a DndContext so seats can be drag-swapped.
  */
 export function SeatingChart({
   layout,
@@ -195,23 +295,59 @@ export function SeatingChart({
   const middleLeftSeats = cols.middleLeft;
   const middleRightSeats = cols.middleRight;
 
-  // Auto-scale: shrink chart to fit container height
+  // Chart geometry state: seatW, centerGap, scale, arm wrap params
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<HTMLDivElement>(null);
-  const [scale, setScale] = useState(1);
+  const [geom, setGeom] = useState<ChartGeom>(DEFAULT_GEOM);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const measure = () => {
       if (!containerRef.current || !chartRef.current) return;
+      const availW = containerRef.current.clientWidth;
       const availH = containerRef.current.clientHeight - 8;
+      if (availW <= 0 || availH <= 0) return;
+
+      // Row budget: how many rows fit at scale=1
+      const armBudget = Math.max(
+        4,
+        Math.floor((availH - CHART_PAD_TB - COL_LABEL_H - HEAD_TABLE_H) / (SEAT_H + ROW_GAP)),
+      );
+
+      // Arm wrap per arm type
+      const innerWrap = computeArmWrap(layout.innerPerSide, armBudget);
+      const outerWrap = computeArmWrap(layout.outerPerSide, armBudget);
+      const middleWrap = hasMiddle
+        ? computeArmWrap(layout.middlePerSide, armBudget)
+        : { rowsPerCol: 0, numCols: 0 };
+
+      // Total arm sub-columns across both sides
+      const armColsPerSide =
+        innerWrap.numCols + outerWrap.numCols + (hasMiddle ? middleWrap.numCols : 0);
+      const N = armColsPerSide * 2;
+
+      // Solve for fluid seat width + center gap
+      const { seatW, centerGap } = solveGeom(availW, N);
+
+      // Natural chart width (for two-axis scale computation)
+      const chartW = N * seatW + N * COL_GAP_PX + centerGap;
+
+      // Natural chart height — DOM-measured (includes labels, head table, padding)
       const chartH = chartRef.current.scrollHeight;
-      if (chartH > 0) setScale(Math.min(1, availH / chartH));
+
+      // Two-axis scale — no Math.min(1,…) cap: upscaling allowed for short rosters
+      const scale =
+        chartW > 0 && chartH > 0
+          ? Math.min(availW / chartW, availH / chartH)
+          : 1;
+
+      setGeom({ seatW, centerGap, scale, innerWrap, outerWrap, middleWrap });
     };
+
     measure();
     const ro = new ResizeObserver(measure);
     if (containerRef.current) ro.observe(containerRef.current);
     return () => ro.disconnect();
-  }, [layout]);
+  }, [layout, hasMiddle]);
 
   // Drag-drop sensors — small distance to avoid hijacking ordinary clicks.
   const sensors = useSensors(
@@ -262,6 +398,14 @@ export function SeatingChart({
     }
   `;
 
+  // Arm chunks for sub-column rendering
+  const outerLeftChunks = chunkSeats(outerLeftSeats, geom.outerWrap.rowsPerCol);
+  const outerRightChunks = chunkSeats(outerRightSeats, geom.outerWrap.rowsPerCol);
+  const innerLeftChunks = chunkSeats(innerLeftSeats, geom.innerWrap.rowsPerCol);
+  const innerRightChunks = chunkSeats(innerRightSeats, geom.innerWrap.rowsPerCol);
+  const middleLeftChunks = hasMiddle ? chunkSeats(middleLeftSeats, geom.middleWrap.rowsPerCol) : [];
+  const middleRightChunks = hasMiddle ? chunkSeats(middleRightSeats, geom.middleWrap.rowsPerCol) : [];
+
   const chart = (
     <div
       ref={containerRef}
@@ -277,30 +421,37 @@ export function SeatingChart({
           alignItems: "center",
           padding: "4px 0",
           transformOrigin: "top center",
-          transform: scale < 1 ? `scale(${scale})` : undefined,
-        }}
+          transform: geom.scale !== 1 ? `scale(${geom.scale})` : undefined,
+          // Fluid seat width propagated via CSS custom property to SeatCell + HeadTable
+          '--seat-w': `${geom.seatW}px`,
+        } as React.CSSProperties}
       >
         {/* ── Arm columns ── */}
-        <div style={{ display: "flex", alignItems: "flex-end", gap: "6px" }}>
-          {/* Outer Left (outermost arm column) */}
-          <ArmColumn
-            label={COLUMN_LABELS.outerLeft}
-            seats={outerLeftSeats}
-            aMap={aMap}
-            selectedSeat={selectedSeat}
-            onSeatClick={onSeatClick}
-            animDelay={delays.outerLeft}
-            editable={editable}
-            showrunnerMemberIds={showrunnerMemberIds}
-            powerTeamMemberIds={powerTeamMemberIds}
-            onLockToggle={onLockToggle}
-          />
+        <div style={{ display: "flex", alignItems: "flex-end", gap: `${COL_GAP_PX}px` }}>
 
-          {/* Middle Left (optional, between outer and inner) */}
-          {hasMiddle && (
+          {/* Outer Left — may wrap into multiple sub-columns */}
+          {outerLeftChunks.map((chunk, i) => (
             <ArmColumn
-              label={COLUMN_LABELS.middleLeft}
-              seats={middleLeftSeats}
+              key={`outerLeft-${i}`}
+              label={i === 0 ? COLUMN_LABELS.outerLeft : ""}
+              seats={chunk}
+              aMap={aMap}
+              selectedSeat={selectedSeat}
+              onSeatClick={onSeatClick}
+              animDelay={delays.outerLeft}
+              editable={editable}
+              showrunnerMemberIds={showrunnerMemberIds}
+              powerTeamMemberIds={powerTeamMemberIds}
+              onLockToggle={onLockToggle}
+            />
+          ))}
+
+          {/* Middle Left (optional) — may wrap */}
+          {hasMiddle && middleLeftChunks.map((chunk, i) => (
+            <ArmColumn
+              key={`middleLeft-${i}`}
+              label={i === 0 ? COLUMN_LABELS.middleLeft : ""}
+              seats={chunk}
               aMap={aMap}
               selectedSeat={selectedSeat}
               onSeatClick={onSeatClick}
@@ -310,44 +461,51 @@ export function SeatingChart({
               powerTeamMemberIds={powerTeamMemberIds}
               onLockToggle={onLockToggle}
             />
-          )}
+          ))}
 
-          {/* Inner Left (closest to centre gap) */}
-          <ArmColumn
-            label={COLUMN_LABELS.innerLeft}
-            seats={innerLeftSeats}
-            aMap={aMap}
-            selectedSeat={selectedSeat}
-            onSeatClick={onSeatClick}
-            animDelay={delays.innerLeft}
-            editable={editable}
-            showrunnerMemberIds={showrunnerMemberIds}
-            powerTeamMemberIds={powerTeamMemberIds}
-            onLockToggle={onLockToggle}
-          />
-
-          {/* Centre gap — matches head table width so LT row aligns beneath */}
-          <div style={{ width: `${HEAD_TABLE_WIDTH}px`, flexShrink: 0 }} />
-
-          {/* Inner Right (closest to centre gap) */}
-          <ArmColumn
-            label={COLUMN_LABELS.innerRight}
-            seats={innerRightSeats}
-            aMap={aMap}
-            selectedSeat={selectedSeat}
-            onSeatClick={onSeatClick}
-            animDelay={delays.innerRight}
-            editable={editable}
-            showrunnerMemberIds={showrunnerMemberIds}
-            powerTeamMemberIds={powerTeamMemberIds}
-            onLockToggle={onLockToggle}
-          />
-
-          {/* Middle Right (optional, between inner and outer) */}
-          {hasMiddle && (
+          {/* Inner Left — may wrap */}
+          {innerLeftChunks.map((chunk, i) => (
             <ArmColumn
-              label={COLUMN_LABELS.middleRight}
-              seats={middleRightSeats}
+              key={`innerLeft-${i}`}
+              label={i === 0 ? COLUMN_LABELS.innerLeft : ""}
+              seats={chunk}
+              aMap={aMap}
+              selectedSeat={selectedSeat}
+              onSeatClick={onSeatClick}
+              animDelay={delays.innerLeft}
+              editable={editable}
+              showrunnerMemberIds={showrunnerMemberIds}
+              powerTeamMemberIds={powerTeamMemberIds}
+              onLockToggle={onLockToggle}
+            />
+          ))}
+
+          {/* Centre gap — stretches proportionally on wide screens */}
+          <div style={{ width: `${geom.centerGap}px`, flexShrink: 0 }} />
+
+          {/* Inner Right — may wrap */}
+          {innerRightChunks.map((chunk, i) => (
+            <ArmColumn
+              key={`innerRight-${i}`}
+              label={i === innerRightChunks.length - 1 ? COLUMN_LABELS.innerRight : ""}
+              seats={chunk}
+              aMap={aMap}
+              selectedSeat={selectedSeat}
+              onSeatClick={onSeatClick}
+              animDelay={delays.innerRight}
+              editable={editable}
+              showrunnerMemberIds={showrunnerMemberIds}
+              powerTeamMemberIds={powerTeamMemberIds}
+              onLockToggle={onLockToggle}
+            />
+          ))}
+
+          {/* Middle Right (optional) — may wrap */}
+          {hasMiddle && middleRightChunks.map((chunk, i) => (
+            <ArmColumn
+              key={`middleRight-${i}`}
+              label={i === middleRightChunks.length - 1 ? COLUMN_LABELS.middleRight : ""}
+              seats={chunk}
               aMap={aMap}
               selectedSeat={selectedSeat}
               onSeatClick={onSeatClick}
@@ -357,21 +515,24 @@ export function SeatingChart({
               powerTeamMemberIds={powerTeamMemberIds}
               onLockToggle={onLockToggle}
             />
-          )}
+          ))}
 
-          {/* Outer Right (outermost arm column) */}
-          <ArmColumn
-            label={COLUMN_LABELS.outerRight}
-            seats={outerRightSeats}
-            aMap={aMap}
-            selectedSeat={selectedSeat}
-            onSeatClick={onSeatClick}
-            animDelay={delays.outerRight}
-            editable={editable}
-            showrunnerMemberIds={showrunnerMemberIds}
-            powerTeamMemberIds={powerTeamMemberIds}
-            onLockToggle={onLockToggle}
-          />
+          {/* Outer Right — may wrap */}
+          {outerRightChunks.map((chunk, i) => (
+            <ArmColumn
+              key={`outerRight-${i}`}
+              label={i === outerRightChunks.length - 1 ? COLUMN_LABELS.outerRight : ""}
+              seats={chunk}
+              aMap={aMap}
+              selectedSeat={selectedSeat}
+              onSeatClick={onSeatClick}
+              animDelay={delays.outerRight}
+              editable={editable}
+              showrunnerMemberIds={showrunnerMemberIds}
+              powerTeamMemberIds={powerTeamMemberIds}
+              onLockToggle={onLockToggle}
+            />
+          ))}
         </div>
 
         {/* ── Head Table — horizontal row at bottom centre ── */}

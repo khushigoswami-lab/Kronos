@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildColumnOrder, seatToGridPosition, computeEffectiveLayout } from "../seat-layout";
+import { buildColumnOrder, seatToGridPosition, computeEffectiveLayout, computeArmWrap } from "../seat-layout";
 import type { SeatingLayout } from "@/types/seating";
 
 // Small 3x3 layout for predictable math
@@ -398,6 +398,58 @@ describe("computeEffectiveLayout", () => {
   it("does not modify ltSeats", () => {
     const eff = computeEffectiveLayout(MAX_LAYOUT, 50, 3);
     expect(eff.ltSeats).toBe(MAX_LAYOUT.ltSeats);
+  });
+});
+
+describe("computeArmWrap", () => {
+  it("no wrap when seatsPerArm ≤ rowBudget — single column, all seats", () => {
+    expect(computeArmWrap(10, 10)).toEqual({ rowsPerCol: 10, numCols: 1 });
+    expect(computeArmWrap(5, 10)).toEqual({ rowsPerCol: 5, numCols: 1 });
+    expect(computeArmWrap(1, 10)).toEqual({ rowsPerCol: 1, numCols: 1 });
+  });
+
+  it("no wrap when seatsPerArm = 0 — returns single column with 0 rows", () => {
+    expect(computeArmWrap(0, 10)).toEqual({ rowsPerCol: 0, numCols: 1 });
+  });
+
+  it("wraps to 2 columns when arm is exactly 2x the budget", () => {
+    // 20 seats, budget 10 → 2 cols of 10
+    expect(computeArmWrap(20, 10)).toEqual({ rowsPerCol: 10, numCols: 2 });
+  });
+
+  it("wraps to 2 columns when arm slightly exceeds budget", () => {
+    // 27 seats, budget 20 → ceil(27/20)=2 cols, ceil(27/2)=14 rows each
+    expect(computeArmWrap(27, 20)).toEqual({ rowsPerCol: 14, numCols: 2 });
+  });
+
+  it("wraps to 3 columns for a very tall arm", () => {
+    // 30 seats, budget 12 → ceil(30/12)=3 cols, ceil(30/3)=10 rows each
+    expect(computeArmWrap(30, 12)).toEqual({ rowsPerCol: 10, numCols: 3 });
+  });
+
+  it("rowsPerCol × numCols is always ≥ seatsPerArm (no seats lost)", () => {
+    for (const [seats, budget] of [[27, 14], [26, 20], [50, 15], [7, 3]]) {
+      const { rowsPerCol, numCols } = computeArmWrap(seats, budget);
+      expect(rowsPerCol * numCols).toBeGreaterThanOrEqual(seats);
+    }
+  });
+
+  it("rowsPerCol is always ≤ rowBudget when wrapping occurs", () => {
+    const { rowsPerCol } = computeArmWrap(27, 14);
+    expect(rowsPerCol).toBeLessThanOrEqual(14);
+  });
+
+  it("edge case: rowBudget=0 → single column (guard against division by zero)", () => {
+    expect(computeArmWrap(10, 0)).toEqual({ rowsPerCol: 10, numCols: 1 });
+  });
+
+  it("Kronos outer arm (27 seats) with generous budget (40 rows) → no wrap", () => {
+    expect(computeArmWrap(27, 40)).toEqual({ rowsPerCol: 27, numCols: 1 });
+  });
+
+  it("Kronos outer arm (27 seats) with tight budget (10 rows) → 3 cols of 9", () => {
+    // ceil(27/10)=3 cols, ceil(27/3)=9 rows
+    expect(computeArmWrap(27, 10)).toEqual({ rowsPerCol: 9, numCols: 3 });
   });
 });
 

@@ -83,8 +83,8 @@ export function SeatCell({
       }}
       style={
         {
-          // Base geometry — compact to fit 27 outer seats in viewport
-          width: "104px",
+          // Width is fluid — set via --seat-w on the chart container
+          width: "var(--seat-w, 104px)",
           height: "22px",
           borderRadius: "4px",
           padding: "0 5px",
