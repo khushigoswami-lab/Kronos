@@ -75,6 +75,12 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       },
     });
   } catch (error) {
+    if (error instanceof Error && error.name === "ZodError") {
+      return NextResponse.json(
+        { error: "Validation error", details: error },
+        { status: 400 }
+      );
+    }
     console.error("Error fetching members:", error);
     return NextResponse.json(
       { error: "Internal server error" },
