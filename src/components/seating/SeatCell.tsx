@@ -27,9 +27,8 @@ function resolveName(a: ResolvedAssignment): string {
  */
 function resolveTag(a: ResolvedAssignment): string | null {
   if (a.isVisitorAnchor) return "V";
-  if (a.assignmentType === "PERSON_LOCKED" || a.assignmentType === "ROLE_LOCKED") {
-    if (a.role) return a.role.slug.slice(0, 3).toUpperCase();
-    return "LT";
+  if ((a.assignmentType === "PERSON_LOCKED" || a.assignmentType === "ROLE_LOCKED") && a.role) {
+    return a.role.slug.slice(0, 3).toUpperCase();
   }
   return null;
 }
@@ -77,6 +76,7 @@ export function SeatCell({
       onClick={handleClick}
       role="button"
       aria-label={`Seat ${padded}: ${name}${tag ? ` (${tag})` : ""}`}
+      title={`${name}${assignment.role ? ` · ${assignment.role.name}` : ""}${assignment.assignmentType === "PERSON_LOCKED" || assignment.assignmentType === "ROLE_LOCKED" ? " · locked" : ""}`}
       tabIndex={0}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") handleClick();
@@ -141,7 +141,7 @@ export function SeatCell({
       {/* Member / role name — display font, centered, ellipsis */}
       <span
         style={{
-          fontSize: "10px",
+          fontSize: "13px",
           fontWeight: 500,
           letterSpacing: "-0.01em",
           color:

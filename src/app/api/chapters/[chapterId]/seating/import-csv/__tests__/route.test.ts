@@ -294,6 +294,40 @@ describe("POST /api/chapters/:chapterId/seating/import-csv", () => {
     expect(res.status).toBe(403);
   });
 
+  it("writes assignments as FREE (not PERSON_LOCKED) so shuffle can move imported members", async () => {
+    vi.mocked(prisma.seatingOrder.findFirst).mockResolvedValue(null);
+    let capturedData: unknown;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    vi.mocked(prisma.$transaction).mockImplementation(async (cb: any) => {
+      const tx = {
+        seatingAssignment: {
+          createMany: vi.fn().mockImplementation((args: unknown) => {
+            capturedData = args;
+            return Promise.resolve({ count: 1 });
+          }),
+          deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
+        },
+        seatingOrder: {
+          create: vi.fn().mockResolvedValue({ id: "new-draft", status: "DRAFT", chapterId: CHAPTER_ID }),
+          findUnique: vi.fn().mockResolvedValue({ id: "new-draft", status: "DRAFT", chapterId: CHAPTER_ID, assignments: [] }),
+          update: vi.fn(),
+          delete: vi.fn(),
+        },
+      };
+      return cb(tx);
+    });
+
+    const csv = "seat,member_name\n4,Alice Smith\n";
+    await importCsv(makeRequest({ csv }), {
+      params: Promise.resolve({ chapterId: CHAPTER_ID }),
+    });
+
+    // Every imported assignment must be FREE so shuffle can move them
+    const rows = (capturedData as { data: { assignmentType: string }[] }).data;
+    expect(rows.every((r) => r.assignmentType === "FREE")).toBe(true);
+    expect(rows.some((r) => r.assignmentType === "PERSON_LOCKED")).toBe(false);
+  });
+
   it("only queries DRAFT orders — never PUBLISHED", async () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     vi.mocked(prisma.seatingOrder.findFirst).mockResolvedValue(null);

@@ -249,6 +249,37 @@ describe("randomize()", () => {
   });
 
   // -------------------------------------------------------------------------
+  // Test 8b: CSV-import scenario — FREE seats that already have memberIds are
+  //           reshuffled (i.e., shuffle fills/moves imported members)
+  // -------------------------------------------------------------------------
+  it("reshuffles FREE seats that were pre-populated by CSV import (shuffle bug fix)", () => {
+    // Simulate what the DB looks like right after an import:
+    // 3 seats, all FREE, each already has a member assigned.
+    const importedAssignments: Assignment[] = [
+      { seatNumber: 10, assignmentType: "FREE", memberId: "m1", roleDefinitionId: null, isVisitorAnchor: false },
+      { seatNumber: 20, assignmentType: "FREE", memberId: "m2", roleDefinitionId: null, isVisitorAnchor: false },
+      { seatNumber: 30, assignmentType: "FREE", memberId: "m3", roleDefinitionId: null, isVisitorAnchor: false },
+    ];
+
+    // Run shuffle 20 times; at least once the order must differ from the import order.
+    const observedOrders = new Set<string>();
+    for (let i = 0; i < 20; i++) {
+      const result = randomize({
+        assignments: importedAssignments,
+        activeMembers: ["m1", "m2", "m3"],
+        avoidancePairs: [],
+      });
+      // All seats must still be assigned
+      expect(result.assignments.every((a) => a.memberId !== null)).toBe(true);
+      // Record the order
+      observedOrders.add(result.assignments.map((a) => a.memberId).join(","));
+    }
+
+    // If shuffle works, more than one arrangement must appear across 20 runs
+    expect(observedOrders.size).toBeGreaterThan(1);
+  });
+
+  // -------------------------------------------------------------------------
   // Test 8: Invariants hold across multiple shuffles (no avoidance violations,
   //         all non-locked FREE non-anchor seats assigned)
   // -------------------------------------------------------------------------

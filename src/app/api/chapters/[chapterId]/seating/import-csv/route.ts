@@ -308,7 +308,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         data: resolved.map((r) => ({
           orderId,
           seatNumber: r.seat,
-          assignmentType: "PERSON_LOCKED",
+          assignmentType: "FREE",
           memberId: r.memberId,
           roleDefinitionId: null,
           isVisitorAnchor: false,
