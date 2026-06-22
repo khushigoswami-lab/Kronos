@@ -1,4 +1,4 @@
-﻿/* External font @import must come BEFORE the Tailwind @imports â€” Tailwind v4
+/* External font @import must come BEFORE the Tailwind @imports â€” Tailwind v4
  * inlines its CSS at build time, and any @import that follows the inlined
  * content gets pushed into the middle of the bundled stylesheet, where the
  * CSS spec disallows @import. Turbopack rejects that with a "Parsing CSS
@@ -101,6 +101,7 @@
   /* Seating Page Tokens */
   --seating-rail-w: 280px;
   --seating-toolbar-h: 48px;
+  --seating-rail-transition-duration: 240ms;
   --text-subtle: #8A8A92;
   --seating-lock: #C4905A;
   --seating-visitor: #4A82C4;
@@ -322,6 +323,10 @@
   body {
     @apply bg-background text-foreground;
   }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --seating-rail-transition-duration: 0ms; }
 }
 
 /* Seating panel section â€” used by LayoutConfig, AtAGlance, SidePanel */

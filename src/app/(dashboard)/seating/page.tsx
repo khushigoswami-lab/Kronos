@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -205,16 +205,16 @@ export default function SeatingPage() {
     catch { return false; }
   });
 
-  const toggleLeft = () => setLeftCollapsed(v => {
+  const toggleLeft = useCallback(() => setLeftCollapsed(v => {
     const next = !v;
     try { localStorage.setItem("seating:rail:left:collapsed", String(next)); } catch {}
     return next;
-  });
-  const toggleRight = () => setRightCollapsed(v => {
+  }), []);
+  const toggleRight = useCallback(() => setRightCollapsed(v => {
     const next = !v;
     try { localStorage.setItem("seating:rail:right:collapsed", String(next)); } catch {}
     return next;
-  });
+  }), []);
 
   // -- Stored layout (user-configured max capacity per ring) --
   const storedLayout: SeatingLayout = layoutDefaults
@@ -250,10 +250,9 @@ export default function SeatingPage() {
   }, [isDraft]);
 
   // MR-4: display assignments respect draft/published view toggle
-  const displayAssignments: ResolvedAssignment[] = getDisplayAssignments(
-    draft ?? null,
-    published ?? null,
-    viewingPublished,
+  const displayAssignments = useMemo(
+    () => getDisplayAssignments(draft ?? null, published ?? null, viewingPublished),
+    [draft, published, viewingPublished],
   );
 
   const seatedMemberIds = useMemo(
@@ -282,7 +281,10 @@ export default function SeatingPage() {
   // -- Power Team data --
   const { data: powerTeamData } = usePowerTeam(chapterId ?? "");
   const powerTeamMembers = powerTeamData ?? [];
-  const powerTeamMemberIds = powerTeamMembers.map((pt) => pt.memberId);
+  const powerTeamMemberIds = useMemo(
+    () => powerTeamMembers.map((pt) => pt.memberId),
+    [powerTeamMembers],
+  );
 
   // -- Mutations --
   const createDraftMut = useCreateDraft(chapterId ?? "");
@@ -601,6 +603,16 @@ export default function SeatingPage() {
   // ---------------------------------------------------------------------------
   // Full page layout
   // ---------------------------------------------------------------------------
+  const venueChipStyle: React.CSSProperties = {
+    fontFamily: "var(--font-mono, 'Geist Mono', monospace)",
+    fontSize: "10px",
+    padding: "1px 6px",
+    border: "1px solid var(--border)",
+    borderRadius: "3px",
+    color: "var(--muted-foreground)",
+    whiteSpace: "nowrap",
+  };
+
   return (
     <>
       {/* -- Page wrapper -- full viewport height minus sidebar -- */}
@@ -639,12 +651,15 @@ export default function SeatingPage() {
             }}
           >
             {/* Title + month */}
-            <div
+            <h1
               style={{
                 display: "flex",
                 alignItems: "center",
                 gap: 0,
                 whiteSpace: "nowrap",
+                margin: 0,
+                padding: 0,
+                fontWeight: "inherit",
               }}
             >
               <span
@@ -680,7 +695,7 @@ export default function SeatingPage() {
               >
                 {monthLabel}
               </span>
-            </div>
+            </h1>
 
             {/* Draft badge */}
             {isDraft && (
@@ -694,8 +709,8 @@ export default function SeatingPage() {
                   textTransform: "uppercase",
                   letterSpacing: "0.12em",
                   color: "var(--seating-lock, #D4A574)",
-                  background: "var(--seating-lock-soft, rgba(212,165,116,0.10))",
-                  border: "1px solid var(--seating-lock-strong, rgba(212,165,116,0.45))",
+                  background: "var(--lock-soft, rgba(212,165,116,0.10))",
+                  border: "1px solid var(--lock-strong, rgba(212,165,116,0.45))",
                   borderRadius: "3px",
                 }}
               >
@@ -705,58 +720,13 @@ export default function SeatingPage() {
 
             {/* Venue chips */}
             <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
-              <span
-                style={{
-                  fontFamily: "var(--font-mono, 'Geist Mono', monospace)",
-                  fontSize: "10px",
-                  padding: "1px 6px",
-                  border: "1px solid var(--border)",
-                  borderRadius: "3px",
-                  color: "var(--muted-foreground)",
-                  whiteSpace: "nowrap",
-                }}
-              >
-                LT {currentLayout.ltSeats}
-              </span>
-              <span
-                style={{
-                  fontFamily: "var(--font-mono, 'Geist Mono', monospace)",
-                  fontSize: "10px",
-                  padding: "1px 6px",
-                  border: "1px solid var(--border)",
-                  borderRadius: "3px",
-                  color: "var(--muted-foreground)",
-                  whiteSpace: "nowrap",
-                }}
-              >
-                Inner {currentLayout.innerPerSide}
-              </span>
-              <span
-                style={{
-                  fontFamily: "var(--font-mono, 'Geist Mono', monospace)",
-                  fontSize: "10px",
-                  padding: "1px 6px",
-                  border: "1px solid var(--border)",
-                  borderRadius: "3px",
-                  color: "var(--muted-foreground)",
-                  whiteSpace: "nowrap",
-                }}
-              >
-                Outer {currentLayout.outerPerSide}
-              </span>
+              <span style={venueChipStyle}>LT {currentLayout.ltSeats}</span>
+              <span style={venueChipStyle}>Inner {currentLayout.innerPerSide}</span>
+              <span style={venueChipStyle}>Outer {currentLayout.outerPerSide}</span>
               {showrunner && (
                 <span
                   title={showrunner}
-                  style={{
-                    fontFamily: "var(--font-mono, 'Geist Mono', monospace)",
-                    fontSize: "10px",
-                    padding: "1px 6px",
-                    border: "1px solid var(--border)",
-                    borderRadius: "3px",
-                    color: "var(--bni-red, #CF202E)",
-                    whiteSpace: "nowrap",
-                    cursor: "default",
-                  }}
+                  style={{ ...venueChipStyle, color: "var(--bni-red, #CF202E)", cursor: "default" }}
                 >
                   {"★"} {showrunner}
                 </span>
@@ -921,7 +891,7 @@ export default function SeatingPage() {
             <aside
               style={{
                 width: leftCollapsed ? "36px" : "var(--seating-rail-w)",
-                transition: "width 240ms cubic-bezier(0.4,0,0.2,1)",
+                transition: "width var(--seating-rail-transition-duration, 240ms) cubic-bezier(0.4,0,0.2,1)",
                 overflow: "hidden",
                 flexShrink: 0,
                 borderRight: "1px solid var(--border)",
@@ -1065,7 +1035,7 @@ export default function SeatingPage() {
                   padding: "10px 14px",
                   borderRadius: "6px",
                   background: "var(--card)",
-                  border: "1px solid var(--seating-lock-strong, var(--border))",
+                  border: "1px solid var(--lock-strong, var(--border))",
                   display: "flex",
                   alignItems: "center",
                   gap: "10px",
@@ -1098,7 +1068,7 @@ export default function SeatingPage() {
             <aside
               style={{
                 width: rightCollapsed ? "36px" : "var(--seating-rail-w)",
-                transition: "width 240ms cubic-bezier(0.4,0,0.2,1)",
+                transition: "width var(--seating-rail-transition-duration, 240ms) cubic-bezier(0.4,0,0.2,1)",
                 overflow: "hidden",
                 flexShrink: 0,
                 borderLeft: "1px solid var(--border)",
