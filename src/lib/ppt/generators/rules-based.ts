@@ -615,12 +615,15 @@ function resolveWeeklyMembers(
     }
     return ordered;
   }
-  // Published seating: already in seat order, may include non-ACTIVE members
+  // Published seating: already in seat order. ACTIVE members without a
+  // SeatingAssignment are intentionally excluded from Weekly + R&T per user
+  // preference (2026-06-22) — if you want a member in these sections, give them
+  // a seat in the next seating push. They still appear in designation /
+  // rules-based / scoring slides because those don't depend on seating.
   if (seatingMembers && seatingMembers.length > 0) {
-    const seenIds = new Set(seatingMembers.map((m) => m.id));
-    const extras = activeMembers.filter((m) => !seenIds.has(m.id));
-    return [...seatingMembers, ...extras];
+    return seatingMembers;
   }
-  // No seating: alphabetical active members
+  // No published seating yet: fall back to alphabetical active members so the
+  // deck still renders for chapters that haven't published a SeatingOrder.
   return activeMembers;
 }
