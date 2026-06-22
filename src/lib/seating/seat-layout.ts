@@ -179,3 +179,24 @@ export function computeEffectiveLayout(
 
   return { ltSeats: maxLayout.ltSeats, innerPerSide, outerPerSide, middlePerSide };
 }
+
+/**
+ * Given the number of seats in an arm and the available row budget (max rows
+ * that fit at scale=1 in the visible height), returns the sub-column layout.
+ *
+ * When seatsPerArm ≤ rowBudget no wrapping occurs — single column.
+ * When wrapping is needed, the arm spills rightward into adjacent sub-columns,
+ * converting a tall portrait U into a wide low horseshoe that fills 16:9.
+ * Seat-number topology is unchanged; this is purely visual layout geometry.
+ */
+export function computeArmWrap(
+  seatsPerArm: number,
+  rowBudget: number,
+): { rowsPerCol: number; numCols: number } {
+  if (rowBudget <= 0 || seatsPerArm <= rowBudget) {
+    return { rowsPerCol: seatsPerArm, numCols: 1 };
+  }
+  const numCols = Math.ceil(seatsPerArm / rowBudget);
+  const rowsPerCol = Math.ceil(seatsPerArm / numCols);
+  return { rowsPerCol, numCols };
+}
