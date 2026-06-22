@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { FileUp, Loader2, Plus, X } from "lucide-react";
+import { Loader2, Plus, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import {
@@ -13,7 +13,6 @@ import {
 } from "@/components/ui/select";
 import { LayoutConfig } from "@/components/seating/LayoutConfig";
 import { AtAGlance } from "@/components/seating/AtAGlance";
-import { ShuffleButton } from "@/components/seating/ShuffleButton";
 import { AvoidancePairsSection } from "@/components/seating/AvoidancePairsSection";
 import type { ResolvedAssignment, SeatingLayout } from "@/types/seating";
 import type { PowerTeamMember } from "@/hooks/useSeating";
@@ -29,11 +28,6 @@ type SidePanelProps = {
   onLayoutChange: (layout: SeatingLayout) => void;
   onVisitorCountChange: (count: number) => void;
   visitorCount: number;
-  onRandomize: () => void;
-  isRandomizing?: boolean;
-  onApplyPrevious: () => void;
-  onResetDraft: () => void;
-  onImportCsv: () => void;
   /** Active chapter members — populates showrunner pickers. */
   activeMembers?: ActiveMember[];
   /** Up to 3 showrunner member IDs (null = slot not set). */
@@ -46,9 +40,6 @@ type SidePanelProps = {
   isAddingPowerTeam?: boolean;
   /** Chapter ID — required for avoidance-pairs section. */
   chapterId: string;
-  /** MR-4: Shuffle ignore-locks toggle */
-  ignoreLocks?: boolean;
-  onIgnoreLocksChange?: (v: boolean) => void;
 };
 
 // ─── Section header ──────────────────────────────────────────────────────────
@@ -68,60 +59,6 @@ function SectionHeader({ children }: { children: React.ReactNode }) {
     >
       {children}
     </h3>
-  );
-}
-
-// ─── Draft action button ──────────────────────────────────────────────────────
-
-type ActionButtonProps = {
-  label: string;
-  symbol?: string;
-  icon?: React.ReactNode;
-  onClick: () => void;
-};
-
-function ActionButton({ label, symbol, icon, onClick }: ActionButtonProps) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="w-full flex items-center justify-between text-left px-[10px] py-[7px] rounded-[5px] cursor-pointer transition-all duration-150 mb-1"
-      style={{
-        background: "var(--card)",
-        border: "1px solid var(--border)",
-        color: "var(--foreground)",
-        fontSize: "12px",
-        fontWeight: 500,
-        fontFamily: "inherit",
-      }}
-      onMouseEnter={(e) => {
-        const el = e.currentTarget;
-        el.style.background = "var(--card-hover, var(--accent))";
-        el.style.borderColor = "var(--border-strong, var(--border))";
-      }}
-      onMouseLeave={(e) => {
-        const el = e.currentTarget;
-        el.style.background = "var(--card)";
-        el.style.borderColor = "var(--border)";
-      }}
-    >
-      <span className="flex items-center gap-2">
-        {icon}
-        {label}
-      </span>
-      {symbol && (
-        <span
-          aria-hidden="true"
-          style={{
-            color: "var(--text-subtle, var(--muted-foreground))",
-            fontFamily: "var(--font-mono, 'Geist Mono', monospace)",
-            marginLeft: "8px",
-          }}
-        >
-          {symbol}
-        </span>
-      )}
-    </button>
   );
 }
 
@@ -331,11 +268,6 @@ export function SidePanel({
   onLayoutChange,
   onVisitorCountChange,
   visitorCount,
-  onRandomize,
-  isRandomizing = false,
-  onApplyPrevious,
-  onResetDraft,
-  onImportCsv,
   activeMembers,
   showrunnerMemberIds = [],
   onShowrunnerChange,
@@ -344,21 +276,14 @@ export function SidePanel({
   onRemovePowerTeamMember,
   isAddingPowerTeam = false,
   chapterId,
-  ignoreLocks = false,
-  onIgnoreLocksChange,
 }: SidePanelProps) {
   return (
     <aside
       className="flex flex-col gap-4 overflow-y-auto"
       style={{
-        width: "290px",
-        flexShrink: 0,
-        borderLeft: "1px solid var(--border)",
+        width: "100%",
         background: "var(--surface)",
         padding: "16px 18px",
-        position: "sticky",
-        top: 0,
-        maxHeight: "100%",
       }}
       aria-label="Seating controls"
     >
@@ -386,78 +311,10 @@ export function SidePanel({
         </p>
       </div>
 
-      {/* 3 — Import (always available; route creates a draft if none exists) */}
-      <div className="panel-section">
-        <SectionHeader>Import</SectionHeader>
-        <ActionButton
-          label="Import from CSV"
-          icon={<FileUp className="w-3 h-3" />}
-          onClick={onImportCsv}
-        />
-        <p
-          className="mt-1 leading-[1.4]"
-          style={{
-            fontSize: "10px",
-            color: "var(--text-subtle, var(--muted-foreground))",
-          }}
-        >
-          {isDraft
-            ? "Replaces the current draft. Publish to make it live."
-            : "Creates a new draft from the CSV. Publish to make it live."}
-        </p>
-      </div>
-
-      {/* 4 — Draft Actions (only shown when in draft mode) */}
-      {isDraft && (
-        <div className="panel-section">
-          <SectionHeader>Draft Actions</SectionHeader>
-          {onIgnoreLocksChange !== undefined && (
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "6px" }}>
-              <span style={{ fontSize: "11px", color: "var(--foreground)" }}>Ignore locks when shuffling</span>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={ignoreLocks}
-                onClick={() => onIgnoreLocksChange(!ignoreLocks)}
-                style={{
-                  width: "32px", height: "18px", borderRadius: "9px",
-                  border: "none", cursor: "pointer",
-                  background: ignoreLocks ? "var(--bni-red, #CF202E)" : "var(--border)",
-                  position: "relative", flexShrink: 0,
-                  transition: "background 150ms ease",
-                }}
-              >
-                <span style={{
-                  position: "absolute", top: "2px",
-                  left: ignoreLocks ? "16px" : "2px",
-                  width: "14px", height: "14px", borderRadius: "50%",
-                  background: "white", transition: "left 150ms ease",
-                }} />
-              </button>
-            </div>
-          )}
-          <ShuffleButton
-            disabled={!isDraft}
-            isPending={isRandomizing}
-            onConfirm={onRandomize}
-          />
-          <ActionButton
-            label="Apply previous month"
-            symbol="↻"
-            onClick={onApplyPrevious}
-          />
-          <ActionButton
-            label="Reset draft"
-            symbol="×"
-            onClick={onResetDraft}
-          />
-        </div>
-      )}
-
-      {/* 4.5 — Avoidance Pairs */}
+      {/* 3 — Avoidance Pairs */}
       <AvoidancePairsSection chapterId={chapterId} activeMembers={activeMembers ?? []} />
 
-      {/* 5 — Power Team */}
+      {/* 4 — Power Team */}
       {onAddPowerTeamMember && onRemovePowerTeamMember && (
         <PowerTeamSection
           activeMembers={activeMembers ?? []}
@@ -468,7 +325,7 @@ export function SidePanel({
         />
       )}
 
-      {/* 6 — At a Glance */}
+      {/* 5 — At a Glance */}
       <AtAGlance assignments={assignments} layout={layout} />
     </aside>
   );

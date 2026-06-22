@@ -744,20 +744,58 @@ export default function SeatingPage() {
               justifyContent: "center",
             }}
           >
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleRandomize}
-              disabled={!isDraft || randomizeMut.isPending}
-              aria-label="Shuffle seating"
-            >
-              {randomizeMut.isPending ? (
-                <Loader2 className="animate-spin" style={{ width: 14, height: 14, marginRight: 4 }} />
-              ) : (
-                <Shuffle style={{ width: 14, height: 14, marginRight: 4 }} />
+            {/* Shuffle + ignore-locks toggle grouped */}
+            <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleRandomize}
+                disabled={!isDraft || randomizeMut.isPending}
+                aria-label="Shuffle seating"
+              >
+                {randomizeMut.isPending ? (
+                  <Loader2 className="animate-spin" style={{ width: 14, height: 14, marginRight: 4 }} />
+                ) : (
+                  <Shuffle style={{ width: 14, height: 14, marginRight: 4 }} />
+                )}
+                Shuffle
+              </Button>
+              {/* Ignore locks toggle — only meaningful when a draft exists */}
+              {isDraft && (
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={ignoreLocks}
+                  aria-label="Ignore locked seats when shuffling"
+                  title={ignoreLocks ? "Ignoring locked seats" : "Respecting locked seats"}
+                  onClick={() => setIgnoreLocks((v) => !v)}
+                  style={{
+                    width: "28px",
+                    height: "16px",
+                    borderRadius: "8px",
+                    border: "none",
+                    cursor: "pointer",
+                    background: ignoreLocks ? "var(--bni-red, #CF202E)" : "var(--border)",
+                    position: "relative",
+                    flexShrink: 0,
+                    transition: "background 150ms ease",
+                  }}
+                >
+                  <span
+                    style={{
+                      position: "absolute",
+                      top: "2px",
+                      left: ignoreLocks ? "14px" : "2px",
+                      width: "12px",
+                      height: "12px",
+                      borderRadius: "50%",
+                      background: "white",
+                      transition: "left 150ms ease",
+                    }}
+                  />
+                </button>
               )}
-              Shuffle
-            </Button>
+            </div>
 
             <Button
               variant="outline"
@@ -1088,11 +1126,6 @@ export default function SeatingPage() {
                       onLayoutChange={handleLayoutChange}
                       onVisitorCountChange={setVisitorCount}
                       visitorCount={visitorCount}
-                      onRandomize={handleRandomize}
-                      isRandomizing={randomizeMut.isPending}
-                      onApplyPrevious={handleApplyPrevious}
-                      onResetDraft={handleResetDraft}
-                      onImportCsv={handleImportCsv}
                       activeMembers={activeMembers}
                       showrunnerMemberIds={showrunnerMemberIds}
                       onShowrunnerChange={handleShowrunnerChange}
@@ -1101,8 +1134,6 @@ export default function SeatingPage() {
                       onRemovePowerTeamMember={handleRemovePowerTeamMember}
                       isAddingPowerTeam={addPowerTeamMut.isPending}
                       chapterId={chapterId ?? ""}
-                      ignoreLocks={ignoreLocks}
-                      onIgnoreLocksChange={setIgnoreLocks}
                     />
                   </div>
                   {/* Collapse handle on right edge */}
