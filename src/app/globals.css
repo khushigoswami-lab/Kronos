@@ -1,4 +1,4 @@
-/* External font @import must come BEFORE the Tailwind @imports — Tailwind v4
+/* External font @import must come BEFORE the Tailwind @imports â€” Tailwind v4
  * inlines its CSS at build time, and any @import that follows the inlined
  * content gets pushed into the middle of the bundled stylesheet, where the
  * CSS spec disallows @import. Turbopack rejects that with a "Parsing CSS
@@ -16,14 +16,14 @@
   --bni-red-dark: #A5101C;
   --bni-grey: #333333;
 
-  /* Traffic Light Colors (the actual indicator colors — same in both themes) */
+  /* Traffic Light Colors (the actual indicator colors â€” same in both themes) */
   --traffic-green: #4caf50;
   --traffic-yellow: #ffeb3b;
   --traffic-orange: #ff9800;
   --traffic-red: #f44336;
   --traffic-grey: #9e9e9e;
 
-  /* Traffic Light Surfaces — tinted backgrounds for cards/sections */
+  /* Traffic Light Surfaces â€” tinted backgrounds for cards/sections */
   --traffic-green-surface: rgba(76, 175, 80, 0.12);
   --traffic-green-surface-text: #2E7D32;
   --traffic-green-surface-border: rgba(76, 175, 80, 0.3);
@@ -37,7 +37,7 @@
   --traffic-grey-surface-text: #616161;
   --traffic-grey-surface-border: rgba(158, 158, 158, 0.3);
 
-  /* Core Tokens — Light */
+  /* Core Tokens â€” Light */
   --background: #F0F1F3;
   --foreground: #202124;
   --card: #FAFAFA;
@@ -99,11 +99,14 @@
   --rank-bronze: #CD7F32;
 
   /* Seating Page Tokens */
+  --seating-rail-w: 280px;
+  --seating-toolbar-h: 48px;
+  --seating-rail-transition-duration: 240ms;
   --text-subtle: #8A8A92;
   --seating-lock: #C4905A;
   --seating-visitor: #4A82C4;
 
-  /* Seating page — alias vars for mockup compatibility */
+  /* Seating page â€” alias vars for mockup compatibility */
   --text: var(--foreground);
   --text-muted: var(--muted-foreground);
   --surface: var(--muted);
@@ -121,7 +124,7 @@
 }
 
 .dark {
-  /* Core Tokens — Dark */
+  /* Core Tokens â€” Dark */
   --background: #0F1117;
   --foreground: #F0F0F2;
   --card: #1A1D27;
@@ -142,7 +145,7 @@
   --input: rgba(255, 255, 255, 0.15);
   --ring: #CF202E;
 
-  /* Status Feedback — Dark */
+  /* Status Feedback â€” Dark */
   --status-info-bg: #172554;
   --status-info-text: #93C5FD;
   --status-info-border: #1E3A5F;
@@ -156,7 +159,7 @@
   --status-error-text: #FCA5A5;
   --status-error-border: #7F1D1D;
 
-  /* Chart Colors — Dark */
+  /* Chart Colors â€” Dark */
   --chart-1: #E8303E;
   --chart-2: #5BA8E0;
   --chart-3: #66BB6A;
@@ -166,7 +169,7 @@
   --chart-grid: rgba(255, 255, 255, 0.08);
   --chart-text: #9A9BA3;
 
-  /* Sidebar — Dark */
+  /* Sidebar â€” Dark */
   --sidebar: #1A1D27;
   --sidebar-foreground: #F0F0F2;
   --sidebar-primary: #CF202E;
@@ -176,7 +179,7 @@
   --sidebar-border: rgba(255, 255, 255, 0.1);
   --sidebar-ring: #CF202E;
 
-  /* Traffic Light Surfaces — Dark */
+  /* Traffic Light Surfaces â€” Dark */
   --traffic-green-surface: rgba(76, 175, 80, 0.18);
   --traffic-green-surface-text: #81C784;
   --traffic-green-surface-border: rgba(76, 175, 80, 0.35);
@@ -190,12 +193,12 @@
   --traffic-grey-surface-text: #BDBDBD;
   --traffic-grey-surface-border: rgba(158, 158, 158, 0.35);
 
-  /* Seating Page Tokens — Dark */
+  /* Seating Page Tokens â€” Dark */
   --text-subtle: #5C5C64;
   --seating-lock: #D4A574;
   --seating-visitor: #6B9BD1;
 
-  /* Seating page — dark mode overrides */
+  /* Seating page â€” dark mode overrides */
   --text: var(--foreground);
   --text-muted: var(--muted-foreground);
   --surface: var(--muted);
@@ -322,7 +325,11 @@
   }
 }
 
-/* Seating panel section — used by LayoutConfig, AtAGlance, SidePanel */
+@media (prefers-reduced-motion: reduce) {
+  :root { --seating-rail-transition-duration: 0ms; }
+}
+
+/* Seating panel section â€” used by LayoutConfig, AtAGlance, SidePanel */
 .panel-section {
   display: flex;
   flex-direction: column;
