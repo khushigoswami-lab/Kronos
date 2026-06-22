@@ -5,7 +5,7 @@ import {
   buildRulesBasedSlides,
   buildDataDrivenSlides,
 } from "@/lib/ppt";
-import { loadPublishedSeatingMembers, mergeSeatingWithActive } from "@/lib/ppt/seating-members";
+import { loadPublishedSeatingMembers } from "@/lib/ppt/seating-members";
 import type { SlideData, MemberForSlide } from "@/lib/ppt";
 import {
   buildBundleResponse,
@@ -288,11 +288,12 @@ export async function GET() {
         .map(([memberId, v]) => ({ memberId, totalScore: v.totalScore, member: v.member }));
     })();
 
-    // Re-order members by published seating if available
+    // Re-order members by published seating if available. Aligned with the deck
+    // generator (resolveWeeklyMembers): unseated ACTIVE members are intentionally
+    // excluded so the GET response mirrors what the deck will render. Falls back
+    // to all-active if no SeatingOrder is published.
     const seatingMembers = await loadPublishedSeatingMembers(chapterId);
-    const orderedMembers = seatingMembers
-      ? mergeSeatingWithActive(seatingMembers, members as unknown as MemberForSlide[])
-      : members;
+    const orderedMembers = seatingMembers ?? members;
     const unmatchedSeats: string[] = []; // kept in response shape for API compat
 
     return NextResponse.json({

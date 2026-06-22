@@ -49,12 +49,3 @@ export async function loadPublishedSeatingMembers(
   // `where: { memberId: { not: null } }` in the query guarantees member is non-null here.
   return seating.assignments.map((a) => a.member as MemberForSlide);
 }
-
-export function mergeSeatingWithActive(
-  seatingMembers: MemberForSlide[],
-  activeMembers: MemberForSlide[]
-): MemberForSlide[] {
-  const seen = new Set(seatingMembers.map((m) => m.id));
-  const extras = activeMembers.filter((m) => !seen.has(m.id));
-  return [...seatingMembers, ...extras];
-}

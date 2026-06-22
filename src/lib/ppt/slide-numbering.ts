@@ -68,9 +68,10 @@ export async function fetchSlideNumbering(
   chapterId: string,
   defs: NumberingSlideDef[]
 ): Promise<Record<string, SlideRange>> {
-  // C9 fix: mirror the generator's mergeSeatingWithActive logic — seated members
-  // first, then active members who have no seat assignment. Using only the seating
-  // count undercounted by the number of active-but-unseated members (2 in prod).
+  // Mirrors resolveWeeklyMembers in generators/rules-based.ts: when a SeatingOrder
+  // is PUBLISHED, only seated members render in Weekly/R&T. Unseated ACTIVE
+  // members are intentionally excluded (user preference 2026-06-22). When no
+  // SeatingOrder exists, slide-health shows count=1 as a sentinel.
   const seating = await prisma.seatingOrder.findFirst({
     where: { chapterId, status: "PUBLISHED" },
     select: {
@@ -80,16 +81,7 @@ export async function fetchSlideNumbering(
       },
     },
   });
-  let weeklySlideCount: number;
-  if (seating) {
-    const seatingMemberIds = seating.assignments.map((a) => a.memberId!);
-    const extraActiveCount = await prisma.member.count({
-      where: { status: "ACTIVE", id: { notIn: seatingMemberIds } },
-    });
-    weeklySlideCount = seatingMemberIds.length + extraActiveCount;
-  } else {
-    weeklySlideCount = 1;
-  }
+  const weeklySlideCount: number = seating ? seating.assignments.length : 1;
 
   // C18: load power slot config so that slide_46a_power_slots contributes its
   // slot count to the slide numbering (each slot = 1 rendered slide position).
