@@ -89,23 +89,29 @@ def test_rnt_title_box_spans_banner_band():
     assert tb.text_frame.vertical_anchor == MSO_ANCHOR.MIDDLE
 
 
-def test_rnt_category_medium_length_stays_at_max_font():
-    """R16 fix: 13-char R&T category must stay at 40pt (was dropping to 34pt)."""
+def test_rnt_category_medium_length_drops_one_tier():
+    """2026-06-23 retune: 13-char R&T category drops from 40pt to 34pt to prevent
+    bold-Calibri wrap overflow in the 4.0" column. See test_rnt_short_wide_overflow.py
+    for the bug-class regression test (Home Automation overflowing into Company row).
+    Prior R16 assertion (kept at 40pt) locked in the overflowing behavior."""
     prs = _new_prs()
     data = {**_rnt_data(), 'business_type': 'Web Developer'}
     build_referrals_testimonials_slide(prs, data)
     slide = prs.slides[0]
     tb = _find_textbox_containing(slide, 'Web Developer')
     pt = tb.text_frame.paragraphs[0].font.size.pt
-    assert pt == 40, f"13-char R&T category should be 40pt, got {pt}pt"
+    assert pt == 34, f"13-char R&T category should be 34pt, got {pt}pt"
 
 
-def test_rnt_company_medium_length_stays_at_max_font():
-    """R16 fix: 13-char R&T company must stay at 48pt (was dropping to 34pt)."""
+def test_rnt_company_medium_length_drops_one_tier():
+    """2026-06-23 retune: 13-char R&T company drops from 48pt to 40pt to prevent
+    bold-Calibri wrap overflow in the 4.0" column. See test_rnt_short_wide_overflow.py
+    for the bug-class regression test (Dream Motors overflowing into Next Presenter row).
+    Prior R16 assertion (kept at 48pt) locked in the overflowing behavior."""
     prs = _new_prs()
     data = {**_rnt_data(), 'company': 'TechnoDoc Ltd'}
     build_referrals_testimonials_slide(prs, data)
     slide = prs.slides[0]
     tb = _find_textbox_containing(slide, 'TechnoDoc Ltd')
     pt = tb.text_frame.paragraphs[0].font.size.pt
-    assert pt == 48, f"13-char R&T company should be 48pt, got {pt}pt"
+    assert pt == 40, f"13-char R&T company should be 40pt, got {pt}pt"
