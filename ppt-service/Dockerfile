@@ -25,7 +25,14 @@ COPY . .
 # not shared with the app). Shared upload dirs get their perms fixed by
 # the entrypoint at container start since named-volume contents survive
 # across image rebuilds.
-RUN mkdir -p static/uploads static/downloads data
+#
+# uploads/audio is mounted from the shared audio_uploads named volume
+# (see docker-compose.yml). The mount-point must pre-exist in the image
+# or Docker fails to create it on container start with "read-only file
+# system" when laying the bind-mount on the overlay rootfs. Added
+# 2026-06-23 after the Meeting Audio feature deploy left ppt-service
+# stuck on the prior image for 3 days.
+RUN mkdir -p static/uploads static/downloads data uploads/audio
 
 # Entrypoint self-heals shared upload dirs and sets umask for group-writable writes.
 COPY docker-entrypoint.sh /usr/local/bin/entrypoint.sh
