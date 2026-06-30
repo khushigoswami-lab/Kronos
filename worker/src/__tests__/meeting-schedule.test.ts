@@ -6,6 +6,7 @@ import {
   getMeetingDaysInRange,
   getMeetingDaysInMonth,
   isAtT1EveningAnchor,
+  formatMeetingDateForPicker,
   type MeetingDayInfo,
 } from "../utils/meeting-schedule";
 
@@ -153,6 +154,33 @@ describe("getNextMeetingDay", () => {
     expect(result.getHours()).toBe(0);
     expect(result.getMinutes()).toBe(0);
     expect(result.getSeconds()).toBe(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// formatMeetingDateForPicker — DD/MM/YYYY string typed into the BNI Connect
+// "Select Date" field for SLIPS_AUDIT. Must encode month + year, NOT just the
+// day-of-month — the calendar always opens on the current month, so a bare
+// day-number click selected the wrong day when the meeting fell in an adjacent
+// month (the month-boundary fetch-failure bug).
+// ---------------------------------------------------------------------------
+
+describe("formatMeetingDateForPicker", () => {
+  test("formats a date as zero-padded DD/MM/YYYY", () => {
+    expect(formatMeetingDateForPicker(new Date(2026, 0, 5))).toBe("05/01/2026"); // Jan 5
+  });
+
+  test("uses two-digit month for double-digit months", () => {
+    expect(formatMeetingDateForPicker(new Date(2026, 11, 30))).toBe("30/12/2026"); // Dec 30
+  });
+
+  test("month-boundary regression: late-June asOf yields the FULL July-1 date, not bare '1'", () => {
+    // 2026-06-30 is a Tuesday; the next Wednesday meeting is 2026-07-01 (next month).
+    // The old code clicked calendar link "1" on the June calendar (= June 1, wrong).
+    // The picker string must carry the month (07) and year so July 1 is selected.
+    const lateJune = new Date(2026, 5, 30, 9, 0, 0);
+    const nextMeeting = getNextMeetingDay("WEDNESDAY", lateJune);
+    expect(formatMeetingDateForPicker(nextMeeting)).toBe("01/07/2026");
   });
 });
 

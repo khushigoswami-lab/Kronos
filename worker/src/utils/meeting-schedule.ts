@@ -483,6 +483,22 @@ export function getNextMeetingDay(
 }
 
 /**
+ * Format a meeting date as DD/MM/YYYY for the BNI Connect "Select Date" field
+ * (SLIPS_AUDIT). Typing the full date — instead of clicking a bare day-number
+ * link on the calendar — encodes the month and year, so selection works across
+ * month boundaries. The BNI calendar always opens on the *current* month, so a
+ * day-number click selected the wrong day whenever the meeting fell in an
+ * adjacent month (e.g. clicking "1" on the June calendar for a July-1 meeting).
+ * This matches the proven DD/MM/YYYY .fill() pattern used by PALMS/Sponsor.
+ */
+export function formatMeetingDateForPicker(date: Date): string {
+  const dd = String(date.getDate()).padStart(2, "0");
+  const mm = String(date.getMonth() + 1).padStart(2, "0");
+  const yyyy = date.getFullYear();
+  return `${dd}/${mm}/${yyyy}`;
+}
+
+/**
  * Format a Date for logging purposes
  */
 export function formatDateForLog(date: Date): string {
