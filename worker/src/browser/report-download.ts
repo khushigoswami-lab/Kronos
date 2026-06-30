@@ -4,6 +4,7 @@ import { logger } from "../utils/logger";
 import { shortDelay, mediumDelay, longDelay } from "../utils/delays";
 import {
   getNextMeetingDay as getNextMeetingDayUtil,
+  formatMeetingDateForPicker,
   type MeetingDay as MeetingDayType,
 } from "../utils/meeting-schedule";
 
@@ -379,14 +380,46 @@ export async function downloadSlipsAuditReport(
       dayOfWeek: targetDate.toLocaleDateString("en-US", { weekday: "long" }),
     });
 
-    // Click on the date picker
-    await page.getByRole("textbox", { name: "Select Date" }).click();
+    // Type the full date (DD/MM/YYYY) into the picker instead of clicking a
+    // bare day-number on the calendar. The BNI calendar always opens on the
+    // CURRENT month, so clicking link "1" for a next-month meeting (e.g. July 1
+    // while the calendar still shows June) selected the WRONG day → no Draft
+    // row → "fetch failed". Typing the full date encodes the month + year and
+    // is the same approach PALMS/Sponsor use reliably (see setDateRange).
+    const dateStr = formatMeetingDateForPicker(targetDate);
+    const dateInput = page.getByRole("textbox", { name: "Select Date" });
+    await dateInput.click();
+    await shortDelay();
+    await dateInput.click({ clickCount: 3 }); // select any pre-filled value
+    await shortDelay();
+    await dateInput.fill(dateStr);
+    await shortDelay();
+    await page.keyboard.press("Enter"); // commit the typed date + close calendar
     await mediumDelay();
 
-    // Select the day number in the calendar
-    const dayNumber = targetDate.getDate().toString();
-    await page.getByRole("link", { name: dayNumber, exact: true }).click();
-    await mediumDelay();
+    // Read back what the field actually holds. Surfaces silent picker failures
+    // in the logs, and lets us fall back without regressing the common case.
+    const pickedValue = await dateInput.inputValue().catch(() => "");
+    logger.info("Slips Audit meeting date entered via text field", {
+      dateStr,
+      pickedValue,
+    });
+
+    // No-regression fallback: if the field rejected typed input (e.g. a
+    // read-only calendar-only widget), revert to the legacy day-number click.
+    // That click only lands correctly when the meeting is in the month the
+    // calendar currently shows, but it preserves the previously-working
+    // mid-month behaviour rather than regressing it. The open calendar from the
+    // click above is still showing, so the day link is available.
+    if (!pickedValue.includes(String(targetDate.getFullYear()))) {
+      logger.warn(
+        "Select Date field did not accept typed date; falling back to calendar day-number click",
+        { dayNumber: targetDate.getDate(), pickedValue }
+      );
+      const dayNumber = targetDate.getDate().toString();
+      await page.getByRole("link", { name: dayNumber, exact: true }).click();
+      await mediumDelay();
+    }
 
     // ================================================
     // STEP 4: Click View Reports
