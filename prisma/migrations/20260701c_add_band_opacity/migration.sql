@@ -1,0 +1,3 @@
+ALTER TABLE "ChapterTheme"
+  ADD COLUMN "headerOpacity" DOUBLE PRECISION,
+  ADD COLUMN "footerOpacity" DOUBLE PRECISION;

@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import type { LayoutDocumentState } from "../hooks/useLayoutDocument";
 import type {
   LayoutElement,
@@ -11,6 +12,8 @@ import type {
 import { PHOTO_SHAPES } from "@/lib/ppt/master-layout";
 import { TEMPLATE_KEYS, type TemplateKey } from "@/lib/ppt/template-slots";
 import { TEMPLATE_FIELDS } from "@/lib/ppt/template-fields";
+import { ThemeTab } from "./ThemeTab";
+import type { ChapterThemeData, ThemeSaveStatus } from "../hooks/useChapterTheme";
 
 // MR-2a: simplified right rail. Members aren't IT/PowerPoint experts, so
 // we hide developer-y UI (tabs, tools strip, layers, asset library, IDs,
@@ -28,11 +31,25 @@ export function EditorRightRail({
   document,
   previewCount,
   onPreviewCountChange,
+  chapterId,
+  chapterTheme,
+  themeSaveStatus,
+  onThemeUpdate,
+  onThemeSave,
+  showThemeTab,
 }: {
   document: LayoutDocumentState;
   previewCount: number;
   onPreviewCountChange: (n: number) => void;
+  chapterId: string | null;
+  chapterTheme: ChapterThemeData | null;
+  themeSaveStatus: ThemeSaveStatus;
+  onThemeUpdate: (patch: Partial<ChapterThemeData>) => void;
+  onThemeSave: () => void;
+  showThemeTab: boolean;
 }) {
+  const [rightTab, setRightTab] = useState<"edit" | "theme">("edit");
+
   return (
     <aside
       style={{
@@ -45,39 +62,78 @@ export function EditorRightRail({
         overflow: "hidden",
       }}
     >
-      <div
-        style={{
-          height: 36,
-          display: "flex",
-          alignItems: "center",
-          gap: 8,
-          padding: "0 16px",
-          borderBottom: "1px solid var(--border)",
-          flexShrink: 0,
-          fontSize: 11,
-          fontWeight: 600,
-          color: "var(--text-secondary)",
-          textTransform: "uppercase",
-          letterSpacing: 0.5,
-        }}
-      >
-        Edit
-      </div>
-      <div
-        style={{
-          flex: 1,
-          padding: 16,
-          overflow: "auto",
-          color: "var(--text-secondary)",
-          fontSize: 12,
-        }}
-      >
-        <PropertiesBody
-          document={document}
-          previewCount={previewCount}
-          onPreviewCountChange={onPreviewCountChange}
+      {showThemeTab ? (
+        <div style={{ display: "flex", borderBottom: "1px solid var(--border)", flexShrink: 0 }}>
+          {(["edit", "theme"] as const).map((tab) => (
+            <button
+              key={tab}
+              type="button"
+              onClick={() => setRightTab(tab)}
+              style={{
+                flex: 1,
+                height: 36,
+                fontSize: 11,
+                fontWeight: 600,
+                background: "transparent",
+                border: "none",
+                borderBottom: rightTab === tab ? "2px solid var(--selection)" : "2px solid transparent",
+                color: rightTab === tab ? "var(--text-primary)" : "var(--text-muted)",
+                cursor: "pointer",
+                textTransform: "uppercase",
+                letterSpacing: 0.4,
+                fontFamily: "inherit",
+              }}
+            >
+              {tab === "edit" ? "Edit" : "Theme"}
+            </button>
+          ))}
+        </div>
+      ) : (
+        <div
+          style={{
+            height: 36,
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            padding: "0 16px",
+            borderBottom: "1px solid var(--border)",
+            flexShrink: 0,
+            fontSize: 11,
+            fontWeight: 600,
+            color: "var(--text-secondary)",
+            textTransform: "uppercase",
+            letterSpacing: 0.5,
+          }}
+        >
+          Edit
+        </div>
+      )}
+
+      {rightTab === "theme" && showThemeTab ? (
+        <ThemeTab
+          theme={chapterTheme}
+          saveStatus={themeSaveStatus}
+          chapterId={chapterId}
+          onUpdate={onThemeUpdate}
+          onSave={onThemeSave}
         />
-      </div>
+      ) : (
+        <div
+          style={{
+            flex: 1,
+            padding: 16,
+            overflow: "auto",
+            color: "var(--text-secondary)",
+            fontSize: 12,
+          }}
+        >
+          <PropertiesBody
+            document={document}
+            previewCount={previewCount}
+            onPreviewCountChange={onPreviewCountChange}
+          />
+        </div>
+      )}
     </aside>
   );
 }

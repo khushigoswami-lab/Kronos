@@ -169,6 +169,7 @@ model Chapter {
   seatingLayoutDefaults SeatingLayoutDefaults?
   seatingPowerTeam      SeatingPowerTeamMember[]
   audioTracks           ChapterAudioTrack[]
+  chapterTheme          ChapterTheme?
 
   @@index([slug])
   @@index([status])
@@ -912,4 +913,98 @@ model ChapterAudioTrack {
   sizeBytes Int
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+// Chapter-wide branding theme: logo, header/footer bands, background, and
+// color palette. One row per chapter. Stored as individual columns (not JSON)
+// so individual fields can be patched atomically.
+model ChapterTheme {
+  id              String   @id @default(uuid())
+  chapterId       String   @unique
+  chapter         Chapter  @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  /// LayoutAsset.id for the chapter logo (null = not set).
+  logoAssetId     String?
+  /// Logo position in slide-inches from slide left edge (default 0.5").
+  logoXIn         Float?
+  /// Logo position in slide-inches from slide top edge (default 6.0").
+  logoYIn         Float?
+  /// Logo width in slide-inches (default 1.5").
+  logoWidthIn     Float?
+  /// Logo opacity 0.0–1.0 (null = 1.0)
+  logoOpacity     Float?
+  /// LayoutAsset.id for a second logo (null = not set).
+  logo2AssetId    String?
+  logo2XIn        Float?
+  logo2YIn        Float?
+  logo2WidthIn    Float?
+  logo2Opacity    Float?
+  /// JSON array of logo entries: [{ assetId, xIn, yIn, widthIn, opacity }].
+  /// Authoritative source for UI; logoAssetId/logo2AssetId are kept in sync from logos[0]/[1].
+  logos           Json?
+  /// LayoutAsset.id for the header band image.
+  headerAssetId   String?
+  /// Header band height in slide-inches from the top (default 1.0").
+  headerHeightIn  Float?
+  headerEnabled   Boolean  @default(true)
+  headerOpacity   Float?
+  /// LayoutAsset.id for the footer band image.
+  footerAssetId   String?
+  /// Footer band height in slide-inches from the bottom (default 0.5").
+  footerHeightIn  Float?
+  footerEnabled   Boolean  @default(true)
+  footerOpacity   Float?
+  /// LayoutAsset.id for the slide background image.
+  bgAssetId            String?
+  /// CSS-style fit: "cover" | "contain" | "fill"
+  bgFit                String?
+  bgEnabled            Boolean  @default(false)
+  /// Background image opacity 0.0–1.0 (null = 1.0)
+  bgOpacity            Float?
+  /// Gradient overlay over the background
+  gradientEnabled      Boolean  @default(false)
+  gradientColor        String?
+  gradientOpacity      Float?
+  /// "to_bottom" | "to_top" | "to_right" | "to_left"
+  gradientDir          String?
+  /// Chapter name text element
+  chapterNameEnabled   Boolean  @default(false)
+  chapterName          String?
+  chapterNameXIn       Float?
+  chapterNameYIn       Float?
+  chapterNameSizePt    Float?
+  chapterNameColor     String?
+  /// Accent line drawn at the bottom of the header band
+  accentLineEnabled    Boolean  @default(false)
+  accentLineColor      String?
+  accentLineThickIn    Float?
+  colorPrimary    String?
+  colorSecondary  String?
+  colorAccent     String?
+  colorText       String?
+  colorBackground String?
+  /// Countdown timer overlay
+  timerEnabled      Boolean  @default(false)
+  timerSeconds      Int?
+  timerXIn          Float?
+  timerYIn          Float?
+  timerSizeIn       Float?
+  timerBgColor      String?
+  timerTextColor    String?
+  timerBorderRadius Float?
+  timerShape        String?
+  timerDirection    String?
+  headerText        String?
+  headerTextColor   String?
+  headerTextSize    Float?
+  headerTextBold    Boolean  @default(false)
+  headerTextItalic  Boolean  @default(false)
+  footerText        String?
+  footerTextColor   String?
+  footerTextSize    Float?
+  footerTextBold    Boolean  @default(false)
+  footerTextItalic  Boolean  @default(false)
+  updatedAt       DateTime @updatedAt
+  updatedBy       String?
+
+  @@index([chapterId])
 }

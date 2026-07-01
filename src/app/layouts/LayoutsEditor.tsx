@@ -13,6 +13,8 @@ import type { MasterLayoutDocument } from "@/lib/ppt/master-layout";
 import { useEditorTool, type EditorTool } from "./hooks/useEditorTool";
 import { useLayoutDocument } from "./hooks/useLayoutDocument";
 import { useLayoutLibrary, type LayoutLibrary } from "./hooks/useLayoutLibrary";
+import { useChapterTheme } from "./hooks/useChapterTheme";
+import type { ChapterThemeData, ThemeSaveStatus } from "./hooks/useChapterTheme";
 import type { LayoutFull, LayoutListEntry } from "./lib/api-client";
 import { ChapterAssetsProvider } from "./lib/assets-context";
 
@@ -44,7 +46,7 @@ export function LayoutsEditor({ currentUser }: { currentUser: CurrentUser }) {
   // copy in useLayoutDocument's history.
   const [resetCounter, setResetCounter] = useState(0);
   const { tool, setTool } = useEditorTool();
-  void currentUser; // currentUser context is enforced server-side via auth.
+  const chapterTheme = useChapterTheme(currentUser.chapterId);
 
   const library = useLayoutLibrary();
 
@@ -173,6 +175,11 @@ export function LayoutsEditor({ currentUser }: { currentUser: CurrentUser }) {
           onPreviewCountChange={setPreviewCount}
           library={library}
           onResetActiveSession={() => setResetCounter((n) => n + 1)}
+          chapterId={currentUser.chapterId}
+          chapterTheme={chapterTheme.theme}
+          themeSaveStatus={chapterTheme.saveStatus}
+          onThemeUpdate={chapterTheme.update}
+          onThemeSave={chapterTheme.save}
         />
       </div>
     </ChapterAssetsProvider>
@@ -310,6 +317,11 @@ function LayoutSession({
   onPreviewCountChange,
   library,
   onResetActiveSession,
+  chapterId,
+  chapterTheme,
+  themeSaveStatus,
+  onThemeUpdate,
+  onThemeSave,
 }: {
   activeFull: LayoutFull;
   theme: EditorTheme;
@@ -322,6 +334,11 @@ function LayoutSession({
   onPreviewCountChange: (n: number) => void;
   library: LayoutLibrary;
   onResetActiveSession: () => void;
+  chapterId: string | null;
+  chapterTheme: ChapterThemeData | null;
+  themeSaveStatus: ThemeSaveStatus;
+  onThemeUpdate: (patch: Partial<ChapterThemeData>) => void;
+  onThemeSave: () => void;
 }) {
   const docState = useLayoutDocument(activeFull.document);
 
@@ -422,6 +439,12 @@ function LayoutSession({
           document={docState}
           previewCount={previewCount}
           onPreviewCountChange={onPreviewCountChange}
+          chapterId={chapterId}
+          chapterTheme={chapterTheme}
+          themeSaveStatus={themeSaveStatus}
+          onThemeUpdate={onThemeUpdate}
+          onThemeSave={onThemeSave}
+          showThemeTab={Boolean(chapterId)}
         />
       </div>
     </>
