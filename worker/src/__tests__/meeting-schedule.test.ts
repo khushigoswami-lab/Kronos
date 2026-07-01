@@ -6,7 +6,7 @@ import {
   getMeetingDaysInRange,
   getMeetingDaysInMonth,
   isAtT1EveningAnchor,
-  formatMeetingDateForPicker,
+  datepickerNavStep,
   type MeetingDayInfo,
 } from "../utils/meeting-schedule";
 
@@ -158,29 +158,39 @@ describe("getNextMeetingDay", () => {
 });
 
 // ---------------------------------------------------------------------------
-// formatMeetingDateForPicker — DD/MM/YYYY string typed into the BNI Connect
-// "Select Date" field for SLIPS_AUDIT. Must encode month + year, NOT just the
-// day-of-month — the calendar always opens on the current month, so a bare
-// day-number click selected the wrong day when the meeting fell in an adjacent
-// month (the month-boundary fetch-failure bug).
+// datepickerNavStep — decides how to step the BNI "Select Date" jQuery UI
+// datepicker (a READONLY widget, so the date can't be typed) toward the target
+// meeting month. The calendar opens on the CURRENT month, so without month
+// navigation a bare day-number click landed on the wrong month whenever the
+// meeting fell in an adjacent month (the month-boundary fetch-failure bug).
 // ---------------------------------------------------------------------------
 
-describe("formatMeetingDateForPicker", () => {
-  test("formats a date as zero-padded DD/MM/YYYY", () => {
-    expect(formatMeetingDateForPicker(new Date(2026, 0, 5))).toBe("05/01/2026"); // Jan 5
+describe("datepickerNavStep", () => {
+  const julyFirst = new Date(2026, 6, 1); // 2026-07-01
+
+  test("returns 'next' when the calendar shows the previous month (June → July)", () => {
+    expect(datepickerNavStep("June", 2026, julyFirst)).toBe("next");
   });
 
-  test("uses two-digit month for double-digit months", () => {
-    expect(formatMeetingDateForPicker(new Date(2026, 11, 30))).toBe("30/12/2026"); // Dec 30
+  test("returns 'done' when the calendar already shows the target month", () => {
+    expect(datepickerNavStep("July", 2026, julyFirst)).toBe("done");
   });
 
-  test("month-boundary regression: late-June asOf yields the FULL July-1 date, not bare '1'", () => {
-    // 2026-06-30 is a Tuesday; the next Wednesday meeting is 2026-07-01 (next month).
-    // The old code clicked calendar link "1" on the June calendar (= June 1, wrong).
-    // The picker string must carry the month (07) and year so July 1 is selected.
-    const lateJune = new Date(2026, 5, 30, 9, 0, 0);
-    const nextMeeting = getNextMeetingDay("WEDNESDAY", lateJune);
-    expect(formatMeetingDateForPicker(nextMeeting)).toBe("01/07/2026");
+  test("returns 'prev' when the calendar shows a later month (August → July)", () => {
+    expect(datepickerNavStep("August", 2026, julyFirst)).toBe("prev");
+  });
+
+  test("steps 'next' across a year boundary (Dec 2025 → Jan 2026)", () => {
+    expect(datepickerNavStep("December", 2025, new Date(2026, 0, 5))).toBe("next");
+  });
+
+  test("is tolerant of surrounding whitespace and case", () => {
+    expect(datepickerNavStep("  july ", 2026, julyFirst)).toBe("done");
+  });
+
+  test("returns 'unknown' for an unparseable month label", () => {
+    expect(datepickerNavStep("Smarch", 2026, julyFirst)).toBe("unknown");
+    expect(datepickerNavStep("June", NaN, julyFirst)).toBe("unknown");
   });
 });
 

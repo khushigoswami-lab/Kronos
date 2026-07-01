@@ -482,20 +482,39 @@ export function getNextMeetingDay(
   return meetingDate;
 }
 
+/** Full month names as rendered by the BNI jQuery UI datepicker header. */
+export const DATEPICKER_MONTHS = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
+];
+
 /**
- * Format a meeting date as DD/MM/YYYY for the BNI Connect "Select Date" field
- * (SLIPS_AUDIT). Typing the full date — instead of clicking a bare day-number
- * link on the calendar — encodes the month and year, so selection works across
- * month boundaries. The BNI calendar always opens on the *current* month, so a
- * day-number click selected the wrong day whenever the meeting fell in an
- * adjacent month (e.g. clicking "1" on the June calendar for a July-1 meeting).
- * This matches the proven DD/MM/YYYY .fill() pattern used by PALMS/Sponsor.
+ * Decide how to step the BNI Connect "Select Date" jQuery UI datepicker toward
+ * the month containing `target`, given the month/year it is currently showing.
+ *
+ * The "Select Date" field is a READONLY jQuery UI datepicker, so the date can't
+ * be typed — the calendar is opened and navigated month-by-month, then the day
+ * is clicked. The calendar opens on the CURRENT month, so without this
+ * navigation a meeting in an adjacent month (e.g. July 1 viewed from June) had
+ * its bare day-number clicked on the wrong month → no Draft row → fetch failure.
+ *
+ * @returns "next"/"prev" — click that nav arrow; "done" — already on the target
+ *          month; "unknown" — month label couldn't be parsed (caller should stop).
  */
-export function formatMeetingDateForPicker(date: Date): string {
-  const dd = String(date.getDate()).padStart(2, "0");
-  const mm = String(date.getMonth() + 1).padStart(2, "0");
-  const yyyy = date.getFullYear();
-  return `${dd}/${mm}/${yyyy}`;
+export function datepickerNavStep(
+  shownMonthName: string,
+  shownYear: number,
+  target: Date
+): "next" | "prev" | "done" | "unknown" {
+  const shownIdx = DATEPICKER_MONTHS.findIndex(
+    (m) => m.toLowerCase() === String(shownMonthName).trim().toLowerCase()
+  );
+  if (shownIdx < 0 || !Number.isFinite(shownYear)) return "unknown";
+
+  const shownAbs = shownYear * 12 + shownIdx;
+  const targetAbs = target.getFullYear() * 12 + target.getMonth();
+  if (targetAbs === shownAbs) return "done";
+  return targetAbs > shownAbs ? "next" : "prev";
 }
 
 /**
