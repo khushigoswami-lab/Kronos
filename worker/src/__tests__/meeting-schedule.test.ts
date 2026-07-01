@@ -188,6 +188,16 @@ describe("datepickerNavStep", () => {
     expect(datepickerNavStep("  july ", 2026, julyFirst)).toBe("done");
   });
 
+  test("matches the abbreviated month name the datepicker renders (Jul → July)", () => {
+    // The BNI jQuery UI datepicker header shows "Jul", not "July" — confirmed in
+    // prod logs 2026-07-01. Must still resolve to the correct month.
+    expect(datepickerNavStep("Jul", 2026, julyFirst)).toBe("done");
+  });
+
+  test("navigates a month boundary from an abbreviated label (Jul → Aug)", () => {
+    expect(datepickerNavStep("Jul", 2026, new Date(2026, 7, 5))).toBe("next"); // Aug 5
+  });
+
   test("returns 'unknown' for an unparseable month label", () => {
     expect(datepickerNavStep("Smarch", 2026, julyFirst)).toBe("unknown");
     expect(datepickerNavStep("June", NaN, julyFirst)).toBe("unknown");
