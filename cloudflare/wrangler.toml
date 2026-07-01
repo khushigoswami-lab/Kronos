@@ -1,0 +1,7 @@
+name = "kronos-maintenance-worker"
+main = "kronos-maintenance-worker.js"
+compatibility_date = "2024-05-29"
+
+[[routes]]
+pattern = "kronos.letsdoitsmartly.com/*"
+zone_name = "letsdoitsmartly.com"

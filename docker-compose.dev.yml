@@ -1,0 +1,120 @@
+# Dev-only compose — no worker, ports exposed, reduced resource limits
+# Usage: docker compose -f docker-compose.dev.yml up -d
+# Pre-req: copy .env.example to .env.docker and fill in values
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "3000:3000"
+    env_file:
+      - .env.docker
+    environment:
+      - DATABASE_URL=postgresql://${DB_USER:-postgres}:${DB_PASSWORD:-postgres}@db:5432/${DB_NAME:-bni_tlr}?schema=public
+      - NODE_ENV=production
+      - PPT_SERVICE_URL=http://ppt-service:5051
+    volumes:
+      - member_photos:/app/public/uploads/members
+      - profile_uploads:/app/public/uploads/profile
+      - slide_content:/app/public/uploads/slide-content
+      - layout_assets:/app/public/uploads/layouts
+      - uploads_data:/app/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"require('http').get('http://localhost:3000/api/health', (res) => process.exit(res.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))\""]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 1.5G
+        reservations:
+          cpus: '0.25'
+          memory: 256M
+    networks:
+      - bni-network
+    restart: unless-stopped
+
+  db:
+    image: postgres:15-alpine
+    ports:
+      - "5433:5432"
+    env_file:
+      - .env.docker
+    environment:
+      POSTGRES_USER: ${DB_USER:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres}
+      POSTGRES_DB: ${DB_NAME:-bni_tlr}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-postgres}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 512M
+        reservations:
+          cpus: '0.25'
+          memory: 128M
+    networks:
+      - bni-network
+    restart: unless-stopped
+
+  ppt-service:
+    build:
+      context: ./ppt-service
+      dockerfile: Dockerfile
+    ports:
+      - "5051:5051"
+    volumes:
+      - ppt_uploads:/app/static/uploads
+      - ppt_downloads:/app/static/downloads
+      - ppt_data:/app/data
+      - member_photos:/app/public/uploads/members
+      - profile_uploads:/app/public/uploads/profile
+      - slide_content:/app/public/uploads/slide-content
+      - layout_assets:/app/public/uploads/layouts:ro
+      - uploads_data:/app/uploads:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://localhost:5051/health || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 1G
+        reservations:
+          cpus: '0.25'
+          memory: 128M
+    networks:
+      - bni-network
+    restart: unless-stopped
+
+networks:
+  bni-network:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  uploads_data:
+  ppt_uploads:
+  ppt_downloads:
+  ppt_data:
+  member_photos:
+  profile_uploads:
+  slide_content:
+  layout_assets:

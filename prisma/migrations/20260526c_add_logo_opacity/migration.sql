@@ -1,0 +1,2 @@
+ALTER TABLE "ChapterTheme"
+  ADD COLUMN "logoOpacity" DOUBLE PRECISION;
