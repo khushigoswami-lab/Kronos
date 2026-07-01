@@ -17,6 +17,7 @@ import { useChapterTheme } from "./hooks/useChapterTheme";
 import type { ChapterThemeData, ThemeSaveStatus } from "./hooks/useChapterTheme";
 import type { LayoutFull, LayoutListEntry } from "./lib/api-client";
 import { ChapterAssetsProvider } from "./lib/assets-context";
+import { useChapterContext } from "@/contexts/ChapterContext";
 
 const MIN_DESKTOP_WIDTH = 1024;
 const THEME_STORAGE_KEY = "kronos.editor-theme";
@@ -46,7 +47,13 @@ export function LayoutsEditor({ currentUser }: { currentUser: CurrentUser }) {
   // copy in useLayoutDocument's history.
   const [resetCounter, setResetCounter] = useState(0);
   const { tool, setTool } = useEditorTool();
-  const chapterTheme = useChapterTheme(currentUser.chapterId);
+  // SUPER_ADMIN accounts aren't tied to a chapter (currentUser.chapterId is
+  // null) — they manage theme/branding for whichever chapter is currently
+  // selected via the app's chapter switcher. CHAPTER_ADMINs fall back to
+  // their own assigned chapter.
+  const { selectedChapterId } = useChapterContext();
+  const chapterId = selectedChapterId ?? currentUser.chapterId;
+  const chapterTheme = useChapterTheme(chapterId);
 
   const library = useLayoutLibrary();
 
@@ -175,7 +182,7 @@ export function LayoutsEditor({ currentUser }: { currentUser: CurrentUser }) {
           onPreviewCountChange={setPreviewCount}
           library={library}
           onResetActiveSession={() => setResetCounter((n) => n + 1)}
-          chapterId={currentUser.chapterId}
+          chapterId={chapterId}
           chapterTheme={chapterTheme.theme}
           themeSaveStatus={chapterTheme.saveStatus}
           onThemeUpdate={chapterTheme.update}
