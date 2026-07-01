@@ -478,7 +478,14 @@ export async function downloadSlipsAuditReport(
     logger.info("PALMS Summary rows found", { rows: rowInfo });
 
     // Find the Draft row (skip Complete — already in PALMS)
-    const draftRow = rowInfo.find((r) => r.status === "Draft");
+    // Multiple meetings can be in Draft at once (this week + next week). Prefer
+    // the row for the exact target meeting date; fall back to the first Draft.
+    const targetDdmmyyyy = `${String(targetDate.getDate()).padStart(2, "0")}/${String(
+      targetDate.getMonth() + 1
+    ).padStart(2, "0")}/${targetDate.getFullYear()}`;
+    const draftRow =
+      rowInfo.find((r) => r.status === "Draft" && r.date === targetDdmmyyyy) ||
+      rowInfo.find((r) => r.status === "Draft");
 
     if (!draftRow) {
       // No Draft data — all meetings are Complete (already in PALMS)
@@ -498,11 +505,20 @@ export async function downloadSlipsAuditReport(
       actualMeetingDate = `${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`;
     }
 
-    logger.info("Clicking Draft row", { actualMeetingDate, draftDate: draftRow.date });
+    logger.info("Clicking Draft row", {
+      actualMeetingDate,
+      draftDate: draftRow.date,
+      draftRowsFound: rowInfo.filter((r) => r.status === "Draft").length,
+    });
 
-    // Click the Draft link
-    const draftLink = page.getByRole("link", { name: "Draft" });
-    await draftLink.click();
+    // Click the Draft link WITHIN the target row. Multiple meetings can be in
+    // Draft, so an unscoped getByRole("link", { name: "Draft" }) matches 2+
+    // elements → Playwright strict-mode violation (confirmed in prod 2026-07-01).
+    // Scoping to the row holding the target date disambiguates.
+    const draftLink = page
+      .locator("tr", { hasText: draftRow.date })
+      .getByRole("link", { name: "Draft", exact: true });
+    await draftLink.first().click();
     const status = "Draft";
 
     await longDelay();

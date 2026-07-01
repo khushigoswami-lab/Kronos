@@ -506,9 +506,14 @@ export function datepickerNavStep(
   shownYear: number,
   target: Date
 ): "next" | "prev" | "done" | "unknown" {
-  const shownIdx = DATEPICKER_MONTHS.findIndex(
-    (m) => m.toLowerCase() === String(shownMonthName).trim().toLowerCase()
-  );
+  // Match on the first three letters so both full ("July") and abbreviated
+  // ("Jul") headers resolve — the BNI datepicker renders the short form.
+  // The first three letters are unique across all twelve English months.
+  const key = String(shownMonthName).trim().toLowerCase().slice(0, 3);
+  const shownIdx =
+    key.length === 3
+      ? DATEPICKER_MONTHS.findIndex((m) => m.toLowerCase().slice(0, 3) === key)
+      : -1;
   if (shownIdx < 0 || !Number.isFinite(shownYear)) return "unknown";
 
   const shownAbs = shownYear * 12 + shownIdx;
