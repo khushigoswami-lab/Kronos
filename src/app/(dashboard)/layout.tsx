@@ -14,7 +14,7 @@ export default function DashboardLayout({
   return (
     <div className="flex h-screen bg-background transition-colors">
       {/* Desktop Sidebar */}
-      <div className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0">
+      <div className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 z-10">
         <Sidebar />
       </div>
 

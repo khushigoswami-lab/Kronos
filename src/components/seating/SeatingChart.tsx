@@ -409,7 +409,7 @@ export function SeatingChart({
   const chart = (
     <div
       ref={containerRef}
-      style={{ width: "100%", height: "100%", display: "flex", alignItems: "flex-start", justifyContent: "center" }}
+      style={{ width: "100%", height: "100%", display: "flex", alignItems: "flex-start", justifyContent: "center", overflow: "hidden" }}
     >
       <style dangerouslySetInnerHTML={{ __html: animStyle }} />
 
