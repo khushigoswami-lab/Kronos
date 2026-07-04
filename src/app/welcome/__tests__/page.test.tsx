@@ -17,6 +17,26 @@ describe("WelcomePage", () => {
     expect(loginLink).toHaveAttribute("href", "/login");
   });
 
+  it("links the closing CTA to /signup", () => {
+    render(<WelcomePage />);
+    const cta = screen.getByRole("link", { name: "Start Your Chapter" });
+    expect(cta).toHaveAttribute("href", "/signup");
+  });
+
+  it("offers a dark/light theme toggle", () => {
+    render(<WelcomePage />);
+    expect(
+      screen.getByRole("button", { name: /switch to (dark|light) mode/i })
+    ).toBeInTheDocument();
+  });
+
+  it("renders the how-it-works process section", () => {
+    render(<WelcomePage />);
+    expect(
+      screen.getByRole("heading", { name: /how the week runs/i })
+    ).toBeInTheDocument();
+  });
+
   it("renders a card for every purchasable module", () => {
     render(<WelcomePage />);
     const moduleNames = [
