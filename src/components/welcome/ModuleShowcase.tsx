@@ -1,0 +1,130 @@
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { formatCurrency } from "@/lib/utils";
+import {
+  BarChart3,
+  UserCheck,
+  ClipboardList,
+  Users,
+  MonitorPlay,
+  LayoutTemplate,
+  Presentation,
+  type LucideIcon,
+} from "lucide-react";
+
+interface ModuleListing {
+  name: string;
+  description: string;
+  price: number;
+  icon: LucideIcon;
+}
+
+// TODO: replace with GET /api/public/plans once MR-A/MR-D ship
+const MODULES: ModuleListing[] = [
+  {
+    name: "Scoring & Attendance",
+    description:
+      "Automatic weekly traffic-light scoring for referrals, visitors, and attendance — no spreadsheets.",
+    price: 149,
+    icon: BarChart3,
+  },
+  {
+    name: "Profile Reviews",
+    description:
+      "Members review and update their own photo and bio before every print deadline.",
+    price: 99,
+    icon: UserCheck,
+  },
+  {
+    name: "Meeting Operations",
+    description:
+      "Assign roles, track substitutions, and run the weekly agenda without a whiteboard.",
+    price: 129,
+    icon: ClipboardList,
+  },
+  {
+    name: "Seating Arrangement",
+    description:
+      "Drag-and-drop seating that keeps power teams together and visitors up front.",
+    price: 119,
+    icon: Users,
+  },
+  {
+    name: "Slide Manager",
+    description:
+      "Build the week's presentation slides from a shared, always-current template library.",
+    price: 179,
+    icon: MonitorPlay,
+  },
+  {
+    name: "Layout Builder",
+    description:
+      "Design your chapter's own slide layouts and themes, no PowerPoint required.",
+    price: 149,
+    icon: LayoutTemplate,
+  },
+  {
+    name: "Presentation Suite",
+    description:
+      "Generate the full meeting deck in one click, ready to project.",
+    price: 199,
+    icon: Presentation,
+  },
+];
+
+export function ModuleShowcase() {
+  return (
+    <section className="border-t border-border">
+      <div className="mx-auto max-w-6xl px-6 py-16 sm:py-24">
+        <div className="mx-auto max-w-2xl text-center">
+          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">
+            Modules
+          </p>
+          <h2
+            style={{ fontFamily: "var(--font-display, 'Fraunces', serif)" }}
+            className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl"
+          >
+            Pay only for what your chapter runs
+          </h2>
+          <p className="mt-4 text-muted-foreground">
+            Seven modules, each priced per member for a 6-month term. Add more
+            any time.
+          </p>
+        </div>
+
+        <div className="mt-12 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+          {MODULES.map((module) => (
+            <Card key={module.name} className="flex h-full flex-col">
+              <CardHeader>
+                <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-muted">
+                  <module.icon
+                    className="h-5 w-5 text-primary"
+                    aria-hidden="true"
+                  />
+                </div>
+                <CardTitle className="mt-4">{module.name}</CardTitle>
+                <CardDescription>{module.description}</CardDescription>
+              </CardHeader>
+              <CardContent className="mt-auto flex items-baseline gap-1.5 pt-0">
+                <span
+                  style={{ fontFamily: "var(--font-mono)" }}
+                  className="text-2xl font-semibold"
+                >
+                  {formatCurrency(module.price, "INR")}
+                </span>
+                <span className="text-xs text-muted-foreground">
+                  / member / 6 mo
+                </span>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
