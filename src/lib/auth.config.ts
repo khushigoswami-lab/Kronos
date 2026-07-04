@@ -50,7 +50,7 @@ export const authConfig: NextAuthConfig = {
       const { pathname } = request.nextUrl;
 
       // Public routes
-      const publicRoutes = ["/login", "/forgot-password", "/reset-password", "/"];
+      const publicRoutes = ["/login", "/forgot-password", "/reset-password", "/", "/welcome"];
       if (publicRoutes.includes(pathname)) {
         return true;
       }
