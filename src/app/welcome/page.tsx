@@ -20,7 +20,7 @@ export default function WelcomePage() {
     <main className="min-h-screen bg-background text-foreground">
       <WelcomeHeader />
 
-      <section className="mx-auto grid max-w-6xl gap-16 px-6 pt-16 pb-20 sm:pt-20 sm:pb-28 lg:grid-cols-[1.05fr_1fr] lg:items-center lg:gap-12">
+      <section className="mx-auto grid max-w-7xl gap-16 px-6 pt-16 pb-20 sm:px-8 sm:pt-20 sm:pb-28 lg:grid-cols-[1.05fr_1fr] lg:items-center lg:gap-12 lg:px-12">
         <div className="text-center lg:text-left">
           <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">
             Built for BNI chapters
@@ -59,7 +59,7 @@ export default function WelcomePage() {
       <TrustStrip />
 
       <section className="bg-primary text-primary-foreground">
-        <div className="mx-auto max-w-3xl px-6 py-16 text-center sm:py-20">
+        <div className="mx-auto max-w-3xl px-6 py-16 text-center sm:px-8 sm:py-20">
           <h2
             style={{ fontFamily: FONT_DISPLAY }}
             className="text-3xl font-semibold tracking-tight sm:text-4xl"
@@ -84,7 +84,7 @@ export default function WelcomePage() {
       </section>
 
       <footer className="border-t border-border">
-        <div className="mx-auto max-w-6xl px-6 py-12">
+        <div className="mx-auto max-w-7xl px-6 py-12 sm:px-8 lg:px-12">
           <div className="grid grid-cols-1 gap-10 sm:grid-cols-3">
             <div>
               <div className="flex items-center gap-2.5">

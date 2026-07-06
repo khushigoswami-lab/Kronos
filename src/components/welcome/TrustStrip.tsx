@@ -30,7 +30,7 @@ const POINTS: TrustPoint[] = [
 export function TrustStrip() {
   return (
     <section className="border-t border-border bg-muted/30">
-      <div className="mx-auto grid max-w-6xl grid-cols-1 gap-10 px-6 py-16 sm:grid-cols-3 sm:py-20">
+      <div className="mx-auto grid max-w-7xl grid-cols-1 gap-10 px-6 py-16 sm:grid-cols-3 sm:px-8 sm:py-20 lg:px-12">
         {POINTS.map((point) => (
           <div key={point.title} className="flex flex-col items-start">
             <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-background ring-1 ring-border">
