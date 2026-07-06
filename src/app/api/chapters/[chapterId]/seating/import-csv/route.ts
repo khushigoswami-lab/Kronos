@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import Papa from "papaparse";
+import * as XLSX from "xlsx";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { titleCaseName } from "@/lib/utils";
+import { detectFileFormat } from "@/lib/import/excel-parser";
 
 type RouteParams = { params: Promise<{ chapterId: string }> };
 
@@ -19,6 +22,13 @@ const HEADER_ALIASES_MEMBER = [
   "fullname",
 ];
 
+// Recognized leading title/designation tokens — stripped symmetrically from
+// both the CSV name and the DB name so "CA Saharsh Gandhi" and "Saharsh
+// Gandhi" resolve as the same person regardless of which side has the title.
+const TITLE_TOKENS = new Set(["DR", "CA", "CS", "LVH", "LT", "VP", "ST", "BNI", "IT", "HR"]);
+
+const VISITOR_RE = /^visitor$/i;
+
 /** Normalizes header text for alias matching (lowercase, trim, drop spaces) */
 function normalizeHeader(h: string): string {
   return h.toLowerCase().trim().replace(/[\s_-]+/g, "_");
@@ -29,31 +39,39 @@ function memberKey(firstName: string, lastName: string): string {
   return `${firstName.trim()} ${lastName.trim()}`;
 }
 
-/**
- * Parses the uploaded CSV text and validates its shape.
- * Returns either a list of rows (success) or a list of errors (validation
- * failure — caller should NOT touch the database).
- */
-function parseAndValidateCsv(
-  text: string
-): { rows: ParsedRow[]; errors: CsvImportRowError[] } {
-  const result = Papa.parse<Record<string, string>>(text, {
-    header: true,
-    skipEmptyLines: true,
-    transformHeader: (h: string) => normalizeHeader(h),
-  });
-
-  if (result.errors.length > 0) {
-    return {
-      rows: [],
-      errors: result.errors.map((e) => ({
-        row: typeof e.row === "number" ? e.row + 2 : 0, // +2 for 1-indexed + header
-        message: e.message,
-      })),
-    };
+/** Strips one leading recognized title/designation token, if present. */
+function stripLeadingTitle(name: string): string {
+  const parts = name.trim().split(/\s+/);
+  if (parts.length <= 1) return name.trim();
+  const first = parts[0].replace(/\.$/, "").toUpperCase();
+  if (TITLE_TOKENS.has(first)) {
+    return parts.slice(1).join(" ");
   }
+  return name.trim();
+}
 
-  const fields = (result.meta.fields ?? []) as string[];
+/**
+ * Canonical comparison key for deterministic (never fuzzy) name matching:
+ * strip a stray trailing period (export-tool artifact, not a title marker),
+ * apply titleCaseName() normalization (case/whitespace/dot-glue), then strip
+ * a leading title token. Applied identically to both the CSV name and the
+ * DB's "firstName lastName" — this symmetry is what makes the match work
+ * regardless of which side the title designation appears on.
+ */
+function matchKey(rawName: string): string {
+  const withoutTrailingDot = rawName.trim().replace(/\.+$/, "");
+  return stripLeadingTitle(titleCaseName(withoutTrailingDot)).toUpperCase();
+}
+
+/**
+ * Validates parsed row objects (from CSV or Excel) against the seat/member_name
+ * shape. Shared by both source formats so header-alias matching and
+ * structural validation behave identically regardless of upload type.
+ */
+function buildRowsFromRecords(
+  records: Record<string, string>[],
+  fields: string[]
+): { rows: ParsedRow[]; errors: CsvImportRowError[] } {
   const seatField = fields.find((f) => HEADER_ALIASES_SEAT.includes(f));
   const memberField = fields.find((f) => HEADER_ALIASES_MEMBER.includes(f));
 
@@ -64,7 +82,7 @@ function parseAndValidateCsv(
         {
           row: 1,
           message:
-            "CSV must have a header row with columns 'seat' and 'member_name'.",
+            "File must have a header row with columns 'seat' and 'member_name'.",
         },
       ],
     };
@@ -74,7 +92,7 @@ function parseAndValidateCsv(
   const errors: CsvImportRowError[] = [];
   const seenSeats = new Set<number>();
 
-  result.data.forEach((raw, idx) => {
+  records.forEach((raw, idx) => {
     const rowNumber = idx + 2; // +2 = 1-indexed data row after header
     const seatRaw = (raw[seatField] ?? "").trim();
     const memberName = (raw[memberField] ?? "").trim();
@@ -117,18 +135,94 @@ function parseAndValidateCsv(
 }
 
 /**
+ * Parses the uploaded CSV text and validates its shape.
+ * Returns either a list of rows (success) or a list of errors (validation
+ * failure — caller should NOT touch the database).
+ */
+function parseAndValidateCsv(
+  text: string
+): { rows: ParsedRow[]; errors: CsvImportRowError[] } {
+  const result = Papa.parse<Record<string, string>>(text, {
+    header: true,
+    skipEmptyLines: true,
+    transformHeader: (h: string) => normalizeHeader(h),
+  });
+
+  if (result.errors.length > 0) {
+    return {
+      rows: [],
+      errors: result.errors.map((e) => ({
+        row: typeof e.row === "number" ? e.row + 2 : 0, // +2 for 1-indexed + header
+        message: e.message,
+      })),
+    };
+  }
+
+  const fields = (result.meta.fields ?? []) as string[];
+  return buildRowsFromRecords(result.data, fields);
+}
+
+/**
+ * Parses an uploaded .xls/.xlsx buffer into the same row shape
+ * parseAndValidateCsv produces, reusing the same header-alias matching and
+ * structural validation.
+ */
+function parseAndValidateExcel(
+  buffer: ArrayBuffer
+): { rows: ParsedRow[]; errors: CsvImportRowError[] } {
+  let sheetRows: unknown[][];
+  try {
+    const workbook = XLSX.read(buffer, {
+      type: "array",
+      codepage: 65001,
+      cellDates: true,
+    });
+    const sheet = workbook.Sheets[workbook.SheetNames[0]];
+    if (!sheet) {
+      return { rows: [], errors: [{ row: 1, message: "Workbook has no sheets." }] };
+    }
+    sheetRows = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, defval: "" });
+  } catch {
+    return { rows: [], errors: [{ row: 1, message: "Failed to parse Excel file." }] };
+  }
+
+  if (sheetRows.length === 0) {
+    return { rows: [], errors: [{ row: 1, message: "File has no data rows." }] };
+  }
+
+  const fields = sheetRows[0].map((h) => normalizeHeader(String(h ?? "")));
+  const records: Record<string, string>[] = sheetRows.slice(1).map((row) => {
+    const rec: Record<string, string> = {};
+    fields.forEach((f, i) => {
+      rec[f] = String(row[i] ?? "");
+    });
+    return rec;
+  });
+
+  return buildRowsFromRecords(records, fields);
+}
+
+/**
  * POST /api/chapters/:chapterId/seating/import-csv
  *
- * Body: { csv: string }            // raw CSV text, or
- *       { csvUrl: string }         // (not yet supported)
+ * Body: multipart/form-data with a `file` field — .csv, .xls, or .xlsx.
  *
- * Behaviour: parse → exact-match each member name to an ACTIVE chapter member
- * → if any error, return 400 with errors[] and DO NOT WRITE.
+ * Behaviour: parse → normalize + match each member name against an ACTIVE
+ * chapter member (deterministic normalization only, never fuzzy) →
+ * structural problems (bad seat number, missing columns, duplicate seat
+ * *number*) block the whole file with a 400 and NO write. A name that still
+ * fails to resolve after normalization (and isn't the literal "VISITOR"
+ * placeholder) is excluded from the write and reported as a non-fatal
+ * warning — the rest of the file still imports. If literally every row
+ * fails to resolve, the whole import is rejected with a 400.
+ *
  * On success, REPLACES the existing DRAFT (deletes & recreates) or creates a
  * fresh DRAFT. PUBLISHED orders are NEVER touched.
  *
- * Returns 201 with the resulting DRAFT order. Each row populates a single
- * seat as PERSON_LOCKED (CSV import = explicit user intent).
+ * Returns 201 with the resulting DRAFT order, `imported` count, and any
+ * non-fatal `warnings`. Each resolved row populates a single seat as
+ * PERSON_LOCKED (CSV/Excel import = explicit user intent); "VISITOR" rows
+ * populate an EMPTY, memberId-less, isVisitorAnchor seat instead.
  */
 export async function POST(request: NextRequest, { params }: RouteParams) {
   try {
@@ -154,39 +248,45 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Chapter not found" }, { status: 404 });
     }
 
-    // Parse body
-    let csvText: string;
+    // Parse multipart body
+    let buffer: ArrayBuffer;
     try {
-      const body = await request.json();
-      if (typeof body?.csv !== "string" || body.csv.trim() === "") {
+      const formData = await request.formData();
+      const file = formData.get("file") as File | null;
+      if (!file || file.size === 0) {
         return NextResponse.json(
-          {
-            error: "Request must include a non-empty `csv` field with CSV text.",
-          },
+          { error: "Request must include a non-empty `file` field." },
           { status: 400 }
         );
       }
-      csvText = body.csv;
+      buffer = await file.arrayBuffer();
     } catch {
       return NextResponse.json(
-        { error: "Invalid JSON body." },
+        { error: "Invalid form data body." },
         { status: 400 }
       );
     }
 
-    // Validate CSV shape
-    const { rows, errors: parseErrors } = parseAndValidateCsv(csvText);
+    // Detect format from magic bytes — .xls/.xlsx go through the Excel
+    // parser, everything else (plain CSV text has no distinguishing magic
+    // bytes, so it sniffs as "unknown") is treated as CSV text.
+    const format = detectFileFormat(buffer);
+    const { rows, errors: parseErrors } =
+      format === "xlsx" || format === "xls"
+        ? parseAndValidateExcel(buffer)
+        : parseAndValidateCsv(new TextDecoder("utf-8").decode(buffer));
+
     if (parseErrors.length > 0) {
       return NextResponse.json(
-        { error: "CSV validation failed", errors: parseErrors },
+        { error: "Import validation failed", errors: parseErrors },
         { status: 400 }
       );
     }
     if (rows.length === 0) {
       return NextResponse.json(
         {
-          error: "CSV contained no data rows.",
-          errors: [{ row: 1, message: "CSV has no data rows." }] as CsvImportRowError[],
+          error: "File contained no data rows.",
+          errors: [{ row: 1, message: "File has no data rows." }] as CsvImportRowError[],
         },
         { status: 400 }
       );
@@ -219,63 +319,56 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     }
     if (rangeErrors.length > 0) {
       return NextResponse.json(
-        { error: "CSV validation failed", errors: rangeErrors },
+        { error: "Import validation failed", errors: rangeErrors },
         { status: 400 }
       );
     }
 
-    // Resolve member names → IDs (exact match against ACTIVE members)
+    // Resolve member names → IDs (deterministic normalized match against
+    // ACTIVE members). "VISITOR" is a placeholder, not a name to resolve.
     const activeMembers = await prisma.member.findMany({
       where: { chapterId, status: "ACTIVE" },
       select: { id: true, firstName: true, lastName: true },
     });
     const memberByKey = new Map<string, string>();
     for (const m of activeMembers) {
-      memberByKey.set(memberKey(m.firstName, m.lastName), m.id);
+      memberByKey.set(matchKey(memberKey(m.firstName, m.lastName)), m.id);
     }
 
-    type ResolvedRow = ParsedRow & { memberId: string };
+    type ResolvedRow = ParsedRow & { memberId: string | null; isVisitor: boolean };
     const resolved: ResolvedRow[] = [];
-    const resolutionErrors: CsvImportRowError[] = [];
+    const warnings: CsvImportRowError[] = [];
+    const seenMemberIds = new Set<string>();
+
     for (const r of rows) {
-      const memberId = memberByKey.get(r.memberName);
+      if (VISITOR_RE.test(r.memberName)) {
+        resolved.push({ ...r, memberId: null, isVisitor: true });
+        continue;
+      }
+
+      const memberId = memberByKey.get(matchKey(r.memberName));
       if (!memberId) {
-        resolutionErrors.push({
+        warnings.push({
           row: r.rowIndex,
           message: `No active member matches "${r.memberName}".`,
         });
         continue;
       }
-      resolved.push({ ...r, memberId });
-    }
-    if (resolutionErrors.length > 0) {
-      return NextResponse.json(
-        { error: "CSV validation failed", errors: resolutionErrors },
-        { status: 400 }
-      );
+
+      if (seenMemberIds.has(memberId)) {
+        warnings.push({
+          row: r.rowIndex,
+          message: "Member is assigned to multiple seats.",
+        });
+        continue;
+      }
+      seenMemberIds.add(memberId);
+      resolved.push({ ...r, memberId, isVisitor: false });
     }
 
-    // Reject members assigned to multiple seats — would create a unique conflict downstream
-    const memberToRows = new Map<string, number[]>();
-    for (const r of resolved) {
-      const list = memberToRows.get(r.memberId) ?? [];
-      list.push(r.rowIndex);
-      memberToRows.set(r.memberId, list);
-    }
-    const dupErrors: CsvImportRowError[] = [];
-    for (const [, rowIdxs] of memberToRows) {
-      if (rowIdxs.length > 1) {
-        for (const idx of rowIdxs.slice(1)) {
-          dupErrors.push({
-            row: idx,
-            message: "Member is assigned to multiple seats.",
-          });
-        }
-      }
-    }
-    if (dupErrors.length > 0) {
+    if (resolved.length === 0) {
       return NextResponse.json(
-        { error: "CSV validation failed", errors: dupErrors },
+        { error: "No rows could be imported.", errors: warnings },
         { status: 400 }
       );
     }
@@ -308,10 +401,10 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         data: resolved.map((r) => ({
           orderId,
           seatNumber: r.seat,
-          assignmentType: "PERSON_LOCKED",
+          assignmentType: r.isVisitor ? "EMPTY" : "PERSON_LOCKED",
           memberId: r.memberId,
           roleDefinitionId: null,
-          isVisitorAnchor: false,
+          isVisitorAnchor: r.isVisitor,
         })),
       });
 
@@ -330,7 +423,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     });
 
     return NextResponse.json(
-      { data: created, imported: resolved.length },
+      { data: created, imported: resolved.length, warnings },
       { status: 201 }
     );
   } catch (error) {
@@ -340,7 +433,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         { status: 403 }
       );
     }
-    console.error("Error importing seating CSV:", error);
+    console.error("Error importing seating file:", error);
     return NextResponse.json(
       { error: "Internal server error" },
       { status: 500 }

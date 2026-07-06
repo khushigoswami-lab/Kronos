@@ -2,16 +2,25 @@
  * R13 MR-C — POST /api/chapters/:chapterId/seating/import-csv
  *
  * Tests cover:
- *   - Valid CSV → 201 + DRAFT replaced/created, member resolved by exact name
- *   - Unknown member name → 400, errors[] populated, NO DB write
- *   - Duplicate seat number → 400, errors[]
- *   - Out-of-range seat number → 400, errors[]
- *   - Malformed CSV (missing header) → 400, errors[]
+ *   - Valid CSV/Excel → 201 + DRAFT replaced/created, member resolved via
+ *     normalized name matching (case/whitespace/title-prefix insensitive)
+ *   - "VISITOR" placeholder → visitor-anchor seat, not a resolution failure
+ *   - Partial-success import: unmatched names / duplicate-member rows become
+ *     non-fatal warnings, everything else still imports
+ *   - Structural errors (bad seat number, duplicate seat *number*, missing
+ *     header) still block the whole file with a 400 and NO DB write
+ *   - Excel (.xlsx) upload produces the same result as an equivalent CSV
  *   - PUBLISHED guard: handler only queries/touches DRAFT rows
+ *
+ * Runs under the node environment (not jsdom): jsdom's Blob/File globals
+ * don't brand-check against undici's internal multipart parser, so requests
+ * are built from raw multipart bytes rather than a WHATWG FormData/File.
  */
+// @vitest-environment node
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
 import type { Session } from "next-auth";
+import * as XLSX from "xlsx";
 
 vi.mock("@/lib/prisma", () => ({
   prisma: {
@@ -55,15 +64,55 @@ function adminSession(): Session {
   } as unknown as Session;
 }
 
-function makeRequest(body: unknown): NextRequest {
-  return new NextRequest(
-    `http://localhost/api/chapters/${CHAPTER_ID}/seating/import-csv`,
-    {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-    }
+function csvBuffer(text: string): Buffer {
+  return Buffer.from(text, "utf-8");
+}
+
+function xlsxBuffer(rows: string[][]): Buffer {
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, "Sheet1");
+  return XLSX.write(wb, { type: "buffer", bookType: "xlsx" }) as Buffer;
+}
+
+/**
+ * Builds a raw multipart/form-data body by hand (rather than a WHATWG
+ * FormData/File) — see the file-level comment for why.
+ */
+function buildMultipartBody(fileName: string, contentType: string, data: Buffer) {
+  const boundary = "----seatingtestboundary1234567890";
+  const preamble = Buffer.from(
+    `--${boundary}\r\n` +
+      `Content-Disposition: form-data; name="file"; filename="${fileName}"\r\n` +
+      `Content-Type: ${contentType}\r\n\r\n`
   );
+  const epilogue = Buffer.from(`\r\n--${boundary}--\r\n`);
+  return {
+    body: Buffer.concat([preamble, data, epilogue]),
+    contentTypeHeader: `multipart/form-data; boundary=${boundary}`,
+  };
+}
+
+function makeRequest(
+  data: Buffer | null,
+  fileName = "seating.csv",
+  contentType = "text/csv"
+): NextRequest {
+  const url = `http://localhost/api/chapters/${CHAPTER_ID}/seating/import-csv`;
+  if (data === null) {
+    const boundary = "----emptyboundary";
+    return new NextRequest(url, {
+      method: "POST",
+      headers: { "content-type": `multipart/form-data; boundary=${boundary}` },
+      body: Buffer.from(`--${boundary}--\r\n`),
+    });
+  }
+  const { body, contentTypeHeader } = buildMultipartBody(fileName, contentType, data);
+  return new NextRequest(url, {
+    method: "POST",
+    headers: { "content-type": contentTypeHeader },
+    body,
+  });
 }
 
 const ALICE_ID = "11111111-1111-4111-8111-111111111111";
@@ -115,6 +164,38 @@ function mockTransactionFor(rows: number) {
   });
 }
 
+/** Captures the `data` array passed to tx.seatingAssignment.createMany. */
+function captureCreateManyData(): { get: () => any[] } {
+  let captured: any[] = [];
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  vi.mocked(prisma.$transaction).mockImplementation(async (cb: any) => {
+    const tx = {
+      seatingAssignment: {
+        createMany: vi.fn().mockImplementation((args: any) => {
+          captured = args.data;
+          return Promise.resolve({ count: args.data.length });
+        }),
+        deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
+      },
+      seatingOrder: {
+        create: vi
+          .fn()
+          .mockResolvedValue({ id: "new-draft", status: "DRAFT", chapterId: CHAPTER_ID }),
+        findUnique: vi.fn().mockResolvedValue({
+          id: "new-draft",
+          status: "DRAFT",
+          chapterId: CHAPTER_ID,
+          assignments: [],
+        }),
+        update: vi.fn(),
+        delete: vi.fn(),
+      },
+    };
+    return cb(tx);
+  });
+  return { get: () => captured };
+}
+
 describe("POST /api/chapters/:chapterId/seating/import-csv", () => {
   it("creates a DRAFT and writes assignments when CSV is valid (no existing draft)", async () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -122,13 +203,14 @@ describe("POST /api/chapters/:chapterId/seating/import-csv", () => {
     mockTransactionFor(2);
 
     const csv = "seat,member_name\n1,Alice Smith\n2,Bob Jones\n";
-    const res = await importCsv(makeRequest({ csv }), {
+    const res = await importCsv(makeRequest(csvBuffer(csv)), {
       params: Promise.resolve({ chapterId: CHAPTER_ID }),
     });
     const json = await res.json();
 
     expect(res.status).toBe(201);
     expect(json.imported).toBe(2);
+    expect(json.warnings).toEqual([]);
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
   });
 
@@ -170,7 +252,7 @@ describe("POST /api/chapters/:chapterId/seating/import-csv", () => {
     });
 
     const csv = "seat,member_name\n1,Alice Smith\n";
-    const res = await importCsv(makeRequest({ csv }), {
+    const res = await importCsv(makeRequest(csvBuffer(csv)), {
       params: Promise.resolve({ chapterId: CHAPTER_ID }),
     });
 
@@ -179,21 +261,148 @@ describe("POST /api/chapters/:chapterId/seating/import-csv", () => {
     expect(createCalled).toBe(false);
   });
 
-  it("returns 400 with errors[] when a member name does not match any active member", async () => {
+  it("normalizes case, whitespace and punctuation differences when matching member names", async () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    vi.mocked(prisma.seatingOrder.findFirst).mockResolvedValue(null);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    vi.mocked(prisma.member.findMany).mockResolvedValue([
+      { id: ALICE_ID, firstName: "Kinnari", lastName: "Soni" },
+      { id: BOB_ID, firstName: "Binny", lastName: "Shah" },
+      { id: "33333333-3333-4333-8333-333333333333", firstName: "Meera", lastName: "Patel" },
+      { id: "44444444-4444-4444-8444-444444444444", firstName: "Nikhil", lastName: "Rao" },
+    ] as any);
+    mockTransactionFor(4);
+
+    // Reproduces the real screenshot's malformed patterns: ALL CAPS,
+    // "Dr."/prefix spacing variants, trailing periods, lowercase first letter.
+    const csv = [
+      "seat,member_name",
+      "1,KINNARI SONI",
+      "2,Dr.Binny Shah",
+      "3,meera patel",
+      "4,NIKHIL   RAO.",
+    ].join("\n");
+
+    const res = await importCsv(makeRequest(csvBuffer(csv)), {
+      params: Promise.resolve({ chapterId: CHAPTER_ID }),
+    });
+    const json = await res.json();
+
+    expect(res.status).toBe(201);
+    expect(json.imported).toBe(4);
+    expect(json.warnings).toEqual([]);
+  });
+
+  it("matches a CSV name with a leading title token against a DB member without one", async () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    vi.mocked(prisma.seatingOrder.findFirst).mockResolvedValue(null);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    vi.mocked(prisma.member.findMany).mockResolvedValue([
+      { id: ALICE_ID, firstName: "Saharsh", lastName: "Gandhi" },
+    ] as any);
+    mockTransactionFor(1);
+
+    const csv = "seat,member_name\n1,CA Saharsh Gandhi\n";
+    const res = await importCsv(makeRequest(csvBuffer(csv)), {
+      params: Promise.resolve({ chapterId: CHAPTER_ID }),
+    });
+    const json = await res.json();
+
+    expect(res.status).toBe(201);
+    expect(json.imported).toBe(1);
+  });
+
+  it("matches a plain CSV name against a DB member whose title is baked into firstName", async () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    vi.mocked(prisma.seatingOrder.findFirst).mockResolvedValue(null);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    vi.mocked(prisma.member.findMany).mockResolvedValue([
+      { id: ALICE_ID, firstName: "CA", lastName: "Saharsh Gandhi" },
+    ] as any);
+    mockTransactionFor(1);
+
+    const csv = "seat,member_name\n1,Saharsh Gandhi\n";
+    const res = await importCsv(makeRequest(csvBuffer(csv)), {
+      params: Promise.resolve({ chapterId: CHAPTER_ID }),
+    });
+    const json = await res.json();
+
+    expect(res.status).toBe(201);
+    expect(json.imported).toBe(1);
+  });
+
+  it("creates a visitor-anchor seat (not a resolution failure) for a VISITOR row", async () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    vi.mocked(prisma.seatingOrder.findFirst).mockResolvedValue(null);
+    const capture = captureCreateManyData();
+
+    const csv = "seat,member_name\n1,Alice Smith\n2,VISITOR\n3,visitor\n";
+    const res = await importCsv(makeRequest(csvBuffer(csv)), {
+      params: Promise.resolve({ chapterId: CHAPTER_ID }),
+    });
+    const json = await res.json();
+
+    expect(res.status).toBe(201);
+    expect(json.imported).toBe(3);
+    expect(json.warnings).toEqual([]);
+
+    const data = capture.get();
+    const visitorRows = data.filter((d) => d.isVisitorAnchor);
+    expect(visitorRows).toHaveLength(2);
+    for (const row of visitorRows) {
+      expect(row.memberId).toBeNull();
+    }
+  });
+
+  it("imports valid rows and reports a warning for a genuinely unmatched name, instead of rejecting the whole file", async () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    vi.mocked(prisma.seatingOrder.findFirst).mockResolvedValue(null);
+    mockTransactionFor(2);
+
+    const csv = "seat,member_name\n1,Alice Smith\n2,Bob Jones\n3,Nonexistent Person\n";
+    const res = await importCsv(makeRequest(csvBuffer(csv)), {
+      params: Promise.resolve({ chapterId: CHAPTER_ID }),
+    });
+    const json = await res.json();
+
+    expect(res.status).toBe(201);
+    expect(json.imported).toBe(2);
+    expect(json.warnings).toHaveLength(1);
+    expect(json.warnings[0].message).toMatch(/Nonexistent Person/);
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns 400 when every row fails to resolve", async () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     vi.mocked(prisma.seatingOrder.findFirst).mockResolvedValue(null);
 
-    const csv = "seat,member_name\n1,Alice Smith\n2,Nonexistent Person\n";
-    const res = await importCsv(makeRequest({ csv }), {
+    const csv = "seat,member_name\n1,Nonexistent Person\n";
+    const res = await importCsv(makeRequest(csvBuffer(csv)), {
       params: Promise.resolve({ chapterId: CHAPTER_ID }),
     });
     const json = await res.json();
 
     expect(res.status).toBe(400);
     expect(Array.isArray(json.errors)).toBe(true);
-    expect(json.errors.length).toBeGreaterThan(0);
     expect(json.errors[0].message).toMatch(/Nonexistent Person/);
     expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("keeps the first occurrence and warns on later duplicate-member rows, instead of rejecting the whole file", async () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    vi.mocked(prisma.seatingOrder.findFirst).mockResolvedValue(null);
+    mockTransactionFor(1);
+
+    const csv = "seat,member_name\n1,Alice Smith\n2,Alice Smith\n";
+    const res = await importCsv(makeRequest(csvBuffer(csv)), {
+      params: Promise.resolve({ chapterId: CHAPTER_ID }),
+    });
+    const json = await res.json();
+
+    expect(res.status).toBe(201);
+    expect(json.imported).toBe(1);
+    expect(json.warnings.some((w: { message: string }) => /multiple seats/i.test(w.message))).toBe(true);
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
   });
 
   it("returns 400 with errors[] when CSV has duplicate seat numbers", async () => {
@@ -201,7 +410,7 @@ describe("POST /api/chapters/:chapterId/seating/import-csv", () => {
     vi.mocked(prisma.seatingOrder.findFirst).mockResolvedValue(null);
 
     const csv = "seat,member_name\n1,Alice Smith\n1,Bob Jones\n";
-    const res = await importCsv(makeRequest({ csv }), {
+    const res = await importCsv(makeRequest(csvBuffer(csv)), {
       params: Promise.resolve({ chapterId: CHAPTER_ID }),
     });
     const json = await res.json();
@@ -224,7 +433,7 @@ describe("POST /api/chapters/:chapterId/seating/import-csv", () => {
     } as any);
 
     const csv = "seat,member_name\n9999,Alice Smith\n";
-    const res = await importCsv(makeRequest({ csv }), {
+    const res = await importCsv(makeRequest(csvBuffer(csv)), {
       params: Promise.resolve({ chapterId: CHAPTER_ID }),
     });
     const json = await res.json();
@@ -234,12 +443,12 @@ describe("POST /api/chapters/:chapterId/seating/import-csv", () => {
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
-  it("returns 400 when CSV is missing the required header row", async () => {
+  it("returns 400 when file is missing the required header row", async () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     vi.mocked(prisma.seatingOrder.findFirst).mockResolvedValue(null);
 
     const csv = "1,Alice Smith\n2,Bob Jones\n"; // no header
-    const res = await importCsv(makeRequest({ csv }), {
+    const res = await importCsv(makeRequest(csvBuffer(csv)), {
       params: Promise.resolve({ chapterId: CHAPTER_ID }),
     });
     const json = await res.json();
@@ -249,33 +458,18 @@ describe("POST /api/chapters/:chapterId/seating/import-csv", () => {
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
-  it("returns 400 with empty body", async () => {
-    const res = await importCsv(makeRequest({}), {
+  it("returns 400 when no file is provided", async () => {
+    const res = await importCsv(makeRequest(null), {
       params: Promise.resolve({ chapterId: CHAPTER_ID }),
     });
     expect(res.status).toBe(400);
-  });
-
-  it("returns 400 when same member is assigned to multiple seats", async () => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    vi.mocked(prisma.seatingOrder.findFirst).mockResolvedValue(null);
-
-    const csv = "seat,member_name\n1,Alice Smith\n2,Alice Smith\n";
-    const res = await importCsv(makeRequest({ csv }), {
-      params: Promise.resolve({ chapterId: CHAPTER_ID }),
-    });
-    const json = await res.json();
-
-    expect(res.status).toBe(400);
-    expect(json.errors.some((e: { message: string }) => /multiple seats/i.test(e.message))).toBe(true);
-    expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
   it("returns 401 when not authenticated", async () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     vi.mocked(auth as any).mockResolvedValue(null);
     const csv = "seat,member_name\n1,Alice Smith\n";
-    const res = await importCsv(makeRequest({ csv }), {
+    const res = await importCsv(makeRequest(csvBuffer(csv)), {
       params: Promise.resolve({ chapterId: CHAPTER_ID }),
     });
     expect(res.status).toBe(401);
@@ -288,7 +482,7 @@ describe("POST /api/chapters/:chapterId/seating/import-csv", () => {
       user: { ...adminSession().user, chapterId: "other-chapter" },
     } as any);
     const csv = "seat,member_name\n1,Alice Smith\n";
-    const res = await importCsv(makeRequest({ csv }), {
+    const res = await importCsv(makeRequest(csvBuffer(csv)), {
       params: Promise.resolve({ chapterId: CHAPTER_ID }),
     });
     expect(res.status).toBe(403);
@@ -300,7 +494,7 @@ describe("POST /api/chapters/:chapterId/seating/import-csv", () => {
     mockTransactionFor(1);
 
     const csv = "seat,member_name\n1,Alice Smith\n";
-    await importCsv(makeRequest({ csv }), {
+    await importCsv(makeRequest(csvBuffer(csv)), {
       params: Promise.resolve({ chapterId: CHAPTER_ID }),
     });
 
@@ -310,5 +504,32 @@ describe("POST /api/chapters/:chapterId/seating/import-csv", () => {
       const where = (call[0] as { where?: { status?: string } } | undefined)?.where;
       expect(where?.status).toBe("DRAFT");
     }
+  });
+
+  it("imports an .xlsx file with the same rows as an equivalent CSV and produces an identical result", async () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    vi.mocked(prisma.seatingOrder.findFirst).mockResolvedValue(null);
+    mockTransactionFor(2);
+
+    const xlsx = xlsxBuffer([
+      ["seat", "member_name"],
+      ["1", "Alice Smith"],
+      ["2", "Bob Jones"],
+    ]);
+    const res = await importCsv(
+      makeRequest(
+        xlsx,
+        "seating.xlsx",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+      ),
+      {
+        params: Promise.resolve({ chapterId: CHAPTER_ID }),
+      }
+    );
+    const json = await res.json();
+
+    expect(res.status).toBe(201);
+    expect(json.imported).toBe(2);
+    expect(json.warnings).toEqual([]);
   });
 });

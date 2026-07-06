@@ -26,13 +26,13 @@ import {
   parseDateToMonth,
 } from "./report-types";
 
-type FileFormat = "xls" | "xlsx" | "xml-spreadsheet" | "html" | "csv" | "unknown";
+export type FileFormat = "xls" | "xlsx" | "xml-spreadsheet" | "html" | "csv" | "unknown";
 
 /**
  * Detect actual file format from magic bytes (first bytes of file)
  * This handles BNI Connect exports that use .xls extension but contain XML/SpreadsheetML
  */
-function detectFileFormat(buffer: ArrayBuffer): FileFormat {
+export function detectFileFormat(buffer: ArrayBuffer): FileFormat {
   const bytes = new Uint8Array(buffer.slice(0, 100));
   const header = new TextDecoder().decode(bytes).toLowerCase();
 

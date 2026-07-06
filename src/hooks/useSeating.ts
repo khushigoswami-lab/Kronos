@@ -203,17 +203,15 @@ export class CsvImportValidationError extends Error {
   }
 }
 
-async function importCsv(
+async function importSeatingFile(
   chapterId: string,
-  csv: string
-): Promise<{ data: SeatingOrder; imported: number }> {
+  file: File
+): Promise<{ data: SeatingOrder; imported: number; warnings: CsvImportError[] }> {
+  const formData = new FormData();
+  formData.append("file", file);
   const response = await fetch(
     `/api/chapters/${chapterId}/seating/import-csv`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ csv }),
-    }
+    { method: "POST", body: formData }
   );
   if (!response.ok) {
     const payload = (await response.json().catch(() => ({}))) as {
@@ -223,9 +221,14 @@ async function importCsv(
     if (Array.isArray(payload.errors) && payload.errors.length > 0) {
       throw new CsvImportValidationError(payload.errors);
     }
-    throw new Error(payload.error || "Failed to import CSV");
+    throw new Error(payload.error || "Failed to import file");
   }
-  return response.json();
+  const json = (await response.json()) as {
+    data: SeatingOrder;
+    imported: number;
+    warnings?: CsvImportError[];
+  };
+  return { data: json.data, imported: json.imported, warnings: json.warnings ?? [] };
 }
 
 // ─── Query hooks ──────────────────────────────────────────────────────────────
@@ -339,7 +342,7 @@ export function useImportCsv(chapterId: string) {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ csv }: { csv: string }) => importCsv(chapterId, csv),
+    mutationFn: ({ file }: { file: File }) => importSeatingFile(chapterId, file),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: seatingKeys.all(chapterId) });
     },
