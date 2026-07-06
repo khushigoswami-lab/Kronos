@@ -27,7 +27,7 @@ export function WelcomeHeader() {
           </a>
         </nav>
 
-        <ThemeToggle />
+        <ThemeToggle variant="full" />
       </div>
     </header>
   );
