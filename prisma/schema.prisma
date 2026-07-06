@@ -10,6 +10,23 @@ datasource db {
 enum UserRole {
   SUPER_ADMIN
   CHAPTER_ADMIN
+  LT_MEMBER
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  EXPIRED
+  CANCELLED
+}
+
+enum ModuleStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum AttendanceStatus { // No PRESENT value: absence of a row IS present.
+  ABSENT
+  SUB
 }
 
 enum UserStatus {
@@ -113,6 +130,8 @@ model User {
   passwordResetExpires DateTime?
   createdAt            DateTime   @default(now())
   updatedAt            DateTime   @updatedAt
+  memberId             String?    @unique
+  member               Member?    @relation(fields: [memberId], references: [id], onDelete: Cascade)
 
   importBatches       ImportBatch[]
   reviewedSubmissions ProfileSubmission[]
@@ -146,6 +165,12 @@ model Chapter {
   // Schema: { slideKeys: string[]; generatedAt: string (ISO); slidesCount: number }
   lastDeckNumbering   Json?
 
+  seatCeiling                  Int?      // null = explicitly grandfathered only (Kronos, or manual grant); self-serve always gets a real number
+  subscriptionRenewalDate      DateTime? // shared renewal date for all active module subscriptions; null until first purchase
+  seatOverflowWarningStartedAt DateTime? // set when active member count first exceeds seatCeiling + 2; cleared only on a successful band-upgrade purchase
+  renewalPaymentFailedAt       DateTime? // set when the renewal-check job's charge fails; cleared only on a successful renewal charge
+  chapterInfoConfirmedAt       DateTime? // set the first time the self-service Chapter Info tab is saved, even with unchanged defaults
+
   users           User[]
   members         Member[]
   rawActivityData RawActivityData[]
@@ -170,6 +195,8 @@ model Chapter {
   seatingPowerTeam      SeatingPowerTeamMember[]
   audioTracks           ChapterAudioTrack[]
   chapterTheme          ChapterTheme?
+  moduleSubscriptions   ChapterModuleSubscription[]
+  attendanceRecords     AttendanceRecord[]
 
   @@index([slug])
   @@index([status])
@@ -187,9 +214,11 @@ model Member {
   joinDate     DateTime
   status       MemberStatus @default(ACTIVE)
   bniConnectId String?
+  phone        String?
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @updatedAt
 
+  user               User?
   rawActivityData    RawActivityData[]
   monthlyScores      MonthlyScore[]
   profile            MemberProfile?
@@ -197,6 +226,7 @@ model Member {
   profileSubmissions ProfileSubmission[]
   profileOtps        ProfileOtp[]
   designations       ChapterDesignation[]
+  attendanceRecords  AttendanceRecord[]
 
   seatingAssignments   SeatingAssignment[]
   seatingAvoidanceA    SeatingAvoidancePair[]  @relation("SeatingAvoidanceA")
@@ -1007,4 +1037,70 @@ model ChapterTheme {
   updatedBy       String?
 
   @@index([chapterId])
+}
+
+model Module {
+  id                      String       @id @default(uuid())
+  key                     String       @unique // "scoring-system" | "profile-reviews" | "assignments" | "seating" | "slide-manager" | "layouts" | "ppt-builder" | "attendance"
+  name                    String
+  description             String?
+  pricePerMemberPerTenure Decimal      @default(0) // rate for one 6-month tenure, per member
+  currency                String       @default("INR")
+  status                  ModuleStatus @default(ACTIVE)
+  displayOrder            Int          @default(0)
+  createdAt               DateTime     @default(now())
+  updatedAt               DateTime     @updatedAt
+
+  subscriptions ChapterModuleSubscription[]
+
+  @@index([status])
+}
+
+model ChapterModuleSubscription {
+  id                 String             @id @default(uuid())
+  chapterId          String
+  chapter            Chapter            @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  moduleId           String
+  module             Module             @relation(fields: [moduleId], references: [id])
+  status             SubscriptionStatus @default(ACTIVE)
+  currentPeriodStart DateTime
+  currentPeriodEnd   DateTime // always equals Chapter.subscriptionRenewalDate
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  payments SubscriptionPayment[]
+
+  @@unique([chapterId, moduleId])
+  @@index([chapterId])
+  @@index([currentPeriodEnd])
+}
+
+model SubscriptionPayment {
+  id               String                    @id @default(uuid())
+  subscriptionId   String
+  subscription     ChapterModuleSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  amount           Decimal
+  currency         String
+  proratedMonths   Int? // null = full 6-month tenure
+  gatewayPaymentId String                    @unique // multi-module single-charge payments may use `${realGatewayId}:${moduleId}` to satisfy uniqueness when one charge covers several modules — this is a known interim workaround, not a clean design; do not "fix" it as part of this task
+  status           String // "SUCCESS" | "FAILED"
+  paidAt           DateTime                  @default(now())
+
+  @@index([subscriptionId])
+}
+
+model AttendanceRecord {
+  id             String           @id @default(uuid())
+  chapterId      String
+  chapter        Chapter          @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  memberId       String
+  member         Member           @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  meetingDate    DateTime // date-only semantics, stored at midnight UTC
+  status         AttendanceStatus // no PRESENT value — absence of a row IS present
+  markedByUserId String // plain field, no relation — matches RawActivityData.importedBy's existing convention
+  markedAt       DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  @@unique([memberId, meetingDate])
+  @@index([chapterId, meetingDate])
 }
