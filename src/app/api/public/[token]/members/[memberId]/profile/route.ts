@@ -90,6 +90,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
         productServiceVideo: profile.productServiceVideo,
         productPhotos: profile.productPhotos,
         dateOfBirth: profile.dateOfBirth?.toISOString().split("T")[0],
+        bloodGroup: profile.bloodGroup,
         maritalStatus: profile.maritalStatus,
         hasChildren: profile.hasChildren,
         childrenDetails: profile.childrenDetails,

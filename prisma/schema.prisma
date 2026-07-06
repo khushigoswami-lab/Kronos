@@ -558,6 +558,7 @@ model MemberProfile {
 
   // Personal Details section
   dateOfBirth     DateTime?
+  bloodGroup      String? // "A+" | "A-" | "B+" | "B-" | "AB+" | "AB-" | "O+" | "O-"
   maritalStatus   String? // "Married" | "Unmarried"
   hasChildren     Boolean? // Yes / No toggle
   childrenDetails String?

@@ -4,12 +4,12 @@
  * Covers:
  *   - Frame renders with portrait pill aspect (3.8/4.5) + rounded-full
  *   - Empty url renders the "Add photo" affordance and triggers onUploadClick
- *   - Default crop coords (NULL) render image at center / zoom 1.0
+ *   - Default crop coords (NULL) render image at center
  *   - Drag fires onChange with updated cropX / cropY (PointerEvents)
- *   - Zoom slider fires onChange with updated cropZoom
- *   - Reset button restores 0.5 / 0.5 / 1.0
+ *   - Reset button restores 0.5 / 0.5
  *   - ArrowKey nudges pan by 5%
  *   - setPointerCapture is invoked on pointer down
+ *   - No zoom affordance is rendered (slider removed 2026-07-06)
  */
 
 import { describe, test, expect, vi, beforeEach } from "vitest";
@@ -57,7 +57,6 @@ const baseProps = {
   url: "https://cdn.example.com/photo.jpg",
   cropX: null,
   cropY: null,
-  cropZoom: null,
   onChange: () => {},
   onUploadClick: () => {},
 };
@@ -105,10 +104,11 @@ describe("PhotoPositioner — drag-to-pan", () => {
     Object.defineProperty(img, "naturalHeight", { value: 1000, configurable: true });
     fireEvent.load(img);
 
-    // Drag right by 38px (= 10% of frame width). With zoom=1, displayed image
-    // matches the cover size of the frame, so dx=38px → 0.10 fraction of
-    // displayed image. cropX should DECREASE by 0.10 (drag-right reveals
-    // more of the LEFT side of the source, so the centered point shifts left).
+    // Drag right by 38px (= 10% of frame width). At the fixed 1x scale,
+    // displayed image matches the cover size of the frame, so dx=38px →
+    // 0.10 fraction of displayed image. cropX should DECREASE (drag-right
+    // reveals more of the LEFT side of the source, so the centered point
+    // shifts left) — though a square src/frame at 1x clamps it back to 0.5.
     fireEvent.pointerDown(frame, {
       pointerId: 1,
       clientX: 100,
@@ -122,20 +122,11 @@ describe("PhotoPositioner — drag-to-pan", () => {
     fireEvent.pointerUp(frame, { pointerId: 1, clientX: 138, clientY: 100 });
 
     expect(onChange).toHaveBeenCalled();
-    const lastCall = onChange.mock.calls.at(-1)![0] as {
-      x: number;
-      y: number;
-      zoom: number;
-    };
-    // Default cropX is 0.5; dragging right by 10% of displayed image should
-    // shift the centered point ~0.4 (clamp may push it back to 0.5 since the
-    // image is square/1.0 zoom and can't reveal background — verify it's
-    // either 0.4 OR clamped back to 0.5).
-    expect(lastCall.zoom).toBe(1);
-    // At zoom=1 with square src+square frame, X is locked at 0.5 by clamp.
-    // We at least verify onChange was wired up.
+    const lastCall = onChange.mock.calls.at(-1)![0] as { x: number; y: number };
     expect(typeof lastCall.x).toBe("number");
     expect(typeof lastCall.y).toBe("number");
+    // No zoom field on the callback payload anymore.
+    expect(lastCall).not.toHaveProperty("zoom");
   });
 
   test("invokes setPointerCapture on pointer down", () => {
@@ -154,41 +145,44 @@ describe("PhotoPositioner — drag-to-pan", () => {
   });
 });
 
-describe("PhotoPositioner — zoom slider", () => {
-  test("changing slider fires onChange with updated zoom", () => {
-    const onChange = vi.fn();
-    render(<PhotoPositioner {...baseProps} onChange={onChange} />);
-
-    const slider = screen.getByRole("slider", { name: /zoom/i }) as HTMLInputElement;
-    fireEvent.change(slider, { target: { value: "2.5" } });
-
-    expect(onChange).toHaveBeenCalled();
-    const last = onChange.mock.calls.at(-1)![0];
-    expect(last.zoom).toBeCloseTo(2.5, 5);
+describe("PhotoPositioner — no zoom affordance", () => {
+  test("does not render a zoom slider", () => {
+    render(<PhotoPositioner {...baseProps} />);
+    expect(screen.queryByRole("slider")).toBeNull();
   });
 
-  test("slider current value reflects cropZoom prop", () => {
-    render(<PhotoPositioner {...baseProps} cropZoom={1.8} />);
-    const slider = screen.getByRole("slider", { name: /zoom/i }) as HTMLInputElement;
-    expect(parseFloat(slider.value)).toBeCloseTo(1.8, 5);
+  test("scrolling the frame does not fire onChange (wheel-zoom removed)", () => {
+    const onChange = vi.fn();
+    render(<PhotoPositioner {...baseProps} onChange={onChange} />);
+    const frame = screen.getByTestId("photo-positioner-frame");
+    fireEvent.wheel(frame, { deltaY: -300 });
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  test("+/- keys do not fire onChange (keyboard zoom removed)", () => {
+    const onChange = vi.fn();
+    render(<PhotoPositioner {...baseProps} onChange={onChange} />);
+    const frame = screen.getByTestId("photo-positioner-frame");
+    fireEvent.keyDown(frame, { key: "+" });
+    fireEvent.keyDown(frame, { key: "-" });
+    expect(onChange).not.toHaveBeenCalled();
   });
 });
 
 describe("PhotoPositioner — reset button", () => {
-  test("clicking reset restores 0.5 / 0.5 / 1.0", () => {
+  test("clicking reset restores 0.5 / 0.5", () => {
     const onChange = vi.fn();
     render(
       <PhotoPositioner
         {...baseProps}
         cropX={0.2}
         cropY={0.7}
-        cropZoom={2.5}
         onChange={onChange}
       />,
     );
     const reset = screen.getByRole("button", { name: /reset/i });
     fireEvent.click(reset);
-    expect(onChange).toHaveBeenCalledWith({ x: 0.5, y: 0.5, zoom: 1 });
+    expect(onChange).toHaveBeenCalledWith({ x: 0.5, y: 0.5 });
   });
 });
 
@@ -200,7 +194,6 @@ describe("PhotoPositioner — keyboard pan", () => {
         {...baseProps}
         cropX={0.5}
         cropY={0.5}
-        cropZoom={2.0}
         onChange={onChange}
       />,
     );
@@ -214,28 +207,11 @@ describe("PhotoPositioner — keyboard pan", () => {
     fireEvent.keyDown(frame, { key: "ArrowRight" });
     expect(onChange).toHaveBeenCalled();
     const last = onChange.mock.calls.at(-1)![0];
-    // 5% nudge — cropX from 0.5 down to 0.45.
+    // Square (1000x1000) src is wider than the 3.8/4.5 portrait frame, so
+    // there's horizontal room to pan even at the fixed 1x scale — 5% nudge
+    // moves cropX from 0.5 down to 0.45 (drag-right semantics).
     expect(last.x).toBeCloseTo(0.45, 5);
     expect(last.y).toBeCloseTo(0.5, 5);
-    expect(last.zoom).toBeCloseTo(2.0, 5);
-  });
-
-  test("plus key zooms in by 0.1", () => {
-    const onChange = vi.fn();
-    render(
-      <PhotoPositioner
-        {...baseProps}
-        cropX={0.5}
-        cropY={0.5}
-        cropZoom={1.5}
-        onChange={onChange}
-      />,
-    );
-    const frame = screen.getByTestId("photo-positioner-frame");
-    fireEvent.keyDown(frame, { key: "+" });
-    expect(onChange).toHaveBeenCalled();
-    const last = onChange.mock.calls.at(-1)![0];
-    expect(last.zoom).toBeCloseTo(1.6, 5);
   });
 });
 
@@ -257,14 +233,14 @@ describe("PhotoPositioner — accessibility", () => {
 describe("PhotoPositioner — image inline styles override Tailwind preflight", () => {
   // Regression guard for a bug observed in prod after MR !99: Tailwind v4's
   // preflight applies `img { max-width: 100% }` which silently capped the
-  // computed `width` (e.g. 271%) to 100%, distorting the image at zoom > 1
-  // and producing a "shifts left" appearance because the IMG box no longer
-  // matched the math the leftFrac translation assumed.
+  // computed `width`, distorting the image and producing a "shifts left"
+  // appearance because the IMG box no longer matched the math the leftFrac
+  // translation assumed.
   //
   // The fix sets maxWidth/maxHeight: "none" inline so the inline width/height
   // we compute actually win.
   test("loaded-state inline style sets maxWidth and maxHeight to none", () => {
-    render(<PhotoPositioner {...baseProps} cropZoom={3} />);
+    render(<PhotoPositioner {...baseProps} />);
     const img = screen.getByTestId("photo-positioner-image") as HTMLImageElement;
     Object.defineProperty(img, "naturalWidth", { value: 1000, configurable: true });
     Object.defineProperty(img, "naturalHeight", { value: 1000, configurable: true });
@@ -284,86 +260,6 @@ describe("PhotoPositioner — image inline styles override Tailwind preflight", 
   });
 });
 
-describe("PhotoPositioner — wheel zoom", () => {
-  test("scrolling up (negative deltaY) increases zoom", () => {
-    const onChange = vi.fn();
-    render(
-      <PhotoPositioner
-        {...baseProps}
-        cropX={0.5}
-        cropY={0.5}
-        cropZoom={2.0}
-        onChange={onChange}
-      />,
-    );
-    const frame = screen.getByTestId("photo-positioner-frame");
-    fireEvent.wheel(frame, { deltaY: -300 });
-    expect(onChange).toHaveBeenCalled();
-    const last = onChange.mock.calls.at(-1)![0];
-    expect(last.zoom).toBeGreaterThan(2.0);
-    expect(last.zoom).toBeLessThanOrEqual(5);
-  });
-
-  test("scrolling down (positive deltaY) decreases zoom", () => {
-    const onChange = vi.fn();
-    render(
-      <PhotoPositioner
-        {...baseProps}
-        cropX={0.5}
-        cropY={0.5}
-        cropZoom={3.0}
-        onChange={onChange}
-      />,
-    );
-    const frame = screen.getByTestId("photo-positioner-frame");
-    fireEvent.wheel(frame, { deltaY: 300 });
-    expect(onChange).toHaveBeenCalled();
-    const last = onChange.mock.calls.at(-1)![0];
-    expect(last.zoom).toBeLessThan(3.0);
-    expect(last.zoom).toBeGreaterThanOrEqual(1);
-  });
-
-  test("wheel zoom respects MAX_ZOOM=5 bound", () => {
-    const onChange = vi.fn();
-    render(
-      <PhotoPositioner
-        {...baseProps}
-        cropZoom={5.0}
-        onChange={onChange}
-      />,
-    );
-    const frame = screen.getByTestId("photo-positioner-frame");
-    fireEvent.wheel(frame, { deltaY: -10000 });
-    expect(onChange).toHaveBeenCalled();
-    const last = onChange.mock.calls.at(-1)![0];
-    expect(last.zoom).toBeLessThanOrEqual(5);
-  });
-
-  test("wheel zoom respects MIN_ZOOM=1 bound", () => {
-    const onChange = vi.fn();
-    render(
-      <PhotoPositioner
-        {...baseProps}
-        cropZoom={1.0}
-        onChange={onChange}
-      />,
-    );
-    const frame = screen.getByTestId("photo-positioner-frame");
-    fireEvent.wheel(frame, { deltaY: 10000 });
-    expect(onChange).toHaveBeenCalled();
-    const last = onChange.mock.calls.at(-1)![0];
-    expect(last.zoom).toBeGreaterThanOrEqual(1);
-  });
-
-  test("wheel on empty (no url) does NOT fire onChange", () => {
-    const onChange = vi.fn();
-    render(<PhotoPositioner {...baseProps} url="" onChange={onChange} />);
-    const frame = screen.getByTestId("photo-positioner-frame");
-    fireEvent.wheel(frame, { deltaY: -300 });
-    expect(onChange).not.toHaveBeenCalled();
-  });
-});
-
 describe("PhotoPositioner — interaction hint", () => {
   test("hint is rendered when url is set and user has not interacted", () => {
     render(<PhotoPositioner {...baseProps} />);
@@ -375,27 +271,11 @@ describe("PhotoPositioner — interaction hint", () => {
     expect(screen.queryByTestId("photo-positioner-hint")).toBeNull();
   });
 
-  test("hint disappears after the user wheel-zooms", () => {
-    render(<PhotoPositioner {...baseProps} cropZoom={2.0} />);
-    expect(screen.getByTestId("photo-positioner-hint")).toBeTruthy();
-    const frame = screen.getByTestId("photo-positioner-frame");
-    fireEvent.wheel(frame, { deltaY: -100 });
-    expect(screen.queryByTestId("photo-positioner-hint")).toBeNull();
-  });
-
   test("hint disappears after the user drags", () => {
     render(<PhotoPositioner {...baseProps} />);
     expect(screen.getByTestId("photo-positioner-hint")).toBeTruthy();
     const frame = screen.getByTestId("photo-positioner-frame");
     fireEvent.pointerDown(frame, { pointerId: 1, clientX: 100, clientY: 100 });
-    expect(screen.queryByTestId("photo-positioner-hint")).toBeNull();
-  });
-
-  test("hint disappears after the user moves the slider", () => {
-    render(<PhotoPositioner {...baseProps} />);
-    expect(screen.getByTestId("photo-positioner-hint")).toBeTruthy();
-    const slider = screen.getByRole("slider", { name: /zoom/i });
-    fireEvent.change(slider, { target: { value: "2" } });
     expect(screen.queryByTestId("photo-positioner-hint")).toBeNull();
   });
 });

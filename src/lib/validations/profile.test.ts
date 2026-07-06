@@ -126,3 +126,28 @@ describe("profileSubmissionSchema — BNI Asks & Gives length cap", () => {
     expect(r.success).toBe(true);
   });
 });
+
+describe("profileSubmissionSchema — bloodGroup enum", () => {
+  test.each(["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"])(
+    "accepts %s",
+    (value) => {
+      const r = profileSubmissionSchema.safeParse({ ...base, bloodGroup: value });
+      expect(r.success).toBe(true);
+    },
+  );
+
+  test("accepts undefined (optional field)", () => {
+    const r = profileSubmissionSchema.safeParse({ ...base });
+    expect(r.success).toBe(true);
+  });
+
+  test("rejects a value outside the 8 standard groups", () => {
+    const r = profileSubmissionSchema.safeParse({ ...base, bloodGroup: "Z+" });
+    expect(r.success).toBe(false);
+  });
+
+  test("rejects lowercase / free-text variants", () => {
+    const r = profileSubmissionSchema.safeParse({ ...base, bloodGroup: "o positive" });
+    expect(r.success).toBe(false);
+  });
+});

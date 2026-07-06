@@ -51,6 +51,7 @@ const FIELD_LABELS: Record<string, string> = {
   productServiceVideo: "Product/Service Video",
   productPhotos: "Product Photos",
   dateOfBirth: "Date of Birth",
+  bloodGroup: "Blood Group",
   maritalStatus: "Marital Status",
   spouseDetails: "Spouse Details",
   childrenDetails: "Children Details",

@@ -10,12 +10,46 @@
  *   - Lightbox opens on tile click and closes on ESC
  */
 
-import { describe, test, expect, vi } from "vitest";
+import { describe, test, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, within } from "@testing-library/react";
 import {
   MediaPreviewCard,
   getPreviewFrameClasses,
 } from "./MediaPreviewCard";
+
+// ── jsdom doesn't implement PointerEvent or layout — stub the bits the
+// PhotoPositioner drag interaction touches (see PhotoPositioner.test.tsx). ──
+beforeEach(() => {
+  if (typeof window.PointerEvent === "undefined") {
+    // @ts-expect-error — minimal polyfill for tests.
+    window.PointerEvent = class PointerEvent extends MouseEvent {
+      pointerId: number;
+      pointerType: string;
+      constructor(type: string, props: PointerEventInit = {}) {
+        super(type, props as MouseEventInit);
+        this.pointerId = props.pointerId ?? 1;
+        this.pointerType = props.pointerType ?? "mouse";
+      }
+    };
+  }
+  if (!Element.prototype.setPointerCapture) {
+    Element.prototype.setPointerCapture = vi.fn();
+  }
+  if (!Element.prototype.releasePointerCapture) {
+    Element.prototype.releasePointerCapture = vi.fn();
+  }
+  Element.prototype.getBoundingClientRect = vi.fn(() => ({
+    x: 0,
+    y: 0,
+    top: 0,
+    left: 0,
+    right: 380,
+    bottom: 450,
+    width: 380,
+    height: 450,
+    toJSON: () => ({}),
+  }));
+});
 
 const singleBase = {
   token: "tok",
@@ -66,7 +100,7 @@ describe("MediaPreviewCard — photo category", () => {
     expect(img.src).toContain("/api/uploads/c/m/photo-v1.jpg");
   });
 
-  test("forwards crop coords to PhotoPositioner via slider value", () => {
+  test("does not render a zoom slider (removed 2026-07-06)", () => {
     render(
       <MediaPreviewCard
         {...singleBase}
@@ -77,11 +111,13 @@ describe("MediaPreviewCard — photo category", () => {
         photoCropZoom={2.2}
       />,
     );
-    const slider = screen.getByRole("slider", { name: /zoom/i }) as HTMLInputElement;
-    expect(parseFloat(slider.value)).toBeCloseTo(2.2, 5);
+    expect(screen.queryByRole("slider")).toBeNull();
   });
 
-  test("PhotoPositioner onChange triggers onCropChange", () => {
+  test("PhotoPositioner drag triggers onCropChange, preserving the existing zoom", () => {
+    // Zoom is no longer user-editable, but a historical photoCropZoom value
+    // must still pass through unchanged so an already-approved zoomed photo
+    // doesn't silently reset when the member merely repositions it.
     const onCropChange = vi.fn();
     render(
       <MediaPreviewCard
@@ -90,15 +126,23 @@ describe("MediaPreviewCard — photo category", () => {
         value="/uploads/c/m/photo.jpg"
         photoCropX={0.5}
         photoCropY={0.5}
-        photoCropZoom={1}
+        photoCropZoom={2.2}
         onCropChange={onCropChange}
       />,
     );
-    const slider = screen.getByRole("slider", { name: /zoom/i }) as HTMLInputElement;
-    fireEvent.change(slider, { target: { value: "2" } });
+    const frame = screen.getByTestId("photo-positioner-frame");
+    const img = screen.getByTestId("photo-positioner-image") as HTMLImageElement;
+    Object.defineProperty(img, "naturalWidth", { value: 1000, configurable: true });
+    Object.defineProperty(img, "naturalHeight", { value: 1000, configurable: true });
+    fireEvent.load(img);
+
+    fireEvent.pointerDown(frame, { pointerId: 1, clientX: 100, clientY: 100 });
+    fireEvent.pointerMove(frame, { pointerId: 1, clientX: 138, clientY: 100 });
+    fireEvent.pointerUp(frame, { pointerId: 1, clientX: 138, clientY: 100 });
+
     expect(onCropChange).toHaveBeenCalled();
     const last = onCropChange.mock.calls.at(-1)![0];
-    expect(last.zoom).toBeCloseTo(2, 5);
+    expect(last.zoom).toBeCloseTo(2.2, 5);
   });
 
   test("renders Add photo affordance when value is blank", () => {
