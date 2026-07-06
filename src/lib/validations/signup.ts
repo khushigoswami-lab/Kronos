@@ -2,8 +2,6 @@ import { z } from "zod";
 import { meetingDays } from "@/lib/validations/chapter";
 
 export const MEMBER_BANDS = [
-  { id: "30-40", label: "30–40 members", upperBound: 40 },
-  { id: "40-50", label: "40–50 members", upperBound: 50 },
   { id: "50-60", label: "50–60 members", upperBound: 60 },
   { id: "60-70", label: "60–70 members", upperBound: 70 },
   { id: "70-80", label: "70–80 members", upperBound: 80 },

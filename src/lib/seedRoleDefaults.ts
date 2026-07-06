@@ -43,6 +43,7 @@ export async function seedDefaultRoles(prisma: PrismaTransactionClient, chapterI
       await prisma.roleSlideMapping.createMany({
         data: role.slideMappings.map((m) => ({
           roleDefinitionId: created.id,
+          chapterId,
           slideId: m.slideId,
           displayOrder: m.displayOrder,
           ...(m.templateKey !== undefined ? { templateKey: m.templateKey } : {}),

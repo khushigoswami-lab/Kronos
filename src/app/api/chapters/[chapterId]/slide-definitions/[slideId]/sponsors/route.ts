@@ -32,10 +32,10 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
-    // 1. Find the role mapped to this slide (if any). slideId is @unique on
-    //    RoleSlideMapping, so at most one row exists.
+    // 1. Find the role mapped to this slide (if any). RoleSlideMapping is
+    //    unique per (chapterId, slideId), so at most one row exists per chapter.
     const mapping = await prisma.roleSlideMapping.findFirst({
-      where: { slideId, roleDefinition: { chapterId } },
+      where: { slideId, chapterId },
       select: {
         roleDefinitionId: true,
         roleDefinition: { select: { id: true, name: true } },

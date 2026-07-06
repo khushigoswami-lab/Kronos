@@ -139,7 +139,7 @@ describe("R10 M30 — clone route replicates RoleSlideMapping rows", () => {
       expect.objectContaining({
         where: expect.objectContaining({
           slideId: "slide_04_president_announcement_1",
-          roleDefinition: { chapterId: CHAPTER_ID },
+          chapterId: CHAPTER_ID,
         }),
       }),
     );

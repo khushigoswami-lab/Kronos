@@ -138,9 +138,10 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
           });
         }
 
-        // Use findFirst (works both before and after the @unique migration).
+        // Scoped to this chapter — slideId is only unique per (chapterId, slideId),
+        // not globally, since the same catalog slideId is reused by every chapter.
         const owner = await tx.roleSlideMapping.findFirst({
-          where: { slideId: m.slideId },
+          where: { slideId: m.slideId, chapterId },
         });
         if (owner && owner.roleDefinitionId !== roleId) {
           const ownerRole = await tx.roleDefinition.findUnique({
@@ -163,6 +164,7 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
         await tx.roleSlideMapping.createMany({
           data: parsed.mappings.map((m) => ({
             roleDefinitionId: roleId,
+            chapterId,
             slideId: m.slideId,
             displayOrder: m.displayOrder,
             displayMode: m.displayMode,

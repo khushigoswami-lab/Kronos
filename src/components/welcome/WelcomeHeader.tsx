@@ -27,7 +27,23 @@ export function WelcomeHeader() {
           </a>
         </nav>
 
-        <ThemeToggle variant="full" />
+        <div className="flex items-center gap-3 sm:gap-4">
+          <div className="flex h-9 items-center gap-1 rounded-full border border-border/70 bg-muted/40 p-1">
+            <Link
+              href="/login"
+              className="inline-flex h-7 items-center rounded-full px-3.5 text-sm font-medium text-muted-foreground transition-colors duration-150 hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            >
+              Log in
+            </Link>
+            <Link
+              href="/signup"
+              className="inline-flex h-7 items-center rounded-full bg-primary px-4 text-sm font-semibold text-primary-foreground shadow transition-colors duration-150 hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            >
+              Sign up
+            </Link>
+          </div>
+          <ThemeToggle variant="full" />
+        </div>
       </div>
     </header>
   );
