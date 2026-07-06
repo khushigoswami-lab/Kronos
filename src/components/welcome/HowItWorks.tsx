@@ -37,7 +37,7 @@ const STEPS: Step[] = [
 export function HowItWorks() {
   return (
     <section id="how-it-works" className="border-t border-border">
-      <div className="mx-auto max-w-6xl px-6 py-16 sm:py-24">
+      <div className="mx-auto max-w-7xl px-6 py-16 sm:px-8 sm:py-24 lg:px-12">
         <div className="mx-auto max-w-2xl text-center">
           <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">
             Process
