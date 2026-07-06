@@ -120,7 +120,7 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     // Photo crop positioning — three new optional float columns. Must be in
     // the whitelist or the admin's approval action silently drops them.
     "photoCropX", "photoCropY", "photoCropZoom",
-    "maritalStatus", "childrenDetails", "parentsDetails", "spouseDetails",
+    "bloodGroup", "maritalStatus", "childrenDetails", "parentsDetails", "spouseDetails",
     "residenceAddressLine1", "residenceAddressLine2", "residenceArea", "residenceCity", "residenceState", "residenceCountry",
     "residenceMapsLink",
   ];

@@ -235,6 +235,30 @@ describe("PUT approve — allowedFields whitelist coverage", () => {
     );
   });
 
+  it("writes bloodGroup to MemberProfile when present in submittedData", async () => {
+    // Same bug class as spouseDetails/specificAsk: if allowedFields doesn't
+    // include bloodGroup, the admin approval silently drops it.
+    vi.mocked(prisma.profileSubmission.findFirst).mockResolvedValue({
+      id: SUBMISSION_ID,
+      memberProfile: { memberId: MEMBER_ID },
+      submittedData: {
+        displayFirstName: "Asha",
+        displayLastName: "Patel",
+        bloodGroup: "B+",
+      },
+    } as unknown as Awaited<ReturnType<typeof prisma.profileSubmission.findFirst>>);
+
+    const res = await PUT(makePutRequest({ action: "approve" }), { params });
+
+    expect(res.status).toBe(200);
+    expect(prisma.memberProfile.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { memberId: MEMBER_ID },
+        data: expect.objectContaining({ bloodGroup: "B+" }),
+      }),
+    );
+  });
+
   it("does not include fields outside the allowedFields whitelist", async () => {
     vi.mocked(prisma.profileSubmission.findFirst).mockResolvedValue({
       id: SUBMISSION_ID,

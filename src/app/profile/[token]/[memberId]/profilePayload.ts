@@ -54,6 +54,7 @@ export interface ProfileFormData {
   videoUrl: string;
   productPhotos: string[];
   dateOfBirth: string;
+  bloodGroup: "" | "A+" | "A-" | "B+" | "B-" | "AB+" | "AB-" | "O+" | "O-";
   maritalStatus: "" | "MARRIED" | "UNMARRIED";
   spouse: Record<string, string>;
   children: ChildData[];
@@ -97,6 +98,7 @@ export interface ProfileGetResponse {
   photoCropZoom?: number | null;
 
   dateOfBirth?: string | null;
+  bloodGroup?: string | null;
   maritalStatus?: string | null;
   hasChildren?: boolean | null;
   childrenDetails?: string | null;
@@ -136,6 +138,7 @@ export const EMPTY_PROFILE_FORM: ProfileFormData = {
   videoUrl: "",
   productPhotos: [],
   dateOfBirth: "",
+  bloodGroup: "",
   maritalStatus: "",
   spouse: {},
   children: [],
@@ -172,6 +175,23 @@ function uppercaseMaritalStatus(
   if (v === "Married" || v === "MARRIED") return "MARRIED";
   if (v === "Unmarried" || v === "UNMARRIED") return "UNMARRIED";
   return "";
+}
+
+const BLOOD_GROUPS = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"] as const;
+
+function emptyToUndefBloodGroup(
+  v: ProfileFormData["bloodGroup"]
+): ProfileSubmissionInput["bloodGroup"] {
+  return v === "" ? undefined : v;
+}
+
+// Server data is a free-text column (no DB enum); fall back to "" for
+// anything outside the 8 standard groups rather than propagating garbage
+// into the form's literal-union state.
+function toBloodGroup(v: string | null | undefined): ProfileFormData["bloodGroup"] {
+  return (BLOOD_GROUPS as readonly string[]).includes(v ?? "")
+    ? (v as ProfileFormData["bloodGroup"])
+    : "";
 }
 
 // Strip lat/lng before flattening (the schema doesn't take them — Google
@@ -294,6 +314,7 @@ export function buildProfileSubmissionPayload(
     photoCropZoom: form.photoCropZoom ?? undefined,
 
     dateOfBirth: emptyToUndef(form.dateOfBirth),
+    bloodGroup: emptyToUndefBloodGroup(form.bloodGroup),
     maritalStatus: titleCaseMaritalStatus(form.maritalStatus),
 
     hasChildren,
@@ -369,6 +390,7 @@ export function parseProfileResponseIntoFormData(
     videoUrl: data.productServiceVideo ?? "",
     productPhotos,
     dateOfBirth: data.dateOfBirth ?? "",
+    bloodGroup: toBloodGroup(data.bloodGroup),
     maritalStatus: uppercaseMaritalStatus(data.maritalStatus),
     spouse: safeParseJson<Record<string, string>>(data.spouseDetails, {}),
     children: safeParseJson<ChildData[]>(data.childrenDetails, []),
