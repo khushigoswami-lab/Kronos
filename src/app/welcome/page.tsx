@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { WelcomeHeader } from "@/components/welcome/WelcomeHeader";
-import { WeeklyScorecard } from "@/components/welcome/WeeklyScorecard";
 import { HowItWorks } from "@/components/welcome/HowItWorks";
 import { ModuleShowcase } from "@/components/welcome/ModuleShowcase";
 import { TrustStrip } from "@/components/welcome/TrustStrip";
@@ -20,36 +19,32 @@ export default function WelcomePage() {
     <main className="min-h-screen bg-background text-foreground">
       <WelcomeHeader />
 
-      <section className="mx-auto grid max-w-7xl gap-16 px-6 pt-16 pb-20 sm:px-8 sm:pt-20 sm:pb-28 lg:grid-cols-[1.05fr_1fr] lg:items-center lg:gap-12 lg:px-12">
-        <div className="text-center lg:text-left">
-          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">
-            Built for BNI chapters
-          </p>
-          <h1
-            style={{ fontFamily: FONT_DISPLAY }}
-            className="mt-4 text-4xl font-semibold tracking-tight text-balance sm:text-5xl lg:text-6xl"
+      <section className="mx-auto max-w-5xl px-6 pt-16 pb-20 text-center sm:px-8 sm:pt-20 sm:pb-28">
+        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">
+          Built for BNI chapters
+        </p>
+        <h1
+          style={{ fontFamily: FONT_DISPLAY }}
+          className="mt-4 text-4xl font-semibold tracking-tight text-balance sm:text-5xl lg:text-6xl"
+        >
+          Everything your BNI chapter runs on, in one place.
+        </h1>
+        <p className="mx-auto mt-6 max-w-2xl text-lg text-muted-foreground">
+          Scoring, seating, slide decks, and member profiles — automated every
+          week, so your leadership team can focus on referrals, not admin.
+        </p>
+
+        <div className="mt-10 flex flex-col items-center justify-center gap-4 sm:flex-row">
+          <Button asChild size="lg">
+            <Link href="/signup">Get Started</Link>
+          </Button>
+          <Link
+            href="/login"
+            className="text-sm text-muted-foreground transition-colors duration-150 hover:text-primary"
           >
-            Everything your BNI chapter runs on, in one place.
-          </h1>
-          <p className="mx-auto mt-6 max-w-2xl text-lg text-muted-foreground lg:mx-0">
-            Scoring, seating, slide decks, and member profiles — automated every
-            week, so your leadership team can focus on referrals, not admin.
-          </p>
-
-          <div className="mt-10 flex flex-col items-center justify-center gap-4 sm:flex-row lg:justify-start">
-            <Button asChild size="lg">
-              <Link href="/signup">Get Started</Link>
-            </Button>
-            <Link
-              href="/login"
-              className="text-sm text-muted-foreground transition-colors duration-150 hover:text-primary"
-            >
-              Already have an account? Log in
-            </Link>
-          </div>
+            Already have an account? Log in
+          </Link>
         </div>
-
-        <WeeklyScorecard />
       </section>
 
       <HowItWorks />
