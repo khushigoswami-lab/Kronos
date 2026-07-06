@@ -26,12 +26,15 @@ type ImportCsvDialogProps = {
 };
 
 /**
- * Two-step CSV upload flow:
- *   1) User picks a file → we read it into memory
- *   2) User clicks "Import"; we POST and either succeed or display per-row errors
+ * Two-step upload flow:
+ *   1) User picks a CSV/Excel file → we hold onto the File
+ *   2) User clicks "Import"; we POST and either succeed (with optional
+ *      per-row warnings for unmatched names) or display per-row errors
  *
  * Errors are listed in a scrollable region — NEVER write partial state on error.
- * The CSV format is exactly `seat,member_name` with header (locked R13 decision).
+ * A successful import may still carry `warnings` for rows that didn't
+ * resolve to an active member — those seats are simply skipped, everything
+ * else still imports (locked R13/import-fix decision: partial success).
  */
 export function ImportCsvDialog({
   open,
@@ -40,15 +43,15 @@ export function ImportCsvDialog({
   onSuccess,
 }: ImportCsvDialogProps) {
   const [fileName, setFileName] = useState<string | null>(null);
-  const [csvText, setCsvText] = useState<string | null>(null);
+  const [file, setFile] = useState<File | null>(null);
   const [errors, setErrors] = useState<CsvImportError[] | null>(null);
-  const [success, setSuccess] = useState<{ imported: number } | null>(null);
+  const [success, setSuccess] = useState<{ imported: number; warnings: CsvImportError[] } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const importMutation = useImportCsv(chapterId);
 
   const reset = useCallback(() => {
     setFileName(null);
-    setCsvText(null);
+    setFile(null);
     setErrors(null);
     setSuccess(null);
     if (fileInputRef.current) fileInputRef.current.value = "";
@@ -66,37 +69,28 @@ export function ImportCsvDialog({
     [onOpenChange, reset]
   );
 
-  const handleFile = useCallback((file: File) => {
+  const handleFile = useCallback((selected: File) => {
     setErrors(null);
     setSuccess(null);
-    setFileName(file.name);
-    const reader = new FileReader();
-    reader.onload = () => {
-      const text = String(reader.result ?? "");
-      setCsvText(text);
-    };
-    reader.onerror = () => {
-      setErrors([{ row: 0, message: "Failed to read file." }]);
-      setCsvText(null);
-    };
-    reader.readAsText(file);
+    setFileName(selected.name);
+    setFile(selected);
   }, []);
 
   const handleFileChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
-      const file = e.target.files?.[0];
-      if (file) handleFile(file);
+      const selected = e.target.files?.[0];
+      if (selected) handleFile(selected);
     },
     [handleFile]
   );
 
   const handleImport = useCallback(async () => {
-    if (!csvText) return;
+    if (!file) return;
     setErrors(null);
     setSuccess(null);
     try {
-      const out = await importMutation.mutateAsync({ csv: csvText });
-      setSuccess({ imported: out.imported });
+      const out = await importMutation.mutateAsync({ file });
+      setSuccess({ imported: out.imported, warnings: out.warnings });
       onSuccess?.(out.imported);
     } catch (err) {
       if (err instanceof CsvImportValidationError) {
@@ -110,7 +104,7 @@ export function ImportCsvDialog({
         ]);
       }
     }
-  }, [csvText, importMutation, onSuccess]);
+  }, [file, importMutation, onSuccess]);
 
   const isImporting = importMutation.isPending;
 
@@ -118,11 +112,16 @@ export function ImportCsvDialog({
     <Dialog open={open} onOpenChange={handleClose}>
       <DialogContent className="max-w-lg">
         <DialogHeader>
-          <DialogTitle>Import seating from CSV</DialogTitle>
+          <DialogTitle>Import seating from CSV or Excel</DialogTitle>
           <DialogDescription>
-            Two-column CSV with header <code>seat,member_name</code>. Member
-            names must exactly match an active member. The current draft will
-            be replaced; the published arrangement is never modified.
+            Two-column file (.csv, .xls, .xlsx) with header{" "}
+            <code>seat,member_name</code>. Member names are matched to active
+            members after normalizing case, spacing and title prefixes (e.g.
+            &quot;CA&quot;, &quot;Dr.&quot;) — rows that still don&apos;t match
+            are skipped and listed as warnings, everything else still
+            imports. Use &quot;VISITOR&quot; to anchor a seat with no member.
+            The current draft will be replaced; the published arrangement is
+            never modified.
           </DialogDescription>
         </DialogHeader>
 
@@ -139,14 +138,14 @@ export function ImportCsvDialog({
           >
             <Upload className="w-4 h-4" />
             <span className="flex-1 truncate">
-              {fileName ? fileName : "Choose CSV file…"}
+              {fileName ? fileName : "Choose CSV or Excel file…"}
             </span>
           </label>
           <input
             id="seating-csv-file"
             ref={fileInputRef}
             type="file"
-            accept=".csv,text/csv"
+            accept=".csv,.xls,.xlsx"
             className="hidden"
             onChange={handleFileChange}
           />
@@ -210,17 +209,55 @@ export function ImportCsvDialog({
           {success && (
             <div
               role="status"
-              className="rounded p-3 flex items-center gap-2 text-[12px]"
+              className="rounded p-3 flex flex-col gap-2 text-[12px]"
               style={{
                 background: "rgba(34,197,94,0.10)",
                 border: "1px solid rgba(34,197,94,0.45)",
                 color: "var(--foreground)",
               }}
             >
-              <CheckCircle2 className="w-4 h-4" style={{ color: "rgb(22,163,74)" }} />
-              Imported {success.imported}{" "}
-              {success.imported === 1 ? "seat" : "seats"} into the draft. Click
-              Publish on the seating page to make it live.
+              <div className="flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4" style={{ color: "rgb(22,163,74)" }} />
+                Imported {success.imported}{" "}
+                {success.imported === 1 ? "seat" : "seats"} into the draft. Click
+                Publish on the seating page to make it live.
+              </div>
+
+              {success.warnings.length > 0 && (
+                <div
+                  className="rounded p-2 max-h-32 overflow-y-auto"
+                  style={{
+                    background: "rgba(0,0,0,0.03)",
+                    border: "1px dashed var(--border)",
+                  }}
+                >
+                  <div
+                    className="flex items-center gap-2 font-semibold mb-1"
+                    style={{ color: "var(--muted-foreground)" }}
+                  >
+                    <AlertCircle className="w-3.5 h-3.5" />
+                    {success.warnings.length === 1
+                      ? "1 row skipped — needs attention"
+                      : `${success.warnings.length} rows skipped — need attention`}
+                  </div>
+                  <ul className="space-y-1">
+                    {success.warnings.map((w, i) => (
+                      <li key={i} className="flex gap-2">
+                        <span
+                          style={{
+                            fontFamily: "var(--font-mono, 'Geist Mono', monospace)",
+                            color: "var(--text-subtle, var(--muted-foreground))",
+                            minWidth: "3em",
+                          }}
+                        >
+                          {w.row > 0 ? `r${w.row}` : "—"}
+                        </span>
+                        <span>{w.message}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -232,7 +269,7 @@ export function ImportCsvDialog({
           {!success && (
             <Button
               onClick={handleImport}
-              disabled={!csvText || isImporting}
+              disabled={!file || isImporting}
             >
               {isImporting ? (
                 <>

@@ -8,7 +8,12 @@
  *
  * If you change a code in this file, you ALSO have to change the corresponding
  * route handler — and a separate decision-locking step from the user.
+ *
+ * Runs under the node environment (not jsdom): import-csv now takes a
+ * multipart body, and jsdom's Blob/File globals don't brand-check against
+ * undici's internal multipart parser (see import-csv/__tests__/route.test.ts).
  */
+// @vitest-environment node
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
 import type { Session } from "next-auth";
@@ -65,6 +70,28 @@ function makeRequest(method: string, url: string, body?: unknown): NextRequest {
     method,
     headers: { "content-type": "application/json" },
     body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+}
+
+/**
+ * Builds a raw multipart/form-data body by hand — jsdom's Blob/File globals
+ * don't brand-check against undici's internal multipart parser, so we can't
+ * use a WHATWG FormData/File here (this file runs under the node environment
+ * override above, but the helper is kept self-contained regardless).
+ */
+function makeCsvImportRequest(url: string, csv: string): NextRequest {
+  const boundary = "----seatingtestboundary1234567890";
+  const data = Buffer.from(csv, "utf-8");
+  const preamble = Buffer.from(
+    `--${boundary}\r\n` +
+      `Content-Disposition: form-data; name="file"; filename="seating.csv"\r\n` +
+      `Content-Type: text/csv\r\n\r\n`
+  );
+  const epilogue = Buffer.from(`\r\n--${boundary}--\r\n`);
+  return new NextRequest(url, {
+    method: "POST",
+    headers: { "content-type": `multipart/form-data; boundary=${boundary}` },
+    body: Buffer.concat([preamble, data, epilogue]),
   });
 }
 
@@ -199,10 +226,9 @@ describe("PUBLISHED orders are read-only across every seating mutation endpoint"
     });
 
     const csv = "seat,member_name\n1,Alice Smith\n";
-    const req = makeRequest(
-      "POST",
+    const req = makeCsvImportRequest(
       `http://localhost/api/chapters/${CHAPTER_ID}/seating/import-csv`,
-      { csv }
+      csv
     );
     const res = await importCsv(req, {
       params: Promise.resolve({ chapterId: CHAPTER_ID }),
