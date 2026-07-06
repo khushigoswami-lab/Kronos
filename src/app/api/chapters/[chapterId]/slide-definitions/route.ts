@@ -119,7 +119,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     // role). Two extra round-trips keep the join shape simple — every
     // mapping is keyed by slideKey, every designation by roleDefinitionId.
     const allMappings = await prisma.roleSlideMapping.findMany({
-      where: { roleDefinition: { chapterId } },
+      where: { chapterId },
       select: {
         slideId: true,
         roleDefinitionId: true,
@@ -132,7 +132,8 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       { roleDefinitionId: string; updatedAt: Date; updatedBy: string | null }
     >();
     for (const m of allMappings) {
-      // RoleSlideMapping.slideId is @unique, so one mapping per slide.
+      // RoleSlideMapping is unique per (chapterId, slideId), and allMappings
+      // is already scoped to this chapter, so one mapping per slide here.
       mappingsBySlideKey.set(m.slideId, {
         roleDefinitionId: m.roleDefinitionId,
         updatedAt: m.updatedAt,

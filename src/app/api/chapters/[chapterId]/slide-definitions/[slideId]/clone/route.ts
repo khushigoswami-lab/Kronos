@@ -117,19 +117,21 @@ export async function POST(_request: NextRequest, { params }: RouteParams) {
     // Replicate RoleSlideMapping rows so DESIGNATION clones inherit the
     // parent's role binding + templateKey. RoleSlideMapping.slideId stores
     // the slideKey (not the SlideDefinition primary key — see the comment
-    // in slide-numbering.ts and generators/designation.ts) and is @unique,
-    // so creating one mapping per source-mapping with the new slideKey
-    // is guaranteed not to collide.
+    // in slide-numbering.ts and generators/designation.ts); uniqueness is
+    // scoped to (chapterId, slideId), and cloneSlideKey is time-suffixed,
+    // so creating one mapping per source-mapping with the new slideKey is
+    // guaranteed not to collide.
     const sourceMappings = await prisma.roleSlideMapping.findMany({
       where: {
         slideId: src.slideKey,
-        roleDefinition: { chapterId },
+        chapterId,
       },
     });
     if (sourceMappings.length > 0) {
       await prisma.roleSlideMapping.createMany({
         data: sourceMappings.map((m) => ({
           roleDefinitionId: m.roleDefinitionId,
+          chapterId,
           slideId: cloneSlideKey,
           templateKey: m.templateKey,
           displayMode: m.displayMode,
