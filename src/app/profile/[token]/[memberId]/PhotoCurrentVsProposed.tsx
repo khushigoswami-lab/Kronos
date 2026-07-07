@@ -132,15 +132,15 @@ export function PhotoCurrentVsProposed({
   const showSinglePane = original === null || photosEqual(original, proposed);
 
   const handlePositionerChange = useCallback(
-    (crop: { x: number; y: number; zoom: number }) => {
+    (crop: { x: number; y: number }) => {
       onChange({
         url,
         cropX: crop.x,
         cropY: crop.y,
-        cropZoom: crop.zoom,
+        cropZoom: cropZoom,
       });
     },
-    [onChange, url],
+    [onChange, url, cropZoom],
   );
 
   const handleRevert = useCallback(() => {
@@ -173,7 +173,6 @@ export function PhotoCurrentVsProposed({
             url={url ? toServeUrl(url) : ""}
             cropX={cropX}
             cropY={cropY}
-            cropZoom={cropZoom}
             onChange={handlePositionerChange}
             onUploadClick={onUploadClick}
             label={label}
@@ -225,7 +224,6 @@ export function PhotoCurrentVsProposed({
               url={url ? toServeUrl(url) : ""}
               cropX={cropX}
               cropY={cropY}
-              cropZoom={cropZoom}
               onChange={handlePositionerChange}
               onUploadClick={onUploadClick}
               label={label}

@@ -314,9 +314,6 @@ export function buildProfileSubmissionPayload(
     hasChildren,
     childrenDetails,
 
-    hasParents,
-    parentsDetails,
-
     spouseDetails,
   };
 }
@@ -389,7 +386,6 @@ export function parseProfileResponseIntoFormData(
     maritalStatus: uppercaseMaritalStatus(data.maritalStatus),
     spouse: safeParseJson<Record<string, string>>(data.spouseDetails, {}),
     children: safeParseJson<ChildData[]>(data.childrenDetails, []),
-    parents: safeParseJson<Record<string, string>>(data.parentsDetails, {}),
     residenceAddress,
   };
 }
