@@ -14,7 +14,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { cn, formatCurrency } from "@/lib/utils";
+import { formatCurrency } from "@/lib/utils";
 
 interface ModuleRow {
   key: string;
@@ -138,19 +138,14 @@ export function PurchaseStub() {
           <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
             Available add-ons
           </p>
-          <ul className="mt-3 space-y-2">
+          <ul className="mt-3 space-y-1">
             {modules.map((m) => {
               const checked = selectedKeys.has(m.key);
               return (
                 <li key={m.key}>
                   <label
                     htmlFor={`module-${m.key}`}
-                    className={cn(
-                      "flex cursor-pointer items-center justify-between gap-3 rounded-md border px-3 py-2.5 text-sm transition-colors duration-150",
-                      checked
-                        ? "border-primary bg-primary/5"
-                        : "border-border hover:bg-accent"
-                    )}
+                    className="flex cursor-pointer items-center justify-between gap-3 rounded-md px-2 py-2 text-sm transition-colors duration-150 hover:bg-accent"
                   >
                     <span className="flex items-center gap-2.5">
                       <Checkbox
@@ -158,7 +153,7 @@ export function PurchaseStub() {
                         checked={checked}
                         onCheckedChange={() => toggleModule(m.key)}
                       />
-                      <span className={checked ? "font-medium" : undefined}>{m.name}</span>
+                      <span>{m.name}</span>
                     </span>
                     <span
                       className="text-muted-foreground"

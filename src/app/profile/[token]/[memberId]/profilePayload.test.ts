@@ -44,6 +44,7 @@ const FULL_FORM: ProfileFormData = {
     "https://cdn.example.com/p2.jpg",
   ],
   dateOfBirth: "1990-03-21",
+  bloodGroup: "B+",
   maritalStatus: "MARRIED",
   spouse: { name: "Aisha", dob: "1992-07-04", anniversary: "2018-12-12" },
   children: [
@@ -122,6 +123,7 @@ describe("buildProfileSubmissionPayload", () => {
     expect(out.generalAsk).toBe(FULL_FORM.generalAsk);
     expect(out.specificGive).toBe(FULL_FORM.specificGive);
     expect(out.dateOfBirth).toBe("1990-03-21");
+    expect(out.bloodGroup).toBe("B+");
     expect(out.joinDate).toBe("2024-06-15");
     expect(out.productPhotos).toEqual([
       "https://cdn.example.com/p1.jpg",
@@ -169,6 +171,11 @@ describe("buildProfileSubmissionPayload", () => {
     expect(out.photoCropZoom).toBeUndefined();
   });
 
+  it("omits bloodGroup when unset", () => {
+    const out = buildProfileSubmissionPayload({ ...FULL_FORM, bloodGroup: "" }, true, true);
+    expect(out.bloodGroup).toBeUndefined();
+  });
+
   it("omits spouseDetails when not married", () => {
     const out = buildProfileSubmissionPayload(
       { ...FULL_FORM, maritalStatus: "UNMARRIED" },
@@ -204,6 +211,7 @@ describe("parseProfileResponseIntoFormData", () => {
       productServiceVideo: "https://cdn.example.com/video.mp4",
       productPhotos: ["https://cdn.example.com/p1.jpg"],
       dateOfBirth: "1990-03-21",
+      bloodGroup: "AB-",
       maritalStatus: "Married",
       hasChildren: true,
       childrenDetails: JSON.stringify([{ name: "Arjun", dob: "2020-05-01" }]),
@@ -222,6 +230,7 @@ describe("parseProfileResponseIntoFormData", () => {
     expect(form.phone).toBe("+91 98765 43210");
     expect(form.photoUrl).toBe("https://cdn.example.com/photo.jpg");
     expect(form.videoUrl).toBe("https://cdn.example.com/video.mp4");
+    expect(form.bloodGroup).toBe("AB-");
     expect(form.maritalStatus).toBe("MARRIED");
     expect(form.officeAddress).toMatchObject({
       line1: "Flat 4B, Trinity Towers",
@@ -266,6 +275,7 @@ describe("parseProfileResponseIntoFormData", () => {
       productServiceVideo: "https://cdn.example.com/video.mp4",
       productPhotos: [],
       dateOfBirth: "1990-03-21",
+      bloodGroup: "O+",
       maritalStatus: "Married",
       hasChildren: true,
       childrenDetails: JSON.stringify([
@@ -311,6 +321,8 @@ describe("parseProfileResponseIntoFormData", () => {
     expect(payload.residenceAddressLine1).toBe(serverData.residenceAddressLine1);
     expect(payload.residenceState).toBe(serverData.residenceState);
     expect(payload.maritalStatus).toBe("Married");
+    expect(form.bloodGroup).toBe("O+");
+    expect(payload.bloodGroup).toBe("O+");
     expect(payload.childrenDetails).toBe(serverData.childrenDetails);
     expect(payload.parentsDetails).toBe(serverData.parentsDetails);
     expect(payload.spouseDetails).toBe(serverData.spouseDetails);

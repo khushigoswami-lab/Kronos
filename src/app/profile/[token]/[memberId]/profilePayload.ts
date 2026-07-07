@@ -56,6 +56,7 @@ export interface ProfileFormData {
   productPhotos: string[];
   dateOfBirth: string;
   gender: "" | "Male" | "Female" | "Other";
+  bloodGroup: "" | "A+" | "A-" | "B+" | "B-" | "AB+" | "AB-" | "O+" | "O-";
   maritalStatus: "" | "MARRIED" | "UNMARRIED";
   spouse: Record<string, string>;
   children: ChildData[];
@@ -99,6 +100,7 @@ export interface ProfileGetResponse {
 
   dateOfBirth?: string | null;
   gender?: string | null;
+  bloodGroup?: string | null;
   maritalStatus?: string | null;
   hasChildren?: boolean | null;
   childrenDetails?: string | null;
@@ -137,6 +139,7 @@ export const EMPTY_PROFILE_FORM: ProfileFormData = {
   productPhotos: [],
   dateOfBirth: "",
   gender: "",
+  bloodGroup: "",
   maritalStatus: "",
   spouse: {},
   children: [],
@@ -172,6 +175,23 @@ function uppercaseMaritalStatus(
   if (v === "Married" || v === "MARRIED") return "MARRIED";
   if (v === "Unmarried" || v === "UNMARRIED") return "UNMARRIED";
   return "";
+}
+
+const BLOOD_GROUPS = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"] as const;
+
+function emptyToUndefBloodGroup(
+  v: ProfileFormData["bloodGroup"]
+): ProfileSubmissionInput["bloodGroup"] {
+  return v === "" ? undefined : v;
+}
+
+// Server data is a free-text column (no DB enum); fall back to "" for
+// anything outside the 8 standard groups rather than propagating garbage
+// into the form's literal-union state.
+function toBloodGroup(v: string | null | undefined): ProfileFormData["bloodGroup"] {
+  return (BLOOD_GROUPS as readonly string[]).includes(v ?? "")
+    ? (v as ProfileFormData["bloodGroup"])
+    : "";
 }
 
 // Strip lat/lng before flattening (the schema doesn't take them — Google
@@ -288,6 +308,7 @@ export function buildProfileSubmissionPayload(
 
     dateOfBirth: emptyToUndef(form.dateOfBirth),
     gender: emptyToUndef(form.gender),
+    bloodGroup: emptyToUndefBloodGroup(form.bloodGroup),
     maritalStatus: titleCaseMaritalStatus(form.maritalStatus),
 
     hasChildren,
@@ -364,6 +385,7 @@ export function parseProfileResponseIntoFormData(
     productPhotos,
     dateOfBirth: data.dateOfBirth ?? "",
     gender: (data.gender as ProfileFormData["gender"]) ?? "",
+    bloodGroup: toBloodGroup(data.bloodGroup),
     maritalStatus: uppercaseMaritalStatus(data.maritalStatus),
     spouse: safeParseJson<Record<string, string>>(data.spouseDetails, {}),
     children: safeParseJson<ChildData[]>(data.childrenDetails, []),

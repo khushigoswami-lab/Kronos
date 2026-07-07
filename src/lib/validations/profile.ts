@@ -61,6 +61,9 @@ export const profileSubmissionSchema = z.object({
   // Personal Details
   dateOfBirth: z.string().optional(),
   gender: z.string().optional(),
+  bloodGroup: z
+    .enum(["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"])
+    .optional(),
   maritalStatus: z.enum(["Married", "Unmarried"]).optional(),
   hasChildren: z.boolean().optional(),
   childrenDetails: z.string().optional(),
