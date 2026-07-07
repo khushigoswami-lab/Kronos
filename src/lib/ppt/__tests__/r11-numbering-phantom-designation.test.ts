@@ -21,7 +21,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     seatingOrder: { findFirst: vi.fn() },
-    member: { count: vi.fn() },
+    seatingArrangement: { findMany: vi.fn() },
+    member: { count: vi.fn(), findMany: vi.fn() },
     slideDefinition: { findUnique: vi.fn(), findMany: vi.fn() },
     roleSlideMapping: { findMany: vi.fn() },
     chapterDesignation: { findMany: vi.fn() },
@@ -49,6 +50,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   // Defaults that suppress unrelated branches in fetchSlideNumbering:
   vi.mocked(prisma.seatingOrder.findFirst).mockResolvedValue(null as never);
+  vi.mocked(prisma.seatingArrangement.findMany).mockResolvedValue([] as never);
   vi.mocked(prisma.member.count).mockResolvedValue(0 as never);
   vi.mocked(prisma.slideDefinition.findUnique).mockResolvedValue(null as never);
   vi.mocked(prisma.slideDefinition.findMany).mockResolvedValue([] as never);
