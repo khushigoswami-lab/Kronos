@@ -197,6 +197,7 @@ model Chapter {
   chapterTheme          ChapterTheme?
   moduleSubscriptions   ChapterModuleSubscription[]
   attendanceRecords     AttendanceRecord[]
+  roleSlideMappings     RoleSlideMapping[]
 
   @@index([slug])
   @@index([status])
@@ -679,7 +680,14 @@ model RoleSlideMapping {
   id               String           @id @default(uuid())
   roleDefinitionId String
   roleDefinition   RoleDefinition   @relation(fields: [roleDefinitionId], references: [id], onDelete: Cascade)
-  slideId          String           @unique
+  // Denormalized from roleDefinition.chapterId. slideId values come from the
+  // shared static role-defaults.mjs catalog and are reused by every chapter,
+  // so uniqueness must be scoped per chapter (same pattern as
+  // RoleDefinition.@@unique([chapterId, slug])) — a bare @unique on slideId
+  // let only the first-ever chapter in a database seed successfully.
+  chapterId        String
+  chapter          Chapter          @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  slideId          String
   displayOrder     Int              @default(0)
   displayMode      SlideDisplayMode @default(COMPANY_INFO)
   templateKey      String? // Per-mapping override; null = use SLIDE_SPEC_MAP catalog value
@@ -691,6 +699,7 @@ model RoleSlideMapping {
   updatedAt        DateTime         @default(now()) @updatedAt
   updatedBy        String?
 
+  @@unique([chapterId, slideId])
   @@index([roleDefinitionId])
 }
 

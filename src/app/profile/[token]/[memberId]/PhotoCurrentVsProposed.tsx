@@ -168,37 +168,39 @@ export function PhotoCurrentVsProposed({
       )}
 
       {showSinglePane ? (
-        <PhotoPositioner
-          url={url ? toServeUrl(url) : ""}
-          cropX={cropX}
-          cropY={cropY}
-          cropZoom={cropZoom}
-          onChange={handlePositionerChange}
-          onUploadClick={onUploadClick}
-          label={label}
-          pillOverlay={
-            url ? (
-              <div
-                data-testid="photo-pill-controls"
-                className="absolute top-3 left-1/2 -translate-x-1/2 flex gap-1.5"
-              >
-                <OverlayButton onClick={onUploadClick} title="Replace">
-                  <RefreshCw className="w-4 h-4" aria-hidden="true" />
-                </OverlayButton>
-                <OverlayButton onClick={onRemove} title="Remove">
-                  <X className="w-4 h-4" aria-hidden="true" />
-                </OverlayButton>
-              </div>
-            ) : null
-          }
-        />
+        <div className="max-w-[240px] mx-auto sm:mx-0">
+          <PhotoPositioner
+            url={url ? toServeUrl(url) : ""}
+            cropX={cropX}
+            cropY={cropY}
+            cropZoom={cropZoom}
+            onChange={handlePositionerChange}
+            onUploadClick={onUploadClick}
+            label={label}
+            pillOverlay={
+              url ? (
+                <div
+                  data-testid="photo-pill-controls"
+                  className="absolute top-3 left-1/2 -translate-x-1/2 flex gap-1.5"
+                >
+                  <OverlayButton onClick={onUploadClick} title="Replace">
+                    <RefreshCw className="w-4 h-4" aria-hidden="true" />
+                  </OverlayButton>
+                  <OverlayButton onClick={onRemove} title="Remove">
+                    <X className="w-4 h-4" aria-hidden="true" />
+                  </OverlayButton>
+                </div>
+              ) : null
+            }
+          />
+        </div>
       ) : (
         <div
           data-testid="photo-current-vs-proposed-grid"
           className="grid grid-cols-1 sm:grid-cols-2 gap-4"
         >
           {/* Current (live) — read-only pill */}
-          <div className="flex flex-col gap-2">
+          <div className="flex flex-col gap-2 max-w-[240px] mx-auto sm:mx-0">
             <PhotoPillView
               url={original ? toServeUrl(original.url) : ""}
               cropX={original?.cropX ?? null}
@@ -218,7 +220,7 @@ export function PhotoCurrentVsProposed({
           </div>
 
           {/* Proposed — editable, with Pending badge + Revert */}
-          <div className="flex flex-col gap-2">
+          <div className="flex flex-col gap-2 max-w-[240px] mx-auto sm:mx-0">
             <PhotoPositioner
               url={url ? toServeUrl(url) : ""}
               cropX={cropX}

@@ -120,7 +120,7 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     // Photo crop positioning — three new optional float columns. Must be in
     // the whitelist or the admin's approval action silently drops them.
     "photoCropX", "photoCropY", "photoCropZoom",
-    "maritalStatus", "childrenDetails", "parentsDetails", "spouseDetails",
+    "gender", "maritalStatus", "childrenDetails", "spouseDetails",
     "residenceAddressLine1", "residenceAddressLine2", "residenceArea", "residenceCity", "residenceState", "residenceCountry",
     "residenceMapsLink",
   ];
@@ -148,9 +148,6 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
   }
   if ("hasChildren" in profileData) {
     profileUpdate.hasChildren = profileData.hasChildren === true || profileData.hasChildren === "true";
-  }
-  if ("hasParents" in profileData) {
-    profileUpdate.hasParents = profileData.hasParents === true || profileData.hasParents === "true";
   }
 
   await prisma.$transaction(async (tx) => {

@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useForm, Controller, type Path } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Loader2, Check } from "lucide-react";
+import { Loader2, Eye, EyeOff } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -25,7 +25,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { cn, formatCurrency } from "@/lib/utils";
 import { meetingDays } from "@/lib/validations/chapter";
 import { signupSchema, MEMBER_BANDS, type SignupInput } from "@/lib/validations/signup";
 
@@ -41,18 +40,6 @@ const STEP_FIELDS: Path<SignupInput>[][] = [
   ["chapterName", "adminEmail"],
   ["meetingDay"],
   ["adminFirstName", "adminLastName", "password", "confirmPassword"],
-];
-
-// TODO: replace with GET /api/public/plans once MR-D ships
-const AVAILABLE_MODULES = [
-  { name: "Scoring & Attendance", price: 10 },
-  { name: "Profile Reviews", price: 8 },
-  { name: "Meeting Operations", price: 10 },
-  { name: "Seating Arrangement", price: 8 },
-  { name: "Slide Manager", price: 6 },
-  { name: "Layout Builder", price: 12 },
-  { name: "Presentation Suite", price: 15 },
-  { name: "Meeting Attendance", price: 8 },
 ];
 
 const MEETING_DAY_LABELS: Record<string, string> = {
@@ -73,6 +60,7 @@ export function SignupWizard() {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [emailStatus, setEmailStatus] = useState<EmailStatus>("idle");
+  const [showPassword, setShowPassword] = useState(false);
 
   const form = useForm<SignupInput>({
     resolver: zodResolver(signupSchema),
@@ -92,7 +80,6 @@ export function SignupWizard() {
     register,
     control,
     watch,
-    setValue,
     trigger,
     setError,
     handleSubmit,
@@ -148,7 +135,8 @@ export function SignupWizard() {
         setSubmitError(body.error || "Something went wrong. Please try again.");
         return;
       }
-      router.push("/onboarding/purchase");
+      const body = await response.json();
+      router.push(`/onboarding/purchase?chapterId=${body.data.chapterId}`);
     } catch {
       setSubmitError("Something went wrong. Please try again.");
     } finally {
@@ -157,6 +145,7 @@ export function SignupWizard() {
   }
 
   const selectedBandId = watch("memberBandId");
+  const selectedBand = MEMBER_BANDS.find((band) => band.id === selectedBandId);
 
   return (
     <Card className="mx-auto w-full max-w-2xl">
@@ -176,51 +165,43 @@ export function SignupWizard() {
       </CardHeader>
 
       <form onSubmit={handleSubmit(onSubmit)}>
-        <CardContent className="space-y-6">
+        <CardContent key={step} className="animate-in fade-in-0 slide-in-from-right-1 space-y-6 duration-200">
           {step === 0 && (
             <>
-              <div role="radiogroup" aria-label="Member band" className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-                {MEMBER_BANDS.map((band) => {
-                  const selected = selectedBandId === band.id;
-                  return (
-                    <button
-                      key={band.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={selected}
-                      onClick={() => setValue("memberBandId", band.id, { shouldValidate: true })}
-                      className={cn(
-                        "flex items-center justify-between rounded-md border px-3 py-2.5 text-left text-sm transition-colors duration-150",
-                        selected
-                          ? "border-primary bg-primary/5 font-medium"
-                          : "border-input hover:bg-accent"
-                      )}
-                    >
-                      {band.label}
-                      {selected && <Check className="h-4 w-4 text-primary" aria-hidden="true" />}
-                    </button>
-                  );
-                })}
+              <div className="space-y-2">
+                <Label htmlFor="memberBandId">Member band</Label>
+                <Controller
+                  control={control}
+                  name="memberBandId"
+                  render={({ field }) => (
+                    <Select value={field.value} onValueChange={field.onChange}>
+                      <SelectTrigger id="memberBandId">
+                        <SelectValue placeholder="Choose your chapter's member band" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {MEMBER_BANDS.map((band) => (
+                          <SelectItem key={band.id} value={band.id}>
+                            {band.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )}
+                />
+                {errors.memberBandId && (
+                  <p className="text-sm text-destructive">{errors.memberBandId.message}</p>
+                )}
               </div>
-              {errors.memberBandId && (
-                <p className="text-sm text-destructive">{errors.memberBandId.message}</p>
-              )}
 
-              <div className="rounded-md border border-border bg-muted/30 p-4">
-                <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                  Available add-ons — purchase these after your account is set up
-                </p>
-                <ul className="mt-3 space-y-1.5 text-sm">
-                  {AVAILABLE_MODULES.map((m) => (
-                    <li key={m.name} className="flex items-center justify-between text-muted-foreground">
-                      <span>{m.name}</span>
-                      <span style={{ fontFamily: "var(--font-mono)" }}>
-                        {formatCurrency(m.price, "INR")} / member / 6 mo
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
+              {selectedBand && (
+                <div className="rounded-md border border-border bg-muted/40 px-4 py-3 text-sm text-muted-foreground">
+                  Your account will support up to{" "}
+                  <span className="font-medium text-foreground">
+                    {selectedBand.upperBound} members
+                  </span>
+                  .
+                </div>
+              )}
             </>
           )}
 
@@ -308,7 +289,27 @@ export function SignupWizard() {
 
               <div className="space-y-2">
                 <Label htmlFor="password">Password</Label>
-                <Input id="password" type="password" autoComplete="new-password" {...register("password")} />
+                <div className="relative">
+                  <Input
+                    id="password"
+                    type={showPassword ? "text" : "password"}
+                    autoComplete="new-password"
+                    className="pr-10"
+                    {...register("password")}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground transition-colors duration-150 hover:text-foreground focus:outline-none"
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                  >
+                    {showPassword ? (
+                      <EyeOff className="h-4 w-4" aria-hidden="true" />
+                    ) : (
+                      <Eye className="h-4 w-4" aria-hidden="true" />
+                    )}
+                  </button>
+                </div>
                 {errors.password && (
                   <p className="text-sm text-destructive">{errors.password.message}</p>
                 )}
@@ -318,7 +319,7 @@ export function SignupWizard() {
                 <Label htmlFor="confirmPassword">Confirm password</Label>
                 <Input
                   id="confirmPassword"
-                  type="password"
+                  type={showPassword ? "text" : "password"}
                   autoComplete="new-password"
                   {...register("confirmPassword")}
                 />

@@ -14,7 +14,7 @@ function makeRequest(body: unknown): NextRequest {
 function validPayload(overrides: Record<string, unknown> = {}) {
   const unique = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   return {
-    memberBandId: "30-40",
+    memberBandId: "50-60",
     chapterName: `Test Chapter ${unique}`,
     adminEmail: `admin-${unique}@example.com`,
     meetingDay: "MONDAY",
@@ -27,11 +27,9 @@ function validPayload(overrides: Record<string, unknown> = {}) {
 }
 
 describe("POST /api/public/signup/checkout", () => {
-  // seedDefaultRoles() maps roles to globally-@unique RoleSlideMapping.slideId
-  // values (a pre-existing constraint, not scoped per chapter — see the
-  // report to the user). Deleting each test's chapter (cascades to
-  // RoleDefinition/RoleSlideMapping) immediately after every test frees
-  // those slideIds again for the next test's chapter.
+  // Clean up each test's created chapter/user immediately rather than
+  // accumulating test data across the run (chapter delete cascades to
+  // RoleDefinition/RoleSlideMapping/SlideDefinition).
   let chapterIdToClean: string | null = null;
   let emailToClean: string | null = null;
 
@@ -62,7 +60,7 @@ describe("POST /api/public/signup/checkout", () => {
     const chapter = await prisma.chapter.findUnique({
       where: { id: body.data.chapterId },
     });
-    expect(chapter?.seatCeiling).toBe(40);
+    expect(chapter?.seatCeiling).toBe(60);
 
     const user = await prisma.user.findUnique({
       where: { email: payload.adminEmail },

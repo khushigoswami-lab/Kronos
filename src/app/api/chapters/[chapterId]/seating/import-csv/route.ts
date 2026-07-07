@@ -324,21 +324,37 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       );
     }
 
-    // Resolve member names → IDs (deterministic normalized match against
-    // ACTIVE members). "VISITOR" is a placeholder, not a name to resolve.
-    const activeMembers = await prisma.member.findMany({
-      where: { chapterId, status: "ACTIVE" },
+    // Resolve member names → IDs against ALL chapter members regardless of
+    // status. If a name still doesn't match after normalization, AUTO-CREATE a
+    // new ACTIVE member record for that person so all CSV rows are imported
+    // without requiring members to be pre-synced from BNI.
+    const allMembers = await prisma.member.findMany({
+      where: { chapterId },
       select: { id: true, firstName: true, lastName: true },
     });
     const memberByKey = new Map<string, string>();
-    for (const m of activeMembers) {
+    for (const m of allMembers) {
       memberByKey.set(matchKey(memberKey(m.firstName, m.lastName)), m.id);
+    }
+
+    /**
+     * Split a raw full name into { firstName, lastName }.
+     * - If only one word: firstName = word, lastName = "."
+     * - Otherwise: firstName = first word, lastName = rest
+     * Titles like "Dr." are left in place so the display name looks right.
+     */
+    function splitName(raw: string): { firstName: string; lastName: string } {
+      const parts = raw.trim().split(/\s+/);
+      if (parts.length === 1) return { firstName: parts[0], lastName: "." };
+      return { firstName: parts[0], lastName: parts.slice(1).join(" ") };
     }
 
     type ResolvedRow = ParsedRow & { memberId: string | null; isVisitor: boolean };
     const resolved: ResolvedRow[] = [];
     const warnings: CsvImportRowError[] = [];
     const seenMemberIds = new Set<string>();
+    // Track names we auto-created this import so we don't duplicate within the same file
+    const autoCreatedByKey = new Map<string, string>();
 
     for (const r of rows) {
       if (VISITOR_RE.test(r.memberName)) {
@@ -346,13 +362,37 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         continue;
       }
 
-      const memberId = memberByKey.get(matchKey(r.memberName));
+      const key = matchKey(r.memberName);
+      let memberId = memberByKey.get(key) ?? autoCreatedByKey.get(key);
+
       if (!memberId) {
+        // Member not found → auto-create with placeholder fields so the seat
+        // can be assigned immediately. Admins can fill in full details later
+        // via the member profile page or BNI sync.
+        const { firstName, lastName } = splitName(r.memberName.trim());
+        // Use seat number + chapterId suffix to guarantee uniqueness
+        const placeholderEmail = `seat${r.seat}.${chapterId.slice(0, 8)}@seating.placeholder`;
+        const newMember = await prisma.member.create({
+          data: {
+            chapterId,
+            firstName,
+            lastName,
+            email: placeholderEmail,
+            company: "—",
+            category: "—",
+            joinDate: new Date(),
+            status: "ACTIVE",
+          },
+          select: { id: true },
+        });
+        memberId = newMember.id;
+        autoCreatedByKey.set(key, memberId);
+        // Also update the live lookup so a duplicate name in the same CSV skips
+        memberByKey.set(key, memberId);
         warnings.push({
           row: r.rowIndex,
-          message: `No active member matches "${r.memberName}".`,
+          message: `"${r.memberName}" was not in the member list — added as a new member (placeholder). Update their profile to fill in details.`,
         });
-        continue;
       }
 
       if (seenMemberIds.has(memberId)) {
@@ -372,6 +412,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         { status: 400 }
       );
     }
+
 
     // Find the existing DRAFT (if any) — REPLACE its contents.
     // PUBLISHED orders are never touched.

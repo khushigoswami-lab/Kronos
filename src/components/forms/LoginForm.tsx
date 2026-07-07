@@ -150,6 +150,12 @@ export function LoginForm() {
           >
             Forgot your password?
           </a>
+          <p className="text-sm text-muted-foreground">
+            New chapter?{" "}
+            <a href="/signup" className="font-medium text-primary hover:underline">
+              Sign up
+            </a>
+          </p>
         </CardFooter>
       </form>
     </Card>

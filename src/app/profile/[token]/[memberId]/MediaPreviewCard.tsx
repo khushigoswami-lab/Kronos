@@ -309,19 +309,7 @@ function SingleMediaCard({
                   Your browser does not support the video tag.
                 </video>
               ) : (
-                // Logo previews are click-to-zoom — same pattern as product
-                // tiles. Members reported they couldn't see fine detail in
-                // the small preview frame, so we expand to a full-size
-                // dialog on click. (Photo branch handled separately above.)
-                <button
-                  type="button"
-                  onClick={() => setLightboxOpen(true)}
-                  data-testid="media-preview-zoom-button"
-                  aria-label={`Open ${altText} at full size`}
-                  className="group relative w-full h-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 cursor-zoom-in"
-                >
-                  {/* Member-uploaded files served at runtime; next/image
-                      optimization doesn't apply to dynamic upload paths. */}
+                <div className="relative w-full h-full">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={displayUrl}
@@ -329,13 +317,7 @@ function SingleMediaCard({
                     className="w-full h-full object-contain"
                     data-testid="media-preview-image"
                   />
-                  <span className="absolute inset-0 bg-black/0 group-hover:bg-black/15 transition-colors flex items-center justify-center opacity-0 group-hover:opacity-100">
-                    <Maximize2
-                      className="w-5 h-5 text-foreground/70 drop-shadow"
-                      aria-hidden="true"
-                    />
-                  </span>
-                </button>
+                </div>
               )
             ) : (
               <EmptyPreviewPlaceholder category={category} />
@@ -354,52 +336,6 @@ function SingleMediaCard({
           )}
         </div>
       </div>
-
-      {/* Logo lightbox — click preview to view full-size. Only mounted for
-          the logo branch (video has its own controls; photo uses
-          PhotoCurrentVsProposed). */}
-      {category === "logo" && (
-        <Dialog open={lightboxOpen} onOpenChange={setLightboxOpen}>
-          <DialogContent className="max-w-[90vw] sm:max-w-3xl p-0 overflow-hidden bg-white border-none">
-            <DialogTitle className="sr-only">{altText}</DialogTitle>
-            <DialogDescription className="sr-only">
-              Full-size company logo. Press Escape to close.
-            </DialogDescription>
-            {hasValue && (
-              <div className="relative">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={displayUrl}
-                  alt={`${altText} (full size)`}
-                  className="w-full max-h-[85vh] object-contain bg-white p-6"
-                />
-                <div className="absolute top-3 left-3 flex gap-2">
-                  <OverlayButton
-                    onClick={() => {
-                      setLightboxOpen(false);
-                      // Defer one tick so the dialog unmounts before the
-                      // file picker opens — same pattern as ProductGridCard.
-                      setTimeout(() => uploadRef.current?.openPicker(), 0);
-                    }}
-                    title="Replace"
-                  >
-                    <RefreshCw className="w-4 h-4" aria-hidden="true" />
-                  </OverlayButton>
-                  <OverlayButton
-                    onClick={() => {
-                      handleRemove();
-                      setLightboxOpen(false);
-                    }}
-                    title="Remove"
-                  >
-                    <X className="w-4 h-4" aria-hidden="true" />
-                  </OverlayButton>
-                </div>
-              </div>
-            )}
-          </DialogContent>
-        </Dialog>
-      )}
     </div>
   );
 }

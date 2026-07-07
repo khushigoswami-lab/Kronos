@@ -60,11 +60,10 @@ export const profileSubmissionSchema = z.object({
 
   // Personal Details
   dateOfBirth: z.string().optional(),
+  gender: z.string().optional(),
   maritalStatus: z.enum(["Married", "Unmarried"]).optional(),
   hasChildren: z.boolean().optional(),
   childrenDetails: z.string().optional(),
-  hasParents: z.boolean().optional(),
-  parentsDetails: z.string().optional(),
   spouseDetails: z.string().optional(),
 
   // Residence Address
