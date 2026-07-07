@@ -7,6 +7,7 @@ import {
   SPONSOR_SEQUENCE_TEMPLATES,
 } from "./designation-slide-count.mjs";
 import { slideHasMissingRequiredAsset } from "./slide-asset-check.mjs";
+import { loadSeatingMemberCount } from "./seating-members";
 
 // Shape of each entry in RULES_BASED_MAP (imported from slide-health.mjs, which
 // is authored as a .mjs so node:test can consume it without TS tooling).
@@ -69,27 +70,10 @@ export async function fetchSlideNumbering(
   defs: NumberingSlideDef[]
 ): Promise<Record<string, SlideRange>> {
   // C9 fix: mirror the generator's mergeSeatingWithActive logic — seated members
-  // first, then active members who have no seat assignment. Using only the seating
-  // count undercounted by the number of active-but-unseated members (2 in prod).
-  const seating = await prisma.seatingOrder.findFirst({
-    where: { chapterId, status: "PUBLISHED" },
-    select: {
-      assignments: {
-        where: { memberId: { not: null } },
-        select: { memberId: true },
-      },
-    },
-  });
-  let weeklySlideCount: number;
-  if (seating) {
-    const seatingMemberIds = seating.assignments.map((a) => a.memberId!);
-    const extraActiveCount = await prisma.member.count({
-      where: { status: "ACTIVE", id: { notIn: seatingMemberIds } },
-    });
-    weeklySlideCount = seatingMemberIds.length + extraActiveCount;
-  } else {
-    weeklySlideCount = 1;
-  }
+  // first, then active members who have no seat assignment. Uses the same
+  // Published → Draft → Legacy → Active fallback chain as the PPT generator
+  // so slide positions stay in sync with the generated deck.
+  const weeklySlideCount = await loadSeatingMemberCount(chapterId);
 
   // C18: load power slot config so that slide_46a_power_slots contributes its
   // slot count to the slide numbering (each slot = 1 rendered slide position).
