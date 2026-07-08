@@ -15,6 +15,7 @@ import { MemberMatcher } from "@/lib/import/member-matcher";
 import { normalizeName } from "@/lib/import/fuzzy-match";
 import { recalculateAllScores, getRolling6Months } from "@/lib/scoring/calculator";
 import { titleCaseName } from "@/lib/utils";
+import { checkFetchTransitionAndAlert } from "@/lib/bni-fetch-alerts";
 import {
   aggregatePalmsRow,
   type PalmsBase,
@@ -90,6 +91,11 @@ export async function POST(request: NextRequest) {
         job.triggeredBy
       );
 
+      const previousPalmsHistory = await prisma.bniFetchHistory.findFirst({
+        where: { chapterId: job.chapterId, reportType: "PALMS" },
+        orderBy: { createdAt: "desc" },
+      });
+
       // Record history
       await prisma.bniFetchHistory.create({
         data: {
@@ -125,6 +131,19 @@ export async function POST(request: NextRequest) {
         },
       });
 
+      try {
+        await checkFetchTransitionAndAlert({
+          chapterId: job.chapterId,
+          chapterName: job.chapter.name,
+          reportType: "PALMS",
+          previousSuccess: previousPalmsHistory?.success ?? null,
+          currentSuccess: importResult.success,
+          errorMessage: importResult.success ? null : importResult.errors?.join("; ") ?? null,
+        });
+      } catch (err) {
+        console.error("Fetch transition alert failed:", err);
+      }
+
       // Recalculate scores after PALMS import
       if (importResult.success) {
         recalculateAllScores(job.chapterId).catch((err) =>
@@ -148,6 +167,11 @@ export async function POST(request: NextRequest) {
         reportMonth || job.reportMonth || getCurrentMonth(),
         job.triggeredBy
       );
+
+      const previousSponsorHistory = await prisma.bniFetchHistory.findFirst({
+        where: { chapterId: job.chapterId, reportType: "SPONSOR" },
+        orderBy: { createdAt: "desc" },
+      });
 
       // Record history
       await prisma.bniFetchHistory.create({
@@ -183,6 +207,19 @@ export async function POST(request: NextRequest) {
         },
       });
 
+      try {
+        await checkFetchTransitionAndAlert({
+          chapterId: job.chapterId,
+          chapterName: job.chapter.name,
+          reportType: "SPONSOR",
+          previousSuccess: previousSponsorHistory?.success ?? null,
+          currentSuccess: importResult.success,
+          errorMessage: importResult.success ? null : importResult.errors?.join("; ") ?? null,
+        });
+      } catch (err) {
+        console.error("Fetch transition alert failed:", err);
+      }
+
       return NextResponse.json({
         success: importResult.success,
         sponsorsProcessed: importResult.sponsorsProcessed,
@@ -199,6 +236,11 @@ export async function POST(request: NextRequest) {
         reportMonth || job.reportMonth || getCurrentMonth(),
         job.triggeredBy
       );
+
+      const previousSlipsAuditHistory = await prisma.bniFetchHistory.findFirst({
+        where: { chapterId: job.chapterId, reportType: "SLIPS_AUDIT" },
+        orderBy: { createdAt: "desc" },
+      });
 
       // Record history
       await prisma.bniFetchHistory.create({
@@ -238,6 +280,19 @@ export async function POST(request: NextRequest) {
           } as Prisma.InputJsonValue,
         },
       });
+
+      try {
+        await checkFetchTransitionAndAlert({
+          chapterId: job.chapterId,
+          chapterName: job.chapter.name,
+          reportType: "SLIPS_AUDIT",
+          previousSuccess: previousSlipsAuditHistory?.success ?? null,
+          currentSuccess: importResult.success,
+          errorMessage: importResult.success ? null : importResult.errors?.join("; ") ?? null,
+        });
+      } catch (err) {
+        console.error("Fetch transition alert failed:", err);
+      }
 
       // Recalculate scores after SLIPS_AUDIT import
       if (importResult.success) {
