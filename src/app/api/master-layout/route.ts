@@ -27,6 +27,13 @@ export async function GET(request: NextRequest) {
     }
     const chapterId = ctx.chapterId;
 
+    if (session.user.role !== "SUPER_ADMIN" && !(session.user.planKeys ?? []).includes("ppt")) {
+      return NextResponse.json(
+        { error: "This chapter does not have the ppt plan." },
+        { status: 403 }
+      );
+    }
+
     const layouts = await prisma.masterLayout.findMany({
       where: {
         chapterId,
@@ -90,6 +97,13 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: ctx.error }, { status: ctx.status });
     }
     const chapterId = ctx.chapterId;
+
+    if (session.user.role !== "SUPER_ADMIN" && !(session.user.planKeys ?? []).includes("ppt")) {
+      return NextResponse.json(
+        { error: "This chapter does not have the ppt plan." },
+        { status: 403 }
+      );
+    }
 
     const body = await request.json().catch(() => null);
     const parsed = createMasterLayoutSchema.safeParse(body);

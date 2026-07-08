@@ -3,6 +3,7 @@ import Credentials from "next-auth/providers/credentials";
 import { prisma } from "@/lib/prisma";
 import { verifyPassword } from "@/lib/auth-utils";
 import { authConfig } from "./auth.config";
+import { PLAN_KEYS, type PlanKey } from "@/lib/plans";
 
 /**
  * Full NextAuth configuration with Prisma and Node.js-only modules.
@@ -66,6 +67,19 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         token.chapterId = user.chapterId;
         token.firstName = user.firstName;
         token.lastName = user.lastName;
+
+        // SUPER_ADMIN must never be gated out of any plan-based page.
+        if (user.role === "SUPER_ADMIN") {
+          token.planKeys = [...PLAN_KEYS];
+        } else if (user.chapterId) {
+          const activeSubs = await prisma.chapterModuleSubscription.findMany({
+            where: { chapterId: user.chapterId, status: "ACTIVE" },
+            include: { module: true },
+          });
+          token.planKeys = activeSubs.map((s) => s.module.key);
+        } else {
+          token.planKeys = [];
+        }
       }
       return token;
     },
@@ -76,6 +90,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         session.user.chapterId = token.chapterId as string | null;
         session.user.firstName = token.firstName as string;
         session.user.lastName = token.lastName as string;
+        session.user.planKeys = (token.planKeys as string[]) ?? [];
       }
       return session;
     },
@@ -101,4 +116,21 @@ export async function requireSuperAdmin() {
     throw new Error("Forbidden: Super Admin access required");
   }
   return user;
+}
+
+export class PlanRequiredError extends Error {
+  status = 403;
+  constructor(plan: PlanKey) {
+    super(`This chapter does not have the ${plan} plan.`);
+    this.name = "PlanRequiredError";
+  }
+}
+
+export async function requirePlan(chapterId: string, plan: PlanKey) {
+  const session = await requireAuth();
+  if (session.role === "SUPER_ADMIN") return session;
+  if (!session.planKeys?.includes(plan)) {
+    throw new PlanRequiredError(plan);
+  }
+  return session;
 }

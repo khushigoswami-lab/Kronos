@@ -27,6 +27,13 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
+    if (session.user.role !== "SUPER_ADMIN" && !(session.user.planKeys ?? []).includes("ppt")) {
+      return NextResponse.json(
+        { error: "This chapter does not have the ppt plan." },
+        { status: 403 }
+      );
+    }
+
     // Chapter admin can only modify their own chapter
     if (
       session.user.role !== "SUPER_ADMIN" &&

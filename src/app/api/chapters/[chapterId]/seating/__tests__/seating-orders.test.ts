@@ -58,6 +58,7 @@ function adminSession(chapterId = CHAPTER_ID): Session {
       email: "test@test.com",
       firstName: "Test",
       lastName: "User",
+      planKeys: ["ppt"],
     },
     expires: "2099-01-01",
   } as unknown as Session;
