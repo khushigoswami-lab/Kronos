@@ -36,6 +36,12 @@ variables:
   CI_REGISTRY_IMAGE: $CI_REGISTRY/$CI_PROJECT_PATH
   # FastZip for faster cache compression
   FF_USE_FASTZIP: "true"
+# BuildKit + inline cache (added 2026-07-08): embeds layer-cache metadata into
+# the pushed :latest images, so `--cache-from ...:latest` restores cache from
+# the REGISTRY. A runner `docker prune` no longer forces a cold rebuild — the
+# cache follows the image, not the runner disk. Keeps the current fast
+# socket-mount build; only makes pruning free. Low-risk, reversible.
+DOCKER_BUILDKIT: "1"
   CACHE_COMPRESSION_LEVEL: "fast"
   ARTIFACT_COMPRESSION_LEVEL: "fast"
   # Persistent npm cache via Docker volume mount (/npm-cache is mounted from host)
@@ -128,17 +134,17 @@ build:
     - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
     # App (Next.js) — use layer cache from previous build
     - docker pull $CI_REGISTRY_IMAGE/app:latest || true
-    - docker build --cache-from $CI_REGISTRY_IMAGE/app:latest --build-arg IMAGE_TAG=$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/app:$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/app:latest .
+    - docker build --build-arg BUILDKIT_INLINE_CACHE=1 --cache-from $CI_REGISTRY_IMAGE/app:latest --build-arg IMAGE_TAG=$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/app:$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/app:latest .
     - docker push $CI_REGISTRY_IMAGE/app:$CI_COMMIT_SHORT_SHA
     - docker push $CI_REGISTRY_IMAGE/app:latest
     # PPT service
     - docker pull $CI_REGISTRY_IMAGE/ppt-service:latest || true
-    - docker build --cache-from $CI_REGISTRY_IMAGE/ppt-service:latest -t $CI_REGISTRY_IMAGE/ppt-service:$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/ppt-service:latest ./ppt-service
+    - docker build --build-arg BUILDKIT_INLINE_CACHE=1 --cache-from $CI_REGISTRY_IMAGE/ppt-service:latest -t $CI_REGISTRY_IMAGE/ppt-service:$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/ppt-service:latest ./ppt-service
     - docker push $CI_REGISTRY_IMAGE/ppt-service:$CI_COMMIT_SHORT_SHA
     - docker push $CI_REGISTRY_IMAGE/ppt-service:latest
     # Worker (Dockerfile at worker/Dockerfile, context is project root)
     - docker pull $CI_REGISTRY_IMAGE/worker:latest || true
-    - docker build --cache-from $CI_REGISTRY_IMAGE/worker:latest -t $CI_REGISTRY_IMAGE/worker:$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/worker:latest -f worker/Dockerfile .
+    - docker build --build-arg BUILDKIT_INLINE_CACHE=1 --cache-from $CI_REGISTRY_IMAGE/worker:latest -t $CI_REGISTRY_IMAGE/worker:$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/worker:latest -f worker/Dockerfile .
     - docker push $CI_REGISTRY_IMAGE/worker:$CI_COMMIT_SHORT_SHA
     - docker push $CI_REGISTRY_IMAGE/worker:latest
     # Per-build size budget: fail the pipeline if any image has ballooned
