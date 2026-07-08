@@ -24,7 +24,7 @@ enum ModuleStatus {
   INACTIVE
 }
 
-enum AttendanceStatus { // No PRESENT value: absence of a row IS present.
+enum AttendanceStatus {
   ABSENT
   SUB
 }
@@ -165,7 +165,7 @@ model Chapter {
   // Schema: { slideKeys: string[]; generatedAt: string (ISO); slidesCount: number }
   lastDeckNumbering   Json?
 
-  seatCeiling                  Int?      // null = explicitly grandfathered only (Kronos, or manual grant); self-serve always gets a real number
+  seatCeiling                  Int? // null = explicitly grandfathered only (Kronos, or manual grant); self-serve always gets a real number
   subscriptionRenewalDate      DateTime? // shared renewal date for all active module subscriptions; null until first purchase
   seatOverflowWarningStartedAt DateTime? // set when active member count first exceeds seatCeiling + 2; cleared only on a successful band-upgrade purchase
   renewalPaymentFailedAt       DateTime? // set when the renewal-check job's charge fails; cleared only on a successful renewal charge
@@ -230,11 +230,11 @@ model Member {
   attendanceRecords  AttendanceRecord[]
 
   seatingAssignments   SeatingAssignment[]
-  seatingAvoidanceA    SeatingAvoidancePair[]  @relation("SeatingAvoidanceA")
-  seatingAvoidanceB    SeatingAvoidancePair[]  @relation("SeatingAvoidanceB")
-  seatingShowrunnerOf  SeatingLayoutDefaults[] @relation("SeatingShowrunner")
-  seatingShowrunner2Of SeatingLayoutDefaults[] @relation("SeatingShowrunner2")
-  seatingShowrunner3Of SeatingLayoutDefaults[] @relation("SeatingShowrunner3")
+  seatingAvoidanceA    SeatingAvoidancePair[]   @relation("SeatingAvoidanceA")
+  seatingAvoidanceB    SeatingAvoidancePair[]   @relation("SeatingAvoidanceB")
+  seatingShowrunnerOf  SeatingLayoutDefaults[]  @relation("SeatingShowrunner")
+  seatingShowrunner2Of SeatingLayoutDefaults[]  @relation("SeatingShowrunner2")
+  seatingShowrunner3Of SeatingLayoutDefaults[]  @relation("SeatingShowrunner3")
   seatingPowerTeam     SeatingPowerTeamMember[]
 
   @@unique([chapterId, email])
@@ -558,6 +558,7 @@ model MemberProfile {
 
   // Personal Details section
   dateOfBirth     DateTime?
+  gender          String? // "Male" | "Female" | "Other"
   bloodGroup      String? // "A+" | "A-" | "B+" | "B-" | "AB+" | "AB-" | "O+" | "O-"
   maritalStatus   String? // "Married" | "Unmarried"
   hasChildren     Boolean? // Yes / No toggle
@@ -810,15 +811,15 @@ model SeatingAvoidancePair {
 }
 
 model SeatingLayoutDefaults {
-  id                 String   @id @default(uuid())
-  chapterId          String   @unique
-  chapter            Chapter  @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  id                  String   @id @default(uuid())
+  chapterId           String   @unique
+  chapter             Chapter  @relation(fields: [chapterId], references: [id], onDelete: Cascade)
   ltSeats             Int      @default(3)
   innerPerSide        Int      @default(26)
   middlePerSide       Int      @default(0)
   outerPerSide        Int      @default(27)
   showrunnerMemberId  String?
-  showrunnerMember    Member?  @relation("SeatingShowrunner",  fields: [showrunnerMemberId],  references: [id], onDelete: SetNull)
+  showrunnerMember    Member?  @relation("SeatingShowrunner", fields: [showrunnerMemberId], references: [id], onDelete: SetNull)
   showrunner2MemberId String?
   showrunner2Member   Member?  @relation("SeatingShowrunner2", fields: [showrunner2MemberId], references: [id], onDelete: SetNull)
   showrunner3MemberId String?
@@ -959,92 +960,92 @@ model ChapterAudioTrack {
 // color palette. One row per chapter. Stored as individual columns (not JSON)
 // so individual fields can be patched atomically.
 model ChapterTheme {
-  id              String   @id @default(uuid())
-  chapterId       String   @unique
-  chapter         Chapter  @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  id                 String   @id @default(uuid())
+  chapterId          String   @unique
+  chapter            Chapter  @relation(fields: [chapterId], references: [id], onDelete: Cascade)
   /// LayoutAsset.id for the chapter logo (null = not set).
-  logoAssetId     String?
+  logoAssetId        String?
   /// Logo position in slide-inches from slide left edge (default 0.5").
-  logoXIn         Float?
+  logoXIn            Float?
   /// Logo position in slide-inches from slide top edge (default 6.0").
-  logoYIn         Float?
+  logoYIn            Float?
   /// Logo width in slide-inches (default 1.5").
-  logoWidthIn     Float?
+  logoWidthIn        Float?
   /// Logo opacity 0.0–1.0 (null = 1.0)
-  logoOpacity     Float?
+  logoOpacity        Float?
   /// LayoutAsset.id for a second logo (null = not set).
-  logo2AssetId    String?
-  logo2XIn        Float?
-  logo2YIn        Float?
-  logo2WidthIn    Float?
-  logo2Opacity    Float?
+  logo2AssetId       String?
+  logo2XIn           Float?
+  logo2YIn           Float?
+  logo2WidthIn       Float?
+  logo2Opacity       Float?
   /// JSON array of logo entries: [{ assetId, xIn, yIn, widthIn, opacity }].
   /// Authoritative source for UI; logoAssetId/logo2AssetId are kept in sync from logos[0]/[1].
-  logos           Json?
+  logos              Json?
   /// LayoutAsset.id for the header band image.
-  headerAssetId   String?
+  headerAssetId      String?
   /// Header band height in slide-inches from the top (default 1.0").
-  headerHeightIn  Float?
-  headerEnabled   Boolean  @default(true)
-  headerOpacity   Float?
+  headerHeightIn     Float?
+  headerEnabled      Boolean  @default(true)
+  headerOpacity      Float?
   /// LayoutAsset.id for the footer band image.
-  footerAssetId   String?
+  footerAssetId      String?
   /// Footer band height in slide-inches from the bottom (default 0.5").
-  footerHeightIn  Float?
-  footerEnabled   Boolean  @default(true)
-  footerOpacity   Float?
+  footerHeightIn     Float?
+  footerEnabled      Boolean  @default(true)
+  footerOpacity      Float?
   /// LayoutAsset.id for the slide background image.
-  bgAssetId            String?
+  bgAssetId          String?
   /// CSS-style fit: "cover" | "contain" | "fill"
-  bgFit                String?
-  bgEnabled            Boolean  @default(false)
+  bgFit              String?
+  bgEnabled          Boolean  @default(false)
   /// Background image opacity 0.0–1.0 (null = 1.0)
-  bgOpacity            Float?
+  bgOpacity          Float?
   /// Gradient overlay over the background
-  gradientEnabled      Boolean  @default(false)
-  gradientColor        String?
-  gradientOpacity      Float?
+  gradientEnabled    Boolean  @default(false)
+  gradientColor      String?
+  gradientOpacity    Float?
   /// "to_bottom" | "to_top" | "to_right" | "to_left"
-  gradientDir          String?
+  gradientDir        String?
   /// Chapter name text element
-  chapterNameEnabled   Boolean  @default(false)
-  chapterName          String?
-  chapterNameXIn       Float?
-  chapterNameYIn       Float?
-  chapterNameSizePt    Float?
-  chapterNameColor     String?
+  chapterNameEnabled Boolean  @default(false)
+  chapterName        String?
+  chapterNameXIn     Float?
+  chapterNameYIn     Float?
+  chapterNameSizePt  Float?
+  chapterNameColor   String?
   /// Accent line drawn at the bottom of the header band
-  accentLineEnabled    Boolean  @default(false)
-  accentLineColor      String?
-  accentLineThickIn    Float?
-  colorPrimary    String?
-  colorSecondary  String?
-  colorAccent     String?
-  colorText       String?
-  colorBackground String?
+  accentLineEnabled  Boolean  @default(false)
+  accentLineColor    String?
+  accentLineThickIn  Float?
+  colorPrimary       String?
+  colorSecondary     String?
+  colorAccent        String?
+  colorText          String?
+  colorBackground    String?
   /// Countdown timer overlay
-  timerEnabled      Boolean  @default(false)
-  timerSeconds      Int?
-  timerXIn          Float?
-  timerYIn          Float?
-  timerSizeIn       Float?
-  timerBgColor      String?
-  timerTextColor    String?
-  timerBorderRadius Float?
-  timerShape        String?
-  timerDirection    String?
-  headerText        String?
-  headerTextColor   String?
-  headerTextSize    Float?
-  headerTextBold    Boolean  @default(false)
-  headerTextItalic  Boolean  @default(false)
-  footerText        String?
-  footerTextColor   String?
-  footerTextSize    Float?
-  footerTextBold    Boolean  @default(false)
-  footerTextItalic  Boolean  @default(false)
-  updatedAt       DateTime @updatedAt
-  updatedBy       String?
+  timerEnabled       Boolean  @default(false)
+  timerSeconds       Int?
+  timerXIn           Float?
+  timerYIn           Float?
+  timerSizeIn        Float?
+  timerBgColor       String?
+  timerTextColor     String?
+  timerBorderRadius  Float?
+  timerShape         String?
+  timerDirection     String?
+  headerText         String?
+  headerTextColor    String?
+  headerTextSize     Float?
+  headerTextBold     Boolean  @default(false)
+  headerTextItalic   Boolean  @default(false)
+  footerText         String?
+  footerTextColor    String?
+  footerTextSize     Float?
+  footerTextBold     Boolean  @default(false)
+  footerTextItalic   Boolean  @default(false)
+  updatedAt          DateTime @updatedAt
+  updatedBy          String?
 
   @@index([chapterId])
 }

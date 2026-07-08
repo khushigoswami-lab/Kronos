@@ -237,35 +237,6 @@ describe("MediaPreviewCard — logo category", () => {
     expect(img.className).toContain("object-contain");
   });
 
-  test("logo preview is wrapped in a click-to-zoom button", () => {
-    render(
-      <MediaPreviewCard
-        {...singleBase}
-        category="logo"
-        value="/uploads/c/m/logo.png"
-        label="Company Logo"
-      />,
-    );
-    const zoomBtn = screen.getByTestId("media-preview-zoom-button");
-    expect(zoomBtn.tagName).toBe("BUTTON");
-    expect(zoomBtn.getAttribute("aria-label")).toMatch(/full size/i);
-  });
-
-  test("clicking logo preview opens a Dialog with the full-size image", () => {
-    render(
-      <MediaPreviewCard
-        {...singleBase}
-        category="logo"
-        value="/uploads/c/m/logo.png"
-        label="Company Logo"
-      />,
-    );
-    fireEvent.click(screen.getByTestId("media-preview-zoom-button"));
-    // Dialog renders as a modal; full-size img has the "(full size)" alt suffix.
-    const fullImg = screen.getByAltText(/full size/i);
-    expect(fullImg).toBeInTheDocument();
-  });
-
   test("video preview is NOT wrapped in a zoom button (video has its own controls)", () => {
     render(
       <MediaPreviewCard

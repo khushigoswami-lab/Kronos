@@ -166,7 +166,6 @@ export function ProfileForm({
 
   // Toggle states for personal sections.
   const [hasChildren, setHasChildren] = useState(false);
-  const [hasParents, setHasParents] = useState(false);
 
   // Member dropdown state.
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -253,9 +252,6 @@ export function ProfileForm({
         setForm(hydrated);
         setMemberEmail(hydrated.email || "");
         setHasChildren(hydrated.children.length > 0);
-        setHasParents(
-          !!(hydrated.parents?.motherName || hydrated.parents?.fatherName),
-        );
         // Snapshot the live photo so the Current pane stays put as the
         // user edits the Proposed pane. Empty URL → first-time member,
         // pass NULL to skip the two-pane view entirely.
@@ -370,7 +366,6 @@ export function ProfileForm({
     if (!draftRestorable?.payload) return;
     setForm(draftRestorable.payload.form);
     setHasChildren(draftRestorable.payload.hasChildren);
-    setHasParents(draftRestorable.payload.hasParents);
     setDraftRestorable(null);
   }
 
@@ -387,7 +382,7 @@ export function ProfileForm({
   // not on object-identity churn from React's state updates.
   const draftSnapshot =
     sessionStatus === "formReady"
-      ? JSON.stringify({ form, hasChildren, hasParents })
+      ? JSON.stringify({ form, hasChildren })
       : null;
 
   useDebouncedEffect(draftSnapshot, 500, (snapshot) => {
@@ -396,7 +391,7 @@ export function ProfileForm({
 
     const controller = new AbortController();
     autosaveAbortRef.current = controller;
-    const draftData = serializeFormToDraftData(form, hasChildren, hasParents);
+    const draftData = serializeFormToDraftData(form, hasChildren);
 
     setAutosaveStatus("saving");
     fetch(
@@ -441,7 +436,7 @@ export function ProfileForm({
     setError("");
     try {
       const payload = {
-        ...buildProfileSubmissionPayload(form, hasChildren, hasParents),
+        ...buildProfileSubmissionPayload(form, hasChildren),
         otpCode,
       };
 
@@ -1136,6 +1131,8 @@ export function ProfileForm({
                     form.officeAddress.state,
                     form.officeAddress.country,
                   ]}
+                  showGeolocate
+                  geolocateLabel="I'm at office — use my location"
                 />
 
                 {/* Company Logo — MediaPreviewCard 3:2 white card */}
@@ -1179,8 +1176,8 @@ export function ProfileForm({
               </div>
 
               <div className="px-6 py-5 space-y-5">
-                {/* Date of Birth + Blood Group */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {/* Date of Birth + Gender + Blood Group */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   <div>
                     <label className="block text-sm font-medium text-foreground mb-1">
                       Date of Birth
@@ -1190,6 +1187,34 @@ export function ProfileForm({
                       onChange={(val) => update("dateOfBirth", val)}
                       placeholder="Pick a date"
                     />
+                  </div>
+
+                  {/* Gender */}
+                  <div>
+                    <label className="block text-sm font-medium text-foreground mb-1">
+                      Gender
+                    </label>
+                    <div className="flex gap-2 h-10">
+                      {(["Male", "Female", "Other"] as const).map((genderOption) => (
+                        <button
+                          key={genderOption}
+                          type="button"
+                          onClick={() =>
+                            update(
+                              "gender",
+                              form.gender === genderOption ? "" : genderOption,
+                            )
+                          }
+                          className={`flex-1 rounded-lg text-sm font-medium transition-all cursor-pointer ${
+                            form.gender === genderOption
+                              ? "bg-primary text-primary-foreground shadow-sm"
+                              : "bg-muted text-muted-foreground hover:bg-accent"
+                          }`}
+                        >
+                          {genderOption}
+                        </button>
+                      ))}
+                    </div>
                   </div>
 
                   <div>
@@ -1311,7 +1336,7 @@ export function ProfileForm({
                       onClick={() => {
                         setHasChildren(true);
                         if (form.children.length === 0) {
-                          update("children", [{ name: "", dob: "" }]);
+                          update("children", [{ name: "", dob: "", gender: "" }]);
                         }
                       }}
                       className={`px-5 py-2 rounded-lg text-sm font-medium transition-all cursor-pointer ${
@@ -1343,190 +1368,111 @@ export function ProfileForm({
                       Children Details
                     </legend>
                     {form.children.map((child, i) => (
-                      <div key={i} className="flex items-end gap-3">
-                        <div className="flex-1">
-                          <label className="block text-xs font-medium text-muted-foreground mb-1">
-                            Name
-                          </label>
-                          <input
-                            type="text"
-                            value={child.name}
-                            onChange={(e) => {
-                              const updated = [...form.children];
-                              updated[i] = {
-                                ...updated[i],
-                                name: e.target.value,
-                              };
-                              update("children", updated);
-                            }}
-                            className={inputClass}
-                            placeholder="Child's name"
-                          />
+                      <div key={i} className="flex flex-col gap-3 p-3 border border-border/50 rounded-lg">
+                        <div className="flex flex-col sm:flex-row items-start sm:items-end gap-3">
+                          <div className="flex-1 w-full">
+                            <label className="block text-xs font-medium text-muted-foreground mb-1">
+                              Name
+                            </label>
+                            <input
+                              type="text"
+                              value={child.name}
+                              onChange={(e) => {
+                                const updated = [...form.children];
+                                updated[i] = {
+                                  ...updated[i],
+                                  name: e.target.value,
+                                };
+                                update("children", updated);
+                              }}
+                              className={inputClass}
+                              placeholder="Child's name"
+                            />
+                          </div>
+                          <div className="flex-1 w-full">
+                            <label className="block text-xs font-medium text-muted-foreground mb-1">
+                              Date of Birth
+                            </label>
+                            <DatePicker
+                              value={child.dob}
+                              onChange={(val) => {
+                                const updated = [...form.children];
+                                updated[i] = { ...updated[i], dob: val };
+                                update("children", updated);
+                              }}
+                            />
+                          </div>
                         </div>
-                        <div className="flex-1">
-                          <label className="block text-xs font-medium text-muted-foreground mb-1">
-                            Date of Birth
-                          </label>
-                          <DatePicker
-                            value={child.dob}
-                            onChange={(val) => {
-                              const updated = [...form.children];
-                              updated[i] = { ...updated[i], dob: val };
-                              update("children", updated);
-                            }}
-                          />
+                        <div className="flex items-end gap-3">
+                          <div className="flex-1">
+                            <label className="block text-xs font-medium text-muted-foreground mb-1">
+                              Gender
+                            </label>
+                            <div className="flex gap-1 h-9">
+                              {(["Male", "Female", "Other"] as const).map((genderOption) => (
+                                <button
+                                  key={genderOption}
+                                  type="button"
+                                  onClick={() => {
+                                    const updated = [...form.children];
+                                    updated[i] = {
+                                      ...updated[i],
+                                      gender: child.gender === genderOption ? "" : genderOption,
+                                    };
+                                    update("children", updated);
+                                  }}
+                                  className={`flex-1 rounded-md text-xs font-medium transition-all cursor-pointer ${
+                                    child.gender === genderOption
+                                      ? "bg-primary text-primary-foreground shadow-sm"
+                                      : "bg-muted text-muted-foreground hover:bg-accent"
+                                  }`}
+                                >
+                                  {genderOption}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                          {form.children.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const updated = form.children.filter(
+                                  (_, idx) => idx !== i,
+                                );
+                                update("children", updated);
+                              }}
+                              className="h-9 px-2.5 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors cursor-pointer"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
                         </div>
-                        {form.children.length > 1 && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const updated = form.children.filter(
-                                (_, idx) => idx !== i,
-                              );
-                              update("children", updated);
-                            }}
-                            className="p-2.5 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors cursor-pointer"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        )}
                       </div>
                     ))}
-                    <button
-                      type="button"
-                      onClick={() =>
-                        update("children", [
-                          ...form.children,
-                          { name: "", dob: "" },
-                        ])
-                      }
-                      className="flex items-center gap-1.5 text-sm text-primary hover:text-primary/85 font-medium transition-colors cursor-pointer"
-                    >
-                      <Plus className="w-4 h-4" />
-                      Add Child
-                    </button>
+                    
+                    {form.children.length < 3 ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          update("children", [
+                            ...form.children,
+                            { name: "", dob: "", gender: "" },
+                          ])
+                        }
+                        className="flex items-center gap-1.5 text-sm text-primary hover:text-primary/85 font-medium transition-colors cursor-pointer"
+                      >
+                        <Plus className="w-4 h-4" />
+                        Add Child
+                      </button>
+                    ) : (
+                      <p className="text-xs text-muted-foreground">
+                        Maximum of 3 children allowed.
+                      </p>
+                    )}
                   </fieldset>
                 )}
 
-                {/* Parents Toggle */}
-                <div>
-                  <label className="block text-sm font-medium text-foreground mb-2">
-                    Parents
-                  </label>
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setHasParents(true)}
-                      className={`px-5 py-2 rounded-lg text-sm font-medium transition-all cursor-pointer ${
-                        hasParents
-                          ? "bg-primary text-primary-foreground shadow-sm"
-                          : "bg-muted text-muted-foreground hover:bg-accent"
-                      }`}
-                    >
-                      Yes
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setHasParents(false)}
-                      className={`px-5 py-2 rounded-lg text-sm font-medium transition-all cursor-pointer ${
-                        !hasParents
-                          ? "bg-primary text-primary-foreground shadow-sm"
-                          : "bg-muted text-muted-foreground hover:bg-accent"
-                      }`}
-                    >
-                      No
-                    </button>
-                  </div>
-                </div>
 
-                {/* Parents fields (conditional) */}
-                {hasParents && (
-                  <fieldset className="border border-border rounded-xl p-4 space-y-4">
-                    <legend className="text-sm font-semibold text-foreground px-2">
-                      Parents Details
-                    </legend>
-
-                    {/* Mother */}
-                    <div>
-                      <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">
-                        Mother
-                      </p>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div>
-                          <label className="block text-xs font-medium text-muted-foreground mb-1">
-                            Name
-                          </label>
-                          <input
-                            type="text"
-                            value={form.parents.motherName ?? ""}
-                            onChange={(e) =>
-                              update("parents", {
-                                ...form.parents,
-                                motherName: e.target.value,
-                              })
-                            }
-                            className={inputClass}
-                            placeholder="Mother's name"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-xs font-medium text-muted-foreground mb-1">
-                            Date of Birth
-                          </label>
-                          <DatePicker
-                            value={form.parents.motherDob ?? ""}
-                            onChange={(val) =>
-                              update("parents", {
-                                ...form.parents,
-                                motherDob: val,
-                              })
-                            }
-                          />
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Father */}
-                    <div>
-                      <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">
-                        Father
-                      </p>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div>
-                          <label className="block text-xs font-medium text-muted-foreground mb-1">
-                            Name
-                          </label>
-                          <input
-                            type="text"
-                            value={form.parents.fatherName ?? ""}
-                            onChange={(e) =>
-                              update("parents", {
-                                ...form.parents,
-                                fatherName: e.target.value,
-                              })
-                            }
-                            className={inputClass}
-                            placeholder="Father's name"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-xs font-medium text-muted-foreground mb-1">
-                            Date of Birth
-                          </label>
-                          <DatePicker
-                            value={form.parents.fatherDob ?? ""}
-                            onChange={(val) =>
-                              update("parents", {
-                                ...form.parents,
-                                fatherDob: val,
-                              })
-                            }
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  </fieldset>
-                )}
 
                 {/* Residence Address */}
                 <AddressField

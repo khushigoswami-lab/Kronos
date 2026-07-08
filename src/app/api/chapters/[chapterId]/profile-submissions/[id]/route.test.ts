@@ -211,7 +211,6 @@ describe("PUT approve — allowedFields whitelist coverage", () => {
           anniversary: "2010-12-01",
         }),
         childrenDetails: JSON.stringify([{ name: "Ria", dob: "2012-03-10" }]),
-        parentsDetails: JSON.stringify({ motherName: "Meena" }),
       },
     } as unknown as Awaited<ReturnType<typeof prisma.profileSubmission.findFirst>>);
 
@@ -229,7 +228,6 @@ describe("PUT approve — allowedFields whitelist coverage", () => {
         data: expect.objectContaining({
           spouseDetails: expect.stringContaining("Ravi Patel"),
           childrenDetails: expect.stringContaining("Ria"),
-          parentsDetails: expect.stringContaining("Meena"),
         }),
       }),
     );

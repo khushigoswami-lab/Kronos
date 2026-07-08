@@ -334,8 +334,6 @@ export function ProfileForm({
       maritalStatus: (defaultValues?.maritalStatus as "Married" | "Unmarried") || undefined,
       hasChildren: defaultValues?.hasChildren ?? false,
       childrenDetails: defaultValues?.childrenDetails || "",
-      hasParents: defaultValues?.hasParents ?? false,
-      parentsDetails: defaultValues?.parentsDetails || "",
       residenceAddressLine1: defaultValues?.residenceAddressLine1 || "",
       residenceAddressLine2: defaultValues?.residenceAddressLine2 || "",
       residenceArea: defaultValues?.residenceArea || "",
@@ -347,7 +345,6 @@ export function ProfileForm({
 
   const maritalStatus = watch("maritalStatus");
   const hasChildren = watch("hasChildren");
-  const hasParents = watch("hasParents");
 
   const handleFormSubmit = (data: ProfileSubmissionInput) => {
     data.productPhotos = productPhotos;
@@ -593,37 +590,6 @@ export function ProfileForm({
                 <Input
                   placeholder="Children details..."
                   {...register("childrenDetails")}
-                />
-              </div>
-            )}
-          </div>
-
-          {/* Parents */}
-          <div className="space-y-2">
-            <Label>Parents</Label>
-            <div className="flex gap-2">
-              {[true, false].map((option) => (
-                <button
-                  key={String(option)}
-                  type="button"
-                  onClick={() => setValue("hasParents", option)}
-                  className={`px-4 py-2 rounded-md text-sm font-medium transition-colors ${
-                    hasParents === option
-                      ? option
-                        ? "bg-gray-600 text-white"
-                        : "bg-red-600 text-white"
-                      : "bg-gray-800 text-gray-400 hover:bg-gray-700"
-                  }`}
-                >
-                  {option ? "Yes" : "No"}
-                </button>
-              ))}
-            </div>
-            {hasParents && (
-              <div className="mt-2">
-                <Input
-                  placeholder="Parents details..."
-                  {...register("parentsDetails")}
                 />
               </div>
             )}
