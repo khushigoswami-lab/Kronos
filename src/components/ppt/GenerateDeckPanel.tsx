@@ -1,11 +1,12 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { nextWednesday } from "date-fns";
 import { Download, Loader2, Zap } from "lucide-react";
 import { toast } from "sonner";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
 import { DatePicker } from "@/components/ui/date-picker";
 import { usePptAutoGenerate } from "@/hooks/usePptAutoGenerate";
@@ -95,6 +96,31 @@ export function GenerateDeckPanel() {
 
   const { progress, isGenerating, generate } = usePptAutoGenerate();
 
+  // Seating-order status: the GET side of /api/ppt/auto-generate already
+  // computes whether a published/draft seating order was found and used to
+  // order members (see loadPublishedSeatingMembers) — this was previously
+  // invisible in the UI, so members whose seating placement silently fell
+  // back to alphabetical (e.g. a name-mismatch during CSV import) had no way
+  // to notice before generating the deck. `null` = still loading or the
+  // check failed; failure is treated as "say nothing" rather than showing a
+  // possibly-wrong status.
+  const [seatingOrderApplied, setSeatingOrderApplied] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/ppt/auto-generate")
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
+      .then((data: { seatingOrder?: boolean }) => {
+        if (!cancelled) setSeatingOrderApplied(data.seatingOrder ?? null);
+      })
+      .catch(() => {
+        if (!cancelled) setSeatingOrderApplied(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const handleGenerate = async () => {
     if (!meetingDate) {
       toast.error("Pick a meeting date first");
@@ -117,6 +143,21 @@ export function GenerateDeckPanel() {
   return (
     <Card>
       <CardContent className="pt-4 pb-4">
+        {seatingOrderApplied !== null && (
+          <div className="mb-3" data-testid="seating-order-status">
+            {seatingOrderApplied ? (
+              <Badge variant="green">Seating order applied</Badge>
+            ) : (
+              <Badge variant="orange">
+                No seating order — using alphabetical order.{" "}
+                <a href="/seating" className="underline">
+                  Set up seating
+                </a>
+              </Badge>
+            )}
+          </div>
+        )}
+
         <div className="flex flex-col sm:flex-row sm:items-end gap-3">
           <div className="flex-shrink-0 w-full sm:w-48">
             <Label htmlFor="generate-meeting-date" className="text-xs text-muted-foreground">

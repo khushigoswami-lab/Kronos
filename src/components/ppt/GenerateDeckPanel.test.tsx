@@ -16,10 +16,24 @@ import { nextWednesday } from "date-fns";
 
 import { GenerateDeckPanel } from "./GenerateDeckPanel";
 
+/** Default GET /api/ppt/auto-generate response used unless a test overrides fetch. */
+function mockSeatingStatusFetch(body: { seatingOrder: boolean; members?: unknown[] }) {
+  return vi.spyOn(globalThis, "fetch").mockResolvedValue(
+    new Response(JSON.stringify({ members: [], ...body }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    }),
+  );
+}
+
 beforeEach(() => {
   // jsdom doesn't implement these — stub for the streaming path.
   URL.createObjectURL = vi.fn(() => "blob:mock-url");
   URL.revokeObjectURL = vi.fn();
+  // The panel fetches seating-order status on mount (GET, not the POST
+  // generate call) — stub a benign default so tests that don't care about
+  // it don't hit a real network call from jsdom.
+  mockSeatingStatusFetch({ seatingOrder: false });
 });
 
 afterEach(() => {
@@ -84,5 +98,40 @@ describe("GenerateDeckPanel", () => {
 
     // Drain the stream so the test doesn't leave a pending promise.
     resolveChunk();
+  });
+});
+
+describe("GenerateDeckPanel — seating order status", () => {
+  it("shows a 'Seating order applied' badge when the backend reports seatingOrder: true", async () => {
+    mockSeatingStatusFetch({ seatingOrder: true, members: [{}, {}, {}] });
+    render(<GenerateDeckPanel />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("seating-order-status")).toHaveTextContent(
+        /seating order applied/i,
+      );
+    });
+  });
+
+  it("shows a 'no seating order' warning badge when the backend reports seatingOrder: false", async () => {
+    mockSeatingStatusFetch({ seatingOrder: false });
+    render(<GenerateDeckPanel />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("seating-order-status")).toHaveTextContent(
+        /no seating order/i,
+      );
+    });
+  });
+
+  it("renders no badge (and doesn't crash) when the status fetch fails", async () => {
+    vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("network down"));
+    render(<GenerateDeckPanel />);
+
+    // Give the effect a tick to run and settle into its failure state.
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /auto generate ppt/i })).toBeInTheDocument();
+    });
+    expect(screen.queryByTestId("seating-order-status")).toBeNull();
   });
 });
