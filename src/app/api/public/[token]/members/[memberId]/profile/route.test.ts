@@ -34,9 +34,18 @@ vi.mock("@/lib/otp", () => ({
   verifyOtp: vi.fn(),
 }));
 
+vi.mock("@/lib/email", () => ({
+  sendProfileSubmissionConfirmationEmail: vi.fn(),
+  sendProfileSubmissionAdminNotificationEmail: vi.fn(),
+}));
+
 import { prisma } from "@/lib/prisma";
 import { resolveChapterByToken } from "@/lib/public-token";
 import { verifyOtp } from "@/lib/otp";
+import {
+  sendProfileSubmissionConfirmationEmail,
+  sendProfileSubmissionAdminNotificationEmail,
+} from "@/lib/email";
 import { POST } from "./route";
 
 const TOKEN = "valid-token-1234567890";
@@ -47,7 +56,14 @@ const PROFILE_ID = "profile-ccccc";
 const params = { params: Promise.resolve({ token: TOKEN, memberId: MEMBER_ID }) };
 
 const mockChapter = { id: CHAPTER_ID, name: "Kronos" } as never;
-const mockMember = { id: MEMBER_ID, chapterId: CHAPTER_ID, status: "ACTIVE" } as never;
+const mockMember = {
+  id: MEMBER_ID,
+  chapterId: CHAPTER_ID,
+  status: "ACTIVE",
+  firstName: "Sasha",
+  lastName: "Patel",
+  email: "sasha@example.com",
+} as never;
 
 // Minimal payload that satisfies profileSubmissionSchema (only required string fields).
 const minimalValidPayload = {
@@ -86,6 +102,8 @@ beforeEach(() => {
     submittedAt: new Date("2026-05-01T11:00:00Z"),
   } as never);
   vi.mocked(prisma.profileDraft.deleteMany).mockResolvedValue({ count: 1 } as never);
+  vi.mocked(sendProfileSubmissionConfirmationEmail).mockResolvedValue(undefined);
+  vi.mocked(sendProfileSubmissionAdminNotificationEmail).mockResolvedValue(undefined);
 });
 
 function makeRequest(body: unknown): NextRequest {
@@ -216,5 +234,59 @@ describe("POST /api/public/:token/members/:memberId/profile — BNI Asks & Gives
 
     expect(res.status).toBe(400);
     expect(prisma.profileSubmission.create).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /api/public/:token/members/:memberId/profile — submission emails", () => {
+  it("sends both emails with the correct arguments on a successful submission", async () => {
+    const res = await POST(makeRequest({ otpCode: "123456", ...minimalValidPayload }), params);
+
+    expect(res.status).toBe(200);
+    expect(sendProfileSubmissionConfirmationEmail).toHaveBeenCalledWith(
+      "sasha@example.com",
+      "Sasha Patel",
+      "Kronos",
+      expect.objectContaining(minimalValidPayload),
+    );
+    expect(sendProfileSubmissionAdminNotificationEmail).toHaveBeenCalledWith(
+      "Kronos",
+      "Sasha Patel",
+      "sasha@example.com",
+      expect.objectContaining(minimalValidPayload),
+    );
+  });
+
+  it("still returns 200 when both email functions throw", async () => {
+    vi.mocked(sendProfileSubmissionConfirmationEmail).mockRejectedValue(
+      new Error("SMTP down"),
+    );
+    vi.mocked(sendProfileSubmissionAdminNotificationEmail).mockRejectedValue(
+      new Error("SMTP down"),
+    );
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const res = await POST(makeRequest({ otpCode: "123456", ...minimalValidPayload }), params);
+
+    expect(res.status).toBe(200);
+    expect(prisma.profileSubmission.create).toHaveBeenCalledTimes(1);
+    expect(errSpy).toHaveBeenCalledTimes(2);
+    errSpy.mockRestore();
+  });
+
+  it("sends both emails again on a resubmission (existing PENDING row updated)", async () => {
+    vi.mocked(prisma.profileSubmission.findFirst).mockResolvedValue({
+      id: "submission-existing-pending",
+      memberProfileId: PROFILE_ID,
+      memberId: MEMBER_ID,
+      status: "PENDING",
+      submittedAt: new Date("2026-05-01T06:32:00Z"),
+    } as never);
+
+    const res = await POST(makeRequest({ otpCode: "123456", ...minimalValidPayload }), params);
+
+    expect(res.status).toBe(200);
+    expect(prisma.profileSubmission.update).toHaveBeenCalledTimes(1);
+    expect(sendProfileSubmissionConfirmationEmail).toHaveBeenCalledTimes(1);
+    expect(sendProfileSubmissionAdminNotificationEmail).toHaveBeenCalledTimes(1);
   });
 });
