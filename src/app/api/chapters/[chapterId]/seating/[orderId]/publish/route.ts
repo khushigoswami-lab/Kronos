@@ -19,6 +19,13 @@ export async function POST(
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
+    if (session.user.role !== "SUPER_ADMIN" && !(session.user.planKeys ?? []).includes("ppt")) {
+      return NextResponse.json(
+        { error: "This chapter does not have the ppt plan." },
+        { status: 403 }
+      );
+    }
+
     // Super admin can publish any chapter's order; chapter admin only their own
     if (
       session.user.role !== "SUPER_ADMIN" &&

@@ -46,6 +46,7 @@ function adminSession(chapterId = CHAPTER_ID): Session {
       role: "CHAPTER_ADMIN",
       chapterId,
       email: "admin@test.com",
+      planKeys: ["ppt"],
     },
     expires: "2099-01-01",
   } as unknown as Session;
