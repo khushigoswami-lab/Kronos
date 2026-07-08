@@ -36,12 +36,12 @@ variables:
   CI_REGISTRY_IMAGE: $CI_REGISTRY/$CI_PROJECT_PATH
   # FastZip for faster cache compression
   FF_USE_FASTZIP: "true"
-# BuildKit + inline cache (added 2026-07-08): embeds layer-cache metadata into
-# the pushed :latest images, so `--cache-from ...:latest` restores cache from
-# the REGISTRY. A runner `docker prune` no longer forces a cold rebuild — the
-# cache follows the image, not the runner disk. Keeps the current fast
-# socket-mount build; only makes pruning free. Low-risk, reversible.
-DOCKER_BUILDKIT: "1"
+  # BuildKit + inline cache (added 2026-07-08): embeds layer-cache metadata into
+  # the pushed :latest images, so `--cache-from ...:latest` restores cache from
+  # the REGISTRY. A runner `docker prune` no longer forces a cold rebuild - the
+  # cache follows the image, not the runner disk. Keeps the current fast
+  # socket-mount build; only makes pruning free. Low-risk, reversible.
+  DOCKER_BUILDKIT: "1"
   CACHE_COMPRESSION_LEVEL: "fast"
   ARTIFACT_COMPRESSION_LEVEL: "fast"
   # Persistent npm cache via Docker volume mount (/npm-cache is mounted from host)
