@@ -17,6 +17,7 @@ export function Sidebar({ onClose }: SidebarProps) {
   const pathname = usePathname();
   const { data: session } = useSession();
   const isSuperAdmin = session?.user?.role === "SUPER_ADMIN";
+  const planKeys = session?.user?.planKeys ?? [];
 
   return (
     <div className="flex flex-col h-full bg-sidebar border-r border-sidebar-border transition-colors">
@@ -43,7 +44,11 @@ export function Sidebar({ onClose }: SidebarProps) {
           </p>
         </div>
 
-        {DASHBOARD_NAV.filter((item) => !item.superAdminOnly || isSuperAdmin).map((item) => {
+        {DASHBOARD_NAV.filter(
+          (item) =>
+            (!item.superAdminOnly || isSuperAdmin) &&
+            (!item.requiredPlan || planKeys.includes(item.requiredPlan))
+        ).map((item) => {
           const isActive = pathname === item.href;
           const Icon = item.icon;
 

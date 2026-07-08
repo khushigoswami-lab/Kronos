@@ -27,6 +27,13 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
+    if (session.user.role !== "SUPER_ADMIN" && !(session.user.planKeys ?? []).includes("ppt")) {
+      return NextResponse.json(
+        { error: "This chapter does not have the ppt plan." },
+        { status: 403 }
+      );
+    }
+
     if (session.user.role === "CHAPTER_ADMIN" && session.user.chapterId !== chapterId) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
@@ -73,6 +80,13 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
+    if (session.user.role !== "SUPER_ADMIN" && !(session.user.planKeys ?? []).includes("ppt")) {
+      return NextResponse.json(
+        { error: "This chapter does not have the ppt plan." },
+        { status: 403 }
+      );
+    }
+
     if (session.user.role === "CHAPTER_ADMIN" && session.user.chapterId !== chapterId) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
@@ -117,6 +131,13 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
 
     if (!session?.user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    if (session.user.role !== "SUPER_ADMIN" && !(session.user.planKeys ?? []).includes("ppt")) {
+      return NextResponse.json(
+        { error: "This chapter does not have the ppt plan." },
+        { status: 403 }
+      );
     }
 
     if (session.user.role === "CHAPTER_ADMIN" && session.user.chapterId !== chapterId) {

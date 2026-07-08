@@ -27,6 +27,13 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
+    if (session.user.role !== "SUPER_ADMIN" && !(session.user.planKeys ?? []).includes("ppt")) {
+      return NextResponse.json(
+        { error: "This chapter does not have the ppt plan." },
+        { status: 403 }
+      );
+    }
+
     return NextResponse.json({ layout });
   } catch (err) {
     console.error("[GET /api/master-layout/[id]] failed:", err);
@@ -54,6 +61,13 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
 
     if (!canWrite(session.user, existing.chapterId)) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
+    if (session.user.role !== "SUPER_ADMIN" && !(session.user.planKeys ?? []).includes("ppt")) {
+      return NextResponse.json(
+        { error: "This chapter does not have the ppt plan." },
+        { status: 403 }
+      );
     }
 
     const body = await request.json().catch(() => null);
@@ -123,6 +137,13 @@ export async function DELETE(_request: NextRequest, { params }: RouteParams) {
 
     if (!canWrite(session.user, existing.chapterId)) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
+    if (session.user.role !== "SUPER_ADMIN" && !(session.user.planKeys ?? []).includes("ppt")) {
+      return NextResponse.json(
+        { error: "This chapter does not have the ppt plan." },
+        { status: 403 }
+      );
     }
 
     const layout = await prisma.masterLayout.update({
