@@ -5,6 +5,10 @@ import { Prisma } from "@prisma/client";
 import { profileSubmissionSchema } from "@/lib/validations/profile";
 import { verifyOtp } from "@/lib/otp";
 import { titleCaseName } from "@/lib/utils";
+import {
+  sendProfileSubmissionConfirmationEmail,
+  sendProfileSubmissionAdminNotificationEmail,
+} from "@/lib/email";
 
 type RouteParams = { params: Promise<{ token: string; memberId: string }> };
 
@@ -208,6 +212,28 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
           status: "PENDING",
         },
       });
+
+  try {
+    await sendProfileSubmissionConfirmationEmail(
+      member.email,
+      `${member.firstName} ${member.lastName}`,
+      chapter.name,
+      parsed.data
+    );
+  } catch (err) {
+    console.error("Failed to send profile submission confirmation email:", err);
+  }
+
+  try {
+    await sendProfileSubmissionAdminNotificationEmail(
+      chapter.name,
+      `${member.firstName} ${member.lastName}`,
+      member.email,
+      parsed.data
+    );
+  } catch (err) {
+    console.error("Failed to send profile submission admin notification email:", err);
+  }
 
   // Wipe any in-progress draft now that the member has submitted. The submission
   // is already committed at this point — a transient DB error here must NOT
