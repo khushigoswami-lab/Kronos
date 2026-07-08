@@ -108,6 +108,12 @@ export function MapsLocationPicker({
         </span>
       </div>
 
+      {/* Helper text above the buttons */}
+      <p className="text-xs text-muted-foreground mb-2">
+        In Maps → tap your pin → <span className="font-medium">Share</span> →{" "}
+        <span className="font-medium">Copy link</span> → paste here.
+      </p>
+
       {/* Action row: open-in-Maps + (optional) geolocate. */}
       <div className="flex flex-col sm:flex-row gap-2 mb-2">
         <a
@@ -192,12 +198,7 @@ export function MapsLocationPicker({
             label="Link saved"
             href={parsed.raw}
           />
-        ) : (
-          <p className="text-xs text-muted-foreground">
-            In Maps → tap your pin → <span className="font-medium">Share</span> →{" "}
-            <span className="font-medium">Copy link</span> → paste here.
-          </p>
-        )}
+        ) : null}
       </div>
     </div>
   );

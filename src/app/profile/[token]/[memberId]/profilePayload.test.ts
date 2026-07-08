@@ -9,7 +9,7 @@ import { profileSubmissionSchema } from "@/lib/validations/profile";
 
 // Fully-filled frontend FormData mirroring the shape ProfileForm.tsx maintains
 // today (with the wrong-named keys: phone, photoUrl, videoUrl, nested
-// office/residence addresses, MARRIED toggle, children/parents/spouse, etc.).
+// office/residence addresses, MARRIED toggle, children/spouse, etc.).
 const FULL_FORM: ProfileFormData = {
   displayFirstName: "Sasha",
   displayLastName: "Goyal",
@@ -44,19 +44,14 @@ const FULL_FORM: ProfileFormData = {
     "https://cdn.example.com/p2.jpg",
   ],
   dateOfBirth: "1990-03-21",
+  gender: "Male",
   bloodGroup: "B+",
   maritalStatus: "MARRIED",
   spouse: { name: "Aisha", dob: "1992-07-04", anniversary: "2018-12-12" },
   children: [
-    { name: "Arjun", dob: "2020-05-01" },
-    { name: "Meera", dob: "2022-09-10" },
+    { name: "Arjun", dob: "2020-05-01", gender: "Male" },
+    { name: "Meera", dob: "2022-09-10", gender: "Female" },
   ],
-  parents: {
-    motherName: "Priya",
-    motherDob: "1962-01-09",
-    fatherName: "Ravi",
-    fatherDob: "1958-11-30",
-  },
   residenceAddress: {
     line1: "Bungalow 12, Vastrapur",
     line2: "Lake View Road",
@@ -74,7 +69,7 @@ const FULL_FORM: ProfileFormData = {
 
 describe("buildProfileSubmissionPayload", () => {
   it("renames keys, flattens addresses, JSON-stringifies family details", () => {
-    const out = buildProfileSubmissionPayload(FULL_FORM, true, true);
+    const out = buildProfileSubmissionPayload(FULL_FORM, true);
 
     // Renames
     expect(out.phoneNumber).toBe("+91 98765 43210");
@@ -104,9 +99,10 @@ describe("buildProfileSubmissionPayload", () => {
     // Family details serialized as JSON
     expect(out.hasChildren).toBe(true);
     expect(out.childrenDetails).toBe(JSON.stringify(FULL_FORM.children));
-    expect(out.hasParents).toBe(true);
-    expect(out.parentsDetails).toBe(JSON.stringify(FULL_FORM.parents));
     expect(out.spouseDetails).toBe(JSON.stringify(FULL_FORM.spouse));
+
+    // Gender field
+    expect(out.gender).toBe("Male");
 
     // Empty email becomes undefined (zod email() rejects "")
     expect(out.email).toBeUndefined();
@@ -132,7 +128,7 @@ describe("buildProfileSubmissionPayload", () => {
   });
 
   it("output passes profileSubmissionSchema validation", () => {
-    const out = buildProfileSubmissionPayload(FULL_FORM, true, true);
+    const out = buildProfileSubmissionPayload(FULL_FORM, true);
     const result = profileSubmissionSchema.safeParse(out);
     if (!result.success) {
       // Surface the actual zod errors so a regression is debuggable.
@@ -143,18 +139,16 @@ describe("buildProfileSubmissionPayload", () => {
     expect(result.success).toBe(true);
   });
 
-  it("omits children/parents details when toggles are off", () => {
-    const out = buildProfileSubmissionPayload(FULL_FORM, false, false);
+  it("omits children details when toggle is off", () => {
+    const out = buildProfileSubmissionPayload(FULL_FORM, false);
     expect(out.hasChildren).toBe(false);
-    expect(out.hasParents).toBe(false);
     expect(out.childrenDetails).toBeUndefined();
-    expect(out.parentsDetails).toBeUndefined();
     // Spouse stays only because maritalStatus is MARRIED.
     expect(out.spouseDetails).toBe(JSON.stringify(FULL_FORM.spouse));
   });
 
   it("forwards photo crop coords (X / Y / Zoom) when set", () => {
-    const out = buildProfileSubmissionPayload(FULL_FORM, true, true);
+    const out = buildProfileSubmissionPayload(FULL_FORM, true);
     expect(out.photoCropX).toBe(0.42);
     expect(out.photoCropY).toBe(0.38);
     expect(out.photoCropZoom).toBe(1.5);
@@ -164,7 +158,6 @@ describe("buildProfileSubmissionPayload", () => {
     const out = buildProfileSubmissionPayload(
       { ...FULL_FORM, photoCropX: null, photoCropY: null, photoCropZoom: null },
       true,
-      true,
     );
     expect(out.photoCropX).toBeUndefined();
     expect(out.photoCropY).toBeUndefined();
@@ -172,7 +165,7 @@ describe("buildProfileSubmissionPayload", () => {
   });
 
   it("omits bloodGroup when unset", () => {
-    const out = buildProfileSubmissionPayload({ ...FULL_FORM, bloodGroup: "" }, true, true);
+    const out = buildProfileSubmissionPayload({ ...FULL_FORM, bloodGroup: "" }, true);
     expect(out.bloodGroup).toBeUndefined();
   });
 
@@ -180,7 +173,6 @@ describe("buildProfileSubmissionPayload", () => {
     const out = buildProfileSubmissionPayload(
       { ...FULL_FORM, maritalStatus: "UNMARRIED" },
       true,
-      true
     );
     expect(out.maritalStatus).toBe("Unmarried");
     expect(out.spouseDetails).toBeUndefined();
@@ -211,12 +203,11 @@ describe("parseProfileResponseIntoFormData", () => {
       productServiceVideo: "https://cdn.example.com/video.mp4",
       productPhotos: ["https://cdn.example.com/p1.jpg"],
       dateOfBirth: "1990-03-21",
+      gender: "Female",
       bloodGroup: "AB-",
       maritalStatus: "Married",
       hasChildren: true,
-      childrenDetails: JSON.stringify([{ name: "Arjun", dob: "2020-05-01" }]),
-      hasParents: true,
-      parentsDetails: JSON.stringify({ motherName: "Priya", fatherName: "Ravi" }),
+      childrenDetails: JSON.stringify([{ name: "Arjun", dob: "2020-05-01", gender: "Male" }]),
       spouseDetails: JSON.stringify({ name: "Aisha", dob: "1992-07-04" }),
       residenceAddressLine1: "Bungalow 12",
       residenceAddressLine2: "Lake View Road",
@@ -230,6 +221,7 @@ describe("parseProfileResponseIntoFormData", () => {
     expect(form.phone).toBe("+91 98765 43210");
     expect(form.photoUrl).toBe("https://cdn.example.com/photo.jpg");
     expect(form.videoUrl).toBe("https://cdn.example.com/video.mp4");
+    expect(form.gender).toBe("Female");
     expect(form.bloodGroup).toBe("AB-");
     expect(form.maritalStatus).toBe("MARRIED");
     expect(form.officeAddress).toMatchObject({
@@ -241,8 +233,7 @@ describe("parseProfileResponseIntoFormData", () => {
       line1: "Bungalow 12",
       area: "Vastrapur",
     });
-    expect(form.children).toEqual([{ name: "Arjun", dob: "2020-05-01" }]);
-    expect(form.parents).toEqual({ motherName: "Priya", fatherName: "Ravi" });
+    expect(form.children).toEqual([{ name: "Arjun", dob: "2020-05-01", gender: "Male" }]);
     expect(form.spouse).toEqual({ name: "Aisha", dob: "1992-07-04" });
   });
 
@@ -275,20 +266,14 @@ describe("parseProfileResponseIntoFormData", () => {
       productServiceVideo: "https://cdn.example.com/video.mp4",
       productPhotos: [],
       dateOfBirth: "1990-03-21",
+      gender: "Male",
       bloodGroup: "O+",
       maritalStatus: "Married",
       hasChildren: true,
       childrenDetails: JSON.stringify([
-        { name: "Arjun", dob: "2020-05-01" },
-        { name: "Meera", dob: "2022-09-10" },
+        { name: "Arjun", dob: "2020-05-01", gender: "Male" },
+        { name: "Meera", dob: "2022-09-10", gender: "Female" },
       ]),
-      hasParents: true,
-      parentsDetails: JSON.stringify({
-        motherName: "Priya",
-        motherDob: "1962-01-09",
-        fatherName: "Ravi",
-        fatherDob: "1958-11-30",
-      }),
       spouseDetails: JSON.stringify({
         name: "Aisha",
         dob: "1992-07-04",
@@ -306,7 +291,7 @@ describe("parseProfileResponseIntoFormData", () => {
     };
 
     const form = parseProfileResponseIntoFormData(serverData);
-    const payload = buildProfileSubmissionPayload(form, true, true);
+    const payload = buildProfileSubmissionPayload(form, true);
 
     // Schema accepts the round-tripped payload.
     const result = profileSubmissionSchema.safeParse(payload);
@@ -321,10 +306,11 @@ describe("parseProfileResponseIntoFormData", () => {
     expect(payload.residenceAddressLine1).toBe(serverData.residenceAddressLine1);
     expect(payload.residenceState).toBe(serverData.residenceState);
     expect(payload.maritalStatus).toBe("Married");
+    expect(form.gender).toBe("Male");
+    expect(payload.gender).toBe("Male");
     expect(form.bloodGroup).toBe("O+");
     expect(payload.bloodGroup).toBe("O+");
     expect(payload.childrenDetails).toBe(serverData.childrenDetails);
-    expect(payload.parentsDetails).toBe(serverData.parentsDetails);
     expect(payload.spouseDetails).toBe(serverData.spouseDetails);
 
     // Photo crop coords also round-trip.
@@ -350,7 +336,6 @@ describe("profilePayload — BNI Asks & Gives empty handling", () => {
   it("treats empty strings as 'not provided' (omits from payload)", () => {
     const out = buildProfileSubmissionPayload(
       { ...FULL_FORM, specificAsk: "", generalAsk: "", specificGive: "" },
-      true,
       true,
     );
     expect(out.specificAsk).toBeUndefined();

@@ -26,6 +26,7 @@ export interface AddressData {
 export interface ChildData {
   name: string;
   dob: string;
+  gender: "" | "Male" | "Female" | "Other";
 }
 
 export interface ProfileFormData {
@@ -54,11 +55,11 @@ export interface ProfileFormData {
   videoUrl: string;
   productPhotos: string[];
   dateOfBirth: string;
+  gender: "" | "Male" | "Female" | "Other";
   bloodGroup: "" | "A+" | "A-" | "B+" | "B-" | "AB+" | "AB-" | "O+" | "O-";
   maritalStatus: "" | "MARRIED" | "UNMARRIED";
   spouse: Record<string, string>;
   children: ChildData[];
-  parents: Record<string, string>;
   residenceAddress: AddressData;
 }
 
@@ -98,12 +99,11 @@ export interface ProfileGetResponse {
   photoCropZoom?: number | null;
 
   dateOfBirth?: string | null;
+  gender?: string | null;
   bloodGroup?: string | null;
   maritalStatus?: string | null;
   hasChildren?: boolean | null;
   childrenDetails?: string | null;
-  hasParents?: boolean | null;
-  parentsDetails?: string | null;
   spouseDetails?: string | null;
 
   residenceAddressLine1?: string | null;
@@ -138,11 +138,11 @@ export const EMPTY_PROFILE_FORM: ProfileFormData = {
   videoUrl: "",
   productPhotos: [],
   dateOfBirth: "",
+  gender: "",
   bloodGroup: "",
   maritalStatus: "",
   spouse: {},
   children: [],
-  parents: {},
   residenceAddress: {},
 };
 
@@ -250,12 +250,10 @@ function flattenResidenceAddress(
  *
  * @param form           Current form state.
  * @param hasChildren    Toggle: include childrenDetails in payload?
- * @param hasParents     Toggle: include parentsDetails in payload?
  */
 export function buildProfileSubmissionPayload(
   form: ProfileFormData,
-  hasChildren: boolean,
-  hasParents: boolean
+  hasChildren: boolean
 ): ProfileSubmissionInput {
   const officeAddress = hasAnyValue(form.officeAddress)
     ? flattenOfficeAddress(form.officeAddress)
@@ -269,11 +267,6 @@ export function buildProfileSubmissionPayload(
     hasChildren && form.children && form.children.length > 0
       ? JSON.stringify(form.children)
       : undefined;
-
-  // Parents: only persist when toggle is on AND at least one name is filled.
-  const parentsHasAny =
-    hasParents && Object.values(form.parents ?? {}).some((v) => v && v.trim() !== "");
-  const parentsDetails = parentsHasAny ? JSON.stringify(form.parents) : undefined;
 
   // Spouse: only persist if married AND at least one spouse field is filled.
   const spouseHasAny =
@@ -314,14 +307,12 @@ export function buildProfileSubmissionPayload(
     photoCropZoom: form.photoCropZoom ?? undefined,
 
     dateOfBirth: emptyToUndef(form.dateOfBirth),
+    gender: emptyToUndef(form.gender),
     bloodGroup: emptyToUndefBloodGroup(form.bloodGroup),
     maritalStatus: titleCaseMaritalStatus(form.maritalStatus),
 
     hasChildren,
     childrenDetails,
-
-    hasParents,
-    parentsDetails,
 
     spouseDetails,
   };
@@ -390,11 +381,11 @@ export function parseProfileResponseIntoFormData(
     videoUrl: data.productServiceVideo ?? "",
     productPhotos,
     dateOfBirth: data.dateOfBirth ?? "",
+    gender: (data.gender as ProfileFormData["gender"]) ?? "",
     bloodGroup: toBloodGroup(data.bloodGroup),
     maritalStatus: uppercaseMaritalStatus(data.maritalStatus),
     spouse: safeParseJson<Record<string, string>>(data.spouseDetails, {}),
     children: safeParseJson<ChildData[]>(data.childrenDetails, []),
-    parents: safeParseJson<Record<string, string>>(data.parentsDetails, {}),
     residenceAddress,
   };
 }

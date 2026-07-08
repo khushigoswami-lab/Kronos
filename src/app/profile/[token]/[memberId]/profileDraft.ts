@@ -16,16 +16,14 @@ import { EMPTY_PROFILE_FORM, type ProfileFormData } from "./profilePayload";
 export interface ProfileDraftPayload {
   form: ProfileFormData;
   hasChildren: boolean;
-  hasParents: boolean;
 }
 
 /** Serialize the editable form state into a draft payload. */
 export function serializeFormToDraftData(
   form: ProfileFormData,
   hasChildren: boolean,
-  hasParents: boolean,
 ): ProfileDraftPayload {
-  return { form, hasChildren, hasParents };
+  return { form, hasChildren };
 }
 
 /**
@@ -48,7 +46,6 @@ export function parseDraftDataToFormData(
   return {
     form,
     hasChildren: Boolean(r.hasChildren),
-    hasParents: Boolean(r.hasParents),
   };
 }
 

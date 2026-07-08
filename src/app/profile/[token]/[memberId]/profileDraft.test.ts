@@ -19,41 +19,37 @@ const FILLED: ProfileFormData = {
   presentingCategory: "Web Development",
   maritalStatus: "MARRIED",
   spouse: { name: "Aisha" },
-  children: [{ name: "Arjun", dob: "2020-05-01" }],
-  parents: { motherName: "Priya" },
+  children: [{ name: "Arjun", dob: "2020-05-01", gender: "Male" }],
   productPhotos: ["/uploads/p1.jpg"],
 };
 
 describe("serializeFormToDraftData", () => {
   it("wraps form + toggles into a stable payload shape", () => {
-    const out = serializeFormToDraftData(FILLED, true, true);
+    const out = serializeFormToDraftData(FILLED, true);
     expect(out).toEqual({
       form: FILLED,
       hasChildren: true,
-      hasParents: true,
     });
   });
 
   it("preserves toggles even when arrays are empty", () => {
-    const out = serializeFormToDraftData(EMPTY_PROFILE_FORM, false, true);
+    const out = serializeFormToDraftData(EMPTY_PROFILE_FORM, false);
     expect(out.hasChildren).toBe(false);
-    expect(out.hasParents).toBe(true);
   });
 });
 
 describe("parseDraftDataToFormData", () => {
   it("round-trips with serializeFormToDraftData", () => {
-    const wire = serializeFormToDraftData(FILLED, true, false);
+    const wire = serializeFormToDraftData(FILLED, true);
     const back = parseDraftDataToFormData(wire);
     expect(back).not.toBeNull();
     const payload = back as ProfileDraftPayload;
     expect(payload.form).toEqual(FILLED);
     expect(payload.hasChildren).toBe(true);
-    expect(payload.hasParents).toBe(false);
   });
 
   it("fills in EMPTY_PROFILE_FORM defaults for missing form fields", () => {
-    const wire = { form: { displayFirstName: "Only" }, hasChildren: false, hasParents: false };
+    const wire = { form: { displayFirstName: "Only" }, hasChildren: false };
     const back = parseDraftDataToFormData(wire);
     expect(back).not.toBeNull();
     const payload = back as ProfileDraftPayload;
@@ -80,11 +76,9 @@ describe("parseDraftDataToFormData", () => {
     const back = parseDraftDataToFormData({
       form: {},
       hasChildren: 1,
-      hasParents: "yes",
     });
     expect(back).not.toBeNull();
     expect(back!.hasChildren).toBe(true);
-    expect(back!.hasParents).toBe(true);
   });
 });
 
