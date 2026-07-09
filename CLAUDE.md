@@ -14,7 +14,7 @@ Stack: Next.js 16 + React 19 + Prisma 5 (Postgres) + Python Flask (PPT service v
 - Platform: Windows Server 2022. Shell: bash (NOT PowerShell for shell scripts — use git-bash or WSL for anything `#!/usr/bin/env bash`).
 - Worktrees live at `.worktrees/<topic-kebab>/` (already gitignored). Create with `git worktree add .worktrees/<topic> -b <branch>`.
 - Git remote: `gitlab` only (no `origin` — GitHub mirror was removed).
-- GitLab CE at `https://192.168.2.30` (self-signed TLS — every `curl` needs `-k`).
+- GitLab CE at `https://192.168.0.25` (self-signed TLS — every `curl` needs `-k`).
 - Prod VM: `ssh bni@192.168.2.25` (key auth, no password, passwordless sudo).
 
 ## Key scripts
@@ -53,7 +53,7 @@ Plans live in [docs/plans/YYYY-MM-DD-<topic>.md](docs/plans/). Completed plans d
 
 ### Runbooks (operational)
 - Deployment + troubleshooting + safe migrations: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) (absorbed the old ZERO-DOWNTIME-DEPLOY-RUNBOOK on 2026-04-24)
-- **Platform infra (monitoring + GitLab CE)** lives in a separate repo: [`tds/tds-infra`](https://192.168.2.30/tds/tds-infra). Anything about Prometheus rules, alerts, dashboards, scrape targets, GitLab tokens / users / approval quirks, backup retention, etc. — go there. Local clone path on dev machine: `D:\Projects\TDS_Infra`.
+- **Platform infra (monitoring + GitLab CE)** lives in a separate repo: [`tds/tds-infra`](https://192.168.0.25/tds/tds-infra). Anything about Prometheus rules, alerts, dashboards, scrape targets, GitLab tokens / users / approval quirks, backup retention, etc. — go there. Local clone path on dev machine: `D:\Projects\TDS_Infra`.
 
 ### Decisions (historical record)
 - Infra work landed 2026-04-24 (MR !41/!42/!43): [docs/decisions/2026-04-24-infra-landed.md](docs/decisions/2026-04-24-infra-landed.md)

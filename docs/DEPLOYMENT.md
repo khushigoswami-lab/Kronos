@@ -8,10 +8,10 @@
 
 | Component | Location | Purpose |
 |-----------|----------|---------|
-| **GitLab CE** | `192.168.2.30` | Source code, CI/CD, container registry |
+| **GitLab CE** | `192.168.0.25` | Source code, CI/CD, container registry |
 | **App VM** | `bni@192.168.2.25` | Production (Docker Compose + Traefik) |
 | **Domain** | `kronos.letsdoitsmartly.com` | Public access via Cloudflare Tunnel |
-| **Registry** | `192.168.2.30:5050` | Docker images (app, ppt-service, worker) |
+| **Registry** | `192.168.0.25:5050` | Docker images (app, ppt-service, worker) |
 
 ---
 
@@ -76,7 +76,7 @@ git commit -m "feat: add new feature"
 # 3. Push to GitLab
 git push gitlab feat/my-feature
 
-# 4. Create MR on GitLab (https://192.168.2.30)
+# 4. Create MR on GitLab (https://192.168.0.25)
 #    Pipeline runs automatically: lint, typecheck, build-verify, SAST
 
 # 5. Merge to main
@@ -186,7 +186,7 @@ journalctl -u docker-cleanup.service -n 20
 | Layer | File | Purpose |
 |---|---|---|
 | **Prevention** | `scripts/deploy/docker-cleanup.sh` | Weekly (Sun 03:00 local). Prunes images untagged > 7d, caps build cache at 2 GB, drops stopped containers > 24h. |
-| **Early signal** | Prometheus `DiskUsageHigh` (>85%, 10m) / `DiskUsageCritical` (>90%, 5m) | Configured in [`tds-infra/monitoring/prometheus/rules/alerts.yml`](https://192.168.2.30/tds/tds-infra/-/blob/main/monitoring/prometheus/rules/alerts.yml). Telegram via Alertmanager. |
+| **Early signal** | Prometheus `DiskUsageHigh` (>85%, 10m) / `DiskUsageCritical` (>90%, 5m) | Configured in [`tds-infra/monitoring/prometheus/rules/alerts.yml`](https://192.168.0.25/tds/tds-infra/-/blob/main/monitoring/prometheus/rules/alerts.yml). Telegram via Alertmanager. |
 | **Deploy gate** | `scripts/deploy-zero-downtime.sh` `check_free_space()` | Refuses deploy when `/` ≥ 80%. `FORCE_DEPLOY=1` bypass for genuine emergencies. |
 
 ### Registry retention (authoritative: scheduled CI job)
@@ -337,12 +337,12 @@ the prerequisites. That's the safe path.
 
 ## Monitoring stack (Prometheus + Grafana + Alertmanager)
 
-The monitoring stack lives in the platform repo at [`tds/tds-infra`](https://192.168.2.30/tds/tds-infra), running on a dedicated VM (`monitoring-server`, 192.168.2.31). It scrapes node_exporter, cAdvisor, postgres_exporter, Traefik, and blackbox probes for kronos.
+The monitoring stack lives in the platform repo at [`tds/tds-infra`](https://192.168.0.25/tds/tds-infra), running on a dedicated VM (`monitoring-server`, 192.168.2.31). It scrapes node_exporter, cAdvisor, postgres_exporter, Traefik, and blackbox probes for kronos.
 
-- **Configs / runbook / install guide:** all in `tds-infra` ([monitoring/](https://192.168.2.30/tds/tds-infra/-/tree/main/monitoring), [runbooks/monitoring.md](https://192.168.2.30/tds/tds-infra/-/blob/main/runbooks/monitoring.md), [monitoring/README.md](https://192.168.2.30/tds/tds-infra/-/blob/main/monitoring/README.md)).
+- **Configs / runbook / install guide:** all in `tds-infra` ([monitoring/](https://192.168.0.25/tds/tds-infra/-/tree/main/monitoring), [runbooks/monitoring.md](https://192.168.0.25/tds/tds-infra/-/blob/main/runbooks/monitoring.md), [monitoring/README.md](https://192.168.0.25/tds/tds-infra/-/blob/main/monitoring/README.md)).
 - **Data (host, NOT in repo):** `/opt/monitoring/data/{prometheus,grafana,alertmanager}` on the monitoring VM.
 - **Dashboards:** Grafana at `http://192.168.2.31:3000` (LAN only). Prometheus (`:9090`) and Alertmanager (`:9093`) bind to `127.0.0.1` only; reach them via `ssh -L` or Grafana's Explore tab.
-- **Kronos-specific notes** (Traefik access log, scrape inventory): [`tds-infra → projects/kronos/`](https://192.168.2.30/tds/tds-infra/-/tree/main/projects/kronos).
+- **Kronos-specific notes** (Traefik access log, scrape inventory): [`tds-infra → projects/kronos/`](https://192.168.0.25/tds/tds-infra/-/tree/main/projects/kronos).
 
 ---
 
@@ -365,7 +365,7 @@ Config: `/etc/cloudflared/config.yml`
 
 ## Backups (GitLab VM)
 
-Automated via cron on `192.168.2.30`:
+Automated via cron on `192.168.0.25`:
 - **Daily 2 AM:** GitLab data backup (`gitlab-backup create`)
 - **Weekly Sunday 3 AM:** Config backup (`gitlab.rb`, `gitlab-secrets.json`)
 - **Retention:** 7 days
@@ -511,6 +511,6 @@ To remove a service: reverse the above steps. Remove the service from the deploy
 
 - [README.md](../README.md) — Project overview, setup, workflow
 - [AGENT_EXECUTION_GUIDE.md](AGENT_EXECUTION_GUIDE.md) — Claude execution scaffolding (worktrees, pre-commit gates, MR/deploy watching)
-- [tds/tds-infra → gitlab/runbook.md](https://192.168.2.30/tds/tds-infra/-/blob/main/gitlab/runbook.md) — GitLab CE tokens + CE approval quirks (platform repo)
-- [tds/tds-infra → runbooks/monitoring.md](https://192.168.2.30/tds/tds-infra/-/blob/main/runbooks/monitoring.md) — Prometheus/Grafana/Alertmanager stack (platform repo)
+- [tds/tds-infra → gitlab/runbook.md](https://192.168.0.25/tds/tds-infra/-/blob/main/gitlab/runbook.md) — GitLab CE tokens + CE approval quirks (platform repo)
+- [tds/tds-infra → runbooks/monitoring.md](https://192.168.0.25/tds/tds-infra/-/blob/main/runbooks/monitoring.md) — Prometheus/Grafana/Alertmanager stack (platform repo)
 - [decisions/2026-04-24-infra-landed.md](decisions/2026-04-24-infra-landed.md) — MR !41 + !42 + !43 landing snapshot

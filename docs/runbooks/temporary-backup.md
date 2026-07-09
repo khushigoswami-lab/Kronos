@@ -6,7 +6,7 @@
 
 ## What gets backed up
 
-Streamed nightly from prod (`192.168.2.25`) to GitLab VM (`192.168.2.30`). No local intermediate files.
+Streamed nightly from prod (`192.168.2.25`) to GitLab VM (`192.168.0.25`). No local intermediate files.
 
 | Source | Destination | Format |
 |---|---|---|
@@ -27,7 +27,7 @@ Env-overridable for ad-hoc testing:
 
 | Variable | Default |
 |---|---|
-| `BACKUP_DEST_HOST` | `bni@192.168.2.30` |
+| `BACKUP_DEST_HOST` | `bni@192.168.0.25` |
 | `BACKUP_DEST_DIR` | `/srv/backups/kronos` |
 | `BACKUP_RETENTION_DAYS` | `7` |
 | `BACKUP_DB_CONTAINER` | `bni-tlr-db-1` |
@@ -43,7 +43,7 @@ Run these once, on the prod VM. Each step is idempotent — re-running is fine.
 
 ```bash
 ssh bni@192.168.2.25
-ssh -o BatchMode=yes -o ConnectTimeout=5 bni@192.168.2.30 'echo ok'
+ssh -o BatchMode=yes -o ConnectTimeout=5 bni@192.168.0.25 'echo ok'
 ```
 
 If that returns `ok`: trust is in place, skip to step 2.
@@ -53,15 +53,15 @@ If it prompts for password or fails with `Permission denied`:
 ```bash
 # On prod VM, generate a key if you don't have one and copy it to GitLab VM.
 [[ -f ~/.ssh/id_ed25519 ]] || ssh-keygen -t ed25519 -N '' -f ~/.ssh/id_ed25519
-ssh-copy-id -i ~/.ssh/id_ed25519.pub bni@192.168.2.30
+ssh-copy-id -i ~/.ssh/id_ed25519.pub bni@192.168.0.25
 # Re-test
-ssh -o BatchMode=yes bni@192.168.2.30 'echo ok'
+ssh -o BatchMode=yes bni@192.168.0.25 'echo ok'
 ```
 
 ### 2. Create destination dir on GitLab VM
 
 ```bash
-ssh bni@192.168.2.30 'sudo install -d -o bni -g bni -m 0750 /srv/backups/kronos && df -h /srv/backups'
+ssh bni@192.168.0.25 'sudo install -d -o bni -g bni -m 0750 /srv/backups/kronos && df -h /srv/backups'
 ```
 
 If `/srv/backups` doesn't exist as a separate mount, `/srv/backups/kronos/` is fine on `/`. The footprint is small (DB ~2 MB compressed; uploads under a few hundred MB total at this stage).
@@ -87,7 +87,7 @@ If your prod copy of the repo lives somewhere else, adjust the path in the cron 
 Expected output: a series of `[timestamp] …` lines ending with `temp-backup done`. Verify on the receiver:
 
 ```bash
-ssh bni@192.168.2.30 'ls -la /srv/backups/kronos/'
+ssh bni@192.168.0.25 'ls -la /srv/backups/kronos/'
 ```
 
 You should see today's `<YYYY-MM-DD>/` directory containing `db.sql.gz` plus three `.tgz` files.
@@ -114,13 +114,13 @@ The first scheduled run is the next 02:00 IST.
 
 ```bash
 # Are nightly snapshots actually arriving?
-ssh bni@192.168.2.30 'ls -la /srv/backups/kronos/ | tail -10'
+ssh bni@192.168.0.25 'ls -la /srv/backups/kronos/ | tail -10'
 
 # Last run logs from prod
 ssh bni@192.168.2.25 'tail -50 ~/kronos/logs/temp-backup.log'
 
 # Restore drill (do this at least once before relying on it):
-ssh bni@192.168.2.30 'gunzip -c /srv/backups/kronos/<YYYY-MM-DD>/db.sql.gz | head -50'
+ssh bni@192.168.0.25 'gunzip -c /srv/backups/kronos/<YYYY-MM-DD>/db.sql.gz | head -50'
 ```
 
 ## Restore (worst-case)
@@ -129,8 +129,8 @@ If the prod VM is lost and you need to bring up a fresh prod from a snapshot:
 
 ```bash
 # 1. Get yesterday's bundle off the GitLab VM.
-ssh bni@192.168.2.30 'cd /srv/backups/kronos && tar czf /tmp/kronos-restore.tgz <YYYY-MM-DD>/'
-scp bni@192.168.2.30:/tmp/kronos-restore.tgz ~
+ssh bni@192.168.0.25 'cd /srv/backups/kronos && tar czf /tmp/kronos-restore.tgz <YYYY-MM-DD>/'
+scp bni@192.168.0.25:/tmp/kronos-restore.tgz ~
 
 # 2. On the new prod VM, after `docker compose up -d db` (empty DB):
 gunzip -c db.sql.gz | docker exec -i bni-tlr-db-1 psql -U bni_user -d bni_tlr
@@ -160,7 +160,7 @@ rm ~/kronos/scripts/deploy/temp-backup.sh   # only if you've also removed it fro
 rm -rf ~/kronos/logs/temp-backup.log
 
 # 3. Optional: clean the destination
-ssh bni@192.168.2.30 'rm -rf /srv/backups/kronos'
+ssh bni@192.168.0.25 'rm -rf /srv/backups/kronos'
 ```
 
 Then delete `scripts/deploy/temp-backup.sh` and this runbook from the repo in a follow-up MR. The whole story is a one-week rental.

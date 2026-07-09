@@ -15,7 +15,7 @@ If anything in a specific plan conflicts with this guide, the plan wins — but 
 - **Windows host (developer environment)**: bash scripts must run under git-bash (`C:\Program Files\Git\bin\bash.exe`) or WSL. PowerShell will not execute `#!/usr/bin/env bash` correctly.
 - **Repo root**: `d:\Projects\GoGreen` (adjust if worktree).
 - **Main branch**: `main` on remote **`gitlab`** only. There is no `origin` — the old GitHub mirror was removed. Do not re-add.
-- **GitLab CE**: `https://192.168.2.30`, project id 1, self-signed TLS (every `curl` must use `-k`).
+- **GitLab CE**: `https://192.168.0.25`, project id 1, self-signed TLS (every `curl` must use `-k`).
 - **Memory root** (for post-success updates): `C:\Users\Administrator\.claude\projects\d--Projects-GoGreen\memory\`.
 
 ---

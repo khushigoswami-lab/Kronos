@@ -9,14 +9,14 @@ So you don't have to manually merge each MR. Every kickoff already includes this
 ```bash
 TOKEN=$(cat ~/.config/gitlab/token | tr -d '[:space:]')
 curl -sk -X PUT -H "PRIVATE-TOKEN: $TOKEN" \
-  "https://192.168.2.30/api/v4/projects/1/merge_requests/<IID>/merge?merge_when_pipeline_succeeds=true&should_remove_source_branch=true"
+  "https://192.168.0.25/api/v4/projects/1/merge_requests/<IID>/merge?merge_when_pipeline_succeeds=true&should_remove_source_branch=true"
 ```
 
 Right after creating the MR. GitLab queues the merge for when the pipeline goes green. If the pipeline is already green, it merges immediately. Either way, no human click needed.
 
 `glab` CLI (if installed) does the same with `glab mr merge <iid> --auto-merge --remove-source-branch`. If glab isn't on PATH, fall back to the curl above.
 
-**`APPROVAL_CHECK_ENABLED` is currently false** in CI/CD variables (see [tds/tds-infra → gitlab/runbook.md](https://192.168.2.30/tds/tds-infra/-/blob/main/gitlab/runbook.md)) so the approval job is `allow_failure: true` and doesn't block. If you ever turn it on, agents will need to also approve from a non-author admin PAT before MWPS can go through.
+**`APPROVAL_CHECK_ENABLED` is currently false** in CI/CD variables (see [tds/tds-infra → gitlab/runbook.md](https://192.168.0.25/tds/tds-infra/-/blob/main/gitlab/runbook.md)) so the approval job is `allow_failure: true` and doesn't block. If you ever turn it on, agents will need to also approve from a non-author admin PAT before MWPS can go through.
 
 ## How to use
 
@@ -161,7 +161,7 @@ is infra-only.)
 
 You have the following ACCESS — assume it works, dispatch subagents
 to use it directly. Do NOT bounce commands to the user:
-- Bash: SSH to bni@192.168.2.25 (App VM) and to the GitLab VM (192.168.2.30)
+- Bash: SSH to bni@192.168.2.25 (App VM) and to the GitLab VM (192.168.0.25)
   via the operator's existing SSH keys at ~/.ssh/. Run any non-destructive
   command directly (curl, docker compose ps, docker logs, sudo systemctl status).
 - PowerShell: full Hyper-V cmdlets (Get-VM, New-VM, Set-VMFirmware, etc.)

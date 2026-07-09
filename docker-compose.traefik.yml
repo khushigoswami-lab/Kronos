@@ -8,7 +8,7 @@
 # Access log is written to /var/log/traefik/access.log on the host (bind mounted)
 # in JSON format. Logrotate config + ops queries (real client IPs from
 # CF-Connecting-IP, etc.) live in the platform repo at
-# https://192.168.2.30/tds/tds-infra → projects/kronos/.
+# https://192.168.0.25/tds/tds-infra → projects/kronos/.
 # Traefik 2.x reopens the access log on SIGUSR1 (used by the logrotate postrotate).
 
 services:

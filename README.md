@@ -31,7 +31,7 @@ Traffic Light Report Tracker for BNI chapters. Scores members on 7 metrics (Atte
 
 1. **Clone the repo from GitLab:**
    ```bash
-   git clone git@192.168.2.30:tds/kronos.git
+   git clone git@192.168.0.25:tds/kronos.git
    cd kronos
    ```
 
@@ -88,7 +88,7 @@ feature branch → push → MR pipeline → merge → build + deploy (automatic)
 
 1. Create a branch: `git checkout -b feat/my-feature`
 2. Push to GitLab: `git push gitlab feat/my-feature`
-3. Create a Merge Request on GitLab (`https://192.168.2.30`)
+3. Create a Merge Request on GitLab (`https://192.168.0.25`)
 4. MR pipeline runs automatically: lint, typecheck, build-verify, SAST, secret detection
 5. Get approval (when team is onboarded), then merge
 6. Main pipeline builds Docker images and deploys to production automatically (zero-downtime)
@@ -115,7 +115,7 @@ Your local PC is the development environment. Run Next.js directly with `npm run
 
 | Item | Value |
 |------|-------|
-| **GitLab** | `192.168.2.30` (CI/CD, registry, runner) |
+| **GitLab** | `192.168.0.25` (CI/CD, registry, runner) |
 | **App VM** | `bni@192.168.2.25` (SSH key auth) |
 | **App path** | `/home/bni/bni-tlr` |
 | **Domain** | `kronos.letsdoitsmartly.com` (Cloudflare Tunnel) |
