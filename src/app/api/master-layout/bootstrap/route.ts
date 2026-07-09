@@ -38,6 +38,13 @@ export async function POST(request: NextRequest) {
     }
     const chapterId = ctx.chapterId;
 
+    if (session.user.role !== "SUPER_ADMIN" && !(session.user.planKeys ?? []).includes("ppt")) {
+      return NextResponse.json(
+        { error: "This chapter does not have the ppt plan." },
+        { status: 403 }
+      );
+    }
+
     // Read existing names so we know what to skip — keeps the fast path
     // free of P2002 churn when the bootstrap is called on a partially-seeded
     // chapter (e.g. after a manual delete-and-restore).

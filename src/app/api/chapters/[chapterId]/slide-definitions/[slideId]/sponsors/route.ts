@@ -32,8 +32,15 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
-    // 1. Find the role mapped to this slide (if any). slideId is @unique on
-    //    RoleSlideMapping, so at most one row exists.
+    if (session.user.role !== "SUPER_ADMIN" && !(session.user.planKeys ?? []).includes("ppt")) {
+      return NextResponse.json(
+        { error: "This chapter does not have the ppt plan." },
+        { status: 403 }
+      );
+    }
+
+    // 1. Find the role mapped to this slide (if any). RoleSlideMapping is
+    //    unique per (chapterId, slideId), so at most one row exists per chapter.
     const mapping = await prisma.roleSlideMapping.findFirst({
       where: { slideId, roleDefinition: { chapterId } },
       select: {

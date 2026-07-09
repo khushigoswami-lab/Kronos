@@ -45,7 +45,7 @@ function makeParams(chapterId: string, orderId: string) {
 
 // A session for a chapter admin that belongs to ch1
 const session = {
-  user: { id: "u1", role: "CHAPTER_ADMIN", chapterId: "ch1" },
+  user: { id: "u1", role: "CHAPTER_ADMIN", chapterId: "ch1", planKeys: ["ppt"] },
 };
 
 beforeEach(() => {
@@ -164,7 +164,7 @@ describe("POST /api/chapters/:chapterId/seating/:orderId/publish", () => {
 
   it("returns 403 when session user belongs to a different chapter", async () => {
     mockAuth.mockResolvedValue({
-      user: { id: "u2", role: "CHAPTER_ADMIN", chapterId: "ch-other" },
+      user: { id: "u2", role: "CHAPTER_ADMIN", chapterId: "ch-other", planKeys: ["ppt"] },
     } as never);
 
     const response = await POST(makeRequest(), makeParams("ch1", "ord1"));

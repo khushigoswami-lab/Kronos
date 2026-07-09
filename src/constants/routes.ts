@@ -15,6 +15,7 @@ import {
   Frame,
   type LucideIcon,
 } from "lucide-react";
+import type { PlanKey } from "@/lib/plans";
 
 export interface NavItem {
   title: string;
@@ -23,6 +24,7 @@ export interface NavItem {
   description?: string;
   adminOnly?: boolean;
   superAdminOnly?: boolean;
+  requiredPlan?: PlanKey;
 }
 
 export const DASHBOARD_NAV: NavItem[] = [
@@ -31,6 +33,7 @@ export const DASHBOARD_NAV: NavItem[] = [
     href: "/traffic-lights",
     icon: LayoutDashboard,
     description: "Member rankings with color-coded scores",
+    requiredPlan: "traffic-lights",
   },
   {
     title: "Evolution",
@@ -43,6 +46,7 @@ export const DASHBOARD_NAV: NavItem[] = [
     href: "/scoring-system",
     icon: Calculator,
     description: "View and configure scoring rules",
+    requiredPlan: "traffic-lights",
   },
   // {
   //   title: "Upload Data",
@@ -67,18 +71,21 @@ export const DASHBOARD_NAV: NavItem[] = [
     href: "/assignments",
     icon: Crown,
     description: "Assign chapter roles and designations",
+    requiredPlan: "ppt",
   },
   {
     title: "Seating",
     href: "/seating",
     icon: LayoutGrid,
     description: "Manage chapter meeting seating layout",
+    requiredPlan: "ppt",
   },
   {
     title: "Slide Manager",
     href: "/slide-manager",
     icon: SlidersHorizontal,
     description: "Configure meeting slide order and visibility",
+    requiredPlan: "ppt",
   },
   {
     title: "Layouts",
@@ -86,6 +93,7 @@ export const DASHBOARD_NAV: NavItem[] = [
     icon: Frame,
     description: "Design reusable PPT master slide layouts",
     superAdminOnly: true,
+    requiredPlan: "ppt",
   },
   {
     title: "PPT Builder",

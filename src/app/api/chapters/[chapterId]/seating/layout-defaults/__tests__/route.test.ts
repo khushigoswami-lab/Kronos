@@ -63,6 +63,7 @@ function mockSession(chapterId: string = CHAPTER_ID) {
       id: "cccccccc-cccc-cccc-cccc-cccccccccccc",
       role: "CHAPTER_ADMIN",
       chapterId,
+      planKeys: ["ppt"],
     },
   });
 }

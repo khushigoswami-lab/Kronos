@@ -2,22 +2,39 @@ import { PrismaClient } from "@prisma/client";
 
 const prisma = new PrismaClient();
 
+// Replaces the old 8-module à-la-carte catalog with 3 purchasable plans.
+// "reports" is seeded INACTIVE — wired into the system but not yet purchasable
+// since no /reports page exists yet (future work).
 const MODULES = [
-  { key: "scoring-system", name: "Scoring & Attendance", pricePerMemberPerTenure: 10, displayOrder: 1 },
-  { key: "profile-reviews", name: "Profile Reviews", pricePerMemberPerTenure: 8, displayOrder: 2 },
-  { key: "assignments", name: "Meeting Operations", pricePerMemberPerTenure: 10, displayOrder: 3 },
-  { key: "seating", name: "Seating Arrangement", pricePerMemberPerTenure: 8, displayOrder: 4 },
-  { key: "slide-manager", name: "Slide Manager", pricePerMemberPerTenure: 6, displayOrder: 5 },
-  { key: "layouts", name: "Layout Builder", pricePerMemberPerTenure: 12, displayOrder: 6 },
-  { key: "ppt-builder", name: "Presentation Suite", pricePerMemberPerTenure: 15, displayOrder: 7 },
-  { key: "attendance", name: "Meeting Attendance", pricePerMemberPerTenure: 8, displayOrder: 8 },
+  { key: "traffic-lights", name: "Traffic Lights", pricePerMemberPerTenure: 12, displayOrder: 1, status: "ACTIVE" as const },
+  { key: "ppt", name: "Presentation Suite", pricePerMemberPerTenure: 20, displayOrder: 2, status: "ACTIVE" as const },
+  { key: "reports", name: "Reports", pricePerMemberPerTenure: 0, displayOrder: 3, status: "INACTIVE" as const },
 ];
 // NOTE: prices above are placeholders pending the real chapter owner's actual pricing decisions.
 // Ship with these, editable later via a lightweight admin edit surface (not built in this task).
-// "Meeting Attendance" is deliberately named to avoid colliding with "Scoring & Attendance" above —
-// they are unrelated modules.
+
+const OLD_MODULE_KEYS = [
+  "scoring-system",
+  "profile-reviews",
+  "assignments",
+  "seating",
+  "slide-manager",
+  "layouts",
+  "ppt-builder",
+  "attendance",
+];
 
 async function seedModulesAndGrandfatherKronos() {
+  // Old catalog was never wired to a real payment gateway — no real chapter
+  // has a live subscription, so clearing these is safe (test/demo data only).
+  const oldModules = await prisma.module.findMany({ where: { key: { in: OLD_MODULE_KEYS } } });
+  if (oldModules.length > 0) {
+    await prisma.chapterModuleSubscription.deleteMany({
+      where: { moduleId: { in: oldModules.map((m) => m.id) } },
+    });
+    await prisma.module.deleteMany({ where: { id: { in: oldModules.map((m) => m.id) } } });
+  }
+
   for (const m of MODULES) {
     await prisma.module.upsert({ where: { key: m.key }, create: m, update: {} });
   }

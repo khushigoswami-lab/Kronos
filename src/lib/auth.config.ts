@@ -1,5 +1,6 @@
 import type { NextAuthConfig } from "next-auth";
 import Credentials from "next-auth/providers/credentials";
+import { planForPath } from "@/lib/plans";
 
 /**
  * Edge-compatible NextAuth configuration.
@@ -24,13 +25,18 @@ export const authConfig: NextAuthConfig = {
   ],
   callbacks: {
     async jwt({ token, user }) {
-      // Add user properties to token on initial sign in
+      // Add user properties to token on initial sign in.
+      // NOTE: this edge-compatible config cannot query Prisma for planKeys
+      // (see file header) — the real computation happens in auth.ts's jwt
+      // callback at actual sign-in; this just mirrors whatever is already on
+      // `user` so the shape stays consistent with the other fields above.
       if (user) {
         token.id = user.id;
         token.role = user.role;
         token.chapterId = user.chapterId;
         token.firstName = user.firstName;
         token.lastName = user.lastName;
+        token.planKeys = user.planKeys ?? [];
       }
       return token;
     },
@@ -42,6 +48,7 @@ export const authConfig: NextAuthConfig = {
         session.user.chapterId = token.chapterId as string | null;
         session.user.firstName = token.firstName as string;
         session.user.lastName = token.lastName as string;
+        session.user.planKeys = (token.planKeys as string[]) ?? [];
       }
       return session;
     },
@@ -63,6 +70,19 @@ export const authConfig: NextAuthConfig = {
       // Admin routes require SUPER_ADMIN role
       if (pathname.startsWith("/admin")) {
         return auth?.user?.role === "SUPER_ADMIN";
+      }
+
+      // Plan-gated routes require an active subscription to the owning plan.
+      // Redirect target is "/members" (not "/dashboard" — that route doesn't
+      // exist in this app; "/" redirects to "/traffic-lights", which is
+      // itself plan-gated, so it's unsafe to use as a fallback here).
+      const requiredPlan = planForPath(pathname);
+      if (
+        requiredPlan &&
+        auth?.user?.role !== "SUPER_ADMIN" &&
+        !auth?.user?.planKeys?.includes(requiredPlan)
+      ) {
+        return Response.redirect(new URL("/members", request.nextUrl));
       }
 
       return true;
