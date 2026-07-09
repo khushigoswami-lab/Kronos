@@ -51,7 +51,13 @@ export function LoginForm() {
       });
 
       if (result?.error) {
-        setError("Invalid email or password. Please try again.");
+        if (result.code === "account_inactive") {
+          setError(
+            "Your account hasn't been activated yet. Please complete the activation step from your signup (check the purchase/activate page) before signing in."
+          );
+        } else {
+          setError("Invalid email or password. Please try again.");
+        }
         return;
       }
 

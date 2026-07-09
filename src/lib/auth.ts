@@ -1,9 +1,13 @@
-import NextAuth from "next-auth";
+import NextAuth, { CredentialsSignin } from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import { prisma } from "@/lib/prisma";
 import { verifyPassword } from "@/lib/auth-utils";
 import { authConfig } from "./auth.config";
 import { PLAN_KEYS, type PlanKey } from "@/lib/plans";
+
+class AccountInactiveSignin extends CredentialsSignin {
+  code = "account_inactive";
+}
 
 /**
  * Full NextAuth configuration with Prisma and Node.js-only modules.
@@ -31,8 +35,12 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           include: { chapter: true },
         });
 
-        if (!user || user.status !== "ACTIVE") {
+        if (!user) {
           return null;
+        }
+
+        if (user.status !== "ACTIVE") {
+          throw new AccountInactiveSignin();
         }
 
         const isValid = await verifyPassword(password, user.passwordHash);
