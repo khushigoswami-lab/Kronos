@@ -36,11 +36,15 @@ variables:
   CI_REGISTRY_IMAGE: $CI_REGISTRY/$CI_PROJECT_PATH
   # FastZip for faster cache compression
   FF_USE_FASTZIP: "true"
-  # BuildKit + inline cache (added 2026-07-08): embeds layer-cache metadata into
-  # the pushed :latest images, so `--cache-from ...:latest` restores cache from
-  # the REGISTRY. A runner `docker prune` no longer forces a cold rebuild - the
-  # cache follows the image, not the runner disk. Keeps the current fast
-  # socket-mount build; only makes pruning free. Low-risk, reversible.
+  # BuildKit backend for docker build (kept for its own local-cache/build
+  # improvements). NOTE (2026-07-09): registry --cache-from was tried and
+  # reverted here - the registry's auth realm uses a self-signed cert that
+  # BuildKit's cache importer can't verify (a different code path than normal
+  # pull/push auth, which works fine). Was actively wasting ~4min/build
+  # retrying before falling back to a cold build. Builds still get the
+  # runner's local Docker layer cache when warm - only the registry-backed
+  # cache-from is gone. Proper fix needs a custom buildkit image with the CA
+  # baked in; not done here.
   DOCKER_BUILDKIT: "1"
   CACHE_COMPRESSION_LEVEL: "fast"
   ARTIFACT_COMPRESSION_LEVEL: "fast"
@@ -133,18 +137,15 @@ build:
   script:
     - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
     # App (Next.js) — use layer cache from previous build
-    - docker pull $CI_REGISTRY_IMAGE/app:latest || true
-    - docker build --build-arg BUILDKIT_INLINE_CACHE=1 --cache-from $CI_REGISTRY_IMAGE/app:latest --build-arg IMAGE_TAG=$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/app:$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/app:latest .
+    - docker build --build-arg IMAGE_TAG=$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/app:$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/app:latest .
     - docker push $CI_REGISTRY_IMAGE/app:$CI_COMMIT_SHORT_SHA
     - docker push $CI_REGISTRY_IMAGE/app:latest
     # PPT service
-    - docker pull $CI_REGISTRY_IMAGE/ppt-service:latest || true
-    - docker build --build-arg BUILDKIT_INLINE_CACHE=1 --cache-from $CI_REGISTRY_IMAGE/ppt-service:latest -t $CI_REGISTRY_IMAGE/ppt-service:$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/ppt-service:latest ./ppt-service
+    - docker build -t $CI_REGISTRY_IMAGE/ppt-service:$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/ppt-service:latest ./ppt-service
     - docker push $CI_REGISTRY_IMAGE/ppt-service:$CI_COMMIT_SHORT_SHA
     - docker push $CI_REGISTRY_IMAGE/ppt-service:latest
     # Worker (Dockerfile at worker/Dockerfile, context is project root)
-    - docker pull $CI_REGISTRY_IMAGE/worker:latest || true
-    - docker build --build-arg BUILDKIT_INLINE_CACHE=1 --cache-from $CI_REGISTRY_IMAGE/worker:latest -t $CI_REGISTRY_IMAGE/worker:$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/worker:latest -f worker/Dockerfile .
+    - docker build -t $CI_REGISTRY_IMAGE/worker:$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/worker:latest -f worker/Dockerfile .
     - docker push $CI_REGISTRY_IMAGE/worker:$CI_COMMIT_SHORT_SHA
     - docker push $CI_REGISTRY_IMAGE/worker:latest
     # Per-build size budget: fail the pipeline if any image has ballooned
