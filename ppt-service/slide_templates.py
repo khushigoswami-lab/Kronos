@@ -173,7 +173,16 @@ def build_full_presentation(slides_config, output_path=None, chapter_id=None,
             # people, build_visitor_welcome_slide chunking visitors). Every
             # slide the builder just added shares this entry's origin_id, so
             # the resolved chrome (if any) applies to all of them uniformly.
-            resolved_doc = resolved_layouts.get(origin_id)
+            #
+            # Kronos is fully exempt from this mechanism, not just theme-file
+            # selection: Kronos.activeLayoutSnapshot is backfilled (MR-F) for
+            # UI consistency (the /layouts "Active" badge), so a real Kronos
+            # SlideDefinition with no per-slide override would otherwise
+            # resolve that cosmetic snapshot here and render_chrome() would
+            # draw it on top of kronos_theme.pptx's own baked chrome — a
+            # regression against Hard Rule #3, since render_chrome() has no
+            # Kronos awareness of its own (only resolve_theme_path() does).
+            resolved_doc = None if is_kronos_chapter else resolved_layouts.get(origin_id)
             if resolved_doc is not None:
                 for slide_index in range(before, after):
                     render_chrome(prs.slides[slide_index], resolved_doc, asset_lookup=asset_lookup)

@@ -130,6 +130,45 @@ def test_kronos_theme_path_used_when_chapter_id_matches_kronos():
     assert len(prs.slides) == 1
 
 
+def test_render_chrome_never_applied_to_kronos_even_when_resolved():
+    """Kronos.activeLayoutSnapshot is backfilled for UI consistency (MR-F)
+    but must never actually be rendered — Kronos is fully exempt from the
+    render_chrome mechanism, not just theme-file selection. A real Kronos
+    SlideDefinition with no per-slide override would otherwise resolve that
+    cosmetic snapshot as chapter-active chrome and get it drawn on top of
+    kronos_theme.pptx's own baked chrome, which is exactly the byte-identical
+    regression Hard Rule #3 forbids."""
+    doc = {
+        "version": 1,
+        "size": {"w": 13.333, "h": 7.5, "unit": "in"},
+        "background": {"type": "color", "value": "#FFFFFF"},
+        "elements": [],
+        "slots": [],
+    }
+    slides_config = [
+        {"template": "title_only", "data": {"title": "Hello"}, "_origin_id": "slide_a"},
+    ]
+    without_resolved = _build(
+        slides_config, chapter_id=KRONOS_ID, kronos_chapter_id=KRONOS_ID, resolved_layouts={},
+    )
+    with_resolved = _build(
+        slides_config, chapter_id=KRONOS_ID, kronos_chapter_id=KRONOS_ID, resolved_layouts={"slide_a": doc},
+    )
+    # Kronos's theme file (kronos_theme.pptx) itself defines a non-None
+    # background fill type at the master/layout level, so comparing
+    # `fill.type is None` isn't a valid signal here (unlike the blank-theme
+    # cases elsewhere in this file). Instead: the slide XML must be
+    # byte-identical whether or not resolved_layouts carries an entry for
+    # Kronos's origin_id — proof render_chrome() never actually ran.
+    xml_without = without_resolved.slides[0]._element.xml
+    xml_with = with_resolved.slides[0]._element.xml
+    assert xml_without == xml_with, (
+        "render_chrome must never run for Kronos, even when resolved_layouts "
+        "has a (cosmetic, backfilled) entry for its origin_id — slide XML "
+        "must be identical regardless"
+    )
+
+
 def test_kronos_own_logo_shown_only_for_kronos_chapter():
     """`build_welcome_slide`/`build_weekly_presentation_slide` hard-code a
     picture add for Kronos's own logo asset (`BNI_LOGO` in theme.py),
