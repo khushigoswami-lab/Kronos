@@ -17,7 +17,7 @@ from theme import (
     RED, DARK_RED, BLACK, WHITE, GRAY, DARK_GRAY,
     SLIDE_W, SLIDE_H, BNI_LOGO, ICONS_DIR,
     SAFE_TOP, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_H, SAFE_W,
-    _add_bg, _add_rounded_photo, _add_title, _add_label,
+    _add_rounded_photo, _add_title, _add_label,
     _add_video_with_black_bg, _add_pptx_hyperlink, fit_font_size,
 )
 
@@ -30,7 +30,6 @@ def build_welcome_slide(prs, data=None):
     data = data or {}
     slide = prs.slides.add_slide(prs.slide_layouts[11])
 
-    _add_bg(slide)
 
     # "WELCOME TO" -- centered, black
     txBox = slide.shapes.add_textbox(
@@ -51,7 +50,7 @@ def build_welcome_slide(prs, data=None):
     # x 2.4" which left the logo floating small in the centre of the slide.
     center_logo_w = Inches(6.0)
     center_logo_h = Inches(3.2)
-    if os.path.exists(BNI_LOGO):
+    if data.get('_is_kronos_chapter', True) and os.path.exists(BNI_LOGO):
         slide.shapes.add_picture(
             BNI_LOGO,
             left=int((SLIDE_W - center_logo_w) / 2),
@@ -122,7 +121,6 @@ def build_video_slide(prs, data=None):
 
     if not full_bleed and title:
         # Inset variant: theme background + red title bar + inset video frame.
-        _add_bg(slide)
         # top=0.15 (was 0.35) — title sits closer to top edge so it doesn't
         # collide with the video frame below. Title textbox height is 0.9",
         # so title now occupies 0.15"-1.05" instead of 0.35"-1.25".
@@ -132,10 +130,10 @@ def build_video_slide(prs, data=None):
         # the whole video playback.
         vid_left, vid_top, vid_w, vid_h = Inches(2.0), Inches(1.35), Inches(9.333), Inches(5.0)
     else:
-        # Full-bleed variant: no _add_bg, no _add_title — the video covers
-        # the canvas. Skipping _add_bg also means the no-video fallback (a
-        # black rectangle from _add_video_with_black_bg) covers the canvas
-        # instead of appearing as an inset block over the theme background.
+        # Full-bleed variant: no _add_title — the video covers the canvas.
+        # The no-video fallback (a black rectangle from
+        # _add_video_with_black_bg) covers the canvas instead of appearing
+        # as an inset block over the theme background.
         vid_left, vid_top, vid_w, vid_h = 0, 0, SLIDE_W, SLIDE_H
 
     _add_video_with_black_bg(slide, video_path, vid_left, vid_top, vid_w, vid_h, autoplay=True)
@@ -161,7 +159,6 @@ def build_external_pptx_slide(prs, data=None):
     """
     data = data or {}
     slide = prs.slides.add_slide(prs.slide_layouts[11])
-    _add_bg(slide)
 
     title = data.get('title') or 'Presentation'
     _add_title(slide, title, font_size=44, color=RED, top=0.5)
@@ -234,7 +231,6 @@ def build_stats_slide(prs, data=None):
     """
     data = data or {}
     slide = prs.slides.add_slide(prs.slide_layouts[11])
-    _add_bg(slide)
 
     title = data.get('title', 'Global Stats')
     _add_title(slide, title, font_size=38, color=RED, top=0.15)
@@ -367,7 +363,6 @@ def build_person_stats_slide(prs, data=None):
     """
     data = data or {}
     slide = prs.slides.add_slide(prs.slide_layouts[11])
-    _add_bg(slide)
 
     title = data.get('title', 'Region Stats')
     _add_title(slide, title, font_size=38, color=RED, top=0.15, italic=True)
@@ -448,7 +443,6 @@ def build_ethics_slide(prs, data=None):
     """
     data = data or {}
     slide = prs.slides.add_slide(prs.slide_layouts[11])
-    _add_bg(slide)
 
     title = data.get('title', 'BNI Code of Ethics')
     _add_title(slide, title, font_size=40, color=RED, top=0.15)
@@ -513,7 +507,6 @@ def build_text_content_slide(prs, data=None):
     """
     data = data or {}
     slide = prs.slides.add_slide(prs.slide_layouts[11])
-    _add_bg(slide)
 
     title = data.get('title', 'Content')
     _add_title(slide, title, font_size=40, color=RED, top=0.15)
@@ -576,7 +569,6 @@ def build_quote_slide(prs, data=None):
     """
     data = data or {}
     slide = prs.slides.add_slide(prs.slide_layouts[11])
-    _add_bg(slide)
 
     title = data.get('title', 'Positive Quote')
     _add_title(slide, title, font_size=40, color=RED, top=0.15)
@@ -731,7 +723,6 @@ def build_sponsor_slide(prs, data=None):
     """
     data = data or {}
     slide = prs.slides.add_slide(prs.slide_layouts[11])
-    _add_bg(slide)
 
     title = data.get('title', 'Sponsor')
     _add_title(slide, title, font_size=40, color=RED, top=0.15)
@@ -788,7 +779,6 @@ def build_champion_slide(prs, data=None):
     """
     data = data or {}
     slide = prs.slides.add_slide(prs.slide_layouts[11])
-    _add_bg(slide)
 
     title = data.get('title', 'Champion of the Month')
     _add_title(slide, title, font_size=38, color=RED, top=0.15)

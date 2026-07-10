@@ -12,7 +12,7 @@ from theme import (
     RED, DARK_RED, BLACK, WHITE, GRAY, DARK_GRAY,
     SLIDE_W, SLIDE_H, ICONS_DIR,
     SAFE_TOP, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_H, SAFE_W,
-    _add_bg, _add_rounded_photo, _add_title, _add_label,
+    _add_rounded_photo, _add_title, _add_label,
     _image_aspect, fit_font_size,
 )
 
@@ -94,7 +94,6 @@ def _build_single_visitor_slide(prs, title, chunk, chunk_offset):
     Returns the slide so callers can stamp metadata if needed.
     """
     slide = prs.slides.add_slide(prs.slide_layouts[11])
-    _add_bg(slide)
 
     _add_title(slide, title, font_size=48, color=RED, top=0.15)
 
@@ -227,7 +226,6 @@ def build_title_only_slide(prs, data=None):
     """
     data = data or {}
     slide = prs.slides.add_slide(prs.slide_layouts[11])
-    _add_bg(slide)
 
     title = data.get('title', '')
     tc_str = str(data.get('title_color', '')).lower()
@@ -276,7 +274,6 @@ def build_i_have_slide(prs, data=None):
     """
     data = data or {}
     slide = prs.slides.add_slide(prs.slide_layouts[11])
-    _add_bg(slide)
 
     # Title: "Referrals & Testimonials" (black, bold)
     _add_title(slide, "Referrals & Testimonials", font_size=38, color=BLACK, top=0.15, bold=True)
@@ -333,7 +330,6 @@ def build_speaker_rotation_slide(prs, data=None):
     """
     data = data or {}
     slide = prs.slides.add_slide(prs.slide_layouts[11])
-    _add_bg(slide)
 
     # Title
     title_box = slide.shapes.add_textbox(
@@ -468,7 +464,6 @@ def build_big_value_slide(prs, data=None):
     """
     data = data or {}
     slide = prs.slides.add_slide(prs.slide_layouts[11])
-    _add_bg(slide)
 
     title = data.get('title', '')
     if title:
@@ -548,7 +543,6 @@ def build_core_values_slide(prs, data=None):
     """
     data = data or {}
     slide = prs.slides.add_slide(prs.slide_layouts[11])
-    _add_bg(slide)
 
     title = data.get('title', 'Our Core Values')
     _add_title(slide, title, font_size=38, color=RED, top=0.15, bold=True, italic=True)
@@ -669,7 +663,6 @@ def build_image_slide(prs, data=None):
     """
     data = data or {}
     slide = prs.slides.add_slide(prs.slide_layouts[11])
-    _add_bg(slide)
 
     full_slide = str(data.get('full_slide', '')).lower() in ('true', '1', 'yes')
     if full_slide:
@@ -769,7 +762,6 @@ def build_member_stats_slide(prs, data=None):
     """
     data = data or {}
     slide = prs.slides.add_slide(prs.slide_layouts[11])
-    _add_bg(slide)
 
     name = data.get('name', '')
     company = data.get('company', '')
@@ -886,7 +878,6 @@ def build_renewal_columns_slide(prs, data=None):
     """
     data = data or {}
     slide = prs.slides.add_slide(prs.slide_layouts[11])
-    _add_bg(slide)
 
     title = data.get('title', "Secretary Treasurer’s Report")
     _add_title(slide, title, font_size=36, color=RED, top=0.15, bold=True)
@@ -994,7 +985,6 @@ def build_investment_card_slide(prs, data=None):
     """
     data = data or {}
     slide = prs.slides.add_slide(prs.slide_layouts[11])
-    _add_bg(slide)
 
     title = data.get('title', 'TOTAL ANNUAL INVESTMENT')
     _add_title(slide, title, font_size=44, color=RED, top=0.15, bold=True)

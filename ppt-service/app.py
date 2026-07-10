@@ -876,6 +876,15 @@ def generate_full():
         slide_data = payload.get('slides', {})
         enabled = payload.get('enabled', {})
 
+        # Chapter branding (MR-E, 2026-07-10): identity + resolved chrome for
+        # this deck. Node resolves each slide's effective MasterLayout
+        # document (per-slide override -> chapter's active snapshot -> null)
+        # before calling us; we just thread it through to the renderer.
+        chapter_id = payload.get('chapter_id')
+        kronos_chapter_id = payload.get('kronos_chapter_id')
+        resolved_layouts = payload.get('resolved_layouts') or {}
+        asset_lookup = payload.get('asset_lookup') or {}
+
         # Merge custom slides from payload with base config
         custom_slides = payload.get('custom_slides', [])
         all_slides = list(MEETING_SLIDES)
@@ -1089,7 +1098,11 @@ def generate_full():
         filename = f'BNI_Kronos_Meeting_{unique_id}.pptx'
         output_path = os.path.join(DOWNLOADS_DIR, filename)
 
-        prs = build_full_presentation(slides_config, output_path)
+        prs = build_full_presentation(
+            slides_config, output_path,
+            chapter_id=chapter_id, kronos_chapter_id=kronos_chapter_id,
+            resolved_layouts=resolved_layouts, asset_lookup=asset_lookup,
+        )
 
         # R12-architecture: ordered slide_keys aligned 1:1 with prs.slides.
         # Node persists this on Chapter.lastDeckNumbering and serves it as

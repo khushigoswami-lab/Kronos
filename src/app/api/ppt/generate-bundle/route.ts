@@ -23,6 +23,8 @@ import {
   slideHasMissingRequiredAsset,
   isInterleaveOnlySlide,
 } from "@/lib/ppt/slide-asset-check";
+import { resolveEffectiveLayout } from "@/lib/ppt/resolve-effective-layout";
+import type { MasterLayoutDocument } from "@/lib/ppt/master-layout";
 
 const PPT_SERVICE_URL = process.env.PPT_SERVICE_URL || "http://127.0.0.1:5051";
 
@@ -59,16 +61,64 @@ export async function POST(request: NextRequest) {
     templateKey: string | null;
     config: unknown;
   }> = [];
+  // Chapter branding (MR-E, 2026-07-10): resolved layout documents per slide.
+  // Fetched here alongside the existing chapter query so we can build
+  // resolved_layouts / asset_lookup for the Python payload in one DB round-trip.
+  let chapterId: string | null = null;
+  let chapterActiveSnapshot: MasterLayoutDocument | null = null;
+  const resolvedLayouts: Record<string, MasterLayoutDocument | null> = {};
+  const assetLookup: Record<string, string> = {};
+
   try {
     const chapter = await prisma.chapter.findFirst({
       where: { status: "ACTIVE" },
-      select: { id: true },
+      select: {
+        id: true,
+        activeLayoutSnapshot: true,
+      },
     });
     if (chapter) {
+      chapterId = chapter.id;
+      chapterActiveSnapshot = (chapter.activeLayoutSnapshot ?? null) as MasterLayoutDocument | null;
+
       slideDefs = await prisma.slideDefinition.findMany({
         where: { chapterId: chapter.id },
-        select: { slideKey: true, isEnabled: true, templateKey: true, config: true },
+        select: {
+          slideKey: true,
+          isEnabled: true,
+          templateKey: true,
+          config: true,
+          masterLayoutId: true,
+        },
       });
+
+      // Fetch per-slide override documents for any slide that has a masterLayoutId.
+      const overrideIds = [...new Set(
+        slideDefs
+          .map((d) => (d as { masterLayoutId?: string | null }).masterLayoutId)
+          .filter((id): id is string => Boolean(id)),
+      )];
+      const overrideLayouts = overrideIds.length
+        ? await prisma.masterLayout.findMany({
+            where: { id: { in: overrideIds } },
+            select: { id: true, document: true },
+          })
+        : [];
+      const overrideMap = Object.fromEntries(
+        overrideLayouts.map((l) => [l.id, l.document as MasterLayoutDocument]),
+      );
+
+      // Build resolved_layouts keyed by slideKey (used as origin_id in Python).
+      for (const def of slideDefs) {
+        const overrideDoc =
+          overrideMap[(def as { masterLayoutId?: string | null }).masterLayoutId ?? ""] ?? null;
+        const result = resolveEffectiveLayout({
+          slideOverrideDocument: overrideDoc,
+          chapterActiveSnapshot,
+        });
+        resolvedLayouts[def.slideKey] = result.document;
+      }
+
       if (body && typeof body === "object" && !Array.isArray(body)) {
         // M12 (C25/C26): flip image_slide / video DATA_DRIVEN slides to
         // disabled when their config has no uploaded asset. Body's `slides`
@@ -125,6 +175,18 @@ export async function POST(request: NextRequest) {
         }
       }
     }
+  }
+
+  // Chapter branding (MR-E): inject chapter identity + resolved chrome into
+  // the Python payload. KRONOS_CHAPTER_ID tells Python to keep using
+  // kronos_theme.pptx for Kronos's own chapter (resolve_theme_path exemption).
+  const kronosChapterId = process.env.KRONOS_CHAPTER_ID ?? null;
+  if (body && typeof body === "object" && !Array.isArray(body)) {
+    const b = body as Record<string, unknown>;
+    if (chapterId) b.chapter_id = chapterId;
+    if (kronosChapterId) b.kronos_chapter_id = kronosChapterId;
+    if (Object.keys(resolvedLayouts).length > 0) b.resolved_layouts = resolvedLayouts;
+    if (Object.keys(assetLookup).length > 0) b.asset_lookup = assetLookup;
   }
 
   const genRes = await fetch(`${PPT_SERVICE_URL}/generate-full`, {

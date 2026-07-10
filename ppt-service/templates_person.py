@@ -8,7 +8,7 @@ from pptx.enum.shapes import MSO_SHAPE
 
 from theme import (
     RED, DARK_RED, BLACK, WHITE, GRAY, DARK_GRAY, SLIDE_W, SLIDE_H,
-    _add_bg, _add_rounded_photo, _add_title, _add_label, _add_multiline_label,
+    _add_rounded_photo, _add_title, _add_label, _add_multiline_label,
     fit_font_size,
 )
 
@@ -124,7 +124,6 @@ def build_single_person_slide(prs, data=None, *, name_top=4.62):
     """
     data = data or {}
     slide = prs.slides.add_slide(prs.slide_layouts[11])
-    _add_bg(slide)
 
     title = data.get('title', 'Announcement')
     italic = str(data.get('italic_title', '')).lower() in ('true', '1', 'yes')
@@ -336,7 +335,6 @@ def build_side_by_side_slide(prs, data=None):
     """
     data = data or {}
     slide = prs.slides.add_slide(prs.slide_layouts[11])
-    _add_bg(slide)
 
     title = data.get('title', 'Leadership Team')
     italic = str(data.get('italic_title', '')).lower() in ('true', '1', 'yes')
@@ -431,7 +429,6 @@ def _build_person_grid_slide(prs, title, people, show_role=False, cols=5, max_pe
       4: 1.70x2.13 (1 row)    8: 1.22x1.53 (4+4)
     """
     slide = prs.slides.add_slide(prs.slide_layouts[11])
-    _add_bg(slide)
     _add_title(slide, title, font_size=38, color=title_color or RED, top=0.35)
 
     count = len(people)
@@ -679,7 +676,6 @@ def _build_multi_person_rows(prs, title, people, title_color=None,
         return build_single_person_slide(prs, data)
 
     slide = prs.slides.add_slide(prs.slide_layouts[11])
-    _add_bg(slide)
     # Title moved up to y=0.35" so it overlaps the header image (rendered
     # on top) instead of pushing body cards into the footer chrome.
     _add_title(slide, title, font_size=36, color=title_color or RED, top=0.35)
