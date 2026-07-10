@@ -189,6 +189,11 @@ model Chapter {
   masterLayouts    MasterLayout[]
   layoutAssets     LayoutAsset[]
 
+  activeMasterLayoutId  String?
+  activeMasterLayout    MasterLayout? @relation("ChapterActiveLayout", fields: [activeMasterLayoutId], references: [id], onDelete: SetNull)
+  activeLayoutSnapshot  Json?
+  activeLayoutAppliedAt DateTime?
+
   seatingOrders         SeatingOrder[]
   seatingAvoidancePairs SeatingAvoidancePair[]
   seatingLayoutDefaults SeatingLayoutDefaults?
@@ -897,7 +902,8 @@ model MasterLayout {
   createdBy     String?
   updatedBy     String?
 
-  slideDefinitions SlideDefinition[]
+  slideDefinitions  SlideDefinition[]
+  activeForChapters Chapter[]         @relation("ChapterActiveLayout")
 
   @@unique([chapterId, name])
   @@index([chapterId])
