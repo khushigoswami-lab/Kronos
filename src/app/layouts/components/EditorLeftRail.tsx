@@ -10,10 +10,14 @@ import {
   Trash2,
   Pencil,
   RotateCcw,
+  Sparkles,
+  CheckCircle2,
 } from "lucide-react";
 import type { TemplateKey } from "@/lib/ppt/template-slots";
 import type { LibraryItem } from "../LayoutsEditor";
 import { NewLayoutDialog, CopyLayoutDialog } from "./NewLayoutDialog";
+import { ApplyLayoutDialog } from "./ApplyLayoutDialog";
+import { stripDefaultPrefix } from "../lib/template-key-parse";
 
 // Slides list — every layout in the chapter shown as a scannable row.
 // MR-2c.2 added inline rename, the + New layout dialog, copy/duplicate, and
@@ -69,6 +73,9 @@ export type LibraryActions = {
   onCreate: (input: { name: string }) => Promise<void>;
   onRename: (id: string, name: string) => Promise<void>;
   onCopy: (id: string, newName: string) => Promise<void>;
+  // Chapter branding (MR-C) — the ONLY caller of the MR-B "publish"
+  // endpoint. Never called implicitly by save/rename/copy.
+  onApplyToAllSlides: (id: string, name: string) => Promise<void>;
   onArchive: (id: string) => Promise<void>;
   onResetToFactory: (id: string) => Promise<void>;
   onClearLibrary: () => Promise<{ archived: number; skipped: number }>;
@@ -79,15 +86,21 @@ export function EditorLeftRail({
   activeId,
   onSelect,
   actions,
+  canApplyToAllSlides,
 }: {
   items: LibraryItem[];
   activeId: string;
   onSelect: (id: string) => void;
   actions: LibraryActions;
+  // False when there's no chapter to publish to yet (e.g. a SUPER_ADMIN
+  // who hasn't selected a chapter in the switcher) — hides the action
+  // rather than surfacing a confusing "No chapter selected" error.
+  canApplyToAllSlides: boolean;
 }) {
   const [query, setQuery] = useState("");
   const [showNewDialog, setShowNewDialog] = useState(false);
   const [copyTarget, setCopyTarget] = useState<LibraryItem | null>(null);
+  const [applyTarget, setApplyTarget] = useState<LibraryItem | null>(null);
   const [renameTargetId, setRenameTargetId] = useState<string | null>(null);
 
   const filteredItems = useMemo(() => {
@@ -206,6 +219,8 @@ export function EditorLeftRail({
                         }}
                         onCancelRename={() => setRenameTargetId(null)}
                         onCopy={() => setCopyTarget(item)}
+                        canApplyToAllSlides={canApplyToAllSlides}
+                        onApply={() => setApplyTarget(item)}
                         onArchive={async () => {
                           if (window.confirm(`Archive "${item.name}"?`)) {
                             await actions.onArchive(item.id);
@@ -247,11 +262,20 @@ export function EditorLeftRail({
       ) : null}
       {copyTarget ? (
         <CopyLayoutDialog
-          initialName={copyTarget.name.replace(/^Default\s*[—-]\s*/, "")}
+          initialName={stripDefaultPrefix(copyTarget.name)}
           onClose={() => setCopyTarget(null)}
           onSubmit={async (name) => {
             await actions.onCopy(copyTarget.id, name);
           }}
+        />
+      ) : null}
+      {applyTarget ? (
+        <ApplyLayoutDialog
+          layoutName={stripDefaultPrefix(applyTarget.name)}
+          onClose={() => setApplyTarget(null)}
+          onConfirm={() =>
+            actions.onApplyToAllSlides(applyTarget.id, applyTarget.name)
+          }
         />
       ) : null}
     </aside>
@@ -402,6 +426,8 @@ function LibraryRow({
   onCommitRename,
   onCancelRename,
   onCopy,
+  canApplyToAllSlides,
+  onApply,
   onArchive,
   onResetToFactory,
 }: {
@@ -413,10 +439,12 @@ function LibraryRow({
   onCommitRename: (next: string) => Promise<void> | void;
   onCancelRename: () => void;
   onCopy: () => void;
+  canApplyToAllSlides: boolean;
+  onApply: () => void;
   onArchive: () => void | Promise<void>;
   onResetToFactory: () => void | Promise<void>;
 }) {
-  const displayName = item.name.replace(/^Default\s*[—-]\s*/, "");
+  const displayName = stripDefaultPrefix(item.name);
   const [hover, setHover] = useState(false);
 
   return (
@@ -464,15 +492,47 @@ function LibraryRow({
         </span>
       )}
 
+      {!renaming && item.isActive ? <ActiveBadge /> : null}
+
       {!renaming && hover ? (
         <RowActions
           onRename={onStartRename}
           onCopy={onCopy}
+          canApplyToAllSlides={canApplyToAllSlides}
+          onApply={onApply}
           onArchive={onArchive}
           onResetToFactory={onResetToFactory}
         />
       ) : null}
     </div>
+  );
+}
+
+// Chapter branding (MR-C) — marks whichever layout is currently published
+// to the chapter (chapter.activeMasterLayoutId). Only ever moves when
+// "Apply to all slides" is confirmed; editing/saving this layout's canvas
+// has zero effect on it (Hard Rule #8).
+function ActiveBadge() {
+  return (
+    <span
+      title="This is your chapter's currently active theme"
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: 3,
+        flexShrink: 0,
+        padding: "1px 6px",
+        borderRadius: 999,
+        fontSize: 10,
+        fontWeight: 600,
+        color: "var(--success)",
+        border: "1px solid var(--success)",
+        whiteSpace: "nowrap",
+      }}
+    >
+      <CheckCircle2 size={10} />
+      Active
+    </span>
   );
 }
 
@@ -525,11 +585,15 @@ function RenameInput({
 function RowActions({
   onRename,
   onCopy,
+  canApplyToAllSlides,
+  onApply,
   onArchive,
   onResetToFactory,
 }: {
   onRename: () => void;
   onCopy: () => void;
+  canApplyToAllSlides: boolean;
+  onApply: () => void;
   onArchive: () => void | Promise<void>;
   onResetToFactory: () => void | Promise<void>;
 }) {
@@ -541,6 +605,11 @@ function RowActions({
       <RowActionButton title="Duplicate" onClick={onCopy}>
         <CopyIcon size={12} />
       </RowActionButton>
+      {canApplyToAllSlides ? (
+        <RowActionButton title="Apply to all slides" onClick={onApply}>
+          <Sparkles size={12} />
+        </RowActionButton>
+      ) : null}
       <RowActionButton title="Reset to factory default" onClick={onResetToFactory}>
         <RotateCcw size={12} />
       </RowActionButton>

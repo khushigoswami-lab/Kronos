@@ -33,21 +33,13 @@ describe("DASHBOARD_NAV (R13 MR-D)", () => {
 });
 
 /**
- * Post-R13 cleanup: /ppt-builder and /layouts are super-admin-only.
- * /ppt-builder is deprecated (generate moved to /slide-manager, CSV
- * import moved to /seating). /layouts is the global PPT template
- * editor — chapter admins have no use for it. Both routes stay
+ * Post-R13 cleanup: /ppt-builder is super-admin-only (deprecated — generate
+ * moved to /slide-manager, CSV import moved to /seating). It stays
  * accessible via direct URL for super admins.
  */
 describe("DASHBOARD_NAV super-admin-only entries", () => {
   it("/ppt-builder is gated superAdminOnly", () => {
     const entry = DASHBOARD_NAV.find((item) => item.href === "/ppt-builder");
-    expect(entry).toBeDefined();
-    expect(entry?.superAdminOnly).toBe(true);
-  });
-
-  it("/layouts is gated superAdminOnly", () => {
-    const entry = DASHBOARD_NAV.find((item) => item.href === "/layouts");
     expect(entry).toBeDefined();
     expect(entry?.superAdminOnly).toBe(true);
   });
@@ -62,5 +54,24 @@ describe("DASHBOARD_NAV super-admin-only entries", () => {
     expectChapterAdmin("/slide-manager");
     expectChapterAdmin("/assignments");
     expectChapterAdmin("/members");
+  });
+});
+
+/**
+ * Chapter branding (MR-C): /layouts opens to chapter admins on the `ppt`
+ * plan so they can design + publish their own slide chrome (background,
+ * logo, colors) via "Apply to all slides" — no more superAdminOnly gate.
+ * The pre-existing requiredPlan: "ppt" filter is untouched.
+ */
+describe("DASHBOARD_NAV /layouts (chapter branding MR-C)", () => {
+  it("is no longer gated superAdminOnly", () => {
+    const entry = DASHBOARD_NAV.find((item) => item.href === "/layouts");
+    expect(entry).toBeDefined();
+    expect(entry?.superAdminOnly).not.toBe(true);
+  });
+
+  it("still requires the ppt plan", () => {
+    const entry = DASHBOARD_NAV.find((item) => item.href === "/layouts");
+    expect(entry?.requiredPlan).toBe("ppt");
   });
 });

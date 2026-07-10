@@ -14,3 +14,11 @@ export function parseTemplateKeyFromName(name: string): TemplateKey | null {
     ? (candidate as TemplateKey)
     : null;
 }
+
+/**
+ * Strip the "Default — " prefix for display purposes (row labels, dialog
+ * titles/copy) — admins never see the raw factory-seeded name.
+ */
+export function stripDefaultPrefix(name: string): string {
+  return name.replace(/^Default\s*[—-]\s*/, "");
+}
