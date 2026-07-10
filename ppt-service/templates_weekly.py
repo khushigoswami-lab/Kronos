@@ -211,7 +211,7 @@ def build_weekly_presentation_slide(prs, data=None):
         panel.line.fill.background()
 
         # BNI Kronos logo (top center of left panel)
-        if os.path.exists(BNI_LOGO):
+        if data.get('_is_kronos_chapter', True) and os.path.exists(BNI_LOGO):
             logo_w = Inches(2.2)
             logo_h = Inches(1.15)
             slide.shapes.add_picture(
@@ -669,7 +669,7 @@ def build_referrals_testimonials_slide(prs, data=None):
         panel.line.fill.background()
 
         # BNI logo
-        if os.path.exists(BNI_LOGO):
+        if data.get('_is_kronos_chapter', True) and os.path.exists(BNI_LOGO):
             logo_w = Inches(2.2)
             logo_h = Inches(1.0)
             slide.shapes.add_picture(

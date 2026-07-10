@@ -128,3 +128,35 @@ def test_kronos_theme_path_used_when_chapter_id_matches_kronos():
     # built successfully against the real kronos_theme.pptx (slide_layouts
     # exist and slide count matches).
     assert len(prs.slides) == 1
+
+
+def test_kronos_own_logo_shown_only_for_kronos_chapter():
+    """`build_welcome_slide`/`build_weekly_presentation_slide` hard-code a
+    picture add for Kronos's own logo asset (`BNI_LOGO` in theme.py),
+    entirely independent of render_chrome/resolve_theme_path. A non-Kronos
+    chapter with no applied layout must still be genuinely blank — no
+    inherited Kronos logo — while Kronos itself keeps its logo unchanged."""
+    slides_config = [
+        {"template": "welcome", "data": {}, "_origin_id": "slide_w"},
+    ]
+
+    kronos_prs = _build(
+        slides_config, chapter_id=KRONOS_ID, kronos_chapter_id=KRONOS_ID, resolved_layouts={},
+    )
+    assert _picture_shapes(kronos_prs.slides[0]), "Kronos's own welcome slide should keep its logo"
+
+    other_prs = _build(
+        slides_config, chapter_id=OTHER_ID, kronos_chapter_id=KRONOS_ID, resolved_layouts={},
+    )
+    assert _picture_shapes(other_prs.slides[0]) == [], (
+        "A non-Kronos chapter with no applied layout must not inherit Kronos's own logo"
+    )
+
+    # Direct builder call (bypassing build_full_presentation entirely, as
+    # test_welcome_slide_layout.py does) must keep showing the logo by
+    # default — the '_is_kronos_chapter' flag defaults to True so pre-existing
+    # layout/sizing tests that call build_welcome_slide directly are unaffected.
+    from templates_content import build_welcome_slide
+    direct_prs = Presentation(THEME_PATH) if os.path.exists(THEME_PATH) else Presentation()
+    build_welcome_slide(direct_prs, {"date": "1 - Jan - 2026"})
+    assert _picture_shapes(direct_prs.slides[0]), "Direct builder calls keep their pre-existing default behavior"

@@ -108,6 +108,17 @@ def build_full_presentation(slides_config, output_path=None, chapter_id=None,
     resolved_layouts = resolved_layouts or {}
     asset_lookup = asset_lookup or {}
 
+    # Same identity check as resolve_theme_path(): whether this deck is being
+    # built for Kronos's own chapter. A few templates (welcome, weekly
+    # presentation) hard-code Kronos's own logo image (`BNI_LOGO` in
+    # theme.py) independent of the render_chrome/theme-file mechanism above —
+    # gate those on this flag too, so a non-Kronos chapter with no applied
+    # layout is genuinely blank, not just chrome-free. Defaults to True (via
+    # `data.get('_is_kronos_chapter', True)` at each call site) so direct
+    # unit-test calls to a builder function, bypassing this loop entirely,
+    # keep their existing pre-chapter-branding behavior.
+    is_kronos_chapter = bool(chapter_id) and bool(kronos_chapter_id) and chapter_id == kronos_chapter_id
+
     NAME_KEYS = {'name', 'sponsor_name', 'next_presenter', 'company', 'business_type', 'subtitle'}
 
     # Aligned 1:1 with prs.slides — for each rendered slide, the slideKey of
@@ -119,6 +130,7 @@ def build_full_presentation(slides_config, output_path=None, chapter_id=None,
     for slide_cfg in slides_config:
         template_name = slide_cfg.get('template', 'welcome')
         data = slide_cfg.get('data', {})
+        data['_is_kronos_chapter'] = is_kronos_chapter
         origin_id = slide_cfg.get('_origin_id')
 
         # Title-case name fields

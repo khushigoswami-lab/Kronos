@@ -50,7 +50,7 @@ def build_welcome_slide(prs, data=None):
     # x 2.4" which left the logo floating small in the centre of the slide.
     center_logo_w = Inches(6.0)
     center_logo_h = Inches(3.2)
-    if os.path.exists(BNI_LOGO):
+    if data.get('_is_kronos_chapter', True) and os.path.exists(BNI_LOGO):
         slide.shapes.add_picture(
             BNI_LOGO,
             left=int((SLIDE_W - center_logo_w) / 2),
