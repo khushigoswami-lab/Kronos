@@ -130,6 +130,27 @@ export async function patchLayout(
   return body.layout;
 }
 
+// Clones a starter theme (see src/lib/ppt/starter-themes.ts) into a
+// brand-new MasterLayout owned by `chapterId`. Unlike the other wrappers
+// above, this hits a chapter-scoped route rather than /api/master-layout —
+// the endpoint needs an explicit chapterId in the URL since it can be
+// invoked from the empty-state gallery before any layout (and thus any
+// SUPER_ADMIN chapter-switch context) exists yet.
+export async function createLayoutFromStarterTheme(
+  chapterId: string,
+  starterThemeKey: string,
+): Promise<LayoutFull> {
+  const res = await fetch(`/api/chapters/${chapterId}/master-layout/from-starter-theme`, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({ starterThemeKey }),
+  });
+  if (!res.ok) throw await parseError(res);
+  const body = (await res.json()) as { layout: LayoutFull };
+  return body.layout;
+}
+
 export async function deleteLayout(id: string): Promise<LayoutFull> {
   const res = await fetch(`/api/master-layout/${id}`, {
     method: "DELETE",

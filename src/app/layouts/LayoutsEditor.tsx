@@ -8,6 +8,7 @@ import { MobileFallback } from "./components/MobileFallback";
 import { EditorCanvas } from "./components/EditorCanvas";
 import { EditorRightRail } from "./components/EditorRightRail";
 import { NewLayoutDialog } from "./components/NewLayoutDialog";
+import { StarterThemeGallery } from "./components/StarterThemeGallery";
 import { TEMPLATE_KEYS, type TemplateKey } from "@/lib/ppt/template-slots";
 import type { MasterLayoutDocument } from "@/lib/ppt/master-layout";
 import { useEditorTool, type EditorTool } from "./hooks/useEditorTool";
@@ -139,9 +140,17 @@ export function LayoutsEditor({ currentUser }: { currentUser: CurrentUser }) {
       <ChapterAssetsProvider>
         <EmptyLibrary
           theme={theme}
+          chapterId={chapterId}
           onCreate={async ({ name }) => {
             const created = await library.createNew({ name });
             handleSelectLayout(created.id);
+          }}
+          onThemeCloned={(cloned) => {
+            // The clone already happened server-side (StarterThemeGallery
+            // posted it via api-client); fold the returned layout into the
+            // local list/cache and select it — no extra list re-fetch.
+            library.addExisting(cloned);
+            handleSelectLayout(cloned.id);
           }}
         />
       </ChapterAssetsProvider>
@@ -194,14 +203,21 @@ export function LayoutsEditor({ currentUser }: { currentUser: CurrentUser }) {
 }
 
 // Empty-library landing — what admins see on a fresh chapter or after
-// clicking Clear library. Kept minimal: a call-to-action button that
-// opens the + New dialog so they can build their first layout from scratch.
-function EmptyLibrary({
+// clicking Clear library. Leads with the starter-theme gallery (MR-D) so
+// the first thing a new chapter sees is 5 ready-made palettes plus a
+// "Start from blank" escape hatch, instead of a blank canvas prompt.
+// Nothing here creates a MasterLayout row until the admin explicitly picks
+// one — see StarterThemeGallery's header comment.
+export function EmptyLibrary({
   theme,
+  chapterId,
   onCreate,
+  onThemeCloned,
 }: {
   theme: EditorTheme;
+  chapterId: string | null;
   onCreate: (input: { name: string }) => Promise<void>;
+  onThemeCloned: (layout: LayoutFull) => void;
 }) {
   const [showDialog, setShowDialog] = useState(false);
   return (
@@ -209,59 +225,21 @@ function EmptyLibrary({
       <div
         className={`editor-root ${theme === "light" ? "editor-light" : ""}`}
         style={{
-          height: "100vh",
+          minHeight: "100vh",
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
           background: "var(--canvas-backdrop)",
           flexDirection: "column",
-          gap: 16,
+          padding: "48px 24px",
+          boxSizing: "border-box",
         }}
       >
-        <h2
-          style={{
-            color: "var(--text-primary)",
-            fontSize: 20,
-            fontWeight: 600,
-            margin: 0,
-          }}
-        >
-          No slide layouts yet
-        </h2>
-        <p
-          style={{
-            color: "var(--text-secondary)",
-            fontSize: 14,
-            margin: 0,
-            maxWidth: 480,
-            textAlign: "center",
-            lineHeight: 1.5,
-          }}
-        >
-          Build your slide masters from scratch — pick a slide type, give it a
-          name, and start designing on a blank canvas.
-        </p>
-        <button
-          type="button"
-          onClick={() => setShowDialog(true)}
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: 6,
-            height: 40,
-            padding: "0 20px",
-            background: "var(--selection)",
-            color: "#FFFFFF",
-            border: "none",
-            borderRadius: 6,
-            fontSize: 14,
-            fontWeight: 500,
-            cursor: "pointer",
-            fontFamily: "inherit",
-          }}
-        >
-          + Create your first layout
-        </button>
+        <StarterThemeGallery
+          chapterId={chapterId}
+          onThemeCloned={onThemeCloned}
+          onStartBlank={() => setShowDialog(true)}
+        />
       </div>
       {showDialog ? (
         <NewLayoutDialog
