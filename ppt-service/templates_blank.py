@@ -22,7 +22,7 @@ from theme import (
     RED, DARK_GRAY,
     SLIDE_W, SLIDE_H,
     SAFE_TOP, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_W, SAFE_H,
-    _add_bg, _add_title, fit_font_size,
+    _add_title, fit_font_size,
 )
 
 
@@ -34,7 +34,6 @@ def build_blank_slide(prs, data=None):
         body_text (str): centered body, 24pt dark gray, auto-fit.
     """
     slide = prs.slides.add_slide(prs.slide_layouts[11])
-    _add_bg(slide)
 
     if data is None:
         return slide

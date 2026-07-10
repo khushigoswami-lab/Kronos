@@ -6,7 +6,8 @@ import os
 import io
 
 from pptx import Presentation
-from theme import SLIDE_W, SLIDE_H, THEME_PATH, title_case
+from theme import SLIDE_W, SLIDE_H, title_case, resolve_theme_path
+from master_layout import render_chrome
 
 # Import all template builders
 from templates_person import (
@@ -72,7 +73,9 @@ TEMPLATE_MAP = {
 }
 
 
-def build_full_presentation(slides_config, output_path=None):
+def build_full_presentation(slides_config, output_path=None, chapter_id=None,
+                             kronos_chapter_id=None, resolved_layouts=None,
+                             asset_lookup=None):
     """Build a complete BNI Kronos presentation from a list of slide configs.
 
     Each entry in `slides_config` may carry an `_origin_id` (the SlideDefinition
@@ -82,10 +85,28 @@ def build_full_presentation(slides_config, output_path=None):
     a list aligned 1:1 with `prs.slides`. /generate-full reads this list to
     return slide_keys_per_position to Node, which caches it on the Chapter
     row and serves it as the authoritative numbering for /slide-manager.
+
+    `chapter_id` / `kronos_chapter_id` select the base theme file via
+    `resolve_theme_path()` — Kronos keeps its baked `kronos_theme.pptx`;
+    every other chapter (or no chapter_id at all) gets the chrome-free
+    `blank_theme.pptx`.
+
+    `resolved_layouts` is an optional `{origin_id: MasterLayoutDocument | None}`
+    dict, keyed the same way as `_origin_id` above. Immediately after each
+    `builder_fn` call, `render_chrome()` is applied to every slide that
+    builder just added (a single origin_id can produce more than one slide —
+    e.g. paginated multi_person or visitor-welcome slides — all of them get
+    the same resolved chrome) when a non-null document is resolved for that
+    origin_id. `asset_lookup` (LayoutAsset.id -> filesystem path) is forwarded
+    to `render_chrome()` for any `image` elements in the resolved documents.
     """
-    prs = Presentation(THEME_PATH) if os.path.exists(THEME_PATH) else Presentation()
+    theme_path = resolve_theme_path(chapter_id, kronos_chapter_id)
+    prs = Presentation(theme_path) if os.path.exists(theme_path) else Presentation()
     prs.slide_width = SLIDE_W
     prs.slide_height = SLIDE_H
+
+    resolved_layouts = resolved_layouts or {}
+    asset_lookup = asset_lookup or {}
 
     NAME_KEYS = {'name', 'sponsor_name', 'next_presenter', 'company', 'business_type', 'subtitle'}
 
@@ -134,6 +155,17 @@ def build_full_presentation(slides_config, output_path=None):
             before = len(prs.slides)
             builder_fn(prs, data)
             after = len(prs.slides)
+
+            # A single slides_config entry can yield more than one slide
+            # (pagination — e.g. build_multi_person_slide chunking >10
+            # people, build_visitor_welcome_slide chunking visitors). Every
+            # slide the builder just added shares this entry's origin_id, so
+            # the resolved chrome (if any) applies to all of them uniformly.
+            resolved_doc = resolved_layouts.get(origin_id)
+            if resolved_doc is not None:
+                for slide_index in range(before, after):
+                    render_chrome(prs.slides[slide_index], resolved_doc, asset_lookup=asset_lookup)
+
             for _ in range(after - before):
                 origin_keys.append(origin_id)
 

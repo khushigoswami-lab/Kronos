@@ -4,7 +4,8 @@ Renders a single interleaved media card (video / image / pptx) between
 weekly_presentation slides.
 
 All three types share:
-  - Theme background (via _add_bg)
+  - Theme background (baked into the layout for Kronos; centrally applied
+    via render_chrome() in build_full_presentation() for other chapters)
   - Header: title caption just below top edge (RED, Calibri, 36pt)
   - Footer: "Next Presenter" line at the bottom (NEXT_GRAY, 20pt)
 
@@ -21,7 +22,7 @@ from pptx.enum.shapes import MSO_SHAPE
 from theme import (
     RED, DARK_RED, BLACK, WHITE, GRAY, DARK_GRAY, NEXT_GRAY,
     SLIDE_W, SLIDE_H,
-    _add_bg, _add_title, _add_label,
+    _add_title, _add_label,
     _add_video_with_black_bg,
     fit_font_size,
 )
@@ -105,7 +106,6 @@ def build_power_slot_slide(prs, data=None):
     elif not data.get("media_path") and not data.get("media_type"):
         return None
     slide = prs.slides.add_slide(prs.slide_layouts[11])
-    _add_bg(slide)
 
     title = (data.get("title") or "Power Slot").strip()
     media_path = data.get("media_path") or ""

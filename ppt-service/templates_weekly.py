@@ -9,7 +9,7 @@ from pptx.enum.shapes import MSO_SHAPE
 from theme import (
     RED, DARK_RED, BLACK, WHITE, GRAY, DARK_GRAY, NEXT_GRAY,
     SLIDE_W, SLIDE_H, BNI_LOGO,
-    _add_bg, _add_rounded_photo,
+    _add_rounded_photo,
     _add_video_with_black_bg, _set_video_autoplay,
     generate_countdown_video, _generate_countdown_poster,
     fit_font_size,
@@ -357,7 +357,6 @@ def build_weekly_presentation_slide(prs, data=None):
 
     else:
         # === PHOTO MODE LAYOUT (no video) ===
-        _add_bg(slide)
 
         def _set_text_frame_defaults(tf, anchor=MSO_ANCHOR.MIDDLE):
             tf.word_wrap = True
@@ -809,7 +808,6 @@ def build_referrals_testimonials_slide(prs, data=None):
 
     else:
         # === PHOTO MODE — photo left, name/business center, stats right ===
-        _add_bg(slide)
 
         def _set_text_frame_defaults(tf):
             tf.word_wrap = True

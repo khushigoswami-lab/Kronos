@@ -5,20 +5,35 @@ was added when the blank template was introduced as a clone source). The
 two cases below are the two the M22 brief explicitly asked for, written
 fresh so the file name matches the plan; they overlap with `test_blank_slide`
 on purpose so a regression in `build_blank_slide` lights up here too.
+
+MR-E (2026-07-10, chapter branding) update: chrome is no longer baked into
+"blank" via a fixed Layout 11 identity check. Since `render_chrome()` is now
+wired centrally in `build_full_presentation()` (not inside `build_blank_slide`
+itself), and non-Kronos chapters open the chrome-free `blank_theme.pptx`,
+"blank" means *zero* chrome — no picture/background shapes at all — unless a
+chapter's resolved layout document actually supplies one. The old assertion
+("uses slide_layouts[11], which owns Kronos's baked chrome") only ever held
+for Kronos and is no longer the right contract for every other chapter, so
+it's rewritten below rather than left alongside the new coverage.
 """
 import os
 import sys
 
 from pptx import Presentation
+from pptx.enum.shapes import MSO_SHAPE_TYPE
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from templates_blank import build_blank_slide  # noqa: E402
+from slide_templates import build_full_presentation  # noqa: E402
 
 THEME_PATH = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
     "static", "assets", "kronos_theme.pptx",
 )
+
+KRONOS_ID = "kronos-chapter-id"
+OTHER_ID = "some-other-chapter-id"
 
 
 def _new_prs():
@@ -27,16 +42,10 @@ def _new_prs():
     return Presentation()
 
 
-def test_build_blank_slide_uses_layout_11_for_chrome():
+def test_build_blank_slide_uses_layout_11():
     """The slide returned by build_blank_slide must be backed by Layout 11
-    of the master theme — that's where the baked-in header/footer chrome
-    + background image live (see scripts/bake-theme-background.py).
-
-    Earlier prototypes called `_add_bg` to stamp the background as a
-    Picture shape on every slide. After 2026-04 the bg got baked into the
-    layout and `_add_bg` became a no-op (theme.py:374). The contract that
-    matters now is "uses Layout 11"; if a future refactor switches layouts
-    by accident the slide will visually break.
+    of whatever theme `prs` was opened against — every template builder
+    shares this layout index (see slide_templates.py's TEMPLATE_MAP).
     """
     prs = _new_prs()
     before = len(prs.slides)
@@ -45,8 +54,30 @@ def test_build_blank_slide_uses_layout_11_for_chrome():
 
     expected_layout = prs.slide_layouts[11]
     assert slide.slide_layout is expected_layout, (
-        "build_blank_slide must use slide_layouts[11] — that layout owns "
-        "the theme background + header/footer chrome."
+        "build_blank_slide must use slide_layouts[11] — every slide "
+        "template builder shares this layout."
+    )
+
+
+def test_blank_slide_has_no_chrome_for_a_non_kronos_chapter_with_no_layout():
+    """A brand-new (non-Kronos) chapter with no applied layout gets a true
+    blank slide: `build_full_presentation` opens `blank_theme.pptx` (via
+    `resolve_theme_path`) and, with an empty `resolved_layouts`, never
+    calls `render_chrome()` — so no picture/background shape is added.
+    """
+    buf = build_full_presentation(
+        [{"template": "blank", "data": {}, "_origin_id": "slide_blank"}],
+        chapter_id=OTHER_ID,
+        kronos_chapter_id=KRONOS_ID,
+        resolved_layouts={},
+    )
+    buf.seek(0)
+    prs = Presentation(buf)
+    slide = prs.slides[0]
+    picture_shapes = [s for s in slide.shapes if s.shape_type == MSO_SHAPE_TYPE.PICTURE]
+    assert picture_shapes == [], (
+        "A non-Kronos chapter with no active layout must render a truly "
+        f"blank slide — found picture shapes: {picture_shapes}"
     )
 
 

@@ -33,7 +33,7 @@ from pptx.enum.shapes import MSO_SHAPE
 from theme import (
     RED, BLACK, GRAY,
     SLIDE_W,
-    _add_bg, _add_rounded_photo, _add_title,
+    _add_rounded_photo, _add_title,
     fit_font_size,
 )
 
@@ -272,7 +272,6 @@ def build_champions_auto_slide(prs, data=None):
     count = len(members)
 
     slide = prs.slides.add_slide(prs.slide_layouts[11])
-    _add_bg(slide)
 
     # Title — auto-pluralize unless caller overrides.
     explicit_title = (data.get('title') or '').strip()

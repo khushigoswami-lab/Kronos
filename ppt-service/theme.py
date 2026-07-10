@@ -474,6 +474,17 @@ def _add_bg(slide):
     return
 
 
+BLANK_THEME_PATH = os.path.join(ASSETS_DIR, 'blank_theme.pptx')
+
+
+def resolve_theme_path(chapter_id, kronos_chapter_id):
+    """Kronos keeps its baked theme unchanged; every other chapter (or no
+    chapter_id at all, e.g. legacy /generate calls) gets the chrome-free base."""
+    if chapter_id and kronos_chapter_id and chapter_id == kronos_chapter_id:
+        return THEME_PATH
+    return BLANK_THEME_PATH
+
+
 def _generate_black_poster(width=640, height=360):
     """Generate a black PNG image to use as video poster frame."""
     poster_path = os.path.join(ASSETS_DIR, f'black_poster_{width}x{height}.png')

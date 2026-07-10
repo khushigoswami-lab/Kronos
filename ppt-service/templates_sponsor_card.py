@@ -30,7 +30,7 @@ from pptx.enum.shapes import MSO_SHAPE
 
 from theme import (
     RED, BLACK, SLIDE_W,
-    _add_bg, _add_rounded_photo, _add_title,
+    _add_rounded_photo, _add_title,
 )
 
 
@@ -51,7 +51,6 @@ def build_sponsor_card_slide(prs, data=None):
     data = data or {}
 
     slide = prs.slides.add_slide(prs.slide_layouts[11])
-    _add_bg(slide)
 
     # ── Slide title ───────────────────────────────────────────────────
     title = (data.get('title', '') or '').strip()
