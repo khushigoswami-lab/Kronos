@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { toast } from "sonner";
 import "./editor-theme.css";
 import { EditorToolbar } from "./components/EditorToolbar";
 import { EditorLeftRail } from "./components/EditorLeftRail";
@@ -15,6 +16,7 @@ import { useLayoutDocument } from "./hooks/useLayoutDocument";
 import { useLayoutLibrary, type LayoutLibrary } from "./hooks/useLayoutLibrary";
 import { useChapterTheme } from "./hooks/useChapterTheme";
 import type { ChapterThemeData, ThemeSaveStatus } from "./hooks/useChapterTheme";
+import { useApplyActiveLayout } from "./hooks/useApplyActiveLayout";
 import type { LayoutFull, LayoutListEntry } from "./lib/api-client";
 import { ChapterAssetsProvider } from "./lib/assets-context";
 import { useChapterContext } from "@/contexts/ChapterContext";
@@ -31,6 +33,11 @@ type CurrentUser = { id: string; role: string; chapterId: string | null };
 // LayoutSession when the user selects a layout.
 export type LibraryItem = LayoutListEntry & {
   templateKey: TemplateKey | null;
+  // Chapter branding (MR-C) — true when this is the chapter's currently
+  // published layout (chapter.activeMasterLayoutId). Drives the "Active"
+  // badge in EditorLeftRail. Never set by editing the layout itself, only
+  // by re-fetching the chapter after a successful "Apply to all slides".
+  isActive: boolean;
 };
 
 export function LayoutsEditor({ currentUser }: { currentUser: CurrentUser }) {
@@ -51,20 +58,44 @@ export function LayoutsEditor({ currentUser }: { currentUser: CurrentUser }) {
   // null) — they manage theme/branding for whichever chapter is currently
   // selected via the app's chapter switcher. CHAPTER_ADMINs fall back to
   // their own assigned chapter.
-  const { selectedChapterId } = useChapterContext();
+  const { selectedChapterId, selectedChapter } = useChapterContext();
   const chapterId = selectedChapterId ?? currentUser.chapterId;
   const chapterTheme = useChapterTheme(chapterId);
+  // Chapter branding (MR-C) — which layout is currently published, for the
+  // "Active" badge. `selectedChapter` is already fetched by ChapterContext
+  // (the app's chapter switcher) — reusing it here avoids firing a second,
+  // redundant GET /api/chapters/:id just for this one field. ChapterContext
+  // doesn't auto-refresh after a mutation elsewhere, so a successful "Apply
+  // to all slides" also sets `optimisticActiveLayoutId` (below) so the badge
+  // moves immediately without waiting on the context to re-fetch.
+  const [optimisticActiveLayoutId, setOptimisticActiveLayoutId] = useState<
+    string | null
+  >(null);
+  useEffect(() => {
+    // Switching chapters (super admin) invalidates any optimistic override
+    // from the previously-selected chapter.
+    setOptimisticActiveLayoutId(null);
+  }, [chapterId]);
+  const publishedLayoutId =
+    optimisticActiveLayoutId ?? selectedChapter?.activeMasterLayoutId ?? null;
 
   const library = useLayoutLibrary();
 
   // Decorate list entries with parsed templateKey for left-rail categorization.
   // Default layouts have predictable names ("Default — multi_person"); custom
   // layouts the admin creates carry their templateKey in `document.templateKey`
-  // once loaded — until then they show as "Custom".
-  const items: LibraryItem[] = library.layouts.map((l) => ({
-    ...l,
-    templateKey: parseTemplateKeyFromName(l.name),
-  }));
+  // once loaded — until then they show as "Custom". Memoized so identity is
+  // stable across renders that don't touch layouts/publishedLayoutId — the
+  // left rail's own search/category memos key off this array's identity.
+  const items: LibraryItem[] = useMemo(
+    () =>
+      library.layouts.map((l) => ({
+        ...l,
+        templateKey: parseTemplateKeyFromName(l.name),
+        isActive: l.id === publishedLayoutId,
+      })),
+    [library.layouts, publishedLayoutId],
+  );
 
   // Resolve the active layout — sticky-by-id from localStorage, falling
   // back to the first available layout once the list has loaded.
@@ -187,6 +218,7 @@ export function LayoutsEditor({ currentUser }: { currentUser: CurrentUser }) {
           themeSaveStatus={chapterTheme.saveStatus}
           onThemeUpdate={chapterTheme.update}
           onThemeSave={chapterTheme.save}
+          onLayoutApplied={setOptimisticActiveLayoutId}
         />
       </div>
     </ChapterAssetsProvider>
@@ -329,6 +361,7 @@ function LayoutSession({
   themeSaveStatus,
   onThemeUpdate,
   onThemeSave,
+  onLayoutApplied,
 }: {
   activeFull: LayoutFull;
   theme: EditorTheme;
@@ -346,8 +379,12 @@ function LayoutSession({
   themeSaveStatus: ThemeSaveStatus;
   onThemeUpdate: (patch: Partial<ChapterThemeData>) => void;
   onThemeSave: () => void;
+  // Chapter branding (MR-C) — notifies the parent so it can optimistically
+  // move the "Active" badge without waiting on ChapterContext to re-fetch.
+  onLayoutApplied: (layoutId: string) => void;
 }) {
   const docState = useLayoutDocument(activeFull.document);
+  const applyLayout = useApplyActiveLayout(chapterId);
 
   // Save handler — reset transient save status whenever the doc moves so
   // a "Saved" pip clears as soon as the admin starts editing again.
@@ -387,6 +424,7 @@ function LayoutSession({
           items={items}
           activeId={activeFull.id}
           onSelect={onSelectLayout}
+          canApplyToAllSlides={Boolean(chapterId)}
           actions={{
             onCreate: async ({ name }) => {
               const created = await library.createNew({ name });
@@ -398,6 +436,13 @@ function LayoutSession({
             onCopy: async (id, newName) => {
               const created = await library.duplicate(id, newName);
               onSelectLayout(created.id);
+            },
+            onApplyToAllSlides: async (id, name) => {
+              // The ONLY call site for the MR-B publish endpoint — never
+              // triggered by save/rename/etc. (Hard Rule #8).
+              await applyLayout.mutateAsync({ masterLayoutId: id });
+              onLayoutApplied(id);
+              toast.success(`"${name}" is now your active theme.`);
             },
             onArchive: async (id) => {
               await library.archive(id);

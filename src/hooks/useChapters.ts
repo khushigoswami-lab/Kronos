@@ -26,6 +26,11 @@ interface Chapter {
   slipCutoffTimeOfDay?: string;
   status: "ACTIVE" | "INACTIVE";
   settings: Record<string, unknown>;
+  // Chapter branding (MR-A/B) — id of the chapter's currently-published PPT
+  // master layout (drives the "Active" badge in /layouts). The snapshot
+  // itself (`activeLayoutSnapshot`, the large JSON document) isn't part of
+  // this shared type — nothing outside the PPT pipeline needs it.
+  activeMasterLayoutId?: string | null;
   createdAt: string;
   updatedAt: string;
   _count: {

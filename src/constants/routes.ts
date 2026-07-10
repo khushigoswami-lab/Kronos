@@ -92,7 +92,6 @@ export const DASHBOARD_NAV: NavItem[] = [
     href: "/layouts",
     icon: Frame,
     description: "Design reusable PPT master slide layouts",
-    superAdminOnly: true,
     requiredPlan: "ppt",
   },
   {
