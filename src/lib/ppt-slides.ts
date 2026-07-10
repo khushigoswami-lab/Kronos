@@ -272,6 +272,23 @@ export const getSlidesByType = (type: SlideType) => SLIDE_CATALOG.filter((s) => 
 export const getSlidesBySection = (section: string) => SLIDE_CATALOG.filter((s) => s.section === section);
 
 /**
+ * Curated starter set: the only slides a brand-new chapter sees enabled on
+ * first login. Every other SLIDE_CATALOG entry is still seeded as a
+ * SlideDefinition row (so slide-manager can toggle it on later) but starts
+ * disabled — a fresh chapter has no theme/logo/sequence of its own yet, so
+ * we don't dump the full ~90-slide catalog on them.
+ */
+export const DEFAULT_STARTER_SLIDE_KEYS: ReadonlySet<string> = new Set([
+  "slide_01_welcome", // Title Page
+  "slide_02_national_anthem", // National Anthem
+  "slide_04_president_announcement_1", // President Welcome
+  "slide_50_visitor_introductions", // Visitor Introduction
+  "slide_53_referral_stats", // Referral Summary
+  "slide_66_referrals_testimonials", // Testimonials
+  "slide_93_thank_you", // Closing Slide
+]);
+
+/**
  * Canonical, exhaustive list of all PPT slide sections in the order they
  * appear in the rendered deck. R9 / M29 made this explicit (was previously
  * derived dynamically from SLIDE_CATALOG) so:

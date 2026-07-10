@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-import { SLIDE_CATALOG } from "../ppt-slides";
+import { SLIDE_CATALOG, DEFAULT_STARTER_SLIDE_KEYS } from "../ppt-slides";
 import { seedDefaultSlides } from "../seedRoleDefaults";
 
 /**
@@ -95,15 +95,23 @@ describe("seedDefaultSlides — new slides on existing chapter", () => {
     }
   });
 
-  it("first-time seeding (chapter has no slides) still enables all slides", async () => {
+  it("first-time seeding (chapter has no slides) creates every catalog slide, only the starter set enabled", async () => {
     const prisma = makeMockPrisma([]);
     await seedDefaultSlides(prisma, CHAPTER_ID);
 
     const call = createMany.mock.calls[0][0];
-    const inserted = call.data as Array<{ isEnabled: boolean }>;
+    const inserted = call.data as Array<{ slideKey: string; isEnabled: boolean }>;
+
+    // Every catalog slide gets a row (so slide-manager can toggle any of them on later).
     expect(inserted.length).toBe(SLIDE_CATALOG.length);
+
+    // Only the curated starter set lands enabled.
+    const enabledKeys = inserted.filter((r) => r.isEnabled).map((r) => r.slideKey).sort();
+    expect(enabledKeys).toEqual([...DEFAULT_STARTER_SLIDE_KEYS].sort());
+
+    // Everything else lands disabled.
     for (const row of inserted) {
-      expect(row.isEnabled).toBe(true);
+      expect(row.isEnabled).toBe(DEFAULT_STARTER_SLIDE_KEYS.has(row.slideKey));
     }
   });
 

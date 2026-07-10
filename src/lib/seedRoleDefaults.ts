@@ -1,5 +1,5 @@
 import { Prisma, RoleFrequency, SlideType, SlideDisplayMode } from "@prisma/client";
-import { SLIDE_CATALOG } from "./ppt-slides";
+import { SLIDE_CATALOG, DEFAULT_STARTER_SLIDE_KEYS } from "./ppt-slides";
 // Pure-data role definitions live in role-defaults.mjs so they can be
 // imported by `node --test` unit tests without dragging in @prisma/client.
 // We re-cast the string-literal `frequency` / `displayMode` fields to the
@@ -56,7 +56,9 @@ export async function seedDefaultRoles(prisma: PrismaTransactionClient, chapterI
 
 /**
  * Seed default slides from SLIDE_CATALOG into SlideDefinition for a chapter.
- * On first run: creates all slides.
+ * On first run: creates all slides, but only the curated DEFAULT_STARTER_SLIDE_KEYS
+ * land enabled — a fresh chapter has no theme/logo/sequence yet, so the rest of
+ * the catalog is seeded disabled rather than dumping the full deck on them.
  * On subsequent runs: adds any NEW slides from catalog that don't exist yet (appended at end).
  * Never removes or modifies existing slides (preserves chapter customization).
  */
@@ -67,7 +69,7 @@ export async function seedDefaultSlides(prisma: PrismaTransactionClient, chapter
   });
 
   if (existing.length === 0) {
-    // First time: create all slides
+    // First time: create all slides, starter set enabled, rest disabled
     await prisma.slideDefinition.createMany({
       data: SLIDE_CATALOG.map((slide, index) => ({
         chapterId,
@@ -81,7 +83,7 @@ export async function seedDefaultSlides(prisma: PrismaTransactionClient, chapter
         // DESIGNATION rows (it uses the mapping-level value).
         templateKey: slide.templateKey ?? "",
         displayOrder: index + 1,
-        isEnabled: true,
+        isEnabled: DEFAULT_STARTER_SLIDE_KEYS.has(slide.id),
         isCustom: false,
         config: {},
       })),
