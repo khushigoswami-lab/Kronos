@@ -56,12 +56,33 @@ export type LayoutLibrary = {
     templateKey?: TemplateKey;
     document?: MasterLayoutDocument;
   }) => Promise<LayoutFull>;
+  // Folds a layout created via a different endpoint (e.g. the starter-theme
+  // clone route) into the local list/cache — same local-update shape as
+  // createNew, without issuing its own POST.
+  addExisting: (layout: LayoutFull) => void;
   rename: (id: string, name: string) => Promise<void>;
   archive: (id: string) => Promise<void>;
   duplicate: (id: string, newName: string) => Promise<LayoutFull>;
   resetToFactory: (id: string) => Promise<LayoutFull>;
   clearAllLayouts: () => Promise<{ archived: number; skipped: number }>;
 };
+
+// Shared shape between createNew/addExisting (prepend to the list + seed
+// the doc cache) and updateListEntry (replace in place) — both just need
+// the LayoutListEntry projection of a LayoutFull.
+function toListEntry(layout: LayoutFull): LayoutListEntry {
+  return {
+    id: layout.id,
+    chapterId: layout.chapterId,
+    name: layout.name,
+    description: layout.description,
+    thumbnailUrl: layout.thumbnailUrl,
+    schemaVersion: layout.schemaVersion,
+    isArchived: layout.isArchived,
+    createdAt: layout.createdAt,
+    updatedAt: layout.updatedAt,
+  };
+}
 
 export function useLayoutLibrary(): LayoutLibrary {
   const [status, setStatus] = useState<LibraryStatus>({ kind: "loading" });
@@ -106,24 +127,17 @@ export function useLayoutLibrary(): LayoutLibrary {
   );
 
   const updateListEntry = useCallback((updated: LayoutFull) => {
-    setLayouts((prev) =>
-      prev.map((l) =>
-        l.id === updated.id
-          ? {
-              id: updated.id,
-              chapterId: updated.chapterId,
-              name: updated.name,
-              description: updated.description,
-              thumbnailUrl: updated.thumbnailUrl,
-              schemaVersion: updated.schemaVersion,
-              isArchived: updated.isArchived,
-              createdAt: updated.createdAt,
-              updatedAt: updated.updatedAt,
-            }
-          : l,
-      ),
-    );
+    setLayouts((prev) => prev.map((l) => (l.id === updated.id ? toListEntry(updated) : l)));
     setDocCache((prev) => ({ ...prev, [updated.id]: updated }));
+  }, []);
+
+  // Prepend + cache a layout that was created via a different endpoint
+  // (e.g. POST .../master-layout/from-starter-theme) — same local-update
+  // shape as createNew below, minus the POST, so the empty-state gallery
+  // doesn't need a full list re-fetch just to surface its new row.
+  const addExisting = useCallback((layout: LayoutFull) => {
+    setLayouts((prev) => [toListEntry(layout), ...prev]);
+    setDocCache((prev) => ({ ...prev, [layout.id]: layout }));
   }, []);
 
   const saveDocument = useCallback(
@@ -171,20 +185,7 @@ export function useLayoutLibrary(): LayoutLibrary {
         input.document ?? defaultLayoutDocument(input.templateKey);
       const created = await createLayout({ ...input, document });
       // Prepend the new entry so it shows at the top of the list.
-      setLayouts((prev) => [
-        {
-          id: created.id,
-          chapterId: created.chapterId,
-          name: created.name,
-          description: created.description,
-          thumbnailUrl: created.thumbnailUrl,
-          schemaVersion: created.schemaVersion,
-          isArchived: created.isArchived,
-          createdAt: created.createdAt,
-          updatedAt: created.updatedAt,
-        },
-        ...prev,
-      ]);
+      setLayouts((prev) => [toListEntry(created), ...prev]);
       setDocCache((prev) => ({ ...prev, [created.id]: created }));
       return created;
     },
@@ -285,6 +286,7 @@ export function useLayoutLibrary(): LayoutLibrary {
       saveDocument,
       resetSaveStatus,
       createNew,
+      addExisting,
       rename,
       archive,
       duplicate,
@@ -301,6 +303,7 @@ export function useLayoutLibrary(): LayoutLibrary {
       saveDocument,
       resetSaveStatus,
       createNew,
+      addExisting,
       rename,
       archive,
       duplicate,

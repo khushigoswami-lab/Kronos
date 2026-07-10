@@ -80,6 +80,7 @@ nul
 *.png
 !public/images/*.png
 !public/static/seed-assets/*.png
+!public/starter-themes/*.png
 !ppt-service/static/assets/*.png
 !ppt-service/static/assets/icons/*.png
 
