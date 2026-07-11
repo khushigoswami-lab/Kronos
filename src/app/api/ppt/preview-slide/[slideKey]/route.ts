@@ -9,6 +9,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { resolveEffectiveLayout } from "@/lib/ppt/resolve-effective-layout";
+import type { MasterLayoutDocument } from "@/lib/ppt/master-layout";
 
 const PPT_SERVICE_URL = process.env.PPT_SERVICE_URL || "http://127.0.0.1:5051";
 
@@ -46,21 +48,51 @@ export async function GET(
     chapterId = chapter.id;
   }
 
-  const slide = await prisma.slideDefinition.findFirst({
-    where: { chapterId, slideKey },
-    select: {
-      slideKey: true,
-      slideType: true,
-      isCustom: true,
-      templateKey: true,
-      label: true,
-      config: true,
-    },
-  });
+  const [slide, chapter] = await Promise.all([
+    prisma.slideDefinition.findFirst({
+      where: { chapterId, slideKey },
+      select: {
+        slideKey: true,
+        slideType: true,
+        isCustom: true,
+        templateKey: true,
+        label: true,
+        config: true,
+        masterLayoutId: true,
+      },
+    }),
+    prisma.chapter.findUnique({
+      where: { id: chapterId },
+      select: { activeLayoutSnapshot: true },
+    }),
+  ]);
 
   if (!slide) {
     return NextResponse.json({ error: "Slide not found" }, { status: 404 });
   }
+
+  // Chapter branding: resolve this one slide's effective layout the same
+  // way /generate-bundle resolves every slide in a real deck, so the
+  // preview thumbnail shown in /slide-manager actually matches what the
+  // chapter will get in their downloaded deck — including staying blank
+  // for a chapter with nothing applied, rather than falling back to
+  // Kronos's baked theme (the bug this fixes).
+  let chapterActiveSnapshot: MasterLayoutDocument | null = null;
+  let overrideDocument: MasterLayoutDocument | null = null;
+  if (chapter) {
+    chapterActiveSnapshot = (chapter.activeLayoutSnapshot ?? null) as MasterLayoutDocument | null;
+  }
+  if (slide.masterLayoutId) {
+    const override = await prisma.masterLayout.findUnique({
+      where: { id: slide.masterLayoutId },
+      select: { document: true },
+    });
+    overrideDocument = (override?.document ?? null) as MasterLayoutDocument | null;
+  }
+  const { document: resolvedDocument } = resolveEffectiveLayout({
+    slideOverrideDocument: overrideDocument,
+    chapterActiveSnapshot,
+  });
 
   let data: Record<string, unknown> = {};
   let customSlideDef: { template: string; label: string; fields: unknown[] } | null = null;
@@ -101,6 +133,8 @@ export async function GET(
     }
   }
 
+  const kronosChapterId = process.env.KRONOS_CHAPTER_ID ?? null;
+
   let previewRes: Response;
   try {
     previewRes = await fetch(`${PPT_SERVICE_URL}/preview-slide`, {
@@ -110,6 +144,9 @@ export async function GET(
         slideKey,
         data,
         ...(customSlideDef ? { customSlideDef } : {}),
+        chapter_id: chapterId,
+        ...(kronosChapterId ? { kronos_chapter_id: kronosChapterId } : {}),
+        resolved_layouts: { [slideKey]: resolvedDocument },
       }),
       signal: AbortSignal.timeout(130_000),
     });

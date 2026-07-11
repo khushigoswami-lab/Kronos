@@ -1150,6 +1150,14 @@ def preview_slide():
         slide_key = payload.get('slideKey', '')
         slide_data = payload.get('data') or {}
         custom_def = payload.get('customSlideDef')
+        # Chapter branding: same chapter_id/kronos_chapter_id/resolved_layouts
+        # contract as /generate-full, so this single-slide preview matches
+        # what the chapter will actually get in their real downloaded deck
+        # (falls back to Kronos's baked theme otherwise, regardless of the
+        # chapter previewing it).
+        chapter_id = payload.get('chapter_id')
+        kronos_chapter_id = payload.get('kronos_chapter_id')
+        resolved_layouts = payload.get('resolved_layouts') or {}
 
         if not isinstance(slide_data, dict):
             slide_data = {}
@@ -1202,8 +1210,20 @@ def preview_slide():
 
         slides_config = [{'template': template, 'data': slide_data, '_origin_id': slide_key}]
 
+        # Cache key must include chapter identity + the resolved layout —
+        # otherwise two different chapters previewing the same slide_key
+        # with the same data would silently share one chapter's cached PNG.
         cache_key = hashlib.md5(
-            json.dumps(slides_config, sort_keys=True, default=str).encode()
+            json.dumps(
+                {
+                    'slides_config': slides_config,
+                    'chapter_id': chapter_id,
+                    'kronos_chapter_id': kronos_chapter_id,
+                    'resolved_layouts': resolved_layouts,
+                },
+                sort_keys=True,
+                default=str,
+            ).encode()
         ).hexdigest()
 
         with _preview_cache_lock:
@@ -1214,7 +1234,10 @@ def preview_slide():
         tmp_dir = tempfile.mkdtemp(prefix='ppt_preview_')
         try:
             pptx_path = os.path.join(tmp_dir, 'preview.pptx')
-            build_full_presentation(slides_config, pptx_path)
+            build_full_presentation(
+                slides_config, pptx_path,
+                chapter_id=chapter_id, kronos_chapter_id=kronos_chapter_id, resolved_layouts=resolved_layouts,
+            )
 
             png_dir = os.path.join(tmp_dir, 'png')
             os.makedirs(png_dir, exist_ok=True)
