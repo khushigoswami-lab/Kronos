@@ -27,9 +27,10 @@ export async function POST(request: NextRequest) {
   }
 
   const data = parsed.data;
+  const adminEmail = data.adminEmail.toLowerCase();
 
   const existingUser = await prisma.user.findUnique({
-    where: { email: data.adminEmail },
+    where: { email: adminEmail },
   });
   if (existingUser) {
     return NextResponse.json(
@@ -62,7 +63,7 @@ export async function POST(request: NextRequest) {
 
     await tx.user.create({
       data: {
-        email: data.adminEmail,
+        email: adminEmail,
         passwordHash,
         role: "CHAPTER_ADMIN",
         chapterId: created.id,

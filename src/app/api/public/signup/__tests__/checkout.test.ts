@@ -91,6 +91,38 @@ describe("POST /api/public/signup/checkout", () => {
     expect(secondBody.error).toMatch(/already exists/i);
   });
 
+  test("stores the admin email lowercased, even when submitted with mixed case", async () => {
+    const payload = validPayload({ adminEmail: `MixedCase-${Date.now()}@Example.com` });
+    const response = await POST(makeRequest(payload));
+    expect(response.status).toBe(201);
+
+    const body = await response.json();
+    chapterIdToClean = body.data.chapterId;
+    emailToClean = payload.adminEmail.toLowerCase();
+
+    const user = await prisma.user.findUnique({
+      where: { email: payload.adminEmail.toLowerCase() },
+    });
+    expect(user).not.toBeNull();
+    expect(user?.email).toBe(payload.adminEmail.toLowerCase());
+  });
+
+  test("rejects a duplicate email that only differs by case", async () => {
+    const payload = validPayload();
+    const first = await POST(makeRequest(payload));
+    expect(first.status).toBe(201);
+    const firstBody = await first.json();
+    chapterIdToClean = firstBody.data.chapterId;
+    emailToClean = payload.adminEmail;
+
+    const second = await POST(
+      makeRequest(validPayload({ adminEmail: payload.adminEmail.toUpperCase() }))
+    );
+    expect(second.status).toBe(400);
+    const secondBody = await second.json();
+    expect(secondBody.error).toMatch(/already exists/i);
+  });
+
   test("rejects missing/invalid fields", async () => {
     const response = await POST(
       makeRequest(validPayload({ chapterName: "", adminEmail: "not-an-email" }))
