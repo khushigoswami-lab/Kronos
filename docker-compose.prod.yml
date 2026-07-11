@@ -46,6 +46,7 @@ services:
     volumes:
       - uploads_data:/app/uploads
       - slide_content:/app/public/uploads/slide-content
+      - layout_assets:/app/public/uploads/layouts
 
     # Network configuration
     networks:
@@ -163,6 +164,7 @@ services:
       - member_photos:/app/public/uploads/members
       - slide_content:/app/public/uploads/slide-content
       - profile_uploads:/app/public/uploads/profile
+      - layout_assets:/app/public/uploads/layouts
       # New MediaPreviewCard uploads (member-uploaded photos / videos /
       # product images) land in the app's UPLOAD_DIR=/app/uploads. Mount
       # the same uploads_data named volume here read-only so the PPT
@@ -223,4 +225,6 @@ volumes:
   profile_uploads:
     driver: local
   slide_content:
+    driver: local
+  layout_assets:
     driver: local
