@@ -72,12 +72,19 @@ export async function POST(request: NextRequest) {
     if (!session?.user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
-    if (session.user.role !== "SUPER_ADMIN" && !session.user.chapterId) {
-      return NextResponse.json({ error: "No chapter context" }, { status: 400 });
-    }
-    const chapterId = session.user.chapterId ?? "";
+    const { searchParams } = new URL(request.url);
+    const requested = searchParams.get("chapterId");
+    const chapterId =
+      (session.user.role === "SUPER_ADMIN" ? (requested ?? session.user.chapterId) : session.user.chapterId) ?? "";
     if (!chapterId) {
       return NextResponse.json({ error: "No chapter context" }, { status: 400 });
+    }
+    if (
+      session.user.role !== "SUPER_ADMIN" &&
+      requested &&
+      requested !== session.user.chapterId
+    ) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
     const formData = await request.formData();
