@@ -463,6 +463,7 @@ function LayoutSession({
             activeTool={activeTool}
             onSelectTool={onSelectTool}
             previewCount={previewCount}
+            chapterTheme={chapterTheme}
           />
         </div>
         <EditorRightRail

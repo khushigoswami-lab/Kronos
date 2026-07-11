@@ -1,7 +1,36 @@
-import type { ChapterTheme } from "@prisma/client";
 import type { MasterLayoutDocument, LayoutElement, LayoutBackground } from "./master-layout";
 import { SLIDE_W_INCHES, SLIDE_H_INCHES } from "./master-layout";
 import { defaultLayoutDocument } from "./layout-defaults";
+
+// Structural subset of the ChapterTheme fields this module reads — narrower
+// than @prisma/client's ChapterTheme so both the server (real Prisma rows)
+// and the browser (useChapterTheme's plain ChapterThemeData, which has no
+// updatedAt/updatedBy) can call mergeChapterThemeIntoDocument without either
+// side depending on Prisma's generated types.
+export interface ChapterThemeBrandFields {
+  logoAssetId: string | null;
+  logoXIn: number | null;
+  logoYIn: number | null;
+  logoWidthIn: number | null;
+  logoOpacity: number | null;
+  logo2AssetId: string | null;
+  logo2XIn: number | null;
+  logo2YIn: number | null;
+  logo2WidthIn: number | null;
+  logo2Opacity: number | null;
+  logos: unknown;
+  headerAssetId: string | null;
+  headerHeightIn: number | null;
+  headerEnabled: boolean;
+  headerOpacity: number | null;
+  footerAssetId: string | null;
+  footerHeightIn: number | null;
+  footerEnabled: boolean;
+  footerOpacity: number | null;
+  bgAssetId: string | null;
+  bgFit: string | null;
+  bgEnabled: boolean;
+}
 
 // Chapter-wide branding (logo/header/footer/background from the /layouts
 // "Theme > Brand" panel) was, until now, saved to ChapterTheme but never
@@ -30,7 +59,7 @@ interface LogoEntry {
   opacity: number | null;
 }
 
-function normalizeLogos(theme: ChapterTheme): LogoEntry[] {
+function normalizeLogos(theme: ChapterThemeBrandFields): LogoEntry[] {
   const raw = theme.logos as unknown;
   if (Array.isArray(raw) && raw.length > 0) {
     return raw as LogoEntry[];
@@ -59,7 +88,7 @@ function normalizeLogos(theme: ChapterTheme): LogoEntry[] {
 
 export function mergeChapterThemeIntoDocument(
   doc: MasterLayoutDocument | null,
-  theme: ChapterTheme | null | undefined,
+  theme: ChapterThemeBrandFields | null | undefined,
   assetDimensions: Record<string, AssetDimensions>,
 ): MasterLayoutDocument | null {
   // Nothing to merge — preserve `null` as-is. A null resolved document means
