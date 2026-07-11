@@ -11,6 +11,12 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { resolveEffectiveLayout } from "@/lib/ppt/resolve-effective-layout";
 import type { MasterLayoutDocument } from "@/lib/ppt/master-layout";
+import { mergeChapterThemeIntoDocument } from "@/lib/ppt/chapter-theme-elements";
+import {
+  buildLayoutAssetLookup,
+  buildLayoutAssetDimensions,
+} from "@/lib/ppt/layout-asset-lookup";
+import { collectDocumentAssetIds } from "@/lib/ppt/collect-document-asset-ids";
 
 const PPT_SERVICE_URL = process.env.PPT_SERVICE_URL || "http://127.0.0.1:5051";
 
@@ -89,10 +95,54 @@ export async function GET(
     });
     overrideDocument = (override?.document ?? null) as MasterLayoutDocument | null;
   }
-  const { document: resolvedDocument } = resolveEffectiveLayout({
+  const { document: resolvedDocumentBeforeTheme } = resolveEffectiveLayout({
     slideOverrideDocument: overrideDocument,
     chapterActiveSnapshot,
   });
+
+  // Chapter branding: merge the chapter's Brand-panel theme (logo/header/
+  // footer/background) into the resolved document the same way
+  // /generate-bundle does, so the thumbnail actually matches the real deck
+  // instead of only showing per-slide MasterLayout customization. Isolated
+  // in its own try/catch so a lookup failure degrades to "no branding
+  // applied" rather than breaking the whole preview.
+  let assetLookup: Record<string, string> = {};
+  let resolvedDocument = resolvedDocumentBeforeTheme;
+  try {
+    const chapterTheme = chapter
+      ? await prisma.chapterTheme.findUnique({ where: { chapterId } })
+      : null;
+    if (chapterTheme) {
+      const themeAssetIds = [
+        chapterTheme.bgAssetId,
+        chapterTheme.headerAssetId,
+        chapterTheme.footerAssetId,
+        chapterTheme.logoAssetId,
+        chapterTheme.logo2AssetId,
+        ...(Array.isArray(chapterTheme.logos)
+          ? (chapterTheme.logos as Array<{ assetId?: string }>).map((l) => l.assetId)
+          : []),
+      ].filter((id): id is string => Boolean(id));
+      const referencedAssetIds = [
+        ...new Set([...collectDocumentAssetIds(resolvedDocumentBeforeTheme), ...themeAssetIds]),
+      ];
+      const referencedAssets = referencedAssetIds.length
+        ? await prisma.layoutAsset.findMany({
+            where: { id: { in: referencedAssetIds } },
+            select: { id: true, chapterId: true, filename: true, width: true, height: true },
+          })
+        : [];
+      assetLookup = buildLayoutAssetLookup(referencedAssets);
+      const assetDimensions = buildLayoutAssetDimensions(referencedAssets);
+      resolvedDocument = mergeChapterThemeIntoDocument(
+        resolvedDocumentBeforeTheme,
+        chapterTheme,
+        assetDimensions,
+      );
+    }
+  } catch (e) {
+    console.warn("[preview-slide] chapter-theme branding enrichment skipped:", e);
+  }
 
   let data: Record<string, unknown> = {};
   let customSlideDef: { template: string; label: string; fields: unknown[] } | null = null;
@@ -147,6 +197,7 @@ export async function GET(
         chapter_id: chapterId,
         ...(kronosChapterId ? { kronos_chapter_id: kronosChapterId } : {}),
         resolved_layouts: { [slideKey]: resolvedDocument },
+        ...(Object.keys(assetLookup).length > 0 ? { asset_lookup: assetLookup } : {}),
       }),
       signal: AbortSignal.timeout(130_000),
     });

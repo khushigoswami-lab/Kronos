@@ -1,0 +1,201 @@
+import { describe, test, expect } from "vitest";
+import { mergeChapterThemeIntoDocument } from "../chapter-theme-elements";
+import { defaultLayoutDocument } from "../layout-defaults";
+import type { ChapterTheme } from "@prisma/client";
+
+function baseTheme(overrides: Partial<ChapterTheme> = {}): ChapterTheme {
+  return {
+    id: "theme-1",
+    chapterId: "chapter-1",
+    logoAssetId: null,
+    logoXIn: null,
+    logoYIn: null,
+    logoWidthIn: null,
+    logoOpacity: null,
+    logo2AssetId: null,
+    logo2XIn: null,
+    logo2YIn: null,
+    logo2WidthIn: null,
+    logo2Opacity: null,
+    logos: null,
+    headerAssetId: null,
+    headerHeightIn: null,
+    headerEnabled: false,
+    headerOpacity: null,
+    footerAssetId: null,
+    footerHeightIn: null,
+    footerEnabled: false,
+    footerOpacity: null,
+    bgAssetId: null,
+    bgFit: null,
+    bgEnabled: false,
+    bgOpacity: null,
+    gradientEnabled: false,
+    gradientColor: null,
+    gradientOpacity: null,
+    gradientDir: null,
+    chapterNameEnabled: false,
+    chapterName: null,
+    chapterNameXIn: null,
+    chapterNameYIn: null,
+    chapterNameSizePt: null,
+    chapterNameColor: null,
+    accentLineEnabled: false,
+    accentLineColor: null,
+    accentLineThickIn: null,
+    colorPrimary: null,
+    colorSecondary: null,
+    colorAccent: null,
+    colorText: null,
+    colorBackground: null,
+    updatedAt: new Date(),
+    updatedBy: null,
+    timerEnabled: false,
+    timerSeconds: null,
+    timerXIn: null,
+    timerYIn: null,
+    timerSizeIn: null,
+    timerBgColor: null,
+    timerTextColor: null,
+    timerBorderRadius: null,
+    timerShape: null,
+    timerDirection: null,
+    headerText: null,
+    headerTextColor: null,
+    headerTextSize: null,
+    headerTextBold: false,
+    headerTextItalic: false,
+    footerText: null,
+    footerTextColor: null,
+    footerTextSize: null,
+    footerTextBold: false,
+    footerTextItalic: false,
+    ...overrides,
+  } as ChapterTheme;
+}
+
+describe("mergeChapterThemeIntoDocument", () => {
+  test("returns the document unchanged when theme is null", () => {
+    const doc = defaultLayoutDocument();
+    expect(mergeChapterThemeIntoDocument(doc, null, {})).toBe(doc);
+  });
+
+  test("returns the document unchanged when nothing is enabled", () => {
+    const doc = defaultLayoutDocument();
+    const result = mergeChapterThemeIntoDocument(doc, baseTheme(), {});
+    expect(result).toBe(doc);
+  });
+
+  test("adds a logo image element sized from the asset's real aspect ratio", () => {
+    const doc = defaultLayoutDocument();
+    const theme = baseTheme({
+      logos: [{ assetId: "asset-logo", xIn: 0.5, yIn: 6.0, widthIn: 2.0, opacity: 0.9 }] as unknown as ChapterTheme["logos"],
+    });
+    const result = mergeChapterThemeIntoDocument(doc, theme, {
+      "asset-logo": { width: 400, height: 200 }, // 2:1 aspect ratio
+    });
+
+    expect(result!.elements).toHaveLength(1);
+    const el = result!.elements[0];
+    expect(el.type).toBe("image");
+    if (el.type === "image") {
+      expect(el.assetId).toBe("asset-logo");
+      expect(el.bbox).toEqual({ x: 0.5, y: 6.0, w: 2.0, h: 1.0 }); // height halved to match 2:1 ratio
+      expect(el.opacity).toBe(0.9);
+    }
+  });
+
+  test("falls back to legacy logoAssetId/logo2AssetId when logos[] is empty", () => {
+    const doc = defaultLayoutDocument();
+    const theme = baseTheme({
+      logoAssetId: "asset-1",
+      logoXIn: 0.5,
+      logoYIn: 6.0,
+      logoWidthIn: 1.5,
+      logo2AssetId: "asset-2",
+      logo2XIn: 2.5,
+      logo2YIn: 6.0,
+      logo2WidthIn: 1.5,
+    });
+    const result = mergeChapterThemeIntoDocument(doc, theme, {});
+    expect(result!.elements).toHaveLength(2);
+    const assetIds = result!.elements.map((e) => (e.type === "image" ? e.assetId : null));
+    expect(assetIds).toEqual(["asset-1", "asset-2"]);
+  });
+
+  test("adds a full-width header band positioned at the top", () => {
+    const doc = defaultLayoutDocument();
+    const theme = baseTheme({
+      headerEnabled: true,
+      headerAssetId: "asset-header",
+      headerHeightIn: 0.8,
+    });
+    const result = mergeChapterThemeIntoDocument(doc, theme, {});
+    expect(result!.elements).toHaveLength(1);
+    const el = result!.elements[0];
+    if (el.type === "image") {
+      expect(el.bbox).toEqual({ x: 0, y: 0, w: 13.333, h: 0.8 });
+    }
+  });
+
+  test("adds a full-width footer band anchored to the bottom edge", () => {
+    const doc = defaultLayoutDocument();
+    const theme = baseTheme({
+      footerEnabled: true,
+      footerAssetId: "asset-footer",
+      footerHeightIn: 0.5,
+    });
+    const result = mergeChapterThemeIntoDocument(doc, theme, {});
+    const el = result!.elements[0];
+    if (el.type === "image") {
+      expect(el.bbox).toEqual({ x: 0, y: 7.0, w: 13.333, h: 0.5 }); // 7.5 - 0.5
+    }
+  });
+
+  test("overrides the document background with the chapter's background image when enabled", () => {
+    const doc = defaultLayoutDocument();
+    const theme = baseTheme({ bgEnabled: true, bgAssetId: "asset-bg", bgFit: "cover" });
+    const result = mergeChapterThemeIntoDocument(doc, theme, {});
+    expect(result!.background).toEqual({ type: "image", assetId: "asset-bg", fit: "cover" });
+  });
+
+  test("leaves the document's own background alone when bgEnabled is false", () => {
+    const doc = defaultLayoutDocument();
+    const theme = baseTheme({ bgEnabled: false, bgAssetId: "asset-bg" });
+    const result = mergeChapterThemeIntoDocument(doc, theme, {});
+    expect(result!.background).toEqual(doc.background);
+  });
+
+  test("builds a base blank document when the resolved document is null but theme has branding enabled", () => {
+    const theme = baseTheme({
+      headerEnabled: true,
+      headerAssetId: "asset-header",
+    });
+    const result = mergeChapterThemeIntoDocument(null, theme, {});
+    expect(result!.background).toEqual({ type: "color", value: "#FFFFFF" });
+    expect(result!.elements).toHaveLength(1);
+  });
+
+  test("preserves null (truly blank, no chrome) when doc is null and nothing is enabled", () => {
+    const result = mergeChapterThemeIntoDocument(null, baseTheme(), {});
+    expect(result).toBeNull();
+  });
+
+  test("brand elements render before the document's own elements (admin customization wins on top)", () => {
+    const doc = defaultLayoutDocument();
+    doc.elements.push({
+      id: "existing",
+      type: "text",
+      bbox: { x: 1, y: 1, w: 5, h: 1 },
+      text: "Hello",
+      font: { family: "Arial", size: 24, weight: 400, color: "#000000" },
+      align: "left",
+      verticalAlign: "top",
+    });
+    const theme = baseTheme({ headerEnabled: true, headerAssetId: "asset-header" });
+    const result = mergeChapterThemeIntoDocument(doc, theme, {});
+    expect(result!.elements).toHaveLength(2);
+    expect(result!.elements[0].id).toBe("chapter-theme-header");
+    expect(result!.elements[1].id).toBe("existing");
+  });
+});
