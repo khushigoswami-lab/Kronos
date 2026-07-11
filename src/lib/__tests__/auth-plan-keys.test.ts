@@ -22,6 +22,7 @@ vi.mock("next-auth", () => ({
     capturedConfig = config;
     return { handlers: {}, signIn: vi.fn(), signOut: vi.fn(), auth: mockAuthFn };
   }),
+  CredentialsSignin: class CredentialsSignin extends Error {},
 }));
 
 vi.mock("next-auth/providers/credentials", () => ({

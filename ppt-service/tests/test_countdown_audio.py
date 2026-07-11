@@ -143,10 +143,14 @@ def test_countdown_audio_is_trimmed_to_duration():
 
 
 def test_countdown_without_audio_file_stays_silent():
-    """When no audio_file is provided, countdown stays silent (no audio stream)."""
+    """audio_mode='silent' with no audio_file stays silent (no audio stream).
+
+    Silence is controlled by audio_mode, not by whether audio_file is passed —
+    omitting audio_mode defaults to 'trailing', which always has a ding/beep
+    audio stream regardless of audio_file (see test_trailing_default_audio_mode)."""
     with tempfile.TemporaryDirectory() as tmpdir:
         path = generate_countdown_video(duration=10, size=240, output_dir=tmpdir,
-                                        audio_file=None)
+                                        audio_mode='silent', audio_file=None)
         assert not _has_audio(path), "No audio_file → no audio stream"
 
 

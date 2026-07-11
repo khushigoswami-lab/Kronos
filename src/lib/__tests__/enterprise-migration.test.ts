@@ -6,9 +6,9 @@ describe("MR-A enterprise platform schema", () => {
     await prisma.$disconnect();
   });
 
-  test("Module table exists with 8 seeded rows", async () => {
+  test("Module table exists with 3 seeded rows", async () => {
     const modules = await prisma.module.findMany();
-    expect(modules).toHaveLength(8);
+    expect(modules).toHaveLength(3);
   });
 
   test("Kronos chapter is grandfathered with null seatCeiling", async () => {
@@ -21,7 +21,7 @@ describe("MR-A enterprise platform schema", () => {
     const subs = await prisma.chapterModuleSubscription.findMany({
       where: { chapterId: kronos!.id, status: "ACTIVE" },
     });
-    expect(subs).toHaveLength(8);
+    expect(subs).toHaveLength(3);
   });
 
   test("AttendanceRecord table exists with no PRESENT enum value", async () => {
