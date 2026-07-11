@@ -70,12 +70,14 @@ RUN mkdir -p node_modules/.bin && ln -s ../prisma/build/index.js node_modules/.b
 RUN mkdir -p /app/uploads \
              /app/public/uploads/slide-content \
              /app/public/uploads/members \
-             /app/public/uploads/profile && \
+             /app/public/uploads/profile \
+             /app/public/uploads/layouts && \
     chown -R nextjs:uploads /app && \
     chmod 2775 /app/public/uploads \
                /app/public/uploads/slide-content \
                /app/public/uploads/members \
-               /app/public/uploads/profile
+               /app/public/uploads/profile \
+               /app/public/uploads/layouts
 
 # Entrypoint runs as root, self-heals upload ownership, drops to nextjs.
 COPY --chmod=755 docker/entrypoint-app.sh /usr/local/bin/entrypoint.sh

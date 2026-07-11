@@ -16,6 +16,7 @@ UPLOAD_DIRS="
 /app/public/uploads/slide-content
 /app/public/uploads/members
 /app/public/uploads/profile
+/app/public/uploads/layouts
 /app/uploads
 "
 

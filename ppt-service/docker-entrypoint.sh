@@ -24,6 +24,7 @@ UPLOAD_DIRS="
 /app/public/uploads/slide-content
 /app/public/uploads/members
 /app/public/uploads/profile
+/app/public/uploads/layouts
 "
 
 for d in $UPLOAD_DIRS; do
