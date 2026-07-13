@@ -600,8 +600,8 @@ function SlotInspector({
               lineHeight: 1.4,
             }}
           >
-            Sample text only — the real title is filled in automatically when
-            slides are generated.
+            Sample text only — the real content is filled in automatically
+            when slides are generated.
           </p>
         </Section>
       )}
