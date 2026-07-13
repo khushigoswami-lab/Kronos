@@ -1,5 +1,13 @@
 import { SLIDE_W_INCHES, SLIDE_H_INCHES } from "@/lib/ppt/master-layout";
 
+/** Converts a Konva node's absolute stage pixel coordinate back to slide
+ * inches. Stage coordinates include the slide's own origin offset (from
+ * zoom/pan), so that offset must be subtracted before dividing by the
+ * px-per-inch scale — a node's raw `.x()`/`.y()` is NOT slide-relative. */
+export function pxToIn(px: number, originPx: number, pxPerInch: number): number {
+  return (px - originPx) / pxPerInch;
+}
+
 /** Keeps an element's top-left corner inside the slide bounds, accounting
  * for its own width/height so it never drags fully off-canvas. */
 export function clampToSlide(x: number, y: number, w: number, h: number): { x: number; y: number } {

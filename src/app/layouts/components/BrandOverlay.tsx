@@ -13,6 +13,7 @@ import {
   computeLogoHeightIn,
   clampBandHeightIn,
   clampTimerSizeIn,
+  pxToIn,
 } from "../lib/brand-overlay-geometry";
 
 type XYFn = (xIn: number, yIn: number) => { x: number; y: number };
@@ -43,6 +44,13 @@ export function BrandOverlay({
     () => Object.fromEntries(chapterAssets.map((a) => [a.id, { width: a.width, height: a.height }])),
     [chapterAssets],
   );
+  // Mirrors the memoization the old EditorCanvas code used for this same
+  // merge call — avoids recomputing on every unrelated render (e.g. while
+  // dragging an unrelated document element).
+  const mergedDocument = useMemo(
+    () => mergeChapterThemeIntoDocument(null, theme, assetDimensions),
+    [theme, assetDimensions],
+  );
 
   const attachTransformer = (id: string) => {
     setSelectedId(id);
@@ -51,11 +59,6 @@ export function BrandOverlay({
       trRef.current.nodes([node]);
       trRef.current.getLayer()?.batchDraw();
     }
-  };
-
-  const deselect = () => {
-    setSelectedId(null);
-    trRef.current?.nodes([]);
   };
 
   // NOTE: deviates from the brief's literal `<Group onMouseDown={(e) => {
@@ -79,7 +82,11 @@ export function BrandOverlay({
     return () => {
       stage.off("mousedown.brandOverlayDeselect", handler);
     };
-  }, []);
+    // `theme` starts null and populates asynchronously (useChapterTheme); the
+    // Transformer (and therefore the stage ref) doesn't mount until the early
+    // `if (!theme) return null` below stops short-circuiting. Depending on
+    // `theme` ensures this effect re-runs once the stage actually exists.
+  }, [theme]);
 
   if (!theme) return null;
 
@@ -89,14 +96,14 @@ export function BrandOverlay({
   // same merge the export pipeline uses — only their id-matched geometry
   // (position for text, position+size for timer) becomes interactive below;
   // their content/styling is still authored via the side panel.
-  const mergedElements = mergeChapterThemeIntoDocument(null, theme, assetDimensions)?.elements ?? [];
+  const mergedElements = mergedDocument?.elements ?? [];
   const headerTextEl = mergedElements.find((e) => e.id === "chapter-theme-header-text");
   const footerTextEl = mergedElements.find((e) => e.id === "chapter-theme-footer-text");
   const timerBgEl = mergedElements.find((e) => e.id === "chapter-theme-timer-bg");
   const timerTextEl = mergedElements.find((e) => e.id === "chapter-theme-timer-text");
 
   return (
-    <Group onMouseDown={(e) => { if (e.target === e.target.getStage()) deselect(); }}>
+    <Group>
       {/* Logos — free drag + width resize (height follows aspect ratio) */}
       {logos.map((logo, i) => {
         const id = `chapter-theme-logo-${i}`;
@@ -115,6 +122,8 @@ export function BrandOverlay({
             xy={xy}
             dim={dim}
             pxPerInch={pxPerInch}
+            slideOriginX={slideOriginX}
+            slideOriginY={slideOriginY}
             selected={selectedId === id}
             registerRef={(n) => { if (n) nodeRefs.current.set(id, n); else nodeRefs.current.delete(id); }}
             onSelect={() => attachTransformer(id)}
@@ -194,6 +203,8 @@ export function BrandOverlay({
           xy={xy}
           dim={dim}
           pxPerInch={pxPerInch}
+          slideOriginX={slideOriginX}
+          slideOriginY={slideOriginY}
           selected={selectedId === "chapter-theme-timer"}
           registerRef={(n) => { if (n) nodeRefs.current.set("chapter-theme-timer", n); else nodeRefs.current.delete("chapter-theme-timer"); }}
           onSelect={() => attachTransformer("chapter-theme-timer")}
@@ -223,6 +234,8 @@ function BrandLogoShape({
   xy,
   dim,
   pxPerInch,
+  slideOriginX,
+  slideOriginY,
   selected,
   registerRef,
   onSelect,
@@ -238,6 +251,8 @@ function BrandLogoShape({
   xy: XYFn;
   dim: DimFn;
   pxPerInch: number;
+  slideOriginX: number;
+  slideOriginY: number;
   selected: boolean;
   registerRef: (n: Konva.Node | null) => void;
   onSelect: () => void;
@@ -259,7 +274,12 @@ function BrandLogoShape({
       listening
       onMouseDown={(e) => { e.cancelBubble = true; onSelect(); }}
       onDragEnd={(e) => {
-        const { x: cx, y: cy } = clampToSlide((e.target.x() - 0) / pxPerInch, (e.target.y() - 0) / pxPerInch, widthIn, heightIn);
+        const { x: cx, y: cy } = clampToSlide(
+          pxToIn(e.target.x(), slideOriginX, pxPerInch),
+          pxToIn(e.target.y(), slideOriginY, pxPerInch),
+          widthIn,
+          heightIn,
+        );
         onCommit({ xIn: cx, yIn: cy, widthIn });
       }}
       onTransformEnd={(e) => {
@@ -267,7 +287,12 @@ function BrandLogoShape({
         const newWidthIn = (node.width() * node.scaleX()) / pxPerInch;
         node.scaleX(1);
         node.scaleY(1);
-        const { x: cx, y: cy } = clampToSlide(node.x() / pxPerInch, node.y() / pxPerInch, newWidthIn, heightIn);
+        const { x: cx, y: cy } = clampToSlide(
+          pxToIn(node.x(), slideOriginX, pxPerInch),
+          pxToIn(node.y(), slideOriginY, pxPerInch),
+          newWidthIn,
+          heightIn,
+        );
         onCommit({ xIn: cx, yIn: cy, widthIn: Math.max(0.2, newWidthIn) });
       }}
     />
@@ -406,6 +431,8 @@ function BrandTimerShape({
   xy,
   dim,
   pxPerInch,
+  slideOriginX,
+  slideOriginY,
   selected,
   registerRef,
   onSelect,
@@ -417,6 +444,8 @@ function BrandTimerShape({
   xy: XYFn;
   dim: DimFn;
   pxPerInch: number;
+  slideOriginX: number;
+  slideOriginY: number;
   selected: boolean;
   registerRef: (n: Konva.Node | null) => void;
   onSelect: () => void;
@@ -427,8 +456,13 @@ function BrandTimerShape({
   const size = dim(bgElement.bbox.w);
 
   const commitFromNode = (node: Konva.Node) => {
-    const sizeIn = clampTimerSizeIn((node.width() * node.scaleX()) / pxPerInch);
-    const { x: cx, y: cy } = clampToSlide(node.x() / pxPerInch, node.y() / pxPerInch, sizeIn, sizeIn);
+    const sizeIn = clampTimerSizeIn(bgElement.bbox.w * node.scaleX());
+    const { x: cx, y: cy } = clampToSlide(
+      pxToIn(node.x(), slideOriginX, pxPerInch),
+      pxToIn(node.y(), slideOriginY, pxPerInch),
+      sizeIn,
+      sizeIn,
+    );
     node.scaleX(1);
     node.scaleY(1);
     onCommit({ timerXIn: cx, timerYIn: cy, timerSizeIn: sizeIn });
