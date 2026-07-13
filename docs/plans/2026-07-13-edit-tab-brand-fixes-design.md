@@ -12,17 +12,23 @@
 
 ---
 
-## 1. Edit tab — literal text content box
+## 1. Edit tab — "Preview text" box for slots
 
-**Problem:** There is currently no way to type the actual displayed text of a slot or element. The only related control, "Field name," sets `slot.name` — a data-binding key for a not-yet-wired PPT generation pipeline — not the literal text shown on canvas.
+**Correction from initial brainstorming:** `ElementInspector` already has a working "Text" row for plain text elements (`EditorRightRail.tsx:424-431`) — no fix needed there. The actual gap is in `SlotInspector`: a slot (Title/Subtitle/Names/Body) is a **template placeholder**, not literal content — Python is meant to fill it with real per-meeting data at generation time (a pipeline that isn't wired up yet — see Item 3's out-of-scope note). The canvas currently shows a hardcoded mock string per slot kind (`MOCK_TEXT_BY_KIND` in `EditorCanvas.tsx:1109-1115`: `"Slide Title"`, `"Subtitle copy goes here"`, a body-text explainer) purely so admins can preview font/size/color choices.
 
-**Fix:** Add a `<textarea>` labeled "Text" at the top of both `ElementInspector` and `SlotInspector` (`src/app/layouts/components/EditorRightRail.tsx`), bound to the element/slot's literal text content field. Typing updates the canvas live, using the same `onUpdate`/`transact` wiring already used by the Font controls (so it correctly participates in undo/redo, per the existing `updateElement`/`updateSlot` → `transact` → `history.push` chain).
+**User decision:** editing one real slide's actual final words is a separate, bigger feature (per-meeting content authoring — not designed yet, logged as a follow-up, not part of this plan). What ships here is smaller: let an admin override the mock preview string with their own sample text, clearly labeled as preview-only.
+
+**Fix:**
+- Add an optional `text: z.string().max(200).optional()` field to `titleSlotSchema`, `subtitleSlotSchema`, and `bodySlotSchema` in `src/lib/ppt/master-layout.ts` (backwards-compatible addition to a JSONB-stored document — no migration needed, existing documents without the field keep using the mock string).
+- `SlotInspector` (`EditorRightRail.tsx`): add a "Preview text" `<textarea>` for `title`/`subtitle`/`body` slot kinds, above the existing Field name control (i.e. at the position the original design called for), with helper text: "Sample text to preview your styling — the real title is filled in automatically when slides are generated." Wired via the same `onUpdate` → `transact` → `history.push` chain as every other slot field.
+- `SlotMockText` (`EditorCanvas.tsx:1117-1155`): use `slot.text ?? MOCK_TEXT_BY_KIND[slot.kind]` instead of always `MOCK_TEXT_BY_KIND[slot.kind]`.
+- `names` slots are explicitly excluded — `PerPhotoNameMock` already cycles through realistic sample cards (`MOCK_CARDS`) per photo, and a single preview-text string doesn't fit a per-photo, multi-instance mock.
 
 ## 2. Edit tab — Field name relocated to "Advanced"
 
 **Problem:** The Field name dropdown sits at the top of the Slot panel, above Font controls, implying it's how you set text — it's the source of the user's confusion.
 
-**Fix:** Move the existing dropdown + "Custom…" slugified input (`EditorRightRail.tsx` `SlotInspector`, current lines ~573-628) below the new Text box, inside a closed-by-default `<details>` or accordion section labeled "Advanced (data binding)". No behavior change — same `onUpdate({ name: v })` call, just visually deprioritized.
+**Fix:** Move the existing dropdown + "Custom…" slugified input (`EditorRightRail.tsx` `SlotInspector`, current lines ~573-628) below the new Preview text box, inside a closed-by-default `<details>` or accordion section labeled "Advanced (data binding)". No behavior change — same `onUpdate({ name: v })` call, just visually deprioritized.
 
 ## 3. Edit tab — fix dead slot controls (canvas-level only)
 
@@ -79,7 +85,7 @@
 
 ## Testing Approach
 
-- **Items 1-3 (Edit tab):** unit/component tests for the new Text box wiring (live update + undo/redo participation), and for the italic/align fixes in `SlotMockText`/`PerPhotoNameMock` (assert the rendered Konva props reflect `slot.font.italic`/`slot.align`).
+- **Items 1-3 (Edit tab):** unit/component tests for the new Preview text field wiring (schema round-trip + undo/redo participation), and for the italic/align fixes in `SlotMockText`/`PerPhotoNameMock` (assert the rendered Konva props reflect `slot.font.italic`/`slot.align`).
 - **Items 4-6 (Brand panel/export):** Python-side unit tests for `_render_image`/`_render_background`/`render_chrome`'s new branches (asset-missing warning path, rect-fallback path, fit-mode crop math) using the existing ppt-service test patterns; TS-side tests for `mergeChapterThemeIntoDocument`'s new rect-vs-image branching (mirroring the existing test style in `chapter-theme-elements.test.ts`).
 - **Item 7:** no new tests needed beyond re-running existing Colors-tab tests (if any) to confirm the preset picker's existing behavior is unaffected.
 - Full regression pass (vitest, tsc, lint, plus Python test suite if one exists for `ppt-service`) at the end, matching the pattern used in the prior brand-panel-canvas-redesign plan's final task.
@@ -87,5 +93,6 @@
 ## Out of Scope (explicitly, per user decision during brainstorming)
 
 - Whether slot font/alignment reaches the real PPTX export via `templates_person.py` — separate, larger, pre-existing gap; to be investigated as its own project.
+- **Editing one real slide's actual final words** (per-meeting content authoring, not just a preview string) — a genuinely new, bigger feature requiring its own design: how the text is stored (per-meeting vs. per-member), how it interacts with the still-unbuilt Phase B data pipeline. Logged as a follow-up to brainstorm separately once this plan ships. Not the same gap as the line above, though related.
 - Undo/redo per-keystroke history noise — known minor papercut, not addressed here.
 - Position/size numeric inputs in the Edit panel — not requested.
