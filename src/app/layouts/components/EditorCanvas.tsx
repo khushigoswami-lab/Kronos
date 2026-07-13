@@ -18,6 +18,7 @@ import type { ChapterThemeData } from "../hooks/useChapterTheme";
 import type { EditorTool } from "../hooks/useEditorTool";
 import { arrangePhotosInBbox } from "../lib/arrange-photos";
 import { useAssetImage, useUrlImage } from "../lib/seed-assets";
+import { computeBackgroundFitRect } from "../lib/background-fit";
 import {
   resolveSlotPreviewText,
   resolveSlotFontStyle,
@@ -621,8 +622,16 @@ function SlideBackground({
   const stroke = theme === "dark" ? "#334155" : "#E2E8F0";
 
   if (background.type === "image" && img) {
+    const fit = background.fit ?? "cover";
+    const rect = computeBackgroundFitRect(
+      fit,
+      w,
+      h,
+      img.naturalWidth || 0,
+      img.naturalHeight || 0,
+    );
     return (
-      <Group listening={false}>
+      <Group listening={false} clipX={x} clipY={y} clipWidth={w} clipHeight={h}>
         <Rect
           x={x}
           y={y}
@@ -636,10 +645,10 @@ function SlideBackground({
           shadowOpacity={0.3}
         />
         <KonvaImage
-          x={x}
-          y={y}
-          width={w}
-          height={h}
+          x={x + rect.x}
+          y={y + rect.y}
+          width={rect.w}
+          height={rect.h}
           image={img}
         />
       </Group>

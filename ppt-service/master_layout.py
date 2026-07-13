@@ -378,10 +378,40 @@ def _render_ellipse(slide, el: dict) -> None:
         shape.line.fill.background()
 
 
+def _compute_background_fit_rect(
+    fit: str, slide_w: float, slide_h: float, img_w: int, img_h: int
+) -> Tuple[float, float, float, float]:
+    """Python port of computeBackgroundFitRect (src/app/layouts/lib/background-fit.ts).
+    Returns (x, y, w, h) in inches. Keep in sync with the TS version."""
+    if fit == "fill" or img_w <= 0 or img_h <= 0:
+        return (0.0, 0.0, slide_w, slide_h)
+
+    slide_aspect = slide_w / slide_h
+    img_aspect = img_w / img_h
+
+    if fit == "cover":
+        if img_aspect > slide_aspect:
+            h = slide_h
+            w = h * img_aspect
+            return ((slide_w - w) / 2.0, 0.0, w, h)
+        w = slide_w
+        h = w / img_aspect
+        return (0.0, (slide_h - h) / 2.0, w, h)
+
+    # contain
+    if img_aspect > slide_aspect:
+        w = slide_w
+        h = w / img_aspect
+        return (0.0, (slide_h - h) / 2.0, w, h)
+    h = slide_h
+    w = h * img_aspect
+    return ((slide_w - w) / 2.0, 0.0, w, h)
+
+
 def _render_background(slide, bg: dict, asset_lookup: Dict[str, str]) -> None:
     """Render the layout-level background. Color → solid rect filling slide.
-    Image → full-slide picture with the chosen fit (A1 stretches to fit;
-    cover/contain refinements deferred to A2 once the editor is live).
+    Image → picture placed per the chosen fit mode (fill/cover/contain), via
+    _compute_background_fit_rect.
     """
     if bg["type"] == "color":
         bg_rect = slide.shapes.add_shape(
@@ -401,9 +431,23 @@ def _render_background(slide, bg: dict, asset_lookup: Dict[str, str]) -> None:
                 slide, {"x": 0, "y": 0, "w": SLIDE_W_IN_FALLBACK, "h": SLIDE_H_IN_FALLBACK}
             )
             return
-        slide_w = slide.part.package.presentation_part.presentation.slide_width
-        slide_h = slide.part.package.presentation_part.presentation.slide_height
-        pic = slide.shapes.add_picture(path, 0, 0, width=slide_w, height=slide_h)
+        from PIL import Image as _PILImage
+        try:
+            with _PILImage.open(path) as im:
+                img_w, img_h = im.size
+        except Exception:
+            img_w, img_h = 0, 0
+        fit = bg.get("fit", "cover")
+        x_in, y_in, w_in, h_in = _compute_background_fit_rect(
+            fit, SLIDE_W_IN_FALLBACK, SLIDE_H_IN_FALLBACK, img_w, img_h
+        )
+        pic = slide.shapes.add_picture(
+            path,
+            left=Inches(x_in),
+            top=Inches(y_in),
+            width=Inches(w_in),
+            height=Inches(h_in),
+        )
         # Send to back.
         pic.element.getparent().remove(pic.element)
         slide.shapes._spTree.insert(2, pic.element)

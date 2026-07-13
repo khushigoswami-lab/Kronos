@@ -289,3 +289,34 @@ def test_render_background_image_missing_asset_draws_placeholder():
     # background rect drawn, since the color-background path is skipped
     # entirely for the image branch)
     assert len(slide.shapes) == 2
+
+
+def test_render_background_cover_crops_and_centers_wide_image(tmp_path):
+    """Cover mode with a wider-than-slide image fills the slide height and
+    crops width symmetrically, instead of stretching to the full bbox."""
+    from PIL import Image
+
+    img_path = tmp_path / "wide.png"
+    Image.new("RGB", (400, 100), color="red").save(img_path)
+
+    prs = Presentation()
+    prs.slide_width = Emu(int(13.333 * 914400))
+    prs.slide_height = Emu(int(7.5 * 914400))
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+
+    doc = {
+        "version": 1,
+        "size": {"w": 13.333, "h": 7.5, "unit": "in"},
+        "background": {"type": "image", "assetId": "bg1", "fit": "cover"},
+        "elements": [],
+        "slots": [],
+    }
+    render_chrome(slide, doc, asset_lookup={"bg1": str(img_path)})
+
+    assert len(slide.shapes) == 1
+    pic = slide.shapes[0]
+    # Cover: height fills the slide exactly; width overflows (crops via slide bounds).
+    assert abs(pic.height - Emu(int(7.5 * 914400))) < Emu(1000)
+    assert pic.width > Emu(int(13.333 * 914400))
+    # Horizontally centered: left offset is negative (image starts before slide edge).
+    assert pic.left < 0
