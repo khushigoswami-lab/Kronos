@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Upload, Eye, EyeOff, Palette, ChevronDown, ChevronRight } from "lucide-react";
 import type { ChapterThemeData, ThemeSaveStatus } from "../hooks/useChapterTheme";
 import { useResolvedAssetUrl, useUrlImage } from "../lib/seed-assets";
@@ -12,10 +12,6 @@ import { extractDominantColors } from "../lib/extract-colors";
 const PREVIEW_W = 228;
 const PREVIEW_H = 128;
 const PX_PER_IN = PREVIEW_W / 13.333; // ≈ 17.1 px/in
-
-function clamp(min: number, max: number, v: number) {
-  return Math.min(max, Math.max(min, v));
-}
 
 const GRAD_DIR_CSS: Record<string, string> = {
   to_bottom: "to bottom",
@@ -124,10 +120,8 @@ function AssetUploadZone({
 // ─────────────────────────────────────────────────────────────
 function SlidePreview({
   theme,
-  onUpdate,
 }: {
   theme: ChapterThemeData;
-  onUpdate: (patch: Partial<ChapterThemeData>) => void;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const themeRef = useRef(theme);
@@ -147,44 +141,6 @@ function SlidePreview({
   const chNameY = (theme.chapterNameYIn ?? 6.5) * PX_PER_IN;
   const chNameSize = ((theme.chapterNameSizePt ?? 11) * PX_PER_IN) / 72;
   const accentH = (theme.accentLineThickIn ?? 0.05) * PX_PER_IN;
-
-  const startDrag = useCallback(
-    (kind: "header-resize" | "footer-resize" | "chname-move", e: React.MouseEvent) => {
-      e.preventDefault();
-      e.stopPropagation();
-      const startClientX = e.clientX;
-      const startClientY = e.clientY;
-      const t = themeRef.current;
-      const startHeaderH = t.headerHeightIn ?? 1.0;
-      const startFooterH = t.footerHeightIn ?? 0.5;
-      const startChNameX = t.chapterNameXIn ?? 0.5;
-      const startChNameY = t.chapterNameYIn ?? 6.5;
-
-      const onMove = (me: MouseEvent) => {
-        const dy = me.clientY - startClientY;
-        const dx = me.clientX - startClientX;
-        if (kind === "header-resize") {
-          onUpdate({ headerHeightIn: clamp(0.1, 3.5, startHeaderH + dy / PX_PER_IN) });
-        } else if (kind === "footer-resize") {
-          onUpdate({ footerHeightIn: clamp(0.1, 3.5, startFooterH - dy / PX_PER_IN) });
-        } else if (kind === "chname-move") {
-          onUpdate({
-            chapterNameXIn: clamp(0, 13.333, startChNameX + dx / PX_PER_IN),
-            chapterNameYIn: clamp(0, 7.5, startChNameY + dy / PX_PER_IN),
-          });
-        }
-      };
-
-      const onUp = () => {
-        window.removeEventListener("mousemove", onMove);
-        window.removeEventListener("mouseup", onUp);
-      };
-
-      window.addEventListener("mousemove", onMove);
-      window.addEventListener("mouseup", onUp);
-    },
-    [onUpdate],
-  );
 
   const gradDir = theme.gradientDir ?? "to_bottom";
   const gradCss = GRAD_DIR_CSS[gradDir] ?? "to bottom";
@@ -268,20 +224,6 @@ function SlidePreview({
               }}
             />
           )}
-          {/* Resize handle */}
-          <div
-            onMouseDown={(e) => startDrag("header-resize", e)}
-            style={{
-              position: "absolute",
-              bottom: 0,
-              left: 0,
-              right: 0,
-              height: 6,
-              cursor: "ns-resize",
-              background: "rgba(255,255,255,0.25)",
-            }}
-            title="Drag to resize header height"
-          />
         </div>
       )}
 
@@ -303,40 +245,24 @@ function SlidePreview({
           ) : (
             <div style={{ width: "100%", height: "100%", background: theme.colorSecondary ?? "#1A1A2E" }} />
           )}
-          {/* Resize handle */}
-          <div
-            onMouseDown={(e) => startDrag("footer-resize", e)}
-            style={{
-              position: "absolute",
-              top: 0,
-              left: 0,
-              right: 0,
-              height: 6,
-              cursor: "ns-resize",
-              background: "rgba(255,255,255,0.25)",
-            }}
-            title="Drag to resize footer height"
-          />
         </div>
       )}
 
       {/* Chapter name text */}
       {theme.chapterNameEnabled && theme.chapterName && (
         <div
-          onMouseDown={(e) => startDrag("chname-move", e)}
           style={{
             position: "absolute",
             left: chNameX,
             top: chNameY,
             fontSize: chNameSize,
             color: theme.chapterNameColor ?? "#FFFFFF",
-            cursor: "move",
             whiteSpace: "nowrap",
             textShadow: "0 1px 2px rgba(0,0,0,0.6)",
             fontWeight: 600,
             lineHeight: 1,
+            pointerEvents: "none",
           }}
-          title="Drag to reposition chapter name"
         >
           {theme.chapterName}
         </div>
@@ -705,7 +631,7 @@ export function ThemeTab({
         {section === "brand" ? (
           <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
             {/* Mini preview */}
-            <SlidePreview theme={t} onUpdate={onUpdate} />
+            <SlidePreview theme={t} />
 
             {/* Logo */}
             <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
