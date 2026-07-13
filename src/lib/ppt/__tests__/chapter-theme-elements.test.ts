@@ -328,14 +328,20 @@ describe("mergeChapterThemeIntoDocument", () => {
     }
   });
 
-  test("falls back to the default header color when colorPrimary is unset", () => {
+  test("renders no header band when headerEnabled but neither an image nor colorPrimary is set", () => {
     const doc = defaultLayoutDocument();
-    const theme = baseTheme({ headerEnabled: true, headerAssetId: null });
+    const theme = baseTheme({ headerEnabled: true, headerAssetId: null, colorPrimary: null });
     const result = mergeChapterThemeIntoDocument(doc, theme, {});
     const el = result!.elements.find((e) => e.id === "chapter-theme-header");
-    if (el?.type === "rect") {
-      expect(el.fill).toEqual({ type: "solid", color: "#C41230" });
-    }
+    expect(el).toBeUndefined();
+  });
+
+  test("renders no footer band when footerEnabled but neither an image nor colorSecondary is set", () => {
+    const doc = defaultLayoutDocument();
+    const theme = baseTheme({ footerEnabled: true, footerAssetId: null, colorSecondary: null });
+    const result = mergeChapterThemeIntoDocument(doc, theme, {});
+    const el = result!.elements.find((e) => e.id === "chapter-theme-footer");
+    expect(el).toBeUndefined();
   });
 
   test("renders a solid-color footer band when footerEnabled but no image is set", () => {
