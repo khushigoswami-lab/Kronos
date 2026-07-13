@@ -109,16 +109,12 @@ an element (regular or brand) is enabled/added.
   elements. No canvas interactivity planned for this one.
 
 ### 6. Header text & 7. Footer text
-- Currently completely unwired: DB fields (`headerText`, `headerTextColor`,
-  `headerTextSize`, `headerTextBold`, `headerTextItalic`, and the footer
-  equivalents) exist, a plain textarea exists in the panel, but nothing
-  renders them anywhere (confirmed via `chapter-theme-elements.ts` — no
-  header/footer text handling at all).
-- Fix: `mergeChapterThemeIntoDocument` gains header-text/footer-text
-  handling (new synthetic `text` elements, same pattern as the existing
-  image elements). Rendered on canvas as draggable text (position only).
-  Add font-size/color/bold/italic controls to the panel next to the
-  existing textarea (currently missing).
+- Currently: DB fields and panel controls (textarea + size/color/bold/
+  italic) already exist, but **nothing renders them anywhere** — not the
+  canvas, not the export. Same dead-code pattern as the logo bug.
+- Fix: render as a real text element on canvas at a default position,
+  draggable to reposition. No new panel controls needed beyond what
+  already existed.
 - Same synthetic elements also flow through to the real PPTX export
   (`generate-bundle`/`preview-slide` already call the same merge function),
   so header/footer text will start actually appearing in exported decks —
