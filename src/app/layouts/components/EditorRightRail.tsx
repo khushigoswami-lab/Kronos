@@ -583,6 +583,29 @@ function SlotInspector({
 
   return (
     <div>
+      {(slot.kind === "title" || slot.kind === "subtitle" || slot.kind === "body") && (
+        <Section title="Preview text">
+          <TextArea
+            value={(slot as { text?: string }).text ?? ""}
+            onChange={(text) => onUpdate({ text: text || undefined } as Partial<LayoutSlot>)}
+            placeholder="Sample text to preview your styling"
+          />
+          <p
+            style={{
+              marginTop: 4,
+              marginBottom: 0,
+              fontSize: 10,
+              fontStyle: "italic",
+              color: "var(--text-muted)",
+              lineHeight: 1.4,
+            }}
+          >
+            Sample text only — the real title is filled in automatically when
+            slides are generated.
+          </p>
+        </Section>
+      )}
+
       <Section title={friendlyTitle}>
         <Row label="Field name">
           <span style={{ display: "inline-flex", flexDirection: "column", gap: 4 }}>
@@ -926,6 +949,26 @@ function TextInput({
       onChange={(e) => onChange(e.target.value)}
       placeholder={placeholder}
       style={{ ...inputStyle, width: 180 }}
+    />
+  );
+}
+
+function TextArea({
+  value,
+  onChange,
+  placeholder,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  placeholder?: string;
+}) {
+  return (
+    <textarea
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      placeholder={placeholder}
+      rows={3}
+      style={{ ...inputStyle, width: "100%", resize: "vertical", fontFamily: "inherit" }}
     />
   );
 }

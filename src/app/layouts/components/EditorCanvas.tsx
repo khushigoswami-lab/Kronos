@@ -18,6 +18,7 @@ import type { ChapterThemeData } from "../hooks/useChapterTheme";
 import type { EditorTool } from "../hooks/useEditorTool";
 import { arrangePhotosInBbox } from "../lib/arrange-photos";
 import { useAssetImage, useUrlImage } from "../lib/seed-assets";
+import { resolveSlotPreviewText } from "../lib/slot-render-helpers";
 import { BrandOverlay } from "./BrandOverlay";
 
 const PX_PER_INCH = 96;
@@ -1106,14 +1107,6 @@ function NamesSlotHint({
   );
 }
 
-const MOCK_TEXT_BY_KIND: Record<"title" | "subtitle" | "body", string> = {
-  title: "Slide Title",
-  subtitle: "Subtitle copy goes here",
-  body:
-    "Body text — fills with slide content at generation time. Admins set " +
-    "default font, color, and alignment here.",
-};
-
 function SlotMockText({
   slot,
   bboxW,
@@ -1125,7 +1118,7 @@ function SlotMockText({
   bboxH: number;
   pxPerInch: number;
 }) {
-  const text = MOCK_TEXT_BY_KIND[slot.kind];
+  const text = resolveSlotPreviewText(slot);
   const font: LayoutFontSpec | undefined =
     slot.kind === "body" ? slot.defaultFont : slot.defaultFont;
   if (!font) return null;

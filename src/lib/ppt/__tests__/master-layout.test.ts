@@ -89,6 +89,34 @@ describe("masterLayoutDocumentSchema", () => {
     expect(masterLayoutDocumentSchema.safeParse(doc).success).toBe(false);
   });
 
+  it("accepts an optional text override on a title slot", () => {
+    const doc = minimalDoc([
+      {
+        id: "s1",
+        kind: "title",
+        bbox: { x: 0.5, y: 0.35, w: 12.333, h: 0.9 },
+        defaultFont: { family: "Calibri", size: 36, weight: 700, color: "#0F172A" },
+        align: "center",
+        text: "Welcome to Kronos",
+      },
+    ]);
+    expect(masterLayoutDocumentSchema.safeParse(doc).success).toBe(true);
+  });
+
+  it("rejects a title slot text override longer than 500 characters", () => {
+    const doc = minimalDoc([
+      {
+        id: "s1",
+        kind: "title",
+        bbox: { x: 0.5, y: 0.35, w: 12.333, h: 0.9 },
+        defaultFont: { family: "Calibri", size: 36, weight: 700, color: "#0F172A" },
+        align: "center",
+        text: "x".repeat(501),
+      },
+    ]);
+    expect(masterLayoutDocumentSchema.safeParse(doc).success).toBe(false);
+  });
+
   it("preserves admin-given slot label", () => {
     const doc = minimalDoc([
       {
