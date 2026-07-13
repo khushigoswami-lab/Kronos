@@ -117,6 +117,25 @@ describe("masterLayoutDocumentSchema", () => {
     expect(masterLayoutDocumentSchema.safeParse(doc).success).toBe(false);
   });
 
+  it("accepts an optional verticalAlign on a title slot and round-trips it", () => {
+    const doc = minimalDoc([
+      {
+        id: "s1",
+        kind: "title",
+        bbox: { x: 0.5, y: 0.35, w: 12.333, h: 0.9 },
+        defaultFont: { family: "Calibri", size: 36, weight: 700, color: "#0F172A" },
+        align: "center",
+        verticalAlign: "bottom",
+      },
+    ]);
+    const result = masterLayoutDocumentSchema.safeParse(doc);
+    expect(result.success).toBe(true);
+    if (result.success) {
+      const slot = result.data.slots[0] as { verticalAlign?: string };
+      expect(slot.verticalAlign).toBe("bottom");
+    }
+  });
+
   it("preserves admin-given slot label", () => {
     const doc = minimalDoc([
       {

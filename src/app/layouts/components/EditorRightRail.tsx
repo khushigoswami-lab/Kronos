@@ -753,6 +753,21 @@ function SlotInspector({
               }
             />
           </Row>
+          <Row label="Vertical">
+            <Select
+              value={(slot as { verticalAlign?: "top" | "middle" | "bottom" }).verticalAlign ?? "middle"}
+              options={[
+                { value: "top", label: "Top" },
+                { value: "middle", label: "Middle" },
+                { value: "bottom", label: "Bottom" },
+              ]}
+              onChange={(v) =>
+                onUpdate({
+                  verticalAlign: v as "top" | "middle" | "bottom",
+                } as Partial<LayoutSlot>)
+              }
+            />
+          </Row>
         </Section>
       ) : null}
 

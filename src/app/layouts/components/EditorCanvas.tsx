@@ -18,7 +18,11 @@ import type { ChapterThemeData } from "../hooks/useChapterTheme";
 import type { EditorTool } from "../hooks/useEditorTool";
 import { arrangePhotosInBbox } from "../lib/arrange-photos";
 import { useAssetImage, useUrlImage } from "../lib/seed-assets";
-import { resolveSlotPreviewText } from "../lib/slot-render-helpers";
+import {
+  resolveSlotPreviewText,
+  resolveSlotFontStyle,
+  resolveSlotVerticalAlign,
+} from "../lib/slot-render-helpers";
 import { BrandOverlay } from "./BrandOverlay";
 
 const PX_PER_INCH = 96;
@@ -952,6 +956,7 @@ function PhotoGridPreview({
                 index={i}
                 count={safeCount}
                 font={namesFont}
+                align={namesSlot && namesSlot.kind === "names" ? namesSlot.align : "center"}
                 pxPerInch={pxPerInch}
               />
             ) : null}
@@ -1011,6 +1016,7 @@ function PerPhotoNameMock({
   index,
   count,
   font,
+  align,
   pxPerInch,
 }: {
   photoX: number;
@@ -1020,6 +1026,7 @@ function PerPhotoNameMock({
   index: number;
   count: number;
   font: LayoutFontSpec;
+  align: "left" | "center" | "right";
   pxPerInch: number;
 }) {
   const card = MOCK_CARDS[index % MOCK_CARDS.length];
@@ -1057,9 +1064,9 @@ function PerPhotoNameMock({
         text={card.name}
         fontFamily={font.family}
         fontSize={namePx}
-        fontStyle="bold"
+        fontStyle={resolveSlotFontStyle(font)}
         fill={font.color}
-        align="center"
+        align={align}
         verticalAlign="top"
         listening={false}
       />
@@ -1073,7 +1080,7 @@ function PerPhotoNameMock({
         fontSize={subPx}
         fill={font.color}
         opacity={0.75}
-        align="center"
+        align={align}
         verticalAlign="top"
         listening={false}
       />
@@ -1137,10 +1144,13 @@ function SlotMockText({
       text={text}
       fontFamily={font.family}
       fontSize={fittedPx}
-      fontStyle={font.weight >= 600 ? "bold" : "normal"}
+      fontStyle={resolveSlotFontStyle(font)}
       fill={font.color}
-      align={slot.kind === "body" ? "left" : "center"}
-      verticalAlign={slot.kind === "body" ? "top" : "middle"}
+      align={(slot as { align?: "left" | "center" | "right" }).align ?? (slot.kind === "body" ? "left" : "center")}
+      verticalAlign={resolveSlotVerticalAlign(
+        slot as { verticalAlign?: "top" | "middle" | "bottom" },
+        slot.kind,
+      )}
       listening={false}
       opacity={0.9}
     />

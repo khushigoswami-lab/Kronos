@@ -174,6 +174,7 @@ const namesSlotSchema = z.object({
   kind: z.literal("names"),
   defaultFont: fontSpecSchema,
   align: hAlign,
+  verticalAlign: vAlign.optional(),
 });
 
 const titleSlotSchema = z.object({
@@ -181,6 +182,7 @@ const titleSlotSchema = z.object({
   kind: z.literal("title"),
   defaultFont: fontSpecSchema,
   align: hAlign,
+  verticalAlign: vAlign.optional(),
   /** Optional sample text to preview font/color/alignment choices. Not real
    * exported content — the PPT generation pipeline fills slots with actual
    * per-meeting data at generation time (once that pipeline is wired up). */
@@ -192,6 +194,7 @@ const subtitleSlotSchema = z.object({
   kind: z.literal("subtitle"),
   defaultFont: fontSpecSchema,
   align: hAlign,
+  verticalAlign: vAlign.optional(),
   /** Optional sample text to preview font/color/alignment choices. Not real
    * exported content — the PPT generation pipeline fills slots with actual
    * per-meeting data at generation time (once that pipeline is wired up). */
