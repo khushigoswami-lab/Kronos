@@ -245,4 +245,52 @@ describe("mergeChapterThemeIntoDocument", () => {
       expect(el.bbox.y).toBeCloseTo(SLIDE_H_INCHES - 0.4, 5); // default footer height
     }
   });
+
+  test("adds a rounded-rect timer background + digits when shape is rect", () => {
+    const doc = defaultLayoutDocument();
+    const theme = baseTheme({
+      timerEnabled: true,
+      timerSeconds: 90,
+      timerXIn: 6.0,
+      timerYIn: 3.0,
+      timerSizeIn: 1.2,
+      timerBgColor: "#000000",
+      timerTextColor: "#FFFFFF",
+      timerBorderRadius: 0.1,
+      timerShape: "rect",
+    });
+    const result = mergeChapterThemeIntoDocument(doc, theme, {});
+    const bg = result!.elements.find((e) => e.id === "chapter-theme-timer-bg");
+    const text = result!.elements.find((e) => e.id === "chapter-theme-timer-text");
+    expect(bg?.type).toBe("rect");
+    if (bg?.type === "rect") {
+      expect(bg.bbox).toEqual({ x: 6.0, y: 3.0, w: 1.2, h: 1.2 });
+      expect(bg.fill).toEqual({ type: "solid", color: "#000000" });
+      expect(bg.cornerRadius).toBeCloseTo(0.12, 5); // 0.1 * 1.2
+    }
+    expect(text?.type).toBe("text");
+    if (text?.type === "text") {
+      expect(text.text).toBe("90");
+      expect(text.font.color).toBe("#FFFFFF");
+    }
+  });
+
+  test("adds an ellipse timer background when shape is circle", () => {
+    const doc = defaultLayoutDocument();
+    const theme = baseTheme({
+      timerEnabled: true,
+      timerSeconds: 30,
+      timerShape: "circle",
+    });
+    const result = mergeChapterThemeIntoDocument(doc, theme, {});
+    const bg = result!.elements.find((e) => e.id === "chapter-theme-timer-bg");
+    expect(bg?.type).toBe("ellipse");
+  });
+
+  test("omits the timer entirely when timerEnabled is false", () => {
+    const doc = defaultLayoutDocument();
+    const theme = baseTheme({ timerEnabled: false, timerSeconds: 30 });
+    const result = mergeChapterThemeIntoDocument(doc, theme, {});
+    expect(result).toBe(doc);
+  });
 });

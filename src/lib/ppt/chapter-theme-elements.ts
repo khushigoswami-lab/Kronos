@@ -40,6 +40,15 @@ export interface ChapterThemeBrandFields {
   footerTextSize: number | null;
   footerTextBold: boolean;
   footerTextItalic: boolean;
+  timerEnabled: boolean;
+  timerSeconds: number | null;
+  timerXIn: number | null;
+  timerYIn: number | null;
+  timerSizeIn: number | null;
+  timerBgColor: string | null;
+  timerTextColor: string | null;
+  timerBorderRadius: number | null;
+  timerShape: string | null;
 }
 
 // Chapter-wide branding (logo/header/footer/background from the /layouts
@@ -55,6 +64,10 @@ export interface ChapterThemeBrandFields {
 
 const DEFAULT_HEADER_HEIGHT_IN = 0.6;
 const DEFAULT_FOOTER_HEIGHT_IN = 0.4;
+const DEFAULT_TIMER_SIZE_IN = 1.0;
+const DEFAULT_TIMER_X_IN = 6.0;
+const DEFAULT_TIMER_Y_IN = 3.0;
+const DEFAULT_TIMER_BORDER_RADIUS = 0.08;
 
 export interface AssetDimensions {
   width: number;
@@ -189,6 +202,42 @@ export function mergeChapterThemeIntoDocument(
       ...(logo.opacity != null ? { opacity: logo.opacity } : {}),
     });
   });
+
+  if (theme.timerEnabled) {
+    const size = theme.timerSizeIn ?? DEFAULT_TIMER_SIZE_IN;
+    const x = theme.timerXIn ?? DEFAULT_TIMER_X_IN;
+    const y = theme.timerYIn ?? DEFAULT_TIMER_Y_IN;
+    const bgColor = theme.timerBgColor ?? "#000000";
+    const textColor = theme.timerTextColor ?? "#FFFFFF";
+    const bbox = { x, y, w: size, h: size };
+
+    if (theme.timerShape === "circle") {
+      brandElements.push({
+        id: "chapter-theme-timer-bg",
+        type: "ellipse",
+        bbox,
+        fill: { type: "solid", color: bgColor },
+      });
+    } else {
+      brandElements.push({
+        id: "chapter-theme-timer-bg",
+        type: "rect",
+        bbox,
+        fill: { type: "solid", color: bgColor },
+        cornerRadius: (theme.timerBorderRadius ?? DEFAULT_TIMER_BORDER_RADIUS) * size,
+      });
+    }
+
+    brandElements.push({
+      id: "chapter-theme-timer-text",
+      type: "text",
+      bbox,
+      text: String(theme.timerSeconds ?? 30),
+      font: { family: "Calibri", size: Math.round(size * 40), weight: 700, color: textColor },
+      align: "center",
+      verticalAlign: "middle",
+    });
+  }
 
   if (brandElements.length === 0 && !backgroundOverride) {
     return doc;
