@@ -606,50 +606,69 @@ function SlotInspector({
         </Section>
       )}
 
-      <Section title={friendlyTitle}>
-        <Row label="Field name">
-          <span style={{ display: "inline-flex", flexDirection: "column", gap: 4 }}>
-            <Select
-              value={isCustom ? "__custom__" : currentName}
-              options={[
-                { value: "", label: "(unnamed)" },
-                ...fieldOptions.map((f) => ({
-                  value: f.name,
-                  label: `${f.label} — ${f.name}`,
-                })),
-                { value: "__custom__", label: "Custom…" },
-              ]}
-              onChange={(v) => {
-                if (v === "__custom__") {
-                  onUpdate({ name: currentName || "custom" } as Partial<LayoutSlot>);
-                } else if (v === "") {
-                  onUpdate({ name: undefined } as Partial<LayoutSlot>);
-                } else {
-                  onUpdate({ name: v } as Partial<LayoutSlot>);
-                }
-              }}
-            />
-            {isCustom ? (
-              <TextInput
-                value={currentName}
-                onChange={(raw) => {
-                  // Slugify on type so the UI never shows uppercase / spaces.
-                  const slug = raw
-                    .trim()
-                    .toLowerCase()
-                    .replace(/[^a-z0-9_]+/g, "_")
-                    .replace(/^_+|_+$/g, "")
-                    .slice(0, 64);
-                  onUpdate({
-                    name: slug || undefined,
-                  } as Partial<LayoutSlot>);
+      <div style={{ marginBottom: 8 }}>
+        <span style={{ fontSize: 11, fontWeight: 600, color: "var(--text-primary)" }}>
+          {friendlyTitle}
+        </span>
+      </div>
+
+      <details style={{ marginBottom: 20 }}>
+        <summary
+          style={{
+            cursor: "pointer",
+            fontSize: 11,
+            fontWeight: 600,
+            color: "var(--text-secondary)",
+            marginBottom: 8,
+          }}
+        >
+          Advanced (data binding)
+        </summary>
+        <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 8 }}>
+          <Row label="Field name">
+            <span style={{ display: "inline-flex", flexDirection: "column", gap: 4 }}>
+              <Select
+                value={isCustom ? "__custom__" : currentName}
+                options={[
+                  { value: "", label: "(unnamed)" },
+                  ...fieldOptions.map((f) => ({
+                    value: f.name,
+                    label: `${f.label} — ${f.name}`,
+                  })),
+                  { value: "__custom__", label: "Custom…" },
+                ]}
+                onChange={(v) => {
+                  if (v === "__custom__") {
+                    onUpdate({ name: currentName || "custom" } as Partial<LayoutSlot>);
+                  } else if (v === "") {
+                    onUpdate({ name: undefined } as Partial<LayoutSlot>);
+                  } else {
+                    onUpdate({ name: v } as Partial<LayoutSlot>);
+                  }
                 }}
-                placeholder="e.g. company_name"
               />
-            ) : null}
-          </span>
-        </Row>
-      </Section>
+              {isCustom ? (
+                <TextInput
+                  value={currentName}
+                  onChange={(raw) => {
+                    // Slugify on type so the UI never shows uppercase / spaces.
+                    const slug = raw
+                      .trim()
+                      .toLowerCase()
+                      .replace(/[^a-z0-9_]+/g, "_")
+                      .replace(/^_+|_+$/g, "")
+                      .slice(0, 64);
+                    onUpdate({
+                      name: slug || undefined,
+                    } as Partial<LayoutSlot>);
+                  }}
+                  placeholder="e.g. company_name"
+                />
+              ) : null}
+            </span>
+          </Row>
+        </div>
+      </details>
 
       {slot.kind === "photo_grid" && (
         <>
