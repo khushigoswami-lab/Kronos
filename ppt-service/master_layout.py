@@ -42,6 +42,14 @@ REF_BODY_W = 12.333
 REF_BODY_H = 4.96
 
 
+# Slide dimensions in inches — matches SLIDE_W_INCHES/SLIDE_H_INCHES in
+# src/lib/ppt/master-layout.ts. Used by _render_background's placeholder
+# path, which doesn't have a per-element bbox to draw into (unlike
+# _render_image, which always has el["bbox"]).
+SLIDE_W_IN_FALLBACK = 13.333
+SLIDE_H_IN_FALLBACK = 7.5
+
+
 # ── Photo grid layout (slide-absolute, copied from _MULTI_PERSON_LAYOUT) ──
 #
 # Source: ppt-service/templates_person.py:482-492
@@ -282,13 +290,50 @@ def _render_text(slide, el: dict) -> None:
         p.font.italic = True
 
 
+def _render_missing_asset_placeholder(slide, bbox: dict) -> None:
+    """Draws a visible placeholder in place of an element whose image asset
+    couldn't be resolved -- so a missing/stale upload produces a visibly
+    broken slide instead of a silently blank one. Used by both _render_image
+    and _render_background.
+    """
+    box = slide.shapes.add_shape(
+        MSO_SHAPE.RECTANGLE,
+        left=Inches(bbox["x"]),
+        top=Inches(bbox["y"]),
+        width=Inches(bbox["w"]),
+        height=Inches(bbox["h"]),
+    )
+    box.fill.solid()
+    box.fill.fore_color.rgb = RGBColor(0xF3, 0xF4, 0xF6)
+    box.line.color.rgb = RGBColor(0xEF, 0x44, 0x44)
+    box.line.width = Pt(1.5)
+    box.line.dash_style = 4  # MSO_LINE_DASH_STYLE.DASH
+
+    label_h = min(0.3, bbox["h"])
+    label = slide.shapes.add_textbox(
+        left=Inches(bbox["x"]),
+        top=Inches(bbox["y"] + (bbox["h"] - label_h) / 2),
+        width=Inches(bbox["w"]),
+        height=Inches(label_h),
+    )
+    tf = label.text_frame
+    tf.word_wrap = True
+    p = tf.paragraphs[0]
+    p.text = "Image not found"
+    p.alignment = PP_ALIGN.CENTER
+    p.font.size = Pt(max(8, min(14, bbox["h"] * 20)))
+    p.font.color.rgb = RGBColor(0xB9, 0x1C, 0x1C)
+
+
 def _render_image(slide, el: dict, asset_lookup: Dict[str, str]) -> None:
     bbox = el["bbox"]
     asset_id = el["assetId"]
     path = asset_lookup.get(asset_id)
     if not path or not os.path.exists(path):
-        # Asset missing — skip silently in A1. The editor enforces presence
-        # but we don't want the whole render to fail on a stale assetId.
+        # Asset missing (stale assetId, or an upload that hasn't finished
+        # writing to disk yet) — draw a visible placeholder instead of
+        # silently vanishing, so the failure is noticed instead of hidden.
+        _render_missing_asset_placeholder(slide, bbox)
         return
     pic = slide.shapes.add_picture(
         path,
@@ -352,6 +397,9 @@ def _render_background(slide, bg: dict, asset_lookup: Dict[str, str]) -> None:
     elif bg["type"] == "image":
         path = asset_lookup.get(bg["assetId"])
         if not path or not os.path.exists(path):
+            _render_missing_asset_placeholder(
+                slide, {"x": 0, "y": 0, "w": SLIDE_W_IN_FALLBACK, "h": SLIDE_H_IN_FALLBACK}
+            )
             return
         slide_w = slide.part.package.presentation_part.presentation.slide_width
         slide_h = slide.part.package.presentation_part.presentation.slide_height

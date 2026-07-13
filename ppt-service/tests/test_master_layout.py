@@ -239,8 +239,10 @@ def test_render_chrome_with_unknown_element_type_skips_silently():
     assert len(slide.shapes) == 2
 
 
-def test_render_chrome_image_with_missing_asset_skips_silently():
-    """An assetId not present in the lookup doesn't fail the render."""
+def test_render_chrome_image_with_missing_asset_draws_placeholder():
+    """An assetId not present in the lookup renders a visible placeholder
+    instead of silently vanishing -- so admins notice a missing upload
+    instead of an inexplicably blank slide."""
     prs = Presentation()
     prs.slide_width = Emu(int(13.333 * 914400))
     prs.slide_height = Emu(int(7.5 * 914400))
@@ -262,5 +264,28 @@ def test_render_chrome_image_with_missing_asset_skips_silently():
     }
     render_chrome(slide, doc, asset_lookup={})
 
-    # Background only (image silently skipped)
-    assert len(slide.shapes) == 1
+    # Background rect + placeholder rect + placeholder label textbox = 3
+    assert len(slide.shapes) == 3
+
+
+def test_render_background_image_missing_asset_draws_placeholder():
+    """A background image whose asset can't be resolved also gets a visible
+    placeholder, not a silently blank slide background."""
+    prs = Presentation()
+    prs.slide_width = Emu(int(13.333 * 914400))
+    prs.slide_height = Emu(int(7.5 * 914400))
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+
+    doc = {
+        "version": 1,
+        "size": {"w": 13.333, "h": 7.5, "unit": "in"},
+        "background": {"type": "image", "assetId": "missing-bg", "fit": "cover"},
+        "elements": [],
+        "slots": [],
+    }
+    render_chrome(slide, doc, asset_lookup={})
+
+    # Placeholder rect + placeholder label textbox = 2 (no separate
+    # background rect drawn, since the color-background path is skipped
+    # entirely for the image branch)
+    assert len(slide.shapes) == 2
