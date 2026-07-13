@@ -564,9 +564,6 @@ export function ThemeTab({
   onTimerReset?: () => void;
 }) {
   const [section, setSection] = useState<"brand" | "colors">("brand");
-  const [openGradient, setOpenGradient] = useState(false);
-  const [openAccent, setOpenAccent] = useState(false);
-  const [openChName, setOpenChName] = useState(false);
   const [openTimer, setOpenTimer] = useState(false);
   const [copyFlash, setCopyFlash] = useState(false);
   const [pasteFlash, setPasteFlash] = useState(false);
@@ -905,94 +902,6 @@ export function ThemeTab({
 
             <div style={{ borderTop: "1px solid var(--border)" }} />
 
-            {/* Gradient overlay */}
-            <div style={sectionBox}>
-              <SectionHeader
-                label="Gradient overlay"
-                enabled={t.gradientEnabled}
-                onToggle={() => onUpdate({ gradientEnabled: !t.gradientEnabled })}
-                open={openGradient || t.gradientEnabled}
-                onOpenToggle={() => setOpenGradient((p) => !p)}
-              />
-              {(openGradient || t.gradientEnabled) && (
-                <div style={{ display: "flex", flexDirection: "column", gap: 4, marginTop: 6 }}>
-                  <ColorRow
-                    label="Color"
-                    value={t.gradientColor}
-                    onChange={(v) => onUpdate({ gradientColor: v })}
-                  />
-                  <OpacityRow
-                    label="Opacity"
-                    value={t.gradientOpacity}
-                    onChange={(v) => onUpdate({ gradientOpacity: v })}
-                  />
-                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                    <span style={{ fontSize: 11, color: "var(--text-secondary)", flex: 1 }}>Direction</span>
-                    <div style={{ display: "flex", gap: 3 }}>
-                      {([["to_bottom", "↓"], ["to_top", "↑"], ["to_right", "→"], ["to_left", "←"]] as const).map(
-                        ([dir, arrow]) => (
-                          <button
-                            key={dir}
-                            type="button"
-                            onClick={() => onUpdate({ gradientDir: dir })}
-                            style={{
-                              width: 24,
-                              height: 24,
-                              border: "1px solid var(--border-strong)",
-                              borderRadius: 3,
-                              background: (t.gradientDir ?? "to_bottom") === dir ? "var(--selection)" : "var(--raised)",
-                              color: (t.gradientDir ?? "to_bottom") === dir ? "#fff" : "var(--text-secondary)",
-                              cursor: "pointer",
-                              fontSize: 12,
-                              display: "flex",
-                              alignItems: "center",
-                              justifyContent: "center",
-                            }}
-                          >
-                            {arrow}
-                          </button>
-                        ),
-                      )}
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Accent line */}
-            <div style={sectionBox}>
-              <SectionHeader
-                label="Accent line"
-                enabled={t.accentLineEnabled}
-                onToggle={() => onUpdate({ accentLineEnabled: !t.accentLineEnabled })}
-                open={openAccent || t.accentLineEnabled}
-                onOpenToggle={() => setOpenAccent((p) => !p)}
-              />
-              {(openAccent || t.accentLineEnabled) && (
-                <div style={{ display: "flex", flexDirection: "column", gap: 4, marginTop: 6 }}>
-                  <ColorRow
-                    label="Color"
-                    value={t.accentLineColor}
-                    onChange={(v) => onUpdate({ accentLineColor: v })}
-                  />
-                  <div style={{ display: "flex", alignItems: "center", gap: 8, height: 28 }}>
-                    <label style={{ fontSize: 11, color: "var(--text-secondary)", flex: 1 }}>Thickness</label>
-                    <input
-                      type="range"
-                      min={1}
-                      max={50}
-                      value={Math.round((t.accentLineThickIn ?? 0.05) * 100)}
-                      onChange={(e) => onUpdate({ accentLineThickIn: Number(e.target.value) / 100 })}
-                      style={{ flex: 2, accentColor: "var(--selection)" }}
-                    />
-                    <span style={{ fontSize: 10, color: "var(--text-muted)", fontFamily: "monospace", width: 36, textAlign: "right" }}>
-                      {((t.accentLineThickIn ?? 0.05) * 72).toFixed(0)}pt
-                    </span>
-                  </div>
-                </div>
-              )}
-            </div>
-
             {/* Timer */}
             <div style={sectionBox}>
               <SectionHeader
@@ -1157,64 +1066,6 @@ export function ThemeTab({
               )}
             </div>
 
-            {/* Chapter name */}
-            <div style={sectionBox}>
-              <SectionHeader
-                label="Chapter name"
-                enabled={t.chapterNameEnabled}
-                onToggle={() => onUpdate({ chapterNameEnabled: !t.chapterNameEnabled })}
-                open={openChName || t.chapterNameEnabled}
-                onOpenToggle={() => setOpenChName((p) => !p)}
-              />
-              {(openChName || t.chapterNameEnabled) && (
-                <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 6 }}>
-                  <input
-                    type="text"
-                    value={t.chapterName ?? ""}
-                    onChange={(e) => onUpdate({ chapterName: e.target.value || null })}
-                    placeholder="e.g. BNI Kronos Chapter"
-                    style={{
-                      width: "100%",
-                      height: 28,
-                      fontSize: 11,
-                      padding: "0 8px",
-                      background: "var(--raised)",
-                      border: "1px solid var(--border-strong)",
-                      borderRadius: 3,
-                      color: "var(--text-primary)",
-                      fontFamily: "inherit",
-                      boxSizing: "border-box",
-                    }}
-                  />
-                  <div style={{ display: "flex", gap: 8 }}>
-                    <div style={{ flex: 1 }}>
-                      <ColorRow
-                        label="Color"
-                        value={t.chapterNameColor}
-                        onChange={(v) => onUpdate({ chapterNameColor: v })}
-                      />
-                    </div>
-                  </div>
-                  <div style={{ display: "flex", alignItems: "center", gap: 8, height: 28 }}>
-                    <label style={{ fontSize: 11, color: "var(--text-secondary)", flex: 1 }}>Size</label>
-                    <input
-                      type="range"
-                      min={6}
-                      max={36}
-                      value={Math.round(t.chapterNameSizePt ?? 11)}
-                      onChange={(e) => onUpdate({ chapterNameSizePt: Number(e.target.value) })}
-                      style={{ flex: 2, accentColor: "var(--selection)" }}
-                    />
-                    <span style={{ fontSize: 10, color: "var(--text-muted)", fontFamily: "monospace", width: 30, textAlign: "right" }}>
-                      {Math.round(t.chapterNameSizePt ?? 11)}pt
-                    </span>
-                  </div>
-                  <span style={{ fontSize: 10, color: "var(--text-muted)" }}>
-                    Drag text in preview above to reposition
-                  </span>
-                </div>
-              )}
-            </div>
           </div>
         ) : (
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
