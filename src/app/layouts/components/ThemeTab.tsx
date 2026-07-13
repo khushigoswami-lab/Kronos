@@ -1084,6 +1084,27 @@ export function ThemeTab({
                     </div>
                   </div>
                   <div style={{ display: "flex", alignItems: "center", gap: 8, height: 28 }}>
+                    <label style={{ fontSize: 11, color: "var(--text-secondary)", flex: 1 }}>Font</label>
+                    <select
+                      value={t.timerFontFamily ?? "Calibri"}
+                      onChange={(e) => onUpdate({ timerFontFamily: e.target.value })}
+                      style={{
+                        flex: 2,
+                        fontSize: 11,
+                        padding: "3px 6px",
+                        background: "var(--raised)",
+                        color: "var(--text-primary)",
+                        border: "1px solid var(--border)",
+                        borderRadius: 3,
+                        fontFamily: "inherit",
+                      }}
+                    >
+                      {["Calibri", "Arial", "Georgia", "Poppins", "JetBrains Mono"].map((f) => (
+                        <option key={f} value={f}>{f}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, height: 28 }}>
                     <label style={{ fontSize: 11, color: "var(--text-secondary)", flex: 1 }}>Direction</label>
                     <div style={{ display: "flex", gap: 4 }}>
                       {(["down", "up"] as const).map((dir) => (

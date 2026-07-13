@@ -61,6 +61,7 @@ function baseTheme(overrides: Partial<ChapterTheme> = {}): ChapterTheme {
     timerBorderRadius: null,
     timerShape: null,
     timerDirection: null,
+    timerFontFamily: null,
     headerText: null,
     headerTextColor: null,
     headerTextSize: null,
@@ -298,5 +299,13 @@ describe("mergeChapterThemeIntoDocument", () => {
     const theme = baseTheme({ timerEnabled: false, timerSeconds: 30 });
     const result = mergeChapterThemeIntoDocument(doc, theme, {});
     expect(result).toBe(doc);
+  });
+
+  test("uses timerFontFamily for the timer digits when set", () => {
+    const doc = defaultLayoutDocument();
+    const theme = baseTheme({ timerEnabled: true, timerFontFamily: "Poppins" });
+    const result = mergeChapterThemeIntoDocument(doc, theme, {});
+    const text = result!.elements.find((e) => e.id === "chapter-theme-timer-text");
+    expect(text?.type === "text" && text.font.family).toBe("Poppins");
   });
 });

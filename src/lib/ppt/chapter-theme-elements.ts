@@ -53,6 +53,7 @@ export interface ChapterThemeBrandFields {
   timerTextColor: string | null;
   timerBorderRadius: number | null;
   timerShape: string | null;
+  timerFontFamily: string | null;
 }
 
 // Chapter-wide branding (logo/header/footer/background from the /layouts
@@ -249,7 +250,7 @@ export function mergeChapterThemeIntoDocument(
       type: "text",
       bbox,
       text: String(theme.timerSeconds ?? 30),
-      font: { family: "Calibri", size: Math.round(size * 40), weight: 700, color: textColor },
+      font: { family: theme.timerFontFamily ?? "Calibri", size: Math.round(size * 40), weight: 700, color: textColor },
       align: "center",
       verticalAlign: "middle",
     });
