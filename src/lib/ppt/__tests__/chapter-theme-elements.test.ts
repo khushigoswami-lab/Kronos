@@ -1,7 +1,7 @@
 import { describe, test, expect } from "vitest";
 import { mergeChapterThemeIntoDocument } from "../chapter-theme-elements";
 import { defaultLayoutDocument } from "../layout-defaults";
-import { SLIDE_H_INCHES } from "@/lib/ppt/master-layout";
+import { SLIDE_H_INCHES, SLIDE_W_INCHES } from "@/lib/ppt/master-layout";
 import type { ChapterTheme } from "@prisma/client";
 
 function baseTheme(overrides: Partial<ChapterTheme> = {}): ChapterTheme {
@@ -217,6 +217,9 @@ describe("mergeChapterThemeIntoDocument", () => {
       expect(el.font).toEqual({ family: "Calibri", size: 18, weight: 700, color: "#FFFFFF", italic: false });
       expect(el.align).toBe("center");
       expect(el.verticalAlign).toBe("middle");
+      const w = SLIDE_W_INCHES * 0.6;
+      expect(el.bbox.x).toBeCloseTo((SLIDE_W_INCHES - w) / 2, 5);
+      expect(el.bbox.w).toBeCloseTo(w, 5);
     }
   });
 
@@ -243,6 +246,9 @@ describe("mergeChapterThemeIntoDocument", () => {
       expect(el.text).toBe("www.kronos-bni.com");
       expect(el.font).toEqual({ family: "Calibri", size: 10, weight: 400, color: "#000000", italic: true });
       expect(el.bbox.y).toBeCloseTo(SLIDE_H_INCHES - 0.4, 5); // default footer height
+      const w = SLIDE_W_INCHES * 0.6;
+      expect(el.bbox.x).toBeCloseTo((SLIDE_W_INCHES - w) / 2, 5);
+      expect(el.bbox.w).toBeCloseTo(w, 5);
     }
   });
 

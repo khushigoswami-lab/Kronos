@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Stage, Layer, Rect, Transformer, Line, Text, Ellipse, Group, Image as KonvaImage } from "react-konva";
 import type Konva from "konva";
 import {
@@ -13,13 +13,12 @@ import {
   type MasterLayoutDocument,
   type PhotoShape,
 } from "@/lib/ppt/master-layout";
-import { mergeChapterThemeIntoDocument } from "@/lib/ppt/chapter-theme-elements";
 import type { LayoutDocumentState } from "../hooks/useLayoutDocument";
 import type { ChapterThemeData } from "../hooks/useChapterTheme";
 import type { EditorTool } from "../hooks/useEditorTool";
 import { arrangePhotosInBbox } from "../lib/arrange-photos";
 import { useAssetImage, useUrlImage } from "../lib/seed-assets";
-import { useChapterAssets } from "../lib/assets-context";
+import { BrandOverlay } from "./BrandOverlay";
 
 const PX_PER_INCH = 96;
 const SLIDE_W_PX = SLIDE_W_INCHES * PX_PER_INCH;
@@ -45,6 +44,7 @@ export function EditorCanvas({
   onSelectTool,
   previewCount,
   chapterTheme,
+  onUpdateChapterTheme,
 }: {
   theme: "dark" | "light";
   document: LayoutDocumentState;
@@ -58,6 +58,7 @@ export function EditorCanvas({
   // a blank slide even after uploading a working logo/background, since
   // ChapterTheme was only ever wired into the server-side export.
   chapterTheme?: ChapterThemeData | null;
+  onUpdateChapterTheme: (patch: Partial<ChapterThemeData>) => void;
 }) {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const [viewport, setViewport] = useState({ w: 0, h: 0 });
@@ -72,25 +73,10 @@ export function EditorCanvas({
   const trRef = useRef<Konva.Transformer>(null);
   const elementRefs = useRef<Map<string, Konva.Node>>(new Map());
 
-  // Chapter branding overlay — same merge logic the export pipeline uses,
-  // called with a null base document so only the brand elements come back
-  // (defaultLayoutDocument's own elements are always []). Rendered as a
-  // read-only underlay so it can't be dragged/selected/deleted from here;
-  // it's edited exclusively via the Theme > Brand panel.
-  const { assets: chapterAssets } = useChapterAssets();
-  const assetDimensions = useMemo(
-    () => Object.fromEntries(chapterAssets.map((a) => [a.id, { width: a.width, height: a.height }])),
-    [chapterAssets],
-  );
-  const brandElements = useMemo(
-    () => mergeChapterThemeIntoDocument(null, chapterTheme, assetDimensions)?.elements ?? [],
-    [chapterTheme, assetDimensions],
-  );
   const backgroundOverride: LayoutBackground | null =
     chapterTheme?.bgEnabled && chapterTheme.bgAssetId
       ? { type: "image", assetId: chapterTheme.bgAssetId, fit: (chapterTheme.bgFit as "fill" | "cover" | "contain" | null) ?? "cover" }
       : null;
-  const noop = () => {};
 
   useEffect(() => {
     const el = wrapperRef.current;
@@ -258,27 +244,18 @@ export function EditorCanvas({
               theme={theme}
             />
 
-            {/* Chapter branding underlay (logo/header/footer) — read-only,
-                drawn before the document's own elements so admin customization
-                stays on top, matching mergeChapterThemeIntoDocument's ordering. */}
-            {brandElements.map((el) => (
-              <ElementShape
-                key={el.id}
-                element={el}
-                xy={xy}
-                dim={dim}
-                zoom={zoom}
-                interactive={false}
-                onSelect={noop}
-                onDrag={noop}
-                onDragEnd={noop}
-                onTransformEnd={noop}
-                registerRef={noop}
-                slideOriginX={slideOrigin.x}
-                slideOriginY={slideOrigin.y}
-                pxPerInch={PX_PER_INCH * zoom}
-              />
-            ))}
+            {/* Chapter branding — interactive; drag/resize on canvas commits
+                to ChapterTheme via onUpdateChapterTheme (local-only, same as
+                every other Brand panel control — Save Theme still persists). */}
+            <BrandOverlay
+              theme={chapterTheme ?? null}
+              onUpdateTheme={onUpdateChapterTheme}
+              xy={xy}
+              dim={dim}
+              pxPerInch={PX_PER_INCH * zoom}
+              slideOriginX={slideOrigin.x}
+              slideOriginY={slideOrigin.y}
+            />
 
             {/* Document elements (z-order = array order) */}
             {docState.doc.elements.map((el) => (

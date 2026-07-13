@@ -35,11 +35,15 @@ export interface ChapterThemeBrandFields {
   headerTextSize: number | null;
   headerTextBold: boolean;
   headerTextItalic: boolean;
+  headerTextXIn: number | null;
+  headerTextYIn: number | null;
   footerText: string | null;
   footerTextColor: string | null;
   footerTextSize: number | null;
   footerTextBold: boolean;
   footerTextItalic: boolean;
+  footerTextXIn: number | null;
+  footerTextYIn: number | null;
   timerEnabled: boolean;
   timerSeconds: number | null;
   timerXIn: number | null;
@@ -74,7 +78,7 @@ export interface AssetDimensions {
   height: number;
 }
 
-interface LogoEntry {
+export interface LogoEntry {
   assetId: string;
   xIn: number;
   yIn: number;
@@ -82,7 +86,7 @@ interface LogoEntry {
   opacity: number | null;
 }
 
-function normalizeLogos(theme: ChapterThemeBrandFields): LogoEntry[] {
+export function normalizeLogos(theme: ChapterThemeBrandFields): LogoEntry[] {
   const raw = theme.logos as unknown;
   if (Array.isArray(raw) && raw.length > 0) {
     return raw as LogoEntry[];
@@ -153,10 +157,16 @@ export function mergeChapterThemeIntoDocument(
   }
 
   if (theme.headerText) {
+    const w = SLIDE_W_INCHES * 0.6;
     brandElements.push({
       id: "chapter-theme-header-text",
       type: "text",
-      bbox: { x: 0, y: 0, w: SLIDE_W_INCHES, h: theme.headerHeightIn ?? DEFAULT_HEADER_HEIGHT_IN },
+      bbox: {
+        x: theme.headerTextXIn ?? (SLIDE_W_INCHES - w) / 2,
+        y: theme.headerTextYIn ?? 0,
+        w,
+        h: theme.headerHeightIn ?? DEFAULT_HEADER_HEIGHT_IN,
+      },
       text: theme.headerText,
       font: {
         family: "Calibri",
@@ -172,10 +182,16 @@ export function mergeChapterThemeIntoDocument(
 
   if (theme.footerText) {
     const footerH = theme.footerHeightIn ?? DEFAULT_FOOTER_HEIGHT_IN;
+    const w = SLIDE_W_INCHES * 0.6;
     brandElements.push({
       id: "chapter-theme-footer-text",
       type: "text",
-      bbox: { x: 0, y: SLIDE_H_INCHES - footerH, w: SLIDE_W_INCHES, h: footerH },
+      bbox: {
+        x: theme.footerTextXIn ?? (SLIDE_W_INCHES - w) / 2,
+        y: theme.footerTextYIn ?? SLIDE_H_INCHES - footerH,
+        w,
+        h: footerH,
+      },
       text: theme.footerText,
       font: {
         family: "Calibri",

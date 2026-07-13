@@ -1047,11 +1047,16 @@ model ChapterTheme {
   headerTextSize     Float?
   headerTextBold     Boolean  @default(false)
   headerTextItalic   Boolean  @default(false)
+  /// Header text position in slide-inches (null = centered default).
+  headerTextXIn      Float?
+  headerTextYIn      Float?
   footerText         String?
   footerTextColor    String?
   footerTextSize     Float?
   footerTextBold     Boolean  @default(false)
   footerTextItalic   Boolean  @default(false)
+  footerTextXIn      Float?
+  footerTextYIn      Float?
   updatedAt          DateTime @updatedAt
   updatedBy          String?
 

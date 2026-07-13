@@ -74,11 +74,15 @@ const themeUpdateSchema = z.object({
   headerTextSize: z.number().finite().min(6).max(72).nullable().optional(),
   headerTextBold: z.boolean().optional(),
   headerTextItalic: z.boolean().optional(),
+  headerTextXIn: z.number().finite().min(0).max(13.333).nullable().optional(),
+  headerTextYIn: z.number().finite().min(0).max(7.5).nullable().optional(),
   footerText: z.string().max(500).nullable().optional(),
   footerTextColor: z.string().max(9).nullable().optional(),
   footerTextSize: z.number().finite().min(6).max(72).nullable().optional(),
   footerTextBold: z.boolean().optional(),
   footerTextItalic: z.boolean().optional(),
+  footerTextXIn: z.number().finite().min(0).max(13.333).nullable().optional(),
+  footerTextYIn: z.number().finite().min(0).max(7.5).nullable().optional(),
 });
 
 type LogoEntry = z.infer<typeof logoEntrySchema>;

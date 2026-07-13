@@ -1,0 +1,5 @@
+-- AlterTable
+ALTER TABLE "ChapterTheme" ADD COLUMN     "footerTextXIn" DOUBLE PRECISION,
+ADD COLUMN     "footerTextYIn" DOUBLE PRECISION,
+ADD COLUMN     "headerTextXIn" DOUBLE PRECISION,
+ADD COLUMN     "headerTextYIn" DOUBLE PRECISION;

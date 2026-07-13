@@ -652,11 +652,15 @@ export function ThemeTab({
     headerTextSize: null,
     headerTextBold: false,
     headerTextItalic: false,
+    headerTextXIn: null,
+    headerTextYIn: null,
     footerText: null,
     footerTextColor: null,
     footerTextSize: null,
     footerTextBold: false,
     footerTextItalic: false,
+    footerTextXIn: null,
+    footerTextYIn: null,
   };
 
   const logo0AssetId = (t.logos ?? [])[0]?.assetId ?? t.logoAssetId;

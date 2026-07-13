@@ -73,11 +73,15 @@ export interface ChapterThemeData {
   headerTextSize: number | null;
   headerTextBold: boolean;
   headerTextItalic: boolean;
+  headerTextXIn: number | null;
+  headerTextYIn: number | null;
   footerText: string | null;
   footerTextColor: string | null;
   footerTextSize: number | null;
   footerTextBold: boolean;
   footerTextItalic: boolean;
+  footerTextXIn: number | null;
+  footerTextYIn: number | null;
 }
 
 export type ThemeSaveStatus = "idle" | "saving" | "saved" | "error";
@@ -166,11 +170,15 @@ export function useChapterTheme(chapterId: string | null) {
           headerTextSize: null,
           headerTextBold: false,
           headerTextItalic: false,
+          headerTextXIn: null,
+          headerTextYIn: null,
           footerText: null,
           footerTextColor: null,
           footerTextSize: null,
           footerTextBold: false,
           footerTextItalic: false,
+          footerTextXIn: null,
+          footerTextYIn: null,
         };
         return { ...base, ...patch };
       });

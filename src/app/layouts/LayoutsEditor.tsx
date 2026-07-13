@@ -464,6 +464,7 @@ function LayoutSession({
             onSelectTool={onSelectTool}
             previewCount={previewCount}
             chapterTheme={chapterTheme}
+            onUpdateChapterTheme={onThemeUpdate}
           />
         </div>
         <EditorRightRail

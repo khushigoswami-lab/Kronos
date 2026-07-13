@@ -1,0 +1,468 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Rect, Ellipse, Text as KonvaText, Transformer, Group, Image as KonvaImage } from "react-konva";
+import type Konva from "konva";
+import { SLIDE_W_INCHES, SLIDE_H_INCHES } from "@/lib/ppt/master-layout";
+import { mergeChapterThemeIntoDocument, normalizeLogos } from "@/lib/ppt/chapter-theme-elements";
+import type { ChapterThemeData } from "../hooks/useChapterTheme";
+import { useAssetImage } from "../lib/seed-assets";
+import { useChapterAssets } from "../lib/assets-context";
+import {
+  clampToSlide,
+  computeLogoHeightIn,
+  clampBandHeightIn,
+  clampTimerSizeIn,
+} from "../lib/brand-overlay-geometry";
+
+type XYFn = (xIn: number, yIn: number) => { x: number; y: number };
+type DimFn = (n: number) => number;
+
+export function BrandOverlay({
+  theme,
+  onUpdateTheme,
+  xy,
+  dim,
+  pxPerInch,
+  slideOriginX,
+  slideOriginY,
+}: {
+  theme: ChapterThemeData | null;
+  onUpdateTheme: (patch: Partial<ChapterThemeData>) => void;
+  xy: XYFn;
+  dim: DimFn;
+  pxPerInch: number;
+  slideOriginX: number;
+  slideOriginY: number;
+}) {
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const trRef = useRef<Konva.Transformer>(null);
+  const nodeRefs = useRef<Map<string, Konva.Node>>(new Map());
+  const { assets: chapterAssets } = useChapterAssets();
+  const assetDimensions = useMemo(
+    () => Object.fromEntries(chapterAssets.map((a) => [a.id, { width: a.width, height: a.height }])),
+    [chapterAssets],
+  );
+
+  const attachTransformer = (id: string) => {
+    setSelectedId(id);
+    const node = nodeRefs.current.get(id);
+    if (node && trRef.current) {
+      trRef.current.nodes([node]);
+      trRef.current.getLayer()?.batchDraw();
+    }
+  };
+
+  const deselect = () => {
+    setSelectedId(null);
+    trRef.current?.nodes([]);
+  };
+
+  // NOTE: deviates from the brief's literal `<Group onMouseDown={(e) => {
+  // if (e.target === e.target.getStage()) deselect(); }}>` — Konva's Stage
+  // only invokes handlers registered directly on the Stage node for a miss
+  // click (Stage#_pointerdown calls `_fire`, not `_fireAndBubble`, when no
+  // shape is hit), so a handler on a nested Group never receives it. That
+  // made "click empty canvas to deselect" dead code. Attaching the listener
+  // to the live Konva Stage instance (once mounted, via the Transformer's
+  // ref) fixes it without touching EditorCanvas's own stage-level handlers.
+  useEffect(() => {
+    const stage = trRef.current?.getStage();
+    if (!stage) return;
+    const handler = (e: Konva.KonvaEventObject<MouseEvent>) => {
+      if (e.target === stage) {
+        setSelectedId(null);
+        trRef.current?.nodes([]);
+      }
+    };
+    stage.on("mousedown.brandOverlayDeselect", handler);
+    return () => {
+      stage.off("mousedown.brandOverlayDeselect", handler);
+    };
+  }, []);
+
+  if (!theme) return null;
+
+  const logos = normalizeLogos(theme);
+
+  // Header/footer TEXT and the TIMER's static digit display reuse the exact
+  // same merge the export pipeline uses — only their id-matched geometry
+  // (position for text, position+size for timer) becomes interactive below;
+  // their content/styling is still authored via the side panel.
+  const mergedElements = mergeChapterThemeIntoDocument(null, theme, assetDimensions)?.elements ?? [];
+  const headerTextEl = mergedElements.find((e) => e.id === "chapter-theme-header-text");
+  const footerTextEl = mergedElements.find((e) => e.id === "chapter-theme-footer-text");
+  const timerBgEl = mergedElements.find((e) => e.id === "chapter-theme-timer-bg");
+  const timerTextEl = mergedElements.find((e) => e.id === "chapter-theme-timer-text");
+
+  return (
+    <Group onMouseDown={(e) => { if (e.target === e.target.getStage()) deselect(); }}>
+      {/* Logos — free drag + width resize (height follows aspect ratio) */}
+      {logos.map((logo, i) => {
+        const id = `chapter-theme-logo-${i}`;
+        const dims = assetDimensions[logo.assetId];
+        const heightIn = computeLogoHeightIn(logo.widthIn, dims);
+        return (
+          <BrandLogoShape
+            key={id}
+            id={id}
+            assetId={logo.assetId}
+            xIn={logo.xIn}
+            yIn={logo.yIn}
+            widthIn={logo.widthIn}
+            heightIn={heightIn}
+            opacity={logo.opacity ?? 1}
+            xy={xy}
+            dim={dim}
+            pxPerInch={pxPerInch}
+            selected={selectedId === id}
+            registerRef={(n) => { if (n) nodeRefs.current.set(id, n); else nodeRefs.current.delete(id); }}
+            onSelect={() => attachTransformer(id)}
+            onCommit={(patch) => {
+              const next = logos.slice();
+              next[i] = { ...next[i], ...patch };
+              onUpdateTheme({ logos: next });
+            }}
+          />
+        );
+      })}
+
+      {/* Header band — height-only resize via a bottom-edge grip */}
+      {theme.headerEnabled && theme.headerAssetId && (
+        <BrandBandShape
+          id="chapter-theme-header-band"
+          assetId={theme.headerAssetId}
+          heightIn={theme.headerHeightIn ?? 0.6}
+          opacity={theme.headerOpacity ?? 1}
+          anchor="top"
+          xy={xy}
+          dim={dim}
+          pxPerInch={pxPerInch}
+          slideOriginY={slideOriginY}
+          onResize={(heightIn) => onUpdateTheme({ headerHeightIn: clampBandHeightIn(heightIn) })}
+        />
+      )}
+
+      {/* Footer band — height-only resize via a top-edge grip */}
+      {theme.footerEnabled && theme.footerAssetId && (
+        <BrandBandShape
+          id="chapter-theme-footer-band"
+          assetId={theme.footerAssetId}
+          heightIn={theme.footerHeightIn ?? 0.4}
+          opacity={theme.footerOpacity ?? 1}
+          anchor="bottom"
+          xy={xy}
+          dim={dim}
+          pxPerInch={pxPerInch}
+          slideOriginY={slideOriginY}
+          onResize={(heightIn) => onUpdateTheme({ footerHeightIn: clampBandHeightIn(heightIn) })}
+        />
+      )}
+
+      {/* Header/footer text — position-only drag */}
+      {headerTextEl?.type === "text" && (
+        <BrandTextShape
+          id="chapter-theme-header-text"
+          element={headerTextEl}
+          xy={xy}
+          dim={dim}
+          pxPerInch={pxPerInch}
+          slideOriginX={slideOriginX}
+          slideOriginY={slideOriginY}
+          onCommit={(xIn, yIn) => onUpdateTheme({ headerTextXIn: xIn, headerTextYIn: yIn } as Partial<ChapterThemeData>)}
+        />
+      )}
+      {footerTextEl?.type === "text" && (
+        <BrandTextShape
+          id="chapter-theme-footer-text"
+          element={footerTextEl}
+          xy={xy}
+          dim={dim}
+          pxPerInch={pxPerInch}
+          slideOriginX={slideOriginX}
+          slideOriginY={slideOriginY}
+          onCommit={(xIn, yIn) => onUpdateTheme({ footerTextXIn: xIn, footerTextYIn: yIn } as Partial<ChapterThemeData>)}
+        />
+      )}
+
+      {/* Timer — drag position + uniform resize */}
+      {timerBgEl && timerTextEl?.type === "text" && (
+        <BrandTimerShape
+          id="chapter-theme-timer"
+          bgElement={timerBgEl}
+          textElement={timerTextEl}
+          xy={xy}
+          dim={dim}
+          pxPerInch={pxPerInch}
+          selected={selectedId === "chapter-theme-timer"}
+          registerRef={(n) => { if (n) nodeRefs.current.set("chapter-theme-timer", n); else nodeRefs.current.delete("chapter-theme-timer"); }}
+          onSelect={() => attachTransformer("chapter-theme-timer")}
+          onCommit={(patch) => onUpdateTheme(patch)}
+        />
+      )}
+
+      <Transformer
+        ref={trRef}
+        rotateEnabled={false}
+        boundBoxFunc={(oldBox, newBox) => (newBox.width < 8 || newBox.height < 8 ? oldBox : newBox)}
+      />
+    </Group>
+  );
+}
+
+// ── Logo: full drag + corner-resize (width only persisted; height derives) ──
+
+function BrandLogoShape({
+  id,
+  assetId,
+  xIn,
+  yIn,
+  widthIn,
+  heightIn,
+  opacity,
+  xy,
+  dim,
+  pxPerInch,
+  selected,
+  registerRef,
+  onSelect,
+  onCommit,
+}: {
+  id: string;
+  assetId: string;
+  xIn: number;
+  yIn: number;
+  widthIn: number;
+  heightIn: number;
+  opacity: number;
+  xy: XYFn;
+  dim: DimFn;
+  pxPerInch: number;
+  selected: boolean;
+  registerRef: (n: Konva.Node | null) => void;
+  onSelect: () => void;
+  onCommit: (patch: { xIn: number; yIn: number; widthIn: number }) => void;
+}) {
+  const img = useAssetImage(assetId);
+  const { x, y } = xy(xIn, yIn);
+  if (!img) return null;
+  return (
+    <KonvaImage
+      ref={(n) => registerRef(n)}
+      x={x}
+      y={y}
+      width={dim(widthIn)}
+      height={dim(heightIn)}
+      image={img}
+      opacity={opacity}
+      draggable
+      listening
+      onMouseDown={(e) => { e.cancelBubble = true; onSelect(); }}
+      onDragEnd={(e) => {
+        const { x: cx, y: cy } = clampToSlide((e.target.x() - 0) / pxPerInch, (e.target.y() - 0) / pxPerInch, widthIn, heightIn);
+        onCommit({ xIn: cx, yIn: cy, widthIn });
+      }}
+      onTransformEnd={(e) => {
+        const node = e.target;
+        const newWidthIn = (node.width() * node.scaleX()) / pxPerInch;
+        node.scaleX(1);
+        node.scaleY(1);
+        const { x: cx, y: cy } = clampToSlide(node.x() / pxPerInch, node.y() / pxPerInch, newWidthIn, heightIn);
+        onCommit({ xIn: cx, yIn: cy, widthIn: Math.max(0.2, newWidthIn) });
+      }}
+    />
+  );
+}
+
+// ── Header/footer band: full-width, height-only resize via one edge grip ──
+
+function BrandBandShape({
+  id,
+  assetId,
+  heightIn,
+  opacity,
+  anchor,
+  xy,
+  dim,
+  pxPerInch,
+  slideOriginY,
+  onResize,
+}: {
+  id: string;
+  assetId: string;
+  heightIn: number;
+  opacity: number;
+  anchor: "top" | "bottom";
+  xy: XYFn;
+  dim: DimFn;
+  pxPerInch: number;
+  slideOriginY: number;
+  onResize: (heightIn: number) => void;
+}) {
+  const img = useAssetImage(assetId);
+  const yIn = anchor === "top" ? 0 : SLIDE_H_INCHES - heightIn;
+  const { x, y } = xy(0, yIn);
+  const gripY = anchor === "top" ? y + dim(heightIn) : y;
+
+  return (
+    // NOTE: deviates from the brief's literal `<Group listening={false} id={id}>`
+    // — Konva's Node#_isListening() walks the parent chain, so a
+    // listening=false ancestor makes EVERY descendant (including the grip
+    // Rect below, despite its own explicit listening={true}) permanently
+    // non-interactive. That silently broke the band resize handle entirely
+    // (confirmed empirically: dragging the grip never fired onResize).
+    // Moving `listening={false}` onto the KonvaImage itself preserves the
+    // original intent — the band artwork stays inert so drags elsewhere on
+    // the band do nothing — while letting the grip Rect actually receive
+    // pointer events.
+    <Group id={id}>
+      {img && (
+        <KonvaImage
+          x={x}
+          y={y}
+          width={dim(SLIDE_W_INCHES)}
+          height={dim(heightIn)}
+          image={img}
+          opacity={opacity}
+          listening={false}
+        />
+      )}
+      <Rect
+        x={x}
+        y={gripY - 3}
+        width={dim(SLIDE_W_INCHES)}
+        height={6}
+        fill="rgba(255,255,255,0.01)"
+        listening
+        draggable
+        onDragMove={(e) => {
+          const pointerYIn = (e.target.y() + 3 - slideOriginY) / pxPerInch;
+          const newHeightIn = anchor === "top" ? pointerYIn : SLIDE_H_INCHES - pointerYIn;
+          onResize(newHeightIn);
+          e.target.y(gripY - 3); // grip snaps back; band redraws from state
+        }}
+      />
+    </Group>
+  );
+}
+
+// ── Header/footer text: position-only drag ──
+
+function BrandTextShape({
+  id,
+  element,
+  xy,
+  dim,
+  pxPerInch,
+  slideOriginX,
+  slideOriginY,
+  onCommit,
+}: {
+  id: string;
+  element: Extract<import("@/lib/ppt/master-layout").LayoutElement, { type: "text" }>;
+  xy: XYFn;
+  dim: DimFn;
+  pxPerInch: number;
+  slideOriginX: number;
+  slideOriginY: number;
+  onCommit: (xIn: number, yIn: number) => void;
+}) {
+  const { x, y } = xy(element.bbox.x, element.bbox.y);
+  return (
+    <KonvaText
+      id={id}
+      x={x}
+      y={y}
+      width={dim(element.bbox.w)}
+      height={dim(element.bbox.h)}
+      text={element.text}
+      fontFamily={element.font.family}
+      fontSize={(element.font.size * pxPerInch) / 72}
+      fontStyle={`${element.font.italic ? "italic" : "normal"} ${element.font.weight >= 600 ? "bold" : "normal"}`}
+      fill={element.font.color}
+      align={element.align}
+      verticalAlign={element.verticalAlign}
+      draggable
+      listening
+      onDragEnd={(e) => {
+        const { x: cx, y: cy } = clampToSlide(
+          (e.target.x() - slideOriginX) / pxPerInch,
+          (e.target.y() - slideOriginY) / pxPerInch,
+          element.bbox.w,
+          element.bbox.h,
+        );
+        onCommit(cx, cy);
+      }}
+    />
+  );
+}
+
+// ── Timer: drag position + uniform resize ──
+
+function BrandTimerShape({
+  id,
+  bgElement,
+  textElement,
+  xy,
+  dim,
+  pxPerInch,
+  selected,
+  registerRef,
+  onSelect,
+  onCommit,
+}: {
+  id: string;
+  bgElement: import("@/lib/ppt/master-layout").LayoutElement;
+  textElement: Extract<import("@/lib/ppt/master-layout").LayoutElement, { type: "text" }>;
+  xy: XYFn;
+  dim: DimFn;
+  pxPerInch: number;
+  selected: boolean;
+  registerRef: (n: Konva.Node | null) => void;
+  onSelect: () => void;
+  onCommit: (patch: { timerXIn: number; timerYIn: number; timerSizeIn: number }) => void;
+}) {
+  if (bgElement.type !== "rect" && bgElement.type !== "ellipse") return null;
+  const { x, y } = xy(bgElement.bbox.x, bgElement.bbox.y);
+  const size = dim(bgElement.bbox.w);
+
+  const commitFromNode = (node: Konva.Node) => {
+    const sizeIn = clampTimerSizeIn((node.width() * node.scaleX()) / pxPerInch);
+    const { x: cx, y: cy } = clampToSlide(node.x() / pxPerInch, node.y() / pxPerInch, sizeIn, sizeIn);
+    node.scaleX(1);
+    node.scaleY(1);
+    onCommit({ timerXIn: cx, timerYIn: cy, timerSizeIn: sizeIn });
+  };
+
+  return (
+    <Group
+      id={id}
+      ref={(n) => registerRef(n)}
+      x={x}
+      y={y}
+      draggable
+      listening
+      onMouseDown={(e) => { e.cancelBubble = true; onSelect(); }}
+      onDragEnd={(e) => commitFromNode(e.target)}
+      onTransformEnd={(e) => commitFromNode(e.target)}
+    >
+      {bgElement.type === "ellipse" ? (
+        <Ellipse x={size / 2} y={size / 2} radiusX={size / 2} radiusY={size / 2} fill={bgElement.fill.type === "solid" ? bgElement.fill.color : "#000000"} />
+      ) : (
+        <Rect width={size} height={size} fill={bgElement.fill.type === "solid" ? bgElement.fill.color : "#000000"} cornerRadius={bgElement.cornerRadius ? dim(bgElement.cornerRadius) : 0} />
+      )}
+      <KonvaText
+        width={size}
+        height={size}
+        text={textElement.text}
+        fontFamily={textElement.font.family}
+        fontSize={size * 0.4}
+        fontStyle="bold"
+        fill={textElement.font.color}
+        align="center"
+        verticalAlign="middle"
+        listening={false}
+      />
+    </Group>
+  );
+}
