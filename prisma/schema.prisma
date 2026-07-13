@@ -1040,6 +1040,8 @@ model ChapterTheme {
   timerBorderRadius  Float?
   timerShape         String?
   timerDirection     String?
+  /// Font family for the timer digits (e.g. "Poppins"). Null = canvas default.
+  timerFontFamily    String?
   headerText         String?
   headerTextColor    String?
   headerTextSize     Float?

@@ -67,6 +67,7 @@ export interface ChapterThemeData {
   timerBorderRadius: number | null;
   timerShape: string | null;
   timerDirection: string | null;
+  timerFontFamily: string | null;
   headerText: string | null;
   headerTextColor: string | null;
   headerTextSize: number | null;
@@ -159,6 +160,7 @@ export function useChapterTheme(chapterId: string | null) {
           timerBorderRadius: null,
           timerShape: null,
           timerDirection: null,
+          timerFontFamily: null,
           headerText: null,
           headerTextColor: null,
           headerTextSize: null,

@@ -68,6 +68,7 @@ const themeUpdateSchema = z.object({
   timerBorderRadius: z.number().finite().min(0).max(1).nullable().optional(),
   timerShape: z.enum(["rect", "circle"]).nullable().optional(),
   timerDirection: z.enum(["down", "up"]).nullable().optional(),
+  timerFontFamily: z.string().max(64).nullable().optional(),
   headerText: z.string().max(500).nullable().optional(),
   headerTextColor: z.string().max(9).nullable().optional(),
   headerTextSize: z.number().finite().min(6).max(72).nullable().optional(),

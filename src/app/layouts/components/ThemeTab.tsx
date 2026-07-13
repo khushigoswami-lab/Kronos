@@ -646,6 +646,7 @@ export function ThemeTab({
     timerBorderRadius: null,
     timerShape: null,
     timerDirection: null,
+    timerFontFamily: null,
     headerText: null,
     headerTextColor: null,
     headerTextSize: null,

@@ -52,4 +52,30 @@ describe("PUT /api/chapters/[chapterId]/theme", () => {
     const getJson = await getResponse.json();
     expect(getJson.data.logos).toHaveLength(2);
   });
+
+  it("round-trips timerFontFamily through PUT then GET", async () => {
+    vi.mocked(auth).mockResolvedValue({
+      user: { id: "admin-1", role: "SUPER_ADMIN", chapterId: null, planKeys: ["ppt"] },
+    } as any);
+    const chapter = await prisma.chapter.create({
+      data: { id: "theme-test-timerfont", name: "Timer Font Test", slug: `timerfont-${Date.now()}`, meetingDay: "WEDNESDAY" },
+    });
+
+    const putRequest = new Request(`http://x/api/chapters/${chapter.id}/theme`, {
+      method: "PUT",
+      body: JSON.stringify({ timerFontFamily: "Poppins" }),
+    }) as any;
+    const putResponse = await PUT(putRequest, { params: Promise.resolve({ chapterId: chapter.id }) });
+    expect(putResponse.status).toBe(200);
+    const putBody = await putResponse.json();
+    expect(putBody.data.timerFontFamily).toBe("Poppins");
+
+    const getRequest = new Request(`http://x/api/chapters/${chapter.id}/theme`) as any;
+    const getResponse = await GET(getRequest, { params: Promise.resolve({ chapterId: chapter.id }) });
+    const getBody = await getResponse.json();
+    expect(getBody.data.timerFontFamily).toBe("Poppins");
+
+    await prisma.chapterTheme.deleteMany({ where: { chapterId: chapter.id } });
+    await prisma.chapter.delete({ where: { id: chapter.id } });
+  });
 });
