@@ -154,6 +154,15 @@ export function EditorCanvas({
         docState.redo();
       } else if (e.key === "Escape") {
         docState.setSelection(null);
+      } else if ((e.key === "Delete" || e.key === "Backspace") && docState.selectionId) {
+        e.preventDefault();
+        const id = docState.selectionId;
+        if (docState.doc.slots.some((s) => s.id === id)) {
+          docState.removeSlot(id);
+        } else if (docState.doc.elements.some((el) => el.id === id)) {
+          docState.removeElement(id);
+        }
+        docState.setSelection(null);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -305,6 +314,10 @@ export function EditorCanvas({
                 onTransformEnd={(partial) => {
                   docState.updateSlotInteractive(slot.id, partial);
                   docState.commitInteractive();
+                }}
+                onDelete={() => {
+                  docState.removeSlot(slot.id);
+                  docState.setSelection(null);
                 }}
                 registerRef={(node) => {
                   if (node) elementRefs.current.set(slot.id, node);
@@ -690,6 +703,7 @@ function SlotOverlay({
   onDrag,
   onDragEnd,
   onTransformEnd,
+  onDelete,
   registerRef,
   pxPerInch,
   slideOriginX,
@@ -707,6 +721,7 @@ function SlotOverlay({
   onDrag: (partial: Partial<LayoutSlot>) => void;
   onDragEnd: () => void;
   onTransformEnd: (partial: Partial<LayoutSlot>) => void;
+  onDelete: () => void;
   registerRef: (node: Konva.Node | null) => void;
   pxPerInch: number;
   slideOriginX: number;
@@ -717,8 +732,6 @@ function SlotOverlay({
   const { x, y } = xy(slot.bbox.x, slot.bbox.y);
   const w = dim(slot.bbox.w);
   const h = dim(slot.bbox.h);
-
-  const labelText = slot.label ?? humanizeKind(slot.kind);
 
   // When a `names` slot shares the same bbox as a `photo_grid` slot in the
   // same layout, names render *under each photo* (per-photo mock) — the
@@ -796,27 +809,45 @@ function SlotOverlay({
       <Rect
         width={w}
         height={h}
-        stroke={isCoLocatedNames ? "transparent" : accent}
-        strokeWidth={selected && !isCoLocatedNames ? 2 : 1.5}
-        dash={isCoLocatedNames ? undefined : [8, 4]}
+        stroke={selected && !isCoLocatedNames ? accent : "transparent"}
+        strokeWidth={2}
         fill="rgba(0,0,0,0.001)" /* near-zero opacity makes the rect hit-testable */
         listening={interactive}
       />
-      {/* Slot label tag (top-left corner). Hidden for co-located names so
-          the photos under it don't get a stray orange tag floating on top. */}
-      {isCoLocatedNames ? null : (
-        <Group y={-22}>
-          <Rect width={Math.min(w, labelText.length * 7 + 16)} height={18} fill={accent} cornerRadius={2} />
+      {/* Delete button — only when selected, so the canvas stays clean
+          otherwise. Sits just outside the top-right corner. */}
+      {selected && !isCoLocatedNames ? (
+        <Group
+          x={w - 9}
+          y={-9}
+          onMouseDown={(e) => {
+            e.cancelBubble = true;
+          }}
+          onClick={(e) => {
+            e.cancelBubble = true;
+            onDelete();
+          }}
+        >
+          <Rect
+            width={18}
+            height={18}
+            cornerRadius={9}
+            fill={accent}
+            stroke="#FFFFFF"
+            strokeWidth={1.5}
+          />
           <Text
-            x={6}
-            y={3}
-            text={labelText}
-            fontFamily="JetBrains Mono"
-            fontSize={11}
+            width={18}
+            height={18}
+            text="✕"
+            fontSize={10}
+            align="center"
+            verticalAlign="middle"
             fill="#FFFFFF"
+            listening={false}
           />
         </Group>
-      )}
+      ) : null}
       {slot.kind === "photo_grid" ? (
         <PhotoGridPreview
           slot={slot}
@@ -843,19 +874,6 @@ function SlotOverlay({
       ) : null}
     </Group>
   );
-}
-
-function humanizeKind(kind: LayoutSlot["kind"] | string): string {
-  const map: Record<string, string> = {
-    photo_grid: "Photo grid",
-    names: "Names",
-    title: "Title",
-    subtitle: "Subtitle",
-    body: "Body",
-    logo: "Logo",
-    ppt_slot: "PPT",
-  };
-  return map[kind] ?? kind;
 }
 
 function MediaSlotPreview({

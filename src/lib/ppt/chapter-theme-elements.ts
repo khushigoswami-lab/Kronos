@@ -153,14 +153,6 @@ export function mergeChapterThemeIntoDocument(
         assetId: theme.headerAssetId,
         ...(theme.headerOpacity != null ? { opacity: theme.headerOpacity } : {}),
       });
-    } else if (theme.colorPrimary) {
-      brandElements.push({
-        id: "chapter-theme-header",
-        type: "rect",
-        bbox: headerBbox,
-        fill: { type: "solid", color: theme.colorPrimary },
-        ...(theme.headerOpacity != null ? { opacity: theme.headerOpacity } : {}),
-      });
     }
   }
 
@@ -173,14 +165,6 @@ export function mergeChapterThemeIntoDocument(
         type: "image",
         bbox: footerBbox,
         assetId: theme.footerAssetId,
-        ...(theme.footerOpacity != null ? { opacity: theme.footerOpacity } : {}),
-      });
-    } else if (theme.colorSecondary) {
-      brandElements.push({
-        id: "chapter-theme-footer",
-        type: "rect",
-        bbox: footerBbox,
-        fill: { type: "solid", color: theme.colorSecondary },
         ...(theme.footerOpacity != null ? { opacity: theme.footerOpacity } : {}),
       });
     }

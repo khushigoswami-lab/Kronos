@@ -309,7 +309,7 @@ describe("mergeChapterThemeIntoDocument", () => {
     expect(text?.type === "text" && text.font.family).toBe("Poppins");
   });
 
-  test("renders a solid-color header band when headerEnabled but no image is set", () => {
+  test("renders no header band when headerEnabled but no image is set, even with colorPrimary set", () => {
     const doc = defaultLayoutDocument();
     const theme = baseTheme({
       headerEnabled: true,
@@ -318,14 +318,8 @@ describe("mergeChapterThemeIntoDocument", () => {
       colorPrimary: "#C41230",
     });
     const result = mergeChapterThemeIntoDocument(doc, theme, {});
-    expect(result!.elements).toHaveLength(1);
-    const el = result!.elements[0];
-    expect(el.id).toBe("chapter-theme-header");
-    expect(el.type).toBe("rect");
-    if (el.type === "rect") {
-      expect(el.bbox).toEqual({ x: 0, y: 0, w: SLIDE_W_INCHES, h: 0.8 });
-      expect(el.fill).toEqual({ type: "solid", color: "#C41230" });
-    }
+    const el = result!.elements.find((e) => e.id === "chapter-theme-header");
+    expect(el).toBeUndefined();
   });
 
   test("renders no header band when headerEnabled but neither an image nor colorPrimary is set", () => {
@@ -344,7 +338,7 @@ describe("mergeChapterThemeIntoDocument", () => {
     expect(el).toBeUndefined();
   });
 
-  test("renders a solid-color footer band when footerEnabled but no image is set", () => {
+  test("renders no footer band when footerEnabled but no image is set, even with colorSecondary set", () => {
     const doc = defaultLayoutDocument();
     const theme = baseTheme({
       footerEnabled: true,
@@ -354,11 +348,7 @@ describe("mergeChapterThemeIntoDocument", () => {
     });
     const result = mergeChapterThemeIntoDocument(doc, theme, {});
     const el = result!.elements.find((e) => e.id === "chapter-theme-footer");
-    expect(el?.type).toBe("rect");
-    if (el?.type === "rect") {
-      expect(el.bbox).toEqual({ x: 0, y: 7.0, w: SLIDE_W_INCHES, h: 0.5 });
-      expect(el.fill).toEqual({ type: "solid", color: "#1A1A2E" });
-    }
+    expect(el).toBeUndefined();
   });
 
   test("still renders an image header band when headerAssetId is set", () => {
