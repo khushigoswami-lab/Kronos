@@ -19,7 +19,7 @@
 **User decision:** editing one real slide's actual final words is a separate, bigger feature (per-meeting content authoring — not designed yet, logged as a follow-up, not part of this plan). What ships here is smaller: let an admin override the mock preview string with their own sample text, clearly labeled as preview-only.
 
 **Fix:**
-- Add an optional `text: z.string().max(200).optional()` field to `titleSlotSchema`, `subtitleSlotSchema`, and `bodySlotSchema` in `src/lib/ppt/master-layout.ts` (backwards-compatible addition to a JSONB-stored document — no migration needed, existing documents without the field keep using the mock string).
+- Add an optional `text: z.string().max(500).optional()` field to `titleSlotSchema`, `subtitleSlotSchema`, and `bodySlotSchema` in `src/lib/ppt/master-layout.ts` (backwards-compatible addition to a JSONB-stored document — no migration needed, existing documents without the field keep using the mock string).
 - `SlotInspector` (`EditorRightRail.tsx`): add a "Preview text" `<textarea>` for `title`/`subtitle`/`body` slot kinds, above the existing Field name control (i.e. at the position the original design called for), with helper text: "Sample text to preview your styling — the real title is filled in automatically when slides are generated." Wired via the same `onUpdate` → `transact` → `history.push` chain as every other slot field.
 - `SlotMockText` (`EditorCanvas.tsx:1117-1155`): use `slot.text ?? MOCK_TEXT_BY_KIND[slot.kind]` instead of always `MOCK_TEXT_BY_KIND[slot.kind]`.
 - `names` slots are explicitly excluded — `PerPhotoNameMock` already cycles through realistic sample cards (`MOCK_CARDS`) per photo, and a single preview-text string doesn't fit a per-photo, multi-instance mock.
@@ -49,10 +49,9 @@
 
 **Problem:** In `ppt-service/master_layout.py`, `_render_image()` and `_render_background()` silently `return` when `asset_lookup.get(asset_id)` is missing or the path doesn't exist on disk (e.g. right after a fresh upload, before Save fully settles). This affects every image-type brand element identically — logo, header image, footer image, and background image — not just the logo, as originally reported.
 
-**Fix:**
-- `_render_image()` / `_render_background()`: on an unresolvable asset, log a warning (chapter ID, asset ID, element ID) instead of a silent bare `return`.
-- The Flask route(s) that call these (`/preview-slide`, the generate-bundle export) collect these warnings and include them in the JSON response as `warnings: string[]`.
-- `SlidePreviewPanel.tsx` (client): if the response includes warnings, show a small inline notice, e.g. "Logo not shown — image not found, try saving again," instead of the element just silently being absent with no explanation.
+**Fix (as actually implemented — simpler than originally planned):**
+- `_render_image()` / `_render_background()`: on an unresolvable asset, instead of a silent bare `return`, both now call a new `_render_missing_asset_placeholder(slide, bbox)` helper that draws a dashed red-bordered rectangle with an "Image not found" label directly onto the slide, in place of the missing element — entirely within `ppt-service/master_layout.py`.
+- No Flask route or client changes were needed for this: the placeholder is rendered straight into the exported/previewed PPTX itself, so it's visible in both the real export and the `/preview-slide` output without any warnings-array plumbing through the API response or a `SlidePreviewPanel.tsx` notice banner (the API/warnings-array approach originally sketched here was dropped in favor of this more direct fix during implementation).
 - This does not fix the underlying race (upload-then-immediate-preview timing) — it makes the failure visible instead of invisible, which is the actual user-facing bug.
 
 ## 5. Brand panel — solid-color header/footer bands
