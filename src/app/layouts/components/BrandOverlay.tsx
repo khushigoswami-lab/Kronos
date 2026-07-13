@@ -136,11 +136,13 @@ export function BrandOverlay({
         );
       })}
 
-      {/* Header band — height-only resize via a bottom-edge grip */}
-      {theme.headerEnabled && theme.headerAssetId && (
+      {/* Header band — height-only resize via a bottom-edge grip. Renders
+          as an image when uploaded, or a solid colorPrimary fill otherwise. */}
+      {theme.headerEnabled && (
         <BrandBandShape
           id="chapter-theme-header-band"
           assetId={theme.headerAssetId}
+          color={theme.colorPrimary ?? "#C41230"}
           heightIn={theme.headerHeightIn ?? 0.6}
           opacity={theme.headerOpacity ?? 1}
           anchor="top"
@@ -152,11 +154,13 @@ export function BrandOverlay({
         />
       )}
 
-      {/* Footer band — height-only resize via a top-edge grip */}
-      {theme.footerEnabled && theme.footerAssetId && (
+      {/* Footer band — height-only resize via a top-edge grip. Renders as
+          an image when uploaded, or a solid colorSecondary fill otherwise. */}
+      {theme.footerEnabled && (
         <BrandBandShape
           id="chapter-theme-footer-band"
           assetId={theme.footerAssetId}
+          color={theme.colorSecondary ?? "#1A1A2E"}
           heightIn={theme.footerHeightIn ?? 0.4}
           opacity={theme.footerOpacity ?? 1}
           anchor="bottom"
@@ -304,6 +308,7 @@ function BrandLogoShape({
 function BrandBandShape({
   id,
   assetId,
+  color,
   heightIn,
   opacity,
   anchor,
@@ -314,7 +319,8 @@ function BrandBandShape({
   onResize,
 }: {
   id: string;
-  assetId: string;
+  assetId: string | null;
+  color: string;
   heightIn: number;
   opacity: number;
   anchor: "top" | "bottom";
@@ -336,18 +342,28 @@ function BrandBandShape({
     // Rect below, despite its own explicit listening={true}) permanently
     // non-interactive. That silently broke the band resize handle entirely
     // (confirmed empirically: dragging the grip never fired onResize).
-    // Moving `listening={false}` onto the KonvaImage itself preserves the
-    // original intent — the band artwork stays inert so drags elsewhere on
-    // the band do nothing — while letting the grip Rect actually receive
-    // pointer events.
+    // Moving `listening={false}` onto the band's visual fill (image or
+    // solid-color Rect) preserves the original intent — the band artwork
+    // stays inert so drags elsewhere on the band do nothing — while letting
+    // the grip Rect actually receive pointer events.
     <Group id={id}>
-      {img && (
+      {assetId && img ? (
         <KonvaImage
           x={x}
           y={y}
           width={dim(SLIDE_W_INCHES)}
           height={dim(heightIn)}
           image={img}
+          opacity={opacity}
+          listening={false}
+        />
+      ) : (
+        <Rect
+          x={x}
+          y={y}
+          width={dim(SLIDE_W_INCHES)}
+          height={dim(heightIn)}
+          fill={color}
           opacity={opacity}
           listening={false}
         />

@@ -308,4 +308,58 @@ describe("mergeChapterThemeIntoDocument", () => {
     const text = result!.elements.find((e) => e.id === "chapter-theme-timer-text");
     expect(text?.type === "text" && text.font.family).toBe("Poppins");
   });
+
+  test("renders a solid-color header band when headerEnabled but no image is set", () => {
+    const doc = defaultLayoutDocument();
+    const theme = baseTheme({
+      headerEnabled: true,
+      headerAssetId: null,
+      headerHeightIn: 0.8,
+      colorPrimary: "#C41230",
+    });
+    const result = mergeChapterThemeIntoDocument(doc, theme, {});
+    expect(result!.elements).toHaveLength(1);
+    const el = result!.elements[0];
+    expect(el.id).toBe("chapter-theme-header");
+    expect(el.type).toBe("rect");
+    if (el.type === "rect") {
+      expect(el.bbox).toEqual({ x: 0, y: 0, w: SLIDE_W_INCHES, h: 0.8 });
+      expect(el.fill).toEqual({ type: "solid", color: "#C41230" });
+    }
+  });
+
+  test("falls back to the default header color when colorPrimary is unset", () => {
+    const doc = defaultLayoutDocument();
+    const theme = baseTheme({ headerEnabled: true, headerAssetId: null });
+    const result = mergeChapterThemeIntoDocument(doc, theme, {});
+    const el = result!.elements.find((e) => e.id === "chapter-theme-header");
+    if (el?.type === "rect") {
+      expect(el.fill).toEqual({ type: "solid", color: "#C41230" });
+    }
+  });
+
+  test("renders a solid-color footer band when footerEnabled but no image is set", () => {
+    const doc = defaultLayoutDocument();
+    const theme = baseTheme({
+      footerEnabled: true,
+      footerAssetId: null,
+      footerHeightIn: 0.5,
+      colorSecondary: "#1A1A2E",
+    });
+    const result = mergeChapterThemeIntoDocument(doc, theme, {});
+    const el = result!.elements.find((e) => e.id === "chapter-theme-footer");
+    expect(el?.type).toBe("rect");
+    if (el?.type === "rect") {
+      expect(el.bbox).toEqual({ x: 0, y: 7.0, w: SLIDE_W_INCHES, h: 0.5 });
+      expect(el.fill).toEqual({ type: "solid", color: "#1A1A2E" });
+    }
+  });
+
+  test("still renders an image header band when headerAssetId is set", () => {
+    const doc = defaultLayoutDocument();
+    const theme = baseTheme({ headerEnabled: true, headerAssetId: "asset-header" });
+    const result = mergeChapterThemeIntoDocument(doc, theme, {});
+    const el = result!.elements.find((e) => e.id === "chapter-theme-header");
+    expect(el?.type).toBe("image");
+  });
 });
