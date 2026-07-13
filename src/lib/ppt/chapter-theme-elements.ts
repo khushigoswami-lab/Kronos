@@ -30,6 +30,16 @@ export interface ChapterThemeBrandFields {
   bgAssetId: string | null;
   bgFit: string | null;
   bgEnabled: boolean;
+  headerText: string | null;
+  headerTextColor: string | null;
+  headerTextSize: number | null;
+  headerTextBold: boolean;
+  headerTextItalic: boolean;
+  footerText: string | null;
+  footerTextColor: string | null;
+  footerTextSize: number | null;
+  footerTextBold: boolean;
+  footerTextItalic: boolean;
 }
 
 // Chapter-wide branding (logo/header/footer/background from the /layouts
@@ -126,6 +136,43 @@ export function mergeChapterThemeIntoDocument(
       bbox: { x: 0, y: SLIDE_H_INCHES - h, w: SLIDE_W_INCHES, h },
       assetId: theme.footerAssetId,
       ...(theme.footerOpacity != null ? { opacity: theme.footerOpacity } : {}),
+    });
+  }
+
+  if (theme.headerText) {
+    brandElements.push({
+      id: "chapter-theme-header-text",
+      type: "text",
+      bbox: { x: 0, y: 0, w: SLIDE_W_INCHES, h: theme.headerHeightIn ?? DEFAULT_HEADER_HEIGHT_IN },
+      text: theme.headerText,
+      font: {
+        family: "Calibri",
+        size: theme.headerTextSize ?? 12,
+        weight: theme.headerTextBold ? 700 : 400,
+        color: theme.headerTextColor ?? "#FFFFFF",
+        italic: theme.headerTextItalic ?? false,
+      },
+      align: "center",
+      verticalAlign: "middle",
+    });
+  }
+
+  if (theme.footerText) {
+    const footerH = theme.footerHeightIn ?? DEFAULT_FOOTER_HEIGHT_IN;
+    brandElements.push({
+      id: "chapter-theme-footer-text",
+      type: "text",
+      bbox: { x: 0, y: SLIDE_H_INCHES - footerH, w: SLIDE_W_INCHES, h: footerH },
+      text: theme.footerText,
+      font: {
+        family: "Calibri",
+        size: theme.footerTextSize ?? 12,
+        weight: theme.footerTextBold ? 700 : 400,
+        color: theme.footerTextColor ?? "#FFFFFF",
+        italic: theme.footerTextItalic ?? false,
+      },
+      align: "center",
+      verticalAlign: "middle",
     });
   }
 

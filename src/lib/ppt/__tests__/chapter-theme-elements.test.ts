@@ -1,6 +1,7 @@
 import { describe, test, expect } from "vitest";
 import { mergeChapterThemeIntoDocument } from "../chapter-theme-elements";
 import { defaultLayoutDocument } from "../layout-defaults";
+import { SLIDE_H_INCHES } from "@/lib/ppt/master-layout";
 import type { ChapterTheme } from "@prisma/client";
 
 function baseTheme(overrides: Partial<ChapterTheme> = {}): ChapterTheme {
@@ -197,5 +198,51 @@ describe("mergeChapterThemeIntoDocument", () => {
     expect(result!.elements).toHaveLength(2);
     expect(result!.elements[0].id).toBe("chapter-theme-header");
     expect(result!.elements[1].id).toBe("existing");
+  });
+
+  test("adds header text as a text element positioned inside the header band", () => {
+    const doc = defaultLayoutDocument();
+    const theme = baseTheme({
+      headerText: "Kronos Chapter",
+      headerTextColor: "#FFFFFF",
+      headerTextSize: 18,
+      headerTextBold: true,
+      headerTextItalic: false,
+    });
+    const result = mergeChapterThemeIntoDocument(doc, theme, {});
+    const el = result!.elements.find((e) => e.id === "chapter-theme-header-text");
+    expect(el).toBeDefined();
+    if (el?.type === "text") {
+      expect(el.text).toBe("Kronos Chapter");
+      expect(el.font).toEqual({ family: "Calibri", size: 18, weight: 700, color: "#FFFFFF", italic: false });
+      expect(el.align).toBe("center");
+      expect(el.verticalAlign).toBe("middle");
+    }
+  });
+
+  test("omits header text element when headerText is null", () => {
+    const doc = defaultLayoutDocument();
+    const theme = baseTheme({ headerText: null });
+    const result = mergeChapterThemeIntoDocument(doc, theme, {});
+    expect(result).toBe(doc); // nothing enabled at all in baseTheme() defaults
+  });
+
+  test("adds footer text as a text element positioned inside the footer band", () => {
+    const doc = defaultLayoutDocument();
+    const theme = baseTheme({
+      footerText: "www.kronos-bni.com",
+      footerTextColor: "#000000",
+      footerTextSize: 10,
+      footerTextBold: false,
+      footerTextItalic: true,
+    });
+    const result = mergeChapterThemeIntoDocument(doc, theme, {});
+    const el = result!.elements.find((e) => e.id === "chapter-theme-footer-text");
+    expect(el).toBeDefined();
+    if (el?.type === "text") {
+      expect(el.text).toBe("www.kronos-bni.com");
+      expect(el.font).toEqual({ family: "Calibri", size: 10, weight: 400, color: "#000000", italic: true });
+      expect(el.bbox.y).toBeCloseTo(SLIDE_H_INCHES - 0.4, 5); // default footer height
+    }
   });
 });
