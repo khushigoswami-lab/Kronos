@@ -6,9 +6,30 @@ const prisma = new PrismaClient();
 // "reports" is seeded INACTIVE — wired into the system but not yet purchasable
 // since no /reports page exists yet (future work).
 const MODULES = [
-  { key: "traffic-lights", name: "Traffic Lights", pricePerMemberPerTenure: 20, displayOrder: 1, status: "ACTIVE" as const },
-  { key: "ppt", name: "Presentation Suite", pricePerMemberPerTenure: 30, displayOrder: 2, status: "ACTIVE" as const },
-  { key: "reports", name: "Reports", pricePerMemberPerTenure: 0, displayOrder: 3, status: "INACTIVE" as const },
+  {
+    key: "traffic-lights",
+    name: "Traffic Lights",
+    description: "Weekly red/amber/green performance scoring for every member.",
+    pricePerMemberPerTenure: 20,
+    displayOrder: 1,
+    status: "ACTIVE" as const,
+  },
+  {
+    key: "ppt",
+    name: "Presentation Suite",
+    description: "Builds the weekly meeting slide deck — seating, profiles, and layouts included.",
+    pricePerMemberPerTenure: 30,
+    displayOrder: 2,
+    status: "ACTIVE" as const,
+  },
+  {
+    key: "reports",
+    name: "Reports",
+    description: "Chapter performance reports and exports.",
+    pricePerMemberPerTenure: 0,
+    displayOrder: 3,
+    status: "INACTIVE" as const,
+  },
 ];
 // Prices confirmed by chapter owner 2026-07-14: Traffic Light ₹20/member/6mo,
 // PPT Suite ₹30/member/6mo, Reports free. Still editable later via a
