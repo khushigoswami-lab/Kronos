@@ -10,19 +10,19 @@ const POINTS: TrustPoint[] = [
   {
     title: "Built by chapter operators",
     description:
-      "TechnoDoc Solutions built Kronos to run its own chapter's Wednesdays — not as a generic template.",
+      "TechnoDoc Solutions built this to run real BNI chapter meetings — not as a generic template.",
     icon: Building2,
   },
   {
-    title: "Proven every Wednesday",
+    title: "Proven every meeting",
     description:
-      "The same weekly scoring shown above runs live, week after week, for the Kronos chapter in Ahmedabad.",
+      "The same weekly scoring shown above runs live, week after week, for a real BNI chapter in Ahmedabad.",
     icon: ShieldCheck,
   },
   {
     title: "Pay for what you run",
     description:
-      "Seven modules, priced individually per member. Start with one, add more as your chapter grows.",
+      "Three modules, priced individually per member. Start with one, add more as your chapter grows.",
     icon: Layers,
   },
 ];
