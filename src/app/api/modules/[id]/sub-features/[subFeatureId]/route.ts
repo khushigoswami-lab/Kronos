@@ -9,7 +9,7 @@ type RouteParams = { params: Promise<{ id: string; subFeatureId: string }> };
 export async function PUT(request: NextRequest, { params }: RouteParams) {
   try {
     const session = await auth();
-    const { subFeatureId } = await params;
+    const { id, subFeatureId } = await params;
 
     if (!session?.user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -20,7 +20,7 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     }
 
     const existing = await prisma.moduleSubFeature.findUnique({ where: { id: subFeatureId } });
-    if (!existing) {
+    if (!existing || existing.moduleId !== id) {
       return NextResponse.json({ error: "Sub-feature not found" }, { status: 404 });
     }
 
@@ -47,7 +47,7 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
 export async function DELETE(request: NextRequest, { params }: RouteParams) {
   try {
     const session = await auth();
-    const { subFeatureId } = await params;
+    const { id, subFeatureId } = await params;
 
     if (!session?.user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -58,7 +58,7 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
     }
 
     const existing = await prisma.moduleSubFeature.findUnique({ where: { id: subFeatureId } });
-    if (!existing) {
+    if (!existing || existing.moduleId !== id) {
       return NextResponse.json({ error: "Sub-feature not found" }, { status: 404 });
     }
 

@@ -32,7 +32,7 @@ const FIXTURE_SUB_FEATURE = {
 };
 
 describe("/api/modules/:id/sub-features/:subFeatureId", () => {
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => vi.resetAllMocks());
 
   test("PUT updates a sub-feature's name for a super admin", async () => {
     vi.mocked(auth).mockResolvedValue({ user: { role: "SUPER_ADMIN" } } as never);
@@ -69,5 +69,28 @@ describe("/api/modules/:id/sub-features/:subFeatureId", () => {
     vi.mocked(prisma.moduleSubFeature.findUnique).mockResolvedValue(null);
     const response = await PUT(makeRequest("PUT", { name: "X" }), makeParams("mod-1", "missing-sf"));
     expect(response.status).toBe(404);
+  });
+
+  test("PUT returns 404 when subFeatureId belongs to a different module", async () => {
+    vi.mocked(auth).mockResolvedValue({ user: { role: "SUPER_ADMIN" } } as never);
+    vi.mocked(prisma.moduleSubFeature.findUnique).mockResolvedValue(FIXTURE_SUB_FEATURE as never);
+    const response = await PUT(
+      makeRequest("PUT", { name: "X" }),
+      makeParams("wrong-module-id", "sf-1")
+    );
+    expect(response.status).toBe(404);
+    const body = await response.json();
+    expect(body.error).toBe("Sub-feature not found");
+    expect(prisma.moduleSubFeature.update).not.toHaveBeenCalled();
+  });
+
+  test("DELETE returns 404 when subFeatureId belongs to a different module", async () => {
+    vi.mocked(auth).mockResolvedValue({ user: { role: "SUPER_ADMIN" } } as never);
+    vi.mocked(prisma.moduleSubFeature.findUnique).mockResolvedValue(FIXTURE_SUB_FEATURE as never);
+    const response = await DELETE(makeRequest("DELETE"), makeParams("wrong-module-id", "sf-1"));
+    expect(response.status).toBe(404);
+    const body = await response.json();
+    expect(body.error).toBe("Sub-feature not found");
+    expect(prisma.moduleSubFeature.delete).not.toHaveBeenCalled();
   });
 });
