@@ -5,52 +5,53 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { formatCurrency } from "@/lib/utils";
+import { prisma } from "@/lib/prisma";
+import type { Prisma } from "@prisma/client";
 import { BarChart3, Presentation, ClipboardList, type LucideIcon } from "lucide-react";
 
-interface ModuleListing {
-  name: string;
-  /** null = free; otherwise price per member per 6-month term (INR) */
-  price: number | null;
-  icon: LucideIcon;
-  subFeatures: string[];
-}
+const ICONS: Record<string, LucideIcon> = {
+  "traffic-lights": BarChart3,
+  ppt: Presentation,
+  reports: ClipboardList,
+};
 
-const MODULES: ModuleListing[] = [
-  {
-    name: "Traffic Light",
-    price: 20,
-    icon: BarChart3,
-    subFeatures: ["Evolution", "Scoring System", "Members"],
-  },
-  {
-    name: "PPT Suite",
-    price: 30,
-    icon: Presentation,
-    subFeatures: [
-      "Seating Arrangement",
-      "Profile Form & Profile Reviews",
-      "Layouts",
-      "Slide Manager",
-    ],
-  },
-  {
-    name: "Reports",
-    price: null,
-    icon: ClipboardList,
-    subFeatures: [
-      "Events",
-      "MC Reports",
-      "Kitty (Finance Management)",
-      "EduSlots Management",
-      "Feature Slots",
-      "30 sec",
-      "Custom Achievements",
-      "Specific Ask",
-    ],
-  },
-];
+type ShowcaseModule = Prisma.ModuleGetPayload<{
+  select: {
+    key: true;
+    name: true;
+    description: true;
+    pricePerMemberPerTenure: true;
+    subFeatures: {
+      where: { isActive: true };
+      orderBy: { displayOrder: "asc" };
+      select: { name: true };
+    };
+  };
+}>;
 
-export function ModuleShowcase() {
+export async function ModuleShowcase() {
+  let modules: ShowcaseModule[] = [];
+  try {
+    modules = await prisma.module.findMany({
+      where: { status: "ACTIVE" },
+      orderBy: { displayOrder: "asc" },
+      select: {
+        key: true,
+        name: true,
+        description: true,
+        pricePerMemberPerTenure: true,
+        subFeatures: {
+          where: { isActive: true },
+          orderBy: { displayOrder: "asc" },
+          select: { name: true },
+        },
+      },
+    });
+  } catch (error) {
+    console.error("ModuleShowcase: failed to load modules", error);
+    modules = [];
+  }
+
   return (
     <section id="modules" className="border-t border-border">
       <div className="w-full px-6 py-16 sm:px-8 sm:py-24 lg:px-12">
@@ -62,62 +63,75 @@ export function ModuleShowcase() {
             style={{ fontFamily: "var(--font-display, 'Fraunces', serif)" }}
             className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl"
           >
-            Three modules, priced where it counts.
+            Two modules, priced where it counts.
           </h2>
           <p className="mt-4 text-muted-foreground">
-            Reports is free with every chapter. Traffic Light and PPT Suite
-            are priced per member — add them when you&apos;re ready.
+            Traffic Light and PPT Suite are priced per member — add them when
+            you&apos;re ready.
           </p>
         </div>
 
+        {modules.length > 0 ? (
         <div className="mt-14 grid grid-cols-1 gap-6 sm:grid-cols-3">
-          {MODULES.map((module) => (
-            <Card
-              key={module.name}
-              className="flex h-full flex-col transition-all duration-150 hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md"
-            >
-              <CardHeader>
-                <div className="flex items-start justify-between">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-muted">
-                    <module.icon className="h-5 w-5 text-primary" aria-hidden="true" />
+          {modules.map((module) => {
+            const price = module.pricePerMemberPerTenure.toNumber();
+            const Icon = ICONS[module.key] ?? BarChart3;
+            return (
+              <Card
+                key={module.key}
+                className="flex h-full flex-col transition-all duration-150 hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md"
+              >
+                <CardHeader>
+                  <div className="flex items-start justify-between">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-muted">
+                      <Icon className="h-5 w-5 text-primary" aria-hidden="true" />
+                    </div>
+                    {price === 0 && (
+                      <span className="rounded-full bg-traffic-green-surface px-2.5 py-1 text-[11px] font-semibold text-traffic-green-surface-text">
+                        Free
+                      </span>
+                    )}
                   </div>
-                  {module.price === null && (
-                    <span className="rounded-full bg-traffic-green-surface px-2.5 py-1 text-[11px] font-semibold text-traffic-green-surface-text">
-                      Free
-                    </span>
+                  <CardTitle className="mt-4">{module.name}</CardTitle>
+                </CardHeader>
+                <CardContent className="flex flex-1 flex-col gap-4 pt-0">
+                  {module.description && (
+                    <p className="text-sm text-muted-foreground">{module.description}</p>
                   )}
-                </div>
-                <CardTitle className="mt-4">{module.name}</CardTitle>
-              </CardHeader>
-              <CardContent className="flex flex-1 flex-col gap-4 pt-0">
-                <ul className="space-y-1.5 text-sm text-muted-foreground">
-                  {module.subFeatures.map((feature) => (
-                    <li key={feature}>{feature}</li>
-                  ))}
-                </ul>
-                <div className="mt-auto flex items-baseline gap-1.5 pt-2">
-                  {module.price === null ? (
-                    <span className="text-sm text-muted-foreground">
-                      Included with every chapter
-                    </span>
-                  ) : (
-                    <>
-                      <span
-                        style={{ fontFamily: "var(--font-mono)" }}
-                        className="text-2xl font-semibold"
-                      >
-                        {formatCurrency(module.price, "INR")}
+                  <ul className="space-y-1.5 text-sm text-muted-foreground">
+                    {module.subFeatures.map((feature) => (
+                      <li key={feature.name}>{feature.name}</li>
+                    ))}
+                  </ul>
+                  <div className="mt-auto flex items-baseline gap-1.5 pt-2">
+                    {price === 0 ? (
+                      <span className="text-sm text-muted-foreground">
+                        Included with every chapter
                       </span>
-                      <span className="text-xs text-muted-foreground">
-                        / member / 6 mo
-                      </span>
-                    </>
-                  )}
-                </div>
-              </CardContent>
-            </Card>
-          ))}
+                    ) : (
+                      <>
+                        <span
+                          style={{ fontFamily: "var(--font-mono)" }}
+                          className="text-2xl font-semibold"
+                        >
+                          {formatCurrency(price, "INR")}
+                        </span>
+                        <span className="text-xs text-muted-foreground">
+                          / member / 6 mo
+                        </span>
+                      </>
+                    )}
+                  </div>
+                </CardContent>
+              </Card>
+            );
+          })}
         </div>
+        ) : (
+          <p className="mt-14 text-center text-sm text-muted-foreground">
+            Pricing details coming soon.
+          </p>
+        )}
       </div>
     </section>
   );

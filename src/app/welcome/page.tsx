@@ -13,6 +13,13 @@ export const metadata: Metadata = {
     "Scoring, seating, slide decks, and member profiles — everything a BNI chapter runs on, in one place.",
 };
 
+// ModuleShowcase queries the database directly (Task 9). Using ISR
+// (revalidate) instead of `force-dynamic` still avoids a build-time DB
+// connection — the page is generated on first request post-build, not at
+// `next build` time — while restoring caching for content that changes
+// rarely. Revalidated hourly.
+export const revalidate = 3600;
+
 const FONT_DISPLAY = "var(--font-display, 'Fraunces', serif)";
 
 export default function WelcomePage() {

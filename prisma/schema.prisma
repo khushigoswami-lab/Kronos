@@ -1076,8 +1076,22 @@ model Module {
   updatedAt               DateTime     @updatedAt
 
   subscriptions ChapterModuleSubscription[]
+  subFeatures   ModuleSubFeature[]
 
   @@index([status])
+}
+
+model ModuleSubFeature {
+  id           String   @id @default(uuid())
+  moduleId     String
+  module       Module   @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  name         String
+  displayOrder Int      @default(0)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([moduleId])
 }
 
 model ChapterModuleSubscription {

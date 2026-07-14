@@ -1,8 +1,8 @@
 {
   "modules": [
-    { "key": "traffic-lights", "name": "Traffic Lights", "pricePerMemberPerTenure": 20, "displayOrder": 1, "status": "ACTIVE" },
-    { "key": "ppt", "name": "Presentation Suite", "pricePerMemberPerTenure": 30, "displayOrder": 2, "status": "ACTIVE" },
-    { "key": "reports", "name": "Reports", "pricePerMemberPerTenure": 0, "displayOrder": 3, "status": "INACTIVE" }
+    { "key": "traffic-lights", "name": "Traffic Lights", "description": "Weekly red/amber/green performance scoring for every member.", "pricePerMemberPerTenure": 20, "displayOrder": 1, "status": "ACTIVE" },
+    { "key": "ppt", "name": "Presentation Suite", "description": "Builds the weekly meeting slide deck — seating, profiles, and layouts included.", "pricePerMemberPerTenure": 30, "displayOrder": 2, "status": "ACTIVE" },
+    { "key": "reports", "name": "Reports", "description": "Chapter performance reports and exports.", "pricePerMemberPerTenure": 0, "displayOrder": 3, "status": "INACTIVE" }
   ],
   "oldModuleKeys": [
     "scoring-system",

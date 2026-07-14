@@ -14,6 +14,7 @@ const prisma = new PrismaClient();
 const MODULES = seedData.modules as Array<{
   key: string;
   name: string;
+  description: string;
   pricePerMemberPerTenure: number;
   displayOrder: number;
   status: "ACTIVE" | "INACTIVE";
@@ -37,6 +38,26 @@ async function seedModulesAndGrandfatherKronos() {
 
   for (const m of MODULES) {
     await prisma.module.upsert({ where: { key: m.key }, create: m, update: {} });
+  }
+
+  const SUB_FEATURES: Record<string, string[]> = {
+    "traffic-lights": ["Evolution", "Scoring System", "Members"],
+    ppt: ["Seating Arrangement", "Profile Form & Profile Reviews", "Layouts", "Slide Manager"],
+  };
+
+  for (const [moduleKey, features] of Object.entries(SUB_FEATURES)) {
+    const moduleRecord = await prisma.module.findUnique({ where: { key: moduleKey } });
+    if (!moduleRecord) continue;
+    for (const [index, name] of features.entries()) {
+      const existing = await prisma.moduleSubFeature.findFirst({
+        where: { moduleId: moduleRecord.id, name },
+      });
+      if (!existing) {
+        await prisma.moduleSubFeature.create({
+          data: { moduleId: moduleRecord.id, name, displayOrder: index },
+        });
+      }
+    }
   }
 
   const kronos = await prisma.chapter.findFirst({ where: { slug: "kronos" } });
