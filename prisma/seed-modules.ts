@@ -40,6 +40,26 @@ async function seedModulesAndGrandfatherKronos() {
     await prisma.module.upsert({ where: { key: m.key }, create: m, update: {} });
   }
 
+  const SUB_FEATURES: Record<string, string[]> = {
+    "traffic-lights": ["Evolution", "Scoring System", "Members"],
+    ppt: ["Seating Arrangement", "Profile Form & Profile Reviews", "Layouts", "Slide Manager"],
+  };
+
+  for (const [moduleKey, features] of Object.entries(SUB_FEATURES)) {
+    const module = await prisma.module.findUnique({ where: { key: moduleKey } });
+    if (!module) continue;
+    for (const [index, name] of features.entries()) {
+      const existing = await prisma.moduleSubFeature.findFirst({
+        where: { moduleId: module.id, name },
+      });
+      if (!existing) {
+        await prisma.moduleSubFeature.create({
+          data: { moduleId: module.id, name, displayOrder: index },
+        });
+      }
+    }
+  }
+
   const kronos = await prisma.chapter.findFirst({ where: { slug: "kronos" } });
   if (!kronos) {
     throw new Error("Kronos chapter not found — abort, do not seed a fresh empty grandfathering");
