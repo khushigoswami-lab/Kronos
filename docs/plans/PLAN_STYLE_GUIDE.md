@@ -26,6 +26,8 @@ Sections marked **[always]** appear in every mature plan; **[conditional]** appe
 
 ## Context                                                           [always]
 
+## User Flow (Gate 1)                                                [conditional — any user-facing UI change; see §10]
+
 ## What already exists (reuse, don't rebuild)                        [conditional — feature work]
 
 ## Regression Protection Protocol                                    [always, R13+]
@@ -264,3 +266,18 @@ Put everything under `## Fresh-Chat Execution Prompts`. Factor out three shared 
 | Decisions | "(confirmed)" tags | **Date-stamped `(locked YYYY-MM-DD)` everywhere + `Open items — ALL RESOLVED`** |
 
 **For a new plan:** open with the metadata blockquote → `⛔ Hard Rules` → `Decisions Locked` → `Context` → `Regression Protection Protocol` → `Required Skill Stack` → `Pre-flight / Locked baseline` + `Drift gate` → `Sequencing` (ASCII DAG) → lettered `MR-A…` sections (each: Branch/Worktree/Goal/Pre-flight/Files/TDD-first task order/Verification/Rollback) → `Pre-commit Gate` → `Cross-cutting regression checks` → `Required reading` → `Open items — ALL RESOLVED` → `Post-merge cleanup` → `Fresh-Chat Execution Prompts` (common directive + common skill stack + common gate + per-MR blockquotes + master orchestration prompt). Stamp every settled fact with a date, pin every number, and assert that the execution chat needs zero additional discovery.
+
+
+---
+
+## 10. User Flow section (added 2026-07-14 — company UI/UX process, Track C)
+
+Any plan whose MRs change user-facing flow includes a `## User Flow (Gate 1)` section between `Context` and `Regression Protection Protocol`, containing:
+
+- **The job in one sentence** (user + goal + constraint), e.g. "A member updates their profile photo from a WhatsApp link in under 2 minutes."
+- **The straight-line path** as numbered steps.
+- Each step marked with its surviving reduction-question verdict: **Remove / Default / Defer / Automate / Keep**.
+- **Unhappy paths**: first-run/empty, zero results, error, no permission.
+- For member/public-facing screens: the **UX Council** judge's top findings (procedure + portable prompt in [docs/process/uiux-track-c.md](../process/uiux-track-c.md)).
+
+Plans with no user-facing change state `No user-facing flow change` in `Context` instead — the section is then omitted.
