@@ -1,5 +1,14 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
+
+// ModuleShowcase is now an async server component (Task 9) that queries
+// Prisma directly. @testing-library/react's client renderer can't resolve an
+// async component's suspended state in jsdom, so this whole-page test stubs
+// it out; module content/pricing is covered by ModuleShowcase.test.tsx.
+vi.mock("@/components/welcome/ModuleShowcase", () => ({
+  ModuleShowcase: () => <section id="modules">Modules stub</section>,
+}));
+
 import WelcomePage from "../page";
 
 describe("WelcomePage", () => {
@@ -37,17 +46,11 @@ describe("WelcomePage", () => {
     ).toBeInTheDocument();
   });
 
-  it("renders a card for every module, free or paid", () => {
-    render(<WelcomePage />);
-    const moduleNames = ["Traffic Light", "PPT Suite", "Reports"];
-    for (const name of moduleNames) {
-      expect(screen.getByText(name)).toBeInTheDocument();
-    }
-  });
-
-  it("marks only Reports as free — Traffic Light and PPT Suite are paid", () => {
-    render(<WelcomePage />);
-    expect(screen.getAllByText("Free")).toHaveLength(1);
-    expect(screen.getAllByText("/ member / 6 mo")).toHaveLength(2);
+  it("renders the modules section", () => {
+    // Module cards, pricing, and free/paid labeling are fetched live from
+    // Prisma (Task 9) and covered by ModuleShowcase.test.tsx; this only
+    // confirms WelcomePage still mounts the section.
+    const { container } = render(<WelcomePage />);
+    expect(container.querySelector("#modules")).toBeInTheDocument();
   });
 });

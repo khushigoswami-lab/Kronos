@@ -1,5 +1,17 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
+
+// ModuleShowcase is now an async server component (Task 9): it queries Prisma
+// directly and can only be safely exercised end-to-end via Next.js's RSC
+// render pipeline (see ModuleShowcase.test.tsx, which awaits it directly).
+// @testing-library/react's `render()` uses the plain client React renderer,
+// which cannot resolve an async component's suspended state in jsdom, so for
+// this whole-page test we stub it out with a synchronous placeholder and
+// leave its own data-fetching + rendering behavior to ModuleShowcase.test.tsx.
+vi.mock("@/components/welcome/ModuleShowcase", () => ({
+  ModuleShowcase: () => <section id="modules">Modules stub</section>,
+}));
+
 import WelcomePage from "./page";
 
 describe("WelcomePage", () => {
