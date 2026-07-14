@@ -14,7 +14,7 @@ function makeRequest(body: unknown): NextRequest {
 function validPayload(overrides: Record<string, unknown> = {}) {
   const unique = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   return {
-    memberBandId: "50-60",
+    memberBandId: "51-60",
     chapterName: `Test Chapter ${unique}`,
     adminEmail: `admin-${unique}@example.com`,
     meetingDay: "MONDAY",

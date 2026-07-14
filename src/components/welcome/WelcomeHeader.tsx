@@ -10,11 +10,11 @@ export function WelcomeHeader() {
         <Link href="/welcome" className="flex items-center gap-2.5">
           <span className="flex h-8 w-8 items-center justify-center rounded-md bg-primary text-primary-foreground">
             <span style={{ fontFamily: FONT_DISPLAY }} className="text-base font-semibold">
-              K
+              BNI
             </span>
           </span>
           <span style={{ fontFamily: FONT_DISPLAY }} className="text-lg font-semibold">
-            Kronos
+            Chapter Management
           </span>
         </Link>
 
@@ -22,8 +22,8 @@ export function WelcomeHeader() {
           <a href="#how-it-works" className="transition-colors duration-150 hover:text-foreground">
             How it works
           </a>
-          <a href="#modules" className="transition-colors duration-150 hover:text-foreground">
-            Modules
+          <a href="#faq" className="transition-colors duration-150 hover:text-foreground">
+            FAQ&apos;S
           </a>
         </nav>
 

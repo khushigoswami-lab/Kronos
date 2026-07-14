@@ -5,9 +5,10 @@ import { WelcomeHeader } from "@/components/welcome/WelcomeHeader";
 import { HowItWorks } from "@/components/welcome/HowItWorks";
 import { ModuleShowcase } from "@/components/welcome/ModuleShowcase";
 import { TrustStrip } from "@/components/welcome/TrustStrip";
+import { FaqSection } from "@/components/welcome/FaqSection";
 
 export const metadata: Metadata = {
-  title: "Kronos | BNI Chapter Management",
+  title: "BNI Chapter Management | Scoring, Seating, Slides & Members",
   description:
     "Scoring, seating, slide decks, and member profiles — everything a BNI chapter runs on, in one place.",
 };
@@ -53,6 +54,8 @@ export default function WelcomePage() {
 
       <TrustStrip />
 
+      <FaqSection />
+
       <section className="bg-primary text-primary-foreground">
         <div className="mx-auto max-w-3xl px-6 py-16 text-center sm:px-8 sm:py-20">
           <h2
@@ -62,8 +65,8 @@ export default function WelcomePage() {
             Ready to bring this to your chapter?
           </h2>
           <p className="mx-auto mt-4 max-w-xl text-primary-foreground/85">
-            Set up scoring, seating, and slide decks the same way Kronos runs
-            them every Wednesday.
+            Set up scoring, seating, and slide decks the same way real BNI
+            chapters run their meetings.
           </p>
           <div className="mt-8">
             <Button
@@ -85,11 +88,11 @@ export default function WelcomePage() {
               <div className="flex items-center gap-2.5">
                 <span className="flex h-7 w-7 items-center justify-center rounded-md bg-primary text-primary-foreground">
                   <span style={{ fontFamily: FONT_DISPLAY }} className="text-sm font-semibold">
-                    K
+                    BNI
                   </span>
                 </span>
                 <span style={{ fontFamily: FONT_DISPLAY }} className="text-base font-semibold">
-                  Kronos
+                  Chapter Management
                 </span>
               </div>
               <p className="mt-3 max-w-xs text-sm text-muted-foreground">
@@ -109,8 +112,8 @@ export default function WelcomePage() {
                   </a>
                 </li>
                 <li>
-                  <a href="#modules" className="text-muted-foreground transition-colors duration-150 hover:text-foreground">
-                    Modules
+                  <a href="#faq" className="text-muted-foreground transition-colors duration-150 hover:text-foreground">
+                    FAQ&apos;S
                   </a>
                 </li>
               </ul>
@@ -129,7 +132,7 @@ export default function WelcomePage() {
           </div>
 
           <div className="mt-10 border-t border-border pt-6 text-center text-sm text-muted-foreground">
-            © {new Date().getFullYear()} Kronos — built for BNI chapters.
+            © {new Date().getFullYear()} BNI Chapter Management.
           </div>
         </div>
       </footer>

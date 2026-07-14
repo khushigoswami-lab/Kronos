@@ -6,12 +6,13 @@ const prisma = new PrismaClient();
 // "reports" is seeded INACTIVE — wired into the system but not yet purchasable
 // since no /reports page exists yet (future work).
 const MODULES = [
-  { key: "traffic-lights", name: "Traffic Lights", pricePerMemberPerTenure: 12, displayOrder: 1, status: "ACTIVE" as const },
-  { key: "ppt", name: "Presentation Suite", pricePerMemberPerTenure: 20, displayOrder: 2, status: "ACTIVE" as const },
+  { key: "traffic-lights", name: "Traffic Lights", pricePerMemberPerTenure: 20, displayOrder: 1, status: "ACTIVE" as const },
+  { key: "ppt", name: "Presentation Suite", pricePerMemberPerTenure: 30, displayOrder: 2, status: "ACTIVE" as const },
   { key: "reports", name: "Reports", pricePerMemberPerTenure: 0, displayOrder: 3, status: "INACTIVE" as const },
 ];
-// NOTE: prices above are placeholders pending the real chapter owner's actual pricing decisions.
-// Ship with these, editable later via a lightweight admin edit surface (not built in this task).
+// Prices confirmed by chapter owner 2026-07-14: Traffic Light ₹20/member/6mo,
+// PPT Suite ₹30/member/6mo, Reports free. Still editable later via a
+// lightweight admin edit surface (Phase 2, not built in this task).
 
 const OLD_MODULE_KEYS = [
   "scoring-system",
