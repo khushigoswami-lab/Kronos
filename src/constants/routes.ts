@@ -13,6 +13,7 @@ import {
   SlidersHorizontal,
   LayoutGrid,
   Frame,
+  Tag,
   type LucideIcon,
 } from "lucide-react";
 import type { PlanKey } from "@/lib/plans";
@@ -136,6 +137,13 @@ export const ADMIN_NAV: NavItem[] = [
     href: "/admin/global-settings",
     icon: Settings,
     description: "System-wide configuration",
+    superAdminOnly: true,
+  },
+  {
+    title: "Plan Management",
+    href: "/admin/plan-management",
+    icon: Tag,
+    description: "Manage purchasable plans and their features",
     superAdminOnly: true,
   },
 ];
