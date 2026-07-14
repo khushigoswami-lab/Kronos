@@ -39,26 +39,15 @@ describe("WelcomePage", () => {
 
   it("renders a card for every module, free or paid", () => {
     render(<WelcomePage />);
-    const moduleNames = [
-      "Traffic Light Scoring",
-      "Attendance",
-      "Profile Reviews",
-      "Meeting Operations",
-      "Seating Arrangement",
-      "Slide Manager",
-      "Layout Builder",
-      "Presentation Suite",
-    ];
+    const moduleNames = ["Traffic Light", "PPT Suite", "Reports"];
     for (const name of moduleNames) {
       expect(screen.getByText(name)).toBeInTheDocument();
     }
   });
 
-  it("marks only scoring and the presentation modules as paid — everything else is free", () => {
+  it("marks only Reports as free — Traffic Light and PPT Suite are paid", () => {
     render(<WelcomePage />);
-    // Free: Attendance, Profile Reviews, Meeting Operations, Seating Arrangement
-    expect(screen.getAllByText("Free")).toHaveLength(4);
-    // Paid: Traffic Light Scoring, Slide Manager, Layout Builder, Presentation Suite
-    expect(screen.getAllByText("/ member / 6 mo")).toHaveLength(4);
+    expect(screen.getAllByText("Free")).toHaveLength(1);
+    expect(screen.getAllByText("/ member / 6 mo")).toHaveLength(2);
   });
 });
