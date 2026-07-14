@@ -296,6 +296,12 @@ seed-modules-next:
   image: alpine:latest
   tags:
     - docker
+  # deploy-next runs in this same stage (parallel by default) — without this,
+  # clicking the manual seed job before deploy-next finishes pulling the new
+  # image runs the seed script against the VM's still-old container, which
+  # doesn't have this commit's files yet (MODULE_NOT_FOUND).
+  needs:
+    - deploy-next
   rules:
     - if: $CI_COMMIT_BRANCH == "next"
       when: manual
