@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { Sidebar } from "@/components/layout/Sidebar";
+import { BniConnectBanner } from "@/components/bni-automation";
+import { useChapterContext } from "@/contexts/ChapterContext";
 import { cn } from "@/lib/utils";
 
 export default function DashboardLayout({
@@ -10,6 +12,7 @@ export default function DashboardLayout({
   children: React.ReactNode;
 }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const { selectedChapterId } = useChapterContext();
 
   return (
     <div className="flex h-screen bg-background transition-colors">
@@ -56,7 +59,10 @@ export default function DashboardLayout({
 
       {/* Main Content */}
       <div className="flex flex-col flex-1 lg:pl-64">
-        <main className="flex-1 overflow-y-auto p-4 lg:p-6">{children}</main>
+        <main className="flex-1 overflow-y-auto p-4 lg:p-6 space-y-4">
+          <BniConnectBanner chapterId={selectedChapterId} />
+          {children}
+        </main>
       </div>
     </div>
   );
