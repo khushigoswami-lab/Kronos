@@ -284,6 +284,38 @@ rollback:
         CI_REGISTRY_IMAGE=$CI_REGISTRY_IMAGE
         ./scripts/rollback.sh ${ROLLBACK_TAG:-}"
 
+# Manual job: seed the module catalog (Traffic Light/PPT Suite/Reports
+# pricing) on the staging VM. Runs the same `docker compose run --rm --no-deps
+# app <cmd>` pattern deploy-zero-downtime.sh already uses for
+# `prisma migrate deploy` (scripts/deploy-zero-downtime.sh:231), so it only
+# touches the already-running `app` container on the staging box — no new
+# container, no image rebuild. Manual-only: seeding is a deliberate,
+# one-off data action, not something that should fire on every push to next.
+seed-modules-next:
+  stage: deploy
+  image: alpine:latest
+  tags:
+    - docker
+  rules:
+    - if: $CI_COMMIT_BRANCH == "next"
+      when: manual
+  environment:
+    name: staging
+    url: https://bni.letsdoitsmartly.com
+  before_script:
+    - apk add --no-cache openssh-client
+    - sed -i 's/\r$//' "$DEPLOY_SSH_KEY_NEXT"
+    - chmod 600 "$DEPLOY_SSH_KEY_NEXT"
+    - mkdir -p ~/.ssh && chmod 700 ~/.ssh
+  script:
+    # Single-quoted remote command (no local $VAR expansion needed here) so
+    # the ts-node compiler-options JSON's double quotes pass through to the
+    # remote shell literally instead of colliding with local shell quoting.
+    - ssh -i "$DEPLOY_SSH_KEY_NEXT" -o StrictHostKeyChecking=no $DEPLOY_USER_NEXT@$DEPLOY_HOST_NEXT
+        'cd ~/bni-tlr &&
+        docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.traefik.yml
+        run --rm --no-deps app npx ts-node -O "{\"module\":\"commonjs\"}" prisma/seed-modules.ts'
+
 # --- Maintenance stage (scheduled pipelines only) ---
 
 # Enforce registry-side retention: keep `latest` + 10 most-recent tags per
