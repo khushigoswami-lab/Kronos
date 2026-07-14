@@ -129,4 +129,44 @@ describe("PurchaseStub", () => {
       expect(screen.getByText("Account activated")).toBeInTheDocument()
     );
   });
+
+  it("includes the plain-language subtitle id alongside the features id in aria-describedby", async () => {
+    mockModulesFetch();
+    render(<PurchaseStub />);
+    await waitFor(() => expect(screen.getByText("Traffic Light")).toBeInTheDocument());
+
+    const checkbox = screen.getByRole("checkbox", { name: /traffic light/i });
+    const describedBy = checkbox.getAttribute("aria-describedby") ?? "";
+    const ids = describedBy.split(" ").filter(Boolean);
+
+    expect(ids).toHaveLength(2);
+    const [subtitleId, featuresId] = ids;
+    expect(document.getElementById(subtitleId)).toHaveTextContent(
+      "Weekly red/amber/green performance scoring for every member."
+    );
+    expect(document.getElementById(featuresId)).toHaveTextContent("Evolution");
+  });
+
+  it("shows an explicit empty state when no modules are available, only after the fetch resolves", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation((url) => {
+      const urlString = String(url);
+      if (urlString.includes("/api/public/modules")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({ data: [], chapterSeatCeiling: null }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          )
+        );
+      }
+      return Promise.resolve(new Response(JSON.stringify({ data: {} }), { status: 200 }));
+    });
+
+    render(<PurchaseStub />);
+
+    expect(screen.queryByText(/no modules available yet/i)).not.toBeInTheDocument();
+
+    await waitFor(() =>
+      expect(screen.getByText(/no modules available yet — contact support/i)).toBeInTheDocument()
+    );
+  });
 });

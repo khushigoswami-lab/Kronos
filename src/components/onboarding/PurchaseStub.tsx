@@ -33,6 +33,7 @@ export function PurchaseStub() {
   const chapterId = searchParams.get("chapterId");
 
   const [modules, setModules] = useState<ModuleRow[]>([]);
+  const [modulesLoaded, setModulesLoaded] = useState(false);
   const [chapterSeatCeiling, setChapterSeatCeiling] = useState<number | null>(null);
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
   const [status, setStatus] = useState<Status>("idle");
@@ -49,7 +50,8 @@ export function PurchaseStub() {
         setModules(body.data ?? []);
         setChapterSeatCeiling(body.chapterSeatCeiling ?? null);
       })
-      .catch(() => setModules([]));
+      .catch(() => setModules([]))
+      .finally(() => setModulesLoaded(true));
   }, [chapterId]);
 
   useEffect(() => {
@@ -163,6 +165,14 @@ export function PurchaseStub() {
         </CardDescription>
       </CardHeader>
 
+      {modulesLoaded && modules.length === 0 && (
+        <CardContent>
+          <p className="text-sm text-muted-foreground">
+            No modules available yet — contact support.
+          </p>
+        </CardContent>
+      )}
+
       {modules.length > 0 && (
         <CardContent>
           <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
@@ -172,6 +182,7 @@ export function PurchaseStub() {
             {modules.map((m) => {
               const checked = selectedKeys.has(m.key);
               const nameId = `module-${m.key}-name`;
+              const subtitleId = `module-${m.key}-subtitle`;
               const featuresId = `module-${m.key}-features`;
               return (
                 <label
@@ -190,7 +201,7 @@ export function PurchaseStub() {
                         checked={checked}
                         onCheckedChange={() => toggleModule(m.key)}
                         aria-labelledby={nameId}
-                        aria-describedby={featuresId}
+                        aria-describedby={`${subtitleId} ${featuresId}`}
                       />
                       <span id={nameId}>
                         <span>{m.name}</span>
@@ -206,7 +217,9 @@ export function PurchaseStub() {
                     )}
                   </div>
                   {m.description && (
-                    <p className="text-sm text-muted-foreground">{m.description}</p>
+                    <p id={subtitleId} className="text-sm text-muted-foreground">
+                      {m.description}
+                    </p>
                   )}
                   <ul id={featuresId} className="space-y-1 text-sm text-muted-foreground">
                     {m.subFeatures.map((feature) => (

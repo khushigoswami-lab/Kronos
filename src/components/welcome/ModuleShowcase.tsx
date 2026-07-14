@@ -6,6 +6,7 @@ import {
 } from "@/components/ui/card";
 import { formatCurrency } from "@/lib/utils";
 import { prisma } from "@/lib/prisma";
+import type { Prisma } from "@prisma/client";
 import { BarChart3, Presentation, ClipboardList, type LucideIcon } from "lucide-react";
 
 const ICONS: Record<string, LucideIcon> = {
@@ -14,22 +15,42 @@ const ICONS: Record<string, LucideIcon> = {
   reports: ClipboardList,
 };
 
+type ShowcaseModule = Prisma.ModuleGetPayload<{
+  select: {
+    key: true;
+    name: true;
+    description: true;
+    pricePerMemberPerTenure: true;
+    subFeatures: {
+      where: { isActive: true };
+      orderBy: { displayOrder: "asc" };
+      select: { name: true };
+    };
+  };
+}>;
+
 export async function ModuleShowcase() {
-  const modules = await prisma.module.findMany({
-    where: { status: "ACTIVE" },
-    orderBy: { displayOrder: "asc" },
-    select: {
-      key: true,
-      name: true,
-      description: true,
-      pricePerMemberPerTenure: true,
-      subFeatures: {
-        where: { isActive: true },
-        orderBy: { displayOrder: "asc" },
-        select: { name: true },
+  let modules: ShowcaseModule[] = [];
+  try {
+    modules = await prisma.module.findMany({
+      where: { status: "ACTIVE" },
+      orderBy: { displayOrder: "asc" },
+      select: {
+        key: true,
+        name: true,
+        description: true,
+        pricePerMemberPerTenure: true,
+        subFeatures: {
+          where: { isActive: true },
+          orderBy: { displayOrder: "asc" },
+          select: { name: true },
+        },
       },
-    },
-  });
+    });
+  } catch (error) {
+    console.error("ModuleShowcase: failed to load modules", error);
+    modules = [];
+  }
 
   return (
     <section id="modules" className="border-t border-border">
@@ -42,14 +63,15 @@ export async function ModuleShowcase() {
             style={{ fontFamily: "var(--font-display, 'Fraunces', serif)" }}
             className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl"
           >
-            Three modules, priced where it counts.
+            Two modules, priced where it counts.
           </h2>
           <p className="mt-4 text-muted-foreground">
-            Reports is free with every chapter. Traffic Light and PPT Suite
-            are priced per member — add them when you&apos;re ready.
+            Traffic Light and PPT Suite are priced per member — add them when
+            you&apos;re ready.
           </p>
         </div>
 
+        {modules.length > 0 ? (
         <div className="mt-14 grid grid-cols-1 gap-6 sm:grid-cols-3">
           {modules.map((module) => {
             const price = module.pricePerMemberPerTenure.toNumber();
@@ -105,6 +127,11 @@ export async function ModuleShowcase() {
             );
           })}
         </div>
+        ) : (
+          <p className="mt-14 text-center text-sm text-muted-foreground">
+            Pricing details coming soon.
+          </p>
+        )}
       </div>
     </section>
   );
