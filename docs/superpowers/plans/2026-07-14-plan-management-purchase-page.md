@@ -41,6 +41,86 @@ Query, shadcn/ui, Vitest + `@testing-library/react`.
 
 ---
 
+## User Flow (Gate 1)
+
+**The job in one sentence:** A chapter admin, right after signup, picks which paid
+modules (Traffic Light, PPT Suite) to switch on for their chapter, in under a minute,
+without being confused into thinking they're being charged right now.
+
+**The straight-line path:**
+
+1. Admin lands on `/onboarding/purchase?chapterId=...` after completing signup. —
+   **Default**: chapterId is already known from the signup redirect; never re-ask for it.
+2. Admin sees plan cards (Traffic Light, PPT Suite) with name, price, and sub-feature
+   bullets, each with a selectable/toggleable state. — **Keep**: this is the core
+   decision surface.
+3. Admin toggles one or more cards on. — **Keep**, but **Automate** the cost math: a
+   sticky summary bar computes and displays a live per-module and grand total as
+   selections change (chapter's member count is already known server-side via
+   `chapterId` — never make the admin do the multiplication).
+4. Admin reads a "no payment required yet" reassurance line. — **Default**: promote
+   this to a bold banner above the cards, not a trailing sentence after the CTA, so it
+   lands before any payment-shaped anxiety does.
+5. Admin clicks "Activate selected modules" (renamed from "Activate & subscribe to N
+   modules" to avoid commerce-language false alarm). — **Keep**, **Automate** button
+   label/state entirely from current selection (no separate confirm step).
+6. System POSTs to `/api/public/signup/activate`, admin sees a confirmation state. —
+   **Automate**: instant visible feedback (spinner/disabled state during the request,
+   success view after), no unexplained delay.
+
+**Unhappy paths:**
+- **First-run/empty** (nothing selected): CTA must not silently become an implicit
+  "skip" — Task 8 makes skip an explicit, separate, clearly-labeled secondary action
+  ("Skip for now — add modules later from Billing"), never an inferred zero-selection
+  state.
+- **Zero results** (`GET /api/public/modules` returns nothing purchasable): show an
+  explicit empty state ("No modules available yet — contact support") rather than a
+  blank card grid.
+- **Error** (activation POST fails): show an inline error with a retry action; do not
+  lose the admin's current selection.
+- **No permission / bad chapterId**: existing missing-chapterId error card stays
+  (already implemented); this plan does not change chapterId ownership validation
+  (see UX Council note below — tracked as a separate follow-up, out of scope here).
+
+**UX Council (member/public-facing screen — required):** Five critics (First-Timer,
+Distracted User, Power User, Error Magnet, Accessibility Auditor) reviewed the
+purchase-page flow independently; a Judge subagent synthesized and ranked the top 5
+findings by impact vs. effort (tie-break: First-Timer wins ties on this public
+surface). Ranked findings, each folded into the tasks below:
+
+1. **No live cost total for per-member, multi-select pricing** (raised by 3/5
+   critics — highest convergence). Fix: sticky summary bar with live line-item
+   breakdown and running grand total, sourced from the chapter's known member count.
+   → Folded into Task 8.
+2. **"No payment required yet" reassurance buried under a payment-shaped CTA**
+   (3/5). Fix: promote to a bold top-of-list banner; reword CTA to
+   "Activate selected modules". → Folded into Task 8.
+3. **Jargon module names/features with no plain-language explanation** (3/5). Fix:
+   one-sentence plain-language subtitle per card + benefit-framed feature lines,
+   always visible (not collapsed — First-Timer wins the tie over Power User's
+   "reading tax" concern). → Folded into Task 8 (and Task 9's welcome-page copy,
+   where the same cards render).
+4. **Accidental one-tap skip + weak selection state, especially on mobile** (2/5).
+   Fix: whole-card tap target with strong selected state (border + checkmark + tint,
+   not color alone); split "Activate selected modules" and "Skip for now" into two
+   explicit, separately-labeled actions. → Folded into Task 8.
+5. **Screen-reader users can't tell what they're buying, and get no submit feedback**
+   (Accessibility Auditor; statutory-severity, cheap fix). Fix: `aria-labelledby`
+   tying each card's accessible name to its visible name+price+subtitle,
+   `aria-describedby` linking the feature list, an `aria-live="polite"` region for
+   submit status, `aria-busy` during the request, and focus moved to the confirmation
+   heading on success. → Folded into Task 8.
+
+**Explicitly excluded from this plan** (Error Magnet's findings — real, but scoped to
+a separate backend follow-up ticket, not this card-redesign plan): double-submit
+races, two-tab/idempotency conflicts, bfcache re-submit, no on-load "already
+activated?" pre-flight check, and the chapterId ownership/tamper gap (flagged as the
+priority item in that follow-up ticket — it's a correctness/security issue, not
+polish). Also excluded: Power User's select-all/bulk-toggle and pre-checked
+owned-plan diffing — premature for a two-module screen.
+
+---
+
 ## Task 1: Schema — `ModuleSubFeature` model + seed data
 
 **Files:**
@@ -1741,16 +1821,22 @@ git commit -m "feat(admin): add Plan Management page for modules and sub-feature
 
 ---
 
-## Task 7: Public API — include sub-features
+## Task 7: Public API — include sub-features + chapter seat ceiling
 
 **Files:**
 - Modify: `src/app/api/public/modules/route.ts`
 - Test: `src/app/api/public/modules/route.test.ts`
 
 **Interfaces:**
-- Produces: `GET /api/public/modules` → `{ data: { key, name, description,
-  pricePerMemberPerTenure, currency, subFeatures: string[] }[] }` — additive change,
-  consumed by Tasks 8 and 9.
+- Produces: `GET /api/public/modules?chapterId=<id>` (chapterId optional) →
+  `{ data: { key, name, description, pricePerMemberPerTenure, currency,
+  subFeatures: string[] }[], chapterSeatCeiling: number | null }` — additive change,
+  consumed by Tasks 8 and 9. `chapterSeatCeiling` is `Chapter.seatCeiling` (the
+  member-band upper bound captured at signup — see
+  `src/app/api/public/signup/checkout/route.ts:49`) when `chapterId` is present and
+  resolves to a real chapter, otherwise `null`. This is the UX Council's "estimated
+  at N members" fallback (Gate 1, finding 1) — there's no exact live member count at
+  purchase time since `Member` rows aren't created until after activation.
 
 - [ ] **Step 1: Write the failing test**
 
@@ -1760,13 +1846,20 @@ Create `src/app/api/public/modules/route.test.ts`:
 import { describe, test, expect, vi } from "vitest";
 
 vi.mock("@/lib/prisma", () => ({
-  prisma: { module: { findMany: vi.fn() } },
+  prisma: {
+    module: { findMany: vi.fn() },
+    chapter: { findUnique: vi.fn() },
+  },
 }));
 import { prisma } from "@/lib/prisma";
 import { GET } from "./route";
 
+function makeRequest(url: string) {
+  return new Request(url) as unknown as Parameters<typeof GET>[0];
+}
+
 describe("GET /api/public/modules", () => {
-  test("returns active modules with their active sub-feature names flattened to strings", async () => {
+  test("returns active modules with their active sub-feature names flattened to strings, and null seat ceiling with no chapterId", async () => {
     vi.mocked(prisma.module.findMany).mockResolvedValue([
       {
         key: "traffic-lights",
@@ -1778,7 +1871,7 @@ describe("GET /api/public/modules", () => {
       },
     ] as never);
 
-    const response = await GET();
+    const response = await GET(makeRequest("https://x.test/api/public/modules"));
     expect(response.status).toBe(200);
     const body = await response.json();
     expect(body.data).toEqual([
@@ -1791,6 +1884,34 @@ describe("GET /api/public/modules", () => {
         subFeatures: ["Evolution", "Scoring System"],
       },
     ]);
+    expect(body.chapterSeatCeiling).toBeNull();
+    expect(prisma.chapter.findUnique).not.toHaveBeenCalled();
+  });
+
+  test("returns the chapter's seat ceiling when chapterId is given and resolves", async () => {
+    vi.mocked(prisma.module.findMany).mockResolvedValue([]);
+    vi.mocked(prisma.chapter.findUnique).mockResolvedValue({ seatCeiling: 60 } as never);
+
+    const response = await GET(
+      makeRequest("https://x.test/api/public/modules?chapterId=chapter-1")
+    );
+    const body = await response.json();
+    expect(body.chapterSeatCeiling).toBe(60);
+    expect(prisma.chapter.findUnique).toHaveBeenCalledWith({
+      where: { id: "chapter-1" },
+      select: { seatCeiling: true },
+    });
+  });
+
+  test("returns null seat ceiling when chapterId doesn't resolve to a chapter", async () => {
+    vi.mocked(prisma.module.findMany).mockResolvedValue([]);
+    vi.mocked(prisma.chapter.findUnique).mockResolvedValue(null);
+
+    const response = await GET(
+      makeRequest("https://x.test/api/public/modules?chapterId=missing")
+    );
+    const body = await response.json();
+    expect(body.chapterSeatCeiling).toBeNull();
   });
 });
 ```
@@ -1798,35 +1919,46 @@ describe("GET /api/public/modules", () => {
 - [ ] **Step 2: Run test to verify it fails**
 
 Run: `npx vitest run src/app/api/public/modules/route.test.ts`
-Expected: FAIL — `subFeatures` is `undefined`, not an array, on the current response.
+Expected: FAIL — `GET` currently takes no arguments and the response has no
+`chapterSeatCeiling` field.
 
 - [ ] **Step 3: Update the route**
 
 Replace the full contents of `src/app/api/public/modules/route.ts`:
 
 ```typescript
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 
 // GET /api/public/modules — active module catalog for public display
 // (pricing preview on /welcome, informational panel on /onboarding/purchase).
-export async function GET() {
-  const modules = await prisma.module.findMany({
-    where: { status: "ACTIVE" },
-    orderBy: { displayOrder: "asc" },
-    select: {
-      key: true,
-      name: true,
-      description: true,
-      pricePerMemberPerTenure: true,
-      currency: true,
-      subFeatures: {
-        where: { isActive: true },
-        orderBy: { displayOrder: "asc" },
-        select: { name: true },
+// Optional ?chapterId= resolves the chapter's seat ceiling (member-band upper
+// bound from signup) so the purchase page can show an estimated cost total
+// before any Member rows exist.
+export async function GET(request: NextRequest) {
+  const chapterId = request.nextUrl.searchParams.get("chapterId");
+
+  const [modules, chapter] = await Promise.all([
+    prisma.module.findMany({
+      where: { status: "ACTIVE" },
+      orderBy: { displayOrder: "asc" },
+      select: {
+        key: true,
+        name: true,
+        description: true,
+        pricePerMemberPerTenure: true,
+        currency: true,
+        subFeatures: {
+          where: { isActive: true },
+          orderBy: { displayOrder: "asc" },
+          select: { name: true },
+        },
       },
-    },
-  });
+    }),
+    chapterId
+      ? prisma.chapter.findUnique({ where: { id: chapterId }, select: { seatCeiling: true } })
+      : Promise.resolve(null),
+  ]);
 
   return NextResponse.json({
     data: modules.map((m) => ({
@@ -1834,6 +1966,7 @@ export async function GET() {
       pricePerMemberPerTenure: Number(m.pricePerMemberPerTenure),
       subFeatures: m.subFeatures.map((f) => f.name),
     })),
+    chapterSeatCeiling: chapter?.seatCeiling ?? null,
   });
 }
 ```
@@ -1841,13 +1974,13 @@ export async function GET() {
 - [ ] **Step 4: Run test to verify it passes**
 
 Run: `npx vitest run src/app/api/public/modules/route.test.ts`
-Expected: PASS (1/1)
+Expected: PASS (3/3)
 
 - [ ] **Step 5: Commit**
 
 ```bash
 git add src/app/api/public/modules/route.ts src/app/api/public/modules/route.test.ts
-git commit -m "feat(plans): include active sub-features in the public modules API"
+git commit -m "feat(plans): include sub-features and chapter seat ceiling in the public modules API"
 ```
 
 ---
@@ -1856,16 +1989,59 @@ git commit -m "feat(plans): include active sub-features in the public modules AP
 
 **Files:**
 - Modify: `src/components/onboarding/PurchaseStub.tsx`
+- Modify: `prisma/seed-modules.ts` (add plain-language `description` per module —
+  UX Council Gate 1 finding 3)
 - Test: `src/components/onboarding/PurchaseStub.test.tsx`
 
 **Interfaces:**
-- Consumes: `GET /api/public/modules` response shape from Task 7 (now includes
-  `subFeatures: string[]`).
-- Produces: `PurchaseStub()` — same no-props signature, same `handleActivate`
-  behavior calling `POST /api/public/signup/activate` with `{ chapterId,
-  moduleKeys[] }` (unchanged).
+- Consumes: `GET /api/public/modules?chapterId=...` response shape from Task 7
+  (`{ data: [...with subFeatures], chapterSeatCeiling: number | null }`).
+- Produces: `PurchaseStub()` — same no-props signature. `handleActivate` gains an
+  optional `overrideKeys?: string[]` parameter (defaults to the current selection)
+  so the new "Skip for now" action can force an empty-selection activation without
+  first mutating checkbox state; the `POST /api/public/signup/activate` request
+  body/shape (`{ chapterId, moduleKeys[] }`) is unchanged.
 
-- [ ] **Step 1: Write the failing test**
+This task folds in all 5 UX Council Gate 1 findings (see the plan's User Flow
+section above) — each step below is tagged with which finding it satisfies.
+
+- [ ] **Step 1: Add plain-language descriptions to the seed data (Finding 3)**
+
+Edit `prisma/seed-modules.ts` — add a `description` field to each entry in the
+`MODULES` array (this only changes the seed *script*; per this plan's Global
+Constraints, nothing here is executed against a real database from this
+environment):
+
+```typescript
+const MODULES = [
+  {
+    key: "traffic-lights",
+    name: "Traffic Lights",
+    description: "Weekly red/amber/green performance scoring for every member.",
+    pricePerMemberPerTenure: 20,
+    displayOrder: 1,
+    status: "ACTIVE" as const,
+  },
+  {
+    key: "ppt",
+    name: "Presentation Suite",
+    description: "Builds the weekly meeting slide deck — seating, profiles, and layouts included.",
+    pricePerMemberPerTenure: 30,
+    displayOrder: 2,
+    status: "ACTIVE" as const,
+  },
+  {
+    key: "reports",
+    name: "Reports",
+    description: "Chapter performance reports and exports.",
+    pricePerMemberPerTenure: 0,
+    displayOrder: 3,
+    status: "INACTIVE" as const,
+  },
+];
+```
+
+- [ ] **Step 2: Write the failing test**
 
 Create `src/components/onboarding/PurchaseStub.test.tsx`:
 
@@ -1880,9 +2056,10 @@ vi.mock("next/navigation", () => ({
 
 import { PurchaseStub } from "./PurchaseStub";
 
-function mockModulesFetch() {
+function mockModulesFetch(chapterSeatCeiling: number | null = 24) {
   return vi.spyOn(globalThis, "fetch").mockImplementation((url) => {
-    if (String(url).includes("/api/public/modules")) {
+    const urlString = String(url);
+    if (urlString.includes("/api/public/modules")) {
       return Promise.resolve(
         new Response(
           JSON.stringify({
@@ -1890,7 +2067,7 @@ function mockModulesFetch() {
               {
                 key: "traffic-lights",
                 name: "Traffic Light",
-                description: null,
+                description: "Weekly red/amber/green performance scoring for every member.",
                 pricePerMemberPerTenure: 20,
                 currency: "INR",
                 subFeatures: ["Evolution", "Scoring System", "Members"],
@@ -1898,15 +2075,21 @@ function mockModulesFetch() {
               {
                 key: "ppt",
                 name: "PPT Suite",
-                description: null,
+                description: "Builds the weekly meeting slide deck — seating, profiles, and layouts included.",
                 pricePerMemberPerTenure: 30,
                 currency: "INR",
                 subFeatures: ["Seating Arrangement", "Layouts"],
               },
             ],
+            chapterSeatCeiling,
           }),
           { status: 200, headers: { "Content-Type": "application/json" } }
         )
+      );
+    }
+    if (urlString.includes("/api/public/signup/activate")) {
+      return Promise.resolve(
+        new Response(JSON.stringify({ data: { subscribedModules: [] } }), { status: 200 })
       );
     }
     return Promise.resolve(new Response(JSON.stringify({ data: {} }), { status: 200 }));
@@ -1914,43 +2097,118 @@ function mockModulesFetch() {
 }
 
 describe("PurchaseStub", () => {
-  beforeEach(() => mockModulesFetch());
   afterEach(() => vi.restoreAllMocks());
 
-  it("renders each plan as a card with its sub-features and price", async () => {
+  it("renders each plan as a card with its plain-language subtitle, sub-features, and price", async () => {
+    mockModulesFetch();
     render(<PurchaseStub />);
     await waitFor(() => expect(screen.getByText("Traffic Light")).toBeInTheDocument());
     expect(screen.getByText("PPT Suite")).toBeInTheDocument();
+    expect(
+      screen.getByText("Weekly red/amber/green performance scoring for every member.")
+    ).toBeInTheDocument();
     expect(screen.getByText("Evolution")).toBeInTheDocument();
     expect(screen.getByText("Seating Arrangement")).toBeInTheDocument();
   });
 
-  it("allows selecting more than one plan at once", async () => {
+  it("shows the no-payment reassurance banner above the cards", async () => {
+    mockModulesFetch();
+    render(<PurchaseStub />);
+    await waitFor(() => expect(screen.getByText("Traffic Light")).toBeInTheDocument());
+    expect(screen.getByText(/free right now/i)).toBeInTheDocument();
+  });
+
+  it("shows a live estimated cost total that updates as plans are selected (Finding 1)", async () => {
+    mockModulesFetch(24);
+    render(<PurchaseStub />);
+    await waitFor(() => expect(screen.getByText("Traffic Light")).toBeInTheDocument());
+
+    expect(screen.getByText(/estimated at 24 members/i)).toBeInTheDocument();
+    expect(screen.getByTestId("purchase-total")).toHaveTextContent(formatCurrency(0, "INR"));
+
+    fireEvent.click(screen.getByRole("checkbox", { name: /traffic light/i }));
+    expect(screen.getByTestId("purchase-total")).toHaveTextContent(formatCurrency(480, "INR"));
+
+    fireEvent.click(screen.getByRole("checkbox", { name: /ppt suite/i }));
+    expect(screen.getByTestId("purchase-total")).toHaveTextContent(formatCurrency(1200, "INR"));
+  });
+
+  it("allows selecting more than one plan at once and labels the primary CTA without commerce language (Finding 2)", async () => {
+    mockModulesFetch();
     render(<PurchaseStub />);
     await waitFor(() => expect(screen.getByText("Traffic Light")).toBeInTheDocument());
 
     fireEvent.click(screen.getByRole("checkbox", { name: /traffic light/i }));
     fireEvent.click(screen.getByRole("checkbox", { name: /ppt suite/i }));
 
-    expect(screen.getByText(/activate & subscribe to 2 modules/i)).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /activate 2 selected modules/i })
+    ).toBeInTheDocument();
+  });
+
+  it("disables the primary CTA with nothing selected and offers a separate explicit Skip action (Finding 4)", async () => {
+    mockModulesFetch();
+    render(<PurchaseStub />);
+    await waitFor(() => expect(screen.getByText("Traffic Light")).toBeInTheDocument());
+
+    expect(screen.getByRole("button", { name: /activate.*selected modules/i })).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: /skip for now.*add modules later from billing/i })
+    ).toBeEnabled();
+  });
+
+  it("gives each plan card an accessible name including its price and subtitle, and announces submit status via a live region (Finding 5)", async () => {
+    mockModulesFetch();
+    render(<PurchaseStub />);
+    await waitFor(() => expect(screen.getByText("Traffic Light")).toBeInTheDocument());
+
+    const checkbox = screen.getByRole("checkbox", { name: /traffic light/i });
+    expect(checkbox.getAttribute("aria-labelledby")).toBeTruthy();
+    expect(checkbox.getAttribute("aria-describedby")).toBeTruthy();
+
+    fireEvent.click(checkbox);
+    fireEvent.click(screen.getByRole("button", { name: /activate 1 selected module/i }));
+
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(/activating/i)
+    );
+    await waitFor(() =>
+      expect(screen.getByText("Account activated")).toBeInTheDocument()
+    );
   });
 });
 ```
 
-- [ ] **Step 2: Run test to verify it fails**
+- [ ] **Step 3: Run test to verify it fails**
 
 Run: `npx vitest run src/components/onboarding/PurchaseStub.test.tsx`
-Expected: FAIL — current component renders a plain checkbox list without accessible
-names matching "traffic light"/"ppt suite" on the checkboxes themselves, and doesn't
-render sub-feature bullets.
+Expected: FAIL — current component fetches `/api/public/modules` with no
+`chapterId`, has no cost total, no reassurance banner, no separate Skip button, and
+no `aria-labelledby`/`aria-describedby`/live-region wiring.
 
-- [ ] **Step 3: Redesign the component**
+- [ ] **Step 4: Redesign the component**
 
-Replace the `modules.length > 0 && (...)` block (lines 136-170 of the current file)
-in `src/components/onboarding/PurchaseStub.tsx` with plan cards. First, update the
-`ModuleRow` interface (near the top of the file) to include `subFeatures`:
+Replace the full contents of `src/components/onboarding/PurchaseStub.tsx`:
 
-```typescript
+```tsx
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Loader2, CheckCircle2, PartyPopper, Check } from "lucide-react";
+
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { formatCurrency } from "@/lib/utils";
+
 interface ModuleRow {
   key: string;
   name: string;
@@ -1959,11 +2217,145 @@ interface ModuleRow {
   currency: string;
   subFeatures: string[];
 }
-```
 
-Then replace the checkbox-list `CardContent` block with:
+type Status = "idle" | "activating" | "done" | "error";
 
-```tsx
+export function PurchaseStub() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const chapterId = searchParams.get("chapterId");
+
+  const [modules, setModules] = useState<ModuleRow[]>([]);
+  const [chapterSeatCeiling, setChapterSeatCeiling] = useState<number | null>(null);
+  const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
+  const [status, setStatus] = useState<Status>("idle");
+  const [statusMessage, setStatusMessage] = useState("");
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [activatedModules, setActivatedModules] = useState<string[]>([]);
+  const confirmationHeadingRef = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    const query = chapterId ? `?chapterId=${encodeURIComponent(chapterId)}` : "";
+    fetch(`/api/public/modules${query}`)
+      .then((res) => res.json())
+      .then((body) => {
+        setModules(body.data ?? []);
+        setChapterSeatCeiling(body.chapterSeatCeiling ?? null);
+      })
+      .catch(() => setModules([]));
+  }, [chapterId]);
+
+  useEffect(() => {
+    if (status === "done") {
+      confirmationHeadingRef.current?.focus();
+    }
+  }, [status]);
+
+  function toggleModule(key: string) {
+    setSelectedKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) {
+        next.delete(key);
+      } else {
+        next.add(key);
+      }
+      return next;
+    });
+  }
+
+  async function handleActivate(overrideKeys?: string[]) {
+    if (!chapterId) return;
+    const moduleKeys = overrideKeys ?? Array.from(selectedKeys);
+    setStatus("activating");
+    setStatusMessage("Activating…");
+    setErrorMessage(null);
+    try {
+      const response = await fetch("/api/public/signup/activate", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ chapterId, moduleKeys }),
+      });
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        setStatus("error");
+        setStatusMessage("");
+        setErrorMessage(body.error || "Something went wrong. Please try again.");
+        return;
+      }
+      const body = await response.json();
+      setActivatedModules(body.data?.subscribedModules ?? []);
+      setStatus("done");
+      setStatusMessage("Account activated");
+    } catch {
+      setStatus("error");
+      setStatusMessage("");
+      setErrorMessage("Something went wrong. Please try again.");
+    }
+  }
+
+  if (!chapterId) {
+    return (
+      <Card className="mx-auto w-full max-w-lg">
+        <CardHeader>
+          <CardTitle className="text-2xl">We couldn&apos;t find your signup</CardTitle>
+          <CardDescription>
+            This link is missing some information. Please start the signup process again.
+          </CardDescription>
+        </CardHeader>
+        <CardFooter>
+          <Button asChild>
+            <a href="/signup">Back to signup</a>
+          </Button>
+        </CardFooter>
+      </Card>
+    );
+  }
+
+  if (status === "done") {
+    return (
+      <Card className="mx-auto w-full max-w-lg">
+        <CardHeader>
+          <div className="flex items-center gap-2 text-status-success-text">
+            <PartyPopper className="h-5 w-5" aria-hidden="true" />
+            <CardTitle tabIndex={-1} ref={confirmationHeadingRef} className="text-2xl outline-none">
+              Account activated
+            </CardTitle>
+          </div>
+          <CardDescription>
+            {activatedModules.length > 0
+              ? `Your chapter is ready with ${activatedModules.length} module${
+                  activatedModules.length === 1 ? "" : "s"
+                } added. Log in with the email and password you just created.`
+              : "Your chapter is ready. Log in with the email and password you just created."}
+          </CardDescription>
+        </CardHeader>
+        <CardFooter>
+          <Button onClick={() => router.push("/login")}>Go to login</Button>
+        </CardFooter>
+      </Card>
+    );
+  }
+
+  const seatCount = chapterSeatCeiling ?? 0;
+  const lineItems = modules
+    .filter((m) => selectedKeys.has(m.key))
+    .map((m) => ({
+      key: m.key,
+      name: m.name,
+      cost: m.pricePerMemberPerTenure * seatCount,
+    }));
+  const grandTotal = lineItems.reduce((sum, item) => sum + item.cost, 0);
+
+  return (
+    <Card className="mx-auto w-full max-w-2xl">
+      <CardHeader>
+        <CardTitle className="text-2xl">Choose your plan</CardTitle>
+        <CardDescription className="rounded-md border border-status-success-border bg-status-success px-3 py-2 font-medium text-status-success-text">
+          Free right now — no card needed. You&apos;re just choosing which
+          modules to switch on; billing starts later from the Billing page.
+        </CardDescription>
+      </CardHeader>
+
       {modules.length > 0 && (
         <CardContent>
           <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
@@ -1972,30 +2364,44 @@ Then replace the checkbox-list `CardContent` block with:
           <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
             {modules.map((m) => {
               const checked = selectedKeys.has(m.key);
+              const nameId = `module-${m.key}-name`;
+              const featuresId = `module-${m.key}-features`;
               return (
                 <label
                   key={m.key}
                   htmlFor={`module-${m.key}`}
-                  className="flex cursor-pointer flex-col gap-3 rounded-md border border-border p-4 transition-colors duration-150 hover:border-primary/40"
+                  className={`flex cursor-pointer flex-col gap-3 rounded-md border p-4 transition-colors duration-150 ${
+                    checked
+                      ? "border-primary bg-primary/5"
+                      : "border-border hover:border-primary/40"
+                  }`}
                 >
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-start justify-between gap-2">
                     <span className="flex items-center gap-2.5 font-semibold">
                       <Checkbox
                         id={`module-${m.key}`}
                         checked={checked}
                         onCheckedChange={() => toggleModule(m.key)}
-                        aria-label={m.name}
+                        aria-labelledby={nameId}
+                        aria-describedby={featuresId}
                       />
-                      {m.name}
+                      <span id={nameId}>
+                        {m.name}
+                        {" — "}
+                        {formatCurrency(m.pricePerMemberPerTenure, m.currency)} / member / 6 mo
+                      </span>
                     </span>
-                    <span
-                      className="text-sm text-muted-foreground"
-                      style={{ fontFamily: "var(--font-mono)" }}
-                    >
-                      {formatCurrency(m.pricePerMemberPerTenure, m.currency)} / member / 6 mo
-                    </span>
+                    {checked && (
+                      <Check
+                        className="h-4 w-4 shrink-0 text-primary"
+                        aria-hidden="true"
+                      />
+                    )}
                   </div>
-                  <ul className="space-y-1 text-sm text-muted-foreground">
+                  {m.description && (
+                    <p className="text-sm text-muted-foreground">{m.description}</p>
+                  )}
+                  <ul id={featuresId} className="space-y-1 text-sm text-muted-foreground">
                     {m.subFeatures.map((feature) => (
                       <li key={feature}>{feature}</li>
                     ))}
@@ -2006,18 +2412,84 @@ Then replace the checkbox-list `CardContent` block with:
           </div>
         </CardContent>
       )}
+
+      {modules.length > 0 && (
+        <CardContent className="sticky bottom-0 space-y-2 border-t border-border bg-card pt-4">
+          <p className="text-xs text-muted-foreground">
+            {chapterSeatCeiling !== null
+              ? `Estimated at ${chapterSeatCeiling} members`
+              : "Member count not yet known — total shown per module"}
+          </p>
+          {lineItems.map((item) => (
+            <div key={item.key} className="flex items-center justify-between text-sm">
+              <span>{item.name}</span>
+              <span style={{ fontFamily: "var(--font-mono)" }}>
+                {formatCurrency(item.cost, "INR")}
+              </span>
+            </div>
+          ))}
+          <div className="flex items-center justify-between border-t border-border pt-2 font-semibold">
+            <span>Total</span>
+            <span data-testid="purchase-total" style={{ fontFamily: "var(--font-mono)" }}>
+              {formatCurrency(grandTotal, "INR")}
+            </span>
+          </div>
+        </CardContent>
+      )}
+
+      <CardContent className="space-y-3">
+        {errorMessage && (
+          <p role="alert" className="text-sm text-destructive">
+            {errorMessage}
+          </p>
+        )}
+        <div role="status" aria-live="polite" className="sr-only">
+          {statusMessage}
+        </div>
+      </CardContent>
+
+      <CardFooter className="flex flex-col gap-2 sm:flex-row">
+        <Button
+          onClick={() => handleActivate()}
+          disabled={status === "activating" || selectedKeys.size === 0}
+          aria-busy={status === "activating"}
+        >
+          {status === "activating" ? (
+            <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
+          ) : (
+            <CheckCircle2 className="mr-2 h-4 w-4" aria-hidden="true" />
+          )}
+          {selectedKeys.size > 0
+            ? `Activate ${selectedKeys.size} selected module${selectedKeys.size === 1 ? "" : "s"}`
+            : "Activate selected modules"}
+        </Button>
+        <Button
+          variant="ghost"
+          onClick={() => handleActivate([])}
+          disabled={status === "activating"}
+        >
+          Skip for now — I&apos;ll explore first, add modules later from Billing
+        </Button>
+      </CardFooter>
+    </Card>
+  );
+}
 ```
 
-- [ ] **Step 4: Run test to verify it passes**
+- [ ] **Step 5: Run test to verify it passes**
 
 Run: `npx vitest run src/components/onboarding/PurchaseStub.test.tsx`
-Expected: PASS (2/2)
+Expected: PASS (6/6)
 
-- [ ] **Step 5: Commit**
+- [ ] **Step 6: Commit**
 
 ```bash
-git add src/components/onboarding/PurchaseStub.tsx src/components/onboarding/PurchaseStub.test.tsx
-git commit -m "feat(onboarding): redesign purchase page as multi-select plan cards"
+git add src/components/onboarding/PurchaseStub.tsx src/components/onboarding/PurchaseStub.test.tsx prisma/seed-modules.ts
+git commit -m "feat(onboarding): redesign purchase page as accessible plan cards with live cost total
+
+Folds in the UX Council Gate 1 findings: live per-member cost total, promoted
+no-payment banner, plain-language subtitles, explicit Skip action separate from
+the primary CTA, and full aria-labelledby/describedby + live-region wiring."
 ```
 
 ---
@@ -2033,7 +2505,10 @@ git commit -m "feat(onboarding): redesign purchase page as multi-select plan car
   — queries Prisma directly since this is a server component, rather than making an
   HTTP round-trip to its own app.
 - Produces: `ModuleShowcase()` — becomes an `async` server component, same no-props
-  signature, same `id="modules"` section anchor.
+  signature, same `id="modules"` section anchor. Also renders each module's plain
+  -language `description` (seeded in Task 8, Step 1) as a subtitle — UX Council Gate
+  1 finding 3 applies to this surface too, since it shows the same plan copy as the
+  purchase page.
 
 - [ ] **Step 1: Update the failing test**
 
@@ -2052,12 +2527,14 @@ vi.mock("@/lib/prisma", () => ({
         {
           key: "traffic-lights",
           name: "Traffic Light",
+          description: "Weekly red/amber/green performance scoring for every member.",
           pricePerMemberPerTenure: { toNumber: () => 20 },
           subFeatures: [{ name: "Evolution" }, { name: "Scoring System" }, { name: "Members" }],
         },
         {
           key: "ppt",
           name: "PPT Suite",
+          description: "Builds the weekly meeting slide deck — seating, profiles, and layouts included.",
           pricePerMemberPerTenure: { toNumber: () => 30 },
           subFeatures: [{ name: "Seating Arrangement" }, { name: "Layouts" }],
         },
@@ -2069,13 +2546,16 @@ vi.mock("@/lib/prisma", () => ({
 import { ModuleShowcase } from "./ModuleShowcase";
 
 describe("ModuleShowcase", () => {
-  it("renders modules and sub-features fetched live from the database", async () => {
+  it("renders modules, their plain-language subtitle, and sub-features fetched live from the database", async () => {
     const ui = await ModuleShowcase();
     render(ui);
 
     expect(screen.getByText("Traffic Light")).toBeInTheDocument();
     expect(screen.getByText("₹20.00")).toBeInTheDocument();
     expect(screen.getByText("Evolution")).toBeInTheDocument();
+    expect(
+      screen.getByText("Weekly red/amber/green performance scoring for every member.")
+    ).toBeInTheDocument();
 
     expect(screen.getByText("PPT Suite")).toBeInTheDocument();
     expect(screen.getByText("Seating Arrangement")).toBeInTheDocument();
@@ -2122,6 +2602,7 @@ export async function ModuleShowcase() {
     select: {
       key: true,
       name: true,
+      description: true,
       pricePerMemberPerTenure: true,
       subFeatures: {
         where: { isActive: true },
@@ -2173,6 +2654,9 @@ export async function ModuleShowcase() {
                   <CardTitle className="mt-4">{module.name}</CardTitle>
                 </CardHeader>
                 <CardContent className="flex flex-1 flex-col gap-4 pt-0">
+                  {module.description && (
+                    <p className="text-sm text-muted-foreground">{module.description}</p>
+                  )}
                   <ul className="space-y-1.5 text-sm text-muted-foreground">
                     {module.subFeatures.map((feature) => (
                       <li key={feature.name}>{feature.name}</li>
