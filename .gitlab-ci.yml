@@ -318,8 +318,19 @@ seed-modules-next:
     # the production image's runtime stage never copies devDependencies —
     # see Dockerfile's runner stage and prisma/seed-modules.cjs's header
     # comment for why a .ts entrypoint can't run there.
+    #
+    # docker-compose.prod.yml pins the app image to
+    # ${CI_REGISTRY_IMAGE:-bni-tlr}/app:${IMAGE_TAG:-latest} — deploy-next
+    # exports both vars only for its own script's process, so a fresh SSH
+    # session (like this one) sees neither and silently falls back to the
+    # `:latest` tag (production's tag, not staging's). Passing the exact
+    # same values deploy-next used (this pipeline's own commit, since
+    # `needs: deploy-next` guarantees it already deployed this SHA) fixes
+    # that — matches the pattern deploy-next/rollback already use.
     - ssh -i "$DEPLOY_SSH_KEY_NEXT" -o StrictHostKeyChecking=no $DEPLOY_USER_NEXT@$DEPLOY_HOST_NEXT
         "cd ~/bni-tlr &&
+        CI_REGISTRY_IMAGE=$CI_REGISTRY_IMAGE
+        IMAGE_TAG=$CI_COMMIT_SHORT_SHA
         docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.traefik.yml
         run --rm --no-deps app node prisma/seed-modules.cjs"
 
