@@ -44,6 +44,8 @@ For non-trivial work, always use the skill stack: `superpowers:using-git-worktre
 
 Plans live in [docs/plans/YYYY-MM-DD-<topic>.md](docs/plans/). Completed plans don't get deleted — move old ones to `docs/plans/archive/YYYY-MM/` when doing housekeeping.
 
+For any user-facing UI change, follow [docs/process/uiux-track-c.md](docs/process/uiux-track-c.md) — Flow section in the plan (PLAN_STYLE_GUIDE §10), semantic tokens only, loading/empty/error states, UX Council on member/public-facing screens, staging verification.
+
 ## Where to find things
 
 ### Architecture (stable reference material)
