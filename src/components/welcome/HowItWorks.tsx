@@ -49,8 +49,8 @@ export function HowItWorks() {
             How the week runs
           </h2>
           <p className="mt-4 text-muted-foreground">
-            From Tuesday prep to Wednesday wrap-up, Kronos carries the chapter
-            through every step.
+            From pre-meeting prep to post-meeting wrap-up, this carries your
+            chapter through every step.
           </p>
         </div>
 
