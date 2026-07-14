@@ -12,9 +12,9 @@ export default function AuthLayout({
               <span className="text-primary-foreground font-bold text-2xl">BNI</span>
             </div>
           </div>
-          <h1 className="mt-4 text-3xl font-bold text-foreground">TLR Tracker</h1>
+          <h1 className="mt-4 text-3xl font-bold text-foreground">BNI Chapter Management</h1>
           <p className="mt-2 text-sm text-muted-foreground">
-            Traffic Light Report Management System
+            Meeting, Scoring &amp; Slide Management for BNI Chapters
           </p>
         </div>
         {children}
