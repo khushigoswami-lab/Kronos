@@ -308,13 +308,14 @@ seed-modules-next:
     - chmod 600 "$DEPLOY_SSH_KEY_NEXT"
     - mkdir -p ~/.ssh && chmod 700 ~/.ssh
   script:
-    # Single-quoted remote command (no local $VAR expansion needed here) so
-    # the ts-node compiler-options JSON's double quotes pass through to the
-    # remote shell literally instead of colliding with local shell quoting.
+    # Runs seed-modules.cjs (plain Node, no ts-node/typescript needed) since
+    # the production image's runtime stage never copies devDependencies —
+    # see Dockerfile's runner stage and prisma/seed-modules.cjs's header
+    # comment for why a .ts entrypoint can't run there.
     - ssh -i "$DEPLOY_SSH_KEY_NEXT" -o StrictHostKeyChecking=no $DEPLOY_USER_NEXT@$DEPLOY_HOST_NEXT
-        'cd ~/bni-tlr &&
+        "cd ~/bni-tlr &&
         docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.traefik.yml
-        run --rm --no-deps app npx ts-node -O "{\"module\":\"commonjs\"}" prisma/seed-modules.ts'
+        run --rm --no-deps app node prisma/seed-modules.cjs"
 
 # --- Maintenance stage (scheduled pipelines only) ---
 

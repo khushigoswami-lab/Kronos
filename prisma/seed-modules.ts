@@ -1,29 +1,28 @@
 import { PrismaClient } from "@prisma/client";
+import seedData from "./seed-modules-data.json";
 
 const prisma = new PrismaClient();
 
 // Replaces the old 8-module à-la-carte catalog with 3 purchasable plans.
 // "reports" is seeded INACTIVE — wired into the system but not yet purchasable
 // since no /reports page exists yet (future work).
-const MODULES = [
-  { key: "traffic-lights", name: "Traffic Lights", pricePerMemberPerTenure: 20, displayOrder: 1, status: "ACTIVE" as const },
-  { key: "ppt", name: "Presentation Suite", pricePerMemberPerTenure: 30, displayOrder: 2, status: "ACTIVE" as const },
-  { key: "reports", name: "Reports", pricePerMemberPerTenure: 0, displayOrder: 3, status: "INACTIVE" as const },
-];
+//
+// Module/key data lives in seed-modules-data.json — shared verbatim with
+// seed-modules.cjs (the plain-Node script the production Docker image runs,
+// since ts-node/typescript aren't in that image's runtime stage) so the two
+// never drift.
+const MODULES = seedData.modules as Array<{
+  key: string;
+  name: string;
+  pricePerMemberPerTenure: number;
+  displayOrder: number;
+  status: "ACTIVE" | "INACTIVE";
+}>;
 // Prices confirmed by chapter owner 2026-07-14: Traffic Light ₹20/member/6mo,
 // PPT Suite ₹30/member/6mo, Reports free. Still editable later via a
 // lightweight admin edit surface (Phase 2, not built in this task).
 
-const OLD_MODULE_KEYS = [
-  "scoring-system",
-  "profile-reviews",
-  "assignments",
-  "seating",
-  "slide-manager",
-  "layouts",
-  "ppt-builder",
-  "attendance",
-];
+const OLD_MODULE_KEYS: string[] = seedData.oldModuleKeys;
 
 async function seedModulesAndGrandfatherKronos() {
   // Old catalog was never wired to a real payment gateway — no real chapter
