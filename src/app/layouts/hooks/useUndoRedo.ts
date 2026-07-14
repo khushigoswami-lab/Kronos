@@ -28,6 +28,15 @@ export function useUndoRedo<T>(initial: T): UndoRedoState<T> {
   const [committedIndex, setCommittedIndex] = useState(0);
   const [current, setCurrent] = useState<T>(initial);
   const dirtyRef = useRef(false);
+  // Mirrors `current` synchronously. React state updates from rapid
+  // in-flight set() calls during a drag (one per mousemove) are batched
+  // and may not have flushed to a re-render yet when the browser's native
+  // dragend fires and calls commit() in the same tick — commit() used to
+  // read `current` via a closure over the LAST COMPLETED render, so it
+  // could push a stale, pre-drag position instead of the just-dropped one
+  // (visible as the box snapping back after drop). Refs update immediately
+  // regardless of React's batching, so commit() below reads this instead.
+  const currentRef = useRef<T>(initial);
 
   const push = useCallback(
     (next: T) => {
@@ -41,6 +50,7 @@ export function useUndoRedo<T>(initial: T): UndoRedoState<T> {
         return appended;
       });
       setCommittedIndex((i) => Math.min(i + 1, MAX_HISTORY - 1));
+      currentRef.current = next;
       setCurrent(next);
       dirtyRef.current = false;
     },
@@ -48,19 +58,21 @@ export function useUndoRedo<T>(initial: T): UndoRedoState<T> {
   );
 
   const set = useCallback((next: T) => {
+    currentRef.current = next;
     setCurrent(next);
     dirtyRef.current = true;
   }, []);
 
   const commit = useCallback(() => {
     if (!dirtyRef.current) return;
-    push(current);
-  }, [current, push]);
+    push(currentRef.current);
+  }, [push]);
 
   const undo = useCallback(() => {
     setCommittedIndex((i) => {
       if (i <= 0) return i;
       const next = i - 1;
+      currentRef.current = committedHistory[next];
       setCurrent(committedHistory[next]);
       dirtyRef.current = false;
       return next;
@@ -71,6 +83,7 @@ export function useUndoRedo<T>(initial: T): UndoRedoState<T> {
     setCommittedIndex((i) => {
       if (i >= committedHistory.length - 1) return i;
       const next = i + 1;
+      currentRef.current = committedHistory[next];
       setCurrent(committedHistory[next]);
       dirtyRef.current = false;
       return next;

@@ -191,8 +191,12 @@ export function EditorCanvas({
     };
   };
 
-  // Drag-to-create handlers. Active when activeTool != "select".
-  const isCreating = activeTool !== "select";
+  // Drag-to-create handlers. Active when activeTool != "select". The
+  // "image" tool is excluded — it has no useful drag-a-box preview since
+  // the admin hasn't picked an asset yet; picking one in the right rail's
+  // Uploads panel inserts the element directly instead (see
+  // EditorRightRail's onInsertImage).
+  const isCreating = activeTool !== "select" && activeTool !== "image";
 
   const onStageMouseDown = (e: Konva.KonvaEventObject<MouseEvent>) => {
     if (!isCreating) {

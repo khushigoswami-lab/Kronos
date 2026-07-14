@@ -1,13 +1,48 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowLeft, Sun, Moon, Eye, Save, Undo2, Redo2, Check, AlertTriangle } from "lucide-react";
+import {
+  ArrowLeft,
+  Sun,
+  Moon,
+  Eye,
+  Save,
+  Undo2,
+  Redo2,
+  Check,
+  AlertTriangle,
+  MousePointer2,
+  Type,
+  Square,
+  Circle,
+  Minus,
+  Image as ImageIcon,
+} from "lucide-react";
 import type { SaveStatus } from "../hooks/useLayoutLibrary";
+import type { EditorTool } from "../hooks/useEditorTool";
 
 // Top header bar. After the A2.9 restructure, this owns global UI status
 // (undo/redo, unsaved indicator) alongside the back link, theme toggle and
 // Save action — consolidating chrome that previously lived in a mid bar
-// above the canvas. Tools moved to the right rail.
+// above the canvas.
+//
+// Insert-tool buttons (select/text/shape/line/image) live here too — the
+// tools themselves (useEditorTool) already worked via keyboard shortcuts
+// only (V/T/R/O/L/I); this just gives them a visible, clickable home,
+// grouped the way Google Slides groups its arrow/textbox/shape/line/image
+// icons in its toolbar.
+
+const DRAW_TOOLS: { tool: EditorTool; label: string; icon: React.ReactNode }[] = [
+  { tool: "select", label: "Select (V)", icon: <MousePointer2 size={15} /> },
+  { tool: "text", label: "Text box (T)", icon: <Type size={15} /> },
+  { tool: "rect", label: "Rectangle (R)", icon: <Square size={15} /> },
+  { tool: "ellipse", label: "Oval (O)", icon: <Circle size={15} /> },
+  { tool: "line", label: "Line (L)", icon: <Minus size={15} /> },
+];
+
+const INSERT_TOOLS: { tool: EditorTool; label: string; icon: React.ReactNode }[] = [
+  { tool: "image", label: "Image (I)", icon: <ImageIcon size={15} /> },
+];
 
 export function EditorToolbar({
   theme,
@@ -20,6 +55,8 @@ export function EditorToolbar({
   isDirty,
   onSave,
   saveStatus,
+  activeTool,
+  onSelectTool,
 }: {
   theme: "dark" | "light";
   onToggleTheme: () => void;
@@ -31,6 +68,8 @@ export function EditorToolbar({
   isDirty: boolean;
   onSave: () => void | Promise<void>;
   saveStatus: SaveStatus;
+  activeTool: EditorTool;
+  onSelectTool: (tool: EditorTool) => void;
 }) {
   const saving = saveStatus.kind === "saving";
   const saveLabel = saving ? "Saving…" : "Save";
@@ -90,6 +129,12 @@ export function EditorToolbar({
           {layoutName}
         </span>
       </div>
+
+      <ToolButtonGroup tools={DRAW_TOOLS} activeTool={activeTool} onSelectTool={onSelectTool} />
+      <div style={{ width: 1, height: 24, background: "var(--border)" }} />
+      <ToolButtonGroup tools={INSERT_TOOLS} activeTool={activeTool} onSelectTool={onSelectTool} />
+
+      <div style={{ width: 1, height: 24, background: "var(--border)" }} />
 
       <IconHeaderButton
         title="Undo (Cmd/Ctrl + Z)"
@@ -242,6 +287,55 @@ function ToolbarButton({
     >
       {children}
     </button>
+  );
+}
+
+function ToolButtonGroup({
+  tools,
+  activeTool,
+  onSelectTool,
+}: {
+  tools: { tool: EditorTool; label: string; icon: React.ReactNode }[];
+  activeTool: EditorTool;
+  onSelectTool: (tool: EditorTool) => void;
+}) {
+  return (
+    <div style={{ display: "flex", gap: 4 }}>
+      {tools.map(({ tool, label, icon }) => {
+        const active = activeTool === tool;
+        return (
+          <button
+            key={tool}
+            type="button"
+            onClick={() => onSelectTool(tool)}
+            title={label}
+            aria-pressed={active}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              width: 32,
+              height: 32,
+              background: active ? "var(--selection)" : "transparent",
+              color: active ? "#FFFFFF" : "var(--text-primary)",
+              border: active ? "1px solid var(--selection)" : "1px solid transparent",
+              borderRadius: 4,
+              cursor: "pointer",
+              fontFamily: "inherit",
+              transition: "background-color 150ms, border-color 150ms",
+            }}
+            onMouseEnter={(e) => {
+              if (!active) e.currentTarget.style.background = "var(--raised)";
+            }}
+            onMouseLeave={(e) => {
+              if (!active) e.currentTarget.style.background = "transparent";
+            }}
+          >
+            {icon}
+          </button>
+        );
+      })}
+    </div>
   );
 }
 

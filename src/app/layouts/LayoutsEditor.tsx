@@ -11,7 +11,7 @@ import { EditorRightRail } from "./components/EditorRightRail";
 import { NewLayoutDialog } from "./components/NewLayoutDialog";
 import { StarterThemeGallery } from "./components/StarterThemeGallery";
 import { TEMPLATE_KEYS, type TemplateKey } from "@/lib/ppt/template-slots";
-import type { MasterLayoutDocument } from "@/lib/ppt/master-layout";
+import { SLIDE_W_INCHES, SLIDE_H_INCHES, type MasterLayoutDocument } from "@/lib/ppt/master-layout";
 import { useEditorTool, type EditorTool } from "./hooks/useEditorTool";
 import { useLayoutDocument } from "./hooks/useLayoutDocument";
 import { useLayoutLibrary, type LayoutLibrary } from "./hooks/useLayoutLibrary";
@@ -383,6 +383,25 @@ function LayoutSession({
     docState.markSaved();
   };
 
+  // Image tool has no drag-to-create preview (there's no asset picked yet
+  // when the drag starts) — instead, picking or uploading an asset in the
+  // right rail's Uploads panel drops it in at a sensible default size,
+  // centered on the slide, then hands control back to the select tool so
+  // the admin can immediately drag/resize it into place.
+  const onInsertImage = (assetId: string) => {
+    const w = 3;
+    const h = 2;
+    const id = `el-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    docState.addElement({
+      id,
+      type: "image",
+      bbox: { x: (SLIDE_W_INCHES - w) / 2, y: (SLIDE_H_INCHES - h) / 2, w, h },
+      assetId,
+    });
+    docState.setSelection(id);
+    onSelectTool("select");
+  };
+
   return (
     <>
       <EditorToolbar
@@ -396,6 +415,8 @@ function LayoutSession({
         isDirty={docState.isDirty}
         onSave={onSave}
         saveStatus={library.saveStatus}
+        activeTool={activeTool}
+        onSelectTool={onSelectTool}
       />
       <div style={{ flex: 1, display: "flex", overflow: "hidden", minHeight: 0 }}>
         <EditorLeftRail
@@ -477,6 +498,8 @@ function LayoutSession({
           onThemeUpdate={onThemeUpdate}
           onThemeSave={onThemeSave}
           showThemeTab={Boolean(chapterId)}
+          activeTool={activeTool}
+          onInsertImage={onInsertImage}
         />
       </div>
     </>

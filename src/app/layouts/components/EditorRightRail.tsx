@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { Upload } from "lucide-react";
 import type { LayoutDocumentState } from "../hooks/useLayoutDocument";
 import type {
   LayoutElement,
@@ -14,6 +15,8 @@ import { TEMPLATE_KEYS, type TemplateKey } from "@/lib/ppt/template-slots";
 import { TEMPLATE_FIELDS } from "@/lib/ppt/template-fields";
 import { ThemeTab } from "./ThemeTab";
 import type { ChapterThemeData, ThemeSaveStatus } from "../hooks/useChapterTheme";
+import type { EditorTool } from "../hooks/useEditorTool";
+import { useChapterAssets, type ChapterAsset } from "../lib/assets-context";
 
 // MR-2a: simplified right rail. Members aren't IT/PowerPoint experts, so
 // we hide developer-y UI (tabs, tools strip, layers, asset library, IDs,
@@ -37,6 +40,8 @@ export function EditorRightRail({
   onThemeUpdate,
   onThemeSave,
   showThemeTab,
+  activeTool,
+  onInsertImage,
 }: {
   document: LayoutDocumentState;
   previewCount: number;
@@ -47,8 +52,51 @@ export function EditorRightRail({
   onThemeUpdate: (patch: Partial<ChapterThemeData>) => void;
   onThemeSave: () => void;
   showThemeTab: boolean;
+  // Insert-tool wiring (image tool has no drag-to-create preview — picking
+  // or uploading an asset here inserts the element directly).
+  activeTool: EditorTool;
+  onInsertImage: (assetId: string) => void;
 }) {
   const [rightTab, setRightTab] = useState<"edit" | "theme">("edit");
+
+  // While the Image tool is active, the rail's job is picking an asset —
+  // takes over regardless of the edit/theme tab so it's impossible to miss.
+  if (activeTool === "image") {
+    return (
+      <aside
+        style={{
+          width: 320,
+          flexShrink: 0,
+          background: "var(--panel)",
+          borderLeft: "1px solid var(--border)",
+          display: "flex",
+          flexDirection: "column",
+          overflow: "hidden",
+        }}
+      >
+        <div
+          style={{
+            height: 36,
+            display: "flex",
+            alignItems: "center",
+            padding: "0 16px",
+            borderBottom: "1px solid var(--border)",
+            flexShrink: 0,
+            fontSize: 11,
+            fontWeight: 600,
+            color: "var(--text-secondary)",
+            textTransform: "uppercase",
+            letterSpacing: 0.5,
+          }}
+        >
+          Insert image
+        </div>
+        <div style={{ flex: 1, padding: 16, overflow: "auto" }}>
+          <UploadsPanel chapterId={chapterId} onPick={onInsertImage} />
+        </div>
+      </aside>
+    );
+  }
 
   return (
     <aside
@@ -135,6 +183,134 @@ export function EditorRightRail({
         </div>
       )}
     </aside>
+  );
+}
+
+// Thumbnail gallery of every image already uploaded for this chapter (logos,
+// backgrounds, previous element images), plus a drop zone for a new one.
+// Mirrors ThemeTab.tsx's AssetUploadZone upload flow, but lists+picks from
+// the shared library instead of always uploading fresh — this is the "reuse
+// an asset" gap the per-field upload zones don't cover.
+function UploadsPanel({
+  chapterId,
+  onPick,
+}: {
+  chapterId: string | null;
+  onPick: (assetId: string) => void;
+}) {
+  const { assets, loading, upsert } = useChapterAssets();
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const handleFile = async (file: File) => {
+    setUploading(true);
+    setUploadError(false);
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      const qs = chapterId ? `?chapterId=${encodeURIComponent(chapterId)}` : "";
+      const res = await fetch(`/api/uploads/layout-asset${qs}`, { method: "POST", body: form });
+      if (!res.ok) throw new Error("Upload failed");
+      const body = (await res.json()) as { asset: ChapterAsset };
+      upsert(body.asset);
+      onPick(body.asset.id);
+    } catch {
+      setUploadError(true);
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  return (
+    <div>
+      <button
+        type="button"
+        onClick={() => inputRef.current?.click()}
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 4,
+          width: "100%",
+          padding: "16px 8px",
+          marginBottom: 16,
+          border: "1.5px dashed var(--border-strong)",
+          borderRadius: 4,
+          background: "var(--raised)",
+          color: uploadError ? "var(--danger)" : "var(--text-muted)",
+          fontFamily: "inherit",
+          fontSize: 11,
+          cursor: "pointer",
+        }}
+      >
+        <Upload size={16} />
+        {uploading ? "Uploading…" : uploadError ? "Upload failed — try again" : "Upload a new image"}
+      </button>
+      <input
+        ref={inputRef}
+        type="file"
+        accept="image/png,image/jpeg"
+        style={{ display: "none" }}
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) void handleFile(file);
+          e.target.value = "";
+        }}
+      />
+
+      {loading ? (
+        <Hint>Loading your uploaded images…</Hint>
+      ) : assets.length === 0 ? (
+        <Hint>Nothing uploaded yet for this chapter. Upload one above to insert it.</Hint>
+      ) : (
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "1fr 1fr",
+            gap: 8,
+          }}
+        >
+          {assets.map((asset) => (
+            <button
+              key={asset.id}
+              type="button"
+              onClick={() => onPick(asset.id)}
+              title={asset.originalName}
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                border: "1px solid var(--border)",
+                borderRadius: 4,
+                overflow: "hidden",
+                background: "var(--raised)",
+                cursor: "pointer",
+                padding: 0,
+              }}
+            >
+              <img
+                src={asset.url}
+                alt={asset.originalName}
+                style={{ width: "100%", aspectRatio: "1 / 1", objectFit: "cover" }}
+              />
+              <span
+                style={{
+                  fontSize: 10,
+                  color: "var(--text-muted)",
+                  padding: "3px 5px",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {asset.originalName}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 
