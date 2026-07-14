@@ -5,6 +5,7 @@ import { WelcomeHeader } from "@/components/welcome/WelcomeHeader";
 import { HowItWorks } from "@/components/welcome/HowItWorks";
 import { ModuleShowcase } from "@/components/welcome/ModuleShowcase";
 import { TrustStrip } from "@/components/welcome/TrustStrip";
+import { FaqSection } from "@/components/welcome/FaqSection";
 
 export const metadata: Metadata = {
   title: "Kronos | BNI Chapter Management",
@@ -52,6 +53,8 @@ export default function WelcomePage() {
       <ModuleShowcase />
 
       <TrustStrip />
+
+      <FaqSection />
 
       <section className="bg-primary text-primary-foreground">
         <div className="mx-auto max-w-3xl px-6 py-16 text-center sm:px-8 sm:py-20">
