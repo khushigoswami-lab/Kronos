@@ -13,6 +13,12 @@ export const metadata: Metadata = {
     "Scoring, seating, slide decks, and member profiles — everything a BNI chapter runs on, in one place.",
 };
 
+// ModuleShowcase queries the database directly (Task 9) — force dynamic
+// rendering so this page renders per-request instead of being statically
+// prerendered at `next build` time, which would require a live DB
+// connection during the build step.
+export const dynamic = "force-dynamic";
+
 const FONT_DISPLAY = "var(--font-display, 'Fraunces', serif)";
 
 export default function WelcomePage() {

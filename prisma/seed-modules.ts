@@ -67,15 +67,15 @@ async function seedModulesAndGrandfatherKronos() {
   };
 
   for (const [moduleKey, features] of Object.entries(SUB_FEATURES)) {
-    const module = await prisma.module.findUnique({ where: { key: moduleKey } });
-    if (!module) continue;
+    const moduleRecord = await prisma.module.findUnique({ where: { key: moduleKey } });
+    if (!moduleRecord) continue;
     for (const [index, name] of features.entries()) {
       const existing = await prisma.moduleSubFeature.findFirst({
-        where: { moduleId: module.id, name },
+        where: { moduleId: moduleRecord.id, name },
       });
       if (!existing) {
         await prisma.moduleSubFeature.create({
-          data: { moduleId: module.id, name, displayOrder: index },
+          data: { moduleId: moduleRecord.id, name, displayOrder: index },
         });
       }
     }
