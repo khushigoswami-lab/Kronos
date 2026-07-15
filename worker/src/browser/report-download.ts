@@ -446,8 +446,12 @@ export async function downloadSlipsAuditReport(
 
     logger.info("Clicking Draft row", { actualMeetingDate, draftDate: draftRow.date });
 
-    // Click the Draft link
-    const draftLink = page.getByRole("link", { name: "Draft" });
+    // Click the Draft link. `.first()` matches the `rowInfo.find()` above —
+    // both pick the first "Draft" entry in document order. Without it, a
+    // chapter with more than one Draft-status meeting (e.g. a prior meeting
+    // whose slip audit is still pending, plus the upcoming one) throws a
+    // Playwright strict-mode violation instead of clicking the first row.
+    const draftLink = page.getByRole("link", { name: "Draft" }).first();
     await draftLink.click();
     const status = "Draft";
 
