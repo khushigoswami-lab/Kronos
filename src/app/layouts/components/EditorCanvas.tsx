@@ -347,16 +347,6 @@ export function EditorCanvas({
               />
             ) : null}
 
-            {/* No-go zones — left/right margins + footer chrome. Rendered
-                above content as a faint red tint so admins can SEE the
-                regions where placing content fights with the chrome
-                artwork (or only makes sense for full-bleed video). */}
-            <NoGoZoneOverlay
-              slideOriginX={slideOrigin.x}
-              slideOriginY={slideOrigin.y}
-              pxPerInch={PX_PER_INCH * zoom}
-            />
-
             <Transformer
               ref={trRef}
               rotateEnabled={false}
@@ -1389,58 +1379,3 @@ function CreationPreview({
   );
 }
 
-// ── No-go zones ────────────────────────────────────────────────────────────
-//
-// Faint red tint over the regions where placing data-driven content fights
-// with the chrome artwork: the side margins (x < 0.5", x > 12.833") and the
-// footer band (y > 6.41"). Top header is intentionally NOT marked because
-// titles legitimately sit there in many templates. The overlay is purely
-// advisory — listening:false, low opacity — admins can still drag content
-// into these regions for full-bleed video / decorative purposes.
-
-const NO_GO_X_LEFT = 0.5;
-const NO_GO_X_RIGHT_START = 13.333 - 0.5; // 12.833
-const NO_GO_Y_BOTTOM_START = 6.413; // top of the footer image
-const NO_GO_FILL = "rgba(239, 68, 68, 0.08)"; // 8% opacity red
-
-function NoGoZoneOverlay({
-  slideOriginX,
-  slideOriginY,
-  pxPerInch,
-}: {
-  slideOriginX: number;
-  slideOriginY: number;
-  pxPerInch: number;
-}) {
-  const slideWPx = SLIDE_W_INCHES * pxPerInch;
-  const slideHPx = SLIDE_H_INCHES * pxPerInch;
-
-  return (
-    <Group listening={false}>
-      {/* Left margin */}
-      <Rect
-        x={slideOriginX}
-        y={slideOriginY}
-        width={NO_GO_X_LEFT * pxPerInch}
-        height={slideHPx}
-        fill={NO_GO_FILL}
-      />
-      {/* Right margin */}
-      <Rect
-        x={slideOriginX + NO_GO_X_RIGHT_START * pxPerInch}
-        y={slideOriginY}
-        width={(SLIDE_W_INCHES - NO_GO_X_RIGHT_START) * pxPerInch}
-        height={slideHPx}
-        fill={NO_GO_FILL}
-      />
-      {/* Footer band */}
-      <Rect
-        x={slideOriginX}
-        y={slideOriginY + NO_GO_Y_BOTTOM_START * pxPerInch}
-        width={slideWPx}
-        height={(SLIDE_H_INCHES - NO_GO_Y_BOTTOM_START) * pxPerInch}
-        fill={NO_GO_FILL}
-      />
-    </Group>
-  );
-}
