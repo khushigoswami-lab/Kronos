@@ -813,8 +813,6 @@ function SlotOverlay({
       <Rect
         width={w}
         height={h}
-        stroke={selected && !isCoLocatedNames ? accent : "transparent"}
-        strokeWidth={2}
         fill="rgba(0,0,0,0.001)" /* near-zero opacity makes the rect hit-testable */
         listening={interactive}
       />
