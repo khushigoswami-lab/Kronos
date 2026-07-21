@@ -36,15 +36,12 @@ variables:
   CI_REGISTRY_IMAGE: $CI_REGISTRY/$CI_PROJECT_PATH
   # FastZip for faster cache compression
   FF_USE_FASTZIP: "true"
-  # BuildKit backend for docker build (kept for its own local-cache/build
-  # improvements). NOTE (2026-07-09): registry --cache-from was tried and
-  # reverted here - the registry's auth realm uses a self-signed cert that
-  # BuildKit's cache importer can't verify (a different code path than normal
-  # pull/push auth, which works fine). Was actively wasting ~4min/build
-  # retrying before falling back to a cold build. Builds still get the
-  # runner's local Docker layer cache when warm - only the registry-backed
-  # cache-from is gone. Proper fix needs a custom buildkit image with the CA
-  # baked in; not done here.
+  # BuildKit backend for docker build. Registry-backed --cache-from was
+  # reverted 2026-07-09 because the old self-signed cert broke BuildKit's
+  # cache importer; GitLab has served a trusted Let's Encrypt cert since
+  # 2026-07-21, so the build job now uses buildx with a registry cache
+  # (see the build job) - a cold runner restores layers from
+  # <image>:buildcache instead of rebuilding from scratch.
   DOCKER_BUILDKIT: "1"
   CACHE_COMPRESSION_LEVEL: "fast"
   ARTIFACT_COMPRESSION_LEVEL: "fast"
@@ -136,18 +133,34 @@ build:
     - if: $CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE != "schedule"
   script:
     - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
-    # App (Next.js) — use layer cache from previous build
-    - docker build --build-arg IMAGE_TAG=$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/app:$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/app:latest .
-    - docker push $CI_REGISTRY_IMAGE/app:$CI_COMMIT_SHORT_SHA
-    - docker push $CI_REGISTRY_IMAGE/app:latest
+    # Registry-backed BuildKit cache (2026-07-21, verified on this runner:
+    # full local-cache wipe + rebuild restored every layer from the registry).
+    # The default `docker` driver cannot export cache to a registry, so builds
+    # run through a persistent docker-container builder. mode=max caches ALL
+    # stages (not just the final image), image-manifest+oci-mediatypes make the
+    # cache manifests acceptable to the GitLab registry. --push publishes the
+    # image, --load keeps it in the local daemon for check-image-size.sh.
+    # :buildcache tags are protected from registry cleanup via name_regex_keep.
+    - docker buildx inspect ci-cache >/dev/null 2>&1 || docker buildx create --name ci-cache --driver docker-container
+    # App (Next.js)
+    - docker buildx build --builder ci-cache
+        --cache-from type=registry,ref=$CI_REGISTRY_IMAGE/app:buildcache
+        --cache-to type=registry,ref=$CI_REGISTRY_IMAGE/app:buildcache,mode=max,image-manifest=true,oci-mediatypes=true
+        --build-arg IMAGE_TAG=$CI_COMMIT_SHORT_SHA
+        -t $CI_REGISTRY_IMAGE/app:$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/app:latest
+        --push --load .
     # PPT service
-    - docker build -t $CI_REGISTRY_IMAGE/ppt-service:$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/ppt-service:latest ./ppt-service
-    - docker push $CI_REGISTRY_IMAGE/ppt-service:$CI_COMMIT_SHORT_SHA
-    - docker push $CI_REGISTRY_IMAGE/ppt-service:latest
+    - docker buildx build --builder ci-cache
+        --cache-from type=registry,ref=$CI_REGISTRY_IMAGE/ppt-service:buildcache
+        --cache-to type=registry,ref=$CI_REGISTRY_IMAGE/ppt-service:buildcache,mode=max,image-manifest=true,oci-mediatypes=true
+        -t $CI_REGISTRY_IMAGE/ppt-service:$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/ppt-service:latest
+        --push --load ./ppt-service
     # Worker (Dockerfile at worker/Dockerfile, context is project root)
-    - docker build -t $CI_REGISTRY_IMAGE/worker:$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/worker:latest -f worker/Dockerfile .
-    - docker push $CI_REGISTRY_IMAGE/worker:$CI_COMMIT_SHORT_SHA
-    - docker push $CI_REGISTRY_IMAGE/worker:latest
+    - docker buildx build --builder ci-cache
+        --cache-from type=registry,ref=$CI_REGISTRY_IMAGE/worker:buildcache
+        --cache-to type=registry,ref=$CI_REGISTRY_IMAGE/worker:buildcache,mode=max,image-manifest=true,oci-mediatypes=true
+        -t $CI_REGISTRY_IMAGE/worker:$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/worker:latest
+        -f worker/Dockerfile --push --load .
     # Per-build size budget: fail the pipeline if any image has ballooned
     # past its budget. Runs after push so the images are guaranteed to
     # exist locally for `docker image inspect`. The script is POSIX sh
