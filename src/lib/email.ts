@@ -81,7 +81,7 @@ export async function sendOtpEmail(
 }
 
 const FETCH_ALERT_RECIPIENT =
-  process.env.FETCH_FAILURE_ALERT_EMAIL || "devloper02@technodoc.in";
+  process.env.FETCH_FAILURE_ALERT_EMAIL || "developer02@technodoc.in";
 
 export async function sendFetchFailureAlertEmail(
   chapterName: string,
