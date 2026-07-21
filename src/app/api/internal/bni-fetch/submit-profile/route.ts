@@ -225,16 +225,61 @@ export async function POST(request: NextRequest) {
 
     // Update members
     let updated = 0;
+    let created = 0;
     let notFound = 0;
     const notFoundNames: string[] = [];
 
     for (const [normalizedName, data] of merged) {
-      const memberId = memberLookup.get(normalizedName);
+      let memberId = memberLookup.get(normalizedName);
 
       if (!memberId) {
-        notFound++;
-        notFoundNames.push(data.name);
-        continue;
+        const nameParts = data.name.split(" ");
+        const firstName = nameParts[0] || "";
+        const lastName = nameParts.slice(1).join(" ") || "";
+
+        if (!firstName) {
+          notFound++;
+          notFoundNames.push(data.name);
+          continue;
+        }
+
+        // Roster/training gives us a real email when available; otherwise
+        // fall back to the same synthetic-email convention the PALMS/SLIPS_AUDIT
+        // auto-create paths already use, so chapterId+email stays unique.
+        const email =
+          data.email ||
+          `${normalizeName(firstName)}.${normalizeName(lastName || "unknown")}@kronos.bni`.replace(/\s+/g, "");
+
+        // Adopt-by-email: a PALMS/SLIPS_AUDIT auto-create earlier in the same
+        // job may have already created this person under a name that didn't
+        // exact-match here. Reuse that row instead of crashing on the
+        // (chapterId, email) unique constraint.
+        const existingByEmail = await prisma.member.findUnique({
+          where: { chapterId_email: { chapterId, email } },
+          select: { id: true },
+        });
+
+        if (existingByEmail) {
+          memberId = existingByEmail.id;
+        } else {
+          const parsedJoinDate = data.joinDate ? parseJoinDate(data.joinDate) : null;
+          const newMember = await prisma.member.create({
+            data: {
+              chapterId,
+              firstName: titleCaseName(firstName),
+              lastName: titleCaseName(lastName),
+              email,
+              company: data.company || "TBD",
+              category: data.category || "TBD",
+              joinDate: parsedJoinDate || new Date(),
+              status: "ACTIVE",
+            },
+          });
+          memberId = newMember.id;
+        }
+
+        created++;
+        memberLookup.set(normalizedName, memberId);
       }
 
       // Build update payload — only update non-empty values
@@ -282,7 +327,7 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    console.log(`[submit-profile] Updated ${updated} members, ${notFound} not found`);
+    console.log(`[submit-profile] Created ${created} members, updated ${updated} members, ${notFound} not found`);
     if (notFoundNames.length > 0) {
       console.log(`[submit-profile] Not found: ${notFoundNames.join(", ")}`);
     }
@@ -303,6 +348,7 @@ export async function POST(request: NextRequest) {
           rosterCount: rosterMembers.length,
           trainingCount: trainingMembers.length,
           mergedCount: merged.size,
+          createdCount: created,
           updatedCount: updated,
           notFoundCount: notFound,
           notFoundNames,
@@ -312,6 +358,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       success: true,
+      created,
       updated,
       notFound,
       notFoundNames,
