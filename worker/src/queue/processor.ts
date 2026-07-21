@@ -403,10 +403,33 @@ export async function handleJobResult(
           },
           update: {
             isEnabled: true,
+            // Reset so the scheduler doesn't stay pinned to a stale timestamp
+            // from before this reconnect (e.g. a previously-disabled schedule).
+            nextScheduledAt: null,
           },
         });
 
         logger.info("Auto-enabled schedule after successful validation", {
+          chapterId: job.chapterId,
+          jobId: job.id,
+        });
+
+        // Explicitly fetch every report type once, right now, instead of
+        // relying on the scheduler's next poll tick to pick this chapter up.
+        // Covers both scores/attendance and member roster/profile data, which
+        // otherwise only refreshes on a narrow meeting-day-relative window.
+        await prisma.bniFetchJob.create({
+          data: {
+            chapterId: job.chapterId,
+            reportTypes: ["CHAPTER_ROSTER", "MEMBER_TRAINING", "PALMS", "SPONSOR", "SLIPS_AUDIT"],
+            status: "PENDING",
+            priority: 100,
+            triggeredBy: "SYSTEM",
+            triggerType: "CONNECT_INITIAL_FETCH",
+          },
+        });
+
+        logger.info("Queued full initial fetch after successful validation", {
           chapterId: job.chapterId,
           jobId: job.id,
         });
