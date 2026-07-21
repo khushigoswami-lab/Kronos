@@ -7,6 +7,9 @@ import { loginToBniConnect, isSessionValid, LoginResult } from "../browser/bni-l
 import { downloadReport, DownloadResult } from "../browser/report-download";
 import { decryptCredentials } from "../crypto/credentials";
 import { BniReportType, MeetingDay, Prisma } from "@prisma/client";
+import { subMonths, format } from "date-fns";
+
+const BACKFILL_MONTHS = 5;
 
 interface ProcessResult {
   success: boolean;
@@ -432,6 +435,33 @@ export async function handleJobResult(
         logger.info("Queued full initial fetch after successful validation", {
           chapterId: job.chapterId,
           jobId: job.id,
+        });
+
+        // Backfill PALMS + SPONSOR for the preceding months so the 6-month
+        // rolling window isn't mostly empty on a brand-new chapter's first
+        // connect. SLIPS_AUDIT is intentionally not backfilled: for any
+        // already-closed month, PALMS alone is the authoritative source —
+        // SLIPS_AUDIT is only a draft overlay for the current, still-open
+        // period (see submit/aggregate.ts).
+        const now = new Date();
+        for (let i = 1; i <= BACKFILL_MONTHS; i++) {
+          await prisma.bniFetchJob.create({
+            data: {
+              chapterId: job.chapterId,
+              reportTypes: ["PALMS", "SPONSOR"],
+              reportMonth: format(subMonths(now, i), "yyyy-MM"),
+              status: "PENDING",
+              priority: 90,
+              triggeredBy: "SYSTEM",
+              triggerType: "CONNECT_BACKFILL",
+            },
+          });
+        }
+
+        logger.info("Queued historical backfill after successful validation", {
+          chapterId: job.chapterId,
+          jobId: job.id,
+          months: BACKFILL_MONTHS,
         });
 
         // Update status to COMPLETED
