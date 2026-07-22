@@ -1081,6 +1081,14 @@ model Module {
   @@index([status])
 }
 
+model PlatformSettings {
+  id              String   @id @default("singleton")
+  tenureMonths    Int      @default(6)
+  gracePeriodDays Int      @default(2)
+  updatedAt       DateTime @updatedAt
+  updatedBy       String?
+}
+
 model ModuleSubFeature {
   id           String   @id @default(uuid())
   moduleId     String
