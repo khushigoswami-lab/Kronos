@@ -14,6 +14,8 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // Utility scripts (CommonJS)
     "scripts/**",
+    // CommonJS mirror for the prod Docker runner stage (no devDependencies there)
+    "prisma/seed-modules.cjs",
     // Test files
     "tests/**",
     // Parallel-workflow worktrees (each contains a full repo clone)
@@ -28,7 +30,11 @@ const eslintConfig = defineConfig([
     "public/ffmpeg/**",
   ]),
   // Custom rule overrides
+  // `files` must match eslint-config-next's own glob so the "react" /
+  // "react-hooks" plugins it registers are in scope here — flat config
+  // only resolves rules against plugins registered for the same file set.
   {
+    files: ["**/*.{js,jsx,mjs,ts,tsx,mts,cts}"],
     rules: {
       "@typescript-eslint/no-unused-vars": "warn",
       "@typescript-eslint/no-explicit-any": "warn",
