@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { BniConnectBanner } from "@/components/bni-automation";
+import { OverdueBanner } from "@/components/dashboard/OverdueBanner";
 import { useChapterContext } from "@/contexts/ChapterContext";
 import { cn } from "@/lib/utils";
 
@@ -60,6 +61,7 @@ export default function DashboardLayout({
       {/* Main Content */}
       <div className="flex flex-col flex-1 lg:pl-64">
         <main className="flex-1 overflow-y-auto p-4 lg:p-6 space-y-4">
+          <OverdueBanner />
           <BniConnectBanner chapterId={selectedChapterId} />
           {children}
         </main>
