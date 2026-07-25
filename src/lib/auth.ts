@@ -10,6 +10,18 @@ class AccountInactiveSignin extends CredentialsSignin {
   code = "account_inactive";
 }
 
+async function computeRenewalLockoutAt(chapterId: string): Promise<string | null> {
+  const chapter = await prisma.chapter.findUnique({
+    where: { id: chapterId },
+    select: { renewalPaymentFailedAt: true },
+  });
+  if (!chapter?.renewalPaymentFailedAt) return null;
+  const settings = await getPlatformSettings();
+  const lockoutAt = new Date(chapter.renewalPaymentFailedAt);
+  lockoutAt.setDate(lockoutAt.getDate() + settings.gracePeriodDays);
+  return lockoutAt.toISOString();
+}
+
 /**
  * Full NextAuth configuration with Prisma and Node.js-only modules.
  * This config is used for server-side authentication.
@@ -69,7 +81,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
   ],
   callbacks: {
     ...authConfig.callbacks,
-    async jwt({ token, user }) {
+    async jwt({ token, user, trigger }) {
       if (user) {
         token.id = user.id;
         token.role = user.role;
@@ -87,23 +99,15 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
             include: { module: true },
           });
           token.planKeys = activeSubs.map((s) => s.module.key);
-
-          const chapter = await prisma.chapter.findUnique({
-            where: { id: user.chapterId },
-            select: { renewalPaymentFailedAt: true },
-          });
-          if (chapter?.renewalPaymentFailedAt) {
-            const settings = await getPlatformSettings();
-            const lockoutAt = new Date(chapter.renewalPaymentFailedAt);
-            lockoutAt.setDate(lockoutAt.getDate() + settings.gracePeriodDays);
-            token.renewalLockoutAt = lockoutAt.toISOString();
-          } else {
-            token.renewalLockoutAt = null;
-          }
+          token.renewalLockoutAt = await computeRenewalLockoutAt(user.chapterId);
         } else {
           token.planKeys = [];
           token.renewalLockoutAt = null;
         }
+      } else if (trigger === "update" && token.chapterId && token.role !== "SUPER_ADMIN") {
+        // Client-triggered session refresh (e.g. after a renew action) — recompute
+        // the lockout state from the DB so the JWT catches up without a re-login.
+        token.renewalLockoutAt = await computeRenewalLockoutAt(token.chapterId as string);
       }
       return token;
     },

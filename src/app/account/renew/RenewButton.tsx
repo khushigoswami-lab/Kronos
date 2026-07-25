@@ -2,12 +2,14 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { useSession } from "next-auth/react";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 
 export function RenewButton({ chapterId }: { chapterId: string }) {
   const router = useRouter();
+  const { update } = useSession();
   const [isPending, setIsPending] = useState(false);
 
   async function handleRenew() {
@@ -19,6 +21,10 @@ export function RenewButton({ chapterId }: { chapterId: string }) {
         throw new Error(error.error || "Failed to renew");
       }
       toast.success("Subscription renewed");
+      // Refresh the JWT so its renewalLockoutAt reflects the just-cleared
+      // renewalPaymentFailedAt before navigating — otherwise the middleware's
+      // lockout check would bounce us right back here with the stale session.
+      await update();
       router.push("/traffic-lights");
       router.refresh();
     } catch (err) {

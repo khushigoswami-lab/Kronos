@@ -70,6 +70,60 @@ describe("auth.ts jwt callback — renewalLockoutAt", () => {
   });
 });
 
+describe("auth.ts jwt callback — trigger: update", () => {
+  it("recomputes renewalLockoutAt to null when the chapter's renewalPaymentFailedAt has been cleared", async () => {
+    await import("../auth");
+    (prisma.chapter.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue({
+      renewalPaymentFailedAt: null,
+    });
+
+    const token = {
+      id: "u1",
+      role: "CHAPTER_ADMIN",
+      chapterId: "chapter-1",
+      renewalLockoutAt: "2026-07-22T00:00:00.000Z",
+    };
+    const result = await capturedConfig.callbacks.jwt({ token, trigger: "update" });
+
+    expect(result.renewalLockoutAt).toBeNull();
+    expect(prisma.chapter.findUnique).toHaveBeenCalledWith({
+      where: { id: "chapter-1" },
+      select: { renewalPaymentFailedAt: true },
+    });
+  });
+
+  it("does not query the chapter for a SUPER_ADMIN token on update", async () => {
+    await import("../auth");
+
+    const token = {
+      id: "u2",
+      role: "SUPER_ADMIN",
+      chapterId: null,
+      renewalLockoutAt: null,
+    };
+    const result = await capturedConfig.callbacks.jwt({ token, trigger: "update" });
+
+    expect(result.renewalLockoutAt).toBeNull();
+    expect(prisma.chapter.findUnique).not.toHaveBeenCalled();
+  });
+
+  it("does nothing harmful when the token has no chapterId on update", async () => {
+    await import("../auth");
+
+    const token = {
+      id: "u3",
+      role: "CHAPTER_ADMIN",
+      chapterId: null,
+      renewalLockoutAt: null,
+    };
+    await expect(
+      capturedConfig.callbacks.jwt({ token, trigger: "update" })
+    ).resolves.toEqual(token);
+
+    expect(prisma.chapter.findUnique).not.toHaveBeenCalled();
+  });
+});
+
 describe("auth.ts session callback — renewalLockoutAt", () => {
   it("copies renewalLockoutAt from the token onto session.user", async () => {
     await import("../auth");
