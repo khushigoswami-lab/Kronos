@@ -24,7 +24,13 @@ export function RenewButton({ chapterId }: { chapterId: string }) {
       // Refresh the JWT so its renewalLockoutAt reflects the just-cleared
       // renewalPaymentFailedAt before navigating — otherwise the middleware's
       // lockout check would bounce us right back here with the stale session.
-      await update();
+      // NOTE: must pass a truthy payload — next-auth@5's update() with zero
+      // arguments sends a GET to /api/auth/session, not the POST required to
+      // set trigger:"update" server-side, so the jwt() callback's
+      // update-triggered branch never runs (confirmed by tracing
+      // next-auth/react.js + @auth/core's session action for this exact
+      // installed version).
+      await update({});
       router.push("/traffic-lights");
       router.refresh();
     } catch (err) {
