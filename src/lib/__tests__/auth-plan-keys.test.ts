@@ -4,6 +4,13 @@ vi.mock("@/lib/prisma", () => ({
   prisma: {
     user: { findUnique: vi.fn(), update: vi.fn() },
     chapterModuleSubscription: { findMany: vi.fn() },
+    // Task 6 (renewalLockoutAt) added a chapter lookup + platform settings
+    // read to the jwt() callback's CHAPTER_ADMIN branch; stub them here so
+    // this pre-existing planKeys suite keeps exercising that branch without
+    // asserting on the new behavior (covered separately in
+    // auth-renewal-lockout.test.ts).
+    chapter: { findUnique: vi.fn() },
+    platformSettings: { upsert: vi.fn() },
   },
 }));
 
@@ -33,6 +40,9 @@ import { prisma } from "@/lib/prisma";
 
 beforeEach(() => {
   vi.clearAllMocks();
+  (prisma.chapter.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue({
+    renewalPaymentFailedAt: null,
+  });
 });
 
 describe("auth.ts jwt/session callbacks — planKeys", () => {

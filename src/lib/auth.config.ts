@@ -37,6 +37,7 @@ export const authConfig: NextAuthConfig = {
         token.firstName = user.firstName;
         token.lastName = user.lastName;
         token.planKeys = user.planKeys ?? [];
+        token.renewalLockoutAt = user.renewalLockoutAt ?? null;
       }
       return token;
     },
@@ -49,6 +50,7 @@ export const authConfig: NextAuthConfig = {
         session.user.firstName = token.firstName as string;
         session.user.lastName = token.lastName as string;
         session.user.planKeys = (token.planKeys as string[]) ?? [];
+        session.user.renewalLockoutAt = (token.renewalLockoutAt as string | null) ?? null;
       }
       return session;
     },

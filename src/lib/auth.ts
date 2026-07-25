@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { verifyPassword } from "@/lib/auth-utils";
 import { authConfig } from "./auth.config";
 import { PLAN_KEYS, type PlanKey } from "@/lib/plans";
+import { getPlatformSettings } from "@/lib/billing-settings";
 
 class AccountInactiveSignin extends CredentialsSignin {
   code = "account_inactive";
@@ -79,14 +80,29 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         // SUPER_ADMIN must never be gated out of any plan-based page.
         if (user.role === "SUPER_ADMIN") {
           token.planKeys = [...PLAN_KEYS];
+          token.renewalLockoutAt = null;
         } else if (user.chapterId) {
           const activeSubs = await prisma.chapterModuleSubscription.findMany({
             where: { chapterId: user.chapterId, status: "ACTIVE" },
             include: { module: true },
           });
           token.planKeys = activeSubs.map((s) => s.module.key);
+
+          const chapter = await prisma.chapter.findUnique({
+            where: { id: user.chapterId },
+            select: { renewalPaymentFailedAt: true },
+          });
+          if (chapter?.renewalPaymentFailedAt) {
+            const settings = await getPlatformSettings();
+            const lockoutAt = new Date(chapter.renewalPaymentFailedAt);
+            lockoutAt.setDate(lockoutAt.getDate() + settings.gracePeriodDays);
+            token.renewalLockoutAt = lockoutAt.toISOString();
+          } else {
+            token.renewalLockoutAt = null;
+          }
         } else {
           token.planKeys = [];
+          token.renewalLockoutAt = null;
         }
       }
       return token;
@@ -99,6 +115,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         session.user.firstName = token.firstName as string;
         session.user.lastName = token.lastName as string;
         session.user.planKeys = (token.planKeys as string[]) ?? [];
+        session.user.renewalLockoutAt = (token.renewalLockoutAt as string | null) ?? null;
       }
       return session;
     },
