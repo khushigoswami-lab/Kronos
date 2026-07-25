@@ -16,7 +16,7 @@ export default function DashboardLayout({
   const { selectedChapterId } = useChapterContext();
 
   return (
-    <div className="flex h-screen bg-background transition-colors">
+    <div className="flex h-full overflow-hidden bg-background transition-colors">
       {/* Desktop Sidebar */}
       <div className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0">
         <Sidebar />
@@ -59,8 +59,8 @@ export default function DashboardLayout({
       </button>
 
       {/* Main Content */}
-      <div className="flex flex-col flex-1 lg:pl-64">
-        <main className="flex-1 overflow-y-auto p-4 lg:p-6 space-y-4">
+      <div className="flex flex-col flex-1 min-h-0 lg:pl-64">
+        <main className="flex-1 min-h-0 overflow-y-auto p-4 lg:p-6 space-y-4">
           <OverdueBanner />
           <BniConnectBanner chapterId={selectedChapterId} />
           {children}
