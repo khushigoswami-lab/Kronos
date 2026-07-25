@@ -1,6 +1,6 @@
 import { Metadata } from "next";
 import Link from "next/link";
-import { Building2, Users, Settings, BarChart3 } from "lucide-react";
+import { Building2, Users, Settings, BarChart3, CreditCard } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
 export const metadata: Metadata = {
@@ -40,6 +40,14 @@ const adminCards = [
     href: "/admin/analytics",
     color: "text-status-warning-text",
     bgColor: "bg-status-warning",
+  },
+  {
+    title: "Billing Settings",
+    description: "Configure subscription tenure and grace period",
+    icon: CreditCard,
+    href: "/admin/billing-settings",
+    color: "text-status-success-text",
+    bgColor: "bg-status-success",
   },
 ];
 

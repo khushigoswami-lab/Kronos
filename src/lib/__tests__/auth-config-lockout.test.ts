@@ -52,6 +52,21 @@ describe("auth.config authorized() — renewal lockout", () => {
     expect(result).toBe(true);
   });
 
+  it("does not redirect a locked-out CHAPTER_ADMIN's request to the renew API route", async () => {
+    const auth = {
+      user: {
+        role: "CHAPTER_ADMIN",
+        renewalLockoutAt: new Date(Date.now() - 1000).toISOString(), // already past
+        planKeys: [],
+      },
+    } as any;
+    const result = await authConfig.callbacks!.authorized!({
+      auth,
+      request: makeRequest("/api/chapters/chapter-1/renew"),
+    } as any);
+    expect(result).toBe(true);
+  });
+
   it("does not redirect a request already going to /account/renew", async () => {
     const auth = {
       user: {

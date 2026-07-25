@@ -1,13 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { getPlatformSettings } from "@/lib/billing-settings";
 
 const activateSchema = z.object({
   chapterId: z.string().min(1),
   moduleKeys: z.array(z.string()).default([]),
 });
-
-const SUBSCRIPTION_TENURE_MONTHS = 6;
 
 // POST /api/public/signup/activate
 //
@@ -58,9 +57,10 @@ export async function POST(request: NextRequest) {
       where: { key: { in: moduleKeys }, status: "ACTIVE" },
     });
 
+    const settings = await getPlatformSettings();
     const periodStart = new Date();
     const periodEnd = new Date(periodStart);
-    periodEnd.setMonth(periodEnd.getMonth() + SUBSCRIPTION_TENURE_MONTHS);
+    periodEnd.setMonth(periodEnd.getMonth() + settings.tenureMonths);
 
     for (const mod of modules) {
       await prisma.chapterModuleSubscription.upsert({
