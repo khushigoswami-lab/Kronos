@@ -37,6 +37,7 @@ export const authConfig: NextAuthConfig = {
         token.firstName = user.firstName;
         token.lastName = user.lastName;
         token.planKeys = user.planKeys ?? [];
+        token.renewalLockoutAt = user.renewalLockoutAt ?? null;
       }
       return token;
     },
@@ -49,6 +50,7 @@ export const authConfig: NextAuthConfig = {
         session.user.firstName = token.firstName as string;
         session.user.lastName = token.lastName as string;
         session.user.planKeys = (token.planKeys as string[]) ?? [];
+        session.user.renewalLockoutAt = (token.renewalLockoutAt as string | null) ?? null;
       }
       return session;
     },
@@ -78,6 +80,23 @@ export const authConfig: NextAuthConfig = {
       // Admin routes require SUPER_ADMIN role
       if (pathname.startsWith("/admin")) {
         return auth?.user?.role === "SUPER_ADMIN";
+      }
+
+      // Renewal lockout: overrides even core/plan-gated access, but never
+      // for SUPER_ADMIN, never for the renew page itself (avoid a redirect
+      // loop), and never for the renew API route it submits to — otherwise
+      // a locked-out chapter's "Renew now" action would itself get
+      // redirected instead of processed, and the chapter could never renew.
+      const renewalLockoutAt = auth?.user?.renewalLockoutAt;
+      const isRenewApiRoute = /^\/api\/chapters\/[^/]+\/renew$/.test(pathname);
+      if (
+        renewalLockoutAt &&
+        auth?.user?.role !== "SUPER_ADMIN" &&
+        pathname !== "/account/renew" &&
+        !isRenewApiRoute &&
+        Date.now() > new Date(renewalLockoutAt).getTime()
+      ) {
+        return Response.redirect(new URL("/account/renew", request.nextUrl), 307);
       }
 
       // Plan-gated routes require an active subscription to the owning plan.

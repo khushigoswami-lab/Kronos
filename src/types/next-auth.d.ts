@@ -11,6 +11,7 @@ declare module "next-auth" {
       firstName: string;
       lastName: string;
       planKeys: string[];
+      renewalLockoutAt: string | null;
     } & DefaultSession["user"];
   }
 
@@ -23,6 +24,7 @@ declare module "next-auth" {
     // Optional here: authorize() doesn't compute it — the jwt callback
     // derives it fresh from ChapterModuleSubscription on every sign-in.
     planKeys?: string[];
+    renewalLockoutAt?: string | null;
   }
 }
 
@@ -34,5 +36,6 @@ declare module "next-auth/jwt" {
     firstName: string;
     lastName: string;
     planKeys: string[];
+    renewalLockoutAt: string | null;
   }
 }
