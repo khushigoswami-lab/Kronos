@@ -82,6 +82,19 @@ export const authConfig: NextAuthConfig = {
         return auth?.user?.role === "SUPER_ADMIN";
       }
 
+      // Renewal lockout: overrides even core/plan-gated access, but never
+      // for SUPER_ADMIN and never for the renew page itself (avoid a
+      // redirect loop).
+      const renewalLockoutAt = auth?.user?.renewalLockoutAt;
+      if (
+        renewalLockoutAt &&
+        auth?.user?.role !== "SUPER_ADMIN" &&
+        pathname !== "/account/renew" &&
+        Date.now() > new Date(renewalLockoutAt).getTime()
+      ) {
+        return Response.redirect(new URL("/account/renew", request.nextUrl), 307);
+      }
+
       // Plan-gated routes require an active subscription to the owning plan.
       // Redirect target is "/members" (not "/dashboard" — that route doesn't
       // exist in this app; "/" redirects to "/traffic-lights", which is
