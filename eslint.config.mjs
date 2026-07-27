@@ -1,6 +1,8 @@
 import { defineConfig, globalIgnores } from "eslint/config";
 import nextVitals from "eslint-config-next/core-web-vitals";
 import nextTs from "eslint-config-next/typescript";
+import reactPlugin from "eslint-plugin-react";
+import reactHooksPlugin from "eslint-plugin-react-hooks";
 
 const eslintConfig = defineConfig([
   ...nextVitals,
@@ -30,17 +32,17 @@ const eslintConfig = defineConfig([
     "public/ffmpeg/**",
   ]),
   // Custom rule overrides
-  // `files` must match eslint-config-next's own glob so the "react" /
-  // "react-hooks" plugins it registers are in scope here — flat config
-  // only resolves rules against plugins registered for the same file set.
   {
     files: ["**/*.{js,jsx,mjs,ts,tsx,mts,cts}"],
+    plugins: {
+      react: reactPlugin,
+      "react-hooks": reactHooksPlugin,
+    },
     rules: {
       "@typescript-eslint/no-unused-vars": "warn",
       "@typescript-eslint/no-explicit-any": "warn",
       "react/no-unescaped-entities": "warn",
       "prefer-const": "warn",
-      // Allow setState in effects for intentional patterns like hydration handling
       "react-hooks/set-state-in-effect": "off",
     },
   },
