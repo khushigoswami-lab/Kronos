@@ -106,6 +106,38 @@ export function useChapterTheme(chapterId: string | null) {
       .finally(() => setLoading(false));
   }, [chapterId]);
 
+  const themeRef = useRef(theme);
+  useEffect(() => {
+    themeRef.current = theme;
+  }, [theme]);
+
+  const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const save = useCallback(
+    async (data?: Partial<Omit<ChapterThemeData, "id" | "chapterId">>) => {
+      if (!chapterId) return;
+      setSaveStatus("saving");
+      try {
+        const current = themeRef.current ?? {};
+        const payload = data ? { ...current, ...data } : current;
+        const res = await fetch(`/api/chapters/${chapterId}/theme`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        if (!res.ok) throw new Error("Save failed");
+        const body = (await res.json()) as { data: ChapterThemeData };
+        setTheme(body.data);
+        setSaveStatus("saved");
+        if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = setTimeout(() => setSaveStatus("idle"), 2500);
+      } catch {
+        setSaveStatus("error");
+      }
+    },
+    [chapterId],
+  );
+
   const update = useCallback(
     (patch: Partial<Omit<ChapterThemeData, "id" | "chapterId">>) => {
       setTheme((prev) => {
@@ -180,34 +212,18 @@ export function useChapterTheme(chapterId: string | null) {
           footerTextXIn: null,
           footerTextYIn: null,
         };
-        return { ...base, ...patch };
+        const next = { ...base, ...patch };
+        themeRef.current = next;
+        return next;
       });
-    },
-    [chapterId],
-  );
 
-  const save = useCallback(
-    async (data?: Partial<Omit<ChapterThemeData, "id" | "chapterId">>) => {
-      if (!chapterId) return;
-      setSaveStatus("saving");
-      try {
-        const payload = data ?? theme ?? {};
-        const res = await fetch(`/api/chapters/${chapterId}/theme`, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
-        });
-        if (!res.ok) throw new Error("Save failed");
-        const body = (await res.json()) as { data: ChapterThemeData };
-        setTheme(body.data);
-        setSaveStatus("saved");
-        if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-        saveTimerRef.current = setTimeout(() => setSaveStatus("idle"), 2500);
-      } catch {
-        setSaveStatus("error");
-      }
+      // Schedule auto-save so any theme tweak persists even if user switches layouts
+      if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
+      autoSaveTimerRef.current = setTimeout(() => {
+        void save();
+      }, 600);
     },
-    [chapterId, theme],
+    [chapterId, save],
   );
 
   return { theme, loading, saveStatus, update, save };
