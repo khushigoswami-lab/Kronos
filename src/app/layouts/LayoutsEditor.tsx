@@ -34,11 +34,8 @@ type CurrentUser = { id: string; role: string; chapterId: string | null };
 // LayoutSession when the user selects a layout.
 export type LibraryItem = LayoutListEntry & {
   templateKey: TemplateKey | null;
-  // Chapter branding (MR-C) — true when this is the chapter's currently
-  // published layout (chapter.activeMasterLayoutId). Drives the "Active"
-  // badge in EditorLeftRail. Never set by editing the layout itself, only
-  // by re-fetching the chapter after a successful "Apply to all slides".
   isActive: boolean;
+  targetScope?: "ALL" | "MEMBER_SLIDES" | "STATIC_SLIDES";
 };
 
 export function LayoutsEditor({ currentUser }: { currentUser: CurrentUser }) {
@@ -363,6 +360,7 @@ function LayoutSession({
 }) {
   const docState = useLayoutDocument(activeFull.document);
   const applyLayout = useApplyActiveLayout(chapterId);
+  const [targetScope, setTargetScope] = useState<"ALL" | "MEMBER_SLIDES" | "STATIC_SLIDES">("ALL");
 
   // Save handler — reset transient save status whenever the doc moves so
   // a "Saved" pip clears as soon as the admin starts editing again.
@@ -402,6 +400,16 @@ function LayoutSession({
     onSelectTool("select");
   };
 
+  const decoratedItems = useMemo(
+    () =>
+      items.map((i) =>
+        i.id === activeFull.id
+          ? { ...i, targetScope }
+          : i,
+      ),
+    [items, activeFull.id, targetScope],
+  );
+
   return (
     <>
       <EditorToolbar
@@ -417,10 +425,12 @@ function LayoutSession({
         saveStatus={library.saveStatus}
         activeTool={activeTool}
         onSelectTool={onSelectTool}
+        targetScope={targetScope}
+        onTargetScopeChange={setTargetScope}
       />
       <div style={{ flex: 1, display: "flex", overflow: "hidden", minHeight: 0 }}>
         <EditorLeftRail
-          items={items}
+          items={decoratedItems}
           activeId={activeFull.id}
           onSelect={onSelectLayout}
           canApplyToAllSlides={Boolean(chapterId)}

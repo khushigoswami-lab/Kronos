@@ -135,7 +135,7 @@ describe("EditorLeftRail — apply-to-all-slides flow", () => {
       />,
     );
 
-    expect(screen.getAllByText("Active")).toHaveLength(1);
+    expect(screen.getAllByText(/Active/)).toHaveLength(1);
   });
 
   it("hides the apply action when there is no chapter to publish to", () => {

@@ -57,6 +57,8 @@ export function EditorToolbar({
   saveStatus,
   activeTool,
   onSelectTool,
+  targetScope,
+  onTargetScopeChange,
 }: {
   theme: "dark" | "light";
   onToggleTheme: () => void;
@@ -70,6 +72,8 @@ export function EditorToolbar({
   saveStatus: SaveStatus;
   activeTool: EditorTool;
   onSelectTool: (tool: EditorTool) => void;
+  targetScope: "ALL" | "MEMBER_SLIDES" | "STATIC_SLIDES";
+  onTargetScopeChange: (scope: "ALL" | "MEMBER_SLIDES" | "STATIC_SLIDES") => void;
 }) {
   const saving = saveStatus.kind === "saving";
   const saveLabel = saving ? "Saving…" : "Save";
@@ -152,6 +156,10 @@ export function EditorToolbar({
       </IconHeaderButton>
 
       <SaveStatusPill isDirty={isDirty} status={saveStatus} />
+
+      <div style={{ width: 1, height: 24, background: "var(--border)" }} />
+
+      <LayoutPurposePills value={targetScope} onChange={onTargetScopeChange} />
 
       <div style={{ width: 1, height: 24, background: "var(--border)" }} />
 
@@ -380,5 +388,70 @@ function IconHeaderButton({
     >
       {children}
     </button>
+  );
+}
+
+function LayoutPurposePills({
+  value,
+  onChange,
+}: {
+  value: "ALL" | "MEMBER_SLIDES" | "STATIC_SLIDES";
+  onChange: (scope: "ALL" | "MEMBER_SLIDES" | "STATIC_SLIDES") => void;
+}) {
+  const options: { id: "ALL" | "MEMBER_SLIDES" | "STATIC_SLIDES"; label: string }[] = [
+    { id: "ALL", label: "All Slides" },
+    { id: "MEMBER_SLIDES", label: "Member Presentations (30)" },
+    { id: "STATIC_SLIDES", label: "Title & Agenda" },
+  ];
+
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+      <span
+        style={{
+          fontSize: 11,
+          fontWeight: 600,
+          color: "var(--text-muted)",
+          whiteSpace: "nowrap",
+          textTransform: "uppercase",
+          letterSpacing: 0.5,
+        }}
+      >
+        Target:
+      </span>
+      <div
+        style={{
+          display: "inline-flex",
+          background: "var(--raised)",
+          padding: 2,
+          borderRadius: 6,
+          border: "1px solid var(--border)",
+        }}
+      >
+        {options.map((opt) => {
+          const active = value === opt.id;
+          return (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => onChange(opt.id)}
+              style={{
+                background: active ? "var(--selection)" : "transparent",
+                color: active ? "#FFFFFF" : "var(--text-primary)",
+                border: "none",
+                borderRadius: 4,
+                padding: "3px 8px",
+                fontSize: 12,
+                fontWeight: active ? 600 : 500,
+                cursor: "pointer",
+                transition: "all 150ms ease",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {opt.label}
+            </button>
+          );
+        })}
+      </div>
+    </div>
   );
 }

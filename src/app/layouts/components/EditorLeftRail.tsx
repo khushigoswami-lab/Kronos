@@ -492,7 +492,7 @@ function LibraryRow({
         </span>
       )}
 
-      {!renaming && item.isActive ? <ActiveBadge /> : null}
+      {!renaming && item.isActive ? <ActiveBadge scope={item.targetScope} /> : null}
 
       {!renaming && hover ? (
         <RowActions
@@ -512,10 +512,17 @@ function LibraryRow({
 // to the chapter (chapter.activeMasterLayoutId). Only ever moves when
 // "Apply to all slides" is confirmed; editing/saving this layout's canvas
 // has zero effect on it (Hard Rule #8).
-function ActiveBadge() {
+function ActiveBadge({ scope }: { scope?: "ALL" | "MEMBER_SLIDES" | "STATIC_SLIDES" }) {
+  const scopeLabel =
+    scope === "MEMBER_SLIDES"
+      ? "Member Slides (30)"
+      : scope === "STATIC_SLIDES"
+        ? "Title & Agenda"
+        : "All Slides";
+
   return (
     <span
-      title="This is your chapter's currently active theme"
+      title={`Active theme scope: ${scopeLabel}`}
       style={{
         display: "inline-flex",
         alignItems: "center",
@@ -531,7 +538,7 @@ function ActiveBadge() {
       }}
     >
       <CheckCircle2 size={10} />
-      Active
+      Active: {scopeLabel}
     </span>
   );
 }
