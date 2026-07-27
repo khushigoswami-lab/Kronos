@@ -37,7 +37,13 @@ export default async function ProfileStatusPage({
 
   const memberStatusList: MemberStatusItem[] = members.map((m) => {
     const latestSubmission = m.profileSubmissions[0];
-    const isCompleted = Boolean(m.profile || m.profileSubmissions.length > 0);
+    // Completion means the member has actually gone through this form at
+    // least once (a ProfileSubmission row exists) — NOT merely having a
+    // MemberProfile row, since those can also exist from data imported or
+    // seeded before this form/tracker existed. Counting pre-existing
+    // profile rows as "completed" inflated this page's numbers far above
+    // the real submission count shown on /profile-reviews.
+    const isCompleted = m.profileSubmissions.length > 0;
     const lastUpdated = latestSubmission?.submittedAt ?? m.profile?.updatedAt ?? null;
 
     return {
@@ -47,7 +53,7 @@ export default async function ProfileStatusPage({
       category: m.category,
       isCompleted,
       status: isCompleted ? "COMPLETED" : "REMAINING",
-      submissionStatus: latestSubmission ? latestSubmission.status : m.profile ? "APPROVED" : null,
+      submissionStatus: latestSubmission ? latestSubmission.status : null,
       lastUpdated: lastUpdated ? lastUpdated.toISOString() : null,
     };
   });
