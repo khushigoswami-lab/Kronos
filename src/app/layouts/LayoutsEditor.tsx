@@ -167,7 +167,7 @@ export function LayoutsEditor({ currentUser }: { currentUser: CurrentUser }) {
   // distract from the one action available: create your first layout.
   if (!hasLayouts) {
     return (
-      <ChapterAssetsProvider>
+      <ChapterAssetsProvider chapterId={chapterId}>
         <EmptyLibrary
           theme={theme}
           chapterId={chapterId}
@@ -192,7 +192,7 @@ export function LayoutsEditor({ currentUser }: { currentUser: CurrentUser }) {
   }
 
   return (
-    <ChapterAssetsProvider>
+    <ChapterAssetsProvider chapterId={chapterId}>
       <div
         className={`editor-root ${theme === "light" ? "editor-light" : ""}`}
         style={{

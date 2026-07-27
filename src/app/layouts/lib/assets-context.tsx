@@ -38,7 +38,13 @@ type AssetsContextValue = {
 
 const AssetsContext = createContext<AssetsContextValue | null>(null);
 
-export function ChapterAssetsProvider({ children }: { children: React.ReactNode }) {
+export function ChapterAssetsProvider({
+  chapterId,
+  children,
+}: {
+  chapterId?: string | null;
+  children: React.ReactNode;
+}) {
   const [assets, setAssets] = useState<ChapterAsset[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -47,7 +53,8 @@ export function ChapterAssetsProvider({ children }: { children: React.ReactNode 
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch("/api/uploads/layout-asset", { credentials: "include" });
+      const qs = chapterId ? `?chapterId=${encodeURIComponent(chapterId)}` : "";
+      const res = await fetch(`/api/uploads/layout-asset${qs}`, { credentials: "include" });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = (await res.json()) as { assets: ChapterAsset[] };
       setAssets(data.assets);
@@ -56,7 +63,7 @@ export function ChapterAssetsProvider({ children }: { children: React.ReactNode 
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [chapterId]);
 
   useEffect(() => {
     void refresh();
