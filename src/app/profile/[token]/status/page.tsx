@@ -3,6 +3,12 @@ import { resolveChapterByToken } from "@/lib/public-token";
 import { prisma } from "@/lib/prisma";
 import { ProfileStatusClient, MemberStatusItem } from "./ProfileStatusClient";
 
+// This tracker is scoped to the current profile-update campaign, which
+// started 2026-07-08. Older ProfileSubmission rows predate it and shouldn't
+// count toward "completed" — confirmed with the user 2026-07-27, after the
+// completion count included submissions from before this date.
+const CAMPAIGN_START_DATE = new Date("2026-07-08T00:00:00Z");
+
 export default async function ProfileStatusPage({
   params,
 }: {
@@ -27,6 +33,7 @@ export default async function ProfileStatusPage({
       category: true,
       profile: { select: { id: true, updatedAt: true } },
       profileSubmissions: {
+        where: { submittedAt: { gte: CAMPAIGN_START_DATE } },
         select: { id: true, status: true, submittedAt: true },
         orderBy: { submittedAt: "desc" },
         take: 1,
@@ -37,12 +44,11 @@ export default async function ProfileStatusPage({
 
   const memberStatusList: MemberStatusItem[] = members.map((m) => {
     const latestSubmission = m.profileSubmissions[0];
-    // Completion means the member has actually gone through this form at
-    // least once (a ProfileSubmission row exists) — NOT merely having a
-    // MemberProfile row, since those can also exist from data imported or
-    // seeded before this form/tracker existed. Counting pre-existing
-    // profile rows as "completed" inflated this page's numbers far above
-    // the real submission count shown on /profile-reviews.
+    // Completion means the member has submitted THIS campaign's form (a
+    // ProfileSubmission on/after CAMPAIGN_START_DATE, already filtered in
+    // the query above) — NOT merely having a MemberProfile row (can predate
+    // this tracker entirely) or an older submission from before the
+    // campaign started.
     const isCompleted = m.profileSubmissions.length > 0;
     const lastUpdated = latestSubmission?.submittedAt ?? m.profile?.updatedAt ?? null;
 
