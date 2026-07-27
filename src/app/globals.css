@@ -319,7 +319,13 @@
 @layer base {
   html,
   body {
-    @apply h-full overflow-hidden bg-background text-foreground;
+    /* h-full (not overflow-hidden) — the dashboard/admin shells already lock
+       their own scroll via their own h-full+overflow-hidden wrapper div, so
+       html/body only need to supply the 100%-height chain those wrappers
+       resolve against. Making html/body themselves overflow-hidden broke
+       normal page scrolling on every route without such a wrapper (public
+       pages, auth pages, etc). */
+    @apply h-full bg-background text-foreground;
   }
   * {
     @apply border-border outline-ring/50;
