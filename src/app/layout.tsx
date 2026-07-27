@@ -33,8 +33,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" suppressHydrationWarning className={`h-full overflow-hidden ${fraunces.variable} ${geistMono.variable}`}>
-      <body className="h-full overflow-hidden font-sans antialiased">
+    <html lang="en" suppressHydrationWarning className={`h-full ${fraunces.variable} ${geistMono.variable}`}>
+      <body className="h-full font-sans antialiased">
         <Providers>{children}</Providers>
       </body>
     </html>
