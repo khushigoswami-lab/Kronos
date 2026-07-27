@@ -382,7 +382,7 @@ export function SlideTargetDropdown({
               borderTop: "1px solid var(--border)",
               background: "var(--raised)",
               display: "flex",
-              justify: "space-between",
+              justifyContent: "space-between",
               alignItems: "center",
             }}
           >
