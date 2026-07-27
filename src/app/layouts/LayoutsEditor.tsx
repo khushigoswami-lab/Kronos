@@ -21,6 +21,8 @@ import { useApplyActiveLayout } from "./hooks/useApplyActiveLayout";
 import type { LayoutFull, LayoutListEntry } from "./lib/api-client";
 import { ChapterAssetsProvider } from "./lib/assets-context";
 import { useChapterContext } from "@/contexts/ChapterContext";
+import { useSlideDefinitions } from "@/hooks/useSlideDefinitions";
+import type { SlideTargetSelection } from "./components/SlideTargetDropdown";
 
 const MIN_DESKTOP_WIDTH = 1024;
 const THEME_STORAGE_KEY = "kronos.editor-theme";
@@ -360,7 +362,13 @@ function LayoutSession({
 }) {
   const docState = useLayoutDocument(activeFull.document);
   const applyLayout = useApplyActiveLayout(chapterId);
-  const [targetScope, setTargetScope] = useState<"ALL" | "MEMBER_SLIDES" | "STATIC_SLIDES">("ALL");
+  const { data: slideDefsResp } = useSlideDefinitions(chapterId);
+  const slides = slideDefsResp?.data ?? [];
+
+  const [targetSelection, setTargetSelection] = useState<SlideTargetSelection>({
+    scope: "ALL",
+    selectedSlideKeys: [],
+  });
 
   // Save handler — reset transient save status whenever the doc moves so
   // a "Saved" pip clears as soon as the admin starts editing again.
@@ -404,10 +412,14 @@ function LayoutSession({
     () =>
       items.map((i) =>
         i.id === activeFull.id
-          ? { ...i, targetScope }
+          ? {
+              ...i,
+              targetScope:
+                targetSelection.scope === "CUSTOM" ? "ALL" : targetSelection.scope,
+            }
           : i,
       ),
-    [items, activeFull.id, targetScope],
+    [items, activeFull.id, targetSelection],
   );
 
   return (
@@ -425,8 +437,11 @@ function LayoutSession({
         saveStatus={library.saveStatus}
         activeTool={activeTool}
         onSelectTool={onSelectTool}
-        targetScope={targetScope}
-        onTargetScopeChange={setTargetScope}
+        targetScope={targetSelection.scope === "CUSTOM" ? "ALL" : targetSelection.scope}
+        onTargetScopeChange={(scope) => setTargetSelection({ scope, selectedSlideKeys: [] })}
+        slides={slides}
+        targetSelection={targetSelection}
+        onTargetSelectionChange={setTargetSelection}
       />
       <div style={{ flex: 1, display: "flex", overflow: "hidden", minHeight: 0 }}>
         <EditorLeftRail

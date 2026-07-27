@@ -20,6 +20,8 @@ import {
 } from "lucide-react";
 import type { SaveStatus } from "../hooks/useLayoutLibrary";
 import type { EditorTool } from "../hooks/useEditorTool";
+import type { SlideDefinition } from "@/hooks/useSlideDefinitions";
+import { SlideTargetDropdown, type SlideTargetSelection } from "./SlideTargetDropdown";
 
 // Top header bar. After the A2.9 restructure, this owns global UI status
 // (undo/redo, unsaved indicator) alongside the back link, theme toggle and
@@ -59,6 +61,9 @@ export function EditorToolbar({
   onSelectTool,
   targetScope,
   onTargetScopeChange,
+  slides,
+  targetSelection,
+  onTargetSelectionChange,
 }: {
   theme: "dark" | "light";
   onToggleTheme: () => void;
@@ -72,8 +77,11 @@ export function EditorToolbar({
   saveStatus: SaveStatus;
   activeTool: EditorTool;
   onSelectTool: (tool: EditorTool) => void;
-  targetScope: "ALL" | "MEMBER_SLIDES" | "STATIC_SLIDES";
-  onTargetScopeChange: (scope: "ALL" | "MEMBER_SLIDES" | "STATIC_SLIDES") => void;
+  targetScope?: "ALL" | "MEMBER_SLIDES" | "STATIC_SLIDES";
+  onTargetScopeChange?: (scope: "ALL" | "MEMBER_SLIDES" | "STATIC_SLIDES") => void;
+  slides?: SlideDefinition[];
+  targetSelection?: SlideTargetSelection;
+  onTargetSelectionChange?: (sel: SlideTargetSelection) => void;
 }) {
   const saving = saveStatus.kind === "saving";
   const saveLabel = saving ? "Saving…" : "Save";
@@ -159,7 +167,22 @@ export function EditorToolbar({
 
       <div style={{ width: 1, height: 24, background: "var(--border)" }} />
 
-      <LayoutPurposePills value={targetScope} onChange={onTargetScopeChange} />
+      <SlideTargetDropdown
+        slides={slides ?? []}
+        selection={
+          targetSelection ?? {
+            scope: targetScope ?? "ALL",
+            selectedSlideKeys: [],
+          }
+        }
+        onChange={(newSel) => {
+          if (onTargetSelectionChange) {
+            onTargetSelectionChange(newSel);
+          } else if (onTargetScopeChange && (newSel.scope === "ALL" || newSel.scope === "MEMBER_SLIDES" || newSel.scope === "STATIC_SLIDES")) {
+            onTargetScopeChange(newSel.scope);
+          }
+        }}
+      />
 
       <div style={{ width: 1, height: 24, background: "var(--border)" }} />
 
@@ -391,67 +414,4 @@ function IconHeaderButton({
   );
 }
 
-function LayoutPurposePills({
-  value,
-  onChange,
-}: {
-  value: "ALL" | "MEMBER_SLIDES" | "STATIC_SLIDES";
-  onChange: (scope: "ALL" | "MEMBER_SLIDES" | "STATIC_SLIDES") => void;
-}) {
-  const options: { id: "ALL" | "MEMBER_SLIDES" | "STATIC_SLIDES"; label: string }[] = [
-    { id: "ALL", label: "All Slides" },
-    { id: "MEMBER_SLIDES", label: "Member Presentations (30)" },
-    { id: "STATIC_SLIDES", label: "Title & Agenda" },
-  ];
 
-  return (
-    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-      <span
-        style={{
-          fontSize: 11,
-          fontWeight: 600,
-          color: "var(--text-muted)",
-          whiteSpace: "nowrap",
-          textTransform: "uppercase",
-          letterSpacing: 0.5,
-        }}
-      >
-        Target:
-      </span>
-      <div
-        style={{
-          display: "inline-flex",
-          background: "var(--raised)",
-          padding: 2,
-          borderRadius: 6,
-          border: "1px solid var(--border)",
-        }}
-      >
-        {options.map((opt) => {
-          const active = value === opt.id;
-          return (
-            <button
-              key={opt.id}
-              type="button"
-              onClick={() => onChange(opt.id)}
-              style={{
-                background: active ? "var(--selection)" : "transparent",
-                color: active ? "#FFFFFF" : "var(--text-primary)",
-                border: "none",
-                borderRadius: 4,
-                padding: "3px 8px",
-                fontSize: 12,
-                fontWeight: active ? 600 : 500,
-                cursor: "pointer",
-                transition: "all 150ms ease",
-                whiteSpace: "nowrap",
-              }}
-            >
-              {opt.label}
-            </button>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
