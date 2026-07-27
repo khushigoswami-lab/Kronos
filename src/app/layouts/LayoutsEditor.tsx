@@ -386,6 +386,7 @@ function LayoutSession({
 
   const onSave = async () => {
     await library.saveDocument(activeFull.id, docState.doc);
+    onThemeSave();
     docState.markSaved();
   };
 

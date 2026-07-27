@@ -638,14 +638,31 @@ export function ThemeTab({
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
                 <span style={labelStyle}>Logo</span>
                 {t.logoAssetId && (
-                  <button type="button" onClick={() => onUpdate({ logoAssetId: null })} title="Remove logo"
-                    style={{ background: "transparent", border: "none", cursor: "pointer", color: "var(--danger, #dc2626)", fontSize: 14, lineHeight: 1, padding: 0, display: "inline-flex" }}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const patch = { logoAssetId: null, logos: [] };
+                      onUpdate(patch);
+                      void onSave(patch);
+                    }}
+                    title="Remove logo"
+                    style={{ background: "transparent", border: "none", cursor: "pointer", color: "var(--danger, #dc2626)", fontSize: 14, lineHeight: 1, padding: 0, display: "inline-flex" }}
+                  >
                     ×
                   </button>
                 )}
               </div>
-              <AssetUploadZone label="Upload logo" assetId={t.logoAssetId} chapterId={chapterId}
-                onUploaded={(id) => onUpdate({ logoAssetId: id })} />
+              <AssetUploadZone
+                label="Upload logo"
+                assetId={t.logoAssetId}
+                chapterId={chapterId}
+                onUploaded={(id) => {
+                  const newLogos = [{ assetId: id, xIn: t.logoXIn ?? 0.5, yIn: t.logoYIn ?? 6.0, widthIn: t.logoWidthIn ?? 1.5, opacity: t.logoOpacity ?? null }];
+                  const patch = { logoAssetId: id, logos: newLogos };
+                  onUpdate(patch);
+                  void onSave(patch);
+                }}
+              />
               {t.logoAssetId && (
                 <OpacityRow label="Opacity" value={t.logoOpacity} onChange={(v) => onUpdate({ logoOpacity: v })} />
               )}
@@ -663,8 +680,16 @@ export function ThemeTab({
                   <span style={labelStyle}>Header</span>
                   <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
                     {t.headerAssetId && (
-                      <button type="button" onClick={() => onUpdate({ headerAssetId: null })} title="Remove header image"
-                        style={{ background: "transparent", border: "none", cursor: "pointer", color: "var(--danger, #dc2626)", fontSize: 14, lineHeight: 1, padding: 0, display: "inline-flex" }}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const patch = { headerAssetId: null, headerEnabled: false };
+                          onUpdate(patch);
+                          void onSave(patch);
+                        }}
+                        title="Remove header image"
+                        style={{ background: "transparent", border: "none", cursor: "pointer", color: "var(--danger, #dc2626)", fontSize: 14, lineHeight: 1, padding: 0, display: "inline-flex" }}
+                      >
                         ×
                       </button>
                     )}
@@ -675,7 +700,11 @@ export function ThemeTab({
                   label="Upload header"
                   assetId={t.headerAssetId}
                   chapterId={chapterId}
-                  onUploaded={(id) => onUpdate({ headerAssetId: id })}
+                  onUploaded={(id) => {
+                    const patch = { headerAssetId: id, headerEnabled: true };
+                    onUpdate(patch);
+                    void onSave(patch);
+                  }}
                 />
                 {t.headerEnabled && (
                   <OpacityRow label="Band opacity" value={t.headerOpacity} onChange={(v) => onUpdate({ headerOpacity: v })} />
@@ -686,8 +715,16 @@ export function ThemeTab({
                   <span style={labelStyle}>Footer</span>
                   <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
                     {t.footerAssetId && (
-                      <button type="button" onClick={() => onUpdate({ footerAssetId: null, footerEnabled: false })} title="Remove footer image"
-                        style={{ background: "transparent", border: "none", cursor: "pointer", color: "var(--danger, #dc2626)", fontSize: 14, lineHeight: 1, padding: 0, display: "inline-flex" }}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const patch = { footerAssetId: null, footerEnabled: false };
+                          onUpdate(patch);
+                          void onSave(patch);
+                        }}
+                        title="Remove footer image"
+                        style={{ background: "transparent", border: "none", cursor: "pointer", color: "var(--danger, #dc2626)", fontSize: 14, lineHeight: 1, padding: 0, display: "inline-flex" }}
+                      >
                         ×
                       </button>
                     )}
@@ -698,7 +735,11 @@ export function ThemeTab({
                   label="Upload footer"
                   assetId={t.footerAssetId}
                   chapterId={chapterId}
-                  onUploaded={(id) => onUpdate({ footerAssetId: id })}
+                  onUploaded={(id) => {
+                    const patch = { footerAssetId: id, footerEnabled: true };
+                    onUpdate(patch);
+                    void onSave(patch);
+                  }}
                 />
                 {t.footerEnabled && (
                   <OpacityRow label="Band opacity" value={t.footerOpacity} onChange={(v) => onUpdate({ footerOpacity: v })} />
@@ -709,8 +750,16 @@ export function ThemeTab({
                   <span style={labelStyle}>Background</span>
                   <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
                     {t.bgAssetId && (
-                      <button type="button" onClick={() => onUpdate({ bgAssetId: null, bgEnabled: false })} title="Remove background image"
-                        style={{ background: "transparent", border: "none", cursor: "pointer", color: "var(--danger, #dc2626)", fontSize: 14, lineHeight: 1, padding: 0, display: "inline-flex" }}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const patch = { bgAssetId: null, bgEnabled: false };
+                          onUpdate(patch);
+                          void onSave(patch);
+                        }}
+                        title="Remove background image"
+                        style={{ background: "transparent", border: "none", cursor: "pointer", color: "var(--danger, #dc2626)", fontSize: 14, lineHeight: 1, padding: 0, display: "inline-flex" }}
+                      >
                         ×
                       </button>
                     )}
@@ -721,7 +770,11 @@ export function ThemeTab({
                   label="Upload background"
                   assetId={t.bgAssetId}
                   chapterId={chapterId}
-                  onUploaded={(id) => onUpdate({ bgAssetId: id, bgEnabled: true })}
+                  onUploaded={(id) => {
+                    const patch = { bgAssetId: id, bgEnabled: true };
+                    onUpdate(patch);
+                    void onSave(patch);
+                  }}
                 />
               </div>
             </div>

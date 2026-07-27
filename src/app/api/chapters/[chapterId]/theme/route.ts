@@ -155,19 +155,40 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
 
     const actor = await getSessionUser();
 
-    // Sync logoAssetId/XIn/YIn/WidthIn from logos[0] for PPT backward-compat.
-    const logo1 = parsed.logos?.[0] ?? null;
-    const logoSync = logo1
-      ? {
-          logoAssetId: logo1.assetId,
-          logoXIn: logo1.xIn,
-          logoYIn: logo1.yIn,
-          logoWidthIn: logo1.widthIn,
-          logoOpacity: logo1.opacity,
-        }
-      : parsed.logos !== undefined
-        ? { logoAssetId: null as string | null, logoXIn: null as number | null, logoYIn: null as number | null, logoWidthIn: null as number | null, logoOpacity: null as number | null }
-        : {};
+    // Sync logoAssetId/XIn/YIn/WidthIn from logos[0] for PPT backward-compat,
+    // or construct logos[] from logoAssetId if logos[] is omitted/empty.
+    let logoSync: Record<string, unknown> = {};
+    if (parsed.logos && parsed.logos.length > 0) {
+      const logo1 = parsed.logos[0];
+      logoSync = {
+        logoAssetId: logo1.assetId,
+        logoXIn: logo1.xIn,
+        logoYIn: logo1.yIn,
+        logoWidthIn: logo1.widthIn,
+        logoOpacity: logo1.opacity,
+      };
+    } else if (parsed.logoAssetId) {
+      logoSync = {
+        logos: [
+          {
+            assetId: parsed.logoAssetId,
+            xIn: parsed.logoXIn ?? 0.5,
+            yIn: parsed.logoYIn ?? 6.0,
+            widthIn: parsed.logoWidthIn ?? 1.5,
+            opacity: parsed.logoOpacity ?? null,
+          },
+        ],
+      };
+    } else if (parsed.logoAssetId === null && parsed.logos !== undefined) {
+      logoSync = {
+        logoAssetId: null,
+        logoXIn: null,
+        logoYIn: null,
+        logoWidthIn: null,
+        logoOpacity: null,
+        logos: [],
+      };
+    }
 
     const theme = await prisma.chapterTheme.upsert({
       where: { chapterId },
