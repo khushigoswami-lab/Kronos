@@ -8,8 +8,6 @@ import {
   CheckCircle2,
   Clock,
   ArrowLeft,
-  Copy,
-  Check,
   FileCheck,
   AlertCircle,
   ExternalLink,
@@ -43,7 +41,6 @@ export function ProfileStatusClient({
   const router = useRouter();
   const [search, setSearch] = useState("");
   const [activeTab, setActiveTab] = useState<"ALL" | "REMAINING" | "COMPLETED">("ALL");
-  const [copied, setCopied] = useState(false);
 
   const completedCount = members.filter((m) => m.isCompleted).length;
   const remainingCount = members.filter((m) => !m.isCompleted).length;
@@ -69,14 +66,6 @@ export function ProfileStatusClient({
     return true;
   });
 
-  const handleCopyLink = () => {
-    if (typeof window !== "undefined") {
-      navigator.clipboard.writeText(window.location.href);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    }
-  };
-
   return (
     <div className="flex flex-col min-h-screen bg-background">
       {/* Header */}
@@ -100,10 +89,6 @@ export function ProfileStatusClient({
               </h1>
               <p className="text-xs text-muted-foreground font-medium">{chapterName}</p>
             </div>
-            <Button variant="outline" size="sm" onClick={handleCopyLink} className="gap-1.5">
-              {copied ? <Check className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}
-              <span className="hidden sm:inline">{copied ? "Copied" : "Share Link"}</span>
-            </Button>
           </div>
         </div>
       </div>
