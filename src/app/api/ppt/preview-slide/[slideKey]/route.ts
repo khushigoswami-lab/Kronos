@@ -112,28 +112,30 @@ export async function GET(
     const chapterTheme = chapter
       ? await prisma.chapterTheme.findUnique({ where: { chapterId } })
       : null;
+    const themeAssetIds = chapterTheme
+      ? [
+          chapterTheme.bgAssetId,
+          chapterTheme.headerAssetId,
+          chapterTheme.footerAssetId,
+          chapterTheme.logoAssetId,
+          chapterTheme.logo2AssetId,
+          ...(Array.isArray(chapterTheme.logos)
+            ? (chapterTheme.logos as Array<{ assetId?: string }>).map((l) => l.assetId)
+            : []),
+        ].filter((id): id is string => Boolean(id))
+      : [];
+    const referencedAssetIds = [
+      ...new Set([...collectDocumentAssetIds(resolvedDocumentBeforeTheme), ...themeAssetIds]),
+    ];
+    const referencedAssets = referencedAssetIds.length
+      ? await prisma.layoutAsset.findMany({
+          where: { id: { in: referencedAssetIds } },
+          select: { id: true, chapterId: true, filename: true, width: true, height: true },
+        })
+      : [];
+    assetLookup = buildLayoutAssetLookup(referencedAssets);
+    const assetDimensions = buildLayoutAssetDimensions(referencedAssets);
     if (chapterTheme) {
-      const themeAssetIds = [
-        chapterTheme.bgAssetId,
-        chapterTheme.headerAssetId,
-        chapterTheme.footerAssetId,
-        chapterTheme.logoAssetId,
-        chapterTheme.logo2AssetId,
-        ...(Array.isArray(chapterTheme.logos)
-          ? (chapterTheme.logos as Array<{ assetId?: string }>).map((l) => l.assetId)
-          : []),
-      ].filter((id): id is string => Boolean(id));
-      const referencedAssetIds = [
-        ...new Set([...collectDocumentAssetIds(resolvedDocumentBeforeTheme), ...themeAssetIds]),
-      ];
-      const referencedAssets = referencedAssetIds.length
-        ? await prisma.layoutAsset.findMany({
-            where: { id: { in: referencedAssetIds } },
-            select: { id: true, chapterId: true, filename: true, width: true, height: true },
-          })
-        : [];
-      assetLookup = buildLayoutAssetLookup(referencedAssets);
-      const assetDimensions = buildLayoutAssetDimensions(referencedAssets);
       resolvedDocument = mergeChapterThemeIntoDocument(
         resolvedDocumentBeforeTheme,
         chapterTheme,
@@ -141,7 +143,7 @@ export async function GET(
       );
     }
   } catch (e) {
-    console.warn("[preview-slide] chapter-theme branding enrichment skipped:", e);
+    console.warn("[preview-slide] asset lookup & branding enrichment skipped:", e);
   }
 
   let data: Record<string, unknown> = {};

@@ -135,38 +135,34 @@ export async function POST(request: NextRequest) {
       // existing "DB errors don't break the generate path" philosophy.
       try {
         const chapterTheme = await prisma.chapterTheme.findUnique({ where: { chapterId: chapter.id } });
-        if (chapterTheme) {
-          // Collect every asset referenced across all resolved documents plus
-          // the theme's own logo/header/footer/background assets, then look
-          // up their real filesystem paths + pixel dimensions (logo aspect
-          // ratio) in one batch query — asset_lookup was previously always
-          // empty, so image elements were silently skipped by render_chrome
-          // regardless of source.
-          const themeAssetIds = [
-            chapterTheme.bgAssetId,
-            chapterTheme.headerAssetId,
-            chapterTheme.footerAssetId,
-            chapterTheme.logoAssetId,
-            chapterTheme.logo2AssetId,
-            ...(Array.isArray(chapterTheme.logos)
-              ? (chapterTheme.logos as Array<{ assetId?: string }>).map((l) => l.assetId)
-              : []),
-          ].filter((id): id is string => Boolean(id));
-          const referencedAssetIds = [
-            ...new Set([
-              ...Object.values(resolvedLayouts).flatMap((doc) => collectDocumentAssetIds(doc)),
-              ...themeAssetIds,
-            ]),
-          ];
-          const referencedAssets = referencedAssetIds.length
-            ? await prisma.layoutAsset.findMany({
-                where: { id: { in: referencedAssetIds } },
-                select: { id: true, chapterId: true, filename: true, width: true, height: true },
-              })
-            : [];
-          Object.assign(assetLookup, buildLayoutAssetLookup(referencedAssets));
-          const assetDimensions = buildLayoutAssetDimensions(referencedAssets);
+        const themeAssetIds = chapterTheme
+          ? [
+              chapterTheme.bgAssetId,
+              chapterTheme.headerAssetId,
+              chapterTheme.footerAssetId,
+              chapterTheme.logoAssetId,
+              chapterTheme.logo2AssetId,
+              ...(Array.isArray(chapterTheme.logos)
+                ? (chapterTheme.logos as Array<{ assetId?: string }>).map((l) => l.assetId)
+                : []),
+            ].filter((id): id is string => Boolean(id))
+          : [];
+        const referencedAssetIds = [
+          ...new Set([
+            ...Object.values(resolvedLayouts).flatMap((doc) => collectDocumentAssetIds(doc)),
+            ...themeAssetIds,
+          ]),
+        ];
+        const referencedAssets = referencedAssetIds.length
+          ? await prisma.layoutAsset.findMany({
+              where: { id: { in: referencedAssetIds } },
+              select: { id: true, chapterId: true, filename: true, width: true, height: true },
+            })
+          : [];
+        Object.assign(assetLookup, buildLayoutAssetLookup(referencedAssets));
+        const assetDimensions = buildLayoutAssetDimensions(referencedAssets);
 
+        if (chapterTheme) {
           for (const slideKey of Object.keys(resolvedLayouts)) {
             resolvedLayouts[slideKey] = mergeChapterThemeIntoDocument(
               resolvedLayouts[slideKey],
@@ -176,7 +172,7 @@ export async function POST(request: NextRequest) {
           }
         }
       } catch (e) {
-        console.warn("[generate-bundle] chapter-theme branding enrichment skipped:", e);
+        console.warn("[generate-bundle] asset lookup & theme enrichment skipped:", e);
       }
 
       if (body && typeof body === "object" && !Array.isArray(body)) {
