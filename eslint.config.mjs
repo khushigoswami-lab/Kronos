@@ -30,6 +30,8 @@ const eslintConfig = defineConfig([
     "worker/dist/**",
     // Vendored ffmpeg.wasm runtime (third-party, not our code to lint)
     "public/ffmpeg/**",
+    // CommonJS prisma seed scripts
+    "prisma/*.cjs",
   ]),
   // Custom rule overrides
   {
