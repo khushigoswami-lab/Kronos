@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import "./editor-theme.css";
 import { EditorToolbar } from "./components/EditorToolbar";
@@ -409,6 +409,34 @@ function LayoutSession({
     onSelectTool("select");
   };
 
+  // Auto-save on unmount if dirty
+  const isDirtyRef = useRef(docState.isDirty);
+  const docRef = useRef(docState.doc);
+  const activeIdRef = useRef(activeFull.id);
+  useEffect(() => {
+    isDirtyRef.current = docState.isDirty;
+    docRef.current = docState.doc;
+    activeIdRef.current = activeFull.id;
+  }, [docState.isDirty, docState.doc, activeFull.id]);
+
+  useEffect(() => {
+    return () => {
+      if (isDirtyRef.current) {
+        void library.saveDocument(activeIdRef.current, docRef.current);
+      }
+    };
+  }, [library]);
+
+  const handleSelectLayoutWithAutoSave = async (id: string) => {
+    if (id === activeFull.id) return;
+    if (docState.isDirty) {
+      await library.saveDocument(activeFull.id, docState.doc);
+      docState.markSaved();
+    }
+    await onThemeSave();
+    onSelectLayout(id);
+  };
+
   const decoratedItems = useMemo(
     () =>
       items.map((i) =>
@@ -448,19 +476,19 @@ function LayoutSession({
         <EditorLeftRail
           items={decoratedItems}
           activeId={activeFull.id}
-          onSelect={onSelectLayout}
+          onSelect={handleSelectLayoutWithAutoSave}
           canApplyToAllSlides={Boolean(chapterId)}
           actions={{
             onCreate: async ({ name }) => {
               const created = await library.createNew({ name });
-              onSelectLayout(created.id);
+              handleSelectLayoutWithAutoSave(created.id);
             },
             onRename: async (id, name) => {
               await library.rename(id, name);
             },
             onCopy: async (id, newName) => {
               const created = await library.duplicate(id, newName);
-              onSelectLayout(created.id);
+              handleSelectLayoutWithAutoSave(created.id);
             },
             onApplyToAllSlides: async (id, name) => {
               // The ONLY call site for the MR-B publish endpoint — never
