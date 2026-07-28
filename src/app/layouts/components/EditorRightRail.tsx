@@ -440,18 +440,18 @@ const COMMON_FIELDS = [
   { name: "company", kind: "body", required: false, label: "Company" },
   { name: "category", kind: "body", required: false, label: "Category / role" },
   { name: "body", kind: "body", required: false, label: "Body text" },
-  { name: "logo", kind: "logo", required: false, label: "Logo" },
 ] as const;
 
 function AddFieldsSection({ document }: { document: LayoutDocumentState }) {
   const templateKey = document.doc.templateKey;
   const placedNames = new Set(document.doc.slots.map((s) => s.name).filter(Boolean));
-  const fields =
+  const rawFields =
     templateKey && (TEMPLATE_KEYS as readonly string[]).includes(templateKey)
       ? TEMPLATE_FIELDS[templateKey as TemplateKey].filter(
           (f) => !placedNames.has(f.name),
         )
       : COMMON_FIELDS.filter((f) => !placedNames.has(f.name));
+  const fields = rawFields.filter((f) => f.name !== "logo" && f.kind !== "logo");
 
   const onAdd = (field: { name: string; kind: string; label: string }) => {
     const id = `slot-${field.name}-${nextSlotIdSeq()}`;

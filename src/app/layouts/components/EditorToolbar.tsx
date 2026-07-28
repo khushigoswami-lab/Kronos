@@ -44,8 +44,6 @@ import { SlideTargetDropdown, type SlideTargetSelection } from "./SlideTargetDro
 const DRAW_TOOLS: { tool: EditorTool; label: string; icon: React.ReactNode }[] = [
   { tool: "select", label: "Select (V)", icon: <MousePointer2 size={15} /> },
   { tool: "text", label: "Text box (T)", icon: <Type size={15} /> },
-  { tool: "rect", label: "Rectangle (R)", icon: <Square size={15} /> },
-  { tool: "ellipse", label: "Oval (O)", icon: <Circle size={15} /> },
   { tool: "line", label: "Line (L)", icon: <Minus size={15} /> },
 ];
 
@@ -123,7 +121,6 @@ export function EditorToolbar({
 
   const isBold = font ? font.weight >= 600 : false;
   const isItalic = font ? Boolean(font.italic) : false;
-  const fontFamily = font ? font.family : "Inter";
 
   const toggleBold = () => {
     if (!font) return;
@@ -158,19 +155,6 @@ export function EditorToolbar({
       docState?.updateElement(selectedElement.id, { align: newAlign });
     } else if (isTextSlot && selectedSlot) {
       docState?.updateSlot(selectedSlot.id, { align: newAlign } as Partial<LayoutSlot>);
-    }
-  };
-
-  const setFontFamily = (family: string) => {
-    if (!font) return;
-    if (isTextElement && selectedElement) {
-      docState?.updateElement(selectedElement.id, {
-        font: { ...font, family },
-      });
-    } else if (isTextSlot && selectedSlot) {
-      docState?.updateSlot(selectedSlot.id, {
-        defaultFont: { ...font, family },
-      } as Partial<LayoutSlot>);
     }
   };
 
@@ -238,32 +222,6 @@ export function EditorToolbar({
 
       {/* PowerPoint Typography & Quick Style Bar */}
       <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-        <select
-          title="Font Family"
-          value={fontFamily}
-          onChange={(e) => setFontFamily(e.target.value)}
-          disabled={!font}
-          style={{
-            height: 32,
-            borderRadius: 4,
-            border: "1px solid var(--border-strong)",
-            background: "var(--raised)",
-            color: "var(--text-primary)",
-            fontSize: 12,
-            fontWeight: 500,
-            padding: "0 8px",
-            cursor: font ? "pointer" : "not-allowed",
-            opacity: font ? 1 : 0.5,
-            outline: "none",
-          }}
-        >
-          <option value="Inter">Inter (Sans)</option>
-          <option value="Roboto">Roboto</option>
-          <option value="Outfit">Outfit</option>
-          <option value="Playfair Display">Playfair (Serif)</option>
-          <option value="Courier New">Courier (Mono)</option>
-        </select>
-
         <IconHeaderButton
           title="Bold text"
           active={isBold}

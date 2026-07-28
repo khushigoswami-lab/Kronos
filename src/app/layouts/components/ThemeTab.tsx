@@ -515,7 +515,6 @@ export function ThemeTab({
   onTimerReset?: () => void;
   onInsertImage?: (assetId: string) => void;
 }) {
-  const [section, setSection] = useState<"brand" | "colors">("brand");
   const [openTimer, setOpenTimer] = useState(false);
   const [copyFlash, setCopyFlash] = useState(false);
   const [pasteFlash, setPasteFlash] = useState(false);
@@ -626,36 +625,8 @@ export function ThemeTab({
 
   return (
     <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" }}>
-      {/* Section tabs */}
-      <div style={{ display: "flex", borderBottom: "1px solid var(--border)", flexShrink: 0 }}>
-        {(["brand", "colors"] as const).map((s) => (
-          <button
-            key={s}
-            type="button"
-            onClick={() => setSection(s)}
-            style={{
-              flex: 1,
-              height: 32,
-              fontSize: 11,
-              fontWeight: 600,
-              background: "transparent",
-              border: "none",
-              borderBottom: section === s ? "2px solid var(--selection)" : "2px solid transparent",
-              color: section === s ? "var(--text-primary)" : "var(--text-muted)",
-              cursor: "pointer",
-              textTransform: "uppercase",
-              letterSpacing: 0.4,
-              fontFamily: "inherit",
-            }}
-          >
-            {s === "brand" ? "Brand" : "Colors"}
-          </button>
-        ))}
-      </div>
-
       <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "10px 10px 12px" }}>
-        {section === "brand" ? (
-          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
             {/* Mini preview */}
             <SlidePreview theme={t} />
 
@@ -714,6 +685,11 @@ export function ThemeTab({
                             logoYIn: nextLogos[0]?.yIn ?? null,
                             logoWidthIn: nextLogos[0]?.widthIn ?? null,
                             logoOpacity: nextLogos[0]?.opacity ?? null,
+                            logo2AssetId: nextLogos[1]?.assetId ?? null,
+                            logo2XIn: nextLogos[1]?.xIn ?? null,
+                            logo2YIn: nextLogos[1]?.yIn ?? null,
+                            logo2WidthIn: nextLogos[1]?.widthIn ?? null,
+                            logo2Opacity: nextLogos[1]?.opacity ?? null,
                           };
                           onUpdate(patch);
                           void onSave(patch);
@@ -753,6 +729,11 @@ export function ThemeTab({
                         logoYIn: nextLogos[0]?.yIn ?? null,
                         logoWidthIn: nextLogos[0]?.widthIn ?? null,
                         logoOpacity: nextLogos[0]?.opacity ?? null,
+                        logo2AssetId: nextLogos[1]?.assetId ?? null,
+                        logo2XIn: nextLogos[1]?.xIn ?? null,
+                        logo2YIn: nextLogos[1]?.yIn ?? null,
+                        logo2WidthIn: nextLogos[1]?.widthIn ?? null,
+                        logo2Opacity: nextLogos[1]?.opacity ?? null,
                       };
                       onUpdate(patch);
                       void onSave(patch);
@@ -800,6 +781,11 @@ export function ThemeTab({
                       logoYIn: nextLogos[0]?.yIn ?? 6.0,
                       logoWidthIn: nextLogos[0]?.widthIn ?? 1.5,
                       logoOpacity: nextLogos[0]?.opacity ?? 1,
+                      logo2AssetId: nextLogos[1]?.assetId ?? null,
+                      logo2XIn: nextLogos[1]?.xIn ?? 2.5,
+                      logo2YIn: nextLogos[1]?.yIn ?? 6.0,
+                      logo2WidthIn: nextLogos[1]?.widthIn ?? 1.5,
+                      logo2Opacity: nextLogos[1]?.opacity ?? 1,
                     };
                     onUpdate(patch);
                     void onSave(patch);
@@ -1184,84 +1170,6 @@ export function ThemeTab({
             </div>
 
           </div>
-        ) : (
-          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            <button
-              type="button"
-              disabled={!logoImgForExtract}
-              onClick={handleExtractColors}
-              title={logoImgForExtract ? "Extract dominant colors from logo" : "Upload a logo first"}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 6,
-                height: 30,
-                padding: "0 10px",
-                background: logoImgForExtract ? "var(--raised)" : "transparent",
-                border: "1px solid var(--border-strong)",
-                borderRadius: 4,
-                color: logoImgForExtract ? "var(--text-primary)" : "var(--text-muted)",
-                cursor: logoImgForExtract ? "pointer" : "not-allowed",
-                fontSize: 11,
-                fontFamily: "inherit",
-                opacity: logoImgForExtract ? 1 : 0.5,
-              }}
-            >
-              <Palette size={12} />
-              Extract from logo
-            </button>
-
-            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              <ColorRow label="Primary" value={t.colorPrimary} onChange={(v) => onUpdate({ colorPrimary: v })} />
-              <ColorRow label="Secondary" value={t.colorSecondary} onChange={(v) => onUpdate({ colorSecondary: v })} />
-              <ColorRow label="Accent" value={t.colorAccent} onChange={(v) => onUpdate({ colorAccent: v })} />
-              <ColorRow label="Text" value={t.colorText} onChange={(v) => onUpdate({ colorText: v })} />
-              <ColorRow label="Background" value={t.colorBackground} onChange={(v) => onUpdate({ colorBackground: v })} />
-            </div>
-
-            <div>
-              <div style={{ ...labelStyle, marginBottom: 6 }}>Presets</div>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
-                {COLOR_PRESETS.map((preset) => (
-                  <button
-                    key={preset.name}
-                    type="button"
-                    onClick={() =>
-                      onUpdate({
-                        colorPrimary: preset.colorPrimary,
-                        colorSecondary: preset.colorSecondary,
-                        colorAccent: preset.colorAccent,
-                        colorText: preset.colorText,
-                        colorBackground: preset.colorBackground,
-                      })
-                    }
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 6,
-                      padding: "5px 8px",
-                      border: "1px solid var(--border)",
-                      borderRadius: 4,
-                      background: "var(--raised)",
-                      cursor: "pointer",
-                      fontFamily: "inherit",
-                    }}
-                    title={`Apply ${preset.name} preset`}
-                  >
-                    <div style={{ display: "flex", gap: 2, flexShrink: 0 }}>
-                      {[preset.colorPrimary, preset.colorSecondary, preset.colorAccent].map((c) => (
-                        <div key={c} style={{ width: 10, height: 10, borderRadius: 2, background: c }} />
-                      ))}
-                    </div>
-                    <span style={{ fontSize: 10, color: "var(--text-secondary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                      {preset.name}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-        )}
       </div>
 
       {/* Copy / Paste theme */}
