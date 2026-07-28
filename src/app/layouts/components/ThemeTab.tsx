@@ -501,6 +501,7 @@ export function ThemeTab({
   onTimerStart,
   onTimerPause,
   onTimerReset,
+  onInsertImage,
 }: {
   theme: ChapterThemeData | null;
   saveStatus: ThemeSaveStatus;
@@ -512,6 +513,7 @@ export function ThemeTab({
   onTimerStart?: () => void;
   onTimerPause?: () => void;
   onTimerReset?: () => void;
+  onInsertImage?: (assetId: string) => void;
 }) {
   const [section, setSection] = useState<"brand" | "colors">("brand");
   const [openTimer, setOpenTimer] = useState(false);
@@ -680,35 +682,56 @@ export function ThemeTab({
                     <span style={{ fontSize: 11, fontWeight: 700, color: "var(--text-primary)" }}>
                       Logo #{idx + 1}
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const currentLogos = normalizeLogos(t);
-                        const nextLogos = currentLogos.filter((_, i) => i !== idx);
-                        const patch = {
-                          logos: nextLogos,
-                          logoAssetId: nextLogos[0]?.assetId ?? null,
-                          logoXIn: nextLogos[0]?.xIn ?? null,
-                          logoYIn: nextLogos[0]?.yIn ?? null,
-                          logoWidthIn: nextLogos[0]?.widthIn ?? null,
-                          logoOpacity: nextLogos[0]?.opacity ?? null,
-                        };
-                        onUpdate(patch);
-                        void onSave(patch);
-                      }}
-                      title="Remove this logo"
-                      style={{
-                        background: "transparent",
-                        border: "none",
-                        cursor: "pointer",
-                        color: "var(--danger, #dc2626)",
-                        fontSize: 14,
-                        lineHeight: 1,
-                        padding: 0,
-                      }}
-                    >
-                      ×
-                    </button>
+                    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                      {onInsertImage && logo.assetId ? (
+                        <button
+                          type="button"
+                          onClick={() => onInsertImage(logo.assetId)}
+                          title="Place this logo onto current slide canvas"
+                          style={{
+                            background: "var(--selection)",
+                            color: "#fff",
+                            border: "none",
+                            borderRadius: 3,
+                            fontSize: 10,
+                            fontWeight: 600,
+                            padding: "2px 6px",
+                            cursor: "pointer",
+                          }}
+                        >
+                          + Add to Slide
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const currentLogos = normalizeLogos(t);
+                          const nextLogos = currentLogos.filter((_, i) => i !== idx);
+                          const patch = {
+                            logos: nextLogos,
+                            logoAssetId: nextLogos[0]?.assetId ?? null,
+                            logoXIn: nextLogos[0]?.xIn ?? null,
+                            logoYIn: nextLogos[0]?.yIn ?? null,
+                            logoWidthIn: nextLogos[0]?.widthIn ?? null,
+                            logoOpacity: nextLogos[0]?.opacity ?? null,
+                          };
+                          onUpdate(patch);
+                          void onSave(patch);
+                        }}
+                        title="Remove this logo"
+                        style={{
+                          background: "transparent",
+                          border: "none",
+                          cursor: "pointer",
+                          color: "var(--danger, #dc2626)",
+                          fontSize: 14,
+                          lineHeight: 1,
+                          padding: 0,
+                        }}
+                      >
+                        ×
+                      </button>
+                    </div>
                   </div>
 
                   <AssetUploadZone

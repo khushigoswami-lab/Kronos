@@ -164,6 +164,7 @@ export function EditorRightRail({
           chapterId={chapterId}
           onUpdate={onThemeUpdate}
           onSave={onThemeSave}
+          onInsertImage={onInsertImage}
         />
       ) : (
         <div
