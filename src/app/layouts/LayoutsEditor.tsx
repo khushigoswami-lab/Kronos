@@ -171,8 +171,8 @@ export function LayoutsEditor({ currentUser }: { currentUser: CurrentUser }) {
         <EmptyLibrary
           theme={theme}
           chapterId={chapterId}
-          onCreate={async ({ name }) => {
-            const created = await library.createNew({ name });
+          onCreate={async ({ name, document }) => {
+            const created = await library.createNew({ name, document });
             handleSelectLayout(created.id);
           }}
           onThemeCloned={(cloned) => {
@@ -247,7 +247,7 @@ export function EmptyLibrary({
 }: {
   theme: EditorTheme;
   chapterId: string | null;
-  onCreate: (input: { name: string }) => Promise<void>;
+  onCreate: (input: { name: string; document?: MasterLayoutDocument }) => Promise<void>;
   onThemeCloned: (layout: LayoutFull) => void;
 }) {
   const [showDialog, setShowDialog] = useState(false);
@@ -522,8 +522,8 @@ function LayoutSession({
           onSelect={handleSelectLayoutWithAutoSave}
           canApplyToAllSlides={Boolean(chapterId)}
           actions={{
-            onCreate: async ({ name }) => {
-              const created = await library.createNew({ name });
+            onCreate: async ({ name, document }) => {
+              const created = await library.createNew({ name, document });
               handleSelectLayoutWithAutoSave(created.id);
             },
             onRename: async (id, name) => {
