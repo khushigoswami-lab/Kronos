@@ -83,7 +83,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     if (input.expectedUpdatedAt) {
       const expected = new Date(input.expectedUpdatedAt).getTime();
       const actual = existing.updatedAt.getTime();
-      if (expected !== actual) {
+      if (!isNaN(expected) && Math.abs(expected - actual) > 2000) {
         return NextResponse.json(
           {
             error: "Layout was modified by another session — refresh to see latest",

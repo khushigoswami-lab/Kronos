@@ -154,7 +154,19 @@ export function useLayoutLibrary(): LayoutLibrary {
       } catch (err) {
         const e = err as ApiError;
         if (e?.code === "STALE" && e.current) {
-          setSaveStatus({ kind: "stale", current: e.current });
+          // Update cache with server's current timestamp and retry save
+          updateListEntry(e.current);
+          try {
+            const retried = await patchLayout(id, {
+              document: doc,
+              expectedUpdatedAt: e.current.updatedAt,
+            });
+            updateListEntry(retried);
+            setSaveStatus({ kind: "saved" });
+            return;
+          } catch {
+            setSaveStatus({ kind: "stale", current: e.current });
+          }
         } else {
           setSaveStatus({
             kind: "error",

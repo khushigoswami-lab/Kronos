@@ -89,8 +89,9 @@ export function EditorToolbar({
   onTargetSelectionChange?: (sel: SlideTargetSelection) => void;
 }) {
   const saving = saveStatus.kind === "saving";
-  const saveLabel = saving ? "Saving…" : "Save";
-  const saveDisabled = saving || !isDirty;
+  const isStale = saveStatus.kind === "stale";
+  const saveLabel = saving ? "Saving…" : isStale ? "Sync & Save" : "Save";
+  const saveDisabled = saving || (!isDirty && !isStale);
   return (
     <header
       style={{
@@ -212,7 +213,7 @@ export function EditorToolbar({
         <Redo2 size={15} />
       </IconHeaderButton>
 
-      <SaveStatusPill isDirty={isDirty} status={saveStatus} />
+      <SaveStatusPill isDirty={isDirty} status={saveStatus} onSave={onSave} />
 
       <div style={{ width: 1, height: 24, background: "var(--border)" }} />
 
@@ -263,9 +264,11 @@ export function EditorToolbar({
 function SaveStatusPill({
   isDirty,
   status,
+  onSave,
 }: {
   isDirty: boolean;
   status: SaveStatus;
+  onSave?: () => void;
 }) {
   if (status.kind === "saving") {
     return <Pill color="var(--text-secondary)">Saving…</Pill>;
@@ -288,10 +291,27 @@ function SaveStatusPill({
   }
   if (status.kind === "stale") {
     return (
-      <Pill color="var(--danger)" title="Server has a newer version. Refresh to merge.">
+      <button
+        type="button"
+        onClick={() => onSave?.()}
+        style={{
+          background: "rgba(239, 68, 68, 0.15)",
+          border: "1px solid var(--danger, #ef4444)",
+          borderRadius: 4,
+          padding: "2px 8px",
+          cursor: "pointer",
+          display: "inline-flex",
+          alignItems: "center",
+          gap: 4,
+          fontSize: 12,
+          color: "var(--danger, #ef4444)",
+          fontWeight: 600,
+        }}
+        title="Server has a newer version. Click to sync and save."
+      >
         <AlertTriangle size={13} />
-        Out of date
-      </Pill>
+        Out of date (Click to Sync)
+      </button>
     );
   }
   if (isDirty) {
