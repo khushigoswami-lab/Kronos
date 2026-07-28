@@ -26,6 +26,8 @@ import {
 import type { SaveStatus } from "../hooks/useLayoutLibrary";
 import type { EditorTool } from "../hooks/useEditorTool";
 import type { SlideDefinition } from "@/hooks/useSlideDefinitions";
+import type { LayoutDocumentState } from "../hooks/useLayoutDocument";
+import type { LayoutElement, LayoutSlot, LayoutFontSpec } from "@/lib/ppt/master-layout";
 import { SlideTargetDropdown, type SlideTargetSelection } from "./SlideTargetDropdown";
 
 // Top header bar. After the A2.9 restructure, this owns global UI status
@@ -52,6 +54,7 @@ const INSERT_TOOLS: { tool: EditorTool; label: string; icon: React.ReactNode }[]
 ];
 
 export function EditorToolbar({
+  docState,
   theme,
   onToggleTheme,
   layoutName,
@@ -70,6 +73,7 @@ export function EditorToolbar({
   targetSelection,
   onTargetSelectionChange,
 }: {
+  docState?: LayoutDocumentState;
   theme: "dark" | "light";
   onToggleTheme: () => void;
   layoutName: string;
@@ -92,6 +96,84 @@ export function EditorToolbar({
   const isStale = saveStatus.kind === "stale";
   const saveLabel = saving ? "Saving…" : isStale ? "Sync & Save" : "Save";
   const saveDisabled = saving || (!isDirty && !isStale);
+
+  const selectionId = docState?.selectionId;
+  const selectedElement = docState?.doc.elements.find((e) => e.id === selectionId);
+  const selectedSlot = docState?.doc.slots.find((s) => s.id === selectionId);
+
+  const isTextElement = selectedElement?.type === "text";
+  const isTextSlot =
+    selectedSlot &&
+    (selectedSlot.kind === "title" ||
+      selectedSlot.kind === "subtitle" ||
+      selectedSlot.kind === "body" ||
+      selectedSlot.kind === "names");
+
+  const font: LayoutFontSpec | null = isTextElement
+    ? (selectedElement as Extract<LayoutElement, { type: "text" }>).font
+    : isTextSlot
+    ? ((selectedSlot as Extract<LayoutSlot, { kind: "title" | "subtitle" | "body" | "names" }>).defaultFont ?? null)
+    : null;
+
+  const align: "left" | "center" | "right" = isTextElement
+    ? (selectedElement as Extract<LayoutElement, { type: "text" }>).align ?? "left"
+    : isTextSlot
+    ? ((selectedSlot as { align?: "left" | "center" | "right" }).align ?? "left")
+    : "left";
+
+  const isBold = font ? font.weight >= 600 : false;
+  const isItalic = font ? Boolean(font.italic) : false;
+  const fontFamily = font ? font.family : "Inter";
+
+  const toggleBold = () => {
+    if (!font) return;
+    const newWeight = isBold ? 400 : 700;
+    if (isTextElement && selectedElement) {
+      docState?.updateElement(selectedElement.id, {
+        font: { ...font, weight: newWeight },
+      });
+    } else if (isTextSlot && selectedSlot) {
+      docState?.updateSlot(selectedSlot.id, {
+        defaultFont: { ...font, weight: newWeight },
+      } as Partial<LayoutSlot>);
+    }
+  };
+
+  const toggleItalic = () => {
+    if (!font) return;
+    const newItalic = !isItalic;
+    if (isTextElement && selectedElement) {
+      docState?.updateElement(selectedElement.id, {
+        font: { ...font, italic: newItalic },
+      });
+    } else if (isTextSlot && selectedSlot) {
+      docState?.updateSlot(selectedSlot.id, {
+        defaultFont: { ...font, italic: newItalic },
+      } as Partial<LayoutSlot>);
+    }
+  };
+
+  const setAlign = (newAlign: "left" | "center" | "right") => {
+    if (isTextElement && selectedElement) {
+      docState?.updateElement(selectedElement.id, { align: newAlign });
+    } else if (isTextSlot && selectedSlot) {
+      docState?.updateSlot(selectedSlot.id, { align: newAlign } as Partial<LayoutSlot>);
+    }
+  };
+
+  const setFontFamily = (family: string) => {
+    if (!font) return;
+    if (isTextElement && selectedElement) {
+      docState?.updateElement(selectedElement.id, {
+        font: { ...font, family },
+      });
+    } else if (isTextSlot && selectedSlot) {
+      docState?.updateSlot(selectedSlot.id, {
+        defaultFont: { ...font, family },
+      } as Partial<LayoutSlot>);
+    }
+  };
+
   return (
     <header
       style={{
@@ -158,7 +240,9 @@ export function EditorToolbar({
       <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
         <select
           title="Font Family"
-          defaultValue="Inter"
+          value={fontFamily}
+          onChange={(e) => setFontFamily(e.target.value)}
+          disabled={!font}
           style={{
             height: 32,
             borderRadius: 4,
@@ -168,7 +252,8 @@ export function EditorToolbar({
             fontSize: 12,
             fontWeight: 500,
             padding: "0 8px",
-            cursor: "pointer",
+            cursor: font ? "pointer" : "not-allowed",
+            opacity: font ? 1 : 0.5,
             outline: "none",
           }}
         >
@@ -179,19 +264,44 @@ export function EditorToolbar({
           <option value="Courier New">Courier (Mono)</option>
         </select>
 
-        <IconHeaderButton title="Bold text" onClick={() => { }}>
+        <IconHeaderButton
+          title="Bold text"
+          active={isBold}
+          disabled={!font}
+          onClick={toggleBold}
+        >
           <Bold size={14} />
         </IconHeaderButton>
-        <IconHeaderButton title="Italic text" onClick={() => { }}>
+        <IconHeaderButton
+          title="Italic text"
+          active={isItalic}
+          disabled={!font}
+          onClick={toggleItalic}
+        >
           <Italic size={14} />
         </IconHeaderButton>
-        <IconHeaderButton title="Align Left" onClick={() => { }}>
+        <IconHeaderButton
+          title="Align Left"
+          active={align === "left"}
+          disabled={!isTextElement && !isTextSlot}
+          onClick={() => setAlign("left")}
+        >
           <AlignLeft size={14} />
         </IconHeaderButton>
-        <IconHeaderButton title="Align Center" onClick={() => { }}>
+        <IconHeaderButton
+          title="Align Center"
+          active={align === "center"}
+          disabled={!isTextElement && !isTextSlot}
+          onClick={() => setAlign("center")}
+        >
           <AlignCenter size={14} />
         </IconHeaderButton>
-        <IconHeaderButton title="Align Right" onClick={() => { }}>
+        <IconHeaderButton
+          title="Align Right"
+          active={align === "right"}
+          disabled={!isTextElement && !isTextSlot}
+          onClick={() => setAlign("right")}
+        >
           <AlignRight size={14} />
         </IconHeaderButton>
       </div>
@@ -443,11 +553,13 @@ function IconHeaderButton({
   children,
   onClick,
   disabled,
+  active,
   title,
 }: {
   children: React.ReactNode;
   onClick: () => void;
   disabled?: boolean;
+  active?: boolean;
   title?: string;
 }) {
   return (
@@ -462,20 +574,20 @@ function IconHeaderButton({
         justifyContent: "center",
         width: 32,
         height: 32,
-        background: "transparent",
-        color: disabled ? "var(--text-muted)" : "var(--text-primary)",
-        border: "1px solid var(--border-strong)",
+        background: active ? "var(--selection, #6366f1)" : "transparent",
+        color: active ? "#FFFFFF" : disabled ? "var(--text-muted)" : "var(--text-primary)",
+        border: `1px solid ${active ? "var(--selection, #6366f1)" : "var(--border-strong)"}`,
         borderRadius: 4,
         cursor: disabled ? "not-allowed" : "pointer",
         opacity: disabled ? 0.4 : 1,
         fontFamily: "inherit",
-        transition: "background-color 150ms",
+        transition: "all 150ms",
       }}
       onMouseEnter={(e) => {
-        if (!disabled) e.currentTarget.style.background = "var(--raised)";
+        if (!disabled && !active) e.currentTarget.style.background = "var(--raised)";
       }}
       onMouseLeave={(e) => {
-        e.currentTarget.style.background = "transparent";
+        if (!active) e.currentTarget.style.background = "transparent";
       }}
     >
       {children}

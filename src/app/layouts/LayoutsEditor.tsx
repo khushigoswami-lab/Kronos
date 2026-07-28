@@ -474,6 +474,7 @@ function LayoutSession({
   return (
     <>
       <EditorToolbar
+        docState={docState}
         theme={theme}
         onToggleTheme={onToggleTheme}
         layoutName={activeFull.name}

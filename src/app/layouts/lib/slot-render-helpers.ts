@@ -14,7 +14,7 @@ export function resolveSlotPreviewText(slot: {
   kind: "title" | "subtitle" | "body";
   text?: string;
 }): string {
-  return slot.text ? slot.text : MOCK_TEXT_BY_KIND[slot.kind];
+  return slot.text && slot.text.trim() ? slot.text : MOCK_TEXT_BY_KIND[slot.kind];
 }
 
 /** Konva `fontStyle` string from a font spec's weight + italic flag.

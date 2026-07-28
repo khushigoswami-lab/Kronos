@@ -237,7 +237,7 @@ export function EditorCanvas({
   };
 
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
-  const [showBrandOverlay, setShowBrandOverlay] = useState<boolean>(true);
+  const [showBrandOverlay, setShowBrandOverlay] = useState<boolean>(false);
 
   const editingElement = useMemo(() => {
     if (!editingTextId) return null;
@@ -607,26 +607,20 @@ function ElementShape({
     }
     case "text": {
       const { x, y } = xy(element.bbox.x, element.bbox.y);
+      const isEmpty = !element.text.trim();
+      const w = dim(element.bbox.w);
+      const h = dim(element.bbox.h);
       return (
-        <Text
+        <Group
           ref={(n) => registerRef(n)}
           x={x}
           y={y}
-          width={dim(element.bbox.w)}
-          height={dim(element.bbox.h)}
-          text={isEditingText ? "" : element.text}
-          fontFamily={element.font.family}
-          fontSize={element.font.size * zoom * (PX_PER_INCH_TO_PT / 1)}
-          fontStyle={`${element.font.italic ? "italic" : "normal"} ${element.font.weight >= 600 ? "bold" : "normal"}`}
-          fill={element.font.color}
-          align={element.align}
-          verticalAlign={element.verticalAlign}
           listening={interactive}
           draggable={interactive}
           onMouseDown={(e) => {
             e.cancelBubble = true;
             onSelect();
-            if (element.text.startsWith("Click to add")) {
+            if (element.text.startsWith("Click to add") || isEmpty) {
               onStartEditing?.();
             }
           }}
@@ -634,7 +628,34 @@ function ElementShape({
             e.cancelBubble = true;
             onStartEditing?.();
           }}
-        />
+          onDragMove={dragHandler}
+          onDragEnd={onDragEnd}
+          onTransformEnd={(e) => transformHandler(e.target)}
+        >
+          {isEmpty ? (
+            <Rect
+              width={w}
+              height={h}
+              stroke="rgba(148,163,184,0.6)"
+              strokeWidth={1}
+              dash={[4, 4]}
+              listening={false}
+            />
+          ) : null}
+          <Text
+            width={w}
+            height={h}
+            text={isEditingText ? "" : (isEmpty ? "Click to add text" : element.text)}
+            opacity={isEmpty && !isEditingText ? 0.45 : 1}
+            fontFamily={element.font.family}
+            fontSize={element.font.size * zoom * (PX_PER_INCH_TO_PT / 1)}
+            fontStyle={`${element.font.italic ? "italic" : "normal"} ${element.font.weight >= 600 ? "bold" : "normal"}`}
+            fill={element.font.color}
+            align={element.align}
+            verticalAlign={element.verticalAlign}
+            listening={false}
+          />
+        </Group>
       );
     }
     case "line": {
