@@ -85,11 +85,39 @@ export function BrandOverlay({
     return () => {
       stage.off("mousedown.brandOverlayDeselect", handler);
     };
-    // `theme` starts null and populates asynchronously (useChapterTheme); the
-    // Transformer (and therefore the stage ref) doesn't mount until the early
-    // `if (!theme) return null` below stops short-circuiting. Depending on
-    // `theme` ensures this effect re-runs once the stage actually exists.
   }, [theme]);
+
+  // Support pressing Delete / Backspace key to remove the selected chapter logo
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (!selectedId || !selectedId.startsWith("chapter-theme-logo-")) return;
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) {
+        return;
+      }
+      if (e.key === "Delete" || e.key === "Backspace") {
+        e.preventDefault();
+        const index = parseInt(selectedId.replace("chapter-theme-logo-", ""), 10);
+        if (!isNaN(index) && theme) {
+          const currentLogos = normalizeLogos(theme);
+          const nextLogos = currentLogos.filter((_, i) => i !== index);
+          const patch: Partial<ChapterThemeData> = {
+            logos: nextLogos,
+            logoAssetId: nextLogos[0]?.assetId ?? null,
+            logoXIn: nextLogos[0]?.xIn ?? null,
+            logoYIn: nextLogos[0]?.yIn ?? null,
+            logoWidthIn: nextLogos[0]?.widthIn ?? null,
+            logoOpacity: nextLogos[0]?.opacity ?? null,
+          };
+          onUpdateTheme(patch);
+          setSelectedId(null);
+          trRef.current?.nodes([]);
+        }
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [selectedId, theme, onUpdateTheme]);
 
   if (!theme) return null;
 

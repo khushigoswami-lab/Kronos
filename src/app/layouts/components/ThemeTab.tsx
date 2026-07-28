@@ -718,18 +718,22 @@ export function ThemeTab({
                           onUpdate(patch);
                           void onSave(patch);
                         }}
-                        title="Remove this logo"
+                        title="Remove this logo from chapter theme"
                         style={{
-                          background: "transparent",
-                          border: "none",
+                          background: "rgba(220, 38, 38, 0.12)",
+                          border: "1px solid rgba(220, 38, 38, 0.3)",
+                          borderRadius: 4,
                           cursor: "pointer",
                           color: "var(--danger, #dc2626)",
-                          fontSize: 14,
-                          lineHeight: 1,
-                          padding: 0,
+                          fontSize: 10,
+                          fontWeight: 600,
+                          padding: "2px 6px",
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 2,
                         }}
                       >
-                        ×
+                        × Remove
                       </button>
                     </div>
                   </div>
