@@ -485,10 +485,10 @@ function LayoutSession({
       items.map((i) =>
         i.id === activeFull.id
           ? {
-              ...i,
-              targetScope:
-                targetSelection.scope === "CUSTOM" ? "ALL" : targetSelection.scope,
-            }
+            ...i,
+            targetScope:
+              targetSelection.scope === "CUSTOM" ? "ALL" : targetSelection.scope,
+          }
           : i,
       ),
     [items, activeFull.id, targetSelection],

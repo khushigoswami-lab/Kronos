@@ -178,19 +178,19 @@ export function EditorToolbar({
           <option value="Courier New">Courier (Mono)</option>
         </select>
 
-        <IconHeaderButton title="Bold text" onClick={() => {}}>
+        <IconHeaderButton title="Bold text" onClick={() => { }}>
           <Bold size={14} />
         </IconHeaderButton>
-        <IconHeaderButton title="Italic text" onClick={() => {}}>
+        <IconHeaderButton title="Italic text" onClick={() => { }}>
           <Italic size={14} />
         </IconHeaderButton>
-        <IconHeaderButton title="Align Left" onClick={() => {}}>
+        <IconHeaderButton title="Align Left" onClick={() => { }}>
           <AlignLeft size={14} />
         </IconHeaderButton>
-        <IconHeaderButton title="Align Center" onClick={() => {}}>
+        <IconHeaderButton title="Align Center" onClick={() => { }}>
           <AlignCenter size={14} />
         </IconHeaderButton>
-        <IconHeaderButton title="Align Right" onClick={() => {}}>
+        <IconHeaderButton title="Align Right" onClick={() => { }}>
           <AlignRight size={14} />
         </IconHeaderButton>
       </div>

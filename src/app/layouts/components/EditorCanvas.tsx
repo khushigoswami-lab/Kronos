@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Stage, Layer, Rect, Transformer, Line, Text, Ellipse, Group, Image as KonvaImage } from "react-konva";
 import type Konva from "konva";
 import {
@@ -236,6 +236,15 @@ export function EditorCanvas({
     onSelectTool("select");
   };
 
+  const [editingTextId, setEditingTextId] = useState<string | null>(null);
+
+  const editingElement = useMemo(() => {
+    if (!editingTextId) return null;
+    return docState.doc.elements.find(
+      (el) => el.id === editingTextId && el.type === "text"
+    ) as Extract<LayoutElement, { type: "text" }> | null;
+  }, [editingTextId, docState.doc.elements]);
+
   return (
     <div
       ref={wrapperRef}
@@ -263,9 +272,7 @@ export function EditorCanvas({
               theme={theme}
             />
 
-            {/* Chapter branding — interactive; drag/resize on canvas commits
-                to ChapterTheme via onUpdateChapterTheme (local-only, same as
-                every other Brand panel control — Save Theme still persists). */}
+            {/* Chapter branding */}
             <BrandOverlay
               theme={chapterTheme ?? null}
               onUpdateTheme={onUpdateChapterTheme}
@@ -285,7 +292,9 @@ export function EditorCanvas({
                 dim={dim}
                 zoom={zoom}
                 interactive={!isCreating}
+                isEditingText={editingTextId === el.id}
                 onSelect={() => docState.setSelection(el.id)}
+                onStartEditing={() => setEditingTextId(el.id)}
                 onDrag={(partial) => docState.updateElementInteractive(el.id, partial)}
                 onDragEnd={() => docState.commitInteractive()}
                 onTransformEnd={(partial) => {
@@ -302,7 +311,7 @@ export function EditorCanvas({
               />
             ))}
 
-            {/* Slots overlay — labeled dashed regions on top of elements */}
+            {/* Slots overlay */}
             {docState.doc.slots.map((slot) => (
               <SlotOverlay
                 key={slot.id}
@@ -335,7 +344,7 @@ export function EditorCanvas({
               />
             ))}
 
-            {/* Drag-to-create preview (rect / ellipse / line) */}
+            {/* Drag-to-create preview */}
             {pendingDrag ? (
               <CreationPreview
                 tool={activeTool}
@@ -358,6 +367,43 @@ export function EditorCanvas({
         </Stage>
       )}
 
+      {/* Direct On-Canvas Text Editing HTML Textarea Overlay */}
+      {editingElement ? (
+        <textarea
+          autoFocus
+          value={editingElement.text}
+          onChange={(e) => docState.updateElement(editingElement.id, { text: e.target.value })}
+          onBlur={() => setEditingTextId(null)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") setEditingTextId(null);
+          }}
+          style={{
+            position: "absolute",
+            left: xy(editingElement.bbox.x, editingElement.bbox.y).x,
+            top: xy(editingElement.bbox.x, editingElement.bbox.y).y,
+            width: dim(editingElement.bbox.w),
+            height: dim(editingElement.bbox.h),
+            fontFamily: editingElement.font.family,
+            fontSize: `${editingElement.font.size * zoom * (PX_PER_INCH_TO_PT / 1)}px`,
+            fontWeight: editingElement.font.weight,
+            fontStyle: editingElement.font.italic ? "italic" : "normal",
+            color: editingElement.font.color,
+            textAlign: editingElement.align ?? "left",
+            background: "rgba(15, 23, 42, 0.85)",
+            border: "2px solid var(--accent, #6366f1)",
+            borderRadius: 4,
+            outline: "none",
+            resize: "none",
+            overflow: "hidden",
+            zIndex: 100,
+            padding: "4px 8px",
+            margin: 0,
+            lineHeight: 1.2,
+            boxShadow: "0 4px 12px rgba(0, 0, 0, 0.4)",
+          }}
+        />
+      ) : null}
+
       <CanvasHud zoom={zoom} autoFit={autoFit} />
     </div>
   );
@@ -374,7 +420,9 @@ function ElementShape({
   dim,
   zoom,
   interactive,
+  isEditingText,
   onSelect,
+  onStartEditing,
   onDrag,
   onDragEnd,
   onTransformEnd,
@@ -388,7 +436,9 @@ function ElementShape({
   dim: DimFn;
   zoom: number;
   interactive: boolean;
+  isEditingText?: boolean;
   onSelect: () => void;
+  onStartEditing?: () => void;
   onDrag: (partial: Partial<LayoutElement>) => void;
   onDragEnd: () => void;
   onTransformEnd: (partial: Partial<LayoutElement>) => void;
@@ -479,7 +529,7 @@ function ElementShape({
           y={y}
           width={dim(element.bbox.w)}
           height={dim(element.bbox.h)}
-          text={element.text}
+          text={isEditingText ? "" : element.text}
           fontFamily={element.font.family}
           fontSize={element.font.size * zoom * (PX_PER_INCH_TO_PT / 1)}
           fontStyle={`${element.font.italic ? "italic" : "normal"} ${element.font.weight >= 600 ? "bold" : "normal"}`}
@@ -491,6 +541,13 @@ function ElementShape({
           onMouseDown={(e) => {
             e.cancelBubble = true;
             onSelect();
+            if (element.text.startsWith("Click to add")) {
+              onStartEditing?.();
+            }
+          }}
+          onDblClick={(e) => {
+            e.cancelBubble = true;
+            onStartEditing?.();
           }}
         />
       );

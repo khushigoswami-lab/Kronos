@@ -69,8 +69,10 @@ const CATEGORY_ORDER: ReadonlyArray<{
   },
 ];
 
+import type { MasterLayoutDocument } from "@/lib/ppt/master-layout";
+
 export type LibraryActions = {
-  onCreate: (input: { name: string }) => Promise<void>;
+  onCreate: (input: { name: string; document?: MasterLayoutDocument }) => Promise<void>;
   onRename: (id: string, name: string) => Promise<void>;
   onCopy: (id: string, newName: string) => Promise<void>;
   // Chapter branding (MR-C) — the ONLY caller of the MR-B "publish"
@@ -259,8 +261,8 @@ export function EditorLeftRail({
       {showNewDialog ? (
         <NewLayoutDialog
           onClose={() => setShowNewDialog(false)}
-          onSubmit={async ({ name }) => {
-            await actions.onCreate({ name });
+          onSubmit={async ({ name, document }) => {
+            await actions.onCreate({ name, document });
           }}
         />
       ) : null}

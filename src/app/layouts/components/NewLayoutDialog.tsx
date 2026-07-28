@@ -2,58 +2,124 @@
 
 import { useState } from "react";
 import { Modal, ModalActions, ModalButton, modalInputStyle } from "./Modal";
-
-// New-layout dialog. After the truly-blank pivot the slide-type dropdown
-// is gone — every layout starts as a free-form blank canvas. Admins
-// give it a name, hit Create, then design what they need. (Binding
-// to per-meeting slide types happens later in slide-manager.)
+import {
+  PPT_TEMPLATES,
+  createPPTTemplateDocument,
+  type PPTTemplateId,
+} from "../lib/ppt-template-defaults";
+import type { MasterLayoutDocument } from "@/lib/ppt/master-layout";
 
 export function NewLayoutDialog({
   onClose,
   onSubmit,
 }: {
   onClose: () => void;
-  onSubmit: (input: { name: string }) => Promise<void>;
+  onSubmit: (input: { name: string; document?: MasterLayoutDocument }) => Promise<void>;
 }) {
   const [name, setName] = useState<string>("");
+  const [selectedTemplate, setSelectedTemplate] = useState<PPTTemplateId>("TITLE_SLIDE");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const handleSubmit = async () => {
-    if (!name.trim()) return;
+    const finalName = name.trim() || PPT_TEMPLATES.find((t) => t.id === selectedTemplate)?.name || "New Layout";
     setSubmitting(true);
     setError(null);
     try {
-      await onSubmit({ name: name.trim() });
+      const doc = createPPTTemplateDocument(selectedTemplate);
+      await onSubmit({ name: finalName, document: doc });
       onClose();
     } catch (err) {
-      setError((err as { message?: string })?.message ?? "Failed to create");
+      setError((err as { message?: string })?.message ?? "Failed to create layout");
       setSubmitting(false);
     }
   };
 
   return (
-    <Modal title="New slide layout" onClose={onClose}>
+    <Modal title="New Slide Layout" onClose={onClose}>
       <form
         onSubmit={(e) => {
           e.preventDefault();
           if (!submitting) void handleSubmit();
         }}
       >
-        <Field label="Name">
+        <Field label="Layout Name">
           <input
             type="text"
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder="e.g. Member of the week"
+            placeholder={PPT_TEMPLATES.find((t) => t.id === selectedTemplate)?.name ?? "e.g. Title Slide"}
             autoFocus
             style={modalInputStyle}
           />
         </Field>
+
+        <Field label="Choose Slide Layout Template">
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(3, 1fr)",
+              gap: 10,
+              maxHeight: 320,
+              overflowY: "auto",
+              paddingRight: 4,
+            }}
+          >
+            {PPT_TEMPLATES.map((tmpl) => {
+              const active = selectedTemplate === tmpl.id;
+              return (
+                <div
+                  key={tmpl.id}
+                  onClick={() => {
+                    setSelectedTemplate(tmpl.id);
+                    if (!name.trim()) setName(tmpl.name);
+                  }}
+                  style={{
+                    border: `2px solid ${active ? "var(--accent, #6366f1)" : "var(--border)"}`,
+                    borderRadius: 6,
+                    background: active ? "rgba(99, 102, 241, 0.1)" : "var(--raised)",
+                    padding: 8,
+                    cursor: "pointer",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 6,
+                    transition: "all 0.15s ease",
+                  }}
+                >
+                  <div
+                    style={{
+                      width: "100%",
+                      aspectRatio: "16 / 9",
+                      borderRadius: 4,
+                      overflow: "hidden",
+                      background: "#0f172a",
+                    }}
+                    dangerouslySetInnerHTML={{
+                      __html: `<svg viewBox="0 0 160 90" style="width:100%;height:100%;display:block">${tmpl.previewSvg}</svg>`,
+                    }}
+                  />
+                  <div style={{ textAlign: "center" }}>
+                    <div
+                      style={{
+                        fontSize: 11,
+                        fontWeight: 600,
+                        color: active ? "var(--accent, #6366f1)" : "var(--text-primary)",
+                        lineHeight: 1.2,
+                      }}
+                    >
+                      {tmpl.name}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </Field>
+
         {error ? (
           <p
             style={{
-              marginTop: 12,
+              marginTop: 8,
               color: "var(--danger)",
               fontSize: 12,
               fontStyle: "italic",
@@ -62,10 +128,11 @@ export function NewLayoutDialog({
             {error}
           </p>
         ) : null}
+
         <ModalActions>
           <ModalButton onClick={onClose}>Cancel</ModalButton>
-          <ModalButton type="submit" primary disabled={submitting || !name.trim()}>
-            {submitting ? "Creating…" : "Create"}
+          <ModalButton type="submit" primary disabled={submitting}>
+            {submitting ? "Creating Layout…" : "Create Layout"}
           </ModalButton>
         </ModalActions>
       </form>

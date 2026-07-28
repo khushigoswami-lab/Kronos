@@ -59,10 +59,10 @@ export function SlideTargetDropdown({
     selection.scope === "ALL"
       ? allSlideKeys
       : selection.scope === "MEMBER_SLIDES"
-      ? Array.from(memberSlideKeys)
-      : selection.scope === "STATIC_SLIDES"
-      ? Array.from(staticSlideKeys)
-      : selection.selectedSlideKeys,
+        ? Array.from(memberSlideKeys)
+        : selection.scope === "STATIC_SLIDES"
+          ? Array.from(staticSlideKeys)
+          : selection.selectedSlideKeys,
   );
 
   // Calculate summary trigger button label
