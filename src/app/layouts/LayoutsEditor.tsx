@@ -370,6 +370,49 @@ function LayoutSession({
     selectedSlideKeys: [],
   });
 
+  // PowerPoint Slide Deck keyboard shortcuts (Up/Down arrow navigation, Cmd+D duplicate)
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+        const currentIndex = items.findIndex((x) => x.id === activeFull.id);
+        if (currentIndex < 0) return;
+        let nextIndex = currentIndex;
+        if (e.key === "ArrowUp" && currentIndex > 0) {
+          nextIndex = currentIndex - 1;
+        } else if (e.key === "ArrowDown" && currentIndex < items.length - 1) {
+          nextIndex = currentIndex + 1;
+        }
+        if (nextIndex !== currentIndex) {
+          e.preventDefault();
+          const targetItem = items[nextIndex];
+          if (targetItem) {
+            void handleSelectLayoutWithAutoSave(targetItem.id);
+          }
+        }
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "d") {
+        e.preventDefault();
+        void (async () => {
+          const newName = `${activeFull.name} (Copy)`;
+          const created = await library.duplicate(activeFull.id, newName);
+          if (created) handleSelectLayoutWithAutoSave(created.id);
+        })();
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [items, activeFull, library]);
+
   // Save handler — reset transient save status whenever the doc moves so
   // a "Saved" pip clears as soon as the admin starts editing again.
   useEffect(() => {

@@ -35,8 +35,11 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     }
 
     const layout = await prisma.masterLayout.findUnique({ where: { id: parsed.data.masterLayoutId } });
-    if (!layout || layout.chapterId !== chapterId) {
-      return NextResponse.json({ error: "Not Found" }, { status: 404 });
+    if (!layout) {
+      return NextResponse.json({ error: "Layout not found" }, { status: 404 });
+    }
+    if (session.user.role !== "SUPER_ADMIN" && layout.chapterId && layout.chapterId !== chapterId) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
     const chapter = await prisma.chapter.update({

@@ -2,7 +2,8 @@
 
 import { useRef, useState } from "react";
 import { Upload, Eye, EyeOff, Palette, ChevronDown, ChevronRight } from "lucide-react";
-import type { ChapterThemeData, ThemeSaveStatus } from "../hooks/useChapterTheme";
+import type { ChapterThemeData, LogoEntry, ThemeSaveStatus } from "../hooks/useChapterTheme";
+import { normalizeLogos } from "@/lib/ppt/chapter-theme-elements";
 import { useResolvedAssetUrl, useUrlImage } from "../lib/seed-assets";
 import { useChapterAssets, type ChapterAsset } from "../lib/assets-context";
 import { COLOR_PRESETS } from "../lib/theme-presets";
@@ -110,6 +111,35 @@ function AssetUploadZone({
           if (file) void handleFile(file);
           e.target.value = "";
         }}
+      />
+    </div>
+  );
+}
+
+function PreviewLogoItem({ logo }: { logo: LogoEntry }) {
+  const logoUrl = useResolvedAssetUrl(logo.assetId);
+  const logoImg = useUrlImage(logoUrl);
+  if (!logoUrl) return null;
+  const widthPx = (logo.widthIn ?? 1.5) * PX_PER_IN;
+  const heightPx = logoImg
+    ? widthPx / (logoImg.naturalWidth / logoImg.naturalHeight)
+    : widthPx * 0.5;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: (logo.xIn ?? 0.5) * PX_PER_IN,
+        top: (logo.yIn ?? 6.0) * PX_PER_IN,
+        width: widthPx,
+        height: heightPx,
+        opacity: logo.opacity ?? 1,
+        pointerEvents: "none",
+      }}
+    >
+      <img
+        src={logoUrl}
+        alt="Logo"
+        style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }}
       />
     </div>
   );
@@ -268,33 +298,27 @@ function SlidePreview({
         </div>
       )}
 
-      {/* Logo preview */}
-      {logoUrl ? (
-        <div style={{
-          position: "absolute",
-          left: (theme.logoXIn ?? 0.5) * PX_PER_IN,
-          top: (theme.logoYIn ?? 6.0) * PX_PER_IN,
-          width: (theme.logoWidthIn ?? 1.5) * PX_PER_IN,
-          height: logoImg
-            ? (theme.logoWidthIn ?? 1.5) * PX_PER_IN / (logoImg.naturalWidth / logoImg.naturalHeight)
-            : (theme.logoWidthIn ?? 1.5) * PX_PER_IN,
-          opacity: theme.logoOpacity ?? 1,
-          pointerEvents: "none",
-        }}>
-          <img src={logoUrl} alt="Logo" style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }} />
-        </div>
-      ) : (
-        <div style={{
-          position: "absolute",
-          left: 0.5 * PX_PER_IN, top: 6.0 * PX_PER_IN,
-          width: 1.5 * PX_PER_IN, height: 0.75 * PX_PER_IN,
-          border: "1px dashed rgba(255,255,255,0.3)", borderRadius: 2,
-          display: "flex", alignItems: "center", justifyContent: "center",
-          fontSize: 7, color: "rgba(255,255,255,0.4)", pointerEvents: "none",
-        }}>
-          Logo
-        </div>
-      )}
+      {/* Multi-Logo preview */}
+      {(() => {
+        const logoList = normalizeLogos(theme);
+        if (logoList.length === 0) {
+          return (
+            <div style={{
+              position: "absolute",
+              left: 0.5 * PX_PER_IN, top: 6.0 * PX_PER_IN,
+              width: 1.5 * PX_PER_IN, height: 0.75 * PX_PER_IN,
+              border: "1px dashed rgba(255,255,255,0.3)", borderRadius: 2,
+              display: "flex", alignItems: "center", justifyContent: "center",
+              fontSize: 7, color: "rgba(255,255,255,0.4)", pointerEvents: "none",
+            }}>
+              Logo
+            </div>
+          );
+        }
+        return logoList.map((logo, idx) => (
+          <PreviewLogoItem key={`${logo.assetId}-${idx}`} logo={logo} />
+        ));
+      })()}
 
       {/* Timer preview */}
       {theme.timerEnabled && (() => {
@@ -633,44 +657,131 @@ export function ThemeTab({
             {/* Mini preview */}
             <SlidePreview theme={t} />
 
-            {/* Logo */}
-            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+            {/* Multi-Logo Management */}
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                <span style={labelStyle}>Logo</span>
-                {t.logoAssetId && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const patch = { logoAssetId: null, logos: [] };
+                <span style={labelStyle}>Logos ({normalizeLogos(t).length})</span>
+              </div>
+
+              {normalizeLogos(t).map((logo, idx) => (
+                <div
+                  key={`${logo.assetId}-${idx}`}
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 6,
+                    padding: 8,
+                    background: "var(--raised)",
+                    borderRadius: 6,
+                    border: "1px solid var(--border)",
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                    <span style={{ fontSize: 11, fontWeight: 700, color: "var(--text-primary)" }}>
+                      Logo #{idx + 1}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const currentLogos = normalizeLogos(t);
+                        const nextLogos = currentLogos.filter((_, i) => i !== idx);
+                        const patch = {
+                          logos: nextLogos,
+                          logoAssetId: nextLogos[0]?.assetId ?? null,
+                          logoXIn: nextLogos[0]?.xIn ?? null,
+                          logoYIn: nextLogos[0]?.yIn ?? null,
+                          logoWidthIn: nextLogos[0]?.widthIn ?? null,
+                          logoOpacity: nextLogos[0]?.opacity ?? null,
+                        };
+                        onUpdate(patch);
+                        void onSave(patch);
+                      }}
+                      title="Remove this logo"
+                      style={{
+                        background: "transparent",
+                        border: "none",
+                        cursor: "pointer",
+                        color: "var(--danger, #dc2626)",
+                        fontSize: 14,
+                        lineHeight: 1,
+                        padding: 0,
+                      }}
+                    >
+                      ×
+                    </button>
+                  </div>
+
+                  <AssetUploadZone
+                    label={`Replace Logo #${idx + 1}`}
+                    assetId={logo.assetId}
+                    chapterId={chapterId}
+                    onUploaded={(newId) => {
+                      const currentLogos = normalizeLogos(t);
+                      const nextLogos = currentLogos.slice();
+                      nextLogos[idx] = { ...nextLogos[idx], assetId: newId };
+                      const patch = {
+                        logos: nextLogos,
+                        logoAssetId: nextLogos[0]?.assetId ?? null,
+                        logoXIn: nextLogos[0]?.xIn ?? null,
+                        logoYIn: nextLogos[0]?.yIn ?? null,
+                        logoWidthIn: nextLogos[0]?.widthIn ?? null,
+                        logoOpacity: nextLogos[0]?.opacity ?? null,
+                      };
                       onUpdate(patch);
                       void onSave(patch);
                     }}
-                    title="Remove logo"
-                    style={{ background: "transparent", border: "none", cursor: "pointer", color: "var(--danger, #dc2626)", fontSize: 14, lineHeight: 1, padding: 0, display: "inline-flex" }}
-                  >
-                    ×
-                  </button>
-                )}
+                  />
+
+                  <OpacityRow
+                    label="Opacity"
+                    value={logo.opacity ?? 1}
+                    onChange={(v) => {
+                      const currentLogos = normalizeLogos(t);
+                      const nextLogos = currentLogos.slice();
+                      nextLogos[idx] = { ...nextLogos[idx], opacity: v };
+                      const patch = {
+                        logos: nextLogos,
+                        logoOpacity: nextLogos[0]?.opacity ?? null,
+                      };
+                      onUpdate(patch);
+                    }}
+                  />
+                </div>
+              ))}
+
+              {/* Add New Logo Upload Zone */}
+              <div style={{ marginTop: 2 }}>
+                <AssetUploadZone
+                  label="+ Add Logo"
+                  assetId={null}
+                  chapterId={chapterId}
+                  onUploaded={(newId) => {
+                    const currentLogos = normalizeLogos(t);
+                    const offset = (currentLogos.length * 2.0 + 0.5) % 10.0;
+                    const newLogo: LogoEntry = {
+                      assetId: newId,
+                      xIn: offset,
+                      yIn: 6.0,
+                      widthIn: 1.5,
+                      opacity: 1,
+                    };
+                    const nextLogos = [...currentLogos, newLogo];
+                    const patch = {
+                      logos: nextLogos,
+                      logoAssetId: nextLogos[0]?.assetId ?? null,
+                      logoXIn: nextLogos[0]?.xIn ?? 0.5,
+                      logoYIn: nextLogos[0]?.yIn ?? 6.0,
+                      logoWidthIn: nextLogos[0]?.widthIn ?? 1.5,
+                      logoOpacity: nextLogos[0]?.opacity ?? 1,
+                    };
+                    onUpdate(patch);
+                    void onSave(patch);
+                  }}
+                />
               </div>
-              <AssetUploadZone
-                label="Upload logo"
-                assetId={t.logoAssetId}
-                chapterId={chapterId}
-                onUploaded={(id) => {
-                  const newLogos = [{ assetId: id, xIn: t.logoXIn ?? 0.5, yIn: t.logoYIn ?? 6.0, widthIn: t.logoWidthIn ?? 1.5, opacity: t.logoOpacity ?? null }];
-                  const patch = { logoAssetId: id, logos: newLogos };
-                  onUpdate(patch);
-                  void onSave(patch);
-                }}
-              />
-              {t.logoAssetId && (
-                <OpacityRow label="Opacity" value={t.logoOpacity} onChange={(v) => onUpdate({ logoOpacity: v })} />
-              )}
-              {t.logoAssetId && (
-                <span style={{ fontSize: 10, color: "var(--text-muted)" }}>
-                  Click logo on slide to select · drag to move · handles to resize
-                </span>
-              )}
+              <span style={{ fontSize: 10, color: "var(--text-muted)" }}>
+                Click any logo on slide canvas to drag & resize · Supports multiple co-sponsor logos
+              </span>
             </div>
 
             {/* Asset upload grid */}

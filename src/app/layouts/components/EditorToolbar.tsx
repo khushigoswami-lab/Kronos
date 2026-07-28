@@ -17,6 +17,11 @@ import {
   Circle,
   Minus,
   Image as ImageIcon,
+  Bold,
+  Italic,
+  AlignLeft,
+  AlignCenter,
+  AlignRight,
 } from "lucide-react";
 import type { SaveStatus } from "../hooks/useLayoutLibrary";
 import type { EditorTool } from "../hooks/useEditorTool";
@@ -145,6 +150,50 @@ export function EditorToolbar({
       <ToolButtonGroup tools={DRAW_TOOLS} activeTool={activeTool} onSelectTool={onSelectTool} />
       <div style={{ width: 1, height: 24, background: "var(--border)" }} />
       <ToolButtonGroup tools={INSERT_TOOLS} activeTool={activeTool} onSelectTool={onSelectTool} />
+
+      <div style={{ width: 1, height: 24, background: "var(--border)" }} />
+
+      {/* PowerPoint Typography & Quick Style Bar */}
+      <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+        <select
+          title="Font Family"
+          defaultValue="Inter"
+          style={{
+            height: 32,
+            borderRadius: 4,
+            border: "1px solid var(--border-strong)",
+            background: "var(--raised)",
+            color: "var(--text-primary)",
+            fontSize: 12,
+            fontWeight: 500,
+            padding: "0 8px",
+            cursor: "pointer",
+            outline: "none",
+          }}
+        >
+          <option value="Inter">Inter (Sans)</option>
+          <option value="Roboto">Roboto</option>
+          <option value="Outfit">Outfit</option>
+          <option value="Playfair Display">Playfair (Serif)</option>
+          <option value="Courier New">Courier (Mono)</option>
+        </select>
+
+        <IconHeaderButton title="Bold text" onClick={() => {}}>
+          <Bold size={14} />
+        </IconHeaderButton>
+        <IconHeaderButton title="Italic text" onClick={() => {}}>
+          <Italic size={14} />
+        </IconHeaderButton>
+        <IconHeaderButton title="Align Left" onClick={() => {}}>
+          <AlignLeft size={14} />
+        </IconHeaderButton>
+        <IconHeaderButton title="Align Center" onClick={() => {}}>
+          <AlignCenter size={14} />
+        </IconHeaderButton>
+        <IconHeaderButton title="Align Right" onClick={() => {}}>
+          <AlignRight size={14} />
+        </IconHeaderButton>
+      </div>
 
       <div style={{ width: 1, height: 24, background: "var(--border)" }} />
 

@@ -330,9 +330,10 @@ def _render_image(slide, el: dict, asset_lookup: Dict[str, str]) -> None:
     asset_id = el["assetId"]
     path = asset_lookup.get(asset_id)
     if not path or not os.path.exists(path):
-        # Asset missing (stale assetId, or an upload that hasn't finished
-        # writing to disk yet) — draw a visible placeholder instead of
-        # silently vanishing, so the failure is noticed instead of hidden.
+        # Asset missing (stale assetId, or missing upload).
+        # Skip placeholder for synthetic chapter branding elements.
+        if el.get("id", "").startswith("chapter-theme-"):
+            return
         _render_missing_asset_placeholder(slide, bbox)
         return
     pic = slide.shapes.add_picture(

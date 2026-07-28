@@ -130,7 +130,14 @@ export function BrandOverlay({
             onCommit={(patch) => {
               const next = logos.slice();
               next[i] = { ...next[i], ...patch };
-              onUpdateTheme({ logos: next });
+              const themePatch: Partial<ChapterThemeData> = { logos: next };
+              if (i === 0 && next[0]) {
+                themePatch.logoXIn = next[0].xIn;
+                themePatch.logoYIn = next[0].yIn;
+                themePatch.logoWidthIn = next[0].widthIn;
+                themePatch.logoOpacity = next[0].opacity;
+              }
+              onUpdateTheme(themePatch);
             }}
           />
         );

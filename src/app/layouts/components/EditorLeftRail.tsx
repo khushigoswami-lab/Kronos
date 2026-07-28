@@ -203,47 +203,51 @@ export function EditorLeftRail({
                     {label}
                   </div>
                   <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-                    {groupItems.map((item) => (
-                      <LibraryRow
-                        key={item.id}
-                        item={item}
-                        active={activeId === item.id}
-                        renaming={renameTargetId === item.id}
-                        onClick={() => onSelect(item.id)}
-                        onStartRename={() => setRenameTargetId(item.id)}
-                        onCommitRename={async (next) => {
-                          if (next && next !== item.name) {
-                            await actions.onRename(item.id, next);
-                          }
-                          setRenameTargetId(null);
-                        }}
-                        onCancelRename={() => setRenameTargetId(null)}
-                        onCopy={() => setCopyTarget(item)}
-                        canApplyToAllSlides={canApplyToAllSlides}
-                        onApply={() => setApplyTarget(item)}
-                        onArchive={async () => {
-                          if (window.confirm(`Archive "${item.name}"?`)) {
-                            await actions.onArchive(item.id);
-                          }
-                        }}
-                        onResetToFactory={async () => {
-                          if (
-                            window.confirm(
-                              `Reset "${item.name}" to factory default? Your edits to this layout will be lost.`,
-                            )
-                          ) {
-                            try {
-                              await actions.onResetToFactory(item.id);
-                            } catch (err) {
-                              alert(
-                                (err as { message?: string })?.message ??
-                                  "Reset failed",
-                              );
+                    {groupItems.map((item, itemIdx) => {
+                      const globalIndex = filteredItems.findIndex((x) => x.id === item.id);
+                      return (
+                        <LibraryRow
+                          key={item.id}
+                          item={item}
+                          index={globalIndex >= 0 ? globalIndex : itemIdx}
+                          active={activeId === item.id}
+                          renaming={renameTargetId === item.id}
+                          onClick={() => onSelect(item.id)}
+                          onStartRename={() => setRenameTargetId(item.id)}
+                          onCommitRename={async (next) => {
+                            if (next && next !== item.name) {
+                              await actions.onRename(item.id, next);
                             }
-                          }
-                        }}
-                      />
-                    ))}
+                            setRenameTargetId(null);
+                          }}
+                          onCancelRename={() => setRenameTargetId(null)}
+                          onCopy={() => setCopyTarget(item)}
+                          canApplyToAllSlides={canApplyToAllSlides}
+                          onApply={() => setApplyTarget(item)}
+                          onArchive={async () => {
+                            if (window.confirm(`Archive "${item.name}"?`)) {
+                              await actions.onArchive(item.id);
+                            }
+                          }}
+                          onResetToFactory={async () => {
+                            if (
+                              window.confirm(
+                                `Reset "${item.name}" to factory default? Your edits to this layout will be lost.`,
+                              )
+                            ) {
+                              try {
+                                await actions.onResetToFactory(item.id);
+                              } catch (err) {
+                                alert(
+                                  (err as { message?: string })?.message ??
+                                    "Reset failed",
+                                );
+                              }
+                            }
+                          }}
+                        />
+                      );
+                    })}
                   </div>
                 </div>
               );
@@ -364,6 +368,7 @@ function Header({
       style={{
         display: "flex",
         alignItems: "center",
+        justifyContent: "space-between",
         gap: 6,
         padding: "10px 12px",
         fontSize: 11,
@@ -375,50 +380,60 @@ function Header({
         borderBottom: "1px solid var(--border)",
       }}
     >
-      <FolderOpen size={14} />
-      <span style={{ flex: 1 }}>Slides</span>
-      <button
-        type="button"
-        onClick={onClickClear}
-        title="Clear library — archive every layout"
-        aria-label="Clear library — archive every layout"
-        style={{
-          background: "transparent",
-          border: "1px solid var(--border-strong)",
-          borderRadius: 4,
-          padding: "2px 6px",
-          color: "var(--danger)",
-          cursor: "pointer",
-          display: "inline-flex",
-          alignItems: "center",
-        }}
-      >
-        <Trash2 size={12} />
-      </button>
-      <button
-        type="button"
-        onClick={onClickNew}
-        title="New slide layout"
-        aria-label="New slide layout"
-        style={{
-          background: "transparent",
-          border: "1px solid var(--border-strong)",
-          borderRadius: 4,
-          padding: "2px 6px",
-          color: "var(--text-primary)",
-          cursor: "pointer",
-          display: "inline-flex",
-          alignItems: "center",
-        }}
-      >
-        <Plus size={12} />
-      </button>
+      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+        <FolderOpen size={14} color="#3b82f6" />
+        <span style={{ color: "var(--text-primary)", fontWeight: 700 }}>Slide Deck</span>
+      </div>
+      <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+        <button
+          type="button"
+          onClick={onClickClear}
+          title="Clear library — archive every layout"
+          aria-label="Clear library — archive every layout"
+          style={{
+            background: "transparent",
+            border: "1px solid var(--border-strong)",
+            borderRadius: 4,
+            padding: "3px 6px",
+            color: "var(--danger)",
+            cursor: "pointer",
+            display: "inline-flex",
+            alignItems: "center",
+          }}
+        >
+          <Trash2 size={12} />
+        </button>
+        <button
+          type="button"
+          onClick={onClickNew}
+          title="New Slide Layout"
+          aria-label="New Slide Layout"
+          style={{
+            background: "linear-gradient(135deg, #2563eb, #1d4ed8)",
+            border: "none",
+            borderRadius: 4,
+            padding: "4px 8px",
+            color: "#ffffff",
+            fontWeight: 600,
+            fontSize: 11,
+            cursor: "pointer",
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 4,
+            boxShadow: "0 1px 3px rgba(0,0,0,0.2)",
+          }}
+        >
+          <Plus size={13} />
+          <span>New Slide</span>
+        </button>
+      </div>
     </div>
   );
 }
 
 function LibraryRow({
   item,
+  index,
   active,
   renaming,
   onClick,
@@ -432,6 +447,7 @@ function LibraryRow({
   onResetToFactory,
 }: {
   item: LibraryItem;
+  index?: number;
   active: boolean;
   renaming: boolean;
   onClick: () => void;
@@ -449,60 +465,164 @@ function LibraryRow({
 
   return (
     <div
+      draggable={!renaming}
+      onDragStart={(e) => {
+        e.dataTransfer.setData("text/plain", item.id);
+        e.dataTransfer.effectAllowed = "move";
+      }}
+      onDragOver={(e) => {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "move";
+      }}
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => setHover(false)}
       style={{
         position: "relative",
         display: "flex",
-        alignItems: "center",
-        gap: 4,
-        padding: "6px 8px",
-        background: active ? "var(--raised)" : "transparent",
+        alignItems: "flex-start",
+        gap: 8,
+        padding: "8px 6px",
+        background: active ? "var(--raised)" : hover ? "rgba(255,255,255,0.03)" : "transparent",
         border: "1px solid",
-        borderColor: active ? "var(--selection)" : "transparent",
-        borderRadius: 4,
-        cursor: renaming ? "text" : "pointer",
-        transition: "background-color 150ms, border-color 150ms",
+        borderColor: active ? "#3b82f6" : "transparent",
+        borderRadius: 6,
+        cursor: renaming ? "text" : "grab",
+        transition: "all 150ms ease-in-out",
+        boxShadow: active ? "0 0 0 1px #3b82f6, 0 2px 4px rgba(0,0,0,0.15)" : "none",
       }}
       onClick={() => {
         if (!renaming) onClick();
       }}
     >
-      {renaming ? (
-        <RenameInput initial={item.name} onCommit={onCommitRename} onCancel={onCancelRename} />
-      ) : (
-        <span
-          onDoubleClick={(e) => {
-            e.stopPropagation();
-            onStartRename();
-          }}
-          title={`${item.name} — double-click to rename`}
-          style={{
-            fontSize: 12,
-            fontWeight: active ? 600 : 500,
-            color: "var(--text-primary)",
-            overflow: "hidden",
-            textOverflow: "ellipsis",
-            whiteSpace: "nowrap",
-            flex: 1,
-            paddingLeft: 2,
-          }}
-        >
-          {displayName}
-        </span>
-      )}
+      {/* PowerPoint Slide Index Badge */}
+      <div
+        style={{
+          fontSize: 11,
+          fontWeight: 700,
+          color: active ? "#3b82f6" : "var(--text-muted)",
+          width: 16,
+          textAlign: "right",
+          paddingTop: 4,
+          flexShrink: 0,
+          userSelect: "none",
+        }}
+      >
+        {typeof index === "number" ? index + 1 : "•"}
+      </div>
 
-      {!renaming && item.isActive ? <ActiveBadge scope={item.targetScope} /> : null}
+      {/* 16:9 PowerPoint Slide Thumbnail Card */}
+      <div
+        style={{
+          width: 54,
+          height: 32,
+          aspectRatio: "16 / 9",
+          borderRadius: 3,
+          background: active ? "linear-gradient(135deg, #1e293b, #0f172a)" : "#18181b",
+          border: active ? "1.5px solid #3b82f6" : "1px solid var(--border-strong)",
+          display: "flex",
+          flexDirection: "column",
+          justifyContent: "space-between",
+          padding: 3,
+          boxSizing: "border-box",
+          flexShrink: 0,
+          overflow: "hidden",
+          position: "relative",
+        }}
+      >
+        {/* Top Header Bar inside thumbnail */}
+        <div
+          style={{
+            height: 4,
+            width: "100%",
+            background: active ? "#3b82f6" : "rgba(255,255,255,0.2)",
+            borderRadius: 1,
+          }}
+        />
+
+        {/* Mock Content Elements in 16:9 thumbnail */}
+        <div style={{ display: "flex", gap: 2, flex: 1, marginTop: 2 }}>
+          <div
+            style={{
+              flex: 1,
+              background: "rgba(255,255,255,0.1)",
+              borderRadius: 1,
+            }}
+          />
+          <div
+            style={{
+              flex: 1,
+              background: "rgba(255,255,255,0.06)",
+              borderRadius: 1,
+            }}
+          />
+        </div>
+
+        {/* Active dot indicator on thumbnail */}
+        {item.isActive && (
+          <div
+            style={{
+              position: "absolute",
+              bottom: 2,
+              right: 2,
+              width: 5,
+              height: 5,
+              borderRadius: "50%",
+              background: "#22c55e",
+            }}
+          />
+        )}
+      </div>
+
+      {/* Slide Title & Details */}
+      <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
+        {renaming ? (
+          <RenameInput initial={item.name} onCommit={onCommitRename} onCancel={onCancelRename} />
+        ) : (
+          <span
+            onDoubleClick={(e) => {
+              e.stopPropagation();
+              onStartRename();
+            }}
+            title={`${item.name} — double-click to rename`}
+            style={{
+              fontSize: 12,
+              fontWeight: active ? 700 : 500,
+              color: active ? "var(--text-primary)" : "var(--text-secondary)",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {displayName}
+          </span>
+        )}
+
+        <div style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
+          {!renaming && item.isActive ? <ActiveBadge scope={item.targetScope} /> : null}
+        </div>
+      </div>
 
       {!renaming && hover ? (
-        <RowActions
-          onRename={onStartRename}
-          onCopy={onCopy}
-          canApplyToAllSlides={canApplyToAllSlides}
-          onApply={onApply}
-          onArchive={onArchive}
-          onResetToFactory={onResetToFactory}
-        />
+        <div
+          style={{
+            position: "absolute",
+            right: 4,
+            top: 4,
+            background: "var(--panel)",
+            padding: "2px 4px",
+            borderRadius: 4,
+            boxShadow: "0 2px 6px rgba(0,0,0,0.3)",
+          }}
+        >
+          <RowActions
+            onRename={onStartRename}
+            onCopy={onCopy}
+            canApplyToAllSlides={canApplyToAllSlides}
+            onApply={onApply}
+            onArchive={onArchive}
+            onResetToFactory={onResetToFactory}
+          />
+        </div>
       ) : null}
     </div>
   );
