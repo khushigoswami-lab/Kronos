@@ -445,6 +445,15 @@ function InlineTextOverlay({
   const { x, y } = xy(element.bbox.x, element.bbox.y);
   const w = dim(element.bbox.w);
   const h = dim(element.bbox.h);
+  const fontSizePx = element.font.size * zoom * (PX_PER_INCH_TO_PT / 1);
+
+  // Compute padding to handle verticalAlign: "middle" or "bottom"
+  let paddingTop = 0;
+  if (element.verticalAlign === "middle") {
+    paddingTop = Math.max(0, (h - fontSizePx * 1.2) / 2);
+  } else if (element.verticalAlign === "bottom") {
+    paddingTop = Math.max(0, h - fontSizePx * 1.2);
+  }
 
   return (
     <textarea
@@ -459,25 +468,27 @@ function InlineTextOverlay({
         position: "absolute",
         left: x,
         top: y,
-        width: Math.max(120, w),
-        height: Math.max(40, h),
+        width: w,
+        height: h,
         fontFamily: element.font.family,
-        fontSize: `${element.font.size * zoom * (PX_PER_INCH_TO_PT / 1)}px`,
+        fontSize: `${fontSizePx}px`,
         fontWeight: element.font.weight,
         fontStyle: element.font.italic ? "italic" : "normal",
-        color: element.font.color,
+        color: element.font.color ?? "inherit",
         textAlign: element.align ?? "left",
-        background: "rgba(255, 255, 255, 0.98)",
-        border: "2px solid #0284c7",
-        borderRadius: 4,
+        background: "transparent",
+        border: "1.5px dashed var(--accent, #0284c7)",
+        borderRadius: 3,
         outline: "none",
         resize: "none",
         overflow: "hidden",
         zIndex: 200,
-        padding: "4px 8px",
+        paddingLeft: 4,
+        paddingRight: 4,
+        paddingTop: `${paddingTop}px`,
+        boxSizing: "border-box",
         margin: 0,
         lineHeight: 1.2,
-        boxShadow: "0 4px 14px rgba(0, 0, 0, 0.25)",
       }}
     />
   );
