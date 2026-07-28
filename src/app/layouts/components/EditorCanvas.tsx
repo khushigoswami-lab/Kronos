@@ -741,6 +741,9 @@ function ElementShape({
           rotation={element.rotation ?? 0}
           interactive={interactive}
           onSelect={onSelect}
+          onDragMove={dragHandler}
+          onDragEnd={onDragEnd}
+          onTransformEnd={(e) => transformHandler(e.target)}
           registerRef={registerRef}
         />
       );
@@ -758,6 +761,9 @@ function ImageElementShape({
   rotation,
   interactive,
   onSelect,
+  onDragMove,
+  onDragEnd,
+  onTransformEnd,
   registerRef,
 }: {
   x: number;
@@ -769,6 +775,9 @@ function ImageElementShape({
   rotation: number;
   interactive: boolean;
   onSelect: () => void;
+  onDragMove?: (e: Konva.KonvaEventObject<DragEvent>) => void;
+  onDragEnd?: () => void;
+  onTransformEnd?: (e: Konva.KonvaEventObject<Event>) => void;
   registerRef: (node: Konva.Node | null) => void;
 }) {
   const img = useAssetImage(assetId);
@@ -791,6 +800,9 @@ function ImageElementShape({
         listening={interactive}
         draggable={interactive}
         onMouseDown={handleMouseDown}
+        onDragMove={onDragMove}
+        onDragEnd={onDragEnd}
+        onTransformEnd={onTransformEnd}
       />
     );
   }
@@ -804,6 +816,9 @@ function ImageElementShape({
       listening={interactive}
       draggable={interactive}
       onMouseDown={handleMouseDown}
+      onDragMove={onDragMove}
+      onDragEnd={onDragEnd}
+      onTransformEnd={onTransformEnd}
     >
       <Rect
         width={width}
