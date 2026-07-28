@@ -239,12 +239,24 @@ export function EditorCanvas({
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
   const [showBrandOverlay, setShowBrandOverlay] = useState<boolean>(false);
 
-  const editingElement = useMemo(() => {
+  type EditingTarget =
+    | { kind: "element"; target: Extract<LayoutElement, { type: "text" }> }
+    | { kind: "slot"; target: Extract<LayoutSlot, { kind: "title" | "subtitle" | "body" }> };
+
+  const editingTarget = useMemo<EditingTarget | null>(() => {
     if (!editingTextId) return null;
-    return docState.doc.elements.find(
-      (el) => el.id === editingTextId && el.type === "text"
-    ) as Extract<LayoutElement, { type: "text" }> | null;
-  }, [editingTextId, docState.doc.elements]);
+    const el = docState.doc.elements.find(
+      (e) => e.id === editingTextId && e.type === "text"
+    ) as Extract<LayoutElement, { type: "text" }> | undefined;
+    if (el) return { kind: "element", target: el };
+
+    const slot = docState.doc.slots.find(
+      (s) => s.id === editingTextId && (s.kind === "title" || s.kind === "subtitle" || s.kind === "body")
+    ) as Extract<LayoutSlot, { kind: "title" | "subtitle" | "body" }> | undefined;
+    if (slot) return { kind: "slot", target: slot };
+
+    return null;
+  }, [editingTextId, docState.doc.elements, docState.doc.slots]);
 
   return (
     <div
@@ -283,6 +295,7 @@ export function EditorCanvas({
                 pxPerInch={PX_PER_INCH * zoom}
                 slideOriginX={slideOrigin.x}
                 slideOriginY={slideOrigin.y}
+                docElements={docState.doc.elements}
               />
             ) : null}
 
@@ -324,7 +337,9 @@ export function EditorCanvas({
                 dim={dim}
                 theme={theme}
                 interactive={!isCreating}
+                isEditingText={editingTextId === slot.id}
                 onSelect={() => docState.setSelection(slot.id)}
+                onStartEditing={() => setEditingTextId(slot.id)}
                 onDrag={(partial) => docState.updateSlotInteractive(slot.id, partial)}
                 onDragEnd={() => docState.commitInteractive()}
                 onTransformEnd={(partial) => {
@@ -371,9 +386,9 @@ export function EditorCanvas({
       )}
 
       {/* Direct On-Canvas Text Editing HTML Textarea Overlay */}
-      {editingElement ? (
+      {editingTarget ? (
         <InlineTextOverlay
-          element={editingElement}
+          target={editingTarget}
           xy={xy}
           dim={dim}
           zoom={zoom}
@@ -393,30 +408,54 @@ export function EditorCanvas({
 }
 
 function InlineTextOverlay({
-  element,
+  target,
   xy,
   dim,
   zoom,
   docState,
   onClose,
 }: {
-  element: Extract<LayoutElement, { type: "text" }>;
+  target:
+    | { kind: "element"; target: Extract<LayoutElement, { type: "text" }> }
+    | { kind: "slot"; target: Extract<LayoutSlot, { kind: "title" | "subtitle" | "body" }> };
   xy: XYFn;
   dim: DimFn;
   zoom: number;
   docState: LayoutDocumentState;
   onClose: () => void;
 }) {
-  const [text, setText] = useState(element.text);
+  const initialText =
+    target.kind === "element"
+      ? target.target.text
+      : (target.target as { text?: string }).text ?? resolveSlotPreviewText(target.target);
+
+  const font: LayoutFontSpec =
+    target.kind === "element"
+      ? target.target.font
+      : target.target.defaultFont ?? { family: "Calibri", size: 24, weight: 400, color: "#0F172A" };
+
+  const align =
+    target.kind === "element"
+      ? target.target.align ?? "left"
+      : (target.target as { align?: "left" | "center" | "right" }).align ?? "left";
+
+  const verticalAlign =
+    target.kind === "element"
+      ? target.target.verticalAlign ?? "top"
+      : (target.target as { verticalAlign?: "top" | "middle" | "bottom" }).verticalAlign ?? "top";
+
+  const bbox = target.target.bbox;
+
+  const [text, setText] = useState(initialText);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     if (textareaRef.current) {
       textareaRef.current.focus();
-      if (element.text.startsWith("Click to add")) {
+      if (initialText.startsWith("Click to add") || initialText.startsWith("Header")) {
         textareaRef.current.select();
       } else {
-        textareaRef.current.setSelectionRange(element.text.length, element.text.length);
+        textareaRef.current.setSelectionRange(initialText.length, initialText.length);
       }
     }
   }, []);
@@ -424,11 +463,19 @@ function InlineTextOverlay({
   const handleChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     const val = e.target.value;
     setText(val);
-    docState.updateElementInteractive(element.id, { text: val });
+    if (target.kind === "element") {
+      docState.updateElementInteractive(target.target.id, { text: val });
+    } else {
+      docState.updateSlotInteractive(target.target.id, { text: val } as Partial<LayoutSlot>);
+    }
   };
 
   const handleBlur = () => {
-    docState.updateElementInteractive(element.id, { text });
+    if (target.kind === "element") {
+      docState.updateElementInteractive(target.target.id, { text });
+    } else {
+      docState.updateSlotInteractive(target.target.id, { text } as Partial<LayoutSlot>);
+    }
     docState.commitInteractive();
     onClose();
   };
@@ -442,16 +489,16 @@ function InlineTextOverlay({
     }
   };
 
-  const { x, y } = xy(element.bbox.x, element.bbox.y);
-  const w = dim(element.bbox.w);
-  const h = dim(element.bbox.h);
-  const fontSizePx = element.font.size * zoom * (PX_PER_INCH_TO_PT / 1);
+  const { x, y } = xy(bbox.x, bbox.y);
+  const w = dim(bbox.w);
+  const h = dim(bbox.h);
+  const fontSizePx = font.size * zoom * (PX_PER_INCH_TO_PT / 1);
 
   // Compute padding to handle verticalAlign: "middle" or "bottom"
   let paddingTop = 0;
-  if (element.verticalAlign === "middle") {
+  if (verticalAlign === "middle") {
     paddingTop = Math.max(0, (h - fontSizePx * 1.2) / 2);
-  } else if (element.verticalAlign === "bottom") {
+  } else if (verticalAlign === "bottom") {
     paddingTop = Math.max(0, h - fontSizePx * 1.2);
   }
 
@@ -470,12 +517,12 @@ function InlineTextOverlay({
         top: y,
         width: w,
         height: h,
-        fontFamily: element.font.family,
+        fontFamily: font.family,
         fontSize: `${fontSizePx}px`,
-        fontWeight: element.font.weight,
-        fontStyle: element.font.italic ? "italic" : "normal",
-        color: element.font.color ?? "inherit",
-        textAlign: element.align ?? "left",
+        fontWeight: font.weight,
+        fontStyle: font.italic ? "italic" : "normal",
+        color: font.color ?? "inherit",
+        textAlign: align,
         background: "transparent",
         border: "1.5px dashed var(--accent, #0284c7)",
         borderRadius: 3,
@@ -632,6 +679,12 @@ function ElementShape({
           onDragEnd={onDragEnd}
           onTransformEnd={(e) => transformHandler(e.target)}
         >
+          <Rect
+            width={w}
+            height={h}
+            fill="rgba(0,0,0,0.001)"
+            listening={interactive}
+          />
           {isEmpty ? (
             <Rect
               width={w}
@@ -653,7 +706,7 @@ function ElementShape({
             fill={element.font.color}
             align={element.align}
             verticalAlign={element.verticalAlign}
-            listening={false}
+            listening={interactive}
           />
         </Group>
       );
@@ -856,7 +909,9 @@ function SlotOverlay({
   theme,
   selected,
   interactive,
+  isEditingText,
   onSelect,
+  onStartEditing,
   onDrag,
   onDragEnd,
   onTransformEnd,
@@ -874,7 +929,9 @@ function SlotOverlay({
   theme: "dark" | "light";
   selected: boolean;
   interactive: boolean;
+  isEditingText?: boolean;
   onSelect: () => void;
+  onStartEditing?: () => void;
   onDrag: (partial: Partial<LayoutSlot>) => void;
   onDragEnd: () => void;
   onTransformEnd: (partial: Partial<LayoutSlot>) => void;
@@ -954,6 +1011,19 @@ function SlotOverlay({
         if (!isInteractive) return;
         e.cancelBubble = true;
         onSelect();
+        if (slot.kind === "title" || slot.kind === "subtitle" || slot.kind === "body") {
+          const slotText = (slot as { text?: string }).text ?? resolveSlotPreviewText(slot);
+          if (slotText.startsWith("Click to add") || slotText.startsWith("Header")) {
+            onStartEditing?.();
+          }
+        }
+      }}
+      onDblClick={(e) => {
+        if (!isInteractive) return;
+        if (slot.kind === "title" || slot.kind === "subtitle" || slot.kind === "body") {
+          e.cancelBubble = true;
+          onStartEditing?.();
+        }
       }}
       onDragMove={(e) => {
         const xIn = (e.target.x() - slideOriginX) / pxPerInch;

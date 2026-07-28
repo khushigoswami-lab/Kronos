@@ -5,6 +5,7 @@ import { Rect, Ellipse, Text as KonvaText, Transformer, Group, Image as KonvaIma
 import type Konva from "konva";
 import { SLIDE_W_INCHES, SLIDE_H_INCHES } from "@/lib/ppt/master-layout";
 import { mergeChapterThemeIntoDocument, normalizeLogos } from "@/lib/ppt/chapter-theme-elements";
+import type { LayoutElement } from "@/lib/ppt/master-layout";
 import type { ChapterThemeData } from "../hooks/useChapterTheme";
 import { useAssetImage } from "../lib/seed-assets";
 import { useChapterAssets } from "../lib/assets-context";
@@ -27,6 +28,7 @@ export function BrandOverlay({
   pxPerInch,
   slideOriginX,
   slideOriginY,
+  docElements,
 }: {
   theme: ChapterThemeData | null;
   onUpdateTheme: (patch: Partial<ChapterThemeData>) => void;
@@ -35,6 +37,7 @@ export function BrandOverlay({
   pxPerInch: number;
   slideOriginX: number;
   slideOriginY: number;
+  docElements?: LayoutElement[];
 }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const trRef = useRef<Konva.Transformer>(null);
@@ -92,6 +95,15 @@ export function BrandOverlay({
 
   const logos = normalizeLogos(theme);
 
+  // Exclude overlay logos if they are already placed directly on this slide as an element
+  const slideLogoAssetIds = new Set(
+    (docElements ?? [])
+      .filter((e) => e.type === "image" && Boolean(e.assetId))
+      .map((e) => (e as Extract<LayoutElement, { type: "image" }>).assetId)
+  );
+
+  const visibleLogos = logos.filter((logo) => !slideLogoAssetIds.has(logo.assetId));
+
   // Header/footer TEXT and the TIMER's static digit display reuse the exact
   // same merge the export pipeline uses — only their id-matched geometry
   // (position for text, position+size for timer) becomes interactive below;
@@ -105,7 +117,7 @@ export function BrandOverlay({
   return (
     <Group>
       {/* Logos — free drag + width resize (height follows aspect ratio) */}
-      {logos.map((logo, i) => {
+      {visibleLogos.map((logo, i) => {
         const id = `chapter-theme-logo-${i}`;
         const dims = assetDimensions[logo.assetId];
         const heightIn = computeLogoHeightIn(logo.widthIn, dims);
