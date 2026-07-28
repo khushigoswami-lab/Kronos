@@ -452,31 +452,8 @@ function LayoutSession({
     onSelectTool("select");
   };
 
-  // Auto-save on unmount if dirty
-  const isDirtyRef = useRef(docState.isDirty);
-  const docRef = useRef(docState.doc);
-  const activeIdRef = useRef(activeFull.id);
-  useEffect(() => {
-    isDirtyRef.current = docState.isDirty;
-    docRef.current = docState.doc;
-    activeIdRef.current = activeFull.id;
-  }, [docState.isDirty, docState.doc, activeFull.id]);
-
-  useEffect(() => {
-    return () => {
-      if (isDirtyRef.current) {
-        void library.saveDocument(activeIdRef.current, docRef.current);
-      }
-    };
-  }, [library]);
-
-  const handleSelectLayoutWithAutoSave = async (id: string) => {
+  const handleSelectLayoutWithAutoSave = (id: string) => {
     if (id === activeFull.id) return;
-    if (docState.isDirty) {
-      await library.saveDocument(activeFull.id, docState.doc);
-      docState.markSaved();
-    }
-    await onThemeSave();
     onSelectLayout(id);
   };
 

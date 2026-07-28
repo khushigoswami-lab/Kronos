@@ -216,14 +216,8 @@ export function useChapterTheme(chapterId: string | null) {
         themeRef.current = next;
         return next;
       });
-
-      // Schedule auto-save so any theme tweak persists even if user switches layouts
-      if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
-      autoSaveTimerRef.current = setTimeout(() => {
-        void save();
-      }, 600);
     },
-    [chapterId, save],
+    [chapterId],
   );
 
   return { theme, loading, saveStatus, update, save };
