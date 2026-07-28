@@ -95,15 +95,6 @@ export function BrandOverlay({
 
   const logos = normalizeLogos(theme);
 
-  // Exclude overlay logos if they are already placed directly on this slide as an element
-  const slideLogoAssetIds = new Set(
-    (docElements ?? [])
-      .filter((e) => e.type === "image" && Boolean(e.assetId))
-      .map((e) => (e as Extract<LayoutElement, { type: "image" }>).assetId)
-  );
-
-  const visibleLogos = logos.filter((logo) => !slideLogoAssetIds.has(logo.assetId));
-
   // Header/footer TEXT and the TIMER's static digit display reuse the exact
   // same merge the export pipeline uses — only their id-matched geometry
   // (position for text, position+size for timer) becomes interactive below;
@@ -117,18 +108,21 @@ export function BrandOverlay({
   return (
     <Group>
       {/* Logos — free drag + width resize (height follows aspect ratio) */}
-      {visibleLogos.map((logo, i) => {
+      {logos.map((logo, i) => {
         const id = `chapter-theme-logo-${i}`;
         const dims = assetDimensions[logo.assetId];
-        const heightIn = computeLogoHeightIn(logo.widthIn, dims);
+        const widthIn = logo.widthIn && logo.widthIn > 0 ? logo.widthIn : 1.5;
+        const xIn = logo.xIn ?? (i === 0 ? 0.5 : 2.5);
+        const yIn = logo.yIn ?? 6.0;
+        const heightIn = computeLogoHeightIn(widthIn, dims);
         return (
           <BrandLogoShape
             key={id}
             id={id}
             assetId={logo.assetId}
-            xIn={logo.xIn}
-            yIn={logo.yIn}
-            widthIn={logo.widthIn}
+            xIn={xIn}
+            yIn={yIn}
+            widthIn={widthIn}
             heightIn={heightIn}
             opacity={logo.opacity ?? 1}
             xy={xy}
@@ -283,7 +277,37 @@ function BrandLogoShape({
 }) {
   const img = useAssetImage(assetId);
   const { x, y } = xy(xIn, yIn);
-  if (!img) return null;
+  if (!img) {
+    return (
+      <Group
+        ref={(n) => registerRef(n)}
+        x={x}
+        y={y}
+        draggable
+        listening
+        onMouseDown={(e) => {
+          e.cancelBubble = true;
+          onSelect();
+        }}
+      >
+        <Rect
+          width={dim(widthIn)}
+          height={dim(heightIn)}
+          fill="rgba(99, 102, 241, 0.12)"
+          stroke="rgba(99, 102, 241, 0.6)"
+          strokeWidth={1.5}
+          dash={[4, 4]}
+        />
+        <KonvaText
+          x={4}
+          y={4}
+          text="Logo"
+          fontSize={10}
+          fill="#6366f1"
+        />
+      </Group>
+    );
+  }
   return (
     <KonvaImage
       ref={(n) => registerRef(n)}
