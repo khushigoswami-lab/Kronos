@@ -237,6 +237,7 @@ export function EditorCanvas({
   };
 
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
+  const [showBrandOverlay, setShowBrandOverlay] = useState<boolean>(false);
 
   const editingElement = useMemo(() => {
     if (!editingTextId) return null;
@@ -272,16 +273,18 @@ export function EditorCanvas({
               theme={theme}
             />
 
-            {/* Chapter branding */}
-            <BrandOverlay
-              theme={chapterTheme ?? null}
-              onUpdateTheme={onUpdateChapterTheme}
-              xy={xy}
-              dim={dim}
-              pxPerInch={PX_PER_INCH * zoom}
-              slideOriginX={slideOrigin.x}
-              slideOriginY={slideOrigin.y}
-            />
+            {/* Chapter branding (Only rendered when user toggles branding preview ON) */}
+            {showBrandOverlay ? (
+              <BrandOverlay
+                theme={chapterTheme ?? null}
+                onUpdateTheme={onUpdateChapterTheme}
+                xy={xy}
+                dim={dim}
+                pxPerInch={PX_PER_INCH * zoom}
+                slideOriginX={slideOrigin.x}
+                slideOriginY={slideOrigin.y}
+              />
+            ) : null}
 
             {/* Document elements (z-order = array order) */}
             {docState.doc.elements.map((el) => (
@@ -369,43 +372,114 @@ export function EditorCanvas({
 
       {/* Direct On-Canvas Text Editing HTML Textarea Overlay */}
       {editingElement ? (
-        <textarea
-          autoFocus
-          value={editingElement.text}
-          onChange={(e) => docState.updateElement(editingElement.id, { text: e.target.value })}
-          onBlur={() => setEditingTextId(null)}
-          onKeyDown={(e) => {
-            if (e.key === "Escape") setEditingTextId(null);
-          }}
-          style={{
-            position: "absolute",
-            left: xy(editingElement.bbox.x, editingElement.bbox.y).x,
-            top: xy(editingElement.bbox.x, editingElement.bbox.y).y,
-            width: dim(editingElement.bbox.w),
-            height: dim(editingElement.bbox.h),
-            fontFamily: editingElement.font.family,
-            fontSize: `${editingElement.font.size * zoom * (PX_PER_INCH_TO_PT / 1)}px`,
-            fontWeight: editingElement.font.weight,
-            fontStyle: editingElement.font.italic ? "italic" : "normal",
-            color: editingElement.font.color,
-            textAlign: editingElement.align ?? "left",
-            background: "rgba(15, 23, 42, 0.85)",
-            border: "2px solid var(--accent, #6366f1)",
-            borderRadius: 4,
-            outline: "none",
-            resize: "none",
-            overflow: "hidden",
-            zIndex: 100,
-            padding: "4px 8px",
-            margin: 0,
-            lineHeight: 1.2,
-            boxShadow: "0 4px 12px rgba(0, 0, 0, 0.4)",
-          }}
+        <InlineTextOverlay
+          element={editingElement}
+          xy={xy}
+          dim={dim}
+          zoom={zoom}
+          docState={docState}
+          onClose={() => setEditingTextId(null)}
         />
       ) : null}
 
-      <CanvasHud zoom={zoom} autoFit={autoFit} />
+      <CanvasHud
+        zoom={zoom}
+        autoFit={autoFit}
+        showBrandOverlay={showBrandOverlay}
+        onToggleBrandOverlay={() => setShowBrandOverlay((v) => !v)}
+      />
     </div>
+  );
+}
+
+function InlineTextOverlay({
+  element,
+  xy,
+  dim,
+  zoom,
+  docState,
+  onClose,
+}: {
+  element: Extract<LayoutElement, { type: "text" }>;
+  xy: XYFn;
+  dim: DimFn;
+  zoom: number;
+  docState: LayoutDocumentState;
+  onClose: () => void;
+}) {
+  const [text, setText] = useState(element.text);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    if (textareaRef.current) {
+      textareaRef.current.focus();
+      if (element.text.startsWith("Click to add")) {
+        textareaRef.current.select();
+      } else {
+        textareaRef.current.setSelectionRange(element.text.length, element.text.length);
+      }
+    }
+  }, []);
+
+  const handleChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+    const val = e.target.value;
+    setText(val);
+    docState.updateElementInteractive(element.id, { text: val });
+  };
+
+  const handleBlur = () => {
+    docState.updateElementInteractive(element.id, { text });
+    docState.commitInteractive();
+    onClose();
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === "Escape") {
+      onClose();
+    } else if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      handleBlur();
+    }
+  };
+
+  const { x, y } = xy(element.bbox.x, element.bbox.y);
+  const w = dim(element.bbox.w);
+  const h = dim(element.bbox.h);
+
+  return (
+    <textarea
+      ref={textareaRef}
+      value={text}
+      onChange={handleChange}
+      onBlur={handleBlur}
+      onKeyDown={handleKeyDown}
+      onMouseDown={(e) => e.stopPropagation()}
+      onClick={(e) => e.stopPropagation()}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width: Math.max(120, w),
+        height: Math.max(40, h),
+        fontFamily: element.font.family,
+        fontSize: `${element.font.size * zoom * (PX_PER_INCH_TO_PT / 1)}px`,
+        fontWeight: element.font.weight,
+        fontStyle: element.font.italic ? "italic" : "normal",
+        color: element.font.color,
+        textAlign: element.align ?? "left",
+        background: "rgba(255, 255, 255, 0.98)",
+        border: "2px solid #0284c7",
+        borderRadius: 4,
+        outline: "none",
+        resize: "none",
+        overflow: "hidden",
+        zIndex: 200,
+        padding: "4px 8px",
+        margin: 0,
+        lineHeight: 1.2,
+        boxShadow: "0 4px 14px rgba(0, 0, 0, 0.25)",
+      }}
+    />
   );
 }
 
@@ -1284,7 +1358,17 @@ function PhotoMockShape({
 
 // ── HUD ────────────────────────────────────────────────────────────────────
 
-function CanvasHud({ zoom, autoFit }: { zoom: number; autoFit: boolean }) {
+function CanvasHud({
+  zoom,
+  autoFit,
+  showBrandOverlay,
+  onToggleBrandOverlay,
+}: {
+  zoom: number;
+  autoFit: boolean;
+  showBrandOverlay?: boolean;
+  onToggleBrandOverlay?: () => void;
+}) {
   return (
     <div
       className="editor-mono"
@@ -1303,6 +1387,28 @@ function CanvasHud({ zoom, autoFit }: { zoom: number; autoFit: boolean }) {
         alignItems: "center",
       }}
     >
+      {onToggleBrandOverlay ? (
+        <button
+          onClick={onToggleBrandOverlay}
+          style={{
+            background: showBrandOverlay ? "rgba(99, 102, 241, 0.15)" : "transparent",
+            border: `1px solid ${showBrandOverlay ? "var(--accent, #6366f1)" : "var(--border)"}`,
+            color: showBrandOverlay ? "var(--accent, #6366f1)" : "var(--text-secondary)",
+            borderRadius: 4,
+            padding: "2px 8px",
+            fontSize: 11,
+            cursor: "pointer",
+            fontWeight: 500,
+            display: "flex",
+            alignItems: "center",
+            gap: 4,
+          }}
+          title="Toggle Chapter Logo & Timer Branding Overlay"
+        >
+          {showBrandOverlay ? "Hide Chapter Branding" : "Show Chapter Branding"}
+        </button>
+      ) : null}
+      <span style={{ opacity: 0.6 }}>•</span>
       <span>{Math.round(zoom * 100)}%</span>
       <span style={{ opacity: 0.6 }}>•</span>
       <span>13.33 × 7.5 in</span>
