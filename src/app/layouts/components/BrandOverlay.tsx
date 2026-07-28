@@ -135,48 +135,6 @@ export function BrandOverlay({
 
   return (
     <Group>
-      {/* Logos — free drag + width resize (height follows aspect ratio) */}
-      {logos.map((logo, i) => {
-        const id = `chapter-theme-logo-${i}`;
-        const dims = assetDimensions[logo.assetId];
-        const widthIn = logo.widthIn && logo.widthIn > 0 ? logo.widthIn : 1.5;
-        const xIn = logo.xIn ?? (i === 0 ? 0.5 : 2.5);
-        const yIn = logo.yIn ?? 6.0;
-        const heightIn = computeLogoHeightIn(widthIn, dims);
-        return (
-          <BrandLogoShape
-            key={id}
-            id={id}
-            assetId={logo.assetId}
-            xIn={xIn}
-            yIn={yIn}
-            widthIn={widthIn}
-            heightIn={heightIn}
-            opacity={logo.opacity ?? 1}
-            xy={xy}
-            dim={dim}
-            pxPerInch={pxPerInch}
-            slideOriginX={slideOriginX}
-            slideOriginY={slideOriginY}
-            selected={selectedId === id}
-            registerRef={(n) => { if (n) nodeRefs.current.set(id, n); else nodeRefs.current.delete(id); }}
-            onSelect={() => attachTransformer(id)}
-            onCommit={(patch) => {
-              const next = logos.slice();
-              next[i] = { ...next[i], ...patch };
-              const themePatch: Partial<ChapterThemeData> = { logos: next };
-              if (i === 0 && next[0]) {
-                themePatch.logoXIn = next[0].xIn;
-                themePatch.logoYIn = next[0].yIn;
-                themePatch.logoWidthIn = next[0].widthIn;
-                themePatch.logoOpacity = next[0].opacity;
-              }
-              onUpdateTheme(themePatch);
-            }}
-          />
-        );
-      })}
-
       {/* Header band — height-only resize via a bottom-edge grip. Renders
           as an image when uploaded, or a solid colorPrimary fill otherwise. */}
       {theme.headerEnabled && (
