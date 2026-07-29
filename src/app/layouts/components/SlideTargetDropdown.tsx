@@ -67,17 +67,27 @@ export function SlideTargetDropdown({
 
   // Calculate summary trigger button label
   const getTriggerLabel = () => {
-    if (selection.scope === "ALL" || currentSelectedKeys.size === slides.length) {
+    if (currentSelectedKeys.size === 0) {
+      return "Brand New Slide (0)";
+    }
+    if (selection.scope === "ALL" || (slides.length > 0 && currentSelectedKeys.size === slides.length)) {
       return `All Slides (${slides.length || "All"})`;
     }
-    if (selection.scope === "MEMBER_SLIDES") {
+    if (
+      selection.scope === "MEMBER_SLIDES" ||
+      (memberSlides.length > 0 &&
+        currentSelectedKeys.size === memberSlides.length &&
+        Array.from(memberSlideKeys).every((k) => currentSelectedKeys.has(k)))
+    ) {
       return `Member Presentations (${memberSlides.length || 30})`;
     }
-    if (selection.scope === "STATIC_SLIDES") {
+    if (
+      selection.scope === "STATIC_SLIDES" ||
+      (staticSlides.length > 0 &&
+        currentSelectedKeys.size === staticSlides.length &&
+        Array.from(staticSlideKeys).every((k) => currentSelectedKeys.has(k)))
+    ) {
       return `Title & Agenda (${staticSlides.length})`;
-    }
-    if (currentSelectedKeys.size === 0) {
-      return "No Slides Selected";
     }
     return `${currentSelectedKeys.size} Slide${currentSelectedKeys.size > 1 ? "s" : ""} Selected`;
   };
@@ -114,17 +124,41 @@ export function SlideTargetDropdown({
   // Toggle Presets
   const handlePresetSelect = (preset: "ALL" | "MEMBER_SLIDES" | "STATIC_SLIDES") => {
     if (preset === "ALL") {
-      onChange({ scope: "ALL", selectedSlideKeys: allSlideKeys });
+      const isAllSelected =
+        selection.scope === "ALL" || (slides.length > 0 && currentSelectedKeys.size === slides.length);
+      if (isAllSelected) {
+        onChange({ scope: "CUSTOM", selectedSlideKeys: [] });
+      } else {
+        onChange({ scope: "ALL", selectedSlideKeys: allSlideKeys });
+      }
     } else if (preset === "MEMBER_SLIDES") {
-      onChange({
-        scope: "MEMBER_SLIDES",
-        selectedSlideKeys: Array.from(memberSlideKeys),
-      });
+      const isMemberSelected =
+        selection.scope === "MEMBER_SLIDES" ||
+        (memberSlides.length > 0 &&
+          currentSelectedKeys.size === memberSlides.length &&
+          Array.from(memberSlideKeys).every((k) => currentSelectedKeys.has(k)));
+      if (isMemberSelected) {
+        onChange({ scope: "CUSTOM", selectedSlideKeys: [] });
+      } else {
+        onChange({
+          scope: "MEMBER_SLIDES",
+          selectedSlideKeys: Array.from(memberSlideKeys),
+        });
+      }
     } else if (preset === "STATIC_SLIDES") {
-      onChange({
-        scope: "STATIC_SLIDES",
-        selectedSlideKeys: Array.from(staticSlideKeys),
-      });
+      const isStaticSelected =
+        selection.scope === "STATIC_SLIDES" ||
+        (staticSlides.length > 0 &&
+          currentSelectedKeys.size === staticSlides.length &&
+          Array.from(staticSlideKeys).every((k) => currentSelectedKeys.has(k)));
+      if (isStaticSelected) {
+        onChange({ scope: "CUSTOM", selectedSlideKeys: [] });
+      } else {
+        onChange({
+          scope: "STATIC_SLIDES",
+          selectedSlideKeys: Array.from(staticSlideKeys),
+        });
+      }
     }
   };
 

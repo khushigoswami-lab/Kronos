@@ -1213,6 +1213,9 @@ function PhotoGridPreview({
               shape={slot.photoShape}
               cornerRadius={slot.cornerRadius ?? 0}
               accent={accent}
+              borderColor={slot.borderColor}
+              borderWidth={slot.borderWidth}
+              overrideAssetId={slot.overrideImages?.[i]}
             />
             {namesFont ? (
               <PerPhotoNameMock
@@ -1432,6 +1435,9 @@ function PhotoMockShape({
   shape,
   cornerRadius,
   accent,
+  borderColor,
+  borderWidth,
+  overrideAssetId,
 }: {
   x: number;
   y: number;
@@ -1440,9 +1446,84 @@ function PhotoMockShape({
   shape: PhotoShape;
   cornerRadius: number;
   accent: string;
+  borderColor?: string;
+  borderWidth?: number;
+  overrideAssetId?: string;
 }) {
+  const img = useAssetImage(overrideAssetId ?? null);
   const fill = "rgba(148,163,184,0.25)";
-  const stroke = `${accent}99`;
+  const stroke = borderColor ?? `${accent}99`;
+  const strokeW = borderWidth ?? 1;
+
+  if (img) {
+    if (shape === "circle") {
+      const r = Math.min(w, h) / 2;
+      return (
+        <Group>
+          <Group
+            clipFunc={(ctx) => {
+              ctx.beginPath();
+              ctx.arc(x + w / 2, y + h / 2, r, 0, Math.PI * 2, false);
+              ctx.closePath();
+            }}
+          >
+            <KonvaImage
+              x={x}
+              y={y}
+              width={w}
+              height={h}
+              image={img}
+            />
+          </Group>
+          <Ellipse
+            x={x + w / 2}
+            y={y + h / 2}
+            radiusX={r}
+            radiusY={r}
+            stroke={stroke}
+            strokeWidth={strokeW}
+          />
+        </Group>
+      );
+    }
+    let cr = 0;
+    if (shape === "pill") cr = Math.min(w, h) / 2;
+    else if (shape === "rounded_rect") cr = cornerRadius * (w / Math.max(w, h));
+
+    return (
+      <Group>
+        <Group
+          clipFunc={(ctx) => {
+            ctx.beginPath();
+            if (cr > 0 && typeof ctx.roundRect === "function") {
+              ctx.roundRect(x, y, w, h, cr);
+            } else {
+              ctx.rect(x, y, w, h);
+            }
+            ctx.closePath();
+          }}
+        >
+          <KonvaImage
+            x={x}
+            y={y}
+            width={w}
+            height={h}
+            image={img}
+          />
+        </Group>
+        <Rect
+          x={x}
+          y={y}
+          width={w}
+          height={h}
+          cornerRadius={cr}
+          stroke={stroke}
+          strokeWidth={strokeW}
+        />
+      </Group>
+    );
+  }
+
   if (shape === "circle") {
     return (
       <Ellipse
@@ -1452,7 +1533,7 @@ function PhotoMockShape({
         radiusY={Math.min(w, h) / 2}
         fill={fill}
         stroke={stroke}
-        strokeWidth={1}
+        strokeWidth={strokeW}
       />
     );
   }
@@ -1468,7 +1549,7 @@ function PhotoMockShape({
       cornerRadius={cr}
       fill={fill}
       stroke={stroke}
-      strokeWidth={1}
+      strokeWidth={strokeW}
     />
   );
 }

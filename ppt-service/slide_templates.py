@@ -162,6 +162,21 @@ def build_full_presentation(slides_config, output_path=None, chapter_id=None,
                         if val and isinstance(val, str):
                             card[key] = title_case(val)
 
+        resolved_doc = None if is_kronos_chapter else (resolved_layouts.get(origin_id) if resolved_layouts else None)
+        if resolved_doc:
+            for slot in resolved_doc.get("slots", []):
+                if slot.get("kind") == "photo_grid" and isinstance(slot.get("overrideImages"), list):
+                    overrides = slot.get("overrideImages", [])
+                    if overrides:
+                        override_paths = [asset_lookup.get(img_id) if asset_lookup else None for img_id in overrides]
+                        if "people" not in data or not isinstance(data["people"], list) or len(data["people"]) == 0:
+                            data["people"] = [{"name": "", "photo": p} for p in override_paths if p]
+                        else:
+                            for idx_p, p_path in enumerate(override_paths):
+                                if p_path and idx_p < len(data["people"]):
+                                    if isinstance(data["people"][idx_p], dict):
+                                        data["people"][idx_p]["photo"] = p_path
+
         builder_fn = TEMPLATE_MAP.get(template_name)
         if builder_fn:
             before = len(prs.slides)

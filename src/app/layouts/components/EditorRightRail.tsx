@@ -180,6 +180,7 @@ export function EditorRightRail({
             document={document}
             previewCount={previewCount}
             onPreviewCountChange={onPreviewCountChange}
+            chapterId={chapterId}
           />
         </div>
       )}
@@ -319,10 +320,12 @@ function PropertiesBody({
   document,
   previewCount,
   onPreviewCountChange,
+  chapterId,
 }: {
   document: LayoutDocumentState;
   previewCount: number;
   onPreviewCountChange: (n: number) => void;
+  chapterId: string | null;
 }) {
   const selected = findSelected(document);
   if (!selected) return <BackgroundInspector document={document} />;
@@ -340,6 +343,7 @@ function PropertiesBody({
       templateKey={document.doc.templateKey}
       previewCount={previewCount}
       onPreviewCountChange={onPreviewCountChange}
+      chapterId={chapterId}
       onUpdate={(partial) =>
         document.updateSlot(selected.slot.id, partial as Partial<LayoutSlot>)
       }
@@ -734,12 +738,14 @@ function SlotInspector({
   templateKey,
   previewCount,
   onPreviewCountChange,
+  chapterId,
   onUpdate,
 }: {
   slot: LayoutSlot;
   templateKey?: string;
   previewCount: number;
   onPreviewCountChange: (n: number) => void;
+  chapterId: string | null;
   onUpdate: (partial: Partial<LayoutSlot>) => void;
 }) {
   const friendlyTitle = humanizeSlotKind(slot.kind);
@@ -886,7 +892,43 @@ function SlotInspector({
                 onChange={(v) => onUpdate({ gap: v } as Partial<LayoutSlot>)}
               />
             </Row>
+            <Row label="Border color">
+              <ColorSwatch
+                value={slot.borderColor ?? "#EA580C"}
+                onChange={(v) => onUpdate({ borderColor: v } as Partial<LayoutSlot>)}
+              />
+            </Row>
+            <Row label="Border width">
+              <SmallNumber
+                value={slot.borderWidth ?? 1}
+                step={1}
+                min={0}
+                max={20}
+                suffix="pt"
+                onChange={(v) => onUpdate({ borderWidth: Math.round(v) } as Partial<LayoutSlot>)}
+              />
+            </Row>
+            <Row label="Photo source">
+              <Select
+                value={slot.photoSource ?? "auto"}
+                options={[
+                  { value: "auto", label: "Auto (Member Profiles)" },
+                  { value: "manual", label: "Manual (Upload Photos)" },
+                ]}
+                onChange={(v) =>
+                  onUpdate({ photoSource: v as "auto" | "manual" } as Partial<LayoutSlot>)
+                }
+              />
+            </Row>
           </Section>
+          {(slot.photoSource === "manual") ? (
+            <ManualGridPhotosControl
+              slot={slot}
+              count={Math.min(previewCount, 8)}
+              chapterId={chapterId}
+              onUpdate={onUpdate}
+            />
+          ) : null}
           <Section title="Preview people">
             <CountSelector
               value={Math.min(previewCount, 8)}
@@ -1331,5 +1373,148 @@ function CountSelector({
         );
       })}
     </div>
+  );
+}
+
+function ManualGridPhotosControl({
+  slot,
+  count,
+  chapterId,
+  onUpdate,
+}: {
+  slot: LayoutSlot & { kind: "photo_grid" };
+  count: number;
+  chapterId: string | null;
+  onUpdate: (patch: Partial<LayoutSlot>) => void;
+}) {
+  const assetsCtx = useChapterAssets();
+  const [uploadingIndex, setUploadingIndex] = useState<number | null>(null);
+
+  const overrides = slot.overrideImages ?? [];
+
+  const handleFileChange = async (index: number, file: File) => {
+    try {
+      setUploadingIndex(index);
+      const formData = new FormData();
+      formData.append("file", file);
+      if (chapterId) formData.append("chapterId", chapterId);
+      const res = await fetch("/api/uploads/layout-asset", {
+        method: "POST",
+        body: formData,
+      });
+      if (!res.ok) throw new Error("Upload failed");
+      const data = await res.json();
+      if (data?.asset?.id) {
+        if (assetsCtx?.upsert) assetsCtx.upsert(data.asset);
+        const nextOverrides = [...overrides];
+        nextOverrides[index] = data.asset.id;
+        onUpdate({ overrideImages: nextOverrides } as Partial<LayoutSlot>);
+      }
+    } catch (e) {
+      console.error("Grid photo upload failed", e);
+    } finally {
+      setUploadingIndex(null);
+    }
+  };
+
+  const handleClear = (index: number) => {
+    const nextOverrides = [...overrides];
+    nextOverrides[index] = "";
+    onUpdate({ overrideImages: nextOverrides } as Partial<LayoutSlot>);
+  };
+
+  return (
+    <Section title="Manual Grid Photos">
+      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        {Array.from({ length: count }).map((_, i) => {
+          const assetId = overrides[i];
+          const imgUrl = assetId ? assetsCtx?.urlOf(assetId) : null;
+          return (
+            <div
+              key={i}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                padding: "6px 8px",
+                background: "var(--raised)",
+                borderRadius: 4,
+                border: "1px solid var(--border)",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                {imgUrl ? (
+                  <img
+                    src={imgUrl}
+                    alt={`Photo ${i + 1}`}
+                    style={{ width: 28, height: 28, borderRadius: 4, objectFit: "cover" }}
+                  />
+                ) : (
+                  <div
+                    style={{
+                      width: 28,
+                      height: 28,
+                      borderRadius: 4,
+                      background: "rgba(148,163,184,0.2)",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      fontSize: 10,
+                      color: "var(--text-muted)",
+                      fontWeight: 600,
+                    }}
+                  >
+                    #{i + 1}
+                  </div>
+                )}
+                <span style={{ fontSize: 12, fontWeight: 500 }}>Photo {i + 1}</span>
+              </div>
+              <div style={{ display: "flex", gap: 6 }}>
+                <label
+                  style={{
+                    cursor: "pointer",
+                    padding: "3px 8px",
+                    background: "var(--primary, #2563EB)",
+                    color: "#fff",
+                    borderRadius: 3,
+                    fontSize: 11,
+                    fontWeight: 500,
+                  }}
+                >
+                  {uploadingIndex === i ? "..." : imgUrl ? "Replace" : "Upload"}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    style={{ display: "none" }}
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) handleFileChange(i, file);
+                      e.target.value = "";
+                    }}
+                  />
+                </label>
+                {imgUrl ? (
+                  <button
+                    type="button"
+                    onClick={() => handleClear(i)}
+                    style={{
+                      padding: "3px 6px",
+                      background: "transparent",
+                      border: "1px solid var(--border)",
+                      color: "var(--text-muted)",
+                      borderRadius: 3,
+                      fontSize: 11,
+                      cursor: "pointer",
+                    }}
+                  >
+                    Clear
+                  </button>
+                ) : null}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </Section>
   );
 }

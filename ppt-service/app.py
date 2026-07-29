@@ -1158,6 +1158,11 @@ def preview_slide():
         chapter_id = payload.get('chapter_id')
         kronos_chapter_id = payload.get('kronos_chapter_id')
         resolved_layouts = payload.get('resolved_layouts') or {}
+        resolved_document = payload.get('resolved_document')
+        asset_lookup = payload.get('asset_lookup') or {}
+
+        if resolved_document and slide_key and slide_key not in resolved_layouts:
+            resolved_layouts[slide_key] = resolved_document
 
         if not isinstance(slide_data, dict):
             slide_data = {}
@@ -1220,6 +1225,7 @@ def preview_slide():
                     'chapter_id': chapter_id,
                     'kronos_chapter_id': kronos_chapter_id,
                     'resolved_layouts': resolved_layouts,
+                    'asset_lookup': asset_lookup,
                 },
                 sort_keys=True,
                 default=str,
@@ -1236,7 +1242,8 @@ def preview_slide():
             pptx_path = os.path.join(tmp_dir, 'preview.pptx')
             build_full_presentation(
                 slides_config, pptx_path,
-                chapter_id=chapter_id, kronos_chapter_id=kronos_chapter_id, resolved_layouts=resolved_layouts,
+                chapter_id=chapter_id, kronos_chapter_id=kronos_chapter_id,
+                resolved_layouts=resolved_layouts, asset_lookup=asset_lookup,
             )
 
             png_dir = os.path.join(tmp_dir, 'png')

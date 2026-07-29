@@ -167,6 +167,8 @@ const photoGridSlotSchema = z.object({
   gap: z.number().finite().min(0).optional(),
   borderColor: hexColor.optional(),
   borderWidth: z.number().finite().min(0).max(20).optional(),
+  photoSource: z.enum(["auto", "manual"]).optional(),
+  overrideImages: z.array(z.string()).optional(),
 });
 
 const namesSlotSchema = z.object({

@@ -10,5 +10,12 @@ export function collectDocumentAssetIds(doc: MasterLayoutDocument | null): strin
   for (const el of doc.elements) {
     if (el.type === "image") ids.add(el.assetId);
   }
+  for (const slot of doc.slots) {
+    if (slot.kind === "photo_grid" && Array.isArray(slot.overrideImages)) {
+      for (const imgId of slot.overrideImages) {
+        if (imgId && typeof imgId === "string") ids.add(imgId);
+      }
+    }
+  }
   return [...ids];
 }
