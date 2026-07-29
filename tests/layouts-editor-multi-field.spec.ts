@@ -25,6 +25,11 @@ test.describe("BNI Layouts Editor - Add a field allows repeats", () => {
 
   test.afterEach(async ({ page }) => {
     if (!createdLayoutId) return;
+    // DELETE archives the layout (isArchived: true) rather than hard-
+    // deleting the row — that's enough to keep it out of the default
+    // library listing (see master-layout/[id]/route.ts), which is the
+    // actual goal: no accumulating "Automated Test …" rows in a real
+    // chapter's visible library.
     await page
       .request.delete(`/api/master-layout/${createdLayoutId}`)
       .catch(() => {
@@ -42,14 +47,14 @@ test.describe("BNI Layouts Editor - Add a field allows repeats", () => {
     // Create a fresh Blank layout — the truly-blank flow (no templateKey)
     // shows the generic "Add a field" list (COMMON_FIELDS), which includes
     // a "+ Title" shortcut button.
-    const newLayoutBtn = page.getByRole("button", { name: "+ New layout" });
+    const newLayoutBtn = page.getByRole("button", { name: "New Slide Layout" });
     await expect(newLayoutBtn).toBeVisible({ timeout: 10000 });
     await newLayoutBtn.click();
 
     await expect(page.getByText("CHOOSE SLIDE LAYOUT TEMPLATE")).toBeVisible();
-    await page.getByText("Blank", { exact: true }).click();
+    await page.getByText("Blank", { exact: true }).first().click();
 
-    const nameInput = page.locator('input[placeholder="e.g. Weekly Executive Header"]');
+    const nameInput = page.getByLabel("Layout Name");
     await nameInput.fill("Automated Test Multi-Field Layout");
 
     const [createResponse] = await Promise.all([

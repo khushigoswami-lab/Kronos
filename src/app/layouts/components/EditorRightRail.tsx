@@ -624,13 +624,10 @@ function AddFieldsSection({ document }: { document: LayoutDocumentState }) {
   };
 
   if (fields.length === 0) {
-    return (
-      <Hint>
-        {templateKey
-          ? "All fields for this slide type are placed. Click any text or photo on the slide to edit it."
-          : "Click any text or photo on the slide to edit it."}
-      </Hint>
-    );
+    // Reachable only when a template's field list is entirely logo entries
+    // (filtered out above) — repeats are otherwise always allowed, so this
+    // is no longer a "you've placed everything" state.
+    return <Hint>Click any text or photo on the slide to edit it.</Hint>;
   }
 
   return (

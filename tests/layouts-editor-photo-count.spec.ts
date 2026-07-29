@@ -14,6 +14,14 @@ async function loginAsAdmin(page: any) {
 test.describe("BNI Layouts Editor - Photo grid preview-people count", () => {
   test.beforeEach(async ({ page }) => {
     await loginAsAdmin(page);
+    // The factory-default layouts (named "Default — <templateKey>") are no
+    // longer auto-seeded on first /layouts mount (see layout-defaults.ts) —
+    // the editor only bootstraps a chapter when GET reports
+    // needsBootstrap: true, which a chapter with any pre-existing layouts
+    // never sees. Call the idempotent bootstrap endpoint directly so this
+    // test doesn't depend on which chapter/environment it happens to run
+    // against — it's a no-op if the layouts already exist.
+    await page.request.post("/api/master-layout/bootstrap");
   });
 
   test("photo grid preview-people selector offers 1 through 8", async ({ page }) => {
