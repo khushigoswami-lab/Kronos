@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef, useState, useEffect } from "react";
 import { Upload } from "lucide-react";
 import { toast } from "sonner";
 import type { LayoutDocumentState } from "../hooks/useLayoutDocument";
@@ -857,7 +857,7 @@ function SlotInspector({
       {slot.kind === "photo_grid" && (
         <>
           <Section title="Photo style">
-            <Row label="Shape">
+            <Row label="Shape" tooltip="Select geometric shape for photos (Circle, Pill, Hexagon, Star, etc.)">
               <Select
                 value={slot.photoShape}
                 options={PHOTO_SHAPES.map((s) => ({
@@ -870,8 +870,8 @@ function SlotInspector({
               />
             </Row>
             {slot.photoShape === "rounded_rect" ? (
-              <Row label="Corner radius">
-                <WholeNumberSliderInput
+              <Row label="Corner radius" tooltip="Set corner curvature for rounded rectangle shapes">
+                <WholeNumberInput
                   valueInches={slot.cornerRadius ?? 0.25}
                   minWhole={0}
                   maxWhole={50}
@@ -882,8 +882,8 @@ function SlotInspector({
                 />
               </Row>
             ) : null}
-            <Row label="Spacing">
-              <WholeNumberSliderInput
+            <Row label="Spacing" tooltip="Set spacing gap between photos in the grid layout">
+              <WholeNumberInput
                 valueInches={slot.gap ?? 0.2}
                 minWhole={0}
                 maxWhole={50}
@@ -891,13 +891,13 @@ function SlotInspector({
                 onChangeInches={(v) => onUpdate({ gap: v } as Partial<LayoutSlot>)}
               />
             </Row>
-            <Row label="Border color">
+            <Row label="Border color" tooltip="Set photo outline border color via swatch or hex code (e.g. #EA580C)">
               <ColorSwatch
                 value={slot.borderColor ?? "#EA580C"}
                 onChange={(v) => onUpdate({ borderColor: v } as Partial<LayoutSlot>)}
               />
             </Row>
-            <Row label="Border width">
+            <Row label="Border width" tooltip="Set photo border stroke thickness in points (pt)">
               <SmallNumber
                 value={slot.borderWidth ?? 1}
                 step={1}
@@ -907,7 +907,7 @@ function SlotInspector({
                 onChange={(v) => onUpdate({ borderWidth: Math.round(v) } as Partial<LayoutSlot>)}
               />
             </Row>
-            <Row label="Photo source">
+            <Row label="Photo source" tooltip="Auto pulls member profile pictures; Manual enables custom photo uploads">
               <Select
                 value={slot.photoSource ?? "auto"}
                 options={[
@@ -958,7 +958,7 @@ function SlotInspector({
 
       {slot.kind === "title" || slot.kind === "subtitle" || slot.kind === "names" ? (
         <Section title="Alignment">
-          <Row label="Horizontal">
+          <Row label="Horizontal" tooltip="Align text horizontally (Left, Center, Right)">
             <Select
               value={(slot as { align?: "left" | "center" | "right" }).align ?? "left"}
               options={[
@@ -972,7 +972,7 @@ function SlotInspector({
             />
           </Row>
           {slot.kind === "title" || slot.kind === "subtitle" ? (
-            <Row label="Vertical">
+            <Row label="Vertical" tooltip="Align text vertically inside bounding box (Top, Middle, Bottom)">
               <Select
                 value={(slot as { verticalAlign?: "top" | "middle" | "bottom" }).verticalAlign ?? "middle"}
                 options={[
@@ -1034,7 +1034,7 @@ function humanizePhotoShape(s: PhotoShape): string {
   }[s];
 }
 
-function WholeNumberSliderInput({
+function WholeNumberInput({
   valueInches,
   minWhole = 0,
   maxWhole = 50,
@@ -1051,46 +1051,45 @@ function WholeNumberSliderInput({
     maxWhole,
     Math.max(minWhole, Math.round(valueInches * scale)),
   );
+  const [valStr, setValStr] = useState(String(currentWhole));
+
+  useEffect(() => {
+    setValStr(String(currentWhole));
+  }, [currentWhole]);
 
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: 8, flex: 1, justifyContent: "flex-end" }}>
-      <input
-        type="range"
-        min={minWhole}
-        max={maxWhole}
-        step={1}
-        value={currentWhole}
-        onChange={(e) => {
-          const w = parseInt(e.target.value, 10);
-          if (!isNaN(w)) onChangeInches(w / scale);
-        }}
-        style={{
-          width: 80,
-          accentColor: "var(--accent, #6366f1)",
-          cursor: "pointer",
-        }}
-      />
-      <input
-        type="number"
-        min={minWhole}
-        max={maxWhole}
-        step={1}
-        value={currentWhole}
-        onChange={(e) => {
-          const w = parseInt(e.target.value, 10);
-          if (!isNaN(w)) {
-            const clamped = Math.min(maxWhole, Math.max(minWhole, w));
-            onChangeInches(clamped / scale);
-          }
-        }}
-        style={{
-          ...inputStyle,
-          width: 44,
-          textAlign: "center",
-          padding: "2px 4px",
-        }}
-      />
-    </div>
+    <input
+      type="number"
+      min={minWhole}
+      max={maxWhole}
+      step={1}
+      value={valStr}
+      onFocus={(e) => e.target.select()}
+      onChange={(e) => {
+        setValStr(e.target.value);
+        const w = parseInt(e.target.value, 10);
+        if (!isNaN(w)) {
+          const clamped = Math.min(maxWhole, Math.max(minWhole, w));
+          onChangeInches(clamped / scale);
+        }
+      }}
+      onBlur={() => {
+        const w = parseInt(valStr, 10);
+        if (!isNaN(w)) {
+          const clamped = Math.min(maxWhole, Math.max(minWhole, w));
+          onChangeInches(clamped / scale);
+          setValStr(String(clamped));
+        } else {
+          setValStr(String(currentWhole));
+        }
+      }}
+      style={{
+        ...inputStyle,
+        width: 60,
+        textAlign: "center",
+        padding: "2px 4px",
+      }}
+    />
   );
 }
 
@@ -1105,14 +1104,14 @@ function FontEditor({
 }) {
   return (
     <Section title="Font">
-      <Row label="Family">
+      <Row label="Family" tooltip="Select typography font family">
         <Select
           value={font.family}
           options={FONT_OPTIONS.map((f) => ({ value: f, label: f }))}
           onChange={(family) => onChange({ ...font, family })}
         />
       </Row>
-      <Row label="Size">
+      <Row label="Size" tooltip="Set font size in points (pt)">
         <SmallNumber
           value={font.size}
           step={1}
@@ -1122,7 +1121,7 @@ function FontEditor({
           onChange={(size) => onChange({ ...font, size: Math.round(size) })}
         />
       </Row>
-      <Row label="Weight">
+      <Row label="Weight" tooltip="Choose font weight thickness (Regular, Medium, Semibold, Bold)">
         <Select
           value={String(font.weight)}
           options={[
@@ -1134,13 +1133,13 @@ function FontEditor({
           onChange={(w) => onChange({ ...font, weight: Number(w) as 400 | 500 | 600 | 700 })}
         />
       </Row>
-      <Row label="Color">
+      <Row label="Color" tooltip="Set text fill color via swatch or hex code (e.g. #EA580C)">
         <ColorSwatch
           value={font.color}
           onChange={(color) => onChange({ ...font, color })}
         />
       </Row>
-      <Row label="Italic">
+      <Row label="Italic" tooltip="Toggle italic font style">
         <Checkbox
           checked={!!font.italic}
           onChange={(italic) => onChange({ ...font, italic })}
@@ -1168,7 +1167,15 @@ const FONT_OPTIONS = [
 
 // ── Form primitives ───────────────────────────────────────────────────────
 
-function Row({ label, children }: { label: string; children: React.ReactNode }) {
+function Row({
+  label,
+  tooltip,
+  children,
+}: {
+  label: string;
+  tooltip?: string;
+  children: React.ReactNode;
+}) {
   return (
     <div
       style={{
@@ -1178,8 +1185,38 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
         alignItems: "center",
       }}
     >
-      <span style={{ color: "var(--text-muted)", fontSize: 11, flexShrink: 0 }}>
+      <span
+        style={{
+          color: "var(--text-muted)",
+          fontSize: 11,
+          flexShrink: 0,
+          display: "inline-flex",
+          alignItems: "center",
+          gap: 4,
+        }}
+      >
         {label}
+        {tooltip ? (
+          <span
+            title={tooltip}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              width: 13,
+              height: 13,
+              borderRadius: "50%",
+              background: "rgba(148,163,184,0.25)",
+              color: "var(--text-muted)",
+              fontSize: 9,
+              fontWeight: 700,
+              cursor: "help",
+              lineHeight: 1,
+            }}
+          >
+            ?
+          </span>
+        ) : null}
       </span>
       <span
         style={{
@@ -1307,17 +1344,35 @@ function SmallNumber({
   max?: number;
   suffix?: string;
 }) {
+  const [valStr, setValStr] = useState(String(value));
+
+  useEffect(() => {
+    setValStr(String(value));
+  }, [value]);
+
   return (
     <span style={{ display: "inline-flex", gap: 4, alignItems: "center" }}>
       <input
         type="number"
-        value={value}
+        value={valStr}
         step={step}
         min={min}
         max={max}
+        onFocus={(e) => e.target.select()}
         onChange={(e) => {
+          setValStr(e.target.value);
           const v = parseFloat(e.target.value);
           if (Number.isFinite(v)) onChange(v);
+        }}
+        onBlur={() => {
+          const v = parseFloat(valStr);
+          if (Number.isFinite(v)) {
+            const clamped = Math.min(max ?? Infinity, Math.max(min ?? -Infinity, v));
+            onChange(clamped);
+            setValStr(String(clamped));
+          } else {
+            setValStr(String(value));
+          }
         }}
         style={{ ...inputStyle, width: 70, textAlign: "right" }}
       />
@@ -1352,9 +1407,6 @@ function Select({
   );
 }
 
-// Color picker — swatch only, no hex text input. The native color picker
-// modal already lets advanced users type a hex; surfacing it on the rail
-// just adds noise for the typical member.
 function ColorSwatch({
   value,
   onChange,
@@ -1362,22 +1414,62 @@ function ColorSwatch({
   value: string;
   onChange: (v: string) => void;
 }) {
+  const [hexInput, setHexInput] = useState(value || "#000000");
+
+  useEffect(() => {
+    setHexInput(value || "#000000");
+  }, [value]);
+
   return (
-    <input
-      type="color"
-      value={value.length === 7 ? value : "#000000"}
-      onChange={(e) => onChange(e.target.value.toUpperCase())}
-      title={value}
-      style={{
-        width: 36,
-        height: 24,
-        border: "1px solid var(--border)",
-        borderRadius: 3,
-        padding: 0,
-        background: "transparent",
-        cursor: "pointer",
-      }}
-    />
+    <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+      <input
+        type="color"
+        value={value.length === 7 ? value : "#000000"}
+        onChange={(e) => {
+          const newCol = e.target.value.toUpperCase();
+          setHexInput(newCol);
+          onChange(newCol);
+        }}
+        title="Click to open color picker"
+        style={{
+          width: 24,
+          height: 24,
+          border: "1px solid var(--border)",
+          borderRadius: 3,
+          padding: 0,
+          background: "transparent",
+          cursor: "pointer",
+          flexShrink: 0,
+        }}
+      />
+      <input
+        type="text"
+        value={hexInput}
+        onFocus={(e) => e.target.select()}
+        onChange={(e) => {
+          const val = e.target.value;
+          setHexInput(val);
+          if (/^#(?:[0-9a-fA-F]{3}){1,2}$/.test(val)) {
+            onChange(val.toUpperCase());
+          }
+        }}
+        onBlur={() => {
+          if (/^#(?:[0-9a-fA-F]{3}){1,2}$/.test(hexInput)) {
+            onChange(hexInput.toUpperCase());
+          } else {
+            setHexInput(value || "#000000");
+          }
+        }}
+        placeholder="#HEX"
+        style={{
+          ...inputStyle,
+          width: 76,
+          fontSize: 11,
+          fontFamily: "monospace",
+          textAlign: "center",
+        }}
+      />
+    </div>
   );
 }
 
