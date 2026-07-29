@@ -152,6 +152,16 @@ export async function POST(request: NextRequest) {
     const filePath = path.join(uploadDir, filename);
     await writeFile(filePath, buf);
 
+    if (process.env.UPLOAD_DIR) {
+      try {
+        const altDir = path.resolve(process.env.UPLOAD_DIR, "layouts", chapterId);
+        await mkdir(altDir, { recursive: true });
+        await writeFile(path.join(altDir, filename), buf);
+      } catch (e) {
+        console.warn("[POST /api/uploads/layout-asset] Failed writing to UPLOAD_DIR:", e);
+      }
+    }
+
     try {
       const record = await prisma.layoutAsset.create({
         data: {

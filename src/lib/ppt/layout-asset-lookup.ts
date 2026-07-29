@@ -1,4 +1,5 @@
 import path from "path";
+import fs from "fs";
 
 // LayoutAsset files land at public/uploads/layouts/<chapterId>/<filename>
 // (see src/app/api/uploads/layout-asset/route.ts). ppt-service needs
@@ -17,25 +18,40 @@ export function buildLayoutAssetLookup(
 
   // Add seed assets
   for (const [seedId, filename] of Object.entries(SEED_ASSETS_MAP)) {
-    lookup[seedId] = path.join(
-      process.cwd(),
-      "public",
-      "static",
-      "seed-assets",
-      filename,
-    );
+    const seedCandidates = [
+      path.join(process.cwd(), "public", "static", "seed-assets", filename),
+      path.join(process.cwd(), "static", "seed-assets", filename),
+    ];
+    let resolvedSeed = seedCandidates[0];
+    for (const p of seedCandidates) {
+      if (fs.existsSync(p)) {
+        resolvedSeed = p;
+        break;
+      }
+    }
+    lookup[seedId] = resolvedSeed;
   }
 
   // Add uploaded chapter assets
+  const envUploadDir = process.env.UPLOAD_DIR || "./uploads";
   for (const asset of assets) {
-    lookup[asset.id] = path.join(
-      process.cwd(),
-      "public",
-      "uploads",
-      "layouts",
-      asset.chapterId,
-      asset.filename,
-    );
+    const candidates = [
+      path.join(process.cwd(), "public", "uploads", "layouts", asset.chapterId, asset.filename),
+      path.resolve(envUploadDir, "layouts", asset.chapterId, asset.filename),
+      path.resolve(envUploadDir, "..", "public", "uploads", "layouts", asset.chapterId, asset.filename),
+      path.join(process.cwd(), "uploads", "layouts", asset.chapterId, asset.filename),
+      path.join(process.cwd(), "public", "uploads", "layouts", asset.filename),
+      path.resolve(envUploadDir, "layouts", asset.filename),
+    ];
+
+    let resolvedPath = candidates[0];
+    for (const candidate of candidates) {
+      if (fs.existsSync(candidate)) {
+        resolvedPath = candidate;
+        break;
+      }
+    }
+    lookup[asset.id] = resolvedPath;
   }
   return lookup;
 }
