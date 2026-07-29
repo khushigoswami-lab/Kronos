@@ -15,13 +15,21 @@ test.describe("BNI Layouts Editor - Photo grid preview-people count", () => {
   test.beforeEach(async ({ page }) => {
     await loginAsAdmin(page);
     // The factory-default layouts (named "Default — <templateKey>") are no
-    // longer auto-seeded on first /layouts mount (see layout-defaults.ts) —
-    // the editor only bootstraps a chapter when GET reports
-    // needsBootstrap: true, which a chapter with any pre-existing layouts
-    // never sees. Call the idempotent bootstrap endpoint directly so this
-    // test doesn't depend on which chapter/environment it happens to run
-    // against — it's a no-op if the layouts already exist.
-    await page.request.post("/api/master-layout/bootstrap");
+    // longer auto-seeded on first /layouts mount — auto-bootstrap was
+    // removed (see useLayoutLibrary.ts), admins now create their first
+    // layout explicitly via "+ New Slide Layout". Call the idempotent
+    // bootstrap endpoint directly so this test doesn't depend on which
+    // chapter/environment it happens to run against — it's a no-op if the
+    // layouts already exist.
+    //
+    // Skip this write entirely against production (PROD_TEST=true, see
+    // playwright.config.ts) — a real chapter's library may deliberately
+    // never have been bootstrapped, and this suite has no teardown for the
+    // 26 layouts bootstrap would create there.
+    if (process.env.PROD_TEST !== "true") {
+      const res = await page.request.post("/api/master-layout/bootstrap");
+      expect(res.ok()).toBeTruthy();
+    }
   });
 
   test("photo grid preview-people selector offers 1 through 8", async ({ page }) => {
