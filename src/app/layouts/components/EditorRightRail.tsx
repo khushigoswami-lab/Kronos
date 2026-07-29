@@ -528,11 +528,12 @@ const nextSlotIdSeq = () => {
 };
 
 // Add-field shortcuts. When the layout has a templateKey set, lists the
-// canonical TEMPLATE_FIELDS for that template (filtered to unplaced
-// names). When templateKey is missing — the truly-blank flow where
-// admins design free-form layouts — shows a generic curated list of
-// common fields, plus a "Custom name…" button so admins can always
-// drop a slot with a free-form canonical name.
+// canonical TEMPLATE_FIELDS for that template — every entry stays listed
+// even after being placed, since repeats are allowed (admins can add the
+// same field, e.g. "Title", more than once). When templateKey is missing —
+// the truly-blank flow where admins design free-form layouts — shows a
+// generic curated list of common fields, plus a "Custom name…" button so
+// admins can always drop a slot with a free-form canonical name.
 const COMMON_FIELDS = [
   { name: "title", kind: "title", required: false, label: "Title" },
   { name: "subtitle", kind: "subtitle", required: false, label: "Subtitle" },

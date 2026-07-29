@@ -49,7 +49,7 @@ export function LayoutsEditor({ currentUser }: { currentUser: CurrentUser }) {
   // Kronos layouts. Larger meetings paginate at generation time.
   const [previewCount, setPreviewCountRaw] = useState<number>(8);
   const setPreviewCount = (n: number) =>
-    setPreviewCountRaw(Math.max(2, Math.min(8, n)));
+    setPreviewCountRaw(Math.max(1, Math.min(8, n)));
   // Bumped after Reset-to-factory so the keyed LayoutSession remounts
   // with the fresh document the server returned, instead of the stale
   // copy in useLayoutDocument's history.

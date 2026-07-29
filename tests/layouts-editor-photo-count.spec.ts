@@ -57,5 +57,23 @@ test.describe("BNI Layouts Editor - Photo grid preview-people count", () => {
     const countButtons = page.getByText("Preview people").locator("..").locator("button");
     await expect(countButtons).toHaveCount(8);
     await expect(countButtons.first()).toHaveText("1");
+
+    // The default preview count is 8, so the last ("8") button starts out
+    // styled as the active option. Capture that "active" background color,
+    // then click "1" and confirm the SAME color moves to the "1" button and
+    // off "8" — i.e. previewCount actually became 1, rather than snapping
+    // back up to some floor (the bug: a stale `Math.max(2, …)` clamp in
+    // LayoutsEditor.tsx meant clicking "1" silently re-selected "2").
+    const oneBtn = countButtons.first();
+    const eightBtn = countButtons.nth(7);
+    const activeColor = await eightBtn.evaluate(
+      (el) => getComputedStyle(el).backgroundColor,
+    );
+    await expect(oneBtn).not.toHaveCSS("background-color", activeColor);
+
+    await oneBtn.click();
+
+    await expect(oneBtn).toHaveCSS("background-color", activeColor);
+    await expect(eightBtn).not.toHaveCSS("background-color", activeColor);
   });
 });
