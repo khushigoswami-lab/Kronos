@@ -237,7 +237,7 @@ export function EditorCanvas({
   };
 
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
-  const [showBrandOverlay, setShowBrandOverlay] = useState<boolean>(false);
+  const [showBrandOverlay, setShowBrandOverlay] = useState<boolean>(true);
 
   type EditingTarget =
     | { kind: "element"; target: Extract<LayoutElement, { type: "text" }> }
