@@ -545,13 +545,10 @@ const COMMON_FIELDS = [
 
 function AddFieldsSection({ document }: { document: LayoutDocumentState }) {
   const templateKey = document.doc.templateKey;
-  const placedNames = new Set(document.doc.slots.map((s) => s.name).filter(Boolean));
   const rawFields =
     templateKey && (TEMPLATE_KEYS as readonly string[]).includes(templateKey)
-      ? TEMPLATE_FIELDS[templateKey as TemplateKey].filter(
-          (f) => !placedNames.has(f.name),
-        )
-      : COMMON_FIELDS.filter((f) => !placedNames.has(f.name));
+      ? TEMPLATE_FIELDS[templateKey as TemplateKey]
+      : COMMON_FIELDS;
   const fields = rawFields.filter((f) => f.name !== "logo" && f.kind !== "logo");
 
   const onAdd = (field: { name: string; kind: string; label: string }) => {
@@ -647,7 +644,7 @@ function AddFieldsSection({ document }: { document: LayoutDocumentState }) {
           lineHeight: 1.5,
         }}
       >
-        Click to drop a labeled box on the slide. Move and style it after.
+        Click to drop a labeled box on the slide — click again to add another copy of the same field. Move and style each one after.
       </p>
       <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
         {fields.map((f) => (
