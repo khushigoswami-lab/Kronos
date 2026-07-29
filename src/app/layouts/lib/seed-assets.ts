@@ -80,10 +80,24 @@ export function useUrlImage(url: string | null): HTMLImageElement | null {
  * per-chapter LayoutAsset IDs via the chapter assets context.
  */
 export function useResolvedAssetUrl(assetId: string | null): string | null {
-  const { urlOf } = useChapterAssets();
+  const { urlOf, assets } = useChapterAssets();
   if (!assetId) return null;
   if (assetId.startsWith(SEED_ASSET_PREFIX)) return resolveAssetUrl(assetId);
-  return urlOf(assetId);
+  if (
+    assetId.startsWith("/") ||
+    assetId.startsWith("http://") ||
+    assetId.startsWith("https://") ||
+    assetId.startsWith("data:")
+  ) {
+    return assetId;
+  }
+  const url = urlOf(assetId);
+  if (url) return url;
+  const match = assets?.find(
+    (a) => a.id === assetId || a.filename === assetId || a.url?.includes(assetId)
+  );
+  if (match) return match.url;
+  return null;
 }
 
 /** Convenience: load an image directly from an `assetId`. */

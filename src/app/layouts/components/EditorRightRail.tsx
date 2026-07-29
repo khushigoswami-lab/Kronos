@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { Upload } from "lucide-react";
+import { toast } from "sonner";
 import type { LayoutDocumentState } from "../hooks/useLayoutDocument";
 import type {
   LayoutElement,
@@ -1398,20 +1399,26 @@ function ManualGridPhotosControl({
       const formData = new FormData();
       formData.append("file", file);
       if (chapterId) formData.append("chapterId", chapterId);
-      const res = await fetch("/api/uploads/layout-asset", {
+      const qs = chapterId ? `?chapterId=${encodeURIComponent(chapterId)}` : "";
+      const res = await fetch(`/api/uploads/layout-asset${qs}`, {
         method: "POST",
         body: formData,
       });
-      if (!res.ok) throw new Error("Upload failed");
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        throw new Error(errBody.error ?? `Upload failed (${res.status})`);
+      }
       const data = await res.json();
       if (data?.asset?.id) {
         if (assetsCtx?.upsert) assetsCtx.upsert(data.asset);
         const nextOverrides = [...overrides];
         nextOverrides[index] = data.asset.id;
         onUpdate({ overrideImages: nextOverrides } as Partial<LayoutSlot>);
+        toast.success(`Photo ${index + 1} updated`);
       }
     } catch (e) {
       console.error("Grid photo upload failed", e);
+      toast.error(e instanceof Error ? e.message : "Failed to upload photo");
     } finally {
       setUploadingIndex(null);
     }

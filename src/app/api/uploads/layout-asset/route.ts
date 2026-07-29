@@ -72,25 +72,19 @@ export async function POST(request: NextRequest) {
     if (!session?.user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
-    const { searchParams } = new URL(request.url);
-    const requested = searchParams.get("chapterId");
-    const chapterId =
-      (session.user.role === "SUPER_ADMIN" ? (requested ?? session.user.chapterId) : session.user.chapterId) ?? "";
-    if (!chapterId) {
-      return NextResponse.json({ error: "No chapter context" }, { status: 400 });
-    }
-    if (
-      session.user.role !== "SUPER_ADMIN" &&
-      requested &&
-      requested !== session.user.chapterId
-    ) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
-
     const formData = await request.formData();
     const file = formData.get("file");
     if (!(file instanceof File)) {
       return NextResponse.json({ error: "file field required" }, { status: 400 });
+    }
+
+    const { searchParams } = new URL(request.url);
+    const requested =
+      searchParams.get("chapterId") || (formData.get("chapterId") as string | null);
+    const chapterId =
+      (session.user.role === "SUPER_ADMIN" ? (requested ?? session.user.chapterId) : session.user.chapterId) ?? "";
+    if (!chapterId) {
+      return NextResponse.json({ error: "No chapter context" }, { status: 400 });
     }
 
     // Validate type + size before reading bytes.

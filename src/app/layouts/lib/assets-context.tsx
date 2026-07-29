@@ -83,7 +83,16 @@ export function ChapterAssetsProvider({
 
   const urlOf = useCallback(
     (assetId: string) => {
-      const a = assets.find((x) => x.id === assetId);
+      if (!assetId) return null;
+      if (
+        assetId.startsWith("/") ||
+        assetId.startsWith("http://") ||
+        assetId.startsWith("https://") ||
+        assetId.startsWith("data:")
+      ) {
+        return assetId;
+      }
+      const a = assets.find((x) => x.id === assetId || x.filename === assetId);
       return a ? a.url : null;
     },
     [assets],
