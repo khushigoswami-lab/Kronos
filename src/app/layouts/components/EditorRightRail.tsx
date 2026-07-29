@@ -871,26 +871,24 @@ function SlotInspector({
             </Row>
             {slot.photoShape === "rounded_rect" ? (
               <Row label="Corner radius">
-                <SmallNumber
-                  value={slot.cornerRadius ?? 0.25}
-                  step={0.05}
-                  min={0}
-                  max={1}
-                  suffix="in"
-                  onChange={(v) =>
+                <WholeNumberSliderInput
+                  valueInches={slot.cornerRadius ?? 0.25}
+                  minWhole={0}
+                  maxWhole={50}
+                  scale={50}
+                  onChangeInches={(v) =>
                     onUpdate({ cornerRadius: v } as Partial<LayoutSlot>)
                   }
                 />
               </Row>
             ) : null}
             <Row label="Spacing">
-              <SmallNumber
-                value={slot.gap ?? 0.2}
-                step={0.05}
-                min={0}
-                max={4}
-                suffix="in"
-                onChange={(v) => onUpdate({ gap: v } as Partial<LayoutSlot>)}
+              <WholeNumberSliderInput
+                valueInches={slot.gap ?? 0.2}
+                minWhole={0}
+                maxWhole={50}
+                scale={50}
+                onChangeInches={(v) => onUpdate({ gap: v } as Partial<LayoutSlot>)}
               />
             </Row>
             <Row label="Border color">
@@ -1028,7 +1026,72 @@ function humanizePhotoShape(s: PhotoShape): string {
     circle: "Circle",
     rounded_rect: "Rounded rectangle",
     rect: "Rectangle",
+    hexagon: "Hexagon",
+    octagon: "Octagon",
+    diamond: "Diamond",
+    arch: "Arch (Dome)",
+    star: "Star",
   }[s];
+}
+
+function WholeNumberSliderInput({
+  valueInches,
+  minWhole = 0,
+  maxWhole = 50,
+  scale = 50,
+  onChangeInches,
+}: {
+  valueInches: number;
+  minWhole?: number;
+  maxWhole?: number;
+  scale?: number;
+  onChangeInches: (v: number) => void;
+}) {
+  const currentWhole = Math.min(
+    maxWhole,
+    Math.max(minWhole, Math.round(valueInches * scale)),
+  );
+
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 8, flex: 1, justifyContent: "flex-end" }}>
+      <input
+        type="range"
+        min={minWhole}
+        max={maxWhole}
+        step={1}
+        value={currentWhole}
+        onChange={(e) => {
+          const w = parseInt(e.target.value, 10);
+          if (!isNaN(w)) onChangeInches(w / scale);
+        }}
+        style={{
+          width: 80,
+          accentColor: "var(--accent, #6366f1)",
+          cursor: "pointer",
+        }}
+      />
+      <input
+        type="number"
+        min={minWhole}
+        max={maxWhole}
+        step={1}
+        value={currentWhole}
+        onChange={(e) => {
+          const w = parseInt(e.target.value, 10);
+          if (!isNaN(w)) {
+            const clamped = Math.min(maxWhole, Math.max(minWhole, w));
+            onChangeInches(clamped / scale);
+          }
+        }}
+        style={{
+          ...inputStyle,
+          width: 44,
+          textAlign: "center",
+          padding: "2px 4px",
+        }}
+      />
+    </div>
+  );
 }
 
 // ── Reusable editors ──────────────────────────────────────────────────────

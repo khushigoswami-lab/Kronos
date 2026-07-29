@@ -58,7 +58,17 @@ const fontSpecSchema = z.object({
 const hAlign = z.enum(["left", "center", "right"]);
 const vAlign = z.enum(["top", "middle", "bottom"]);
 
-export const PHOTO_SHAPES = ["pill", "circle", "rounded_rect", "rect"] as const;
+export const PHOTO_SHAPES = [
+  "pill",
+  "circle",
+  "rounded_rect",
+  "rect",
+  "hexagon",
+  "octagon",
+  "diamond",
+  "arch",
+  "star",
+] as const;
 export type PhotoShape = (typeof PHOTO_SHAPES)[number];
 const photoShapeSchema = z.enum(PHOTO_SHAPES);
 

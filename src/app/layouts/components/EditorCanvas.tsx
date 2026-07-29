@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Stage, Layer, Rect, Transformer, Line, Text, Ellipse, Group, Image as KonvaImage } from "react-konva";
+import { Stage, Layer, Rect, Transformer, Line, Text, Ellipse, Group, Image as KonvaImage, Shape } from "react-konva";
+import { toast } from "sonner";
 import type Konva from "konva";
 import {
   SLIDE_W_INCHES,
@@ -199,12 +200,27 @@ export function EditorCanvas({
   const isCreating = activeTool !== "select" && activeTool !== "image";
 
   const onStageMouseDown = (e: Konva.KonvaEventObject<MouseEvent>) => {
+    const pointer = e.target.getStage()?.getPointerPosition();
+    if (pointer) {
+      const isInsideCanvas =
+        pointer.x >= slideOrigin.x &&
+        pointer.x <= slideOrigin.x + SLIDE_W_PX * zoom &&
+        pointer.y >= slideOrigin.y &&
+        pointer.y <= slideOrigin.y + SLIDE_H_PX * zoom;
+
+      if (!isInsideCanvas && isCreating) {
+        toast.error("New elements can only be created inside the slide canvas", {
+          id: "backdrop-create-warning",
+        });
+        return;
+      }
+    }
+
     if (!isCreating) {
       // Select-mode: clicking empty stage deselects.
       if (e.target === e.target.getStage()) docState.setSelection(null);
       return;
     }
-    const pointer = e.target.getStage()?.getPointerPosition();
     if (!pointer) return;
     const start = pointerToSlide(pointer);
     setPendingDrag({ start, current: start });
@@ -377,9 +393,29 @@ export function EditorCanvas({
             <Transformer
               ref={trRef}
               rotateEnabled={false}
-              boundBoxFunc={(oldBox, newBox) =>
-                newBox.width < 8 || newBox.height < 8 ? oldBox : newBox
-              }
+              boundBoxFunc={(oldBox, newBox) => {
+                if (newBox.width < 8 || newBox.height < 8) return oldBox;
+
+                const slideW = SLIDE_W_PX * zoom;
+                const slideH = SLIDE_H_PX * zoom;
+                const minX = slideOrigin.x;
+                const minY = slideOrigin.y;
+                const maxX = slideOrigin.x + slideW;
+                const maxY = slideOrigin.y + slideH;
+
+                if (
+                  newBox.x < minX - 0.5 ||
+                  newBox.y < minY - 0.5 ||
+                  newBox.x + newBox.width > maxX + 0.5 ||
+                  newBox.y + newBox.height > maxY + 0.5
+                ) {
+                  toast.error("Elements must stay inside the slide canvas", {
+                    id: "canvas-bound-warning",
+                  });
+                  return oldBox;
+                }
+                return newBox;
+              }}
             />
           </Layer>
         </Stage>
@@ -579,6 +615,25 @@ function ElementShape({
   slideOriginY: number;
   pxPerInch: number;
 }) {
+  const createDragBoundFunc = (itemW: number, itemH: number) => {
+    return (pos: { x: number; y: number }) => {
+      const slideW = SLIDE_W_INCHES * pxPerInch;
+      const slideH = SLIDE_H_INCHES * pxPerInch;
+      const minX = slideOriginX;
+      const minY = slideOriginY;
+      const maxX = slideOriginX + Math.max(0, slideW - itemW);
+      const maxY = slideOriginY + Math.max(0, slideH - itemH);
+
+      const clampedX = Math.min(maxX, Math.max(minX, pos.x));
+      const clampedY = Math.min(maxY, Math.max(minY, pos.y));
+
+      if (pos.x < minX - 0.5 || pos.x > maxX + 0.5 || pos.y < minY - 0.5 || pos.y > maxY + 0.5) {
+        toast.error("Elements must stay inside the slide canvas", { id: "canvas-bound-warning" });
+      }
+      return { x: clampedX, y: clampedY };
+    };
+  };
+
   // Common drag/transform handlers convert canvas px → layout inches.
   const dragHandler = (e: Konva.KonvaEventObject<DragEvent>) => {
     if (element.type === "line") return; // line handled separately
@@ -620,6 +675,7 @@ function ElementShape({
           opacity={element.opacity ?? 1}
           listening={interactive}
           draggable={interactive}
+          dragBoundFunc={createDragBoundFunc(dim(element.bbox.w), dim(element.bbox.h))}
           onMouseDown={(e) => {
             e.cancelBubble = true;
             onSelect();
@@ -645,6 +701,7 @@ function ElementShape({
           rotation={element.rotation ?? 0}
           listening={interactive}
           draggable={interactive}
+          dragBoundFunc={createDragBoundFunc(dim(element.bbox.w), dim(element.bbox.h))}
           onMouseDown={(e) => {
             e.cancelBubble = true;
             onSelect();
@@ -664,6 +721,7 @@ function ElementShape({
           y={y}
           listening={interactive}
           draggable={interactive}
+          dragBoundFunc={createDragBoundFunc(w, h)}
           onMouseDown={(e) => {
             e.cancelBubble = true;
             onSelect();
@@ -745,6 +803,7 @@ function ElementShape({
           onDragEnd={onDragEnd}
           onTransformEnd={(e) => transformHandler(e.target)}
           registerRef={registerRef}
+          dragBoundFunc={createDragBoundFunc(dim(element.bbox.w), dim(element.bbox.h))}
         />
       );
     }
@@ -765,6 +824,7 @@ function ImageElementShape({
   onDragEnd,
   onTransformEnd,
   registerRef,
+  dragBoundFunc,
 }: {
   x: number;
   y: number;
@@ -779,6 +839,7 @@ function ImageElementShape({
   onDragEnd?: () => void;
   onTransformEnd?: (e: Konva.KonvaEventObject<Event>) => void;
   registerRef: (node: Konva.Node | null) => void;
+  dragBoundFunc?: (pos: { x: number; y: number }) => { x: number; y: number };
 }) {
   const img = useAssetImage(assetId);
   const handleMouseDown = (e: Konva.KonvaEventObject<MouseEvent>) => {
@@ -799,6 +860,7 @@ function ImageElementShape({
         rotation={rotation}
         listening={interactive}
         draggable={interactive}
+        dragBoundFunc={dragBoundFunc}
         onMouseDown={handleMouseDown}
         onDragMove={onDragMove}
         onDragEnd={onDragEnd}
@@ -815,6 +877,7 @@ function ImageElementShape({
       ref={(n) => registerRef(n)}
       listening={interactive}
       draggable={interactive}
+      dragBoundFunc={dragBoundFunc}
       onMouseDown={handleMouseDown}
       onDragMove={onDragMove}
       onDragEnd={onDragEnd}
@@ -1015,6 +1078,25 @@ function SlotOverlay({
     : null;
   const pptImg = useUrlImage(pptSrc);
 
+  const createDragBoundFunc = (itemW: number, itemH: number) => {
+    return (pos: { x: number; y: number }) => {
+      const slideW = SLIDE_W_INCHES * pxPerInch;
+      const slideH = SLIDE_H_INCHES * pxPerInch;
+      const minX = slideOriginX;
+      const minY = slideOriginY;
+      const maxX = slideOriginX + Math.max(0, slideW - itemW);
+      const maxY = slideOriginY + Math.max(0, slideH - itemH);
+
+      const clampedX = Math.min(maxX, Math.max(minX, pos.x));
+      const clampedY = Math.min(maxY, Math.max(minY, pos.y));
+
+      if (pos.x < minX - 0.5 || pos.x > maxX + 0.5 || pos.y < minY - 0.5 || pos.y > maxY + 0.5) {
+        toast.error("Elements must stay inside the slide canvas", { id: "canvas-bound-warning" });
+      }
+      return { x: clampedX, y: clampedY };
+    };
+  };
+
   return (
     <Group
       ref={(n) => registerRef(isInteractive ? n : null)}
@@ -1022,6 +1104,7 @@ function SlotOverlay({
       y={y}
       listening={isInteractive}
       draggable={isInteractive}
+      dragBoundFunc={createDragBoundFunc(w, h)}
       onMouseDown={(e) => {
         if (!isInteractive) return;
         e.cancelBubble = true;
@@ -1427,13 +1510,82 @@ function SlotMockText({
   );
 }
 
+function drawShapePath(
+  ctx: any,
+  shape: PhotoShape,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  cr: number,
+) {
+  const c = ctx._context || ctx;
+  c.beginPath();
+  if (shape === "circle") {
+    const r = Math.min(w, h) / 2;
+    c.arc(x + w / 2, y + h / 2, r, 0, Math.PI * 2, false);
+  } else if (shape === "hexagon") {
+    const points = [
+      { x: x + w * 0.25, y: y },
+      { x: x + w * 0.75, y: y },
+      { x: x + w, y: y + h * 0.5 },
+      { x: x + w * 0.75, y: y + h },
+      { x: x + w * 0.25, y: y + h },
+      { x: x, y: y + h * 0.5 },
+    ];
+    c.moveTo(points[0].x, points[0].y);
+    for (let i = 1; i < points.length; i++) c.lineTo(points[i].x, points[i].y);
+  } else if (shape === "octagon") {
+    const points = [
+      { x: x + w * 0.3, y: y },
+      { x: x + w * 0.7, y: y },
+      { x: x + w, y: y + h * 0.3 },
+      { x: x + w, y: y + h * 0.7 },
+      { x: x + w * 0.7, y: y + h },
+      { x: x + w * 0.3, y: y + h },
+      { x: x, y: y + h * 0.7 },
+      { x: x, y: y + h * 0.3 },
+    ];
+    c.moveTo(points[0].x, points[0].y);
+    for (let i = 1; i < points.length; i++) c.lineTo(points[i].x, points[i].y);
+  } else if (shape === "diamond") {
+    c.moveTo(x + w / 2, y);
+    c.lineTo(x + w, y + h / 2);
+    c.lineTo(x + w / 2, y + h);
+    c.lineTo(x, y + h / 2);
+  } else if (shape === "arch") {
+    c.moveTo(x, y + h);
+    c.lineTo(x, y + h / 2);
+    c.arc(x + w / 2, y + h / 2, w / 2, Math.PI, 0, false);
+    c.lineTo(x + w, y + h);
+  } else if (shape === "star") {
+    const cx = x + w / 2;
+    const cy = y + h / 2;
+    const outerR = Math.min(w, h) / 2;
+    const innerR = outerR * 0.4;
+    for (let i = 0; i < 10; i++) {
+      const r = i % 2 === 0 ? outerR : innerR;
+      const angle = (i * Math.PI) / 5 - Math.PI / 2;
+      const px = cx + r * Math.cos(angle);
+      const py = cy + r * Math.sin(angle);
+      if (i === 0) c.moveTo(px, py);
+      else c.lineTo(px, py);
+    }
+  } else if (cr > 0 && typeof c.roundRect === "function") {
+    c.roundRect(x, y, w, h, cr);
+  } else {
+    c.rect(x, y, w, h);
+  }
+  c.closePath();
+}
+
 function PhotoMockShape({
   x,
   y,
   w,
   h,
   shape,
-  cornerRadius,
+  cornerRadius = 0,
   accent,
   borderColor,
   borderWidth,
@@ -1444,7 +1596,7 @@ function PhotoMockShape({
   w: number;
   h: number;
   shape: PhotoShape;
-  cornerRadius: number;
+  cornerRadius?: number;
   accent: string;
   borderColor?: string;
   borderWidth?: number;
@@ -1455,102 +1607,34 @@ function PhotoMockShape({
   const stroke = borderColor ?? `${accent}99`;
   const strokeW = borderWidth ?? 1;
 
-  if (img) {
-    if (shape === "circle") {
-      const r = Math.min(w, h) / 2;
-      return (
-        <Group>
-          <Group
-            clipFunc={(ctx) => {
-              ctx.beginPath();
-              ctx.arc(x + w / 2, y + h / 2, r, 0, Math.PI * 2, false);
-              ctx.closePath();
-            }}
-          >
-            <KonvaImage
-              x={x}
-              y={y}
-              width={w}
-              height={h}
-              image={img}
-            />
-          </Group>
-          <Ellipse
-            x={x + w / 2}
-            y={y + h / 2}
-            radiusX={r}
-            radiusY={r}
-            stroke={stroke}
-            strokeWidth={strokeW}
-          />
-        </Group>
-      );
-    }
-    let cr = 0;
-    if (shape === "pill") cr = Math.min(w, h) / 2;
-    else if (shape === "rounded_rect") cr = cornerRadius * (w / Math.max(w, h));
-
-    return (
-      <Group>
-        <Group
-          clipFunc={(ctx) => {
-            ctx.beginPath();
-            if (cr > 0 && typeof ctx.roundRect === "function") {
-              ctx.roundRect(x, y, w, h, cr);
-            } else {
-              ctx.rect(x, y, w, h);
-            }
-            ctx.closePath();
-          }}
-        >
-          <KonvaImage
-            x={x}
-            y={y}
-            width={w}
-            height={h}
-            image={img}
-          />
-        </Group>
-        <Rect
-          x={x}
-          y={y}
-          width={w}
-          height={h}
-          cornerRadius={cr}
-          stroke={stroke}
-          strokeWidth={strokeW}
-        />
-      </Group>
-    );
-  }
-
-  if (shape === "circle") {
-    return (
-      <Ellipse
-        x={x + w / 2}
-        y={y + h / 2}
-        radiusX={Math.min(w, h) / 2}
-        radiusY={Math.min(w, h) / 2}
-        fill={fill}
-        stroke={stroke}
-        strokeWidth={strokeW}
-      />
-    );
-  }
   let cr = 0;
   if (shape === "pill") cr = Math.min(w, h) / 2;
   else if (shape === "rounded_rect") cr = cornerRadius * (w / Math.max(w, h));
+
   return (
-    <Rect
-      x={x}
-      y={y}
-      width={w}
-      height={h}
-      cornerRadius={cr}
-      fill={fill}
-      stroke={stroke}
-      strokeWidth={strokeW}
-    />
+    <Group>
+      {img ? (
+        <Group clipFunc={(ctx) => drawShapePath(ctx, shape, x, y, w, h, cr)}>
+          <KonvaImage x={x} y={y} width={w} height={h} image={img} />
+        </Group>
+      ) : (
+        <Shape
+          sceneFunc={(ctx, shapeNode) => {
+            drawShapePath(ctx._context, shape, x, y, w, h, cr);
+            ctx.fillStrokeShape(shapeNode);
+          }}
+          fill={fill}
+        />
+      )}
+      <Shape
+        sceneFunc={(ctx, shapeNode) => {
+          drawShapePath(ctx._context, shape, x, y, w, h, cr);
+          ctx.strokeShape(shapeNode);
+        }}
+        stroke={stroke}
+        strokeWidth={strokeW}
+      />
+    </Group>
   );
 }
 
