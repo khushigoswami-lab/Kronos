@@ -1027,7 +1027,7 @@ function SlotInspector({
           <Section title="Preview people">
             <CountSelector
               value={Math.min(previewCount, 8)}
-              options={[2, 3, 4, 5, 6, 7, 8]}
+              options={[1, 2, 3, 4, 5, 6, 7, 8]}
               onChange={onPreviewCountChange}
             />
             <Hint>Up to 8 per slide. More than 8 splits across multiple slides.</Hint>
