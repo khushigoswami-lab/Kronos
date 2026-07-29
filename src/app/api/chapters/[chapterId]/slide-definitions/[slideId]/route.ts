@@ -23,6 +23,7 @@ const updateSlideSchema = z.object({
   templateKey: z.string().min(1).max(100).optional(),
   isEnabled: z.boolean().optional(),
   config: z.any().optional(),
+  masterLayoutId: z.string().nullable().optional(),
 });
 
 // GET /api/chapters/:chapterId/slide-definitions/:slideId

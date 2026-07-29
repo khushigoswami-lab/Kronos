@@ -177,6 +177,9 @@ export function EditorRightRail({
             fontSize: 12,
           }}
         >
+          {showThemeTab ? (
+            <TimerSection theme={chapterTheme} onUpdate={onThemeUpdate} />
+          ) : null}
           <PropertiesBody
             document={document}
             previewCount={previewCount}
@@ -314,6 +317,99 @@ function UploadsPanel({
         </div>
       )}
     </div>
+  );
+}
+
+const TIMER_FONTS = ["Calibri", "Arial", "Georgia", "Poppins", "JetBrains Mono"];
+
+function TimerSection({
+  theme,
+  onUpdate,
+}: {
+  theme: ChapterThemeData | null;
+  onUpdate: (patch: Partial<ChapterThemeData>) => void;
+}) {
+  const enabled = theme?.timerEnabled ?? false;
+  return (
+    <Section title="Timer">
+      <Row label="Enabled">
+        <Checkbox checked={enabled} onChange={(v) => onUpdate({ timerEnabled: v })} />
+      </Row>
+      {enabled && (
+        <>
+          <Row label="Duration" tooltip="Countdown/count-up duration in seconds">
+            <SmallNumber
+              value={theme?.timerSeconds ?? 30}
+              step={1}
+              min={1}
+              max={600}
+              suffix="sec"
+              onChange={(v) => onUpdate({ timerSeconds: Math.round(v) })}
+            />
+          </Row>
+          <Row label="Size">
+            <SmallNumber
+              value={Number((theme?.timerSizeIn ?? 1.0).toFixed(2))}
+              step={0.1}
+              min={0.3}
+              max={3}
+              suffix="in"
+              onChange={(v) => onUpdate({ timerSizeIn: v })}
+            />
+          </Row>
+          <Row label="Background">
+            <ColorSwatch
+              value={theme?.timerBgColor ?? "#000000"}
+              onChange={(v) => onUpdate({ timerBgColor: v })}
+            />
+          </Row>
+          <Row label="Number color">
+            <ColorSwatch
+              value={theme?.timerTextColor ?? "#FFFFFF"}
+              onChange={(v) => onUpdate({ timerTextColor: v })}
+            />
+          </Row>
+          <Row label="Corners">
+            <SmallNumber
+              value={Math.round((theme?.timerBorderRadius ?? 0.08) * 100)}
+              step={1}
+              min={0}
+              max={50}
+              suffix="%"
+              onChange={(v) => onUpdate({ timerBorderRadius: v / 100 })}
+            />
+          </Row>
+          <Row label="Shape">
+            <Select
+              value={theme?.timerShape ?? "rect"}
+              options={[
+                { value: "rect", label: "Square" },
+                { value: "circle", label: "Circle" },
+              ]}
+              onChange={(v) => onUpdate({ timerShape: v })}
+            />
+          </Row>
+          <Row label="Font">
+            <Select
+              value={theme?.timerFontFamily ?? "Calibri"}
+              options={TIMER_FONTS.map((f) => ({ value: f, label: f }))}
+              onChange={(v) => onUpdate({ timerFontFamily: v })}
+            />
+          </Row>
+          <Row label="Direction">
+            <Select
+              value={theme?.timerDirection ?? "down"}
+              options={[
+                { value: "down", label: "Count down" },
+                { value: "up", label: "Count up" },
+              ]}
+              onChange={(v) => onUpdate({ timerDirection: v })}
+            />
+          </Row>
+          <Hint>Click the timer on the slide · drag to move · handles to resize.</Hint>
+        </>
+      )}
+    </Section>
   );
 }
 

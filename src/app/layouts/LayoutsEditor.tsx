@@ -18,6 +18,7 @@ import { useLayoutLibrary, type LayoutLibrary } from "./hooks/useLayoutLibrary";
 import { useChapterTheme } from "./hooks/useChapterTheme";
 import type { ChapterThemeData, ThemeSaveStatus } from "./hooks/useChapterTheme";
 import { useApplyActiveLayout } from "./hooks/useApplyActiveLayout";
+import { useTargetLayout } from "./hooks/useTargetLayout";
 import type { LayoutFull, LayoutListEntry } from "./lib/api-client";
 import { ChapterAssetsProvider } from "./lib/assets-context";
 import { useChapterContext } from "@/contexts/ChapterContext";
@@ -362,6 +363,7 @@ function LayoutSession({
 }) {
   const docState = useLayoutDocument(activeFull.document);
   const applyLayout = useApplyActiveLayout(chapterId);
+  const targetLayoutMutation = useTargetLayout(chapterId);
   const { data: slideDefsResp } = useSlideDefinitions(chapterId);
   const slides = slideDefsResp?.data ?? [];
 
@@ -369,6 +371,54 @@ function LayoutSession({
     scope: "ALL",
     selectedSlideKeys: [],
   });
+
+  // Hydrate targetSelection from database slide definitions when loaded or layout changes
+  useEffect(() => {
+    if (!slides.length) return;
+    const targetedKeys = slides
+      .filter((s) => s.masterLayoutId === activeFull.id)
+      .map((s) => s.slideKey);
+
+    const memberKeys = slides.filter((s) => s.slideType !== "STATIC").map((s) => s.slideKey);
+    const staticKeys = slides.filter((s) => s.slideType === "STATIC").map((s) => s.slideKey);
+
+    const isAllMember =
+      memberKeys.length > 0 &&
+      targetedKeys.length === memberKeys.length &&
+      memberKeys.every((k) => targetedKeys.includes(k));
+    const isAllStatic =
+      staticKeys.length > 0 &&
+      targetedKeys.length === staticKeys.length &&
+      staticKeys.every((k) => targetedKeys.includes(k));
+    const isAll = targetedKeys.length === slides.length;
+
+    if (isAll) {
+      setTargetSelection({ scope: "ALL", selectedSlideKeys: slides.map((s) => s.slideKey) });
+    } else if (isAllMember) {
+      setTargetSelection({ scope: "MEMBER_SLIDES", selectedSlideKeys: memberKeys });
+    } else if (isAllStatic) {
+      setTargetSelection({ scope: "STATIC_SLIDES", selectedSlideKeys: staticKeys });
+    } else if (targetedKeys.length > 0) {
+      setTargetSelection({ scope: "CUSTOM", selectedSlideKeys: targetedKeys });
+    } else {
+      // Default to ALL if no specific override set
+      setTargetSelection({ scope: "ALL", selectedSlideKeys: slides.map((s) => s.slideKey) });
+    }
+  }, [slides, activeFull.id]);
+
+  const handleTargetSelectionChange = (newSel: SlideTargetSelection) => {
+    setTargetSelection(newSel);
+    if (chapterId) {
+      void targetLayoutMutation.mutateAsync({
+        masterLayoutId: activeFull.id,
+        scope: newSel.scope,
+        selectedSlideKeys: newSel.selectedSlideKeys,
+      }).catch((err) => {
+        console.error("Failed to set target layout:", err);
+        toast.error("Failed to update target slides");
+      });
+    }
+  };
 
   // PowerPoint Slide Deck keyboard shortcuts (Up/Down arrow navigation, Cmd+D duplicate)
   useEffect(() => {
@@ -488,10 +538,22 @@ function LayoutSession({
         activeTool={activeTool}
         onSelectTool={onSelectTool}
         targetScope={targetSelection.scope === "CUSTOM" ? "ALL" : targetSelection.scope}
-        onTargetScopeChange={(scope) => setTargetSelection({ scope, selectedSlideKeys: [] })}
+        onTargetScopeChange={(scope) => handleTargetSelectionChange({ scope, selectedSlideKeys: [] })}
         slides={slides}
         targetSelection={targetSelection}
-        onTargetSelectionChange={setTargetSelection}
+        onTargetSelectionChange={handleTargetSelectionChange}
+        onApplyToAllSlides={
+          chapterId
+            ? async () => {
+                if (docState.isDirty) {
+                  await onSave();
+                }
+                await applyLayout.mutateAsync({ masterLayoutId: activeFull.id });
+                onLayoutApplied(activeFull.id);
+                toast.success(`"${activeFull.name}" is now applied to all slides!`);
+              }
+            : undefined
+        }
       />
       <div style={{ flex: 1, display: "flex", overflow: "hidden", minHeight: 0 }}>
         <EditorLeftRail

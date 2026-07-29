@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { Upload, Eye, EyeOff, Palette, ChevronDown, ChevronRight } from "lucide-react";
+import { Upload, Eye, EyeOff, Palette } from "lucide-react";
 import type { ChapterThemeData, LogoEntry, ThemeSaveStatus } from "../hooks/useChapterTheme";
 import { normalizeLogos } from "@/lib/ppt/chapter-theme-elements";
 import { useResolvedAssetUrl, useUrlImage } from "../lib/seed-assets";
@@ -436,58 +436,6 @@ function OpacityRow({
 }
 
 // ─────────────────────────────────────────────────────────────
-// Sub-component: collapsible section header
-// ─────────────────────────────────────────────────────────────
-function SectionHeader({
-  label,
-  enabled,
-  onToggle,
-  open,
-  onOpenToggle,
-}: {
-  label: string;
-  enabled: boolean;
-  onToggle: () => void;
-  open: boolean;
-  onOpenToggle: () => void;
-}) {
-  return (
-    <div
-      style={{
-        display: "flex",
-        alignItems: "center",
-        gap: 6,
-        height: 28,
-        cursor: "pointer",
-        userSelect: "none",
-      }}
-    >
-      <button
-        type="button"
-        onClick={(e) => { e.stopPropagation(); onOpenToggle(); }}
-        style={{ background: "transparent", border: "none", cursor: "pointer", color: "var(--text-muted)", display: "inline-flex", padding: 0 }}
-      >
-        {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-      </button>
-      <span
-        onClick={onOpenToggle}
-        style={{ fontSize: 10, color: "var(--text-secondary)", fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.5, flex: 1 }}
-      >
-        {label}
-      </span>
-      <button
-        type="button"
-        onClick={(e) => { e.stopPropagation(); onToggle(); }}
-        style={{ background: "transparent", border: "none", cursor: "pointer", color: enabled ? "var(--selection)" : "var(--text-muted)", display: "inline-flex", padding: 0 }}
-        title={enabled ? `Disable ${label}` : `Enable ${label}`}
-      >
-        {enabled ? <Eye size={12} /> : <EyeOff size={12} />}
-      </button>
-    </div>
-  );
-}
-
-// ─────────────────────────────────────────────────────────────
 // Main ThemeTab component
 // ─────────────────────────────────────────────────────────────
 export function ThemeTab({
@@ -496,11 +444,6 @@ export function ThemeTab({
   chapterId,
   onUpdate,
   onSave,
-  timerRunning,
-  timerDisplay,
-  onTimerStart,
-  onTimerPause,
-  onTimerReset,
   onInsertImage,
 }: {
   theme: ChapterThemeData | null;
@@ -508,14 +451,8 @@ export function ThemeTab({
   chapterId: string | null;
   onUpdate: (patch: Partial<ChapterThemeData>) => void;
   onSave: (data?: Partial<Omit<ChapterThemeData, "id" | "chapterId">>) => void | Promise<void>;
-  timerRunning?: boolean;
-  timerDisplay?: number;
-  onTimerStart?: () => void;
-  onTimerPause?: () => void;
-  onTimerReset?: () => void;
   onInsertImage?: (assetId: string) => void;
 }) {
-  const [openTimer, setOpenTimer] = useState(false);
   const [copyFlash, setCopyFlash] = useState(false);
   const [pasteFlash, setPasteFlash] = useState(false);
 
@@ -1003,172 +940,6 @@ export function ThemeTab({
               </div>
             )}
 
-            <div style={{ borderTop: "1px solid var(--border)" }} />
-
-            {/* Timer */}
-            <div style={sectionBox}>
-              <SectionHeader
-                label="Timer"
-                enabled={t.timerEnabled}
-                onToggle={() => onUpdate({ timerEnabled: !t.timerEnabled })}
-                open={openTimer || t.timerEnabled}
-                onOpenToggle={() => setOpenTimer((p) => !p)}
-              />
-              {(openTimer || t.timerEnabled) && (
-                <div style={{ display: "flex", flexDirection: "column", gap: 4, marginTop: 6 }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 8, height: 28 }}>
-                    <label style={{ fontSize: 11, color: "var(--text-secondary)", flex: 1 }}>Duration</label>
-                    <input
-                      type="number"
-                      min={1}
-                      max={600}
-                      value={t.timerSeconds ?? 30}
-                      onChange={(e) => {
-                        const v = Math.max(1, Math.min(600, parseInt(e.target.value, 10) || 1));
-                        onUpdate({ timerSeconds: v });
-                      }}
-                      style={{
-                        width: 60,
-                        padding: "2px 6px",
-                        fontSize: 12,
-                        fontFamily: "monospace",
-                        background: "var(--raised)",
-                        color: "var(--text-primary)",
-                        border: "1px solid var(--border)",
-                        borderRadius: 3,
-                        textAlign: "right",
-                      }}
-                    />
-                    <span style={{ fontSize: 11, color: "var(--text-muted)" }}>sec</span>
-                  </div>
-                  <div style={{ display: "flex", alignItems: "center", gap: 8, height: 28 }}>
-                    <label style={{ fontSize: 11, color: "var(--text-secondary)", flex: 1 }}>Size</label>
-                    <input
-                      type="range"
-                      min={30}
-                      max={300}
-                      value={Math.round((t.timerSizeIn ?? 1.0) * 100)}
-                      onChange={(e) => onUpdate({ timerSizeIn: Number(e.target.value) / 100 })}
-                      style={{ flex: 2, accentColor: "var(--selection)" }}
-                    />
-                    <span style={{ fontSize: 10, color: "var(--text-muted)", fontFamily: "monospace", width: 36, textAlign: "right" }}>
-                      {((t.timerSizeIn ?? 1.0) * 2.54).toFixed(1)}cm
-                    </span>
-                  </div>
-                  <ColorRow label="Background" value={t.timerBgColor} onChange={(v) => onUpdate({ timerBgColor: v })} />
-                  <ColorRow label="Number color" value={t.timerTextColor} onChange={(v) => onUpdate({ timerTextColor: v })} />
-                  <div style={{ display: "flex", alignItems: "center", gap: 8, height: 28 }}>
-                    <label style={{ fontSize: 11, color: "var(--text-secondary)", flex: 1 }}>Corners</label>
-                    <input
-                      type="range"
-                      min={0}
-                      max={50}
-                      value={Math.round((t.timerBorderRadius ?? 0.08) * 100)}
-                      onChange={(e) => onUpdate({ timerBorderRadius: Number(e.target.value) / 100 })}
-                      style={{ flex: 2, accentColor: "var(--selection)" }}
-                    />
-                    <span style={{ fontSize: 10, color: "var(--text-muted)", fontFamily: "monospace", width: 30, textAlign: "right" }}>
-                      {Math.round((t.timerBorderRadius ?? 0.08) * 100)}%
-                    </span>
-                  </div>
-                  <div style={{ display: "flex", alignItems: "center", gap: 8, height: 28 }}>
-                    <label style={{ fontSize: 11, color: "var(--text-secondary)", flex: 1 }}>Shape</label>
-                    <div style={{ display: "flex", gap: 4 }}>
-                      {(["rect", "circle"] as const).map((shape) => (
-                        <button
-                          key={shape}
-                          type="button"
-                          onClick={() => onUpdate({ timerShape: shape })}
-                          style={{
-                            padding: "2px 8px",
-                            fontSize: 10,
-                            fontFamily: "inherit",
-                            background: (t.timerShape ?? "rect") === shape ? "var(--selection)" : "var(--raised)",
-                            color: (t.timerShape ?? "rect") === shape ? "#fff" : "var(--text-primary)",
-                            border: "1px solid var(--border)",
-                            borderRadius: 3,
-                            cursor: "pointer",
-                          }}
-                        >
-                          {shape === "rect" ? "Square" : "Circle"}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                  <div style={{ display: "flex", alignItems: "center", gap: 8, height: 28 }}>
-                    <label style={{ fontSize: 11, color: "var(--text-secondary)", flex: 1 }}>Font</label>
-                    <select
-                      value={t.timerFontFamily ?? "Calibri"}
-                      onChange={(e) => onUpdate({ timerFontFamily: e.target.value })}
-                      style={{
-                        flex: 2,
-                        fontSize: 11,
-                        padding: "3px 6px",
-                        background: "var(--raised)",
-                        color: "var(--text-primary)",
-                        border: "1px solid var(--border)",
-                        borderRadius: 3,
-                        fontFamily: "inherit",
-                      }}
-                    >
-                      {["Calibri", "Arial", "Georgia", "Poppins", "JetBrains Mono"].map((f) => (
-                        <option key={f} value={f}>{f}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div style={{ display: "flex", alignItems: "center", gap: 8, height: 28 }}>
-                    <label style={{ fontSize: 11, color: "var(--text-secondary)", flex: 1 }}>Direction</label>
-                    <div style={{ display: "flex", gap: 4 }}>
-                      {(["down", "up"] as const).map((dir) => (
-                        <button
-                          key={dir}
-                          type="button"
-                          onClick={() => onUpdate({ timerDirection: dir })}
-                          style={{
-                            padding: "2px 8px",
-                            fontSize: 10,
-                            fontFamily: "inherit",
-                            background: (t.timerDirection ?? "down") === dir ? "var(--selection)" : "var(--raised)",
-                            color: (t.timerDirection ?? "down") === dir ? "#fff" : "var(--text-primary)",
-                            border: "1px solid var(--border)",
-                            borderRadius: 3,
-                            cursor: "pointer",
-                          }}
-                        >
-                          {dir === "down" ? "Count down" : "Count up"}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                  {t.timerEnabled && (onTimerStart || onTimerPause || onTimerReset) && (
-                    <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 4 }}>
-                      <span style={{
-                        fontFamily: "monospace",
-                        fontSize: 20,
-                        fontWeight: 700,
-                        color: timerRunning ? "var(--selection)" : "var(--text-primary)",
-                        minWidth: 44,
-                        textAlign: "center",
-                      }}>
-                        {String(timerDisplay ?? (t.timerSeconds ?? 30)).padStart(2, "0")}
-                      </span>
-                      <div style={{ display: "flex", gap: 4, flex: 1 }}>
-                        {timerRunning ? (
-                          <button type="button" onClick={onTimerPause} style={timerBtnStyle("#6B7280")}>⏸ Pause</button>
-                        ) : (
-                          <button type="button" onClick={onTimerStart} style={timerBtnStyle("var(--selection)")}>▶ Start</button>
-                        )}
-                        <button type="button" onClick={onTimerReset} style={timerBtnStyle("var(--raised)", "var(--text-secondary)", "1px solid var(--border)")}>↺</button>
-                      </div>
-                    </div>
-                  )}
-                  <span style={{ fontSize: 10, color: "var(--text-muted)" }}>
-                    Click timer on slide · drag to move · handles to resize
-                  </span>
-                </div>
-              )}
-            </div>
-
           </div>
       </div>
 
@@ -1249,21 +1020,6 @@ const labelStyle: React.CSSProperties = {
   textTransform: "uppercase",
   letterSpacing: 0.4,
 };
-
-function timerBtnStyle(bg: string, color = "#fff", border = "none"): React.CSSProperties {
-  return {
-    flex: 1,
-    padding: "3px 8px",
-    fontSize: 11,
-    fontFamily: "inherit",
-    background: bg,
-    color,
-    border,
-    borderRadius: 3,
-    cursor: "pointer",
-    fontWeight: 600,
-  };
-}
 
 const sectionBox: React.CSSProperties = {
   padding: "6px 8px",

@@ -320,7 +320,6 @@ export function EditorToolbar({
         }}
         title={saveDisabled ? "Nothing to save" : "Save changes"}
         disabled={saveDisabled}
-        primary
       >
         <Save size={16} />
         {saveLabel}
