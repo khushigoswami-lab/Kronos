@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -23,8 +24,11 @@ import {
   AlignCenter,
   AlignRight,
   ArrowRight,
+  ChevronDown,
   List,
   ListOrdered,
+  RectangleHorizontal,
+  Shapes,
 } from "lucide-react";
 import type { SaveStatus } from "../hooks/useLayoutLibrary";
 import type { EditorTool } from "../hooks/useEditorTool";
@@ -244,6 +248,7 @@ export function EditorToolbar({
       <ToolButtonGroup tools={DRAW_TOOLS} activeTool={activeTool} onSelectTool={onSelectTool} />
       <div style={{ width: 1, height: 24, background: "var(--border)" }} />
       <ToolButtonGroup tools={INSERT_TOOLS} activeTool={activeTool} onSelectTool={onSelectTool} />
+      <ShapePickerDropdown docState={docState} />
 
       <div style={{ width: 1, height: 24, background: "var(--border)" }} />
 
@@ -607,6 +612,153 @@ function IconHeaderButton({
     >
       {children}
     </button>
+  );
+}
+
+const dropdownItemStyle: React.CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  gap: 8,
+  width: "100%",
+  padding: "6px 10px",
+  fontSize: 13,
+  fontWeight: 500,
+  color: "var(--text-primary)",
+  background: "transparent",
+  border: "none",
+  borderRadius: 4,
+  cursor: "pointer",
+  textAlign: "left",
+};
+
+function ShapePickerDropdown({ docState }: { docState?: LayoutDocumentState }) {
+  const [isOpen, setIsOpen] = useState(false);
+
+  const insertShape = (kind: "rect" | "rounded_rect" | "ellipse" | "line") => {
+    setIsOpen(false);
+    if (!docState) return;
+    const id = `shape-${Date.now()}`;
+    if (kind === "rect") {
+      docState.addElement({
+        id,
+        type: "rect",
+        bbox: { x: 4.5, y: 2.5, w: 3.0, h: 2.0 },
+        fill: { type: "solid", color: "#2563EB" },
+      });
+    } else if (kind === "rounded_rect") {
+      docState.addElement({
+        id,
+        type: "rect",
+        bbox: { x: 4.5, y: 2.5, w: 3.0, h: 2.0 },
+        fill: { type: "solid", color: "#2563EB" },
+        cornerRadius: 0.2,
+      });
+    } else if (kind === "ellipse") {
+      docState.addElement({
+        id,
+        type: "ellipse",
+        bbox: { x: 5.0, y: 2.5, w: 2.0, h: 2.0 },
+        fill: { type: "solid", color: "#DC2626" },
+      });
+    } else if (kind === "line") {
+      docState.addElement({
+        id,
+        type: "line",
+        from: { x: 4.0, y: 3.5 },
+        to: { x: 8.0, y: 3.5 },
+        stroke: { color: "#000000", width: 2 },
+      });
+    }
+  };
+
+  return (
+    <div style={{ position: "relative" }}>
+      <button
+        type="button"
+        onClick={() => setIsOpen((v: boolean) => !v)}
+        title="Insert Shape or Arrow"
+        style={{
+          display: "inline-flex",
+          alignItems: "center",
+          gap: 6,
+          height: 32,
+          padding: "0 10px",
+          borderRadius: 6,
+          border: "1px solid var(--border)",
+          background: isOpen ? "var(--raised, #2563eb1a)" : "transparent",
+          color: "var(--text-primary)",
+          fontSize: 13,
+          fontWeight: 500,
+          cursor: "pointer",
+        }}
+      >
+        <Shapes size={15} />
+        <span>Shapes</span>
+        <ChevronDown size={12} />
+      </button>
+
+      {isOpen && (
+        <div
+          style={{
+            position: "absolute",
+            top: "100%",
+            left: 0,
+            marginTop: 4,
+            width: 180,
+            background: "var(--panel, #ffffff)",
+            border: "1px solid var(--border)",
+            borderRadius: 8,
+            boxShadow: "0 10px 25px -5px rgba(0,0,0,0.25)",
+            zIndex: 999,
+            padding: 4,
+          }}
+        >
+          <div style={{ padding: "4px 8px", fontSize: 10, fontWeight: 700, color: "var(--text-muted)", textTransform: "uppercase" }}>
+            Basic Shapes
+          </div>
+          <button
+            type="button"
+            onClick={() => insertShape("rect")}
+            style={dropdownItemStyle}
+            onMouseEnter={(e) => (e.currentTarget.style.background = "var(--raised)")}
+            onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+          >
+            <Square size={14} /> Rectangle
+          </button>
+          <button
+            type="button"
+            onClick={() => insertShape("rounded_rect")}
+            style={dropdownItemStyle}
+            onMouseEnter={(e) => (e.currentTarget.style.background = "var(--raised)")}
+            onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+          >
+            <RectangleHorizontal size={14} /> Rounded Rect
+          </button>
+          <button
+            type="button"
+            onClick={() => insertShape("ellipse")}
+            style={dropdownItemStyle}
+            onMouseEnter={(e) => (e.currentTarget.style.background = "var(--raised)")}
+            onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+          >
+            <Circle size={14} /> Circle / Oval
+          </button>
+          <div style={{ height: 1, background: "var(--border)", margin: "4px 0" }} />
+          <div style={{ padding: "4px 8px", fontSize: 10, fontWeight: 700, color: "var(--text-muted)", textTransform: "uppercase" }}>
+            Lines & Arrows
+          </div>
+          <button
+            type="button"
+            onClick={() => insertShape("line")}
+            style={dropdownItemStyle}
+            onMouseEnter={(e) => (e.currentTarget.style.background = "var(--raised)")}
+            onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+          >
+            <Minus size={14} /> Straight Line
+          </button>
+        </div>
+      )}
+    </div>
   );
 }
 
