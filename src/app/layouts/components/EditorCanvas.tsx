@@ -714,6 +714,33 @@ function ElementShape({
       const isEmpty = !element.text.trim();
       const w = dim(element.bbox.w);
       const h = dim(element.bbox.h);
+      const isPptxLauncher =
+        element.text.toLowerCase().includes(".ppt") || element.text.toLowerCase().includes("click to open");
+
+      const handlePptClick = async () => {
+        const cleanName = element.text.replace(/^▶?\s*Click to open\s*/i, "").trim();
+        try {
+          const res = await fetch(`/api/uploads/layout-asset`);
+          if (res.ok) {
+            const data = await res.json();
+            const found = data.assets?.find(
+              (a: { originalName?: string; url?: string }) =>
+                a.originalName === cleanName ||
+                (a.originalName && a.originalName.toLowerCase().includes(cleanName.toLowerCase())) ||
+                (cleanName && cleanName.toLowerCase().includes(a.originalName?.toLowerCase() || ""))
+            );
+            if (found?.url) {
+              window.open(found.url, "_blank");
+              toast.success(`Opening ${found.originalName || "PowerPoint presentation"}…`);
+              return;
+            }
+          }
+          toast.error("PowerPoint presentation file not found in uploads");
+        } catch {
+          toast.error("Failed to open PowerPoint file");
+        }
+      };
+
       return (
         <Group
           ref={(n) => registerRef(n)}
@@ -725,13 +752,19 @@ function ElementShape({
           onMouseDown={(e) => {
             e.cancelBubble = true;
             onSelect();
-            if (element.text.startsWith("Click to add") || isEmpty) {
+            if (isPptxLauncher) {
+              void handlePptClick();
+            } else if (element.text.startsWith("Click to add") || isEmpty) {
               onStartEditing?.();
             }
           }}
           onDblClick={(e) => {
             e.cancelBubble = true;
-            onStartEditing?.();
+            if (isPptxLauncher) {
+              void handlePptClick();
+            } else {
+              onStartEditing?.();
+            }
           }}
           onDragMove={dragHandler}
           onDragEnd={onDragEnd}

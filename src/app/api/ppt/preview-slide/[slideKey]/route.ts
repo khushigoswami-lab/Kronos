@@ -137,11 +137,13 @@ export async function GET(
     const assetDimensions = buildLayoutAssetDimensions(referencedAssets);
     if (chapterTheme) {
       const slideConfig = (slide.config as Record<string, unknown> | null) ?? {};
+      const docHasTimer = resolvedDocumentBeforeTheme?.elements?.some((e) => (e.type as string) === "timer" || e.id?.includes("timer")) ?? false;
+      const slideShowTimer = Boolean(slideConfig.showTimer) || docHasTimer;
       resolvedDocument = mergeChapterThemeIntoDocument(
         resolvedDocumentBeforeTheme,
         chapterTheme,
         assetDimensions,
-        { showTimer: Boolean(slideConfig.showTimer) },
+        { showTimer: slideShowTimer },
       );
     }
   } catch (e) {

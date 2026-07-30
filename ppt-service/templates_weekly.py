@@ -331,13 +331,14 @@ def build_weekly_presentation_slide(prs, data=None):
         red_bar.fill.fore_color.rgb = RED
         red_bar.line.fill.background()
 
-        # Timer badge (right side of red bar)
+        # Timer badge (right side of red bar) — only added when showTimer is explicitly enabled
         timer_w = Inches(0.75)
         timer_h = Inches(0.65)
         timer_left = int(SLIDE_W - timer_w - Inches(0.2))
         timer_top = int(bottom_top + (BOTTOM_H - timer_h) / 2)
-        _add_countdown_badge(slide, timer, timer_left, timer_top, timer_w, timer_h,
-                             audio_mode='silent', audio_file=audio_file)
+        if data.get('show_timer') or data.get('showTimer'):
+            _add_countdown_badge(slide, timer, timer_left, timer_top, timer_w, timer_h,
+                                 audio_mode='silent', audio_file=audio_file)
 
         # "Next Presenter" text (left portion of red bar)
         next_pres = data.get('next_presenter', '')
@@ -510,13 +511,14 @@ def build_weekly_presentation_slide(prs, data=None):
             p.font.name = 'Calibri'
             p.alignment = PP_ALIGN.LEFT
 
-        # Countdown badge — very bottom, between LT19 logo and right edge
+        # Countdown badge — only added when showTimer is explicitly enabled
         timer_w = Inches(1.3)
         timer_h = Inches(1.3)
         timer_left = Inches(10.2)
         timer_top = SLIDE_H - timer_h
-        _add_countdown_badge(slide, timer, timer_left, timer_top, timer_w, timer_h,
-                             audio_mode='silent', audio_file=audio_file)
+        if data.get('show_timer') or data.get('showTimer'):
+            _add_countdown_badge(slide, timer, timer_left, timer_top, timer_w, timer_h,
+                                 audio_mode='silent', audio_file=audio_file)
 
     return slide
 
@@ -789,7 +791,8 @@ def build_referrals_testimonials_slide(prs, data=None):
         timer_left = int(SLIDE_W - timer_w - Inches(0.2))
         timer_top = int(bottom_top + (BOTTOM_H - timer_h) / 2)
         # M36: R&T countdown is SILENT (must not interrupt presenter audio).
-        _add_countdown_badge(slide, timer, timer_left, timer_top, timer_w, timer_h, audio_mode='silent')
+        if data.get('show_timer') or data.get('showTimer'):
+            _add_countdown_badge(slide, timer, timer_left, timer_top, timer_w, timer_h, audio_mode='silent')
 
         next_pres = data.get('next_presenter', '')
         if next_pres:
@@ -968,6 +971,7 @@ def build_referrals_testimonials_slide(prs, data=None):
             timer_h = Inches(1.3)
             timer_left = Inches(10.2)
             timer_top = SLIDE_H - timer_h
-            _add_countdown_badge(slide, timer, timer_left, timer_top, timer_w, timer_h, audio_mode='silent')
+            if data.get('show_timer') or data.get('showTimer'):
+                _add_countdown_badge(slide, timer, timer_left, timer_top, timer_w, timer_h, audio_mode='silent')
 
     return slide

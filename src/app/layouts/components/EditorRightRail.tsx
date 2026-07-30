@@ -746,136 +746,6 @@ function ElementInspector({
         </Section>
       ) : null}
 
-      <Section title="Layout Sizing & Bleed">
-        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-          <button
-            type="button"
-            onClick={() => onUpdate({ bbox: { x: 0, y: 0, w: 13.333, h: 7.5 } } as Partial<LayoutElement>)}
-            style={{
-              padding: "8px",
-              fontSize: 11,
-              fontWeight: 700,
-              borderRadius: 4,
-              background: "var(--selection)",
-              border: "none",
-              color: "#FFFFFF",
-              cursor: "pointer",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: 6,
-            }}
-          >
-            🖼️ Full Bleed (13.33" × 7.5")
-          </button>
-          <div style={{ fontSize: 10, fontWeight: 700, color: "var(--text-muted)", marginTop: 2 }}>
-            Half Bleed Presets:
-          </div>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
-            <button
-              type="button"
-              onClick={() => onUpdate({ bbox: { x: 0, y: 0, w: 13.333, h: 3.75 } } as Partial<LayoutElement>)}
-              style={{
-                padding: "6px 4px",
-                fontSize: 10,
-                fontWeight: 600,
-                borderRadius: 4,
-                background: "var(--raised)",
-                border: "1px solid var(--border)",
-                color: "var(--text-primary)",
-                cursor: "pointer",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: 4,
-              }}
-            >
-              ⬆️ Up (Top)
-            </button>
-            <button
-              type="button"
-              onClick={() => onUpdate({ bbox: { x: 0, y: 3.75, w: 13.333, h: 3.75 } } as Partial<LayoutElement>)}
-              style={{
-                padding: "6px 4px",
-                fontSize: 10,
-                fontWeight: 600,
-                borderRadius: 4,
-                background: "var(--raised)",
-                border: "1px solid var(--border)",
-                color: "var(--text-primary)",
-                cursor: "pointer",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: 4,
-              }}
-            >
-              ⬇️ Down (Bottom)
-            </button>
-            <button
-              type="button"
-              onClick={() => onUpdate({ bbox: { x: 0, y: 0, w: 6.666, h: 7.5 } } as Partial<LayoutElement>)}
-              style={{
-                padding: "6px 4px",
-                fontSize: 10,
-                fontWeight: 600,
-                borderRadius: 4,
-                background: "var(--raised)",
-                border: "1px solid var(--border)",
-                color: "var(--text-primary)",
-                cursor: "pointer",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: 4,
-              }}
-            >
-              ⬅️ Left Half
-            </button>
-            <button
-              type="button"
-              onClick={() => onUpdate({ bbox: { x: 6.666, y: 0, w: 6.666, h: 7.5 } } as Partial<LayoutElement>)}
-              style={{
-                padding: "6px 4px",
-                fontSize: 10,
-                fontWeight: 600,
-                borderRadius: 4,
-                background: "var(--raised)",
-                border: "1px solid var(--border)",
-                color: "var(--text-primary)",
-                cursor: "pointer",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: 4,
-              }}
-            >
-              ➡️ Right Half
-            </button>
-          </div>
-          <button
-            type="button"
-            onClick={() => onUpdate({ bbox: { x: 3.333, y: 1.875, w: 6.666, h: 3.75 } } as Partial<LayoutElement>)}
-            style={{
-              padding: "6px 4px",
-              fontSize: 10,
-              fontWeight: 600,
-              borderRadius: 4,
-              background: "var(--raised)",
-              border: "1px solid var(--border)",
-              color: "var(--text-primary)",
-              cursor: "pointer",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: 4,
-            }}
-          >
-            🎯 Center (6.66" × 3.75")
-          </button>
-        </div>
-      </Section>
-
       {(element.type === "rect" || element.type === "ellipse") && (
         <Section title="Color">
           {element.fill.type === "solid" ? (
@@ -2183,8 +2053,8 @@ function UploadsTab({
                   <>
                     <div
                       style={{
-                        width: 32,
-                        height: 32,
+                        width: 28,
+                        height: 28,
                         borderRadius: 4,
                         background: "#CC0000",
                         color: "#FFFFFF",
@@ -2192,7 +2062,7 @@ function UploadsTab({
                         alignItems: "center",
                         justifyContent: "center",
                         fontWeight: 700,
-                        fontSize: 11,
+                        fontSize: 10,
                       }}
                     >
                       PPT
@@ -2201,49 +2071,12 @@ function UploadsTab({
                       <div style={{ fontSize: 11, fontWeight: 600, color: "var(--text-primary)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                         {asset.originalName}
                       </div>
-                      <div style={{ fontSize: 10, color: "var(--text-muted)" }}>
-                        Click to insert
-                      </div>
                     </div>
-                  </>
-                ) : activeCategory === "videos" ? (
-                  <>
-                    <div
-                      style={{
-                        width: "100%",
-                        height: 56,
-                        borderRadius: 4,
-                        background: "#1E293B",
-                        color: "#FFFFFF",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        fontSize: 18,
-                      }}
-                    >
-                      🎬
-                    </div>
-                    <span style={{ fontSize: 10, color: "var(--text-secondary)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", width: "100%" }}>
-                      {asset.originalName}
-                    </span>
                   </>
                 ) : (
-                  <>
-                    <img
-                      src={asset.url}
-                      alt={asset.originalName}
-                      style={{
-                        width: "100%",
-                        height: 56,
-                        objectFit: "contain",
-                        borderRadius: 4,
-                        background: "#000000",
-                      }}
-                    />
-                    <span style={{ fontSize: 10, color: "var(--text-secondary)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", width: "100%" }}>
-                      {asset.originalName}
-                    </span>
-                  </>
+                  <div style={{ fontSize: 11, fontWeight: 600, color: "var(--text-primary)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", width: "100%" }}>
+                    {asset.originalName}
+                  </div>
                 )}
               </button>
 

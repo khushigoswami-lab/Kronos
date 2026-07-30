@@ -28,7 +28,7 @@ export async function resolveChapterContext(
   const sessionChapterId = session.user.chapterId ?? null;
 
   if (role !== "SUPER_ADMIN") {
-    if (requestedChapterId && requestedChapterId !== sessionChapterId) {
+    if (requestedChapterId && requestedChapterId.trim() !== "" && requestedChapterId !== sessionChapterId) {
       return { ok: false, status: 403, error: "Forbidden" };
     }
     if (!sessionChapterId) {
@@ -44,7 +44,7 @@ export async function resolveChapterContext(
   // SUPER_ADMIN path — accept explicit override, then session, then any
   // chapter that exists. The last fallback unblocks single-tenant installs
   // where Sasha has SUPER_ADMIN but no session-scoped chapter.
-  if (requestedChapterId) return { ok: true, chapterId: requestedChapterId };
+  if (requestedChapterId && requestedChapterId.trim() !== "") return { ok: true, chapterId: requestedChapterId };
   if (sessionChapterId) return { ok: true, chapterId: sessionChapterId };
   const fallback = await prisma.chapter.findFirst({
     select: { id: true },

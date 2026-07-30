@@ -874,7 +874,10 @@ export default function SlideManagerPage() {
   } = useQuery({
     queryKey: ["master-layouts", selectedChapterId],
     queryFn: async () => {
-      const res = await fetch(`/api/master-layout?chapterId=${encodeURIComponent(selectedChapterId ?? "")}`);
+      const url = selectedChapterId
+        ? `/api/master-layout?chapterId=${encodeURIComponent(selectedChapterId)}`
+        : `/api/master-layout`;
+      const res = await fetch(url);
       if (!res.ok) throw new Error("Failed to load layouts");
       return res.json() as Promise<{ layouts: { id: string; name: string }[] }>;
     },
@@ -1387,69 +1390,102 @@ export default function SlideManagerPage() {
               Choose a layout for &ldquo;{layoutPickerSlide?.label}&rdquo;
             </DialogTitle>
           </DialogHeader>
-          <div className="flex flex-col gap-2 max-h-[60vh] overflow-y-auto">
+          <div className="flex flex-col gap-3 max-h-[60vh] overflow-y-auto p-1">
             {layoutsLoading ? (
-              <p className="text-sm text-muted-foreground">Loading layouts…</p>
+              <p className="text-sm text-muted-foreground py-4 text-center">Loading saved layouts…</p>
             ) : layoutsErrored ? (
-              <p className="text-sm text-destructive">
+              <p className="text-sm text-destructive py-4 text-center">
                 Couldn&apos;t load layouts. Check your connection and reopen this dialog to retry.
               </p>
             ) : !layoutsData?.layouts.length ? (
-              <p className="text-sm text-muted-foreground">
+              <p className="text-sm text-muted-foreground py-4 text-center">
                 No saved layouts yet — create one in the Layout Editor first.
               </p>
             ) : (
               <>
+                <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wider px-1">
+                  Saved Custom Layouts ({layoutsData.layouts.length})
+                </div>
+                {layoutsData.layouts.map((layout) => {
+                  const isCurrent = layoutPickerSlide?.masterLayoutId === layout.id;
+                  return (
+                    <div
+                      key={layout.id}
+                      className={`flex items-center justify-between p-3 rounded-lg border transition-all ${
+                        isCurrent
+                          ? "border-primary bg-primary/10 shadow-sm"
+                          : "border-border hover:border-primary/50 bg-card"
+                      }`}
+                    >
+                      <div className="flex flex-col gap-0.5">
+                        <div className="flex items-center gap-2">
+                          <span className="font-semibold text-sm">{layout.name}</span>
+                          {isCurrent && (
+                            <span className="text-[10px] bg-primary text-primary-foreground font-bold px-2 py-0.5 rounded-full">
+                              Active
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-xs text-muted-foreground">
+                          Custom layout saved in Layout Editor
+                        </span>
+                      </div>
+
+                      <Button
+                        size="sm"
+                        variant={isCurrent ? "secondary" : "default"}
+                        disabled={updateSlide.isPending || isCurrent}
+                        onClick={() => {
+                          if (!layoutPickerSlide) return;
+                          const slideId = layoutPickerSlide.id;
+                          updateSlide.mutate(
+                            { slideId, masterLayoutId: layout.id },
+                            {
+                              onSuccess: () => {
+                                setLocalSlides((prev) =>
+                                  applySlideUpdate(prev, { id: slideId, masterLayoutId: layout.id }),
+                                );
+                                toast.success(`Assigned "${layout.name}" to ${layoutPickerSlide.label}`);
+                                setLayoutPickerSlide(null);
+                              },
+                              onError: () => toast.error(`Failed to assign "${layout.name}"`),
+                            },
+                          );
+                        }}
+                      >
+                        {isCurrent ? "Currently Used" : "Use this Layout"}
+                      </Button>
+                    </div>
+                  );
+                })}
+
                 {layoutPickerSlide?.masterLayoutId && (
-                  <Button
-                    variant="outline"
-                    className="justify-start text-muted-foreground"
-                    disabled={updateSlide.isPending}
-                    onClick={() => {
-                      const slideId = layoutPickerSlide.id;
-                      updateSlide.mutate(
-                        { slideId, masterLayoutId: null },
-                        {
-                          onSuccess: () => {
-                            setLocalSlides((prev) =>
-                              applySlideUpdate(prev, { id: slideId, masterLayoutId: null }),
-                            );
-                            setLayoutPickerSlide(null);
+                  <div className="pt-2 border-t mt-1">
+                    <Button
+                      variant="outline"
+                      className="w-full justify-center text-muted-foreground text-xs"
+                      disabled={updateSlide.isPending}
+                      onClick={() => {
+                        const slideId = layoutPickerSlide.id;
+                        updateSlide.mutate(
+                          { slideId, masterLayoutId: null },
+                          {
+                            onSuccess: () => {
+                              setLocalSlides((prev) =>
+                                applySlideUpdate(prev, { id: slideId, masterLayoutId: null }),
+                              );
+                              toast.success("Cleared layout override (using chapter default)");
+                              setLayoutPickerSlide(null);
+                            },
+                            onError: () => toast.error("Failed to clear the layout override"),
                           },
-                          onError: () => toast.error("Failed to clear the layout override"),
-                        },
-                      );
-                    }}
-                  >
-                    Clear override (use chapter default)
-                  </Button>
+                        );
+                      }}
+                    >
+                      Clear override (use chapter default)
+                    </Button>
+                  </div>
                 )}
-                {layoutsData.layouts.map((layout) => (
-                  <Button
-                    key={layout.id}
-                    variant={layoutPickerSlide?.masterLayoutId === layout.id ? "default" : "outline"}
-                    className="justify-start"
-                    disabled={updateSlide.isPending}
-                    onClick={() => {
-                      if (!layoutPickerSlide) return;
-                      const slideId = layoutPickerSlide.id;
-                      updateSlide.mutate(
-                        { slideId, masterLayoutId: layout.id },
-                        {
-                          onSuccess: () => {
-                            setLocalSlides((prev) =>
-                              applySlideUpdate(prev, { id: slideId, masterLayoutId: layout.id }),
-                            );
-                            setLayoutPickerSlide(null);
-                          },
-                          onError: () => toast.error(`Failed to assign "${layout.name}"`),
-                        },
-                      );
-                    }}
-                  >
-                    {layout.name}
-                  </Button>
-                ))}
               </>
             )}
           </div>

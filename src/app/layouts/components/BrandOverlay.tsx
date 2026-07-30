@@ -51,9 +51,13 @@ export function BrandOverlay({
     () => docElements?.some((e) => (e.type as string) === "timer" || e.id?.includes("timer")) ?? false,
     [docElements],
   );
+  const showTimer = useMemo(
+    () => Boolean(theme?.timerEnabled) && hasTimerElement,
+    [theme?.timerEnabled, hasTimerElement],
+  );
   const mergedDocument = useMemo(
-    () => mergeChapterThemeIntoDocument(null, theme, assetDimensions, { showTimer: hasTimerElement }),
-    [theme, assetDimensions, hasTimerElement],
+    () => mergeChapterThemeIntoDocument(null, theme, assetDimensions, { showTimer }),
+    [theme, assetDimensions, showTimer],
   );
 
   const attachTransformer = (id: string) => {

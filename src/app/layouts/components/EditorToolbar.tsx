@@ -248,7 +248,6 @@ export function EditorToolbar({
       <ToolButtonGroup tools={DRAW_TOOLS} activeTool={activeTool} onSelectTool={onSelectTool} />
       <div style={{ width: 1, height: 24, background: "var(--border)" }} />
       <ToolButtonGroup tools={INSERT_TOOLS} activeTool={activeTool} onSelectTool={onSelectTool} />
-      <ShapePickerDropdown docState={docState} />
 
       <div style={{ width: 1, height: 24, background: "var(--border)" }} />
 
