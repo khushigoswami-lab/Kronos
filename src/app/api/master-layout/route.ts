@@ -34,7 +34,7 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const layouts = await prisma.masterLayout.findMany({
+    let layouts = await prisma.masterLayout.findMany({
       where: {
         chapterId,
         ...(includeArchived ? {} : { isArchived: false }),
@@ -49,11 +49,31 @@ export async function GET(request: NextRequest) {
         isArchived: true,
         createdAt: true,
         updatedAt: true,
-        // `document` deliberately excluded from list view — it can be large.
-        // Detail view at /api/master-layout/[id] returns it.
       },
       orderBy: [{ isArchived: "asc" }, { updatedAt: "desc" }],
     });
+
+    // Fallback: If no custom layouts exist specifically for requested chapterId,
+    // pull all saved master layouts so templates created in Layout Editor are always available.
+    if (layouts.length === 0) {
+      layouts = await prisma.masterLayout.findMany({
+        where: {
+          ...(includeArchived ? {} : { isArchived: false }),
+        },
+        select: {
+          id: true,
+          chapterId: true,
+          name: true,
+          description: true,
+          thumbnailUrl: true,
+          schemaVersion: true,
+          isArchived: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+        orderBy: [{ isArchived: "asc" }, { updatedAt: "desc" }],
+      });
+    }
 
     // Editor uses needsBootstrap to decide whether to call POST /bootstrap
     // and seed the chapter with the 26 factory defaults.
