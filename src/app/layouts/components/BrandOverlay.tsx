@@ -51,7 +51,7 @@ export function BrandOverlay({
   // merge call — avoids recomputing on every unrelated render (e.g. while
   // dragging an unrelated document element).
   const mergedDocument = useMemo(
-    () => mergeChapterThemeIntoDocument(null, theme, assetDimensions),
+    () => mergeChapterThemeIntoDocument(null, theme, assetDimensions, { showTimer: true }),
     [theme, assetDimensions],
   );
 
