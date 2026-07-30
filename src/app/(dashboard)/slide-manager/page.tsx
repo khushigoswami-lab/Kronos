@@ -2,7 +2,7 @@
 
 import { useState, useMemo, useCallback, useEffect } from "react";
 import Link from "next/link";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSession } from "next-auth/react";
 import { useChapterContext } from "@/contexts/ChapterContext";
 import {
@@ -135,6 +135,7 @@ interface SortableSlideProps {
   onEditContent: (slide: SlideDefinition) => void;
   onPreviewContent: (slide: SlideDefinition) => void;
   onMoveToSection: (slideId: string, targetSection: string) => void;
+  onAddLayout: (slide: SlideDefinition) => void;
   orphanSections: string[];
   isPending: boolean;
   isCloning: boolean;
@@ -143,7 +144,7 @@ interface SortableSlideProps {
   chapterId: string;
 }
 
-function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onPreviewContent, onMoveToSection, orphanSections, isPending, isCloning, health, range, chapterId }: SortableSlideProps) {
+function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onPreviewContent, onMoveToSection, onAddLayout, orphanSections, isPending, isCloning, health, range, chapterId }: SortableSlideProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: slide.id,
     data: { section: slide.section },
@@ -431,6 +432,24 @@ function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onPr
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => {
             e.stopPropagation();
+            onAddLayout(slide);
+          }}
+          disabled={isPending}
+          aria-label={`Add layout for ${slide.label}`}
+          title={slide.masterLayoutId ? "Change this slide's layout" : "Add Layout"}
+          className={cn(
+            "h-11 w-11 sm:h-7 sm:w-7 p-0 cursor-pointer text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+            slide.masterLayoutId && "text-primary",
+          )}
+        >
+          <LayoutGrid className="h-3.5 w-3.5" />
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
             onClone(slide.id);
           }}
           disabled={isPending || isCloning}
@@ -521,6 +540,7 @@ interface SectionGroupProps {
   onEditContent: (slide: SlideDefinition) => void;
   onPreviewContent: (slide: SlideDefinition) => void;
   onMoveToSection: (slideId: string, targetSection: string) => void;
+  onAddLayout: (slide: SlideDefinition) => void;
   orphanSections: string[];
   isPending: boolean;
   isCloning: boolean;
@@ -529,7 +549,7 @@ interface SectionGroupProps {
   chapterId: string;
 }
 
-function SectionGroup({ section, slides, isOrphan, onToggle, onDelete, onClone, onEditContent, onPreviewContent, onMoveToSection, orphanSections, isPending, isCloning, healthBySlide, numbering, chapterId }: SectionGroupProps) {
+function SectionGroup({ section, slides, isOrphan, onToggle, onDelete, onClone, onEditContent, onPreviewContent, onMoveToSection, onAddLayout, orphanSections, isPending, isCloning, healthBySlide, numbering, chapterId }: SectionGroupProps) {
   const [collapsed, setCollapsed] = useState(false);
   const enabledCount = slides.filter((s) => s.isEnabled).length;
   const { active } = useDndContext();
@@ -586,6 +606,7 @@ function SectionGroup({ section, slides, isOrphan, onToggle, onDelete, onClone, 
                     onEditContent={onEditContent}
                     onPreviewContent={onPreviewContent}
                     onMoveToSection={onMoveToSection}
+                    onAddLayout={onAddLayout}
                     orphanSections={orphanSections}
                     isPending={isPending}
                     isCloning={isCloning}
@@ -831,6 +852,19 @@ export default function SlideManagerPage() {
   const [contentSlide, setContentSlide] = useState<SlideDefinition | null>(null);
   const [previewSlide, setPreviewSlide] = useState<SlideDefinition | null>(null);
   const [previewTotalPages, setPreviewTotalPages] = useState(1);
+  const [layoutPickerSlide, setLayoutPickerSlide] = useState<SlideDefinition | null>(null);
+
+  // Layouts for the per-slide "Add Layout" picker — only fetched once the
+  // dialog is actually open, since most Slide Manager visits never touch it.
+  const { data: layoutsData, isLoading: layoutsLoading } = useQuery({
+    queryKey: ["master-layouts", selectedChapterId],
+    queryFn: async () => {
+      const res = await fetch("/api/master-layout");
+      if (!res.ok) throw new Error("Failed to load layouts");
+      return res.json() as Promise<{ layouts: { id: string; name: string }[] }>;
+    },
+    enabled: layoutPickerSlide !== null,
+  });
 
   // Use local state for drag-and-drop (save on explicit action)
   const slides = localSlides ?? data?.data ?? [];
@@ -1270,6 +1304,7 @@ export default function SlideManagerPage() {
                     setPreviewSlide(slide);
                   }}
                   onMoveToSection={handleMoveSlide}
+                  onAddLayout={setLayoutPickerSlide}
                   orphanSections={orphanSections}
                   isPending={isPending}
                   isCloning={cloneSlide.isPending}
@@ -1322,6 +1357,83 @@ export default function SlideManagerPage() {
           setContentSlide(slide);
         }}
       />
+
+      {/* Per-slide layout picker — assigns a MasterLayout to this one slide
+          directly, without going through the Layout Editor's bulk Target
+          dropdown. Uses the same masterLayoutId field that dropdown writes,
+          just via the single-slide PUT route instead of the bulk one. */}
+      <Dialog
+        open={layoutPickerSlide !== null}
+        onOpenChange={(open) => !open && setLayoutPickerSlide(null)}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              Choose a layout for &ldquo;{layoutPickerSlide?.label}&rdquo;
+            </DialogTitle>
+          </DialogHeader>
+          <div className="flex flex-col gap-2 max-h-[60vh] overflow-y-auto">
+            {layoutsLoading ? (
+              <p className="text-sm text-muted-foreground">Loading layouts…</p>
+            ) : !layoutsData?.layouts.length ? (
+              <p className="text-sm text-muted-foreground">
+                No saved layouts yet — create one in the Layout Editor first.
+              </p>
+            ) : (
+              <>
+                {layoutPickerSlide?.masterLayoutId && (
+                  <Button
+                    variant="outline"
+                    className="justify-start text-muted-foreground"
+                    disabled={updateSlide.isPending}
+                    onClick={() => {
+                      const slideId = layoutPickerSlide.id;
+                      updateSlide.mutate(
+                        { slideId, masterLayoutId: null },
+                        {
+                          onSuccess: () => {
+                            setLocalSlides((prev) =>
+                              applySlideUpdate(prev, { id: slideId, masterLayoutId: null }),
+                            );
+                            setLayoutPickerSlide(null);
+                          },
+                        },
+                      );
+                    }}
+                  >
+                    Clear override (use chapter default)
+                  </Button>
+                )}
+                {layoutsData.layouts.map((layout) => (
+                  <Button
+                    key={layout.id}
+                    variant={layoutPickerSlide?.masterLayoutId === layout.id ? "default" : "outline"}
+                    className="justify-start"
+                    disabled={updateSlide.isPending}
+                    onClick={() => {
+                      if (!layoutPickerSlide) return;
+                      const slideId = layoutPickerSlide.id;
+                      updateSlide.mutate(
+                        { slideId, masterLayoutId: layout.id },
+                        {
+                          onSuccess: () => {
+                            setLocalSlides((prev) =>
+                              applySlideUpdate(prev, { id: slideId, masterLayoutId: layout.id }),
+                            );
+                            setLayoutPickerSlide(null);
+                          },
+                        },
+                      );
+                    }}
+                  >
+                    {layout.name}
+                  </Button>
+                ))}
+              </>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
