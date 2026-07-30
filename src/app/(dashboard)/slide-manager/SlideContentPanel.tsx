@@ -119,6 +119,23 @@ export function SlideContentPanel({
               </div>
             </SheetHeader>
             <div className="px-4 py-6 space-y-6">
+              <div className="flex items-center justify-between p-3.5 border rounded-lg bg-card shadow-sm">
+                <div className="flex flex-col gap-0.5">
+                  <Label htmlFor="slide-timer-toggle" className="font-medium text-sm cursor-pointer flex items-center gap-1.5">
+                    <span>⏱️</span> Display Timer on Slide
+                  </Label>
+                  <span className="text-xs text-muted-foreground">
+                    Turn ON to show countdown timer badge on this specific slide.
+                  </span>
+                </div>
+                <Switch
+                  id="slide-timer-toggle"
+                  checked={Boolean(draft.showTimer)}
+                  onCheckedChange={(v) => handleFieldChange("showTimer", v)}
+                  disabled={saving}
+                />
+              </div>
+
               {staticFields ? (
                 <div className="flex flex-col gap-4">
                   {slide.slideType === "DESIGNATION" && (

@@ -136,10 +136,12 @@ export async function GET(
     assetLookup = buildLayoutAssetLookup(referencedAssets);
     const assetDimensions = buildLayoutAssetDimensions(referencedAssets);
     if (chapterTheme) {
+      const slideConfig = (slide.config as Record<string, unknown> | null) ?? {};
       resolvedDocument = mergeChapterThemeIntoDocument(
         resolvedDocumentBeforeTheme,
         chapterTheme,
         assetDimensions,
+        { showTimer: Boolean(slideConfig.showTimer) },
       );
     }
   } catch (e) {

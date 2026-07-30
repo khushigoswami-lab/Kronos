@@ -164,10 +164,13 @@ export async function POST(request: NextRequest) {
 
         if (chapterTheme) {
           for (const slideKey of Object.keys(resolvedLayouts)) {
+            const slideDef = slideDefs.find((s) => s.slideKey === slideKey);
+            const slideConfig = (slideDef?.config as Record<string, unknown> | null) ?? {};
             resolvedLayouts[slideKey] = mergeChapterThemeIntoDocument(
               resolvedLayouts[slideKey],
               chapterTheme,
               assetDimensions,
+              { showTimer: Boolean(slideConfig.showTimer) },
             );
           }
         }

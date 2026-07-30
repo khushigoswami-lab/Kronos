@@ -281,9 +281,16 @@ function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onPr
       </div>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <span className={cn("text-sm font-medium truncate", !slide.isEnabled && "line-through text-muted-foreground")}>
-          {slide.label}
-        </span>
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span className={cn("text-sm font-medium truncate", !slide.isEnabled && "line-through text-muted-foreground")}>
+            {slide.label}
+          </span>
+          {Boolean((slide.config as Record<string, unknown> | null)?.showTimer) && (
+            <Badge variant="secondary" className="text-[10px] px-1.5 py-0 h-4 shrink-0 font-medium bg-amber-500/10 text-amber-600 border-amber-500/20">
+              ⏱️ Timer
+            </Badge>
+          )}
+        </div>
       </div>
 
       {/* InfoChip — fixed-width slot at lg+ keeps the toggle column-aligned

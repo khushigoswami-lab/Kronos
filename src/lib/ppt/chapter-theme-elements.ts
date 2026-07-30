@@ -116,10 +116,15 @@ export function normalizeLogos(theme: ChapterThemeBrandFields): LogoEntry[] {
   return migrated;
 }
 
+export interface MergeThemeOptions {
+  showTimer?: boolean;
+}
+
 export function mergeChapterThemeIntoDocument(
   doc: MasterLayoutDocument | null,
   theme: ChapterThemeBrandFields | null | undefined,
   assetDimensions: Record<string, AssetDimensions>,
+  options?: MergeThemeOptions,
 ): MasterLayoutDocument | null {
   // Nothing to merge — preserve `null` as-is. A null resolved document means
   // "truly blank, no chrome at all" (resolveEffectiveLayout's contract); a
@@ -233,7 +238,8 @@ export function mergeChapterThemeIntoDocument(
     });
   });
 
-  if (theme.timerEnabled) {
+  const shouldRenderTimer = theme.timerEnabled && (options?.showTimer ?? false);
+  if (shouldRenderTimer) {
     const size = theme.timerSizeIn ?? DEFAULT_TIMER_SIZE_IN;
     const x = theme.timerXIn ?? DEFAULT_TIMER_X_IN;
     const y = theme.timerYIn ?? DEFAULT_TIMER_Y_IN;
