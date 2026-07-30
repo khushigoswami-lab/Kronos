@@ -104,20 +104,27 @@ export async function POST(request: NextRequest) {
           .map((d) => (d as { masterLayoutId?: string | null }).masterLayoutId)
           .filter((id): id is string => Boolean(id)),
       )];
-      const overrideLayouts = overrideIds.length
-        ? await prisma.masterLayout.findMany({
-            where: { id: { in: overrideIds } },
-            select: { id: true, document: true },
-          })
-        : [];
+      const allMasterLayouts = await prisma.masterLayout.findMany({
+        where: { isArchived: false },
+        select: { id: true, name: true, document: true },
+      });
       const overrideMap = Object.fromEntries(
-        overrideLayouts.map((l) => [l.id, l.document as MasterLayoutDocument]),
+        allMasterLayouts.map((l) => [l.id, l.document as MasterLayoutDocument]),
       );
 
       // Build resolved_layouts keyed by slideKey (used as origin_id in Python).
       for (const def of slideDefs) {
-        const overrideDoc =
-          overrideMap[(def as { masterLayoutId?: string | null }).masterLayoutId ?? ""] ?? null;
+        const slideMasterId = (def as { masterLayoutId?: string | null }).masterLayoutId;
+        let overrideDoc = slideMasterId ? overrideMap[slideMasterId] ?? null : null;
+        if (!overrideDoc) {
+          const match = allMasterLayouts.find(
+            (m) =>
+              m.name.toLowerCase().includes(def.slideKey.toLowerCase()) ||
+              m.name.toLowerCase().includes((def.templateKey ?? def.slideKey).toLowerCase()) ||
+              m.name.toLowerCase().includes((def.label ?? def.slideKey).toLowerCase()),
+          );
+          if (match) overrideDoc = match.document as MasterLayoutDocument;
+        }
         const result = resolveEffectiveLayout({
           slideOverrideDocument: overrideDoc,
           chapterActiveSnapshot,
@@ -133,8 +140,20 @@ export async function POST(request: NextRequest) {
       // that doesn't know about ChapterTheme/LayoutAsset yet) must not take
       // down the enabled-dict enrichment below, matching this route's
       // existing "DB errors don't break the generate path" philosophy.
-      try {
-        const chapterTheme = await prisma.chapterTheme.findUnique({ where: { chapterId: chapter.id } });
+        let chapterTheme = await prisma.chapterTheme.findUnique({ where: { chapterId: chapter.id } });
+        if (!chapterTheme || (!chapterTheme.bgAssetId && !chapterTheme.logoAssetId && !chapterTheme.headerAssetId && !chapterTheme.footerAssetId)) {
+          const fallbackTheme = await prisma.chapterTheme.findFirst({
+            where: {
+              OR: [
+                { bgAssetId: { not: null } },
+                { logoAssetId: { not: null } },
+                { headerAssetId: { not: null } },
+                { footerAssetId: { not: null } },
+              ],
+            },
+          });
+          if (fallbackTheme) chapterTheme = fallbackTheme;
+        }
         const themeAssetIds = chapterTheme
           ? [
               chapterTheme.bgAssetId,

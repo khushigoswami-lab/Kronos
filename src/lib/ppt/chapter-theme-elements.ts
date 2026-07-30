@@ -135,7 +135,7 @@ export function mergeChapterThemeIntoDocument(
   const brandElements: LayoutElement[] = [];
   let backgroundOverride: LayoutBackground | null = null;
 
-  if (theme.bgEnabled && theme.bgAssetId) {
+  if (theme.bgAssetId && theme.bgEnabled !== false) {
     backgroundOverride = {
       type: "image",
       assetId: theme.bgAssetId,

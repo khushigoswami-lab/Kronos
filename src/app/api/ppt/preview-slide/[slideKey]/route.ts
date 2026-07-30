@@ -94,6 +94,21 @@ export async function GET(
       select: { document: true },
     });
     overrideDocument = (override?.document ?? null) as MasterLayoutDocument | null;
+  } else {
+    const match = await prisma.masterLayout.findFirst({
+      where: {
+        OR: [
+          { name: { contains: slideKey, mode: "insensitive" } },
+          { name: { contains: slide.templateKey ?? slideKey, mode: "insensitive" } },
+          { name: { contains: slide.label ?? slideKey, mode: "insensitive" } },
+        ],
+        isArchived: false,
+      },
+      select: { document: true },
+    });
+    if (match?.document) {
+      overrideDocument = match.document as MasterLayoutDocument;
+    }
   }
   const { document: resolvedDocumentBeforeTheme } = resolveEffectiveLayout({
     slideOverrideDocument: overrideDocument,
@@ -109,9 +124,20 @@ export async function GET(
   let assetLookup: Record<string, string> = {};
   let resolvedDocument = resolvedDocumentBeforeTheme;
   try {
-    const chapterTheme = chapter
-      ? await prisma.chapterTheme.findUnique({ where: { chapterId } })
-      : null;
+    let chapterTheme = await prisma.chapterTheme.findUnique({ where: { chapterId } });
+    if (!chapterTheme || (!chapterTheme.bgAssetId && !chapterTheme.logoAssetId && !chapterTheme.headerAssetId && !chapterTheme.footerAssetId)) {
+      const fallbackTheme = await prisma.chapterTheme.findFirst({
+        where: {
+          OR: [
+            { bgAssetId: { not: null } },
+            { logoAssetId: { not: null } },
+            { headerAssetId: { not: null } },
+            { footerAssetId: { not: null } },
+          ],
+        },
+      });
+      if (fallbackTheme) chapterTheme = fallbackTheme;
+    }
     const themeAssetIds = chapterTheme
       ? [
           chapterTheme.bgAssetId,
