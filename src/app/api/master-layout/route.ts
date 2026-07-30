@@ -3,7 +3,8 @@ import { Prisma } from "@prisma/client";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { createMasterLayoutSchema } from "@/lib/validations/master-layout";
-import { defaultLayoutDocument } from "@/lib/ppt/layout-defaults";
+import { defaultLayoutDocument, defaultLayoutName } from "@/lib/ppt/layout-defaults";
+import { TEMPLATE_KEYS } from "@/lib/ppt/template-slots";
 import { resolveChapterContext } from "./_chapter";
 
 // GET /api/master-layout — list MasterLayouts for the current user's chapter.
@@ -53,9 +54,26 @@ export async function GET(request: NextRequest) {
       orderBy: [{ isArchived: "asc" }, { updatedAt: "desc" }],
     });
 
-    // Fallback: If no custom layouts exist specifically for requested chapterId,
-    // pull all saved master layouts so templates created in Layout Editor are always available.
+    // Auto-bootstrap default master layouts if none exist for this chapter yet
     if (layouts.length === 0) {
+      for (const templateKey of TEMPLATE_KEYS) {
+        const name = defaultLayoutName(templateKey);
+        try {
+          await prisma.masterLayout.create({
+            data: {
+              chapterId,
+              name,
+              description: `Default layout for ${templateKey}`,
+              document: defaultLayoutDocument(templateKey),
+              createdBy: session.user.id,
+              updatedBy: session.user.id,
+            },
+          });
+        } catch {
+          // ignore unique constraint collisions
+        }
+      }
+
       layouts = await prisma.masterLayout.findMany({
         where: {
           ...(includeArchived ? {} : { isArchived: false }),
@@ -75,8 +93,6 @@ export async function GET(request: NextRequest) {
       });
     }
 
-    // Editor uses needsBootstrap to decide whether to call POST /bootstrap
-    // and seed the chapter with the 26 factory defaults.
     return NextResponse.json({ layouts, needsBootstrap: layouts.length === 0 });
   } catch (err) {
     console.error("[GET /api/master-layout] failed:", err);

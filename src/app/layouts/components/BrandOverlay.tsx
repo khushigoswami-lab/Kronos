@@ -52,7 +52,7 @@ export function BrandOverlay({
     [docElements],
   );
   const showTimer = useMemo(
-    () => Boolean(theme?.timerEnabled) && hasTimerElement,
+    () => theme?.timerEnabled !== false && hasTimerElement,
     [theme?.timerEnabled, hasTimerElement],
   );
   const mergedDocument = useMemo(
