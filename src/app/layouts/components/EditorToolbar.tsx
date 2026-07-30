@@ -22,6 +22,9 @@ import {
   AlignLeft,
   AlignCenter,
   AlignRight,
+  ArrowRight,
+  List,
+  ListOrdered,
 } from "lucide-react";
 import type { SaveStatus } from "../hooks/useLayoutLibrary";
 import type { EditorTool } from "../hooks/useEditorTool";
@@ -159,6 +162,29 @@ export function EditorToolbar({
     }
   };
 
+  const textContent = isTextElement
+    ? (selectedElement as Extract<LayoutElement, { type: "text" }>).text
+    : "";
+
+  const toggleBullet = (prefix: "• " | "➔ " | "1. ") => {
+    if (!isTextElement || !selectedElement) return;
+    const currentText = (selectedElement as Extract<LayoutElement, { type: "text" }>).text;
+    const lines = currentText.split("\n");
+    const alreadyHasPrefix = lines.every((line) => line.startsWith(prefix) || line.trim() === "");
+
+    const newLines = lines.map((line, idx) => {
+      if (!line.trim()) return line;
+      const cleaned = line.replace(/^(?:•|➔|✔|\d+\.)\s*/, "");
+      if (alreadyHasPrefix) {
+        return cleaned;
+      }
+      const actualPrefix = prefix === "1. " ? `${idx + 1}. ` : prefix;
+      return `${actualPrefix}${cleaned}`;
+    });
+
+    docState?.updateElement(selectedElement.id, { text: newLines.join("\n") });
+  };
+
   return (
     <header
       style={{
@@ -262,6 +288,37 @@ export function EditorToolbar({
           onClick={() => setAlign("right")}
         >
           <AlignRight size={14} />
+        </IconHeaderButton>
+
+        <div style={{ width: 1, height: 16, background: "var(--border)", margin: "0 2px" }} />
+
+        <IconHeaderButton
+          title="Dot Bullets (•)"
+          active={Boolean(textContent && textContent.split("\n").some((l) => l.trim().startsWith("•")))}
+          disabled={!isTextElement}
+          onClick={() => toggleBullet("• ")}
+        >
+          <List size={14} />
+        </IconHeaderButton>
+
+        <IconHeaderButton
+          title="Arrow Bullets (➔)"
+          active={Boolean(textContent && textContent.split("\n").some((l) => l.trim().startsWith("➔")))}
+          disabled={!isTextElement}
+          onClick={() => toggleBullet("➔ ")}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 1, fontSize: 13, fontWeight: "bold" }}>
+            <ArrowRight size={13} />
+          </div>
+        </IconHeaderButton>
+
+        <IconHeaderButton
+          title="Numbered List (1.)"
+          active={Boolean(textContent && textContent.split("\n").some((l) => /^\d+\.\s/.test(l.trim())))}
+          disabled={!isTextElement}
+          onClick={() => toggleBullet("1. ")}
+        >
+          <ListOrdered size={14} />
         </IconHeaderButton>
       </div>
 
