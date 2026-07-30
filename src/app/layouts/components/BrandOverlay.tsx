@@ -47,12 +47,13 @@ export function BrandOverlay({
     () => Object.fromEntries(chapterAssets.map((a) => [a.id, { width: a.width, height: a.height }])),
     [chapterAssets],
   );
-  // Mirrors the memoization the old EditorCanvas code used for this same
-  // merge call — avoids recomputing on every unrelated render (e.g. while
-  // dragging an unrelated document element).
+  const hasTimerElement = useMemo(
+    () => docElements?.some((e) => e.type === "timer" || e.id?.includes("timer")) ?? false,
+    [docElements],
+  );
   const mergedDocument = useMemo(
-    () => mergeChapterThemeIntoDocument(null, theme, assetDimensions, { showTimer: true }),
-    [theme, assetDimensions],
+    () => mergeChapterThemeIntoDocument(null, theme, assetDimensions, { showTimer: hasTimerElement }),
+    [theme, assetDimensions, hasTimerElement],
   );
 
   const attachTransformer = (id: string) => {
@@ -203,6 +204,7 @@ export function BrandOverlay({
           id="chapter-theme-timer"
           bgElement={timerBgEl}
           textElement={timerTextEl}
+          theme={theme}
           xy={xy}
           dim={dim}
           pxPerInch={pxPerInch}
@@ -473,6 +475,7 @@ function BrandTimerShape({
   id,
   bgElement,
   textElement,
+  theme,
   xy,
   dim,
   pxPerInch,
@@ -486,6 +489,7 @@ function BrandTimerShape({
   id: string;
   bgElement: import("@/lib/ppt/master-layout").LayoutElement;
   textElement: Extract<import("@/lib/ppt/master-layout").LayoutElement, { type: "text" }>;
+  theme: ChapterThemeData | null;
   xy: XYFn;
   dim: DimFn;
   pxPerInch: number;
@@ -499,6 +503,42 @@ function BrandTimerShape({
   if (bgElement.type !== "rect" && bgElement.type !== "ellipse") return null;
   const { x, y } = xy(bgElement.bbox.x, bgElement.bbox.y);
   const size = dim(bgElement.bbox.w);
+
+  const initialDuration = useMemo(() => {
+    const parsed = parseInt(textElement.text, 10);
+    return isNaN(parsed) ? (theme?.timerSeconds ?? 30) : parsed;
+  }, [textElement.text, theme?.timerSeconds]);
+
+  const [isRunning, setIsRunning] = useState(false);
+  const [currentSec, setCurrentSec] = useState<number>(initialDuration);
+
+  useEffect(() => {
+    if (!isRunning) {
+      setCurrentSec(initialDuration);
+    }
+  }, [initialDuration, isRunning]);
+
+  useEffect(() => {
+    if (!isRunning) return;
+    const interval = setInterval(() => {
+      setCurrentSec((prev) => {
+        if (theme?.timerDirection === "up") {
+          if (prev >= initialDuration) {
+            setIsRunning(false);
+            return initialDuration;
+          }
+          return prev + 1;
+        } else {
+          if (prev <= 1) {
+            setIsRunning(false);
+            return 0;
+          }
+          return prev - 1;
+        }
+      });
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [isRunning, initialDuration, theme?.timerDirection]);
 
   const commitFromNode = (node: Konva.Node) => {
     const sizeIn = clampTimerSizeIn(bgElement.bbox.w * node.scaleX());
@@ -522,6 +562,7 @@ function BrandTimerShape({
       draggable
       listening
       onMouseDown={(e) => { e.cancelBubble = true; onSelect(); }}
+      onDblClick={(e) => { e.cancelBubble = true; setIsRunning((r) => !r); }}
       onDragEnd={(e) => commitFromNode(e.target)}
       onTransformEnd={(e) => commitFromNode(e.target)}
     >
@@ -533,7 +574,7 @@ function BrandTimerShape({
       <KonvaText
         width={size}
         height={size}
-        text={textElement.text}
+        text={String(currentSec)}
         fontFamily={textElement.font.family}
         fontSize={size * 0.4}
         fontStyle="bold"
