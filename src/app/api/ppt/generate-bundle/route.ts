@@ -65,7 +65,9 @@ export async function POST(request: NextRequest) {
     slideKey: string;
     isEnabled: boolean;
     templateKey: string | null;
+    label: string;
     config: unknown;
+    masterLayoutId: string | null;
   }> = [];
   // Chapter branding (MR-E, 2026-07-10): resolved layout documents per slide.
   // Fetched here alongside the existing chapter query so we can build
@@ -93,6 +95,7 @@ export async function POST(request: NextRequest) {
           slideKey: true,
           isEnabled: true,
           templateKey: true,
+          label: true,
           config: true,
           masterLayoutId: true,
         },
@@ -101,7 +104,7 @@ export async function POST(request: NextRequest) {
       // Fetch per-slide override documents for any slide that has a masterLayoutId.
       const overrideIds = [...new Set(
         slideDefs
-          .map((d) => (d as { masterLayoutId?: string | null }).masterLayoutId)
+          .map((d) => d.masterLayoutId)
           .filter((id): id is string => Boolean(id)),
       )];
       const allMasterLayouts = await prisma.masterLayout.findMany({
@@ -114,7 +117,7 @@ export async function POST(request: NextRequest) {
 
       // Build resolved_layouts keyed by slideKey (used as origin_id in Python).
       for (const def of slideDefs) {
-        const slideMasterId = (def as { masterLayoutId?: string | null }).masterLayoutId;
+        const slideMasterId = def.masterLayoutId;
         let overrideDoc = slideMasterId ? overrideMap[slideMasterId] ?? null : null;
         if (!overrideDoc) {
           const match = allMasterLayouts.find(
@@ -139,7 +142,7 @@ export async function POST(request: NextRequest) {
       // Isolated in its own try/catch — a failure here (or a Prisma client
       // that doesn't know about ChapterTheme/LayoutAsset yet) must not take
       // down the enabled-dict enrichment below, matching this route's
-      // existing "DB errors don't break the generate path" philosophy.
+      try {
         let chapterTheme = await prisma.chapterTheme.findUnique({ where: { chapterId: chapter.id } });
         if (!chapterTheme || (!chapterTheme.bgAssetId && !chapterTheme.logoAssetId && !chapterTheme.headerAssetId && !chapterTheme.footerAssetId)) {
           const fallbackTheme = await prisma.chapterTheme.findFirst({

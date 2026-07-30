@@ -238,7 +238,7 @@ export function mergeChapterThemeIntoDocument(
     });
   });
 
-  const docHasTimer = (document as { elements?: Array<{ type?: string; id?: string }> } | null)?.elements?.some((e) => (e.type as string) === "timer" || e.id?.includes("timer")) ?? false;
+  const docHasTimer = doc?.elements?.some((e) => (e.type as string) === "timer" || e.id?.includes("timer")) ?? false;
   const shouldRenderTimer = theme.timerEnabled !== false && (docHasTimer || Boolean(options?.showTimer));
   if (shouldRenderTimer) {
     const size = theme.timerSizeIn ?? DEFAULT_TIMER_SIZE_IN;
