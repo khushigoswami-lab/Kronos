@@ -11,9 +11,20 @@ import { Prisma } from "@prisma/client";
 // and are SHA256-deduped per chapter — re-uploading the same file returns the
 // existing record without writing anything new.
 
-const MAX_BYTES = 10 * 1024 * 1024; // 10 MB
-const ALLOWED_EXT = new Set(["png", "jpg", "jpeg"]);
-const ALLOWED_MIME = new Set(["image/png", "image/jpeg"]);
+const MAX_BYTES = 100 * 1024 * 1024; // 100 MB
+const ALLOWED_EXT = new Set(["png", "jpg", "jpeg", "webp", "svg", "mp4", "webm", "mov", "pptx", "ppt"]);
+const ALLOWED_MIME = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "image/svg+xml",
+  "video/mp4",
+  "video/webm",
+  "video/quicktime",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  "application/vnd.ms-powerpoint",
+  "application/octet-stream",
+]);
 
 // GET /api/uploads/layout-asset — list current chapter's assets.
 export async function GET(request: NextRequest) {
@@ -130,14 +141,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Determine image dimensions (cheap header parse — no PIL/sharp dep).
-    const dim = sniffImageDimensions(buf, ext);
-    if (!dim) {
-      return NextResponse.json(
-        { error: "Could not parse image dimensions" },
-        { status: 422 },
-      );
-    }
+    // Determine image dimensions (cheap header parse — fallback to 1920x1080 for video/pptx/svg).
+    const dim = sniffImageDimensions(buf, ext) ?? { w: 1920, h: 1080 };
 
     // Write file to disk before DB insert — if file write fails we don't end
     // up with a dangling DB row.

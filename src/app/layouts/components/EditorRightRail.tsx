@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, useEffect } from "react";
+import { useRef, useState, useEffect, useMemo } from "react";
 import { Upload } from "lucide-react";
 import { toast } from "sonner";
 import type { LayoutDocumentState } from "../hooks/useLayoutDocument";
@@ -58,7 +58,7 @@ export function EditorRightRail({
   activeTool: EditorTool;
   onInsertImage: (assetId: string) => void;
 }) {
-  const [rightTab, setRightTab] = useState<"edit" | "theme">("edit");
+  const [rightTab, setRightTab] = useState<"edit" | "theme" | "uploads">("edit");
 
   // While the Image tool is active, the rail's job is picking an asset —
   // takes over regardless of the edit/theme tab so it's impossible to miss.
@@ -111,54 +111,35 @@ export function EditorRightRail({
         overflow: "hidden",
       }}
     >
-      {showThemeTab ? (
-        <div style={{ display: "flex", borderBottom: "1px solid var(--border)", flexShrink: 0 }}>
-          {(["edit", "theme"] as const).map((tab) => (
-            <button
-              key={tab}
-              type="button"
-              onClick={() => setRightTab(tab)}
-              style={{
-                flex: 1,
-                height: 36,
-                fontSize: 11,
-                fontWeight: 600,
-                background: "transparent",
-                border: "none",
-                borderBottom: rightTab === tab ? "2px solid var(--selection)" : "2px solid transparent",
-                color: rightTab === tab ? "var(--text-primary)" : "var(--text-muted)",
-                cursor: "pointer",
-                textTransform: "uppercase",
-                letterSpacing: 0.4,
-                fontFamily: "inherit",
-              }}
-            >
-              {tab === "edit" ? "Edit" : "Theme"}
-            </button>
-          ))}
-        </div>
-      ) : (
-        <div
-          style={{
-            height: 36,
-            display: "flex",
-            alignItems: "center",
-            gap: 8,
-            padding: "0 16px",
-            borderBottom: "1px solid var(--border)",
-            flexShrink: 0,
-            fontSize: 11,
-            fontWeight: 600,
-            color: "var(--text-secondary)",
-            textTransform: "uppercase",
-            letterSpacing: 0.5,
-          }}
-        >
-          Edit
-        </div>
-      )}
+      <div style={{ display: "flex", borderBottom: "1px solid var(--border)", flexShrink: 0 }}>
+        {(["edit", "theme", "uploads"] as const).map((tab) => (
+          <button
+            key={tab}
+            type="button"
+            onClick={() => setRightTab(tab)}
+            style={{
+              flex: 1,
+              height: 36,
+              fontSize: 11,
+              fontWeight: 600,
+              background: "transparent",
+              border: "none",
+              borderBottom: rightTab === tab ? "2px solid var(--selection)" : "2px solid transparent",
+              color: rightTab === tab ? "var(--text-primary)" : "var(--text-muted)",
+              cursor: "pointer",
+              textTransform: "uppercase",
+              letterSpacing: 0.4,
+              fontFamily: "inherit",
+            }}
+          >
+            {tab === "edit" ? "Edit" : tab === "theme" ? "Theme" : "Uploads"}
+          </button>
+        ))}
+      </div>
 
-      {rightTab === "theme" && showThemeTab ? (
+      {rightTab === "uploads" ? (
+        <UploadsTab chapterId={chapterId} document={document} />
+      ) : rightTab === "theme" && showThemeTab ? (
         <ThemeTab
           theme={chapterTheme}
           saveStatus={themeSaveStatus}
@@ -703,6 +684,59 @@ function ElementInspector({
             />
           </Row>
         ) : null}
+      </Section>
+
+      <Section title="Layout Sizing">
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 6 }}>
+          <button
+            type="button"
+            onClick={() => onUpdate({ bbox: { x: 0, y: 0, w: 13.333, h: 7.5 } } as Partial<LayoutElement>)}
+            style={{
+              padding: "6px 4px",
+              fontSize: 10,
+              fontWeight: 600,
+              borderRadius: 4,
+              background: "var(--raised)",
+              border: "1px solid var(--border)",
+              color: "var(--text-primary)",
+              cursor: "pointer",
+            }}
+          >
+            Full Bleed
+          </button>
+          <button
+            type="button"
+            onClick={() => onUpdate({ bbox: { x: 0, y: 0, w: 6.666, h: 7.5 } } as Partial<LayoutElement>)}
+            style={{
+              padding: "6px 4px",
+              fontSize: 10,
+              fontWeight: 600,
+              borderRadius: 4,
+              background: "var(--raised)",
+              border: "1px solid var(--border)",
+              color: "var(--text-primary)",
+              cursor: "pointer",
+            }}
+          >
+            Half Bleed
+          </button>
+          <button
+            type="button"
+            onClick={() => onUpdate({ bbox: { x: 3.666, y: 1.75, w: 6, h: 4 } } as Partial<LayoutElement>)}
+            style={{
+              padding: "6px 4px",
+              fontSize: 10,
+              fontWeight: 600,
+              borderRadius: 4,
+              background: "var(--raised)",
+              border: "1px solid var(--border)",
+              color: "var(--text-primary)",
+              cursor: "pointer",
+            }}
+          >
+            Centered
+          </button>
+        </div>
       </Section>
 
       {(element.type === "rect" || element.type === "ellipse") && (
@@ -1769,5 +1803,290 @@ function ManualGridPhotosControl({
         })}
       </div>
     </Section>
+  );
+}
+
+function UploadsTab({
+  chapterId,
+  document,
+}: {
+  chapterId: string | null;
+  document: LayoutDocumentState;
+}) {
+  const [activeCategory, setActiveCategory] = useState<"photos" | "videos" | "icons" | "pptx">("photos");
+  const { assets, loading, upsert } = useChapterAssets();
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const filteredAssets = useMemo(() => {
+    return assets.filter((a) => {
+      const mime = (a.mimeType || "").toLowerCase();
+      const filename = (a.filename || "").toLowerCase();
+      const orig = (a.originalName || "").toLowerCase();
+      if (activeCategory === "photos") {
+        return (mime.startsWith("image/") && !mime.includes("svg")) || filename.endsWith(".jpg") || filename.endsWith(".png") || filename.endsWith(".jpeg") || filename.endsWith(".webp");
+      }
+      if (activeCategory === "videos") {
+        return mime.startsWith("video/") || filename.endsWith(".mp4") || filename.endsWith(".webm") || filename.endsWith(".mov");
+      }
+      if (activeCategory === "icons") {
+        return mime.includes("svg") || filename.endsWith(".svg");
+      }
+      if (activeCategory === "pptx") {
+        return mime.includes("presentation") || mime.includes("powerpoint") || filename.endsWith(".pptx") || filename.endsWith(".ppt") || orig.endsWith(".pptx") || orig.endsWith(".ppt");
+      }
+      return true;
+    });
+  }, [assets, activeCategory]);
+
+  const acceptMap = {
+    photos: "image/png,image/jpeg,image/webp",
+    videos: "video/mp4,video/webm,video/quicktime",
+    icons: "image/svg+xml,image/png",
+    pptx: ".pptx,.ppt,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.ms-powerpoint",
+  };
+
+  const handleFile = async (file: File) => {
+    setUploading(true);
+    setUploadError(false);
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      const qs = chapterId ? `?chapterId=${encodeURIComponent(chapterId)}` : "";
+      const res = await fetch(`/api/uploads/layout-asset${qs}`, { method: "POST", body: form });
+      if (!res.ok) throw new Error("Upload failed");
+      const body = (await res.json()) as { asset: ChapterAsset };
+      upsert(body.asset);
+      toast.success(`${file.name} uploaded successfully!`);
+    } catch {
+      setUploadError(true);
+      toast.error("Failed to upload asset");
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleInsertAsset = (asset: ChapterAsset) => {
+    const nextId = `asset-${Date.now()}`;
+    if (activeCategory === "pptx") {
+      document.addElement({
+        id: nextId,
+        type: "rect",
+        bbox: { x: 3.666, y: 3.15, w: 6, h: 1.2 },
+        fill: { type: "solid", color: "#CC0000" },
+        stroke: { color: "#990000", width: 1 },
+        cornerRadius: 0.1,
+      });
+      const textId = `pptx-text-${Date.now()}`;
+      document.addElement({
+        id: textId,
+        type: "text",
+        bbox: { x: 3.666, y: 3.25, w: 6, h: 1 },
+        text: `▶ Click to open ${asset.originalName || "PPT"}`,
+        font: { family: "Inter", size: 20, weight: 700, color: "#FFFFFF" },
+        align: "center",
+        verticalAlign: "middle",
+      });
+      document.setSelection(textId);
+      toast.success("PowerPoint launcher placed on canvas!");
+    } else {
+      const defaultBbox =
+        activeCategory === "videos"
+          ? { x: 2.666, y: 1.25, w: 8, h: 4.5 }
+          : { x: 3.666, y: 1.75, w: 6, h: 4 };
+
+      document.addElement({
+        id: nextId,
+        type: "image",
+        bbox: defaultBbox,
+        assetId: asset.id,
+      });
+      document.setSelection(nextId);
+      toast.success(`Inserted ${asset.originalName || "asset"} onto slide!`);
+    }
+  };
+
+  return (
+    <div style={{ padding: 16, overflow: "auto", flex: 1 }}>
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "1fr 1fr 1fr 1fr",
+          gap: 4,
+          marginBottom: 16,
+          background: "var(--raised)",
+          padding: 3,
+          borderRadius: 6,
+          border: "1px solid var(--border)",
+        }}
+      >
+        {(["photos", "videos", "icons", "pptx"] as const).map((cat) => (
+          <button
+            key={cat}
+            type="button"
+            onClick={() => setActiveCategory(cat)}
+            style={{
+              padding: "6px 2px",
+              fontSize: 10,
+              fontWeight: 600,
+              borderRadius: 4,
+              border: "none",
+              background: activeCategory === cat ? "var(--selection)" : "transparent",
+              color: activeCategory === cat ? "#FFFFFF" : "var(--text-secondary)",
+              cursor: "pointer",
+              textTransform: "capitalize",
+            }}
+          >
+            {cat === "photos" ? "📸 Photos" : cat === "videos" ? "🎬 Videos" : cat === "icons" ? "🎨 Icons" : "📊 PPT"}
+          </button>
+        ))}
+      </div>
+
+      <button
+        type="button"
+        onClick={() => inputRef.current?.click()}
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 4,
+          width: "100%",
+          padding: "16px 8px",
+          marginBottom: 16,
+          border: "1.5px dashed var(--border-strong)",
+          borderRadius: 6,
+          background: "var(--raised)",
+          color: uploadError ? "var(--danger)" : "var(--text-muted)",
+          fontFamily: "inherit",
+          fontSize: 11,
+          cursor: "pointer",
+        }}
+      >
+        <Upload size={18} />
+        <span style={{ fontWeight: 600 }}>
+          {uploading
+            ? "Uploading…"
+            : uploadError
+            ? "Upload failed — try again"
+            : `Upload ${activeCategory === "photos" ? "Photo" : activeCategory === "videos" ? "Video" : activeCategory === "icons" ? "Icon" : "PPT File"}`}
+        </span>
+      </button>
+
+      <input
+        ref={inputRef}
+        type="file"
+        accept={acceptMap[activeCategory]}
+        style={{ display: "none" }}
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) void handleFile(file);
+          e.target.value = "";
+        }}
+      />
+
+      {loading ? (
+        <Hint>Loading uploaded {activeCategory}…</Hint>
+      ) : filteredAssets.length === 0 ? (
+        <Hint>No {activeCategory} uploaded yet. Click above to upload one!</Hint>
+      ) : (
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: activeCategory === "pptx" ? "1fr" : "1fr 1fr",
+            gap: 8,
+          }}
+        >
+          {filteredAssets.map((asset: ChapterAsset) => (
+            <button
+              key={asset.id}
+              type="button"
+              onClick={() => handleInsertAsset(asset)}
+              title={`Click to insert ${asset.originalName}`}
+              style={{
+                display: "flex",
+                flexDirection: activeCategory === "pptx" ? "row" : "column",
+                alignItems: "center",
+                gap: 8,
+                padding: 8,
+                border: "1px solid var(--border)",
+                borderRadius: 6,
+                background: "var(--raised)",
+                cursor: "pointer",
+                textAlign: "left",
+              }}
+            >
+              {activeCategory === "pptx" ? (
+                <>
+                  <div
+                    style={{
+                      width: 36,
+                      height: 36,
+                      borderRadius: 4,
+                      background: "#CC0000",
+                      color: "#FFFFFF",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      fontWeight: 700,
+                      fontSize: 12,
+                    }}
+                  >
+                    PPT
+                  </div>
+                  <div style={{ flex: 1, overflow: "hidden" }}>
+                    <div style={{ fontSize: 11, fontWeight: 600, color: "var(--text-primary)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                      {asset.originalName}
+                    </div>
+                    <div style={{ fontSize: 10, color: "var(--text-muted)" }}>
+                      Click to insert on slide
+                    </div>
+                  </div>
+                </>
+              ) : activeCategory === "videos" ? (
+                <>
+                  <div
+                    style={{
+                      width: "100%",
+                      height: 64,
+                      borderRadius: 4,
+                      background: "#1E293B",
+                      color: "#FFFFFF",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      fontSize: 20,
+                    }}
+                  >
+                    🎬
+                  </div>
+                  <span style={{ fontSize: 10, color: "var(--text-secondary)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", width: "100%" }}>
+                    {asset.originalName}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <img
+                    src={asset.url}
+                    alt={asset.originalName}
+                    style={{
+                      width: "100%",
+                      height: 64,
+                      objectFit: "contain",
+                      borderRadius: 4,
+                      background: "#000000",
+                    }}
+                  />
+                  <span style={{ fontSize: 10, color: "var(--text-secondary)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", width: "100%" }}>
+                    {asset.originalName}
+                  </span>
+                </>
+              )}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }

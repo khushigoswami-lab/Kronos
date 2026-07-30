@@ -238,7 +238,7 @@ export function mergeChapterThemeIntoDocument(
     });
   });
 
-  const shouldRenderTimer = theme.timerEnabled && (options?.showTimer ?? false);
+  const shouldRenderTimer = theme.timerEnabled && (options?.showTimer ?? true);
   if (shouldRenderTimer) {
     const size = theme.timerSizeIn ?? DEFAULT_TIMER_SIZE_IN;
     const x = theme.timerXIn ?? DEFAULT_TIMER_X_IN;
