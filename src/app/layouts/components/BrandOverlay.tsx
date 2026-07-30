@@ -48,7 +48,7 @@ export function BrandOverlay({
     [chapterAssets],
   );
   const hasTimerElement = useMemo(
-    () => docElements?.some((e) => e.type === "timer" || e.id?.includes("timer")) ?? false,
+    () => docElements?.some((e) => (e.type as string) === "timer" || e.id?.includes("timer")) ?? false,
     [docElements],
   );
   const mergedDocument = useMemo(
