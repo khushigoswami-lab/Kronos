@@ -856,10 +856,18 @@ export default function SlideManagerPage() {
 
   // Layouts for the per-slide "Add Layout" picker — only fetched once the
   // dialog is actually open, since most Slide Manager visits never touch it.
-  const { data: layoutsData, isLoading: layoutsLoading } = useQuery({
+  // chapterId is explicit (not just session-resolved) so a SUPER_ADMIN
+  // switching chapters here can't get shown — and assign — another
+  // chapter's layouts (the PUT route doesn't validate cross-chapter, so
+  // this has to be right at the fetch).
+  const {
+    data: layoutsData,
+    isLoading: layoutsLoading,
+    isError: layoutsErrored,
+  } = useQuery({
     queryKey: ["master-layouts", selectedChapterId],
     queryFn: async () => {
-      const res = await fetch("/api/master-layout");
+      const res = await fetch(`/api/master-layout?chapterId=${encodeURIComponent(selectedChapterId ?? "")}`);
       if (!res.ok) throw new Error("Failed to load layouts");
       return res.json() as Promise<{ layouts: { id: string; name: string }[] }>;
     },
@@ -1375,6 +1383,10 @@ export default function SlideManagerPage() {
           <div className="flex flex-col gap-2 max-h-[60vh] overflow-y-auto">
             {layoutsLoading ? (
               <p className="text-sm text-muted-foreground">Loading layouts…</p>
+            ) : layoutsErrored ? (
+              <p className="text-sm text-destructive">
+                Couldn&apos;t load layouts. Check your connection and reopen this dialog to retry.
+              </p>
             ) : !layoutsData?.layouts.length ? (
               <p className="text-sm text-muted-foreground">
                 No saved layouts yet — create one in the Layout Editor first.
@@ -1397,6 +1409,7 @@ export default function SlideManagerPage() {
                             );
                             setLayoutPickerSlide(null);
                           },
+                          onError: () => toast.error("Failed to clear the layout override"),
                         },
                       );
                     }}
@@ -1422,6 +1435,7 @@ export default function SlideManagerPage() {
                             );
                             setLayoutPickerSlide(null);
                           },
+                          onError: () => toast.error(`Failed to assign "${layout.name}"`),
                         },
                       );
                     }}
