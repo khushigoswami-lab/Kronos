@@ -70,6 +70,7 @@ export function EditorToolbar({
   slides,
   targetSelection,
   onTargetSelectionChange,
+  onApplyToAllSlides,
 }: {
   docState?: LayoutDocumentState;
   theme: "dark" | "light";
@@ -89,6 +90,7 @@ export function EditorToolbar({
   slides?: SlideDefinition[];
   targetSelection?: SlideTargetSelection;
   onTargetSelectionChange?: (sel: SlideTargetSelection) => void;
+  onApplyToAllSlides?: () => Promise<void>;
 }) {
   const saving = saveStatus.kind === "saving";
   const isStale = saveStatus.kind === "stale";
@@ -301,6 +303,15 @@ export function EditorToolbar({
           }
         }}
       />
+
+      {onApplyToAllSlides ? (
+        <ToolbarButton
+          onClick={() => void onApplyToAllSlides()}
+          title="Apply the current layout to every slide in this chapter's deck"
+        >
+          Apply to All Slides
+        </ToolbarButton>
+      ) : null}
 
       <div style={{ width: 1, height: 24, background: "var(--border)" }} />
 
