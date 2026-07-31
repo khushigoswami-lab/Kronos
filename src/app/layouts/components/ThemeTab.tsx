@@ -940,6 +940,68 @@ export function ThemeTab({
               </div>
             )}
 
+            {/* Countdown Timer Section */}
+            <div style={sectionBox}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: t.timerEnabled ? 8 : 0 }}>
+                <span style={labelStyle}>Countdown Timer</span>
+                <input
+                  type="checkbox"
+                  checked={Boolean(t.timerEnabled)}
+                  onChange={(e) => onUpdate({ timerEnabled: e.target.checked })}
+                  style={{ cursor: "pointer" }}
+                />
+              </div>
+
+              {t.timerEnabled && (
+                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                    <span style={{ fontSize: 11, color: "var(--text-secondary)" }}>Timer Duration</span>
+                    <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                      <input
+                        type="number"
+                        min={5}
+                        max={300}
+                        value={t.timerSeconds ?? 30}
+                        onChange={(e) => onUpdate({ timerSeconds: parseInt(e.target.value, 10) || 30 })}
+                        style={{
+                          width: 54,
+                          padding: "2px 4px",
+                          fontSize: 11,
+                          border: "1px solid var(--border)",
+                          borderRadius: 4,
+                          background: "var(--raised)",
+                          color: "var(--text-primary)",
+                          textAlign: "center",
+                        }}
+                      />
+                      <span style={{ fontSize: 10, color: "var(--text-muted)" }}>sec</span>
+                    </div>
+                  </div>
+
+                  {onInsertImage && (
+                    <button
+                      type="button"
+                      onClick={() => onInsertImage("timer")}
+                      style={{
+                        width: "100%",
+                        padding: "5px 8px",
+                        fontSize: 11,
+                        fontWeight: 600,
+                        borderRadius: 4,
+                        border: "1px solid var(--border)",
+                        background: "var(--selection)",
+                        color: "#FFFFFF",
+                        cursor: "pointer",
+                        marginTop: 4,
+                        textAlign: "center",
+                      }}
+                    >
+                      ⏱️ Place Timer on Active Slide
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
       </div>
 

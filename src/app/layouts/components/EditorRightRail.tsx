@@ -1903,26 +1903,39 @@ function UploadsTab({
     }
   };
 
-  const handleInsertAsset = (
-    asset: ChapterAsset,
-    placement: "default" | "full" | "half_up" | "half_down" | "half_left" | "half_right" | "center" = "default"
-  ) => {
+  const handleInsertAsset = (asset: ChapterAsset) => {
+    if (asset.id === "timer" || asset.filename === "timer") {
+      const timerId = `timer-${Date.now()}`;
+      document.addElement({
+        id: timerId,
+        type: "rect",
+        bbox: { x: 5.666, y: 2.75, w: 2, h: 2 },
+        fill: { type: "solid", color: "#C41230" },
+        cornerRadius: 0.1,
+      });
+      const textId = `timer-text-${Date.now()}`;
+      document.addElement({
+        id: textId,
+        type: "text",
+        bbox: { x: 5.666, y: 2.75, w: 2, h: 2 },
+        text: "30",
+        font: { family: "Inter", size: 48, weight: 700, color: "#FFFFFF" },
+        align: "center",
+        verticalAlign: "middle",
+      });
+      document.setSelection(textId);
+      toast.success("Timer element placed on canvas!");
+      return;
+    }
+
     const nextId = `asset-${Date.now()}`;
     const bbox =
-      placement === "full"
-        ? { x: 0, y: 0, w: 13.333, h: 7.5 }
-        : placement === "half_up"
-        ? { x: 0, y: 0, w: 13.333, h: 3.75 }
-        : placement === "half_down"
-        ? { x: 0, y: 3.75, w: 13.333, h: 3.75 }
-        : placement === "half_left"
-        ? { x: 0, y: 0, w: 6.666, h: 7.5 }
-        : placement === "half_right"
-        ? { x: 6.666, y: 0, w: 6.666, h: 7.5 }
-        : placement === "center"
-        ? { x: 3.333, y: 1.875, w: 6.666, h: 3.75 }
+      activeCategory === "pptx"
+        ? { x: 3.666, y: 2.25, w: 6, h: 2.5 }
         : activeCategory === "videos"
         ? { x: 2.666, y: 1.25, w: 8, h: 4.5 }
+        : activeCategory === "icons"
+        ? { x: 5.666, y: 2.75, w: 2, h: 2 }
         : { x: 3.666, y: 1.75, w: 6, h: 4 };
 
     if (activeCategory === "pptx") {
@@ -1951,7 +1964,7 @@ function UploadsTab({
         id: nextId,
         type: "image",
         bbox,
-        assetId: asset.id,
+        assetId: asset.filename || asset.id,
       });
       document.setSelection(nextId);
       toast.success(`Inserted ${asset.originalName || "asset"} onto slide!`);
@@ -2050,120 +2063,108 @@ function UploadsTab({
           }}
         >
           {filteredAssets.map((asset: ChapterAsset) => (
-            <div
+            <button
               key={asset.id}
+              type="button"
+              onClick={() => handleInsertAsset(asset)}
+              title={`Click to insert ${asset.originalName}`}
               style={{
                 display: "flex",
                 flexDirection: "column",
-                gap: 6,
-                padding: 8,
                 border: "1px solid var(--border)",
                 borderRadius: 6,
+                overflow: "hidden",
                 background: "var(--raised)",
+                cursor: "pointer",
+                padding: 0,
+                textAlign: "left",
               }}
             >
-              <button
-                type="button"
-                onClick={() => handleInsertAsset(asset)}
-                title={`Click to insert ${asset.originalName}`}
-                style={{
-                  display: "flex",
-                  flexDirection: activeCategory === "pptx" ? "row" : "column",
-                  alignItems: "center",
-                  gap: 6,
-                  border: "none",
-                  background: "transparent",
-                  cursor: "pointer",
-                  textAlign: "left",
-                  width: "100%",
-                }}
-              >
-                {activeCategory === "pptx" ? (
-                  <>
-                    <div
-                      style={{
-                        width: 28,
-                        height: 28,
-                        borderRadius: 4,
-                        background: "#CC0000",
-                        color: "#FFFFFF",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        fontWeight: 700,
-                        fontSize: 10,
-                      }}
-                    >
-                      PPT
-                    </div>
-                    <div style={{ flex: 1, overflow: "hidden" }}>
-                      <div style={{ fontSize: 11, fontWeight: 600, color: "var(--text-primary)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                        {asset.originalName}
-                      </div>
-                    </div>
-                  </>
-                ) : (
-                  <div style={{ fontSize: 11, fontWeight: 600, color: "var(--text-primary)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", width: "100%" }}>
-                    {asset.originalName}
-                  </div>
-                )}
-              </button>
-
-              <div style={{ display: "flex", flexDirection: "column", gap: 3, width: "100%" }}>
-                <button
-                  type="button"
-                  onClick={() => handleInsertAsset(asset, "full")}
+              {activeCategory === "pptx" ? (
+                <div
                   style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 8,
+                    padding: 8,
                     width: "100%",
-                    padding: "3px",
-                    fontSize: 9,
-                    fontWeight: 700,
-                    borderRadius: 3,
-                    background: "var(--selection)",
-                    border: "none",
-                    color: "#FFFFFF",
-                    cursor: "pointer",
-                    textAlign: "center",
                   }}
                 >
-                  🖼️ Full Bleed
-                </button>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr 1fr", gap: 2 }}>
-                  <button
-                    type="button"
-                    onClick={() => handleInsertAsset(asset, "half_up")}
-                    title="Top Half Bleed"
-                    style={{ padding: "3px 2px", fontSize: 9, fontWeight: 600, borderRadius: 3, border: "1px solid var(--border)", background: "var(--bg)", color: "var(--text-primary)", cursor: "pointer" }}
+                  <div
+                    style={{
+                      width: 32,
+                      height: 32,
+                      borderRadius: 4,
+                      background: "#CC0000",
+                      color: "#FFFFFF",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      fontWeight: 700,
+                      fontSize: 11,
+                      flexShrink: 0,
+                    }}
                   >
-                    ⬆️Up
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleInsertAsset(asset, "half_down")}
-                    title="Bottom Half Bleed"
-                    style={{ padding: "3px 2px", fontSize: 9, fontWeight: 600, borderRadius: 3, border: "1px solid var(--border)", background: "var(--bg)", color: "var(--text-primary)", cursor: "pointer" }}
+                    PPT
+                  </div>
+                  <span
+                    style={{
+                      fontSize: 11,
+                      fontWeight: 600,
+                      color: "var(--text-primary)",
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                    }}
                   >
-                    ⬇️Down
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleInsertAsset(asset, "half_left")}
-                    title="Left Half Bleed"
-                    style={{ padding: "3px 2px", fontSize: 9, fontWeight: 600, borderRadius: 3, border: "1px solid var(--border)", background: "var(--bg)", color: "var(--text-primary)", cursor: "pointer" }}
-                  >
-                    ⬅️Left
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleInsertAsset(asset, "half_right")}
-                    title="Right Half Bleed"
-                    style={{ padding: "3px 2px", fontSize: 9, fontWeight: 600, borderRadius: 3, border: "1px solid var(--border)", background: "var(--bg)", color: "var(--text-primary)", cursor: "pointer" }}
-                  >
-                    ➡️Right
-                  </button>
+                    {asset.originalName}
+                  </span>
                 </div>
-              </div>
-            </div>
+              ) : activeCategory === "videos" ? (
+                <div
+                  style={{
+                    width: "100%",
+                    aspectRatio: "16 / 9",
+                    background: "#0F172A",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    color: "#3B82F6",
+                    fontSize: 20,
+                  }}
+                >
+                  🎬
+                </div>
+              ) : (
+                <img
+                  src={asset.url}
+                  alt={asset.originalName}
+                  style={{
+                    width: "100%",
+                    aspectRatio: activeCategory === "icons" ? "1 / 1" : "16 / 9",
+                    objectFit: activeCategory === "icons" ? "contain" : "cover",
+                    background: activeCategory === "icons" ? "var(--bg)" : "transparent",
+                    padding: activeCategory === "icons" ? 8 : 0,
+                  }}
+                />
+              )}
+
+              {activeCategory !== "pptx" && (
+                <span
+                  style={{
+                    fontSize: 10,
+                    color: "var(--text-muted)",
+                    padding: "4px 6px",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                    width: "100%",
+                  }}
+                >
+                  {asset.originalName}
+                </span>
+              )}
+            </button>
           ))}
         </div>
       )}

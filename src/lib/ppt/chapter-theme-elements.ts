@@ -239,7 +239,7 @@ export function mergeChapterThemeIntoDocument(
   });
 
   const docHasTimer = doc?.elements?.some((e) => (e.type as string) === "timer" || e.id?.includes("timer")) ?? false;
-  const shouldRenderTimer = theme.timerEnabled !== false && (docHasTimer || Boolean(options?.showTimer));
+  const shouldRenderTimer = theme.timerEnabled === true || docHasTimer || Boolean(options?.showTimer);
   if (shouldRenderTimer) {
     const size = theme.timerSizeIn ?? DEFAULT_TIMER_SIZE_IN;
     const x = theme.timerXIn ?? DEFAULT_TIMER_X_IN;

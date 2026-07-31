@@ -52,7 +52,7 @@ export function BrandOverlay({
     [docElements],
   );
   const showTimer = useMemo(
-    () => theme?.timerEnabled !== false && hasTimerElement,
+    () => Boolean(theme?.timerEnabled) || hasTimerElement,
     [theme?.timerEnabled, hasTimerElement],
   );
   const mergedDocument = useMemo(
@@ -220,6 +220,54 @@ export function BrandOverlay({
           onCommit={(patch) => onUpdateTheme(patch)}
         />
       )}
+
+      {/* Chapter Logos — drag position + corner resize */}
+      {logos.map((logo, idx) => {
+        const logoId = `chapter-theme-logo-${idx}`;
+        const dims = assetDimensions[logo.assetId];
+        const heightIn =
+          dims && dims.width > 0 ? logo.widthIn * (dims.height / dims.width) : logo.widthIn;
+        return (
+          <BrandLogoShape
+            key={logoId}
+            id={logoId}
+            assetId={logo.assetId}
+            xIn={logo.xIn}
+            yIn={logo.yIn}
+            widthIn={logo.widthIn}
+            heightIn={heightIn}
+            opacity={logo.opacity ?? 1}
+            xy={xy}
+            dim={dim}
+            pxPerInch={pxPerInch}
+            slideOriginX={slideOriginX}
+            slideOriginY={slideOriginY}
+            selected={selectedId === logoId}
+            registerRef={(n) => {
+              if (n) nodeRefs.current.set(logoId, n);
+              else nodeRefs.current.delete(logoId);
+            }}
+            onSelect={() => attachTransformer(logoId)}
+            onCommit={(patch) => {
+              const currentLogos = normalizeLogos(theme);
+              const nextLogos = currentLogos.map((l, i) =>
+                i === idx ? { ...l, ...patch } : l
+              );
+              onUpdateTheme({
+                logos: nextLogos,
+                ...(idx === 0
+                  ? {
+                      logoAssetId: nextLogos[0].assetId,
+                      logoXIn: nextLogos[0].xIn,
+                      logoYIn: nextLogos[0].yIn,
+                      logoWidthIn: nextLogos[0].widthIn,
+                    }
+                  : {}),
+              });
+            }}
+          />
+        );
+      })}
 
       <Transformer
         ref={trRef}
@@ -504,10 +552,6 @@ function BrandTimerShape({
   onSelect: () => void;
   onCommit: (patch: { timerXIn: number; timerYIn: number; timerSizeIn: number }) => void;
 }) {
-  if (bgElement.type !== "rect" && bgElement.type !== "ellipse") return null;
-  const { x, y } = xy(bgElement.bbox.x, bgElement.bbox.y);
-  const size = dim(bgElement.bbox.w);
-
   const initialDuration = useMemo(() => {
     const parsed = parseInt(textElement.text, 10);
     return isNaN(parsed) ? (theme?.timerSeconds ?? 30) : parsed;
@@ -543,6 +587,10 @@ function BrandTimerShape({
     }, 1000);
     return () => clearInterval(interval);
   }, [isRunning, initialDuration, theme?.timerDirection]);
+
+  if (bgElement.type !== "rect" && bgElement.type !== "ellipse") return null;
+  const { x, y } = xy(bgElement.bbox.x, bgElement.bbox.y);
+  const size = dim(bgElement.bbox.w);
 
   const commitFromNode = (node: Konva.Node) => {
     const sizeIn = clampTimerSizeIn(bgElement.bbox.w * node.scaleX());
