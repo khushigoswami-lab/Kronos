@@ -92,7 +92,16 @@ export function ChapterAssetsProvider({
       ) {
         return assetId;
       }
-      const a = assets.find((x) => x.id === assetId || x.filename === assetId);
+      const a = assets.find(
+        (x) =>
+          x.id === assetId ||
+          x.filename === assetId ||
+          x.originalName === assetId ||
+          x.url === assetId ||
+          (x.filename && assetId.includes(x.filename)) ||
+          (x.id && assetId.includes(x.id)) ||
+          (x.url && x.url.includes(assetId))
+      );
       return a ? a.url : null;
     },
     [assets],

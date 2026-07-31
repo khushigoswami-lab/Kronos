@@ -61,7 +61,13 @@ export function useUrlImage(url: string | null): HTMLImageElement | null {
     let canceled = false;
     const next = new window.Image();
     next.onload = () => {
-      if (!canceled) setImg(next);
+      if (!canceled) {
+        if (next.naturalWidth === 0 || next.width === 0) {
+          next.width = 300;
+          next.height = 300;
+        }
+        setImg(next);
+      }
     };
     next.onerror = () => {
       if (!canceled) setImg(null);
@@ -94,7 +100,14 @@ export function useResolvedAssetUrl(assetId: string | null): string | null {
   const url = urlOf(assetId);
   if (url) return url;
   const match = assets?.find(
-    (a) => a.id === assetId || a.filename === assetId || a.url?.includes(assetId)
+    (a) =>
+      a.id === assetId ||
+      a.filename === assetId ||
+      a.originalName === assetId ||
+      a.url === assetId ||
+      (a.filename && assetId.includes(a.filename)) ||
+      (a.id && assetId.includes(a.id)) ||
+      (a.url && a.url.includes(assetId))
   );
   if (match) return match.url;
   return null;

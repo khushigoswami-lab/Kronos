@@ -912,7 +912,15 @@ function ImageElementShape({
 
   const assetRecord = useMemo(() => {
     if (!assetId) return null;
-    return assets.find((a) => a.id === assetId || a.filename === assetId || assetId.includes(a.filename));
+    return assets.find(
+      (a) =>
+        a.id === assetId ||
+        a.filename === assetId ||
+        a.url === assetId ||
+        a.originalName === assetId ||
+        (a.filename && assetId.includes(a.filename)) ||
+        (a.id && assetId.includes(a.id))
+    );
   }, [assets, assetId]);
 
   const mime = (assetRecord?.mimeType || "").toLowerCase();
@@ -924,6 +932,12 @@ function ImageElementShape({
     filename.endsWith(".mp4") ||
     filename.endsWith(".webm") ||
     filename.endsWith(".mov") ||
+    origName.endsWith(".mp4") ||
+    origName.endsWith(".webm") ||
+    origName.endsWith(".mov") ||
+    assetId.endsWith(".mp4") ||
+    assetId.endsWith(".webm") ||
+    assetId.endsWith(".mov") ||
     (url && /\.(mp4|webm|mov)(\?|$)/i.test(url));
 
   const isPptx =
@@ -931,6 +945,10 @@ function ImageElementShape({
     mime.includes("powerpoint") ||
     filename.endsWith(".pptx") ||
     filename.endsWith(".ppt") ||
+    origName.endsWith(".pptx") ||
+    origName.endsWith(".ppt") ||
+    assetId.endsWith(".pptx") ||
+    assetId.endsWith(".ppt") ||
     (url && /\.(pptx|ppt)(\?|$)/i.test(url));
 
   const handleMouseDown = (e: Konva.KonvaEventObject<MouseEvent>) => {
