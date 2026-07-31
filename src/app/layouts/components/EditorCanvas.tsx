@@ -820,27 +820,57 @@ function ElementShape({
         />
       );
     }
-    case "image":
-    case "video" as any: {
-      const { x, y } = xy(element.bbox.x, element.bbox.y);
+    case "image": {
+      const imgEl = element;
+      const { x, y } = xy(imgEl.bbox.x, imgEl.bbox.y);
       return (
         <ImageElementShape
           x={x}
           y={y}
-          width={dim(element.bbox.w)}
-          height={dim(element.bbox.h)}
-          assetId={(element as any).assetId || ""}
-          opacity={element.opacity ?? 1}
-          rotation={element.rotation ?? 0}
+          width={dim(imgEl.bbox.w)}
+          height={dim(imgEl.bbox.h)}
+          assetId={imgEl.assetId}
+          opacity={imgEl.opacity ?? 1}
+          rotation={imgEl.rotation ?? 0}
           interactive={interactive}
           onSelect={onSelect}
           onDragMove={dragHandler}
           onDragEnd={onDragEnd}
           onTransformEnd={(e) => transformHandler(e.target)}
           registerRef={registerRef}
-          dragBoundFunc={createDragBoundFunc(dim(element.bbox.w), dim(element.bbox.h))}
+          dragBoundFunc={createDragBoundFunc(dim(imgEl.bbox.w), dim(imgEl.bbox.h))}
         />
       );
+    }
+    default: {
+      const anyEl = element as {
+        bbox?: { x: number; y: number; w: number; h: number };
+        assetId?: string;
+        opacity?: number;
+        rotation?: number;
+      };
+      if (anyEl && anyEl.bbox) {
+        const { x, y } = xy(anyEl.bbox.x, anyEl.bbox.y);
+        return (
+          <ImageElementShape
+            x={x}
+            y={y}
+            width={dim(anyEl.bbox.w)}
+            height={dim(anyEl.bbox.h)}
+            assetId={anyEl.assetId || ""}
+            opacity={anyEl.opacity ?? 1}
+            rotation={anyEl.rotation ?? 0}
+            interactive={interactive}
+            onSelect={onSelect}
+            onDragMove={dragHandler}
+            onDragEnd={onDragEnd}
+            onTransformEnd={(e) => transformHandler(e.target)}
+            registerRef={registerRef}
+            dragBoundFunc={createDragBoundFunc(dim(anyEl.bbox.w), dim(anyEl.bbox.h))}
+          />
+        );
+      }
+      return null;
     }
   }
 }
