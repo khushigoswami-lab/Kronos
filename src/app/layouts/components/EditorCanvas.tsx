@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Stage, Layer, Rect, Transformer, Line, Text, Ellipse, Group, Image as KonvaImage, Shape } from "react-konva";
+import { Stage, Layer, Rect, Transformer, Line, Text, Ellipse, Circle, Group, Image as KonvaImage, Shape } from "react-konva";
 import { toast } from "sonner";
 import type Konva from "konva";
 import {
@@ -18,7 +18,8 @@ import type { LayoutDocumentState } from "../hooks/useLayoutDocument";
 import type { ChapterThemeData } from "../hooks/useChapterTheme";
 import type { EditorTool } from "../hooks/useEditorTool";
 import { arrangePhotosInBbox } from "../lib/arrange-photos";
-import { useAssetImage, useUrlImage } from "../lib/seed-assets";
+import { useAssetImage, useUrlImage, useResolvedAssetUrl } from "../lib/seed-assets";
+import { useChapterAssets } from "../lib/assets-context";
 import { computeBackgroundFitRect } from "../lib/background-fit";
 import {
   resolveSlotPreviewText,
@@ -819,7 +820,8 @@ function ElementShape({
         />
       );
     }
-    case "image": {
+    case "image":
+    case "video" as any: {
       const { x, y } = xy(element.bbox.x, element.bbox.y);
       return (
         <ImageElementShape
@@ -827,7 +829,7 @@ function ElementShape({
           y={y}
           width={dim(element.bbox.w)}
           height={dim(element.bbox.h)}
-          assetId={element.assetId}
+          assetId={(element as any).assetId || ""}
           opacity={element.opacity ?? 1}
           rotation={element.rotation ?? 0}
           interactive={interactive}
@@ -874,11 +876,178 @@ function ImageElementShape({
   registerRef: (node: Konva.Node | null) => void;
   dragBoundFunc?: (pos: { x: number; y: number }) => { x: number; y: number };
 }) {
+  const { assets } = useChapterAssets();
+  const url = useResolvedAssetUrl(assetId);
   const img = useAssetImage(assetId);
+
+  const assetRecord = useMemo(() => {
+    if (!assetId) return null;
+    return assets.find((a) => a.id === assetId || a.filename === assetId || assetId.includes(a.filename));
+  }, [assets, assetId]);
+
+  const mime = (assetRecord?.mimeType || "").toLowerCase();
+  const filename = (assetRecord?.filename || assetId || "").toLowerCase();
+  const origName = assetRecord?.originalName || assetId || "";
+
+  const isVideo =
+    mime.startsWith("video/") ||
+    filename.endsWith(".mp4") ||
+    filename.endsWith(".webm") ||
+    filename.endsWith(".mov") ||
+    (url && /\.(mp4|webm|mov)(\?|$)/i.test(url));
+
+  const isPptx =
+    mime.includes("presentation") ||
+    mime.includes("powerpoint") ||
+    filename.endsWith(".pptx") ||
+    filename.endsWith(".ppt") ||
+    (url && /\.(pptx|ppt)(\?|$)/i.test(url));
+
   const handleMouseDown = (e: Konva.KonvaEventObject<MouseEvent>) => {
     e.cancelBubble = true;
     onSelect();
   };
+
+  const handleOpenMedia = () => {
+    if (url) {
+      window.open(url, "_blank");
+      toast.success(`Opening ${origName}…`);
+    } else {
+      toast.error("Media file URL not found");
+    }
+  };
+
+  if (isVideo) {
+    const playCircleRadius = Math.max(4, Math.min(22, Math.min(width, height) * 0.22));
+    const centerY = height / 2;
+    const circleY = height > 40 ? centerY - 6 : centerY;
+    return (
+      <Group
+        x={x}
+        y={y}
+        ref={(n) => registerRef(n)}
+        opacity={opacity}
+        rotation={rotation}
+        listening={interactive}
+        draggable={interactive}
+        dragBoundFunc={dragBoundFunc}
+        onMouseDown={handleMouseDown}
+        onDblClick={handleOpenMedia}
+        onDragMove={onDragMove}
+        onDragEnd={onDragEnd}
+        onTransformEnd={onTransformEnd}
+      >
+        <Rect
+          width={width}
+          height={height}
+          fill="#0F172A"
+          stroke="#3B82F6"
+          strokeWidth={1.5}
+          cornerRadius={6}
+        />
+        {/* Mock Video Grid Backdrop */}
+        {height > 30 ? (
+          <Rect
+            x={4}
+            y={4}
+            width={Math.max(10, width - 8)}
+            height={Math.max(10, height - 26)}
+            fill="#1E293B"
+            cornerRadius={4}
+          />
+        ) : null}
+        {/* Play Circle Icon */}
+        <Circle
+          x={width / 2}
+          y={circleY}
+          radius={playCircleRadius}
+          fill="#2563EB"
+          shadowColor="rgba(0,0,0,0.4)"
+          shadowBlur={4}
+        />
+        {playCircleRadius >= 6 ? (
+          <Text
+            x={width / 2 - playCircleRadius}
+            y={circleY - playCircleRadius * 0.55}
+            width={playCircleRadius * 2}
+            text="▶"
+            fontSize={Math.max(8, playCircleRadius * 1.05)}
+            fill="#FFFFFF"
+            align="center"
+          />
+        ) : null}
+        {/* Video Filename Footer */}
+        {height >= 36 ? (
+          <Text
+            x={6}
+            y={Math.max(4, height - 20)}
+            width={Math.max(10, width - 12)}
+            text={`🎬 ${origName}`}
+            fontFamily="Inter, sans-serif"
+            fontSize={Math.min(12, Math.max(8, width * 0.04))}
+            fontWeight="bold"
+            fill="#F8FAFC"
+            align="center"
+            ellipsis={true}
+            wrap="none"
+          />
+        ) : null}
+      </Group>
+    );
+  }
+
+  if (isPptx) {
+    const centerY = height / 2;
+    return (
+      <Group
+        x={x}
+        y={y}
+        ref={(n) => registerRef(n)}
+        opacity={opacity}
+        rotation={rotation}
+        listening={interactive}
+        draggable={interactive}
+        dragBoundFunc={dragBoundFunc}
+        onMouseDown={handleMouseDown}
+        onDblClick={handleOpenMedia}
+        onDragMove={onDragMove}
+        onDragEnd={onDragEnd}
+        onTransformEnd={onTransformEnd}
+      >
+        <Rect
+          width={width}
+          height={height}
+          fill="#991B1B"
+          stroke="#EF4444"
+          strokeWidth={1.5}
+          cornerRadius={6}
+        />
+        <Text
+          x={width / 2 - 20}
+          y={height > 40 ? centerY - 18 : centerY - 10}
+          width={40}
+          text="📊"
+          fontSize={Math.max(10, Math.min(22, height * 0.35))}
+          align="center"
+        />
+        {height >= 30 ? (
+          <Text
+            x={6}
+            y={height > 40 ? centerY + 6 : centerY + 2}
+            width={Math.max(10, width - 12)}
+            text={`▶ ${origName}`}
+            fontFamily="Inter, sans-serif"
+            fontSize={Math.min(12, Math.max(8, width * 0.04))}
+            fontWeight="bold"
+            fill="#FFFFFF"
+            align="center"
+            ellipsis={true}
+            wrap="none"
+          />
+        ) : null}
+      </Group>
+    );
+  }
 
   if (img) {
     return (
@@ -902,7 +1071,7 @@ function ImageElementShape({
     );
   }
 
-  // Placeholder while loading or for unresolved (non-seed) assetIds.
+  // Placeholder while loading or for unresolved assetIds.
   return (
     <Group
       x={x}
@@ -927,7 +1096,7 @@ function ImageElementShape({
       <Text
         x={4}
         y={4}
-        text={`Image · ${assetId}`}
+        text={`Asset · ${assetId}`}
         fontFamily="JetBrains Mono"
         fontSize={11}
         fill="rgba(148,163,184,0.8)"
@@ -1227,6 +1396,9 @@ function SlotOverlay({
         ) : (
           <MediaSlotPreview bboxW={w} bboxH={h} icon="📊" label="PPT" color="#10B981" />
         )
+      ) : null}
+      {slotKind === "video_slot" || slotKind === "video" ? (
+        <MediaSlotPreview bboxW={w} bboxH={h} icon="🎬" label="Video" color="#3B82F6" />
       ) : null}
     </Group>
   );

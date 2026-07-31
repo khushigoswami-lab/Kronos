@@ -12,18 +12,41 @@ import { Prisma } from "@prisma/client";
 // existing record without writing anything new.
 
 const MAX_BYTES = 100 * 1024 * 1024; // 100 MB
-const ALLOWED_EXT = new Set(["png", "jpg", "jpeg", "webp", "svg", "mp4", "webm", "mov", "pptx", "ppt"]);
+const ALLOWED_EXT = new Set([
+  "png",
+  "jpg",
+  "jpeg",
+  "webp",
+  "svg",
+  "ico",
+  "gif",
+  "avif",
+  "bmp",
+  "mp4",
+  "webm",
+  "mov",
+  "pptx",
+  "ppt",
+]);
+
 const ALLOWED_MIME = new Set([
   "image/png",
   "image/jpeg",
   "image/webp",
   "image/svg+xml",
+  "image/svg",
+  "image/x-icon",
+  "image/vnd.microsoft.icon",
+  "image/gif",
+  "image/avif",
+  "image/bmp",
   "video/mp4",
   "video/webm",
   "video/quicktime",
   "application/vnd.openxmlformats-officedocument.presentationml.presentation",
   "application/vnd.ms-powerpoint",
   "application/octet-stream",
+  "",
 ]);
 
 // GET /api/uploads/layout-asset — list current chapter's assets.
@@ -76,7 +99,7 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({ assets: items });
 }
 
-// POST /api/uploads/layout-asset — upload a PNG/JPG. SHA256-dedup per chapter.
+// POST /api/uploads/layout-asset — upload an image/icon/video/PPT. SHA256-dedup per chapter.
 export async function POST(request: NextRequest) {
   try {
     const session = await auth();
@@ -102,13 +125,20 @@ export async function POST(request: NextRequest) {
     const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
     if (!ALLOWED_EXT.has(ext)) {
       return NextResponse.json(
-        { error: "Only PNG and JPG files are allowed" },
+        { error: `File type .${ext} is not supported. Allowed formats: PNG, JPG, SVG, ICO, WEBP, GIF, MP4, PPTX` },
         { status: 415 },
       );
     }
-    if (!ALLOWED_MIME.has(file.type)) {
+    const mimeType = file.type || "";
+    const isMimeValid =
+      !mimeType ||
+      ALLOWED_MIME.has(mimeType) ||
+      mimeType.startsWith("image/") ||
+      mimeType.startsWith("video/") ||
+      mimeType.startsWith("application/");
+    if (!isMimeValid) {
       return NextResponse.json(
-        { error: "MIME type does not match allowed set (png/jpeg)" },
+        { error: `File MIME type ${mimeType} is not supported` },
         { status: 415 },
       );
     }
@@ -162,12 +192,13 @@ export async function POST(request: NextRequest) {
     }
 
     try {
+      const dbMimeType = file.type || getFallbackMimeType(ext);
       const record = await prisma.layoutAsset.create({
         data: {
           chapterId,
           filename,
           originalName: file.name,
-          mimeType: file.type,
+          mimeType: dbMimeType,
           width: dim.w,
           height: dim.h,
           sizeBytes: buf.length,
@@ -218,6 +249,19 @@ export async function POST(request: NextRequest) {
 // Tiny PNG/JPEG header parser — avoids adding a new dep just for w/h.
 // Mirrors the technique used in ppt-service/theme.py:_image_aspect.
 function sniffImageDimensions(buf: Buffer, ext: string): { w: number; h: number } | null {
+  if (ext === "svg" || ext === "ico") {
+    const text = buf.toString("utf-8", 0, Math.min(buf.length, 2048));
+    const widthMatch = text.match(/width=["'](\d+(?:\.\d+)?)(?:px)?["']/i);
+    const heightMatch = text.match(/height=["'](\d+(?:\.\d+)?)(?:px)?["']/i);
+    const viewBoxMatch = text.match(/viewBox=["']\d+\s+\d+\s+(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)["']/i);
+    if (widthMatch && heightMatch) {
+      return { w: Math.round(parseFloat(widthMatch[1])), h: Math.round(parseFloat(heightMatch[1])) };
+    }
+    if (viewBoxMatch) {
+      return { w: Math.round(parseFloat(viewBoxMatch[1])), h: Math.round(parseFloat(viewBoxMatch[2])) };
+    }
+    return { w: 512, h: 512 };
+  }
   if (ext === "png") {
     if (buf.length < 24) return null;
     if (buf.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a") return null;
@@ -246,4 +290,38 @@ function sniffImageDimensions(buf: Buffer, ext: string): { w: number; h: number 
     return null;
   }
   return null;
+}
+
+function getFallbackMimeType(ext: string): string {
+  switch (ext) {
+    case "svg":
+      return "image/svg+xml";
+    case "ico":
+      return "image/x-icon";
+    case "png":
+      return "image/png";
+    case "jpg":
+    case "jpeg":
+      return "image/jpeg";
+    case "webp":
+      return "image/webp";
+    case "gif":
+      return "image/gif";
+    case "avif":
+      return "image/avif";
+    case "bmp":
+      return "image/bmp";
+    case "mp4":
+      return "video/mp4";
+    case "webm":
+      return "video/webm";
+    case "mov":
+      return "video/quicktime";
+    case "pptx":
+      return "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+    case "ppt":
+      return "application/vnd.ms-powerpoint";
+    default:
+      return "application/octet-stream";
+  }
 }

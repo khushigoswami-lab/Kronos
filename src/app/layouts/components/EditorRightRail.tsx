@@ -238,7 +238,7 @@ function UploadsPanel({
       <input
         ref={inputRef}
         type="file"
-        accept="image/png,image/jpeg"
+        accept="image/*,video/*,.svg,.ico,.png,.jpg,.jpeg,.webp,.gif,.avif,.mp4,.webm,.mov,.pptx,.ppt"
         style={{ display: "none" }}
         onChange={(e) => {
           const file = e.target.files?.[0];
@@ -1832,26 +1832,55 @@ function UploadsTab({
       const filename = (a.filename || "").toLowerCase();
       const orig = (a.originalName || "").toLowerCase();
       if (activeCategory === "photos") {
-        return (mime.startsWith("image/") && !mime.includes("svg")) || filename.endsWith(".jpg") || filename.endsWith(".png") || filename.endsWith(".jpeg") || filename.endsWith(".webp");
+        return (
+          (mime.startsWith("image/") && !mime.includes("svg") && !filename.endsWith(".ico")) ||
+          filename.endsWith(".jpg") ||
+          filename.endsWith(".png") ||
+          filename.endsWith(".jpeg") ||
+          filename.endsWith(".webp")
+        );
       }
       if (activeCategory === "videos") {
-        return mime.startsWith("video/") || filename.endsWith(".mp4") || filename.endsWith(".webm") || filename.endsWith(".mov");
+        return (
+          mime.startsWith("video/") ||
+          filename.endsWith(".mp4") ||
+          filename.endsWith(".webm") ||
+          filename.endsWith(".mov") ||
+          orig.endsWith(".mp4") ||
+          orig.endsWith(".webm") ||
+          orig.endsWith(".mov")
+        );
       }
       if (activeCategory === "icons") {
-        return mime.includes("svg") || filename.endsWith(".svg");
+        return (
+          mime.includes("svg") ||
+          mime.includes("icon") ||
+          filename.endsWith(".svg") ||
+          filename.endsWith(".ico") ||
+          filename.endsWith(".gif") ||
+          orig.endsWith(".svg") ||
+          orig.endsWith(".ico")
+        );
       }
       if (activeCategory === "pptx") {
-        return mime.includes("presentation") || mime.includes("powerpoint") || filename.endsWith(".pptx") || filename.endsWith(".ppt") || orig.endsWith(".pptx") || orig.endsWith(".ppt");
+        return (
+          mime.includes("presentation") ||
+          mime.includes("powerpoint") ||
+          filename.endsWith(".pptx") ||
+          filename.endsWith(".ppt") ||
+          orig.endsWith(".pptx") ||
+          orig.endsWith(".ppt")
+        );
       }
       return true;
     });
   }, [assets, activeCategory]);
 
   const acceptMap = {
-    photos: "image/png,image/jpeg,image/webp",
-    videos: "video/mp4,video/webm,video/quicktime",
-    icons: "image/svg+xml,image/png",
-    pptx: ".pptx,.ppt,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.ms-powerpoint",
+    photos: "image/*,.png,.jpg,.jpeg,.webp",
+    videos: "video/*,.mp4,.webm,.mov",
+    icons: "image/*,.svg,.ico,.png,.jpg,.webp,.gif,.avif",
+    pptx: ".pptx,.ppt,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.ms-powerpoint,application/octet-stream",
   };
 
   const handleFile = async (file: File) => {
