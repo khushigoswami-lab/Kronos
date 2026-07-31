@@ -947,7 +947,11 @@ export function ThemeTab({
                 <input
                   type="checkbox"
                   checked={Boolean(t.timerEnabled)}
-                  onChange={(e) => onUpdate({ timerEnabled: e.target.checked })}
+                  onChange={(e) => {
+                    const patch = { timerEnabled: e.target.checked };
+                    onUpdate(patch);
+                    void onSave(patch);
+                  }}
                   style={{ cursor: "pointer" }}
                 />
               </div>
@@ -962,7 +966,11 @@ export function ThemeTab({
                         min={5}
                         max={300}
                         value={t.timerSeconds ?? 30}
-                        onChange={(e) => onUpdate({ timerSeconds: parseInt(e.target.value, 10) || 30 })}
+                        onChange={(e) => {
+                          const patch = { timerSeconds: parseInt(e.target.value, 10) || 30 };
+                          onUpdate(patch);
+                          void onSave(patch);
+                        }}
                         style={{
                           width: 54,
                           padding: "2px 4px",

@@ -159,7 +159,7 @@ export function EditorRightRail({
           }}
         >
           {showThemeTab ? (
-            <TimerSection theme={chapterTheme} onUpdate={onThemeUpdate} />
+            <TimerSection theme={chapterTheme} onUpdate={onThemeUpdate} onSave={onThemeSave} />
           ) : null}
           <PropertiesBody
             document={document}
@@ -306,15 +306,21 @@ const TIMER_FONTS = ["Calibri", "Arial", "Georgia", "Poppins", "JetBrains Mono"]
 function TimerSection({
   theme,
   onUpdate,
+  onSave,
 }: {
   theme: ChapterThemeData | null;
   onUpdate: (patch: Partial<ChapterThemeData>) => void;
+  onSave: () => void;
 }) {
   const enabled = theme?.timerEnabled ?? false;
+  const set = (patch: Partial<ChapterThemeData>) => {
+    onUpdate(patch);
+    void onSave();
+  };
   return (
     <Section title="Timer">
       <Row label="Enabled">
-        <Checkbox checked={enabled} onChange={(v) => onUpdate({ timerEnabled: v })} />
+        <Checkbox checked={enabled} onChange={(v) => set({ timerEnabled: v })} />
       </Row>
       {enabled && (
         <>
@@ -325,7 +331,7 @@ function TimerSection({
               min={1}
               max={600}
               suffix="sec"
-              onChange={(v) => onUpdate({ timerSeconds: Math.round(v) })}
+              onChange={(v) => set({ timerSeconds: Math.round(v) })}
             />
           </Row>
           <Row label="Size">
@@ -335,19 +341,19 @@ function TimerSection({
               min={0.3}
               max={3}
               suffix="in"
-              onChange={(v) => onUpdate({ timerSizeIn: v })}
+              onChange={(v) => set({ timerSizeIn: v })}
             />
           </Row>
           <Row label="Background">
             <ColorSwatch
               value={theme?.timerBgColor ?? "#000000"}
-              onChange={(v) => onUpdate({ timerBgColor: v })}
+              onChange={(v) => set({ timerBgColor: v })}
             />
           </Row>
           <Row label="Number color">
             <ColorSwatch
               value={theme?.timerTextColor ?? "#FFFFFF"}
-              onChange={(v) => onUpdate({ timerTextColor: v })}
+              onChange={(v) => set({ timerTextColor: v })}
             />
           </Row>
           <Row label="Corners">
@@ -357,7 +363,7 @@ function TimerSection({
               min={0}
               max={50}
               suffix="%"
-              onChange={(v) => onUpdate({ timerBorderRadius: v / 100 })}
+              onChange={(v) => set({ timerBorderRadius: v / 100 })}
             />
           </Row>
           <Row label="Shape">
@@ -367,14 +373,14 @@ function TimerSection({
                 { value: "rect", label: "Square" },
                 { value: "circle", label: "Circle" },
               ]}
-              onChange={(v) => onUpdate({ timerShape: v })}
+              onChange={(v) => set({ timerShape: v })}
             />
           </Row>
           <Row label="Font">
             <Select
               value={theme?.timerFontFamily ?? "Calibri"}
               options={TIMER_FONTS.map((f) => ({ value: f, label: f }))}
-              onChange={(v) => onUpdate({ timerFontFamily: v })}
+              onChange={(v) => set({ timerFontFamily: v })}
             />
           </Row>
           <Row label="Direction">
@@ -384,7 +390,7 @@ function TimerSection({
                 { value: "down", label: "Count down" },
                 { value: "up", label: "Count up" },
               ]}
-              onChange={(v) => onUpdate({ timerDirection: v })}
+              onChange={(v) => set({ timerDirection: v })}
             />
           </Row>
           <Hint>Click the timer on the slide · drag to move · handles to resize.</Hint>
