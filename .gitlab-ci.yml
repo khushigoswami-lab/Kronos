@@ -36,16 +36,15 @@ variables:
   CI_REGISTRY_IMAGE: $CI_REGISTRY/$CI_PROJECT_PATH
   # FastZip for faster cache compression
   FF_USE_FASTZIP: "true"
-  # BuildKit backend for docker build (kept for its own local-cache/build
-  # improvements). NOTE (2026-07-09): registry --cache-from was tried and
-  # reverted here - the registry's auth realm uses a self-signed cert that
-  # BuildKit's cache importer can't verify (a different code path than normal
-  # pull/push auth, which works fine). Was actively wasting ~4min/build
-  # retrying before falling back to a cold build. Builds still get the
-  # runner's local Docker layer cache when warm - only the registry-backed
-  # cache-from is gone. Proper fix needs a custom buildkit image with the CA
-  # baked in; not done here.
-  DOCKER_BUILDKIT: "1"
+  # NOTE (2026-07-31): registry-backed BuildKit cache re-enabled. The
+  # 2026-07-09 revert (self-signed registry cert breaking BuildKit's cache
+  # importer, ~4min/build wasted retrying) no longer applies — the registry
+  # has run on a trusted Let's Encrypt cert since 2026-07-21. Verified clean
+  # (no cert errors, real cache hit on 2nd build) against the live registry
+  # before this change. Builds now use the pre-provisioned `ci-cache` buildx
+  # builder with --cache-to/--cache-from type=registry, so the expensive
+  # builder-stage cache (npm ci + prisma + build) survives between commits
+  # instead of only living in the runner's local disk cache.
   CACHE_COMPRESSION_LEVEL: "fast"
   ARTIFACT_COMPRESSION_LEVEL: "fast"
   # Persistent npm cache via Docker volume mount (/npm-cache is mounted from host)
@@ -136,18 +135,29 @@ build:
     - if: $CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE != "schedule"
   script:
     - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
-    # App (Next.js) — use layer cache from previous build
-    - docker build --build-arg IMAGE_TAG=$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/app:$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/app:latest .
-    - docker push $CI_REGISTRY_IMAGE/app:$CI_COMMIT_SHORT_SHA
-    - docker push $CI_REGISTRY_IMAGE/app:latest
+    # App (Next.js) — registry-backed cache (see variables: block note above);
+    # --load keeps the image locally inspectable for check-image-size.sh below
+    - >
+      docker buildx build --builder ci-cache
+      --cache-to type=registry,ref=$CI_REGISTRY_IMAGE/app:buildcache,mode=max
+      --cache-from type=registry,ref=$CI_REGISTRY_IMAGE/app:buildcache
+      --build-arg IMAGE_TAG=$CI_COMMIT_SHORT_SHA
+      -t $CI_REGISTRY_IMAGE/app:$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/app:latest
+      --push --load .
     # PPT service
-    - docker build -t $CI_REGISTRY_IMAGE/ppt-service:$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/ppt-service:latest ./ppt-service
-    - docker push $CI_REGISTRY_IMAGE/ppt-service:$CI_COMMIT_SHORT_SHA
-    - docker push $CI_REGISTRY_IMAGE/ppt-service:latest
+    - >
+      docker buildx build --builder ci-cache
+      --cache-to type=registry,ref=$CI_REGISTRY_IMAGE/ppt-service:buildcache,mode=max
+      --cache-from type=registry,ref=$CI_REGISTRY_IMAGE/ppt-service:buildcache
+      -t $CI_REGISTRY_IMAGE/ppt-service:$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/ppt-service:latest
+      --push --load ./ppt-service
     # Worker (Dockerfile at worker/Dockerfile, context is project root)
-    - docker build -t $CI_REGISTRY_IMAGE/worker:$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/worker:latest -f worker/Dockerfile .
-    - docker push $CI_REGISTRY_IMAGE/worker:$CI_COMMIT_SHORT_SHA
-    - docker push $CI_REGISTRY_IMAGE/worker:latest
+    - >
+      docker buildx build --builder ci-cache
+      --cache-to type=registry,ref=$CI_REGISTRY_IMAGE/worker:buildcache,mode=max
+      --cache-from type=registry,ref=$CI_REGISTRY_IMAGE/worker:buildcache
+      -t $CI_REGISTRY_IMAGE/worker:$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/worker:latest
+      -f worker/Dockerfile --push --load .
     # Per-build size budget: fail the pipeline if any image has ballooned
     # past its budget. Runs after push so the images are guaranteed to
     # exist locally for `docker image inspect`. The script is POSIX sh
