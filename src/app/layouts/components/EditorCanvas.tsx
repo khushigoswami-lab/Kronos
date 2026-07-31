@@ -255,6 +255,7 @@ export function EditorCanvas({
 
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
   const [showBrandOverlay, setShowBrandOverlay] = useState<boolean>(true);
+  const [videoLightbox, setVideoLightbox] = useState<{ url: string; name: string } | null>(null);
 
   type EditingTarget =
     | { kind: "element"; target: Extract<LayoutElement, { type: "text" }> }
@@ -341,6 +342,7 @@ export function EditorCanvas({
                 slideOriginX={slideOrigin.x}
                 slideOriginY={slideOrigin.y}
                 pxPerInch={PX_PER_INCH * zoom}
+                onPlayVideo={(url, name) => setVideoLightbox({ url, name })}
               />
             ))}
 
@@ -440,6 +442,33 @@ export function EditorCanvas({
         showBrandOverlay={showBrandOverlay}
         onToggleBrandOverlay={() => setShowBrandOverlay((v) => !v)}
       />
+
+      {videoLightbox ? (
+        <div
+          className="fixed inset-0 z-[999] flex items-center justify-center bg-black/80"
+          onClick={() => setVideoLightbox(null)}
+        >
+          <div
+            className="relative max-h-[85vh] max-w-[85vw]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setVideoLightbox(null)}
+              className="absolute -top-10 right-0 text-sm text-white/80 hover:text-white"
+            >
+              Close ✕
+            </button>
+            <video
+              src={videoLightbox.url}
+              controls
+              autoPlay
+              className="max-h-[85vh] max-w-[85vw] rounded-lg bg-black"
+            />
+            <div className="mt-2 text-center text-xs text-white/70">{videoLightbox.name}</div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -599,6 +628,7 @@ function ElementShape({
   slideOriginX,
   slideOriginY,
   pxPerInch,
+  onPlayVideo,
 }: {
   element: LayoutElement;
   xy: XYFn;
@@ -615,6 +645,7 @@ function ElementShape({
   slideOriginX: number;
   slideOriginY: number;
   pxPerInch: number;
+  onPlayVideo?: (url: string, name: string) => void;
 }) {
   const createDragBoundFunc = (itemW: number, itemH: number) => {
     return (pos: { x: number; y: number }) => {
@@ -839,6 +870,7 @@ function ElementShape({
           onTransformEnd={(e) => transformHandler(e.target)}
           registerRef={registerRef}
           dragBoundFunc={createDragBoundFunc(dim(imgEl.bbox.w), dim(imgEl.bbox.h))}
+          onPlayVideo={onPlayVideo}
         />
       );
     }
@@ -867,6 +899,7 @@ function ElementShape({
             onTransformEnd={(e) => transformHandler(e.target)}
             registerRef={registerRef}
             dragBoundFunc={createDragBoundFunc(dim(anyEl.bbox.w), dim(anyEl.bbox.h))}
+            onPlayVideo={onPlayVideo}
           />
         );
       }
@@ -890,6 +923,7 @@ function ImageElementShape({
   onTransformEnd,
   registerRef,
   dragBoundFunc,
+  onPlayVideo,
 }: {
   x: number;
   y: number;
@@ -905,6 +939,7 @@ function ImageElementShape({
   onTransformEnd?: (e: Konva.KonvaEventObject<Event>) => void;
   registerRef: (node: Konva.Node | null) => void;
   dragBoundFunc?: (pos: { x: number; y: number }) => { x: number; y: number };
+  onPlayVideo?: (url: string, name: string) => void;
 }) {
   const { assets } = useChapterAssets();
   const url = useResolvedAssetUrl(assetId);
@@ -965,6 +1000,18 @@ function ImageElementShape({
     }
   };
 
+  const handlePlayVideo = () => {
+    if (!url) {
+      toast.error("Video file URL not found");
+      return;
+    }
+    if (onPlayVideo) {
+      onPlayVideo(url, origName);
+    } else {
+      handleOpenMedia();
+    }
+  };
+
   if (isVideo) {
     const playCircleRadius = Math.max(4, Math.min(22, Math.min(width, height) * 0.22));
     const centerY = height / 2;
@@ -980,7 +1027,7 @@ function ImageElementShape({
         draggable={interactive}
         dragBoundFunc={dragBoundFunc}
         onMouseDown={handleMouseDown}
-        onDblClick={handleOpenMedia}
+        onDblClick={handlePlayVideo}
         onDragMove={onDragMove}
         onDragEnd={onDragEnd}
         onTransformEnd={onTransformEnd}
