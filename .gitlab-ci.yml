@@ -127,21 +127,32 @@ build:
     - if: $CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE != "schedule"
   script:
     - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
-    # App (Next.js) — use layer cache from previous build
-    - docker pull $CI_REGISTRY_IMAGE/app:latest || true
-    - docker build --cache-from $CI_REGISTRY_IMAGE/app:latest --build-arg IMAGE_TAG=$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/app:$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/app:latest .
-    - docker push $CI_REGISTRY_IMAGE/app:$CI_COMMIT_SHORT_SHA
-    - docker push $CI_REGISTRY_IMAGE/app:latest
+    # App (Next.js) — registry-backed cache via the 'ci-cache' buildx builder.
+    # (2026-07-31: re-enabled now the registry runs a trusted LE cert, fixing
+    # the self-signed-cert cache-importer failure that got this reverted on
+    # 2026-07-09 — verified against the live registry before this change.)
+    # --load keeps the image locally inspectable for check-image-size.sh below
+    - >
+      docker buildx build --builder ci-cache
+      --cache-to type=registry,ref=$CI_REGISTRY_IMAGE/app:buildcache,mode=max
+      --cache-from type=registry,ref=$CI_REGISTRY_IMAGE/app:buildcache
+      --build-arg IMAGE_TAG=$CI_COMMIT_SHORT_SHA
+      -t $CI_REGISTRY_IMAGE/app:$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/app:latest
+      --push --load .
     # PPT service
-    - docker pull $CI_REGISTRY_IMAGE/ppt-service:latest || true
-    - docker build --cache-from $CI_REGISTRY_IMAGE/ppt-service:latest -t $CI_REGISTRY_IMAGE/ppt-service:$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/ppt-service:latest ./ppt-service
-    - docker push $CI_REGISTRY_IMAGE/ppt-service:$CI_COMMIT_SHORT_SHA
-    - docker push $CI_REGISTRY_IMAGE/ppt-service:latest
+    - >
+      docker buildx build --builder ci-cache
+      --cache-to type=registry,ref=$CI_REGISTRY_IMAGE/ppt-service:buildcache,mode=max
+      --cache-from type=registry,ref=$CI_REGISTRY_IMAGE/ppt-service:buildcache
+      -t $CI_REGISTRY_IMAGE/ppt-service:$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/ppt-service:latest
+      --push --load ./ppt-service
     # Worker (Dockerfile at worker/Dockerfile, context is project root)
-    - docker pull $CI_REGISTRY_IMAGE/worker:latest || true
-    - docker build --cache-from $CI_REGISTRY_IMAGE/worker:latest -t $CI_REGISTRY_IMAGE/worker:$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/worker:latest -f worker/Dockerfile .
-    - docker push $CI_REGISTRY_IMAGE/worker:$CI_COMMIT_SHORT_SHA
-    - docker push $CI_REGISTRY_IMAGE/worker:latest
+    - >
+      docker buildx build --builder ci-cache
+      --cache-to type=registry,ref=$CI_REGISTRY_IMAGE/worker:buildcache,mode=max
+      --cache-from type=registry,ref=$CI_REGISTRY_IMAGE/worker:buildcache
+      -t $CI_REGISTRY_IMAGE/worker:$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/worker:latest
+      -f worker/Dockerfile --push --load .
     # Per-build size budget: fail the pipeline if any image has ballooned
     # past its budget. Runs after push so the images are guaranteed to
     # exist locally for `docker image inspect`. The script is POSIX sh
@@ -160,21 +171,29 @@ build-next:
     - if: $CI_COMMIT_BRANCH == "next" && $CI_PIPELINE_SOURCE != "schedule"
   script:
     - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
-    # App (Next.js) — use layer cache from previous staging build
-    - docker pull $CI_REGISTRY_IMAGE/app:next-latest || true
-    - docker build --cache-from $CI_REGISTRY_IMAGE/app:next-latest --build-arg IMAGE_TAG=$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/app:$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/app:next-latest .
-    - docker push $CI_REGISTRY_IMAGE/app:$CI_COMMIT_SHORT_SHA
-    - docker push $CI_REGISTRY_IMAGE/app:next-latest
+    # App (Next.js) — registry-backed cache, own 'next-buildcache' tag so it
+    # never shares/evicts against main's 'buildcache' (2026-07-31, see build:)
+    - >
+      docker buildx build --builder ci-cache
+      --cache-to type=registry,ref=$CI_REGISTRY_IMAGE/app:next-buildcache,mode=max
+      --cache-from type=registry,ref=$CI_REGISTRY_IMAGE/app:next-buildcache
+      --build-arg IMAGE_TAG=$CI_COMMIT_SHORT_SHA
+      -t $CI_REGISTRY_IMAGE/app:$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/app:next-latest
+      --push --load .
     # PPT service
-    - docker pull $CI_REGISTRY_IMAGE/ppt-service:next-latest || true
-    - docker build --cache-from $CI_REGISTRY_IMAGE/ppt-service:next-latest -t $CI_REGISTRY_IMAGE/ppt-service:$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/ppt-service:next-latest ./ppt-service
-    - docker push $CI_REGISTRY_IMAGE/ppt-service:$CI_COMMIT_SHORT_SHA
-    - docker push $CI_REGISTRY_IMAGE/ppt-service:next-latest
+    - >
+      docker buildx build --builder ci-cache
+      --cache-to type=registry,ref=$CI_REGISTRY_IMAGE/ppt-service:next-buildcache,mode=max
+      --cache-from type=registry,ref=$CI_REGISTRY_IMAGE/ppt-service:next-buildcache
+      -t $CI_REGISTRY_IMAGE/ppt-service:$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/ppt-service:next-latest
+      --push --load ./ppt-service
     # Worker (Dockerfile at worker/Dockerfile, context is project root)
-    - docker pull $CI_REGISTRY_IMAGE/worker:next-latest || true
-    - docker build --cache-from $CI_REGISTRY_IMAGE/worker:next-latest -t $CI_REGISTRY_IMAGE/worker:$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/worker:next-latest -f worker/Dockerfile .
-    - docker push $CI_REGISTRY_IMAGE/worker:$CI_COMMIT_SHORT_SHA
-    - docker push $CI_REGISTRY_IMAGE/worker:next-latest
+    - >
+      docker buildx build --builder ci-cache
+      --cache-to type=registry,ref=$CI_REGISTRY_IMAGE/worker:next-buildcache,mode=max
+      --cache-from type=registry,ref=$CI_REGISTRY_IMAGE/worker:next-buildcache
+      -t $CI_REGISTRY_IMAGE/worker:$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/worker:next-latest
+      -f worker/Dockerfile --push --load .
     - sh scripts/ci/check-image-size.sh
 
 # --- Test stage ---
