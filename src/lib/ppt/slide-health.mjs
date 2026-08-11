@@ -23,15 +23,33 @@ export const RULES_BASED_MAP = {
   slide_21b_5_consecutive_months: (c) => ({ count: c.fiveConsecutiveGreen ?? 0, note: c.fiveConsecutiveGreen ? "" : "No members green in 5 prior months" }),
   slide_18_silver_club: (c) => ({
     count: c.silverClubMembers ?? 0,
-    note: (c.silverClubMembers ?? 0) === 0 ? (c.clubTierNote || "No members in 4-7 lifetime sponsorships range") : "",
+    note: (c.silverClubMembers ?? 0) === 0
+      ? (c.clubTierNote || "No members in 4-5 lifetime sponsorships range")
+      : "",
   }),
   slide_19_vilfredo_club: (c) => ({
     count: c.vilfredoClubMembers ?? 0,
-    note: (c.vilfredoClubMembers ?? 0) === 0 ? (c.clubTierNote || "No members in 8-11 lifetime sponsorships range") : "",
+    note: (c.vilfredoClubMembers ?? 0) === 0
+      ? (c.clubTierNote || "No members in 8-11 lifetime sponsorships range")
+      : "",
   }),
   slide_20_double_diamond_club: (c) => ({
     count: c.doubleDiamondClubMembers ?? 0,
-    note: (c.doubleDiamondClubMembers ?? 0) === 0 ? (c.clubTierNote || "No members with ≥12 lifetime sponsorships") : "",
+    note: (c.doubleDiamondClubMembers ?? 0) === 0
+      ? (c.clubTierNote || "No members in 12-17 lifetime sponsorships range")
+      : "",
+  }),
+  slide_20a_triple_diamond_club: (c) => ({
+    count: c.tripleDiamondClub ?? 0,
+    note: (c.tripleDiamondClub ?? 0) === 0
+      ? (c.clubTierNote || "No members in 18-23 lifetime sponsorships range")
+      : "",
+  }),
+  slide_20b_four_diamonds_club: (c) => ({
+    count: c.fourDiamondsClub ?? 0,
+    note: (c.fourDiamondsClub ?? 0) === 0
+      ? (c.clubTierNote || "No members with 24+ lifetime sponsorships")
+      : "",
   }),
   slide_58_referral_last_month: (c) => ({
     count: c.palmsReferralsLastMonth ?? 0,
