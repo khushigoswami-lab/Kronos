@@ -165,7 +165,9 @@ function rowsFor(container, chapterId) {
   return normalizePsqlRows(psql(
     container,
     `SELECT "slideKey" || '|' || "label" || '|' || "slideType" || '|' || "section" || '|' ||
-      "templateKey" || '|' || "displayOrder" || '|' || "isEnabled" || '|' || "isCustom" || '|' || "config"
+      "templateKey" || '|' || "displayOrder" || '|' ||
+      CASE WHEN "isEnabled" THEN 'true' ELSE 'false' END || '|' ||
+      CASE WHEN "isCustom" THEN 'true' ELSE 'false' END || '|' || "config"
      FROM "SlideDefinition"
      WHERE "chapterId" = '${chapterId}'
      ORDER BY "displayOrder", "slideKey";`,
