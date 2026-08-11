@@ -1,7 +1,7 @@
 # Triple and Four Diamond Club Recognition Design
 
 **Date:** 2026-08-11
-**Status:** Approved functional design; written specification awaiting review
+**Status:** Approved
 **Target repository:** `tds/kronos`
 **Target branch:** `main`, through a merge request only
 
