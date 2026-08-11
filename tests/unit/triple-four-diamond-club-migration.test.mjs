@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { basename, dirname, isAbsolute, join } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const migrationPath = join(
@@ -17,6 +17,7 @@ const migrationPath = join(
 );
 const testUrlVariable = "TRIPLE_FOUR_DIAMOND_MIGRATION_TEST_DATABASE_URL";
 const externalPsqlVariable = "TRIPLE_FOUR_DIAMOND_MIGRATION_TEST_PSQL";
+const externalDataDirectoryVariable = "TRIPLE_FOUR_DIAMOND_MIGRATION_TEST_DATA_DIRECTORY";
 const containerName = "kronos-triple-four-diamond-migration-check";
 const testDatabaseName = "triple_four_diamond_migration_check";
 const testPort = "55433";
@@ -82,7 +83,14 @@ function validateDisposableUrl(value) {
   assert.equal(url.pathname, `/${testDatabaseName}`);
   assert.equal(url.username, "postgres");
   assert.equal(url.password, testPassword);
-  assert.equal(url.searchParams.get("schema"), "public");
+  assert.equal(url.hash, "");
+  assert.deepEqual([...url.searchParams.entries()], [["schema", "public"]]);
+}
+
+function psqlConnectionUrl(prismaUrl) {
+  const url = new URL(prismaUrl);
+  url.searchParams.delete("schema");
+  return url.toString();
 }
 
 function validateExternalPsqlPath(value) {
@@ -90,11 +98,29 @@ function validateExternalPsqlPath(value) {
   assert.match(basename(value), /^psql\.exe$/i, `${externalPsqlVariable} must point to psql.exe`);
 }
 
+function validateExternalDataDirectory(value) {
+  assert.ok(value, `${externalDataDirectoryVariable} is required with ${externalPsqlVariable}`);
+  assert.ok(isAbsolute(value), `${externalDataDirectoryVariable} must be an absolute path`);
+}
+
+function normalizedDataDirectory(value) {
+  const normalized = resolve(value);
+  return process.platform === "win32" ? normalized.toLowerCase() : normalized;
+}
+
+function assertExpectedDataDirectory(actual, expected) {
+  assert.equal(
+    normalizedDataDirectory(actual),
+    normalizedDataDirectory(expected),
+    "external runtime data directory did not match the expected portable data directory",
+  );
+}
+
 function psql(container, sql, { expectFailure = false, expectedError } = {}) {
   const result = externalPsqlPath
     ? command(
       externalPsqlPath,
-      ["--dbname", testUrl, "-v", "ON_ERROR_STOP=1", "-At"],
+      ["--dbname", psqlConnectionUrl(testUrl), "-v", "ON_ERROR_STOP=1", "-At"],
       { input: sql },
     )
     : command(
@@ -196,6 +222,29 @@ function resetExternalTaskSchema() {
   );
 }
 
+function verifyExternalPortableRuntime() {
+  let actualDataDirectory;
+  let currentDatabase;
+  let serverVersionNumber;
+  try {
+    actualDataDirectory = psql(undefined, "SHOW data_directory;");
+    currentDatabase = psql(undefined, "SELECT current_database();");
+    serverVersionNumber = psql(undefined, "SHOW server_version_num;");
+  } catch (error) {
+    throw new Error(
+      `external PostgreSQL validation could not connect to required task database ${testDatabaseName}; create it before the test: ${error.message}`,
+    );
+  }
+
+  assertExpectedDataDirectory(actualDataDirectory, externalDataDirectory);
+  assert.equal(currentDatabase, testDatabaseName, "external runtime connected to an unexpected database");
+  assert.equal(
+    Math.floor(Number(serverVersionNumber) / 10000),
+    16,
+    "external runtime must be PostgreSQL 16",
+  );
+}
+
 test("migration harness launches npx through a Windows-aware launcher", () => {
   assert.match(runNpx("version"), /^\d+\.\d+\.\d+/);
 });
@@ -211,6 +260,17 @@ test("disposable migration URL accepts only the Docker-bound IPv4 loopback addre
   }
 });
 
+test("disposable migration URL permits only one schema=public query parameter and no fragment", () => {
+  const base = `postgresql://postgres:${testPassword}@127.0.0.1:${testPort}/${testDatabaseName}`;
+  for (const suffix of [
+    "?schema=public&schema=public",
+    "?schema=public&sslmode=disable",
+    "?schema=public#not-allowed",
+  ]) {
+    assert.throws(() => validateDisposableUrl(`${base}${suffix}`));
+  }
+});
+
 test("external migration runtime requires an absolute psql executable path", () => {
   assert.throws(
     () => validateExternalPsqlPath("psql.exe"),
@@ -218,16 +278,36 @@ test("external migration runtime requires an absolute psql executable path", () 
   );
 });
 
+test("external runtime data directory comparison is exact after Windows path normalization", () => {
+  const expected = join(process.cwd(), "portable-postgres-data");
+  const matchingActual = process.platform === "win32" ? expected.toUpperCase() : expected;
+  assert.doesNotThrow(() => assertExpectedDataDirectory(matchingActual, expected));
+  assert.throws(
+    () => assertExpectedDataDirectory(join(process.cwd(), "other-postgres-data"), expected),
+    /expected portable data directory/,
+  );
+});
+
+test("external psql URL removes Prisma's schema-only connection parameter", () => {
+  const prismaUrl = `postgresql://postgres:${testPassword}@127.0.0.1:${testPort}/${testDatabaseName}?schema=public`;
+  assert.equal(
+    psqlConnectionUrl(prismaUrl),
+    `postgresql://postgres:${testPassword}@127.0.0.1:${testPort}/${testDatabaseName}`,
+  );
+});
+
 const testUrl = process.env[testUrlVariable];
 const externalPsqlPath = process.env[externalPsqlVariable];
+const externalDataDirectory = process.env[externalDataDirectoryVariable];
 
 test(
   "Diamond migration executes atomically against an opt-in disposable PostgreSQL database",
-  { skip: !testUrl && !externalPsqlPath && `${testUrlVariable} is not set` },
+  { skip: !testUrl && !externalPsqlPath && !externalDataDirectory && `${testUrlVariable} is not set` },
   async (t) => {
     validateDisposableUrl(testUrl);
     if (externalPsqlPath) {
       validateExternalPsqlPath(externalPsqlPath);
+      validateExternalDataDirectory(externalDataDirectory);
     }
     // This reads the artifact solely to supply psql with the SQL it executes.
     const migrationSql = readFileSync(migrationPath, "utf8");
@@ -238,6 +318,7 @@ test(
 
     try {
       if (externalPsqlPath) {
+        verifyExternalPortableRuntime();
         resetExternalTaskSchema();
         t.diagnostic(`using external psql runtime: ${externalPsqlPath}`);
       } else {
