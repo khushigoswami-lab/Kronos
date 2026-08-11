@@ -25,6 +25,11 @@ import { useChapterContext } from "@/contexts/ChapterContext";
 import { useSlideDefinitions } from "@/hooks/useSlideDefinitions";
 import type { SlideTargetSelection } from "./components/SlideTargetDropdown";
 
+import { usePresentation } from "./hooks/usePresentation";
+import { PresentationCanvas } from "./components/PresentationCanvas";
+import { PresentationLeftRail } from "./components/PresentationLeftRail";
+import { PresentationRightRail } from "./components/PresentationRightRail";
+
 const MIN_DESKTOP_WIDTH = 1024;
 const THEME_STORAGE_KEY = "kronos.editor-theme";
 const ACTIVE_LAYOUT_ID_STORAGE_KEY = "kronos.editor-active-layout-id";
@@ -32,9 +37,6 @@ type EditorTheme = "dark" | "light";
 
 type CurrentUser = { id: string; role: string; chapterId: string | null };
 
-// LibraryItem now mirrors the DB list entry plus a derived templateKey for
-// categorization in the left rail. Documents are loaded lazily by the
-// LayoutSession when the user selects a layout.
 export type LibraryItem = LayoutListEntry & {
   templateKey: TemplateKey | null;
   isActive: boolean;
@@ -45,49 +47,27 @@ export function LayoutsEditor({ currentUser }: { currentUser: CurrentUser }) {
   const [theme, setTheme] = useState<EditorTheme>("dark");
   const [viewportWidth, setViewportWidth] = useState<number | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
-  // Photo count preview is capped at 8 — practical max-per-slide for
-  // Kronos layouts. Larger meetings paginate at generation time.
+  const [workspaceMode, setWorkspaceMode] = useState<"presentation" | "layouts">("presentation");
+
   const [previewCount, setPreviewCountRaw] = useState<number>(8);
   const setPreviewCount = (n: number) =>
     setPreviewCountRaw(Math.max(1, Math.min(8, n)));
-  // Bumped after Reset-to-factory so the keyed LayoutSession remounts
-  // with the fresh document the server returned, instead of the stale
-  // copy in useLayoutDocument's history.
   const [resetCounter, setResetCounter] = useState(0);
   const { tool, setTool } = useEditorTool();
-  // SUPER_ADMIN accounts aren't tied to a chapter (currentUser.chapterId is
-  // null) — they manage theme/branding for whichever chapter is currently
-  // selected via the app's chapter switcher. CHAPTER_ADMINs fall back to
-  // their own assigned chapter.
+
   const { selectedChapterId, selectedChapter } = useChapterContext();
   const chapterId = selectedChapterId ?? currentUser.chapterId;
   const chapterTheme = useChapterTheme(chapterId);
-  // Chapter branding (MR-C) — which layout is currently published, for the
-  // "Active" badge. `selectedChapter` is already fetched by ChapterContext
-  // (the app's chapter switcher) — reusing it here avoids firing a second,
-  // redundant GET /api/chapters/:id just for this one field. ChapterContext
-  // doesn't auto-refresh after a mutation elsewhere, so a successful "Apply
-  // to all slides" also sets `optimisticActiveLayoutId` (below) so the badge
-  // moves immediately without waiting on the context to re-fetch.
-  const [optimisticActiveLayoutId, setOptimisticActiveLayoutId] = useState<
-    string | null
-  >(null);
+  const [optimisticActiveLayoutId, setOptimisticActiveLayoutId] = useState<string | null>(null);
   useEffect(() => {
-    // Switching chapters (super admin) invalidates any optimistic override
-    // from the previously-selected chapter.
     setOptimisticActiveLayoutId(null);
   }, [chapterId]);
   const publishedLayoutId =
     optimisticActiveLayoutId ?? selectedChapter?.activeMasterLayoutId ?? null;
 
   const library = useLayoutLibrary();
+  const presentation = usePresentation();
 
-  // Decorate list entries with parsed templateKey for left-rail categorization.
-  // Default layouts have predictable names ("Default — multi_person"); custom
-  // layouts the admin creates carry their templateKey in `document.templateKey`
-  // once loaded — until then they show as "Custom". Memoized so identity is
-  // stable across renders that don't touch layouts/publishedLayoutId — the
-  // left rail's own search/category memos key off this array's identity.
   const items: LibraryItem[] = useMemo(
     () =>
       library.layouts.map((l) => ({
@@ -98,8 +78,6 @@ export function LayoutsEditor({ currentUser }: { currentUser: CurrentUser }) {
     [library.layouts, publishedLayoutId],
   );
 
-  // Resolve the active layout — sticky-by-id from localStorage, falling
-  // back to the first available layout once the list has loaded.
   useEffect(() => {
     if (library.status.kind !== "ready") return;
     if (activeId && library.layouts.some((l) => l.id === activeId)) return;
@@ -108,18 +86,12 @@ export function LayoutsEditor({ currentUser }: { currentUser: CurrentUser }) {
     setActiveId(matched ? matched.id : (library.layouts[0]?.id ?? null));
   }, [library.status.kind, library.layouts, activeId]);
 
-  // Derive the active layout's full document straight from the library
-  // cache. Lazy-load on miss. Pulling from cache (vs. holding a separate
-  // activeFull state) means cache updates from save / reset / rename
-  // automatically flow through to the editor without manual re-fetching.
   const activeFull: LayoutFull | null = activeId
     ? (library.getCached(activeId) ?? null)
     : null;
   useEffect(() => {
     if (activeId && !library.getCached(activeId)) {
-      library.ensureLoaded(activeId).catch(() => {
-        // Per-doc errors surface via library.status; not fatal for the list.
-      });
+      library.ensureLoaded(activeId).catch(() => {});
     }
   }, [activeId, library]);
 
@@ -146,8 +118,101 @@ export function LayoutsEditor({ currentUser }: { currentUser: CurrentUser }) {
     window.localStorage.setItem(ACTIVE_LAYOUT_ID_STORAGE_KEY, id);
   };
 
+  const masterLayoutsList = useMemo(() => {
+    return library.layouts
+      .map((l) => {
+        const cached = library.getCached(l.id);
+        return cached ? { id: l.id, name: l.name, document: cached.document } : null;
+      })
+      .filter(Boolean) as { id: string; name: string; document: MasterLayoutDocument }[];
+  }, [library.layouts, library]);
+
+  const masterLayoutsMap = useMemo(() => {
+    const map: Record<string, MasterLayoutDocument> = {};
+    for (const l of masterLayoutsList) {
+      map[l.id] = l.document;
+    }
+    return map;
+  }, [masterLayoutsList]);
+
+  const handleExportPPTX = async () => {
+    if (!presentation.activePresentation) return;
+    toast.loading("Generating PowerPoint presentation...", { id: "export-ppt" });
+    try {
+      const res = await fetch(
+        `/api/presentations/${presentation.activePresentation.id}/export`,
+        { method: "POST" }
+      );
+      if (!res.ok) throw new Error("Export failed");
+      const blob = await res.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${presentation.activePresentation.name.replace(/[^a-zA-Z0-9_-]/g, "_")}.pptx`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+      toast.success("PowerPoint downloaded successfully!", { id: "export-ppt" });
+    } catch (err) {
+      toast.error("Failed to export PPTX presentation", { id: "export-ppt" });
+    }
+  };
+
   if (viewportWidth !== null && viewportWidth < MIN_DESKTOP_WIDTH) {
     return <MobileFallback theme={theme} />;
+  }
+
+  if (workspaceMode === "presentation") {
+    return (
+      <ChapterAssetsProvider chapterId={chapterId}>
+        <div
+          className={`editor-root ${theme === "light" ? "editor-light" : ""}`}
+          style={{ height: "100vh", display: "flex", flexDirection: "column", overflow: "hidden" }}
+        >
+          <EditorToolbar
+            theme={theme}
+            onToggleTheme={toggleTheme}
+            layoutName={presentation.activePresentation?.name ?? "Presentation Deck"}
+            canUndo={presentation.canUndo}
+            canRedo={presentation.canRedo}
+            onUndo={presentation.undo}
+            onRedo={presentation.redo}
+            isDirty={presentation.isDirty}
+            onSave={presentation.savePresentation}
+            saveStatus={presentation.saveStatus}
+            activeTool={tool}
+            onSelectTool={setTool}
+            workspaceMode={workspaceMode}
+            onWorkspaceModeChange={setWorkspaceMode}
+            onExportPPTX={handleExportPPTX}
+          />
+          <div style={{ flex: 1, display: "flex", overflow: "hidden" }}>
+            <PresentationLeftRail presentation={presentation} masterLayouts={masterLayoutsList} />
+            <PresentationCanvas
+              theme={theme}
+              presentation={presentation}
+              activeTool={tool}
+              onSelectTool={setTool}
+              masterLayouts={masterLayoutsMap}
+            />
+            <PresentationRightRail
+              presentation={presentation}
+              masterLayouts={masterLayoutsList}
+              chapterId={chapterId}
+              onInsertImage={(url) => {
+                presentation.addElement({
+                  id: `img-${Date.now()}`,
+                  type: "image",
+                  bbox: { x: 4.6, y: 2.2, w: 4, h: 3 },
+                  url,
+                });
+              }}
+            />
+          </div>
+        </div>
+      </ChapterAssetsProvider>
+    );
   }
 
   if (library.status.kind === "loading") {
@@ -160,12 +225,10 @@ export function LayoutsEditor({ currentUser }: { currentUser: CurrentUser }) {
       </FullScreenStatus>
     );
   }
+
   const hasActive = activeFull && activeFull.id === activeId;
   const hasLayouts = library.layouts.length > 0;
 
-  // Empty library (fresh chapter or just-cleared) — show a friendly
-  // call-to-action with the + New dialog primed. No editor shell to
-  // distract from the one action available: create your first layout.
   if (!hasLayouts) {
     return (
       <ChapterAssetsProvider chapterId={chapterId}>
@@ -177,9 +240,6 @@ export function LayoutsEditor({ currentUser }: { currentUser: CurrentUser }) {
             handleSelectLayout(created.id);
           }}
           onThemeCloned={(cloned) => {
-            // The clone already happened server-side (StarterThemeGallery
-            // posted it via api-client); fold the returned layout into the
-            // local list/cache and select it — no extra list re-fetch.
             library.addExisting(cloned);
             handleSelectLayout(cloned.id);
           }}
@@ -203,12 +263,6 @@ export function LayoutsEditor({ currentUser }: { currentUser: CurrentUser }) {
           overflow: "hidden",
         }}
       >
-        {/* Re-mount the session whenever the active layout changes. The
-            resetCounter forces a remount after Reset to factory so the
-            doc state inside picks up the freshly-regenerated factory
-            document instead of the stale snapshot the hook was created
-            with. Regular saves do NOT remount (would clobber selection /
-            undo stack). */}
         <LayoutSession
           key={`${activeFull.id}:${resetCounter}`}
           activeFull={activeFull}
@@ -228,6 +282,8 @@ export function LayoutsEditor({ currentUser }: { currentUser: CurrentUser }) {
           onThemeUpdate={chapterTheme.update}
           onThemeSave={chapterTheme.save}
           onLayoutApplied={setOptimisticActiveLayoutId}
+          workspaceMode={workspaceMode}
+          onWorkspaceModeChange={setWorkspaceMode}
         />
       </div>
     </ChapterAssetsProvider>
@@ -542,6 +598,8 @@ function LayoutSession({
         slides={slides}
         targetSelection={targetSelection}
         onTargetSelectionChange={handleTargetSelectionChange}
+        workspaceMode={workspaceMode}
+        onWorkspaceModeChange={onWorkspaceModeChange}
         onApplyToAllSlides={
           chapterId
             ? async () => {

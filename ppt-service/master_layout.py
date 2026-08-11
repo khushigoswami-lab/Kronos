@@ -261,6 +261,10 @@ def _render_text(slide, el: dict) -> None:
         width=Inches(bbox["w"]),
         height=Inches(bbox["h"]),
     )
+    if el.get("fill"):
+        _apply_fill(txBox, el["fill"])
+    if el.get("stroke"):
+        _apply_stroke(txBox, el["stroke"])
     tf = txBox.text_frame
     tf.word_wrap = True
     tf.margin_left = 0
@@ -275,19 +279,23 @@ def _render_text(slide, el: dict) -> None:
     }.get(align, MSO_ANCHOR.TOP)
 
     p = tf.paragraphs[0]
-    p.text = el["text"]
+    p.text = el.get("text", "")
     p.alignment = {
         "left": PP_ALIGN.LEFT,
         "center": PP_ALIGN.CENTER,
         "right": PP_ALIGN.RIGHT,
     }.get(el.get("align", "left"), PP_ALIGN.LEFT)
-    font = el["font"]
-    p.font.size = Pt(font["size"])
-    p.font.color.rgb = _hex_to_rgb(font["color"])
-    p.font.bold = _font_is_bold(font["weight"])
-    p.font.name = font["family"]
+    font = el.get("font", {})
+    p.font.size = Pt(font.get("size", 16))
+    p.font.color.rgb = _hex_to_rgb(font.get("color", "#000000"))
+    p.font.bold = _font_is_bold(font.get("weight", 400))
+    p.font.name = font.get("family", "Inter")
     if font.get("italic"):
         p.font.italic = True
+    if font.get("underline"):
+        p.font.underline = True
+    if el.get("rotation"):
+        txBox.rotation = el["rotation"]
 
 
 def _render_missing_asset_placeholder(slide, bbox: dict) -> None:
@@ -347,8 +355,9 @@ def _render_image(slide, el: dict, asset_lookup: Dict[str, str]) -> None:
         pic.rotation = el["rotation"]
 
 
-def _render_line(slide, el: dict) -> None:
+def _render_arrow(slide, el: dict) -> None:
     from pptx.util import Pt as _Pt
+    from pptx.enum.shapes import MSO_CONNECTOR
     p_from = el["from"]
     p_to = el["to"]
     connector = slide.shapes.add_connector(
@@ -361,6 +370,10 @@ def _render_line(slide, el: dict) -> None:
     line = connector.line
     line.color.rgb = _hex_to_rgb(el["stroke"]["color"])
     line.width = _Pt(el["stroke"]["width"])
+    try:
+        line.end_arrow_head = MSO_CONNECTOR.TRIANGLE
+    except Exception:
+        pass
 
 
 def _render_ellipse(slide, el: dict) -> None:
@@ -377,6 +390,27 @@ def _render_ellipse(slide, el: dict) -> None:
         _apply_stroke(shape, el["stroke"])
     else:
         shape.line.fill.background()
+    if el.get("rotation"):
+        shape.rotation = el["rotation"]
+
+
+def render_elements(slide, elements: list, asset_lookup: Optional[Dict[str, str]] = None) -> None:
+    """Render an array of elements onto slide in exact array order (Z-order)."""
+    asset_lookup = asset_lookup or {}
+    for el in elements:
+        t = el.get("type")
+        if t == "rect":
+            _render_rect(slide, el)
+        elif t == "text":
+            _render_text(slide, el)
+        elif t == "image":
+            _render_image(slide, el, asset_lookup)
+        elif t == "line":
+            _render_line(slide, el)
+        elif t == "ellipse":
+            _render_ellipse(slide, el)
+        elif t == "arrow":
+            _render_arrow(slide, el)
 
 
 def _compute_background_fit_rect(
@@ -426,7 +460,11 @@ def _render_background(slide, bg: dict, asset_lookup: Dict[str, str]) -> None:
         bg_rect.element.getparent().remove(bg_rect.element)
         slide.shapes._spTree.insert(2, bg_rect.element)
     elif bg["type"] == "image":
-        path = asset_lookup.get(bg["assetId"])
+        asset_id = bg.get("assetId") or bg.get("url", "")
+        path = asset_lookup.get(asset_id) if asset_id else None
+        if not path or not os.path.exists(path):
+            if bg.get("url") and os.path.exists(bg["url"]):
+                path = bg["url"]
         if not path or not os.path.exists(path):
             _render_missing_asset_placeholder(
                 slide, {"x": 0, "y": 0, "w": SLIDE_W_IN_FALLBACK, "h": SLIDE_H_IN_FALLBACK}
@@ -464,19 +502,7 @@ def render_chrome(slide, doc: dict, asset_lookup: Optional[Dict[str, str]] = Non
     """
     asset_lookup = asset_lookup or {}
     _render_background(slide, doc["background"], asset_lookup)
-    for el in doc.get("elements", []):
-        t = el.get("type")
-        if t == "rect":
-            _render_rect(slide, el)
-        elif t == "text":
-            _render_text(slide, el)
-        elif t == "image":
-            _render_image(slide, el, asset_lookup)
-        elif t == "line":
-            _render_line(slide, el)
-        elif t == "ellipse":
-            _render_ellipse(slide, el)
-        # Unknown types are silently ignored (forward-compatible).
+    render_elements(slide, doc.get("elements", []), asset_lookup)
 
 
 # ── Public API surface ────────────────────────────────────────────────────

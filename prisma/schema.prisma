@@ -187,6 +187,7 @@ model Chapter {
   roleDefinitions  RoleDefinition[]
   slideDefinitions SlideDefinition[]
   masterLayouts    MasterLayout[]
+  presentations    Presentation[]
   layoutAssets     LayoutAsset[]
 
   activeMasterLayoutId  String?
@@ -902,12 +903,53 @@ model MasterLayout {
   createdBy     String?
   updatedBy     String?
 
-  slideDefinitions  SlideDefinition[]
-  activeForChapters Chapter[]         @relation("ChapterActiveLayout")
+  slideDefinitions   SlideDefinition[]
+  activeForChapters  Chapter[]           @relation("ChapterActiveLayout")
+  presentationSlides PresentationSlide[]
 
   @@unique([chapterId, name])
   @@index([chapterId])
   @@index([chapterId, isArchived])
+}
+
+// ============================================
+// PRESENTATIONS & CUSTOM SLIDES
+// ============================================
+
+model Presentation {
+  id          String   @id @default(uuid())
+  chapterId   String
+  chapter     Chapter  @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  name        String
+  description String?
+  isArchived  Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  createdBy   String?
+  updatedBy   String?
+
+  slides PresentationSlide[]
+
+  @@index([chapterId])
+  @@index([chapterId, isArchived])
+}
+
+model PresentationSlide {
+  id             String        @id @default(uuid())
+  presentationId String
+  presentation   Presentation  @relation(fields: [presentationId], references: [id], onDelete: Cascade)
+  masterLayoutId String?
+  masterLayout   MasterLayout? @relation(fields: [masterLayoutId], references: [id], onDelete: SetNull)
+  displayOrder   Int           @default(0)
+  title          String?
+  background     Json          @default("{}")
+  elements       Json          @default("[]")
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@index([presentationId])
+  @@index([presentationId, displayOrder])
+  @@index([masterLayoutId])
 }
 
 // Chapter-wide reusable image library used by MasterLayout (backgrounds,

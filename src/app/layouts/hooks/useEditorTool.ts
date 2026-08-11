@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 // drag-to-create flow: mousedown anchors a starting corner, mousemove draws
 // a preview, mouseup commits the new element and snaps back to "select".
 
-export const TOOLS = ["select", "rect", "text", "line", "ellipse", "image"] as const;
+export const TOOLS = ["select", "rect", "text", "line", "ellipse", "image", "arrow"] as const;
 export type EditorTool = (typeof TOOLS)[number];
 
 const HOTKEYS: Record<string, EditorTool> = {
@@ -23,6 +23,8 @@ const HOTKEYS: Record<string, EditorTool> = {
   O: "ellipse",
   i: "image",
   I: "image",
+  a: "arrow",
+  A: "arrow",
 };
 
 export function useEditorTool() {

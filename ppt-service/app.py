@@ -1133,6 +1133,62 @@ def generate_full():
         return jsonify({'error': str(e), 'traceback': tb}), 500
 
 
+@app.route('/generate-presentation', methods=['POST'])
+def generate_presentation():
+    """Generate a custom presentation deck from JSON payload."""
+    cleanup_old_downloads()
+    try:
+        from pptx import Presentation
+        from pptx.util import Inches
+        from master_layout import render_chrome, render_elements, _render_background
+
+        payload = request.get_json() or {}
+        slides = payload.get('slides', [])
+        asset_lookup = payload.get('asset_lookup') or {}
+
+        if not slides:
+            return jsonify({'error': 'No slides in presentation'}), 400
+
+        prs = Presentation()
+        prs.slide_width = Inches(13.333)
+        prs.slide_height = Inches(7.5)
+        blank_layout = prs.slide_layouts[6]
+
+        for s in slides:
+            slide = prs.slides.add_slide(blank_layout)
+
+            # 1. Apply MasterLayout chrome if provided
+            master_doc = s.get('masterLayoutDocument')
+            if master_doc and isinstance(master_doc, dict):
+                render_chrome(slide, master_doc, asset_lookup)
+            elif s.get('background'):
+                # Apply custom slide background
+                _render_background(slide, s['background'], asset_lookup)
+
+            # 2. Apply custom slide elements (in array / Z-order)
+            elements = s.get('elements', [])
+            if isinstance(elements, list) and elements:
+                render_elements(slide, elements, asset_lookup)
+
+        unique_id = uuid.uuid4().hex[:8]
+        filename = f'BNI_Presentation_{unique_id}.pptx'
+        output_path = os.path.join(DOWNLOADS_DIR, filename)
+        prs.save(output_path)
+
+        log.info(f"Presentation PPT generated: {filename} ({len(prs.slides)} slides)")
+        return jsonify({
+            'url': f'/static/downloads/{filename}',
+            'filename': filename,
+            'slides_count': len(prs.slides),
+        })
+
+    except Exception as e:
+        import traceback
+        tb = traceback.format_exc()
+        log.error(f"Presentation generation failed: {e}\n{tb}")
+        return jsonify({'error': str(e), 'traceback': tb}), 500
+
+
 @app.route('/preview-slide', methods=['POST'])
 def preview_slide():
     """Generate a PNG preview of a single slide using LibreOffice headless.

@@ -51,7 +51,10 @@ import { SlideTargetDropdown, type SlideTargetSelection } from "./SlideTargetDro
 const DRAW_TOOLS: { tool: EditorTool; label: string; icon: React.ReactNode }[] = [
   { tool: "select", label: "Select (V)", icon: <MousePointer2 size={15} /> },
   { tool: "text", label: "Text box (T)", icon: <Type size={15} /> },
+  { tool: "rect", label: "Rectangle (R)", icon: <Square size={15} /> },
+  { tool: "ellipse", label: "Ellipse (O)", icon: <Circle size={15} /> },
   { tool: "line", label: "Line (L)", icon: <Minus size={15} /> },
+  { tool: "arrow", label: "Arrow (A)", icon: <ArrowRight size={15} /> },
 ];
 
 const INSERT_TOOLS: { tool: EditorTool; label: string; icon: React.ReactNode }[] = [
@@ -77,6 +80,9 @@ export function EditorToolbar({
   slides,
   targetSelection,
   onTargetSelectionChange,
+  workspaceMode,
+  onWorkspaceModeChange,
+  onExportPPTX,
 }: {
   docState?: LayoutDocumentState;
   theme: "dark" | "light";
@@ -97,6 +103,9 @@ export function EditorToolbar({
   targetSelection?: SlideTargetSelection;
   onTargetSelectionChange?: (sel: SlideTargetSelection) => void;
   onApplyToAllSlides?: () => Promise<void>;
+  workspaceMode?: "presentation" | "layouts";
+  onWorkspaceModeChange?: (mode: "presentation" | "layouts") => void;
+  onExportPPTX?: () => void | Promise<void>;
 }) {
   const saving = saveStatus.kind === "saving";
   const isStale = saveStatus.kind === "stale";
@@ -221,16 +230,55 @@ export function EditorToolbar({
 
       <div style={{ width: 1, height: 24, background: "var(--border)" }} />
 
+      <div style={{ width: 1, height: 24, background: "var(--border)" }} />
+
+      {/* Mode Switcher */}
+      {onWorkspaceModeChange ? (
+        <div style={{ display: "flex", background: "var(--panel-alt, #1E293B)", borderRadius: 6, padding: 2 }}>
+          <button
+            type="button"
+            onClick={() => onWorkspaceModeChange("presentation")}
+            style={{
+              padding: "4px 10px",
+              borderRadius: 4,
+              fontSize: 12,
+              fontWeight: 500,
+              border: "none",
+              cursor: "pointer",
+              background: workspaceMode === "presentation" ? "#2563EB" : "transparent",
+              color: workspaceMode === "presentation" ? "#FFFFFF" : "var(--text-secondary)",
+              display: "flex",
+              alignItems: "center",
+              gap: 4,
+            }}
+          >
+            <Shapes size={13} />
+            Presentation Deck
+          </button>
+          <button
+            type="button"
+            onClick={() => onWorkspaceModeChange("layouts")}
+            style={{
+              padding: "4px 10px",
+              borderRadius: 4,
+              fontSize: 12,
+              fontWeight: 500,
+              border: "none",
+              cursor: "pointer",
+              background: workspaceMode === "layouts" ? "#2563EB" : "transparent",
+              color: workspaceMode === "layouts" ? "#FFFFFF" : "var(--text-secondary)",
+              display: "flex",
+              alignItems: "center",
+              gap: 4,
+            }}
+          >
+            <RectangleHorizontal size={13} />
+            Master Layouts
+          </button>
+        </div>
+      ) : null}
+
       <div style={{ flex: 1, display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
-        <span
-          style={{
-            fontSize: 14,
-            fontWeight: 600,
-            color: "var(--text-primary)",
-          }}
-        >
-          Layouts
-        </span>
         <span
           style={{
             fontSize: 12,
@@ -386,6 +434,28 @@ export function EditorToolbar({
         <Save size={16} />
         {saveLabel}
       </ToolbarButton>
+
+      {onExportPPTX ? (
+        <button
+          type="button"
+          onClick={() => void onExportPPTX()}
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 6,
+            padding: "6px 14px",
+            borderRadius: 6,
+            background: "#2563EB",
+            color: "#FFFFFF",
+            fontSize: 13,
+            fontWeight: 600,
+            border: "none",
+            cursor: "pointer",
+          }}
+        >
+          Export PPTX
+        </button>
+      ) : null}
     </header>
   );
 }
