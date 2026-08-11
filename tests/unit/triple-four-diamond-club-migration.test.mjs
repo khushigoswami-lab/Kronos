@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { dirname, join } from "node:path";
+import { basename, dirname, isAbsolute, join } from "node:path";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const migrationPath = join(
@@ -16,6 +16,7 @@ const migrationPath = join(
   "migration.sql",
 );
 const testUrlVariable = "TRIPLE_FOUR_DIAMOND_MIGRATION_TEST_DATABASE_URL";
+const externalPsqlVariable = "TRIPLE_FOUR_DIAMOND_MIGRATION_TEST_PSQL";
 const containerName = "kronos-triple-four-diamond-migration-check";
 const testDatabaseName = "triple_four_diamond_migration_check";
 const testPort = "55433";
@@ -45,6 +46,28 @@ function run(commandName, args, options) {
   return result.stdout.trim();
 }
 
+const npxCommands = {
+  version: {
+    args: ["--version"],
+    windowsCommand: "npx --version",
+  },
+  prismaDbPush: {
+    args: ["prisma", "db", "push", "--skip-generate"],
+    windowsCommand: "npx prisma db push --skip-generate",
+  },
+};
+
+function runNpx(commandKey, options) {
+  const npxCommand = npxCommands[commandKey];
+  assert.ok(npxCommand, `unknown npx command: ${commandKey}`);
+
+  if (process.platform === "win32") {
+    return run("cmd.exe", ["/d", "/s", "/c", npxCommand.windowsCommand], options);
+  }
+
+  return run("npx", npxCommand.args, options);
+}
+
 function validateDisposableUrl(value) {
   let url;
   try {
@@ -54,7 +77,7 @@ function validateDisposableUrl(value) {
   }
 
   assert.equal(url.protocol, "postgresql:");
-  assert.ok(["127.0.0.1", "::1", "localhost"].includes(url.hostname));
+  assert.equal(url.hostname, "127.0.0.1");
   assert.equal(url.port, testPort);
   assert.equal(url.pathname, `/${testDatabaseName}`);
   assert.equal(url.username, "postgres");
@@ -62,15 +85,28 @@ function validateDisposableUrl(value) {
   assert.equal(url.searchParams.get("schema"), "public");
 }
 
-function psql(container, sql, { expectFailure = false } = {}) {
-  const result = command(
-    "docker",
-    ["exec", "-i", container, "psql", "-v", "ON_ERROR_STOP=1", "-At", "-U", "postgres", "-d", testDatabaseName],
-    { input: sql },
-  );
+function validateExternalPsqlPath(value) {
+  assert.ok(isAbsolute(value), `${externalPsqlVariable} must be an absolute psql executable path`);
+  assert.match(basename(value), /^psql\.exe$/i, `${externalPsqlVariable} must point to psql.exe`);
+}
+
+function psql(container, sql, { expectFailure = false, expectedError } = {}) {
+  const result = externalPsqlPath
+    ? command(
+      externalPsqlPath,
+      ["--dbname", testUrl, "-v", "ON_ERROR_STOP=1", "-At"],
+      { input: sql },
+    )
+    : command(
+      "docker",
+      ["exec", "-i", container, "psql", "-v", "ON_ERROR_STOP=1", "-At", "-U", "postgres", "-d", testDatabaseName],
+      { input: sql },
+    );
 
   if (expectFailure) {
     assert.notEqual(result.status, 0, `expected migration failure, got: ${result.stdout}`);
+    assert.ok(expectedError, "expected migration failure must name its expected error");
+    assert.match(`${result.stderr}\n${result.stdout}`, expectedError);
     return result;
   }
 
@@ -115,47 +151,125 @@ function targetCountAndLaterOrder(container, chapterId) {
   );
 }
 
+function installProtectedTableAudit(container) {
+  psql(container, `
+CREATE TABLE "DiamondMigrationWriteAudit" (
+  "tableName" TEXT NOT NULL
+);
+
+CREATE FUNCTION "auditDiamondMigrationProtectedWrite"()
+RETURNS TRIGGER AS $audit$
+BEGIN
+  INSERT INTO "DiamondMigrationWriteAudit" ("tableName") VALUES (TG_TABLE_NAME);
+  IF TG_OP = 'DELETE' THEN
+    RETURN OLD;
+  END IF;
+  RETURN NEW;
+END;
+$audit$ LANGUAGE plpgsql;
+
+CREATE TRIGGER "auditDiamondMigrationMember"
+AFTER INSERT OR UPDATE OR DELETE ON "Member"
+FOR EACH ROW EXECUTE FUNCTION "auditDiamondMigrationProtectedWrite"();
+
+CREATE TRIGGER "auditDiamondMigrationRawActivityData"
+AFTER INSERT OR UPDATE OR DELETE ON "RawActivityData"
+FOR EACH ROW EXECUTE FUNCTION "auditDiamondMigrationProtectedWrite"();
+
+CREATE TRIGGER "auditDiamondMigrationMonthlyScore"
+AFTER INSERT OR UPDATE OR DELETE ON "MonthlyScore"
+FOR EACH ROW EXECUTE FUNCTION "auditDiamondMigrationProtectedWrite"();
+`);
+}
+
+function protectedTableWrites(container) {
+  return psql(
+    container,
+    "SELECT \"tableName\" FROM \"DiamondMigrationWriteAudit\" ORDER BY \"tableName\";",
+  ).split("\n").filter(Boolean);
+}
+
+function resetExternalTaskSchema() {
+  psql(
+    undefined,
+    'DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;',
+  );
+}
+
+test("migration harness launches npx through a Windows-aware launcher", () => {
+  assert.match(runNpx("version"), /^\d+\.\d+\.\d+/);
+});
+
+test("disposable migration URL accepts only the Docker-bound IPv4 loopback address", () => {
+  for (const hostname of ["localhost", "[::1]"]) {
+    assert.throws(
+      () => validateDisposableUrl(
+        `postgresql://postgres:${testPassword}@${hostname}:${testPort}/${testDatabaseName}?schema=public`,
+      ),
+      /Expected values to be strictly equal/,
+    );
+  }
+});
+
+test("external migration runtime requires an absolute psql executable path", () => {
+  assert.throws(
+    () => validateExternalPsqlPath("psql.exe"),
+    /absolute psql executable path/,
+  );
+});
+
 const testUrl = process.env[testUrlVariable];
+const externalPsqlPath = process.env[externalPsqlVariable];
 
 test(
   "Diamond migration executes atomically against an opt-in disposable PostgreSQL database",
-  { skip: !testUrl && `${testUrlVariable} is not set` },
+  { skip: !testUrl && !externalPsqlPath && `${testUrlVariable} is not set` },
   async (t) => {
     validateDisposableUrl(testUrl);
+    if (externalPsqlPath) {
+      validateExternalPsqlPath(externalPsqlPath);
+    }
     // This reads the artifact solely to supply psql with the SQL it executes.
     const migrationSql = readFileSync(migrationPath, "utf8");
     const hadDatabaseUrl = Object.hasOwn(process.env, "DATABASE_URL");
     const originalDatabaseUrl = process.env.DATABASE_URL;
     let containerCreated = false;
+    let testError;
 
     try {
-      const existingNames = run("docker", ["ps", "-a", "--format", "{{.Names}}"]).split("\n");
-      assert.ok(!existingNames.includes(containerName), `refusing to reuse existing container ${containerName}`);
+      if (externalPsqlPath) {
+        resetExternalTaskSchema();
+        t.diagnostic(`using external psql runtime: ${externalPsqlPath}`);
+      } else {
+        const existingNames = run("docker", ["ps", "-a", "--format", "{{.Names}}"]).split("\n");
+        assert.ok(!existingNames.includes(containerName), `refusing to reuse existing container ${containerName}`);
 
-      run("docker", [
-        "run", "--detach", "--name", containerName,
-        "--env", `POSTGRES_PASSWORD=${testPassword}`,
-        "--env", `POSTGRES_DB=${testDatabaseName}`,
-        "--publish", `127.0.0.1:${testPort}:5432`,
-        "postgres:16-alpine",
-      ]);
-      containerCreated = true;
-      t.diagnostic(`created disposable container: ${containerName}`);
+        run("docker", [
+          "run", "--detach", "--name", containerName,
+          "--env", `POSTGRES_PASSWORD=${testPassword}`,
+          "--env", `POSTGRES_DB=${testDatabaseName}`,
+          "--publish", `127.0.0.1:${testPort}:5432`,
+          "postgres:16-alpine",
+        ]);
+        containerCreated = true;
+        t.diagnostic(`created disposable container: ${containerName}`);
 
-      let ready = false;
-      for (let attempt = 0; attempt < 30; attempt += 1) {
-        const result = command("docker", ["exec", containerName, "pg_isready", "-U", "postgres", "-d", testDatabaseName]);
-        if (result.status === 0) {
-          ready = true;
-          break;
+        let ready = false;
+        for (let attempt = 0; attempt < 30; attempt += 1) {
+          const result = command("docker", ["exec", containerName, "pg_isready", "-U", "postgres", "-d", testDatabaseName]);
+          if (result.status === 0) {
+            ready = true;
+            break;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 1000));
         }
-        await new Promise((resolve) => setTimeout(resolve, 1000));
+        assert.ok(ready, "disposable PostgreSQL did not become ready");
       }
-      assert.ok(ready, "disposable PostgreSQL did not become ready");
 
-      run("npx", ["prisma", "db", "push", "--skip-generate"], {
+      runNpx("prismaDbPush", {
         env: { ...process.env, DATABASE_URL: testUrl },
       });
+      installProtectedTableAudit(containerName);
 
       psql(containerName, `
 ${insertChapter("zero-target")}
@@ -178,10 +292,12 @@ ${insertSlide("complete-green", "already-complete", "slide_21_green_smiley", "Gr
       ];
       assert.deepEqual(rowsFor(containerName, "zero-target"), expectedZeroRows);
       assert.deepEqual(rowsFor(containerName, "already-complete"), completeBefore);
+      assert.deepEqual(protectedTableWrites(containerName), []);
 
       psql(containerName, migrationSql);
       assert.deepEqual(rowsFor(containerName, "zero-target"), expectedZeroRows);
       assert.deepEqual(rowsFor(containerName, "already-complete"), completeBefore);
+      assert.deepEqual(protectedTableWrites(containerName), []);
 
       psql(containerName, `
 ${insertChapter("eligible-before-partial")}
@@ -192,7 +308,10 @@ ${insertSlide("partial-double", "partial-target", "slide_20_double_diamond_club"
 ${insertSlide("partial-triple", "partial-target", "slide_20a_triple_diamond_club", "Triple", 21)}
 ${insertSlide("partial-green", "partial-target", "slide_21_green_smiley", "Green", 22)}
 `);
-      psql(containerName, migrationSql, { expectFailure: true });
+      psql(containerName, migrationSql, {
+        expectFailure: true,
+        expectedError: /Partial Diamond club seed/,
+      });
       assert.equal(targetCountAndLaterOrder(containerName, "eligible-before-partial"), "0|21");
       psql(containerName, "DELETE FROM \"Chapter\" WHERE \"id\" IN ('eligible-before-partial', 'partial-target');");
 
@@ -203,18 +322,41 @@ ${insertSlide("eligible-anchor-green", "eligible-before-anchor", "slide_21_green
 ${insertChapter("missing-anchor")}
 ${insertSlide("missing-anchor-green", "missing-anchor", "slide_21_green_smiley", "Green", 21)}
 `);
-      psql(containerName, migrationSql, { expectFailure: true });
+      psql(containerName, migrationSql, {
+        expectFailure: true,
+        expectedError: /missing slide_20_double_diamond_club/,
+      });
       assert.equal(targetCountAndLaterOrder(containerName, "eligible-before-anchor"), "0|21");
+    } catch (error) {
+      testError = error;
+      throw error;
     } finally {
       if (hadDatabaseUrl) {
         process.env.DATABASE_URL = originalDatabaseUrl;
       } else {
         delete process.env.DATABASE_URL;
       }
-      if (containerCreated) {
-        command("docker", ["rm", "--force", containerName]);
+      let cleanupError;
+      if (externalPsqlPath) {
+        try {
+          resetExternalTaskSchema();
+        } catch (error) {
+          cleanupError = error;
+        }
+      } else if (containerCreated) {
+        try {
+          run("docker", ["rm", "--force", containerName]);
+        } catch (error) {
+          cleanupError = error;
+        }
       }
       t.diagnostic(`disposable container created by this test: ${containerCreated}`);
+      if (cleanupError && testError) {
+        t.diagnostic(`disposable container cleanup failed after test failure: ${cleanupError.message}`);
+      }
+      if (cleanupError && !testError) {
+        throw cleanupError;
+      }
     }
   },
 );
