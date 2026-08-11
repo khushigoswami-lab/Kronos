@@ -103,6 +103,20 @@ function makeMember(id: string): MemberForSlide {
   } as unknown as MemberForSlide;
 }
 
+function makeClubRow(memberId: string, lifetimeSponsorships: number) {
+  return {
+    memberId,
+    rawRowData: { lifetimeSponsorships },
+    member: {
+      firstName: "Member",
+      lastName: String(lifetimeSponsorships),
+      company: `Company ${lifetimeSponsorships}`,
+      category: "",
+      profile: null,
+    },
+  };
+}
+
 describe("buildRulesBasedSlides — R14 cutoff filter", () => {
   it("no cutoff: every rawActivityData query has where WITHOUT importedAt", async () => {
     const slides: Record<string, SlideData> = {};
@@ -240,5 +254,52 @@ describe("buildRulesBasedSlides — R14 cutoff filter", () => {
     const findFirstWhere = vi.mocked(prisma.rawActivityData.findFirst).mock
       .calls[0]![0]!.where as { importedAt?: { lt: Date } };
     expect(findFirstWhere.importedAt!.lt).toBe(cutoff);
+  });
+
+  it("routes 17, 18, 23, and 24 to exclusive ordered Diamond slides", async () => {
+    const clubRows = [
+      makeClubRow("member-12", 12),
+      makeClubRow("member-17", 17),
+      makeClubRow("member-18", 18),
+      makeClubRow("member-23", 23),
+      makeClubRow("member-24", 24),
+    ];
+    const findMany = vi.mocked(prisma.rawActivityData.findMany);
+    findMany.mockReset();
+    findMany
+      .mockResolvedValueOnce([] as never)
+      .mockResolvedValueOnce([] as never)
+      .mockResolvedValueOnce([] as never)
+      .mockResolvedValueOnce([] as never)
+      .mockResolvedValueOnce(clubRows as never);
+
+    const slides: Record<string, SlideData> = {};
+    const members = [makeMember("weekly-member")];
+    await buildRulesBasedSlides(
+      slides,
+      CHAPTER_ID,
+      members,
+      { meetingDate: "2026-05-13" },
+      members,
+    );
+
+    const names = (slideKey: string) =>
+      (slides[slideKey] as { people: Array<{ name: string }> }).people.map(
+        (person) => person.name,
+      );
+
+    expect(slides.slide_20_double_diamond_club.title).toBe("Double Diamond Club Members");
+    expect(names("slide_20_double_diamond_club")).toEqual(["Member 17", "Member 12"]);
+    expect(slides.slide_20a_triple_diamond_club.title).toBe("Triple Diamond Club");
+    expect(names("slide_20a_triple_diamond_club")).toEqual(["Member 23", "Member 18"]);
+    expect(slides.slide_20b_four_diamonds_club.title).toBe("Four Diamonds Club");
+    expect(names("slide_20b_four_diamonds_club")).toEqual(["Member 24"]);
+
+    const allRenderedNames = [
+      ...names("slide_20_double_diamond_club"),
+      ...names("slide_20a_triple_diamond_club"),
+      ...names("slide_20b_four_diamonds_club"),
+    ];
+    expect(new Set(allRenderedNames).size).toBe(allRenderedNames.length);
   });
 });
