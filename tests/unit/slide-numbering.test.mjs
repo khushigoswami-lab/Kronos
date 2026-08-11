@@ -195,3 +195,25 @@ test("realistic mixed: static + overflowing designation + per-member data-driven
   assert.deepEqual(result["slide_46_weekly_presentation"], { start: 6, end: 90 });
   assert.deepEqual(result["slide_99_thanks"], { start: 91, end: 91 });
 });
+
+test("empty Triple consumes no position while populated Four consumes one", () => {
+  const result = computeSlideNumberingPure(
+    [
+      { slideKey: "slide_20_double_diamond_club", slideType: "RULES_BASED", templateKey: "multi_person", isEnabled: true },
+      { slideKey: "slide_20a_triple_diamond_club", slideType: "RULES_BASED", templateKey: "multi_person", isEnabled: true },
+      { slideKey: "slide_20b_four_diamonds_club", slideType: "RULES_BASED", templateKey: "multi_person", isEnabled: true },
+      { slideKey: "slide_21_green_smiley", slideType: "RULES_BASED", templateKey: "multi_person", isEnabled: true },
+    ],
+    {
+      slide_20_double_diamond_club: 1,
+      slide_20a_triple_diamond_club: 0,
+      slide_20b_four_diamonds_club: 1,
+      slide_21_green_smiley: 1,
+    },
+  );
+
+  assert.deepEqual(result.slide_20_double_diamond_club, { start: 1, end: 1 });
+  assert.deepEqual(result.slide_20a_triple_diamond_club, { start: 0, end: 0 });
+  assert.deepEqual(result.slide_20b_four_diamonds_club, { start: 2, end: 2 });
+  assert.deepEqual(result.slide_21_green_smiley, { start: 3, end: 3 });
+});

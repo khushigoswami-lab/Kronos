@@ -509,6 +509,30 @@ MEETING_SLIDES = [
         ],
     },
     {
+        "id": "slide_20a_triple_diamond_club",
+        "order": 20.1,
+        "label": "Triple Diamond Club Members (18-23 lifetime sponsors)",
+        "section": "Clubs & Recognition",
+        "template": "multi_person",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Triple Diamond Club"},
+            {"key": "people", "label": "Members", "type": "person_list", "count": 8,
+             "person_fields": ["name", "role", "photo"]},
+        ],
+    },
+    {
+        "id": "slide_20b_four_diamonds_club",
+        "order": 20.2,
+        "label": "Four Diamonds Club Members (24+ lifetime sponsors)",
+        "section": "Clubs & Recognition",
+        "template": "multi_person",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Four Diamonds Club"},
+            {"key": "people", "label": "Members", "type": "person_list", "count": 8,
+             "person_fields": ["name", "role", "photo"]},
+        ],
+    },
+    {
         "id": "slide_21_green_smiley",
         "order": 21,
         "label": "Green Smiley Members",

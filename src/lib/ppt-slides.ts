@@ -85,6 +85,8 @@ export const SLIDE_CATALOG: SlideSpec[] = [
   { id: "slide_18_silver_club", label: "Silver Club Members (≥4 lifetime sponsors)", type: "RULES_BASED", section: "Clubs & Recognition", templateKey: "multi_person" },
   { id: "slide_19_vilfredo_club", label: "Vilfredo Club Members (≥8 lifetime sponsors)", type: "RULES_BASED", section: "Clubs & Recognition", templateKey: "multi_person" },
   { id: "slide_20_double_diamond_club", label: "Double Diamond Club Members (≥12 lifetime sponsors)", type: "RULES_BASED", section: "Clubs & Recognition", templateKey: "multi_person" },
+  { id: "slide_20a_triple_diamond_club", label: "Triple Diamond Club Members (18-23 lifetime sponsors)", type: "RULES_BASED", section: "Clubs & Recognition", templateKey: "multi_person" },
+  { id: "slide_20b_four_diamonds_club", label: "Four Diamonds Club Members (24+ lifetime sponsors)", type: "RULES_BASED", section: "Clubs & Recognition", templateKey: "multi_person" },
   { id: "slide_21_green_smiley", label: "Green Smiley Members", type: "RULES_BASED", section: "Clubs & Recognition", templateKey: "multi_person" },
   { id: "slide_21b_5_consecutive_months", label: "5 Consecutive Green Months", type: "RULES_BASED", section: "Clubs & Recognition", templateKey: "multi_person" },
   { id: "slide_21c_one_plus", label: "One Plus", type: "DATA_DRIVEN", section: "Clubs & Recognition", templateKey: "multi_person" },

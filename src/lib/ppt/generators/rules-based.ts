@@ -6,6 +6,11 @@ import { filterConsecutiveGreenMembers } from "../rules/consecutive-green-member
 import { previousCalendarMonth } from "../rules/previous-calendar-month";
 import { topByMetric } from "../rules/top-by-metric";
 import { colorStatusToHex, prevMonthKeyFromMeetingDate } from "../rules/photo-ring-color";
+import {
+  CLUB_TIERS,
+  classifyClubTier,
+  parseLifetimeSponsorships,
+} from "../rules/club-tiers";
 import { computeInterleavedPositions } from "../interleave-positions.mjs";
 import { generateBirthdaySlides } from "./birthdays.mjs";
 
@@ -26,24 +31,6 @@ function companyLine(member: {
     memberCategory: member.category,
   });
 }
-
-/**
- * Club tier thresholds — members fall into their HIGHEST qualifying tier only.
- * Ordered from highest to lowest so we can break on first match.
- *
- * Each tier maps to a distinct Python slide ID in ppt-service/meeting_config.py.
- * Tiers without a Python slide config are skipped at render time (e.g. Gold/
- * 3-Diamonds/4-Diamonds aren't in Python yet — members promoted there will
- * simply not appear until the Python side adds configs).
- */
-const CLUB_TIERS = [
-  { min: 24, label: "4 Diamonds Club", slideKey: null },
-  { min: 18, label: "3 Diamonds Club", slideKey: null },
-  { min: 12, label: "Double Diamond Club", slideKey: "slide_20_double_diamond_club" },
-  { min: 8, label: "Vilfredo Club", slideKey: "slide_19_vilfredo_club" },
-  { min: 6, label: "Gold Club", slideKey: null },
-  { min: 4, label: "Silver Club", slideKey: "slide_18_silver_club" },
-] as const;
 
 export async function buildRulesBasedSlides(
   slides: Record<string, SlideData>,
@@ -485,39 +472,34 @@ export async function buildRulesBasedSlides(
 
   for (const row of latestRawData) {
     const rawData = row.rawRowData as Record<string, unknown> | null;
-    const lifetime = (rawData?.lifetimeSponsorships as number) || 0;
-    if (lifetime >= 4) { // Minimum for any tier
-      memberLifetimeCounts.push({
-        memberId: row.memberId,
-        name: `${row.member.firstName} ${row.member.lastName}`,
-        subtitle: companyLine(row.member),
-        count: lifetime,
-        photo: resolvePhotoPath(row.member.profile?.memberPhotoUrl),
-      });
-    }
+    const lifetime = parseLifetimeSponsorships(rawData?.lifetimeSponsorships);
+    if (lifetime === null || !classifyClubTier(lifetime)) continue;
+
+    memberLifetimeCounts.push({
+      memberId: row.memberId,
+      name: `${row.member.firstName} ${row.member.lastName}`,
+      subtitle: companyLine(row.member),
+      count: lifetime,
+      photo: resolvePhotoPath(row.member.profile?.memberPhotoUrl),
+    });
   }
 
   // Assign each member to their HIGHEST tier only
   const tierMembers = new Map<string, ClubMember[]>();
 
   for (const member of memberLifetimeCounts) {
-    for (const tier of CLUB_TIERS) {
-      if (member.count >= tier.min) {
-        if (!tierMembers.has(tier.label)) {
-          tierMembers.set(tier.label, []);
-        }
-        tierMembers.get(tier.label)!.push(member);
-        break; // Highest tier only
-      }
-    }
+    const tier = classifyClubTier(member.count);
+    if (!tier) continue;
+    const membersInTier = tierMembers.get(tier.key) ?? [];
+    membersInTier.push(member);
+    tierMembers.set(tier.key, membersInTier);
   }
 
   // Emit one slide per populated tier, keyed by the Python-side slide ID.
-  // Empty tiers are skipped; tiers without a Python slide config (Gold,
-  // 3-Diamonds, 4-Diamonds) are skipped with a one-time console warning so
-  // their members aren't silently lost.
+  // Empty tiers are skipped; Gold has no Python slide config and is skipped
+  // with a one-time warning so its members are not silently lost.
   for (const tier of CLUB_TIERS) {
-    const tierMembersList = tierMembers.get(tier.label);
+    const tierMembersList = tierMembers.get(tier.key);
     if (!tierMembersList || tierMembersList.length === 0) continue;
     if (!tier.slideKey) {
       console.warn(
@@ -527,13 +509,13 @@ export async function buildRulesBasedSlides(
       continue;
     }
     slides[tier.slideKey] = {
-      title: `${tier.label} Members`,
+      title: tier.renderTitle,
       people: tierMembersList
         .sort((a, b) => b.count - a.count)
-        .map((m) => ({
-          name: m.name,
-          role: m.subtitle,
-          photo: m.photo,
+        .map((member) => ({
+          name: member.name,
+          role: member.subtitle,
+          photo: member.photo,
         })),
     };
   }

@@ -1,5 +1,9 @@
 import { prisma } from "@/lib/prisma";
 import { filterConsecutiveGreenMembers } from "./rules/consecutive-green-members";
+import {
+  countClubTierValues,
+  parseLifetimeSponsorships,
+} from "./rules/club-tiers";
 import { previousCalendarMonth } from "./rules/previous-calendar-month";
 import { topByMetric } from "./rules/top-by-metric";
 
@@ -13,8 +17,8 @@ import { topByMetric } from "./rules/top-by-metric";
  *   EXCLUDING the current (latest) month, scoped to `chapterId`.
  * - `fiveConsecutiveGreen` requires the member to be GREEN in 5 consecutive
  *   months EXCLUDING the current (latest) month, scoped to `chapterId`.
- * - `clubTierMembers` counts members in `RawActivityData` (MONTHLY, latest
- *   month, chapter-scoped) whose `rawRowData.lifetimeSponsorships >= 4`.
+ * - club tiers count RawActivityData rows (MONTHLY, latest month,
+ *   chapter-scoped) in the shared exclusive lifetime sponsorship ranges.
  * - `palmsReferralsLastMonth` sums referralsGiven from PALMS rows for the
  *   previous calendar month (ACTIVE members only).
  * - `oneToOnesThisWeek`, `referralsThisWeek`, `tyfcbThisWeek`,
@@ -28,9 +32,11 @@ export type RulesBasedCounts = {
   latestMonth: string | null;
   greenSmiley: number; // slide_21_green_smiley
   fiveConsecutiveGreen: number; // slide_21b_5_consecutive_months
-  silverClubMembers: number; // slide_18_silver_club (4-7 lifetime sponsorships)
+  silverClubMembers: number; // slide_18_silver_club (4-5)
   vilfredoClubMembers: number; // slide_19_vilfredo_club (8-11 lifetime sponsorships)
-  doubleDiamondClubMembers: number; // slide_20_double_diamond_club (>=12 lifetime sponsorships)
+  doubleDiamondClubMembers: number; // slide_20_double_diamond_club (12-17)
+  tripleDiamondClub: number; // slide_20a_triple_diamond_club (18-23)
+  fourDiamondsClub: number; // slide_20b_four_diamonds_club (24+)
   clubTierNote: string; // human reason when ALL club tiers are zero (e.g., "lifetimeSponsorships absent in raw data")
   palmsReferralsLastMonth: number; // slide_58_referral_last_month
   oneToOnesThisWeek: number; // slide_83_121_this_week
@@ -99,6 +105,8 @@ export async function loadRulesBasedCounts(
       silverClubMembers: 0,
       vilfredoClubMembers: 0,
       doubleDiamondClubMembers: 0,
+      tripleDiamondClub: 0,
+      fourDiamondsClub: 0,
       clubTierNote: "No monthly score data yet",
       palmsReferralsLastMonth: 0,
       oneToOnesThisWeek: 0,
@@ -116,8 +124,7 @@ export async function loadRulesBasedCounts(
   const greenSmiley = await countConsecutiveGreen(chapterId, latestMonth.month, 3);
   const fiveConsecutiveGreen = await countConsecutiveGreen(chapterId, latestMonth.month, 5);
 
-  // Club tiers: count members per tier by lifetimeSponsorships range.
-  // Each tier is HIGHEST-tier-only (member in 12+ counts only for Double Diamond).
+  // Club tiers: raw-row membership scope with no Member.status filter.
   const rawRows = await prisma.rawActivityData.findMany({
     where: {
       chapterId,
@@ -127,25 +134,35 @@ export async function loadRulesBasedCounts(
     },
     select: { rawRowData: true },
   });
-  let silverClubMembers = 0;
-  let vilfredoClubMembers = 0;
-  let doubleDiamondClubMembers = 0;
   let rowsWithKey = 0;
+  let rowsWithUsableLifetime = 0;
+  const lifetimeValues: unknown[] = [];
   for (const row of rawRows) {
-    const rd = row.rawRowData as Record<string, unknown> | null;
-    if (rd && "lifetimeSponsorships" in rd) rowsWithKey++;
-    const v = Number(rd?.lifetimeSponsorships ?? 0);
-    if (v >= 12) doubleDiamondClubMembers++;
-    else if (v >= 8) vilfredoClubMembers++;
-    else if (v >= 4) silverClubMembers++;
+    const rawData = row.rawRowData as Record<string, unknown> | null;
+    if (rawData && "lifetimeSponsorships" in rawData) {
+      rowsWithKey += 1;
+      const lifetime = parseLifetimeSponsorships(rawData.lifetimeSponsorships);
+      if (lifetime !== null) {
+        rowsWithUsableLifetime += 1;
+        lifetimeValues.push(lifetime);
+      }
+    }
   }
-  const totalTierMembers = silverClubMembers + vilfredoClubMembers + doubleDiamondClubMembers;
+  const {
+    silverClubMembers,
+    vilfredoClubMembers,
+    doubleDiamondClubMembers,
+    tripleDiamondClub,
+    fourDiamondsClub,
+  } = countClubTierValues(lifetimeValues);
+
   let clubTierNote = "";
-  if (totalTierMembers === 0) {
-    if (rawRows.length === 0) clubTierNote = `No MONTHLY raw data for ${latestMonth.month}`;
-    else if (rowsWithKey === 0)
-      clubTierNote = "lifetimeSponsorships key absent in raw data — re-run worker fetch";
-    else clubTierNote = `No members with ≥4 lifetime sponsorships in ${latestMonth.month}`;
+  if (rawRows.length === 0) {
+    clubTierNote = `No MONTHLY raw data for ${latestMonth.month}`;
+  } else if (rowsWithKey === 0) {
+    clubTierNote = "lifetimeSponsorships key absent in raw data — re-run worker fetch";
+  } else if (rowsWithUsableLifetime === 0) {
+    clubTierNote = "lifetimeSponsorships values blank or non-numeric — re-run worker fetch";
   }
 
   // ── slide_58: previous-calendar-month PALMS referralsGiven sum (ACTIVE members) ──
@@ -245,6 +262,8 @@ export async function loadRulesBasedCounts(
     silverClubMembers,
     vilfredoClubMembers,
     doubleDiamondClubMembers,
+    tripleDiamondClub,
+    fourDiamondsClub,
     clubTierNote,
     palmsReferralsLastMonth,
     oneToOnesThisWeek,
