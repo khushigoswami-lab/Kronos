@@ -157,15 +157,19 @@ function insertSlide(id, chapterId, slideKey, label, displayOrder) {
 );`;
 }
 
+function normalizePsqlRows(output) {
+  return output.split(/\r?\n/).filter(Boolean);
+}
+
 function rowsFor(container, chapterId) {
-  return psql(
+  return normalizePsqlRows(psql(
     container,
     `SELECT "slideKey" || '|' || "label" || '|' || "slideType" || '|' || "section" || '|' ||
       "templateKey" || '|' || "displayOrder" || '|' || "isEnabled" || '|' || "isCustom" || '|' || "config"
      FROM "SlideDefinition"
      WHERE "chapterId" = '${chapterId}'
      ORDER BY "displayOrder", "slideKey";`,
-  ).split("\n").filter(Boolean);
+  ));
 }
 
 function targetCountAndLaterOrder(container, chapterId) {
@@ -209,10 +213,10 @@ FOR EACH ROW EXECUTE FUNCTION "auditDiamondMigrationProtectedWrite"();
 }
 
 function protectedTableWrites(container) {
-  return psql(
+  return normalizePsqlRows(psql(
     container,
     "SELECT \"tableName\" FROM \"DiamondMigrationWriteAudit\" ORDER BY \"tableName\";",
-  ).split("\n").filter(Boolean);
+  ));
 }
 
 function resetExternalTaskSchema() {
@@ -300,6 +304,10 @@ test("unverified external runtime cannot reset the task schema", () => {
   assert.equal(resetExternalTaskSchemaIfVerified(false), false);
 });
 
+test("psql row parsing normalizes Windows CRLF output", () => {
+  assert.deepEqual(normalizePsqlRows("first\r\nsecond\r\n"), ["first", "second"]);
+});
+
 test("external psql URL removes Prisma's schema-only connection parameter", () => {
   const prismaUrl = `postgresql://postgres:${testPassword}@127.0.0.1:${testPort}/${testDatabaseName}?schema=public`;
   assert.equal(
@@ -380,10 +388,10 @@ ${insertSlide("complete-green", "already-complete", "slide_21_green_smiley", "Gr
       const completeBefore = rowsFor(containerName, "already-complete");
       psql(containerName, migrationSql);
       const expectedZeroRows = [
-        "slide_20_double_diamond_club|Double Diamond Club Members|RULES_BASED|Clubs & Recognition|multi_person|20|t|f|{}",
-        "slide_20a_triple_diamond_club|Triple Diamond Club Members (18-23 lifetime sponsors)|RULES_BASED|Clubs & Recognition|multi_person|21|t|f|{}",
-        "slide_20b_four_diamonds_club|Four Diamonds Club Members (24+ lifetime sponsors)|RULES_BASED|Clubs & Recognition|multi_person|22|t|f|{}",
-        "slide_21_green_smiley|Green Smiley Members|RULES_BASED|Clubs & Recognition|multi_person|23|t|f|{}",
+        "slide_20_double_diamond_club|Double Diamond Club Members|RULES_BASED|Clubs & Recognition|multi_person|20|true|false|{}",
+        "slide_20a_triple_diamond_club|Triple Diamond Club Members (18-23 lifetime sponsors)|RULES_BASED|Clubs & Recognition|multi_person|21|true|false|{}",
+        "slide_20b_four_diamonds_club|Four Diamonds Club Members (24+ lifetime sponsors)|RULES_BASED|Clubs & Recognition|multi_person|22|true|false|{}",
+        "slide_21_green_smiley|Green Smiley Members|RULES_BASED|Clubs & Recognition|multi_person|23|true|false|{}",
       ];
       assert.deepEqual(rowsFor(containerName, "zero-target"), expectedZeroRows);
       assert.deepEqual(rowsFor(containerName, "already-complete"), completeBefore);
