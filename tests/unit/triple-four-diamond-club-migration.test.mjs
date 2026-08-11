@@ -222,6 +222,14 @@ function resetExternalTaskSchema() {
   );
 }
 
+function resetExternalTaskSchemaIfVerified(externalRuntimeVerified) {
+  if (!externalRuntimeVerified) {
+    return false;
+  }
+  resetExternalTaskSchema();
+  return true;
+}
+
 function verifyExternalPortableRuntime() {
   let actualDataDirectory;
   let currentDatabase;
@@ -288,6 +296,10 @@ test("external runtime data directory comparison is exact after Windows path nor
   );
 });
 
+test("unverified external runtime cannot reset the task schema", () => {
+  assert.equal(resetExternalTaskSchemaIfVerified(false), false);
+});
+
 test("external psql URL removes Prisma's schema-only connection parameter", () => {
   const prismaUrl = `postgresql://postgres:${testPassword}@127.0.0.1:${testPort}/${testDatabaseName}?schema=public`;
   assert.equal(
@@ -314,12 +326,14 @@ test(
     const hadDatabaseUrl = Object.hasOwn(process.env, "DATABASE_URL");
     const originalDatabaseUrl = process.env.DATABASE_URL;
     let containerCreated = false;
+    let externalRuntimeVerified = false;
     let testError;
 
     try {
       if (externalPsqlPath) {
         verifyExternalPortableRuntime();
-        resetExternalTaskSchema();
+        externalRuntimeVerified = true;
+        resetExternalTaskSchemaIfVerified(externalRuntimeVerified);
         t.diagnostic(`using external psql runtime: ${externalPsqlPath}`);
       } else {
         const existingNames = run("docker", ["ps", "-a", "--format", "{{.Names}}"]).split("\n");
@@ -418,9 +432,9 @@ ${insertSlide("missing-anchor-green", "missing-anchor", "slide_21_green_smiley",
         delete process.env.DATABASE_URL;
       }
       let cleanupError;
-      if (externalPsqlPath) {
+      if (externalPsqlPath && externalRuntimeVerified) {
         try {
-          resetExternalTaskSchema();
+          resetExternalTaskSchemaIfVerified(externalRuntimeVerified);
         } catch (error) {
           cleanupError = error;
         }
