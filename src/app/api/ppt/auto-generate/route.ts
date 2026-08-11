@@ -21,6 +21,7 @@ import {
 } from "@/lib/ppt/slide-asset-check";
 import { deriveCloneTitle, looksLikeClone } from "@/lib/ppt/clone-title-helper";
 import { computeCutoffTimestamp } from "@/lib/ppt/cutoff-timestamp";
+import { applyAutoGeneratePayloadVisibility } from "./enabled-definitions";
 import type { MeetingDay } from "@prisma/client";
 
 // Fields that the designation generator owns — config must not override these
@@ -516,8 +517,8 @@ export async function POST(request: NextRequest) {
     // a near-blank or all-black slide that breaks the deck flow. Skipping is
     // consistent with slide-numbering's "count=0 → no position" convention.
     const slideDefsForEnabled = allSlideDefs.map((def) => {
-      const finalSlideData = slides[def.slideKey] || {};
-      const slideAsConfig = Object.keys(finalSlideData).length > 0
+      const finalSlideData = slides[def.slideKey];
+      const slideAsConfig = finalSlideData && Object.keys(finalSlideData).length > 0
         ? finalSlideData
         : (def.config ?? {});
       const skipFromDeck = slideHasMissingRequiredAsset(
@@ -527,7 +528,11 @@ export async function POST(request: NextRequest) {
       );
       return {
         slideKey: def.slideKey,
-        isEnabled: def.isEnabled && !skipFromDeck,
+        isEnabled: applyAutoGeneratePayloadVisibility(
+          def.slideKey,
+          def.isEnabled && !skipFromDeck,
+          finalSlideData,
+        ),
       };
     });
     const enabledDict = buildEnabledDict(slideDefsForEnabled, body.enabled);
