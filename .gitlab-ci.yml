@@ -36,15 +36,6 @@ variables:
   CI_REGISTRY_IMAGE: $CI_REGISTRY/$CI_PROJECT_PATH
   # FastZip for faster cache compression
   FF_USE_FASTZIP: "true"
-  # NOTE (2026-07-31): registry-backed BuildKit cache re-enabled. The
-  # 2026-07-09 revert (self-signed registry cert breaking BuildKit's cache
-  # importer, ~4min/build wasted retrying) no longer applies — the registry
-  # has run on a trusted Let's Encrypt cert since 2026-07-21. Verified clean
-  # (no cert errors, real cache hit on 2nd build) against the live registry
-  # before this change. Builds now use the pre-provisioned `ci-cache` buildx
-  # builder with --cache-to/--cache-from type=registry, so the expensive
-  # builder-stage cache (npm ci + prisma + build) survives between commits
-  # instead of only living in the runner's local disk cache.
   CACHE_COMPRESSION_LEVEL: "fast"
   ARTIFACT_COMPRESSION_LEVEL: "fast"
   # Persistent npm cache via Docker volume mount (/npm-cache is mounted from host)
@@ -135,29 +126,29 @@ build:
     - if: $CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE != "schedule"
   script:
     - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
-    # App (Next.js) — registry-backed cache (see variables: block note above);
-    # --load keeps the image locally inspectable for check-image-size.sh below
+    # App (Next.js)
     - >
-      docker buildx build --builder ci-cache
-      --cache-to type=registry,ref=$CI_REGISTRY_IMAGE/app:buildcache,mode=max
-      --cache-from type=registry,ref=$CI_REGISTRY_IMAGE/app:buildcache
+      docker build
       --build-arg IMAGE_TAG=$CI_COMMIT_SHORT_SHA
-      -t $CI_REGISTRY_IMAGE/app:$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/app:latest
-      --push --load .
+      -t $CI_REGISTRY_IMAGE/app:$CI_COMMIT_SHORT_SHA
+      -t $CI_REGISTRY_IMAGE/app:latest .
+    - docker push $CI_REGISTRY_IMAGE/app:$CI_COMMIT_SHORT_SHA
+    - docker push $CI_REGISTRY_IMAGE/app:latest
     # PPT service
     - >
-      docker buildx build --builder ci-cache
-      --cache-to type=registry,ref=$CI_REGISTRY_IMAGE/ppt-service:buildcache,mode=max
-      --cache-from type=registry,ref=$CI_REGISTRY_IMAGE/ppt-service:buildcache
-      -t $CI_REGISTRY_IMAGE/ppt-service:$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/ppt-service:latest
-      --push --load ./ppt-service
+      docker build
+      -t $CI_REGISTRY_IMAGE/ppt-service:$CI_COMMIT_SHORT_SHA
+      -t $CI_REGISTRY_IMAGE/ppt-service:latest ./ppt-service
+    - docker push $CI_REGISTRY_IMAGE/ppt-service:$CI_COMMIT_SHORT_SHA
+    - docker push $CI_REGISTRY_IMAGE/ppt-service:latest
     # Worker (Dockerfile at worker/Dockerfile, context is project root)
     - >
-      docker buildx build --builder ci-cache
-      --cache-to type=registry,ref=$CI_REGISTRY_IMAGE/worker:buildcache,mode=max
-      --cache-from type=registry,ref=$CI_REGISTRY_IMAGE/worker:buildcache
-      -t $CI_REGISTRY_IMAGE/worker:$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/worker:latest
-      -f worker/Dockerfile --push --load .
+      docker build
+      -t $CI_REGISTRY_IMAGE/worker:$CI_COMMIT_SHORT_SHA
+      -t $CI_REGISTRY_IMAGE/worker:latest
+      -f worker/Dockerfile .
+    - docker push $CI_REGISTRY_IMAGE/worker:$CI_COMMIT_SHORT_SHA
+    - docker push $CI_REGISTRY_IMAGE/worker:latest
     # Per-build size budget: fail the pipeline if any image has ballooned
     # past its budget. Runs after push so the images are guaranteed to
     # exist locally for `docker image inspect`. The script is POSIX sh
