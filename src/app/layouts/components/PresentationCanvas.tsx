@@ -303,6 +303,7 @@ function RenderPresentationElement({
   registerRef: (node: Konva.Node | null) => void;
 }) {
   const el = element;
+  const imgObj = useUrlImage(el.type === "image" ? el.url || "" : "");
 
   if (el.type === "rect") {
     const x = el.bbox.x * PX_PER_INCH;
@@ -428,7 +429,6 @@ function RenderPresentationElement({
     const y = el.bbox.y * PX_PER_INCH;
     const width = el.bbox.w * PX_PER_INCH;
     const height = el.bbox.h * PX_PER_INCH;
-    const imgObj = useUrlImage(el.url || "");
 
     return (
       <KonvaImage
