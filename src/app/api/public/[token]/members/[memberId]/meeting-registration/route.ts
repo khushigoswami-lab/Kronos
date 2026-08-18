@@ -1,0 +1,111 @@
+import { NextRequest, NextResponse } from "next/server";
+import { resolveChapterByToken } from "@/lib/public-token";
+import { prisma } from "@/lib/prisma";
+import { submitMeetingRegistrationSchema } from "@/lib/validations/meeting-registration";
+import { parseMeetingDate } from "@/lib/meeting-registration/next-meeting-date";
+
+type RouteParams = { params: Promise<{ token: string; memberId: string }> };
+
+// GET current RSVP for a member + meeting date
+export async function GET(request: NextRequest, { params }: RouteParams) {
+  const { token, memberId } = await params;
+  const chapter = await resolveChapterByToken(token);
+  if (!chapter) {
+    return NextResponse.json({ error: "Invalid token" }, { status: 404 });
+  }
+
+  const meetingDateParam = new URL(request.url).searchParams.get("meetingDate");
+  if (!meetingDateParam || !/^\d{4}-\d{2}-\d{2}$/.test(meetingDateParam)) {
+    return NextResponse.json(
+      { error: "meetingDate is required (YYYY-MM-DD)" },
+      { status: 400 },
+    );
+  }
+
+  const member = await prisma.member.findFirst({
+    where: { id: memberId, chapterId: chapter.id, status: "ACTIVE" },
+    select: { id: true, firstName: true, lastName: true, company: true },
+  });
+  if (!member) {
+    return NextResponse.json({ error: "Member not found" }, { status: 404 });
+  }
+
+  const meetingDate = parseMeetingDate(meetingDateParam);
+  const registration = await prisma.meetingRegistration.findUnique({
+    where: { memberId_meetingDate: { memberId, meetingDate } },
+    select: { response: true, submittedAt: true, updatedAt: true },
+  });
+
+  return NextResponse.json({
+    data: {
+      member: {
+        id: member.id,
+        name: `${member.firstName} ${member.lastName}`.trim(),
+        company: member.company,
+      },
+      meetingDate: meetingDateParam,
+      registration: registration
+        ? {
+            response: registration.response,
+            submittedAt: registration.submittedAt.toISOString(),
+            updatedAt: registration.updatedAt.toISOString(),
+          }
+        : null,
+    },
+  });
+}
+
+// POST submit or update RSVP
+export async function POST(request: NextRequest, { params }: RouteParams) {
+  const { token, memberId } = await params;
+  const chapter = await resolveChapterByToken(token);
+  if (!chapter) {
+    return NextResponse.json({ error: "Invalid token" }, { status: 404 });
+  }
+
+  const body = await request.json().catch(() => null);
+  const parsed = submitMeetingRegistrationSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: "Validation failed", details: parsed.error.flatten() },
+      { status: 400 },
+    );
+  }
+
+  const member = await prisma.member.findFirst({
+    where: { id: memberId, chapterId: chapter.id, status: "ACTIVE" },
+    select: { id: true },
+  });
+  if (!member) {
+    return NextResponse.json({ error: "Member not found" }, { status: 404 });
+  }
+
+  const meetingDate = parseMeetingDate(parsed.data.meetingDate);
+
+  const registration = await prisma.meetingRegistration.upsert({
+    where: { memberId_meetingDate: { memberId, meetingDate } },
+    create: {
+      chapterId: chapter.id,
+      memberId,
+      meetingDate,
+      response: parsed.data.response,
+    },
+    update: {
+      response: parsed.data.response,
+    },
+    select: {
+      response: true,
+      submittedAt: true,
+      updatedAt: true,
+    },
+  });
+
+  return NextResponse.json({
+    data: {
+      meetingDate: parsed.data.meetingDate,
+      response: registration.response,
+      submittedAt: registration.submittedAt.toISOString(),
+      updatedAt: registration.updatedAt.toISOString(),
+    },
+  });
+}

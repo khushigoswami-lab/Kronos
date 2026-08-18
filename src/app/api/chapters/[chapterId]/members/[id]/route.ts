@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { updateMemberSchema } from "@/lib/validations/member";
+import { resolveDroppedAtTransition, droppedAtForSoftDelete } from "@/lib/members/drop-tracking";
 
 type RouteParams = { params: Promise<{ chapterId: string; id: string }> };
 
@@ -134,6 +135,33 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
       }
     }
 
+    if (data.connectedByMemberId !== undefined) {
+      if (data.connectedByMemberId === id) {
+        return NextResponse.json(
+          { error: "A member cannot be connected by themselves" },
+          { status: 400 }
+        );
+      }
+      if (data.connectedByMemberId !== null) {
+        const referrer = await prisma.member.findFirst({
+          where: { id: data.connectedByMemberId, chapterId },
+          select: { id: true },
+        });
+        if (!referrer) {
+          return NextResponse.json(
+            { error: "Connected-by member not found in this chapter" },
+            { status: 400 }
+          );
+        }
+      }
+    }
+
+    const droppedAt = resolveDroppedAtTransition({
+      currentStatus: existingMember.status,
+      nextStatus: data.status,
+      currentDroppedAt: existingMember.droppedAt,
+    });
+
     const member = await prisma.member.update({
       where: { id },
       data: {
@@ -145,6 +173,10 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
         ...(data.joinDate && { joinDate: data.joinDate }),
         ...(data.status && { status: data.status }),
         ...(data.bniConnectId !== undefined && { bniConnectId: data.bniConnectId }),
+        ...(data.connectedByMemberId !== undefined && {
+          connectedByMemberId: data.connectedByMemberId,
+        }),
+        ...(droppedAt !== undefined && { droppedAt }),
       },
     });
 
@@ -194,10 +226,13 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Member not found" }, { status: 404 });
     }
 
-    // Soft delete - set status to INACTIVE
+    // Soft delete - set status to INACTIVE and stamp drop-off date.
     const member = await prisma.member.update({
       where: { id },
-      data: { status: "INACTIVE" },
+      data: {
+        status: "INACTIVE",
+        droppedAt: droppedAtForSoftDelete(existingMember.droppedAt),
+      },
     });
 
     return NextResponse.json({ data: member });
