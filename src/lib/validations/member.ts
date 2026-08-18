@@ -65,6 +65,9 @@ export const updateMemberSchema = z.object({
   bniConnectId: z
     .string()
     .optional(),
+  connectedByMemberId: z
+    .union([z.string().min(1), z.null()])
+    .optional(),
 });
 
 export const memberQuerySchema = z.object({
