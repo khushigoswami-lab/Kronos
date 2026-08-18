@@ -31,6 +31,11 @@ import {
   buildLayoutAssetDimensions,
 } from "@/lib/ppt/layout-asset-lookup";
 import { collectDocumentAssetIds } from "@/lib/ppt/collect-document-asset-ids";
+import {
+  assertPptGenerationAllowed,
+  logPptGeneration,
+  PptGenerationRateLimitError,
+} from "@/lib/ppt/generation-limits-service";
 
 const PPT_SERVICE_URL = process.env.PPT_SERVICE_URL || "http://127.0.0.1:5051";
 
@@ -272,6 +277,20 @@ export async function POST(request: NextRequest) {
     if (Object.keys(assetLookup).length > 0) b.asset_lookup = assetLookup;
   }
 
+  if (chapterId) {
+    try {
+      await assertPptGenerationAllowed(chapterId);
+    } catch (err) {
+      if (err instanceof PptGenerationRateLimitError) {
+        return NextResponse.json(
+          { error: err.message, counts: err.counts },
+          { status: 429 },
+        );
+      }
+      throw err;
+    }
+  }
+
   const genRes = await fetch(`${PPT_SERVICE_URL}/generate-full`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -303,6 +322,10 @@ export async function POST(request: NextRequest) {
     );
   }
   const mainBuf = Buffer.from(await mainRes.arrayBuffer());
+
+  if (chapterId) {
+    await logPptGeneration(chapterId, "generate-bundle");
+  }
 
   return buildBundleResponse(filename, mainBuf, externalMap);
 }

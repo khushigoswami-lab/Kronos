@@ -22,6 +22,11 @@ import {
 import { deriveCloneTitle, looksLikeClone } from "@/lib/ppt/clone-title-helper";
 import { computeCutoffTimestamp } from "@/lib/ppt/cutoff-timestamp";
 import type { MeetingDay } from "@prisma/client";
+import {
+  assertPptGenerationAllowed,
+  logPptGeneration,
+  PptGenerationRateLimitError,
+} from "@/lib/ppt/generation-limits-service";
 
 // Fields that the designation generator owns — config must not override these
 // for DESIGNATION slides. Keeping them in config causes stale data after role
@@ -319,6 +324,20 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const chapter = await getChapter();
     const chapterId = chapter?.id ?? "default";
+
+    if (chapter?.id) {
+      try {
+        await assertPptGenerationAllowed(chapter.id);
+      } catch (err) {
+        if (err instanceof PptGenerationRateLimitError) {
+          return NextResponse.json(
+            { error: err.message, counts: err.counts },
+            { status: 429 },
+          );
+        }
+        throw err;
+      }
+    }
 
     // R14 MR-C: derive the slip-cutoff timestamp from `body.meetingDate` and
     // the chapter's cutoff config. `undefined` means "no filter" (legacy
@@ -651,6 +670,10 @@ export async function POST(request: NextRequest) {
       encodeURIComponent(JSON.stringify(autoFilledRoles)),
     );
     response.headers.set("X-Has-Bundle", Object.keys(externalMap).length > 0 ? "1" : "0");
+
+    if (chapter?.id) {
+      await logPptGeneration(chapter.id, "auto-generate");
+    }
 
     return response;
   } catch (e) {

@@ -204,6 +204,7 @@ model Chapter {
   moduleSubscriptions   ChapterModuleSubscription[]
   attendanceRecords     AttendanceRecord[]
   roleSlideMappings     RoleSlideMapping[]
+  pptGenerationLogs     PptGenerationLog[]
 
   @@index([slug])
   @@index([status])
@@ -1191,4 +1192,18 @@ model AttendanceRecord {
 
   @@unique([memberId, meetingDate])
   @@index([chapterId, meetingDate])
+}
+
+// ============================================
+// PPT GENERATION RATE LIMITS (5/day, 20/month)
+// ============================================
+
+model PptGenerationLog {
+  id          String   @id @default(uuid())
+  chapterId   String
+  chapter     Chapter  @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  generatedAt DateTime @default(now())
+  source      String // "auto-generate" | "generate-bundle" | "manual"
+
+  @@index([chapterId, generatedAt])
 }
