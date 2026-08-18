@@ -897,9 +897,14 @@ def build_referrals_testimonials_slide(prs, data=None):
             _set_text_frame_defaults(tf)
             p = tf.paragraphs[0]
             p.text = short_biz
+            # 2026-06-23: tightened top tier so 13-16 char categories like "Home
+            # Automation" (15 chars, 40pt bold wraps to 2 lines in the 4.0" column)
+            # drop to 34pt and fit on one line. Bold Calibri's per-char width at
+            # 40pt is closer to 0.27" than the 0.22" the previous ladder assumed,
+            # so the old (16, 40) threshold was too generous for borderline cases.
             p.font.size = fit_font_size(
                 short_biz, 40,
-                [(16, 40), (24, 34), (32, 28), (42, 24), (56, 20), (70, 18), (88, 16)],
+                [(12, 40), (20, 34), (28, 28), (38, 24), (52, 20), (66, 18), (84, 16)],
             )
             p.font.color.rgb = BLACK
             p.font.bold = True
@@ -918,9 +923,15 @@ def build_referrals_testimonials_slide(prs, data=None):
             _set_text_frame_defaults(tf)
             p = tf.paragraphs[0]
             p.text = company
+            # 2026-06-23: tightened top tier so 11-13 char companies like "Dream
+            # Motors" (12 chars, 48pt bold wraps to 2 lines in the 4.0" column)
+            # drop to 40pt and fit on one line. Same bold-Calibri-width concern
+            # as Category — at 48pt + bold + wide-character words, the previous
+            # (13, 48) threshold caused the bottom of wrapped text to bleed into
+            # the Next Presenter row below.
             p.font.size = fit_font_size(
                 company, 48,
-                [(13, 48), (20, 40), (28, 34), (38, 28), (50, 24), (64, 20), (80, 18)],
+                [(10, 48), (16, 40), (24, 34), (34, 28), (46, 24), (60, 20), (76, 18)],
             )
             p.font.color.rgb = RED
             p.font.bold = True

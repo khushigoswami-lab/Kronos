@@ -19,6 +19,7 @@ import {
 } from "@/lib/ppt/bundle";
 import { prisma } from "@/lib/prisma";
 import { buildEnabledDict } from "@/lib/ppt/build-enabled-dict";
+import { applyDiamondClubPayloadVisibility } from "@/lib/ppt/diamond-club-visibility";
 import {
   slideHasMissingRequiredAsset,
   isInterleaveOnlySlide,
@@ -221,7 +222,14 @@ export async function POST(request: NextRequest) {
               ? liveSlide
               : def.config;
           const skipFromDeck = slideHasMissingRequiredAsset(def.slideKey, def.templateKey, cfg);
-          return { slideKey: def.slideKey, isEnabled: def.isEnabled && !skipFromDeck };
+          return {
+            slideKey: def.slideKey,
+            isEnabled: applyDiamondClubPayloadVisibility(
+              def.slideKey,
+              def.isEnabled && !skipFromDeck,
+              liveSlide,
+            ),
+          };
         });
         (body as Record<string, unknown>).enabled = buildEnabledDict(
           effectiveDefs,

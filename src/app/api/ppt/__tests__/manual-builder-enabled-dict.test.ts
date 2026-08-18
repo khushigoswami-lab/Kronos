@@ -186,6 +186,32 @@ describe("POST /api/ppt/generate-bundle — enabled-dict enrichment", () => {
     expect(forwarded.enabled.slide_99_disabled).toBe(false);
     expect(forwarded.enabled.slide_01_welcome).toBe(true);
   });
+
+  it("suppresses empty Diamond data but keeps non-empty manual people and non-target slides", async () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    vi.mocked(prisma.slideDefinition.findMany as any).mockResolvedValue([
+      { slideKey: "slide_20a_triple_diamond_club", isEnabled: true, templateKey: "multi_person", config: {} },
+      { slideKey: "slide_20b_four_diamonds_club", isEnabled: true, templateKey: "multi_person", config: {} },
+      { slideKey: "slide_21b_5_consecutive_months", isEnabled: true, templateKey: "big_value", config: {} },
+    ]);
+
+    const spy = installFetchSpy();
+    const request = makeJsonRequest("http://localhost/api/ppt/generate-bundle", {
+      slides: {
+        slide_20a_triple_diamond_club: { title: "Triple Diamond Club", people: [] },
+        slide_20b_four_diamonds_club: { title: "Four Diamonds Club", people: [{ name: "Manual member" }] },
+        slide_21b_5_consecutive_months: {},
+      },
+      enabled: {},
+    });
+
+    const response = await bundlePOST(request);
+    expect(response.status).toBe(200);
+    const forwarded = spy.lastForwardedBody() as { enabled: Record<string, boolean> };
+    expect(forwarded.enabled.slide_20a_triple_diamond_club).toBe(false);
+    expect(forwarded.enabled.slide_20b_four_diamonds_club).toBe(true);
+    expect(forwarded.enabled.slide_21b_5_consecutive_months).toBe(true);
+  });
 });
 
 // ── /api/ppt?action=generate-full ───────────────────────────────────────────
@@ -218,6 +244,24 @@ describe("POST /api/ppt?action=generate-full — enabled-dict enrichment", () =>
       slide_01_welcome: true,
       slide_99_disabled: false,
     });
+  });
+
+  it("suppresses a title-only Diamond payload before forwarding", async () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    vi.mocked(prisma.slideDefinition.findMany as any).mockResolvedValue([
+      { slideKey: "slide_20a_triple_diamond_club", isEnabled: true, templateKey: "multi_person", config: {} },
+    ]);
+
+    const spy = installFetchSpy();
+    const request = makeJsonRequest(
+      "http://localhost/api/ppt?action=generate-full",
+      { slides: { slide_20a_triple_diamond_club: { title: "Triple Diamond Club" } }, enabled: {} },
+    );
+
+    const response = await pptPOST(request);
+    expect(response.status).toBe(200);
+    const forwarded = spy.lastForwardedBody() as { enabled: Record<string, boolean> };
+    expect(forwarded.enabled.slide_20a_triple_diamond_club).toBe(false);
   });
 });
 
@@ -282,5 +326,23 @@ describe("POST /api/ppt?action=save — enabled-dict enrichment", () => {
     const forwarded = spy.lastForwardedBody() as { enabled: Record<string, boolean> };
     expect(forwarded.enabled.slide_99_disabled).toBe(false);
     expect(forwarded.enabled.slide_01_welcome).toBe(true);
+  });
+
+  it("persists an empty Diamond payload as disabled", async () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    vi.mocked(prisma.slideDefinition.findMany as any).mockResolvedValue([
+      { slideKey: "slide_20b_four_diamonds_club", isEnabled: true, templateKey: "multi_person", config: {} },
+    ]);
+
+    const spy = installFetchSpy();
+    const request = makeJsonRequest(
+      "http://localhost/api/ppt?action=save",
+      { slides: { slide_20b_four_diamonds_club: { people: [] } }, enabled: {} },
+    );
+
+    const response = await pptPOST(request);
+    expect(response.status).toBe(200);
+    const forwarded = spy.lastForwardedBody() as { enabled: Record<string, boolean> };
+    expect(forwarded.enabled.slide_20b_four_diamonds_club).toBe(false);
   });
 });

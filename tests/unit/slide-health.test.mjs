@@ -107,6 +107,58 @@ test("RULES_BASED slide_20_double_diamond_club with members → OK", () => {
   assert.equal(r.status, "OK");
 });
 
+test("RULES_BASED Silver empty note identifies 4-5", () => {
+  const result = computeSlideStatus(slide({
+    slideId: "slide_18_silver_club",
+    type: "RULES_BASED",
+    rulesBasedCounts: { silverClubMembers: 0, clubTierNote: "" },
+  }));
+  assert.equal(result.status, "NO_DATA");
+  assert.match(result.issue, /4-5/);
+});
+
+test("RULES_BASED Double Diamond empty note identifies 12-17", () => {
+  const result = computeSlideStatus(slide({
+    slideId: "slide_20_double_diamond_club",
+    type: "RULES_BASED",
+    rulesBasedCounts: { doubleDiamondClubMembers: 0, clubTierNote: "" },
+  }));
+  assert.equal(result.status, "NO_DATA");
+  assert.match(result.issue, /12-17/);
+});
+
+test("RULES_BASED Triple Diamond reports NO_DATA at zero and OK above zero", () => {
+  const empty = computeSlideStatus(slide({
+    slideId: "slide_20a_triple_diamond_club",
+    type: "RULES_BASED",
+    rulesBasedCounts: { tripleDiamondClub: 0, clubTierNote: "" },
+  }));
+  const populated = computeSlideStatus(slide({
+    slideId: "slide_20a_triple_diamond_club",
+    type: "RULES_BASED",
+    rulesBasedCounts: { tripleDiamondClub: 1, clubTierNote: "" },
+  }));
+  assert.equal(empty.status, "NO_DATA");
+  assert.match(empty.issue, /18-23/);
+  assert.equal(populated.status, "OK");
+});
+
+test("RULES_BASED Four Diamonds reports NO_DATA at zero and OK above zero", () => {
+  const empty = computeSlideStatus(slide({
+    slideId: "slide_20b_four_diamonds_club",
+    type: "RULES_BASED",
+    rulesBasedCounts: { fourDiamondsClub: 0, clubTierNote: "" },
+  }));
+  const populated = computeSlideStatus(slide({
+    slideId: "slide_20b_four_diamonds_club",
+    type: "RULES_BASED",
+    rulesBasedCounts: { fourDiamondsClub: 1, clubTierNote: "" },
+  }));
+  assert.equal(empty.status, "NO_DATA");
+  assert.match(empty.issue, /24\+/);
+  assert.equal(populated.status, "OK");
+});
+
 test("RULES_BASED slide_37 champions with all 4 categories zero → NO_DATA", () => {
   const r = computeSlideStatus(slide({
     slideId: "slide_37_champions", type: "RULES_BASED",

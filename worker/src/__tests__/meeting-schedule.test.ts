@@ -8,6 +8,7 @@ import {
   isAtT1EveningAnchor,
   getFrequencyForPhase,
   DEFAULT_FREQUENCY_CONFIG,
+  datepickerNavStep,
   type MeetingDayInfo,
 } from "../utils/meeting-schedule";
 
@@ -155,6 +156,53 @@ describe("getNextMeetingDay", () => {
     expect(result.getHours()).toBe(0);
     expect(result.getMinutes()).toBe(0);
     expect(result.getSeconds()).toBe(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// datepickerNavStep — decides how to step the BNI "Select Date" jQuery UI
+// datepicker (a READONLY widget, so the date can't be typed) toward the target
+// meeting month. The calendar opens on the CURRENT month, so without month
+// navigation a bare day-number click landed on the wrong month whenever the
+// meeting fell in an adjacent month (the month-boundary fetch-failure bug).
+// ---------------------------------------------------------------------------
+
+describe("datepickerNavStep", () => {
+  const julyFirst = new Date(2026, 6, 1); // 2026-07-01
+
+  test("returns 'next' when the calendar shows the previous month (June → July)", () => {
+    expect(datepickerNavStep("June", 2026, julyFirst)).toBe("next");
+  });
+
+  test("returns 'done' when the calendar already shows the target month", () => {
+    expect(datepickerNavStep("July", 2026, julyFirst)).toBe("done");
+  });
+
+  test("returns 'prev' when the calendar shows a later month (August → July)", () => {
+    expect(datepickerNavStep("August", 2026, julyFirst)).toBe("prev");
+  });
+
+  test("steps 'next' across a year boundary (Dec 2025 → Jan 2026)", () => {
+    expect(datepickerNavStep("December", 2025, new Date(2026, 0, 5))).toBe("next");
+  });
+
+  test("is tolerant of surrounding whitespace and case", () => {
+    expect(datepickerNavStep("  july ", 2026, julyFirst)).toBe("done");
+  });
+
+  test("matches the abbreviated month name the datepicker renders (Jul → July)", () => {
+    // The BNI jQuery UI datepicker header shows "Jul", not "July" — confirmed in
+    // prod logs 2026-07-01. Must still resolve to the correct month.
+    expect(datepickerNavStep("Jul", 2026, julyFirst)).toBe("done");
+  });
+
+  test("navigates a month boundary from an abbreviated label (Jul → Aug)", () => {
+    expect(datepickerNavStep("Jul", 2026, new Date(2026, 7, 5))).toBe("next"); // Aug 5
+  });
+
+  test("returns 'unknown' for an unparseable month label", () => {
+    expect(datepickerNavStep("Smarch", 2026, julyFirst)).toBe("unknown");
+    expect(datepickerNavStep("June", NaN, julyFirst)).toBe("unknown");
   });
 });
 

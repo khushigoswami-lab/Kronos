@@ -127,19 +127,27 @@ build:
     - if: $CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE != "schedule"
   script:
     - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
-    # App (Next.js) — use layer cache from previous build
-    - docker pull $CI_REGISTRY_IMAGE/app:latest || true
-    - docker build --cache-from $CI_REGISTRY_IMAGE/app:latest --build-arg IMAGE_TAG=$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/app:$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/app:latest .
+    # App (Next.js)
+    - >
+      docker build
+      --build-arg IMAGE_TAG=$CI_COMMIT_SHORT_SHA
+      -t $CI_REGISTRY_IMAGE/app:$CI_COMMIT_SHORT_SHA
+      -t $CI_REGISTRY_IMAGE/app:latest .
     - docker push $CI_REGISTRY_IMAGE/app:$CI_COMMIT_SHORT_SHA
     - docker push $CI_REGISTRY_IMAGE/app:latest
     # PPT service
-    - docker pull $CI_REGISTRY_IMAGE/ppt-service:latest || true
-    - docker build --cache-from $CI_REGISTRY_IMAGE/ppt-service:latest -t $CI_REGISTRY_IMAGE/ppt-service:$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/ppt-service:latest ./ppt-service
+    - >
+      docker build
+      -t $CI_REGISTRY_IMAGE/ppt-service:$CI_COMMIT_SHORT_SHA
+      -t $CI_REGISTRY_IMAGE/ppt-service:latest ./ppt-service
     - docker push $CI_REGISTRY_IMAGE/ppt-service:$CI_COMMIT_SHORT_SHA
     - docker push $CI_REGISTRY_IMAGE/ppt-service:latest
     # Worker (Dockerfile at worker/Dockerfile, context is project root)
-    - docker pull $CI_REGISTRY_IMAGE/worker:latest || true
-    - docker build --cache-from $CI_REGISTRY_IMAGE/worker:latest -t $CI_REGISTRY_IMAGE/worker:$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/worker:latest -f worker/Dockerfile .
+    - >
+      docker build
+      -t $CI_REGISTRY_IMAGE/worker:$CI_COMMIT_SHORT_SHA
+      -t $CI_REGISTRY_IMAGE/worker:latest
+      -f worker/Dockerfile .
     - docker push $CI_REGISTRY_IMAGE/worker:$CI_COMMIT_SHORT_SHA
     - docker push $CI_REGISTRY_IMAGE/worker:latest
     # Per-build size budget: fail the pipeline if any image has ballooned

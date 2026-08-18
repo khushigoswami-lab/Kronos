@@ -482,6 +482,46 @@ export function getNextMeetingDay(
   return meetingDate;
 }
 
+/** Full month names as rendered by the BNI jQuery UI datepicker header. */
+export const DATEPICKER_MONTHS = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
+];
+
+/**
+ * Decide how to step the BNI Connect "Select Date" jQuery UI datepicker toward
+ * the month containing `target`, given the month/year it is currently showing.
+ *
+ * The "Select Date" field is a READONLY jQuery UI datepicker, so the date can't
+ * be typed — the calendar is opened and navigated month-by-month, then the day
+ * is clicked. The calendar opens on the CURRENT month, so without this
+ * navigation a meeting in an adjacent month (e.g. July 1 viewed from June) had
+ * its bare day-number clicked on the wrong month → no Draft row → fetch failure.
+ *
+ * @returns "next"/"prev" — click that nav arrow; "done" — already on the target
+ *          month; "unknown" — month label couldn't be parsed (caller should stop).
+ */
+export function datepickerNavStep(
+  shownMonthName: string,
+  shownYear: number,
+  target: Date
+): "next" | "prev" | "done" | "unknown" {
+  // Match on the first three letters so both full ("July") and abbreviated
+  // ("Jul") headers resolve — the BNI datepicker renders the short form.
+  // The first three letters are unique across all twelve English months.
+  const key = String(shownMonthName).trim().toLowerCase().slice(0, 3);
+  const shownIdx =
+    key.length === 3
+      ? DATEPICKER_MONTHS.findIndex((m) => m.toLowerCase().slice(0, 3) === key)
+      : -1;
+  if (shownIdx < 0 || !Number.isFinite(shownYear)) return "unknown";
+
+  const shownAbs = shownYear * 12 + shownIdx;
+  const targetAbs = target.getFullYear() * 12 + target.getMonth();
+  if (targetAbs === shownAbs) return "done";
+  return targetAbs > shownAbs ? "next" : "prev";
+}
+
 /**
  * Format a Date for logging purposes
  */

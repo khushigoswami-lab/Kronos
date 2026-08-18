@@ -4,6 +4,7 @@ import { logger } from "../utils/logger";
 import { shortDelay, mediumDelay, longDelay } from "../utils/delays";
 import {
   getNextMeetingDay as getNextMeetingDayUtil,
+  datepickerNavStep,
   type MeetingDay as MeetingDayType,
 } from "../utils/meeting-schedule";
 
@@ -379,13 +380,66 @@ export async function downloadSlipsAuditReport(
       dayOfWeek: targetDate.toLocaleDateString("en-US", { weekday: "long" }),
     });
 
-    // Click on the date picker
-    await page.getByRole("textbox", { name: "Select Date" }).click();
+    // The "Select Date" field is a READONLY jQuery UI datepicker
+    // (id="fromDate", class "hasDatepicker") — it cannot be typed into (.fill()
+    // times out: "element is not editable"). Open the calendar, navigate to the
+    // target month/year, then click the day. The calendar opens on the CURRENT
+    // month, so without this navigation a next-month meeting (e.g. July 1 while
+    // June is showing) had its bare day-number clicked on the wrong month → no
+    // Draft row → fetch failure.
+    const dateInput = page.getByRole("textbox", { name: "Select Date" });
+    await dateInput.click();
     await mediumDelay();
+    await page.waitForSelector("#ui-datepicker-div", { state: "visible", timeout: 15000 });
 
-    // Select the day number in the calendar
+    // Navigate month-by-month to the target. The header is re-read each step so
+    // this works whether month/year are <span>s or <select> dropdowns, and the
+    // loop is capped so a disabled arrow (min/max date) can never spin forever.
+    for (let i = 0; i < 18; i++) {
+      const shown = await page.evaluate(() => {
+        const root = document.querySelector("#ui-datepicker-div");
+        if (!root) return { month: "", year: "" };
+        const read = (sel: string): string => {
+          const el = root.querySelector(sel);
+          if (!el) return "";
+          if (el instanceof HTMLSelectElement) {
+            return el.options[el.selectedIndex]?.text?.trim() || "";
+          }
+          return el.textContent?.trim() || "";
+        };
+        return {
+          month: read(".ui-datepicker-month"),
+          year: read(".ui-datepicker-year"),
+        };
+      });
+
+      const step = datepickerNavStep(shown.month, parseInt(shown.year, 10), targetDate);
+      logger.debug("Slips Audit datepicker month navigation", {
+        shown,
+        target: `${targetDate.getMonth() + 1}/${targetDate.getFullYear()}`,
+        step,
+      });
+
+      if (step === "done") break;
+      if (step === "unknown") {
+        logger.warn("Could not read datepicker month; clicking day on current view", { shown });
+        break;
+      }
+      const arrow = step === "next" ? ".ui-datepicker-next" : ".ui-datepicker-prev";
+      await page.locator(`#ui-datepicker-div ${arrow}`).click();
+      await shortDelay();
+    }
+
+    // Click the day number within the (now-correct) month.
     const dayNumber = targetDate.getDate().toString();
-    await page.getByRole("link", { name: dayNumber, exact: true }).click();
+    logger.info("Slips Audit selecting day on datepicker", {
+      dayNumber,
+      targetDate: targetDate.toISOString().split("T")[0],
+    });
+    await page
+      .locator("#ui-datepicker-div")
+      .getByRole("link", { name: dayNumber, exact: true })
+      .click();
     await mediumDelay();
 
     // ================================================
@@ -424,7 +478,14 @@ export async function downloadSlipsAuditReport(
     logger.info("PALMS Summary rows found", { rows: rowInfo });
 
     // Find the Draft row (skip Complete — already in PALMS)
-    const draftRow = rowInfo.find((r) => r.status === "Draft");
+    // Multiple meetings can be in Draft at once (this week + next week). Prefer
+    // the row for the exact target meeting date; fall back to the first Draft.
+    const targetDdmmyyyy = `${String(targetDate.getDate()).padStart(2, "0")}/${String(
+      targetDate.getMonth() + 1
+    ).padStart(2, "0")}/${targetDate.getFullYear()}`;
+    const draftRow =
+      rowInfo.find((r) => r.status === "Draft" && r.date === targetDdmmyyyy) ||
+      rowInfo.find((r) => r.status === "Draft");
 
     if (!draftRow) {
       // No Draft data — all meetings are Complete (already in PALMS)
@@ -444,15 +505,20 @@ export async function downloadSlipsAuditReport(
       actualMeetingDate = `${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`;
     }
 
-    logger.info("Clicking Draft row", { actualMeetingDate, draftDate: draftRow.date });
+    logger.info("Clicking Draft row", {
+      actualMeetingDate,
+      draftDate: draftRow.date,
+      draftRowsFound: rowInfo.filter((r) => r.status === "Draft").length,
+    });
 
-    // Click the Draft link. `.first()` matches the `rowInfo.find()` above —
-    // both pick the first "Draft" entry in document order. Without it, a
-    // chapter with more than one Draft-status meeting (e.g. a prior meeting
-    // whose slip audit is still pending, plus the upcoming one) throws a
-    // Playwright strict-mode violation instead of clicking the first row.
-    const draftLink = page.getByRole("link", { name: "Draft" }).first();
-    await draftLink.click();
+    // Click the Draft link WITHIN the target row. Multiple meetings can be in
+    // Draft, so an unscoped getByRole("link", { name: "Draft" }) matches 2+
+    // elements → Playwright strict-mode violation (confirmed in prod 2026-07-01).
+    // Scoping to the row holding the target date disambiguates.
+    const draftLink = page
+      .locator("tr", { hasText: draftRow.date })
+      .getByRole("link", { name: "Draft", exact: true });
+    await draftLink.first().click();
     const status = "Draft";
 
     await longDelay();
