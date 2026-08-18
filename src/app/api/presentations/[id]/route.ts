@@ -91,7 +91,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
 
     let validatedSlides: ReturnType<typeof presentationSlideDocumentSchema.parse>[] | null = null;
     if (rawSlides) {
-      validatedSlides = rawSlides.map((s, idx) =>
+      validatedSlides = rawSlides.map((s: Record<string, unknown>, idx: number) =>
         presentationSlideDocumentSchema.parse({
           id: s.id,
           title: s.title ?? `Slide ${idx + 1}`,

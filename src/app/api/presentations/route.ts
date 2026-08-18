@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { resolveChapterContext } from "../../master-layout/_chapter";
+import { resolveChapterContext } from "../master-layout/_chapter";
 import { presentationSlideDocumentSchema } from "@/lib/ppt/presentation";
 
 // GET /api/presentations — List presentations for the chapter

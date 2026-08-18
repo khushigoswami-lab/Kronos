@@ -396,6 +396,8 @@ function LayoutSession({
   onThemeUpdate,
   onThemeSave,
   onLayoutApplied,
+  workspaceMode,
+  onWorkspaceModeChange,
 }: {
   activeFull: LayoutFull;
   theme: EditorTheme;
@@ -413,9 +415,9 @@ function LayoutSession({
   themeSaveStatus: ThemeSaveStatus;
   onThemeUpdate: (patch: Partial<ChapterThemeData>) => void;
   onThemeSave: () => void;
-  // Chapter branding (MR-C) — notifies the parent so it can optimistically
-  // move the "Active" badge without waiting on ChapterContext to re-fetch.
   onLayoutApplied: (layoutId: string) => void;
+  workspaceMode: "presentation" | "layouts";
+  onWorkspaceModeChange: (mode: "presentation" | "layouts") => void;
 }) {
   const docState = useLayoutDocument(activeFull.document);
   const applyLayout = useApplyActiveLayout(chapterId);

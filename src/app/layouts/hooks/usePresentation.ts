@@ -235,7 +235,11 @@ export function usePresentation(): UsePresentationReturn {
   }, [activePresentation.slides, activeSlideIndex]);
 
   const transactSlide = useCallback(
-    (updater: (slide: PresentationSlideDocument) => PresentationSlideDocument) => {
+    (
+      updater: (
+        slide: PresentationFull["slides"][number],
+      ) => PresentationFull["slides"][number],
+    ) => {
       if (!activeSlide) return;
       const updatedSlides = activePresentation.slides.map((s, idx) =>
         idx === activeSlideIndex ? updater(s) : s

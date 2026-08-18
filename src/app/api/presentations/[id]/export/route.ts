@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { resolveChapterContext } from "../../master-layout/_chapter";
+import { resolveChapterContext } from "../../../master-layout/_chapter";
 import { resolveAssetPathsDeep } from "@/lib/ppt/bundle";
 import { buildBundleResponse } from "@/lib/ppt/bundle";
 
