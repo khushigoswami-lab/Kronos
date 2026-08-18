@@ -16,6 +16,7 @@ import { TEMPLATE_KEYS, type TemplateKey } from "@/lib/ppt/template-slots";
 import { TEMPLATE_FIELDS } from "@/lib/ppt/template-fields";
 import { ThemeTab } from "./ThemeTab";
 import { UploadsPanel } from "./UploadsPanel";
+import { useChapterAssets, type ChapterAsset } from "../lib/assets-context";
 import type { ChapterThemeData, ThemeSaveStatus } from "../hooks/useChapterTheme";
 import type { EditorTool } from "../hooks/useEditorTool";
 
