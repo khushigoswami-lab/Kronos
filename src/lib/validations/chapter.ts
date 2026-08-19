@@ -75,6 +75,12 @@ export const updateChapterSchema = z.object({
   settings: z
     .record(z.string(), z.unknown())
     .optional(),
+  tagline: z
+    .string()
+    .max(200, "Tagline must be 200 characters or fewer")
+    .nullable()
+    .optional()
+    .transform((value) => (value === "" ? null : value)),
 });
 
 export const chapterQuerySchema = z.object({

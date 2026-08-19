@@ -13,6 +13,9 @@ const mocks = vi.hoisted(() => ({
     slideDefinition: {
       findMany: vi.fn(),
     },
+    pptSequence: {
+      findFirst: vi.fn(),
+    },
   },
   buildDesignationSlides: vi.fn(),
   buildRulesBasedSlides: vi.fn(),
@@ -40,6 +43,7 @@ vi.mock("@/lib/ppt/bundle", () => ({
 vi.mock("@/lib/ppt-slides", () => ({
   SLIDE_CATALOG: [],
   SLIDE_SPEC_MAP: new Map(),
+  TRAFFIC_LIGHT_SLIDE_KEY: "slide_traffic_lights_board",
 }));
 vi.mock("@/lib/ppt/slide-style-overrides", () => ({
   applySlideStyleOverrides: mocks.applySlideStyleOverrides,
@@ -121,6 +125,7 @@ describe("POST /api/ppt/auto-generate — Diamond final-payload visibility", () 
       timezone: "Asia/Kolkata",
       slipCutoffDayOffset: -1,
       slipCutoffTimeOfDay: "21:30",
+      pptLayoutOption: "CUSTOM",
     });
     mocks.prisma.member.findMany.mockResolvedValue([]);
     mocks.buildDesignationSlides.mockResolvedValue([]);

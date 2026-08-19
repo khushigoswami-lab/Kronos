@@ -75,6 +75,16 @@ describe("seedDefaultSlides — new slides on existing chapter", () => {
     expect(inserted.some((r) => r.templateKey === "video")).toBe(true);
   });
 
+  it("keeps the traffic-lights board disabled until TRAFFIC_LIGHT_FORMAT layout is used", async () => {
+    const existingKeys = SLIDE_CATALOG.map((s) => s.id).filter((id) => id !== "slide_traffic_lights_board");
+    const prisma = makeMockPrisma(existingKeys);
+    await seedDefaultSlides(prisma, CHAPTER_ID);
+    const inserted = createMany.mock.calls[0][0].data as Array<{ slideKey: string; isEnabled: boolean }>;
+    expect(inserted).toEqual([
+      expect.objectContaining({ slideKey: "slide_traffic_lights_board", isEnabled: false }),
+    ]);
+  });
+
   it("enables DESIGNATION slides by default (empty templateKey)", async () => {
     // DESIGNATION slides land with an empty templateKey in the DB; they should
     // be enabled-by-default so the chapter doesn't have to flip a toggle to use them.

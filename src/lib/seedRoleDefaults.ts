@@ -162,5 +162,5 @@ export async function seedDefaultSlides(prisma: PrismaTransactionClient, chapter
  * have to flip a toggle to discover the new slide.
  */
 function defaultEnabledForNewSlide(templateKey: string): boolean {
-  return templateKey !== "video";
+  return templateKey !== "video" && templateKey !== "traffic_lights";
 }

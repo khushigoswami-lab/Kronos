@@ -103,11 +103,13 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     const slideType = searchParams.get("slideType");
     const section = searchParams.get("section");
     const enabledOnly = searchParams.get("enabledOnly") !== "false";
+    const includeArchived = searchParams.get("includeArchived") === "true";
 
     const where: Record<string, unknown> = { chapterId };
     if (slideType) where.slideType = slideType;
     if (section) where.section = section;
     if (enabledOnly) where.isEnabled = true;
+    if (!includeArchived) where.isArchived = false;
 
     // Lazy-seed: if this chapter has no slide definitions yet, seed defaults
     const count = await prisma.slideDefinition.count({ where: { chapterId } });

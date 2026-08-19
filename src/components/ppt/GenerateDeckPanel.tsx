@@ -16,6 +16,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { useChapterContext } from "@/contexts/ChapterContext";
 import { usePptAutoGenerate } from "@/hooks/usePptAutoGenerate";
 import { useSession } from "next-auth/react";
 import {
@@ -116,7 +117,9 @@ export function GenerateDeckPanel({
   // year boundary and DST shifts.
   const defaultIso = useMemo(() => toIsoDate(nextWednesday(new Date())), []);
   const [selectedMeetingDate, setSelectedMeetingDate] = useState<string>(defaultIso);
+  const { selectedChapterId } = useChapterContext();
   const [deckType, setDeckType] = useState<PptDeckType>("DEFAULT_MEETING_SEQUENCE");
+  const [sequenceId, setSequenceId] = useState<string>("none");
   const meetingDate = lockedMeetingDate ?? selectedMeetingDate;
   const isDateLocked = Boolean(lockedMeetingDate);
   const { data: session } = useSession();
@@ -132,6 +135,7 @@ export function GenerateDeckPanel({
   // check failed; failure is treated as "say nothing" rather than showing a
   // possibly-wrong status.
   const [seatingOrderApplied, setSeatingOrderApplied] = useState<boolean | null>(null);
+  const [sequences, setSequences] = useState<Array<{ id: string; name: string }>>([]);
 
   useEffect(() => {
     const chapterId = session?.user?.chapterId;
@@ -167,13 +171,34 @@ export function GenerateDeckPanel({
     };
   }, []);
 
+  useEffect(() => {
+    if (!selectedChapterId) return;
+    let cancelled = false;
+    fetch(`/api/chapters/${selectedChapterId}/ppt-sequences`)
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
+      .then((body: { data?: Array<{ id: string; name: string }> }) => {
+        if (!cancelled) setSequences(body.data ?? []);
+      })
+      .catch(() => {
+        if (!cancelled) setSequences([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedChapterId]);
+
   const handleGenerate = async () => {
     if (!meetingDate) {
       toast.error("Pick a meeting date first");
       return;
     }
     try {
-      const result = await generate({ meetingDate, weeklyMembers: [], deckType });
+      const result = await generate({
+        meetingDate,
+        weeklyMembers: [],
+        deckType,
+        sequenceId: sequenceId === "none" ? undefined : sequenceId,
+      });
       await onGenerated?.();
       toast.success(`PPT generated with ${result.slidesGenerated} slides!`);
     } catch (err) {
@@ -240,6 +265,31 @@ export function GenerateDeckPanel({
               </SelectContent>
             </Select>
           </div>
+
+          {sequences.length > 0 && (
+            <div className="flex-shrink-0 w-full sm:w-56">
+              <Label htmlFor="generate-sequence" className="text-xs text-muted-foreground">
+                Sequence
+              </Label>
+              <Select
+                value={sequenceId}
+                onValueChange={setSequenceId}
+                disabled={isGenerating}
+              >
+                <SelectTrigger id="generate-sequence" className="mt-1.5">
+                  <SelectValue placeholder="Deck type order" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">Deck type order</SelectItem>
+                  {sequences.map((seq) => (
+                    <SelectItem key={seq.id} value={seq.id}>
+                      {seq.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
 
           <Button
             type="button"

@@ -2,8 +2,10 @@
 
 import { useState } from "react";
 import { useSession } from "next-auth/react";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
+import { Input } from "@/components/ui/input";
 import {
   Select,
   SelectContent,
@@ -35,6 +37,8 @@ export function ChapterInfoTab() {
   const { selectedChapter, setSelectedChapter, isLoading, isSuperAdmin } = useChapterContext();
   const { data: session } = useSession();
   const [isSavingMeetingDay, setIsSavingMeetingDay] = useState(false);
+  const [taglineDraft, setTaglineDraft] = useState(selectedChapter?.tagline ?? "");
+  const [isSavingTagline, setIsSavingTagline] = useState(false);
 
   if (isLoading) {
     return (
@@ -97,6 +101,33 @@ export function ChapterInfoTab() {
     }
   }
 
+  async function updateTagline() {
+    const next = taglineDraft.trim() || null;
+    setIsSavingTagline(true);
+    try {
+      const response = await fetch(`/api/chapters/${chapter.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tagline: next }),
+      });
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error(body.error || "Failed to update tagline");
+      }
+      const body = await response.json();
+      setSelectedChapter({
+        ...chapter,
+        tagline: body.data?.tagline ?? next,
+        updatedAt: body.data?.updatedAt ?? chapter.updatedAt,
+      });
+      toast.success("Tagline updated");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Failed to update tagline");
+    } finally {
+      setIsSavingTagline(false);
+    }
+  }
+
   return (
     <Card>
       <CardHeader>
@@ -156,6 +187,32 @@ export function ChapterInfoTab() {
               )}
             </div>
           </div>
+
+          {canEditMeetingDay && (
+            <div className="sm:col-span-2 space-y-2">
+              <Label htmlFor="chapterTagline" className="text-sm text-muted-foreground">
+                Chapter tagline
+              </Label>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <Input
+                  id="chapterTagline"
+                  value={taglineDraft}
+                  onChange={(e) => setTaglineDraft(e.target.value)}
+                  maxLength={200}
+                  placeholder="Shown on the welcome slide"
+                  disabled={isSavingTagline}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => void updateTagline()}
+                  disabled={isSavingTagline}
+                >
+                  {isSavingTagline ? "Saving…" : "Save tagline"}
+                </Button>
+              </div>
+            </div>
+          )}
 
           {/* Timezone */}
           <div className="flex items-center gap-3">

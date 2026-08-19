@@ -38,8 +38,10 @@ def build_welcome_slide(prs, data=None):
     )
     tf = txBox.text_frame
     p = tf.paragraphs[0]
-    p.text = "WELCOME TO"
-    p.font.size = Pt(40)
+    chapter_name = str(data.get("chapter_name") or "").strip()
+    welcome_line = f"WELCOME TO {chapter_name}".strip() if chapter_name else "WELCOME TO"
+    p.text = welcome_line
+    p.font.size = fit_font_size(welcome_line, 40)
     p.font.color.rgb = BLACK
     p.alignment = PP_ALIGN.CENTER
 
@@ -65,6 +67,9 @@ def build_welcome_slide(prs, data=None):
     if not date_text:
         now = datetime.now()
         date_text = f"{now.day} - {now.strftime('%B')} - {now.year}"
+    meeting_number = data.get("meeting_number")
+    if meeting_number not in (None, ""):
+        date_text = f"{date_text}  ·  Meeting {meeting_number}"
 
     txBox3 = slide.shapes.add_textbox(
         left=Inches(2.5), top=Inches(4.85),
@@ -73,10 +78,22 @@ def build_welcome_slide(prs, data=None):
     tf3 = txBox3.text_frame
     p3 = tf3.paragraphs[0]
     p3.text = date_text
-    p3.font.size = Pt(32)
+    p3.font.size = fit_font_size(date_text, 32, [(28, 32), (42, 26), (60, 22)])
     p3.font.color.rgb = BLACK
     p3.font.bold = True
     p3.alignment = PP_ALIGN.CENTER
+
+    tagline = str(data.get("tagline") or "").strip()
+    if tagline:
+        tag_box = slide.shapes.add_textbox(
+            left=Inches(1.2), top=Inches(5.55),
+            width=Inches(10.9), height=Inches(0.55),
+        )
+        tag_p = tag_box.text_frame.paragraphs[0]
+        tag_p.text = tagline
+        tag_p.font.size = fit_font_size(tagline, 20)
+        tag_p.font.color.rgb = DARK_GRAY
+        tag_p.alignment = PP_ALIGN.CENTER
 
     return slide
 
@@ -826,5 +843,65 @@ def build_champion_slide(prs, data=None):
     if name:
         _add_label(slide, name, Inches(7.0), Inches(5.7), Inches(4.5),
                    font_size=22, color=RED, bold=True)
+
+    return slide
+
+
+GREEN_TL = RGBColor(0x16, 0xA3, 0x4A)
+YELLOW_TL = RGBColor(0xCA, 0x8A, 0x04)
+
+
+def build_traffic_lights_slide(prs, data=None):
+    """Board of member traffic-light counts. Never truncates names."""
+    data = data or {}
+    slide = prs.slides.add_slide(prs.slide_layouts[11])
+    _add_title(slide, data.get("title") or "Traffic Lights", font_size=36, color=RED, top=0.15)
+
+    columns = (
+        ("green", "Green", GREEN_TL, data.get("green", 0)),
+        ("yellow", "Yellow", YELLOW_TL, data.get("yellow", 0)),
+        ("red", "Red", RED, data.get("red", 0)),
+    )
+    width = Inches(3.4)
+    for i, (_key, label, color, count) in enumerate(columns):
+        left = Inches(1.1 + i * 3.7)
+        box = slide.shapes.add_shape(
+            MSO_SHAPE.ROUNDED_RECTANGLE, left, Inches(1.3), width, Inches(2.2),
+        )
+        box.fill.solid()
+        box.fill.fore_color.rgb = color
+        box.line.fill.background()
+        tf = box.text_frame
+        tf.word_wrap = True
+        tf.vertical_anchor = MSO_ANCHOR.MIDDLE
+        p = tf.paragraphs[0]
+        p.text = f"{label}\n{count}"
+        p.font.size = Pt(28)
+        p.font.bold = True
+        p.font.color.rgb = WHITE
+        p.alignment = PP_ALIGN.CENTER
+
+    members = data.get("members") or []
+    if isinstance(members, str):
+        try:
+            members = json.loads(members)
+        except (json.JSONDecodeError, TypeError):
+            members = []
+    names = [
+        str(m.get("name") or "")
+        for m in members
+        if isinstance(m, dict) and m.get("name")
+    ]
+    if names:
+        list_box = slide.shapes.add_textbox(
+            left=Inches(1.1), top=Inches(3.7),
+            width=Inches(11.1), height=Inches(2.4),
+        )
+        frame = list_box.text_frame
+        frame.word_wrap = True
+        p = frame.paragraphs[0]
+        p.text = "  ·  ".join(names)
+        p.font.size = fit_font_size(p.text, 16, [(80, 16), (160, 13), (240, 11)])
+        p.font.color.rgb = BLACK
 
     return slide

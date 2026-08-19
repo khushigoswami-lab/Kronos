@@ -24,6 +24,7 @@ interface Chapter {
   timezone: string;
   meetingDay: MeetingDay;
   slipCutoffTimeOfDay?: string;
+  tagline?: string | null;
   status: "ACTIVE" | "INACTIVE";
   settings: Record<string, unknown>;
   // Chapter branding (MR-A/B) — id of the chapter's currently-published PPT

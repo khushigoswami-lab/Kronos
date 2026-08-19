@@ -16,6 +16,7 @@ from templates_person import (
 )
 from templates_content import (
     build_welcome_slide, build_video_slide, build_stats_slide,
+    build_traffic_lights_slide,
     build_person_stats_slide, build_ethics_slide,
     build_text_content_slide, build_quote_slide, build_sponsor_slide,
     build_champion_slide, build_external_pptx_slide,
@@ -39,6 +40,7 @@ from templates_champions import build_champions_auto_slide
 
 TEMPLATE_MAP = {
     'welcome': build_welcome_slide,
+    'traffic_lights': build_traffic_lights_slide,
     'video': build_video_slide,
     'external_pptx': build_external_pptx_slide,
     'single_person': build_single_person_slide,

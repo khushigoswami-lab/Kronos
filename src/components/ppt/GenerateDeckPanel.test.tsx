@@ -19,6 +19,9 @@ import { GenerateDeckPanel } from "./GenerateDeckPanel";
 vi.mock("next-auth/react", () => ({
   useSession: () => ({ data: null, status: "unauthenticated" }),
 }));
+vi.mock("@/contexts/ChapterContext", () => ({
+  useChapterContext: () => ({ selectedChapterId: null }),
+}));
 
 /** Default GET /api/ppt/auto-generate response used unless a test overrides fetch. */
 function mockSeatingStatusFetch(body: { seatingOrder: boolean; members?: unknown[] }) {
