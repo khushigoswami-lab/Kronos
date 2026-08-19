@@ -1,14 +1,17 @@
 "use client";
 
+import { useState } from "react";
 import { useChapterContext } from "@/contexts/ChapterContext";
 import { AlertCircle, Loader2, TrendingUp, Users, Handshake, DollarSign, UserPlus } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
 import { usePerformanceReport } from "@/hooks/usePerformanceReport";
 import { cn } from "@/lib/utils";
 
 export default function PerformanceReportsPage() {
   const { selectedChapterId: chapterId } = useChapterContext();
-  const { data, isLoading, isError } = usePerformanceReport(chapterId ?? null);
+  const [order, setOrder] = useState<"referrals" | "seating">("referrals");
+  const { data, isLoading, isError } = usePerformanceReport(chapterId ?? null, undefined, order);
 
   if (!chapterId) {
     return (
@@ -54,6 +57,22 @@ export default function PerformanceReportsPage() {
         <p className="text-muted-foreground mt-1">
           Chapter performance for {summary.reportMonth} — referrals, visitors, 121s, revenue, and attendance.
         </p>
+        <div className="mt-3 flex gap-2">
+          <Button
+            variant={order === "referrals" ? "default" : "outline"}
+            size="sm"
+            onClick={() => setOrder("referrals")}
+          >
+            Sort by referrals
+          </Button>
+          <Button
+            variant={order === "seating" ? "default" : "outline"}
+            size="sm"
+            onClick={() => setOrder("seating")}
+          >
+            Order by seating
+          </Button>
+        </div>
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3 mb-6">
