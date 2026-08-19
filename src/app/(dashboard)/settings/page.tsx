@@ -4,6 +4,7 @@ import { ProfileTab } from "@/components/settings/ProfileTab";
 import { BniAutomationTab } from "@/components/settings/BniAutomationTab";
 import { SchedulingTab } from "@/components/settings/SchedulingTab";
 import { ChapterPPTDefaultsTab } from "@/components/settings/ChapterPPTDefaultsTab";
+import { WhatsAppSettingsTab } from "@/components/settings/WhatsAppSettingsTab";
 import { MeetingAudioCard } from "@/components/audio/MeetingAudioCard";
 import { useChapterContext } from "@/contexts/ChapterContext";
 
@@ -39,6 +40,12 @@ export default function SettingsPage() {
       <div>
         <h2 className="text-lg font-semibold text-foreground mb-4">PPT Defaults</h2>
         <ChapterPPTDefaultsTab />
+      </div>
+
+      {/* WhatsApp Cloud API */}
+      <div>
+        <h2 className="text-lg font-semibold text-foreground mb-4">WhatsApp</h2>
+        <WhatsAppSettingsTab />
       </div>
 
       {/* Meeting Audio Section — Weekly Presentation soundtrack upload */}

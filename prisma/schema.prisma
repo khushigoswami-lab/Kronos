@@ -156,6 +156,9 @@ model Chapter {
   status              ChapterStatus @default(ACTIVE)
   settings            Json          @default("{}")
   publicToken         String?       @unique
+  whatsappPhoneNumberId     String?
+  whatsappTokenCiphertext   String?
+  whatsappTokenIv           String?
   createdAt           DateTime      @default(now())
   updatedAt           DateTime      @updatedAt
   // R12-architecture: slide_keys in render order from the most recent
