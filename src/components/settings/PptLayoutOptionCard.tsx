@@ -29,18 +29,40 @@ import {
  * own per-slide layout still win. CUSTOM keeps the chapter's own master
  * layouts (the Layouts editor) in charge.
  */
-export function PptLayoutOptionCard() {
-  const { selectedChapterId } = useChapterContext();
-  const { data, isLoading, isError } = usePptLayoutOption(selectedChapterId);
+export function PptLayoutOptionCard({
+  chapterId: chapterIdProp,
+  hideSave = false,
+  value,
+  onChange,
+}: {
+  chapterId?: string;
+  hideSave?: boolean;
+  value?: PptLayoutOptionValue | null;
+  onChange?: (value: PptLayoutOptionValue) => void;
+} = {}) {
+  const { selectedChapterId: contextChapterId } = useChapterContext();
+  const selectedChapterId = chapterIdProp ?? contextChapterId;
+  const { data, isLoading, isError } = usePptLayoutOption(
+    value !== undefined ? null : selectedChapterId,
+  );
   const updateOption = useUpdatePptLayoutOption();
 
-  const [selected, setSelected] = useState<PptLayoutOptionValue | null>(null);
+  const [selected, setSelected] = useState<PptLayoutOptionValue | null>(value ?? null);
 
   useEffect(() => {
+    if (value !== undefined && value !== null) {
+      setSelected(value);
+      return;
+    }
     if (data?.pptLayoutOption) {
       setSelected(data.pptLayoutOption);
     }
-  }, [data]);
+  }, [data, value]);
+
+  const handleSelect = (next: PptLayoutOptionValue) => {
+    setSelected(next);
+    onChange?.(next);
+  };
 
   const handleSave = async () => {
     if (!selectedChapterId || !selected) return;
@@ -103,7 +125,7 @@ export function PptLayoutOptionCard() {
                     type="button"
                     role="radio"
                     aria-checked={isSelected}
-                    onClick={() => setSelected(option.value)}
+                    onClick={() => handleSelect(option.value)}
                     disabled={isLoading || updateOption.isPending}
                     className={cn(
                       "flex flex-col gap-3 rounded-lg border p-3 text-left transition-colors",
@@ -149,12 +171,13 @@ export function PptLayoutOptionCard() {
               })}
             </div>
 
-            {isError && (
+            {isError && value === undefined && (
               <p className="text-sm text-destructive" role="alert">
                 Could not load the current layout option. Try refreshing the page.
               </p>
             )}
 
+            {!hideSave && (
             <div className="flex items-center gap-3">
               <Button
                 onClick={handleSave}
@@ -176,6 +199,7 @@ export function PptLayoutOptionCard() {
                 designs from the Layouts editor.
               </p>
             </div>
+            )}
           </div>
         )}
       </CardContent>

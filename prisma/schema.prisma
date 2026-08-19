@@ -206,6 +206,8 @@ model Chapter {
   roleSlideMappings     RoleSlideMapping[]
   pptGenerationLogs     PptGenerationLog[]
   pptLayoutOption       PptLayoutOption        @default(CUSTOM)
+  preferredDeckType     PptDeckType            @default(DEFAULT_MEETING_SEQUENCE)
+  pptSetupCompletedAt   DateTime?
   meetingScripts        MeetingScript[]
   presidentTodos        PresidentTodo[]
   meetingBuilds         MeetingBuild[]
@@ -1236,6 +1238,12 @@ enum PptLayoutOption {
   CHAPTER_SUMMARY
   CUSTOM
   TRAFFIC_LIGHT_FORMAT
+}
+
+enum PptDeckType {
+  WELCOME
+  INTRO
+  DEFAULT_MEETING_SEQUENCE
 }
 
 enum MeetingRegistrationStatus {

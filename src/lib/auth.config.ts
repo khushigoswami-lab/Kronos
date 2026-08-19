@@ -38,6 +38,9 @@ export const authConfig: NextAuthConfig = {
         token.lastName = user.lastName;
         token.planKeys = user.planKeys ?? [];
         token.renewalLockoutAt = user.renewalLockoutAt ?? null;
+        if (user.pptSetupCompleted !== undefined) {
+          token.pptSetupCompleted = user.pptSetupCompleted;
+        }
       }
       return token;
     },
@@ -51,6 +54,7 @@ export const authConfig: NextAuthConfig = {
         session.user.lastName = token.lastName as string;
         session.user.planKeys = (token.planKeys as string[]) ?? [];
         session.user.renewalLockoutAt = (token.renewalLockoutAt as string | null) ?? null;
+        session.user.pptSetupCompleted = token.pptSetupCompleted;
       }
       return session;
     },
@@ -97,6 +101,19 @@ export const authConfig: NextAuthConfig = {
         Date.now() > new Date(renewalLockoutAt).getTime()
       ) {
         return Response.redirect(new URL("/account/renew", request.nextUrl), 307);
+      }
+
+      const pptSetupCompleted = auth?.user?.pptSetupCompleted;
+      const isPptSetupPath =
+        pathname === "/onboarding/ppt-setup" ||
+        /^\/api\/chapters\/[^/]+\/ppt-setup$/.test(pathname) ||
+        /^\/api\/chapters\/[^/]+\/ppt-layout-option$/.test(pathname);
+      if (
+        pptSetupCompleted === false &&
+        auth?.user?.role !== "SUPER_ADMIN" &&
+        !isPptSetupPath
+      ) {
+        return Response.redirect(new URL("/onboarding/ppt-setup", request.nextUrl), 307);
       }
 
       // Plan-gated routes require an active subscription to the owning plan.

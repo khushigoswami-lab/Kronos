@@ -93,6 +93,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         if (user.role === "SUPER_ADMIN") {
           token.planKeys = [...PLAN_KEYS];
           token.renewalLockoutAt = null;
+          token.pptSetupCompleted = true;
         } else if (user.chapterId) {
           const activeSubs = await prisma.chapterModuleSubscription.findMany({
             where: { chapterId: user.chapterId, status: "ACTIVE" },
@@ -100,14 +101,25 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           });
           token.planKeys = activeSubs.map((s) => s.module.key);
           token.renewalLockoutAt = await computeRenewalLockoutAt(user.chapterId);
+          const chapter = await prisma.chapter.findUnique({
+            where: { id: user.chapterId },
+            select: { pptSetupCompletedAt: true },
+          });
+          token.pptSetupCompleted = Boolean(chapter?.pptSetupCompletedAt);
         } else {
           token.planKeys = [];
           token.renewalLockoutAt = null;
+          token.pptSetupCompleted = true;
         }
       } else if (trigger === "update" && token.chapterId && token.role !== "SUPER_ADMIN") {
         // Client-triggered session refresh (e.g. after a renew action) — recompute
         // the lockout state from the DB so the JWT catches up without a re-login.
         token.renewalLockoutAt = await computeRenewalLockoutAt(token.chapterId as string);
+        const chapter = await prisma.chapter.findUnique({
+          where: { id: token.chapterId as string },
+          select: { pptSetupCompletedAt: true },
+        });
+        token.pptSetupCompleted = Boolean(chapter?.pptSetupCompletedAt);
       }
       return token;
     },
@@ -120,6 +132,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         session.user.lastName = token.lastName as string;
         session.user.planKeys = (token.planKeys as string[]) ?? [];
         session.user.renewalLockoutAt = (token.renewalLockoutAt as string | null) ?? null;
+        session.user.pptSetupCompleted = token.pptSetupCompleted;
       }
       return session;
     },

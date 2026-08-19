@@ -12,6 +12,7 @@ declare module "next-auth" {
       lastName: string;
       planKeys: string[];
       renewalLockoutAt: string | null;
+      pptSetupCompleted?: boolean;
     } & DefaultSession["user"];
   }
 
@@ -25,6 +26,7 @@ declare module "next-auth" {
     // derives it fresh from ChapterModuleSubscription on every sign-in.
     planKeys?: string[];
     renewalLockoutAt?: string | null;
+    pptSetupCompleted?: boolean;
   }
 }
 
@@ -37,5 +39,6 @@ declare module "next-auth/jwt" {
     lastName: string;
     planKeys: string[];
     renewalLockoutAt: string | null;
+    pptSetupCompleted?: boolean;
   }
 }
