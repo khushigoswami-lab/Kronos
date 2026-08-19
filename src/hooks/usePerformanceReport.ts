@@ -8,12 +8,17 @@ export interface PerformanceReportData {
   members: PerformanceReportRow[];
 }
 
-export function usePerformanceReport(chapterId: string | null, month?: string) {
+export function usePerformanceReport(
+  chapterId: string | null,
+  month?: string,
+  order?: "seating" | "referrals",
+) {
   return useQuery({
-    queryKey: ["performance-report", chapterId, month],
+    queryKey: ["performance-report", chapterId, month, order],
     queryFn: async () => {
       const params = new URLSearchParams();
       if (month) params.set("month", month);
+      if (order === "seating") params.set("order", "seating");
       const res = await fetch(
         `/api/chapters/${chapterId}/performance-reports?${params}`,
       );

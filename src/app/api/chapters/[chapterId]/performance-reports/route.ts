@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { aggregatePerformanceReport } from "@/lib/reports/performance-report";
+import { aggregatePerformanceReport, orderMembersBySeating } from "@/lib/reports/performance-report";
+import { loadPublishedSeatingMembers } from "@/lib/ppt/seating-members";
 import { getCurrentPeriodMonth } from "@/lib/utils/current-period";
 
 type RouteParams = { params: Promise<{ chapterId: string }> };
@@ -77,6 +78,12 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     }));
 
     const report = aggregatePerformanceReport(month, rows);
+    const order = searchParams.get("order");
+    if (order === "seating") {
+      const seated = await loadPublishedSeatingMembers(chapterId);
+      const seatingIds = seated?.map((m) => m.id).filter((id): id is string => Boolean(id)) ?? [];
+      report.members = orderMembersBySeating(report.members, seatingIds);
+    }
 
     return NextResponse.json(report);
   } catch (error) {

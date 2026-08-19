@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useChapterContext } from "@/contexts/ChapterContext";
-import { AlertCircle, Loader2, CheckCircle2, UserX, UserCheck } from "lucide-react";
+import { AlertCircle, Loader2, CheckCircle2, UserX, UserCheck, Download, Printer } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
@@ -15,6 +15,7 @@ import {
   type AttendanceStatus,
 } from "@/hooks/useAttendance";
 import { MeetingRegistrationPanel } from "@/components/attendance/MeetingRegistrationPanel";
+import { attendanceReportCsv } from "@/lib/attendance/attendance-report";
 
 const STATUS_CYCLE: AttendanceStatus[] = ["PRESENT", "ABSENT", "SUB"];
 
@@ -61,6 +62,20 @@ export default function AttendancePage() {
     setDirty(true);
   };
 
+  const handleDownloadCsv = () => {
+    const csv = attendanceReportCsv(
+      meetingDate,
+      rows.map((r) => ({ name: r.name, company: r.company, status: r.status })),
+    );
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `attendance-${meetingDate}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   const handleSave = async () => {
     if (!chapterId || !data || !dirty) return;
     const updates = rows.map((r) => ({
@@ -100,6 +115,14 @@ export default function AttendancePage() {
           <DatePicker value={meetingDate} onChange={(v) => { setMeetingDate(v); setLocalStatuses(new Map()); setDirty(false); }} />
           <Button variant="outline" size="sm" onClick={handleMarkAllPresent} disabled={!data}>
             Mark all present
+          </Button>
+          <Button variant="outline" size="sm" onClick={handleDownloadCsv} disabled={!data || rows.length === 0}>
+            <Download className="h-4 w-4 mr-1" aria-hidden="true" />
+            Download CSV
+          </Button>
+          <Button variant="outline" size="sm" onClick={() => window.print()} disabled={!data}>
+            <Printer className="h-4 w-4 mr-1" aria-hidden="true" />
+            Print
           </Button>
           <Button size="sm" onClick={handleSave} disabled={!dirty || bulkUpdate.isPending}>
             {bulkUpdate.isPending && <Loader2 className="h-4 w-4 animate-spin mr-1" />}

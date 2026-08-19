@@ -79,3 +79,22 @@ export function aggregatePerformanceReport(
     members: members.sort((a, b) => b.referralsGiven - a.referralsGiven),
   };
 }
+
+export function orderMembersBySeating<T extends { memberId: string }>(
+  members: T[],
+  seatingMemberIds: string[],
+): T[] {
+  if (seatingMemberIds.length === 0) return members;
+  const byId = new Map(members.map((m) => [m.memberId, m]));
+  const seated: T[] = [];
+  const seen = new Set<string>();
+  for (const id of seatingMemberIds) {
+    const member = byId.get(id);
+    if (member && !seen.has(id)) {
+      seated.push(member);
+      seen.add(id);
+    }
+  }
+  const rest = members.filter((m) => !seen.has(m.memberId));
+  return [...seated, ...rest];
+}
