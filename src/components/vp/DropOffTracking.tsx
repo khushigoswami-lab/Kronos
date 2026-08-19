@@ -217,9 +217,9 @@ export function DropOffTracking({ chapterId }: { chapterId: string }) {
       {/* 12-month joined vs dropped */}
       <Card>
         <CardHeader className="pb-3">
-          <CardTitle className="text-sm">Joined vs Dropped — last 12 months</CardTitle>
+          <CardTitle className="text-sm">Membership drop-off — last 12 months</CardTitle>
           <CardDescription>
-            Dropped = left BNI (INACTIVE). On-leave members are not counted as dropped.
+            Members who joined versus members who left (INACTIVE). This is a membership funnel, not form-abandon tracking. On-leave members are not counted as dropped.
           </CardDescription>
         </CardHeader>
         <CardContent>

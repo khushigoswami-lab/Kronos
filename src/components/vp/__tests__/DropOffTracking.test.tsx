@@ -60,7 +60,7 @@ describe("DropOffTracking", () => {
     expect(screen.getAllByText("Dropped").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText("Net")).toBeInTheDocument();
 
-    expect(screen.getByText("Joined vs Dropped — last 12 months")).toBeInTheDocument();
+    expect(screen.getByText("Membership drop-off — last 12 months")).toBeInTheDocument();
     expect(screen.getByText(/Dropped members \(1\)/)).toBeInTheDocument();
     expect(screen.getByText(/Recently joined \(1\)/)).toBeInTheDocument();
     expect(screen.getByText("Drop One")).toBeInTheDocument();
