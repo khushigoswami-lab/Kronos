@@ -14,6 +14,11 @@ import {
   LayoutGrid,
   Frame,
   Tag,
+  ClipboardCheck,
+  Award,
+  MonitorPlay,
+  BarChart3,
+  CalendarCheck,
   type LucideIcon,
 } from "lucide-react";
 import type { PlanKey } from "@/lib/plans";
@@ -62,10 +67,30 @@ export const DASHBOARD_NAV: NavItem[] = [
     description: "Manage chapter members",
   },
   {
+    title: "Attendance",
+    href: "/attendance",
+    icon: ClipboardCheck,
+    description: "Register and review meeting attendance",
+  },
+  {
     title: "Profile Reviews",
     href: "/profile-reviews",
     icon: FileText,
     description: "Review member profile submissions",
+  },
+  {
+    title: "Performance reports",
+    href: "/performance-reports",
+    icon: BarChart3,
+    description: "View chapter performance metrics",
+    requiredPlan: "reports",
+  },
+  {
+    title: "Post-meeting",
+    href: "/post-meeting",
+    icon: CalendarCheck,
+    description: "Complete meetings and distribute reports",
+    requiredPlan: "reports",
   },
   {
     title: "Assignments",
@@ -93,6 +118,20 @@ export const DASHBOARD_NAV: NavItem[] = [
     href: "/layouts",
     icon: Frame,
     description: "Design reusable PPT master slide layouts",
+    requiredPlan: "ppt",
+  },
+  {
+    title: "President",
+    href: "/president-dashboard",
+    icon: Award,
+    description: "President dashboard and meeting prep",
+    requiredPlan: "ppt",
+  },
+  {
+    title: "Showrunner",
+    href: "/showrunner",
+    icon: MonitorPlay,
+    description: "Build and review weekly meeting decks",
     requiredPlan: "ppt",
   },
   {

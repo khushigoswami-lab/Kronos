@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useChapterContext } from "@/contexts/ChapterContext";
 import { useProfileSubmissions } from "@/hooks/useProfileSubmissions";
+import { VpFormMonitoringDashboard } from "@/components/vp/VpFormMonitoringDashboard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -51,6 +52,10 @@ export default function ProfileReviewsPage() {
             {data.pendingCount} pending
           </Badge>
         )}
+      </div>
+
+      <div className="mb-6">
+        <VpFormMonitoringDashboard chapterId={chapterId} />
       </div>
 
       {/* Status filter buttons */}

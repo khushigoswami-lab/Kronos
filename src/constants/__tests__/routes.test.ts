@@ -75,3 +75,40 @@ describe("DASHBOARD_NAV /layouts (chapter branding MR-C)", () => {
     expect(entry?.requiredPlan).toBe("ppt");
   });
 });
+
+/**
+ * Phase 1 foundation shell: existing meeting modules surfaced in the sidebar.
+ */
+describe("DASHBOARD_NAV Phase 1 meeting modules", () => {
+  it("includes Attendance without a plan gate", () => {
+    const entry = DASHBOARD_NAV.find((item) => item.href === "/attendance");
+    expect(entry).toBeDefined();
+    expect(entry?.title).toBe("Attendance");
+    expect(entry?.requiredPlan).toBeUndefined();
+  });
+
+  it.each([
+    ["/president-dashboard", "President", "ppt"],
+    ["/showrunner", "Showrunner", "ppt"],
+  ] as const)("gates %s (%s) behind the ppt plan", (href, title, plan) => {
+    const entry = DASHBOARD_NAV.find((item) => item.href === href);
+    expect(entry).toBeDefined();
+    expect(entry?.title).toBe(title);
+    expect(entry?.requiredPlan).toBe(plan);
+  });
+
+  it.each([
+    ["/performance-reports", "Performance reports", "reports"],
+    ["/post-meeting", "Post-meeting", "reports"],
+  ] as const)("gates %s (%s) behind the reports plan", (href, title, plan) => {
+    const entry = DASHBOARD_NAV.find((item) => item.href === href);
+    expect(entry).toBeDefined();
+    expect(entry?.title).toBe(title);
+    expect(entry?.requiredPlan).toBe(plan);
+  });
+
+  it("still does not surface /summary after Phase 1 nav additions", () => {
+    expect(DASHBOARD_NAV.find((item) => item.href === "/summary")).toBeUndefined();
+    expect(DASHBOARD_NAV.map((item) => item.title)).not.toContain("Summary");
+  });
+});
