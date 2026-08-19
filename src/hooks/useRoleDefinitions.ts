@@ -162,3 +162,22 @@ export function useUpdateSlideMappings(chapterId: string | null) {
     },
   });
 }
+
+export function useSeedMissingDefaultRoles(chapterId: string | null) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async () => {
+      const res = await fetch(`/api/chapters/${chapterId}/role-definitions/seed-missing`, {
+        method: "POST",
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error((data as { error?: string }).error || "Failed to add missing default roles");
+      }
+      return res.json() as Promise<{ data: { added: number; slugs: string[] } }>;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["role-definitions", chapterId] });
+    },
+  });
+}

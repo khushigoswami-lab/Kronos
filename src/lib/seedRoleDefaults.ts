@@ -1,10 +1,10 @@
-import { Prisma, RoleFrequency, SlideType, SlideDisplayMode } from "@prisma/client";
+import { Prisma, PrismaClient, RoleFrequency, SlideType, SlideDisplayMode } from "@prisma/client";
 import { SLIDE_CATALOG, DEFAULT_STARTER_SLIDE_KEYS } from "./ppt-slides";
 // Pure-data role definitions live in role-defaults.mjs so they can be
 // imported by `node --test` unit tests without dragging in @prisma/client.
 // We re-cast the string-literal `frequency` / `displayMode` fields to the
 // generated Prisma enum types at the boundary.
-import { DEFAULT_ROLES as DEFAULT_ROLES_DATA } from "./role-defaults.mjs";
+import { DEFAULT_ROLES as DEFAULT_ROLES_DATA, missingDefaultRoles } from "./role-defaults.mjs";
 
 type DisplayMode = "ROLE_TITLE" | "COMPANY_INFO" | "MEMBER_NAME";
 
@@ -23,14 +23,15 @@ export type DefaultRoleSeed = DefaultRole;
 const DEFAULT_ROLES: DefaultRole[] = DEFAULT_ROLES_DATA as DefaultRole[];
 
 // Works with both PrismaClient and transaction client
-type PrismaTransactionClient = Prisma.TransactionClient;
+type PrismaTransactionClient = Prisma.TransactionClient | PrismaClient;
 
 export async function seedDefaultRoles(
   prisma: PrismaTransactionClient,
   chapterId: string,
-  options?: { roles?: DefaultRole[] },
+  options?: { roles?: DefaultRole[]; displayOrderStart?: number },
 ) {
   const rolesToSeed = options?.roles ?? DEFAULT_ROLES;
+  const displayOrderStart = options?.displayOrderStart ?? 1;
   for (let i = 0; i < rolesToSeed.length; i++) {
     const role = rolesToSeed[i];
     const created = await prisma.roleDefinition.create({
@@ -41,7 +42,7 @@ export async function seedDefaultRoles(
         allowMultiple: role.allowMultiple,
         frequency: role.frequency,
         displayMode: role.displayMode as SlideDisplayMode,
-        displayOrder: i + 1,
+        displayOrder: displayOrderStart + i,
         ...(role.maxPerSlide !== undefined ? { maxPerSlide: role.maxPerSlide } : {}),
       },
     });
@@ -59,6 +60,26 @@ export async function seedDefaultRoles(
       });
     }
   }
+}
+
+export async function seedMissingDefaultRoles(
+  prisma: PrismaTransactionClient,
+  chapterId: string,
+): Promise<{ added: number; slugs: string[] }> {
+  const existing = await prisma.roleDefinition.findMany({
+    where: { chapterId },
+    select: { slug: true, displayOrder: true },
+  });
+  const missing = missingDefaultRoles(existing.map((row) => row.slug)) as DefaultRole[];
+  if (missing.length === 0) {
+    return { added: 0, slugs: [] };
+  }
+  const maxOrder = existing.reduce((max, row) => Math.max(max, row.displayOrder), 0);
+  await seedDefaultRoles(prisma, chapterId, {
+    roles: missing,
+    displayOrderStart: maxOrder + 1,
+  });
+  return { added: missing.length, slugs: missing.map((role) => role.slug) };
 }
 
 /**
