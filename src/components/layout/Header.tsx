@@ -3,6 +3,7 @@
 import { Menu, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "./ThemeToggle";
+import { NotificationBell } from "./NotificationBell";
 
 interface HeaderProps {
   title?: string;
@@ -38,6 +39,7 @@ export function Header({ title, onMenuClick, isSidebarOpen = false }: HeaderProp
         )}
       </div>
       <div className="flex items-center gap-2">
+        <NotificationBell />
         <ThemeToggle />
       </div>
     </header>

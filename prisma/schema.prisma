@@ -135,6 +135,7 @@ model User {
 
   importBatches       ImportBatch[]
   reviewedSubmissions ProfileSubmission[]
+  notifications       Notification[]
 
   @@index([email])
   @@index([chapterId])
@@ -219,6 +220,7 @@ model Chapter {
   presidentUpdateProposals PresidentUpdateProposal[]
   meetingRegistrations  MeetingRegistration[]
   meetingCompletions    MeetingCompletion[]
+  notifications         Notification[]
 
   @@index([slug])
   @@index([status])
@@ -1326,6 +1328,21 @@ model MeetingCompletion {
 
   @@unique([chapterId, meetingDate])
   @@index([chapterId, meetingDate])
+}
+
+model Notification {
+  id        String    @id @default(uuid())
+  chapterId String
+  chapter   Chapter   @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  userId    String?
+  user      User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  body      String
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([chapterId, createdAt])
+  @@index([userId, readAt])
 }
 
 model MeetingScript {
