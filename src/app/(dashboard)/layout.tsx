@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Sidebar } from "@/components/layout/Sidebar";
+import { Header } from "@/components/layout/Header";
 import { BniConnectBanner } from "@/components/bni-automation";
 import { OverdueBanner } from "@/components/dashboard/OverdueBanner";
 import { useChapterContext } from "@/contexts/ChapterContext";
@@ -47,19 +48,12 @@ export default function DashboardLayout({
         </div>
       </div>
 
-      {/* Mobile Menu Button */}
-      <button
-        onClick={() => setSidebarOpen(true)}
-        className="lg:hidden fixed top-4 left-4 z-30 p-2 bg-card rounded-md shadow-lg border border-border"
-        aria-label="Open menu"
-      >
-        <svg className="w-6 h-6 text-foreground" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
-        </svg>
-      </button>
-
       {/* Main Content */}
       <div className="flex flex-col flex-1 min-h-0 lg:pl-64">
+        <Header
+          onMenuClick={() => setSidebarOpen((open) => !open)}
+          isSidebarOpen={sidebarOpen}
+        />
         <main className="flex-1 min-h-0 overflow-y-auto p-4 lg:p-6 space-y-4">
           <OverdueBanner />
           <BniConnectBanner chapterId={selectedChapterId} />
