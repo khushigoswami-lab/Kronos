@@ -23,7 +23,8 @@ import {
 } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { formatDate } from "@/lib/utils";
-import { Search, Eye, Loader2, AlertCircle } from "lucide-react";
+import { Search, Eye, Loader2, AlertCircle, Link2 } from "lucide-react";
+import { MemberConnectionsDialog } from "@/components/members/MemberConnectionsDialog";
 
 export default function MembersPage() {
   const { selectedChapterId: chapterId, isSuperAdmin } = useChapterContext();
@@ -31,6 +32,10 @@ export default function MembersPage() {
   const [status, setStatus] = useState<"ACTIVE" | "INACTIVE" | "ON_LEAVE" | "all">("all");
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(25);
+  const [connectionsMember, setConnectionsMember] = useState<{
+    id: string;
+    name: string;
+  } | null>(null);
 
   const { data, isLoading, error } = useMembers(chapterId ?? null, {
     search: search || undefined,
@@ -144,6 +149,21 @@ export default function MembersPage() {
                         </Badge>
                       </TableCell>
                       <TableCell className="text-right">
+                        <div className="flex justify-end gap-1">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="transition-colors duration-150"
+                          aria-label={`Connections for ${member.firstName} ${member.lastName}`}
+                          onClick={() =>
+                            setConnectionsMember({
+                              id: member.id,
+                              name: `${member.firstName} ${member.lastName}`,
+                            })
+                          }
+                        >
+                          <Link2 className="h-4 w-4" aria-hidden="true" />
+                        </Button>
                         <Link href={`/members/${member.id}`}>
                           <Button
                             variant="ghost"
@@ -154,6 +174,7 @@ export default function MembersPage() {
                             <Eye className="h-4 w-4" aria-hidden="true" />
                           </Button>
                         </Link>
+                        </div>
                       </TableCell>
                     </TableRow>
                   ))
@@ -218,6 +239,17 @@ export default function MembersPage() {
           </>
         )}
       </div>
+      {connectionsMember && chapterId && (
+        <MemberConnectionsDialog
+          open={!!connectionsMember}
+          onOpenChange={(open) => {
+            if (!open) setConnectionsMember(null);
+          }}
+          chapterId={chapterId}
+          memberId={connectionsMember.id}
+          memberName={connectionsMember.name}
+        />
+      )}
     </div>
   );
 }
