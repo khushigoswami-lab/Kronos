@@ -16,6 +16,10 @@ import { nextWednesday } from "date-fns";
 
 import { GenerateDeckPanel } from "./GenerateDeckPanel";
 
+vi.mock("next-auth/react", () => ({
+  useSession: () => ({ data: null, status: "unauthenticated" }),
+}));
+
 /** Default GET /api/ppt/auto-generate response used unless a test overrides fetch. */
 function mockSeatingStatusFetch(body: { seatingOrder: boolean; members?: unknown[] }) {
   return vi.spyOn(globalThis, "fetch").mockResolvedValue(

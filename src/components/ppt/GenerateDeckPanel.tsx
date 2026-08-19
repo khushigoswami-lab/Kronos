@@ -17,6 +17,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { usePptAutoGenerate } from "@/hooks/usePptAutoGenerate";
+import { useSession } from "next-auth/react";
 import {
   PPT_DECK_TYPE_LABELS,
   PPT_DECK_TYPES,
@@ -118,6 +119,7 @@ export function GenerateDeckPanel({
   const [deckType, setDeckType] = useState<PptDeckType>("DEFAULT_MEETING_SEQUENCE");
   const meetingDate = lockedMeetingDate ?? selectedMeetingDate;
   const isDateLocked = Boolean(lockedMeetingDate);
+  const { data: session } = useSession();
 
   const { progress, isGenerating, generate } = usePptAutoGenerate();
 
@@ -130,6 +132,25 @@ export function GenerateDeckPanel({
   // check failed; failure is treated as "say nothing" rather than showing a
   // possibly-wrong status.
   const [seatingOrderApplied, setSeatingOrderApplied] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    const chapterId = session?.user?.chapterId;
+    if (!chapterId) return;
+    let cancelled = false;
+    fetch(`/api/chapters/${chapterId}/ppt-setup`)
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
+      .then((data: { preferredDeckType?: PptDeckType }) => {
+        if (!cancelled && data.preferredDeckType) {
+          setDeckType(data.preferredDeckType);
+        }
+      })
+      .catch(() => {
+        /* keep the default type */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [session?.user?.chapterId]);
 
   useEffect(() => {
     let cancelled = false;
