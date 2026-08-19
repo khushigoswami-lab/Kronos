@@ -1,9 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
 
-const { mockPrisma, mockAuth, mockSendPostMeetingReportEmail } = vi.hoisted(() => {
+const { mockPrisma, mockAuth, mockSendPostMeetingReportEmail, mockCreateNotification, mockResolveWhatsApp } = vi.hoisted(() => {
   const mockAuth = vi.fn();
   const mockSendPostMeetingReportEmail = vi.fn();
+  const mockCreateNotification = vi.fn();
+  const mockResolveWhatsApp = vi.fn();
   const mockPrisma = {
     chapter: { findUnique: vi.fn() },
     user: { findUnique: vi.fn() },
@@ -17,13 +19,29 @@ const { mockPrisma, mockAuth, mockSendPostMeetingReportEmail } = vi.hoisted(() =
     rawActivityData: { findMany: vi.fn() },
     presidentTodo: { groupBy: vi.fn() },
   };
-  return { mockPrisma, mockAuth, mockSendPostMeetingReportEmail };
+  return {
+    mockPrisma,
+    mockAuth,
+    mockSendPostMeetingReportEmail,
+    mockCreateNotification,
+    mockResolveWhatsApp,
+  };
 });
 
 vi.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
 vi.mock("@/lib/auth", () => ({ auth: mockAuth }));
 vi.mock("@/lib/email", () => ({
   sendPostMeetingReportEmail: mockSendPostMeetingReportEmail,
+}));
+vi.mock("@/lib/notifications/create-notification", () => ({
+  createNotification: mockCreateNotification,
+}));
+vi.mock("@/lib/whatsapp/credentials", () => ({
+  resolveWhatsAppCredentials: mockResolveWhatsApp,
+}));
+vi.mock("@/lib/whatsapp/cloud-api", () => ({
+  sendWhatsAppTemplate: vi.fn(),
+  WHATSAPP_TEMPLATE_POST_MEETING: "bni_post_meeting_report",
 }));
 
 import { POST } from "../complete/route";
@@ -100,6 +118,45 @@ describe("meetings/complete route", () => {
       makeParams(),
     );
     expect(res.status).toBe(403);
+  });
+
+  it("POST auto-distributes once when the completion has no reportGeneratedAt", async () => {
+    mockPrisma.meetingCompletion.upsert.mockResolvedValue({
+      id: "mc-1",
+      meetingDate: new Date(`${MEETING_DATE}T00:00:00.000Z`),
+      completedBy: "u1",
+      completedAt: new Date(),
+      reportGeneratedAt: null,
+    });
+    mockPrisma.chapter.findUnique.mockResolvedValue({
+      id: CHAPTER_ID,
+      name: "Kronos",
+      users: [{ id: "u1", email: "president@example.com", status: "ACTIVE" }],
+    });
+    mockPrisma.member.findMany.mockResolvedValue([]);
+    mockPrisma.attendanceRecord.findMany.mockResolvedValue([]);
+    mockPrisma.rawActivityData.findMany.mockResolvedValue([]);
+    mockPrisma.meetingCompletion.findUnique.mockResolvedValue({
+      id: "mc-1",
+      completedBy: "u1",
+      completedAt: new Date(),
+      reportGeneratedAt: null,
+    });
+    mockPrisma.presidentTodo.groupBy.mockResolvedValue([]);
+    mockSendPostMeetingReportEmail.mockResolvedValue(undefined);
+    mockCreateNotification.mockResolvedValue({});
+    mockResolveWhatsApp.mockResolvedValue(null);
+
+    const res = await POST(
+      makeRequest(`http://x/api/chapters/${CHAPTER_ID}/meetings/complete`, "POST", {
+        meetingDate: MEETING_DATE,
+      }),
+      makeParams(),
+    );
+
+    expect(res.status).toBe(200);
+    expect(mockSendPostMeetingReportEmail).toHaveBeenCalledTimes(1);
+    expect(mockPrisma.meetingCompletion.update).toHaveBeenCalled();
   });
 });
 
@@ -337,6 +394,8 @@ describe("meetings/reports/distribute route", () => {
     });
     mockPrisma.presidentTodo.groupBy.mockResolvedValue([]);
     mockSendPostMeetingReportEmail.mockResolvedValue(undefined);
+    mockCreateNotification.mockResolvedValue({});
+    mockResolveWhatsApp.mockResolvedValue(null);
   });
 
   it("POST rejects unauthenticated users", async () => {

@@ -3,6 +3,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { resolvePresidentAccess } from "@/lib/president/authorization";
 import { completeMeetingSchema } from "@/lib/validations/post-meeting";
+import { distributePostMeetingReport } from "@/lib/reports/distribute-post-meeting";
 
 type RouteParams = { params: Promise<{ chapterId: string }> };
 
@@ -63,9 +64,24 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       },
     });
 
+    let reportGeneratedAt = completion.reportGeneratedAt;
+    if (!reportGeneratedAt) {
+      try {
+        const distributed = await distributePostMeetingReport({
+          chapterId,
+          meetingDateIso: parsed.data.meetingDate,
+          origin: request.nextUrl.origin,
+        });
+        reportGeneratedAt = distributed.reportGeneratedAt;
+      } catch (error) {
+        console.error("Auto-distribute after complete failed:", error);
+      }
+    }
+
     return NextResponse.json({
       data: {
         ...completion,
+        reportGeneratedAt,
         meetingDate: parsed.data.meetingDate,
       },
     });
