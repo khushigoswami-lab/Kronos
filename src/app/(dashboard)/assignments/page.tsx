@@ -14,6 +14,7 @@ import {
   useUpdateRole,
   useDeleteRole,
   useUpdateSlideMappings,
+  useSeedMissingDefaultRoles,
   isConflictError,
   type RoleDefinition,
   type SlideDisplayMode,
@@ -75,6 +76,7 @@ import {
 import { cn } from "@/lib/utils";
 import { PPT_SLIDES, SLIDE_CATALOG, SLIDE_LABEL_MAP, SLIDE_SPEC_MAP } from "@/lib/ppt-slides";
 import { useSlideHealth } from "@/hooks/useSlideHealth";
+import { missingDefaultRoles } from "@/lib/role-defaults.mjs";
 import { sortRolesForManage } from "@/lib/designations/sort-roles-for-manage";
 import { summarizeAssignments } from "@/lib/designations/summarize-assignments";
 import { findDuplicateAssignments } from "@/lib/designations/find-duplicate-assignments";
@@ -211,6 +213,7 @@ function DesignationsPageInner() {
   const { data: designationsData, isLoading: loadingDesignations } = useDesignations(selectedChapterId);
   const { data: membersData, isLoading: loadingMembers } = useMembers(selectedChapterId, { status: "ACTIVE", limit: 100 });
   const saveMutation = useSaveDesignations();
+  const seedMissingRoles = useSeedMissingDefaultRoles(selectedChapterId);
 
   const [assignments, setAssignments] = useState<RoleAssignment[]>([]);
   // Snapshot of the last-known-saved state. Used to compute the unsaved-change
@@ -228,6 +231,10 @@ function DesignationsPageInner() {
   const [justAddedClientId, setJustAddedClientId] = useState<string | null>(null);
 
   const roleDefinitions = useMemo(() => rolesData?.data ?? [], [rolesData]);
+  const missingCatalogRoles = useMemo(
+    () => missingDefaultRoles(roleDefinitions.map((role) => role.slug)),
+    [roleDefinitions],
+  );
 
   // R12 / Change F+G2 — when /designations is opened with `?highlight=<roleId>`,
   // auto-switch to the role's frequency tab, scroll its card into view, and
@@ -663,15 +670,41 @@ function DesignationsPageInner() {
               </div>
             ))}
           </div>
+          <div className="mt-4 flex flex-wrap gap-2">
           <Button
             variant="outline"
             size="sm"
             onClick={() => setCreatingRole(true)}
-            className="mt-4 gap-1"
+            className="gap-1"
           >
             <Plus className="h-3.5 w-3.5" />
             Add New Role
           </Button>
+          {missingCatalogRoles.length > 0 && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="gap-1"
+              disabled={seedMissingRoles.isPending}
+              onClick={async () => {
+                try {
+                  const result = await seedMissingRoles.mutateAsync();
+                  const added = result?.data?.added ?? 0;
+                  toast.success(
+                    added === 0
+                      ? "All catalog roles are already present"
+                      : `Added ${added} missing catalog role${added === 1 ? "" : "s"}`,
+                  );
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : "Failed to add missing roles");
+                }
+              }}
+            >
+              {seedMissingRoles.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              Add missing default roles
+            </Button>
+          )}
+          </div>
         </TabsContent>
       </Tabs>
 

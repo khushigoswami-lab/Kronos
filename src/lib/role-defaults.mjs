@@ -95,6 +95,30 @@ export const DEFAULT_ROLES = [
     slideMappings: [{ slideId: "slide_15_visitor_host_members", displayOrder: 1 }],
   },
   {
+    name: "Education Coordinator",
+    slug: "education-coordinator",
+    allowMultiple: false,
+    frequency: "TENURE",
+    displayMode: "ROLE_TITLE",
+    slideMappings: [],
+  },
+  {
+    name: "Attendance Coordinator",
+    slug: "attendance-coordinator",
+    allowMultiple: false,
+    frequency: "TENURE",
+    displayMode: "ROLE_TITLE",
+    slideMappings: [],
+  },
+  {
+    name: "Showrunner",
+    slug: "showrunner",
+    allowMultiple: false,
+    frequency: "TENURE",
+    displayMode: "ROLE_TITLE",
+    slideMappings: [],
+  },
+  {
     name: "Membership Committee",
     slug: "membership-committee",
     allowMultiple: true,
@@ -325,4 +349,15 @@ export function selectDefaultRolesForSignup({ skipLtSetup, ltRoleCount }) {
   }
   const count = Math.min(ltRoleCount, DEFAULT_ROLES.length);
   return DEFAULT_ROLES.slice(0, count);
+}
+
+/**
+ * Catalog entries the chapter does not already have (by slug). Used to
+ * backfill missing defaults without overwriting existing RoleDefinitions.
+ * @param {string[]} existingSlugs
+ * @returns {DefaultRole[]}
+ */
+export function missingDefaultRoles(existingSlugs) {
+  const have = new Set(existingSlugs);
+  return DEFAULT_ROLES.filter((role) => !have.has(role.slug));
 }
