@@ -17,7 +17,9 @@ function validPayload(overrides: Record<string, unknown> = {}) {
     memberBandId: "51-60",
     chapterName: `Test Chapter ${unique}`,
     adminEmail: `admin-${unique}@example.com`,
-    meetingDay: "MONDAY",
+    meetingDay: "TUESDAY",
+    skipLtSetup: false,
+    ltRoleCount: DEFAULT_ROLE_COUNT,
     adminFirstName: "Priya",
     adminLastName: "Shah",
     password: "correct-horse",
@@ -25,6 +27,9 @@ function validPayload(overrides: Record<string, unknown> = {}) {
     ...overrides,
   };
 }
+
+/** Full catalog length — existing tests expect all roles seeded. */
+const DEFAULT_ROLE_COUNT = 999;
 
 describe("POST /api/public/signup/checkout", () => {
   // Clean up each test's created chapter/user immediately rather than
@@ -137,5 +142,62 @@ describe("POST /api/public/signup/checkout", () => {
       makeRequest(validPayload({ confirmPassword: "something-else" }))
     );
     expect(response.status).toBe(400);
+  });
+
+  test("skipLtSetup true seeds zero roles, sets ltSetupSkippedAt, and still seeds slides", async () => {
+    const payload = validPayload({ skipLtSetup: true, ltRoleCount: undefined });
+    const response = await POST(makeRequest(payload));
+    expect(response.status).toBe(201);
+
+    const body = await response.json();
+    chapterIdToClean = body.data.chapterId;
+    emailToClean = payload.adminEmail;
+
+    const chapter = await prisma.chapter.findUnique({
+      where: { id: body.data.chapterId },
+    });
+    expect(chapter?.ltSetupSkippedAt).not.toBeNull();
+    expect(chapter?.ltRoleCount).toBe(0);
+
+    const roles = await prisma.roleDefinition.findMany({
+      where: { chapterId: body.data.chapterId },
+    });
+    expect(roles).toHaveLength(0);
+
+    const slides = await prisma.slideDefinition.findMany({
+      where: { chapterId: body.data.chapterId },
+    });
+    expect(slides.length).toBeGreaterThan(0);
+  });
+
+  test("skipLtSetup false with ltRoleCount 3 seeds president, vice-president, secretary-treasurer", async () => {
+    const payload = validPayload({ skipLtSetup: false, ltRoleCount: 3 });
+    const response = await POST(makeRequest(payload));
+    expect(response.status).toBe(201);
+
+    const body = await response.json();
+    chapterIdToClean = body.data.chapterId;
+    emailToClean = payload.adminEmail;
+
+    const chapter = await prisma.chapter.findUnique({
+      where: { id: body.data.chapterId },
+    });
+    expect(chapter?.ltSetupSkippedAt).toBeNull();
+    expect(chapter?.ltRoleCount).toBe(3);
+
+    const roles = await prisma.roleDefinition.findMany({
+      where: { chapterId: body.data.chapterId },
+      orderBy: { displayOrder: "asc" },
+    });
+    expect(roles.map((r) => r.slug)).toEqual([
+      "president",
+      "vice-president",
+      "secretary-treasurer",
+    ]);
+
+    const slides = await prisma.slideDefinition.findMany({
+      where: { chapterId: body.data.chapterId },
+    });
+    expect(slides.length).toBeGreaterThan(0);
   });
 });

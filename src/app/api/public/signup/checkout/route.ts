@@ -3,7 +3,8 @@ import { prisma } from "@/lib/prisma";
 import { signupSchema, memberBandUpperBound } from "@/lib/validations/signup";
 import { slugify } from "@/lib/utils";
 import { hashPassword } from "@/lib/auth-utils";
-import { seedDefaultRoles, seedDefaultSlides } from "@/lib/seedRoleDefaults";
+import { seedDefaultRoles, seedDefaultSlides, type DefaultRoleSeed } from "@/lib/seedRoleDefaults";
+import { selectDefaultRolesForSignup } from "@/lib/role-defaults.mjs";
 
 // POST /api/public/signup/checkout — provisions a new self-serve chapter
 // + CHAPTER_ADMIN account. Named "checkout" for continuity with the
@@ -47,6 +48,11 @@ export async function POST(request: NextRequest) {
 
   const passwordHash = await hashPassword(data.password);
   const seatCeiling = memberBandUpperBound(data.memberBandId);
+  const ltRoleCount = data.skipLtSetup ? 0 : (data.ltRoleCount ?? 0);
+  const rolesToSeed = selectDefaultRolesForSignup({
+    skipLtSetup: data.skipLtSetup,
+    ltRoleCount,
+  });
 
   const chapter = await prisma.$transaction(async (tx) => {
     const created = await tx.chapter.create({
@@ -55,10 +61,16 @@ export async function POST(request: NextRequest) {
         slug,
         meetingDay: data.meetingDay,
         seatCeiling,
+        ltRoleCount,
+        ltSetupSkippedAt: data.skipLtSetup ? new Date() : null,
       },
     });
 
-    await seedDefaultRoles(tx, created.id);
+    if (rolesToSeed.length > 0) {
+      await seedDefaultRoles(tx, created.id, {
+        roles: rolesToSeed as DefaultRoleSeed[],
+      });
+    }
     await seedDefaultSlides(tx, created.id);
 
     await tx.user.create({

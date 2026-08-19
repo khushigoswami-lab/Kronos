@@ -313,3 +313,16 @@ export const DEFAULT_ROLES = [
     ],
   },
 ];
+
+/**
+ * Select the DEFAULT_ROLES prefix to seed during self-serve signup.
+ * @param {{ skipLtSetup: boolean, ltRoleCount: number }} options
+ * @returns {DefaultRole[]}
+ */
+export function selectDefaultRolesForSignup({ skipLtSetup, ltRoleCount }) {
+  if (skipLtSetup || ltRoleCount === 0) {
+    return [];
+  }
+  const count = Math.min(ltRoleCount, DEFAULT_ROLES.length);
+  return DEFAULT_ROLES.slice(0, count);
+}
