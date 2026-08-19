@@ -147,6 +147,22 @@ describe("PurchaseStub", () => {
     expect(document.getElementById(featuresId)).toHaveTextContent("Evolution");
   });
 
+  it("shows Setup My Site after activation instead of Go to login", async () => {
+    mockModulesFetch();
+    render(<PurchaseStub />);
+    await waitFor(() => expect(screen.getByText("Traffic Light")).toBeInTheDocument());
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /skip for now.*add modules later from billing/i })
+    );
+
+    await waitFor(() =>
+      expect(screen.getByText("Account activated")).toBeInTheDocument()
+    );
+    expect(screen.getByRole("button", { name: "Setup My Site" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Go to login" })).not.toBeInTheDocument();
+  });
+
   it("shows an explicit empty state when no modules are available, only after the fetch resolves", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation((url) => {
       const urlString = String(url);

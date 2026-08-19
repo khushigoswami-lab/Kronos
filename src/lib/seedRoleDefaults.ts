@@ -18,14 +18,21 @@ interface DefaultRole {
   slideMappings: { slideId: string; displayOrder: number; templateKey?: string }[];
 }
 
+export type DefaultRoleSeed = DefaultRole;
+
 const DEFAULT_ROLES: DefaultRole[] = DEFAULT_ROLES_DATA as DefaultRole[];
 
 // Works with both PrismaClient and transaction client
 type PrismaTransactionClient = Prisma.TransactionClient;
 
-export async function seedDefaultRoles(prisma: PrismaTransactionClient, chapterId: string) {
-  for (let i = 0; i < DEFAULT_ROLES.length; i++) {
-    const role = DEFAULT_ROLES[i];
+export async function seedDefaultRoles(
+  prisma: PrismaTransactionClient,
+  chapterId: string,
+  options?: { roles?: DefaultRole[] },
+) {
+  const rolesToSeed = options?.roles ?? DEFAULT_ROLES;
+  for (let i = 0; i < rolesToSeed.length; i++) {
+    const role = rolesToSeed[i];
     const created = await prisma.roleDefinition.create({
       data: {
         chapterId,

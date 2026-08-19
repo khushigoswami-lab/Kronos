@@ -139,7 +139,7 @@ export function PurchaseStub() {
           </CardDescription>
         </CardHeader>
         <CardFooter>
-          <Button onClick={() => router.push("/login")}>Go to login</Button>
+          <Button onClick={() => router.push("/login?from=setup")}>Setup My Site</Button>
         </CardFooter>
       </Card>
     );

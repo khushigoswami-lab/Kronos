@@ -7,6 +7,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { Loader2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
@@ -26,12 +27,13 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { selectableMeetingDays } from "@/lib/validations/chapter";
-import { signupSchema, MEMBER_BANDS, type SignupInput } from "@/lib/validations/signup";
+import { signupSchema, signupFieldsSchema, MEMBER_BANDS, type SignupInput } from "@/lib/validations/signup";
 
 const STEPS = [
   "License & pack details",
   "Chapter & admin email",
   "Meeting day",
+  "Leadership team",
   "Admin details",
 ] as const;
 
@@ -39,6 +41,7 @@ const STEP_FIELDS: Path<SignupInput>[][] = [
   ["memberBandId"],
   ["chapterName", "adminEmail"],
   ["meetingDay"],
+  ["skipLtSetup", "ltRoleCount"],
   ["adminFirstName", "adminLastName", "password", "confirmPassword"],
 ];
 
@@ -68,6 +71,8 @@ export function SignupWizard() {
       chapterName: "",
       adminEmail: "",
       meetingDay: undefined,
+      skipLtSetup: false,
+      ltRoleCount: undefined,
       adminFirstName: "",
       adminLastName: "",
       password: "",
@@ -81,13 +86,16 @@ export function SignupWizard() {
     watch,
     trigger,
     setError,
+    setValue,
     handleSubmit,
     formState: { errors },
   } = form;
 
+  const skipLtSetup = watch("skipLtSetup");
+
   async function checkEmail() {
     const email = form.getValues("adminEmail");
-    const parsed = signupSchema.shape.adminEmail.safeParse(email);
+    const parsed = signupFieldsSchema.shape.adminEmail.safeParse(email);
     if (!parsed.success) return;
 
     setEmailStatus("checking");
@@ -268,6 +276,65 @@ export function SignupWizard() {
           )}
 
           {step === 3 && (
+            <>
+              <div className="space-y-2">
+                <Label htmlFor="ltRoleCount">Number of LT roles</Label>
+                <Input
+                  id="ltRoleCount"
+                  type="number"
+                  min={0}
+                  step={1}
+                  disabled={skipLtSetup}
+                  {...register("ltRoleCount", {
+                    setValueAs: (value) => {
+                      if (value === "" || value === undefined || value === null) {
+                        return undefined;
+                      }
+                      return Number(value);
+                    },
+                  })}
+                />
+                <p className="text-sm text-muted-foreground">
+                  How many leadership team roles should we set up now? You can add
+                  more later from role management.
+                </p>
+                {errors.ltRoleCount && (
+                  <p className="text-sm text-destructive">{errors.ltRoleCount.message}</p>
+                )}
+              </div>
+
+              <div className="flex items-start gap-3 rounded-md border border-border bg-muted/40 px-4 py-3">
+                <Controller
+                  control={control}
+                  name="skipLtSetup"
+                  render={({ field }) => (
+                    <Checkbox
+                      id="skipLtSetup"
+                      checked={field.value}
+                      onCheckedChange={(checked) => {
+                        const skip = checked === true;
+                        field.onChange(skip);
+                        if (skip) {
+                          setValue("ltRoleCount", undefined, { shouldValidate: true });
+                        }
+                      }}
+                    />
+                  )}
+                />
+                <div className="space-y-1">
+                  <Label htmlFor="skipLtSetup" className="cursor-pointer">
+                    Skip LT setup for later
+                  </Label>
+                  <p className="text-sm text-muted-foreground">
+                    Your chapter will still be created, but no LT roles will be
+                    seeded until you configure them later.
+                  </p>
+                </div>
+              </div>
+            </>
+          )}
+
+          {step === 4 && (
             <>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div className="space-y-2">

@@ -166,6 +166,8 @@ model Chapter {
   lastDeckNumbering   Json?
 
   seatCeiling                  Int? // null = explicitly grandfathered only (Kronos, or manual grant); self-serve always gets a real number
+  ltSetupSkippedAt             DateTime? // set when signup skips LT role seeding for later setup
+  ltRoleCount                  Int? // target LT role count from signup; 0 when skipped
   subscriptionRenewalDate      DateTime? // shared renewal date for all active module subscriptions; null until first purchase
   seatOverflowWarningStartedAt DateTime? // set when active member count first exceeds seatCeiling + 2; cleared only on a successful band-upgrade purchase
   renewalPaymentFailedAt       DateTime? // set when the renewal-check job's charge fails; cleared only on a successful renewal charge
