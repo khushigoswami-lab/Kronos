@@ -1,6 +1,6 @@
 "use client";
 
-import { use } from "react";
+import { use, useState } from "react";
 import Link from "next/link";
 import { useChapterContext } from "@/contexts/ChapterContext";
 import { useMember } from "@/hooks/useMembers";
@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ArrowLeft, Loader2, AlertCircle } from "lucide-react";
 import { LiveImprovementDashboard } from "@/components/members/LiveImprovementDashboard";
+import { MemberConnectionsDialog } from "@/components/members/MemberConnectionsDialog";
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -16,6 +17,7 @@ interface PageProps {
 export default function MemberDetailPage({ params }: PageProps) {
   const { id } = use(params);
   const { selectedChapterId: chapterId } = useChapterContext();
+  const [connectionsOpen, setConnectionsOpen] = useState(false);
 
   const { data, isLoading, error } = useMember(chapterId ?? null, id);
 
@@ -78,9 +80,14 @@ export default function MemberDetailPage({ params }: PageProps) {
           </h1>
           <p className="text-muted-foreground">{member.email}</p>
         </div>
-        <Badge variant={getStatusBadgeVariant(member.status)}>
-          {member.status.replace("_", " ")}
-        </Badge>
+        <div className="flex items-center gap-2">
+          <Button variant="outline" size="sm" onClick={() => setConnectionsOpen(true)}>
+            Connections
+          </Button>
+          <Badge variant={getStatusBadgeVariant(member.status)}>
+            {member.status.replace("_", " ")}
+          </Badge>
+        </div>
       </div>
 
       {/* Live Improvement Dashboard */}
@@ -91,6 +98,14 @@ export default function MemberDetailPage({ params }: PageProps) {
           No scores recorded yet. Scores will appear after data is imported.
         </div>
       )}
+
+      <MemberConnectionsDialog
+        open={connectionsOpen}
+        onOpenChange={setConnectionsOpen}
+        chapterId={chapterId}
+        memberId={member.id}
+        memberName={`${member.firstName} ${member.lastName}`}
+      />
     </div>
   );
 }
