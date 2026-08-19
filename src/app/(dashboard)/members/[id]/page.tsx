@@ -101,7 +101,7 @@ export default function MemberDetailPage({ params }: PageProps) {
 
       <MemberConnectionsDialog
         open={connectionsOpen}
-        onOpenChange={setConnectionsOpen}
+        onClose={() => setConnectionsOpen(false)}
         chapterId={chapterId}
         memberId={member.id}
         memberName={`${member.firstName} ${member.lastName}`}

@@ -27,6 +27,10 @@ vi.mock("@/components/settings/ChapterPPTDefaultsTab", () => ({
   ChapterPPTDefaultsTab: () => <div>PPT defaults tab</div>,
 }));
 
+vi.mock("@/components/settings/WhatsAppSettingsTab", () => ({
+  WhatsAppSettingsTab: () => <div>WhatsApp settings tab</div>,
+}));
+
 vi.mock("@/components/audio/MeetingAudioCard", () => ({
   MeetingAudioCard: () => <div>Meeting audio card</div>,
 }));

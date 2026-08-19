@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import ProfileReviewsPage from "./page";
 import { useChapterContext } from "@/contexts/ChapterContext";
 import { useFormMonitoring } from "@/hooks/useFormMonitoring";
@@ -15,6 +16,10 @@ vi.mock("@/hooks/useFormMonitoring", () => ({
 
 vi.mock("@/hooks/useProfileSubmissions", () => ({
   useProfileSubmissions: vi.fn(),
+}));
+
+vi.mock("@/components/vp/DropOffTracking", () => ({
+  DropOffTracking: () => <div>Membership drop-off panel</div>,
 }));
 
 const monitoringData = {
@@ -48,7 +53,12 @@ describe("ProfileReviewsPage", () => {
   });
 
   it("shows VpFormMonitoringDashboard metrics when a chapter is selected", () => {
-    render(<ProfileReviewsPage />);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <ProfileReviewsPage />
+      </QueryClientProvider>,
+    );
 
     expect(screen.getByText("Forms Sent")).toBeInTheDocument();
     expect(screen.getByText("12")).toBeInTheDocument();

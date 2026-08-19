@@ -242,9 +242,7 @@ export default function MembersPage() {
       {connectionsMember && chapterId && (
         <MemberConnectionsDialog
           open={!!connectionsMember}
-          onOpenChange={(open) => {
-            if (!open) setConnectionsMember(null);
-          }}
+          onClose={() => setConnectionsMember(null)}
           chapterId={chapterId}
           memberId={connectionsMember.id}
           memberName={connectionsMember.name}

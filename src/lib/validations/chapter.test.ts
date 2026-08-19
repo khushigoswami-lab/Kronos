@@ -76,6 +76,7 @@ describe("signupSchema meetingDay", () => {
     adminLastName: "Shah",
     password: "correct-horse",
     confirmPassword: "correct-horse",
+    skipLtSetup: true,
   };
 
   it("rejects Monday", () => {
