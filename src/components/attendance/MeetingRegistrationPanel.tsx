@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import {
   CheckCircle2,
   Copy,
@@ -38,6 +38,7 @@ export function MeetingRegistrationPanel({
   meetingDate: string;
 }) {
   const { data, isLoading, isError } = useMeetingRegistrations(chapterId, meetingDate);
+  const [sendingCloud, setSendingCloud] = useState(false);
 
   const shareUrl = useMemo(() => {
     if (!data?.publicFormUrl || typeof window === "undefined") return "";
@@ -59,6 +60,35 @@ export function MeetingRegistrationPanel({
       toast.success("RSVP link copied");
     } catch {
       toast.error("Could not copy link");
+    }
+  };
+
+  const handleCloudInvite = async () => {
+    setSendingCloud(true);
+    try {
+      const res = await fetch(`/api/chapters/${chapterId}/whatsapp/rsvp-invite`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ meetingDate }),
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        fallback?: string;
+        sent?: number;
+      };
+      if (!res.ok) {
+        if (json.fallback === "wa.me") {
+          toast.error("WhatsApp Cloud API is not configured. Use the WhatsApp invite link instead.");
+        } else {
+          toast.error(json.error || "Failed to send Cloud API invites");
+        }
+        return;
+      }
+      toast.success(`Sent ${json.sent ?? 0} WhatsApp RSVP invite${json.sent === 1 ? "" : "s"}`);
+    } catch {
+      toast.error("Failed to send Cloud API invites");
+    } finally {
+      setSendingCloud(false);
     }
   };
 
@@ -106,6 +136,15 @@ export function MeetingRegistrationPanel({
               </a>
             </Button>
           )}
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleCloudInvite}
+            disabled={sendingCloud}
+          >
+            {sendingCloud && <Loader2 className="h-4 w-4 mr-2 animate-spin" aria-hidden="true" />}
+            Send Cloud API invites
+          </Button>
           {shareUrl && (
             <Button variant="ghost" size="sm" asChild>
               <a href={data.publicFormUrl} target="_blank" rel="noopener noreferrer">

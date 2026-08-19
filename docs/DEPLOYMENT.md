@@ -15,6 +15,21 @@
 
 ---
 
+## WhatsApp Cloud API
+
+Optional. When `WHATSAPP_CLOUD_ENABLED` is not `true`, or chapter/platform credentials are missing, the UI keeps `wa.me` share links.
+
+1. Create a Meta app + WhatsApp Business phone number.
+2. Approve message templates named **`bni_rsvp_invite`** and **`bni_post_meeting_report`** (language `en`). Body variables: chapter name, meeting date, and a URL.
+3. Set `WHATSAPP_CLOUD_ENABLED=true` plus either:
+   - Platform env: `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_ACCESS_TOKEN`, or
+   - Chapter **Settings → WhatsApp** (token encrypted with `BNI_ENCRYPTION_KEY`; GET never returns the raw token).
+4. Sends use native `fetch` to `https://graph.facebook.com/v21.0/{phone-number-id}/messages`. Successful RSVP/report sends also write an in-app `Notification`.
+
+Never put access tokens in client bundles or commit them.
+
+---
+
 ## CI/CD Pipeline (GitLab CE)
 
 ### Merge Request Pipeline
