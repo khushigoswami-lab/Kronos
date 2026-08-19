@@ -18,6 +18,13 @@ export const selectableMeetingDays = [
 ] as const;
 
 export type MeetingDayType = (typeof meetingDays)[number];
+export type SelectableMeetingDay = (typeof selectableMeetingDays)[number];
+
+export function isSelectableMeetingDay(
+  day: string | null | undefined,
+): day is SelectableMeetingDay {
+  return selectableMeetingDays.includes(day as SelectableMeetingDay);
+}
 
 export const createChapterSchema = z.object({
   name: z

@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   selectableMeetingDays,
+  isSelectableMeetingDay,
   createChapterSchema,
   updateChapterSchema,
 } from "./chapter";
@@ -20,6 +21,11 @@ describe("selectableMeetingDays", () => {
     expect(selectableMeetingDays).not.toContain("SUNDAY");
     expect(selectableMeetingDays).not.toContain("MONDAY");
     expect(selectableMeetingDays).not.toContain("SATURDAY");
+  });
+
+  it("narrows Tuesday and rejects Sunday", () => {
+    expect(isSelectableMeetingDay("TUESDAY")).toBe(true);
+    expect(isSelectableMeetingDay("SUNDAY")).toBe(false);
   });
 });
 

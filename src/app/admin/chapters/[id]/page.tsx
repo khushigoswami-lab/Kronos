@@ -21,6 +21,10 @@ import { ArrowLeft, Edit, Trash2, Users, Building2, Loader2 } from "lucide-react
 import { toast } from "sonner";
 import { ChapterScoringRulesForm } from "@/components/forms/ChapterScoringRulesForm";
 import { BniAutomationSection } from "@/components/bni-automation";
+import {
+  isSelectableMeetingDay,
+  type SelectableMeetingDay,
+} from "@/lib/validations/chapter";
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -40,7 +44,7 @@ export default function ChapterDetailPage({ params }: PageProps) {
     membershipFee: number;
     currency: "USD" | "INR" | "GBP" | "EUR" | "AUD" | "CAD";
     timezone: string;
-    meetingDay: "SUNDAY" | "MONDAY" | "TUESDAY" | "WEDNESDAY" | "THURSDAY" | "FRIDAY" | "SATURDAY";
+    meetingDay: SelectableMeetingDay;
   }) => {
     try {
       await updateChapter.mutateAsync({ id, data: formData });
@@ -128,7 +132,9 @@ export default function ChapterDetailPage({ params }: PageProps) {
                   membershipFee: Number(chapter.membershipFee),
                   currency: chapter.currency as "USD" | "INR" | "GBP" | "EUR" | "AUD" | "CAD",
                   timezone: chapter.timezone,
-                  meetingDay: chapter.meetingDay,
+                  meetingDay: isSelectableMeetingDay(chapter.meetingDay)
+                    ? chapter.meetingDay
+                    : undefined,
                 }}
                 onSubmit={handleUpdateChapter}
                 isLoading={updateChapter.isPending}

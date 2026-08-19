@@ -14,6 +14,7 @@ import {
 import { useChapterContext } from "@/contexts/ChapterContext";
 import { formatCurrency } from "@/lib/utils";
 import {
+  isSelectableMeetingDay,
   selectableMeetingDays,
   type MeetingDayType,
 } from "@/lib/validations/chapter";
@@ -29,12 +30,6 @@ const MEETING_DAY_LABELS: Record<MeetingDayType, string> = {
   FRIDAY: "Friday",
   SATURDAY: "Saturday",
 };
-
-function isSelectableMeetingDay(
-  day: MeetingDayType,
-): day is (typeof selectableMeetingDays)[number] {
-  return selectableMeetingDays.includes(day as (typeof selectableMeetingDays)[number]);
-}
 
 export function ChapterInfoTab() {
   const { selectedChapter, setSelectedChapter, isLoading, isSuperAdmin } = useChapterContext();
@@ -64,19 +59,20 @@ export function ChapterInfoTab() {
   }
 
   // Get the chapter admin (first CHAPTER_ADMIN user assigned to this chapter)
-  const chapterAdmin = selectedChapter.users?.find(u => u.role === "CHAPTER_ADMIN");
+  const chapter = selectedChapter;
+  const chapterAdmin = chapter.users?.find(u => u.role === "CHAPTER_ADMIN");
   const canEditMeetingDay =
     isSuperAdmin ||
     (session?.user?.role === "CHAPTER_ADMIN" &&
-      session.user.chapterId === selectedChapter.id);
-  const selectedMeetingDay = isSelectableMeetingDay(selectedChapter.meetingDay)
-    ? selectedChapter.meetingDay
+      session.user.chapterId === chapter.id);
+  const selectedMeetingDay = isSelectableMeetingDay(chapter.meetingDay)
+    ? chapter.meetingDay
     : undefined;
 
   async function updateMeetingDay(meetingDay: (typeof selectableMeetingDays)[number]) {
     setIsSavingMeetingDay(true);
     try {
-      const response = await fetch(`/api/chapters/${selectedChapter.id}`, {
+      const response = await fetch(`/api/chapters/${chapter.id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ meetingDay }),
@@ -87,9 +83,9 @@ export function ChapterInfoTab() {
       }
       const body = await response.json();
       setSelectedChapter({
-        ...selectedChapter,
+        ...chapter,
         meetingDay: body.data?.meetingDay ?? meetingDay,
-        updatedAt: body.data?.updatedAt ?? selectedChapter.updatedAt,
+        updatedAt: body.data?.updatedAt ?? chapter.updatedAt,
       });
       toast.success("Meeting day updated");
     } catch (error) {
