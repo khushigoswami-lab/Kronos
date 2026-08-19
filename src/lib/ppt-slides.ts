@@ -108,6 +108,7 @@ export const SLIDE_CATALOG: SlideSpec[] = [
   // Stats & Education
   // ══════════════════════════════════════════════════════════════
   { id: "slide_27_president_announcement_5", label: "President Announcement", type: "DESIGNATION", section: "Stats & Education" },
+  { id: "slide_traffic_lights_board", label: "Traffic Lights", type: "DATA_DRIVEN", section: "Stats & Education", templateKey: "traffic_lights" },
   { id: "slide_28_global_stats", label: "Global Stats \u2014 Last 12 Months", type: "DATA_DRIVEN", section: "Stats & Education", templateKey: "stats" },
   { id: "slide_29_india_stats", label: "India Stats \u2014 Last 12 Months", type: "DATA_DRIVEN", section: "Stats & Education", templateKey: "stats" },
   { id: "slide_30_avg_value_seat", label: "Average Value of a Seat", type: "DATA_DRIVEN", section: "Stats & Education", templateKey: "big_value" },
@@ -280,6 +281,9 @@ export const getSlidesBySection = (section: string) => SLIDE_CATALOG.filter((s) 
  * disabled — a fresh chapter has no theme/logo/sequence of its own yet, so
  * we don't dump the full ~90-slide catalog on them.
  */
+/** Always in the catalog; enabled automatically when layout is TRAFFIC_LIGHT_FORMAT. */
+export const TRAFFIC_LIGHT_SLIDE_KEY = "slide_traffic_lights_board";
+
 export const DEFAULT_STARTER_SLIDE_KEYS: ReadonlySet<string> = new Set([
   "slide_01_welcome", // Title Page
   "slide_02_national_anthem", // National Anthem

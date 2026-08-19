@@ -18,6 +18,7 @@ vi.mock("@/lib/prisma", () => ({
       findUnique: vi.fn(),
       findMany: vi.fn(),
       delete: vi.fn(),
+      update: vi.fn(),
     },
     roleSlideMapping: {
       deleteMany: vi.fn(),
@@ -27,6 +28,9 @@ vi.mock("@/lib/prisma", () => ({
 
 vi.mock("@/lib/auth", () => ({
   auth: vi.fn(),
+}));
+vi.mock("@/lib/auth/get-session-user", () => ({
+  getSessionUser: vi.fn().mockResolvedValue({ id: "user-1" }),
 }));
 
 // Block real fs in case the asset cleanup path runs.
@@ -159,16 +163,21 @@ describe("R11 M33 — DELETE cascades RoleSlideMapping rows", () => {
     expect(prisma.slideDefinition.delete).toHaveBeenCalledTimes(1);
   });
 
-  it("does not invoke deleteMany when the slide is not custom (rejected before cascade)", async () => {
+  it("archives catalog slides instead of cascading a hard delete", async () => {
     vi.mocked(prisma.slideDefinition.findUnique).mockResolvedValue(
       customSlide({ isCustom: false }) as never,
     );
+    vi.mocked(prisma.slideDefinition.update).mockResolvedValue({
+      id: SLIDE_ID,
+      isArchived: true,
+    } as never);
 
     const res = await DELETE(makeDELETE(), {
       params: Promise.resolve({ chapterId: CHAPTER_ID, slideId: SLIDE_ID }),
     });
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(200);
     expect(prisma.roleSlideMapping.deleteMany).not.toHaveBeenCalled();
     expect(prisma.slideDefinition.delete).not.toHaveBeenCalled();
+    expect(prisma.slideDefinition.update).toHaveBeenCalled();
   });
 });

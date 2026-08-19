@@ -11,7 +11,7 @@ vi.mock("@/lib/prisma", () => ({
   },
 }));
 vi.mock("@/lib/scoring/calculator", () => ({
-  recalculateAllScores: vi.fn(),
+  recalculateAllScores: vi.fn(() => Promise.resolve()),
 }));
 
 import { PUT } from "../route";
@@ -101,7 +101,30 @@ describe("PUT /api/chapters/[chapterId]", () => {
     );
   });
 
-  it("rejects a CHAPTER_ADMIN update with fields beyond meetingDay", async () => {
+  it("allows a CHAPTER_ADMIN to update their chapter tagline", async () => {
+    vi.mocked(auth).mockResolvedValue({
+      user: { role: "CHAPTER_ADMIN", chapterId: "chapter-1" },
+    } as never);
+    vi.mocked(prisma.chapter.findUnique).mockResolvedValue({
+      id: "chapter-1",
+      membershipFee: 1000,
+    } as never);
+    vi.mocked(prisma.chapter.update).mockResolvedValue({
+      id: "chapter-1",
+      tagline: "Givers Gain",
+    } as never);
+
+    const response = await PUT(putRequest({ tagline: "Givers Gain" }), routeContext());
+
+    expect(response.status).toBe(200);
+    expect(prisma.chapter.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: { tagline: "Givers Gain" },
+      }),
+    );
+  });
+
+  it("rejects a CHAPTER_ADMIN update with fields beyond meetingDay and tagline", async () => {
     vi.mocked(auth).mockResolvedValue({
       user: { role: "CHAPTER_ADMIN", chapterId: "chapter-1" },
     } as never);

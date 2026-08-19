@@ -24,6 +24,7 @@ const updateSlideSchema = z.object({
   isEnabled: z.boolean().optional(),
   config: z.any().optional(),
   masterLayoutId: z.string().nullable().optional(),
+  isArchived: z.boolean().optional(),
 });
 
 // GET /api/chapters/:chapterId/slide-definitions/:slideId
@@ -169,10 +170,12 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
     }
 
     if (!existing.isCustom) {
-      return NextResponse.json(
-        { error: "Cannot delete default slides. Disable them instead." },
-        { status: 400 }
-      );
+      const actor = await getSessionUser();
+      const archived = await prisma.slideDefinition.update({
+        where: { id: slideId },
+        data: { isArchived: true, isEnabled: false, updatedBy: actor?.id ?? null },
+      });
+      return NextResponse.json({ data: archived, archived: true });
     }
 
     // Delete asset files BEFORE the row goes away. Awaited (unlike PUT) so

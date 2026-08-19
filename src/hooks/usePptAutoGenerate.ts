@@ -209,6 +209,7 @@ export function usePptAutoGenerate(opts: UsePptAutoGenerateOptions = {}) {
       weeklyMembers?: string[];
       /** Optional PPT deck subset to render. Defaults on the server when omitted. */
       deckType?: PptDeckType;
+      sequenceId?: string;
     }) => {
       // Revoke previous blob URL so we don't leak on back-to-back generates.
       if (blobUrlRef.current) {
@@ -233,6 +234,7 @@ export function usePptAutoGenerate(opts: UsePptAutoGenerateOptions = {}) {
             meetingDate: formatMeetingDate(input.meetingDate),
             weeklyMembers: input.weeklyMembers ?? [],
             deckType: input.deckType,
+            sequenceId: input.sequenceId,
           }),
         });
 

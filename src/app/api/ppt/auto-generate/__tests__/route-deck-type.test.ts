@@ -13,6 +13,9 @@ const mocks = vi.hoisted(() => ({
     slideDefinition: {
       findMany: vi.fn(),
     },
+    pptSequence: {
+      findFirst: vi.fn(),
+    },
   },
   buildDesignationSlides: vi.fn(),
   buildRulesBasedSlides: vi.fn(),
@@ -103,6 +106,7 @@ describe("POST /api/ppt/auto-generate deckType", () => {
       timezone: "Asia/Kolkata",
       slipCutoffDayOffset: -1,
       slipCutoffTimeOfDay: "21:30",
+      pptLayoutOption: "CUSTOM",
     });
     mocks.prisma.member.findMany.mockResolvedValue([]);
     mocks.prisma.chapter.update.mockResolvedValue({});

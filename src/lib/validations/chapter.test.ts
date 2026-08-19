@@ -60,6 +60,11 @@ describe("updateChapterSchema meetingDay", () => {
   it("accepts Thursday", () => {
     expect(updateChapterSchema.safeParse({ meetingDay: "THURSDAY" }).success).toBe(true);
   });
+
+  it("accepts a nullable tagline", () => {
+    expect(updateChapterSchema.safeParse({ tagline: "Givers Gain" }).success).toBe(true);
+    expect(updateChapterSchema.safeParse({ tagline: null }).success).toBe(true);
+  });
 });
 
 describe("signupSchema meetingDay", () => {

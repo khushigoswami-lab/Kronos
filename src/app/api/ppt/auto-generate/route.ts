@@ -26,6 +26,8 @@ import {
   PPT_DECK_TYPES,
   slideIdsForDeckType,
 } from "@/lib/ppt/deck-type";
+import { orderSlideKeysBySequence } from "@/lib/ppt/apply-ppt-sequence";
+import { isTrafficLightSlideEnabled } from "@/lib/ppt/traffic-light-enablement";
 import { applyAutoGeneratePayloadVisibility } from "./enabled-definitions";
 import type { MeetingDay } from "@prisma/client";
 import {
@@ -62,6 +64,7 @@ const PPT_SERVICE_URL = process.env.PPT_SERVICE_URL || "http://127.0.0.1:5051";
 
 const autoGenerateRequestSchema = z.object({
   deckType: z.enum(PPT_DECK_TYPES).optional(),
+  sequenceId: z.string().uuid().optional(),
 }).passthrough();
 
 export const runtime = "nodejs";
@@ -84,6 +87,7 @@ type ChapterWithCutoff = {
   timezone: string;
   slipCutoffDayOffset: number;
   slipCutoffTimeOfDay: string;
+  pptLayoutOption: string;
 };
 
 async function getChapter(): Promise<ChapterWithCutoff | null> {
@@ -95,6 +99,7 @@ async function getChapter(): Promise<ChapterWithCutoff | null> {
       timezone: true,
       slipCutoffDayOffset: true,
       slipCutoffTimeOfDay: true,
+      pptLayoutOption: true,
     },
   });
 }
@@ -421,7 +426,7 @@ export async function POST(request: NextRequest) {
     //      below needs to see the /uploads/ prefix to identify external-pptx
     //      slides; resolveAssetPathsDeep runs after that, just before forwarding.
     const slideDefsWithContent = await prisma.slideDefinition.findMany({
-      where: { chapterId, isEnabled: true },
+      where: { chapterId, isEnabled: true, isArchived: false },
       select: { slideKey: true, config: true },
     });
 
@@ -433,9 +438,10 @@ export async function POST(request: NextRequest) {
     // (which are NOT in meeting_config.MEETING_SLIDES). `isCustom=true` is set
     // by the POST /slide-definitions handler and by the clone endpoint.
     const allSlideDefs = await prisma.slideDefinition.findMany({
-      where: { chapterId },
+      where: { chapterId, isArchived: false },
       orderBy: { displayOrder: "asc" },
       select: {
+        id: true,
         slideKey: true,
         templateKey: true,
         label: true,
@@ -445,7 +451,22 @@ export async function POST(request: NextRequest) {
         config: true,
       },
     });
-    const slideOrder = allSlideDefs.map((d) => d.slideKey);
+    let slideOrder = allSlideDefs.map((d) => d.slideKey);
+    let sequenceKeySet: Set<string> | null = null;
+    if (parsedBody.data.sequenceId) {
+      const sequence = await prisma.pptSequence.findFirst({
+        where: { id: parsedBody.data.sequenceId, chapterId },
+        select: { orderedSlideDefinitionIds: true, deckType: true },
+      });
+      if (!sequence) {
+        return NextResponse.json({ error: "Sequence not found" }, { status: 404 });
+      }
+      const orderedIds = Array.isArray(sequence.orderedSlideDefinitionIds)
+        ? (sequence.orderedSlideDefinitionIds as string[])
+        : [];
+      slideOrder = orderSlideKeysBySequence(orderedIds, allSlideDefs);
+      sequenceKeySet = new Set(slideOrder);
+    }
 
     // Custom slides (created via slide-manager UI) aren't in MEETING_SLIDES
     // on the Python side, so ppt-service wouldn't iterate over them without
@@ -568,7 +589,14 @@ export async function POST(request: NextRequest) {
         slideKey: def.slideKey,
         isEnabled: applyAutoGeneratePayloadVisibility(
           def.slideKey,
-          def.isEnabled && !skipFromDeck && (deckSlideIds?.has(def.slideKey) ?? true),
+          isTrafficLightSlideEnabled({
+            slideKey: def.slideKey,
+            isEnabled:
+              def.isEnabled &&
+              !skipFromDeck &&
+              (sequenceKeySet ? sequenceKeySet.has(def.slideKey) : (deckSlideIds?.has(def.slideKey) ?? true)),
+            pptLayoutOption: chapter?.pptLayoutOption,
+          }),
           finalSlideData,
         ),
       };

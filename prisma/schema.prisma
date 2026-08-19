@@ -170,6 +170,8 @@ model Chapter {
   seatOverflowWarningStartedAt DateTime? // set when active member count first exceeds seatCeiling + 2; cleared only on a successful band-upgrade purchase
   renewalPaymentFailedAt       DateTime? // set when the renewal-check job's charge fails; cleared only on a successful renewal charge
   chapterInfoConfirmedAt       DateTime? // set the first time the self-service Chapter Info tab is saved, even with unchanged defaults
+  /// Chapter tagline shown on the welcome/title PPT slide. Null = omit.
+  tagline                      String?
 
   users           User[]
   members         Member[]
@@ -186,6 +188,7 @@ model Chapter {
   designations     ChapterDesignation[]
   roleDefinitions  RoleDefinition[]
   slideDefinitions SlideDefinition[]
+  pptSequences     PptSequence[]
   masterLayouts    MasterLayout[]
   presentations    Presentation[]
   layoutAssets     LayoutAsset[]
@@ -889,11 +892,31 @@ model SlideDefinition {
   // R11 / M34 — last-mutator user id (User.id) for /slide-manager edit
   // history. Nullable for cron / migration / system writes.
   updatedBy      String?
+  /// Soft-archive. Default catalog slides archive instead of hard-delete.
+  isArchived     Boolean       @default(false)
 
   @@unique([chapterId, slideKey])
   @@index([chapterId, slideType])
   @@index([chapterId, displayOrder])
+  @@index([chapterId, isArchived])
   @@index([masterLayoutId])
+}
+
+// Named PPT sequences: ordered SlideDefinition ids for generate-full.
+model PptSequence {
+  id                        String   @id @default(uuid())
+  chapterId                 String
+  chapter                   Chapter  @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  name                      String
+  deckType                  String   @default("DEFAULT_MEETING_SEQUENCE")
+  orderedSlideDefinitionIds Json     @default("[]")
+  createdAt                 DateTime @default(now())
+  updatedAt                 DateTime @updatedAt
+  createdBy                 String?
+  updatedBy                 String?
+
+  @@unique([chapterId, name])
+  @@index([chapterId])
 }
 
 // ============================================

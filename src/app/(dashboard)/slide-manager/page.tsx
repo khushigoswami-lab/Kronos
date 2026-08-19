@@ -22,6 +22,7 @@ import { SlideHealthBanner } from "./SlideHealthBanner";
 import { SlideContentPanel } from "./SlideContentPanel";
 import { SlidePreviewPanel } from "./SlidePreviewPanel";
 import { GenerateDeckPanel } from "@/components/ppt/GenerateDeckPanel";
+import { SequencesPanel } from "./SequencesPanel";
 import { applySlideUpdate } from "./applySlideUpdate";
 import { buildSlideToggleHandler } from "./slideToggleHandler";
 import { isEditableContent } from "./isEditableContent";
@@ -86,6 +87,7 @@ import {
   Plus,
   Search,
   Trash2,
+  Archive,
   Eye,
   EyeOff,
   LayoutGrid,
@@ -486,10 +488,17 @@ function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onPr
             <Trash2 className="h-3.5 w-3.5" />
           </Button>
         ) : (
-          <span
-            aria-hidden="true"
-            className="h-11 w-11 sm:h-7 sm:w-7 shrink-0 inline-block"
-          />
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => onDelete(slide.id)}
+            disabled={isPending}
+            aria-label={`Archive ${slide.label}`}
+            title="Archive"
+            className="h-11 w-11 sm:h-7 sm:w-7 p-0 text-muted-foreground hover:text-destructive"
+          >
+            <Archive className="h-3.5 w-3.5" />
+          </Button>
         )}
       </div>
     </div>
@@ -1204,6 +1213,10 @@ export default function SlideManagerPage() {
           page still loads (with a deprecation banner) but no longer hosts
           the active button. */}
       <GenerateDeckPanel />
+      <SequencesPanel
+        chapterId={selectedChapterId}
+        enabledSlideIds={slides.filter((s) => s.isEnabled).map((s) => s.id)}
+      />
 
       {/* Stats Bar */}
       <div className="flex items-center gap-4 text-sm flex-wrap">

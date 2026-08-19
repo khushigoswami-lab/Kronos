@@ -89,7 +89,7 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
 
     if (
       isOwnChapterAdmin &&
-      (bodyKeys.length !== 1 || bodyKeys[0] !== "meetingDay")
+      bodyKeys.some((key) => key !== "meetingDay" && key !== "tagline")
     ) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
@@ -109,7 +109,10 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     const chapter = await prisma.chapter.update({
       where: { id: chapterId },
       data: isOwnChapterAdmin
-        ? { meetingDay: data.meetingDay! }
+        ? {
+            ...(data.meetingDay && { meetingDay: data.meetingDay }),
+            ...(data.tagline !== undefined && { tagline: data.tagline }),
+          }
         : {
             ...(data.name && { name: data.name }),
             ...(data.membershipFee !== undefined && { membershipFee: data.membershipFee }),
@@ -118,6 +121,7 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
             ...(data.meetingDay && { meetingDay: data.meetingDay }),
             ...(data.status && { status: data.status }),
             ...(data.settings && { settings: data.settings as Prisma.InputJsonValue }),
+            ...(data.tagline !== undefined && { tagline: data.tagline }),
           },
       include: {
         _count: {
