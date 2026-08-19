@@ -6,12 +6,39 @@ import { MeetingOverview } from "@/components/showrunner/MeetingOverview";
 import { MeetingBuildPanel } from "@/components/showrunner/MeetingBuildPanel";
 import { PresidentUpdatesPanel } from "@/components/showrunner/PresidentUpdatesPanel";
 import { GenerateDeckPanel } from "@/components/ppt/GenerateDeckPanel";
-import { useShowrunnerSummary } from "@/hooks/useShowrunner";
+import {
+  useAdvanceMeetingBuild,
+  useMeetingBuilds,
+  useShowrunnerSummary,
+  type MeetingBuild,
+} from "@/hooks/useShowrunner";
+
+function sortBuildsByMeetingDateDesc(builds: MeetingBuild[]): MeetingBuild[] {
+  return [...builds].sort((a, b) => b.meetingDate.localeCompare(a.meetingDate));
+}
 
 export default function ShowrunnerPage() {
   const { selectedChapterId: chapterId } = useChapterContext();
   const { data } = useShowrunnerSummary(chapterId ?? null);
+  const { data: buildsData } = useMeetingBuilds(chapterId ?? null);
+  const advanceBuild = useAdvanceMeetingBuild(chapterId ?? null);
   const isPresident = data?.isPresident ?? false;
+  const builds = buildsData?.data ?? [];
+  const sortedBuilds = sortBuildsByMeetingDateDesc(builds);
+  const selectedBuild =
+    sortedBuilds.find((build) => build.status === "BUILDING") ??
+    sortedBuilds[0];
+  const selectedMeetingDate = selectedBuild?.meetingDate;
+
+  const handleGenerated = async () => {
+    if (!selectedMeetingDate) return;
+    const buildingBuild = sortedBuilds.find(
+      (build) =>
+        build.meetingDate === selectedMeetingDate && build.status === "BUILDING",
+    );
+    if (!buildingBuild) return;
+    await advanceBuild.mutateAsync({ buildId: buildingBuild.id, status: "READY" });
+  };
 
   if (!chapterId) {
     return (
@@ -38,7 +65,10 @@ export default function ShowrunnerPage() {
       <div className="space-y-6">
         <MeetingOverview chapterId={chapterId} />
 
-        <GenerateDeckPanel />
+        <GenerateDeckPanel
+          meetingDate={selectedMeetingDate}
+          onGenerated={handleGenerated}
+        />
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
           <MeetingBuildPanel chapterId={chapterId} />

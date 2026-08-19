@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveChapterByToken } from "@/lib/public-token";
 import { prisma } from "@/lib/prisma";
+import { pickMemberReviewDecision } from "@/lib/profile-reviews/member-review-decision";
 
 type RouteParams = { params: Promise<{ token: string; memberId: string }> };
 
@@ -41,7 +42,7 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
     return NextResponse.json({ error: "Member not found" }, { status: 404 });
   }
 
-  const [pending, lastApproved] = await Promise.all([
+  const [pending, lastApproved, reviewedSubmissions] = await Promise.all([
     prisma.profileSubmission.findFirst({
       where: { memberId, status: "PENDING" },
       orderBy: { submittedAt: "desc" },
@@ -51,6 +52,18 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
       where: { memberId, status: "APPROVED" },
       orderBy: { reviewedAt: "desc" },
       select: { reviewedAt: true },
+    }),
+    prisma.profileSubmission.findMany({
+      where: { memberId, status: { in: ["APPROVED", "REJECTED"] } },
+      orderBy: { reviewedAt: "desc" },
+      take: 10,
+      select: {
+        id: true,
+        status: true,
+        rejectReason: true,
+        reviewedAt: true,
+        decisionAcknowledgedAt: true,
+      },
     }),
   ]);
 
@@ -65,5 +78,6 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
     lastApprovedAt: lastApproved?.reviewedAt
       ? lastApproved.reviewedAt.toISOString()
       : null,
+    reviewDecision: pickMemberReviewDecision(reviewedSubmissions),
   });
 }

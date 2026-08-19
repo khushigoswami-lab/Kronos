@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Label } from "@/components/ui/label";
-import { Loader2, Play, Hammer, Eye } from "lucide-react";
+import { Download, Loader2, Play, Hammer, Eye } from "lucide-react";
 import { toast } from "sonner";
 import {
   useMeetingBuilds,
@@ -15,6 +15,7 @@ import {
   type MeetingBuild,
   type MeetingBuildStatus,
 } from "@/hooks/useShowrunner";
+import { usePptAutoGenerate } from "@/hooks/usePptAutoGenerate";
 
 const STATUS_META: Record<MeetingBuildStatus, { label: string; variant: "outline" | "green" | "orange" | "secondary" }> = {
   PLANNED: { label: "Planned", variant: "outline" },
@@ -34,11 +35,21 @@ export function MeetingBuildPanel({ chapterId }: { chapterId: string }) {
   const { data, isLoading, isError } = useMeetingBuilds(chapterId);
   const startBuild = useStartMeetingBuild(chapterId);
   const advanceBuild = useAdvanceMeetingBuild(chapterId);
+  const { progress, isGenerating, generate } = usePptAutoGenerate();
 
   const [meetingDate, setMeetingDate] = useState<string>("");
+  const [lastGeneratedMeetingDate, setLastGeneratedMeetingDate] = useState<string | null>(null);
 
   const canManage = data?.canManage ?? false;
   const builds = data?.data ?? [];
+  const reviewableBuilds = builds.filter(
+    (build) => build.status === "READY" || build.status === "REVIEWED",
+  );
+
+  const generateForMeetingDate = async (date: string) => {
+    await generate({ meetingDate: date, weeklyMembers: [] });
+    setLastGeneratedMeetingDate(date);
+  };
 
   const handleStart = async () => {
     if (!meetingDate) {
@@ -46,8 +57,12 @@ export function MeetingBuildPanel({ chapterId }: { chapterId: string }) {
       return;
     }
     try {
-      await startBuild.mutateAsync(meetingDate);
-      toast.success("Meeting build started");
+      const result = await startBuild.mutateAsync(meetingDate);
+      const build = result.data;
+      const generatedMeetingDate = build.meetingDate || meetingDate;
+      await generateForMeetingDate(generatedMeetingDate);
+      await advanceBuild.mutateAsync({ buildId: build.id, status: "READY" });
+      toast.success("PPT generated and build marked ready");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Failed to start build");
     }
@@ -57,20 +72,47 @@ export function MeetingBuildPanel({ chapterId }: { chapterId: string }) {
     const next = NEXT_ACTION[build.status];
     if (!next || next === "PLANNED") return;
     try {
+      if (next === "BUILDING") {
+        await advanceBuild.mutateAsync({ buildId: build.id, status: "BUILDING" });
+        await generateForMeetingDate(build.meetingDate);
+        await advanceBuild.mutateAsync({ buildId: build.id, status: "READY" });
+        toast.success("PPT generated and build marked ready");
+        return;
+      }
+      if (next === "READY") {
+        await generateForMeetingDate(build.meetingDate);
+        await advanceBuild.mutateAsync({ buildId: build.id, status: "READY" });
+        toast.success("PPT generated and build marked ready");
+        return;
+      }
       await advanceBuild.mutateAsync({ buildId: build.id, status: next });
       toast.success(
-        next === "READY"
-          ? "Build marked ready"
-          : next === "REVIEWED"
-            ? "Presentation marked reviewed"
-            : "Build started",
+        next === "REVIEWED"
+          ? "Presentation marked reviewed"
+          : "Build started",
       );
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Failed to update build");
     }
   };
 
-  const isBusy = startBuild.isPending || advanceBuild.isPending;
+  const handleRegenerate = async (build: MeetingBuild) => {
+    try {
+      await generateForMeetingDate(build.meetingDate);
+      toast.success("PPT regenerated");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Failed to generate deck");
+    }
+  };
+
+  const isBusy = startBuild.isPending || advanceBuild.isPending || isGenerating;
+  const hasReviewDeck =
+    progress.phase === "done" && progress.blobUrl && progress.filename;
+  const canReviewGeneratedDeck = (build: MeetingBuild) => {
+    if (!hasReviewDeck) return false;
+    if (lastGeneratedMeetingDate) return lastGeneratedMeetingDate === build.meetingDate;
+    return reviewableBuilds.length === 1 && reviewableBuilds[0]?.meetingDate === build.meetingDate;
+  };
 
   return (
     <Card>
@@ -130,6 +172,7 @@ export function MeetingBuildPanel({ chapterId }: { chapterId: string }) {
               return (
                 <div
                   key={build.id}
+                  data-testid={`meeting-build-row-${build.id}`}
                   className="flex items-center gap-3 rounded-md border border-border/60 px-3 py-2"
                 >
                   <div className="min-w-0 flex-1">
@@ -160,28 +203,58 @@ export function MeetingBuildPanel({ chapterId }: { chapterId: string }) {
                       </p>
                     )}
                   </div>
-                  {next && (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="shrink-0 gap-1.5"
-                      onClick={() => handleAdvance(build)}
-                      disabled={isBusy}
-                    >
-                      {next === "BUILDING" ? (
-                        <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                      ) : next === "READY" ? (
-                        <Hammer className="h-3.5 w-3.5" aria-hidden="true" />
-                      ) : (
-                        <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                  <div className="flex shrink-0 items-center gap-2">
+                    {(build.status === "READY" || build.status === "REVIEWED") &&
+                      canReviewGeneratedDeck(build) && (
+                        <a
+                          href={progress.blobUrl ?? undefined}
+                          download={progress.filename ?? undefined}
+                          className="inline-flex h-8 items-center gap-1.5 rounded-md border border-input bg-background px-3 text-xs font-medium shadow-sm transition-colors hover:bg-accent hover:text-accent-foreground"
+                        >
+                          <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                          Review deck
+                        </a>
                       )}
-                      {next === "BUILDING"
-                        ? "Start"
-                        : next === "READY"
-                          ? "Mark ready"
-                          : "Mark reviewed"}
-                    </Button>
-                  )}
+                    {(build.status === "READY" || build.status === "REVIEWED") &&
+                      canManage && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="shrink-0 gap-1.5"
+                          onClick={() => handleRegenerate(build)}
+                          disabled={isBusy}
+                        >
+                          {isGenerating ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                          ) : (
+                            <Hammer className="h-3.5 w-3.5" aria-hidden="true" />
+                          )}
+                          Generate deck
+                        </Button>
+                      )}
+                    {next && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="shrink-0 gap-1.5"
+                        onClick={() => handleAdvance(build)}
+                        disabled={isBusy}
+                      >
+                        {next === "BUILDING" ? (
+                          <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                        ) : next === "READY" ? (
+                          <Hammer className="h-3.5 w-3.5" aria-hidden="true" />
+                        ) : (
+                          <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                        )}
+                        {next === "BUILDING"
+                          ? "Start"
+                          : next === "READY"
+                            ? "Generate deck"
+                            : "Mark reviewed"}
+                      </Button>
+                    )}
+                  </div>
                 </div>
               );
             })}

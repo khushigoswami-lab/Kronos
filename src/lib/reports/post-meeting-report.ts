@@ -1,3 +1,5 @@
+import type { MissingDataMember } from "@/lib/vp/form-monitoring";
+
 /**
  * Post-meeting reporting — aggregates a single meeting's metrics from
  * AttendanceRecord + RawActivityData (slipsDraft or CURRENT_MONTH rows).
@@ -55,6 +57,24 @@ export interface PostMeetingMemberRow {
 export interface PostMeetingReport {
   summary: PostMeetingReportSummary;
   members: PostMeetingMemberRow[];
+  extras: PostMeetingReportExtras;
+}
+
+export interface PostMeetingRoleCompletion {
+  completed: number;
+  open: number;
+  total: number;
+}
+
+export interface PostMeetingReportExtras {
+  roleCompletion?: PostMeetingRoleCompletion;
+  highlights?: string[];
+  missingDataAlerts?: MissingDataMember[];
+}
+
+export interface PostMeetingReportExtrasInput {
+  roleCompletion?: PostMeetingRoleCompletion;
+  missingDataAlerts?: MissingDataMember[];
 }
 
 export interface SlipsDraftActivity {
@@ -83,6 +103,62 @@ const ZERO_ACTIVITY: PostMeetingMemberActivity = {
   visitorsInvited: 0,
   revenueGenerated: 0,
 };
+
+function formatNumber(value: number): string {
+  return new Intl.NumberFormat("en-IN").format(value);
+}
+
+function pluralize(count: number, singular: string, plural = `${singular}s`): string {
+  return `${formatNumber(count)} ${count === 1 ? singular : plural}`;
+}
+
+export function buildPostMeetingHighlights(
+  summary: PostMeetingReportSummary,
+  members: PostMeetingMemberRow[],
+): string[] {
+  const highlights: string[] = [];
+  const topReferrals = members.find((m) => m.referralsGiven > 0);
+
+  if (topReferrals) {
+    highlights.push(
+      `${topReferrals.name} led referrals given with ${formatNumber(topReferrals.referralsGiven)}`,
+    );
+  }
+
+  highlights.push(
+    `${formatNumber(summary.attendance.attendanceRate)}% attendance rate across ${pluralize(
+      summary.attendance.total,
+      "member",
+    )}`,
+  );
+
+  if (summary.revenueTotal > 0) {
+    highlights.push(`Rs. ${formatNumber(summary.revenueTotal)} TYFCB generated`);
+  }
+
+  if (summary.visitorsTotal > 0) {
+    highlights.push(`${pluralize(summary.visitorsTotal, "visitor")} invited`);
+  }
+
+  if (summary.oneToOnesTotal > 0 && highlights.length < 5) {
+    highlights.push(`${pluralize(summary.oneToOnesTotal, "121")} completed`);
+  }
+
+  const fallbacks = [
+    `${formatNumber(summary.referralsGivenTotal)} referrals given`,
+    `${formatNumber(summary.referralsReceivedTotal)} referrals received`,
+    `${pluralize(summary.visitorsTotal, "visitor")} invited`,
+    `${pluralize(summary.oneToOnesTotal, "121")} completed`,
+    `Rs. ${formatNumber(summary.revenueTotal)} TYFCB generated`,
+  ];
+
+  for (const fallback of fallbacks) {
+    if (highlights.length >= 3) break;
+    if (!highlights.includes(fallback)) highlights.push(fallback);
+  }
+
+  return highlights.slice(0, 5);
+}
 
 export function extractMeetingActivity(
   meetingDate: string,
@@ -122,6 +198,7 @@ export function extractMeetingActivity(
 export function aggregatePostMeetingReport(
   meetingDate: string,
   members: PostMeetingMemberInput[],
+  extras: PostMeetingReportExtrasInput = {},
 ): PostMeetingReport {
   const memberRows: PostMeetingMemberRow[] = members.map((m) => ({
     memberId: m.memberId,
@@ -145,23 +222,33 @@ export function aggregatePostMeetingReport(
   const sum = (fn: (m: PostMeetingMemberRow) => number) =>
     memberRows.reduce((acc, m) => acc + fn(m), 0);
 
+  const summary: PostMeetingReportSummary = {
+    meetingDate,
+    oneToOnesTotal: sum((m) => m.oneToOnes),
+    referralsGivenTotal: sum((m) => m.referralsGiven),
+    referralsReceivedTotal: sum((m) => m.referralsReceived),
+    visitorsTotal: sum((m) => m.visitorsInvited),
+    revenueTotal: Math.round(sum((m) => m.revenueGenerated) * 100) / 100,
+    attendance: {
+      present,
+      absent,
+      substitute,
+      total,
+      attendanceRate,
+    },
+    memberCount: memberRows.length,
+  };
+  const sortedMembers = memberRows.sort((a, b) => b.referralsGiven - a.referralsGiven);
+
   return {
     summary: {
-      meetingDate,
-      oneToOnesTotal: sum((m) => m.oneToOnes),
-      referralsGivenTotal: sum((m) => m.referralsGiven),
-      referralsReceivedTotal: sum((m) => m.referralsReceived),
-      visitorsTotal: sum((m) => m.visitorsInvited),
-      revenueTotal: Math.round(sum((m) => m.revenueGenerated) * 100) / 100,
-      attendance: {
-        present,
-        absent,
-        substitute,
-        total,
-        attendanceRate,
-      },
-      memberCount: memberRows.length,
+      ...summary,
     },
-    members: memberRows.sort((a, b) => b.referralsGiven - a.referralsGiven),
+    members: sortedMembers,
+    extras: {
+      roleCompletion: extras.roleCompletion,
+      highlights: buildPostMeetingHighlights(summary, sortedMembers),
+      missingDataAlerts: extras.missingDataAlerts ?? [],
+    },
   };
 }

@@ -443,24 +443,37 @@ def _compute_background_fit_rect(
     return ((slide_w - w) / 2.0, 0.0, w, h)
 
 
+def _render_color_background(slide, value: str) -> None:
+    bg_rect = slide.shapes.add_shape(
+        MSO_SHAPE.RECTANGLE, 0, 0, slide.part.package.presentation_part.presentation.slide_width,
+        slide.part.package.presentation_part.presentation.slide_height,
+    )
+    bg_rect.fill.solid()
+    bg_rect.fill.fore_color.rgb = _hex_to_rgb(value)
+    bg_rect.line.fill.background()
+    # Send to back so other elements layer on top.
+    bg_rect.element.getparent().remove(bg_rect.element)
+    slide.shapes._spTree.insert(2, bg_rect.element)
+
+
 def _render_background(slide, bg: dict, asset_lookup: Dict[str, str]) -> None:
-    """Render the layout-level background. Color → solid rect filling slide.
-    Image → picture placed per the chosen fit mode (fill/cover/contain), via
-    _compute_background_fit_rect.
+    """Render the resolved layout-level background.
+
+    Color fills the slide. Image places a picture by fit mode. The bootstrap
+    seed background is never treated as a custom slide image if it leaks into
+    a payload; TypeScript should already resolve it to white.
     """
     if bg["type"] == "color":
-        bg_rect = slide.shapes.add_shape(
-            MSO_SHAPE.RECTANGLE, 0, 0, slide.part.package.presentation_part.presentation.slide_width,
-            slide.part.package.presentation_part.presentation.slide_height,
-        )
-        bg_rect.fill.solid()
-        bg_rect.fill.fore_color.rgb = _hex_to_rgb(bg["value"])
-        bg_rect.line.fill.background()
-        # Send to back so other elements layer on top.
-        bg_rect.element.getparent().remove(bg_rect.element)
-        slide.shapes._spTree.insert(2, bg_rect.element)
+        _render_color_background(slide, bg["value"])
+    elif bg["type"] == "theme":
+        _render_color_background(slide, "#FFFFFF")
     elif bg["type"] == "image":
         asset_id = bg.get("assetId") or bg.get("url", "")
+        if asset_id == "_seed/kronos-bg":
+            _render_color_background(slide, "#FFFFFF")
+            return
+        if not asset_id:
+            return
         path = asset_lookup.get(asset_id) if asset_id else None
         if not path or not os.path.exists(path):
             if bg.get("url") and os.path.exists(bg["url"]):

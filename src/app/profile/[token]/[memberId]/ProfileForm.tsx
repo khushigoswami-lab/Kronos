@@ -23,6 +23,7 @@ import { AddressField } from "./AddressField";
 import { MapsLocationPicker } from "./MapsLocationPicker";
 import { ProductMediaSection } from "./ProductMediaSection";
 import { OtpModal } from "./OtpModal";
+import { ReviewDecisionDialog } from "./ReviewDecisionDialog";
 import { DatePicker } from "@/components/ui/date-picker";
 import {
   buildProfileSubmissionPayload,
@@ -36,6 +37,7 @@ import {
   formatRelativeTime,
 } from "./profileDraft";
 import { useDebouncedEffect } from "./useDebouncedEffect";
+import type { MemberReviewDecision } from "@/lib/profile-reviews/member-review-decision";
 
 interface MemberOption {
   id: string;
@@ -163,6 +165,8 @@ export function ProfileForm({
   const [pendingSubmission, setPendingSubmission] =
     useState<PendingSubmissionInfo | null>(null);
   const [lastApprovedAt, setLastApprovedAt] = useState<string | null>(null);
+  const [reviewDecision, setReviewDecision] =
+    useState<MemberReviewDecision | null>(null);
 
   // Toggle states for personal sections.
   const [hasChildren, setHasChildren] = useState(false);
@@ -226,7 +230,7 @@ export function ProfileForm({
     if (preSelectedMemberId && sessionStatus === "otpSending") {
       setOtpModalOpen(true);
     }
-  }, [preSelectedMemberId, sessionStatus]);
+  }, [BYPASS_OTP, preSelectedMemberId, sessionStatus]);
 
   // ── Bypass mode: load profile bundle on mount without OTP verification ─
   // We can't put this fetch alongside fetchProfileBundle's declaration
@@ -272,6 +276,7 @@ export function ProfileForm({
           const statusJson = await statusRes.json();
           setPendingSubmission(statusJson.pendingSubmission ?? null);
           setLastApprovedAt(statusJson.lastApprovedAt ?? null);
+          setReviewDecision(statusJson.reviewDecision ?? null);
         }
 
         // Draft fetch — if a draft exists, we DON'T overwrite the form; we
@@ -305,7 +310,7 @@ export function ProfileForm({
     if (!BYPASS_OTP) return;
     if (!selectedMemberId) return;
     fetchProfileBundle(selectedMemberId);
-  }, [selectedMemberId, fetchProfileBundle]);
+  }, [BYPASS_OTP, selectedMemberId, fetchProfileBundle]);
 
   function handleSelectMember(member: MemberOption) {
     setSelectedMemberId(member.id);
@@ -326,6 +331,7 @@ export function ProfileForm({
     setDraftRestorable(null);
     setPendingSubmission(null);
     setLastApprovedAt(null);
+    setReviewDecision(null);
     setOriginalPhoto(null);
   }
 
@@ -508,6 +514,21 @@ export function ProfileForm({
     }
 
     submitProfile(verifiedOtp);
+  }
+
+  async function handleAcknowledgeReviewDecision() {
+    if (!reviewDecision || !selectedMemberId) return;
+
+    try {
+      const res = await fetch(
+        `/api/public/${token}/members/${selectedMemberId}/profile/review-decision/${reviewDecision.id}/ack`,
+        { method: "PATCH" },
+      );
+      if (!res.ok) throw new Error("Failed to acknowledge decision");
+      setReviewDecision(null);
+    } catch {
+      setError("We couldn't dismiss this review update. Please try again.");
+    }
   }
 
   // Shared input class.
@@ -1575,6 +1596,13 @@ export function ProfileForm({
           />
         </a>
       </div>
+
+      {formUnlocked && reviewDecision && (
+        <ReviewDecisionDialog
+          decision={reviewDecision}
+          onAcknowledge={handleAcknowledgeReviewDecision}
+        />
+      )}
 
       {/* OTP Modal — gated; cannot be dismissed by closing. The X / backdrop
           click are wired to no-op when sessionStatus is otpSending so the

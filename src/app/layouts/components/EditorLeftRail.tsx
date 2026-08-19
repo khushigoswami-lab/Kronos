@@ -17,6 +17,7 @@ import type { TemplateKey } from "@/lib/ppt/template-slots";
 import type { LibraryItem } from "../LayoutsEditor";
 import { NewLayoutDialog, CopyLayoutDialog } from "./NewLayoutDialog";
 import { ApplyLayoutDialog } from "./ApplyLayoutDialog";
+import { nextDuplicateLayoutName } from "../lib/duplicate-layout-name";
 import { stripDefaultPrefix } from "../lib/template-key-parse";
 
 // Slides list — every layout in the chapter shown as a scannable row.
@@ -136,6 +137,11 @@ export function EditorLeftRail({
     ...CATEGORY_ORDER.map((c) => c.label),
     "Custom",
   ].filter((label) => (groupedByCategory.get(label)?.length ?? 0) > 0);
+
+  const existingDisplayNames = useMemo(
+    () => items.map((item) => stripDefaultPrefix(item.name)),
+    [items],
+  );
 
   return (
     <aside
@@ -268,7 +274,10 @@ export function EditorLeftRail({
       ) : null}
       {copyTarget ? (
         <CopyLayoutDialog
-          initialName={stripDefaultPrefix(copyTarget.name)}
+          initialName={nextDuplicateLayoutName(
+            existingDisplayNames,
+            stripDefaultPrefix(copyTarget.name),
+          )}
           onClose={() => setCopyTarget(null)}
           onSubmit={async (name) => {
             await actions.onCopy(copyTarget.id, name);

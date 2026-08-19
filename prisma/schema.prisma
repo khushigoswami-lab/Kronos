@@ -638,6 +638,7 @@ model ProfileSubmission {
   reviewedAt   DateTime?
   reviewNote   String?
   rejectReason String?
+  decisionAcknowledgedAt DateTime?
 
   submittedAt DateTime @default(now())
 

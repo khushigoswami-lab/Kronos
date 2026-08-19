@@ -23,6 +23,7 @@ if PPT_SERVICE_DIR not in sys.path:
 
 import pytest
 from pptx import Presentation
+from pptx.dml.color import RGBColor
 from pptx.util import Emu
 
 from master_layout import (
@@ -289,6 +290,34 @@ def test_render_background_image_missing_asset_draws_placeholder():
     # background rect drawn, since the color-background path is skipped
     # entirely for the image branch)
     assert len(slide.shapes) == 2
+
+
+def test_render_background_never_paints_seed_kronos_asset(tmp_path):
+    """The seed Kronos JPEG is a bootstrap asset, not a user-selected
+    background. If it reaches Python, render it as a plain white slide."""
+    from PIL import Image
+
+    img_path = tmp_path / "kronos-bg.jpeg"
+    Image.new("RGB", (400, 225), color="red").save(img_path)
+
+    prs = Presentation()
+    prs.slide_width = Emu(int(13.333 * 914400))
+    prs.slide_height = Emu(int(7.5 * 914400))
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+
+    doc = {
+        "version": 1,
+        "size": {"w": 13.333, "h": 7.5, "unit": "in"},
+        "background": {"type": "image", "assetId": "_seed/kronos-bg", "fit": "cover"},
+        "elements": [],
+        "slots": [],
+    }
+    render_chrome(slide, doc, asset_lookup={"_seed/kronos-bg": str(img_path)})
+
+    assert len(slide.shapes) == 1
+    bg = slide.shapes[0]
+    assert bg.shape_type != 13  # PICTURE
+    assert bg.fill.fore_color.rgb == RGBColor(0xFF, 0xFF, 0xFF)
 
 
 def test_render_background_cover_crops_and_centers_wide_image(tmp_path):

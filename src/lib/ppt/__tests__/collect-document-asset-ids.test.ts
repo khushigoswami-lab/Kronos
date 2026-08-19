@@ -16,6 +16,44 @@ describe("collectDocumentAssetIds", () => {
     expect(collectDocumentAssetIds(doc)).toEqual(["bg-1"]);
   });
 
+  test("skips an image background with no assetId yet", () => {
+    const doc: MasterLayoutDocument = {
+      ...defaultLayoutDocument(),
+      background: { type: "image", fit: "cover" },
+    };
+    expect(collectDocumentAssetIds(doc)).toEqual([]);
+  });
+
+  test("skips a theme background until it is resolved from the chapter theme", () => {
+    const doc: MasterLayoutDocument = {
+      ...defaultLayoutDocument(),
+      background: { type: "theme" },
+    };
+    expect(collectDocumentAssetIds(doc)).toEqual([]);
+  });
+
+  test("does not collect the seed Kronos background as a custom slide image", () => {
+    const doc: MasterLayoutDocument = {
+      ...defaultLayoutDocument(),
+      background: { type: "image", assetId: "_seed/kronos-bg", fit: "cover" },
+    };
+    expect(collectDocumentAssetIds(doc)).toEqual([]);
+  });
+
+  test("collects the chapter theme image only when the slide opts into theme", () => {
+    const doc: MasterLayoutDocument = {
+      ...defaultLayoutDocument(),
+      background: { type: "theme" },
+    };
+    expect(
+      collectDocumentAssetIds(doc, {
+        bgEnabled: true,
+        bgAssetId: "chapter-bg",
+        bgFit: "contain",
+      }),
+    ).toEqual(["chapter-bg"]);
+  });
+
   test("collects assetIds from every image element, ignoring non-image elements", () => {
     const doc: MasterLayoutDocument = {
       ...defaultLayoutDocument(),

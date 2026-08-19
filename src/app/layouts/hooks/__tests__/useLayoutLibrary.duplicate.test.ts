@@ -1,0 +1,112 @@
+import { act, renderHook, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { LayoutFull, LayoutListEntry } from "../../lib/api-client";
+import { createLayout, getLayout, listLayouts } from "../../lib/api-client";
+import { useLayoutLibrary } from "../useLayoutLibrary";
+
+vi.mock("../../lib/api-client", async () => {
+  return {
+    createLayout: vi.fn(),
+    deleteLayout: vi.fn(),
+    getLayout: vi.fn(),
+    listLayouts: vi.fn(),
+    patchLayout: vi.fn(),
+  };
+});
+
+const document = {
+  version: 1,
+  size: { w: 13.333, h: 7.5, unit: "in" },
+  background: { type: "color", value: "#ffffff" },
+  elements: [],
+  slots: [],
+} satisfies LayoutFull["document"];
+
+function makeLayout(id: string, name: string): LayoutFull {
+  return {
+    id,
+    chapterId: "chapter-1",
+    name,
+    description: null,
+    thumbnailUrl: null,
+    schemaVersion: 1,
+    isArchived: false,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+    document,
+  };
+}
+
+function toEntry(layout: LayoutFull): LayoutListEntry {
+  const { document: _document, ...entry } = layout;
+  void _document;
+  return entry;
+}
+
+describe("useLayoutLibrary duplicate naming", () => {
+  beforeEach(() => {
+    vi.mocked(createLayout).mockReset();
+    vi.mocked(getLayout).mockReset();
+    vi.mocked(listLayouts).mockReset();
+  });
+
+  it("uses the next duplicate name when the requested name already exists locally", async () => {
+    const source = makeLayout("layout-1", "Weekly Presentation");
+    const firstCopy = makeLayout("layout-2", "Weekly Presentation (Copy)");
+    const secondCopy = makeLayout("layout-3", "Weekly Presentation (Copy 2)");
+
+    vi.mocked(listLayouts).mockResolvedValue({
+      layouts: [toEntry(source), toEntry(firstCopy)],
+      needsBootstrap: false,
+    });
+    vi.mocked(getLayout).mockResolvedValue(source);
+    vi.mocked(createLayout).mockResolvedValue(secondCopy);
+
+    const { result } = renderHook(() => useLayoutLibrary());
+
+    await waitFor(() => expect(result.current.status.kind).toBe("ready"));
+    await act(async () => {
+      await result.current.duplicate("layout-1", "Weekly Presentation (Copy)");
+    });
+
+    expect(createLayout).toHaveBeenCalledWith({
+      name: "Weekly Presentation (Copy 2)",
+      document,
+    });
+  });
+
+  it("retries once with the next duplicate name after a server-side 409", async () => {
+    const source = makeLayout("layout-1", "Weekly Presentation");
+    const retryCopy = makeLayout("layout-3", "Weekly Presentation (Copy 2)");
+
+    vi.mocked(listLayouts).mockResolvedValue({
+      layouts: [toEntry(source)],
+      needsBootstrap: false,
+    });
+    vi.mocked(getLayout).mockResolvedValue(source);
+    vi.mocked(createLayout)
+      .mockRejectedValueOnce({
+        status: 409,
+        code: "DUPLICATE",
+        message: "Layout name already exists",
+      })
+      .mockResolvedValueOnce(retryCopy);
+
+    const { result } = renderHook(() => useLayoutLibrary());
+
+    await waitFor(() => expect(result.current.status.kind).toBe("ready"));
+    await act(async () => {
+      await result.current.duplicate("layout-1", "Weekly Presentation (Copy)");
+    });
+
+    expect(createLayout).toHaveBeenNthCalledWith(1, {
+      name: "Weekly Presentation (Copy)",
+      document,
+    });
+    expect(createLayout).toHaveBeenNthCalledWith(2, {
+      name: "Weekly Presentation (Copy 2)",
+      document,
+    });
+  });
+});

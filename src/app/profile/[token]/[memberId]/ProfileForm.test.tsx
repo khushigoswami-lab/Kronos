@@ -2,7 +2,7 @@
 // pending banner + restore prompt + 401 retry. We mock fetch globally so we
 // can drive the route /api responses deterministically.
 
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
 import {
   render,
   screen,
@@ -189,7 +189,11 @@ describe("ProfileForm — OTP-first flow", () => {
 });
 
 describe("ProfileForm — pending banner", () => {
-  function setupWithStatus(statusBody: { pendingSubmission: unknown; lastApprovedAt: string | null }) {
+  function setupWithStatus(statusBody: {
+    pendingSubmission: unknown;
+    lastApprovedAt: string | null;
+    reviewDecision?: unknown;
+  }) {
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
       const method = (init?.method ?? "GET").toUpperCase();
       if (url === `/api/public/${TOKEN}/members`) {
@@ -268,6 +272,64 @@ describe("ProfileForm — pending banner", () => {
     await verifyAndUnlock();
     expect(screen.queryByText(/awaiting review/i)).toBeNull();
     expect(screen.queryByText(/Approved/i)).toBeNull();
+  });
+
+  it("shows the VP review decision popup and acknowledges it", async () => {
+    const ackCalls: string[] = [];
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (method === "PATCH" && url.endsWith("/profile/review-decision/sub-rejected/ack")) {
+        ackCalls.push(url);
+        return { ok: true, status: 200, json: async () => ({ ok: true }) } as Response;
+      }
+      if (url === `/api/public/${TOKEN}/members`) {
+        return { ok: true, status: 200, json: async () => membersBody } as Response;
+      }
+      if (url === `/api/public/${TOKEN}/otp/send`) {
+        return { ok: true, status: 200, json: async () => ({ maskedEmail: "sa**@example.com" }) } as Response;
+      }
+      if (url === `/api/public/${TOKEN}/otp/verify`) {
+        return { ok: true, status: 200, json: async () => ({ ok: true }) } as Response;
+      }
+      if (url === `/api/public/${TOKEN}/members/${MEMBER_ID}/profile`) {
+        return { ok: true, status: 200, json: async () => baseProfileBody } as Response;
+      }
+      if (url.endsWith("/profile/draft") && method === "GET") {
+        return { ok: true, status: 200, json: async () => ({ data: null, updatedAt: null }) } as Response;
+      }
+      if (url.endsWith("/profile/status")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            pendingSubmission: null,
+            lastApprovedAt: null,
+            reviewDecision: {
+              id: "sub-rejected",
+              status: "REJECTED",
+              rejectReason: "Please match the BNI roster name",
+              reviewedAt: "2026-08-18T10:00:00.000Z",
+            },
+          }),
+        } as Response;
+      }
+      return { ok: true, status: 200, json: async () => ({}) } as Response;
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(
+      <ProfileForm token={TOKEN} chapterName="K" preSelectedMemberId={MEMBER_ID} />,
+    );
+
+    await verifyAndUnlock();
+    expect(screen.getByText(/Your name has been rejected/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Got it/i }));
+
+    await waitFor(() => expect(ackCalls).toHaveLength(1));
+    await waitFor(() => {
+      expect(screen.queryByText(/Your name has been rejected/i)).toBeNull();
+    });
   });
 });
 

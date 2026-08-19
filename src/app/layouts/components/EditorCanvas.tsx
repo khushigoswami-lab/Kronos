@@ -21,6 +21,7 @@ import { arrangePhotosInBbox } from "../lib/arrange-photos";
 import { useAssetImage, useUrlImage, useResolvedAssetUrl } from "../lib/seed-assets";
 import { useChapterAssets } from "../lib/assets-context";
 import { computeBackgroundFitRect } from "../lib/background-fit";
+import { resolveSlideBackground } from "@/lib/ppt/resolve-slide-background";
 import {
   resolveSlotPreviewText,
   resolveSlotFontStyle,
@@ -81,10 +82,10 @@ export function EditorCanvas({
   const trRef = useRef<Konva.Transformer>(null);
   const elementRefs = useRef<Map<string, Konva.Node>>(new Map());
 
-  const backgroundOverride: LayoutBackground | null =
-    chapterTheme?.bgEnabled && chapterTheme.bgAssetId
-      ? { type: "image", assetId: chapterTheme.bgAssetId, fit: (chapterTheme.bgFit as "fill" | "cover" | "contain" | null) ?? "cover" }
-      : null;
+  const resolvedBackground = resolveSlideBackground(
+    docState.doc.background,
+    chapterTheme,
+  );
 
   useEffect(() => {
     const el = wrapperRef.current;
@@ -299,7 +300,7 @@ export function EditorCanvas({
               y={slideOrigin.y}
               w={SLIDE_W_PX * zoom}
               h={SLIDE_H_PX * zoom}
-              background={backgroundOverride ?? docState.doc.background}
+              background={resolvedBackground}
               theme={theme}
             />
 
@@ -1215,7 +1216,7 @@ function SlideBackground({
   background: LayoutBackground;
   theme: "dark" | "light";
 }) {
-  const assetId = background.type === "image" ? background.assetId : null;
+  const assetId = background.type === "image" ? background.assetId ?? null : null;
   const img = useAssetImage(assetId);
   const stroke = theme === "dark" ? "#334155" : "#E2E8F0";
 

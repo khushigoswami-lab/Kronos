@@ -1,4 +1,5 @@
 import nodemailer from "nodemailer";
+import type { PostMeetingReport } from "@/lib/reports/post-meeting-report";
 
 const transporter = nodemailer.createTransport({
   host: process.env.SMTP_HOST || "smtp.gmail.com",
@@ -273,6 +274,113 @@ export function formatSubmittedFields(data: Record<string, unknown>): string {
       return `<tr><td style="padding:4px 12px 4px 0;color:#666;">${escapeHtml(label)}</td><td style="padding:4px 0;">${escapeHtml(value)}</td></tr>`;
     })
     .join("");
+}
+
+function formatIndianNumber(value: number): string {
+  return new Intl.NumberFormat("en-IN").format(value);
+}
+
+function formatRupees(value: number): string {
+  return `Rs. ${formatIndianNumber(value)}`;
+}
+
+export async function sendPostMeetingReportEmail({
+  to,
+  chapterName,
+  meetingDate,
+  report,
+}: {
+  to: string[];
+  chapterName: string;
+  meetingDate: string;
+  report: PostMeetingReport;
+}): Promise<void> {
+  const from = process.env.SMTP_FROM || '"BNI Kronos" <noreply@technodoc.in>';
+  const summary = report.summary;
+  const highlights = (report.extras.highlights ?? []).slice(0, 3);
+  const highlightsHtml = highlights
+    .map(
+      (highlight) =>
+        `<li style="margin:0 0 8px;color:#555555;font-size:14px;">${escapeHtml(highlight)}</li>`,
+    )
+    .join("");
+
+  const metricRows = [
+    ["Attendance rate", `${formatIndianNumber(summary.attendance.attendanceRate)}%`],
+    ["121s", formatIndianNumber(summary.oneToOnesTotal)],
+    ["Referrals given", formatIndianNumber(summary.referralsGivenTotal)],
+    ["Referrals received", formatIndianNumber(summary.referralsReceivedTotal)],
+    ["Visitors", formatIndianNumber(summary.visitorsTotal)],
+    ["Revenue", formatRupees(summary.revenueTotal)],
+  ];
+
+  const metricsHtml = metricRows
+    .map(
+      ([label, value]) => `
+        <tr>
+          <td style="padding:8px 0;color:#666666;font-size:14px;border-bottom:1px solid #eeeeee;">${escapeHtml(label)}</td>
+          <td align="right" style="padding:8px 0;color:#222222;font-size:14px;font-weight:bold;border-bottom:1px solid #eeeeee;">${escapeHtml(value)}</td>
+        </tr>
+      `,
+    )
+    .join("");
+
+  const html = `
+    <!DOCTYPE html>
+    <html>
+    <head>
+      <meta charset="utf-8" />
+      <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    </head>
+    <body style="margin:0;padding:0;background-color:#f4f4f4;font-family:Arial,Helvetica,sans-serif;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#f4f4f4;padding:24px 0;">
+        <tr>
+          <td align="center">
+            <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="background-color:#ffffff;border-radius:8px;overflow:hidden;">
+              <tr>
+                <td style="background-color:#cc0000;padding:24px;text-align:center;">
+                  <h1 style="margin:0;color:#ffffff;font-size:24px;font-weight:bold;">BNI Kronos</h1>
+                  <p style="margin:4px 0 0;color:#ffcccc;font-size:13px;">Post-Meeting Report</p>
+                </td>
+              </tr>
+              <tr>
+                <td style="padding:32px 24px;">
+                  <p style="margin:0 0 16px;color:#333333;font-size:16px;">
+                    <strong>${escapeHtml(chapterName)}</strong> post-meeting report for <strong>${escapeHtml(meetingDate)}</strong>
+                  </p>
+                  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 24px;">
+                    ${metricsHtml}
+                  </table>
+                  <p style="margin:0 0 12px;color:#333333;font-size:15px;font-weight:bold;">Top highlights</p>
+                  <ul style="margin:0 0 24px 20px;padding:0;">
+                    ${highlightsHtml || '<li style="margin:0;color:#555555;font-size:14px;">No highlights available.</li>'}
+                  </ul>
+                  <p style="margin:0;color:#999999;font-size:12px;">
+                    Sent from the Kronos post-meeting report page.
+                  </p>
+                </td>
+              </tr>
+              <tr>
+                <td style="background-color:#fafafa;padding:16px 24px;text-align:center;border-top:1px solid #eeeeee;">
+                  <p style="margin:0;color:#999999;font-size:11px;">
+                    Powered by <strong>TechnoDoc Solutions</strong>
+                  </p>
+                </td>
+              </tr>
+            </table>
+          </td>
+        </tr>
+      </table>
+    </body>
+    </html>
+  `;
+
+  await transporter.sendMail({
+    from,
+    to,
+    subject: `Post-meeting report — ${chapterName} — ${meetingDate}`,
+    html,
+  });
 }
 
 export async function sendProfileSubmissionConfirmationEmail(

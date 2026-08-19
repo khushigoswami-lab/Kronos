@@ -19,6 +19,8 @@ const mocks = vi.hoisted(() => ({
   buildDataDrivenSlides: vi.fn(),
   loadPublishedSeatingMembers: vi.fn(),
   applySlideStyleOverrides: vi.fn(),
+  assertPptGenerationAllowed: vi.fn(),
+  logPptGeneration: vi.fn(),
 }));
 
 vi.mock("@/lib/prisma", () => ({ prisma: mocks.prisma }));
@@ -35,13 +37,23 @@ vi.mock("@/lib/ppt/bundle", () => ({
   prepareExternalPptxPayload: vi.fn(() => ({})),
   resolveAssetPathsDeep: vi.fn((payload) => payload),
 }));
-vi.mock("@/lib/ppt-slides", () => ({ SLIDE_SPEC_MAP: new Map() }));
+vi.mock("@/lib/ppt-slides", () => ({
+  SLIDE_CATALOG: [],
+  SLIDE_SPEC_MAP: new Map(),
+}));
 vi.mock("@/lib/ppt/slide-style-overrides", () => ({
   applySlideStyleOverrides: mocks.applySlideStyleOverrides,
 }));
 vi.mock("@/lib/ppt/clone-title-helper", () => ({
   deriveCloneTitle: vi.fn(() => ""),
   looksLikeClone: vi.fn(() => false),
+}));
+vi.mock("@/lib/ppt/generation-limits-service", () => ({
+  assertPptGenerationAllowed: mocks.assertPptGenerationAllowed,
+  logPptGeneration: mocks.logPptGeneration,
+  PptGenerationRateLimitError: class PptGenerationRateLimitError extends Error {
+    counts = {};
+  },
 }));
 
 import { POST } from "../route";
@@ -115,6 +127,8 @@ describe("POST /api/ppt/auto-generate — Diamond final-payload visibility", () 
     mocks.buildDataDrivenSlides.mockResolvedValue(undefined);
     mocks.loadPublishedSeatingMembers.mockResolvedValue(null);
     mocks.applySlideStyleOverrides.mockImplementation(() => undefined);
+    mocks.assertPptGenerationAllowed.mockResolvedValue(undefined);
+    mocks.logPptGeneration.mockResolvedValue(undefined);
     mocks.buildRulesBasedSlides.mockImplementation(async (slides: Record<string, unknown>) => {
       // This is generator output that config/manual merging must supersede.
       slides[TRIPLE] = { people: [{ name: "Generated member" }] };

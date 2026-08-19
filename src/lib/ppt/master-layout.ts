@@ -78,9 +78,10 @@ const backgroundSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("color"), value: hexColor }),
   z.object({
     type: z.literal("image"),
-    assetId: z.string().min(1),
+    assetId: z.string().min(1).optional(),
     fit: z.enum(["fill", "cover", "contain"]),
   }),
+  z.object({ type: z.literal("theme") }),
 ]);
 
 // ── Static elements ─────────────────────────────────────────────────────────

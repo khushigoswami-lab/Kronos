@@ -1,6 +1,7 @@
-import type { MasterLayoutDocument, LayoutElement, LayoutBackground } from "./master-layout";
+import type { MasterLayoutDocument, LayoutElement } from "./master-layout";
 import { SLIDE_W_INCHES, SLIDE_H_INCHES } from "./master-layout";
 import { defaultLayoutDocument } from "./layout-defaults";
+import { resolveSlideBackground } from "./resolve-slide-background";
 
 // Structural subset of the ChapterTheme fields this module reads — narrower
 // than @prisma/client's ChapterTheme so both the server (real Prisma rows)
@@ -133,15 +134,6 @@ export function mergeChapterThemeIntoDocument(
   if (!theme) return doc;
 
   const brandElements: LayoutElement[] = [];
-  let backgroundOverride: LayoutBackground | null = null;
-
-  if (theme.bgAssetId && theme.bgEnabled !== false) {
-    backgroundOverride = {
-      type: "image",
-      assetId: theme.bgAssetId,
-      fit: (theme.bgFit as "fill" | "cover" | "contain" | null) ?? "cover",
-    };
-  }
 
   if (theme.headerEnabled) {
     const headerBbox = {
@@ -276,14 +268,18 @@ export function mergeChapterThemeIntoDocument(
     });
   }
 
-  if (brandElements.length === 0 && !backgroundOverride) {
+  const base = doc ?? defaultLayoutDocument();
+  const resolvedBackground = resolveSlideBackground(base.background, theme);
+  const backgroundChanged =
+    JSON.stringify(resolvedBackground) !== JSON.stringify(base.background);
+
+  if (brandElements.length === 0 && !backgroundChanged) {
     return doc;
   }
 
-  const base = doc ?? defaultLayoutDocument();
   return {
     ...base,
-    background: backgroundOverride ?? base.background,
+    background: resolvedBackground,
     elements: [...brandElements, ...base.elements],
   };
 }

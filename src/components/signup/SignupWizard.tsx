@@ -25,7 +25,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { meetingDays } from "@/lib/validations/chapter";
+import { selectableMeetingDays } from "@/lib/validations/chapter";
 import { signupSchema, MEMBER_BANDS, type SignupInput } from "@/lib/validations/signup";
 
 const STEPS = [
@@ -252,7 +252,7 @@ export function SignupWizard() {
                       <SelectValue placeholder="Choose a meeting day" />
                     </SelectTrigger>
                     <SelectContent>
-                      {meetingDays.map((day) => (
+                      {selectableMeetingDays.map((day) => (
                         <SelectItem key={day} value={day}>
                           {MEETING_DAY_LABELS[day]}
                         </SelectItem>

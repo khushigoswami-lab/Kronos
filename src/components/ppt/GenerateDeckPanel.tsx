@@ -9,7 +9,19 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
 import { DatePicker } from "@/components/ui/date-picker";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { usePptAutoGenerate } from "@/hooks/usePptAutoGenerate";
+import {
+  PPT_DECK_TYPE_LABELS,
+  PPT_DECK_TYPES,
+  type PptDeckType,
+} from "@/lib/ppt/deck-type";
 
 // ── Helpers ──────────────────────────────────────────────────────
 
@@ -87,12 +99,25 @@ function buildStatusLine(progress: {
  *   │ next Wed)    │               │                              │
  *   └─────────────┴────────────────┴─────────────────────────────┘
  */
-export function GenerateDeckPanel() {
+interface GenerateDeckPanelProps {
+  /** Lock generation to a specific meeting date (YYYY-MM-DD). */
+  meetingDate?: string;
+  /** Called after a deck is generated successfully. */
+  onGenerated?: () => void | Promise<void>;
+}
+
+export function GenerateDeckPanel({
+  meetingDate: lockedMeetingDate,
+  onGenerated,
+}: GenerateDeckPanelProps = {}) {
   // Default the date picker to next Wednesday — the Kronos chapter meeting
   // day. Using date-fns `nextWednesday` keeps the math correct across the
   // year boundary and DST shifts.
   const defaultIso = useMemo(() => toIsoDate(nextWednesday(new Date())), []);
-  const [meetingDate, setMeetingDate] = useState<string>(defaultIso);
+  const [selectedMeetingDate, setSelectedMeetingDate] = useState<string>(defaultIso);
+  const [deckType, setDeckType] = useState<PptDeckType>("DEFAULT_MEETING_SEQUENCE");
+  const meetingDate = lockedMeetingDate ?? selectedMeetingDate;
+  const isDateLocked = Boolean(lockedMeetingDate);
 
   const { progress, isGenerating, generate } = usePptAutoGenerate();
 
@@ -127,7 +152,8 @@ export function GenerateDeckPanel() {
       return;
     }
     try {
-      const result = await generate({ meetingDate, weeklyMembers: [] });
+      const result = await generate({ meetingDate, weeklyMembers: [], deckType });
+      await onGenerated?.();
       toast.success(`PPT generated with ${result.slidesGenerated} slides!`);
     } catch (err) {
       toast.error(
@@ -165,11 +191,33 @@ export function GenerateDeckPanel() {
             </Label>
             <DatePicker
               value={meetingDate}
-              onChange={setMeetingDate}
+              onChange={setSelectedMeetingDate}
               placeholder="Pick a date"
-              disabled={isGenerating}
+              disabled={isGenerating || isDateLocked}
               className="mt-1.5"
             />
+          </div>
+
+          <div className="flex-shrink-0 w-full sm:w-64">
+            <Label htmlFor="generate-ppt-type" className="text-xs text-muted-foreground">
+              PPT type
+            </Label>
+            <Select
+              value={deckType}
+              onValueChange={(value) => setDeckType(value as PptDeckType)}
+              disabled={isGenerating}
+            >
+              <SelectTrigger id="generate-ppt-type" className="mt-1.5">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {PPT_DECK_TYPES.map((type) => (
+                  <SelectItem key={type} value={type}>
+                    {PPT_DECK_TYPE_LABELS[type]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
 
           <Button

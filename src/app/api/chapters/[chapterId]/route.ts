@@ -72,8 +72,25 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    // Only super admin can update chapters
-    if (session.user.role !== "SUPER_ADMIN") {
+    const isSuperAdmin = session.user.role === "SUPER_ADMIN";
+    const isOwnChapterAdmin =
+      session.user.role === "CHAPTER_ADMIN" &&
+      session.user.chapterId === chapterId;
+
+    if (!isSuperAdmin && !isOwnChapterAdmin) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
+    const body = await request.json();
+    const bodyKeys =
+      body && typeof body === "object" && !Array.isArray(body)
+        ? Object.keys(body)
+        : [];
+
+    if (
+      isOwnChapterAdmin &&
+      (bodyKeys.length !== 1 || bodyKeys[0] !== "meetingDay")
+    ) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
@@ -85,22 +102,23 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Chapter not found" }, { status: 404 });
     }
 
-    const body = await request.json();
     const data = updateChapterSchema.parse(body);
 
     const oldFee = Number(existingChapter.membershipFee);
 
     const chapter = await prisma.chapter.update({
       where: { id: chapterId },
-      data: {
-        ...(data.name && { name: data.name }),
-        ...(data.membershipFee !== undefined && { membershipFee: data.membershipFee }),
-        ...(data.currency && { currency: data.currency }),
-        ...(data.timezone && { timezone: data.timezone }),
-        ...(data.meetingDay && { meetingDay: data.meetingDay }),
-        ...(data.status && { status: data.status }),
-        ...(data.settings && { settings: data.settings as Prisma.InputJsonValue }),
-      },
+      data: isOwnChapterAdmin
+        ? { meetingDay: data.meetingDay! }
+        : {
+            ...(data.name && { name: data.name }),
+            ...(data.membershipFee !== undefined && { membershipFee: data.membershipFee }),
+            ...(data.currency && { currency: data.currency }),
+            ...(data.timezone && { timezone: data.timezone }),
+            ...(data.meetingDay && { meetingDay: data.meetingDay }),
+            ...(data.status && { status: data.status }),
+            ...(data.settings && { settings: data.settings as Prisma.InputJsonValue }),
+          },
       include: {
         _count: {
           select: {

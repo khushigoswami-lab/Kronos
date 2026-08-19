@@ -23,12 +23,16 @@ import {
 import type {
   PresentationElement,
   PresentationSlideDocument,
-  PresentationBackground,
 } from "@/lib/ppt/presentation";
 import type { UsePresentationReturn } from "../hooks/usePresentation";
 import type { EditorTool } from "../hooks/useEditorTool";
-import { useUrlImage } from "../lib/seed-assets";
+import type { ChapterThemeData } from "../hooks/useChapterTheme";
+import { useResolvedAssetUrl, useUrlImage } from "../lib/seed-assets";
 import { computeBackgroundFitRect } from "../lib/background-fit";
+import {
+  resolvePresentationSlideBackground,
+  type ResolvedPresentationBackground,
+} from "@/lib/ppt/presentation-slide-background";
 
 const PX_PER_INCH = 96;
 const SLIDE_W_PX = SLIDE_W_INCHES * PX_PER_INCH;
@@ -48,12 +52,14 @@ export function PresentationCanvas({
   activeTool,
   onSelectTool,
   masterLayouts,
+  chapterTheme,
 }: {
   theme: "dark" | "light";
   presentation: UsePresentationReturn;
   activeTool: EditorTool;
   onSelectTool: (tool: EditorTool) => void;
   masterLayouts: Record<string, MasterLayoutDocument>;
+  chapterTheme?: ChapterThemeData | null;
 }) {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const [viewport, setViewport] = useState({ w: 0, h: 0 });
@@ -145,8 +151,11 @@ export function PresentationCanvas({
     );
   }
 
-  const effectiveBg: PresentationBackground =
-    activeSlide.background ?? assignedMasterDoc?.background ?? { type: "color", value: "#FFFFFF" };
+  const effectiveBg = resolvePresentationSlideBackground(
+    activeSlide.background,
+    assignedMasterDoc?.background,
+    chapterTheme,
+  );
 
   return (
     <div
@@ -255,10 +264,24 @@ function RenderBackground({
   originY: number;
   w: number;
   h: number;
-  background: PresentationBackground;
+  background: ResolvedPresentationBackground;
   theme: "dark" | "light";
 }) {
-  const bgImg = useUrlImage(background.type === "image" ? background.url || "" : "");
+  const assetUrl = useResolvedAssetUrl(
+    background.type === "image" ? (background.assetId ?? null) : null,
+  );
+  const imageUrl = background.type === "image" ? (assetUrl ?? background.url ?? null) : null;
+  const bgImg = useUrlImage(imageUrl);
+  const fitRect =
+    background.type === "image" && bgImg
+      ? computeBackgroundFitRect(
+          background.fit,
+          w,
+          h,
+          bgImg.naturalWidth || bgImg.width,
+          bgImg.naturalHeight || bgImg.height,
+        )
+      : null;
 
   return (
     <Group x={originX} y={originY}>
@@ -276,8 +299,14 @@ function RenderBackground({
       />
       {background.type === "color" ? (
         <Rect x={0} y={0} width={w} height={h} fill={background.value} />
-      ) : bgImg ? (
-        <KonvaImage x={0} y={0} width={w} height={h} image={bgImg} />
+      ) : bgImg && fitRect ? (
+        <KonvaImage
+          x={fitRect.x}
+          y={fitRect.y}
+          width={fitRect.w}
+          height={fitRect.h}
+          image={bgImg}
+        />
       ) : (
         <Rect x={0} y={0} width={w} height={h} fill="#FFFFFF" />
       )}

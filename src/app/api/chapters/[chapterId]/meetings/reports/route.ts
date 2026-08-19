@@ -6,14 +6,87 @@ import {
   aggregatePostMeetingReport,
   extractMeetingActivity,
 } from "@/lib/reports/post-meeting-report";
-import type { PostMeetingAttendanceStatus } from "@/lib/reports/post-meeting-report";
+import type {
+  PostMeetingAttendanceStatus,
+  PostMeetingReport,
+} from "@/lib/reports/post-meeting-report";
+import { computeFormMonitoring } from "@/lib/vp/form-monitoring";
 
 type RouteParams = { params: Promise<{ chapterId: string }> };
+type ReportAudience = "president" | "vp" | "lt" | "member";
 
 function parseMeetingDate(value: string): Date {
   const d = new Date(`${value}T00:00:00.000Z`);
   if (Number.isNaN(d.getTime())) throw new Error("Invalid date");
   return d;
+}
+
+function parseAudience(value: string | null): ReportAudience {
+  return value === "vp" || value === "lt" || value === "member"
+    ? value
+    : "president";
+}
+
+function shapeReportForAudience(
+  report: PostMeetingReport,
+  audience: ReportAudience,
+  currentMemberId: string | null,
+): PostMeetingReport {
+  if (audience === "vp") {
+    return {
+      summary: report.summary,
+      members: report.members,
+      extras: {
+        missingDataAlerts: report.extras.missingDataAlerts,
+      },
+    };
+  }
+
+  if (audience === "lt") {
+    return {
+      summary: report.summary,
+      members: [],
+      extras: {
+        roleCompletion: report.extras.roleCompletion,
+        highlights: report.extras.highlights,
+      },
+    };
+  }
+
+  if (audience === "member") {
+    if (!currentMemberId) {
+      return {
+        summary: report.summary,
+        members: [],
+        extras: {},
+      };
+    }
+
+    return {
+      summary: report.summary,
+      members: report.members.filter((m) => m.memberId === currentMemberId),
+      extras: {
+        highlights: report.extras.highlights,
+      },
+    };
+  }
+
+  return report;
+}
+
+function getRoleCompletion(
+  rows: Array<{ isCompleted: boolean; _count: { _all: number } }>,
+) {
+  return rows.reduce(
+    (acc, row) => {
+      const count = row._count._all;
+      acc.total += count;
+      if (row.isCompleted) acc.completed += count;
+      else acc.open += count;
+      return acc;
+    },
+    { completed: 0, open: 0, total: 0 },
+  );
 }
 
 // GET /api/chapters/[chapterId]/meetings/reports?meetingDate=YYYY-MM-DD
@@ -31,7 +104,9 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
-    const meetingDateParam = new URL(request.url).searchParams.get("meetingDate");
+    const searchParams = new URL(request.url).searchParams;
+    const meetingDateParam = searchParams.get("meetingDate");
+    const audience = parseAudience(searchParams.get("audience"));
     if (!meetingDateParam || !/^\d{4}-\d{2}-\d{2}$/.test(meetingDateParam)) {
       return NextResponse.json(
         { error: "meetingDate is required (YYYY-MM-DD)" },
@@ -42,10 +117,29 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     const meetingDate = parseMeetingDate(meetingDateParam);
     const reportMonth = meetingDateParam.slice(0, 7);
 
-    const [members, attendanceRecords, activityRows, completion] = await Promise.all([
+    const [members, attendanceRecords, activityRows, completion, todoCounts, currentUser] = await Promise.all([
       prisma.member.findMany({
         where: { chapterId, status: "ACTIVE" },
-        select: { id: true, firstName: true, lastName: true, company: true },
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          company: true,
+          profile: {
+            select: {
+              profileToken: true,
+              displayFirstName: true,
+              displayLastName: true,
+              companyName: true,
+              presentingCategory: true,
+            },
+          },
+          profileSubmissions: {
+            orderBy: { submittedAt: "desc" },
+            take: 1,
+            select: { status: true },
+          },
+        },
         orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
       }),
       prisma.attendanceRecord.findMany({
@@ -79,6 +173,15 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
           completedAt: true,
           reportGeneratedAt: true,
         },
+      }),
+      prisma.presidentTodo.groupBy({
+        by: ["isCompleted"],
+        where: { chapterId },
+        _count: { _all: true },
+      }),
+      prisma.user.findUnique({
+        where: { id: session.user.id },
+        select: { memberId: true },
       }),
     ]);
 
@@ -121,10 +224,34 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       };
     });
 
-    const report = aggregatePostMeetingReport(meetingDateParam, memberInputs);
+    const missingDataAlerts = computeFormMonitoring(
+      members.map((m) => ({
+        memberId: m.id,
+        memberName: `${m.firstName} ${m.lastName}`.trim(),
+        company: m.company,
+        bniFirstName: m.firstName,
+        bniLastName: m.lastName,
+        hasProfileLink: !!m.profile?.profileToken,
+        displayFirstName: m.profile?.displayFirstName ?? null,
+        displayLastName: m.profile?.displayLastName ?? null,
+        companyName: m.profile?.companyName ?? null,
+        presentingCategory: m.profile?.presentingCategory ?? null,
+        latestSubmissionStatus: m.profileSubmissions[0]?.status ?? null,
+      })),
+    ).missingDataMembers;
+
+    const report = aggregatePostMeetingReport(meetingDateParam, memberInputs, {
+      roleCompletion: getRoleCompletion(todoCounts),
+      missingDataAlerts,
+    });
+    const shapedReport = shapeReportForAudience(
+      report,
+      audience,
+      currentUser?.memberId ?? null,
+    );
 
     return NextResponse.json({
-      report,
+      report: shapedReport,
       completion: completion
         ? {
             id: completion.id,

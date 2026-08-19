@@ -14,6 +14,7 @@ import {
 import type { MasterLayoutDocument } from "@/lib/ppt/master-layout";
 import { TEMPLATE_KEYS, type TemplateKey } from "@/lib/ppt/template-slots";
 import { defaultLayoutDocument } from "@/lib/ppt/layout-defaults";
+import { nextDuplicateLayoutName } from "../lib/duplicate-layout-name";
 import { parseTemplateKeyFromName } from "../lib/template-key-parse";
 
 // useLayoutLibrary — one-stop hook the editor calls to manage the chapter's
@@ -230,9 +231,27 @@ export function useLayoutLibrary(): LayoutLibrary {
   const duplicate = useCallback(
     async (id: string, newName: string) => {
       const cached = docCache[id] ?? (await ensureLoaded(id));
-      return createNew({ name: newName, document: cached.document });
+      const existingNames = layouts.map((layout) => layout.name);
+      const requestedName = newName.trim();
+      const firstName =
+        requestedName && !existingNames.includes(requestedName)
+          ? requestedName
+          : nextDuplicateLayoutName(existingNames, cached.name);
+
+      try {
+        return await createNew({ name: firstName, document: cached.document });
+      } catch (err) {
+        const e = err as ApiError;
+        if (e?.status !== 409 && e?.code !== "DUPLICATE") throw err;
+
+        const retryName = nextDuplicateLayoutName(
+          [...existingNames, firstName],
+          cached.name,
+        );
+        return createNew({ name: retryName, document: cached.document });
+      }
     },
-    [docCache, ensureLoaded, createNew],
+    [docCache, ensureLoaded, createNew, layouts],
   );
 
   // Archive every active layout in the chapter library — clears the

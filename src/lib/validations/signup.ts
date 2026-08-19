@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { meetingDays } from "@/lib/validations/chapter";
+import { selectableMeetingDays } from "@/lib/validations/chapter";
 
 export const MEMBER_BANDS = [
   { id: "under-30", label: "Under 30 members", upperBound: 30 },
@@ -32,7 +32,7 @@ export const signupSchema = z
       .string()
       .min(1, "Email is required")
       .email("Please enter a valid email address"),
-    meetingDay: z.enum(meetingDays, {
+    meetingDay: z.enum(selectableMeetingDays, {
       message: "Choose a meeting day",
     }),
     adminFirstName: z.string().min(1, "First name is required"),

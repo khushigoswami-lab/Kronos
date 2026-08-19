@@ -48,12 +48,11 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         meetingDate,
         completedBy: session.user.id,
         completedAt: now,
-        reportGeneratedAt: now,
+        reportGeneratedAt: null,
       },
       update: {
         completedBy: session.user.id,
         completedAt: now,
-        reportGeneratedAt: now,
       },
       select: {
         id: true,

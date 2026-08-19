@@ -1,12 +1,22 @@
 import type { MasterLayoutDocument } from "./master-layout";
+import {
+  resolveSlideBackground,
+  type SlideBackgroundTheme,
+} from "./resolve-slide-background";
 
 /** Every LayoutAsset id a resolved document references — background image
  * plus any image elements — so the caller knows which assets to look up
  * before sending the document to ppt-service. De-duplicated, order-stable. */
-export function collectDocumentAssetIds(doc: MasterLayoutDocument | null): string[] {
+export function collectDocumentAssetIds(
+  doc: MasterLayoutDocument | null,
+  theme?: SlideBackgroundTheme,
+): string[] {
   if (!doc) return [];
   const ids = new Set<string>();
-  if (doc.background.type === "image") ids.add(doc.background.assetId);
+  const background = resolveSlideBackground(doc.background, theme);
+  if (background.type === "image" && background.assetId) {
+    ids.add(background.assetId);
+  }
   for (const el of doc.elements) {
     if (el.type === "image") ids.add(el.assetId);
   }

@@ -164,6 +164,33 @@ describe("usePptAutoGenerate", () => {
     expect(body.weeklyMembers).toEqual([]);
   });
 
+  it("sends deckType in the request body when provided", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      makeResponse({
+        body: [new Uint8Array([1])],
+        headers: { "Content-Length": "1" },
+      }),
+    );
+
+    const { result } = renderHook(() => usePptAutoGenerate());
+    await act(async () => {
+      await result.current.generate({
+        meetingDate: "2026-05-13",
+        weeklyMembers: ["Alice"],
+        deckType: "WELCOME",
+      });
+    });
+
+    const body = JSON.parse(
+      (fetchSpy.mock.calls[0][1] as RequestInit).body as string,
+    );
+    expect(body).toMatchObject({
+      meetingDate: "13 May 2026",
+      weeklyMembers: ["Alice"],
+      deckType: "WELCOME",
+    });
+  });
+
   it("transitions to error phase when fetch returns non-OK status", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response(JSON.stringify({ error: "boom" }), {

@@ -17,6 +17,7 @@ import { TEMPLATE_FIELDS } from "@/lib/ppt/template-fields";
 import { ThemeTab } from "./ThemeTab";
 import { UploadsPanel } from "./UploadsPanel";
 import { useChapterAssets, type ChapterAsset } from "../lib/assets-context";
+import { useResolvedAssetUrl } from "../lib/seed-assets";
 import type { ChapterThemeData, ThemeSaveStatus } from "../hooks/useChapterTheme";
 import type { EditorTool } from "../hooks/useEditorTool";
 
@@ -279,7 +280,7 @@ function PropertiesBody({
   chapterId: string | null;
 }) {
   const selected = findSelected(document);
-  if (!selected) return <BackgroundInspector document={document} />;
+  if (!selected) return <BackgroundInspector document={document} chapterId={chapterId} />;
   if (selected.kind === "element") {
     return (
       <ElementInspector
@@ -317,27 +318,88 @@ function findSelected(d: LayoutDocumentState):
 
 // ── Inspectors ─────────────────────────────────────────────────────────────
 
-function BackgroundInspector({ document }: { document: LayoutDocumentState }) {
+function BackgroundInspector({
+  document,
+  chapterId,
+}: {
+  document: LayoutDocumentState;
+  chapterId: string | null;
+}) {
   const bg = document.doc.background;
   const setBg = (next: LayoutBackground) =>
     document.updateBackground ? document.updateBackground(next) : null;
+  const { upsert } = useChapterAssets();
+  const imageAssetId =
+    bg.type === "image" && bg.assetId && bg.assetId !== "_seed/kronos-bg"
+      ? bg.assetId
+      : null;
+  const previewUrl = useResolvedAssetUrl(imageAssetId);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
+
+  const bgType = bg.type;
+
+  const handleUpload = async (file: File) => {
+    if (!chapterId) {
+      toast.error("Open this layout from a chapter to upload a background");
+      return;
+    }
+    setUploading(true);
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      const res = await fetch(
+        `/api/uploads/layout-asset?chapterId=${encodeURIComponent(chapterId)}`,
+        { method: "POST", body: form },
+      );
+      if (!res.ok) throw new Error("Upload failed");
+      const body = (await res.json()) as { asset: ChapterAsset };
+      upsert(body.asset);
+      setBg({
+        type: "image",
+        assetId: body.asset.id,
+        fit: bg.type === "image" ? bg.fit : "cover",
+      });
+    } catch {
+      toast.error("Could not upload background image");
+    } finally {
+      setUploading(false);
+    }
+  };
+
   return (
     <div>
       <Section title="Background">
         <Row label="Type">
           <Select
-            value={bg.type}
+            value={bgType}
             options={[
               { value: "color", label: "Solid color" },
               { value: "image", label: "Image" },
+              { value: "theme", label: "Chapter theme" },
             ]}
             onChange={(v) => {
-              if (v === bg.type) return;
+              if (v === bgType) return;
               if (v === "color") {
-                setBg({ type: "color", value: "#FFFFFF" });
-              } else {
-                setBg({ type: "image", assetId: "_seed/kronos-bg", fit: "cover" });
+                setBg({
+                  type: "color",
+                  value: bg.type === "color" ? bg.value : "#FFFFFF",
+                });
+                return;
               }
+              if (v === "theme") {
+                setBg({ type: "theme" });
+                return;
+              }
+              const keepId =
+                bg.type === "image" && bg.assetId && bg.assetId !== "_seed/kronos-bg"
+                  ? bg.assetId
+                  : undefined;
+              setBg({
+                type: "image",
+                fit: bg.type === "image" ? bg.fit : "cover",
+                ...(keepId ? { assetId: keepId } : {}),
+              });
             }}
           />
         </Row>
@@ -348,25 +410,81 @@ function BackgroundInspector({ document }: { document: LayoutDocumentState }) {
               onChange={(value) => setBg({ type: "color", value })}
             />
           </Row>
-        ) : (
-          <Row label="Fit">
-            <Select
-              value={bg.fit}
-              options={[
-                { value: "cover", label: "Fill (crop to fit)" },
-                { value: "contain", label: "Fit (no crop)" },
-                { value: "fill", label: "Stretch" },
-              ]}
-              onChange={(fit) =>
-                setBg({
-                  type: "image",
-                  assetId: bg.assetId,
-                  fit: fit as "cover" | "contain" | "fill",
-                })
-              }
-            />
-          </Row>
-        )}
+        ) : null}
+        {bg.type === "image" ? (
+          <>
+            <Row label="Image">
+              <button
+                type="button"
+                onClick={() => inputRef.current?.click()}
+                disabled={uploading || !chapterId}
+                title={
+                  chapterId
+                    ? "Upload a background image for this slide"
+                    : "Open this layout from a chapter to upload a background"
+                }
+                style={{
+                  width: "100%",
+                  minHeight: 56,
+                  border: "1.5px dashed var(--border-strong)",
+                  borderRadius: 4,
+                  background: "var(--raised)",
+                  color: "var(--text-muted)",
+                  cursor: uploading || !chapterId ? "not-allowed" : "pointer",
+                  overflow: "hidden",
+                  padding: 0,
+                }}
+              >
+                {previewUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={previewUrl}
+                    alt="Slide background"
+                    style={{ width: "100%", height: 56, objectFit: "cover", display: "block" }}
+                  />
+                ) : (
+                  <span style={{ fontSize: 11 }}>
+                    {uploading ? "Uploading…" : "Upload image"}
+                  </span>
+                )}
+              </button>
+              <input
+                ref={inputRef}
+                type="file"
+                accept="image/png,image/jpeg"
+                style={{ display: "none" }}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) void handleUpload(file);
+                  e.target.value = "";
+                }}
+              />
+            </Row>
+            <Row label="Fit">
+              <Select
+                value={bg.fit}
+                options={[
+                  { value: "cover", label: "Fill (crop to fit)" },
+                  { value: "contain", label: "Fit (no crop)" },
+                  { value: "fill", label: "Stretch" },
+                ]}
+                onChange={(fit) =>
+                  setBg({
+                    type: "image",
+                    assetId: bg.assetId,
+                    fit: fit as "cover" | "contain" | "fill",
+                  })
+                }
+              />
+            </Row>
+          </>
+        ) : null}
+        {bg.type === "theme" ? (
+          <Hint>
+            Uses the background image from Theme. Pick Solid color or Image to
+            override it on this slide.
+          </Hint>
+        ) : null}
       </Section>
       <AddFieldsSection document={document} />
     </div>

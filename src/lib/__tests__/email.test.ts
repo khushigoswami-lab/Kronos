@@ -1,5 +1,18 @@
-import { describe, it, expect } from "vitest";
-import { formatSubmittedFields } from "../email";
+import { describe, it, expect, vi, beforeEach } from "vitest";
+
+const { mockSendMail } = vi.hoisted(() => ({
+  mockSendMail: vi.fn(),
+}));
+
+vi.mock("nodemailer", () => ({
+  default: {
+    createTransport: vi.fn(() => ({
+      sendMail: mockSendMail,
+    })),
+  },
+}));
+
+import { formatSubmittedFields, sendPostMeetingReportEmail } from "../email";
 
 describe("formatSubmittedFields", () => {
   it("skips undefined, null, and empty-string values", () => {
@@ -44,5 +57,65 @@ describe("formatSubmittedFields", () => {
 
     expect(html).not.toContain("<img");
     expect(html).toContain("&lt;img src=x onerror=alert(1)&gt;&amp;&quot;quoted&quot;");
+  });
+});
+
+describe("sendPostMeetingReportEmail", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("sends the post-meeting report with BNI header, subject, totals, and highlights", async () => {
+    await sendPostMeetingReportEmail({
+      to: ["president@example.com", "admin@example.com"],
+      chapterName: "Kronos",
+      meetingDate: "2026-05-14",
+      report: {
+        summary: {
+          meetingDate: "2026-05-14",
+          oneToOnesTotal: 9,
+          referralsGivenTotal: 18,
+          referralsReceivedTotal: 11,
+          visitorsTotal: 3,
+          revenueTotal: 125000,
+          memberCount: 40,
+          attendance: {
+            present: 36,
+            absent: 2,
+            substitute: 2,
+            total: 40,
+            attendanceRate: 90,
+          },
+        },
+        members: [],
+        extras: {
+          highlights: [
+            "Jane Doe led referrals given with 8",
+            "90% attendance rate across 40 members",
+            "Rs. 1,25,000 TYFCB generated",
+          ],
+        },
+      },
+    });
+
+    expect(mockSendMail).toHaveBeenCalledTimes(1);
+    expect(mockSendMail).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: ["president@example.com", "admin@example.com"],
+        subject: "Post-meeting report — Kronos — 2026-05-14",
+        html: expect.stringContaining("Post-Meeting Report"),
+      }),
+    );
+    const html = mockSendMail.mock.calls[0][0].html as string;
+    expect(html).toContain("background-color:#cc0000");
+    expect(html).toContain("Kronos");
+    expect(html).toContain("2026-05-14");
+    expect(html).toContain("90%");
+    expect(html).toContain("9");
+    expect(html).toContain("18");
+    expect(html).toContain("11");
+    expect(html).toContain("3");
+    expect(html).toContain("Rs. 1,25,000");
+    expect(html).toContain("Jane Doe led referrals given with 8");
   });
 });

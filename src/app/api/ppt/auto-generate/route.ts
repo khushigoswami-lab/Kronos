@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import {
   buildDesignationSlides,
@@ -21,6 +22,10 @@ import {
 } from "@/lib/ppt/slide-asset-check";
 import { deriveCloneTitle, looksLikeClone } from "@/lib/ppt/clone-title-helper";
 import { computeCutoffTimestamp } from "@/lib/ppt/cutoff-timestamp";
+import {
+  PPT_DECK_TYPES,
+  slideIdsForDeckType,
+} from "@/lib/ppt/deck-type";
 import { applyAutoGeneratePayloadVisibility } from "./enabled-definitions";
 import type { MeetingDay } from "@prisma/client";
 import {
@@ -54,6 +59,10 @@ const GENERATOR_CONSUMED_CONFIG_KEYS = new Set([
 ]);
 
 const PPT_SERVICE_URL = process.env.PPT_SERVICE_URL || "http://127.0.0.1:5051";
+
+const autoGenerateRequestSchema = z.object({
+  deckType: z.enum(PPT_DECK_TYPES).optional(),
+}).passthrough();
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -324,6 +333,16 @@ export async function GET() {
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
+    const parsedBody = autoGenerateRequestSchema.safeParse(body);
+    if (!parsedBody.success) {
+      return NextResponse.json(
+        { error: "Invalid deckType" },
+        { status: 400 },
+      );
+    }
+    const deckSlideIds = slideIdsForDeckType(
+      parsedBody.data.deckType ?? "DEFAULT_MEETING_SEQUENCE",
+    );
     const chapter = await getChapter();
     const chapterId = chapter?.id ?? "default";
 
@@ -549,7 +568,7 @@ export async function POST(request: NextRequest) {
         slideKey: def.slideKey,
         isEnabled: applyAutoGeneratePayloadVisibility(
           def.slideKey,
-          def.isEnabled && !skipFromDeck,
+          def.isEnabled && !skipFromDeck && (deckSlideIds?.has(def.slideKey) ?? true),
           finalSlideData,
         ),
       };

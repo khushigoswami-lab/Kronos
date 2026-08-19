@@ -30,6 +30,7 @@ beforeEach(() => {
   // jsdom doesn't implement these — stub for the streaming path.
   URL.createObjectURL = vi.fn(() => "blob:mock-url");
   URL.revokeObjectURL = vi.fn();
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
   // The panel fetches seating-order status on mount (GET, not the POST
   // generate call) — stub a benign default so tests that don't care about
   // it don't hit a real network call from jsdom.
@@ -41,16 +42,28 @@ afterEach(() => {
 });
 
 describe("GenerateDeckPanel", () => {
-  it("renders the date picker, generate button, and a meeting-date label", () => {
+  it("renders the date picker, PPT type select, generate button, and labels", () => {
     render(<GenerateDeckPanel />);
 
     // Label
     expect(screen.getByText(/meeting date/i)).toBeInTheDocument();
+    expect(screen.getByText(/ppt type/i)).toBeInTheDocument();
+    expect(screen.getByText("Default Meeting Sequence PPT")).toBeInTheDocument();
 
     // Generate button
     const button = screen.getByRole("button", { name: /auto generate ppt/i });
     expect(button).toBeInTheDocument();
     expect(button).not.toBeDisabled();
+  });
+
+  it("accepts a locked meeting date without changing the default slide-manager contract", () => {
+    render(<GenerateDeckPanel meetingDate="2026-08-26" onGenerated={vi.fn()} />);
+
+    expect(screen.getByText("26-Aug-2026")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /26-Aug-2026/i })).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: /auto generate ppt/i }),
+    ).not.toBeDisabled();
   });
 
   it("defaults the date picker to next Wednesday (formatted DD-MMM-YYYY)", () => {
@@ -98,6 +111,46 @@ describe("GenerateDeckPanel", () => {
 
     // Drain the stream so the test doesn't leave a pending promise.
     resolveChunk();
+  });
+
+  it("passes the default deck type through when generating", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(
+      async (url: string | URL | Request, init?: RequestInit) => {
+        if (String(url).endsWith("/api/ppt/auto-generate") && init?.method === "POST") {
+          return new Response(new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(new Uint8Array([1]));
+              controller.close();
+            },
+          }), {
+            status: 200,
+            headers: { "Content-Length": "1" },
+          });
+        }
+        return new Response(JSON.stringify({ seatingOrder: false }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      },
+    );
+
+    const onGenerated = vi.fn();
+    render(<GenerateDeckPanel meetingDate="2026-08-26" onGenerated={onGenerated} />);
+    fireEvent.click(screen.getByRole("button", { name: /auto generate ppt/i }));
+
+    await waitFor(() => {
+      expect(onGenerated).toHaveBeenCalledTimes(1);
+    });
+
+    const generateCall = fetchSpy.mock.calls.find(
+      ([url, init]) => String(url).endsWith("/api/ppt/auto-generate") && init?.method === "POST",
+    );
+    expect(generateCall).toBeTruthy();
+    const body = JSON.parse(generateCall![1]!.body as string);
+    expect(body).toMatchObject({
+      meetingDate: "26 August 2026",
+      deckType: "DEFAULT_MEETING_SEQUENCE",
+    });
   });
 });
 

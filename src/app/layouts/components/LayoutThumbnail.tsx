@@ -1,6 +1,7 @@
 "use client";
 
 import type { MasterLayoutDocument } from "@/lib/ppt/master-layout";
+import { resolveSlideBackground, type SlideBackgroundTheme } from "@/lib/ppt/resolve-slide-background";
 import { resolveAssetUrl } from "../lib/seed-assets";
 
 // Compact SVG preview of a MasterLayoutDocument — used in the LeftRail
@@ -18,18 +19,23 @@ export function LayoutThumbnail({
   doc,
   width = 200,
   active,
+  chapterTheme,
 }: {
   doc: MasterLayoutDocument;
   width?: number;
   active?: boolean;
+  chapterTheme?: SlideBackgroundTheme;
 }) {
   const height = (width * SLIDE_H) / SLIDE_W;
   const sx = width / SLIDE_W;
   const sy = height / SLIDE_H;
+  const background = resolveSlideBackground(doc.background, chapterTheme);
 
-  const bgFill = doc.background.type === "color" ? doc.background.value : "#FFFFFF";
+  const bgFill = background.type === "color" ? background.value : "#FFFFFF";
   const bgImageUrl =
-    doc.background.type === "image" ? resolveAssetUrl(doc.background.assetId) : null;
+    background.type === "image" && background.assetId
+      ? resolveAssetUrl(background.assetId)
+      : null;
 
   return (
     <svg

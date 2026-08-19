@@ -80,8 +80,10 @@ describe("preset documents", () => {
       ["TRAFFIC_LIGHT_FORMAT", "COMPLETE_DASHBOARD", "EXECUTIVE_VIEW", "MEMBER_VIEW", "CHAPTER_SUMMARY"].map(
         (v) => {
           const doc = getPptLayoutPresetDocument(v as never);
-          const bg = doc!.background;
-          return bg.type === "color" ? bg.value : `image:${bg.assetId}`;
+          return JSON.stringify({
+            background: doc!.background,
+            chrome: doc!.elements.map((el) => el.id),
+          });
         },
       ),
     );

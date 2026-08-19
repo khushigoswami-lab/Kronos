@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { PptDeckType } from "@/lib/ppt/deck-type";
 
 // ── Types ────────────────────────────────────────────────────────
 
@@ -206,6 +207,8 @@ export function usePptAutoGenerate(opts: UsePptAutoGenerateOptions = {}) {
       meetingDate: string;
       /** Optional weekly members list. Defaults to []. */
       weeklyMembers?: string[];
+      /** Optional PPT deck subset to render. Defaults on the server when omitted. */
+      deckType?: PptDeckType;
     }) => {
       // Revoke previous blob URL so we don't leak on back-to-back generates.
       if (blobUrlRef.current) {
@@ -229,6 +232,7 @@ export function usePptAutoGenerate(opts: UsePptAutoGenerateOptions = {}) {
           body: JSON.stringify({
             meetingDate: formatMeetingDate(input.meetingDate),
             weeklyMembers: input.weeklyMembers ?? [],
+            deckType: input.deckType,
           }),
         });
 

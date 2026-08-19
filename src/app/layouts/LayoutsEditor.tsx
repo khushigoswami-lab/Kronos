@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import "./editor-theme.css";
 import { EditorToolbar } from "./components/EditorToolbar";
@@ -21,6 +21,7 @@ import { useApplyActiveLayout } from "./hooks/useApplyActiveLayout";
 import { useTargetLayout } from "./hooks/useTargetLayout";
 import type { LayoutFull, LayoutListEntry } from "./lib/api-client";
 import { ChapterAssetsProvider } from "./lib/assets-context";
+import { nextDuplicateLayoutName } from "./lib/duplicate-layout-name";
 import { useChapterContext } from "@/contexts/ChapterContext";
 import { useSlideDefinitions } from "@/hooks/useSlideDefinitions";
 import type { SlideTargetSelection } from "./components/SlideTargetDropdown";
@@ -195,6 +196,7 @@ export function LayoutsEditor({ currentUser }: { currentUser: CurrentUser }) {
               activeTool={tool}
               onSelectTool={setTool}
               masterLayouts={masterLayoutsMap}
+              chapterTheme={chapterTheme.theme}
             />
             <PresentationRightRail
               presentation={presentation}
@@ -478,6 +480,35 @@ function LayoutSession({
     }
   };
 
+  const handleSelectLayoutWithAutoSave = useCallback(
+    (id: string) => {
+      if (id === activeFull.id) return;
+      onSelectLayout(id);
+    },
+    [activeFull.id, onSelectLayout],
+  );
+
+  const duplicateLayoutAndSelect = useCallback(
+    async (
+      id: string,
+      newName: string,
+      options: { swallowError?: boolean } = {},
+    ) => {
+      try {
+        const created = await library.duplicate(id, newName);
+        if (created) handleSelectLayoutWithAutoSave(created.id);
+        return created;
+      } catch (err) {
+        toast.error(
+          (err as { message?: string })?.message ?? "Failed to duplicate layout",
+        );
+        if (options.swallowError) return null;
+        throw err;
+      }
+    },
+    [handleSelectLayoutWithAutoSave, library],
+  );
+
   // PowerPoint Slide Deck keyboard shortcuts (Up/Down arrow navigation, Cmd+D duplicate)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -510,16 +541,26 @@ function LayoutSession({
       } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "d") {
         e.preventDefault();
         void (async () => {
-          const newName = `${activeFull.name} (Copy)`;
-          const created = await library.duplicate(activeFull.id, newName);
-          if (created) handleSelectLayoutWithAutoSave(created.id);
+          const newName = nextDuplicateLayoutName(
+            library.layouts.map((layout) => layout.name),
+            activeFull.name,
+          );
+          await duplicateLayoutAndSelect(activeFull.id, newName, {
+            swallowError: true,
+          });
         })();
       }
     };
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [items, activeFull, library]);
+  }, [
+    items,
+    activeFull,
+    library,
+    duplicateLayoutAndSelect,
+    handleSelectLayoutWithAutoSave,
+  ]);
 
   // Save handler — reset transient save status whenever the doc moves so
   // a "Saved" pip clears as soon as the admin starts editing again.
@@ -558,11 +599,6 @@ function LayoutSession({
     });
     docState.setSelection(id);
     onSelectTool("select");
-  };
-
-  const handleSelectLayoutWithAutoSave = (id: string) => {
-    if (id === activeFull.id) return;
-    onSelectLayout(id);
   };
 
   const decoratedItems = useMemo(
@@ -630,8 +666,7 @@ function LayoutSession({
               await library.rename(id, name);
             },
             onCopy: async (id, newName) => {
-              const created = await library.duplicate(id, newName);
-              handleSelectLayoutWithAutoSave(created.id);
+              await duplicateLayoutAndSelect(id, newName);
             },
             onApplyToAllSlides: async (id, name) => {
               // The ONLY call site for the MR-B publish endpoint — never

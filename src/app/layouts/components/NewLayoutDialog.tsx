@@ -149,7 +149,7 @@ export function CopyLayoutDialog({
   onClose: () => void;
   onSubmit: (name: string) => Promise<void>;
 }) {
-  const [name, setName] = useState(`Copy of ${initialName}`);
+  const [name, setName] = useState(initialName);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 

@@ -154,11 +154,35 @@ describe("mergeChapterThemeIntoDocument", () => {
     }
   });
 
-  test("overrides the document background with the chapter's background image when enabled", () => {
+  test("does not override a solid-color slide background with the chapter image", () => {
     const doc = defaultLayoutDocument();
     const theme = baseTheme({ bgEnabled: true, bgAssetId: "asset-bg", bgFit: "cover" });
     const result = mergeChapterThemeIntoDocument(doc, theme, {});
-    expect(result!.background).toEqual({ type: "image", assetId: "asset-bg", fit: "cover" });
+    expect(result!.background).toEqual({ type: "color", value: "#FFFFFF" });
+  });
+
+  test("does not override a per-slide image background with the chapter image", () => {
+    const doc = defaultLayoutDocument();
+    doc.background = { type: "image", assetId: "uploaded-bg", fit: "contain" };
+    const theme = baseTheme({ bgEnabled: true, bgAssetId: "asset-bg", bgFit: "cover" });
+    const result = mergeChapterThemeIntoDocument(doc, theme, {});
+    expect(result!.background).toEqual({
+      type: "image",
+      assetId: "uploaded-bg",
+      fit: "contain",
+    });
+  });
+
+  test("uses the chapter background image when the slide opts into theme", () => {
+    const doc = defaultLayoutDocument();
+    doc.background = { type: "theme" };
+    const theme = baseTheme({ bgEnabled: true, bgAssetId: "asset-bg", bgFit: "contain" });
+    const result = mergeChapterThemeIntoDocument(doc, theme, {});
+    expect(result!.background).toEqual({
+      type: "image",
+      assetId: "asset-bg",
+      fit: "contain",
+    });
   });
 
   test("leaves the document's own background alone when bgEnabled is false", () => {

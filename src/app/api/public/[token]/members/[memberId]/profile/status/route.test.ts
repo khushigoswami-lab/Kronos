@@ -12,6 +12,7 @@ vi.mock("@/lib/prisma", () => ({
     member: { findFirst: vi.fn() },
     profileSubmission: {
       findFirst: vi.fn(),
+      findMany: vi.fn(),
     },
   },
 }));
@@ -42,6 +43,7 @@ const mockMember = { id: MEMBER_ID, chapterId: CHAPTER_ID, status: "ACTIVE" } as
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(prisma.profileSubmission.findMany).mockResolvedValue([]);
 });
 
 describe("GET /api/public/:token/members/:memberId/profile/status", () => {
@@ -70,7 +72,11 @@ describe("GET /api/public/:token/members/:memberId/profile/status", () => {
     const json = await res.json();
 
     expect(res.status).toBe(200);
-    expect(json).toEqual({ pendingSubmission: null, lastApprovedAt: null });
+    expect(json).toEqual({
+      pendingSubmission: null,
+      lastApprovedAt: null,
+      reviewDecision: null,
+    });
   });
 
   it("returns pending submission with field count + last approved timestamp", async () => {
@@ -102,6 +108,53 @@ describe("GET /api/public/:token/members/:memberId/profile/status", () => {
       fieldCount: 3,
     });
     expect(json.lastApprovedAt).toBe(reviewedAt.toISOString());
+  });
+
+  it("returns the latest unacknowledged review decision without submittedData", async () => {
+    const reviewedAt = new Date("2026-08-18T10:00:00Z");
+
+    vi.mocked(resolveChapterByToken).mockResolvedValue(mockChapter);
+    vi.mocked(prisma.member.findFirst).mockResolvedValue(mockMember);
+    vi.mocked(prisma.profileSubmission.findFirst)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({
+        id: "sub-approved",
+        reviewedAt,
+        status: "APPROVED",
+      } as never);
+    vi.mocked(prisma.profileSubmission.findMany).mockResolvedValue([
+      {
+        id: "sub-rejected",
+        status: "REJECTED",
+        rejectReason: "Please match the BNI roster name",
+        reviewedAt,
+        decisionAcknowledgedAt: null,
+        submittedData: { shouldNotLeak: true },
+      } as never,
+    ]);
+
+    const res = await GET(makeRequest(), params);
+    const json = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(json.reviewDecision).toEqual({
+      id: "sub-rejected",
+      status: "REJECTED",
+      rejectReason: "Please match the BNI roster name",
+      reviewedAt: reviewedAt.toISOString(),
+    });
+    expect(JSON.stringify(json)).not.toContain("shouldNotLeak");
+    expect(prisma.profileSubmission.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        select: {
+          id: true,
+          status: true,
+          rejectReason: true,
+          reviewedAt: true,
+          decisionAcknowledgedAt: true,
+        },
+      }),
+    );
   });
 
   it("returns fieldCount=0 if submittedData is not a plain object", async () => {

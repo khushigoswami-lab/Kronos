@@ -10,6 +10,13 @@ export const meetingDays = [
   "SATURDAY",
 ] as const;
 
+export const selectableMeetingDays = [
+  "TUESDAY",
+  "WEDNESDAY",
+  "THURSDAY",
+  "FRIDAY",
+] as const;
+
 export type MeetingDayType = (typeof meetingDays)[number];
 
 export const createChapterSchema = z.object({
@@ -28,7 +35,7 @@ export const createChapterSchema = z.object({
     .string()
     .default("UTC"),
   meetingDay: z
-    .enum(meetingDays)
+    .enum(selectableMeetingDays)
     .default("WEDNESDAY"),
   settings: z
     .record(z.string(), z.unknown())
@@ -53,7 +60,7 @@ export const updateChapterSchema = z.object({
     .string()
     .optional(),
   meetingDay: z
-    .enum(meetingDays)
+    .enum(selectableMeetingDays)
     .optional(),
   status: z
     .enum(["ACTIVE", "INACTIVE"])

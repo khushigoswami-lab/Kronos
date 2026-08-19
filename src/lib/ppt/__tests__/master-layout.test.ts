@@ -62,6 +62,33 @@ describe("masterLayoutDocumentSchema", () => {
     ).toBe(true);
   });
 
+  it("accepts a chapter-theme background", () => {
+    expect(
+      masterLayoutDocumentSchema.safeParse({
+        ...minimalDoc(),
+        background: { type: "theme" },
+      }).success,
+    ).toBe(true);
+  });
+
+  it("accepts an image background without assetId while an upload is pending", () => {
+    expect(
+      masterLayoutDocumentSchema.safeParse({
+        ...minimalDoc(),
+        background: { type: "image", fit: "cover" },
+      }).success,
+    ).toBe(true);
+  });
+
+  it("accepts an image background with an uploaded assetId", () => {
+    expect(
+      masterLayoutDocumentSchema.safeParse({
+        ...minimalDoc(),
+        background: { type: "image", assetId: "uploaded-1", fit: "contain" },
+      }).success,
+    ).toBe(true);
+  });
+
   it("validates a photo_grid slot with photoShape", () => {
     const doc = minimalDoc([
       {
@@ -82,7 +109,7 @@ describe("masterLayoutDocumentSchema", () => {
           id: "s1",
           kind: "photo_grid",
           bbox: { x: 0.5, y: 1.5, w: 12, h: 4 },
-          photoShape: "hexagon",
+          photoShape: "pentagon",
         },
       ],
     };

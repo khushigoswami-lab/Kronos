@@ -14,23 +14,14 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Loader2 } from "lucide-react";
-
-const meetingDays = [
-  "SUNDAY",
-  "MONDAY",
-  "TUESDAY",
-  "WEDNESDAY",
-  "THURSDAY",
-  "FRIDAY",
-  "SATURDAY",
-] as const;
+import { selectableMeetingDays } from "@/lib/validations/chapter";
 
 const chapterFormSchema = z.object({
   name: z.string().min(3, "Name must be at least 3 characters"),
   membershipFee: z.number().min(0, "Fee cannot be negative"),
   currency: z.enum(["USD", "INR", "GBP", "EUR", "AUD", "CAD"]),
   timezone: z.string().min(1, "Timezone is required"),
-  meetingDay: z.enum(meetingDays),
+  meetingDay: z.enum(selectableMeetingDays),
 });
 
 type ChapterFormData = z.infer<typeof chapterFormSchema>;
@@ -64,15 +55,12 @@ const timezones = [
   { value: "Australia/Sydney", label: "Sydney (AEST)" },
 ];
 
-const meetingDayOptions = [
-  { value: "SUNDAY", label: "Sunday" },
-  { value: "MONDAY", label: "Monday" },
-  { value: "TUESDAY", label: "Tuesday" },
-  { value: "WEDNESDAY", label: "Wednesday" },
-  { value: "THURSDAY", label: "Thursday" },
-  { value: "FRIDAY", label: "Friday" },
-  { value: "SATURDAY", label: "Saturday" },
-];
+const meetingDayLabels: Record<(typeof selectableMeetingDays)[number], string> = {
+  TUESDAY: "Tuesday",
+  WEDNESDAY: "Wednesday",
+  THURSDAY: "Thursday",
+  FRIDAY: "Friday",
+};
 
 export function ChapterForm({
   defaultValues,
@@ -187,9 +175,9 @@ export function ChapterForm({
               <SelectValue placeholder="Select meeting day" />
             </SelectTrigger>
             <SelectContent>
-              {meetingDayOptions.map((day) => (
-                <SelectItem key={day.value} value={day.value}>
-                  {day.label}
+              {selectableMeetingDays.map((day) => (
+                <SelectItem key={day} value={day}>
+                  {meetingDayLabels[day]}
                 </SelectItem>
               ))}
             </SelectContent>
