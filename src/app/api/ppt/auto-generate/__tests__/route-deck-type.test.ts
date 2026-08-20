@@ -2,6 +2,7 @@ import { describe, beforeEach, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 const mocks = vi.hoisted(() => ({
+  auth: vi.fn(),
   prisma: {
     chapter: {
       findFirst: vi.fn(),
@@ -26,6 +27,7 @@ const mocks = vi.hoisted(() => ({
   logPptGeneration: vi.fn(),
 }));
 
+vi.mock("@/lib/auth", () => ({ auth: mocks.auth }));
 vi.mock("@/lib/prisma", () => ({ prisma: mocks.prisma }));
 vi.mock("@/lib/ppt", () => ({
   buildDesignationSlides: mocks.buildDesignationSlides,
@@ -100,6 +102,7 @@ const slideDefinitions = [
 describe("POST /api/ppt/auto-generate deckType", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.auth.mockResolvedValue({ user: { chapterId: CHAPTER_ID } });
     mocks.prisma.chapter.findFirst.mockResolvedValue({
       id: CHAPTER_ID,
       meetingDay: "WEDNESDAY",
@@ -152,5 +155,34 @@ describe("POST /api/ppt/auto-generate deckType", () => {
       slide_03_success_story: true,
       slide_28_global_stats: false,
     });
+  });
+
+  it("scopes chapter and active members to the signed-in chapter", async () => {
+    mocks.prisma.slideDefinition.findMany
+      .mockResolvedValueOnce(slideDefinitions)
+      .mockResolvedValueOnce(slideDefinitions);
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url.endsWith("/meeting-data")) {
+        return new Response("{}", { status: 200 });
+      }
+      if (url.endsWith("/generate-full")) {
+        return new Response(JSON.stringify({ filename: "deck.pptx" }), { status: 200 });
+      }
+      return new Response(new Uint8Array([0x50, 0x4b]), { status: 200 });
+    }));
+
+    const response = await POST(request({ deckType: "WELCOME" }));
+
+    expect(response.status).toBe(200);
+    expect(mocks.prisma.chapter.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: CHAPTER_ID, status: "ACTIVE" },
+      }),
+    );
+    expect(mocks.prisma.member.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { chapterId: CHAPTER_ID, status: "ACTIVE" },
+      }),
+    );
   });
 });

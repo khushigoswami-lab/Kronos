@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { auth } from "@/lib/auth";
 import {
   buildDesignationSlides,
   buildRulesBasedSlides,
@@ -70,12 +71,6 @@ const autoGenerateRequestSchema = z.object({
 export const runtime = "nodejs";
 export const maxDuration = 300;
 
-/** Use the first active chapter — single-chapter deployment */
-async function getChapterId(): Promise<string> {
-  const chapter = await prisma.chapter.findFirst({ where: { status: "ACTIVE" }, select: { id: true } });
-  return chapter?.id ?? "default";
-}
-
 /**
  * Richer chapter fetch that includes the slip-cutoff configuration needed by
  * `computeCutoffForRequest` (R14 MR-C). Returns null if no ACTIVE chapter is
@@ -90,9 +85,11 @@ type ChapterWithCutoff = {
   pptLayoutOption: string;
 };
 
-async function getChapter(): Promise<ChapterWithCutoff | null> {
+async function getChapter(preferredChapterId?: string | null): Promise<ChapterWithCutoff | null> {
   return prisma.chapter.findFirst({
-    where: { status: "ACTIVE" },
+    where: preferredChapterId
+      ? { id: preferredChapterId, status: "ACTIVE" }
+      : { status: "ACTIVE" },
     select: {
       id: true,
       meetingDay: true,
@@ -174,10 +171,12 @@ const MEMBER_SELECT = {
 // GET /api/ppt/auto-generate — preview what will be auto-filled
 export async function GET() {
   try {
-    const chapterId = await getChapterId();
+    const session = await auth();
+    const chapter = await getChapter(session?.user?.chapterId ?? null);
+    const chapterId = chapter?.id ?? "default";
 
     const members = await prisma.member.findMany({
-      where: { status: "ACTIVE" },
+      where: { chapterId, status: "ACTIVE" },
       select: MEMBER_SELECT,
       orderBy: [{ firstName: "asc" }],
     });
@@ -219,6 +218,7 @@ export async function GET() {
 
     // Get latest scores for champions
     const latestMonth = await prisma.monthlyScore.findFirst({
+      where: { chapterId },
       orderBy: { month: "desc" },
       select: { month: true },
     });
@@ -232,7 +232,7 @@ export async function GET() {
 
     if (latestMonth) {
       const scores = await prisma.monthlyScore.findMany({
-        where: { month: latestMonth.month },
+        where: { chapterId, month: latestMonth.month },
         include: { member: { select: { firstName: true, lastName: true } } },
         orderBy: { totalScore: "desc" },
       });
@@ -338,6 +338,7 @@ export async function GET() {
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
+    const session = await auth();
     const parsedBody = autoGenerateRequestSchema.safeParse(body);
     if (!parsedBody.success) {
       return NextResponse.json(
@@ -348,7 +349,7 @@ export async function POST(request: NextRequest) {
     const deckSlideIds = slideIdsForDeckType(
       parsedBody.data.deckType ?? "DEFAULT_MEETING_SEQUENCE",
     );
-    const chapter = await getChapter();
+    const chapter = await getChapter(session?.user?.chapterId ?? null);
     const chapterId = chapter?.id ?? "default";
 
     if (chapter?.id) {
@@ -390,7 +391,7 @@ export async function POST(request: NextRequest) {
 
     // Fetch all active members with profile data
     const members = await prisma.member.findMany({
-      where: { status: "ACTIVE" },
+      where: { chapterId, status: "ACTIVE" },
       select: MEMBER_SELECT,
     });
 

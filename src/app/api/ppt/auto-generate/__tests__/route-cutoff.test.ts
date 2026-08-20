@@ -17,6 +17,9 @@
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
+vi.mock("@/lib/auth", () => ({
+  auth: vi.fn(async () => null),
+}));
 vi.mock("@/lib/ppt/cutoff-timestamp", () => ({
   computeCutoffTimestamp: vi.fn(),
 }));
