@@ -10,16 +10,43 @@ describe("WelcomeHeader", () => {
     expect(screen.queryByText("Kronos")).not.toBeInTheDocument();
   });
 
-  it("links the nav to FAQ'S -> #faq instead of Modules -> #modules", () => {
+  it("links the brand mark to the public home page", () => {
     render(<WelcomeHeader />);
-    const faqLink = screen.getByRole("link", { name: "FAQ'S" });
-    expect(faqLink).toHaveAttribute("href", "#faq");
-    expect(screen.queryByRole("link", { name: "Modules" })).not.toBeInTheDocument();
+    const brand = screen.getByRole("link", { name: /BNI.*Chapter Management/i });
+    expect(brand).toHaveAttribute("href", "/");
   });
 
-  it("keeps the How it works nav link unchanged", () => {
+  it("exposes About, Features, Benefits, and Contact nav anchors", () => {
     render(<WelcomeHeader />);
-    const howItWorksLink = screen.getByRole("link", { name: "How it works" });
-    expect(howItWorksLink).toHaveAttribute("href", "#how-it-works");
+    expect(screen.getByRole("link", { name: "About" })).toHaveAttribute(
+      "href",
+      "#about",
+    );
+    expect(screen.getByRole("link", { name: "Features" })).toHaveAttribute(
+      "href",
+      "#features",
+    );
+    expect(screen.getByRole("link", { name: "Benefits" })).toHaveAttribute(
+      "href",
+      "#benefits",
+    );
+    expect(screen.getByRole("link", { name: "Contact" })).toHaveAttribute(
+      "href",
+      "#contact",
+    );
+  });
+
+  it("keeps the How it works nav link", () => {
+    render(<WelcomeHeader />);
+    expect(screen.getByRole("link", { name: "How it works" })).toHaveAttribute(
+      "href",
+      "#how-it-works",
+    );
+  });
+
+  it("shows a prominent Login button to the existing auth flow", () => {
+    render(<WelcomeHeader />);
+    const login = screen.getByRole("link", { name: "Log in" });
+    expect(login).toHaveAttribute("href", "/login");
   });
 });

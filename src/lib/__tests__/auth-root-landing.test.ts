@@ -1,0 +1,50 @@
+import { describe, it, expect } from "vitest";
+import { authConfig } from "@/lib/auth.config";
+
+function makeRequest(pathname: string) {
+  const url = new URL(pathname, "http://localhost");
+  return {
+    nextUrl: url,
+  } as { nextUrl: URL };
+}
+
+describe("auth authorized — public landing at /", () => {
+  const authorized = authConfig.callbacks!.authorized!;
+
+  it("allows unauthenticated visitors on /", () => {
+    const result = authorized({
+      auth: null,
+      request: makeRequest("/") as never,
+    });
+    expect(result).toBe(true);
+  });
+
+  it("redirects authenticated visitors on / to the dashboard", () => {
+    const result = authorized({
+      auth: {
+        user: {
+          id: "u1",
+          role: "CHAPTER_ADMIN",
+          chapterId: "c1",
+          firstName: "Ada",
+          lastName: "Lovelace",
+          planKeys: ["traffic-lights"],
+          renewalLockoutAt: null,
+        },
+      } as never,
+      request: makeRequest("/") as never,
+    });
+    expect(result).toBeInstanceOf(Response);
+    const response = result as Response;
+    expect(response.status).toBe(307);
+    expect(response.headers.get("Location")).toBe("http://localhost/traffic-lights");
+  });
+
+  it("allows unauthenticated visitors on /welcome", () => {
+    const result = authorized({
+      auth: null,
+      request: makeRequest("/welcome") as never,
+    });
+    expect(result).toBe(true);
+  });
+});

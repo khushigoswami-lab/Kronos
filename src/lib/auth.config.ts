@@ -62,6 +62,14 @@ export const authConfig: NextAuthConfig = {
       const isLoggedIn = !!auth?.user;
       const { pathname } = request.nextUrl;
 
+      // Authenticated users hitting the public home go straight to the app.
+      if (pathname === "/" && isLoggedIn) {
+        return Response.redirect(
+          new URL("/traffic-lights", request.nextUrl),
+          307,
+        );
+      }
+
       // Public routes
       const publicRoutes = [
         "/login",
@@ -117,9 +125,10 @@ export const authConfig: NextAuthConfig = {
       }
 
       // Plan-gated routes require an active subscription to the owning plan.
-      // Redirect target is "/members" (not "/dashboard" — that route doesn't
-      // exist in this app; "/" redirects to "/traffic-lights", which is
-      // itself plan-gated, so it's unsafe to use as a fallback here).
+      // Redirect target is "/members" (not the public landing at "/" — that
+      // route serves marketing content; authenticated "/" redirects to
+      // "/traffic-lights", which is itself plan-gated, so it's unsafe to use
+      // as a fallback here).
       const requiredPlan = planForPath(pathname);
       if (
         requiredPlan &&

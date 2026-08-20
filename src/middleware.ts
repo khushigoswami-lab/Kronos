@@ -61,12 +61,9 @@ export default function middleware(request: any) {
     return response;
   }
 
-  // Redirect root path to login
-  if (pathname === "/") {
-    return NextResponse.redirect(new URL("/login", request.url));
-  }
-
-  // Apply auth middleware for all other routes
+  // Apply auth middleware for all matched routes (including `/`).
+  // Unauthenticated `/` is allowed and renders the public landing.
+  // Authenticated `/` is redirected to `/traffic-lights` in auth.config.
   return authMiddleware(request);
 }
 
@@ -81,7 +78,11 @@ export const config = {
      * - _next/image (image optimization files)
      * - favicon.ico (favicon file)
      * - public files
+     *
+     * Explicit `/` so the public landing is covered (authenticated visitors
+     * are redirected to the dashboard).
      */
-    "/((?!api/auth|api/internal|api/health|api/ppt|api/profile|profile|_next/static|_next/image|favicon.ico|.*\\..*|$).*)",
+    "/",
+    "/((?!api/auth|api/internal|api/health|api/ppt|api/profile|profile|_next/static|_next/image|favicon.ico|.*\\..*).*)",
   ],
 };
