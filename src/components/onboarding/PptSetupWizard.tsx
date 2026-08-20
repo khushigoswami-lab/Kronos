@@ -76,7 +76,10 @@ export function PptSetupWizard() {
       if (!response.ok) {
         throw new Error("save failed");
       }
-      await update();
+      // Must pass a truthy payload — next-auth@5's update() with zero args
+      // only GETs /api/auth/session and never sets trigger:"update", so the
+      // JWT keeps pptSetupCompleted=false and middleware bounces us back here.
+      await update({});
       router.push("/traffic-lights");
       router.refresh();
     } catch {
