@@ -166,7 +166,7 @@ export function LayoutsEditor({ currentUser }: { currentUser: CurrentUser }) {
   useEffect(() => {
     if (!activeFull?.document) return;
     const photoSlot = activeFull.document.slots.find((s) => s.kind === "photo_grid");
-    if (photoSlot && "photoCount" in photoSlot && photoSlot.photoCount) {
+    if (photoSlot && "photoCount" in photoSlot && typeof photoSlot.photoCount === "number") {
       setPreviewCountRaw(photoSlot.photoCount);
     } else if (
       activeFull.document.templateKey === "single_person" ||
@@ -178,6 +178,8 @@ export function LayoutsEditor({ currentUser }: { currentUser: CurrentUser }) {
       setPreviewCountRaw(1);
     } else if (activeFull.document.templateKey === "multi_person") {
       setPreviewCountRaw(8);
+    } else {
+      setPreviewCountRaw(1);
     }
   }, [activeFull?.id, activeFull?.document]);
 

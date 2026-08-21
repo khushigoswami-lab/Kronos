@@ -1552,7 +1552,6 @@ function PhotoGridPreview({
   bboxH,
   pxPerInch,
   accent,
-  previewCount,
 }: {
   slot: Extract<LayoutSlot, { kind: "photo_grid" }>;
   doc: MasterLayoutDocument;
@@ -1562,7 +1561,7 @@ function PhotoGridPreview({
   accent: string;
   previewCount?: number;
 }) {
-  // Read per-slot photoCount first; fall back to template default or 1
+  // Read per-slot photoCount first; fall back strictly to template default or 1 (never global state)
   const slotCount =
     slot.photoCount ??
     (doc.templateKey === "single_person" ||
@@ -1573,7 +1572,7 @@ function PhotoGridPreview({
       ? 1
       : doc.templateKey === "multi_person"
       ? 8
-      : (previewCount ?? 1));
+      : 1);
   const safeCount = Math.max(1, Math.min(8, slotCount));
   // Compute mock photo positions in inches relative to the slot's bbox.
   const placedInches = arrangePhotosInBbox(
