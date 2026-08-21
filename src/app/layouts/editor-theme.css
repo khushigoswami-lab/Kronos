@@ -66,3 +66,119 @@
     stroke-dashoffset: -8;
   }
 }
+
+/* Sidebar rail smooth animations */
+.editor-sidebar-rail {
+  transition: width 0.22s cubic-bezier(0.4, 0, 0.2, 1),
+              min-width 0.22s cubic-bezier(0.4, 0, 0.2, 1),
+              opacity 0.18s ease;
+  will-change: width, min-width;
+}
+
+/* Floating expand handle tabs */
+.editor-floating-toggle {
+  position: absolute;
+  top: 16px;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+  transition: all 0.15s ease;
+  user-select: none;
+}
+
+.editor-floating-toggle:hover {
+  background: var(--raised);
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
+}
+
+.editor-floating-toggle-left {
+  left: 16px;
+}
+
+.editor-floating-toggle-right {
+  right: 16px;
+}
+
+/* Collapsible accordion section styles */
+.editor-accordion-section {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.2);
+  overflow: hidden;
+  margin-bottom: 12px;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.editor-light .editor-accordion-section {
+  background: rgba(241, 245, 249, 0.6);
+}
+
+.editor-accordion-section:hover {
+  border-color: var(--border-strong);
+}
+
+.editor-accordion-header {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  font-family: inherit;
+  color: var(--text-primary);
+  font-size: 11px;
+  font-weight: 600;
+  text-align: left;
+  user-select: none;
+  transition: background-color 0.15s ease;
+}
+
+.editor-accordion-header:hover {
+  background: var(--raised);
+}
+
+.editor-accordion-body {
+  padding: 10px 12px 12px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.editor-accordion-chevron {
+  transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.editor-accordion-chevron.is-expanded {
+  transform: rotate(180deg);
+}
+
+.editor-badge-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--raised);
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 600;
+}
+

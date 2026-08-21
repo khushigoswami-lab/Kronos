@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState, useEffect, useMemo } from "react";
-import { Upload } from "lucide-react";
+import { Upload, ChevronDown, ChevronRight, ChevronLeft } from "lucide-react";
 import { toast } from "sonner";
 import type { LayoutDocumentState } from "../hooks/useLayoutDocument";
 import type {
@@ -45,6 +45,8 @@ export function EditorRightRail({
   showThemeTab,
   activeTool,
   onInsertImage,
+  collapsed = false,
+  onToggleCollapse,
 }: {
   document: LayoutDocumentState;
   previewCount: number;
@@ -59,6 +61,8 @@ export function EditorRightRail({
   // or uploading an asset here inserts the element directly).
   activeTool: EditorTool;
   onInsertImage: (assetId: string) => void;
+  collapsed?: boolean;
+  onToggleCollapse?: () => void;
 }) {
   const [rightTab, setRightTab] = useState<"edit" | "theme" | "uploads">("edit");
 
@@ -67,14 +71,18 @@ export function EditorRightRail({
   if (activeTool === "image") {
     return (
       <aside
+        className="editor-sidebar-rail"
         style={{
-          width: 320,
+          width: collapsed ? 0 : 320,
+          minWidth: collapsed ? 0 : 320,
           flexShrink: 0,
           background: "var(--panel)",
-          borderLeft: "1px solid var(--border)",
+          borderLeft: collapsed ? "none" : "1px solid var(--border)",
           display: "flex",
           flexDirection: "column",
           overflow: "hidden",
+          opacity: collapsed ? 0 : 1,
+          pointerEvents: collapsed ? "none" : "auto",
         }}
       >
         <div
@@ -82,7 +90,8 @@ export function EditorRightRail({
             height: 36,
             display: "flex",
             alignItems: "center",
-            padding: "0 16px",
+            justifyContent: "space-between",
+            padding: "0 12px 0 16px",
             borderBottom: "1px solid var(--border)",
             flexShrink: 0,
             fontSize: 11,
@@ -92,7 +101,26 @@ export function EditorRightRail({
             letterSpacing: 0.5,
           }}
         >
-          Insert image
+          <span>Insert image</span>
+          {onToggleCollapse ? (
+            <button
+              type="button"
+              onClick={onToggleCollapse}
+              title="Collapse sidebar"
+              aria-label="Collapse sidebar"
+              style={{
+                background: "transparent",
+                border: "none",
+                color: "var(--text-muted)",
+                cursor: "pointer",
+                padding: 4,
+                display: "inline-flex",
+                alignItems: "center",
+              }}
+            >
+              <ChevronRight size={14} />
+            </button>
+          ) : null}
         </div>
         <div style={{ flex: 1, padding: 16, overflow: "auto" }}>
           <UploadsPanel chapterId={chapterId} onPick={onInsertImage} />
@@ -103,17 +131,21 @@ export function EditorRightRail({
 
   return (
     <aside
+      className="editor-sidebar-rail"
       style={{
-        width: 320,
+        width: collapsed ? 0 : 320,
+        minWidth: collapsed ? 0 : 320,
         flexShrink: 0,
         background: "var(--panel)",
-        borderLeft: "1px solid var(--border)",
+        borderLeft: collapsed ? "none" : "1px solid var(--border)",
         display: "flex",
         flexDirection: "column",
         overflow: "hidden",
+        opacity: collapsed ? 0 : 1,
+        pointerEvents: collapsed ? "none" : "auto",
       }}
     >
-      <div style={{ display: "flex", borderBottom: "1px solid var(--border)", flexShrink: 0 }}>
+      <div style={{ display: "flex", alignItems: "center", borderBottom: "1px solid var(--border)", flexShrink: 0 }}>
         {(["edit", "theme", "uploads"] as const).map((tab) => (
           <button
             key={tab}
@@ -137,6 +169,28 @@ export function EditorRightRail({
             {tab === "edit" ? "Edit" : tab === "theme" ? "Theme" : "Uploads"}
           </button>
         ))}
+        {onToggleCollapse ? (
+          <button
+            type="button"
+            onClick={onToggleCollapse}
+            title="Collapse inspector"
+            aria-label="Collapse inspector"
+            style={{
+              width: 32,
+              height: 36,
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              background: "transparent",
+              border: "none",
+              borderLeft: "1px solid var(--border)",
+              color: "var(--text-muted)",
+              cursor: "pointer",
+            }}
+          >
+            <ChevronRight size={14} />
+          </button>
+        ) : null}
       </div>
 
       {rightTab === "uploads" ? (
@@ -1362,22 +1416,52 @@ function Row({
   );
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+function Section({
+  title,
+  children,
+  defaultOpen = true,
+  badge,
+  collapsible = true,
+}: {
+  title: string;
+  children: React.ReactNode;
+  defaultOpen?: boolean;
+  badge?: string | number | React.ReactNode;
+  collapsible?: boolean;
+}) {
+  const [isOpen, setIsOpen] = useState(defaultOpen);
+
+  if (!collapsible) {
+    return (
+      <div className="editor-accordion-section">
+        <div className="editor-accordion-header" style={{ cursor: "default" }}>
+          <span style={{ fontWeight: 600 }}>{title}</span>
+          {badge ? <span className="editor-badge-count">{badge}</span> : null}
+        </div>
+        <div className="editor-accordion-body">{children}</div>
+      </div>
+    );
+  }
+
   return (
-    <div style={{ marginBottom: 20 }}>
-      <div
-        style={{
-          fontSize: 11,
-          fontWeight: 600,
-          color: "var(--text-primary)",
-          marginBottom: 10,
-        }}
+    <div className="editor-accordion-section">
+      <button
+        type="button"
+        onClick={() => setIsOpen(!isOpen)}
+        className="editor-accordion-header"
+        title={isOpen ? `Collapse ${title}` : `Expand ${title}`}
       >
-        {title}
-      </div>
-      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-        {children}
-      </div>
+        <span style={{ fontWeight: 600, color: "var(--text-primary)" }}>{title}</span>
+        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          {badge ? <span className="editor-badge-count">{badge}</span> : null}
+          <ChevronDown
+            size={13}
+            color="var(--text-muted)"
+            className={`editor-accordion-chevron ${isOpen ? "is-expanded" : ""}`}
+          />
+        </div>
+      </button>
+      {isOpen && <div className="editor-accordion-body">{children}</div>}
     </div>
   );
 }

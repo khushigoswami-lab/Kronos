@@ -12,6 +12,10 @@ import {
   RotateCcw,
   Sparkles,
   CheckCircle2,
+  ChevronLeft,
+  ChevronDown,
+  ChevronRight,
+  ChevronsUpDown,
 } from "lucide-react";
 import type { TemplateKey } from "@/lib/ppt/template-slots";
 import type { LibraryItem } from "../LayoutsEditor";
@@ -90,6 +94,8 @@ export function EditorLeftRail({
   onSelect,
   actions,
   canApplyToAllSlides,
+  collapsed = false,
+  onToggleCollapse,
 }: {
   items: LibraryItem[];
   activeId: string;
@@ -99,12 +105,15 @@ export function EditorLeftRail({
   // who hasn't selected a chapter in the switcher) — hides the action
   // rather than surfacing a confusing "No chapter selected" error.
   canApplyToAllSlides: boolean;
+  collapsed?: boolean;
+  onToggleCollapse?: () => void;
 }) {
   const [query, setQuery] = useState("");
   const [showNewDialog, setShowNewDialog] = useState(false);
   const [copyTarget, setCopyTarget] = useState<LibraryItem | null>(null);
   const [applyTarget, setApplyTarget] = useState<LibraryItem | null>(null);
   const [renameTargetId, setRenameTargetId] = useState<string | null>(null);
+  const [collapsedCategories, setCollapsedCategories] = useState<Record<string, boolean>>({});
 
   const filteredItems = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -133,10 +142,30 @@ export function EditorLeftRail({
     return groups;
   }, [filteredItems]);
 
-  const visibleCategories = [
-    ...CATEGORY_ORDER.map((c) => c.label),
-    "Custom",
-  ].filter((label) => (groupedByCategory.get(label)?.length ?? 0) > 0);
+  const visibleCategories = useMemo(() => {
+    return [
+      ...CATEGORY_ORDER.map((c) => c.label),
+      "Custom",
+    ].filter((label) => (groupedByCategory.get(label)?.length ?? 0) > 0);
+  }, [groupedByCategory]);
+
+  const toggleCategory = (label: string) => {
+    setCollapsedCategories((prev) => ({
+      ...prev,
+      [label]: !prev[label],
+    }));
+  };
+
+  const toggleAllCategories = () => {
+    const allCollapsed = visibleCategories.every((label) => Boolean(collapsedCategories[label]));
+    const next: Record<string, boolean> = {};
+    for (const label of visibleCategories) {
+      next[label] = !allCollapsed;
+    }
+    setCollapsedCategories(next);
+  };
+
+  const allCategoriesCollapsed = visibleCategories.length > 0 && visibleCategories.every((label) => Boolean(collapsedCategories[label]));
 
   const existingDisplayNames = useMemo(
     () => items.map((item) => stripDefaultPrefix(item.name)),
@@ -145,17 +174,22 @@ export function EditorLeftRail({
 
   return (
     <aside
+      className="editor-sidebar-rail"
       style={{
-        width: 248,
+        width: collapsed ? 0 : 248,
+        minWidth: collapsed ? 0 : 248,
         flexShrink: 0,
         background: "var(--panel)",
-        borderRight: "1px solid var(--border)",
+        borderRight: collapsed ? "none" : "1px solid var(--border)",
         display: "flex",
         flexDirection: "column",
         overflow: "hidden",
+        opacity: collapsed ? 0 : 1,
+        pointerEvents: collapsed ? "none" : "auto",
       }}
     >
       <Header
+        onToggleCollapse={onToggleCollapse}
         onClickNew={() => setShowNewDialog(true)}
         onClickClear={async () => {
           if (
@@ -177,7 +211,12 @@ export function EditorLeftRail({
           }
         }}
       />
-      <SearchBar value={query} onChange={setQuery} />
+      <SearchBar
+        value={query}
+        onChange={setQuery}
+        onToggleAll={visibleCategories.length > 1 ? toggleAllCategories : undefined}
+        allCollapsed={allCategoriesCollapsed}
+      />
       <div style={{ flex: 1, overflow: "auto", padding: "8px 8px 12px" }}>
         {visibleCategories.length === 0 ? (
           <p
@@ -196,67 +235,98 @@ export function EditorLeftRail({
           <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
             {visibleCategories.map((label) => {
               const groupItems = groupedByCategory.get(label) ?? [];
+              const isCollapsed = Boolean(collapsedCategories[label]);
               return (
-                <div key={label}>
-                  <div
+                <div key={label} style={{ display: "flex", flexDirection: "column" }}>
+                  <button
+                    type="button"
+                    onClick={() => toggleCategory(label)}
                     style={{
-                      fontSize: 10,
-                      fontWeight: 600,
-                      color: "var(--text-muted)",
-                      textTransform: "uppercase",
-                      letterSpacing: 0.5,
-                      margin: "8px 4px 4px",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      padding: "6px 6px",
+                      background: "transparent",
+                      border: "none",
+                      borderRadius: 4,
+                      cursor: "pointer",
+                      fontFamily: "inherit",
+                      textAlign: "left",
+                      userSelect: "none",
                     }}
+                    title={isCollapsed ? `Expand ${label} (${groupItems.length})` : `Collapse ${label}`}
                   >
-                    {label}
-                  </div>
-                  <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-                    {groupItems.map((item, itemIdx) => {
-                      const globalIndex = filteredItems.findIndex((x) => x.id === item.id);
-                      return (
-                        <LibraryRow
-                          key={item.id}
-                          item={item}
-                          index={globalIndex >= 0 ? globalIndex : itemIdx}
-                          active={activeId === item.id}
-                          renaming={renameTargetId === item.id}
-                          onClick={() => onSelect(item.id)}
-                          onStartRename={() => setRenameTargetId(item.id)}
-                          onCommitRename={async (next) => {
-                            if (next && next !== item.name) {
-                              await actions.onRename(item.id, next);
-                            }
-                            setRenameTargetId(null);
-                          }}
-                          onCancelRename={() => setRenameTargetId(null)}
-                          onCopy={() => setCopyTarget(item)}
-                          canApplyToAllSlides={canApplyToAllSlides}
-                          onApply={() => setApplyTarget(item)}
-                          onArchive={async () => {
-                            if (window.confirm(`Archive "${item.name}"?`)) {
-                              await actions.onArchive(item.id);
-                            }
-                          }}
-                          onResetToFactory={async () => {
-                            if (
-                              window.confirm(
-                                `Reset "${item.name}" to factory default? Your edits to this layout will be lost.`,
-                              )
-                            ) {
-                              try {
-                                await actions.onResetToFactory(item.id);
-                              } catch (err) {
-                                alert(
-                                  (err as { message?: string })?.message ??
-                                    "Reset failed",
-                                );
+                    <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+                      {isCollapsed ? (
+                        <ChevronRight size={12} color="var(--text-muted)" />
+                      ) : (
+                        <ChevronDown size={12} color="var(--text-muted)" />
+                      )}
+                      <span
+                        style={{
+                          fontSize: 10,
+                          fontWeight: 700,
+                          color: "var(--text-secondary)",
+                          textTransform: "uppercase",
+                          letterSpacing: 0.5,
+                        }}
+                      >
+                        {label}
+                      </span>
+                    </div>
+                    <span className="editor-badge-count">
+                      {groupItems.length}
+                    </span>
+                  </button>
+                  {!isCollapsed && (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 3, marginTop: 2, marginBottom: 4 }}>
+                      {groupItems.map((item, itemIdx) => {
+                        const globalIndex = filteredItems.findIndex((x) => x.id === item.id);
+                        return (
+                          <LibraryRow
+                            key={item.id}
+                            item={item}
+                            index={globalIndex >= 0 ? globalIndex : itemIdx}
+                            active={activeId === item.id}
+                            renaming={renameTargetId === item.id}
+                            onClick={() => onSelect(item.id)}
+                            onStartRename={() => setRenameTargetId(item.id)}
+                            onCommitRename={async (next) => {
+                              if (next && next !== item.name) {
+                                await actions.onRename(item.id, next);
                               }
-                            }
-                          }}
-                        />
-                      );
-                    })}
-                  </div>
+                              setRenameTargetId(null);
+                            }}
+                            onCancelRename={() => setRenameTargetId(null)}
+                            onCopy={() => setCopyTarget(item)}
+                            canApplyToAllSlides={canApplyToAllSlides}
+                            onApply={() => setApplyTarget(item)}
+                            onArchive={async () => {
+                              if (window.confirm(`Archive "${item.name}"?`)) {
+                                await actions.onArchive(item.id);
+                              }
+                            }}
+                            onResetToFactory={async () => {
+                              if (
+                                window.confirm(
+                                  `Reset "${item.name}" to factory default? Your edits to this layout will be lost.`,
+                                )
+                              ) {
+                                try {
+                                  await actions.onResetToFactory(item.id);
+                                } catch (err) {
+                                  alert(
+                                    (err as { message?: string })?.message ??
+                                      "Reset failed",
+                                  );
+                                }
+                              }
+                            }}
+                          />
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -300,9 +370,13 @@ export function EditorLeftRail({
 function SearchBar({
   value,
   onChange,
+  onToggleAll,
+  allCollapsed,
 }: {
   value: string;
   onChange: (v: string) => void;
+  onToggleAll?: () => void;
+  allCollapsed?: boolean;
 }) {
   return (
     <div
@@ -310,6 +384,9 @@ function SearchBar({
         padding: "8px 12px",
         borderBottom: "1px solid var(--border)",
         flexShrink: 0,
+        display: "flex",
+        alignItems: "center",
+        gap: 6,
       }}
     >
       <div
@@ -321,6 +398,7 @@ function SearchBar({
           border: "1px solid var(--border)",
           borderRadius: 4,
           padding: "4px 8px",
+          flex: 1,
         }}
       >
         <Search size={13} color="var(--text-muted)" />
@@ -363,6 +441,29 @@ function SearchBar({
           </button>
         ) : null}
       </div>
+      {onToggleAll ? (
+        <button
+          type="button"
+          onClick={onToggleAll}
+          title={allCollapsed ? "Expand all categories" : "Collapse all categories"}
+          aria-label={allCollapsed ? "Expand all categories" : "Collapse all categories"}
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            justifyContent: "center",
+            width: 26,
+            height: 26,
+            padding: 0,
+            borderRadius: 4,
+            border: "1px solid var(--border)",
+            background: "var(--raised)",
+            color: "var(--text-muted)",
+            cursor: "pointer",
+          }}
+        >
+          <ChevronsUpDown size={13} />
+        </button>
+      ) : null}
     </div>
   );
 }
@@ -370,9 +471,11 @@ function SearchBar({
 function Header({
   onClickNew,
   onClickClear,
+  onToggleCollapse,
 }: {
   onClickNew: () => void;
   onClickClear: () => void | Promise<void>;
+  onToggleCollapse?: () => void;
 }) {
   return (
     <div
@@ -437,6 +540,27 @@ function Header({
           <Plus size={13} />
           <span>New Slide</span>
         </button>
+        {onToggleCollapse ? (
+          <button
+            type="button"
+            onClick={onToggleCollapse}
+            title="Collapse sidebar"
+            aria-label="Collapse sidebar"
+            style={{
+              background: "transparent",
+              border: "1px solid var(--border)",
+              borderRadius: 4,
+              padding: "4px",
+              color: "var(--text-muted)",
+              cursor: "pointer",
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <ChevronLeft size={13} />
+          </button>
+        ) : null}
       </div>
     </div>
   );

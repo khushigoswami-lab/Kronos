@@ -26,6 +26,12 @@ import { useChapterContext } from "@/contexts/ChapterContext";
 import { useSlideDefinitions } from "@/hooks/useSlideDefinitions";
 import type { SlideTargetSelection } from "./components/SlideTargetDropdown";
 
+import {
+  ChevronRight,
+  ChevronLeft,
+  Sliders,
+  FolderOpen,
+} from "lucide-react";
 import { usePresentation } from "./hooks/usePresentation";
 import { PresentationCanvas } from "./components/PresentationCanvas";
 import { PresentationLeftRail } from "./components/PresentationLeftRail";
@@ -34,6 +40,8 @@ import { PresentationRightRail } from "./components/PresentationRightRail";
 const MIN_DESKTOP_WIDTH = 1024;
 const THEME_STORAGE_KEY = "kronos.editor-theme";
 const ACTIVE_LAYOUT_ID_STORAGE_KEY = "kronos.editor-active-layout-id";
+const LEFT_COLLAPSED_KEY = "kronos.editor-left-collapsed";
+const RIGHT_COLLAPSED_KEY = "kronos.editor-right-collapsed";
 type EditorTheme = "dark" | "light";
 
 type CurrentUser = { id: string; role: string; chapterId: string | null };
@@ -49,6 +57,38 @@ export function LayoutsEditor({ currentUser }: { currentUser: CurrentUser }) {
   const [viewportWidth, setViewportWidth] = useState<number | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [workspaceMode, setWorkspaceMode] = useState<"presentation" | "layouts">("presentation");
+  const [leftRailCollapsed, setLeftRailCollapsed] = useState<boolean>(() => {
+    if (typeof window !== "undefined") {
+      return window.localStorage.getItem(LEFT_COLLAPSED_KEY) === "true";
+    }
+    return false;
+  });
+  const [rightRailCollapsed, setRightRailCollapsed] = useState<boolean>(() => {
+    if (typeof window !== "undefined") {
+      return window.localStorage.getItem(RIGHT_COLLAPSED_KEY) === "true";
+    }
+    return false;
+  });
+
+  const toggleLeftRail = useCallback(() => {
+    setLeftRailCollapsed((prev) => {
+      const next = !prev;
+      if (typeof window !== "undefined") {
+        window.localStorage.setItem(LEFT_COLLAPSED_KEY, String(next));
+      }
+      return next;
+    });
+  }, []);
+
+  const toggleRightRail = useCallback(() => {
+    setRightRailCollapsed((prev) => {
+      const next = !prev;
+      if (typeof window !== "undefined") {
+        window.localStorage.setItem(RIGHT_COLLAPSED_KEY, String(next));
+      }
+      return next;
+    });
+  }, []);
 
   const [previewCount, setPreviewCountRaw] = useState<number>(8);
   const setPreviewCount = (n: number) =>
@@ -188,20 +228,63 @@ export function LayoutsEditor({ currentUser }: { currentUser: CurrentUser }) {
             onWorkspaceModeChange={setWorkspaceMode}
             onExportPPTX={handleExportPPTX}
           />
-          <div style={{ flex: 1, display: "flex", overflow: "hidden" }}>
-            <PresentationLeftRail presentation={presentation} masterLayouts={masterLayoutsList} />
-            <PresentationCanvas
-              theme={theme}
+          <div style={{ flex: 1, display: "flex", overflow: "hidden", position: "relative" }}>
+            <PresentationLeftRail
               presentation={presentation}
-              activeTool={tool}
-              onSelectTool={setTool}
-              masterLayouts={masterLayoutsMap}
-              chapterTheme={chapterTheme.theme}
+              masterLayouts={masterLayoutsList}
+              collapsed={leftRailCollapsed}
+              onToggleCollapse={toggleLeftRail}
             />
+            <div
+              style={{
+                flex: 1,
+                display: "flex",
+                flexDirection: "column",
+                minHeight: 0,
+                minWidth: 0,
+                position: "relative",
+              }}
+            >
+              {leftRailCollapsed && (
+                <button
+                  type="button"
+                  onClick={() => setLeftRailCollapsed(false)}
+                  className="editor-floating-toggle editor-floating-toggle-left"
+                  title="Expand Slide Deck sidebar"
+                  aria-label="Expand Slide Deck sidebar"
+                >
+                  <ChevronRight size={14} color="#3b82f6" />
+                  <span>Slide Deck</span>
+                </button>
+              )}
+              {rightRailCollapsed && (
+                <button
+                  type="button"
+                  onClick={() => setRightRailCollapsed(false)}
+                  className="editor-floating-toggle editor-floating-toggle-right"
+                  title="Expand Edit Properties sidebar"
+                  aria-label="Expand Edit Properties sidebar"
+                >
+                  <Sliders size={14} color="#3b82f6" />
+                  <span>Edit Properties</span>
+                  <ChevronLeft size={14} />
+                </button>
+              )}
+              <PresentationCanvas
+                theme={theme}
+                presentation={presentation}
+                activeTool={tool}
+                onSelectTool={setTool}
+                masterLayouts={masterLayoutsMap}
+                chapterTheme={chapterTheme.theme}
+              />
+            </div>
             <PresentationRightRail
               presentation={presentation}
               masterLayouts={masterLayoutsList}
               chapterId={chapterId}
+              collapsed={rightRailCollapsed}
+              onToggleCollapse={toggleRightRail}
               onInsertImage={(url) => {
                 presentation.addElement({
                   id: `img-${Date.now()}`,
@@ -286,6 +369,12 @@ export function LayoutsEditor({ currentUser }: { currentUser: CurrentUser }) {
           onLayoutApplied={setOptimisticActiveLayoutId}
           workspaceMode={workspaceMode}
           onWorkspaceModeChange={setWorkspaceMode}
+          leftRailCollapsed={leftRailCollapsed}
+          onToggleLeftRail={toggleLeftRail}
+          rightRailCollapsed={rightRailCollapsed}
+          onToggleRightRail={toggleRightRail}
+          onExpandLeftRail={() => setLeftRailCollapsed(false)}
+          onExpandRightRail={() => setRightRailCollapsed(false)}
         />
       </div>
     </ChapterAssetsProvider>
@@ -400,6 +489,12 @@ function LayoutSession({
   onLayoutApplied,
   workspaceMode,
   onWorkspaceModeChange,
+  leftRailCollapsed = false,
+  onToggleLeftRail,
+  rightRailCollapsed = false,
+  onToggleRightRail,
+  onExpandLeftRail,
+  onExpandRightRail,
 }: {
   activeFull: LayoutFull;
   theme: EditorTheme;
@@ -420,6 +515,12 @@ function LayoutSession({
   onLayoutApplied: (layoutId: string) => void;
   workspaceMode: "presentation" | "layouts";
   onWorkspaceModeChange: (mode: "presentation" | "layouts") => void;
+  leftRailCollapsed?: boolean;
+  onToggleLeftRail?: () => void;
+  rightRailCollapsed?: boolean;
+  onToggleRightRail?: () => void;
+  onExpandLeftRail?: () => void;
+  onExpandRightRail?: () => void;
 }) {
   const docState = useLayoutDocument(activeFull.document);
   const applyLayout = useApplyActiveLayout(chapterId);
@@ -651,12 +752,14 @@ function LayoutSession({
             : undefined
         }
       />
-      <div style={{ flex: 1, display: "flex", overflow: "hidden", minHeight: 0 }}>
+      <div style={{ flex: 1, display: "flex", overflow: "hidden", minHeight: 0, position: "relative" }}>
         <EditorLeftRail
           items={decoratedItems}
           activeId={activeFull.id}
           onSelect={handleSelectLayoutWithAutoSave}
           canApplyToAllSlides={Boolean(chapterId)}
+          collapsed={leftRailCollapsed}
+          onToggleCollapse={onToggleLeftRail}
           actions={{
             onCreate: async ({ name, document }) => {
               const created = await library.createNew({ name, document });
@@ -708,8 +811,34 @@ function LayoutSession({
             flexDirection: "column",
             minHeight: 0,
             minWidth: 0,
+            position: "relative",
           }}
         >
+          {leftRailCollapsed && (
+            <button
+              type="button"
+              onClick={onExpandLeftRail}
+              className="editor-floating-toggle editor-floating-toggle-left"
+              title="Expand Slide Deck sidebar"
+              aria-label="Expand Slide Deck sidebar"
+            >
+              <ChevronRight size={14} color="#3b82f6" />
+              <span>Slide Deck</span>
+            </button>
+          )}
+          {rightRailCollapsed && (
+            <button
+              type="button"
+              onClick={onExpandRightRail}
+              className="editor-floating-toggle editor-floating-toggle-right"
+              title="Expand Edit Properties sidebar"
+              aria-label="Expand Edit Properties sidebar"
+            >
+              <Sliders size={14} color="#3b82f6" />
+              <span>Edit Properties</span>
+              <ChevronLeft size={14} />
+            </button>
+          )}
           <EditorCanvas
             theme={theme}
             document={docState}
@@ -732,6 +861,8 @@ function LayoutSession({
           showThemeTab={Boolean(chapterId)}
           activeTool={activeTool}
           onInsertImage={onInsertImage}
+          collapsed={rightRailCollapsed}
+          onToggleCollapse={onToggleRightRail}
         />
       </div>
     </>

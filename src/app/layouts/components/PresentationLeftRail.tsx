@@ -7,6 +7,7 @@ import {
   Trash2,
   ChevronUp,
   ChevronDown,
+  ChevronLeft,
   Layout,
   Presentation,
   FolderOpen,
@@ -18,9 +19,13 @@ import type { MasterLayoutDocument } from "@/lib/ppt/master-layout";
 export function PresentationLeftRail({
   presentation,
   masterLayouts,
+  collapsed = false,
+  onToggleCollapse,
 }: {
   presentation: UsePresentationReturn;
   masterLayouts: { id: string; name: string; document: MasterLayoutDocument }[];
+  collapsed?: boolean;
+  onToggleCollapse?: () => void;
 }) {
   const [showNewPresModal, setShowNewPresModal] = useState(false);
   const [newPresName, setNewPresName] = useState("");
@@ -37,7 +42,16 @@ export function PresentationLeftRail({
   };
 
   return (
-    <aside className="flex w-72 flex-col border-r border-neutral-800 bg-neutral-900 text-white">
+    <aside
+      className="editor-sidebar-rail flex flex-col border-r border-neutral-800 bg-neutral-900 text-white"
+      style={{
+        width: collapsed ? 0 : 288,
+        minWidth: collapsed ? 0 : 288,
+        overflow: "hidden",
+        opacity: collapsed ? 0 : 1,
+        pointerEvents: collapsed ? "none" : "auto",
+      }}
+    >
       {/* Presentation Header & Switcher */}
       <div className="border-b border-neutral-800 p-3">
         <div className="mb-2 flex items-center justify-between">
@@ -45,14 +59,27 @@ export function PresentationLeftRail({
             <Presentation size={14} className="text-blue-400" />
             Presentation Deck
           </div>
-          <button
-            type="button"
-            onClick={() => setShowNewPresModal(true)}
-            className="flex items-center gap-1 rounded bg-blue-600 px-2 py-1 text-xs font-medium text-white hover:bg-blue-500"
-          >
-            <Plus size={12} />
-            New
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setShowNewPresModal(true)}
+              className="flex items-center gap-1 rounded bg-blue-600 px-2 py-1 text-xs font-medium text-white hover:bg-blue-500"
+            >
+              <Plus size={12} />
+              New
+            </button>
+            {onToggleCollapse ? (
+              <button
+                type="button"
+                onClick={onToggleCollapse}
+                title="Collapse sidebar"
+                aria-label="Collapse sidebar"
+                className="flex h-6 w-6 items-center justify-center rounded border border-neutral-700 bg-neutral-800 text-neutral-400 hover:text-white"
+              >
+                <ChevronLeft size={13} />
+              </button>
+            ) : null}
+          </div>
         </div>
 
         {/* Presentation Selector */}

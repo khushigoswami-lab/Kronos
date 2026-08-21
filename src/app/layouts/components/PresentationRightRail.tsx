@@ -18,6 +18,8 @@ import {
   AlignCenter,
   AlignRight,
   Upload,
+  ChevronRight,
+  ChevronDown,
 } from "lucide-react";
 import type { UsePresentationReturn } from "../hooks/usePresentation";
 import type { MasterLayoutDocument } from "@/lib/ppt/master-layout";
@@ -29,11 +31,15 @@ export function PresentationRightRail({
   masterLayouts,
   chapterId,
   onInsertImage,
+  collapsed = false,
+  onToggleCollapse,
 }: {
   presentation: UsePresentationReturn;
   masterLayouts: { id: string; name: string; document: MasterLayoutDocument }[];
   chapterId: string | null;
   onInsertImage: (url: string) => void;
+  collapsed?: boolean;
+  onToggleCollapse?: () => void;
 }) {
   const [activeTab, setActiveTab] = useState<"edit" | "uploads">("edit");
   const activeSlide = presentation.activeSlide;
@@ -44,18 +50,40 @@ export function PresentationRightRail({
 
   if (activeTab === "uploads") {
     return (
-      <aside className="flex w-80 flex-col border-l border-neutral-800 bg-neutral-900 text-white">
+      <aside
+        className="editor-sidebar-rail flex flex-col border-l border-neutral-800 bg-neutral-900 text-white"
+        style={{
+          width: collapsed ? 0 : 320,
+          minWidth: collapsed ? 0 : 320,
+          overflow: "hidden",
+          opacity: collapsed ? 0 : 1,
+          pointerEvents: collapsed ? "none" : "auto",
+        }}
+      >
         <div className="flex items-center justify-between border-b border-neutral-800 px-4 py-2">
           <span className="text-xs font-semibold uppercase tracking-wider text-neutral-400">
             Image Library
           </span>
-          <button
-            type="button"
-            onClick={() => setActiveTab("edit")}
-            className="text-xs text-blue-400 hover:underline"
-          >
-            Back to Properties
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setActiveTab("edit")}
+              className="text-xs text-blue-400 hover:underline"
+            >
+              Back to Properties
+            </button>
+            {onToggleCollapse ? (
+              <button
+                type="button"
+                onClick={onToggleCollapse}
+                title="Collapse sidebar"
+                aria-label="Collapse sidebar"
+                className="text-neutral-400 hover:text-white"
+              >
+                <ChevronRight size={14} />
+              </button>
+            ) : null}
+          </div>
         </div>
         <div className="flex-1 overflow-y-auto p-4">
           <UploadsPanel
@@ -75,19 +103,41 @@ export function PresentationRightRail({
   }
 
   return (
-    <aside className="flex w-80 flex-col border-l border-neutral-800 bg-neutral-900 text-white">
+    <aside
+      className="editor-sidebar-rail flex flex-col border-l border-neutral-800 bg-neutral-900 text-white"
+      style={{
+        width: collapsed ? 0 : 320,
+        minWidth: collapsed ? 0 : 320,
+        overflow: "hidden",
+        opacity: collapsed ? 0 : 1,
+        pointerEvents: collapsed ? "none" : "auto",
+      }}
+    >
       {/* Top Header */}
       <div className="flex items-center justify-between border-b border-neutral-800 px-4 py-3">
         <span className="text-xs font-semibold uppercase tracking-wider text-neutral-400">
           {selectedElement ? `${selectedElement.type.toUpperCase()} PROPERTIES` : "SLIDE PROPERTIES"}
         </span>
-        <button
-          type="button"
-          onClick={() => setActiveTab("uploads")}
-          className="flex items-center gap-1 text-xs text-blue-400 hover:text-blue-300"
-        >
-          <Upload size={12} /> Uploads
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setActiveTab("uploads")}
+            className="flex items-center gap-1 text-xs text-blue-400 hover:text-blue-300"
+          >
+            <Upload size={12} /> Uploads
+          </button>
+          {onToggleCollapse ? (
+            <button
+              type="button"
+              onClick={onToggleCollapse}
+              title="Collapse sidebar"
+              aria-label="Collapse sidebar"
+              className="text-neutral-400 hover:text-white"
+            >
+              <ChevronRight size={14} />
+            </button>
+          ) : null}
+        </div>
       </div>
 
       <div className="flex-1 overflow-y-auto p-4 space-y-6">
