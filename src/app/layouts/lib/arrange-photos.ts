@@ -113,7 +113,7 @@ export function getMaxGap(count: number, bboxW: number): number {
     const n = layout.rows[r];
     if (n > 1) {
       // Maximum allowed gap in the reference coordinate space
-      const maxGapX = (REF_BODY_W - layout.row_xs[r] - layout.pw) / (n - 1);
+      const maxGapX = (REF_BODY_W - layout.row_xs[r] - (n * layout.pw)) / (n - 1);
       if (maxGapX < minMaxGapX) minMaxGapX = maxGapX;
     }
   }

@@ -1065,7 +1065,7 @@ function SlotInspector({
               <WholeNumberInput
                 valueInches={slot.gap ?? 0.2}
                 minWhole={0}
-                maxWhole={Math.max(50, Math.floor(getMaxGap(slot.photoCount ?? previewCount ?? 8, slot.bbox.w) * 50))}
+                maxWhole={Math.floor(getMaxGap(slot.photoCount ?? previewCount ?? 8, slot.bbox.w) * 50)}
                 scale={50}
                 onChangeInches={(v) => onUpdate({ gap: v } as Partial<LayoutSlot>)}
               />
