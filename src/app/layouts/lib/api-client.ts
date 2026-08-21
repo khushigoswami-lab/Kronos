@@ -54,8 +54,11 @@ async function parseError(res: Response): Promise<ApiError> {
   };
 }
 
-export async function listLayouts(): Promise<ListResponse> {
-  const res = await fetch("/api/master-layout", {
+export async function listLayouts(chapterId?: string | null): Promise<ListResponse> {
+  const url = chapterId
+    ? `/api/master-layout?chapterId=${encodeURIComponent(chapterId)}`
+    : "/api/master-layout";
+  const res = await fetch(url, {
     credentials: "same-origin",
     headers: { Accept: "application/json" },
   });
@@ -63,12 +66,15 @@ export async function listLayouts(): Promise<ListResponse> {
   return (await res.json()) as ListResponse;
 }
 
-export async function bootstrapLayouts(): Promise<{
+export async function bootstrapLayouts(chapterId?: string | null): Promise<{
   created: number;
   skipped: number;
   layouts: LayoutListEntry[];
 }> {
-  const res = await fetch("/api/master-layout/bootstrap", {
+  const url = chapterId
+    ? `/api/master-layout/bootstrap?chapterId=${encodeURIComponent(chapterId)}`
+    : "/api/master-layout/bootstrap";
+  const res = await fetch(url, {
     method: "POST",
     credentials: "same-origin",
     headers: { "Content-Type": "application/json", Accept: "application/json" },
@@ -92,13 +98,19 @@ export async function getLayout(id: string): Promise<LayoutFull> {
   return body.layout;
 }
 
-export async function createLayout(input: {
-  name: string;
-  description?: string;
-  templateKey?: TemplateKey;
-  document?: MasterLayoutDocument;
-}): Promise<LayoutFull> {
-  const res = await fetch("/api/master-layout", {
+export async function createLayout(
+  input: {
+    name: string;
+    description?: string;
+    templateKey?: TemplateKey;
+    document?: MasterLayoutDocument;
+  },
+  chapterId?: string | null,
+): Promise<LayoutFull> {
+  const url = chapterId
+    ? `/api/master-layout?chapterId=${encodeURIComponent(chapterId)}`
+    : "/api/master-layout";
+  const res = await fetch(url, {
     method: "POST",
     credentials: "same-origin",
     headers: { "Content-Type": "application/json", Accept: "application/json" },

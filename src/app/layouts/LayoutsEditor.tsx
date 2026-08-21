@@ -19,7 +19,7 @@ import { useChapterTheme } from "./hooks/useChapterTheme";
 import type { ChapterThemeData, ThemeSaveStatus } from "./hooks/useChapterTheme";
 import { useApplyActiveLayout } from "./hooks/useApplyActiveLayout";
 import { useTargetLayout } from "./hooks/useTargetLayout";
-import type { LayoutFull, LayoutListEntry } from "./lib/api-client";
+import type { ApiError, LayoutFull, LayoutListEntry } from "./lib/api-client";
 import { ChapterAssetsProvider } from "./lib/assets-context";
 import { nextDuplicateLayoutName } from "./lib/duplicate-layout-name";
 import { useChapterContext } from "@/contexts/ChapterContext";
@@ -106,7 +106,7 @@ export function LayoutsEditor({ currentUser }: { currentUser: CurrentUser }) {
   const publishedLayoutId =
     optimisticActiveLayoutId ?? selectedChapter?.activeMasterLayoutId ?? null;
 
-  const library = useLayoutLibrary();
+  const library = useLayoutLibrary(chapterId);
   const presentation = usePresentation();
 
   const items: LibraryItem[] = useMemo(
@@ -122,19 +122,45 @@ export function LayoutsEditor({ currentUser }: { currentUser: CurrentUser }) {
   useEffect(() => {
     if (library.status.kind !== "ready") return;
     if (activeId && library.layouts.some((l) => l.id === activeId)) return;
-    const stored = window.localStorage.getItem(ACTIVE_LAYOUT_ID_STORAGE_KEY);
+    const stored = typeof window !== "undefined" ? window.localStorage.getItem(ACTIVE_LAYOUT_ID_STORAGE_KEY) : null;
     const matched = stored && library.layouts.find((l) => l.id === stored);
-    setActiveId(matched ? matched.id : (library.layouts[0]?.id ?? null));
+    const targetId = matched ? matched.id : (library.layouts[0]?.id ?? null);
+    if (targetId !== activeId) {
+      setActiveId(targetId);
+    }
   }, [library.status.kind, library.layouts, activeId]);
 
   const activeFull: LayoutFull | null = activeId
     ? (library.getCached(activeId) ?? null)
     : null;
+
+  const [loadingActiveError, setLoadingActiveError] = useState<string | null>(null);
+
   useEffect(() => {
-    if (activeId && !library.getCached(activeId)) {
-      library.ensureLoaded(activeId).catch(() => {});
+    if (!activeId) return;
+    if (library.getCached(activeId)) {
+      setLoadingActiveError(null);
+      return;
     }
-  }, [activeId, library]);
+    setLoadingActiveError(null);
+    let isCancelled = false;
+    library
+      .ensureLoaded(activeId)
+      .catch((err) => {
+        if (isCancelled) return;
+        const msg = (err as ApiError)?.message ?? "Failed to load layout";
+        console.error("Failed to load active layout:", err);
+        setLoadingActiveError(msg);
+        // Fall back to first available layout if current one fails
+        const fallback = library.layouts.find((l) => l.id !== activeId);
+        if (fallback) {
+          setActiveId(fallback.id);
+        }
+      });
+    return () => {
+      isCancelled = true;
+    };
+  }, [activeId, library.ensureLoaded, library.getCached, library.layouts]);
 
   // Sync photo count with active layout's own slot configuration
   useEffect(() => {
@@ -353,6 +379,38 @@ export function LayoutsEditor({ currentUser }: { currentUser: CurrentUser }) {
   }
 
   if (!hasActive) {
+    if (loadingActiveError) {
+      return (
+        <FullScreenStatus theme={theme}>
+          <div style={{ textAlign: "center", maxWidth: 420, padding: 24 }}>
+            <p style={{ marginBottom: 16, color: "var(--text-primary, #FFFFFF)" }}>
+              Couldn&rsquo;t load layout: {loadingActiveError}
+            </p>
+            {library.layouts.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  window.localStorage.removeItem(ACTIVE_LAYOUT_ID_STORAGE_KEY);
+                  if (library.layouts[0]) setActiveId(library.layouts[0].id);
+                }}
+                style={{
+                  padding: "8px 18px",
+                  background: "#2563EB",
+                  color: "#FFFFFF",
+                  border: "none",
+                  borderRadius: 6,
+                  cursor: "pointer",
+                  fontSize: 13,
+                  fontWeight: 600,
+                }}
+              >
+                Open First Available Layout
+              </button>
+            )}
+          </div>
+        </FullScreenStatus>
+      );
+    }
     return <FullScreenStatus theme={theme}>Loading layout…</FullScreenStatus>;
   }
 

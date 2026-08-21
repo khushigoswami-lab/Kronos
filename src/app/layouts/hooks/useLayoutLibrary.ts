@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   createLayout,
   deleteLayout,
@@ -85,27 +85,24 @@ function toListEntry(layout: LayoutFull): LayoutListEntry {
   };
 }
 
-export function useLayoutLibrary(): LayoutLibrary {
+export function useLayoutLibrary(chapterId?: string | null): LayoutLibrary {
   const [status, setStatus] = useState<LibraryStatus>({ kind: "loading" });
   const [layouts, setLayouts] = useState<LayoutListEntry[]>([]);
   const [docCache, setDocCache] = useState<Record<string, LayoutFull>>({});
   const [saveStatus, setSaveStatus] = useState<SaveStatus>({ kind: "idle" });
+  const inFlightRef = useRef<Map<string, Promise<LayoutFull>>>(new Map());
 
   const refresh = useCallback(async () => {
+    setStatus({ kind: "loading" });
     try {
-      const list = await listLayouts();
-      // Auto-bootstrap removed — admins now start with an empty library
-      // and click + New to build their first layout from a blank canvas.
-      // (See layout-defaults.ts for the model.) The bootstrap endpoint
-      // still exists for power users / seed scripts but isn't called
-      // on first open anymore.
+      const list = await listLayouts(chapterId);
       setLayouts(list.layouts);
       setStatus({ kind: "ready" });
     } catch (err) {
       const msg = (err as ApiError)?.message ?? "Failed to load layouts";
       setStatus({ kind: "error", message: msg });
     }
-  }, []);
+  }, [chapterId]);
 
   useEffect(() => {
     refresh();
@@ -120,9 +117,20 @@ export function useLayoutLibrary(): LayoutLibrary {
     async (id: string): Promise<LayoutFull> => {
       const cached = docCache[id];
       if (cached) return cached;
-      const full = await getLayout(id);
-      setDocCache((prev) => ({ ...prev, [id]: full }));
-      return full;
+      if (inFlightRef.current.has(id)) {
+        return inFlightRef.current.get(id)!;
+      }
+      const promise = (async () => {
+        try {
+          const full = await getLayout(id);
+          setDocCache((prev) => ({ ...prev, [id]: full }));
+          return full;
+        } finally {
+          inFlightRef.current.delete(id);
+        }
+      })();
+      inFlightRef.current.set(id, promise);
+      return promise;
     },
     [docCache],
   );
@@ -132,10 +140,6 @@ export function useLayoutLibrary(): LayoutLibrary {
     setDocCache((prev) => ({ ...prev, [updated.id]: updated }));
   }, []);
 
-  // Prepend + cache a layout that was created via a different endpoint
-  // (e.g. POST .../master-layout/from-starter-theme) — same local-update
-  // shape as createNew below, minus the POST, so the empty-state gallery
-  // doesn't need a full list re-fetch just to surface its new row.
   const addExisting = useCallback((layout: LayoutFull) => {
     setLayouts((prev) => [toListEntry(layout), ...prev]);
     setDocCache((prev) => ({ ...prev, [layout.id]: layout }));
@@ -155,7 +159,6 @@ export function useLayoutLibrary(): LayoutLibrary {
       } catch (err) {
         const e = err as ApiError;
         if (e?.code === "STALE" && e.current) {
-          // Update cache with server's current timestamp and retry save
           updateListEntry(e.current);
           try {
             const retried = await patchLayout(id, {
@@ -204,13 +207,15 @@ export function useLayoutLibrary(): LayoutLibrary {
       } else {
         document = defaultLayoutDocument(input.templateKey);
       }
-      const created = await createLayout({ ...input, document });
+      const created = chapterId
+        ? await createLayout({ ...input, document }, chapterId)
+        : await createLayout({ ...input, document });
       // Prepend the new entry so it shows at the top of the list.
       setLayouts((prev) => [toListEntry(created), ...prev]);
       setDocCache((prev) => ({ ...prev, [created.id]: created }));
       return created;
     },
-    [],
+    [chapterId],
   );
 
   const rename = useCallback(
