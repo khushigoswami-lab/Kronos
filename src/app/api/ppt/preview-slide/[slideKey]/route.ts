@@ -97,6 +97,7 @@ export async function GET(
   } else {
     const match = await prisma.masterLayout.findFirst({
       where: {
+        chapterId,
         OR: [
           { name: { contains: slideKey, mode: "insensitive" } },
           { name: { contains: slide.templateKey ?? slideKey, mode: "insensitive" } },
@@ -124,20 +125,7 @@ export async function GET(
   let assetLookup: Record<string, string> = {};
   let resolvedDocument = resolvedDocumentBeforeTheme;
   try {
-    let chapterTheme = await prisma.chapterTheme.findUnique({ where: { chapterId } });
-    if (!chapterTheme || (!chapterTheme.bgAssetId && !chapterTheme.logoAssetId && !chapterTheme.headerAssetId && !chapterTheme.footerAssetId)) {
-      const fallbackTheme = await prisma.chapterTheme.findFirst({
-        where: {
-          OR: [
-            { bgAssetId: { not: null } },
-            { logoAssetId: { not: null } },
-            { headerAssetId: { not: null } },
-            { footerAssetId: { not: null } },
-          ],
-        },
-      });
-      if (fallbackTheme) chapterTheme = fallbackTheme;
-    }
+    const chapterTheme = await prisma.chapterTheme.findUnique({ where: { chapterId } });
     const themeAssetIds = chapterTheme
       ? [
           chapterTheme.bgAssetId,

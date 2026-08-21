@@ -60,15 +60,10 @@ function mockShowrunnerSession() {
   mockAuth.mockResolvedValue({
     user: { id: "u-showrunner", role: "LT_MEMBER", chapterId: CHAPTER_ID },
   });
-  mockPrisma.user.findUnique
-    .mockResolvedValueOnce({
-      memberId: "m1",
-      member: { designations: [{ roleDefinition: { slug: "showrunner" } }] },
-    })
-    .mockResolvedValueOnce({
-      memberId: "m1",
-      member: { designations: [{ roleDefinition: { slug: "showrunner" } }] },
-    });
+  mockPrisma.user.findUnique.mockImplementation(async () => ({
+    memberId: "m1",
+    member: { designations: [{ roleDefinition: { slug: "showrunner" } }] },
+  }));
 }
 
 /** User with the president designation (can approve, cannot manage). */
@@ -76,25 +71,20 @@ function mockPresidentSession() {
   mockAuth.mockResolvedValue({
     user: { id: "u-president", role: "LT_MEMBER", chapterId: CHAPTER_ID },
   });
-  mockPrisma.user.findUnique
-    .mockResolvedValueOnce({
-      memberId: "m2",
-      member: { designations: [{ roleDefinition: { slug: "president" } }] },
-    })
-    .mockResolvedValueOnce({
-      memberId: "m2",
-      member: { designations: [{ roleDefinition: { slug: "president" } }] },
-    })
-    .mockResolvedValueOnce({ memberId: "m2" });
+  mockPrisma.user.findUnique.mockImplementation(async () => ({
+    memberId: "m2",
+    member: { designations: [{ roleDefinition: { slug: "president" } }] },
+  }));
 }
 
 function mockPlainMemberSession() {
   mockAuth.mockResolvedValue({
     user: { id: "u3", role: "LT_MEMBER", chapterId: CHAPTER_ID },
   });
-  mockPrisma.user.findUnique
-    .mockResolvedValueOnce({ memberId: "m3", member: { designations: [] } })
-    .mockResolvedValueOnce({ memberId: "m3", member: { designations: [] } });
+  mockPrisma.user.findUnique.mockImplementation(async () => ({
+    memberId: "m3",
+    member: { designations: [] },
+  }));
 }
 
 const proposalRow = {

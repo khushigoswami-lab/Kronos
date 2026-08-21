@@ -1,4 +1,14 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
+
+vi.mock("@/lib/auth", () => ({ auth: vi.fn() }));
+vi.mock("@/lib/prisma", () => ({
+  prisma: {
+    chapter: { findFirst: vi.fn(), findUnique: vi.fn() },
+    slideDefinition: { findMany: vi.fn() },
+    pptGenerationLog: { count: vi.fn().mockResolvedValue(0), create: vi.fn() },
+  },
+}));
+
 import { buildDownloadFilename } from "../auto-generate/route";
 
 describe("buildDownloadFilename", () => {

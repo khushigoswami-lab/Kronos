@@ -74,10 +74,29 @@ export async function resolveShowrunnerAccess(
   if (user.chapterId !== chapterId) {
     return { canManage: false, canView: false, isPresident: false };
   }
-  const [isShowrunner, isPresident] = await Promise.all([
-    hasDesignationBySlug(user.id, SHOWRUNNER_ROLE_SLUG),
-    hasDesignationBySlug(user.id, PRESIDENT_ROLE_SLUG),
-  ]);
+  const record = await prisma.user.findUnique({
+    where: { id: user.id },
+    select: {
+      memberId: true,
+      member: {
+        select: {
+          designations: {
+            select: { roleDefinition: { select: { slug: true } } },
+          },
+        },
+      },
+    },
+  });
+  if (!record?.memberId || !record.member) {
+    // Operator account (not linked to a member)
+    return { canManage: true, canView: true, isPresident: false };
+  }
+  const isShowrunner = record.member.designations.some(
+    (d) => d.roleDefinition.slug === SHOWRUNNER_ROLE_SLUG,
+  );
+  const isPresident = record.member.designations.some(
+    (d) => d.roleDefinition.slug === PRESIDENT_ROLE_SLUG,
+  );
   return {
     canManage: isShowrunner,
     canView: true,
@@ -98,8 +117,19 @@ export async function resolvePresidentApprover(
   if (user.chapterId !== chapterId) return false;
   const record = await prisma.user.findUnique({
     where: { id: user.id },
-    select: { memberId: true },
+    select: {
+      memberId: true,
+      member: {
+        select: {
+          designations: {
+            select: { roleDefinition: { select: { slug: true } } },
+          },
+        },
+      },
+    },
   });
-  if (!record?.memberId) return true; // operator account
-  return hasDesignationBySlug(user.id, PRESIDENT_ROLE_SLUG);
+  if (!record?.memberId || !record.member) return true; // operator account
+  return record.member.designations.some(
+    (d) => d.roleDefinition.slug === PRESIDENT_ROLE_SLUG,
+  );
 }

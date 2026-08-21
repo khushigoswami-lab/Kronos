@@ -19,9 +19,20 @@ vi.mock("@/lib/prisma", () => ({
   prisma: {
     chapter: {
       findFirst: vi.fn(),
+      findUnique: vi.fn(),
     },
     slideDefinition: {
       findMany: vi.fn(),
+    },
+    masterLayout: {
+      findMany: vi.fn().mockResolvedValue([]),
+    },
+    chapterTheme: {
+      findUnique: vi.fn().mockResolvedValue(null),
+    },
+    pptGenerationLog: {
+      count: vi.fn().mockResolvedValue(0),
+      create: vi.fn().mockResolvedValue({ id: "log-1" }),
     },
   },
 }));

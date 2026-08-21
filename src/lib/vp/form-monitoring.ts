@@ -108,7 +108,7 @@ export function computeFormMonitoring(rows: MemberProfileRow[]): {
     const approved = row.latestSubmissionStatus === "APPROVED";
     const pending = row.latestSubmissionStatus === "PENDING";
 
-    if (approved || complete) {
+    if (approved || (complete && !pending)) {
       totalFormsCompleted += 1;
     }
     if (pending) {

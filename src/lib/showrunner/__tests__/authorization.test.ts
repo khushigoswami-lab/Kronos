@@ -81,9 +81,7 @@ describe("resolveShowrunnerAccess", () => {
   });
 
   it("grants manage to a member with the showrunner designation", async () => {
-    mockPrisma.user.findUnique
-      .mockResolvedValueOnce(memberRecord(["showrunner"]))
-      .mockResolvedValueOnce(memberRecord(["showrunner"]));
+    mockPrisma.user.findUnique.mockResolvedValue(memberRecord(["showrunner"]));
     const access = await resolveShowrunnerAccess(CHAPTER_ID, {
       id: "u1",
       role: "LT_MEMBER",
@@ -93,9 +91,7 @@ describe("resolveShowrunnerAccess", () => {
   });
 
   it("marks the president designation holder as isPresident (view, not manage)", async () => {
-    mockPrisma.user.findUnique
-      .mockResolvedValueOnce(memberRecord(["president"]))
-      .mockResolvedValueOnce(memberRecord(["president"]));
+    mockPrisma.user.findUnique.mockResolvedValue(memberRecord(["president"]));
     const access = await resolveShowrunnerAccess(CHAPTER_ID, {
       id: "u1",
       role: "LT_MEMBER",
@@ -105,9 +101,7 @@ describe("resolveShowrunnerAccess", () => {
   });
 
   it("gives plain chapter members read-only access", async () => {
-    mockPrisma.user.findUnique
-      .mockResolvedValueOnce(memberRecord([]))
-      .mockResolvedValueOnce(memberRecord([]));
+    mockPrisma.user.findUnique.mockResolvedValue(memberRecord([]));
     const access = await resolveShowrunnerAccess(CHAPTER_ID, {
       id: "u1",
       role: "LT_MEMBER",
@@ -141,7 +135,7 @@ describe("resolvePresidentApprover", () => {
   });
 
   it("allows the chapter operator (no member link)", async () => {
-    mockPrisma.user.findUnique.mockResolvedValue({ memberId: null });
+    mockPrisma.user.findUnique.mockResolvedValue({ memberId: null, member: null });
     expect(
       await resolvePresidentApprover(CHAPTER_ID, {
         id: "u1",
@@ -152,9 +146,7 @@ describe("resolvePresidentApprover", () => {
   });
 
   it("allows the president-designation holder", async () => {
-    mockPrisma.user.findUnique
-      .mockResolvedValueOnce({ memberId: "m1" })
-      .mockResolvedValueOnce(memberRecord(["president"]));
+    mockPrisma.user.findUnique.mockResolvedValue(memberRecord(["president"]));
     expect(
       await resolvePresidentApprover(CHAPTER_ID, {
         id: "u1",
@@ -165,9 +157,7 @@ describe("resolvePresidentApprover", () => {
   });
 
   it("rejects a showrunner-designation holder (no approval power)", async () => {
-    mockPrisma.user.findUnique
-      .mockResolvedValueOnce({ memberId: "m1" })
-      .mockResolvedValueOnce(memberRecord(["showrunner"]));
+    mockPrisma.user.findUnique.mockResolvedValue(memberRecord(["showrunner"]));
     expect(
       await resolvePresidentApprover(CHAPTER_ID, {
         id: "u1",

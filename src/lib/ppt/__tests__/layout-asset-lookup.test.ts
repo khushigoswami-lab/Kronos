@@ -13,8 +13,11 @@ describe("buildLayoutAssetLookup", () => {
     expect(result.a2).toBe(path.join(process.cwd(), "public", "uploads", "layouts", "chapter-1", "def456.jpg"));
   });
 
-  test("returns an empty object for an empty asset list", () => {
-    expect(buildLayoutAssetLookup([])).toEqual({});
+  test("returns seed assets lookup when asset list is empty", () => {
+    const result = buildLayoutAssetLookup([]);
+    expect(result["_seed/kronos-bg"]).toBeDefined();
+    expect(result["_seed/kronos-header"]).toBeDefined();
+    expect(result["_seed/kronos-footer"]).toBeDefined();
   });
 });
 

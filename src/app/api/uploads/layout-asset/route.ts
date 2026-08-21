@@ -115,6 +115,15 @@ export async function POST(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     const requested =
       searchParams.get("chapterId") || (formData.get("chapterId") as string | null);
+
+    if (
+      session.user.role !== "SUPER_ADMIN" &&
+      requested &&
+      requested !== session.user.chapterId
+    ) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
     const chapterId =
       (session.user.role === "SUPER_ADMIN" ? (requested ?? session.user.chapterId) : session.user.chapterId) ?? "";
     if (!chapterId) {

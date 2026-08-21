@@ -45,24 +45,20 @@ function mockShowrunnerSession() {
   mockAuth.mockResolvedValue({
     user: { id: "u1", role: "LT_MEMBER", chapterId: CHAPTER_ID },
   });
-  mockPrisma.user.findUnique
-    .mockResolvedValueOnce({
-      memberId: "m1",
-      member: { designations: [{ roleDefinition: { slug: "showrunner" } }] },
-    })
-    .mockResolvedValueOnce({
-      memberId: "m1",
-      member: { designations: [{ roleDefinition: { slug: "showrunner" } }] },
-    });
+  mockPrisma.user.findUnique.mockImplementation(async () => ({
+    memberId: "m1",
+    member: { designations: [{ roleDefinition: { slug: "showrunner" } }] },
+  }));
 }
 
 function mockPlainMemberSession() {
   mockAuth.mockResolvedValue({
     user: { id: "u2", role: "LT_MEMBER", chapterId: CHAPTER_ID },
   });
-  mockPrisma.user.findUnique
-    .mockResolvedValueOnce({ memberId: "m2", member: { designations: [] } })
-    .mockResolvedValueOnce({ memberId: "m2", member: { designations: [] } });
+  mockPrisma.user.findUnique.mockImplementation(async () => ({
+    memberId: "m2",
+    member: { designations: [] },
+  }));
 }
 
 const buildRow = {

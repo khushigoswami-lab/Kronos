@@ -37,7 +37,7 @@ vi.mock("@/lib/prisma", () => ({
       deleteMany: vi.fn(),
     },
     seatingLayoutDefaults: { findUnique: vi.fn() },
-    member: { findMany: vi.fn() },
+    member: { findMany: vi.fn(), create: vi.fn() },
     $transaction: vi.fn(),
   },
 }));
@@ -137,6 +137,8 @@ beforeEach(() => {
     { id: ALICE_ID, firstName: "Alice", lastName: "Smith" },
     { id: BOB_ID, firstName: "Bob", lastName: "Jones" },
   ] as any);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  vi.mocked(prisma.member.create).mockResolvedValue({ id: "auto-created-member" } as any);
 });
 
 function mockTransactionFor(rows: number) {
@@ -355,10 +357,10 @@ describe("POST /api/chapters/:chapterId/seating/import-csv", () => {
     }
   });
 
-  it("imports valid rows and reports a warning for a genuinely unmatched name, instead of rejecting the whole file", async () => {
+  it("imports valid rows and auto-creates placeholder with a warning for a genuinely unmatched name", async () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     vi.mocked(prisma.seatingOrder.findFirst).mockResolvedValue(null);
-    mockTransactionFor(2);
+    mockTransactionFor(3);
 
     const csv = "seat,member_name\n1,Alice Smith\n2,Bob Jones\n3,Nonexistent Person\n";
     const res = await importCsv(makeRequest(csvBuffer(csv)), {
@@ -367,15 +369,16 @@ describe("POST /api/chapters/:chapterId/seating/import-csv", () => {
     const json = await res.json();
 
     expect(res.status).toBe(201);
-    expect(json.imported).toBe(2);
+    expect(json.imported).toBe(3);
     expect(json.warnings).toHaveLength(1);
     expect(json.warnings[0].message).toMatch(/Nonexistent Person/);
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
   });
 
-  it("returns 400 when every row fails to resolve", async () => {
+  it("auto-creates placeholder member and imports when unmatched row is supplied", async () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     vi.mocked(prisma.seatingOrder.findFirst).mockResolvedValue(null);
+    mockTransactionFor(1);
 
     const csv = "seat,member_name\n1,Nonexistent Person\n";
     const res = await importCsv(makeRequest(csvBuffer(csv)), {
@@ -383,10 +386,11 @@ describe("POST /api/chapters/:chapterId/seating/import-csv", () => {
     });
     const json = await res.json();
 
-    expect(res.status).toBe(400);
-    expect(Array.isArray(json.errors)).toBe(true);
-    expect(json.errors[0].message).toMatch(/Nonexistent Person/);
-    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(res.status).toBe(201);
+    expect(json.imported).toBe(1);
+    expect(json.warnings).toHaveLength(1);
+    expect(json.warnings[0].message).toMatch(/Nonexistent Person/);
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
   });
 
   it("keeps the first occurrence and warns on later duplicate-member rows, instead of rejecting the whole file", async () => {

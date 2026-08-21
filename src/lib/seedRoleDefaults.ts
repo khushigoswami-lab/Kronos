@@ -2,9 +2,7 @@ import { Prisma, PrismaClient, RoleFrequency, SlideType, SlideDisplayMode } from
 import { SLIDE_CATALOG, DEFAULT_STARTER_SLIDE_KEYS } from "./ppt-slides";
 // Pure-data role definitions live in role-defaults.mjs so they can be
 // imported by `node --test` unit tests without dragging in @prisma/client.
-// We re-cast the string-literal `frequency` / `displayMode` fields to the
-// generated Prisma enum types at the boundary.
-import { DEFAULT_ROLES as DEFAULT_ROLES_DATA, missingDefaultRoles } from "./role-defaults.mjs";
+import { DEFAULT_ROLES as DEFAULT_ROLES_DATA, missingDefaultRoles } from "./role-defaults";
 
 type DisplayMode = "ROLE_TITLE" | "COMPANY_INFO" | "MEMBER_NAME";
 
