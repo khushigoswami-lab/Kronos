@@ -180,6 +180,7 @@ const photoGridSlotSchema = z.object({
   borderWidth: z.number().finite().min(0).max(20).optional(),
   photoSource: z.enum(["auto", "manual"]).optional(),
   overrideImages: z.array(z.string()).optional(),
+  photoCount: z.number().int().min(1).max(8).optional(),
 });
 
 const namesSlotSchema = z.object({

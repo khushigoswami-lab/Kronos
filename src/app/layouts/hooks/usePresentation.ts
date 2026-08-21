@@ -53,6 +53,7 @@ export type UsePresentationReturn = {
   addSlide: (masterLayoutId?: string | null) => void;
   deleteSlide: (index: number) => void;
   duplicateSlide: (index: number) => void;
+  updateSlide: (index: number, partial: Partial<PresentationSlideDocument>) => void;
   reorderSlides: (startIndex: number, endIndex: number) => void;
   setSlideLayout: (index: number, masterLayoutId: string | null) => void;
   setSlideBackground: (background: PresentationBackground) => void;
@@ -287,6 +288,11 @@ export function usePresentation(): UsePresentationReturn {
         id: `slide-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
         title: `${target.title ?? "Slide"} (Copy)`,
       };
+      // Regenerate fresh unique IDs for all elements on the duplicated slide
+      cloned.elements = (cloned.elements || []).map((el) => ({
+        ...el,
+        id: `el-${el.type}-${Date.now().toString(36)}-${Math.random().toString(36).substr(2, 6)}`,
+      }));
       const updatedSlides = [
         ...activePresentation.slides.slice(0, index + 1),
         cloned,
@@ -295,6 +301,16 @@ export function usePresentation(): UsePresentationReturn {
       pushPres({ ...activePresentation, slides: updatedSlides });
       setActiveSlideIndex(index + 1);
       setSelectionId(null);
+    },
+    [activePresentation, pushPres]
+  );
+
+  const updateSlide = useCallback(
+    (index: number, partial: Partial<PresentationSlideDocument>) => {
+      const updatedSlides = activePresentation.slides.map((s, idx) =>
+        idx === index ? { ...s, ...partial } : s
+      );
+      pushPres({ ...activePresentation, slides: updatedSlides });
     },
     [activePresentation, pushPres]
   );
@@ -444,6 +460,7 @@ export function usePresentation(): UsePresentationReturn {
     addSlide,
     deleteSlide,
     duplicateSlide,
+    updateSlide,
     reorderSlides,
     setSlideLayout,
     setSlideBackground,

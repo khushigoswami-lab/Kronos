@@ -136,6 +136,25 @@ export function LayoutsEditor({ currentUser }: { currentUser: CurrentUser }) {
     }
   }, [activeId, library]);
 
+  // Sync photo count with active layout's own slot configuration
+  useEffect(() => {
+    if (!activeFull?.document) return;
+    const photoSlot = activeFull.document.slots.find((s) => s.kind === "photo_grid");
+    if (photoSlot && "photoCount" in photoSlot && photoSlot.photoCount) {
+      setPreviewCountRaw(photoSlot.photoCount);
+    } else if (
+      activeFull.document.templateKey === "single_person" ||
+      activeFull.document.templateKey === "side_by_side" ||
+      activeFull.document.templateKey === "presenter_card" ||
+      activeFull.document.templateKey === "champion" ||
+      activeFull.document.templateKey === "sponsor"
+    ) {
+      setPreviewCountRaw(1);
+    } else if (activeFull.document.templateKey === "multi_person") {
+      setPreviewCountRaw(8);
+    }
+  }, [activeFull?.id, activeFull?.document]);
+
   useEffect(() => {
     const storedTheme = window.localStorage.getItem(THEME_STORAGE_KEY);
     if (storedTheme === "light" || storedTheme === "dark") setTheme(storedTheme);

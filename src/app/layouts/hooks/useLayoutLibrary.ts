@@ -189,13 +189,21 @@ export function useLayoutLibrary(): LayoutLibrary {
       templateKey?: TemplateKey;
       document?: MasterLayoutDocument;
     }) => {
-      // Server's createMasterLayoutSchema requires either templateKey or
-      // document. After the truly-blank pivot the dialog only collects a
-      // name, so synthesize a blank document client-side. (Duplicate flow
-      // already passes its own document; templateKey-routed callers can
-      // still pass templateKey only.)
-      const document =
-        input.document ?? defaultLayoutDocument(input.templateKey);
+      let document: MasterLayoutDocument;
+      if (input.document) {
+        document = JSON.parse(JSON.stringify(input.document));
+        // Assign fresh unique IDs to all slots and elements to prevent ID collisions
+        document.slots = (document.slots || []).map((s) => ({
+          ...s,
+          id: `slot-${s.name || s.kind}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+        }));
+        document.elements = (document.elements || []).map((e) => ({
+          ...e,
+          id: `el-${e.type}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+        }));
+      } else {
+        document = defaultLayoutDocument(input.templateKey);
+      }
       const created = await createLayout({ ...input, document });
       // Prepend the new entry so it shows at the top of the list.
       setLayouts((prev) => [toListEntry(created), ...prev]);

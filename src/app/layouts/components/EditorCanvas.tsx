@@ -1560,11 +1560,21 @@ function PhotoGridPreview({
   bboxH: number;
   pxPerInch: number;
   accent: string;
-  previewCount: number;
+  previewCount?: number;
 }) {
-  // Cap at 8 — practical max-per-slide for Kronos layouts. Real meetings
-  // with more members paginate at generation time.
-  const safeCount = Math.max(1, Math.min(8, previewCount));
+  // Read per-slot photoCount first; fall back to template default or 1
+  const slotCount =
+    slot.photoCount ??
+    (doc.templateKey === "single_person" ||
+    doc.templateKey === "side_by_side" ||
+    doc.templateKey === "presenter_card" ||
+    doc.templateKey === "champion" ||
+    doc.templateKey === "sponsor"
+      ? 1
+      : doc.templateKey === "multi_person"
+      ? 8
+      : (previewCount ?? 1));
+  const safeCount = Math.max(1, Math.min(8, slotCount));
   // Compute mock photo positions in inches relative to the slot's bbox.
   const placedInches = arrangePhotosInBbox(
     { x: 0, y: 0, w: bboxW / pxPerInch, h: bboxH / pxPerInch },

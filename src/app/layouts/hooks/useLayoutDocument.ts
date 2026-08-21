@@ -50,8 +50,9 @@ export type LayoutDocumentState = {
 };
 
 export function useLayoutDocument(initial: MasterLayoutDocument): LayoutDocumentState {
-  const history = useUndoRedo(initial);
-  const [savedSnapshot, setSavedSnapshot] = useState<MasterLayoutDocument>(initial);
+  const clonedInitial = useMemo(() => JSON.parse(JSON.stringify(initial)), [initial]);
+  const history = useUndoRedo<MasterLayoutDocument>(clonedInitial);
+  const [savedSnapshot, setSavedSnapshot] = useState<MasterLayoutDocument>(clonedInitial);
   const [selectionId, setSelectionId] = useState<SelectionId>(null);
 
   const doc = history.current;

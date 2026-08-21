@@ -38,13 +38,13 @@ for (const slug of SILVER_A_F_SLUGS) {
     assert.equal(role.maxPerSlide, 1, "maxPerSlide must be 1");
   });
 
-  test(`${slug} maps to ${expectedSlideId} with templateKey sponsor_video_sequence`, () => {
+  test(`${slug} maps to ${expectedSlideId} with templateKey presenter_card`, () => {
     const role = findRole(slug);
     assert.ok(role, `${slug} role must exist`);
     assert.equal(role.slideMappings.length, 1, "must have exactly 1 slideMapping");
     const m = role.slideMappings[0];
     assert.equal(m.slideId, expectedSlideId, `slideId must be ${expectedSlideId}`);
     assert.equal(m.displayOrder, 1, "displayOrder must be 1");
-    assert.equal(m.templateKey, "sponsor_video_sequence", "templateKey must be sponsor_video_sequence");
+    assert.equal(m.templateKey, "presenter_card", "templateKey must be presenter_card");
   });
 }

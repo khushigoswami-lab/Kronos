@@ -603,6 +603,7 @@ function AddFieldsSection({ document }: { document: LayoutDocumentState }) {
         photoShape: "pill",
         cornerRadius: 0.25,
         gap: 0.2,
+        photoCount: 1,
       });
     } else if (field.kind === "title") {
       document.addSlot({
@@ -1100,16 +1101,19 @@ function SlotInspector({
           {(slot.photoSource === "manual") ? (
             <ManualGridPhotosControl
               slot={slot}
-              count={Math.min(previewCount, 8)}
+              count={Math.min(slot.photoCount ?? previewCount ?? 1, 8)}
               chapterId={chapterId}
               onUpdate={onUpdate}
             />
           ) : null}
-          <Section title="Preview people">
+          <Section title="Photo count / People">
             <CountSelector
-              value={Math.min(previewCount, 8)}
+              value={Math.min(slot.photoCount ?? previewCount ?? 1, 8)}
               options={[1, 2, 3, 4, 5, 6, 7, 8]}
-              onChange={onPreviewCountChange}
+              onChange={(n) => {
+                onUpdate({ photoCount: n } as Partial<LayoutSlot>);
+                onPreviewCountChange(n);
+              }}
             />
             <Hint>Up to 8 per slide. More than 8 splits across multiple slides.</Hint>
           </Section>
