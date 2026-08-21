@@ -20,6 +20,7 @@ import { useChapterAssets, type ChapterAsset } from "../lib/assets-context";
 import { useResolvedAssetUrl } from "../lib/seed-assets";
 import type { ChapterThemeData, ThemeSaveStatus } from "../hooks/useChapterTheme";
 import type { EditorTool } from "../hooks/useEditorTool";
+import { getMaxGap } from "../lib/arrange-photos";
 
 // MR-2a: simplified right rail. Members aren't IT/PowerPoint experts, so
 // we hide developer-y UI (tabs, tools strip, layers, asset library, IDs,
@@ -1064,7 +1065,7 @@ function SlotInspector({
               <WholeNumberInput
                 valueInches={slot.gap ?? 0.2}
                 minWhole={0}
-                maxWhole={50}
+                maxWhole={Math.max(50, Math.floor(getMaxGap(slot.photoCount ?? previewCount ?? 8, slot.bbox.w) * 50))}
                 scale={50}
                 onChangeInches={(v) => onUpdate({ gap: v } as Partial<LayoutSlot>)}
               />

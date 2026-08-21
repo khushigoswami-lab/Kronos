@@ -7,10 +7,10 @@
 
 import type { PhotoShape, LayoutBBox } from "@/lib/ppt/master-layout";
 
-const REF_BODY_X = 0.5;
-const REF_BODY_Y = 1.35;
-const REF_BODY_W = 12.333;
-const REF_BODY_H = 4.96;
+export const REF_BODY_X = 0.5;
+export const REF_BODY_Y = 1.35;
+export const REF_BODY_W = 12.333;
+export const REF_BODY_H = 4.96;
 
 type PerCount = {
   pw: number;
@@ -21,7 +21,7 @@ type PerCount = {
   gap_x: number;
 };
 
-const PHOTO_GRID_LAYOUT: Record<number, PerCount> = {
+export const PHOTO_GRID_LAYOUT: Record<number, PerCount> = {
   2: { pw: 3.03, ph: 3.54, rows: [2], row_xs: [2.0], row_ys: [1.66], gap_x: 3.273 },
   3: { pw: 2.2, ph: 2.8, rows: [3], row_xs: [2.0], row_ys: [2.03], gap_x: 1.367 },
   4: { pw: 1.7, ph: 2.13, rows: [4], row_xs: [1.9], row_ys: [2.36], gap_x: 0.911 },
@@ -98,4 +98,25 @@ export function arrangePhotosInBbox(
     }
   }
   return out;
+}
+
+/**
+ * Calculates the maximum safe gap in actual slide inches before the photo row
+ * overflows the right edge of the bounding box.
+ */
+export function getMaxGap(count: number, bboxW: number): number {
+  if (count <= 1) return 20; // 20 inches max if only 1 photo (gap doesn't matter)
+  const safeCount = Math.min(10, Math.max(2, count));
+  const layout = PHOTO_GRID_LAYOUT[safeCount];
+  let minMaxGapX = Infinity;
+  for (let r = 0; r < layout.rows.length; r++) {
+    const n = layout.rows[r];
+    if (n > 1) {
+      // Maximum allowed gap in the reference coordinate space
+      const maxGapX = (REF_BODY_W - layout.row_xs[r] - layout.pw) / (n - 1);
+      if (maxGapX < minMaxGapX) minMaxGapX = maxGapX;
+    }
+  }
+  // Convert reference-space gap to actual slide-space inches
+  return Math.max(0, minMaxGapX * (bboxW / REF_BODY_W));
 }
