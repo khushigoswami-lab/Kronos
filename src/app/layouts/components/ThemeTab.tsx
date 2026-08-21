@@ -734,211 +734,224 @@ export function ThemeTab({
               </span>
             </div>
 
-            {/* Asset upload grid */}
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-              <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                  <span style={labelStyle}>Header</span>
-                  <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-                    {t.headerAssetId && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const patch = { headerAssetId: null, headerEnabled: false };
-                          onUpdate(patch);
-                          void onSave(patch);
-                        }}
-                        title="Remove header image"
-                        style={{ background: "transparent", border: "none", cursor: "pointer", color: "var(--danger, #dc2626)", fontSize: 14, lineHeight: 1, padding: 0, display: "inline-flex" }}
-                      >
-                        ×
-                      </button>
-                    )}
-                    <EyeBtn enabled={t.headerEnabled} onToggle={() => onUpdate({ headerEnabled: !t.headerEnabled })} />
-                  </div>
+            {/* ----------------------------------------------------- */}
+            {/* Header Section */}
+            {/* ----------------------------------------------------- */}
+            <div style={sectionBox}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
+                <span style={labelStyle}>Header</span>
+                <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                  {t.headerAssetId && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const patch = { headerAssetId: null, headerEnabled: false };
+                        onUpdate(patch);
+                        void onSave(patch);
+                      }}
+                      title="Remove header image"
+                      style={{ background: "transparent", border: "none", cursor: "pointer", color: "var(--danger, #dc2626)", fontSize: 14, lineHeight: 1, padding: 0, display: "inline-flex" }}
+                    >
+                      ×
+                    </button>
+                  )}
+                  <EyeBtn enabled={t.headerEnabled} onToggle={() => onUpdate({ headerEnabled: !t.headerEnabled })} />
                 </div>
-                <AssetUploadZone
-                  label="Upload header"
-                  assetId={t.headerAssetId}
-                  chapterId={chapterId}
-                  onUploaded={(id) => {
-                    const patch = { headerAssetId: id, headerEnabled: true };
-                    onUpdate(patch);
-                    void onSave(patch);
-                  }}
-                />
-                {t.headerEnabled && (
+              </div>
+              
+              <AssetUploadZone
+                label="Upload header image"
+                assetId={t.headerAssetId}
+                chapterId={chapterId}
+                onUploaded={(id) => {
+                  const patch = { headerAssetId: id, headerEnabled: true };
+                  onUpdate(patch);
+                  void onSave(patch);
+                }}
+              />
+              
+              {t.headerEnabled && (
+                <div style={{ marginTop: 8 }}>
                   <OpacityRow label="Band opacity" value={t.headerOpacity} onChange={(v) => onUpdate({ headerOpacity: v })} />
+                </div>
+              )}
+
+              <div style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid var(--border)" }}>
+                <div style={{ ...labelStyle, marginBottom: 8 }}>Header text</div>
+                <input
+                  type="text"
+                  value={t.headerText ?? ""}
+                  onChange={(e) => onUpdate({ headerText: e.target.value || null })}
+                  placeholder="Text displayed on header band…"
+                  style={{ fontSize: 12, padding: "5px 8px", borderRadius: 3, border: "1px solid var(--border)", background: "var(--raised)", color: "var(--text-primary)", width: "100%", boxSizing: "border-box" }}
+                />
+                {t.headerText && (
+                  <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 6 }}>
+                    <ColorRow label="Text color" value={t.headerTextColor ?? "#FFFFFF"} onChange={(v) => onUpdate({ headerTextColor: v })} />
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <span style={{ fontSize: 11, color: "var(--text-secondary)", flex: 1 }}>Size (pt)</span>
+                      <input type="range" min={6} max={48} step={1} value={t.headerTextSize ?? 12}
+                        onChange={(e) => onUpdate({ headerTextSize: Number(e.target.value) })}
+                        style={{ flex: 3 }} />
+                      <span style={{ fontSize: 11, width: 24, textAlign: "right" }}>{t.headerTextSize ?? 12}</span>
+                    </div>
+                    <div style={{ display: "flex", gap: 6 }}>
+                      <button type="button" onClick={() => onUpdate({ headerTextBold: !t.headerTextBold })}
+                        style={{ fontSize: 11, padding: "3px 12px", border: "1px solid var(--border)", borderRadius: 3, fontWeight: 700,
+                          background: t.headerTextBold ? "var(--selection)" : "var(--raised)", color: t.headerTextBold ? "#fff" : "var(--text-primary)", cursor: "pointer" }}>B</button>
+                      <button type="button" onClick={() => onUpdate({ headerTextItalic: !t.headerTextItalic })}
+                        style={{ fontSize: 11, padding: "3px 12px", border: "1px solid var(--border)", borderRadius: 3, fontStyle: "italic",
+                          background: t.headerTextItalic ? "var(--selection)" : "var(--raised)", color: t.headerTextItalic ? "#fff" : "var(--text-primary)", cursor: "pointer" }}>I</button>
+                    </div>
+                  </div>
                 )}
               </div>
-              <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                  <span style={labelStyle}>Footer</span>
-                  <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-                    {t.footerAssetId && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const patch = { footerAssetId: null, footerEnabled: false };
-                          onUpdate(patch);
-                          void onSave(patch);
-                        }}
-                        title="Remove footer image"
-                        style={{ background: "transparent", border: "none", cursor: "pointer", color: "var(--danger, #dc2626)", fontSize: 14, lineHeight: 1, padding: 0, display: "inline-flex" }}
-                      >
-                        ×
-                      </button>
-                    )}
-                    <EyeBtn enabled={t.footerEnabled} onToggle={() => onUpdate({ footerEnabled: !t.footerEnabled })} />
-                  </div>
+            </div>
+
+            {/* ----------------------------------------------------- */}
+            {/* Footer Section */}
+            {/* ----------------------------------------------------- */}
+            <div style={sectionBox}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
+                <span style={labelStyle}>Footer</span>
+                <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                  {t.footerAssetId && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const patch = { footerAssetId: null, footerEnabled: false };
+                        onUpdate(patch);
+                        void onSave(patch);
+                      }}
+                      title="Remove footer image"
+                      style={{ background: "transparent", border: "none", cursor: "pointer", color: "var(--danger, #dc2626)", fontSize: 14, lineHeight: 1, padding: 0, display: "inline-flex" }}
+                    >
+                      ×
+                    </button>
+                  )}
+                  <EyeBtn enabled={t.footerEnabled} onToggle={() => onUpdate({ footerEnabled: !t.footerEnabled })} />
                 </div>
-                <AssetUploadZone
-                  label="Upload footer"
-                  assetId={t.footerAssetId}
-                  chapterId={chapterId}
-                  onUploaded={(id) => {
-                    const patch = { footerAssetId: id, footerEnabled: true };
-                    onUpdate(patch);
-                    void onSave(patch);
-                  }}
-                />
-                {t.footerEnabled && (
+              </div>
+              
+              <AssetUploadZone
+                label="Upload footer image"
+                assetId={t.footerAssetId}
+                chapterId={chapterId}
+                onUploaded={(id) => {
+                  const patch = { footerAssetId: id, footerEnabled: true };
+                  onUpdate(patch);
+                  void onSave(patch);
+                }}
+              />
+              
+              {t.footerEnabled && (
+                <div style={{ marginTop: 8 }}>
                   <OpacityRow label="Band opacity" value={t.footerOpacity} onChange={(v) => onUpdate({ footerOpacity: v })} />
+                </div>
+              )}
+
+              <div style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid var(--border)" }}>
+                <div style={{ ...labelStyle, marginBottom: 8 }}>Footer text</div>
+                <input
+                  type="text"
+                  value={t.footerText ?? ""}
+                  onChange={(e) => onUpdate({ footerText: e.target.value || null })}
+                  placeholder="Text displayed on footer band…"
+                  style={{ fontSize: 12, padding: "5px 8px", borderRadius: 3, border: "1px solid var(--border)", background: "var(--raised)", color: "var(--text-primary)", width: "100%", boxSizing: "border-box" }}
+                />
+                {t.footerText && (
+                  <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 6 }}>
+                    <ColorRow label="Text color" value={t.footerTextColor ?? "#FFFFFF"} onChange={(v) => onUpdate({ footerTextColor: v })} />
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <span style={{ fontSize: 11, color: "var(--text-secondary)", flex: 1 }}>Size (pt)</span>
+                      <input type="range" min={6} max={48} step={1} value={t.footerTextSize ?? 12}
+                        onChange={(e) => onUpdate({ footerTextSize: Number(e.target.value) })}
+                        style={{ flex: 3 }} />
+                      <span style={{ fontSize: 11, width: 24, textAlign: "right" }}>{t.footerTextSize ?? 12}</span>
+                    </div>
+                    <div style={{ display: "flex", gap: 6 }}>
+                      <button type="button" onClick={() => onUpdate({ footerTextBold: !t.footerTextBold })}
+                        style={{ fontSize: 11, padding: "3px 12px", border: "1px solid var(--border)", borderRadius: 3, fontWeight: 700,
+                          background: t.footerTextBold ? "var(--selection)" : "var(--raised)", color: t.footerTextBold ? "#fff" : "var(--text-primary)", cursor: "pointer" }}>B</button>
+                      <button type="button" onClick={() => onUpdate({ footerTextItalic: !t.footerTextItalic })}
+                        style={{ fontSize: 11, padding: "3px 12px", border: "1px solid var(--border)", borderRadius: 3, fontStyle: "italic",
+                          background: t.footerTextItalic ? "var(--selection)" : "var(--raised)", color: t.footerTextItalic ? "#fff" : "var(--text-primary)", cursor: "pointer" }}>I</button>
+                    </div>
+                  </div>
                 )}
               </div>
-              <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                  <span style={labelStyle}>Background</span>
-                  <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-                    {t.bgAssetId && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const patch = { bgAssetId: null, bgEnabled: false };
-                          onUpdate(patch);
-                          void onSave(patch);
-                        }}
-                        title="Remove background image"
-                        style={{ background: "transparent", border: "none", cursor: "pointer", color: "var(--danger, #dc2626)", fontSize: 14, lineHeight: 1, padding: 0, display: "inline-flex" }}
-                      >
-                        ×
-                      </button>
-                    )}
-                    <EyeBtn enabled={t.bgEnabled} onToggle={() => onUpdate({ bgEnabled: !t.bgEnabled })} />
-                  </div>
-                </div>
-                <AssetUploadZone
-                  label="Upload background"
-                  assetId={t.bgAssetId}
-                  chapterId={chapterId}
-                  onUploaded={(id) => {
-                    const patch = { bgAssetId: id, bgEnabled: true };
-                    onUpdate(patch);
-                    void onSave(patch);
-                  }}
-                />
-              </div>
             </div>
 
-            {/* Header text — full-width section */}
+            {/* ----------------------------------------------------- */}
+            {/* Background Section */}
+            {/* ----------------------------------------------------- */}
             <div style={sectionBox}>
-              <div style={{ ...labelStyle, marginBottom: 8 }}>Header text</div>
-              <input
-                type="text"
-                value={t.headerText ?? ""}
-                onChange={(e) => onUpdate({ headerText: e.target.value || null })}
-                placeholder="Text displayed on header band…"
-                style={{ fontSize: 12, padding: "5px 8px", borderRadius: 3, border: "1px solid var(--border)", background: "var(--raised)", color: "var(--text-primary)", width: "100%", boxSizing: "border-box" }}
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
+                <span style={labelStyle}>Background</span>
+                <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                  {t.bgAssetId && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const patch = { bgAssetId: null, bgEnabled: false };
+                        onUpdate(patch);
+                        void onSave(patch);
+                      }}
+                      title="Remove background image"
+                      style={{ background: "transparent", border: "none", cursor: "pointer", color: "var(--danger, #dc2626)", fontSize: 14, lineHeight: 1, padding: 0, display: "inline-flex" }}
+                    >
+                      ×
+                    </button>
+                  )}
+                  <EyeBtn enabled={t.bgEnabled} onToggle={() => onUpdate({ bgEnabled: !t.bgEnabled })} />
+                </div>
+              </div>
+              
+              <AssetUploadZone
+                label="Upload background image"
+                assetId={t.bgAssetId}
+                chapterId={chapterId}
+                onUploaded={(id) => {
+                  const patch = { bgAssetId: id, bgEnabled: true };
+                  onUpdate(patch);
+                  void onSave(patch);
+                }}
               />
-              {t.headerText && (
-                <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 6 }}>
-                  <ColorRow label="Text color" value={t.headerTextColor ?? "#FFFFFF"} onChange={(v) => onUpdate({ headerTextColor: v })} />
-                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                    <span style={{ fontSize: 11, color: "var(--text-secondary)", flex: 1 }}>Size (pt)</span>
-                    <input type="range" min={6} max={48} step={1} value={t.headerTextSize ?? 12}
-                      onChange={(e) => onUpdate({ headerTextSize: Number(e.target.value) })}
-                      style={{ flex: 3 }} />
-                    <span style={{ fontSize: 11, width: 24, textAlign: "right" }}>{t.headerTextSize ?? 12}</span>
-                  </div>
-                  <div style={{ display: "flex", gap: 6 }}>
-                    <button type="button" onClick={() => onUpdate({ headerTextBold: !t.headerTextBold })}
-                      style={{ fontSize: 11, padding: "3px 12px", border: "1px solid var(--border)", borderRadius: 3, fontWeight: 700,
-                        background: t.headerTextBold ? "var(--selection)" : "var(--raised)", color: t.headerTextBold ? "#fff" : "var(--text-primary)", cursor: "pointer" }}>B</button>
-                    <button type="button" onClick={() => onUpdate({ headerTextItalic: !t.headerTextItalic })}
-                      style={{ fontSize: 11, padding: "3px 12px", border: "1px solid var(--border)", borderRadius: 3, fontStyle: "italic",
-                        background: t.headerTextItalic ? "var(--selection)" : "var(--raised)", color: t.headerTextItalic ? "#fff" : "var(--text-primary)", cursor: "pointer" }}>I</button>
+              
+              {t.bgAssetId && (
+                <div style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid var(--border)" }}>
+                  <OpacityRow
+                    label="Opacity"
+                    value={t.bgOpacity}
+                    onChange={(v) => onUpdate({ bgOpacity: v })}
+                  />
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 8 }}>
+                    <span style={{ fontSize: 11, color: "var(--text-secondary)", flex: 1 }}>Fit</span>
+                    <div style={{ display: "flex", gap: 4 }}>
+                      {(["cover", "contain", "fill"] as const).map((fit) => (
+                        <button
+                          key={fit}
+                          type="button"
+                          onClick={() => onUpdate({ bgFit: fit })}
+                          style={{
+                            fontSize: 10,
+                            padding: "3px 7px",
+                            border: "1px solid var(--border-strong)",
+                            borderRadius: 3,
+                            background: (t.bgFit ?? "cover") === fit ? "var(--selection)" : "var(--raised)",
+                            color: (t.bgFit ?? "cover") === fit ? "#fff" : "var(--text-secondary)",
+                            cursor: "pointer",
+                            fontFamily: "inherit",
+                          }}
+                        >
+                          {fit.charAt(0).toUpperCase() + fit.slice(1)}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
               )}
             </div>
-
-            {/* Footer text — full-width section */}
-            <div style={sectionBox}>
-              <div style={{ ...labelStyle, marginBottom: 8 }}>Footer text</div>
-              <input
-                type="text"
-                value={t.footerText ?? ""}
-                onChange={(e) => onUpdate({ footerText: e.target.value || null })}
-                placeholder="Text displayed on footer band…"
-                style={{ fontSize: 12, padding: "5px 8px", borderRadius: 3, border: "1px solid var(--border)", background: "var(--raised)", color: "var(--text-primary)", width: "100%", boxSizing: "border-box" }}
-              />
-              {t.footerText && (
-                <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 6 }}>
-                  <ColorRow label="Text color" value={t.footerTextColor ?? "#FFFFFF"} onChange={(v) => onUpdate({ footerTextColor: v })} />
-                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                    <span style={{ fontSize: 11, color: "var(--text-secondary)", flex: 1 }}>Size (pt)</span>
-                    <input type="range" min={6} max={48} step={1} value={t.footerTextSize ?? 12}
-                      onChange={(e) => onUpdate({ footerTextSize: Number(e.target.value) })}
-                      style={{ flex: 3 }} />
-                    <span style={{ fontSize: 11, width: 24, textAlign: "right" }}>{t.footerTextSize ?? 12}</span>
-                  </div>
-                  <div style={{ display: "flex", gap: 6 }}>
-                    <button type="button" onClick={() => onUpdate({ footerTextBold: !t.footerTextBold })}
-                      style={{ fontSize: 11, padding: "3px 12px", border: "1px solid var(--border)", borderRadius: 3, fontWeight: 700,
-                        background: t.footerTextBold ? "var(--selection)" : "var(--raised)", color: t.footerTextBold ? "#fff" : "var(--text-primary)", cursor: "pointer" }}>B</button>
-                    <button type="button" onClick={() => onUpdate({ footerTextItalic: !t.footerTextItalic })}
-                      style={{ fontSize: 11, padding: "3px 12px", border: "1px solid var(--border)", borderRadius: 3, fontStyle: "italic",
-                        background: t.footerTextItalic ? "var(--selection)" : "var(--raised)", color: t.footerTextItalic ? "#fff" : "var(--text-primary)", cursor: "pointer" }}>I</button>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Background controls — shown when bgAssetId is set */}
-            {t.bgAssetId && (
-              <div style={sectionBox}>
-                <div style={{ ...labelStyle, marginBottom: 8 }}>Background controls</div>
-                <OpacityRow
-                  label="Opacity"
-                  value={t.bgOpacity}
-                  onChange={(v) => onUpdate({ bgOpacity: v })}
-                />
-                <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 6 }}>
-                  <span style={{ fontSize: 11, color: "var(--text-secondary)", flex: 1 }}>Fit</span>
-                  <div style={{ display: "flex", gap: 4 }}>
-                    {(["cover", "contain", "fill"] as const).map((fit) => (
-                      <button
-                        key={fit}
-                        type="button"
-                        onClick={() => onUpdate({ bgFit: fit })}
-                        style={{
-                          fontSize: 10,
-                          padding: "3px 7px",
-                          border: "1px solid var(--border-strong)",
-                          borderRadius: 3,
-                          background: (t.bgFit ?? "cover") === fit ? "var(--selection)" : "var(--raised)",
-                          color: (t.bgFit ?? "cover") === fit ? "#fff" : "var(--text-secondary)",
-                          cursor: "pointer",
-                          fontFamily: "inherit",
-                        }}
-                      >
-                        {fit.charAt(0).toUpperCase() + fit.slice(1)}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            )}
 
             {/* Countdown Timer Section */}
             <div style={sectionBox}>
