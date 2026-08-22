@@ -44,8 +44,6 @@ const COMMON_TIMEZONES = [
   "Australia/Sydney",
 ];
 
-const COMMON_CURRENCIES = ["INR", "USD", "EUR", "GBP", "AED", "CAD", "AUD", "SGD"];
-
 export function ChapterInfoTab() {
   const { selectedChapter, setSelectedChapter, isLoading, isSuperAdmin } = useChapterContext();
   const { data: session } = useSession();
@@ -54,8 +52,6 @@ export function ChapterInfoTab() {
   const [meetingDay, setMeetingDay] = useState<MeetingDayType>("WEDNESDAY");
   const [tagline, setTagline] = useState("");
   const [timezone, setTimezone] = useState("Asia/Kolkata");
-  const [currency, setCurrency] = useState("INR");
-  const [membershipFee, setMembershipFee] = useState("0");
   const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
@@ -68,8 +64,6 @@ export function ChapterInfoTab() {
       );
       setTagline(selectedChapter.tagline ?? "");
       setTimezone(selectedChapter.timezone ?? "Asia/Kolkata");
-      setCurrency(selectedChapter.currency ?? "INR");
-      setMembershipFee(String(selectedChapter.membershipFee ?? "0"));
     }
   }, [selectedChapter]);
 
@@ -115,11 +109,6 @@ export function ChapterInfoTab() {
         timezone,
       };
 
-      if (isSuperAdmin) {
-        payload.currency = currency;
-        payload.membershipFee = Number(membershipFee) || 0;
-      }
-
       const response = await fetch(`/api/chapters/${chapter.id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
@@ -138,8 +127,6 @@ export function ChapterInfoTab() {
         meetingDay: body.data?.meetingDay ?? meetingDay,
         tagline: body.data?.tagline ?? tagline,
         timezone: body.data?.timezone ?? timezone,
-        currency: body.data?.currency ?? chapter.currency,
-        membershipFee: body.data?.membershipFee ?? chapter.membershipFee,
         updatedAt: body.data?.updatedAt ?? chapter.updatedAt,
       });
 
@@ -233,61 +220,26 @@ export function ChapterInfoTab() {
               </Select>
             </div>
 
-            {/* Currency */}
+            {/* Currency (Fixed Display Only) */}
             <div className="space-y-2">
-              <Label htmlFor="currency" className="text-sm font-medium flex items-center gap-1.5">
-                <Globe className="h-4 w-4 text-muted-foreground" />
+              <Label className="text-sm font-medium flex items-center gap-1.5 text-muted-foreground">
+                <Globe className="h-4 w-4" />
                 Currency
               </Label>
-              {isSuperAdmin ? (
-                <Select
-                  value={currency}
-                  onValueChange={(val) => setCurrency(val)}
-                  disabled={isSaving}
-                >
-                  <SelectTrigger id="currency">
-                    <SelectValue placeholder="Choose currency" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {COMMON_CURRENCIES.map((curr) => (
-                      <SelectItem key={curr} value={curr}>
-                        {curr}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              ) : (
-                <div className="p-2.5 rounded-lg border border-border bg-muted/30 text-sm font-medium text-foreground">
-                  {selectedChapter.currency}
-                  <span className="ml-2 text-xs text-muted-foreground font-normal">(Managed by Super Admin)</span>
-                </div>
-              )}
+              <div className="p-2.5 rounded-lg border border-border bg-muted/30 text-sm font-medium text-foreground">
+                {selectedChapter.currency}
+              </div>
             </div>
 
-            {/* Membership Fee */}
+            {/* Membership Fee (Fixed Display Only) */}
             <div className="space-y-2">
-              <Label htmlFor="membershipFee" className="text-sm font-medium flex items-center gap-1.5">
-                <DollarSign className="h-4 w-4 text-muted-foreground" />
+              <Label className="text-sm font-medium flex items-center gap-1.5 text-muted-foreground">
+                <DollarSign className="h-4 w-4" />
                 Membership Fee
               </Label>
-              {isSuperAdmin ? (
-                <Input
-                  id="membershipFee"
-                  type="number"
-                  min="0"
-                  step="any"
-                  value={membershipFee}
-                  onChange={(e) => setMembershipFee(e.target.value)}
-                  disabled={isSaving}
-                  placeholder="0"
-                  required
-                />
-              ) : (
-                <div className="p-2.5 rounded-lg border border-border bg-muted/30 text-sm font-medium text-foreground">
-                  {selectedChapter.currency} {Number(selectedChapter.membershipFee).toLocaleString()}
-                  <span className="ml-2 text-xs text-muted-foreground font-normal">(Managed by Super Admin)</span>
-                </div>
-              )}
+              <div className="p-2.5 rounded-lg border border-border bg-muted/30 text-sm font-medium text-foreground">
+                {selectedChapter.currency} {Number(selectedChapter.membershipFee).toLocaleString()}
+              </div>
             </div>
 
             {/* Chapter Admin Info (Display Only) */}
