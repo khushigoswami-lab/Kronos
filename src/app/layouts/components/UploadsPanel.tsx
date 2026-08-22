@@ -125,15 +125,31 @@ export function UploadsPanel({
                   opacity: isDeleting ? 0.4 : 1,
                 }}
               >
-                {/* Delete Button (Visible on hover) */}
+                {/* Delete Button (Always Visible) */}
                 <button
                   type="button"
                   title={`Delete "${asset.originalName}"`}
                   disabled={isDeleting}
                   onClick={(e) => handleDelete(e, asset.id, asset.originalName)}
-                  className="absolute top-1.5 right-1.5 z-10 flex h-6 w-6 items-center justify-center rounded-full bg-black/70 text-white opacity-0 transition-opacity group-hover:opacity-100 hover:bg-red-600 shadow-md"
+                  style={{
+                    position: "absolute",
+                    top: 6,
+                    right: 6,
+                    zIndex: 10,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    width: 22,
+                    height: 22,
+                    borderRadius: 4,
+                    background: "rgba(220, 38, 38, 0.9)",
+                    color: "#FFFFFF",
+                    border: "none",
+                    cursor: "pointer",
+                    boxShadow: "0 2px 4px rgba(0,0,0,0.25)",
+                  }}
                 >
-                  {isDeleting ? <Loader2 size={12} className="animate-spin" /> : <Trash2 size={12} />}
+                  {isDeleting ? <Loader2 size={11} className="animate-spin" /> : <Trash2 size={11} />}
                 </button>
 
                 <img
