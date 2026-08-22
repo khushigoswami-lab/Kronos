@@ -34,6 +34,10 @@ type AssetsContextValue = {
   refresh: () => Promise<void>;
   /** Insert a new asset record into the cache without a re-fetch. */
   upsert: (asset: ChapterAsset) => void;
+  /** Delete an asset by ID from server and local cache. */
+  deleteAsset: (assetId: string) => Promise<boolean>;
+  /** Remove an asset from local cache. */
+  remove: (assetId: string) => void;
 };
 
 const AssetsContext = createContext<AssetsContextValue | null>(null);
@@ -81,6 +85,34 @@ export function ChapterAssetsProvider({
     });
   }, []);
 
+  const remove = useCallback((assetId: string) => {
+    setAssets((prev) => prev.filter((a) => a.id !== assetId));
+  }, []);
+
+  const deleteAsset = useCallback(
+    async (assetId: string) => {
+      try {
+        const qs = chapterId
+          ? `?id=${encodeURIComponent(assetId)}&chapterId=${encodeURIComponent(chapterId)}`
+          : `?id=${encodeURIComponent(assetId)}`;
+        const res = await fetch(`/api/uploads/layout-asset${qs}`, {
+          method: "DELETE",
+          credentials: "include",
+        });
+        if (!res.ok) {
+          const body = await res.json().catch(() => ({}));
+          throw new Error(body.error || "Failed to delete image");
+        }
+        remove(assetId);
+        return true;
+      } catch (e) {
+        console.error("Failed to delete asset:", e);
+        throw e;
+      }
+    },
+    [chapterId, remove],
+  );
+
   const urlOf = useCallback(
     (assetId: string) => {
       if (!assetId) return null;
@@ -108,8 +140,8 @@ export function ChapterAssetsProvider({
   );
 
   const value = useMemo<AssetsContextValue>(
-    () => ({ assets, loading, error, urlOf, refresh, upsert }),
-    [assets, loading, error, urlOf, refresh, upsert],
+    () => ({ assets, loading, error, urlOf, refresh, upsert, deleteAsset, remove }),
+    [assets, loading, error, urlOf, refresh, upsert, deleteAsset, remove],
   );
 
   return <AssetsContext.Provider value={value}>{children}</AssetsContext.Provider>;
@@ -126,6 +158,8 @@ export function useChapterAssets(): AssetsContextValue {
       urlOf: () => null,
       refresh: async () => {},
       upsert: () => {},
+      deleteAsset: async () => false,
+      remove: () => {},
     };
   }
   return ctx;

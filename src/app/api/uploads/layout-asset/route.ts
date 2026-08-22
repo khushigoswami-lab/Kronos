@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { writeFile, mkdir } from "fs/promises";
+import { writeFile, mkdir, unlink } from "fs/promises";
 import { createHash } from "crypto";
 import path from "path";
 import { Prisma } from "@prisma/client";
@@ -251,6 +251,59 @@ export async function POST(request: NextRequest) {
     }
   } catch (e) {
     console.error("[POST /api/uploads/layout-asset] failed:", e);
+    return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
+  }
+}
+
+// DELETE /api/uploads/layout-asset — delete an uploaded asset by ID.
+export async function DELETE(request: NextRequest) {
+  try {
+    const session = await auth();
+    if (!session?.user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const { searchParams } = new URL(request.url);
+    const assetId = searchParams.get("id");
+
+    if (!assetId) {
+      return NextResponse.json({ error: "id parameter is required" }, { status: 400 });
+    }
+
+    const asset = await prisma.layoutAsset.findUnique({
+      where: { id: assetId },
+    });
+
+    if (!asset) {
+      return NextResponse.json({ error: "Asset not found" }, { status: 404 });
+    }
+
+    const isSuperAdmin = session.user.role === "SUPER_ADMIN";
+    if (!isSuperAdmin && session.user.chapterId !== asset.chapterId) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
+    // Delete record from Prisma
+    await prisma.layoutAsset.delete({
+      where: { id: assetId },
+    });
+
+    // Attempt to remove physical file from disk (best effort)
+    const filePath = path.join(
+      process.cwd(),
+      "public",
+      "uploads",
+      "layouts",
+      asset.chapterId,
+      asset.filename
+    );
+    await unlink(filePath).catch(() => {
+      // Ignore if file was already removed
+    });
+
+    return NextResponse.json({ success: true, id: assetId });
+  } catch (e) {
+    console.error("[DELETE /api/uploads/layout-asset] failed:", e);
     return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
   }
 }

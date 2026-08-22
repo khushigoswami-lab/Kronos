@@ -1,7 +1,8 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { Upload } from "lucide-react";
+import { Upload, Trash2, Loader2 } from "lucide-react";
+import { toast } from "sonner";
 import { useChapterAssets, type ChapterAsset } from "../lib/assets-context";
 
 export function UploadsPanel({
@@ -11,9 +12,10 @@ export function UploadsPanel({
   chapterId: string | null;
   onPick: (assetId: string, url?: string) => void;
 }) {
-  const { assets, loading, upsert } = useChapterAssets();
+  const { assets, loading, upsert, deleteAsset } = useChapterAssets();
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const handleFile = async (file: File) => {
@@ -28,10 +30,28 @@ export function UploadsPanel({
       const body = (await res.json()) as { asset: ChapterAsset };
       upsert(body.asset);
       onPick(body.asset.id, body.asset.url);
+      toast.success(`"${file.name}" uploaded successfully`);
     } catch {
       setUploadError(true);
+      toast.error("Failed to upload image");
     } finally {
       setUploading(false);
+    }
+  };
+
+  const handleDelete = async (e: React.MouseEvent, assetId: string, assetName: string) => {
+    e.stopPropagation();
+    e.preventDefault();
+    if (deletingId) return;
+
+    setDeletingId(assetId);
+    try {
+      await deleteAsset(assetId);
+      toast.success(`"${assetName}" deleted`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to delete image");
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -50,7 +70,7 @@ export function UploadsPanel({
           padding: "16px 8px",
           marginBottom: 16,
           border: "1.5px dashed var(--border-strong)",
-          borderRadius: 4,
+          borderRadius: 6,
           background: "var(--raised)",
           color: uploadError ? "var(--danger)" : "var(--text-muted)",
           fontFamily: "inherit",
@@ -87,42 +107,56 @@ export function UploadsPanel({
             gap: 8,
           }}
         >
-          {assets.map((asset) => (
-            <button
-              key={asset.id}
-              type="button"
-              onClick={() => onPick(asset.id, asset.url)}
-              title={asset.originalName}
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                border: "1px solid var(--border)",
-                borderRadius: 4,
-                overflow: "hidden",
-                background: "var(--raised)",
-                cursor: "pointer",
-                padding: 0,
-              }}
-            >
-              <img
-                src={asset.url}
-                alt={asset.originalName}
-                style={{ width: "100%", aspectRatio: "1 / 1", objectFit: "cover" }}
-              />
-              <span
+          {assets.map((asset) => {
+            const isDeleting = deletingId === asset.id;
+
+            return (
+              <div
+                key={asset.id}
+                onClick={() => onPick(asset.id, asset.url)}
+                title={`Click to insert "${asset.originalName}"`}
+                className="group relative flex flex-col cursor-pointer transition-all hover:ring-2 hover:ring-blue-500"
                 style={{
-                  fontSize: 10,
-                  color: "var(--text-muted)",
-                  padding: "3px 5px",
+                  border: "1px solid var(--border)",
+                  borderRadius: 6,
                   overflow: "hidden",
-                  textOverflow: "ellipsis",
-                  whiteSpace: "nowrap",
+                  background: "var(--raised)",
+                  padding: 0,
+                  opacity: isDeleting ? 0.4 : 1,
                 }}
               >
-                {asset.originalName}
-              </span>
-            </button>
-          ))}
+                {/* Delete Button (Visible on hover) */}
+                <button
+                  type="button"
+                  title={`Delete "${asset.originalName}"`}
+                  disabled={isDeleting}
+                  onClick={(e) => handleDelete(e, asset.id, asset.originalName)}
+                  className="absolute top-1.5 right-1.5 z-10 flex h-6 w-6 items-center justify-center rounded-full bg-black/70 text-white opacity-0 transition-opacity group-hover:opacity-100 hover:bg-red-600 shadow-md"
+                >
+                  {isDeleting ? <Loader2 size={12} className="animate-spin" /> : <Trash2 size={12} />}
+                </button>
+
+                <img
+                  src={asset.url}
+                  alt={asset.originalName}
+                  style={{ width: "100%", aspectRatio: "1 / 1", objectFit: "contain", background: "var(--panel)" }}
+                />
+                <span
+                  style={{
+                    fontSize: 10,
+                    color: "var(--text-muted)",
+                    padding: "4px 6px",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                    borderTop: "1px solid var(--border)",
+                  }}
+                >
+                  {asset.originalName}
+                </span>
+              </div>
+            );
+          })}
         </div>
       )}
     </div>
