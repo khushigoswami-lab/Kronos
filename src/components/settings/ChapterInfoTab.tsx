@@ -108,17 +108,22 @@ export function ChapterInfoTab() {
 
     setIsSaving(true);
     try {
+      const payload: Record<string, unknown> = {
+        name: name.trim() || chapter.name,
+        meetingDay,
+        tagline: tagline.trim() || null,
+        timezone,
+      };
+
+      if (isSuperAdmin) {
+        payload.currency = currency;
+        payload.membershipFee = Number(membershipFee) || 0;
+      }
+
       const response = await fetch(`/api/chapters/${chapter.id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: name.trim() || chapter.name,
-          meetingDay,
-          tagline: tagline.trim() || null,
-          timezone,
-          currency,
-          membershipFee: Number(membershipFee) || 0,
-        }),
+        body: JSON.stringify(payload),
       });
 
       if (!response.ok) {
@@ -133,8 +138,8 @@ export function ChapterInfoTab() {
         meetingDay: body.data?.meetingDay ?? meetingDay,
         tagline: body.data?.tagline ?? tagline,
         timezone: body.data?.timezone ?? timezone,
-        currency: body.data?.currency ?? currency,
-        membershipFee: body.data?.membershipFee ?? membershipFee,
+        currency: body.data?.currency ?? chapter.currency,
+        membershipFee: body.data?.membershipFee ?? chapter.membershipFee,
         updatedAt: body.data?.updatedAt ?? chapter.updatedAt,
       });
 
@@ -234,41 +239,55 @@ export function ChapterInfoTab() {
                 <Globe className="h-4 w-4 text-muted-foreground" />
                 Currency
               </Label>
-              <Select
-                value={currency}
-                onValueChange={(val) => setCurrency(val)}
-                disabled={!canEdit || isSaving}
-              >
-                <SelectTrigger id="currency">
-                  <SelectValue placeholder="Choose currency" />
-                </SelectTrigger>
-                <SelectContent>
-                  {COMMON_CURRENCIES.map((curr) => (
-                    <SelectItem key={curr} value={curr}>
-                      {curr}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              {isSuperAdmin ? (
+                <Select
+                  value={currency}
+                  onValueChange={(val) => setCurrency(val)}
+                  disabled={isSaving}
+                >
+                  <SelectTrigger id="currency">
+                    <SelectValue placeholder="Choose currency" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {COMMON_CURRENCIES.map((curr) => (
+                      <SelectItem key={curr} value={curr}>
+                        {curr}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : (
+                <div className="p-2.5 rounded-lg border border-border bg-muted/30 text-sm font-medium text-foreground">
+                  {selectedChapter.currency}
+                  <span className="ml-2 text-xs text-muted-foreground font-normal">(Managed by Super Admin)</span>
+                </div>
+              )}
             </div>
 
             {/* Membership Fee */}
             <div className="space-y-2">
               <Label htmlFor="membershipFee" className="text-sm font-medium flex items-center gap-1.5">
                 <DollarSign className="h-4 w-4 text-muted-foreground" />
-                Membership Fee ({currency})
+                Membership Fee
               </Label>
-              <Input
-                id="membershipFee"
-                type="number"
-                min="0"
-                step="any"
-                value={membershipFee}
-                onChange={(e) => setMembershipFee(e.target.value)}
-                disabled={!canEdit || isSaving}
-                placeholder="0"
-                required
-              />
+              {isSuperAdmin ? (
+                <Input
+                  id="membershipFee"
+                  type="number"
+                  min="0"
+                  step="any"
+                  value={membershipFee}
+                  onChange={(e) => setMembershipFee(e.target.value)}
+                  disabled={isSaving}
+                  placeholder="0"
+                  required
+                />
+              ) : (
+                <div className="p-2.5 rounded-lg border border-border bg-muted/30 text-sm font-medium text-foreground">
+                  {selectedChapter.currency} {Number(selectedChapter.membershipFee).toLocaleString()}
+                  <span className="ml-2 text-xs text-muted-foreground font-normal">(Managed by Super Admin)</span>
+                </div>
+              )}
             </div>
 
             {/* Chapter Admin Info (Display Only) */}

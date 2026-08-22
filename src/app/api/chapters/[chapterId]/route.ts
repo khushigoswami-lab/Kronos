@@ -92,8 +92,6 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
       "meetingDay",
       "tagline",
       "timezone",
-      "currency",
-      "membershipFee",
     ]);
 
     if (
@@ -119,8 +117,8 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
       where: { id: chapterId },
       data: {
         ...(data.name && { name: data.name }),
-        ...(data.membershipFee !== undefined && { membershipFee: data.membershipFee }),
-        ...(data.currency && { currency: data.currency }),
+        ...(isSuperAdmin && data.membershipFee !== undefined && { membershipFee: data.membershipFee }),
+        ...(isSuperAdmin && data.currency && { currency: data.currency }),
         ...(data.timezone && { timezone: data.timezone }),
         ...(data.meetingDay && { meetingDay: data.meetingDay }),
         ...(data.tagline !== undefined && { tagline: data.tagline }),
