@@ -234,7 +234,17 @@ export function EditorToolbar({
 
       {/* Mode Switcher */}
       {onWorkspaceModeChange ? (
-        <div style={{ display: "flex", background: "var(--panel-alt, #1E293B)", borderRadius: 6, padding: 2 }}>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            background: "var(--panel-alt)",
+            border: "1px solid var(--border)",
+            borderRadius: 6,
+            padding: 3,
+            gap: 2,
+          }}
+        >
           <button
             type="button"
             onClick={() => onWorkspaceModeChange("presentation")}
@@ -242,14 +252,15 @@ export function EditorToolbar({
               padding: "4px 10px",
               borderRadius: 4,
               fontSize: 12,
-              fontWeight: 500,
+              fontWeight: 600,
               border: "none",
               cursor: "pointer",
               background: workspaceMode === "presentation" ? "#2563EB" : "transparent",
               color: workspaceMode === "presentation" ? "#FFFFFF" : "var(--text-secondary)",
               display: "flex",
               alignItems: "center",
-              gap: 4,
+              gap: 5,
+              transition: "background 0.15s ease, color 0.15s ease",
             }}
           >
             <Shapes size={13} />
@@ -262,14 +273,15 @@ export function EditorToolbar({
               padding: "4px 10px",
               borderRadius: 4,
               fontSize: 12,
-              fontWeight: 500,
+              fontWeight: 600,
               border: "none",
               cursor: "pointer",
               background: workspaceMode === "layouts" ? "#2563EB" : "transparent",
               color: workspaceMode === "layouts" ? "#FFFFFF" : "var(--text-secondary)",
               display: "flex",
               alignItems: "center",
-              gap: 4,
+              gap: 5,
+              transition: "background 0.15s ease, color 0.15s ease",
             }}
           >
             <RectangleHorizontal size={13} />

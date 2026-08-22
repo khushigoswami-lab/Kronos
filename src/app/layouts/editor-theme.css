@@ -24,6 +24,7 @@
   --slot-accent: #F97316;
   --success: #22C55E;
   --danger: #EF4444;
+  --panel-alt: #0F172A;
   --grid-dot: rgba(255, 255, 255, 0.04);
   --safe-zone-body: rgba(34, 197, 94, 0.08);
   --safe-zone-chrome: rgba(239, 68, 68, 0.08);
@@ -46,6 +47,7 @@
   --slot-accent: #EA580C;
   --success: #16A34A;
   --danger: #DC2626;
+  --panel-alt: #E2E8F0;
   --grid-dot: rgba(15, 23, 42, 0.06);
 }
 
