@@ -114,20 +114,38 @@ export default function RolesPage() {
   const roleDefinitions = useMemo(() => rolesData?.data ?? [], [rolesData]);
   const activeMembers = useMemo(() => membersData?.data ?? [], [membersData]);
 
-  // Find role definition by slug
-  const findRoleBySlug = (slug: string) =>
-    roleDefinitions.find(
-      (r) => r.slug.toLowerCase() === slug.toLowerCase() || r.slug.includes(slug),
-    );
-
-  const presRole = useMemo(() => findRoleBySlug("president"), [roleDefinitions]);
-  const vpRole = useMemo(
-    () => findRoleBySlug("vice-president") || findRoleBySlug("vp"),
+  const presRole = useMemo(
+    () =>
+      roleDefinitions.find(
+        (r) => r.slug.toLowerCase() === "president" || r.slug.includes("president"),
+      ),
     [roleDefinitions],
   );
-  const showrunnerRole = useMemo(() => findRoleBySlug("showrunner"), [roleDefinitions]);
+  const vpRole = useMemo(
+    () =>
+      roleDefinitions.find(
+        (r) =>
+          r.slug.toLowerCase() === "vice-president" ||
+          r.slug.toLowerCase() === "vp" ||
+          r.slug.includes("vp"),
+      ),
+    [roleDefinitions],
+  );
+  const showrunnerRole = useMemo(
+    () =>
+      roleDefinitions.find(
+        (r) => r.slug.toLowerCase() === "showrunner" || r.slug.includes("showrunner"),
+      ),
+    [roleDefinitions],
+  );
   const secretaryRole = useMemo(
-    () => findRoleBySlug("secretary") || findRoleBySlug("secretary-treasurer"),
+    () =>
+      roleDefinitions.find(
+        (r) =>
+          r.slug.toLowerCase() === "secretary" ||
+          r.slug.toLowerCase() === "secretary-treasurer" ||
+          r.slug.includes("secretary"),
+      ),
     [roleDefinitions],
   );
 
