@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState, useEffect, useMemo } from "react";
-import { Upload, ChevronDown, ChevronRight, ChevronLeft } from "lucide-react";
+import { Upload, ChevronDown, ChevronRight, ChevronLeft, Trash2, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import type { LayoutDocumentState } from "../hooks/useLayoutDocument";
 import type {
@@ -1924,9 +1924,10 @@ function UploadsTab({
   document: LayoutDocumentState;
 }) {
   const [activeCategory, setActiveCategory] = useState<"photos" | "videos" | "icons" | "pptx">("photos");
-  const { assets, loading, upsert } = useChapterAssets();
+  const { assets, loading, upsert, deleteAsset } = useChapterAssets();
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const filteredAssets = useMemo(() => {
@@ -2006,6 +2007,22 @@ function UploadsTab({
     }
   };
 
+  const handleDeleteAsset = async (e: React.MouseEvent, assetId: string, assetName: string) => {
+    e.stopPropagation();
+    e.preventDefault();
+    if (deletingId) return;
+
+    setDeletingId(assetId);
+    try {
+      await deleteAsset(assetId);
+      toast.success(`"${assetName}" deleted`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to delete asset");
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
   const handleInsertAsset = (asset: ChapterAsset) => {
     if (asset.id === "timer" || asset.filename === "timer") {
       const timerId = `timer-${Date.now()}`;
@@ -2021,70 +2038,52 @@ function UploadsTab({
         id: textId,
         type: "text",
         bbox: { x: 5.666, y: 2.75, w: 2, h: 2 },
-        text: "30",
-        font: { family: "Inter", size: 48, weight: 700, color: "#FFFFFF" },
+        content: "0:00",
+        font: {
+          family: "sans-serif",
+          size: 40,
+          weight: 700,
+          color: "#FFFFFF",
+        },
         align: "center",
-        verticalAlign: "middle",
       });
-      document.setSelection(textId);
-      toast.success("Timer element placed on canvas!");
+      toast.success("Timer widget added to slide");
       return;
     }
 
-    const nextId = `asset-${Date.now()}`;
-    const bbox =
-      activeCategory === "pptx"
-        ? { x: 3.666, y: 2.25, w: 6, h: 2.5 }
-        : activeCategory === "videos"
-        ? { x: 2.666, y: 1.25, w: 8, h: 4.5 }
-        : activeCategory === "icons"
-        ? { x: 5.666, y: 2.75, w: 2, h: 2 }
-        : { x: 3.666, y: 1.75, w: 6, h: 4 };
-
-    if (activeCategory === "pptx") {
+    if (activeCategory === "pptx" || asset.mimeType?.includes("presentation") || asset.filename?.endsWith(".pptx")) {
+      const elId = `ppt-embed-${Date.now()}`;
       document.addElement({
-        id: nextId,
-        type: "rect",
-        bbox,
-        fill: { type: "solid", color: "#CC0000" },
-        stroke: { color: "#990000", width: 1 },
-        cornerRadius: 0.1,
-      });
-      const textId = `pptx-text-${Date.now()}`;
-      document.addElement({
-        id: textId,
-        type: "text",
-        bbox,
-        text: `▶ Click to open ${asset.originalName || "PPT"}`,
-        font: { family: "Inter", size: 20, weight: 700, color: "#FFFFFF" },
-        align: "center",
-        verticalAlign: "middle",
-      });
-      document.setSelection(textId);
-      toast.success("PowerPoint launcher placed on canvas!");
-    } else {
-      document.addElement({
-        id: nextId,
+        id: elId,
         type: "image",
-        bbox,
-        assetId: asset.filename || asset.id,
+        bbox: { x: 2, y: 1.5, w: 9.33, h: 4.5 },
+        assetId: asset.id,
       });
-      document.setSelection(nextId);
-      toast.success(`Inserted ${asset.originalName || "asset"} onto slide!`);
+      toast.success(`PowerPoint file "${asset.originalName}" inserted into slide`);
+      return;
     }
+
+    const elId = `img-${Date.now()}`;
+    const defW = activeCategory === "icons" ? 1.5 : 4;
+    const defH = activeCategory === "icons" ? 1.5 : 3;
+    document.addElement({
+      id: elId,
+      type: "image",
+      bbox: { x: 4.666, y: 2.25, w: defW, h: defH },
+      assetId: asset.id,
+    });
+    toast.success(`Inserted ${asset.originalName}`);
   };
 
   return (
     <div style={{ padding: 16, overflow: "auto", flex: 1 }}>
       <div
         style={{
-          display: "grid",
-          gridTemplateColumns: "1fr 1fr 1fr 1fr",
-          gap: 4,
-          marginBottom: 16,
+          display: "flex",
           background: "var(--raised)",
-          padding: 3,
           borderRadius: 6,
+          padding: 2,
+          marginBottom: 16,
           border: "1px solid var(--border)",
         }}
       >
@@ -2094,18 +2093,21 @@ function UploadsTab({
             type="button"
             onClick={() => setActiveCategory(cat)}
             style={{
-              padding: "6px 2px",
+              flex: 1,
+              padding: "4px 0",
               fontSize: 10,
               fontWeight: 600,
-              borderRadius: 4,
               border: "none",
-              background: activeCategory === cat ? "var(--selection)" : "transparent",
-              color: activeCategory === cat ? "#FFFFFF" : "var(--text-secondary)",
+              borderRadius: 4,
               cursor: "pointer",
+              background: activeCategory === cat ? "var(--panel)" : "transparent",
+              color: activeCategory === cat ? "var(--text-primary)" : "var(--text-muted)",
+              boxShadow: activeCategory === cat ? "0 1px 2px rgba(0,0,0,0.1)" : "none",
               textTransform: "capitalize",
+              fontFamily: "inherit",
             }}
           >
-            {cat === "photos" ? "📸 Photos" : cat === "videos" ? "🎬 Videos" : cat === "icons" ? "🎨 Icons" : "📊 PPT"}
+            {cat === "pptx" ? "PPT" : cat}
           </button>
         ))}
       </div>
@@ -2165,110 +2167,124 @@ function UploadsTab({
             gap: 8,
           }}
         >
-          {filteredAssets.map((asset: ChapterAsset) => (
-            <button
-              key={asset.id}
-              type="button"
-              onClick={() => handleInsertAsset(asset)}
-              title={`Click to insert ${asset.originalName}`}
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                border: "1px solid var(--border)",
-                borderRadius: 6,
-                overflow: "hidden",
-                background: "var(--raised)",
-                cursor: "pointer",
-                padding: 0,
-                textAlign: "left",
-              }}
-            >
-              {activeCategory === "pptx" ? (
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 8,
-                    padding: 8,
-                    width: "100%",
-                  }}
+          {filteredAssets.map((asset: ChapterAsset) => {
+            const isDeleting = deletingId === asset.id;
+
+            return (
+              <div
+                key={asset.id}
+                onClick={() => handleInsertAsset(asset)}
+                title={`Click to insert ${asset.originalName}`}
+                className="group relative flex flex-col cursor-pointer transition-all hover:ring-2 hover:ring-blue-500"
+                style={{
+                  border: "1px solid var(--border)",
+                  borderRadius: 6,
+                  overflow: "hidden",
+                  background: "var(--raised)",
+                  padding: 0,
+                  textAlign: "left",
+                  opacity: isDeleting ? 0.4 : 1,
+                }}
+              >
+                {/* Delete button (visible on hover) */}
+                <button
+                  type="button"
+                  title={`Delete "${asset.originalName}"`}
+                  disabled={isDeleting}
+                  onClick={(e) => handleDeleteAsset(e, asset.id, asset.originalName)}
+                  className="absolute top-1.5 right-1.5 z-10 flex h-6 w-6 items-center justify-center rounded-full bg-black/70 text-white opacity-0 transition-opacity group-hover:opacity-100 hover:bg-red-600 shadow-md"
                 >
+                  {isDeleting ? <Loader2 size={12} className="animate-spin" /> : <Trash2 size={12} />}
+                </button>
+
+                {activeCategory === "pptx" ? (
                   <div
                     style={{
-                      width: 32,
-                      height: 32,
-                      borderRadius: 4,
-                      background: "#CC0000",
-                      color: "#FFFFFF",
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 8,
+                      padding: 8,
+                      width: "100%",
+                    }}
+                  >
+                    <div
+                      style={{
+                        width: 32,
+                        height: 32,
+                        borderRadius: 4,
+                        background: "#CC0000",
+                        color: "#FFFFFF",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        fontWeight: 700,
+                        fontSize: 11,
+                        flexShrink: 0,
+                      }}
+                    >
+                      PPT
+                    </div>
+                    <span
+                      style={{
+                        fontSize: 11,
+                        fontWeight: 600,
+                        color: "var(--text-primary)",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {asset.originalName}
+                    </span>
+                  </div>
+                ) : activeCategory === "videos" ? (
+                  <div
+                    style={{
+                      width: "100%",
+                      aspectRatio: "16 / 9",
+                      background: "#0F172A",
                       display: "flex",
                       alignItems: "center",
                       justifyContent: "center",
-                      fontWeight: 700,
-                      fontSize: 11,
-                      flexShrink: 0,
+                      color: "#3B82F6",
+                      fontSize: 20,
                     }}
                   >
-                    PPT
+                    🎬
                   </div>
+                ) : (
+                  <img
+                    src={asset.url}
+                    alt={asset.originalName}
+                    style={{
+                      width: "100%",
+                      aspectRatio: activeCategory === "icons" ? "1 / 1" : "16 / 9",
+                      objectFit: activeCategory === "icons" ? "contain" : "cover",
+                      background: activeCategory === "icons" ? "var(--bg)" : "transparent",
+                      padding: activeCategory === "icons" ? 8 : 0,
+                    }}
+                  />
+                )}
+
+                {activeCategory !== "pptx" && (
                   <span
                     style={{
-                      fontSize: 11,
-                      fontWeight: 600,
-                      color: "var(--text-primary)",
+                      fontSize: 10,
+                      color: "var(--text-muted)",
+                      padding: "4px 6px",
                       overflow: "hidden",
                       textOverflow: "ellipsis",
                       whiteSpace: "nowrap",
+                      width: "100%",
+                      borderTop: "1px solid var(--border)",
                     }}
                   >
                     {asset.originalName}
                   </span>
-                </div>
-              ) : activeCategory === "videos" ? (
-                <div
-                  style={{
-                    width: "100%",
-                    aspectRatio: "16 / 9",
-                    background: "#0F172A",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    color: "#3B82F6",
-                    fontSize: 20,
-                  }}
-                >
-                  🎬
-                </div>
-              ) : (
-                <img
-                  src={asset.url}
-                  alt={asset.originalName}
-                  style={{
-                    width: "100%",
-                    aspectRatio: activeCategory === "icons" ? "1 / 1" : "16 / 9",
-                    objectFit: activeCategory === "icons" ? "contain" : "cover",
-                    background: activeCategory === "icons" ? "var(--bg)" : "transparent",
-                    padding: activeCategory === "icons" ? 8 : 0,
-                  }}
-                />
-              )}
-
-              {activeCategory !== "pptx" && (
-                <span
-                  style={{
-                    fontSize: 10,
-                    color: "var(--text-muted)",
-                    padding: "4px 6px",
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
-                    whiteSpace: "nowrap",
-                    width: "100%",
-                  }}
-                >
-                  {asset.originalName}
-                </span>
-              )}
-            </button>
-          ))}
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
     </div>
