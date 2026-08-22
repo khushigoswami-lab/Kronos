@@ -230,16 +230,14 @@ export function EditorToolbar({
 
       <div style={{ width: 1, height: 24, background: "var(--border)" }} />
 
-      <div style={{ width: 1, height: 24, background: "var(--border)" }} />
-
       {/* Mode Switcher */}
       {onWorkspaceModeChange ? (
         <div
           style={{
             display: "flex",
             alignItems: "center",
-            background: "var(--panel-alt)",
-            border: "1px solid var(--border)",
+            background: theme === "light" ? "#E2E8F0" : "var(--panel-alt, #0F172A)",
+            border: theme === "light" ? "1px solid #CBD5E1" : "1px solid var(--border)",
             borderRadius: 6,
             padding: 3,
             gap: 2,
@@ -256,11 +254,11 @@ export function EditorToolbar({
               border: "none",
               cursor: "pointer",
               background: workspaceMode === "presentation" ? "#2563EB" : "transparent",
-              color: workspaceMode === "presentation" ? "#FFFFFF" : "var(--text-secondary)",
+              color: workspaceMode === "presentation" ? "#FFFFFF" : (theme === "light" ? "#334155" : "var(--text-secondary)"),
               display: "flex",
               alignItems: "center",
               gap: 5,
-              transition: "background 0.15s ease, color 0.15s ease",
+              transition: "all 0.15s ease",
             }}
           >
             <Shapes size={13} />
@@ -277,11 +275,11 @@ export function EditorToolbar({
               border: "none",
               cursor: "pointer",
               background: workspaceMode === "layouts" ? "#2563EB" : "transparent",
-              color: workspaceMode === "layouts" ? "#FFFFFF" : "var(--text-secondary)",
+              color: workspaceMode === "layouts" ? "#FFFFFF" : (theme === "light" ? "#334155" : "var(--text-secondary)"),
               display: "flex",
               alignItems: "center",
               gap: 5,
-              transition: "background 0.15s ease, color 0.15s ease",
+              transition: "all 0.15s ease",
             }}
           >
             <RectangleHorizontal size={13} />

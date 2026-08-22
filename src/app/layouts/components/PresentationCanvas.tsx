@@ -235,7 +235,14 @@ export function PresentationCanvas({
       ) : null}
 
       {/* Zoom / Fit Controls */}
-      <div className="absolute bottom-4 right-4 flex items-center gap-2 rounded-lg bg-neutral-800/90 px-3 py-1.5 text-xs text-white shadow-lg backdrop-blur">
+      <div
+        className="absolute bottom-4 right-4 flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs shadow-lg backdrop-blur"
+        style={{
+          background: "var(--panel)",
+          color: "var(--text-primary)",
+          border: "1px solid var(--border)",
+        }}
+      >
         <button
           type="button"
           onClick={() => {
@@ -243,7 +250,7 @@ export function PresentationCanvas({
             setZoom(computeFitZoom(viewport.w, viewport.h));
             setPan({ x: 0, y: 0 });
           }}
-          className="rounded px-2 py-0.5 hover:bg-neutral-700"
+          className="rounded px-2 py-0.5 hover:opacity-80 transition-opacity"
         >
           Reset Zoom ({Math.round(zoom * 100)}%)
         </button>
