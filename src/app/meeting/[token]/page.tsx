@@ -38,16 +38,36 @@ export default async function MeetingTokenPage({
     { weekday: "long", year: "numeric", month: "long", day: "numeric" },
   );
 
+  const meetingDateParsed = new Date(`${meetingDate}T00:00:00.000Z`);
+  const registrations = await prisma.meetingRegistration.findMany({
+    where: { chapterId: chapter.id, meetingDate: meetingDateParsed },
+    select: { memberId: true, response: true },
+  });
+
+  const regMap = new Map(registrations.map((r) => [r.memberId, r.response]));
+  const confirmedCount = registrations.filter((r) => r.response === "ATTENDING").length;
+  const maybeCount = registrations.filter((r) => r.response === "MAYBE").length;
+  const declinedCount = registrations.filter((r) => r.response === "NOT_ATTENDING").length;
+  const totalResponses = registrations.length;
+
   return (
     <MeetingMemberSelector
       chapterName={chapter.name}
       token={chapter.slug}
       meetingDate={meetingDate}
       meetingDateLabel={meetingDateLabel}
+      summary={{
+        totalMembers: members.length,
+        totalResponses,
+        confirmed: confirmedCount,
+        maybe: maybeCount,
+        declined: declinedCount,
+      }}
       members={members.map((m) => ({
         id: m.id,
         name: `${m.firstName} ${m.lastName}`.trim(),
         company: m.company,
+        response: regMap.get(m.id) || null,
       }))}
     />
   );

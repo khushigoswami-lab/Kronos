@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { resolvePresidentAccess } from "@/lib/president/authorization";
+import { hasDesignation, ROLE_SLUGS } from "@/lib/authorization";
 import { completeMeetingSchema } from "@/lib/validations/post-meeting";
 import { distributePostMeetingReport } from "@/lib/reports/distribute-post-meeting";
 
@@ -23,9 +24,12 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const access = await resolvePresidentAccess(chapterId, session.user);
-    if (!access.canManage) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    const canComplete = await hasDesignation(session.user, chapterId, ROLE_SLUGS.PRESIDENT);
+    if (!canComplete) {
+      return NextResponse.json(
+        { error: "Forbidden: President or Chapter Admin access required" },
+        { status: 403 },
+      );
     }
 
     const body = await request.json().catch(() => null);

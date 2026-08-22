@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { z } from "zod";
+import { hasDesignation, ROLE_SLUGS } from "@/lib/authorization";
 
 type RouteParams = { params: Promise<{ chapterId: string }> };
 
@@ -94,6 +95,17 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
       session.user.chapterId !== chapterId
     ) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
+    const canMark = await hasDesignation(session.user, chapterId, [
+      ...ROLE_SLUGS.ATTENDANCE,
+      ...ROLE_SLUGS.VP,
+    ]);
+    if (!canMark) {
+      return NextResponse.json(
+        { error: "Forbidden: Attendance Coordinator, VP, or Chapter Admin access required" },
+        { status: 403 },
+      );
     }
 
     const body = await request.json().catch(() => null);

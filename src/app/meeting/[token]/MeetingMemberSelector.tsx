@@ -8,6 +8,15 @@ interface Member {
   id: string;
   name: string;
   company: string;
+  response?: string | null;
+}
+
+interface RegistrationSummary {
+  totalMembers: number;
+  totalResponses: number;
+  confirmed: number;
+  maybe: number;
+  declined: number;
 }
 
 export function MeetingMemberSelector({
@@ -16,12 +25,14 @@ export function MeetingMemberSelector({
   members,
   meetingDate,
   meetingDateLabel,
+  summary,
 }: {
   chapterName: string;
   token: string;
   members: Member[];
   meetingDate: string;
   meetingDateLabel: string;
+  summary?: RegistrationSummary;
 }) {
   const [search, setSearch] = useState("");
   const router = useRouter();
@@ -65,7 +76,7 @@ export function MeetingMemberSelector({
         </div>
       </div>
 
-      <div className="max-w-2xl mx-auto w-full px-4 sm:px-6 pt-6">
+      <div className="max-w-2xl mx-auto w-full px-4 sm:px-6 pt-6 space-y-4">
         <div className="flex items-center gap-2 rounded-xl border border-border bg-card px-4 py-3 text-sm">
           <CalendarCheck className="h-4 w-4 text-primary shrink-0" aria-hidden="true" />
           <span>
@@ -73,7 +84,28 @@ export function MeetingMemberSelector({
           </span>
         </div>
 
-        <div className="relative mt-4">
+        {summary && (
+          <div className="grid grid-cols-4 gap-2 text-center">
+            <div className="rounded-xl border border-border bg-card p-2.5">
+              <p className="text-lg font-bold text-foreground">{summary.totalResponses}</p>
+              <p className="text-[11px] text-muted-foreground">Responses</p>
+            </div>
+            <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-2.5">
+              <p className="text-lg font-bold text-emerald-600 dark:text-emerald-400">{summary.confirmed}</p>
+              <p className="text-[11px] text-emerald-600/80 dark:text-emerald-400/80 font-medium">Attending</p>
+            </div>
+            <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-2.5">
+              <p className="text-lg font-bold text-amber-600 dark:text-amber-400">{summary.maybe}</p>
+              <p className="text-[11px] text-amber-600/80 dark:text-amber-400/80 font-medium">Maybe</p>
+            </div>
+            <div className="rounded-xl border border-red-500/30 bg-red-500/5 p-2.5">
+              <p className="text-lg font-bold text-red-600 dark:text-red-400">{summary.declined}</p>
+              <p className="text-[11px] text-red-600/80 dark:text-red-400/80 font-medium">Declined</p>
+            </div>
+          </div>
+        )}
+
+        <div className="relative">
           <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-5 w-5 text-muted-foreground" />
           <input
             type="text"
@@ -83,8 +115,8 @@ export function MeetingMemberSelector({
             className="w-full pl-11 pr-4 py-3 rounded-xl bg-card border border-border text-foreground text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring/30 focus:border-primary/50 transition-all shadow-sm"
           />
         </div>
-        <p className="text-xs text-muted-foreground mt-2 ml-1">
-          Select your name to confirm your attendance
+        <p className="text-xs text-muted-foreground ml-1">
+          Select your name to confirm attendance & submit weekly slips
         </p>
       </div>
 
@@ -102,9 +134,26 @@ export function MeetingMemberSelector({
               <User className="w-5 h-5" />
             </div>
             <div className="flex-1 min-w-0">
-              <p className="text-sm font-semibold text-foreground truncate">
-                {member.name}
-              </p>
+              <div className="flex items-center gap-2">
+                <p className="text-sm font-semibold text-foreground truncate">
+                  {member.name}
+                </p>
+                {member.response === "ATTENDING" && (
+                  <span className="text-[10px] bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 px-2 py-0.5 rounded-full font-medium">
+                    Attending
+                  </span>
+                )}
+                {member.response === "MAYBE" && (
+                  <span className="text-[10px] bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 px-2 py-0.5 rounded-full font-medium">
+                    Maybe
+                  </span>
+                )}
+                {member.response === "NOT_ATTENDING" && (
+                  <span className="text-[10px] bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/20 px-2 py-0.5 rounded-full font-medium">
+                    Declined
+                  </span>
+                )}
+              </div>
               <div className="flex items-center gap-1.5 mt-0.5">
                 <Building2 className="w-3 h-3 text-muted-foreground shrink-0" />
                 <p className="text-xs text-muted-foreground truncate">{member.company}</p>

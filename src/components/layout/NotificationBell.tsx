@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Bell, Loader2 } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -23,9 +23,14 @@ interface NotificationRow {
 }
 
 export function NotificationBell() {
+  const [mounted, setMounted] = useState(false);
   const { selectedChapterId: chapterId } = useChapterContext();
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   const { data, isLoading, isError } = useQuery({
     queryKey: ["notifications", chapterId],
@@ -35,7 +40,7 @@ export function NotificationBell() {
       const json = (await res.json()) as { data: NotificationRow[] };
       return json.data;
     },
-    enabled: !!chapterId,
+    enabled: mounted && !!chapterId,
   });
 
   const markRead = useMutation({
@@ -51,6 +56,14 @@ export function NotificationBell() {
       void queryClient.invalidateQueries({ queryKey: ["notifications", chapterId] });
     },
   });
+
+  if (!mounted) {
+    return (
+      <Button variant="ghost" size="icon" aria-label="Notifications" className="relative">
+        <Bell className="h-5 w-5" aria-hidden="true" />
+      </Button>
+    );
+  }
 
   const unread = data?.filter((n) => !n.readAt).length ?? 0;
 

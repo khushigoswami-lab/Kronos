@@ -17,6 +17,9 @@ export function Sidebar({ onClose }: SidebarProps) {
   const pathname = usePathname();
   const { data: session } = useSession();
   const isSuperAdmin = session?.user?.role === "SUPER_ADMIN";
+  const isChapterAdmin = session?.user?.role === "CHAPTER_ADMIN";
+  const isOperator = isSuperAdmin || isChapterAdmin;
+  const userDesignations = session?.user?.designations ?? [];
   const planKeys = session?.user?.planKeys ?? [];
 
   return (
@@ -44,11 +47,18 @@ export function Sidebar({ onClose }: SidebarProps) {
           </p>
         </div>
 
-        {DASHBOARD_NAV.filter(
-          (item) =>
-            (!item.superAdminOnly || isSuperAdmin) &&
-            (!item.requiredPlan || planKeys.includes(item.requiredPlan))
-        ).map((item) => {
+        {DASHBOARD_NAV.filter((item) => {
+          if (item.superAdminOnly && !isSuperAdmin) return false;
+          if (item.operatorOnly && !isOperator) return false;
+          if (item.requiredPlan && !planKeys.includes(item.requiredPlan)) return false;
+          if (item.requiredDesignations && !isOperator) {
+            const hasDesignation = item.requiredDesignations.some((slug) =>
+              userDesignations.includes(slug),
+            );
+            if (!hasDesignation) return false;
+          }
+          return true;
+        }).map((item) => {
           const isActive = pathname === item.href;
           const Icon = item.icon;
 

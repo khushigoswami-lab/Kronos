@@ -12,6 +12,7 @@ import { planForPath } from "@/lib/plans";
  * happens in the full auth.ts config on the server side.
  */
 export const authConfig: NextAuthConfig = {
+  trustHost: true,
   providers: [
     Credentials({
       credentials: {
@@ -38,6 +39,8 @@ export const authConfig: NextAuthConfig = {
         token.lastName = user.lastName;
         token.planKeys = user.planKeys ?? [];
         token.renewalLockoutAt = user.renewalLockoutAt ?? null;
+        token.memberId = user.memberId ?? null;
+        token.designations = user.designations ?? [];
         if (user.pptSetupCompleted !== undefined) {
           token.pptSetupCompleted = user.pptSetupCompleted;
         }
@@ -48,13 +51,15 @@ export const authConfig: NextAuthConfig = {
       // Add token properties to session user
       if (session.user) {
         session.user.id = token.id as string;
-        session.user.role = token.role as "SUPER_ADMIN" | "CHAPTER_ADMIN";
+        session.user.role = token.role as "SUPER_ADMIN" | "CHAPTER_ADMIN" | "LT_MEMBER";
         session.user.chapterId = token.chapterId as string | null;
         session.user.firstName = token.firstName as string;
         session.user.lastName = token.lastName as string;
         session.user.planKeys = (token.planKeys as string[]) ?? [];
         session.user.renewalLockoutAt = (token.renewalLockoutAt as string | null) ?? null;
         session.user.pptSetupCompleted = token.pptSetupCompleted;
+        session.user.memberId = (token.memberId as string | null) ?? null;
+        session.user.designations = (token.designations as string[]) ?? [];
       }
       return session;
     },
@@ -80,7 +85,12 @@ export const authConfig: NextAuthConfig = {
         "/signup",
         "/onboarding/purchase",
       ];
-      if (publicRoutes.includes(pathname)) {
+      if (
+        publicRoutes.includes(pathname) ||
+        pathname.startsWith("/meeting") ||
+        pathname.startsWith("/profile") ||
+        pathname.startsWith("/public")
+      ) {
         return true;
       }
 
@@ -114,6 +124,7 @@ export const authConfig: NextAuthConfig = {
       const pptSetupCompleted = auth?.user?.pptSetupCompleted;
       const isPptSetupPath =
         pathname === "/onboarding/ppt-setup" ||
+        pathname.startsWith("/api/") ||
         /^\/api\/chapters\/[^/]+\/ppt-setup$/.test(pathname) ||
         /^\/api\/chapters\/[^/]+\/ppt-layout-option$/.test(pathname);
       if (
@@ -149,5 +160,4 @@ export const authConfig: NextAuthConfig = {
     strategy: "jwt",
     maxAge: 24 * 60 * 60, // 24 hours
   },
-  trustHost: true,
 };

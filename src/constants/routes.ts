@@ -30,6 +30,8 @@ export interface NavItem {
   description?: string;
   adminOnly?: boolean;
   superAdminOnly?: boolean;
+  operatorOnly?: boolean;
+  requiredDesignations?: string[];
   requiredPlan?: PlanKey;
 }
 
@@ -77,6 +79,7 @@ export const DASHBOARD_NAV: NavItem[] = [
     href: "/profile-reviews",
     icon: FileText,
     description: "Review member profile submissions",
+    requiredDesignations: ["vice-president", "vp", "president"],
   },
   {
     title: "Performance reports",
@@ -98,6 +101,13 @@ export const DASHBOARD_NAV: NavItem[] = [
     icon: Crown,
     description: "Assign chapter roles and designations",
     requiredPlan: "ppt",
+  },
+  {
+    title: "Roles & Logins",
+    href: "/roles",
+    icon: Shield,
+    description: "Manage Leadership Team accounts and logins",
+    operatorOnly: true,
   },
   {
     title: "Seating",
@@ -126,6 +136,7 @@ export const DASHBOARD_NAV: NavItem[] = [
     icon: Award,
     description: "President dashboard and meeting prep",
     requiredPlan: "ppt",
+    requiredDesignations: ["president"],
   },
   {
     title: "Showrunner",
@@ -133,6 +144,7 @@ export const DASHBOARD_NAV: NavItem[] = [
     icon: MonitorPlay,
     description: "Build and review weekly meeting decks",
     requiredPlan: "ppt",
+    requiredDesignations: ["showrunner", "president"],
   },
   {
     title: "PPT Builder",

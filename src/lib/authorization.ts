@@ -1,0 +1,167 @@
+import { prisma } from "@/lib/prisma";
+
+export interface SessionUser {
+  id: string;
+  role: "SUPER_ADMIN" | "CHAPTER_ADMIN" | "LT_MEMBER" | string;
+  chapterId?: string | null;
+  memberId?: string | null;
+  designations?: string[];
+}
+
+export const ROLE_SLUGS = {
+  PRESIDENT: "president",
+  VP: ["vice-president", "vp"],
+  SHOWRUNNER: "showrunner",
+  ATTENDANCE: ["attendance-coordinator", "attendance"],
+  SECRETARY: ["secretary-treasurer", "secretary"],
+  EDUCATION: ["education-coordinator", "education"],
+  VISITOR_HOST: ["visitor-host"],
+} as const;
+
+/**
+ * Checks if a user is a Super Admin or the chapter operator (Chapter Admin with matching chapterId).
+ */
+export function isChapterOperator(
+  user: SessionUser | null | undefined,
+  chapterId: string,
+): boolean {
+  if (!user) return false;
+  if (user.role === "SUPER_ADMIN") return true;
+  if (user.chapterId !== chapterId) return false;
+  return user.role === "CHAPTER_ADMIN";
+}
+
+/**
+ * Checks whether a user holds any of the required role designations within the given chapter.
+ * Super Admins and unlinked Chapter Admins (operators) bypass designation restrictions.
+ */
+export async function hasDesignation(
+  user: SessionUser | null | undefined,
+  chapterId: string,
+  allowedSlugs: string | readonly string[],
+): Promise<boolean> {
+  if (!user) return false;
+  if (user.role === "SUPER_ADMIN") return true;
+  if (user.chapterId !== chapterId) return false;
+
+  const slugs: string[] = Array.isArray(allowedSlugs) ? [...allowedSlugs] : [allowedSlugs];
+
+  // Resolve memberId: use user.memberId if defined; otherwise check DB for linked member
+  let memberId = user.memberId;
+  if (memberId === undefined && prisma?.user?.findUnique) {
+    try {
+      const dbUser = await prisma.user.findUnique({
+        where: { id: user.id },
+        select: { memberId: true },
+      });
+      memberId = dbUser?.memberId ?? null;
+    } catch {
+      memberId = null;
+    }
+  }
+
+  // Operator accounts (not linked to a member) have full administrative power
+  if (user.role === "CHAPTER_ADMIN" && !memberId) {
+    return true;
+  }
+
+  if (!memberId) {
+    return false;
+  }
+
+  // Fast path: check session designations if already loaded and match
+  if (Array.isArray(user.designations) && user.designations.length > 0) {
+    const hasMatch = user.designations.some((slug) => slugs.includes(slug));
+    if (hasMatch) return true;
+  }
+
+  // Database verification: check active ChapterDesignation records
+  if (prisma?.chapterDesignation?.count) {
+    const count = await prisma.chapterDesignation.count({
+      where: {
+        chapterId,
+        memberId,
+        roleDefinition: {
+          slug: { in: slugs },
+          isActive: true,
+        },
+      },
+    });
+
+    return count > 0;
+  }
+
+  return false;
+}
+
+/**
+ * Resolves full permissions matrix for a user in a specific chapter.
+ */
+export async function resolveChapterUserPermissions(
+  user: SessionUser | null | undefined,
+  chapterId: string,
+) {
+  if (!user || (user.role !== "SUPER_ADMIN" && user.chapterId !== chapterId)) {
+    return {
+      canManageChapter: false,
+      canManageLtUsers: false,
+      canManageRoles: false,
+      canReviewProfiles: false,
+      canManageAttendance: false,
+      canCompleteMeeting: false,
+      canManageShowrunner: false,
+      canManagePresidentDashboard: false,
+      designations: [] as string[],
+    };
+  }
+
+  const isOp = isChapterOperator(user, chapterId);
+  if (isOp) {
+    return {
+      canManageChapter: true,
+      canManageLtUsers: true,
+      canManageRoles: true,
+      canReviewProfiles: true,
+      canManageAttendance: true,
+      canCompleteMeeting: true,
+      canManageShowrunner: true,
+      canManagePresidentDashboard: true,
+      designations: user.designations ?? [],
+    };
+  }
+
+  // LT_MEMBER permissions based on active designations
+  const [
+    canReviewProfiles,
+    canManageAttendance,
+    canCompleteMeeting,
+    canManageShowrunner,
+    canManagePresidentDashboard,
+  ] = await Promise.all([
+    hasDesignation(user, chapterId, ROLE_SLUGS.VP),
+    hasDesignation(user, chapterId, [...ROLE_SLUGS.ATTENDANCE, ...ROLE_SLUGS.VP]),
+    hasDesignation(user, chapterId, ROLE_SLUGS.PRESIDENT),
+    hasDesignation(user, chapterId, ROLE_SLUGS.SHOWRUNNER),
+    hasDesignation(user, chapterId, [
+      ROLE_SLUGS.PRESIDENT,
+      ...ROLE_SLUGS.VP,
+      ROLE_SLUGS.SHOWRUNNER,
+      ...ROLE_SLUGS.SECRETARY,
+      ...ROLE_SLUGS.ATTENDANCE,
+      ...ROLE_SLUGS.EDUCATION,
+      ...ROLE_SLUGS.VISITOR_HOST,
+    ]),
+  ]);
+
+  return {
+    canManageChapter: false,
+    canManageLtUsers: false,
+    canManageRoles: false,
+    canReviewProfiles,
+    canManageAttendance,
+    canCompleteMeeting,
+    canManageShowrunner,
+    canManagePresidentDashboard,
+    designations: user.designations ?? [],
+  };
+}

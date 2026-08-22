@@ -11,6 +11,8 @@ interface Member {
   email: string;
   company: string;
   category: string;
+  phone?: string | null;
+  designations?: { roleDefinitionId: string }[];
   joinDate: string;
   status: "ACTIVE" | "INACTIVE" | "ON_LEAVE";
   bniConnectId: string | null;

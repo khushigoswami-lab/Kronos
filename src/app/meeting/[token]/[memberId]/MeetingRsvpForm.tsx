@@ -66,6 +66,13 @@ export function MeetingRsvpForm({
   const [selected, setSelected] = useState<MeetingRegistrationResponse | null>(
     initialResponse,
   );
+  const [substituteName, setSubstituteName] = useState("");
+  const [oneToOnes, setOneToOnes] = useState("");
+  const [referrals, setReferrals] = useState("");
+  const [tyfcb, setTyfcb] = useState("");
+  const [visitors, setVisitors] = useState("");
+  const [paymentOption, setPaymentOption] = useState<"VENUE" | "ONLINE" | "NONE">("NONE");
+
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -83,16 +90,23 @@ export function MeetingRsvpForm({
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ meetingDate, response: selected }),
+          body: JSON.stringify({
+            meetingDate,
+            response: selected,
+            substituteName: substituteName || undefined,
+            oneToOnes: oneToOnes ? Number(oneToOnes) : undefined,
+            referrals: referrals ? Number(referrals) : undefined,
+            tyfcb: tyfcb ? Number(tyfcb) : undefined,
+            visitors: visitors ? Number(visitors) : undefined,
+            paymentMethod: paymentOption,
+          }),
         },
       );
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
         throw new Error(data.error || "Failed to submit response");
       }
-      router.push(
-        `/meeting/${token}/${memberId}/confirmed?date=${meetingDate}&response=${selected}`,
-      );
+      router.push(`/profile/${token}/${memberId}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to submit response");
     } finally {
@@ -105,7 +119,7 @@ export function MeetingRsvpForm({
       <div className="bg-card border-b border-border shadow-sm">
         <div className="max-w-2xl mx-auto px-4 py-6 sm:px-6 text-center">
           <h1 className="text-2xl sm:text-3xl font-bold text-foreground">
-            Confirm Attendance
+            Confirm Attendance & Slips
           </h1>
           <p className="text-sm text-muted-foreground mt-1">{chapterName}</p>
         </div>
@@ -158,16 +172,31 @@ export function MeetingRsvpForm({
           })}
         </div>
 
+        {selected === "MAYBE" && (
+          <div className="rounded-xl border border-border bg-card p-4 space-y-2">
+            <label className="text-xs font-medium text-muted-foreground">
+              Substitute Name (if sending a substitute)
+            </label>
+            <input
+              type="text"
+              placeholder="e.g. John Doe"
+              value={substituteName}
+              onChange={(e) => setSubstituteName(e.target.value)}
+              className="w-full px-3 py-2 rounded-lg border border-border bg-background text-sm"
+            />
+          </div>
+        )}
+
         {error && <p className="text-sm text-destructive">{error}</p>}
 
         <button
           type="button"
           onClick={handleSubmit}
           disabled={!selected || submitting}
-          className="w-full rounded-xl bg-primary text-primary-foreground py-3 font-medium disabled:opacity-50 flex items-center justify-center gap-2"
+          className="w-full rounded-xl bg-primary text-primary-foreground py-3 font-medium disabled:opacity-50 flex items-center justify-center gap-2 shadow-sm active:scale-[0.99] transition-all"
         >
           {submitting && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
-          {initialResponse ? "Update Response" : "Submit Response"}
+          {initialResponse ? "Update & Continue to Member Profile" : "Submit & Continue to Member Profile"}
         </button>
       </div>
     </div>

@@ -75,6 +75,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           chapterId: user.chapterId,
           firstName: user.firstName,
           lastName: user.lastName,
+          memberId: user.memberId ?? null,
         };
       },
     }),
@@ -88,6 +89,18 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         token.chapterId = user.chapterId;
         token.firstName = user.firstName;
         token.lastName = user.lastName;
+        token.memberId = user.memberId ?? null;
+
+        // Fetch designations if user is linked to a Member
+        if (user.memberId) {
+          const designations = await prisma.chapterDesignation.findMany({
+            where: { memberId: user.memberId },
+            include: { roleDefinition: { select: { slug: true } } },
+          });
+          token.designations = designations.map((d) => d.roleDefinition.slug);
+        } else {
+          token.designations = [];
+        }
 
         // SUPER_ADMIN must never be gated out of any plan-based page.
         if (user.role === "SUPER_ADMIN") {
@@ -112,27 +125,36 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           token.pptSetupCompleted = true;
         }
       } else if (trigger === "update" && token.chapterId && token.role !== "SUPER_ADMIN") {
-        // Client-triggered session refresh (e.g. after a renew action) — recompute
-        // the lockout state from the DB so the JWT catches up without a re-login.
+        // Client-triggered session refresh (e.g. after a renew or role change action)
         token.renewalLockoutAt = await computeRenewalLockoutAt(token.chapterId as string);
         const chapter = await prisma.chapter.findUnique({
           where: { id: token.chapterId as string },
           select: { pptSetupCompletedAt: true },
         });
         token.pptSetupCompleted = Boolean(chapter?.pptSetupCompletedAt);
+
+        if (token.memberId) {
+          const designations = await prisma.chapterDesignation.findMany({
+            where: { memberId: token.memberId as string },
+            include: { roleDefinition: { select: { slug: true } } },
+          });
+          token.designations = designations.map((d) => d.roleDefinition.slug);
+        }
       }
       return token;
     },
     async session({ session, token }) {
       if (session.user) {
         session.user.id = token.id as string;
-        session.user.role = token.role as "SUPER_ADMIN" | "CHAPTER_ADMIN";
+        session.user.role = token.role as "SUPER_ADMIN" | "CHAPTER_ADMIN" | "LT_MEMBER";
         session.user.chapterId = token.chapterId as string | null;
         session.user.firstName = token.firstName as string;
         session.user.lastName = token.lastName as string;
         session.user.planKeys = (token.planKeys as string[]) ?? [];
         session.user.renewalLockoutAt = (token.renewalLockoutAt as string | null) ?? null;
         session.user.pptSetupCompleted = token.pptSetupCompleted;
+        session.user.memberId = (token.memberId as string | null) ?? null;
+        session.user.designations = (token.designations as string[]) ?? [];
       }
       return session;
     },

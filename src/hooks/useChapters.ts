@@ -136,10 +136,14 @@ async function recalculateScores(chapterId: string): Promise<RecalculateResult> 
   return response.json();
 }
 
-export function useChapters(params: ChapterQueryParams = {}) {
+export function useChapters(
+  params: ChapterQueryParams = {},
+  options?: { enabled?: boolean }
+) {
   return useQuery({
     queryKey: ["chapters", params],
     queryFn: () => fetchChapters(params),
+    enabled: options?.enabled !== undefined ? options.enabled : true,
   });
 }
 

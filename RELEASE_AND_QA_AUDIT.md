@@ -144,4 +144,12 @@ During the audit, the following architectural and security improvements were imp
 6. **Verify Showrunner Flow:** Navigate to `/showrunner`. Verify meeting build transitions and proposal submission to `/president-dashboard`.
 
 ---
-*Report generated and certified by Lead QA & Release Engineering.*
+---
+## 8. Latest Ad-Hoc UI & Core Fixes (Aug 21, 2026)
+
+* **Theme Panel Layout Fix**: Reworked the `ThemeTab` layout to eliminate awkward horizontal scrolling and cramped columns. The Header, Footer, and Background controls are now logically separated into full-width, dedicated sections.
+* **Photo Count Isolation Fix**: Decoupled the `PhotoGridPreview` and `SlotInspector` from the global `previewCount` state in the Layouts editor, ensuring that every slide maintains strict independence over its photo count rendering and inspector configuration.
+
+---
+*Report updated and certified by Lead QA & Release Engineering.*
+

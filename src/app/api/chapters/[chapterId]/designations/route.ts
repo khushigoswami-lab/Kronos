@@ -4,6 +4,7 @@ import { getSessionUser } from "@/lib/auth/get-session-user";
 import { prisma } from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
+import { isChapterOperator } from "@/lib/authorization";
 
 interface RouteParams {
   params: Promise<{ chapterId: string }>;
@@ -98,15 +99,8 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    if (session.user.role !== "SUPER_ADMIN" && !(session.user.planKeys ?? []).includes("ppt")) {
-      return NextResponse.json(
-        { error: "This chapter does not have the ppt plan." },
-        { status: 403 }
-      );
-    }
-
-    if (session.user.role === "CHAPTER_ADMIN" && session.user.chapterId !== chapterId) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    if (!isChapterOperator(session.user, chapterId)) {
+      return NextResponse.json({ error: "Forbidden: Chapter Admin access required" }, { status: 403 });
     }
 
     const body = await request.json();
@@ -223,11 +217,8 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    if (session.user.role !== "SUPER_ADMIN" && !(session.user.planKeys ?? []).includes("ppt")) {
-      return NextResponse.json(
-        { error: "This chapter does not have the ppt plan." },
-        { status: 403 }
-      );
+    if (!isChapterOperator(session.user, chapterId)) {
+      return NextResponse.json({ error: "Forbidden: Chapter Admin access required" }, { status: 403 });
     }
 
     const body = await request.json();

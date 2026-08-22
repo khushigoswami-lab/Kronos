@@ -39,6 +39,17 @@ export function UserMenu({ variant = "header" }: UserMenuProps) {
     ? "block"
     : "hidden md:block";
 
+  const getRoleLabel = () => {
+    if (session.user.role === "SUPER_ADMIN") return "Super Admin";
+    if (session.user.role === "CHAPTER_ADMIN") return "Chapter Admin";
+    if (session.user.designations && session.user.designations.length > 0) {
+      return session.user.designations
+        .map((d) => d.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()))
+        .join(", ");
+    }
+    return "Leadership Team";
+  };
+
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -52,8 +63,8 @@ export function UserMenu({ variant = "header" }: UserMenuProps) {
             <p className="text-sm font-medium text-foreground truncate">
               {session.user.firstName} {session.user.lastName}
             </p>
-            <p className="text-xs text-muted-foreground">
-              {session.user.role === "SUPER_ADMIN" ? "Super Admin" : "Chapter Admin"}
+            <p className="text-xs text-muted-foreground truncate">
+              {getRoleLabel()}
             </p>
           </div>
         </button>

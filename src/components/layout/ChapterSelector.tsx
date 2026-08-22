@@ -14,10 +14,13 @@ import { Building2, Loader2 } from "lucide-react";
 export function ChapterSelector() {
   const { selectedChapter, setSelectedChapter, isSuperAdmin, isLoading } =
     useChapterContext();
-  const { data: chaptersData, isLoading: isLoadingChapters } = useChapters({
-    status: "ACTIVE",
-    limit: 100,
-  });
+  const { data: chaptersData, isLoading: isLoadingChapters } = useChapters(
+    {
+      status: "ACTIVE",
+      limit: 100,
+    },
+    { enabled: isSuperAdmin }
+  );
 
   // Only show for super admins
   if (!isSuperAdmin) {

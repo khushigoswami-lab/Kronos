@@ -58,9 +58,12 @@ export function ChapterProvider({ children }: { children: ReactNode }) {
     if (!isSuperAdmin && session.user.chapterId) {
       // Fetch chapter details
       fetch(`/api/chapters/${session.user.chapterId}`)
-        .then((res) => res.json())
+        .then((res) => {
+          if (!res.ok) return null;
+          return res.json();
+        })
         .then((data) => {
-          if (data.data) {
+          if (data?.data) {
             setSelectedChapterState(data.data);
           }
         })
@@ -74,9 +77,12 @@ export function ChapterProvider({ children }: { children: ReactNode }) {
       const storedChapterId = sessionStorage.getItem(STORAGE_KEY);
       if (storedChapterId) {
         fetch(`/api/chapters/${storedChapterId}`)
-          .then((res) => res.json())
+          .then((res) => {
+            if (!res.ok) return null;
+            return res.json();
+          })
           .then((data) => {
-            if (data.data) {
+            if (data?.data) {
               setSelectedChapterState(data.data);
               setIsLoading(false);
             } else {
