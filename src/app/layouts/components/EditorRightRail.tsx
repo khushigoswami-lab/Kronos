@@ -2038,7 +2038,7 @@ function UploadsTab({
         id: textId,
         type: "text",
         bbox: { x: 5.666, y: 2.75, w: 2, h: 2 },
-        content: "0:00",
+        text: "0:00",
         font: {
           family: "sans-serif",
           size: 40,
@@ -2046,6 +2046,7 @@ function UploadsTab({
           color: "#FFFFFF",
         },
         align: "center",
+        verticalAlign: "middle",
       });
       toast.success("Timer widget added to slide");
       return;
