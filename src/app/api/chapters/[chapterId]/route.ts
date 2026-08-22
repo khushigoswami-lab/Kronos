@@ -87,9 +87,18 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
         ? Object.keys(body)
         : [];
 
+    const allowedAdminKeys = new Set([
+      "name",
+      "meetingDay",
+      "tagline",
+      "timezone",
+      "currency",
+      "membershipFee",
+    ]);
+
     if (
       isOwnChapterAdmin &&
-      bodyKeys.some((key) => key !== "meetingDay" && key !== "tagline")
+      bodyKeys.some((key) => !allowedAdminKeys.has(key))
     ) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
@@ -108,21 +117,16 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
 
     const chapter = await prisma.chapter.update({
       where: { id: chapterId },
-      data: isOwnChapterAdmin
-        ? {
-            ...(data.meetingDay && { meetingDay: data.meetingDay }),
-            ...(data.tagline !== undefined && { tagline: data.tagline }),
-          }
-        : {
-            ...(data.name && { name: data.name }),
-            ...(data.membershipFee !== undefined && { membershipFee: data.membershipFee }),
-            ...(data.currency && { currency: data.currency }),
-            ...(data.timezone && { timezone: data.timezone }),
-            ...(data.meetingDay && { meetingDay: data.meetingDay }),
-            ...(data.status && { status: data.status }),
-            ...(data.settings && { settings: data.settings as Prisma.InputJsonValue }),
-            ...(data.tagline !== undefined && { tagline: data.tagline }),
-          },
+      data: {
+        ...(data.name && { name: data.name }),
+        ...(data.membershipFee !== undefined && { membershipFee: data.membershipFee }),
+        ...(data.currency && { currency: data.currency }),
+        ...(data.timezone && { timezone: data.timezone }),
+        ...(data.meetingDay && { meetingDay: data.meetingDay }),
+        ...(data.tagline !== undefined && { tagline: data.tagline }),
+        ...(isSuperAdmin && data.status && { status: data.status }),
+        ...(isSuperAdmin && data.settings && { settings: data.settings as Prisma.InputJsonValue }),
+      },
       include: {
         _count: {
           select: {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useSession } from "next-auth/react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -14,13 +14,12 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useChapterContext } from "@/contexts/ChapterContext";
-import { formatCurrency } from "@/lib/utils";
 import {
   isSelectableMeetingDay,
   selectableMeetingDays,
   type MeetingDayType,
 } from "@/lib/validations/chapter";
-import { Loader2, Building2, Globe, DollarSign, Clock, User, CalendarDays } from "lucide-react";
+import { Loader2, Building2, Globe, DollarSign, Clock, User, CalendarDays, Save } from "lucide-react";
 import { toast } from "sonner";
 
 const MEETING_DAY_LABELS: Record<MeetingDayType, string> = {
@@ -33,12 +32,46 @@ const MEETING_DAY_LABELS: Record<MeetingDayType, string> = {
   SATURDAY: "Saturday",
 };
 
+const COMMON_TIMEZONES = [
+  "Asia/Kolkata",
+  "UTC",
+  "America/New_York",
+  "America/Chicago",
+  "America/Los_Angeles",
+  "Europe/London",
+  "Asia/Dubai",
+  "Asia/Singapore",
+  "Australia/Sydney",
+];
+
+const COMMON_CURRENCIES = ["INR", "USD", "EUR", "GBP", "AED", "CAD", "AUD", "SGD"];
+
 export function ChapterInfoTab() {
   const { selectedChapter, setSelectedChapter, isLoading, isSuperAdmin } = useChapterContext();
   const { data: session } = useSession();
-  const [isSavingMeetingDay, setIsSavingMeetingDay] = useState(false);
-  const [taglineDraft, setTaglineDraft] = useState(selectedChapter?.tagline ?? "");
-  const [isSavingTagline, setIsSavingTagline] = useState(false);
+
+  const [name, setName] = useState("");
+  const [meetingDay, setMeetingDay] = useState<MeetingDayType>("WEDNESDAY");
+  const [tagline, setTagline] = useState("");
+  const [timezone, setTimezone] = useState("Asia/Kolkata");
+  const [currency, setCurrency] = useState("INR");
+  const [membershipFee, setMembershipFee] = useState("0");
+  const [isSaving, setIsSaving] = useState(false);
+
+  useEffect(() => {
+    if (selectedChapter) {
+      setName(selectedChapter.name ?? "");
+      setMeetingDay(
+        isSelectableMeetingDay(selectedChapter.meetingDay)
+          ? selectedChapter.meetingDay
+          : "WEDNESDAY"
+      );
+      setTagline(selectedChapter.tagline ?? "");
+      setTimezone(selectedChapter.timezone ?? "Asia/Kolkata");
+      setCurrency(selectedChapter.currency ?? "INR");
+      setMembershipFee(String(selectedChapter.membershipFee ?? "0"));
+    }
+  }, [selectedChapter]);
 
   if (isLoading) {
     return (
@@ -62,69 +95,56 @@ export function ChapterInfoTab() {
     );
   }
 
-  // Get the chapter admin (first CHAPTER_ADMIN user assigned to this chapter)
   const chapter = selectedChapter;
-  const chapterAdmin = chapter.users?.find(u => u.role === "CHAPTER_ADMIN");
-  const canEditMeetingDay =
+  const chapterAdmin = chapter.users?.find((u) => u.role === "CHAPTER_ADMIN");
+  const canEdit =
     isSuperAdmin ||
     (session?.user?.role === "CHAPTER_ADMIN" &&
       session.user.chapterId === chapter.id);
-  const selectedMeetingDay = isSelectableMeetingDay(chapter.meetingDay)
-    ? chapter.meetingDay
-    : undefined;
 
-  async function updateMeetingDay(meetingDay: (typeof selectableMeetingDays)[number]) {
-    setIsSavingMeetingDay(true);
+  async function handleSave(e: React.FormEvent) {
+    e.preventDefault();
+    if (!canEdit) return;
+
+    setIsSaving(true);
     try {
       const response = await fetch(`/api/chapters/${chapter.id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ meetingDay }),
+        body: JSON.stringify({
+          name: name.trim() || chapter.name,
+          meetingDay,
+          tagline: tagline.trim() || null,
+          timezone,
+          currency,
+          membershipFee: Number(membershipFee) || 0,
+        }),
       });
+
       if (!response.ok) {
         const body = await response.json().catch(() => ({}));
-        throw new Error(body.error || "Failed to update meeting day");
+        throw new Error(body.error || "Failed to update chapter details");
       }
+
       const body = await response.json();
       setSelectedChapter({
         ...chapter,
+        name: body.data?.name ?? name,
         meetingDay: body.data?.meetingDay ?? meetingDay,
+        tagline: body.data?.tagline ?? tagline,
+        timezone: body.data?.timezone ?? timezone,
+        currency: body.data?.currency ?? currency,
+        membershipFee: body.data?.membershipFee ?? membershipFee,
         updatedAt: body.data?.updatedAt ?? chapter.updatedAt,
       });
-      toast.success("Meeting day updated");
+
+      toast.success("Chapter details successfully updated!");
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : "Failed to update meeting day",
+        error instanceof Error ? error.message : "Failed to update chapter details"
       );
     } finally {
-      setIsSavingMeetingDay(false);
-    }
-  }
-
-  async function updateTagline() {
-    const next = taglineDraft.trim() || null;
-    setIsSavingTagline(true);
-    try {
-      const response = await fetch(`/api/chapters/${chapter.id}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ tagline: next }),
-      });
-      if (!response.ok) {
-        const body = await response.json().catch(() => ({}));
-        throw new Error(body.error || "Failed to update tagline");
-      }
-      const body = await response.json();
-      setSelectedChapter({
-        ...chapter,
-        tagline: body.data?.tagline ?? next,
-        updatedAt: body.data?.updatedAt ?? chapter.updatedAt,
-      });
-      toast.success("Tagline updated");
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Failed to update tagline");
-    } finally {
-      setIsSavingTagline(false);
+      setIsSaving(false);
     }
   }
 
@@ -141,139 +161,159 @@ export function ChapterInfoTab() {
           </div>
         </div>
       </CardHeader>
-      <CardContent className="space-y-6">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {/* Meeting Day */}
-          <div className="flex items-start gap-3">
-            <div className="p-2 bg-muted rounded-lg">
-              <CalendarDays className="h-4 w-4 text-muted-foreground" />
+      <CardContent>
+        <form onSubmit={handleSave} className="space-y-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+            {/* Chapter Name */}
+            <div className="space-y-2">
+              <Label htmlFor="chapterName" className="text-sm font-medium flex items-center gap-1.5">
+                <Building2 className="h-4 w-4 text-muted-foreground" />
+                Chapter Name
+              </Label>
+              <Input
+                id="chapterName"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                disabled={!canEdit || isSaving}
+                placeholder="e.g. Kronos"
+                required
+              />
             </div>
-            <div className="min-w-0 space-y-2">
-              <div>
-                <p className="text-sm text-muted-foreground">Meeting Day</p>
-                <p className="font-medium text-foreground">
-                  {MEETING_DAY_LABELS[selectedChapter.meetingDay]}
+
+            {/* Meeting Day */}
+            <div className="space-y-2">
+              <Label htmlFor="meetingDay" className="text-sm font-medium flex items-center gap-1.5">
+                <CalendarDays className="h-4 w-4 text-muted-foreground" />
+                Meeting Day
+              </Label>
+              <Select
+                value={meetingDay}
+                onValueChange={(val) => setMeetingDay(val as MeetingDayType)}
+                disabled={!canEdit || isSaving}
+              >
+                <SelectTrigger id="meetingDay">
+                  <SelectValue placeholder="Choose day" />
+                </SelectTrigger>
+                <SelectContent>
+                  {selectableMeetingDays.map((day) => (
+                    <SelectItem key={day} value={day}>
+                      {MEETING_DAY_LABELS[day]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            {/* Timezone */}
+            <div className="space-y-2">
+              <Label htmlFor="timezone" className="text-sm font-medium flex items-center gap-1.5">
+                <Clock className="h-4 w-4 text-muted-foreground" />
+                Timezone
+              </Label>
+              <Select
+                value={timezone}
+                onValueChange={(val) => setTimezone(val)}
+                disabled={!canEdit || isSaving}
+              >
+                <SelectTrigger id="timezone">
+                  <SelectValue placeholder="Choose timezone" />
+                </SelectTrigger>
+                <SelectContent>
+                  {COMMON_TIMEZONES.map((tz) => (
+                    <SelectItem key={tz} value={tz}>
+                      {tz}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            {/* Currency */}
+            <div className="space-y-2">
+              <Label htmlFor="currency" className="text-sm font-medium flex items-center gap-1.5">
+                <Globe className="h-4 w-4 text-muted-foreground" />
+                Currency
+              </Label>
+              <Select
+                value={currency}
+                onValueChange={(val) => setCurrency(val)}
+                disabled={!canEdit || isSaving}
+              >
+                <SelectTrigger id="currency">
+                  <SelectValue placeholder="Choose currency" />
+                </SelectTrigger>
+                <SelectContent>
+                  {COMMON_CURRENCIES.map((curr) => (
+                    <SelectItem key={curr} value={curr}>
+                      {curr}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            {/* Membership Fee */}
+            <div className="space-y-2">
+              <Label htmlFor="membershipFee" className="text-sm font-medium flex items-center gap-1.5">
+                <DollarSign className="h-4 w-4 text-muted-foreground" />
+                Membership Fee ({currency})
+              </Label>
+              <Input
+                id="membershipFee"
+                type="number"
+                min="0"
+                step="any"
+                value={membershipFee}
+                onChange={(e) => setMembershipFee(e.target.value)}
+                disabled={!canEdit || isSaving}
+                placeholder="0"
+                required
+              />
+            </div>
+
+            {/* Chapter Admin Info (Display Only) */}
+            <div className="space-y-2">
+              <Label className="text-sm font-medium flex items-center gap-1.5 text-muted-foreground">
+                <User className="h-4 w-4" />
+                Chapter Admin Account
+              </Label>
+              <div className="p-2.5 rounded-lg border border-border bg-muted/30 text-xs">
+                <p className="font-semibold text-foreground truncate">
+                  {chapterAdmin ? `${chapterAdmin.firstName} ${chapterAdmin.lastName}` : "Assigned Admin"}
                 </p>
+                <p className="text-muted-foreground truncate">{chapterAdmin?.email || "admin@bni"}</p>
               </div>
-              {canEditMeetingDay && (
-                <div className="space-y-1">
-                  <Label htmlFor="chapterMeetingDay" className="text-xs text-muted-foreground">
-                    Change meeting day
-                  </Label>
-                  <Select
-                    value={selectedMeetingDay}
-                    onValueChange={(value) =>
-                      updateMeetingDay(value as (typeof selectableMeetingDays)[number])
-                    }
-                    disabled={isSavingMeetingDay}
-                  >
-                    <SelectTrigger id="chapterMeetingDay" className="w-40">
-                      <SelectValue placeholder="Choose day" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {selectableMeetingDays.map((day) => (
-                        <SelectItem key={day} value={day}>
-                          {MEETING_DAY_LABELS[day]}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  {isSavingMeetingDay && (
-                    <p className="text-xs text-muted-foreground">
-                      Saving meeting day...
-                    </p>
-                  )}
-                </div>
-              )}
+            </div>
+
+            {/* Chapter Tagline */}
+            <div className="sm:col-span-2 lg:col-span-3 space-y-2">
+              <Label htmlFor="tagline" className="text-sm font-medium">
+                Chapter Tagline (Shown on Welcome Slide)
+              </Label>
+              <Input
+                id="tagline"
+                value={tagline}
+                onChange={(e) => setTagline(e.target.value)}
+                maxLength={200}
+                placeholder="e.g. Growing Businesses, Building Leaders"
+                disabled={!canEdit || isSaving}
+              />
             </div>
           </div>
 
-          {canEditMeetingDay && (
-            <div className="sm:col-span-2 space-y-2">
-              <Label htmlFor="chapterTagline" className="text-sm text-muted-foreground">
-                Chapter tagline
-              </Label>
-              <div className="flex flex-col sm:flex-row gap-2">
-                <Input
-                  id="chapterTagline"
-                  value={taglineDraft}
-                  onChange={(e) => setTaglineDraft(e.target.value)}
-                  maxLength={200}
-                  placeholder="Shown on the welcome slide"
-                  disabled={isSavingTagline}
-                />
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => void updateTagline()}
-                  disabled={isSavingTagline}
-                >
-                  {isSavingTagline ? "Saving…" : "Save tagline"}
-                </Button>
-              </div>
+          {canEdit && (
+            <div className="flex justify-end pt-4 border-t border-border">
+              <Button type="submit" disabled={isSaving} className="gap-2">
+                {isSaving ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Save className="h-4 w-4" />
+                )}
+                Save Chapter Details
+              </Button>
             </div>
           )}
-
-          {/* Timezone */}
-          <div className="flex items-center gap-3">
-            <div className="p-2 bg-muted rounded-lg">
-              <Clock className="h-4 w-4 text-muted-foreground" />
-            </div>
-            <div>
-              <p className="text-sm text-muted-foreground">Timezone</p>
-              <p className="font-medium text-foreground">{selectedChapter.timezone}</p>
-            </div>
-          </div>
-
-          {/* Currency */}
-          <div className="flex items-center gap-3">
-            <div className="p-2 bg-muted rounded-lg">
-              <Globe className="h-4 w-4 text-muted-foreground" />
-            </div>
-            <div>
-              <p className="text-sm text-muted-foreground">Currency</p>
-              <p className="font-medium text-foreground">{selectedChapter.currency}</p>
-            </div>
-          </div>
-
-          {/* Membership Fee */}
-          <div className="flex items-center gap-3">
-            <div className="p-2 bg-muted rounded-lg">
-              <DollarSign className="h-4 w-4 text-muted-foreground" />
-            </div>
-            <div>
-              <p className="text-sm text-muted-foreground">Membership Fee</p>
-              <p className="font-medium text-foreground">
-                {formatCurrency(
-                  Number(selectedChapter.membershipFee),
-                  selectedChapter.currency
-                )}
-              </p>
-            </div>
-          </div>
-
-          {/* Chapter Admin */}
-          <div className="flex items-center gap-3">
-            <div className="p-2 bg-muted rounded-lg">
-              <User className="h-4 w-4 text-muted-foreground" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-sm text-muted-foreground">Chapter Admin</p>
-              {chapterAdmin ? (
-                <div>
-                  <p className="font-medium text-foreground truncate">
-                    {chapterAdmin.firstName} {chapterAdmin.lastName}
-                  </p>
-                  <p className="text-xs text-muted-foreground truncate">
-                    {chapterAdmin.email}
-                  </p>
-                </div>
-              ) : (
-                <p className="font-medium text-muted-foreground">-</p>
-              )}
-            </div>
-          </div>
-        </div>
+        </form>
       </CardContent>
     </Card>
   );
