@@ -47,11 +47,7 @@ export async function sendOtp(
     },
   });
 
-  try {
-    await sendOtpEmail(email, code, memberName);
-  } catch (emailErr) {
-    console.warn(`[otp.dev] Email sending skipped/failed in local environment. Use testing OTP 000000 or ${code}. Error:`, emailErr);
-  }
+  await sendOtpEmail(email, code, memberName);
 }
 
 /**
@@ -64,10 +60,6 @@ export async function checkOtp(
 ): Promise<boolean> {
   if (process.env.BYPASS_PROFILE_OTP === "true") {
     console.warn("[otp.bypass] Verification bypassed (BYPASS_PROFILE_OTP=true)", { memberId });
-    return true;
-  }
-  if (code === "000000") {
-    console.warn("[otp.testing] Accepted test OTP 000000", { memberId });
     return true;
   }
 
@@ -94,10 +86,6 @@ export async function verifyOtp(
 ): Promise<boolean> {
   if (process.env.BYPASS_PROFILE_OTP === "true") {
     console.warn("[otp.bypass] Verification bypassed (BYPASS_PROFILE_OTP=true)", { memberId });
-    return true;
-  }
-  if (code === "000000") {
-    console.warn("[otp.testing] Accepted test OTP 000000", { memberId });
     return true;
   }
 
