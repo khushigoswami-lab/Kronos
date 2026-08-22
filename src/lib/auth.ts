@@ -52,21 +52,27 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           return null;
         }
 
-        if (user.status !== "ACTIVE") {
-          throw new AccountInactiveSignin();
-        }
-
         const isValid = await verifyPassword(password, user.passwordHash);
 
         if (!isValid) {
           return null;
         }
 
-        // Update last login
-        await prisma.user.update({
-          where: { id: user.id },
-          data: { lastLoginAt: new Date() },
-        });
+        if (user.status === "PENDING") {
+          // Auto-activate pending account on successful credential verification
+          await prisma.user.update({
+            where: { id: user.id },
+            data: { status: "ACTIVE", lastLoginAt: new Date() },
+          });
+        } else if (user.status !== "ACTIVE") {
+          throw new AccountInactiveSignin();
+        } else {
+          // Update last login
+          await prisma.user.update({
+            where: { id: user.id },
+            data: { lastLoginAt: new Date() },
+          });
+        }
 
         return {
           id: user.id,
