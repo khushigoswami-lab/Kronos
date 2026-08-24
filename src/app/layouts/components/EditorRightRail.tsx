@@ -1998,7 +1998,7 @@ function UploadsTab({
       }
 
       const url = URL.createObjectURL(file);
-      const vid = document.createElement("video");
+      const vid = window.document.createElement("video");
       vid.preload = "metadata";
       vid.onloadedmetadata = () => {
         URL.revokeObjectURL(url);
