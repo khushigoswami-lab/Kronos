@@ -1,8 +1,10 @@
 "use client";
+import { Label } from "@/components/ui/label";
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Loader2, CheckCircle2, PartyPopper, Check } from "lucide-react";
+import Script from "next/script";
 
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -26,6 +28,12 @@ interface ModuleRow {
 }
 
 type Status = "idle" | "activating" | "done" | "error";
+
+declare global {
+  interface Window {
+    Razorpay: any;
+  }
+}
 
 export function PurchaseStub() {
   const router = useRouter();
@@ -75,30 +83,95 @@ export function PurchaseStub() {
   async function handleActivate(overrideKeys?: string[]) {
     if (!chapterId) return;
     const moduleKeys = overrideKeys ?? Array.from(selectedKeys);
+    
     setStatus("activating");
-    setStatusMessage("Activating…");
+    setStatusMessage("Creating order…");
     setErrorMessage(null);
+    
     try {
-      const response = await fetch("/api/public/signup/activate", {
+      // 1. Create Razorpay Order
+      const response = await fetch("/api/public/signup/checkout", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ chapterId, moduleKeys }),
       });
+      
       if (!response.ok) {
         const body = await response.json().catch(() => ({}));
-        setStatus("error");
-        setStatusMessage("");
-        setErrorMessage(body.error || "Something went wrong. Please try again.");
+        throw new Error(body.error || "Failed to create order.");
+      }
+      
+      const { data } = await response.json();
+
+      // 2. Bypass if total was 0
+      if (data.bypassPayment) {
+        setStatusMessage("Activating account…");
+        const verifyRes = await fetch("/api/public/signup/verify", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ chapterId, moduleKeys, bypassPayment: true }),
+        });
+        if (!verifyRes.ok) throw new Error("Failed to activate.");
+        const verifyBody = await verifyRes.json();
+        setActivatedModules(verifyBody.data?.subscribedModules ?? []);
+        setStatus("done");
+        setStatusMessage("Account activated");
         return;
       }
-      const body = await response.json();
-      setActivatedModules(body.data?.subscribedModules ?? []);
-      setStatus("done");
-      setStatusMessage("Account activated");
-    } catch {
+
+      // 3. Open Razorpay Checkout Modal
+      const options = {
+        key: process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || "",
+        amount: data.amount,
+        currency: data.currency,
+        name: "BNI TLR Tracker",
+        description: "Chapter Module Subscriptions",
+        order_id: data.orderId,
+        handler: async function (response: any) {
+          setStatusMessage("Verifying payment…");
+          try {
+            const verifyRes = await fetch("/api/public/signup/verify", {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({
+                chapterId,
+                moduleKeys,
+                bypassPayment: false,
+                razorpay_order_id: response.razorpay_order_id,
+                razorpay_payment_id: response.razorpay_payment_id,
+                razorpay_signature: response.razorpay_signature,
+              }),
+            });
+            if (!verifyRes.ok) throw new Error("Payment verification failed");
+            const verifyBody = await verifyRes.json();
+            setActivatedModules(verifyBody.data?.subscribedModules ?? []);
+            setStatus("done");
+            setStatusMessage("Payment successful! Account activated.");
+          } catch (err: any) {
+            setStatus("error");
+            setErrorMessage(err.message || "Payment verification failed.");
+          }
+        },
+        prefill: {
+          name: "Chapter Admin",
+        },
+        theme: {
+          color: "#b0121a", // BNI Red
+        },
+      };
+
+      const rzp = new window.Razorpay(options);
+      rzp.on('payment.failed', function (response: any) {
+        setStatus("error");
+        setErrorMessage(response.error.description || "Payment failed. Please try again.");
+      });
+      rzp.open();
+      setStatus("idle"); // reset status so user sees normal screen if they close the modal
+
+    } catch (err: any) {
       setStatus("error");
       setStatusMessage("");
-      setErrorMessage("Something went wrong. Please try again.");
+      setErrorMessage(err.message || "Something went wrong. Please try again.");
     }
   }
 
@@ -106,7 +179,7 @@ export function PurchaseStub() {
     return (
       <Card className="mx-auto w-full max-w-lg">
         <CardHeader>
-          <CardTitle className="text-2xl">We couldn&apos;t find your signup</CardTitle>
+          <CardTitle className="text-2xl">We couldn't find your signup</CardTitle>
           <CardDescription>
             This link is missing some information. Please start the signup process again.
           </CardDescription>
@@ -149,148 +222,118 @@ export function PurchaseStub() {
   const lineItems = modules
     .filter((m) => selectedKeys.has(m.key))
     .map((m) => ({
-      key: m.key,
-      name: m.name,
-      cost: m.pricePerMemberPerTenure * seatCount,
+      ...m,
+      totalCost: m.pricePerMemberPerTenure * seatCount,
     }));
-  const grandTotal = lineItems.reduce((sum, item) => sum + item.cost, 0);
+  const grandTotal = lineItems.reduce((acc, it) => acc + it.totalCost, 0);
 
   return (
-    <Card className="mx-auto w-full max-w-2xl">
-      <CardHeader>
-        <CardTitle className="text-2xl">Choose your plan</CardTitle>
-        <CardDescription className="rounded-md border border-status-success-border bg-status-success px-3 py-2 font-medium text-status-success-text">
-          Free right now — no card needed. You&apos;re just choosing which
-          modules to switch on; billing starts later from the Billing page.
-        </CardDescription>
-      </CardHeader>
+    <>
+      <Script src="https://checkout.razorpay.com/v1/checkout.js" strategy="lazyOnload" />
+      <Card className="mx-auto w-full max-w-2xl">
+        <CardHeader>
+          <CardTitle className="text-2xl">Choose your modules</CardTitle>
+          <CardDescription>
+            Select the tools you want to activate for your chapter.
+          </CardDescription>
+        </CardHeader>
 
-      {modulesLoaded && modules.length === 0 && (
-        <CardContent>
-          <p className="text-sm text-muted-foreground">
-            No modules available yet — contact support.
-          </p>
-        </CardContent>
-      )}
-
-      {modules.length > 0 && (
-        <CardContent>
-          <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            Available plans
-          </p>
-          <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
-            {modules.map((m) => {
-              const checked = selectedKeys.has(m.key);
-              const nameId = `module-${m.key}-name`;
-              const subtitleId = `module-${m.key}-subtitle`;
-              const featuresId = `module-${m.key}-features`;
-              return (
-                <label
-                  key={m.key}
-                  htmlFor={`module-${m.key}`}
-                  className={`flex cursor-pointer flex-col gap-3 rounded-md border p-4 transition-colors duration-150 ${
-                    checked
-                      ? "border-primary bg-primary/5"
-                      : "border-border hover:border-primary/40"
-                  }`}
+        <CardContent className="space-y-6">
+          {!modulesLoaded ? (
+            <div className="flex items-center justify-center p-8 text-muted-foreground">
+              <Loader2 className="h-6 w-6 animate-spin" />
+            </div>
+          ) : modules.length === 0 ? (
+            <div className="rounded-md border p-4 text-center text-sm text-muted-foreground">
+              No modules available to purchase.
+            </div>
+          ) : (
+            <div className="grid gap-4">
+              {modules.map((mod) => (
+                <div
+                  key={mod.key}
+                  className="flex items-start gap-4 rounded-lg border p-4 transition-colors hover:bg-muted/50"
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="flex items-center gap-2.5 font-semibold">
-                      <Checkbox
-                        id={`module-${m.key}`}
-                        checked={checked}
-                        onCheckedChange={() => toggleModule(m.key)}
-                        aria-labelledby={nameId}
-                        aria-describedby={`${subtitleId} ${featuresId}`}
-                      />
-                      <span id={nameId}>
-                        <span>{m.name}</span>
-                        {" — "}
-                        {formatCurrency(m.pricePerMemberPerTenure, m.currency)} / member / 6 mo
-                      </span>
-                    </span>
-                    {checked && (
-                      <Check
-                        className="h-4 w-4 shrink-0 text-primary"
-                        aria-hidden="true"
-                      />
+                  <Checkbox
+                    id={`module-${mod.key}`}
+                    checked={selectedKeys.has(mod.key)}
+                    onCheckedChange={() => toggleModule(mod.key)}
+                    className="mt-1"
+                  />
+                  <div className="flex-1 space-y-1">
+                    <Label
+                      htmlFor={`module-${mod.key}`}
+                      className="text-base font-semibold cursor-pointer"
+                    >
+                      {mod.name}
+                    </Label>
+                    {mod.description && (
+                      <p className="text-sm text-muted-foreground">{mod.description}</p>
+                    )}
+                    {mod.subFeatures.length > 0 && (
+                      <ul className="mt-2 space-y-1">
+                        {mod.subFeatures.map((f, i) => (
+                          <li key={i} className="flex items-start gap-2 text-sm text-muted-foreground">
+                            <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-status-success-text" />
+                            <span>{f}</span>
+                          </li>
+                        ))}
+                      </ul>
                     )}
                   </div>
-                  {m.description && (
-                    <p id={subtitleId} className="text-sm text-muted-foreground">
-                      {m.description}
-                    </p>
-                  )}
-                  <ul id={featuresId} className="space-y-1 text-sm text-muted-foreground">
-                    {m.subFeatures.map((feature) => (
-                      <li key={feature}>{feature}</li>
-                    ))}
-                  </ul>
-                </label>
-              );
-            })}
-          </div>
-        </CardContent>
-      )}
-
-      {modules.length > 0 && (
-        <CardContent className="sticky bottom-0 space-y-2 border-t border-border bg-card pt-4">
-          <p className="text-xs text-muted-foreground">
-            {chapterSeatCeiling !== null
-              ? `Estimated at ${chapterSeatCeiling} members`
-              : "Member count not yet known — total shown per module"}
-          </p>
-          {lineItems.map((item) => (
-            <div key={item.key} className="flex items-center justify-between text-sm">
-              <span>{item.name}</span>
-              <span style={{ fontFamily: "var(--font-mono)" }}>
-                {formatCurrency(item.cost, "INR")}
-              </span>
+                  <div className="text-right">
+                    <div className="font-semibold text-lg">
+                      {formatCurrency(mod.pricePerMemberPerTenure * seatCount, mod.currency)}
+                    </div>
+                    <div className="text-xs text-muted-foreground mt-1">
+                      {formatCurrency(mod.pricePerMemberPerTenure, mod.currency)} / member <br />
+                      for {seatCount} seats
+                    </div>
+                  </div>
+                </div>
+              ))}
             </div>
-          ))}
-          <div className="flex items-center justify-between border-t border-border pt-2 font-semibold">
-            <span>Total</span>
-            <span data-testid="purchase-total" style={{ fontFamily: "var(--font-mono)" }}>
-              {formatCurrency(grandTotal, "INR")}
-            </span>
-          </div>
-        </CardContent>
-      )}
-
-      <CardContent className="space-y-3">
-        {errorMessage && (
-          <p role="alert" className="text-sm text-destructive">
-            {errorMessage}
-          </p>
-        )}
-        <div role="status" aria-live="polite" className="sr-only">
-          {statusMessage}
-        </div>
-      </CardContent>
-
-      <CardFooter className="flex flex-col gap-2 sm:flex-row">
-        <Button
-          onClick={() => handleActivate()}
-          disabled={status === "activating" || selectedKeys.size === 0}
-          aria-busy={status === "activating"}
-        >
-          {status === "activating" ? (
-            <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
-          ) : (
-            <CheckCircle2 className="mr-2 h-4 w-4" aria-hidden="true" />
           )}
-          {selectedKeys.size > 0
-            ? `Activate ${selectedKeys.size} selected module${selectedKeys.size === 1 ? "" : "s"}`
-            : "Activate selected modules"}
-        </Button>
-        <Button
-          variant="ghost"
-          onClick={() => handleActivate([])}
-          disabled={status === "activating"}
-        >
-          Skip for now — I&apos;ll explore first, add modules later from Billing
-        </Button>
-      </CardFooter>
-    </Card>
+
+          {lineItems.length > 0 && (
+            <div className="rounded-lg bg-muted/30 p-4 space-y-3">
+              <h4 className="font-semibold text-sm uppercase text-muted-foreground">Order Summary</h4>
+              <div className="space-y-2">
+                {lineItems.map((it) => (
+                  <div key={it.key} className="flex justify-between text-sm">
+                    <span>{it.name}</span>
+                    <span>{formatCurrency(it.totalCost, it.currency)}</span>
+                  </div>
+                ))}
+              </div>
+              <div className="border-t pt-2 mt-2 flex justify-between font-semibold text-lg">
+                <span>Total due today</span>
+                <span>{formatCurrency(grandTotal, lineItems[0]?.currency ?? "INR")}</span>
+              </div>
+            </div>
+          )}
+
+          {status === "error" && errorMessage && (
+            <div className="rounded-md bg-status-error-bg px-4 py-3 text-sm text-status-error-text">
+              {errorMessage}
+            </div>
+          )}
+        </CardContent>
+
+        <CardFooter className="flex flex-col gap-4">
+          <Button
+            className="w-full h-12 text-lg"
+            disabled={!modulesLoaded || status === "activating"}
+            onClick={() => handleActivate()}
+          >
+            {status === "activating" && <Loader2 className="mr-2 h-5 w-5 animate-spin" />}
+            {statusMessage || (selectedKeys.size > 0 ? "Proceed to Payment" : "Skip & Continue")}
+          </Button>
+          <p className="text-center text-xs text-muted-foreground">
+            You can always add or remove modules later from your Chapter Settings.
+          </p>
+        </CardFooter>
+      </Card>
+    </>
   );
 }
