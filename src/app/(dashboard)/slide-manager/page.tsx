@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSession } from "next-auth/react";
 import { useChapterContext } from "@/contexts/ChapterContext";
-import { SlideVisualEditPanel } from "./SlideVisualEditPanel";
 import { LayoutsEditor } from "@/app/layouts/LayoutsEditor";
 import {
   useSlideDefinitions,
@@ -100,7 +99,6 @@ import {
   Users,
   Pencil,
   Paintbrush,
-  ExternalLink,
 } from "lucide-react";
 import {
   DropdownMenu,
@@ -1189,7 +1187,7 @@ export default function SlideManagerPage() {
   }
 
   return (
-    <div style={{ display: "flex", gap: 0, height: visualEditSlide ? "calc(100vh - 64px)" : undefined, overflow: visualEditSlide ? "hidden" : undefined }}>
+    <div style={{ display: "flex", gap: 0, height: visualEditSlide ? "100%" : undefined, overflow: visualEditSlide ? "hidden" : undefined }}>
       {/* ── Slide List Column ── */}
       <div
         style={{

@@ -124,6 +124,14 @@ export function LayoutsEditor({ currentUser, initialSlideLabel, onBack }: { curr
 
   // Auto-select or auto-create a presentation matching initialSlideLabel
   const [slideAutoSelectDone, setSlideAutoSelectDone] = useState(false);
+  const [needsInitialSlide, setNeedsInitialSlide] = useState(false);
+
+  // Reset when the slide label changes (user opens a different slide)
+  useEffect(() => {
+    setSlideAutoSelectDone(false);
+    setNeedsInitialSlide(false);
+  }, [initialSlideLabel]);
+
   useEffect(() => {
     if (!initialSlideLabel || slideAutoSelectDone) return;
     if (presentation.isLoading) return;
@@ -131,16 +139,33 @@ export function LayoutsEditor({ currentUser, initialSlideLabel, onBack }: { curr
       (p) => p.name.toLowerCase() === initialSlideLabel.toLowerCase()
     );
     if (match) {
-      presentation.selectPresentation(match.id).then(() => setSlideAutoSelectDone(true));
+      presentation.selectPresentation(match.id)
+        .then(() => setSlideAutoSelectDone(true))
+        .catch(() => setSlideAutoSelectDone(true)); // stop retrying on error
     } else {
-      // Create a new presentation named after this slide, then add an initial slide
-      presentation.createPresentation(initialSlideLabel).then((created) => {
-        // Add a blank slide so the canvas isn't empty
-        presentation.addSlide();
-        setSlideAutoSelectDone(true);
-      });
+      presentation.createPresentation(initialSlideLabel)
+        .then(() => {
+          setNeedsInitialSlide(true); // signal to add slide after activePresentation updates
+          setSlideAutoSelectDone(true);
+        })
+        .catch(() => setSlideAutoSelectDone(true)); // stop retrying on error
     }
   }, [initialSlideLabel, presentation.isLoading, presentation.presentations, slideAutoSelectDone]);
+
+  // Add initial blank slide AFTER activePresentation has updated to the newly created one
+  // (avoids stale closure issue where addSlide() would operate on old presentation)
+  useEffect(() => {
+    if (!needsInitialSlide) return;
+    if (!presentation.activePresentation) return;
+    if (presentation.activePresentation.name.toLowerCase() !== (initialSlideLabel ?? "").toLowerCase()) return;
+    if (presentation.activePresentation.slides.length > 0) {
+      setNeedsInitialSlide(false);
+      return;
+    }
+    presentation.addSlide();
+    setNeedsInitialSlide(false);
+  }, [needsInitialSlide, presentation.activePresentation, initialSlideLabel]);
+
 
   const items: LibraryItem[] = useMemo(
     () =>
