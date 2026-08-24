@@ -1987,7 +1987,44 @@ function UploadsTab({
     pptx: ".pptx,.ppt,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.ms-powerpoint,application/octet-stream",
   };
 
+  const validateVideo = (file: File): Promise<string | null> =>
+    new Promise((resolve) => {
+      const MAX_SIZE_MB = 200;
+      const MIN_DIM = 1080; // minimum on the shorter side for 1080p
+
+      if (file.size > MAX_SIZE_MB * 1024 * 1024) {
+        resolve(`Video is too large (${(file.size / 1024 / 1024).toFixed(0)} MB). Max allowed: ${MAX_SIZE_MB} MB.`);
+        return;
+      }
+
+      const url = URL.createObjectURL(file);
+      const vid = document.createElement("video");
+      vid.preload = "metadata";
+      vid.onloadedmetadata = () => {
+        URL.revokeObjectURL(url);
+        const w = vid.videoWidth;
+        const h = vid.videoHeight;
+        const shorter = Math.min(w, h);
+        if (shorter < MIN_DIM) {
+          resolve(`Video resolution too low (${w}×${h}). Minimum: 1080p on the shorter side.`);
+        } else {
+          resolve(null);
+        }
+      };
+      vid.onerror = () => { URL.revokeObjectURL(url); resolve(null); }; // allow if metadata fails
+      vid.src = url;
+    });
+
   const handleFile = async (file: File) => {
+    // Validate video files before uploading
+    if (activeCategory === "videos" || file.type.startsWith("video/")) {
+      const videoError = await validateVideo(file);
+      if (videoError) {
+        toast.error(videoError);
+        return;
+      }
+    }
+
     setUploading(true);
     setUploadError(false);
     try {
