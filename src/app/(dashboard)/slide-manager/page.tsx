@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSession } from "next-auth/react";
 import { useChapterContext } from "@/contexts/ChapterContext";
+import { LayoutsEditor } from "@/app/layouts/LayoutsEditor";
 import {
   useSlideDefinitions,
   useUpdateSlide,
@@ -1524,52 +1525,71 @@ export default function SlideManagerPage() {
         </DialogContent>
       </Dialog>
 
-      {/* Visual Edit Sheet — opens full PPT Builder canvas in-page */}
+      {/* Visual Edit Overlay — full-screen embedded PPT Builder canvas */}
       {visualEditSlide && (
-        <Dialog open={!!visualEditSlide} onOpenChange={(open) => !open && setVisualEditSlide(null)}>
-          <DialogContent className="max-w-2xl">
-            <DialogHeader>
-              <DialogTitle className="flex items-center gap-2">
-                <Paintbrush className="h-4 w-4 text-violet-500" />
-                Visual Edit — {visualEditSlide.label}
-              </DialogTitle>
-            </DialogHeader>
-            <div className="space-y-4 py-2">
-              <p className="text-sm text-muted-foreground">
-                The visual canvas editor lives in the <strong>PPT Builder</strong>. Click below to open it — your slides and custom elements are fully editable there.
-              </p>
-              <div className="rounded-lg border bg-muted/30 p-4 space-y-3">
-                <div className="flex items-center gap-2 text-sm font-medium">
-                  <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-violet-100 text-violet-600 text-xs font-bold">1</span>
-                  Open the PPT Builder
-                </div>
-                <div className="flex items-center gap-2 text-sm font-medium">
-                  <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-violet-100 text-violet-600 text-xs font-bold">2</span>
-                  Select or create a Presentation for this slide
-                </div>
-                <div className="flex items-center gap-2 text-sm font-medium">
-                  <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-violet-100 text-violet-600 text-xs font-bold">3</span>
-                  Use Insert tab → add Text, Shapes, Images to the canvas
-                </div>
-              </div>
-              <div className="flex items-center gap-2 pt-2">
-                <Button
-                  className="gap-2 flex-1"
-                  onClick={() => {
-                    setVisualEditSlide(null);
-                    window.open("/layouts", "_blank");
-                  }}
-                >
-                  <ExternalLink className="h-4 w-4" />
-                  Open PPT Builder
-                </Button>
-                <Button variant="outline" onClick={() => setVisualEditSlide(null)}>
-                  Cancel
-                </Button>
-              </div>
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 9999,
+            display: "flex",
+            flexDirection: "column",
+            background: "#0f172a",
+          }}
+        >
+          {/* Overlay header bar */}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              padding: "8px 16px",
+              background: "#1e293b",
+              borderBottom: "1px solid #334155",
+              flexShrink: 0,
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <Paintbrush size={16} style={{ color: "#a78bfa" }} />
+              <span style={{ color: "#f1f5f9", fontSize: 14, fontWeight: 600 }}>
+                Visual Editor — {visualEditSlide.label}
+              </span>
+              <span style={{ color: "#64748b", fontSize: 12 }}>
+                (Presentation Deck mode)
+              </span>
             </div>
-          </DialogContent>
-        </Dialog>
+            <button
+              type="button"
+              onClick={() => setVisualEditSlide(null)}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 6,
+                padding: "6px 14px",
+                borderRadius: 6,
+                border: "1px solid #334155",
+                background: "#1e293b",
+                color: "#94a3b8",
+                cursor: "pointer",
+                fontSize: 13,
+                fontWeight: 500,
+              }}
+            >
+              ✕ Close Editor
+            </button>
+          </div>
+
+          {/* Full LayoutsEditor embedded */}
+          <div style={{ flex: 1, overflow: "hidden" }}>
+            <LayoutsEditor
+              currentUser={{
+                id: session?.user?.id ?? "",
+                role: session?.user?.role ?? "CHAPTER_ADMIN",
+                chapterId: selectedChapterId ?? session?.user?.chapterId ?? null,
+              }}
+            />
+          </div>
+        </div>
       )}
     </div>
   );
