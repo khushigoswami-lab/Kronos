@@ -84,6 +84,7 @@ export function EditorToolbar({
   onWorkspaceModeChange,
   onExportPPTX,
   onBack,
+  onApplyToAllSlides,
 }: {
   docState?: LayoutDocumentState;
   theme: "dark" | "light";
@@ -446,6 +447,32 @@ export function EditorToolbar({
           }
         }}
       />
+
+      {onApplyToAllSlides && (
+        <button
+          type="button"
+          onClick={() => void onApplyToAllSlides()}
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 6,
+            background: "var(--brand, #3B82F6)",
+            color: "white",
+            border: "none",
+            borderRadius: 4,
+            padding: "0 12px",
+            height: 32,
+            fontSize: 13,
+            fontWeight: 500,
+            cursor: "pointer",
+            whiteSpace: "nowrap",
+          }}
+          title="Apply this layout to all matching slides in the chapter"
+        >
+          <Check size={16} />
+          Apply Layout
+        </button>
+      )}
 
       <div style={{ width: 1, height: 24, background: "var(--border)" }} />
 
