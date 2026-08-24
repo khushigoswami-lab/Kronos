@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSession } from "next-auth/react";
 import { useChapterContext } from "@/contexts/ChapterContext";
 import { SlideVisualEditPanel } from "./SlideVisualEditPanel";
+import { LayoutsEditor } from "@/app/layouts/LayoutsEditor";
 import {
   useSlideDefinitions,
   useUpdateSlide,
@@ -1535,16 +1536,14 @@ export default function SlideManagerPage() {
       </div>{/* end inner space-y-6 div */}
       </div>{/* end slide list column */}
 
-      {/* ── Canvas Editor Column ── */}
+      {/* ── Canvas Editor Column (same as Layouts page) ── */}
       {visualEditSlide && (
-        <div style={{ flex: 1, minWidth: 0, overflow: "hidden" }}>
-          <SlideVisualEditPanel
-            slide={visualEditSlide}
-            chapterId={selectedChapterId ?? ""}
-            onClose={() => setVisualEditSlide(null)}
-            onSaved={(update) => {
-              setLocalSlides((prev) => applySlideUpdate(prev, update));
-              setVisualEditSlide(null);
+        <div style={{ flex: 1, minWidth: 0, overflow: "hidden", height: "100%" }}>
+          <LayoutsEditor
+            currentUser={{
+              id: session?.user?.id ?? "",
+              role: session?.user?.role ?? "CHAPTER_ADMIN",
+              chapterId: selectedChapterId ?? (session?.user as any)?.chapterId ?? null,
             }}
           />
         </div>
