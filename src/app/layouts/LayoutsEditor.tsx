@@ -109,6 +109,13 @@ export function LayoutsEditor({ currentUser, initialSlideLabel }: { currentUser:
   const library = useLayoutLibrary(chapterId);
   const presentation = usePresentation();
 
+  // When launched from Slide Manager, force Presentation Deck mode
+  useEffect(() => {
+    if (initialSlideLabel) {
+      setWorkspaceMode("presentation");
+    }
+  }, [initialSlideLabel]);
+
   // Auto-select or auto-create a presentation matching initialSlideLabel
   const [slideAutoSelectDone, setSlideAutoSelectDone] = useState(false);
   useEffect(() => {
@@ -120,8 +127,12 @@ export function LayoutsEditor({ currentUser, initialSlideLabel }: { currentUser:
     if (match) {
       presentation.selectPresentation(match.id).then(() => setSlideAutoSelectDone(true));
     } else {
-      // Create a new presentation named after this slide
-      presentation.createPresentation(initialSlideLabel).then(() => setSlideAutoSelectDone(true));
+      // Create a new presentation named after this slide, then add an initial slide
+      presentation.createPresentation(initialSlideLabel).then((created) => {
+        // Add a blank slide so the canvas isn't empty
+        presentation.addSlide();
+        setSlideAutoSelectDone(true);
+      });
     }
   }, [initialSlideLabel, presentation.isLoading, presentation.presentations, slideAutoSelectDone]);
 
