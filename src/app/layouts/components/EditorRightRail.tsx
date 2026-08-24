@@ -1987,16 +1987,8 @@ function UploadsTab({
     pptx: ".pptx,.ppt,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.ms-powerpoint,application/octet-stream",
   };
 
-  const validateVideo = (file: File): Promise<string | null> =>
+  const validateVideo = (file: File): Promise<void> =>
     new Promise((resolve) => {
-      const MAX_SIZE_MB = 200;
-      const MIN_DIM = 1080;
-
-      if (file.size > MAX_SIZE_MB * 1024 * 1024) {
-        resolve(`Video is too large (${(file.size / 1024 / 1024).toFixed(0)} MB). Max allowed: ${MAX_SIZE_MB} MB.`);
-        return;
-      }
-
       const url = URL.createObjectURL(file);
       const vid = window.document.createElement("video");
       vid.preload = "metadata";
@@ -2005,24 +1997,19 @@ function UploadsTab({
         const w = vid.videoWidth;
         const h = vid.videoHeight;
         const shorter = Math.min(w, h);
-        if (shorter < MIN_DIM) {
-          // Warn only — do not block
+        if (shorter < 1080) {
           toast.warning(`Video resolution is ${w}×${h}. For best quality on large screens, minimum 1080p is recommended.`, { duration: 6000 });
         }
-        resolve(null); // always allow
+        resolve();
       };
-      vid.onerror = () => { URL.revokeObjectURL(url); resolve(null); };
+      vid.onerror = () => { URL.revokeObjectURL(url); resolve(); };
       vid.src = url;
     });
 
   const handleFile = async (file: File) => {
-    // Validate video — warns if resolution is low, but still uploads
+    // Show resolution advisory for videos (never blocks upload)
     if (activeCategory === "videos" || file.type.startsWith("video/")) {
-      const sizeError = await validateVideo(file);
-      if (sizeError) {
-        toast.error(sizeError); // only file size is a hard block
-        return;
-      }
+      await validateVideo(file);
     }
 
     setUploading(true);
