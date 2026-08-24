@@ -90,7 +90,7 @@ export function PurchaseStub() {
     
     try {
       // 1. Create Razorpay Order
-      const response = await fetch("/api/public/signup/checkout", {
+      const response = await fetch("/api/public/signup/create-order", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ chapterId, moduleKeys }),

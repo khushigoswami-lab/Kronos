@@ -1,14 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
-import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { getRazorpayClient } from "@/lib/razorpay/client";
-import { getPlatformSettings } from "@/lib/billing-settings";
+import { signupSchema, memberBandUpperBound } from "@/lib/validations/signup";
+import { slugify } from "@/lib/utils";
+import { hashPassword } from "@/lib/auth-utils";
+import { seedDefaultRoles, seedDefaultSlides, type DefaultRoleSeed } from "@/lib/seedRoleDefaults";
+import { selectDefaultRolesForSignup } from "@/lib/role-defaults.mjs";
 
-const checkoutSchema = z.object({
-  chapterId: z.string().min(1),
-  moduleKeys: z.array(z.string()).default([]),
-});
-
+// POST /api/public/signup/checkout — provisions a new self-serve chapter
+// + CHAPTER_ADMIN account. Named "checkout" for continuity with the
+// locked design, but no payment happens here: the created user is
+// INACTIVE until the (separate, not-yet-built) first-purchase flow
+// activates it.
 export async function POST(request: NextRequest) {
   let body: unknown;
   try {
@@ -17,69 +19,74 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
   }
 
-  const parsed = checkoutSchema.safeParse(body);
+  const parsed = signupSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: "chapterId is required" }, { status: 400 });
+    return NextResponse.json(
+      { error: "Validation error", details: parsed.error.flatten() },
+      { status: 400 }
+    );
   }
-  const { chapterId, moduleKeys } = parsed.data;
 
-  const admin = await prisma.user.findFirst({
-    where: { chapterId, role: "CHAPTER_ADMIN" },
+  const data = parsed.data;
+  const adminEmail = data.adminEmail.toLowerCase();
+
+  const existingUser = await prisma.user.findUnique({
+    where: { email: adminEmail },
+  });
+  if (existingUser) {
+    return NextResponse.json(
+      { error: "An account with this email already exists" },
+      { status: 400 }
+    );
+  }
+
+  let slug = slugify(data.chapterName);
+  const existingChapter = await prisma.chapter.findUnique({ where: { slug } });
+  if (existingChapter) {
+    slug = `${slug}-${Date.now().toString(36)}`;
+  }
+
+  const passwordHash = await hashPassword(data.password);
+  const seatCeiling = memberBandUpperBound(data.memberBandId);
+  const ltRoleCount = data.skipLtSetup ? 0 : (data.ltRoleCount ?? 0);
+  const rolesToSeed = selectDefaultRolesForSignup({
+    skipLtSetup: data.skipLtSetup,
+    ltRoleCount,
   });
 
-  if (!admin) {
-    return NextResponse.json({ error: "Signup not found" }, { status: 404 });
-  }
-
-  const chapter = await prisma.chapter.findUnique({
-    where: { id: chapterId },
-  });
-
-  if (!chapter) {
-    return NextResponse.json({ error: "Chapter not found" }, { status: 404 });
-  }
-
-  const seatCount = chapter.seatCeiling ?? 0;
-  let totalAmount = 0;
-
-  if (moduleKeys.length > 0) {
-    const modules = await prisma.module.findMany({
-      where: { key: { in: moduleKeys }, status: "ACTIVE" },
-    });
-    
-    for (const mod of modules) {
-      totalAmount += Number(mod.pricePerMemberPerTenure) * seatCount;
-    }
-  }
-
-  if (totalAmount <= 0) {
-    // Bypass Razorpay for zero-amount checkout
-    return NextResponse.json({
-      data: { bypassPayment: true, amount: 0 },
-    });
-  }
-
-  try {
-    const rzp = getRazorpayClient();
-    // Razorpay amount is in subunits (paise for INR)
-    const amountInPaise = Math.round(totalAmount * 100);
-
-    const order = await rzp.orders.create({
-      amount: amountInPaise,
-      currency: "INR",
-      receipt: `receipt_${chapterId.substring(0, 10)}_${Date.now()}`,
-    });
-
-    return NextResponse.json({
+  const chapter = await prisma.$transaction(async (tx) => {
+    const created = await tx.chapter.create({
       data: {
-        bypassPayment: false,
-        orderId: order.id,
-        amount: order.amount,
-        currency: order.currency,
+        name: data.chapterName,
+        slug,
+        meetingDay: data.meetingDay,
+        seatCeiling,
+        ltRoleCount,
+        ltSetupSkippedAt: data.skipLtSetup ? new Date() : null,
       },
     });
-  } catch (error) {
-    console.error("Razorpay order creation failed:", error);
-    return NextResponse.json({ error: "Failed to create payment order" }, { status: 500 });
-  }
+
+    if (rolesToSeed.length > 0) {
+      await seedDefaultRoles(tx, created.id, {
+        roles: rolesToSeed as DefaultRoleSeed[],
+      });
+    }
+    await seedDefaultSlides(tx, created.id);
+
+    await tx.user.create({
+      data: {
+        email: adminEmail,
+        passwordHash,
+        role: "CHAPTER_ADMIN",
+        chapterId: created.id,
+        firstName: data.adminFirstName,
+        lastName: data.adminLastName,
+        status: "INACTIVE",
+      },
+    });
+
+    return created;
+  });
+
+  return NextResponse.json({ data: { chapterId: chapter.id } }, { status: 201 });
 }
