@@ -52,7 +52,7 @@ export type LibraryItem = LayoutListEntry & {
   targetScope?: "ALL" | "MEMBER_SLIDES" | "STATIC_SLIDES";
 };
 
-export function LayoutsEditor({ currentUser }: { currentUser: CurrentUser }) {
+export function LayoutsEditor({ currentUser, initialSlideLabel }: { currentUser: CurrentUser; initialSlideLabel?: string }) {
   const [theme, setTheme] = useState<EditorTheme>("dark");
   const [viewportWidth, setViewportWidth] = useState<number | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -108,6 +108,22 @@ export function LayoutsEditor({ currentUser }: { currentUser: CurrentUser }) {
 
   const library = useLayoutLibrary(chapterId);
   const presentation = usePresentation();
+
+  // Auto-select or auto-create a presentation matching initialSlideLabel
+  const [slideAutoSelectDone, setSlideAutoSelectDone] = useState(false);
+  useEffect(() => {
+    if (!initialSlideLabel || slideAutoSelectDone) return;
+    if (presentation.isLoading) return;
+    const match = presentation.presentations.find(
+      (p) => p.name.toLowerCase() === initialSlideLabel.toLowerCase()
+    );
+    if (match) {
+      presentation.selectPresentation(match.id).then(() => setSlideAutoSelectDone(true));
+    } else {
+      // Create a new presentation named after this slide
+      presentation.createPresentation(initialSlideLabel).then(() => setSlideAutoSelectDone(true));
+    }
+  }, [initialSlideLabel, presentation.isLoading, presentation.presentations, slideAutoSelectDone]);
 
   const items: LibraryItem[] = useMemo(
     () =>

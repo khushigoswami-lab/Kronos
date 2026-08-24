@@ -1545,6 +1545,7 @@ export default function SlideManagerPage() {
               role: session?.user?.role ?? "CHAPTER_ADMIN",
               chapterId: selectedChapterId ?? (session?.user as any)?.chapterId ?? null,
             }}
+            initialSlideLabel={visualEditSlide.label}
           />
         </div>
       )}
