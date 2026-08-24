@@ -97,6 +97,8 @@ import {
   FileText,
   Users,
   Pencil,
+  Paintbrush,
+  ExternalLink,
 } from "lucide-react";
 import {
   DropdownMenu,
@@ -138,6 +140,7 @@ interface SortableSlideProps {
   onPreviewContent: (slide: SlideDefinition) => void;
   onMoveToSection: (slideId: string, targetSection: string) => void;
   onAddLayout: (slide: SlideDefinition) => void;
+  onEditVisually: (slide: SlideDefinition) => void;
   orphanSections: string[];
   isPending: boolean;
   isCloning: boolean;
@@ -146,7 +149,7 @@ interface SortableSlideProps {
   chapterId: string;
 }
 
-function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onPreviewContent, onMoveToSection, onAddLayout, orphanSections, isPending, isCloning, health, range, chapterId }: SortableSlideProps) {
+function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onPreviewContent, onMoveToSection, onAddLayout, onEditVisually, orphanSections, isPending, isCloning, health, range, chapterId }: SortableSlideProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: slide.id,
     data: { section: slide.section },
@@ -333,6 +336,22 @@ function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onPr
       <EditHistoryBadge updatedAt={slide.updatedAt} updatedBy={slide.updatedBy} />
 
       <div className="flex items-center gap-1.5 shrink-0">
+        {/* Visual Edit — opens PPT Builder canvas for this slide */}
+        <Button
+          variant="ghost"
+          size="sm"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={() => onEditVisually(slide)}
+          disabled={isPending}
+          aria-label={`Edit ${slide.label} visually in PPT Builder`}
+          title="Edit visually in PPT Builder"
+          className={cn(
+            "h-11 w-11 sm:h-7 sm:w-7 p-0 cursor-pointer text-muted-foreground hover:text-violet-500",
+            "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+          )}
+        >
+          <Paintbrush className="h-3.5 w-3.5" />
+        </Button>
         {/* Eye — preview: always rendered on every row type */}
         <Button
           variant="ghost"
@@ -557,6 +576,7 @@ interface SectionGroupProps {
   onPreviewContent: (slide: SlideDefinition) => void;
   onMoveToSection: (slideId: string, targetSection: string) => void;
   onAddLayout: (slide: SlideDefinition) => void;
+  onEditVisually: (slide: SlideDefinition) => void;
   orphanSections: string[];
   isPending: boolean;
   isCloning: boolean;
@@ -565,7 +585,7 @@ interface SectionGroupProps {
   chapterId: string;
 }
 
-function SectionGroup({ section, slides, isOrphan, onToggle, onDelete, onClone, onEditContent, onPreviewContent, onMoveToSection, onAddLayout, orphanSections, isPending, isCloning, healthBySlide, numbering, chapterId }: SectionGroupProps) {
+function SectionGroup({ section, slides, isOrphan, onToggle, onDelete, onClone, onEditContent, onPreviewContent, onMoveToSection, onAddLayout, onEditVisually, orphanSections, isPending, isCloning, healthBySlide, numbering, chapterId }: SectionGroupProps) {
   const [collapsed, setCollapsed] = useState(false);
   const enabledCount = slides.filter((s) => s.isEnabled).length;
   const { active } = useDndContext();
@@ -607,10 +627,6 @@ function SectionGroup({ section, slides, isOrphan, onToggle, onDelete, onClone, 
           <SortableContext items={slides.map((s) => s.id)} strategy={verticalListSortingStrategy}>
             {slides.map((slide) => {
               const baseRange = numbering[slide.slideKey];
-              // R12 / Change D — overflow collection is gated by
-              // MAX_VISIBLE_PAGES so 69-member rows (Weekly Pres, R&T) no
-              // longer render 68 sub-rows of clutter. Helper is unit-tested
-              // in src/lib/slide-manager/collect-overflow-rows.ts.
               const overflowRows = collectOverflowRows(slide.slideKey, numbering);
               return (
                 <div key={slide.id}>
@@ -623,6 +639,7 @@ function SectionGroup({ section, slides, isOrphan, onToggle, onDelete, onClone, 
                     onPreviewContent={onPreviewContent}
                     onMoveToSection={onMoveToSection}
                     onAddLayout={onAddLayout}
+                    onEditVisually={onEditVisually}
                     orphanSections={orphanSections}
                     isPending={isPending}
                     isCloning={isCloning}
@@ -869,6 +886,7 @@ export default function SlideManagerPage() {
   const [previewSlide, setPreviewSlide] = useState<SlideDefinition | null>(null);
   const [previewTotalPages, setPreviewTotalPages] = useState(1);
   const [layoutPickerSlide, setLayoutPickerSlide] = useState<SlideDefinition | null>(null);
+  const [visualEditSlide, setVisualEditSlide] = useState<SlideDefinition | null>(null);
 
   // Layouts for the per-slide "Add Layout" picker — only fetched once the
   // dialog is actually open, since most Slide Manager visits never touch it.
@@ -1336,6 +1354,7 @@ export default function SlideManagerPage() {
                   }}
                   onMoveToSection={handleMoveSlide}
                   onAddLayout={setLayoutPickerSlide}
+                  onEditVisually={setVisualEditSlide}
                   orphanSections={orphanSections}
                   isPending={isPending}
                   isCloning={cloneSlide.isPending}
@@ -1504,6 +1523,54 @@ export default function SlideManagerPage() {
           </div>
         </DialogContent>
       </Dialog>
+
+      {/* Visual Edit Sheet — opens full PPT Builder canvas in-page */}
+      {visualEditSlide && (
+        <Dialog open={!!visualEditSlide} onOpenChange={(open) => !open && setVisualEditSlide(null)}>
+          <DialogContent className="max-w-2xl">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2">
+                <Paintbrush className="h-4 w-4 text-violet-500" />
+                Visual Edit — {visualEditSlide.label}
+              </DialogTitle>
+            </DialogHeader>
+            <div className="space-y-4 py-2">
+              <p className="text-sm text-muted-foreground">
+                The visual canvas editor lives in the <strong>PPT Builder</strong>. Click below to open it — your slides and custom elements are fully editable there.
+              </p>
+              <div className="rounded-lg border bg-muted/30 p-4 space-y-3">
+                <div className="flex items-center gap-2 text-sm font-medium">
+                  <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-violet-100 text-violet-600 text-xs font-bold">1</span>
+                  Open the PPT Builder
+                </div>
+                <div className="flex items-center gap-2 text-sm font-medium">
+                  <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-violet-100 text-violet-600 text-xs font-bold">2</span>
+                  Select or create a Presentation for this slide
+                </div>
+                <div className="flex items-center gap-2 text-sm font-medium">
+                  <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-violet-100 text-violet-600 text-xs font-bold">3</span>
+                  Use Insert tab → add Text, Shapes, Images to the canvas
+                </div>
+              </div>
+              <div className="flex items-center gap-2 pt-2">
+                <Button
+                  className="gap-2 flex-1"
+                  onClick={() => {
+                    setVisualEditSlide(null);
+                    window.open("/layouts", "_blank");
+                  }}
+                >
+                  <ExternalLink className="h-4 w-4" />
+                  Open PPT Builder
+                </Button>
+                <Button variant="outline" onClick={() => setVisualEditSlide(null)}>
+                  Cancel
+                </Button>
+              </div>
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
     </div>
   );
 }
