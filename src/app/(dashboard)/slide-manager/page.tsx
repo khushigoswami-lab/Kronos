@@ -1546,6 +1546,7 @@ export default function SlideManagerPage() {
               chapterId: selectedChapterId ?? (session?.user as any)?.chapterId ?? null,
             }}
             initialSlideLabel={visualEditSlide.label}
+            onBack={() => setVisualEditSlide(null)}
           />
         </div>
       )}

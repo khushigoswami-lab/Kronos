@@ -83,6 +83,7 @@ export function EditorToolbar({
   workspaceMode,
   onWorkspaceModeChange,
   onExportPPTX,
+  onBack,
 }: {
   docState?: LayoutDocumentState;
   theme: "dark" | "light";
@@ -106,6 +107,7 @@ export function EditorToolbar({
   workspaceMode?: "presentation" | "layouts";
   onWorkspaceModeChange?: (mode: "presentation" | "layouts") => void;
   onExportPPTX?: () => void | Promise<void>;
+  onBack?: () => void;
 }) {
   const saving = saveStatus.kind === "saving";
   const isStale = saveStatus.kind === "stale";
@@ -211,22 +213,45 @@ export function EditorToolbar({
         flexShrink: 0,
       }}
     >
-      <Link
-        href="/traffic-lights"
-        title="Back to dashboard"
-        style={{
-          display: "inline-flex",
-          alignItems: "center",
-          gap: 6,
-          color: "var(--text-secondary)",
-          textDecoration: "none",
-          fontSize: 13,
-          fontWeight: 500,
-        }}
-      >
-        <ArrowLeft size={16} />
-        Back
-      </Link>
+      {onBack ? (
+        <button
+          type="button"
+          onClick={onBack}
+          title="Back to Slide Manager"
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 6,
+            color: "var(--text-secondary)",
+            background: "none",
+            border: "none",
+            cursor: "pointer",
+            fontSize: 13,
+            fontWeight: 500,
+            padding: 0,
+          }}
+        >
+          <ArrowLeft size={16} />
+          Back
+        </button>
+      ) : (
+        <Link
+          href="/traffic-lights"
+          title="Back to dashboard"
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 6,
+            color: "var(--text-secondary)",
+            textDecoration: "none",
+            fontSize: 13,
+            fontWeight: 500,
+          }}
+        >
+          <ArrowLeft size={16} />
+          Back
+        </Link>
+      )}
 
       <div style={{ width: 1, height: 24, background: "var(--border)" }} />
 

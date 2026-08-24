@@ -52,7 +52,7 @@ export type LibraryItem = LayoutListEntry & {
   targetScope?: "ALL" | "MEMBER_SLIDES" | "STATIC_SLIDES";
 };
 
-export function LayoutsEditor({ currentUser, initialSlideLabel }: { currentUser: CurrentUser; initialSlideLabel?: string }) {
+export function LayoutsEditor({ currentUser, initialSlideLabel, onBack }: { currentUser: CurrentUser; initialSlideLabel?: string; onBack?: () => void }) {
   const [theme, setTheme] = useState<EditorTheme>(() => {
     if (typeof window !== "undefined") {
       const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
@@ -307,6 +307,7 @@ export function LayoutsEditor({ currentUser, initialSlideLabel }: { currentUser:
             workspaceMode={workspaceMode}
             onWorkspaceModeChange={setWorkspaceMode}
             onExportPPTX={handleExportPPTX}
+            onBack={onBack}
           />
           <div style={{ flex: 1, display: "flex", overflow: "hidden", position: "relative" }}>
             <PresentationLeftRail
@@ -487,6 +488,7 @@ export function LayoutsEditor({ currentUser, initialSlideLabel }: { currentUser:
           onToggleRightRail={toggleRightRail}
           onExpandLeftRail={() => setLeftRailCollapsed(false)}
           onExpandRightRail={() => setRightRailCollapsed(false)}
+          onBack={onBack}
         />
       </div>
     </ChapterAssetsProvider>
@@ -607,6 +609,7 @@ function LayoutSession({
   onToggleRightRail,
   onExpandLeftRail,
   onExpandRightRail,
+  onBack,
 }: {
   activeFull: LayoutFull;
   theme: EditorTheme;
@@ -633,6 +636,7 @@ function LayoutSession({
   onToggleRightRail?: () => void;
   onExpandLeftRail?: () => void;
   onExpandRightRail?: () => void;
+  onBack?: () => void;
 }) {
   const docState = useLayoutDocument(activeFull.document);
   const applyLayout = useApplyActiveLayout(chapterId);
@@ -863,6 +867,7 @@ function LayoutSession({
               }
             : undefined
         }
+        onBack={onBack}
       />
       <div style={{ flex: 1, display: "flex", overflow: "hidden", minHeight: 0, position: "relative" }}>
         <EditorLeftRail
