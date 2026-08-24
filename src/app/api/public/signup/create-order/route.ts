@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { getRazorpayClient } from "@/lib/razorpay/client";
 
 const createOrderSchema = z.object({
   chapterId: z.string().min(1),
@@ -52,33 +51,79 @@ export async function POST(request: NextRequest) {
   }
 
   if (totalAmount <= 0) {
-    // Bypass Razorpay for zero-amount checkout
+    // Bypass payment for zero-amount checkout
     return NextResponse.json({
       data: { bypassPayment: true, amount: 0 },
     });
   }
 
   try {
-    const rzp = getRazorpayClient();
-    // Razorpay amount is in subunits (paise for INR)
-    const amountInPaise = Math.round(totalAmount * 100);
+    const ZOHO_CLIENT_ID = process.env.ZOHO_CLIENT_ID;
+    const ZOHO_CLIENT_SECRET = process.env.ZOHO_CLIENT_SECRET;
+    const ZOHO_ACCOUNT_ID = process.env.NEXT_PUBLIC_ZOHO_ACCOUNT_ID || process.env.ZOHO_ACCOUNT_ID;
 
-    const order = await rzp.orders.create({
-      amount: amountInPaise,
-      currency: "INR",
-      receipt: `receipt_${chapterId.substring(0, 10)}_${Date.now()}`,
+    if (!ZOHO_CLIENT_ID || !ZOHO_CLIENT_SECRET || !ZOHO_ACCOUNT_ID) {
+      throw new Error("Zoho credentials missing in environment variables.");
+    }
+
+    // 1. Get Zoho OAuth Token (Client Credentials)
+    const tokenParams = new URLSearchParams();
+    tokenParams.append("grant_type", "client_credentials");
+    tokenParams.append("client_id", ZOHO_CLIENT_ID);
+    tokenParams.append("client_secret", ZOHO_CLIENT_SECRET);
+    
+    // Using zoho.in based on previous Razorpay (India) setup
+    const tokenRes = await fetch("https://accounts.zoho.in/oauth/v2/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: tokenParams.toString()
     });
+
+    if (!tokenRes.ok) {
+      throw new Error("Failed to authenticate with Zoho");
+    }
+
+    const tokenData = await tokenRes.json();
+    const accessToken = tokenData.access_token;
+
+    // 2. Create Payment Session
+    const sessionRes = await fetch(`https://payments.zoho.in/api/v1/payment_sessions?account_id=${ZOHO_ACCOUNT_ID}`, {
+      method: "POST",
+      headers: {
+        "Authorization": `Zoho-oauthtoken ${accessToken}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        amount: totalAmount,
+        currency: "INR",
+        reference_id: `receipt_${chapterId.substring(0, 10)}_${Date.now()}`,
+        description: "Chapter Module Subscriptions",
+        customer: {
+          email: admin.email,
+          name: `${admin.firstName} ${admin.lastName}`
+        },
+        return_url: `${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3005'}/onboarding/purchase?chapterId=${chapterId}&status=success`
+      })
+    });
+
+    if (!sessionRes.ok) {
+      const errBody = await sessionRes.text();
+      console.error("Zoho session error:", errBody);
+      throw new Error("Failed to create Zoho payment session");
+    }
+
+    const sessionData = await sessionRes.json();
 
     return NextResponse.json({
       data: {
         bypassPayment: false,
-        orderId: order.id,
-        amount: order.amount,
-        currency: order.currency,
+        payment_session_id: sessionData.payment_session_id || sessionData.id,
+        amount: totalAmount,
+        currency: "INR",
       },
     });
-  } catch (error) {
-    console.error("Razorpay order creation failed:", error);
-    return NextResponse.json({ error: "Failed to create payment order" }, { status: 500 });
+  } catch (error: any) {
+    console.error("Zoho order creation failed:", error);
+    return NextResponse.json({ error: error.message || "Failed to create payment order" }, { status: 500 });
   }
 }

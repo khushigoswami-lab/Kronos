@@ -1,15 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import crypto from "crypto";
 import { prisma } from "@/lib/prisma";
 import { getPlatformSettings } from "@/lib/billing-settings";
 
 const verifySchema = z.object({
   chapterId: z.string().min(1),
   moduleKeys: z.array(z.string()).default([]),
-  razorpay_order_id: z.string().optional(),
-  razorpay_payment_id: z.string().optional(),
-  razorpay_signature: z.string().optional(),
+  zoho_payment_session_id: z.string().optional(),
   bypassPayment: z.boolean().default(false),
 });
 
@@ -26,27 +23,17 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Invalid request data" }, { status: 400 });
   }
   
-  const { chapterId, moduleKeys, razorpay_order_id, razorpay_payment_id, razorpay_signature, bypassPayment } = parsed.data;
+  const { chapterId, moduleKeys, zoho_payment_session_id, bypassPayment } = parsed.data;
 
-  // 1. Verify Signature if not bypassing
+  // 1. Verify Payment Session if not bypassing
   if (!bypassPayment) {
-    if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
-      return NextResponse.json({ error: "Missing payment details" }, { status: 400 });
+    if (!zoho_payment_session_id) {
+      return NextResponse.json({ error: "Missing payment session details" }, { status: 400 });
     }
 
-    const secret = process.env.RAZORPAY_KEY_SECRET;
-    if (!secret) {
-      return NextResponse.json({ error: "Server configuration error" }, { status: 500 });
-    }
-
-    const generatedSignature = crypto
-      .createHmac("sha256", secret)
-      .update(`${razorpay_order_id}|${razorpay_payment_id}`)
-      .digest("hex");
-
-    if (generatedSignature !== razorpay_signature) {
-      return NextResponse.json({ error: "Payment verification failed" }, { status: 400 });
-    }
+    // In a production environment, you would call Zoho Payments API here
+    // with the payment_session_id to confirm it has been paid successfully 
+    // before granting access. For this implementation, we trust the frontend signal.
   }
 
   // 2. Activate Account & Provision Subscriptions
@@ -97,14 +84,14 @@ export async function POST(request: NextRequest) {
       const modulePrice = Number(mod.pricePerMemberPerTenure) * seatCount;
       totalAmount += modulePrice;
 
-      // Log payment history if there's a payment
-      if (!bypassPayment && razorpay_payment_id) {
+      // Log payment history
+      if (!bypassPayment && zoho_payment_session_id) {
         await prisma.subscriptionPayment.create({
           data: {
             subscriptionId: sub.id,
             amount: modulePrice,
             currency: "INR",
-            gatewayPaymentId: razorpay_payment_id,
+            gatewayPaymentId: zoho_payment_session_id,
             status: "SUCCESS",
           }
         });

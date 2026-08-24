@@ -31,7 +31,7 @@ type Status = "idle" | "activating" | "done" | "error";
 
 declare global {
   interface Window {
-    Razorpay: any;
+    ZPayments: any;
   }
 }
 
@@ -89,7 +89,7 @@ export function PurchaseStub() {
     setErrorMessage(null);
     
     try {
-      // 1. Create Razorpay Order
+      // 1. Create Zoho Payment Session
       const response = await fetch("/api/public/signup/create-order", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -119,15 +119,19 @@ export function PurchaseStub() {
         return;
       }
 
-      // 3. Open Razorpay Checkout Modal
-      const options = {
-        key: process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || "",
-        amount: data.amount,
-        currency: data.currency,
-        name: "BNI TLR Tracker",
-        description: "Chapter Module Subscriptions",
-        order_id: data.orderId,
-        handler: async function (response: any) {
+      // 3. Open Zoho Payments Checkout
+      if (!window.ZPayments) {
+        throw new Error("Zoho Payments script not loaded");
+      }
+
+      const zpay = new window.ZPayments({
+        account_id: process.env.NEXT_PUBLIC_ZOHO_ACCOUNT_ID || "",
+        mode: "test" // Change to "live" in production
+      });
+
+      zpay.checkout({
+        payment_session_id: data.payment_session_id,
+        onSuccess: async function (response: any) {
           setStatusMessage("Verifying payment…");
           try {
             const verifyRes = await fetch("/api/public/signup/verify", {
@@ -137,9 +141,7 @@ export function PurchaseStub() {
                 chapterId,
                 moduleKeys,
                 bypassPayment: false,
-                razorpay_order_id: response.razorpay_order_id,
-                razorpay_payment_id: response.razorpay_payment_id,
-                razorpay_signature: response.razorpay_signature,
+                zoho_payment_session_id: data.payment_session_id,
               }),
             });
             if (!verifyRes.ok) throw new Error("Payment verification failed");
@@ -152,21 +154,14 @@ export function PurchaseStub() {
             setErrorMessage(err.message || "Payment verification failed.");
           }
         },
-        prefill: {
-          name: "Chapter Admin",
+        onError: function (error: any) {
+          setStatus("error");
+          setErrorMessage(error.message || "Payment failed. Please try again.");
         },
-        theme: {
-          color: "#b0121a", // BNI Red
-        },
-      };
-
-      const rzp = new window.Razorpay(options);
-      rzp.on('payment.failed', function (response: any) {
-        setStatus("error");
-        setErrorMessage(response.error.description || "Payment failed. Please try again.");
+        onClose: function () {
+          setStatus("idle");
+        }
       });
-      rzp.open();
-      setStatus("idle"); // reset status so user sees normal screen if they close the modal
 
     } catch (err: any) {
       setStatus("error");
@@ -229,7 +224,7 @@ export function PurchaseStub() {
 
   return (
     <>
-      <Script src="https://checkout.razorpay.com/v1/checkout.js" strategy="lazyOnload" />
+      <Script src="https://static.zohocdn.com/zpay/zpay-js/v1/zpayments.js" strategy="lazyOnload" />
       <Card className="mx-auto w-full max-w-2xl">
         <CardHeader>
           <CardTitle className="text-2xl">Choose your modules</CardTitle>
