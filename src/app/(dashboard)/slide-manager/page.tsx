@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSession } from "next-auth/react";
 import { useChapterContext } from "@/contexts/ChapterContext";
-import { LayoutsEditor } from "@/app/layouts/LayoutsEditor";
+import { SlideVisualEditPanel } from "./SlideVisualEditPanel";
 import {
   useSlideDefinitions,
   useUpdateSlide,
@@ -1188,14 +1188,21 @@ export default function SlideManagerPage() {
   }
 
   return (
-    <div
-      className={cn(
-        "space-y-6 max-w-4xl",
-        // Reserve space for the sticky save bar so its fixed position doesn't
-        // obscure page content while dirty. Mirrors /designations.
-        hasUnsavedChanges && "pb-24 sm:pb-0 sm:pt-20",
-      )}
-    >
+    <div style={{ display: "flex", gap: 0, height: visualEditSlide ? "calc(100vh - 64px)" : undefined, overflow: visualEditSlide ? "hidden" : undefined }}>
+      {/* ── Slide List Column ── */}
+      <div
+        style={{
+          flex: visualEditSlide ? "0 0 420px" : "1",
+          overflowY: "auto",
+          minWidth: 0,
+        }}
+      >
+      <div
+        className={cn(
+          "space-y-6 max-w-4xl",
+          hasUnsavedChanges && "pb-24 sm:pb-0 sm:pt-20",
+        )}
+      >
       <UnsavedChangesBar
         hasChanges={hasUnsavedChanges}
         changeCount={changeCount}
@@ -1525,70 +1532,21 @@ export default function SlideManagerPage() {
         </DialogContent>
       </Dialog>
 
-      {/* Visual Edit Overlay — full-screen embedded PPT Builder canvas */}
-      {visualEditSlide && (
-        <div
-          style={{
-            position: "fixed",
-            inset: 0,
-            zIndex: 9999,
-            display: "flex",
-            flexDirection: "column",
-            background: "#0f172a",
-          }}
-        >
-          {/* Overlay header bar */}
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              padding: "8px 16px",
-              background: "#1e293b",
-              borderBottom: "1px solid #334155",
-              flexShrink: 0,
-            }}
-          >
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <Paintbrush size={16} style={{ color: "#a78bfa" }} />
-              <span style={{ color: "#f1f5f9", fontSize: 14, fontWeight: 600 }}>
-                Visual Editor — {visualEditSlide.label}
-              </span>
-              <span style={{ color: "#64748b", fontSize: 12 }}>
-                (Presentation Deck mode)
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setVisualEditSlide(null)}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 6,
-                padding: "6px 14px",
-                borderRadius: 6,
-                border: "1px solid #334155",
-                background: "#1e293b",
-                color: "#94a3b8",
-                cursor: "pointer",
-                fontSize: 13,
-                fontWeight: 500,
-              }}
-            >
-              ✕ Close Editor
-            </button>
-          </div>
+      </div>{/* end inner space-y-6 div */}
+      </div>{/* end slide list column */}
 
-          {/* Full LayoutsEditor embedded */}
-          <div style={{ flex: 1, overflow: "hidden" }}>
-            <LayoutsEditor
-              currentUser={{
-                id: session?.user?.id ?? "",
-                role: session?.user?.role ?? "CHAPTER_ADMIN",
-                chapterId: selectedChapterId ?? session?.user?.chapterId ?? null,
-              }}
-            />
-          </div>
+      {/* ── Canvas Editor Column ── */}
+      {visualEditSlide && (
+        <div style={{ flex: 1, minWidth: 0, overflow: "hidden" }}>
+          <SlideVisualEditPanel
+            slide={visualEditSlide}
+            chapterId={selectedChapterId ?? ""}
+            onClose={() => setVisualEditSlide(null)}
+            onSaved={(update) => {
+              setLocalSlides((prev) => applySlideUpdate(prev, update));
+              setVisualEditSlide(null);
+            }}
+          />
         </div>
       )}
     </div>
