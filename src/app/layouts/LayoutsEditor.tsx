@@ -53,7 +53,13 @@ export type LibraryItem = LayoutListEntry & {
 };
 
 export function LayoutsEditor({ currentUser, initialSlideLabel }: { currentUser: CurrentUser; initialSlideLabel?: string }) {
-  const [theme, setTheme] = useState<EditorTheme>("dark");
+  const [theme, setTheme] = useState<EditorTheme>(() => {
+    if (typeof window !== "undefined") {
+      const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
+      if (stored === "dark" || stored === "light") return stored;
+    }
+    return "light";
+  });
   const [viewportWidth, setViewportWidth] = useState<number | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [workspaceMode, setWorkspaceMode] = useState<"presentation" | "layouts">("presentation");
