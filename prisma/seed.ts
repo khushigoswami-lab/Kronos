@@ -101,8 +101,8 @@ async function main() {
   console.log("Starting database seed...\n");
 
   // Create Super Admin
-  const superAdminEmail = process.env.SUPER_ADMIN_EMAIL || "admin@bnitlr.local";
-  const superAdminPassword = process.env.SUPER_ADMIN_PASSWORD || "admin123";
+  const superAdminEmail = process.env.SUPER_ADMIN_EMAIL || "admin@bni-tlr.com";
+  const superAdminPassword = process.env.SUPER_ADMIN_PASSWORD || "Admin123!";
 
   const existingAdmin = await prisma.user.findUnique({
     where: { email: superAdminEmail },
