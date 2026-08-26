@@ -26,7 +26,7 @@ function validRequest(): PptJobRequest {
         memberName: "presentations/opening.pptx",
         sourcePath: "/uploads/opening.pptx",
         size: 123,
-        mtimeNs: "1724661000000000000",
+        mtimeNs: "9007199254740993",
       },
     ],
     contractVersion: 1,
@@ -156,7 +156,9 @@ describe("internal PPT job client", () => {
       cache: "no-store",
       headers: { "Content-Type": "application/json" },
     });
-    expect(JSON.parse(String(requestedInit?.body))).toEqual({
+    const rawBody = String(requestedInit?.body);
+    expect(rawBody).toContain('"mtime_ns":9007199254740993');
+    expect(JSON.parse(rawBody)).toMatchObject({
       fingerprint: "a".repeat(64),
       chapter_id: "chapter-1",
       download_filename: "weekly-meeting.zip",
@@ -166,11 +168,71 @@ describe("internal PPT job client", () => {
           member_name: "presentations/opening.pptx",
           source_path: "/uploads/opening.pptx",
           size: 123,
-          mtime_ns: 1724661000000000000,
         },
       ],
       contract_version: 1,
     });
+  });
+
+  it("rejects a leading-zero mtime before emitting invalid JSON", async () => {
+    vi.stubGlobal("fetch", async () =>
+      jsonResponse({ ...queuedStatus(), deduplicated: false }, 202),
+    );
+    const request = validRequest();
+    request.attachments[0].mtimeNs = "001";
+
+    await expect(submitPptJob(request)).rejects.toThrow(
+      "PPT attachment mtimeNs must be a canonical unsigned decimal integer",
+    );
+  });
+
+  it.each([
+    ["null", null],
+    ["an array", []],
+    ["a non-plain object", new Date("2026-08-26T00:00:00Z")],
+  ])("rejects %s as the top-level payload", async (_name, payload) => {
+    vi.stubGlobal("fetch", async () =>
+      jsonResponse({ ...queuedStatus(), deduplicated: false }, 202),
+    );
+
+    await expect(
+      submitPptJob({
+        ...validRequest(),
+        payload: payload as unknown as Record<string, unknown>,
+      }),
+    ).rejects.toThrow("PPT job payload must be a plain object");
+  });
+
+  it.each([
+    ["undefined", undefined, "Unsupported PPT payload value: undefined"],
+    ["a function", () => undefined, "Unsupported PPT payload value: function"],
+    ["a symbol", Symbol("unsupported"), "Unsupported PPT payload value: symbol"],
+    ["BigInt", BigInt(1), "Unsupported PPT payload value: bigint"],
+    ["NaN", Number.NaN, "Non-finite number in PPT payload"],
+    ["Infinity", Number.POSITIVE_INFINITY, "Non-finite number in PPT payload"],
+  ])("rejects %s inside the payload", async (_name, value, message) => {
+    vi.stubGlobal("fetch", async () =>
+      jsonResponse({ ...queuedStatus(), deduplicated: false }, 202),
+    );
+
+    await expect(
+      submitPptJob({
+        ...validRequest(),
+        payload: { value },
+      }),
+    ).rejects.toThrow(message as string);
+  });
+
+  it("rejects a cyclic payload through the shared canonical contract", async () => {
+    vi.stubGlobal("fetch", async () =>
+      jsonResponse({ ...queuedStatus(), deduplicated: false }, 202),
+    );
+    const payload: Record<string, unknown> = {};
+    payload.self = payload;
+
+    await expect(
+      submitPptJob({ ...validRequest(), payload }),
+    ).rejects.toThrow("Cyclic PPT payload");
   });
 
   it("gets and strictly parses a status without using a cache", async () => {

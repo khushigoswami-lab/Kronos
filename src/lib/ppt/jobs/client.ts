@@ -5,6 +5,7 @@ import {
   type PptJobRequest,
   type PptJobStatus,
 } from "./types";
+import { canonicalJson } from "./fingerprint";
 
 export class PptJobHttpError extends Error {
   readonly status: number;
@@ -66,17 +67,27 @@ function serializeRequest(request: PptJobRequest): string {
   if (!Number.isSafeInteger(request.contractVersion) || request.contractVersion < 1) {
     throw new TypeError("PPT job contractVersion must be a positive safe integer");
   }
-  const payload = JSON.stringify(request.payload);
-  if (payload === undefined) {
-    throw new TypeError("PPT job payload must be a JSON object");
+  if (
+    request.payload === null ||
+    typeof request.payload !== "object" ||
+    Array.isArray(request.payload)
+  ) {
+    throw new TypeError("PPT job payload must be a plain object");
   }
+  const payloadProto = Object.getPrototypeOf(request.payload);
+  if (payloadProto !== Object.prototype && payloadProto !== null) {
+    throw new TypeError("PPT job payload must be a plain object");
+  }
+  const payload = canonicalJson(request.payload);
 
   const attachments = request.attachments.map((attachment) => {
     if (!Number.isSafeInteger(attachment.size) || attachment.size < 0) {
       throw new TypeError("PPT attachment size must be a non-negative safe integer");
     }
-    if (!/^\d+$/.test(attachment.mtimeNs)) {
-      throw new TypeError("PPT attachment mtimeNs must be a decimal integer");
+    if (!/^(?:0|[1-9]\d*)$/.test(attachment.mtimeNs)) {
+      throw new TypeError(
+        "PPT attachment mtimeNs must be a canonical unsigned decimal integer",
+      );
     }
     return [
       "{",
