@@ -1,7 +1,7 @@
 # Asynchronous PPT Generation and ZIP-Only Downloads
 
 **Date:** 2026-08-26
-**Status:** Draft for formal spec review; architecture approved
+**Status:** Approved 2026-08-26
 **Target repository:** `tds/kronos`
 **Target branch:** `main`, through a merge request
 **Production baseline:** `51b140d57312e6dca788701032a0730a1f42cdd7`
@@ -128,7 +128,7 @@ No new database table or infrastructure service is required.
    store-mode ZIP in a temporary path, verifies the ZIP, and atomically renames
    it to its final path.
 8. The ready status exposes the final filename, byte length, ETag, slide count,
-   and expiry time.
+   rendered slide keys, and expiry time.
 9. The browser starts a normal navigation download from the authenticated
    download URL. It does not fetch the complete file into a JavaScript `Blob`.
 10. Next.js streams the internal PPT-service response to the browser while
@@ -182,7 +182,8 @@ Each job record contains at least:
 - chapter ID and sanitized download filename;
 - state, phase, and optional queue position;
 - created, started, completed, failed, and expiry timestamps as applicable;
-- slide count;
+- slide count and rendered slide keys, preserving the current authoritative
+  Slide Manager numbering update;
 - final ZIP path, byte length, and strong ETag;
 - a sanitized user-facing error code/message and an internal diagnostic ID.
 
