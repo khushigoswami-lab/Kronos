@@ -4,6 +4,10 @@ import path from "path";
 import { stat } from "fs/promises";
 
 import type { PptExternalAttachment } from "./jobs/types";
+import {
+  resolveExternalPptAssetUrl,
+  resolvePptAssetUrl,
+} from "./asset-paths.ts";
 
 type SlideConfig = Record<string, unknown>;
 
@@ -27,8 +31,9 @@ export function prepareExternalPptxPayload(body: unknown): Record<string, string
       continue;
     }
 
+    const sourcePath = resolveExternalPptAssetUrl(pptxPath);
     config.pptx_rel_target = `./presentations/${slideId}.pptx`;
-    externalMap[slideId] = path.join(process.cwd(), "public", pptxPath);
+    externalMap[slideId] = sourcePath;
   }
 
   return externalMap;
@@ -70,22 +75,9 @@ export async function collectExternalAttachments(
 }
 
 /** Recursively rewrite PPT asset URLs to their mounted filesystem paths. */
-const POISONED_PUBLIC_RE =
-  /^(?:\/app(?:\/public)?)?\/uploads\/(members|profile|slide-content)\//;
-
 export function resolveAssetPathsDeep(value: unknown): unknown {
   if (typeof value === "string") {
-    if (POISONED_PUBLIC_RE.test(value)) {
-      const relativePath = value.replace(/^\/app(?:\/public)?/, "");
-      return path.join(process.cwd(), "public", relativePath);
-    }
-    if (value.startsWith("/uploads/")) {
-      return path.join(process.cwd(), value);
-    }
-    if (value.startsWith("/member-photos/")) {
-      return path.join(process.cwd(), "public", value);
-    }
-    return value;
+    return resolvePptAssetUrl(value);
   }
   if (Array.isArray(value)) return value.map(resolveAssetPathsDeep);
   if (value && typeof value === "object") {

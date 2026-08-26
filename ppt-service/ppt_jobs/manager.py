@@ -20,6 +20,7 @@ from zipfile import ZIP_STORED, BadZipFile, ZipFile
 
 from full_generation import GenerationResult, generate_full_deck
 
+from .assets import AssetValidationError, validate_renderer_asset_paths
 from .bundle import ArtifactTooLargeError, BundleValidationError, PublishedArtifact, publish_bundle
 from .models import JobRecord, JobRequest, JobStatus, utc_now
 from .retention import (
@@ -433,7 +434,10 @@ class PptJobManager:
         phase = "rendering"
         ready_persisted = False
         try:
-            result = self.renderer(request.payload, str(intermediate))
+            render_payload = validate_renderer_asset_paths(
+                request.payload, self.allowed_attachment_roots
+            )
+            result = self.renderer(render_payload, str(intermediate))
             record.slides_count = result.slides_count
             record.slide_keys = list(result.slide_keys)
             record.phase = "packaging"
@@ -485,7 +489,10 @@ class PptJobManager:
 
     def _persist_failure(self, record: JobRecord, exc: Exception, phase: str) -> None:
         diagnostic_id = str(uuid.uuid4())
-        if isinstance(exc, ArtifactTooLargeError):
+        if isinstance(exc, AssetValidationError):
+            code = "ASSET_VALIDATION_FAILED"
+            message = "Presentation assets are unavailable."
+        elif isinstance(exc, ArtifactTooLargeError):
             code = "ARTIFACT_TOO_LARGE"
             message = "Generated presentation bundle exceeds the storage limit."
         elif isinstance(exc, OSError) and exc.errno in {errno.ENOSPC, getattr(errno, "EDQUOT", -1)}:

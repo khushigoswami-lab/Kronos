@@ -36,6 +36,12 @@ import { toast } from "sonner";
 import { useChapterContext } from "@/contexts/ChapterContext";
 import { useMembers } from "@/hooks/useMembers";
 import { usePptGenerationJob } from "@/hooks/usePptGenerationJob";
+import {
+  clearPptBuilderJobPointer,
+  createPptBuilderJobPointer,
+  persistPptBuilderJobPointer,
+  usePptBuilderJobResume,
+} from "@/hooks/usePptBuilderJobResume";
 import { PersonListEditor } from "@/components/ppt/PersonListEditor";
 import { VisitorListEditor } from "@/components/ppt/VisitorListEditor";
 import { StatListEditor } from "@/components/ppt/StatListEditor";
@@ -152,6 +158,12 @@ export default function PPTBuilderPage() {
     const d = new Date();
     return d.toISOString().split("T")[0]; // YYYY-MM-DD
   });
+  usePptBuilderJobResume({
+    selectedChapterId,
+    resume: pptJob.resume,
+    setMode,
+    setMeetingDate,
+  });
   const [weeklySlideCount, setWeeklySlideCount] = useState(0);
   const [weeklyMembers, setWeeklyMembers] = useState<string[]>([]);
   const [seatingInfo, setSeatingInfo] = useState<{ fileName?: string; uploadedAt?: string; totalSeats?: number } | null>(null);
@@ -250,6 +262,12 @@ export default function PPTBuilderPage() {
       toast.error("Select a chapter first");
       return;
     }
+    const pointer = createPptBuilderJobPointer(
+      selectedChapterId,
+      meetingDate,
+      "auto",
+    );
+    persistPptBuilderJobPointer(pointer);
     setGenStartMs(Date.now());
     try {
       const result = await pptJob.submit({
@@ -263,12 +281,13 @@ export default function PPTBuilderPage() {
           weeklyMembers,
           chapterId: selectedChapterId,
         },
-        storageKey: `ppt-builder-auto-generation:${selectedChapterId}:${meetingDate}`,
+        storageKey: pointer.storageKey,
         chapterId: selectedChapterId,
         meetingDate,
       });
       toast.success(`ZIP ready with ${result.slidesCount} slides`);
     } catch (e) {
+      clearPptBuilderJobPointer(selectedChapterId, pointer.storageKey);
       toast.error("Error: " + (e instanceof Error ? e.message : "Auto-generation failed"));
     } finally {
       setGenStartMs(null);
@@ -431,16 +450,24 @@ export default function PPTBuilderPage() {
       toast.error("Select a chapter first");
       return;
     }
+    const pointer = createPptBuilderJobPointer(
+      selectedChapterId,
+      meetingDate,
+      "manual",
+    );
+    persistPptBuilderJobPointer(pointer);
     setGenStartMs(Date.now());
     try {
       const result = await pptJob.submit({
         url: "/api/ppt/generate-bundle",
         body: { ...meetingData, chapterId: selectedChapterId },
-        storageKey: `ppt-builder-generation:${selectedChapterId}`,
+        storageKey: pointer.storageKey,
         chapterId: selectedChapterId,
+        meetingDate,
       });
       toast.success(`ZIP ready with ${result.slidesCount} slides`);
     } catch (e) {
+      clearPptBuilderJobPointer(selectedChapterId, pointer.storageKey);
       toast.error("Error: " + (e instanceof Error ? e.message : "Generation failed"));
     } finally {
       setGenStartMs(null);

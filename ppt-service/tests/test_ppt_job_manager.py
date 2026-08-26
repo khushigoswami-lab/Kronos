@@ -949,3 +949,134 @@ def test_required_pipeline_events_are_json_and_never_include_payload(tmp_path, c
     assert {"cleanup_finished", "submitted", "render_started", "render_finished", "package_started", "ready"} <= events
     assert all({"jobId", "fingerprintPrefix", "state", "phase"} <= set(line) for line in json_lines)
     assert "TOP-SECRET-PAYLOAD" not in "\n".join(caplog.messages)
+
+
+@pytest.mark.parametrize("escape_kind", ["traversal", "symlink"])
+def test_renderer_rejects_asset_root_escape_before_render(tmp_path, escape_kind):
+    """Persisted payload paths cannot escape the server-configured upload roots."""
+    downloads = tmp_path / "downloads"
+    downloads.mkdir()
+    allowed = tmp_path / "uploads"
+    allowed.mkdir()
+    outside = tmp_path / "private.png"
+    outside.write_bytes(b"private")
+    if escape_kind == "traversal":
+        escaped_path = allowed / ".." / outside.name
+    else:
+        escaped_path = allowed / "linked.png"
+        try:
+            escaped_path.symlink_to(outside)
+        except OSError as exc:
+            pytest.skip(f"symlinks unavailable: {type(exc).__name__}")
+
+    render = RenderProbe()
+    store = ObservedJobStore(tmp_path / "jobs")
+    manager = PptJobManager(
+        store,
+        downloads,
+        allowed_attachment_roots=[allowed],
+        renderer=render,
+        bundle_publisher=make_publisher(downloads),
+        clock=lambda: FIXED_NOW,
+        min_free_bytes=0,
+    )
+    request = JobRequest(
+        fingerprint="d" * 64,
+        chapter_id="chapter-1",
+        download_filename="meeting.zip",
+        payload={"job_id": "d", "slides": {"member": {"photo": str(escaped_path)}}},
+        attachments=[],
+    )
+    manager.start()
+    try:
+        job_id = manager.submit(request).record.job_id
+        store.wait_for_terminal([job_id])
+        record = manager.get(job_id)
+    finally:
+        manager.stop()
+
+    assert record.status is JobStatus.FAILED
+    assert record.error_code == "ASSET_VALIDATION_FAILED"
+    assert record.error_message == "Presentation assets are unavailable."
+    assert str(outside) not in record.error_message
+    assert render.call_count == 0
+
+
+def test_renderer_validates_all_supported_local_asset_fields_and_preserves_urls(tmp_path):
+    """Every renderer-consumed filesystem field is validated and canonicalized."""
+    downloads = tmp_path / "downloads"
+    downloads.mkdir()
+    allowed = tmp_path / "uploads"
+    allowed.mkdir()
+    asset = allowed / "asset.bin"
+    asset.write_bytes(b"asset")
+    captured = []
+
+    def render(payload, output_path):
+        captured.append(payload)
+        Path(output_path).write_bytes(b"pptx")
+        return GenerationResult(slides_count=1, slide_keys=["slide"])
+
+    local = str(allowed / "." / asset.name)
+    payload = {
+        "slides": {
+            "all-assets": {
+                "photo": local,
+                "image": local,
+                "company_logo": local,
+                "logo": local,
+                "icon_path": local,
+                "video_path": "https://cdn.example.test/video.mp4",
+                "media_path": local,
+                "pptx_path": local,
+                "audio_file": local,
+                "productServiceVideo": local,
+                "productPhotos": [local],
+                "sponsor_videos": {"member-1": local},
+            }
+        }
+    }
+    store = ObservedJobStore(tmp_path / "jobs")
+    manager = PptJobManager(
+        store,
+        downloads,
+        allowed_attachment_roots=[allowed],
+        renderer=render,
+        bundle_publisher=make_publisher(downloads),
+        clock=lambda: FIXED_NOW,
+        min_free_bytes=0,
+    )
+    request = JobRequest(
+        fingerprint="e" * 64,
+        chapter_id="chapter-1",
+        download_filename="meeting.zip",
+        payload=payload,
+        attachments=[],
+    )
+    manager.start()
+    try:
+        job_id = manager.submit(request).record.job_id
+        store.wait_for_terminal([job_id])
+        record = manager.get(job_id)
+    finally:
+        manager.stop()
+
+    assert record.status is JobStatus.READY
+    assert len(captured) == 1
+    values = captured[0]["slides"]["all-assets"]
+    canonical = str(asset.resolve(strict=True))
+    for key in (
+        "photo",
+        "image",
+        "company_logo",
+        "logo",
+        "icon_path",
+        "media_path",
+        "pptx_path",
+        "audio_file",
+        "productServiceVideo",
+    ):
+        assert values[key] == canonical
+    assert values["productPhotos"] == [canonical]
+    assert values["sponsor_videos"] == {"member-1": canonical}
+    assert values["video_path"] == "https://cdn.example.test/video.mp4"

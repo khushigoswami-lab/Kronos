@@ -420,6 +420,74 @@ describe("usePptGenerationJob", () => {
     expect(localStorage.getItem("ppt:key")).not.toBeNull();
   });
 
+  it.each([404, 410])(
+    "treats HTTP %s during resume as terminal and removes the matching record",
+    async (status) => {
+      localStorage.setItem(
+        "ppt:key",
+        JSON.stringify({
+          jobId: JOB_ID,
+          statusUrl: STATUS_URL,
+          downloadUrl: DOWNLOAD_URL,
+          chapterId: "chapter-1",
+          meetingDate: "2026-08-26",
+        }),
+      );
+      vi.spyOn(globalThis, "fetch").mockResolvedValue(
+        jsonResponse({ error: "SECRET server detail" }, status),
+      );
+      const { result } = renderHook(() => usePptGenerationJob({ pollDelaysMs: [0] }));
+
+      await act(async () => {
+        await expect(result.current.resume("ppt:key")).rejects.toThrow(
+          "Please generate it again.",
+        );
+      });
+
+      expect(localStorage.getItem("ppt:key")).toBeNull();
+      expect(result.current.progress.error).toContain("Please generate it again.");
+      expect(result.current.progress.error).not.toContain("SECRET");
+    },
+  );
+
+  it("does not let an HTTP 410 response remove a newer same-key record", async () => {
+    localStorage.setItem(
+      "ppt:key",
+      JSON.stringify({
+        jobId: JOB_ID,
+        statusUrl: STATUS_URL,
+        downloadUrl: DOWNLOAD_URL,
+        chapterId: "chapter-1",
+        meetingDate: "2026-08-26",
+      }),
+    );
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+      localStorage.setItem(
+        "ppt:key",
+        JSON.stringify({
+          jobId: NEW_JOB_ID,
+          statusUrl: NEW_STATUS_URL,
+          downloadUrl: NEW_DOWNLOAD_URL,
+          chapterId: "chapter-1",
+          meetingDate: "2026-09-02",
+        }),
+      );
+      return jsonResponse({ error: "expired" }, 410);
+    });
+    const { result } = renderHook(() => usePptGenerationJob({ pollDelaysMs: [0] }));
+
+    await act(async () => {
+      await expect(result.current.resume("ppt:key")).rejects.toThrow(
+        "Please generate it again.",
+      );
+    });
+
+    expect(JSON.parse(localStorage.getItem("ppt:key")!)).toMatchObject({
+      jobId: NEW_JOB_ID,
+      statusUrl: NEW_STATUS_URL,
+    });
+  });
+
   it("removes failed and reset records and sanitizes terminal errors", async () => {
     localStorage.setItem(
       "ppt:key",

@@ -192,7 +192,16 @@ function responseError(response: Response): PublicPptError {
   if (response.status === 400) return new PublicPptError("PPT generation request was rejected.");
   if (response.status === 401) return new PublicPptError("Your session has expired. Please sign in again.");
   if (response.status === 403) return new PublicPptError("You do not have access to this PPT job.");
-  if (response.status === 404) return new PublicPptError("This PPT generation job is no longer available.");
+  if (response.status === 404) {
+    return new PublicPptError(
+      "This PPT generation job is no longer available. Please generate it again.",
+    );
+  }
+  if (response.status === 410) {
+    return new PublicPptError(
+      "This PPT generation job has expired. Please generate it again.",
+    );
+  }
   if (response.status === 507) return new PublicPptError("PPT job storage is unavailable. Please try again later.");
   if ([502, 503, 504].includes(response.status)) {
     return new PublicPptError("PPT service is temporarily unavailable. Please try again.");
@@ -331,6 +340,17 @@ export function usePptGenerationJob(options: UsePptGenerationJobOptions = {}) {
     }
   }, []);
 
+  const removeStoredIfMatching = useCallback((storageKey: string, jobId: string) => {
+    try {
+      const raw = localStorage.getItem(storageKey);
+      if (raw !== null && parseStoredJob(raw).jobId === jobId) {
+        localStorage.removeItem(storageKey);
+      }
+    } catch {
+      // A missing, malformed, or newer record is not this terminal job.
+    }
+  }, []);
+
   const setError = useCallback((message: string, operation: number) => {
     if (!isCurrent(operation)) return;
     setProgress((previous) => ({
@@ -351,7 +371,12 @@ export function usePptGenerationJob(options: UsePptGenerationJobOptions = {}) {
       await waitUntilVisible(signal);
       const response = await fetch(stored.statusUrl, { cache: "no-store", signal });
       requireCurrent(operation, signal);
-      if (response.status !== 200) throw responseError(response);
+      if (response.status !== 200) {
+        if (response.status === 404 || response.status === 410) {
+          removeStoredIfMatching(storageKey, stored.jobId);
+        }
+        throw responseError(response);
+      }
       let job: PublicPptJob;
       try {
         job = parsePublicStatus(await response.json());
@@ -377,7 +402,7 @@ export function usePptGenerationJob(options: UsePptGenerationJobOptions = {}) {
       const base = pollDelaysMs[index] ?? POLL_DELAYS_MS[POLL_DELAYS_MS.length - 1];
       await abortableDelay(jitteredDelay(base, jitterRatio, random), signal);
     }
-  }, [jitterRatio, pollDelaysMs, random, requireCurrent]);
+  }, [jitterRatio, pollDelaysMs, random, removeStoredIfMatching, requireCurrent]);
 
   const finishTerminal = useCallback((
     job: PublicPptJob,
@@ -392,12 +417,12 @@ export function usePptGenerationJob(options: UsePptGenerationJobOptions = {}) {
       if (autoDownload) startDownload(job.downloadUrl, job.filename);
       return job;
     }
-    removeStored(storageKey);
+    removeStoredIfMatching(storageKey, job.jobId);
     const fallback = job.status === "EXPIRED"
       ? "This PPT generation job has expired. Please generate it again."
       : "PPT generation failed. Please try again.";
     throw new PublicPptError(sanitizeMessage(job.error?.message, fallback));
-  }, [removeStored, requireCurrent]);
+  }, [removeStoredIfMatching, requireCurrent]);
 
   const handleError = useCallback((error: unknown, operation: number, signal: AbortSignal) => {
     requireCurrent(operation, signal);
