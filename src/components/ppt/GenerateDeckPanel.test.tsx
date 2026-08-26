@@ -51,7 +51,9 @@ afterEach(() => vi.restoreAllMocks());
 describe("GenerateDeckPanel", () => {
   it("renders the date picker and an enabled generate button", () => {
     render(<GenerateDeckPanel />);
-    expect(screen.getByText(/meeting date/i)).toBeInTheDocument();
+    const meetingDatePicker = screen.getByLabelText("Meeting date");
+    expect(meetingDatePicker).toHaveAttribute("id", "generate-meeting-date");
+    expect(meetingDatePicker).toHaveAttribute("type", "button");
     expect(screen.getByRole("button", { name: /auto generate ppt/i })).not.toBeDisabled();
   });
 

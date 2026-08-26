@@ -67,6 +67,7 @@ export function GenerateDeckPanel() {
               Meeting date
             </Label>
             <DatePicker
+              id="generate-meeting-date"
               value={meetingDate}
               onChange={setMeetingDate}
               placeholder="Pick a date"

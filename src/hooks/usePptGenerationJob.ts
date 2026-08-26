@@ -317,6 +317,12 @@ export function usePptGenerationJob(options: UsePptGenerationJobOptions = {}) {
     [],
   );
 
+  const requireCurrent = useCallback((operation: number, signal: AbortSignal) => {
+    if (signal.aborted || !isCurrent(operation)) {
+      throw signal.reason ?? new DOMException("Operation aborted", "AbortError");
+    }
+  }, [isCurrent]);
+
   const removeStored = useCallback((storageKey: string) => {
     try {
       localStorage.removeItem(storageKey);
@@ -344,6 +350,7 @@ export function usePptGenerationJob(options: UsePptGenerationJobOptions = {}) {
     for (let attempt = 0; ; attempt += 1) {
       await waitUntilVisible(signal);
       const response = await fetch(stored.statusUrl, { cache: "no-store", signal });
+      requireCurrent(operation, signal);
       if (response.status !== 200) throw responseError(response);
       let job: PublicPptJob;
       try {
@@ -352,6 +359,7 @@ export function usePptGenerationJob(options: UsePptGenerationJobOptions = {}) {
         if (error instanceof InvalidPptResponseError) throw error;
         invalidResponse();
       }
+      requireCurrent(operation, signal);
       if (
         job.jobId !== stored.jobId ||
         job.chapterId !== stored.chapterId ||
@@ -360,23 +368,28 @@ export function usePptGenerationJob(options: UsePptGenerationJobOptions = {}) {
       ) {
         invalidResponse();
       }
-      if (isCurrent(operation)) setProgress(progressFromJob(job));
-      if (["READY", "FAILED", "EXPIRED"].includes(job.status)) return job;
+      setProgress(progressFromJob(job));
+      if (["READY", "FAILED", "EXPIRED"].includes(job.status)) {
+        requireCurrent(operation, signal);
+        return job;
+      }
       const index = Math.min(attempt, Math.max(0, pollDelaysMs.length - 1));
       const base = pollDelaysMs[index] ?? POLL_DELAYS_MS[POLL_DELAYS_MS.length - 1];
       await abortableDelay(jitteredDelay(base, jitterRatio, random), signal);
     }
-  }, [isCurrent, jitterRatio, pollDelaysMs, random]);
+  }, [jitterRatio, pollDelaysMs, random, requireCurrent]);
 
   const finishTerminal = useCallback((
     job: PublicPptJob,
     storageKey: string,
     operation: number,
+    signal: AbortSignal,
     autoDownload: boolean,
   ): ReadyPptJob => {
+    requireCurrent(operation, signal);
     if (isReady(job)) {
-      if (isCurrent(operation)) setProgress(progressFromJob(job));
-      if (autoDownload && isCurrent(operation)) startDownload(job.downloadUrl, job.filename);
+      setProgress(progressFromJob(job));
+      if (autoDownload) startDownload(job.downloadUrl, job.filename);
       return job;
     }
     removeStored(storageKey);
@@ -384,10 +397,11 @@ export function usePptGenerationJob(options: UsePptGenerationJobOptions = {}) {
       ? "This PPT generation job has expired. Please generate it again."
       : "PPT generation failed. Please try again.";
     throw new PublicPptError(sanitizeMessage(job.error?.message, fallback));
-  }, [isCurrent, removeStored]);
+  }, [removeStored, requireCurrent]);
 
-  const handleError = useCallback((error: unknown, operation: number) => {
-    if (isAbort(error) || !isCurrent(operation)) throw error;
+  const handleError = useCallback((error: unknown, operation: number, signal: AbortSignal) => {
+    requireCurrent(operation, signal);
+    if (isAbort(error)) throw error;
     const message = error instanceof PublicPptError
       ? error.message
       : error instanceof InvalidPptResponseError || error instanceof TypeError
@@ -395,7 +409,7 @@ export function usePptGenerationJob(options: UsePptGenerationJobOptions = {}) {
         : "Unable to reach the PPT service. Please try again.";
     setError(message, operation);
     throw new PublicPptError(message);
-  }, [isCurrent, setError]);
+  }, [requireCurrent, setError]);
 
   const submit = useCallback(async (input: SubmitPptGenerationJob): Promise<ReadyPptJob> => {
     const { controller, operation } = beginOperation(input.storageKey);
@@ -409,9 +423,7 @@ export function usePptGenerationJob(options: UsePptGenerationJobOptions = {}) {
         body: JSON.stringify(input.body),
         signal: controller.signal,
       });
-      if (controller.signal.aborted || !isCurrent(operation)) {
-        throw controller.signal.reason ?? new DOMException("Operation aborted", "AbortError");
-      }
+      requireCurrent(operation, controller.signal);
       if (response.status !== 202) throw responseError(response);
       let admission: PptJobSubmission;
       try {
@@ -420,9 +432,7 @@ export function usePptGenerationJob(options: UsePptGenerationJobOptions = {}) {
         if (error instanceof InvalidPptResponseError) throw error;
         invalidResponse();
       }
-      if (controller.signal.aborted || !isCurrent(operation)) {
-        throw controller.signal.reason ?? new DOMException("Operation aborted", "AbortError");
-      }
+      requireCurrent(operation, controller.signal);
       const stored: StoredPptJob = {
         jobId: admission.jobId,
         statusUrl: admission.statusUrl,
@@ -440,11 +450,12 @@ export function usePptGenerationJob(options: UsePptGenerationJobOptions = {}) {
       const terminal = ["READY", "FAILED", "EXPIRED"].includes(admission.status)
         ? admission
         : await pollUntilTerminal(stored, input.storageKey, controller.signal, operation);
-      return finishTerminal(terminal, input.storageKey, operation, true);
+      requireCurrent(operation, controller.signal);
+      return finishTerminal(terminal, input.storageKey, operation, controller.signal, true);
     } catch (error) {
-      return handleError(error, operation);
+      return handleError(error, operation, controller.signal);
     }
-  }, [beginOperation, finishTerminal, handleError, isCurrent, pollUntilTerminal]);
+  }, [beginOperation, finishTerminal, handleError, isCurrent, pollUntilTerminal, requireCurrent]);
 
   const resume = useCallback(async (storageKey: string): Promise<ReadyPptJob | null> => {
     const { controller, operation } = beginOperation(storageKey);
@@ -464,12 +475,14 @@ export function usePptGenerationJob(options: UsePptGenerationJobOptions = {}) {
         setProgress({ ...INITIAL_PROGRESS, phase: "queued", phaseLabel: "Queued", jobId: stored.jobId, statusUrl: stored.statusUrl });
       }
       const terminal = await pollUntilTerminal(stored, storageKey, controller.signal, operation);
-      return finishTerminal(terminal, storageKey, operation, false);
+      requireCurrent(operation, controller.signal);
+      return finishTerminal(terminal, storageKey, operation, controller.signal, false);
     } catch (error) {
+      requireCurrent(operation, controller.signal);
       if (error instanceof InvalidPptResponseError) removeStored(storageKey);
-      return handleError(error, operation);
+      return handleError(error, operation, controller.signal);
     }
-  }, [beginOperation, finishTerminal, handleError, isCurrent, pollUntilTerminal, removeStored]);
+  }, [beginOperation, finishTerminal, handleError, isCurrent, pollUntilTerminal, removeStored, requireCurrent]);
 
   const reset = useCallback(() => {
     controllerRef.current?.abort();

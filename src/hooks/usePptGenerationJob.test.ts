@@ -6,6 +6,9 @@ import { usePptGenerationJob } from "./usePptGenerationJob";
 const JOB_ID = "11111111-1111-4111-8111-111111111111";
 const STATUS_URL = `/api/ppt/jobs/${JOB_ID}`;
 const DOWNLOAD_URL = `${STATUS_URL}/download`;
+const NEW_JOB_ID = "33333333-3333-4333-8333-333333333333";
+const NEW_STATUS_URL = `/api/ppt/jobs/${NEW_JOB_ID}`;
+const NEW_DOWNLOAD_URL = `${NEW_STATUS_URL}/download`;
 const CREATED_AT = "2026-08-26T10:00:00Z";
 
 function job(
@@ -41,6 +44,15 @@ function job(
 
 function admission(status: "QUEUED" | "RUNNING" | "READY" = "QUEUED") {
   return { ...job(status), deduplicated: false };
+}
+
+function newAdmission() {
+  return {
+    ...admission("READY"),
+    jobId: NEW_JOB_ID,
+    statusUrl: NEW_STATUS_URL,
+    downloadUrl: NEW_DOWNLOAD_URL,
+  };
 }
 
 function jsonResponse(body: unknown, status = 200, headers?: HeadersInit) {
@@ -242,6 +254,144 @@ describe("usePptGenerationJob", () => {
     expect(localStorage.getItem("ppt:key")).toBeNull();
     expect(result.current.progress.phase).toBe("idle");
     expect(click).not.toHaveBeenCalled();
+  });
+
+  it.each(["FAILED", "EXPIRED"] as const)(
+    "does not let a stale %s poll remove a newer same-key admission",
+    async (terminalStatus) => {
+      localStorage.setItem(
+        "ppt:key",
+        JSON.stringify({
+          jobId: JOB_ID,
+          statusUrl: STATUS_URL,
+          downloadUrl: DOWNLOAD_URL,
+          chapterId: "chapter-1",
+          meetingDate: "2026-08-26",
+        }),
+      );
+      let resolveOldPoll!: (response: Response) => void;
+      vi.spyOn(globalThis, "fetch")
+        .mockImplementationOnce(
+          () => new Promise<Response>((resolve) => {
+            resolveOldPoll = resolve;
+          }),
+        )
+        .mockResolvedValueOnce(jsonResponse(newAdmission(), 202));
+      vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+      const { result } = renderHook(() => usePptGenerationJob({ pollDelaysMs: [0] }));
+
+      let oldPromise!: Promise<unknown>;
+      act(() => {
+        oldPromise = result.current.resume("ppt:key");
+      });
+      const oldOutcome = oldPromise.then(
+        () => null,
+        (error: unknown) => error,
+      );
+      await waitFor(() => expect(resolveOldPoll).toBeTypeOf("function"));
+      await act(() =>
+        result.current.submit({
+          url: "/api/ppt/auto-generate",
+          body: {},
+          storageKey: "ppt:key",
+        }),
+      );
+      resolveOldPoll(jsonResponse(job(terminalStatus)));
+
+      await expect(oldOutcome).resolves.toMatchObject({ name: "AbortError" });
+      expect(JSON.parse(localStorage.getItem("ppt:key")!)).toMatchObject({
+        jobId: NEW_JOB_ID,
+        downloadUrl: NEW_DOWNLOAD_URL,
+      });
+      expect(result.current.progress).toMatchObject({
+        phase: "done",
+        jobId: NEW_JOB_ID,
+        downloadUrl: NEW_DOWNLOAD_URL,
+      });
+    },
+  );
+
+  it("rejects a READY poll that resolves after reset", async () => {
+    let resolvePoll!: (response: Response) => void;
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse(admission(), 202))
+      .mockImplementationOnce(
+        () => new Promise<Response>((resolve) => {
+          resolvePoll = resolve;
+        }),
+      );
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const { result } = renderHook(() => usePptGenerationJob({ pollDelaysMs: [0] }));
+
+    let pending!: Promise<unknown>;
+    act(() => {
+      pending = result.current.submit({
+        url: "/api/ppt/auto-generate",
+        body: {},
+        storageKey: "ppt:key",
+      });
+    });
+    const outcome = pending.then(
+      () => null,
+      (error: unknown) => error,
+    );
+    await waitFor(() => expect(resolvePoll).toBeTypeOf("function"));
+    act(() => result.current.reset());
+    resolvePoll(jsonResponse(job("READY")));
+
+    await expect(outcome).resolves.toMatchObject({ name: "AbortError" });
+    expect(result.current.progress.phase).toBe("idle");
+    expect(localStorage.getItem("ppt:key")).toBeNull();
+    expect(click).not.toHaveBeenCalled();
+  });
+
+  it("rejects a stale READY poll after a newer same-key admission", async () => {
+    localStorage.setItem(
+      "ppt:key",
+      JSON.stringify({
+        jobId: JOB_ID,
+        statusUrl: STATUS_URL,
+        downloadUrl: DOWNLOAD_URL,
+        chapterId: "chapter-1",
+        meetingDate: "2026-08-26",
+      }),
+    );
+    let resolveOldPoll!: (response: Response) => void;
+    vi.spyOn(globalThis, "fetch")
+      .mockImplementationOnce(
+        () => new Promise<Response>((resolve) => {
+          resolveOldPoll = resolve;
+        }),
+      )
+      .mockResolvedValueOnce(jsonResponse(newAdmission(), 202));
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const { result } = renderHook(() => usePptGenerationJob({ pollDelaysMs: [0] }));
+
+    let oldPromise!: Promise<unknown>;
+    act(() => {
+      oldPromise = result.current.resume("ppt:key");
+    });
+    const oldOutcome = oldPromise.then(
+      () => null,
+      (error: unknown) => error,
+    );
+    await waitFor(() => expect(resolveOldPoll).toBeTypeOf("function"));
+    await act(() =>
+      result.current.submit({
+        url: "/api/ppt/auto-generate",
+        body: {},
+        storageKey: "ppt:key",
+      }),
+    );
+    resolveOldPoll(jsonResponse(job("READY")));
+
+    await expect(oldOutcome).resolves.toMatchObject({ name: "AbortError" });
+    expect(result.current.progress).toMatchObject({
+      phase: "done",
+      jobId: NEW_JOB_ID,
+      downloadUrl: NEW_DOWNLOAD_URL,
+    });
+    expect(click).toHaveBeenCalledOnce();
   });
 
   it("resumes READY as a retained link but never auto-clicks it", async () => {
