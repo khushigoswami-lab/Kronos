@@ -14,6 +14,7 @@ from .models import ExternalAttachment
 
 
 MAX_ARTIFACT_BYTES = 5 * 1024 * 1024 * 1024
+COPY_CHUNK_SIZE = 1024 * 1024
 _JOB_ID_RE = re.compile(r"[A-Za-z0-9_-]+\Z")
 _ATTACHMENT_MEMBER_RE = re.compile(r"presentations/[A-Za-z0-9_-]+\.pptx\Z")
 
@@ -54,14 +55,14 @@ def publish_bundle(
             raise ValueError("max_artifact_bytes must be a positive integer")
         expected_attachments = list(attachments)
         _validate_main_pptx(main_pptx)
-        validated_attachments = _validate_attachments(expected_attachments, allowed_attachment_roots)
+        allowed_roots = _resolved_roots(allowed_attachment_roots)
+        validated_attachments = _validate_attachments(expected_attachments, allowed_roots)
         expected_members = ["main.pptx", *[attachment.member_name for attachment, _ in validated_attachments]]
 
         with ZipFile(temp_path, "w", compression=ZIP_STORED, allowZip64=True) as archive:
             archive.write(main_pptx, "main.pptx")
             for attachment, source_path in validated_attachments:
-                _validate_attachment_source(attachment, source_path, _resolved_roots(allowed_attachment_roots))
-                archive.write(source_path, attachment.member_name)
+                _copy_attachment(archive, attachment, source_path, allowed_roots)
 
         with ZipFile(temp_path, "r") as archive:
             if archive.testzip() is not None:
@@ -113,10 +114,9 @@ def _validate_main_pptx(main_pptx: str | Path) -> Path:
 
 
 def _validate_attachments(
-    attachments: list[ExternalAttachment], allowed_attachment_roots: Iterable[str | Path] | None
+    attachments: list[ExternalAttachment], allowed_roots: tuple[Path, ...]
 ) -> list[tuple[ExternalAttachment, Path]]:
-    roots = _resolved_roots(allowed_attachment_roots)
-    if attachments and not roots:
+    if attachments and not allowed_roots:
         raise BundleValidationError("allowed_attachment_roots is required for attachments")
     member_names: set[str] = set()
     validated: list[tuple[ExternalAttachment, Path]] = []
@@ -128,7 +128,7 @@ def _validate_attachments(
         if attachment.member_name in member_names:
             raise BundleValidationError("attachment member_name must be unique")
         member_names.add(attachment.member_name)
-        source_path = _validate_attachment_source(attachment, Path(attachment.source_path), roots)
+        source_path = _validate_attachment_source(attachment, Path(attachment.source_path), allowed_roots)
         validated.append((attachment, source_path))
     return validated
 
@@ -168,6 +168,34 @@ def _validate_attachment_source(
     except OSError as exc:
         raise BundleValidationError("attachment source is unavailable") from exc
     return resolved
+
+
+def _copy_attachment(
+    archive: ZipFile, attachment: ExternalAttachment, source_path: Path, allowed_roots: tuple[Path, ...]
+) -> None:
+    """Copy one attachment from one validated descriptor without buffering it whole."""
+    source_path = _validate_attachment_source(attachment, source_path, allowed_roots)
+    try:
+        with source_path.open("rb") as source:
+            before = os.fstat(source.fileno())
+            if not _matches_attachment_metadata(before, attachment):
+                raise BundleValidationError("attachment source changed after submission")
+            copied = 0
+            with archive.open(attachment.member_name, "w", force_zip64=True) as destination:
+                while chunk := source.read(COPY_CHUNK_SIZE):
+                    copied += len(chunk)
+                    destination.write(chunk)
+            after = os.fstat(source.fileno())
+        if copied != attachment.size or not _matches_attachment_metadata(after, attachment):
+            raise BundleValidationError("attachment source changed during copy")
+        if _validate_attachment_source(attachment, Path(attachment.source_path), allowed_roots) != source_path:
+            raise BundleValidationError("attachment source changed during copy")
+    except OSError as exc:
+        raise BundleValidationError("attachment source is unavailable") from exc
+
+
+def _matches_attachment_metadata(stat: os.stat_result, attachment: ExternalAttachment) -> bool:
+    return stat.st_size == attachment.size and stat.st_mtime_ns == attachment.mtime_ns
 
 
 def _verify_expected_members(archive: ZipFile, expected_members: list[str]) -> None:

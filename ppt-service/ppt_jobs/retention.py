@@ -44,7 +44,9 @@ def enforce_retention(
     protected = set(protected_job_ids)
     expired: list[str] = []
     deleted_bytes = 0
-    unsafe_or_unavailable = False
+    unsafe_or_unavailable = any(
+        record.job_id not in protected and _managed_artifact_size(record, root) is None for record in ready_records
+    )
 
     for record in sorted(ready_records, key=_record_age_key):
         if record.job_id in protected or not _is_older_than(record, current_time, max_age_seconds):
@@ -57,7 +59,11 @@ def enforce_retention(
         deleted_bytes += deleted
 
     remaining = [record for record in ready_records if record.job_id not in set(expired)]
-    candidates = [record for record in sorted(remaining, key=_record_age_key) if record.job_id not in protected]
+    candidates = [
+        record
+        for record in sorted(remaining, key=_record_age_key)
+        if record.job_id not in protected and _managed_artifact_size(record, root) is not None
+    ]
     candidate_index = 0
     while not _limits_pass(remaining, root, max_ready, max_bytes, min_free_bytes, disk_usage):
         if candidate_index >= len(candidates):
@@ -111,8 +117,9 @@ def _limits_pass(
     min_free_bytes: int,
     disk_usage: Callable[[str | Path], object],
 ) -> bool:
-    total_bytes = sum(record.artifact_size or 0 for record in records)
-    return len(records) <= max_ready and total_bytes <= max_bytes and disk_usage(root).free >= min_free_bytes
+    managed_sizes = [_managed_artifact_size(record, root) for record in records]
+    eligible_sizes = [size for size in managed_sizes if size is not None]
+    return len(eligible_sizes) <= max_ready and sum(eligible_sizes) <= max_bytes and disk_usage(root).free >= min_free_bytes
 
 
 def _delete_managed_artifact(record: JobRecord, root: Path) -> int | None:
@@ -120,11 +127,26 @@ def _delete_managed_artifact(record: JobRecord, root: Path) -> int | None:
         return None
     artifact = Path(record.artifact_path)
     try:
-        resolved = artifact.resolve(strict=True)
-        if artifact.suffix.lower() != ".zip" or not resolved.is_relative_to(root) or not resolved.is_file():
+        size = _managed_artifact_size(record, root)
+        if size is None or artifact.is_symlink():
             return None
-        size = resolved.stat().st_size
         artifact.unlink()
         return size
+    except OSError:
+        return None
+
+
+def _managed_artifact_size(record: JobRecord, root: Path) -> int | None:
+    """Return a regular managed ZIP's actual bytes without following artifact symlinks."""
+    if not record.artifact_path:
+        return None
+    artifact = Path(record.artifact_path)
+    try:
+        if artifact.suffix.lower() != ".zip" or artifact.is_symlink():
+            return None
+        resolved = artifact.resolve(strict=True)
+        if not resolved.is_relative_to(root) or not resolved.is_file():
+            return None
+        return artifact.stat().st_size
     except OSError:
         return None

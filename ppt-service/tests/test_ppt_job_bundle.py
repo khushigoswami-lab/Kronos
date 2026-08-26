@@ -56,6 +56,110 @@ def test_publish_with_attachment_preserves_validated_relative_member_name(tmp_pa
         assert archive.namelist() == ["main.pptx", "presentations/slide_12.pptx"]
 
 
+def test_publish_accepts_a_generator_of_allowed_attachment_roots(tmp_path):
+    """A one-shot root iterable still authorizes the validated mounted attachment."""
+    allowed_root = tmp_path / "mounted"
+    allowed_root.mkdir()
+    main = tmp_path / "main.pptx"
+    main.write_bytes(b"main")
+    attachment_path = allowed_root / "guest.pptx"
+    attachment_path.write_bytes(b"guest")
+    attachment = ExternalAttachment(
+        "presentations/slide_12.pptx", str(attachment_path), 5, attachment_path.stat().st_mtime_ns
+    )
+
+    artifact = publish_bundle(
+        "job-generator-roots",
+        main,
+        [attachment],
+        tmp_path / "downloads",
+        allowed_attachment_roots=(root for root in [allowed_root]),
+    )
+
+    assert artifact.path.exists()
+
+
+def test_publish_rejects_attachment_changed_during_bounded_copy_and_cleans_outputs(tmp_path, monkeypatch):
+    """A source changed after validation cannot produce a downloadable ZIP."""
+    allowed_root = tmp_path / "mounted"
+    allowed_root.mkdir()
+    main = tmp_path / "main.pptx"
+    main.write_bytes(b"main")
+    attachment_path = allowed_root / "guest.pptx"
+    original_content = b"a" * 16_384
+    attachment_path.write_bytes(original_content)
+    attachment = ExternalAttachment(
+        "presentations/slide_12.pptx",
+        str(attachment_path),
+        len(original_content),
+        attachment_path.stat().st_mtime_ns,
+    )
+    original_open = ZipFile.open
+    mutated = False
+
+    class MutatingDestination:
+        def __init__(self, handle):
+            self._handle = handle
+
+        def __enter__(self):
+            self._handle.__enter__()
+            return self
+
+        def __exit__(self, *args):
+            return self._handle.__exit__(*args)
+
+        def write(self, data):
+            nonlocal mutated
+            written = self._handle.write(data)
+            if not mutated:
+                attachment_path.write_bytes(b"b" * len(original_content))
+                mutated = True
+            return written
+
+        def __getattr__(self, name):
+            return getattr(self._handle, name)
+
+    def mutate_during_archive_write(archive, name, mode="r", pwd=None, *, force_zip64=False):
+        handle = original_open(archive, name, mode, pwd, force_zip64=force_zip64)
+        member_name = getattr(name, "filename", name)
+        return MutatingDestination(handle) if mode == "w" and member_name == attachment.member_name else handle
+
+    monkeypatch.setattr(ZipFile, "open", mutate_during_archive_write)
+    downloads = tmp_path / "downloads"
+
+    with pytest.raises(BundleValidationError, match="changed"):
+        publish_bundle("job-mutated", main, [attachment], downloads, allowed_attachment_roots=[allowed_root])
+
+    assert mutated is True
+    assert not (downloads / "job-mutated.zip.tmp").exists()
+    assert not (downloads / "job-mutated.zip").exists()
+
+
+def test_publish_rejects_attachment_symlink_escaping_allowed_root(tmp_path):
+    """A mounted-root symlink cannot redirect an attachment to an arbitrary file."""
+    allowed_root = tmp_path / "mounted"
+    allowed_root.mkdir()
+    outside_root = tmp_path / "outside"
+    outside_root.mkdir()
+    main = tmp_path / "main.pptx"
+    main.write_bytes(b"main")
+    outside_source = outside_root / "guest.pptx"
+    outside_source.write_bytes(b"guest")
+    attachment_path = allowed_root / "linked-guest.pptx"
+    try:
+        attachment_path.symlink_to(outside_source)
+    except OSError as exc:
+        pytest.skip(f"symlinks are unavailable in this test environment: {exc}")
+    attachment = ExternalAttachment(
+        "presentations/slide_12.pptx", str(attachment_path), 5, attachment_path.stat().st_mtime_ns
+    )
+
+    with pytest.raises(BundleValidationError, match="outside"):
+        publish_bundle(
+            "job-symlink-source", main, [attachment], tmp_path / "downloads", allowed_attachment_roots=[allowed_root]
+        )
+
+
 @pytest.mark.parametrize(
     "member_name",
     ["../escape.pptx", "presentations/../escape.pptx", "presentations/bad.name.pptx"],

@@ -6,6 +6,8 @@ from collections import namedtuple
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from ppt_jobs.models import JobRecord, JobStatus  # noqa: E402
@@ -131,3 +133,37 @@ def test_cleanup_reports_storage_unavailable_when_protected_zip_blocks_limits(tm
     assert result.expired_job_ids == []
     assert result.storage_available is False
     assert Path(record.artifact_path).exists()
+
+
+def test_cleanup_rejects_managed_artifact_symlink_without_counting_target_bytes(tmp_path):
+    """A symlink record cannot expire while its ZIP target remains on disk."""
+    downloads = tmp_path / "downloads"
+    downloads.mkdir()
+    target = downloads / "target.zip"
+    target.write_bytes(b"x" * 100)
+    link = downloads / "job-a.zip"
+    try:
+        link.symlink_to(target)
+    except OSError as exc:
+        pytest.skip(f"symlinks are unavailable in this test environment: {exc}")
+    record = JobRecord(
+        job_id="job-a",
+        fingerprint="a" * 64,
+        chapter_id="chapter-1",
+        download_filename="job-a.zip",
+        status=JobStatus.READY,
+        phase="ready",
+        created_at=FIXED_NOW - timedelta(hours=25),
+        artifact_path=str(link),
+        artifact_size=100,
+    )
+
+    result = enforce_retention(
+        [record], set(), downloads_dir=downloads, now=FIXED_NOW, max_age_seconds=86400, min_free_bytes=0
+    )
+
+    assert result.expired_job_ids == []
+    assert result.deleted_bytes == 0
+    assert result.storage_available is False
+    assert link.exists()
+    assert target.exists()
