@@ -1,88 +1,90 @@
-/**
- * Smoke test for GenerateDeckPanel.
- *
- * Confirms the three contractual elements per the plan §MR-A UX layout:
- *   1. Date input that defaults to next Wednesday
- *   2. Auto Generate PPT button
- *   3. Progress display container that becomes populated when generating
- *
- * We avoid pinning specific date strings (the test would break weekly) — we
- * just assert the picker shows *some* date and the button is enabled.
- */
-
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { nextWednesday } from "date-fns";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  success: vi.fn(),
+  error: vi.fn(),
+}));
+
+vi.mock("sonner", () => ({ toast: mocks }));
+vi.mock("@/contexts/ChapterContext", () => ({
+  useChapterContext: () => ({ selectedChapterId: "chapter-7" }),
+}));
 
 import { GenerateDeckPanel } from "./GenerateDeckPanel";
 
+const JOB_ID = "11111111-1111-4111-8111-111111111111";
+
+function readyAdmission() {
+  return {
+    jobId: JOB_ID,
+    chapterId: "chapter-7",
+    status: "READY",
+    phase: "ready",
+    queuePosition: null,
+    slidesCount: 4,
+    slideKeys: ["one", "two", "three", "four"],
+    filename: "meeting.zip",
+    artifactSize: 1024,
+    etag: '"ready"',
+    createdAt: "2026-08-26T10:00:00Z",
+    startedAt: "2026-08-26T10:00:01Z",
+    completedAt: "2026-08-26T10:00:02Z",
+    expiresAt: "2026-08-27T10:00:02Z",
+    error: null,
+    deduplicated: false,
+    statusUrl: `/api/ppt/jobs/${JOB_ID}`,
+    downloadUrl: `/api/ppt/jobs/${JOB_ID}/download`,
+  };
+}
+
 beforeEach(() => {
-  // jsdom doesn't implement these — stub for the streaming path.
-  URL.createObjectURL = vi.fn(() => "blob:mock-url");
-  URL.revokeObjectURL = vi.fn();
+  localStorage.clear();
+  mocks.success.mockReset();
+  mocks.error.mockReset();
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
 });
 
-afterEach(() => {
-  vi.restoreAllMocks();
-});
+afterEach(() => vi.restoreAllMocks());
 
 describe("GenerateDeckPanel", () => {
-  it("renders the date picker, generate button, and a meeting-date label", () => {
+  it("renders the date picker and an enabled generate button", () => {
     render(<GenerateDeckPanel />);
-
-    // Label
     expect(screen.getByText(/meeting date/i)).toBeInTheDocument();
-
-    // Generate button
-    const button = screen.getByRole("button", { name: /auto generate ppt/i });
-    expect(button).toBeInTheDocument();
-    expect(button).not.toBeDisabled();
+    expect(screen.getByRole("button", { name: /auto generate ppt/i })).not.toBeDisabled();
   });
 
-  it("defaults the date picker to next Wednesday (formatted DD-MMM-YYYY)", () => {
-    // We compute next Wednesday locally with the same library the component
-    // uses, then assert the formatted string is rendered. This keeps the
-    // test stable across days of the week.
-    const d: Date = nextWednesday(new Date());
-    const MONTH_SHORT = [
-      "Jan", "Feb", "Mar", "Apr", "May", "Jun",
-      "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-    ];
-    const expected = `${String(d.getDate()).padStart(2, "0")}-${MONTH_SHORT[d.getMonth()]}-${d.getFullYear()}`;
+  it("defaults the date picker to next Wednesday", () => {
+    const date = nextWednesday(new Date());
+    const month = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const expected = `${String(date.getDate()).padStart(2, "0")}-${month[date.getMonth()]}-${date.getFullYear()}`;
 
     render(<GenerateDeckPanel />);
     expect(screen.getByText(expected)).toBeInTheDocument();
   });
 
-  it("shows the streaming status line once generate is clicked", async () => {
-    // Mock fetch with a stream we control so the panel reaches the
-    // "rendering" phase and renders its progress line.
-    let resolveChunk: () => void = () => {};
-    const stream = new ReadableStream<Uint8Array>({
-      start(controller) {
-        // Wait for the test to release the chunk so we can observe
-        // the in-flight UI state.
-        new Promise<void>((r) => (resolveChunk = r)).then(() => {
-          controller.enqueue(new Uint8Array([1, 2, 3, 4]));
-          controller.close();
-        });
-      },
-    });
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(stream, {
-        status: 200,
-        headers: { "Content-Length": "4" },
-      }),
-    );
+  it("uses the selected chapter and exposes the authenticated ZIP link without byte UI", async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response(JSON.stringify(readyAdmission()), {
+        status: 202,
+        headers: { "Content-Type": "application/json" },
+      }));
 
     render(<GenerateDeckPanel />);
     fireEvent.click(screen.getByRole("button", { name: /auto generate ppt/i }));
 
-    await waitFor(() => {
-      expect(screen.getByTestId("generate-status-line")).toBeInTheDocument();
+    const link = await screen.findByRole("link", { name: /download zip/i });
+    expect(link).toHaveAttribute("href", `/api/ppt/jobs/${JOB_ID}/download`);
+    expect(screen.getByTestId("generate-status-line")).toHaveTextContent("Ready");
+    expect(screen.queryByText(/MB|ETA|left|received/i)).not.toBeInTheDocument();
+    expect(mocks.success).toHaveBeenCalledWith("ZIP ready with 4 slides");
+    expect(JSON.parse(String(fetchSpy.mock.calls[0][1]?.body))).toMatchObject({
+      chapterId: "chapter-7",
     });
-
-    // Drain the stream so the test doesn't leave a pending promise.
-    resolveChunk();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /auto generate ppt/i })).not.toBeDisabled(),
+    );
   });
 });
