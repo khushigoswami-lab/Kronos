@@ -1,19 +1,13 @@
 /**
  * POST /api/ppt/generate-bundle
  *
- * Same payload as `POST /api/ppt?action=generate-full`, but the response is a
- * zip bundle containing the generated main.pptx plus each external-pptx slide's
- * linked member deck under `presentations/<slide_id>.pptx`. If no slides carry
- * an external pptx upload, the response falls back to a plain .pptx (identical
- * UX to the existing generate-full download).
- *
- * Bundle assembly lives in `src/lib/ppt/bundle.ts` and is shared with
- * `/api/ppt/auto-generate`.
+ * Authenticates the manual PPT Builder request, enriches its render snapshot,
+ * and submits it to the durable ZIP-only PPT job queue.
  */
 
 import { NextRequest, NextResponse } from "next/server";
 import {
-  buildBundleResponse,
+  collectExternalAttachments,
   prepareExternalPptxPayload,
   resolveAssetPathsDeep,
 } from "@/lib/ppt/bundle";
@@ -24,148 +18,197 @@ import {
   slideHasMissingRequiredAsset,
   isInterleaveOnlySlide,
 } from "@/lib/ppt/slide-asset-check";
-
-const PPT_SERVICE_URL = process.env.PPT_SERVICE_URL || "http://127.0.0.1:5051";
+import { resolveAuthorizedPptChapter } from "@/lib/ppt/jobs/authorization";
+import { PptJobHttpError, submitPptJob } from "@/lib/ppt/jobs/client";
+import { createPptJobFingerprint } from "@/lib/ppt/jobs/fingerprint";
+import { addPublicPptJobUrls } from "@/lib/ppt/jobs/types";
 
 export const runtime = "nodejs";
-export const maxDuration = 300;
+
+type SlideDefinition = {
+  slideKey: string;
+  isEnabled: boolean;
+  templateKey: string | null;
+  config: unknown;
+};
+
+function errorResponse(
+  error: string,
+  status: number,
+  headers?: Record<string, string>,
+): NextResponse {
+  return NextResponse.json({ error }, { status, headers });
+}
+
+function jobSubmissionErrorResponse(error: unknown): NextResponse {
+  if (error instanceof PptJobHttpError) {
+    if (error.status === 400) {
+      return errorResponse("PPT job request was rejected", 400);
+    }
+    if (error.status === 429) {
+      const headers = error.retryAfter === null
+        ? undefined
+        : { "Retry-After": String(error.retryAfter) };
+      return errorResponse("PPT generation queue is full", 429, headers);
+    }
+    if (error.status === 507) {
+      return errorResponse("PPT job storage is unavailable", 507);
+    }
+  }
+  return errorResponse("PPT service unavailable", 502);
+}
+
+function zipDownloadFilename(now: Date = new Date()): string {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  }).formatToParts(now);
+  const get = (type: string) =>
+    parts.find((part) => part.type === type)?.value ?? "00";
+  const hour = get("hour") === "24" ? "00" : get("hour");
+  return `BNI_Kronos_Meeting_${get("year")}-${get("month")}-${get("day")}_${hour}-${get("minute")}-${get("second")}.zip`;
+}
+
+function applyInterleaveSuppression(
+  payload: { enabled: Record<string, boolean> },
+  definitions: Array<Pick<SlideDefinition, "slideKey" | "templateKey">>,
+): void {
+  for (const definition of definitions) {
+    if (isInterleaveOnlySlide(definition.slideKey, definition.templateKey)) {
+      payload.enabled[definition.slideKey] = false;
+    }
+  }
+}
 
 export async function POST(request: NextRequest) {
-  let body: unknown;
   try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
-  }
+    const { auth } = await import("@/lib/auth");
+    const session = await auth();
+    if (!session?.user) return errorResponse("Unauthorized", 401);
 
-  // Enrich body.enabled against the SlideDefinition catalog before forwarding
-  // (Task C10 follow-up). Stale meeting-data.json from the manual /ppt-builder
-  // ships `enabled: {}`, which Python's should_render_slide treats as legacy
-  // "render-all" — disabled SlideDefinition rows leak through. By populating
-  // every catalog slide_id with its persisted isEnabled, we force Python into
-  // strict mode AND tell it explicitly which slides to skip.
-  //
-  // We swallow DB errors here so a broken Prisma connection doesn't break the
-  // generate path — the ppt-service legacy fallback in should_render_slide()
-  // remains as deep defense.
-  //
-  // M27: hoist slideDefs out of the try-block so the post-walk
-  // isInterleaveOnlySlide pass below can iterate the same catalog. If the DB
-  // read fails we fall through with `slideDefs = []` and the post-walk skip
-  // becomes a no-op — Python's M26 null-guard still suppresses the empty
-  // `power_slots` shape (defense-in-depth).
-  let slideDefs: Array<{
-    slideKey: string;
-    isEnabled: boolean;
-    templateKey: string | null;
-    config: unknown;
-  }> = [];
-  try {
-    const chapter = await prisma.chapter.findFirst({
-      where: { status: "ACTIVE" },
-      select: { id: true },
-    });
-    if (chapter) {
-      slideDefs = await prisma.slideDefinition.findMany({
-        where: { chapterId: chapter.id },
-        select: { slideKey: true, isEnabled: true, templateKey: true, config: true },
+    let parsedBody: unknown;
+    try {
+      parsedBody = await request.json();
+    } catch {
+      return errorResponse("Invalid JSON body", 400);
+    }
+    if (
+      parsedBody === null ||
+      typeof parsedBody !== "object" ||
+      Array.isArray(parsedBody)
+    ) {
+      return errorResponse("Invalid JSON body", 400);
+    }
+
+    const incoming = parsedBody as Record<string, unknown>;
+    const requestedChapterId =
+      typeof incoming.chapterId === "string" && incoming.chapterId.trim()
+        ? incoming.chapterId.trim()
+        : null;
+    const authorization = await resolveAuthorizedPptChapter(
+      session,
+      requestedChapterId,
+    );
+    if (!authorization.ok) {
+      return errorResponse(authorization.error, authorization.status);
+    }
+    const chapterId = authorization.chapterId;
+
+    // chapterId selects the authorized data boundary; it is not renderer data.
+    const payload: Record<string, unknown> = { ...incoming };
+    delete payload.chapterId;
+
+    // Preserve the manual builder's catalog-authoritative enabled dictionary,
+    // missing-asset visibility, and Diamond visibility behavior.
+    let slideDefinitions: SlideDefinition[] = [];
+    try {
+      slideDefinitions = await prisma.slideDefinition.findMany({
+        where: { chapterId },
+        select: {
+          slideKey: true,
+          isEnabled: true,
+          templateKey: true,
+          config: true,
+        },
       });
-      if (body && typeof body === "object" && !Array.isArray(body)) {
-        // M12 (C25/C26): flip image_slide / video DATA_DRIVEN slides to
-        // disabled when their config has no uploaded asset. Body's `slides`
-        // map (from the /ppt-builder UI) wins over saved config.
-        const bodySlides =
-          ((body as Record<string, unknown>).slides as Record<string, unknown> | undefined) ?? {};
-        const effectiveDefs = slideDefs.map((def) => {
-          const liveSlide = bodySlides[def.slideKey];
-          const cfg =
-            liveSlide && typeof liveSlide === "object" && !Array.isArray(liveSlide) &&
-            Object.keys(liveSlide as Record<string, unknown>).length > 0
-              ? liveSlide
-              : def.config;
-          const skipFromDeck = slideHasMissingRequiredAsset(def.slideKey, def.templateKey, cfg);
-          return {
-            slideKey: def.slideKey,
-            isEnabled: applyDiamondClubPayloadVisibility(
-              def.slideKey,
-              def.isEnabled && !skipFromDeck,
-              liveSlide,
-            ),
-          };
-        });
-        (body as Record<string, unknown>).enabled = buildEnabledDict(
-          effectiveDefs,
-          (body as Record<string, unknown>).enabled,
+
+      const bodySlides =
+        (payload.slides as Record<string, unknown> | undefined) ?? {};
+      const effectiveDefinitions = slideDefinitions.map((definition) => {
+        const liveSlide = bodySlides[definition.slideKey];
+        const config =
+          liveSlide &&
+          typeof liveSlide === "object" &&
+          !Array.isArray(liveSlide) &&
+          Object.keys(liveSlide as Record<string, unknown>).length > 0
+            ? liveSlide
+            : definition.config;
+        const skipFromDeck = slideHasMissingRequiredAsset(
+          definition.slideKey,
+          definition.templateKey,
+          config,
         );
-      }
+        return {
+          slideKey: definition.slideKey,
+          isEnabled: applyDiamondClubPayloadVisibility(
+            definition.slideKey,
+            definition.isEnabled && !skipFromDeck,
+            liveSlide,
+          ),
+        };
+      });
+      payload.enabled = buildEnabledDict(
+        effectiveDefinitions,
+        payload.enabled,
+      );
+    } catch (error) {
+      console.warn("[generate-bundle] enabled-dict enrichment skipped:", error);
     }
-  } catch (e) {
-    console.warn("[generate-bundle] enabled-dict enrichment skipped:", e);
-  }
 
-  // Bake relative hyperlinks into external_pptx slides and collect the
-  // slug → absolute-source-path map for the bundler.
-  const externalMap = prepareExternalPptxPayload(body);
+    const externalMap = prepareExternalPptxPayload(payload);
+    const resolvedPayload = resolveAssetPathsDeep(payload) as Record<string, unknown>;
 
-  // After that mutation, rewrite /uploads/... → absolute filesystem paths
-  // so ppt-service can open them.
-  body = resolveAssetPathsDeep(body);
-
-  // Round 7 M27 (C34/C36 regression after M26 narrowed M21):
-  // Re-suppress standalone deck rendering of interleave-only slides AFTER the
-  // asset-resolution walker has already traversed their configs. By the time
-  // we reach this point, the walker has rewritten any `/uploads/...` strings
-  // inside `slide_46a_power_slots.power_slots[].media_path` (and FFF) to
-  // absolute paths so Python can embed them. Flipping `enabled[slideKey]` to
-  // false here only affects Python's deck-emit decision in
-  // should_render_slide() — the bytes are already encoded into the payload.
-  //
-  // Why post-walk and not via skipFromDeck above: M26 (C41) found that
-  // computing skipFromDeck=true at enabled-dict time broke media embedding
-  // for the 5 power-slot items. The post-walk approach gets us both —
-  // embedding works AND blank standalones don't ship.
-  if (body && typeof body === "object" && !Array.isArray(body)) {
-    const enabled = (body as Record<string, unknown>).enabled;
+    const enabled = resolvedPayload.enabled;
     if (enabled && typeof enabled === "object" && !Array.isArray(enabled)) {
-      for (const def of slideDefs) {
-        if (isInterleaveOnlySlide(def.slideKey, def.templateKey)) {
-          (enabled as Record<string, boolean>)[def.slideKey] = false;
-        }
-      }
+      applyInterleaveSuppression(
+        { enabled: enabled as Record<string, boolean> },
+        slideDefinitions,
+      );
     }
-  }
 
-  const genRes = await fetch(`${PPT_SERVICE_URL}/generate-full`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
+    let attachments;
+    try {
+      attachments = await collectExternalAttachments(externalMap);
+    } catch {
+      return errorResponse("Invalid external PPT attachment", 400);
+    }
 
-  if (!genRes.ok) {
-    const text = await genRes.text().catch(() => "");
-    return NextResponse.json(
-      { error: `ppt-service returned ${genRes.status}`, detail: text.slice(0, 500) },
-      { status: 502 },
-    );
-  }
+    const fingerprint = createPptJobFingerprint({
+      chapterId,
+      payload: resolvedPayload,
+      attachments,
+    });
 
-  const gen = (await genRes.json()) as { filename?: string; error?: string };
-  if (gen.error) {
-    return NextResponse.json({ error: gen.error }, { status: 500 });
+    try {
+      const job = await submitPptJob({
+        fingerprint,
+        chapterId,
+        downloadFilename: zipDownloadFilename(),
+        payload: resolvedPayload,
+        attachments,
+        contractVersion: 1,
+      });
+      return NextResponse.json(addPublicPptJobUrls(job), { status: 202 });
+    } catch (error) {
+      return jobSubmissionErrorResponse(error);
+    }
+  } catch {
+    return errorResponse("Failed to prepare PPT generation", 500);
   }
-  const filename = gen.filename;
-  if (typeof filename !== "string" || !filename.endsWith(".pptx")) {
-    return NextResponse.json({ error: "ppt-service did not return a .pptx filename" }, { status: 502 });
-  }
-
-  const mainRes = await fetch(`${PPT_SERVICE_URL}/static/downloads/${filename}`);
-  if (!mainRes.ok) {
-    return NextResponse.json(
-      { error: `Failed to fetch generated pptx (${mainRes.status})` },
-      { status: 502 },
-    );
-  }
-  const mainBuf = Buffer.from(await mainRes.arrayBuffer());
-
-  return buildBundleResponse(filename, mainBuf, externalMap);
 }
