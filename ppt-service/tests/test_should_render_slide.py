@@ -20,7 +20,7 @@ PPT_SERVICE_DIR = os.path.dirname(THIS_DIR)
 if PPT_SERVICE_DIR not in sys.path:
     sys.path.insert(0, PPT_SERVICE_DIR)
 
-from app import should_render_slide  # noqa: E402
+from full_generation import should_render_slide  # noqa: E402
 
 
 # ── Strict mode (non-empty dict) ────────────────────────────────────────────

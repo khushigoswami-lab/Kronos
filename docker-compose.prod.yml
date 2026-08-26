@@ -156,6 +156,18 @@ services:
     image: ${CI_REGISTRY_IMAGE:-bni-tlr}/ppt-service:${IMAGE_TAG:-latest}
     restart: always
 
+    environment:
+      - PPT_JOB_ROOT=/app/data/ppt-jobs
+      - PPT_JOB_WORK_ROOT=/app/data/ppt-work
+      - PPT_JOB_DOWNLOAD_ROOT=/app/static/downloads
+      - PPT_JOB_ALLOWED_ATTACHMENT_ROOTS=/app/static/uploads,/app/public/uploads/members,/app/public/uploads/profile,/app/public/uploads/slide-content,/app/uploads
+      - PPT_JOB_QUEUE_LIMIT=3
+      - PPT_JOB_RETENTION_SECONDS=86400
+      - PPT_JOB_MAX_READY=10
+      - PPT_JOB_MAX_BYTES=5368709120
+      - PPT_JOB_MIN_FREE_BYTES=16106127360
+      - PPT_JOB_CLEANUP_INTERVAL_SECONDS=3600
+
     volumes:
       - ppt_uploads:/app/static/uploads
       - ppt_downloads:/app/static/downloads

@@ -1,0 +1,524 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  parsePptJobAdmission,
+  parsePptJobStatus,
+  type PptJobStatus,
+  type PptJobSubmission,
+} from "@/lib/ppt/jobs/types";
+
+export type GeneratePhase =
+  | "idle"
+  | "queued"
+  | "rendering"
+  | "packaging"
+  | "done"
+  | "error";
+
+export interface GenerateProgress {
+  phase: GeneratePhase;
+  phaseLabel: string;
+  jobId: string | null;
+  statusUrl: string | null;
+  downloadUrl: string | null;
+  filename: string | null;
+  slidesCount: number;
+  error: string | null;
+}
+
+export interface SubmitPptGenerationJob {
+  url: string;
+  body: Record<string, unknown>;
+  storageKey: string;
+  chapterId?: string;
+  meetingDate?: string;
+}
+
+export interface UsePptGenerationJobOptions {
+  pollDelaysMs?: readonly number[];
+  jitterRatio?: number;
+  random?: () => number;
+}
+
+interface StoredPptJob {
+  jobId: string;
+  statusUrl: string;
+  downloadUrl: string;
+  chapterId: string;
+  meetingDate: string;
+}
+
+type PublicPptJob = PptJobStatus & {
+  statusUrl: string;
+  downloadUrl: string;
+};
+
+type ReadyPptJob = PublicPptJob & {
+  status: "READY";
+  filename: string;
+  slidesCount: number;
+};
+
+const POLL_DELAYS_MS = [1000, 1500, 2000, 3000, 5000] as const;
+
+const INITIAL_PROGRESS: GenerateProgress = {
+  phase: "idle",
+  phaseLabel: "",
+  jobId: null,
+  statusUrl: null,
+  downloadUrl: null,
+  filename: null,
+  slidesCount: 0,
+  error: null,
+};
+
+class PublicPptError extends Error {}
+class InvalidPptResponseError extends Error {}
+
+function invalidResponse(): never {
+  throw new InvalidPptResponseError("Invalid PPT job response");
+}
+
+function sameOriginPath(value: unknown): string {
+  if (typeof value !== "string" || value.length === 0) invalidResponse();
+  let parsed: URL;
+  try {
+    parsed = new URL(value, window.location.origin);
+  } catch {
+    invalidResponse();
+  }
+  if (parsed.origin !== window.location.origin) invalidResponse();
+  return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+}
+
+function requirePublicJobUrls(jobId: string, statusUrl: unknown, downloadUrl: unknown) {
+  const parsedStatusUrl = sameOriginPath(statusUrl);
+  const parsedDownloadUrl = sameOriginPath(downloadUrl);
+  if (
+    parsedStatusUrl !== `/api/ppt/jobs/${jobId}` ||
+    parsedDownloadUrl !== `/api/ppt/jobs/${jobId}/download`
+  ) {
+    invalidResponse();
+  }
+  return { statusUrl: parsedStatusUrl, downloadUrl: parsedDownloadUrl };
+}
+
+function requireRecord(value: unknown): Record<string, unknown> {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    invalidResponse();
+  }
+  return value as Record<string, unknown>;
+}
+
+function parsePublicStatus(value: unknown): PublicPptJob {
+  const record = requireRecord(value);
+  const { statusUrl, downloadUrl, ...statusValue } = record;
+  let status: PptJobStatus;
+  try {
+    status = parsePptJobStatus(statusValue);
+  } catch {
+    invalidResponse();
+  }
+  return { ...status, ...requirePublicJobUrls(status.jobId, statusUrl, downloadUrl) };
+}
+
+function parsePublicAdmission(value: unknown): PptJobSubmission {
+  const record = requireRecord(value);
+  const { statusUrl, downloadUrl, ...admissionValue } = record;
+  let admission;
+  try {
+    admission = parsePptJobAdmission(admissionValue);
+  } catch {
+    invalidResponse();
+  }
+  return {
+    ...admission,
+    ...requirePublicJobUrls(admission.jobId, statusUrl, downloadUrl),
+  };
+}
+
+function parseStoredJob(value: string): StoredPptJob {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(value);
+  } catch {
+    invalidResponse();
+  }
+  const record = requireRecord(parsed);
+  const keys = Object.keys(record).sort();
+  const expected = ["chapterId", "downloadUrl", "jobId", "meetingDate", "statusUrl"];
+  if (keys.length !== expected.length || keys.some((key, index) => key !== expected[index])) {
+    invalidResponse();
+  }
+  if (
+    typeof record.jobId !== "string" ||
+    typeof record.chapterId !== "string" ||
+    typeof record.meetingDate !== "string"
+  ) {
+    invalidResponse();
+  }
+  const urls = requirePublicJobUrls(record.jobId, record.statusUrl, record.downloadUrl);
+  return {
+    jobId: record.jobId,
+    chapterId: record.chapterId,
+    meetingDate: record.meetingDate,
+    ...urls,
+  };
+}
+
+function sanitizeMessage(value: unknown, fallback: string): string {
+  if (typeof value !== "string") return fallback;
+  const cleaned = value
+    .replace(/<[^>]*>/g, "")
+    .replace(/[\u0000-\u001f\u007f]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 200);
+  return cleaned || fallback;
+}
+
+function retryAfterMessage(response: Response): string {
+  const retryAfter = response.headers.get("Retry-After")?.trim();
+  if (retryAfter && /^\d+$/.test(retryAfter)) {
+    const seconds = Number(retryAfter);
+    return `PPT generation queue is full. Try again in ${seconds} ${seconds === 1 ? "second" : "seconds"}.`;
+  }
+  return "PPT generation queue is full. Please try again shortly.";
+}
+
+function responseError(response: Response): PublicPptError {
+  if (response.status === 429) return new PublicPptError(retryAfterMessage(response));
+  if (response.status === 400) return new PublicPptError("PPT generation request was rejected.");
+  if (response.status === 401) return new PublicPptError("Your session has expired. Please sign in again.");
+  if (response.status === 403) return new PublicPptError("You do not have access to this PPT job.");
+  if (response.status === 404) {
+    return new PublicPptError(
+      "This PPT generation job is no longer available. Please generate it again.",
+    );
+  }
+  if (response.status === 410) {
+    return new PublicPptError(
+      "This PPT generation job has expired. Please generate it again.",
+    );
+  }
+  if (response.status === 507) return new PublicPptError("PPT job storage is unavailable. Please try again later.");
+  if ([502, 503, 504].includes(response.status)) {
+    return new PublicPptError("PPT service is temporarily unavailable. Please try again.");
+  }
+  return new PublicPptError(`PPT service returned an unexpected response (HTTP ${response.status}).`);
+}
+
+function visiblePhase(job: PublicPptJob): Pick<GenerateProgress, "phase" | "phaseLabel"> {
+  if (job.status === "QUEUED") return { phase: "queued", phaseLabel: "Queued" };
+  if (job.status === "RUNNING") {
+    return /packag|bundl|archiv|zip/i.test(job.phase)
+      ? { phase: "packaging", phaseLabel: "Packaging" }
+      : { phase: "rendering", phaseLabel: "Rendering" };
+  }
+  if (job.status === "READY") return { phase: "done", phaseLabel: "Ready" };
+  return { phase: "error", phaseLabel: "Error" };
+}
+
+function progressFromJob(job: PublicPptJob): GenerateProgress {
+  return {
+    ...visiblePhase(job),
+    jobId: job.jobId,
+    statusUrl: job.statusUrl,
+    downloadUrl: job.status === "READY" ? job.downloadUrl : null,
+    filename: job.filename,
+    slidesCount: job.slidesCount ?? 0,
+    error: null,
+  };
+}
+
+function isReady(job: PublicPptJob): job is ReadyPptJob {
+  return job.status === "READY" && job.filename !== null && job.slidesCount !== null;
+}
+
+function startDownload(downloadUrl: string, filename: string): void {
+  const anchor = document.createElement("a");
+  anchor.href = sameOriginPath(downloadUrl);
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+}
+
+function abortableDelay(ms: number, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise((resolve, reject) => {
+    const timer = window.setTimeout(done, Math.max(0, ms));
+    function done() {
+      signal.removeEventListener("abort", aborted);
+      resolve();
+    }
+    function aborted() {
+      window.clearTimeout(timer);
+      reject(signal.reason);
+    }
+    signal.addEventListener("abort", aborted, { once: true });
+  });
+}
+
+function waitUntilVisible(signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.reject(signal.reason);
+  if (document.visibilityState !== "hidden") return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    function cleanup() {
+      document.removeEventListener("visibilitychange", changed);
+      signal.removeEventListener("abort", aborted);
+    }
+    function changed() {
+      if (document.visibilityState === "hidden") return;
+      cleanup();
+      resolve();
+    }
+    function aborted() {
+      cleanup();
+      reject(signal.reason);
+    }
+    document.addEventListener("visibilitychange", changed);
+    signal.addEventListener("abort", aborted, { once: true });
+  });
+}
+
+function jitteredDelay(base: number, ratio: number, random: () => number): number {
+  const boundedRatio = Math.max(0, Math.min(1, ratio));
+  return base * (1 + (random() * 2 - 1) * boundedRatio);
+}
+
+function isAbort(error: unknown): boolean {
+  return error instanceof DOMException && error.name === "AbortError";
+}
+
+export function usePptGenerationJob(options: UsePptGenerationJobOptions = {}) {
+  const pollDelaysMs = options.pollDelaysMs ?? POLL_DELAYS_MS;
+  const jitterRatio = options.jitterRatio ?? 0.1;
+  const random = options.random ?? Math.random;
+  const [progress, setProgress] = useState<GenerateProgress>(INITIAL_PROGRESS);
+  const controllerRef = useRef<AbortController | null>(null);
+  const operationRef = useRef(0);
+  const storageKeyRef = useRef<string | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      operationRef.current += 1;
+      controllerRef.current?.abort();
+      controllerRef.current = null;
+    };
+  }, []);
+
+  const beginOperation = useCallback((storageKey: string) => {
+    controllerRef.current?.abort();
+    const controller = new AbortController();
+    controllerRef.current = controller;
+    storageKeyRef.current = storageKey;
+    const operation = ++operationRef.current;
+    return { controller, operation };
+  }, []);
+
+  const isCurrent = useCallback(
+    (operation: number) => mountedRef.current && operationRef.current === operation,
+    [],
+  );
+
+  const requireCurrent = useCallback((operation: number, signal: AbortSignal) => {
+    if (signal.aborted || !isCurrent(operation)) {
+      throw signal.reason ?? new DOMException("Operation aborted", "AbortError");
+    }
+  }, [isCurrent]);
+
+  const removeStored = useCallback((storageKey: string) => {
+    try {
+      localStorage.removeItem(storageKey);
+    } catch {
+      // Storage availability must not affect the server-side job lifecycle.
+    }
+  }, []);
+
+  const removeStoredIfMatching = useCallback((storageKey: string, jobId: string) => {
+    try {
+      const raw = localStorage.getItem(storageKey);
+      if (raw !== null && parseStoredJob(raw).jobId === jobId) {
+        localStorage.removeItem(storageKey);
+      }
+    } catch {
+      // A missing, malformed, or newer record is not this terminal job.
+    }
+  }, []);
+
+  const setError = useCallback((message: string, operation: number) => {
+    if (!isCurrent(operation)) return;
+    setProgress((previous) => ({
+      ...previous,
+      phase: "error",
+      phaseLabel: "Error",
+      error: message,
+    }));
+  }, [isCurrent]);
+
+  const pollUntilTerminal = useCallback(async (
+    stored: StoredPptJob,
+    storageKey: string,
+    signal: AbortSignal,
+    operation: number,
+  ): Promise<PublicPptJob> => {
+    for (let attempt = 0; ; attempt += 1) {
+      await waitUntilVisible(signal);
+      const response = await fetch(stored.statusUrl, { cache: "no-store", signal });
+      requireCurrent(operation, signal);
+      if (response.status !== 200) {
+        if (response.status === 404 || response.status === 410) {
+          removeStoredIfMatching(storageKey, stored.jobId);
+        }
+        throw responseError(response);
+      }
+      let job: PublicPptJob;
+      try {
+        job = parsePublicStatus(await response.json());
+      } catch (error) {
+        if (error instanceof InvalidPptResponseError) throw error;
+        invalidResponse();
+      }
+      requireCurrent(operation, signal);
+      if (
+        job.jobId !== stored.jobId ||
+        job.chapterId !== stored.chapterId ||
+        job.statusUrl !== stored.statusUrl ||
+        job.downloadUrl !== stored.downloadUrl
+      ) {
+        invalidResponse();
+      }
+      setProgress(progressFromJob(job));
+      if (["READY", "FAILED", "EXPIRED"].includes(job.status)) {
+        requireCurrent(operation, signal);
+        return job;
+      }
+      const index = Math.min(attempt, Math.max(0, pollDelaysMs.length - 1));
+      const base = pollDelaysMs[index] ?? POLL_DELAYS_MS[POLL_DELAYS_MS.length - 1];
+      await abortableDelay(jitteredDelay(base, jitterRatio, random), signal);
+    }
+  }, [jitterRatio, pollDelaysMs, random, removeStoredIfMatching, requireCurrent]);
+
+  const finishTerminal = useCallback((
+    job: PublicPptJob,
+    storageKey: string,
+    operation: number,
+    signal: AbortSignal,
+    autoDownload: boolean,
+  ): ReadyPptJob => {
+    requireCurrent(operation, signal);
+    if (isReady(job)) {
+      setProgress(progressFromJob(job));
+      if (autoDownload) startDownload(job.downloadUrl, job.filename);
+      return job;
+    }
+    removeStoredIfMatching(storageKey, job.jobId);
+    const fallback = job.status === "EXPIRED"
+      ? "This PPT generation job has expired. Please generate it again."
+      : "PPT generation failed. Please try again.";
+    throw new PublicPptError(sanitizeMessage(job.error?.message, fallback));
+  }, [removeStoredIfMatching, requireCurrent]);
+
+  const handleError = useCallback((error: unknown, operation: number, signal: AbortSignal) => {
+    requireCurrent(operation, signal);
+    if (isAbort(error)) throw error;
+    const message = error instanceof PublicPptError
+      ? error.message
+      : error instanceof InvalidPptResponseError || error instanceof TypeError
+        ? "PPT service returned an invalid response. Please try again."
+        : "Unable to reach the PPT service. Please try again.";
+    setError(message, operation);
+    throw new PublicPptError(message);
+  }, [requireCurrent, setError]);
+
+  const submit = useCallback(async (input: SubmitPptGenerationJob): Promise<ReadyPptJob> => {
+    const { controller, operation } = beginOperation(input.storageKey);
+    if (isCurrent(operation)) {
+      setProgress({ ...INITIAL_PROGRESS, phase: "queued", phaseLabel: "Queued" });
+    }
+    try {
+      const response = await fetch(input.url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(input.body),
+        signal: controller.signal,
+      });
+      requireCurrent(operation, controller.signal);
+      if (response.status !== 202) throw responseError(response);
+      let admission: PptJobSubmission;
+      try {
+        admission = parsePublicAdmission(await response.json());
+      } catch (error) {
+        if (error instanceof InvalidPptResponseError) throw error;
+        invalidResponse();
+      }
+      requireCurrent(operation, controller.signal);
+      const stored: StoredPptJob = {
+        jobId: admission.jobId,
+        statusUrl: admission.statusUrl,
+        downloadUrl: admission.downloadUrl,
+        chapterId: input.chapterId ?? admission.chapterId,
+        meetingDate: input.meetingDate ?? "",
+      };
+      if (stored.chapterId !== admission.chapterId) invalidResponse();
+      try {
+        localStorage.setItem(input.storageKey, JSON.stringify(stored));
+      } catch {
+        // Continue the admitted server job if storage is unavailable.
+      }
+      if (isCurrent(operation)) setProgress(progressFromJob(admission));
+      const terminal = ["READY", "FAILED", "EXPIRED"].includes(admission.status)
+        ? admission
+        : await pollUntilTerminal(stored, input.storageKey, controller.signal, operation);
+      requireCurrent(operation, controller.signal);
+      return finishTerminal(terminal, input.storageKey, operation, controller.signal, true);
+    } catch (error) {
+      return handleError(error, operation, controller.signal);
+    }
+  }, [beginOperation, finishTerminal, handleError, isCurrent, pollUntilTerminal, requireCurrent]);
+
+  const resume = useCallback(async (storageKey: string): Promise<ReadyPptJob | null> => {
+    const { controller, operation } = beginOperation(storageKey);
+    let raw: string | null = null;
+    try {
+      raw = localStorage.getItem(storageKey);
+    } catch {
+      // Treat unavailable local storage as no resumable job.
+    }
+    if (raw === null) {
+      if (isCurrent(operation)) setProgress(INITIAL_PROGRESS);
+      return null;
+    }
+    try {
+      const stored = parseStoredJob(raw);
+      if (isCurrent(operation)) {
+        setProgress({ ...INITIAL_PROGRESS, phase: "queued", phaseLabel: "Queued", jobId: stored.jobId, statusUrl: stored.statusUrl });
+      }
+      const terminal = await pollUntilTerminal(stored, storageKey, controller.signal, operation);
+      requireCurrent(operation, controller.signal);
+      return finishTerminal(terminal, storageKey, operation, controller.signal, false);
+    } catch (error) {
+      requireCurrent(operation, controller.signal);
+      if (error instanceof InvalidPptResponseError) removeStored(storageKey);
+      return handleError(error, operation, controller.signal);
+    }
+  }, [beginOperation, finishTerminal, handleError, isCurrent, pollUntilTerminal, removeStored, requireCurrent]);
+
+  const reset = useCallback(() => {
+    controllerRef.current?.abort();
+    controllerRef.current = null;
+    operationRef.current += 1;
+    if (storageKeyRef.current) removeStored(storageKeyRef.current);
+    storageKeyRef.current = null;
+    if (mountedRef.current) setProgress(INITIAL_PROGRESS);
+  }, [removeStored]);
+
+  const isGenerating = ["queued", "rendering", "packaging"].includes(progress.phase);
+
+  return { progress, submit, resume, reset, isGenerating };
+}

@@ -1,6 +1,6 @@
 import { describe, test, expect } from "vitest";
 import path from "path";
-import { resolveAssetPathsDeep } from "../bundle";
+import { prepareExternalPptxPayload, resolveAssetPathsDeep } from "../bundle";
 
 // resolveAssetPathsDeep must apply the same prefix-branching as
 // resolvePhotoPath / resolveAssetPaths so that MediaPreviewCard uploads
@@ -42,6 +42,17 @@ describe("resolveAssetPathsDeep — prefix branching", () => {
     expect(resolveAssetPathsDeep("")).toBe("");
   });
 
+  test.each([
+    "/uploads/../../etc/passwd",
+    "/uploads/chapter/../secret.png",
+    "/uploads/chapter\\secret.png",
+    "/member-photos/../secret.png",
+  ])("rejects non-canonical upload path %s", (unsafePath) => {
+    expect(() => resolveAssetPathsDeep(unsafePath)).toThrow(
+      "Invalid PPT asset path",
+    );
+  });
+
   test("recurses into objects and arrays", () => {
     const input = {
       photo: "/uploads/c/m/p.jpg",
@@ -64,6 +75,21 @@ describe("resolveAssetPathsDeep — prefix branching", () => {
     expect(resolveAssetPathsDeep(true)).toBe(true);
     expect(resolveAssetPathsDeep(null)).toBe(null);
     expect(resolveAssetPathsDeep(undefined)).toBe(undefined);
+  });
+});
+
+describe("prepareExternalPptxPayload — canonical upload boundary", () => {
+  test("rejects traversal before collecting an external attachment", () => {
+    const payload = {
+      slides: {
+        external: { pptx_path: "/uploads/../../private.pptx" },
+      },
+    };
+
+    expect(() => prepareExternalPptxPayload(payload)).toThrow(
+      "Invalid PPT asset path",
+    );
+    expect(payload.slides.external).not.toHaveProperty("pptx_rel_target");
   });
 });
 

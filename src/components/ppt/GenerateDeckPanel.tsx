@@ -1,118 +1,62 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { nextWednesday } from "date-fns";
 import { Download, Loader2, Zap } from "lucide-react";
 import { toast } from "sonner";
-import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
+import { Card, CardContent } from "@/components/ui/card";
 import { DatePicker } from "@/components/ui/date-picker";
+import { Label } from "@/components/ui/label";
+import { useChapterContext } from "@/contexts/ChapterContext";
 import { usePptAutoGenerate } from "@/hooks/usePptAutoGenerate";
 
-// ── Helpers ──────────────────────────────────────────────────────
-
-function toIsoDate(d: Date): string {
-  // YYYY-MM-DD in local timezone (matches the format DatePicker emits).
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
+function toIsoDate(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
 }
 
-function formatElapsed(ms: number): string {
-  const s = Math.max(0, Math.floor(ms / 1000));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-}
-
-/**
- * Build the human-readable status line shown under the Generate button while
- * a deck is rendering. Mirrors the formatting from
- * src/app/(dashboard)/ppt-builder/page.tsx:309-336 — phase + elapsed +
- * received/expected MB + percent + ETA.
- */
-function buildStatusLine(progress: {
-  phase: string;
-  phaseLabel: string;
-  receivedBytes: number;
-  expectedBytes: number;
-  elapsedMs: number;
-  downloadElapsedMs: number;
-}): string {
-  const phase = progress.phaseLabel || "Working";
-  const elapsed = formatElapsed(progress.elapsedMs);
-  if (progress.receivedBytes === 0) return `${phase} · ${elapsed}`;
-
-  const mb = (progress.receivedBytes / (1024 * 1024)).toFixed(1);
-  if (!progress.expectedBytes || progress.expectedBytes <= progress.receivedBytes) {
-    return `${phase} · ${elapsed} · ${mb} MB received`;
-  }
-
-  const totalMb = (progress.expectedBytes / (1024 * 1024)).toFixed(1);
-  const pct = Math.max(
-    1,
-    Math.min(99, Math.floor((progress.receivedBytes / progress.expectedBytes) * 100)),
-  );
-
-  // ETA from download-only rate. We need a few seconds of data + some bytes
-  // to stabilize, so suppress the ETA fragment until we've seen meaningful
-  // progress on the wire.
-  let etaFragment = "";
-  if (progress.downloadElapsedMs > 1500 && progress.receivedBytes > 512 * 1024) {
-    const bytesPerMs = progress.receivedBytes / progress.downloadElapsedMs;
-    const remainingMs = Math.max(
-      0,
-      (progress.expectedBytes - progress.receivedBytes) / bytesPerMs,
-    );
-    etaFragment = ` · ~${formatElapsed(remainingMs)} left`;
-  }
-  return `${phase} · ${elapsed} · ${mb} / ${totalMb} MB (${pct}%)${etaFragment}`;
-}
-
-// ── Component ────────────────────────────────────────────────────
-
-/**
- * GenerateDeckPanel
- *
- * Top strip on /slide-manager that drives the PPT auto-generate flow. The
- * panel was lifted from the working /ppt-builder implementation as part of
- * R13 lifecycle consolidation — /ppt-builder shows a deprecation banner
- * but the underlying generate pipeline is unchanged.
- *
- * UX (per plan):
- *   ┌─────────────┬────────────────┬─────────────────────────────┐
- *   │ Meeting date │ Auto Generate │ Rendering · 0:12 · …%       │
- *   │ (defaults to │     PPT       │   ↓ Download PPT (fallback) │
- *   │ next Wed)    │               │                              │
- *   └─────────────┴────────────────┴─────────────────────────────┘
- */
 export function GenerateDeckPanel() {
-  // Default the date picker to next Wednesday — the Kronos chapter meeting
-  // day. Using date-fns `nextWednesday` keeps the math correct across the
-  // year boundary and DST shifts.
   const defaultIso = useMemo(() => toIsoDate(nextWednesday(new Date())), []);
-  const [meetingDate, setMeetingDate] = useState<string>(defaultIso);
+  const [meetingDate, setMeetingDate] = useState(defaultIso);
+  const { selectedChapterId } = useChapterContext();
+  const { progress, isGenerating, generate, resume, reset } = usePptAutoGenerate();
 
-  const { progress, isGenerating, generate } = usePptAutoGenerate();
+  useEffect(() => {
+    if (!selectedChapterId || !meetingDate) {
+      reset();
+      return;
+    }
+    void resume({ chapterId: selectedChapterId, meetingDate }).catch(() => {
+      // The hook owns the sanitized resume error shown by the panel.
+    });
+  }, [meetingDate, reset, resume, selectedChapterId]);
 
   const handleGenerate = async () => {
     if (!meetingDate) {
       toast.error("Pick a meeting date first");
       return;
     }
+    if (!selectedChapterId) {
+      toast.error("Select a chapter first");
+      return;
+    }
     try {
-      const result = await generate({ meetingDate, weeklyMembers: [] });
-      toast.success(`PPT generated with ${result.slidesGenerated} slides!`);
-    } catch (err) {
-      toast.error(
-        "Error: " + (err instanceof Error ? err.message : "Generation failed"),
-      );
+      const result = await generate({
+        meetingDate,
+        weeklyMembers: [],
+        chapterId: selectedChapterId,
+      });
+      toast.success(`ZIP ready with ${result.slidesCount} slides`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "PPT generation failed. Please try again.");
     }
   };
 
-  const statusLine = isGenerating ? buildStatusLine(progress) : "";
-  const showFallbackLink =
-    progress.phase === "done" && progress.blobUrl && progress.filename;
+  const showDownload =
+    progress.phase === "done" && progress.downloadUrl && progress.filename;
 
   return (
     <Card>
@@ -123,6 +67,7 @@ export function GenerateDeckPanel() {
               Meeting date
             </Label>
             <DatePicker
+              id="generate-meeting-date"
               value={meetingDate}
               onChange={setMeetingDate}
               placeholder="Pick a date"
@@ -134,7 +79,7 @@ export function GenerateDeckPanel() {
           <Button
             type="button"
             onClick={handleGenerate}
-            disabled={isGenerating || !meetingDate}
+            disabled={isGenerating}
             className="gap-2 sm:w-auto"
           >
             {isGenerating ? (
@@ -146,14 +91,14 @@ export function GenerateDeckPanel() {
           </Button>
 
           <div className="flex-1 min-w-0 flex flex-col justify-end gap-1">
-            {statusLine && (
+            {progress.phaseLabel && progress.phase !== "error" && (
               <p
-                className="text-xs text-muted-foreground tabular-nums truncate"
+                className="text-xs text-muted-foreground"
                 role="status"
                 aria-live="polite"
                 data-testid="generate-status-line"
               >
-                {statusLine}
+                {progress.phaseLabel}
               </p>
             )}
             {progress.phase === "error" && progress.error && (
@@ -161,13 +106,13 @@ export function GenerateDeckPanel() {
                 {progress.error}
               </p>
             )}
-            {showFallbackLink && progress.blobUrl && progress.filename && (
+            {showDownload && (
               <a
-                href={progress.blobUrl}
-                download={progress.filename}
+                href={progress.downloadUrl!}
+                download={progress.filename!}
                 className="text-xs font-medium text-emerald-600 hover:underline inline-flex items-center gap-1"
               >
-                <Download className="h-3.5 w-3.5" /> Download PPT
+                <Download className="h-3.5 w-3.5" /> Download ZIP
               </a>
             )}
           </div>
