@@ -13,6 +13,8 @@ import { createReadStream } from "fs";
 import { stat } from "fs/promises";
 import archiver from "archiver";
 
+import type { PptExternalAttachment } from "./jobs/types";
+
 type SlideConfig = Record<string, unknown>;
 
 /**
@@ -169,6 +171,41 @@ export async function buildBundleResponse(
       "X-Expected-Bytes": String(estimatedBundleBytes),
     },
   });
+}
+
+/** Collect stable metadata for external PPTX files before job submission. */
+export async function collectExternalAttachments(
+  externalMap: Record<string, string>,
+): Promise<PptExternalAttachment[]> {
+  const entries = Object.entries(externalMap).sort(([left], [right]) =>
+    left < right ? -1 : left > right ? 1 : 0,
+  );
+
+  return Promise.all(
+    entries.map(async ([slug, sourcePath]) => {
+      if (!/^[A-Za-z0-9_-]+$/.test(slug)) {
+        throw new Error(`Unsafe external PPT slide key: ${slug}`);
+      }
+      if (path.extname(sourcePath).toLowerCase() !== ".pptx") {
+        throw new Error(`External PPT must be a .pptx file: ${slug}`);
+      }
+
+      const info = await stat(sourcePath, { bigint: true });
+      if (!info.isFile()) {
+        throw new Error(`External PPT is not a file: ${slug}`);
+      }
+      if (info.size < BigInt(0) || info.size > BigInt(Number.MAX_SAFE_INTEGER)) {
+        throw new Error(`External PPT size is not a safe integer: ${slug}`);
+      }
+
+      return {
+        memberName: `presentations/${slug}.pptx`,
+        sourcePath,
+        size: Number(info.size),
+        mtimeNs: info.mtimeNs.toString(),
+      };
+    }),
+  );
 }
 
 /** Recursively rewrite `/uploads/...` and `/member-photos/...` string values
