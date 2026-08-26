@@ -17,6 +17,10 @@ class GenerationResult:
     slide_keys: list[str | None]
 
 
+class NoRenderableSlidesError(ValueError):
+    """Raised only when payload filtering leaves no slides to render."""
+
+
 def _collect_overflow_keys(slide_data, base_id):
     """Return overflow keys for base_id sorted by chunk index ascending."""
     matches = []
@@ -28,7 +32,7 @@ def _collect_overflow_keys(slide_data, base_id):
     return [key for _, key in matches]
 
 
-def _should_render_slide(slide_id, enabled):
+def should_render_slide(slide_id, enabled):
     """Apply the existing strict-enabled and overflow inheritance contract."""
     if not isinstance(enabled, dict) or len(enabled) == 0:
         return True
@@ -122,7 +126,7 @@ def build_slides_config(payload: Mapping[str, Any]) -> list[dict[str, Any]]:
     slides_config = []
     for slide_def in all_slides:
         slide_id = slide_def['id']
-        if not _should_render_slide(slide_id, enabled):
+        if not should_render_slide(slide_id, enabled):
             continue
 
         default_template = slide_def.get('template')
@@ -203,7 +207,7 @@ def generate_full_deck(payload: Mapping[str, Any], output_path: str) -> Generati
     """Render a full deck at the caller-selected path."""
     slides_config = build_slides_config(payload)
     if not slides_config:
-        raise ValueError('No slides to generate')
+        raise NoRenderableSlidesError('No slides to generate')
     presentation = build_full_presentation(slides_config, output_path)
     slide_keys = [
         key.split('__', 1)[0] if isinstance(key, str) and '__' in key else key

@@ -4,7 +4,6 @@ Run on a separate port from the main radio_inline app.
 """
 
 import os
-import re
 import uuid
 import json
 import time
@@ -14,7 +13,7 @@ import logging
 from flask import Flask, request, render_template, jsonify, send_file
 from slide_templates import build_full_presentation, TEMPLATE_MAP
 from meeting_config import MEETING_SLIDES
-from full_generation import generate_full_deck
+from full_generation import NoRenderableSlidesError, generate_full_deck
 
 logging.basicConfig(
     filename=os.path.join(os.path.dirname(os.path.abspath(__file__)), 'bni_ppt.log'),
@@ -49,55 +48,6 @@ def cleanup_old_downloads(max_age_seconds: int = 86400) -> None:
                 log.info(f"Cleaned up old download: {fname}")
     except Exception as e:
         log.warning(f"Cleanup failed (non-fatal): {e}")
-
-
-# Overflow chunks emitted by Node's distributeEvenly() are keyed
-# f"{baseSlideId}__{n}" (n starting at 2). Python must render them
-# alongside the base slide; meeting_config.py only knows the base IDs.
-OVERFLOW_KEY_RE = re.compile(r'^(?P<base>.+)__(?P<idx>\d+)$')
-
-
-def _collect_overflow_keys(slide_data, base_id):
-    """Return overflow keys for base_id sorted by chunk index ascending."""
-    matches = []
-    for key in slide_data.keys():
-        m = OVERFLOW_KEY_RE.match(key)
-        if m and m.group('base') == base_id:
-            matches.append((int(m.group('idx')), key))
-    matches.sort(key=lambda x: x[0])
-    return [k for _, k in matches]
-
-
-def should_render_slide(slide_id, enabled):
-    """Decide whether a slide_id should appear in the rendered deck.
-
-    Modes:
-    - Legacy (empty dict / None / non-dict input): render everything. This
-      preserves backward compat with stale meeting-data.json files saved
-      before Task C10 — those files often have an empty `enabled` dict
-      because the manual /ppt-builder UI never populated it.
-    - Strict (non-empty dict): only render slides explicitly marked True.
-      Missing slide_ids are SKIPPED, not rendered. This closes the
-      enabled-default leak documented in Task C10: the Node side now
-      sends a complete dict for every SlideDefinition row, so any slide
-      not in the dict is intentionally absent from the catalog and must
-      not be rendered.
-
-    Overflow chunks (`baseId__2`, `baseId__3`, …) inherit the base slide's
-    enabled state — they are emitted at runtime by Node's distributeEvenly
-    and are never present in the dict themselves.
-    """
-    if not isinstance(enabled, dict) or len(enabled) == 0:
-        return True  # legacy: empty dict means "render all"
-    if slide_id in enabled:
-        return bool(enabled[slide_id])
-    # Overflow chunk? Inherit the base id's flag.
-    m = OVERFLOW_KEY_RE.match(slide_id)
-    if m:
-        base = m.group('base')
-        if base in enabled:
-            return bool(enabled[base])
-    return False  # strict mode: unknown slide_id → skip
 
 
 @app.route('/')
@@ -839,13 +789,8 @@ def generate_full():
             'slide_keys': result.slide_keys,
         })
 
-    except ValueError as e:
-        if str(e) == 'No slides to generate':
-            return jsonify({'error': str(e)}), 400
-        import traceback
-        tb = traceback.format_exc()
-        log.error(f"Full generation failed: {e}\n{tb}")
-        return jsonify({'error': str(e), 'traceback': tb}), 500
+    except NoRenderableSlidesError as e:
+        return jsonify({'error': str(e)}), 400
     except Exception as e:
         import traceback
         tb = traceback.format_exc()
