@@ -33,6 +33,30 @@ def _require_fingerprint(value: object) -> str:
     return value
 
 
+def _require_zip_filename(value: object) -> str:
+    value = _require_string(value, "download_filename")
+    if not value.lower().endswith(".zip"):
+        raise ValueError("download_filename must name a ZIP file")
+    return value
+
+
+def _require_optional_string(value: object, name: str) -> str | None:
+    if value is not None and not isinstance(value, str):
+        raise ValueError(f"{name} must be a string or null")
+    return value
+
+
+def _require_non_negative_int(
+    value: object, name: str, *, nullable: bool = False
+) -> int | None:
+    if value is None and nullable:
+        return value
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        suffix = " or null" if nullable else ""
+        raise ValueError(f"{name} must be a non-negative integer{suffix}")
+    return value
+
+
 def _require_timestamp(value: object, name: str) -> datetime:
     if not isinstance(value, datetime) or value.tzinfo is None:
         raise ValueError(f"{name} must be an aware datetime")
@@ -111,9 +135,7 @@ class JobRequest:
     def __post_init__(self) -> None:
         _require_fingerprint(self.fingerprint)
         _require_string(self.chapter_id, "chapter_id")
-        filename = _require_string(self.download_filename, "download_filename")
-        if not filename.lower().endswith(".zip"):
-            raise ValueError("download_filename must name a ZIP file")
+        _require_zip_filename(self.download_filename)
         _validate_json_payload(self.payload)
         if not isinstance(self.attachments, list) or not all(
             isinstance(attachment, ExternalAttachment) for attachment in self.attachments
@@ -196,6 +218,7 @@ class JobRecord:
         _require_string(self.job_id, "job_id")
         _require_fingerprint(self.fingerprint)
         _require_string(self.chapter_id, "chapter_id")
+        _require_zip_filename(self.download_filename)
         if not isinstance(self.status, JobStatus):
             raise ValueError("status must be a known JobStatus")
         _require_string(self.phase, "phase")
@@ -204,14 +227,21 @@ class JobRecord:
             value = getattr(self, name)
             if value is not None:
                 _require_timestamp(value, name)
-        for name in ("attempt", "slides_count", "artifact_size"):
-            value = getattr(self, name)
-            if value is not None and (isinstance(value, bool) or not isinstance(value, int) or value < 0):
-                raise ValueError(f"{name} must be a non-negative integer or null")
+        _require_non_negative_int(self.attempt, "attempt")
+        for name in ("slides_count", "artifact_size"):
+            _require_non_negative_int(getattr(self, name), name, nullable=True)
         if not isinstance(self.slide_keys, list) or not all(
             key is None or isinstance(key, str) for key in self.slide_keys
         ):
             raise ValueError("slide_keys must be a list of strings or null values")
+        for name in (
+            "artifact_path",
+            "etag",
+            "error_code",
+            "error_message",
+            "diagnostic_id",
+        ):
+            _require_optional_string(getattr(self, name), name)
 
     def to_dict(self) -> dict[str, Any]:
         self.__post_init__()

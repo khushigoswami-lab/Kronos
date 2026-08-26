@@ -1,5 +1,6 @@
 """Behavioral tests for durable PPT generation job persistence."""
 
+import json
 import os
 import sys
 import threading
@@ -160,6 +161,31 @@ def test_record_loading_rejects_unknown_status_and_malformed_timestamps(patch):
 
     with pytest.raises(ValueError):
         JobRecord.from_dict(values)
+
+
+@pytest.mark.parametrize(
+    ("field", "malformed_value"),
+    [
+        ("download_filename", "not-a-zip.pptx"),
+        ("artifact_path", {"bad": "shape"}),
+        ("error_code", 7),
+    ],
+)
+def test_load_rejects_and_listing_isolates_malformed_persisted_typed_fields(
+    tmp_path, field, malformed_value
+):
+    """Typed job.json fields fail closed instead of reaching later consumers."""
+    store = JobStore(tmp_path)
+    record, _ = store.create_or_get(request())
+    job_path = tmp_path / record.job_id / "job.json"
+    serialized = json.loads(job_path.read_text(encoding="utf-8"))
+    serialized[field] = malformed_value
+    job_path.write_text(json.dumps(serialized), encoding="utf-8")
+
+    with pytest.raises(ValueError):
+        store.load(record.job_id)
+    assert store.list_records() == []
+    assert store.find_reusable_by_fingerprint(record.fingerprint) is None
 
 
 def test_save_does_not_change_immutable_request_json(tmp_path):
