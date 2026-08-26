@@ -113,6 +113,11 @@ def test_publish_rejects_attachment_changed_during_bounded_copy_and_cleans_outpu
             written = self._handle.write(data)
             if not mutated:
                 attachment_path.write_bytes(b"b" * len(original_content))
+                os.utime(
+                    attachment_path,
+                    ns=(attachment_path.stat().st_atime_ns, attachment.mtime_ns + 10_000_000_000),
+                )
+                assert attachment_path.stat().st_mtime_ns != attachment.mtime_ns
                 mutated = True
             return written
 

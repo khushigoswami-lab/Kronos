@@ -52,7 +52,6 @@ vi.mock("@/lib/ppt/seating-members", () => ({
   loadPublishedSeatingMembers: mocks.loadPublishedSeatingMembers,
 }));
 vi.mock("@/lib/ppt/bundle", () => ({
-  buildBundleResponse: vi.fn(async () => new Response("pptx")),
   prepareExternalPptxPayload: mocks.prepareExternalPptxPayload,
   resolveAssetPathsDeep: mocks.resolveAssetPathsDeep,
   collectExternalAttachments: mocks.collectExternalAttachments,
