@@ -1,0 +1,316 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { NextRequest } from "next/server";
+
+import type {
+  PptExternalAttachment,
+  PptJobAdmission,
+} from "@/lib/ppt/jobs/types";
+
+const CHAPTER_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const OTHER_CHAPTER_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const JOB_ID = "11111111-1111-4111-8111-111111111111";
+
+const ATTACHMENTS: PptExternalAttachment[] = [
+  {
+    memberName: "presentations/external-deck.pptx",
+    sourcePath: "/app/uploads/external-deck.pptx",
+    size: 123,
+    mtimeNs: "456000000000",
+  },
+];
+
+const mocks = vi.hoisted(() => ({
+  auth: vi.fn(),
+  prisma: {
+    chapter: {
+      findFirst: vi.fn(),
+      findUnique: vi.fn(),
+      update: vi.fn(),
+    },
+    member: { findMany: vi.fn() },
+    slideDefinition: { findMany: vi.fn() },
+  },
+  buildDesignationSlides: vi.fn(),
+  buildRulesBasedSlides: vi.fn(),
+  buildDataDrivenSlides: vi.fn(),
+  loadPublishedSeatingMembers: vi.fn(),
+  applySlideStyleOverrides: vi.fn(),
+  prepareExternalPptxPayload: vi.fn(),
+  resolveAssetPathsDeep: vi.fn(),
+  collectExternalAttachments: vi.fn(),
+  submitPptJob: vi.fn(),
+}));
+
+vi.mock("@/lib/auth", () => ({ auth: mocks.auth }));
+vi.mock("@/lib/prisma", () => ({ prisma: mocks.prisma }));
+vi.mock("@/lib/ppt", () => ({
+  buildDesignationSlides: mocks.buildDesignationSlides,
+  buildRulesBasedSlides: mocks.buildRulesBasedSlides,
+  buildDataDrivenSlides: mocks.buildDataDrivenSlides,
+}));
+vi.mock("@/lib/ppt/seating-members", () => ({
+  loadPublishedSeatingMembers: mocks.loadPublishedSeatingMembers,
+}));
+vi.mock("@/lib/ppt/bundle", () => ({
+  buildBundleResponse: vi.fn(async () => new Response("pptx")),
+  prepareExternalPptxPayload: mocks.prepareExternalPptxPayload,
+  resolveAssetPathsDeep: mocks.resolveAssetPathsDeep,
+  collectExternalAttachments: mocks.collectExternalAttachments,
+}));
+vi.mock("@/lib/ppt/jobs/client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/ppt/jobs/client")>()),
+  submitPptJob: mocks.submitPptJob,
+}));
+vi.mock("@/lib/ppt-slides", () => ({ SLIDE_SPEC_MAP: new Map() }));
+vi.mock("@/lib/ppt/slide-style-overrides", () => ({
+  applySlideStyleOverrides: mocks.applySlideStyleOverrides,
+}));
+vi.mock("@/lib/ppt/clone-title-helper", () => ({
+  deriveCloneTitle: vi.fn(() => ""),
+  looksLikeClone: vi.fn(() => false),
+}));
+
+import { POST } from "../route";
+import { PptJobHttpError } from "@/lib/ppt/jobs/client";
+
+function chapterAdminSession(chapterId: string) {
+  return {
+    user: {
+      id: "admin-1",
+      role: "CHAPTER_ADMIN",
+      chapterId,
+      email: "admin@example.test",
+    },
+    expires: "2026-08-27T00:00:00.000Z",
+  };
+}
+
+function chapter() {
+  return {
+    id: CHAPTER_ID,
+    meetingDay: "WEDNESDAY",
+    timezone: "Asia/Kolkata",
+    slipCutoffDayOffset: -1,
+    slipCutoffTimeOfDay: "21:30",
+  };
+}
+
+function definitions() {
+  return [
+    {
+      slideKey: "slide_01_welcome",
+      templateKey: "title_only",
+      label: "Welcome",
+      section: "Opening",
+      isCustom: false,
+      isEnabled: true,
+      config: { title: "Welcome" },
+    },
+  ];
+}
+
+function validRequest(overrides: Record<string, unknown> = {}) {
+  return new NextRequest("http://localhost/api/ppt/auto-generate", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      meetingDate: "2026-08-26",
+      weeklyMembers: [],
+      slides: {},
+      enabled: {},
+      ...overrides,
+    }),
+  });
+}
+
+function queuedSubmission(
+  overrides: Partial<PptJobAdmission> = {},
+): PptJobAdmission {
+  return {
+    jobId: JOB_ID,
+    chapterId: CHAPTER_ID,
+    status: "QUEUED",
+    phase: "queued",
+    queuePosition: 1,
+    slidesCount: null,
+    slideKeys: [],
+    filename: null,
+    artifactSize: null,
+    etag: null,
+    createdAt: "2026-08-26T08:30:00.000Z",
+    startedAt: null,
+    completedAt: null,
+    expiresAt: null,
+    error: null,
+    deduplicated: false,
+    ...overrides,
+  };
+}
+
+describe("POST /api/ppt/auto-generate job submission", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.auth.mockResolvedValue(chapterAdminSession(CHAPTER_ID));
+    mocks.prisma.chapter.findFirst.mockResolvedValue(chapter());
+    mocks.prisma.chapter.findUnique.mockResolvedValue(chapter());
+    mocks.prisma.member.findMany.mockResolvedValue([]);
+    mocks.prisma.slideDefinition.findMany.mockResolvedValue(definitions());
+    mocks.buildDesignationSlides.mockResolvedValue([]);
+    mocks.buildRulesBasedSlides.mockResolvedValue(undefined);
+    mocks.buildDataDrivenSlides.mockResolvedValue(undefined);
+    mocks.loadPublishedSeatingMembers.mockResolvedValue(null);
+    mocks.applySlideStyleOverrides.mockImplementation(() => undefined);
+    mocks.prepareExternalPptxPayload.mockReturnValue({
+      "external-deck": "/app/uploads/external-deck.pptx",
+    });
+    mocks.resolveAssetPathsDeep.mockImplementation((value) => value);
+    mocks.collectExternalAttachments.mockResolvedValue(ATTACHMENTS);
+    mocks.submitPptJob.mockResolvedValue(queuedSubmission());
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url.endsWith("/meeting-data")) {
+        return new Response("{}", { status: 200 });
+      }
+      if (url.endsWith("/generate-full")) {
+        return new Response(JSON.stringify({ filename: "deck.pptx" }), {
+          status: 200,
+        });
+      }
+      return new Response(new Uint8Array([0x50, 0x4b]), { status: 200 });
+    }));
+  });
+
+  it.each([false, true])(
+    "returns public 202 job URLs for deduplicated=%s",
+    async (deduplicated) => {
+      mocks.submitPptJob.mockResolvedValue(queuedSubmission({ deduplicated }));
+
+      const response = await POST(validRequest());
+
+      expect(response.status).toBe(202);
+      expect(await response.json()).toMatchObject({
+        jobId: JOB_ID,
+        status: "QUEUED",
+        deduplicated,
+        statusUrl: `/api/ppt/jobs/${JOB_ID}`,
+        downloadUrl: `/api/ppt/jobs/${JOB_ID}/download`,
+      });
+      expect(mocks.submitPptJob).toHaveBeenCalledWith(expect.objectContaining({
+        chapterId: CHAPTER_ID,
+        downloadFilename: expect.stringMatching(/\.zip$/),
+        payload: expect.objectContaining({
+          slides: expect.any(Object),
+          enabled: expect.any(Object),
+        }),
+        attachments: ATTACHMENTS,
+        contractVersion: 1,
+      }));
+    },
+  );
+
+  it("rejects unauthenticated requests before chapter or slide data queries", async () => {
+    mocks.auth.mockResolvedValue(null);
+
+    const response = await POST(validRequest());
+
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: "Unauthorized" });
+    expect(mocks.prisma.chapter.findFirst).not.toHaveBeenCalled();
+    expect(mocks.prisma.chapter.findUnique).not.toHaveBeenCalled();
+    expect(mocks.prisma.member.findMany).not.toHaveBeenCalled();
+    expect(mocks.prisma.slideDefinition.findMany).not.toHaveBeenCalled();
+  });
+
+  it("rejects a chapter admin's cross-chapter request before payload queries", async () => {
+    const response = await POST(validRequest({ chapterId: OTHER_CHAPTER_ID }));
+
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ error: "Forbidden" });
+    expect(mocks.prisma.chapter.findUnique).not.toHaveBeenCalled();
+    expect(mocks.prisma.member.findMany).not.toHaveBeenCalled();
+  });
+
+  it("scopes active member payload data to the authorized chapter", async () => {
+    await POST(validRequest());
+
+    expect(mocks.prisma.member.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { status: "ACTIVE", chapterId: CHAPTER_ID },
+      }),
+    );
+  });
+
+  it("submits the same fingerprint for identical effective snapshots", async () => {
+    await POST(validRequest());
+    await POST(validRequest());
+
+    const first = mocks.submitPptJob.mock.calls[0][0];
+    const second = mocks.submitPptJob.mock.calls[1][0];
+    expect(first.fingerprint).toMatch(/^[a-f0-9]{64}$/);
+    expect(second.fingerprint).toBe(first.fingerprint);
+  });
+
+  it("saves meeting data but never invokes synchronous generation or download", async () => {
+    await POST(validRequest());
+
+    const fetchUrls = vi.mocked(fetch).mock.calls.map(([url]) => String(url));
+    expect(fetchUrls).toEqual([expect.stringMatching(/\/meeting-data$/)]);
+    expect(fetchUrls).not.toEqual(expect.arrayContaining([
+      expect.stringContaining("/generate-full"),
+      expect.stringContaining("/static/downloads/"),
+    ]));
+  });
+
+  it.each([
+    { status: 400, expected: 400, retryAfter: null },
+    { status: 507, expected: 507, retryAfter: null },
+  ])("preserves internal admission HTTP $status without leaking details", async ({
+    status,
+    expected,
+    retryAfter,
+  }) => {
+    mocks.submitPptJob.mockRejectedValue(
+      new PptJobHttpError("private upstream diagnostic", status, retryAfter),
+    );
+
+    const response = await POST(validRequest());
+
+    expect(response.status).toBe(expected);
+    expect(JSON.stringify(await response.json())).not.toContain("private");
+  });
+
+  it("preserves Retry-After for queue admission failures", async () => {
+    mocks.submitPptJob.mockRejectedValue(
+      new PptJobHttpError("private queue detail", 429, 7),
+    );
+
+    const response = await POST(validRequest());
+
+    expect(response.status).toBe(429);
+    expect(response.headers.get("retry-after")).toBe("7");
+    expect(JSON.stringify(await response.json())).not.toContain("private");
+  });
+
+  it("maps network and parser failures to a non-leaking 502", async () => {
+    mocks.submitPptJob.mockRejectedValue(
+      new TypeError("private ppt-service response body"),
+    );
+
+    const response = await POST(validRequest());
+
+    expect(response.status).toBe(502);
+    expect(await response.json()).toEqual({ error: "PPT service unavailable" });
+  });
+
+  it("maps meeting-data network failures to a non-leaking 502", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockRejectedValue(new Error("private meeting-data network detail")),
+    );
+
+    const response = await POST(validRequest());
+
+    expect(response.status).toBe(502);
+    expect(await response.json()).toEqual({ error: "PPT service unavailable" });
+    expect(mocks.submitPptJob).not.toHaveBeenCalled();
+  });
+});

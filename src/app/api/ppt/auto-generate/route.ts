@@ -8,10 +8,14 @@ import {
 import { loadPublishedSeatingMembers } from "@/lib/ppt/seating-members";
 import type { SlideData, MemberForSlide } from "@/lib/ppt";
 import {
-  buildBundleResponse,
+  collectExternalAttachments,
   prepareExternalPptxPayload,
   resolveAssetPathsDeep,
 } from "@/lib/ppt/bundle";
+import { resolveAuthorizedPptChapter } from "@/lib/ppt/jobs/authorization";
+import { PptJobHttpError, submitPptJob } from "@/lib/ppt/jobs/client";
+import { createPptJobFingerprint } from "@/lib/ppt/jobs/fingerprint";
+import { addPublicPptJobUrls } from "@/lib/ppt/jobs/types";
 import { SLIDE_SPEC_MAP } from "@/lib/ppt-slides";
 import { applySlideStyleOverrides } from "@/lib/ppt/slide-style-overrides";
 import { buildEnabledDict } from "@/lib/ppt/build-enabled-dict";
@@ -59,11 +63,7 @@ async function getChapterId(): Promise<string> {
   return chapter?.id ?? "default";
 }
 
-/**
- * Richer chapter fetch that includes the slip-cutoff configuration needed by
- * `computeCutoffForRequest` (R14 MR-C). Returns null if no ACTIVE chapter is
- * present so callers can decide how to surface the failure.
- */
+/** Fetch cutoff configuration for the caller's authorized chapter. */
 type ChapterWithCutoff = {
   id: string;
   meetingDay: MeetingDay;
@@ -72,9 +72,9 @@ type ChapterWithCutoff = {
   slipCutoffTimeOfDay: string;
 };
 
-async function getChapter(): Promise<ChapterWithCutoff | null> {
-  return prisma.chapter.findFirst({
-    where: { status: "ACTIVE" },
+async function getChapterById(chapterId: string): Promise<ChapterWithCutoff | null> {
+  return prisma.chapter.findUnique({
+    where: { id: chapterId },
     select: {
       id: true,
       meetingDay: true,
@@ -83,6 +83,43 @@ async function getChapter(): Promise<ChapterWithCutoff | null> {
       slipCutoffTimeOfDay: true,
     },
   });
+}
+
+function errorResponse(
+  error: string,
+  status: number,
+  headers?: Record<string, string>,
+): NextResponse {
+  return NextResponse.json({ error }, { status, headers });
+}
+
+function jobSubmissionErrorResponse(error: unknown): NextResponse {
+  if (error instanceof PptJobHttpError) {
+    if (error.status === 400) {
+      return errorResponse("PPT job request was rejected", 400);
+    }
+    if (error.status === 429) {
+      const headers = error.retryAfter === null
+        ? undefined
+        : { "Retry-After": String(error.retryAfter) };
+      return errorResponse("PPT generation queue is full", 429, headers);
+    }
+    if (error.status === 507) {
+      return errorResponse("PPT job storage is unavailable", 507);
+    }
+  }
+  return errorResponse("PPT service unavailable", 502);
+}
+
+export function applyInterleaveSuppression(
+  payload: { enabled: Record<string, boolean> },
+  definitions: Array<{ slideKey: string; templateKey: string | null }>,
+): void {
+  for (const definition of definitions) {
+    if (isInterleaveOnlySlide(definition.slideKey, definition.templateKey)) {
+      payload.enabled[definition.slideKey] = false;
+    }
+  }
 }
 
 /**
@@ -318,9 +355,25 @@ export async function GET() {
 // POST /api/ppt/auto-generate — build slide data and generate PPT
 export async function POST(request: NextRequest) {
   try {
+    const { auth } = await import("@/lib/auth");
+    const session = await auth();
+    if (!session?.user) return errorResponse("Unauthorized", 401);
+
     const body = await request.json();
-    const chapter = await getChapter();
-    const chapterId = chapter?.id ?? "default";
+    const requestedChapterId =
+      typeof body.chapterId === "string" && body.chapterId.trim()
+        ? body.chapterId.trim()
+        : null;
+    const authorization = await resolveAuthorizedPptChapter(
+      session,
+      requestedChapterId,
+    );
+    if (!authorization.ok) {
+      return errorResponse(authorization.error, authorization.status);
+    }
+    const chapterId = authorization.chapterId;
+    const chapter = await getChapterById(chapterId);
+    if (!chapter) return errorResponse("No chapter context", 400);
 
     // R14 MR-C: derive the slip-cutoff timestamp from `body.meetingDate` and
     // the chapter's cutoff config. `undefined` means "no filter" (legacy
@@ -347,7 +400,7 @@ export async function POST(request: NextRequest) {
 
     // Fetch all active members with profile data
     const members = await prisma.member.findMany({
-      where: { status: "ACTIVE" },
+      where: { status: "ACTIVE", chapterId },
       select: MEMBER_SELECT,
     });
 
@@ -355,7 +408,7 @@ export async function POST(request: NextRequest) {
     const slides: Record<string, SlideData> = {};
 
     // 1. Designation-based slides (roles → people on slides)
-    const autoFilledRoles = await buildDesignationSlides(slides, chapterId);
+    await buildDesignationSlides(slides, chapterId);
 
     const seatingMembers = await loadPublishedSeatingMembers(chapterId);
 
@@ -546,24 +599,25 @@ export async function POST(request: NextRequest) {
 
     // Detect external_pptx slides and bake relative hyperlinks; collect the
     // slug → source-path map for the zip bundler. Mutates meetingData.slides in place.
-    const externalMap = prepareExternalPptxPayload(meetingData);
+    try {
+      const externalMap = prepareExternalPptxPayload(meetingData);
 
     // Save the pre-resolve version (human-readable /uploads paths preserved;
     // pptx_rel_target now baked) so ppt-builder can read it back unchanged.
-    await fetch(`${PPT_SERVICE_URL}/meeting-data`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(meetingData),
-    });
+      await fetch(`${PPT_SERVICE_URL}/meeting-data`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(meetingData),
+      });
 
     // For the generate call, rewrite /uploads/... → absolute filesystem paths
     // so Python can open the files.
-    const resolvedMeetingData = resolveAssetPathsDeep(meetingData) as {
-      slides: Record<string, unknown>;
-      enabled: Record<string, boolean>;
-      slide_order: string[];
-      custom_slide_defs: unknown[];
-    };
+      const resolvedMeetingData = resolveAssetPathsDeep(meetingData) as {
+        slides: Record<string, unknown>;
+        enabled: Record<string, boolean>;
+        slide_order: string[];
+        custom_slide_defs: unknown[];
+      };
 
     // Round 7 M27 (C34/C36 regression after M26 narrowed M21):
     // Re-suppress standalone deck rendering of interleave-only slides AFTER
@@ -583,84 +637,28 @@ export async function POST(request: NextRequest) {
     // embedding for the 5 power-slot items. Doing it here, AFTER
     // resolveAssetPathsDeep, gets us both — embedding works AND blank
     // standalones don't ship.
-    for (const def of allSlideDefs) {
-      if (isInterleaveOnlySlide(def.slideKey, def.templateKey)) {
-        resolvedMeetingData.enabled[def.slideKey] = false;
-      }
+      applyInterleaveSuppression(resolvedMeetingData, allSlideDefs);
+
+      const attachments = await collectExternalAttachments(externalMap);
+      const fingerprint = createPptJobFingerprint({
+        chapterId,
+        payload: resolvedMeetingData,
+        attachments,
+      });
+      const job = await submitPptJob({
+        fingerprint,
+        chapterId,
+        downloadFilename: buildDownloadFilename().replace(/\.pptx$/, ".zip"),
+        payload: resolvedMeetingData,
+        attachments,
+        contractVersion: 1,
+      });
+      return NextResponse.json(addPublicPptJobUrls(job), { status: 202 });
+    } catch (error) {
+      return jobSubmissionErrorResponse(error);
     }
-
-    const genRes = await fetch(`${PPT_SERVICE_URL}/generate-full`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(resolvedMeetingData),
-    });
-    const genData = (await genRes.json()) as {
-      filename?: string;
-      error?: string;
-      slides_count?: number;
-      slide_keys?: (string | null)[];
-    };
-
-    if (genData.error || !genData.filename || !genData.filename.endsWith(".pptx")) {
-      return NextResponse.json(
-        { error: genData.error || "ppt-service did not return a .pptx filename" },
-        { status: 500 },
-      );
-    }
-
-    // R12-architecture: cache the deck's slide_keys-per-position on the
-    // Chapter row so /slide-manager numbering reads from authoritative
-    // Python output rather than re-deriving the count via a shadow
-    // implementation. `slide_keys` is aligned 1:1 with `prs.slides` (the
-    // actual rendered deck). Best-effort write — a cache failure must not
-    // block returning the deck to the user.
-    if (Array.isArray(genData.slide_keys) && genData.slide_keys.length > 0) {
-      try {
-        await prisma.chapter.update({
-          where: { id: chapterId },
-          data: {
-            lastDeckNumbering: {
-              slideKeys: genData.slide_keys,
-              slidesCount: genData.slides_count ?? genData.slide_keys.length,
-              generatedAt: new Date().toISOString(),
-            },
-          },
-        });
-      } catch (cacheErr) {
-        console.error("[auto-generate] Failed to cache deck numbering:", cacheErr);
-      }
-    }
-
-    // Fetch the generated deck and return a bundle (zip if external slides, pptx otherwise).
-    const mainRes = await fetch(`${PPT_SERVICE_URL}/static/downloads/${genData.filename}`);
-    if (!mainRes.ok) {
-      return NextResponse.json(
-        { error: `Failed to fetch generated pptx (${mainRes.status})` },
-        { status: 502 },
-      );
-    }
-    const mainBuf = Buffer.from(await mainRes.arrayBuffer());
-
-    // Build a human-friendly download filename: `BNI_Kronos_Meeting_YYYY-MM-DD_HH-MM-SS.pptx`
-    // using the server's current time. Server-side file keeps its uuid suffix
-    // so concurrent /generate-full requests don't collide on disk; the
-    // browser save dialog uses this friendlier name via Content-Disposition.
-    const downloadFilename = buildDownloadFilename();
-    const response = await buildBundleResponse(downloadFilename, mainBuf, externalMap);
-
-    // Pass back metadata the UI uses for its toast. Clients read these as
-    // custom response headers; missing values fall back gracefully on the client.
-    const slidesGenerated = genData.slides_count ?? Object.keys(slides).length;
-    response.headers.set("X-Slides-Generated", String(slidesGenerated));
-    response.headers.set(
-      "X-Auto-Filled-Roles",
-      encodeURIComponent(JSON.stringify(autoFilledRoles)),
-    );
-    response.headers.set("X-Has-Bundle", Object.keys(externalMap).length > 0 ? "1" : "0");
-
-    return response;
   } catch (e) {
-    return NextResponse.json({ error: String(e) }, { status: 500 });
+    return errorResponse("Failed to prepare PPT generation", 500);
   }
 }
 
