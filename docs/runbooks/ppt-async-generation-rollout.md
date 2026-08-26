@@ -57,20 +57,32 @@ must use the following order and preserve the volumes.
 
 1. Build, test, review, and make the approved images available; record their
    immutable tag. No database migration is expected for this feature.
-2. Deploy **one** new `ppt-service` container using that tag while retaining
-   `ppt_data` and `ppt_downloads`; stop the prior PPT-service only after the
-   new service starts. Never run two job managers against the same volumes.
-3. Inspect `/health` and logs after its startup recovery. Do not continue if
+2. Quiesce PPT admission before touching `ppt-service`. Use the approved
+   traffic control to prevent new generation submissions; this feature has no
+   service pause endpoint. Record each current job ID, state, phase, and queue
+   position. Prefer to let the sole `RUNNING` job finish and drain the queue.
+   If the window cannot wait, the recorded `QUEUED` jobs remain durable and a
+   `RUNNING` job is recovered once at startup; record that controlled recovery
+   decision. A brief PPT-admission outage is expected during this handoff.
+3. Stop the old `ppt-service` process/container **before** starting the new
+   one, retaining `ppt_data` and `ppt_downloads`. Verify the old container has
+   exited and no PPT job worker remains before continuing; do not use a scale
+   swap and do not start a second manager against the same volumes.
+4. Start exactly one new `ppt-service` container using the approved tag and
+   preserved volumes. Inspect `/health` and logs after its startup recovery.
+   Do not continue if
    `workerAlive` is false, `cleanupHealthy` is false, or storage is below the
    configured free-space floor. Confirm any existing ready ZIP still has the
    recorded metadata before switching the UI.
-4. Deploy the new Next.js `app` container(s) only after the compatible PPT
+5. Reopen PPT admission only after the new service is healthy and recovery
+   evidence has been recorded. Deploy the new Next.js `app` container(s) only
+   after the compatible PPT
    service is healthy. The new UI submits/polls jobs, so it must never be
    exposed ahead of the job API. Keep the existing application available until
    its replacement passes `/api/health`.
-5. Restart the unrelated `bni-worker` only if the approved deploy mechanism
+6. Restart the unrelated `bni-worker` only if the approved deploy mechanism
    requires its matching image; it is not part of PPT queue acceptance.
-6. Recheck the public app health and run the acceptance sequence below.
+7. Recheck the public app health and run the acceptance sequence below.
 
 If the approved deployment automation cannot enforce that order and the
 one-instance constraint, stop and obtain an approved automation change; do not
@@ -189,11 +201,18 @@ Worker after a failed greater-than-95-second test.
 
 Use the approved prior image tag and the repository rollback mechanism only
 after recording the failure and preserving durable volumes. Roll back the app
-first if the new UI is faulty; the job-capable PPT service may remain in place
-to preserve durable job records and ready artifacts. Roll back the PPT service
-only with an image known to be compatible with the retained job metadata and
-the app path that remains exposed. Do not delete or reinterpret job metadata
-as meeting configuration, and do not delete ZIPs/uploads as a rollback step.
+first if the new UI is faulty; its zero-downtime swap must not start or scale a
+second PPT-service. The job-capable PPT service may remain in place to preserve
+durable job records and ready artifacts.
+
+For a PPT-service rollback, use the same quiesced handoff as forward rollout:
+prevent new admissions, record active/queued job state, stop the current
+PPT-service, verify no worker/container remains, then start exactly one
+previous compatible service against the preserved volumes. Never overlap old
+and rollback PPT workers. Use only an image known to be compatible with the
+retained job metadata and the app path that remains exposed. Do not delete or
+reinterpret job metadata as meeting configuration, and do not delete ZIPs or
+uploads as a rollback step.
 
 After either rollback, re-run health inspection, public app health, and the
 minimal authenticated status/download check. Record whether affected jobs are
