@@ -9,11 +9,16 @@ import json
 import time
 import tempfile
 import logging
+import atexit
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Mapping
 
 from flask import Flask, request, render_template, jsonify, send_file
 from slide_templates import build_full_presentation, TEMPLATE_MAP
 from meeting_config import MEETING_SLIDES
 from full_generation import NoRenderableSlidesError, generate_full_deck
+from ppt_jobs import JobStore, PptJobManager, create_jobs_blueprint
 
 logging.basicConfig(
     filename=os.path.join(os.path.dirname(os.path.abspath(__file__)), 'bni_ppt.log'),
@@ -57,7 +62,11 @@ def index():
 
 @app.route('/health')
 def health():
-    return jsonify({'status': 'ok'})
+    body = {'status': 'ok'}
+    manager = app.extensions.get('ppt_job_manager')
+    if manager is not None:
+        body['pptJobs'] = manager.health()
+    return jsonify(body)
 
 
 @app.route('/generate', methods=['POST'])
@@ -797,7 +806,100 @@ def generate_full():
         log.error(f"Full generation failed: {e}\n{tb}")
         return jsonify({'error': str(e), 'traceback': tb}), 500
 
-if __name__ == '__main__':
+
+@dataclass(frozen=True)
+class PptJobConfig:
+    job_root: Path
+    work_root: Path
+    download_root: Path
+    allowed_attachment_roots: tuple[Path, ...]
+    queue_limit: int
+    retention_seconds: int
+    max_ready: int
+    max_bytes: int
+    min_free_bytes: int
+    cleanup_interval_seconds: int
+
+
+def _required_path(environ: Mapping[str, str], name: str) -> Path:
+    raw = environ.get(name, '').strip()
+    path = Path(raw)
+    if not raw or not path.is_absolute():
+        raise ValueError(f'{name} must be an absolute path')
+    return path
+
+
+def _required_int(environ: Mapping[str, str], name: str, *, minimum: int) -> int:
+    raw = environ.get(name, '').strip()
+    try:
+        value = int(raw)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f'{name} must be an integer') from exc
+    if value < minimum:
+        raise ValueError(f'{name} must be at least {minimum}')
+    return value
+
+
+def load_ppt_job_config(environ: Mapping[str, str]) -> PptJobConfig:
+    """Load the complete server-controlled job configuration."""
+    roots_raw = environ.get('PPT_JOB_ALLOWED_ATTACHMENT_ROOTS', '')
+    roots = tuple(Path(value.strip()) for value in roots_raw.split(',') if value.strip())
+    if not roots or any(not root.is_absolute() for root in roots):
+        raise ValueError('PPT_JOB_ALLOWED_ATTACHMENT_ROOTS must contain absolute paths')
+    return PptJobConfig(
+        job_root=_required_path(environ, 'PPT_JOB_ROOT'),
+        work_root=_required_path(environ, 'PPT_JOB_WORK_ROOT'),
+        download_root=_required_path(environ, 'PPT_JOB_DOWNLOAD_ROOT'),
+        allowed_attachment_roots=roots,
+        queue_limit=_required_int(environ, 'PPT_JOB_QUEUE_LIMIT', minimum=0),
+        retention_seconds=_required_int(environ, 'PPT_JOB_RETENTION_SECONDS', minimum=1),
+        max_ready=_required_int(environ, 'PPT_JOB_MAX_READY', minimum=1),
+        max_bytes=_required_int(environ, 'PPT_JOB_MAX_BYTES', minimum=1),
+        min_free_bytes=_required_int(environ, 'PPT_JOB_MIN_FREE_BYTES', minimum=0),
+        cleanup_interval_seconds=_required_int(
+            environ, 'PPT_JOB_CLEANUP_INTERVAL_SECONDS', minimum=1
+        ),
+    )
+
+
+def build_ppt_job_manager(config: PptJobConfig) -> PptJobManager:
+    """Construct, but do not start, the service's sole job manager."""
+    return PptJobManager(
+        JobStore(config.job_root),
+        config.download_root,
+        work_dir=config.work_root,
+        allowed_attachment_roots=config.allowed_attachment_roots,
+        queue_limit=config.queue_limit,
+        max_age_seconds=config.retention_seconds,
+        ready_ttl_seconds=config.retention_seconds,
+        max_ready=config.max_ready,
+        max_bytes=config.max_bytes,
+        min_free_bytes=config.min_free_bytes,
+        cleanup_interval_seconds=config.cleanup_interval_seconds,
+    )
+
+
+def register_ppt_job_routes(flask_app: Flask, manager: PptJobManager) -> None:
+    """Bind the injected manager to one app without owning its lifecycle."""
+    if 'ppt_job_manager' in flask_app.extensions:
+        raise RuntimeError('PPT job routes are already configured')
+    flask_app.extensions['ppt_job_manager'] = manager
+    flask_app.register_blueprint(create_jobs_blueprint(manager))
+
+
+def run_service(environ: Mapping[str, str] = os.environ) -> None:
+    """Start the worker only in the executable service startup path."""
     from waitress import serve
+
+    manager = build_ppt_job_manager(load_ppt_job_config(environ))
+    register_ppt_job_routes(app, manager)
+    manager.start()
+    atexit.register(manager.stop, timeout=30)
     print("BNI PPT Maker running on http://127.0.0.1:5051")
-    serve(app, host='0.0.0.0', port=5051, channel_timeout=120)
+    try:
+        serve(app, host='0.0.0.0', port=5051, channel_timeout=120)
+    finally:
+        manager.stop(timeout=30)
+
+if __name__ == '__main__':
+    run_service()

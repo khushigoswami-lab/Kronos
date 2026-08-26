@@ -246,6 +246,19 @@ class PptJobManager:
     def get(self, job_id: str) -> JobRecord:
         return self._effective_record(self.store.load(job_id))
 
+    def queue_position(self, job_id: str) -> int | None:
+        """Return the one-based durable FIFO position for a queued job."""
+        with self._admission_lock:
+            records = [self._effective_record(record) for record in self.store.list_records()]
+            queued = sorted(
+                (record for record in records if record.status is JobStatus.QUEUED),
+                key=lambda record: (record.created_at, record.job_id),
+            )
+            for position, record in enumerate(queued, start=1):
+                if record.job_id == job_id:
+                    return position
+        return None
+
     def acquire_download(self, job_id: str) -> JobRecord:
         with self._download_lock:
             record = self.get(job_id)

@@ -698,6 +698,35 @@ def test_process_allows_only_one_live_worker_owner(tmp_path):
         second.stop()
 
 
+def test_queue_position_uses_durable_fifo_records_and_ignores_nonqueued_jobs(tmp_path):
+    """Status polling cannot drift with stale in-memory queue entries after recovery."""
+    downloads = tmp_path / "downloads"
+    downloads.mkdir()
+    store = ObservedJobStore(tmp_path / "jobs")
+    later, _ = store.create_or_get(make_request("b" * 64))
+    running, _ = store.create_or_get(make_request("c" * 64))
+    earlier, _ = store.create_or_get(make_request("a" * 64))
+    later.created_at = FIXED_NOW - timedelta(minutes=1)
+    running.created_at = FIXED_NOW - timedelta(minutes=3)
+    running.status = JobStatus.RUNNING
+    running.phase = "rendering"
+    earlier.created_at = FIXED_NOW - timedelta(minutes=2)
+    for record in (later, running, earlier):
+        store.save(record)
+    manager = PptJobManager(
+        store,
+        downloads,
+        allowed_attachment_roots=[],
+        clock=lambda: FIXED_NOW,
+        min_free_bytes=0,
+    )
+
+    assert manager.queue_position(earlier.job_id) == 1
+    assert manager.queue_position(later.job_id) == 2
+    assert manager.queue_position(running.job_id) is None
+    assert manager.queue_position("99999999-9999-4999-8999-999999999999") is None
+
+
 def test_pre_dispatch_failure_does_not_stop_later_jobs(tmp_path, monkeypatch):
     """A request-load exception for one item cannot terminate the durable worker loop."""
     downloads = tmp_path / "downloads"
