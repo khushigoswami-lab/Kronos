@@ -396,6 +396,7 @@ class PptJobManager:
             return
         if record.status in {JobStatus.READY, JobStatus.FAILED, JobStatus.EXPIRED}:
             return
+        self._remove_failed_outputs(job_id)
         record.status = JobStatus.FAILED
         record.phase = "failed"
         record.completed_at = self.clock()
@@ -405,7 +406,6 @@ class PptJobManager:
         record.error_message = "Presentation generation could not be started."
         record.diagnostic_id = diagnostic_id
         self._save_or_overlay(record, phase="dispatch_failure_persist")
-        self._remove_owned_artifact(job_id)
         log_job_event("failed", record, diagnosticId=diagnostic_id)
 
     def _run_job(self, job_id: str) -> None:
@@ -465,6 +465,7 @@ class PptJobManager:
             self._refresh_ready_metrics()
             log_job_event("ready", record, artifactBytes=artifact.size)
         except Exception as exc:
+            self._remove_failed_outputs(job_id)
             self._persist_failure(record, exc, phase)
         finally:
             try:
@@ -653,6 +654,29 @@ class PptJobManager:
                     phase="artifact_cleanup",
                     job_id=job_id,
                 )
+
+    def _remove_failed_outputs(self, job_id: str) -> None:
+        """Remove every job-owned output before publishing a durable failure."""
+        first_error: OSError | None = None
+        for path in (
+            self.work_dir / f"{job_id}.pptx",
+            self.downloads_dir / f"{job_id}.zip.tmp",
+            self.downloads_dir / f"{job_id}.zip",
+        ):
+            try:
+                path.unlink(missing_ok=True)
+            except OSError as exc:
+                if first_error is None:
+                    first_error = exc
+                log_exception_diagnostic(
+                    "failed_output_cleanup_failed",
+                    exc,
+                    diagnostic_id=str(uuid.uuid4()),
+                    phase="failed_output_cleanup",
+                    job_id=job_id,
+                )
+        if first_error is not None:
+            raise first_error
 
     def _refresh_ready_metrics(self) -> None:
         ready = [record for record in self._effective_records() if record.status is JobStatus.READY]

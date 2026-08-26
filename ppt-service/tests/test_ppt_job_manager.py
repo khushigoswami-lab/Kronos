@@ -51,6 +51,28 @@ class ObservedJobStore(JobStore):
             )
 
 
+class FailureOrderStore(ObservedJobStore):
+    """Record owned outputs present immediately before FAILED is persisted."""
+
+    def __init__(self, root, downloads, work_dir):
+        super().__init__(root)
+        self.downloads = downloads
+        self.work_dir = work_dir
+        self.outputs_present_when_failed_saved = []
+
+    def save(self, record):
+        if record.status is JobStatus.FAILED:
+            owned_paths = (
+                self.work_dir / f"{record.job_id}.pptx",
+                self.downloads / f"{record.job_id}.zip.tmp",
+                self.downloads / f"{record.job_id}.zip",
+            )
+            self.outputs_present_when_failed_saved.append(
+                [path.name for path in owned_paths if path.exists()]
+            )
+        super().save(record)
+
+
 class RenderProbe:
     def __init__(self):
         self.call_count = 0
@@ -260,7 +282,8 @@ def test_renderer_failure_is_sanitized_and_removes_intermediate(tmp_path):
     """A renderer exception cannot leak diagnostics to clients or leave a PPTX behind."""
     downloads = tmp_path / "downloads"
     downloads.mkdir()
-    store = ObservedJobStore(tmp_path / "jobs")
+    work_dir = tmp_path / "work"
+    store = FailureOrderStore(tmp_path / "jobs", downloads, work_dir)
 
     def fail(payload, output_path):
         Path(output_path).write_bytes(b"partial")
@@ -274,6 +297,7 @@ def test_renderer_failure_is_sanitized_and_removes_intermediate(tmp_path):
         bundle_publisher=make_publisher(downloads),
         clock=lambda: FIXED_NOW,
         min_free_bytes=0,
+        work_dir=work_dir,
     )
     manager.start()
     try:
@@ -286,6 +310,7 @@ def test_renderer_failure_is_sanitized_and_removes_intermediate(tmp_path):
         assert failed.error_message == "Presentation generation failed."
         assert "TOP-SECRET" not in failed.error_message
         assert str(uuid.UUID(failed.diagnostic_id)) == failed.diagnostic_id
+        assert store.outputs_present_when_failed_saved == [[]]
         assert not (manager.work_dir / f"{job_id}.pptx").exists()
     finally:
         manager.stop()
@@ -294,9 +319,9 @@ def test_renderer_failure_is_sanitized_and_removes_intermediate(tmp_path):
 def test_ready_persistence_failure_removes_published_zip_and_intermediate(tmp_path):
     """A ZIP cannot remain orphaned when the authoritative READY write fails."""
 
-    class FailReadyOnceStore(ObservedJobStore):
-        def __init__(self, root):
-            super().__init__(root)
+    class FailReadyOnceStore(FailureOrderStore):
+        def __init__(self, root, downloads, work_dir):
+            super().__init__(root, downloads, work_dir)
             self.failed_ready_save = False
 
         def save(self, record):
@@ -307,7 +332,8 @@ def test_ready_persistence_failure_removes_published_zip_and_intermediate(tmp_pa
 
     downloads = tmp_path / "downloads"
     downloads.mkdir()
-    store = FailReadyOnceStore(tmp_path / "jobs")
+    work_dir = tmp_path / "work"
+    store = FailReadyOnceStore(tmp_path / "jobs", downloads, work_dir)
     manager = PptJobManager(
         store,
         downloads,
@@ -316,6 +342,7 @@ def test_ready_persistence_failure_removes_published_zip_and_intermediate(tmp_pa
         bundle_publisher=make_publisher(downloads),
         clock=lambda: FIXED_NOW,
         min_free_bytes=0,
+        work_dir=work_dir,
     )
     manager.start()
     try:
@@ -323,6 +350,7 @@ def test_ready_persistence_failure_removes_published_zip_and_intermediate(tmp_pa
         store.wait_for_terminal([job_id])
 
         assert store.load(job_id).status is JobStatus.FAILED
+        assert store.outputs_present_when_failed_saved == [[]]
         assert not (downloads / f"{job_id}.zip").exists()
         assert not (manager.work_dir / f"{job_id}.pptx").exists()
     finally:
@@ -731,7 +759,8 @@ def test_pre_dispatch_failure_does_not_stop_later_jobs(tmp_path, monkeypatch):
     """A request-load exception for one item cannot terminate the durable worker loop."""
     downloads = tmp_path / "downloads"
     downloads.mkdir()
-    store = ObservedJobStore(tmp_path / "jobs")
+    work_dir = tmp_path / "work"
+    store = FailureOrderStore(tmp_path / "jobs", downloads, work_dir)
     render = RenderProbe()
     manager = PptJobManager(
         store,
@@ -741,9 +770,11 @@ def test_pre_dispatch_failure_does_not_stop_later_jobs(tmp_path, monkeypatch):
         bundle_publisher=make_publisher(downloads),
         clock=lambda: FIXED_NOW,
         min_free_bytes=0,
+        work_dir=work_dir,
     )
     failed_id = manager.submit(make_request("a" * 64)).record.job_id
     succeeding_id = manager.submit(make_request("b" * 64)).record.job_id
+    (downloads / f"{failed_id}.zip").write_bytes(b"stale")
     original_load_request = manager._load_request
 
     def fail_one_request(job_id):
@@ -759,6 +790,7 @@ def test_pre_dispatch_failure_does_not_stop_later_jobs(tmp_path, monkeypatch):
         assert failed.status is JobStatus.FAILED
         assert failed.error_code == "WORKER_DISPATCH_FAILED"
         assert "SECRET-SOURCE-PATH" not in failed.error_message
+        assert store.outputs_present_when_failed_saved == [[]]
         assert manager.get(succeeding_id).status is JobStatus.READY
         assert manager.health()["workerAlive"] is True
     finally:
