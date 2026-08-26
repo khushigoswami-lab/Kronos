@@ -9,6 +9,7 @@ import logging
 import queue
 import shutil
 import threading
+import traceback
 import uuid
 from collections import Counter
 from dataclasses import dataclass
@@ -71,6 +72,39 @@ def log_job_event(event: str, record: JobRecord | JobRequest | None, **fields: o
     LOGGER.info(json.dumps(value, separators=(",", ":"), sort_keys=True))
 
 
+def log_exception_diagnostic(
+    event: str,
+    exc: BaseException,
+    *,
+    diagnostic_id: str,
+    phase: str,
+    job_id: str | None = None,
+) -> None:
+    """Log exception identity and stack locations without exception text or source paths."""
+    frames = [
+        {
+            "file": Path(frame.filename).name,
+            "function": frame.name,
+            "line": frame.lineno,
+        }
+        for frame in traceback.extract_tb(exc.__traceback__)
+    ]
+    LOGGER.error(
+        json.dumps(
+            {
+                "event": event,
+                "diagnosticId": diagnostic_id,
+                "jobId": job_id,
+                "phase": phase,
+                "exceptionClass": type(exc).__name__,
+                "frames": frames,
+            },
+            separators=(",", ":"),
+            sort_keys=True,
+        )
+    )
+
+
 class PptJobManager:
     """Own exactly one daemon worker and persist every job transition."""
 
@@ -119,7 +153,7 @@ class PptJobManager:
 
         self._admission_lock = threading.RLock()
         self._lifecycle_lock = threading.RLock()
-        self._download_lock = threading.Lock()
+        self._download_lock = threading.RLock()
         self._cleanup_lock = threading.Lock()
         self._state_lock = threading.Lock()
         self._queue: queue.Queue[object] = queue.Queue()
@@ -128,6 +162,7 @@ class PptJobManager:
         self._owns_process_worker = False
         self._running_job_id: str | None = None
         self._active_downloads: Counter[str] = Counter()
+        self._record_overrides: dict[str, JobRecord] = {}
         self._storage_available = True
         self._last_cleanup_at: datetime | None = None
         self._cleanup_error: str | None = None
@@ -168,29 +203,29 @@ class PptJobManager:
                     _PROCESS_WORKER_LOCK.release()
                 raise
 
-    def stop(self) -> None:
+    def stop(self, timeout: float | None = None) -> bool:
+        if timeout is not None and timeout < 0:
+            raise ValueError("timeout must be non-negative or null")
         with self._lifecycle_lock:
             worker = self._worker
             if worker is None:
-                return
+                return True
             self._stop.set()
             self._queue.put(_STOP)
-        if worker is not threading.current_thread():
-            worker.join()
-        with self._lifecycle_lock:
-            if self._worker is worker:
-                self._worker = None
-            if self._owns_process_worker:
-                self._owns_process_worker = False
-                _PROCESS_WORKER_LOCK.release()
+        if worker is threading.current_thread():
+            return False
+        worker.join(timeout=timeout)
+        return not worker.is_alive()
 
     def submit(self, request: JobRequest) -> Submission:
         request.to_dict()
         with self._admission_lock:
             reusable = self.store.find_reusable_by_fingerprint(request.fingerprint)
             if reusable is not None:
-                log_job_event("deduplicated", reusable)
-                return Submission(reusable, deduplicated=True)
+                reusable = self._effective_record(reusable)
+                if reusable.status in {JobStatus.QUEUED, JobStatus.RUNNING, JobStatus.READY}:
+                    log_job_event("deduplicated", reusable)
+                    return Submission(reusable, deduplicated=True)
 
             self.run_cleanup(force=True)
             if self._queued_distinct_count() >= self.queue_limit:
@@ -209,11 +244,11 @@ class PptJobManager:
             return Submission(record, deduplicated=False)
 
     def get(self, job_id: str) -> JobRecord:
-        return self.store.load(job_id)
+        return self._effective_record(self.store.load(job_id))
 
     def acquire_download(self, job_id: str) -> JobRecord:
         with self._download_lock:
-            record = self.store.load(job_id)
+            record = self.get(job_id)
             if record.status is not JobStatus.READY:
                 raise ValueError("job artifact is not ready")
             self._active_downloads[job_id] += 1
@@ -251,6 +286,7 @@ class PptJobManager:
                 and (now - self._last_cleanup_at).total_seconds() < self.cleanup_interval_seconds
             ):
                 return None
+            self._retry_record_overrides()
             try:
                 with self._download_lock:
                     protected = {job_id for job_id, count in self._active_downloads.items() if count > 0}
@@ -269,38 +305,95 @@ class PptJobManager:
                         record = self.store.load(job_id)
                         record.status = JobStatus.EXPIRED
                         record.phase = "expired"
-                        self.store.save(record)
+                        self._save_or_overlay(record, phase="retention_persist")
                         log_job_event("expired", record)
             except Exception as exc:
                 self._storage_available = False
-                self._cleanup_error = f"{type(exc).__name__}: {exc}"
+                self._cleanup_error = type(exc).__name__
                 self._last_cleanup_at = now
-                LOGGER.exception("PPT retention cleanup failed")
+                log_exception_diagnostic(
+                    "cleanup_failed",
+                    exc,
+                    diagnostic_id=str(uuid.uuid4()),
+                    phase="retention",
+                )
+                self._refresh_ready_metrics()
                 return None
 
-            self._storage_available = result.storage_available
-            self._cleanup_error = None
+            self._retry_record_overrides()
+            with self._state_lock:
+                persistence_pending = bool(self._record_overrides)
+            self._storage_available = result.storage_available and not persistence_pending
+            self._cleanup_error = "persistence_pending" if persistence_pending else None
             self._last_cleanup_at = now
             self._refresh_ready_metrics()
             log_job_event("cleanup_finished", None, reclaimedBytes=result.deleted_bytes)
             return result
 
     def _queued_distinct_count(self) -> int:
-        return sum(record.status is JobStatus.QUEUED for record in self.store.list_records())
+        return sum(record.status is JobStatus.QUEUED for record in self._effective_records())
 
     def _worker_loop(self) -> None:
-        while not self._stop.is_set():
-            try:
-                item = self._queue.get(timeout=self.worker_poll_seconds)
-            except queue.Empty:
-                self.run_cleanup(force=False)
-                continue
-            try:
-                if item is _STOP:
-                    return
-                self._run_job(str(item))
-            finally:
-                self._queue.task_done()
+        worker = threading.current_thread()
+        try:
+            while not self._stop.is_set():
+                try:
+                    item = self._queue.get(timeout=self.worker_poll_seconds)
+                except queue.Empty:
+                    self.run_cleanup(force=False)
+                    continue
+                try:
+                    if item is _STOP:
+                        return
+                    try:
+                        self._run_job(str(item))
+                    except Exception as exc:
+                        try:
+                            self._handle_dispatch_failure(str(item), exc)
+                        except Exception as handler_exc:
+                            log_exception_diagnostic(
+                                "worker_dispatch_handler_failed",
+                                handler_exc,
+                                diagnostic_id=str(uuid.uuid4()),
+                                phase="dispatch_failure_persist",
+                                job_id=str(item),
+                            )
+                finally:
+                    self._queue.task_done()
+        finally:
+            with self._lifecycle_lock:
+                if self._worker is worker:
+                    self._worker = None
+                if self._owns_process_worker:
+                    self._owns_process_worker = False
+                    _PROCESS_WORKER_LOCK.release()
+
+    def _handle_dispatch_failure(self, job_id: str, exc: Exception) -> None:
+        diagnostic_id = str(uuid.uuid4())
+        log_exception_diagnostic(
+            "worker_dispatch_failed",
+            exc,
+            diagnostic_id=diagnostic_id,
+            phase="dispatch",
+            job_id=job_id,
+        )
+        try:
+            record = self.store.load(job_id)
+        except Exception:
+            return
+        if record.status in {JobStatus.READY, JobStatus.FAILED, JobStatus.EXPIRED}:
+            return
+        record.status = JobStatus.FAILED
+        record.phase = "failed"
+        record.completed_at = self.clock()
+        record.expires_at = None
+        self._clear_result_evidence(record)
+        record.error_code = "WORKER_DISPATCH_FAILED"
+        record.error_message = "Presentation generation could not be started."
+        record.diagnostic_id = diagnostic_id
+        self._save_or_overlay(record, phase="dispatch_failure_persist")
+        self._remove_owned_artifact(job_id)
+        log_job_event("failed", record, diagnosticId=diagnostic_id)
 
     def _run_job(self, job_id: str) -> None:
         record = self.store.load(job_id)
@@ -314,6 +407,7 @@ class PptJobManager:
         record.started_at = started
         record.completed_at = None
         record.expires_at = None
+        self._clear_result_evidence(record)
         record.error_code = None
         record.error_message = None
         record.diagnostic_id = None
@@ -362,8 +456,14 @@ class PptJobManager:
         finally:
             try:
                 intermediate.unlink(missing_ok=True)
-            except OSError:
-                LOGGER.exception("Failed to remove PPT intermediate for job %s", job_id)
+            except OSError as exc:
+                log_exception_diagnostic(
+                    "intermediate_cleanup_failed",
+                    exc,
+                    diagnostic_id=str(uuid.uuid4()),
+                    phase="intermediate_cleanup",
+                    job_id=job_id,
+                )
             if not ready_persisted:
                 self._remove_owned_artifact(job_id)
             with self._state_lock:
@@ -394,12 +494,12 @@ class PptJobManager:
         record.error_message = message
         record.diagnostic_id = diagnostic_id
         self.store.save(record)
-        LOGGER.exception(
-            "PPT job failed jobId=%s diagnosticId=%s phase=%s",
-            record.job_id,
-            diagnostic_id,
-            phase,
-            exc_info=exc,
+        log_exception_diagnostic(
+            "job_execution_failed",
+            exc,
+            diagnostic_id=diagnostic_id,
+            phase=phase,
+            job_id=record.job_id,
         )
         log_job_event("failed", record, diagnosticId=diagnostic_id)
 
@@ -424,8 +524,13 @@ class PptJobManager:
                     continue
                 try:
                     path.unlink()
-                except OSError:
-                    LOGGER.exception("Failed to remove stale PPT output %s", path)
+                except OSError as exc:
+                    log_exception_diagnostic(
+                        "startup_cleanup_failed",
+                        exc,
+                        diagnostic_id=str(uuid.uuid4()),
+                        phase="startup_cleanup",
+                    )
 
     def _recover_records(self) -> None:
         for record in self.store.list_records():
@@ -447,6 +552,7 @@ class PptJobManager:
                 record.started_at = None
                 record.completed_at = None
                 record.expires_at = None
+                self._clear_result_evidence(record)
                 record.error_code = None
                 record.error_message = None
                 record.diagnostic_id = None
@@ -492,8 +598,14 @@ class PptJobManager:
                 return
             if artifact.resolve(strict=True) == expected.resolve():
                 artifact.unlink()
-        except OSError:
-            LOGGER.exception("Failed to remove invalid PPT artifact %s", artifact)
+        except OSError as exc:
+            log_exception_diagnostic(
+                "invalid_artifact_cleanup_failed",
+                exc,
+                diagnostic_id=str(uuid.uuid4()),
+                phase="recovery_cleanup",
+                job_id=record.job_id,
+            )
 
     @staticmethod
     def _sha256(path: Path) -> str:
@@ -509,9 +621,7 @@ class PptJobManager:
         record.phase = "failed"
         record.completed_at = self.clock()
         record.expires_at = None
-        record.artifact_path = None
-        record.artifact_size = None
-        record.etag = None
+        self._clear_result_evidence(record)
         record.error_code = code
         record.error_message = message
         record.diagnostic_id = diagnostic_id
@@ -522,10 +632,63 @@ class PptJobManager:
         for path in (self.downloads_dir / f"{job_id}.zip", self.downloads_dir / f"{job_id}.zip.tmp"):
             try:
                 path.unlink(missing_ok=True)
-            except OSError:
-                LOGGER.exception("Failed to remove PPT artifact output %s", path)
+            except OSError as exc:
+                log_exception_diagnostic(
+                    "artifact_cleanup_failed",
+                    exc,
+                    diagnostic_id=str(uuid.uuid4()),
+                    phase="artifact_cleanup",
+                    job_id=job_id,
+                )
 
     def _refresh_ready_metrics(self) -> None:
-        ready = [record for record in self.store.list_records() if record.status is JobStatus.READY]
+        ready = [record for record in self._effective_records() if record.status is JobStatus.READY]
         self._ready_count = len(ready)
         self._ready_bytes = sum(record.artifact_size or 0 for record in ready)
+
+    @staticmethod
+    def _clone_record(record: JobRecord) -> JobRecord:
+        return JobRecord.from_dict(record.to_dict())
+
+    @staticmethod
+    def _clear_result_evidence(record: JobRecord) -> None:
+        record.slides_count = None
+        record.slide_keys = []
+        record.artifact_path = None
+        record.artifact_size = None
+        record.etag = None
+
+    def _effective_record(self, record: JobRecord) -> JobRecord:
+        with self._state_lock:
+            override = self._record_overrides.get(record.job_id)
+            return self._clone_record(override if override is not None else record)
+
+    def _effective_records(self) -> list[JobRecord]:
+        records = {record.job_id: record for record in self.store.list_records()}
+        with self._state_lock:
+            records.update(self._record_overrides)
+        return [self._clone_record(record) for record in records.values()]
+
+    def _save_or_overlay(self, record: JobRecord, *, phase: str) -> bool:
+        try:
+            self.store.save(record)
+        except Exception as exc:
+            with self._state_lock:
+                self._record_overrides[record.job_id] = self._clone_record(record)
+            log_exception_diagnostic(
+                "job_state_persist_failed",
+                exc,
+                diagnostic_id=str(uuid.uuid4()),
+                phase=phase,
+                job_id=record.job_id,
+            )
+            return False
+        with self._state_lock:
+            self._record_overrides.pop(record.job_id, None)
+        return True
+
+    def _retry_record_overrides(self) -> None:
+        with self._state_lock:
+            pending = [self._clone_record(record) for record in self._record_overrides.values()]
+        for record in pending:
+            self._save_or_overlay(record, phase="state_reconciliation")

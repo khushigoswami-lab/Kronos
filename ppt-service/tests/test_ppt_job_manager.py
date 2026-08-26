@@ -419,6 +419,51 @@ def test_startup_recovers_fifo_and_fails_a_second_interruption(tmp_path):
         manager.stop()
 
 
+def test_recovered_retry_clears_stale_result_evidence_before_render(tmp_path):
+    """A restarted attempt cannot expose slides or artifact metadata from its interrupted run."""
+    downloads = tmp_path / "downloads"
+    downloads.mkdir()
+    store = ObservedJobStore(tmp_path / "jobs")
+    record, _ = store.create_or_get(make_request("a" * 64))
+    record.status = JobStatus.RUNNING
+    record.phase = "packaging"
+    record.attempt = 1
+    record.started_at = FIXED_NOW - timedelta(minutes=5)
+    record.slides_count = 7
+    record.slide_keys = ["stale-slide"]
+    record.artifact_path = str(downloads / f"{record.job_id}.zip")
+    record.artifact_size = 99
+    record.etag = "f" * 64
+    store.save(record)
+    history_start = len(store.history)
+    render = BlockingRenderProbe()
+    manager = PptJobManager(
+        store,
+        downloads,
+        allowed_attachment_roots=[],
+        renderer=render,
+        bundle_publisher=make_publisher(downloads),
+        clock=lambda: FIXED_NOW,
+        min_free_bytes=0,
+    )
+
+    manager.start()
+    try:
+        assert render.started.wait(timeout=3)
+        retry_history = store.history[history_start:]
+        recovered = next(item for item in retry_history if item.status is JobStatus.QUEUED)
+        running = store.load(record.job_id)
+        for item in (recovered, running):
+            assert item.slides_count is None
+            assert item.slide_keys == []
+            assert item.artifact_path is None
+            assert item.artifact_size is None
+            assert item.etag is None
+    finally:
+        render.release.set()
+        manager.stop()
+
+
 def test_startup_validates_ready_artifacts_and_removes_owned_temps(tmp_path):
     """A missing/corrupt ZIP cannot remain READY after restart, while a valid ZIP survives."""
     downloads = tmp_path / "downloads"
@@ -511,6 +556,62 @@ def test_active_download_counter_protects_until_final_release(tmp_path):
     assert not artifact.exists()
 
 
+def test_cleanup_save_failure_uses_tombstone_until_persistence_recovers(tmp_path):
+    """Deleted ZIP metadata cannot remain publicly READY when EXPIRED persistence fails."""
+
+    class FailExpiredSavesStore(ObservedJobStore):
+        def __init__(self, root):
+            super().__init__(root)
+            self.expired_failures_remaining = 2
+
+        def save(self, record):
+            if record.status is JobStatus.EXPIRED and self.expired_failures_remaining:
+                self.expired_failures_remaining -= 1
+                raise OSError("SECRET-SOURCE-PATH expired metadata failure")
+            super().save(record)
+
+    downloads = tmp_path / "downloads"
+    downloads.mkdir()
+    store = FailExpiredSavesStore(tmp_path / "jobs")
+    record, _ = store.create_or_get(make_request("a" * 64))
+    artifact = downloads / f"{record.job_id}.zip"
+    artifact.write_bytes(b"zip")
+    record.status = JobStatus.READY
+    record.phase = "ready"
+    record.completed_at = FIXED_NOW - timedelta(hours=25)
+    record.expires_at = FIXED_NOW - timedelta(hours=1)
+    record.artifact_path = str(artifact)
+    record.artifact_size = 3
+    record.etag = "e" * 64
+    store.save(record)
+    manager = PptJobManager(
+        store,
+        downloads,
+        allowed_attachment_roots=[],
+        clock=lambda: FIXED_NOW,
+        min_free_bytes=0,
+    )
+
+    manager.acquire_download(record.job_id)
+    manager.run_cleanup(force=True)
+    assert manager.health()["readyArtifacts"] == 1
+    manager.release_download(record.job_id)
+    manager.run_cleanup(force=True)
+
+    assert not artifact.exists()
+    assert manager.get(record.job_id).status is JobStatus.EXPIRED
+    failed_cleanup_health = manager.health()
+    assert failed_cleanup_health["readyArtifacts"] == 0
+    assert failed_cleanup_health["readyBytes"] == 0
+    assert failed_cleanup_health["cleanupHealthy"] is False
+
+    replacement = manager.submit(make_request("a" * 64))
+    assert replacement.deduplicated is False
+    assert replacement.record.job_id != record.job_id
+    assert store.load(record.job_id).status is JobStatus.EXPIRED
+    assert manager.health()["cleanupHealthy"] is True
+
+
 def test_cleanup_schedule_health_and_lifecycle_are_deterministic(tmp_path):
     """Cleanup cadence, health counters, and repeated start/stop cannot drift with wall sleeps."""
     downloads = tmp_path / "downloads"
@@ -583,14 +684,173 @@ def test_process_allows_only_one_live_worker_owner(tmp_path):
         min_free_bytes=0,
     )
 
-    first.start()
     try:
+        first.start()
         with pytest.raises(RuntimeError, match="already active"):
             second.start()
     finally:
         first.stop()
-    second.start()
-    second.stop()
+        second.stop()
+    try:
+        second.start()
+    finally:
+        first.stop()
+        second.stop()
+
+
+def test_pre_dispatch_failure_does_not_stop_later_jobs(tmp_path, monkeypatch):
+    """A request-load exception for one item cannot terminate the durable worker loop."""
+    downloads = tmp_path / "downloads"
+    downloads.mkdir()
+    store = ObservedJobStore(tmp_path / "jobs")
+    render = RenderProbe()
+    manager = PptJobManager(
+        store,
+        downloads,
+        allowed_attachment_roots=[],
+        renderer=render,
+        bundle_publisher=make_publisher(downloads),
+        clock=lambda: FIXED_NOW,
+        min_free_bytes=0,
+    )
+    failed_id = manager.submit(make_request("a" * 64)).record.job_id
+    succeeding_id = manager.submit(make_request("b" * 64)).record.job_id
+    original_load_request = manager._load_request
+
+    def fail_one_request(job_id):
+        if job_id == failed_id:
+            raise RuntimeError("SECRET-SOURCE-PATH request load failed")
+        return original_load_request(job_id)
+
+    monkeypatch.setattr(manager, "_load_request", fail_one_request)
+    manager.start()
+    try:
+        store.wait_for_terminal([failed_id, succeeding_id])
+        failed = manager.get(failed_id)
+        assert failed.status is JobStatus.FAILED
+        assert failed.error_code == "WORKER_DISPATCH_FAILED"
+        assert "SECRET-SOURCE-PATH" not in failed.error_message
+        assert manager.get(succeeding_id).status is JobStatus.READY
+        assert manager.health()["workerAlive"] is True
+    finally:
+        manager.stop()
+
+
+def test_worker_exit_finalizer_releases_process_owner(tmp_path):
+    """A genuinely exited worker cannot permanently block another manager in the process."""
+    first_downloads = tmp_path / "first-downloads"
+    second_downloads = tmp_path / "second-downloads"
+    first_downloads.mkdir()
+    second_downloads.mkdir()
+    first = PptJobManager(
+        ObservedJobStore(tmp_path / "first-jobs"),
+        first_downloads,
+        allowed_attachment_roots=[],
+        clock=lambda: FIXED_NOW,
+        min_free_bytes=0,
+        worker_poll_seconds=60,
+    )
+    second = PptJobManager(
+        ObservedJobStore(tmp_path / "second-jobs"),
+        second_downloads,
+        allowed_attachment_roots=[],
+        clock=lambda: FIXED_NOW,
+        min_free_bytes=0,
+    )
+
+    try:
+        first.start()
+        worker = first._worker
+        first._stop.set()
+        first._queue.put("wake-worker")
+        worker.join(timeout=3)
+        assert worker.is_alive() is False
+        second.start()
+        assert second.health()["workerAlive"] is True
+    finally:
+        first.stop()
+        second.stop()
+
+
+def test_stop_timeout_keeps_owner_until_blocked_worker_exits(tmp_path):
+    """A timed-out stop cannot release ownership while renderer code is still running."""
+    first_downloads = tmp_path / "first-downloads"
+    second_downloads = tmp_path / "second-downloads"
+    first_downloads.mkdir()
+    second_downloads.mkdir()
+    render = BlockingRenderProbe()
+    first = PptJobManager(
+        ObservedJobStore(tmp_path / "first-jobs"),
+        first_downloads,
+        allowed_attachment_roots=[],
+        renderer=render,
+        bundle_publisher=make_publisher(first_downloads),
+        clock=lambda: FIXED_NOW,
+        min_free_bytes=0,
+    )
+    second = PptJobManager(
+        ObservedJobStore(tmp_path / "second-jobs"),
+        second_downloads,
+        allowed_attachment_roots=[],
+        clock=lambda: FIXED_NOW,
+        min_free_bytes=0,
+    )
+
+    try:
+        first.start()
+        first.submit(make_request("a" * 64))
+        assert render.started.wait(timeout=3)
+        worker = first._worker
+        assert first.stop(timeout=0) is False
+        with pytest.raises(RuntimeError, match="already active"):
+            second.start()
+        render.release.set()
+        worker.join(timeout=3)
+        second.start()
+    finally:
+        render.release.set()
+        try:
+            first.stop(timeout=3)
+            second.stop(timeout=3)
+        except TypeError:
+            first.stop()
+            second.stop()
+
+
+def test_failure_diagnostics_redact_exception_text_and_source_path(tmp_path, caplog):
+    """Diagnostic logs retain class/frames without raw exception tokens or full source paths."""
+    downloads = tmp_path / "downloads"
+    downloads.mkdir()
+    store = ObservedJobStore(tmp_path / "jobs")
+    secret = "SECRET-SOURCE-PATH-CUSTOMER-42"
+
+    def fail(payload, output_path):
+        raise ValueError(f"renderer opened C:/uploads/{secret}/private.pptx")
+
+    manager = PptJobManager(
+        store,
+        downloads,
+        allowed_attachment_roots=[],
+        renderer=fail,
+        bundle_publisher=make_publisher(downloads),
+        clock=lambda: FIXED_NOW,
+        min_free_bytes=0,
+    )
+    caplog.set_level("ERROR", logger="ppt_jobs.manager")
+    manager.start()
+    try:
+        job_id = manager.submit(make_request("a" * 64)).record.job_id
+        store.wait_for_terminal([job_id])
+    finally:
+        manager.stop()
+
+    combined = caplog.text
+    assert secret not in combined
+    assert "C:/uploads" not in combined
+    diagnostic = next(json.loads(message) for message in caplog.messages if message.startswith("{"))
+    assert diagnostic["exceptionClass"] == "ValueError"
+    assert diagnostic["phase"] == "rendering"
+    assert diagnostic["frames"]
 
 
 def test_required_pipeline_events_are_json_and_never_include_payload(tmp_path, caplog):
