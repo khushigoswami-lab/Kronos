@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useForm, Controller, type Path } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Loader2, FileText } from "lucide-react";
+import { Loader2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -209,27 +209,6 @@ export function SignupWizard() {
                   .
                 </div>
               )}
-
-              <div className="rounded-lg border border-border/80 bg-muted/30 p-4 space-y-2.5">
-                <div className="flex items-center gap-2 text-foreground font-semibold text-sm">
-                  <FileText className="h-4 w-4 text-primary" />
-                  <span>Terms &amp; Conditions</span>
-                </div>
-                <ul className="space-y-1.5 text-xs text-muted-foreground">
-                  <li className="flex items-start gap-2">
-                    <span className="text-primary font-bold">•</span>
-                    <span><strong>Training Included:</strong> Complete operational training is provided for chapter administrators and leadership team.</span>
-                  </li>
-                  <li className="flex items-start gap-2">
-                    <span className="text-primary font-bold">•</span>
-                    <span><strong>Initial Setup:</strong> Dedicated setup assistance will incur an initial setup fee.</span>
-                  </li>
-                  <li className="flex items-start gap-2">
-                    <span className="text-primary font-bold">•</span>
-                    <span><strong>Meeting Setup Support:</strong> Live meeting setup support will be additionally charged at ₹3,000.</span>
-                  </li>
-                </ul>
-              </div>
             </>
           )}
 
