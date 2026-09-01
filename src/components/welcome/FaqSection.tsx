@@ -7,7 +7,7 @@ const FAQS: Faq[] = [
   {
     question: "How much does it cost?",
     answer:
-      "Traffic Light Scoring is ₹20/member per 6 months, PPT Suite is ₹30/member per 6 months, and Reports is free.",
+      "Traffic Light Scoring is ₹20/member per 6 months, Presentation Suite is ₹25/member per 6 months, and Reports is ₹5/member per 6 months.",
   },
   {
     question: "How long does setup take?",

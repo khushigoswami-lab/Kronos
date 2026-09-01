@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Users } from "lucide-react";
 import { ThemeToggle } from "@/components/layout/ThemeToggle";
 import { Button } from "@/components/ui/button";
 
@@ -18,9 +19,7 @@ export function WelcomeHeader() {
       <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-6 py-3.5 sm:px-8 lg:px-12">
         <Link href="/" className="flex shrink-0 items-center gap-2.5">
           <span className="flex h-8 w-8 items-center justify-center rounded-md bg-primary text-primary-foreground">
-            <span style={{ fontFamily: FONT_DISPLAY }} className="text-base font-semibold">
-              BNI
-            </span>
+            <Users className="h-4 w-4" />
           </span>
           <span style={{ fontFamily: FONT_DISPLAY }} className="text-lg font-semibold">
             Chapter Management

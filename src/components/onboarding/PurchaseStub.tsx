@@ -3,7 +3,7 @@ import { Label } from "@/components/ui/label";
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Loader2, CheckCircle2, PartyPopper, Check } from "lucide-react";
+import { Loader2, CheckCircle2, PartyPopper, Check, FileText } from "lucide-react";
 import Script from "next/script";
 
 import { Button } from "@/components/ui/button";
@@ -313,6 +313,27 @@ export function PurchaseStub() {
               {errorMessage}
             </div>
           )}
+
+          <div className="rounded-lg border border-border/80 bg-muted/30 p-4 space-y-2.5">
+            <div className="flex items-center gap-2 text-foreground font-semibold text-sm">
+              <FileText className="h-4 w-4 text-primary" />
+              <span>Terms &amp; Conditions</span>
+            </div>
+            <ul className="space-y-1.5 text-xs text-muted-foreground">
+              <li className="flex items-start gap-2">
+                <span className="text-primary font-bold">•</span>
+                <span><strong>Training Included:</strong> Complete operational training is provided for chapter administrators and leadership team.</span>
+              </li>
+              <li className="flex items-start gap-2">
+                <span className="text-primary font-bold">•</span>
+                <span><strong>Initial Setup:</strong> Dedicated setup assistance will incur an initial setup fee.</span>
+              </li>
+              <li className="flex items-start gap-2">
+                <span className="text-primary font-bold">•</span>
+                <span><strong>Meeting Setup Support:</strong> Live meeting setup support will be additionally charged at ₹3,000.</span>
+              </li>
+            </ul>
+          </div>
         </CardContent>
 
         <CardFooter className="flex flex-col gap-4">

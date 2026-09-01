@@ -3,16 +3,16 @@ import { render, screen } from "@testing-library/react";
 import { WelcomeHeader } from "./WelcomeHeader";
 
 describe("WelcomeHeader", () => {
-  it("shows a BNI badge and 'Chapter Management' wordmark, not Kronos", () => {
+  it("shows 'Chapter Management' wordmark without BNI or Kronos", () => {
     render(<WelcomeHeader />);
-    expect(screen.getByText("BNI")).toBeInTheDocument();
     expect(screen.getByText("Chapter Management")).toBeInTheDocument();
+    expect(screen.queryByText("BNI")).not.toBeInTheDocument();
     expect(screen.queryByText("Kronos")).not.toBeInTheDocument();
   });
 
   it("links the brand mark to the public home page", () => {
     render(<WelcomeHeader />);
-    const brand = screen.getByRole("link", { name: /BNI.*Chapter Management/i });
+    const brand = screen.getByRole("link", { name: /Chapter Management/i });
     expect(brand).toHaveAttribute("href", "/");
   });
 

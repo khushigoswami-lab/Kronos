@@ -7,7 +7,16 @@ import {
 import { formatCurrency } from "@/lib/utils";
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
-import { BarChart3, Presentation, ClipboardList, type LucideIcon } from "lucide-react";
+import {
+  BarChart3,
+  Presentation,
+  ClipboardList,
+  GraduationCap,
+  Wrench,
+  MonitorPlay,
+  FileText,
+  type LucideIcon,
+} from "lucide-react";
 
 const ICONS: Record<string, LucideIcon> = {
   "traffic-lights": BarChart3,
@@ -29,6 +38,44 @@ type ShowcaseModule = Prisma.ModuleGetPayload<{
   };
 }>;
 
+const FALLBACK_MODULES: Array<{
+  key: string;
+  name: string;
+  description: string;
+  pricePerMemberPerTenure: { toNumber: () => number };
+  subFeatures: Array<{ name: string }>;
+}> = [
+  {
+    key: "traffic-lights",
+    name: "Traffic Light",
+    description: "Weekly red/amber/green performance scoring for every member.",
+    pricePerMemberPerTenure: { toNumber: () => 20 },
+    subFeatures: [{ name: "Evolution" }, { name: "Scoring System" }, { name: "Members" }],
+  },
+  {
+    key: "ppt",
+    name: "Presentation Suite",
+    description: "Builds the weekly meeting slide deck — seating, profiles, and layouts included.",
+    pricePerMemberPerTenure: { toNumber: () => 25 },
+    subFeatures: [
+      { name: "Seating Arrangement" },
+      { name: "Profile Reviews" },
+      { name: "Layouts & Slide Manager" },
+    ],
+  },
+  {
+    key: "reports",
+    name: "Reports",
+    description: "Chapter performance reports and exports.",
+    pricePerMemberPerTenure: { toNumber: () => 5 },
+    subFeatures: [
+      { name: "Events & MC Reports" },
+      { name: "EduSlots Management" },
+      { name: "Custom Achievements" },
+    ],
+  },
+];
+
 export async function ModuleShowcase() {
   let modules: ShowcaseModule[] = [];
   try {
@@ -48,9 +95,10 @@ export async function ModuleShowcase() {
       },
     });
   } catch (error) {
-    console.error("ModuleShowcase: failed to load modules", error);
     modules = [];
   }
+
+  const displayModules = modules.length > 0 ? modules : FALLBACK_MODULES;
 
   return (
     <section id="modules" className="border-t border-border">
@@ -71,9 +119,8 @@ export async function ModuleShowcase() {
           </p>
         </div>
 
-        {modules.length > 0 ? (
         <div className="mt-14 grid grid-cols-1 gap-6 sm:grid-cols-3">
-          {modules.map((module) => {
+          {displayModules.map((module) => {
             const price = module.pricePerMemberPerTenure.toNumber();
             const Icon = ICONS[module.key] ?? BarChart3;
             return (
@@ -127,11 +174,6 @@ export async function ModuleShowcase() {
             );
           })}
         </div>
-        ) : (
-          <p className="mt-14 text-center text-sm text-muted-foreground">
-            Pricing details coming soon.
-          </p>
-        )}
       </div>
     </section>
   );

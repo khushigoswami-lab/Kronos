@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { WelcomeHeader } from "@/components/welcome/WelcomeHeader";
 import { AboutSection } from "@/components/welcome/AboutSection";
@@ -12,9 +13,9 @@ import { FaqSection } from "@/components/welcome/FaqSection";
 import { ContactSection } from "@/components/welcome/ContactSection";
 
 export const metadata: Metadata = {
-  title: "BNI Chapter Management | Scoring, Seating, Slides & Members",
+  title: "Chapter Management | Scoring, Seating, Slides & Members",
   description:
-    "Scoring, seating, slide decks, and member profiles — everything a BNI chapter runs on, in one place.",
+    "Scoring, seating, slide decks, and member profiles — everything your chapter runs on, in one place.",
 };
 
 // ModuleShowcase queries the database directly. ISR avoids a build-time DB
@@ -107,16 +108,14 @@ export default function LandingPage() {
             <div>
               <div className="flex items-center gap-2.5">
                 <span className="flex h-7 w-7 items-center justify-center rounded-md bg-primary text-primary-foreground">
-                  <span style={{ fontFamily: FONT_DISPLAY }} className="text-sm font-semibold">
-                    BNI
-                  </span>
+                  <Users className="h-4 w-4" />
                 </span>
                 <span style={{ fontFamily: FONT_DISPLAY }} className="text-base font-semibold">
                   Chapter Management
                 </span>
               </div>
               <p className="mt-3 max-w-xs text-sm text-muted-foreground">
-                Meeting management built for BNI chapters — scoring, seating,
+                Meeting management built for chapters — scoring, seating,
                 slide decks, and member profiles, all in one place.
               </p>
             </div>
@@ -208,7 +207,7 @@ export default function LandingPage() {
           </div>
 
           <div className="mt-10 border-t border-border pt-6 text-center text-sm text-muted-foreground">
-            © {new Date().getFullYear()} BNI Chapter Management.
+            © {new Date().getFullYear()} Chapter Management.
           </div>
         </div>
       </footer>

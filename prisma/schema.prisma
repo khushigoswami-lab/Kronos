@@ -7,268 +7,145 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-enum UserRole {
-  SUPER_ADMIN
-  CHAPTER_ADMIN
-  LT_MEMBER
-}
-
-enum SubscriptionStatus {
-  ACTIVE
-  EXPIRED
-  CANCELLED
-}
-
-enum ModuleStatus {
-  ACTIVE
-  INACTIVE
-}
-
-enum AttendanceStatus {
-  ABSENT
-  SUB
-}
-
-enum UserStatus {
-  ACTIVE
-  INACTIVE
-  PENDING
-}
-
-enum ChapterStatus {
-  ACTIVE
-  INACTIVE
-}
-
-enum MemberStatus {
-  ACTIVE
-  INACTIVE
-  ON_LEAVE
-}
-
-enum ReportType {
-  MONTHLY
-  CURRENT_MONTH
-  SLIPS_AUDIT
-}
-
-enum ImportSource {
-  CSV_UPLOAD
-  PDF_UPLOAD
-  MANUAL
-  API_SYNC
-  BNI_AUTOMATION
-}
-
-enum ColorStatus {
-  GREEN
-  AMBER
-  RED
-  GREY
-}
-
-enum MeetingDay {
-  SUNDAY
-  MONDAY
-  TUESDAY
-  WEDNESDAY
-  THURSDAY
-  FRIDAY
-  SATURDAY
-}
-
-enum RoleFrequency {
-  WEEKLY
-  MONTHLY
-  TENURE
-}
-
-enum SlideType {
-  STATIC // Fixed content, rarely changes (phones silent, core values)
-  DATA_DRIVEN // Populated from DB each meeting (welcome date, stats)
-  DESIGNATION // Auto-filled from role assignments (president, sponsors)
-  RULES_BASED // Calculated from scoring thresholds (clubs, green smiley)
-}
-
-enum SlideDisplayMode {
-  ROLE_TITLE // Show role name as subtitle (e.g., "President")
-  COMPANY_INFO // Show company + category (e.g., "ABC Corp - Insurance")
-  MEMBER_NAME // Show just the member's full name
-  COMPANY_ONLY // Show company name only — no category (e.g., Title Sponsor)
-  BLANK // Show nothing below the name — name + photo only
-}
-
-// BNI Automation Enums
-enum BniFetchJobStatus {
-  PENDING
-  PROCESSING
-  COMPLETED
-  FAILED
-  CANCELLED
-}
-
-enum BniReportType {
-  PALMS
-  SPONSOR
-  SLIPS_AUDIT
-  CHAPTER_ROSTER
-  MEMBER_TRAINING
-}
-
 model User {
-  id                   String     @id @default(uuid())
-  email                String     @unique
+  id                   String              @id @default(uuid())
+  email                String              @unique
   passwordHash         String
   role                 UserRole
   chapterId            String?
-  chapter              Chapter?   @relation(fields: [chapterId], references: [id])
   firstName            String
   lastName             String
-  status               UserStatus @default(ACTIVE)
+  status               UserStatus          @default(ACTIVE)
   lastLoginAt          DateTime?
   passwordResetToken   String?
   passwordResetExpires DateTime?
-  createdAt            DateTime   @default(now())
-  updatedAt            DateTime   @updatedAt
-  memberId             String?    @unique
-  member               Member?    @relation(fields: [memberId], references: [id], onDelete: Cascade)
-
-  importBatches       ImportBatch[]
-  reviewedSubmissions ProfileSubmission[]
-  notifications       Notification[]
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
+  memberId             String?             @unique
+  importBatches        ImportBatch[]
+  notifications        Notification[]
+  reviewedSubmissions  ProfileSubmission[]
+  chapter              Chapter?            @relation(fields: [chapterId], references: [id])
+  member               Member?             @relation(fields: [memberId], references: [id], onDelete: Cascade)
 
   @@index([email])
   @@index([chapterId])
 }
 
 model Chapter {
-  id                  String        @id @default(uuid())
-  name                String
-  slug                String        @unique
-  membershipFee       Decimal       @default(0)
-  currency            String        @default("USD")
-  timezone            String        @default("UTC")
-  meetingDay          MeetingDay    @default(WEDNESDAY)
+  id                           String                      @id @default(uuid())
+  name                         String
+  slug                         String                      @unique
+  membershipFee                Decimal                     @default(0)
+  currency                     String                      @default("USD")
+  timezone                     String                      @default("UTC")
+  meetingDay                   MeetingDay                  @default(WEDNESDAY)
   /// R14 / MR-A — day offset (relative to meetingDay) for the slip-data cutoff anchor; -1 = day before meeting.
-  slipCutoffDayOffset Int           @default(-1)
+  slipCutoffDayOffset          Int                         @default(-1)
   /// R14 / MR-A — chapter-local time-of-day "HH:MM" for the slip-data cutoff anchor (default 21:30 matches pre-R14 hardcoded behavior).
-  slipCutoffTimeOfDay String        @default("21:30")
-  status              ChapterStatus @default(ACTIVE)
-  settings            Json          @default("{}")
-  publicToken         String?       @unique
-  whatsappPhoneNumberId     String?
-  whatsappTokenCiphertext   String?
-  whatsappTokenIv           String?
-  createdAt           DateTime      @default(now())
-  updatedAt           DateTime      @updatedAt
-  // R12-architecture: slide_keys in render order from the most recent
-  // /generate-full response. Source of truth for /slide-manager numbering;
-  // replaces the duplicated Node-side computation that drifted whenever
-  // Python's renderer changed. Empty / null until the first regen completes.
-  // generatedAt is the server-side timestamp captured when the deck shipped.
-  // Schema: { slideKeys: string[]; generatedAt: string (ISO); slidesCount: number }
-  lastDeckNumbering   Json?
-
-  seatCeiling                  Int? // null = explicitly grandfathered only (Kronos, or manual grant); self-serve always gets a real number
-  ltSetupSkippedAt             DateTime? // set when signup skips LT role seeding for later setup
-  ltRoleCount                  Int? // target LT role count from signup; 0 when skipped
-  subscriptionRenewalDate      DateTime? // shared renewal date for all active module subscriptions; null until first purchase
-  seatOverflowWarningStartedAt DateTime? // set when active member count first exceeds seatCeiling + 2; cleared only on a successful band-upgrade purchase
-  renewalPaymentFailedAt       DateTime? // set when the renewal-check job's charge fails; cleared only on a successful renewal charge
-  chapterInfoConfirmedAt       DateTime? // set the first time the self-service Chapter Info tab is saved, even with unchanged defaults
+  slipCutoffTimeOfDay          String                      @default("21:30")
+  status                       ChapterStatus               @default(ACTIVE)
+  settings                     Json                        @default("{}")
+  publicToken                  String?                     @unique
+  createdAt                    DateTime                    @default(now())
+  updatedAt                    DateTime                    @updatedAt
+  lastDeckNumbering            Json?
+  seatCeiling                  Int?
+  subscriptionRenewalDate      DateTime?
+  seatOverflowWarningStartedAt DateTime?
+  renewalPaymentFailedAt       DateTime?
+  chapterInfoConfirmedAt       DateTime?
+  activeMasterLayoutId         String?
+  activeLayoutSnapshot         Json?
+  activeLayoutAppliedAt        DateTime?
+  pptLayoutOption              PptLayoutOption             @default(CUSTOM)
+  ltRoleCount                  Int?
+  ltSetupSkippedAt             DateTime?
+  pptSetupCompletedAt          DateTime?
+  preferredDeckType            PptDeckType                 @default(DEFAULT_MEETING_SEQUENCE)
   /// Chapter tagline shown on the welcome/title PPT slide. Null = omit.
   tagline                      String?
-
-  users           User[]
-  members         Member[]
-  rawActivityData RawActivityData[]
-  monthlyScores   MonthlyScore[]
-  scoringRules    ScoringRule[]
-  importBatches   ImportBatch[]
-
-  // BNI Automation relations
-  bniCredential    BniCredential?
-  bniFetchJobs     BniFetchJob[]
-  bniFetchHistory  BniFetchHistory[]
-  bniFetchSchedule BniFetchSchedule?
-  designations     ChapterDesignation[]
-  roleDefinitions  RoleDefinition[]
-  slideDefinitions SlideDefinition[]
-  pptSequences     PptSequence[]
-  masterLayouts    MasterLayout[]
-  presentations    Presentation[]
-  layoutAssets     LayoutAsset[]
-
-  activeMasterLayoutId  String?
-  activeMasterLayout    MasterLayout? @relation("ChapterActiveLayout", fields: [activeMasterLayoutId], references: [id], onDelete: SetNull)
-  activeLayoutSnapshot  Json?
-  activeLayoutAppliedAt DateTime?
-
-  seatingOrders         SeatingOrder[]
-  seatingAvoidancePairs SeatingAvoidancePair[]
-  seatingLayoutDefaults SeatingLayoutDefaults?
-  seatingPowerTeam      SeatingPowerTeamMember[]
-  audioTracks           ChapterAudioTrack[]
-  chapterTheme          ChapterTheme?
-  moduleSubscriptions   ChapterModuleSubscription[]
-  attendanceRecords     AttendanceRecord[]
-  roleSlideMappings     RoleSlideMapping[]
-  pptGenerationLogs     PptGenerationLog[]
-  pptLayoutOption       PptLayoutOption        @default(CUSTOM)
-  preferredDeckType     PptDeckType            @default(DEFAULT_MEETING_SEQUENCE)
-  pptSetupCompletedAt   DateTime?
-  meetingScripts        MeetingScript[]
-  presidentTodos        PresidentTodo[]
-  meetingBuilds         MeetingBuild[]
-  presidentUpdateProposals PresidentUpdateProposal[]
-  meetingRegistrations  MeetingRegistration[]
-  meetingCompletions    MeetingCompletion[]
-  notifications         Notification[]
+  whatsappPhoneNumberId        String?
+  whatsappTokenCiphertext      String?
+  whatsappTokenIv              String?
+  attendanceRecords            AttendanceRecord[]
+  bniCredential                BniCredential?
+  bniFetchHistory              BniFetchHistory[]
+  bniFetchJobs                 BniFetchJob[]
+  bniFetchSchedule             BniFetchSchedule?
+  activeMasterLayout           MasterLayout?               @relation("ChapterActiveLayout", fields: [activeMasterLayoutId], references: [id])
+  audioTracks                  ChapterAudioTrack?
+  designations                 ChapterDesignation[]
+  moduleSubscriptions          ChapterModuleSubscription[]
+  chapterTheme                 ChapterTheme?
+  importBatches                ImportBatch[]
+  layoutAssets                 LayoutAsset[]
+  masterLayouts                MasterLayout[]
+  meetingBuilds                MeetingBuild[]
+  meetingCompletions           MeetingCompletion[]
+  meetingRegistrations         MeetingRegistration[]
+  meetingScripts               MeetingScript[]
+  members                      Member[]
+  monthlyScores                MonthlyScore[]
+  notifications                Notification[]
+  pptGenerationLogs            PptGenerationLog[]
+  pptSequences                 PptSequence[]
+  presentations                Presentation[]
+  presidentTodos               PresidentTodo[]
+  presidentUpdateProposals     PresidentUpdateProposal[]
+  rawActivityData              RawActivityData[]
+  roleDefinitions              RoleDefinition[]
+  roleSlideMappings            RoleSlideMapping[]
+  scoringRules                 ScoringRule[]
+  seatingAvoidancePairs        SeatingAvoidancePair[]
+  seatingLayoutDefaults        SeatingLayoutDefaults?
+  seatingOrders                SeatingOrder[]
+  seatingPowerTeam             SeatingPowerTeamMember[]
+  slideDefinitions             SlideDefinition[]
+  users                        User[]
 
   @@index([slug])
   @@index([status])
 }
 
 model Member {
-  id           String       @id @default(uuid())
-  chapterId    String
-  chapter      Chapter      @relation(fields: [chapterId], references: [id], onDelete: Cascade)
-  firstName    String
-  lastName     String
-  email        String
-  company      String
-  category     String
-  joinDate     DateTime
-  status       MemberStatus @default(ACTIVE)
-  bniConnectId String?
-  phone        String?
-  droppedAt    DateTime?
-  connectedByMemberId String?
-  connectedBy  Member?  @relation("MemberConnectedBy", fields: [connectedByMemberId], references: [id], onDelete: SetNull)
-  createdAt    DateTime     @default(now())
-  updatedAt    DateTime     @updatedAt
-
-  user               User?
-  rawActivityData    RawActivityData[]
-  monthlyScores      MonthlyScore[]
-  profile            MemberProfile?
-  profileDraft       ProfileDraft?
-  profileSubmissions ProfileSubmission[]
-  profileOtps        ProfileOtp[]
-  designations       ChapterDesignation[]
-  attendanceRecords  AttendanceRecord[]
-  connectedMembers   Member[]           @relation("MemberConnectedBy")
-  connectionsFrom    MemberConnection[] @relation("ConnectionFrom")
-  connectionsTo      MemberConnection[] @relation("ConnectionTo")
+  id                   String                   @id @default(uuid())
+  chapterId            String
+  firstName            String
+  lastName             String
+  email                String
+  company              String
+  category             String
+  joinDate             DateTime
+  status               MemberStatus             @default(ACTIVE)
+  bniConnectId         String?
+  phone                String?
+  createdAt            DateTime                 @default(now())
+  updatedAt            DateTime                 @updatedAt
+  connectedByMemberId  String?
+  droppedAt            DateTime?
+  attendanceRecords    AttendanceRecord[]
+  designations         ChapterDesignation[]
   meetingRegistrations MeetingRegistration[]
-
+  chapter              Chapter                  @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  connectedBy          Member?                  @relation("MemberConnectedBy", fields: [connectedByMemberId], references: [id])
+  connectedMembers     Member[]                 @relation("MemberConnectedBy")
+  connectionsFrom      MemberConnection[]       @relation("ConnectionFrom")
+  connectionsTo        MemberConnection[]       @relation("ConnectionTo")
+  profile              MemberProfile?
+  monthlyScores        MonthlyScore[]
+  profileDraft         ProfileDraft?
+  profileOtps          ProfileOtp[]
+  profileSubmissions   ProfileSubmission[]
+  rawActivityData      RawActivityData[]
   seatingAssignments   SeatingAssignment[]
   seatingAvoidanceA    SeatingAvoidancePair[]   @relation("SeatingAvoidanceA")
   seatingAvoidanceB    SeatingAvoidancePair[]   @relation("SeatingAvoidanceB")
-  seatingShowrunnerOf  SeatingLayoutDefaults[]  @relation("SeatingShowrunner")
   seatingShowrunner2Of SeatingLayoutDefaults[]  @relation("SeatingShowrunner2")
   seatingShowrunner3Of SeatingLayoutDefaults[]  @relation("SeatingShowrunner3")
+  seatingShowrunnerOf  SeatingLayoutDefaults[]  @relation("SeatingShowrunner")
   seatingPowerTeam     SeatingPowerTeamMember[]
+  user                 User?
 
   @@unique([chapterId, email])
   @@index([chapterId])
@@ -279,10 +156,8 @@ model Member {
 model RawActivityData {
   id                String       @id @default(uuid())
   memberId          String
-  member            Member       @relation(fields: [memberId], references: [id], onDelete: Cascade)
   chapterId         String
-  chapter           Chapter      @relation(fields: [chapterId], references: [id], onDelete: Cascade)
-  reportMonth       String // "2025-01" format
+  reportMonth       String
   reportType        ReportType
   attendanceRate    Decimal
   attendanceCount   Int
@@ -298,10 +173,12 @@ model RawActivityData {
   sponsorships      Int
   source            ImportSource
   importBatchId     String?
-  importBatch       ImportBatch? @relation(fields: [importBatchId], references: [id])
   rawRowData        Json?
   importedAt        DateTime     @default(now())
   importedBy        String
+  chapter           Chapter      @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  importBatch       ImportBatch? @relation(fields: [importBatchId], references: [id])
+  member            Member       @relation(fields: [memberId], references: [id], onDelete: Cascade)
 
   @@unique([memberId, reportMonth, reportType])
   @@index([chapterId, reportMonth])
@@ -311,10 +188,8 @@ model RawActivityData {
 model MonthlyScore {
   id                  String      @id @default(uuid())
   memberId            String
-  member              Member      @relation(fields: [memberId], references: [id], onDelete: Cascade)
   chapterId           String
-  chapter             Chapter     @relation(fields: [chapterId], references: [id], onDelete: Cascade)
-  month               String // "2025-01" format
+  month               String
   attendanceScore     Int
   attendanceRate      Decimal
   oneToOneScore       Int
@@ -334,6 +209,8 @@ model MonthlyScore {
   colorStatus         ColorStatus
   calculatedAt        DateTime    @default(now())
   scoringRulesVersion String
+  chapter             Chapter     @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  member              Member      @relation(fields: [memberId], references: [id], onDelete: Cascade)
 
   @@unique([memberId, month])
   @@index([chapterId, month])
@@ -344,15 +221,15 @@ model MonthlyScore {
 model ScoringRule {
   id                String   @id @default(uuid())
   chapterId         String?
-  chapter           Chapter? @relation(fields: [chapterId], references: [id], onDelete: Cascade)
   metricName        String
   thresholds        Json
   maxScore          Int
   weight            Decimal  @default(0)
-  measurementPeriod String // "weekly" or "rolling_6_months"
+  measurementPeriod String
   isActive          Boolean  @default(true)
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
+  chapter           Chapter? @relation(fields: [chapterId], references: [id], onDelete: Cascade)
 
   @@unique([chapterId, metricName])
   @@index([chapterId])
@@ -360,299 +237,200 @@ model ScoringRule {
 }
 
 model ImportBatch {
-  id             String     @id @default(uuid())
-  chapterId      String
-  chapter        Chapter    @relation(fields: [chapterId], references: [id], onDelete: Cascade)
-  reportType     ReportType
-  reportMonth    String
-  fileName       String
-  rowsTotal      Int
-  rowsSuccessful Int
-  rowsFailed     Int
-  errors         Json?
-  importedBy     String
-  importedByUser User       @relation(fields: [importedBy], references: [id])
-  importedAt     DateTime   @default(now())
-
-  rawActivityData RawActivityData[]
+  id              String            @id @default(uuid())
+  chapterId       String
+  reportType      ReportType
+  reportMonth     String
+  fileName        String
+  rowsTotal       Int
+  rowsSuccessful  Int
+  rowsFailed      Int
+  errors          Json?
+  importedBy      String
+  importedAt      DateTime          @default(now())
   bniFetchHistory BniFetchHistory[]
+  chapter         Chapter           @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  importedByUser  User              @relation(fields: [importedBy], references: [id])
+  rawActivityData RawActivityData[]
 
   @@index([chapterId])
   @@index([importedAt])
 }
 
-// ============================================
-// BNI CONNECT AUTOMATION MODELS
-// ============================================
-
-// Store encrypted BNI credentials per chapter
 model BniCredential {
-  id        String  @id @default(uuid())
-  chapterId String  @unique
-  chapter   Chapter @relation(fields: [chapterId], references: [id], onDelete: Cascade)
-
-  // Encrypted using AES-256-GCM with per-record IV
-  encryptedUsername String // Base64 encoded ciphertext
-  encryptedPassword String // Base64 encoded ciphertext
-  iv                String // Initialization vector (unique per record)
-
-  // Validation status
-  isValidated      Boolean   @default(false)
-  lastValidatedAt  DateTime?
-  validationError  String?
-  validationStatus String? // INITIALIZING, LOGGING_IN, VERIFYING_ACCESS, COMPLETED, etc.
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  createdBy String
+  id                String    @id @default(uuid())
+  chapterId         String    @unique
+  encryptedUsername String
+  encryptedPassword String
+  iv                String
+  isValidated       Boolean   @default(false)
+  lastValidatedAt   DateTime?
+  validationError   String?
+  validationStatus  String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  createdBy         String
+  chapter           Chapter   @relation(fields: [chapterId], references: [id], onDelete: Cascade)
 
   @@index([chapterId])
 }
 
-// PostgreSQL-based job queue for fetch operations
 model BniFetchJob {
-  id        String  @id @default(uuid())
-  chapterId String
-  chapter   Chapter @relation(fields: [chapterId], references: [id], onDelete: Cascade)
-
-  // Job configuration
-  reportTypes BniReportType[] // Which reports to fetch
-  reportMonth String? // Optional: specific month (YYYY-MM), null = current
-  priority    Int             @default(0) // Higher = more urgent
-
-  // Status tracking
-  status      BniFetchJobStatus @default(PENDING)
-  attempts    Int               @default(0)
-  maxAttempts Int               @default(3)
-  lastError   String?
-
-  // Timing
-  scheduledFor DateTime  @default(now())
+  id           String            @id @default(uuid())
+  chapterId    String
+  reportTypes  BniReportType[]
+  reportMonth  String?
+  priority     Int               @default(0)
+  status       BniFetchJobStatus @default(PENDING)
+  attempts     Int               @default(0)
+  maxAttempts  Int               @default(3)
+  lastError    String?
+  scheduledFor DateTime          @default(now())
   startedAt    DateTime?
   completedAt  DateTime?
-  lockedAt     DateTime? // For worker claiming
-  lockedBy     String? // Worker instance ID
-
-  // Results
-  resultData Json? // Fetch results, file paths, etc.
-
-  // Audit
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-  triggeredBy String // User ID or "SYSTEM" for cron
-  triggerType String // "MANUAL" or "SCHEDULED"
+  lockedAt     DateTime?
+  lockedBy     String?
+  resultData   Json?
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+  triggeredBy  String
+  triggerType  String
+  chapter      Chapter           @relation(fields: [chapterId], references: [id], onDelete: Cascade)
 
   @@index([status, scheduledFor])
   @@index([chapterId, status])
   @@index([lockedAt])
 }
 
-// Fetch history for audit trail and status display
 model BniFetchHistory {
-  id        String  @id @default(uuid())
-  chapterId String
-  chapter   Chapter @relation(fields: [chapterId], references: [id], onDelete: Cascade)
-  jobId     String?
-
-  // What was fetched
-  reportType  BniReportType
-  reportMonth String // YYYY-MM format
-
-  // Results
+  id              String        @id @default(uuid())
+  chapterId       String
+  jobId           String?
+  reportType      BniReportType
+  reportMonth     String
   success         Boolean
   errorMessage    String?
-  fileSize        Int? // Downloaded file size in bytes
-  recordsFound    Int? // Number of records in scraped report
-  recordsImported Int? // Number of records successfully imported
-
-  // Timing
-  startedAt   DateTime?
-  completedAt DateTime?
-  durationMs  Int?
-
-  // Imported data reference
-  importBatchId String?
-  importBatch   ImportBatch? @relation(fields: [importBatchId], references: [id])
-
-  // Additional metadata
-  metadata Json?
-
-  createdAt DateTime @default(now())
+  fileSize        Int?
+  recordsFound    Int?
+  recordsImported Int?
+  startedAt       DateTime?
+  completedAt     DateTime?
+  durationMs      Int?
+  importBatchId   String?
+  metadata        Json?
+  createdAt       DateTime      @default(now())
+  chapter         Chapter       @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  importBatch     ImportBatch?  @relation(fields: [importBatchId], references: [id])
 
   @@index([chapterId, reportType])
   @@index([chapterId, createdAt])
 }
 
-// Schedule configuration per chapter
 model BniFetchSchedule {
-  id        String  @id @default(uuid())
-  chapterId String  @unique
-  chapter   Chapter @relation(fields: [chapterId], references: [id], onDelete: Cascade)
-
-  // Schedule configuration
-  isEnabled Boolean @default(false)
-
-  // NEW: Meeting-day-based scheduling (recommended)
-  useMeetingDayScheduling Boolean @default(false) // Feature flag to enable meeting-day scheduling
-  frequencyConfig         Json? // Custom frequency overrides per phase (optional)
-  lastSchedulingPhase     String? // Track which phase we scheduled from
-
-  // LEGACY: Cron-based scheduling (kept for backward compatibility)
-  // Frequency settings (cron expressions)
-  // Early month (days 1-7): less frequent
-  earlyMonthCron String @default("0 6 1-7 * *") // 6 AM daily on days 1-7
-
-  // Mid month (days 8-24): standard frequency
-  midMonthCron String @default("0 6 8-24 * *") // 6 AM daily on days 8-24
-
-  // Last week (days 25-31): more frequent
-  lateMonthCron String @default("0 6,18 25-31 * *") // 6 AM and 6 PM on days 25-31
-
-  // Which reports to fetch automatically
-  autoFetchPalms      Boolean @default(true)
-  autoFetchSponsor    Boolean @default(true)
-  autoFetchSlipsAudit Boolean @default(true)
-
-  // Auto-import fetched reports
-  autoImportReports Boolean @default(true)
-
-  // Timezone for cron evaluation
-  timezone String @default("UTC")
-
-  lastScheduledAt DateTime?
-  nextScheduledAt DateTime?
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id                      String    @id @default(uuid())
+  chapterId               String    @unique
+  isEnabled               Boolean   @default(false)
+  useMeetingDayScheduling Boolean   @default(false)
+  frequencyConfig         Json?
+  lastSchedulingPhase     String?
+  earlyMonthCron          String    @default("0 6 1-7 * *")
+  midMonthCron            String    @default("0 6 8-24 * *")
+  lateMonthCron           String    @default("0 6,18 25-31 * *")
+  autoFetchPalms          Boolean   @default(true)
+  autoFetchSponsor        Boolean   @default(true)
+  autoFetchSlipsAudit     Boolean   @default(true)
+  autoImportReports       Boolean   @default(true)
+  timezone                String    @default("UTC")
+  lastScheduledAt         DateTime?
+  nextScheduledAt         DateTime?
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+  chapter                 Chapter   @relation(fields: [chapterId], references: [id], onDelete: Cascade)
 
   @@index([isEnabled, nextScheduledAt])
 }
 
-// ============================================
-// MEMBER PROFILE & PROFILE SUBMISSIONS
-// ============================================
-
-enum ProfileSubmissionStatus {
-  PENDING
-  APPROVED
-  REJECTED
-}
-
-// Stores the current approved rich profile data for each member
 model MemberProfile {
-  id           String @id @default(uuid())
-  memberId     String @unique
-  member       Member @relation(fields: [memberId], references: [id], onDelete: Cascade)
-  profileToken String @unique @default(uuid()) // Used in /profile/[token] URL
-
-  // BNI Details section
-  nameAsPerBniConnect String? // Dropdown - linked member name
-  memberPhotoUrl      String? // "If you want to change it in PPT then you can upload it here"
-  // Photo crop positioning (drag-to-pan + zoom in PhotoPositioner). NULL on
-  // all three = render exactly like before (centered, fit-cover, no zoom).
-  photoCropX          Float? // 0..1, fraction of source image at the frame center
-  photoCropY          Float? // 0..1
-  photoCropZoom       Float? // 1.0 = fit-cover; >1 = zoomed in (max 5)
-  displayFirstName    String?
-  displayLastName     String?
-  companyName         String?
-  phoneNumber         String?
-  email               String?
-  joinDate            DateTime?
-  bniCategory         String? // e.g. "Computer & Programming > IT Consultants > IT Consultants"
-  presentingCategory  String? // e.g. "Web Development, Ayurveda"
-  productsServices    String? // Textarea - list of products/services
-  businessDescription String? // Textarea - short bio
-
-  // BNI Asks & Gives — three one-line networking statements (max 200 chars).
-  specificAsk  String?
-  generalAsk   String?
-  specificGive String?
-
-  // Office Address (structured)
-  officeAddressLine1 String? // Flat / Floor No., Building Name
-  officeAddressLine2 String? // Landmark, Street
-  officeArea         String? // Area / Locality
-  officeCity         String?
-  officeState        String?
-  officeCountry      String?
-  // Optional Google Maps link the member pasted (or generated via geolocation).
-  // Stored verbatim so we don't depend on Google's URL format staying stable;
-  // the form parses it for display but persists the original.
-  officeMapsLink     String?
-
-  // Company Logo (JPEG, PNG, WebP, SVG - Max 5 MB)
-  companyLogoUrl String?
-
-  // Video for Products / Services (MP4, WebM, MOV - Max 100 MB)
-  productServiceVideo String?
-
-  // Photos for Products / Services (JPEG, PNG, WebP, GIF - Max 10 MB each, Up to 8 images)
-  productPhotos Json? // Array of photo URLs
-
-  // Personal Details section
-  dateOfBirth     DateTime?
-  gender          String? // "Male" | "Female" | "Other"
-  bloodGroup      String? // "A+" | "A-" | "B+" | "B-" | "AB+" | "AB-" | "O+" | "O-"
-  maritalStatus   String? // "Married" | "Unmarried"
-  hasChildren     Boolean? // Yes / No toggle
-  childrenDetails String?
-  hasParents      Boolean? // Yes / No toggle
-  parentsDetails  String?
-  spouseDetails   String? // JSON-serialized spouse details (name, dob, anniversary)
-
-  // Residence Address (structured)
-  residenceAddressLine1 String? // Flat / Floor No., Building Name
-  residenceAddressLine2 String? // Landmark, Street
-  residenceArea         String? // Area / Locality
+  id                    String              @id @default(uuid())
+  memberId              String              @unique
+  profileToken          String              @unique @default(uuid())
+  nameAsPerBniConnect   String?
+  memberPhotoUrl        String?
+  photoCropX            Float?
+  photoCropY            Float?
+  photoCropZoom         Float?
+  displayFirstName      String?
+  displayLastName       String?
+  companyName           String?
+  phoneNumber           String?
+  email                 String?
+  joinDate              DateTime?
+  bniCategory           String?
+  presentingCategory    String?
+  productsServices      String?
+  businessDescription   String?
+  specificAsk           String?
+  generalAsk            String?
+  specificGive          String?
+  officeAddressLine1    String?
+  officeAddressLine2    String?
+  officeArea            String?
+  officeCity            String?
+  officeState           String?
+  officeCountry         String?
+  officeMapsLink        String?
+  companyLogoUrl        String?
+  productServiceVideo   String?
+  productPhotos         Json?
+  dateOfBirth           DateTime?
+  gender                String?
+  bloodGroup            String?
+  maritalStatus         String?
+  hasChildren           Boolean?
+  childrenDetails       String?
+  hasParents            Boolean?
+  parentsDetails        String?
+  spouseDetails         String?
+  residenceAddressLine1 String?
+  residenceAddressLine2 String?
+  residenceArea         String?
   residenceCity         String?
   residenceState        String?
   residenceCountry      String?
-  residenceMapsLink     String? // see officeMapsLink
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  submissions ProfileSubmission[]
+  residenceMapsLink     String?
+  createdAt             DateTime            @default(now())
+  updatedAt             DateTime            @updatedAt
+  member                Member              @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  submissions           ProfileSubmission[]
 
   @@index([profileToken])
   @@index([memberId])
 }
 
-// Stores in-progress draft profile data (one per member, autosaved client-side).
-// Wiped on successful ProfileSubmission create. No zod validation enforced;
-// drafts are intentionally partial / messy so members don't lose work mid-edit.
 model ProfileDraft {
   id        String   @id @default(cuid())
   memberId  String   @unique
-  member    Member   @relation(fields: [memberId], references: [id], onDelete: Cascade)
   draftData Json
   updatedAt DateTime @updatedAt
   createdAt DateTime @default(now())
+  member    Member   @relation(fields: [memberId], references: [id], onDelete: Cascade)
 }
 
-// Stores submitted profile changes pending admin review
 model ProfileSubmission {
-  id              String        @id @default(uuid())
-  memberProfileId String
-  memberProfile   MemberProfile @relation(fields: [memberProfileId], references: [id], onDelete: Cascade)
-  memberId        String?
-  member          Member?       @relation(fields: [memberId], references: [id], onDelete: Cascade)
-
-  // Full form payload at submission time — stored as a self-contained snapshot
-  // (every field, not a diff) so each row can stand alone as a backup.
-  submittedData Json
-  status        ProfileSubmissionStatus @default(PENDING)
-
-  // Review info
-  reviewedBy   String?
-  reviewer     User?     @relation(fields: [reviewedBy], references: [id])
-  reviewedAt   DateTime?
-  reviewNote   String?
-  rejectReason String?
+  id                     String                  @id @default(uuid())
+  memberProfileId        String
+  memberId               String?
+  submittedData          Json
+  status                 ProfileSubmissionStatus @default(PENDING)
+  reviewedBy             String?
+  reviewedAt             DateTime?
+  reviewNote             String?
+  rejectReason           String?
+  submittedAt            DateTime                @default(now())
   decisionAcknowledgedAt DateTime?
-
-  submittedAt DateTime @default(now())
+  member                 Member?                 @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  memberProfile          MemberProfile           @relation(fields: [memberProfileId], references: [id], onDelete: Cascade)
+  reviewer               User?                   @relation(fields: [reviewedBy], references: [id])
 
   @@index([memberProfileId])
   @@index([memberId])
@@ -660,19 +438,12 @@ model ProfileSubmission {
   @@index([submittedAt])
 }
 
-// Append-only audit table. Every approved submission writes a snapshot of the
-// MemberProfile state BEFORE the approval applies. Combined with
-// ProfileSubmission's full payload, this gives us complete reconstructable
-// history for every form fill — independent of MemberProfile's current value.
-//
-// No FK relations: snapshots survive member/chapter deletion. memberId and
-// chapterId are recorded as plain string IDs at snapshot time.
 model ProfileSnapshot {
   id           String   @id @default(uuid())
   memberId     String
   chapterId    String
   snapshotJson Json
-  source       String // 'pre_approval' | 'admin_edit' | 'manual_export'
+  source       String
   triggeredBy  String?
   triggeredAt  DateTime @default(now())
   submissionId String?
@@ -681,30 +452,22 @@ model ProfileSnapshot {
   @@index([chapterId, triggeredAt])
 }
 
-// ============================================
-// CHAPTER DESIGNATIONS (many-to-many roles)
-// ============================================
-
-// DB-driven role definitions per chapter
 model RoleDefinition {
-  id            String           @id @default(uuid())
-  chapterId     String
-  chapter       Chapter          @relation(fields: [chapterId], references: [id], onDelete: Cascade)
-  name          String
-  slug          String
-  allowMultiple Boolean          @default(false)
-  frequency     RoleFrequency    @default(TENURE)
-  displayOrder  Int              @default(0)
-  isActive      Boolean          @default(true)
-  maxPerSlide   Int              @default(8)
-  displayMode   SlideDisplayMode @default(COMPANY_INFO)
-  createdAt     DateTime         @default(now())
-  updatedAt     DateTime         @updatedAt
-  // R11 / M34 — last-mutator user id (User.id) for /slide-manager edit history.
-  // Nullable: legacy rows pre-migration + cron / system writes carry NULL.
-  updatedBy     String?
-
+  id                 String               @id @default(uuid())
+  chapterId          String
+  name               String
+  slug               String
+  allowMultiple      Boolean              @default(false)
+  frequency          RoleFrequency        @default(TENURE)
+  displayOrder       Int                  @default(0)
+  isActive           Boolean              @default(true)
+  maxPerSlide        Int                  @default(8)
+  displayMode        SlideDisplayMode     @default(COMPANY_INFO)
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+  updatedBy          String?
   designations       ChapterDesignation[]
+  chapter            Chapter              @relation(fields: [chapterId], references: [id], onDelete: Cascade)
   slideMappings      RoleSlideMapping[]
   seatingAssignments SeatingAssignment[]
 
@@ -712,104 +475,66 @@ model RoleDefinition {
   @@index([chapterId, isActive])
 }
 
-// Maps role definitions to PPT slide templates
 model RoleSlideMapping {
   id               String           @id @default(uuid())
   roleDefinitionId String
-  roleDefinition   RoleDefinition   @relation(fields: [roleDefinitionId], references: [id], onDelete: Cascade)
-  // Denormalized from roleDefinition.chapterId. slideId values come from the
-  // shared static role-defaults.mjs catalog and are reused by every chapter,
-  // so uniqueness must be scoped per chapter (same pattern as
-  // RoleDefinition.@@unique([chapterId, slug])) — a bare @unique on slideId
-  // let only the first-ever chapter in a database seed successfully.
   chapterId        String
-  chapter          Chapter          @relation(fields: [chapterId], references: [id], onDelete: Cascade)
   slideId          String
   displayOrder     Int              @default(0)
   displayMode      SlideDisplayMode @default(COMPANY_INFO)
-  templateKey      String? // Per-mapping override; null = use SLIDE_SPEC_MAP catalog value
+  templateKey      String?
   createdAt        DateTime         @default(now())
-  // R11 / M34 — track last edit + last editor for /slide-manager DESIGNATION
-  // row badge. updatedAt is backfilled from createdAt for legacy rows by the
-  // 20260507_edit_history_columns migration so MAX(slide,mapping,designation)
-  // always has a usable value.
   updatedAt        DateTime         @default(now()) @updatedAt
   updatedBy        String?
+  chapter          Chapter          @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  roleDefinition   RoleDefinition   @relation(fields: [roleDefinitionId], references: [id], onDelete: Cascade)
 
   @@unique([chapterId, slideId])
   @@index([roleDefinitionId])
 }
 
-// Stores role assignments: multiple members per role, multiple roles per member.
-// Same member can appear twice in the same role with different `title` sub-labels.
-// Unique constraint enforced by expression-based index: (chapterId, roleDefinitionId, memberId, COALESCE(title, ''))
-// See migration 20260417_designation_improvements. Prisma cannot model expression indexes.
 model ChapterDesignation {
   id               String         @id @default(uuid())
   chapterId        String
-  chapter          Chapter        @relation(fields: [chapterId], references: [id], onDelete: Cascade)
   roleDefinitionId String
-  roleDefinition   RoleDefinition @relation(fields: [roleDefinitionId], references: [id], onDelete: Cascade)
   memberId         String
-  member           Member         @relation(fields: [memberId], references: [id], onDelete: Cascade)
   title            String?
   isPrimary        Boolean        @default(false)
   order            Int            @default(0)
   createdAt        DateTime       @default(now())
   updatedAt        DateTime       @updatedAt
-  // R11 / M34 — last-mutator user id (User.id) for /slide-manager edit
-  // history. Nullable for the same reasons as RoleDefinition.updatedBy.
   updatedBy        String?
+  chapter          Chapter        @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  member           Member         @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  roleDefinition   RoleDefinition @relation(fields: [roleDefinitionId], references: [id], onDelete: Cascade)
 
   @@index([chapterId, roleDefinitionId])
   @@index([memberId])
 }
 
-// ============================================
-// SEATING ARRANGEMENT FOR PPT
-// ============================================
-
-// Stores the monthly seating arrangement (uploaded from Excel)
 model SeatingArrangement {
   id         String   @id @default(uuid())
   chapterId  String
-  seat       Int // Seat number (1, 2, 3, ... 85+)
-  memberName String // Member full name from the Excel file
-  fileName   String // Original uploaded file name
+  seat       Int
+  memberName String
+  fileName   String
   uploadedAt DateTime @default(now())
 
   @@unique([chapterId, seat])
   @@index([chapterId, seat])
 }
 
-// ============================================
-// SEATING ORDER (UI-driven seating management)
-// ============================================
-
-enum SeatingOrderStatus {
-  DRAFT
-  PUBLISHED
-}
-
-enum SeatAssignmentType {
-  PERSON_LOCKED
-  ROLE_LOCKED
-  FREE
-  EMPTY
-}
-
 model SeatingOrder {
-  id          String             @id @default(uuid())
+  id          String              @id @default(uuid())
   chapterId   String
-  chapter     Chapter            @relation(fields: [chapterId], references: [id], onDelete: Cascade)
   status      SeatingOrderStatus
   monthLabel  String?
   publishedAt DateTime?
   publishedBy String?
-  createdAt   DateTime           @default(now())
-  updatedAt   DateTime           @updatedAt
-
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
   assignments SeatingAssignment[]
+  chapter     Chapter             @relation(fields: [chapterId], references: [id], onDelete: Cascade)
 
   @@index([chapterId, status, publishedAt])
 }
@@ -817,14 +542,14 @@ model SeatingOrder {
 model SeatingAssignment {
   id               String             @id @default(uuid())
   orderId          String
-  order            SeatingOrder       @relation(fields: [orderId], references: [id], onDelete: Cascade)
   seatNumber       Int
   assignmentType   SeatAssignmentType
   memberId         String?
-  member           Member?            @relation(fields: [memberId], references: [id], onDelete: SetNull)
   roleDefinitionId String?
-  roleDefinition   RoleDefinition?    @relation(fields: [roleDefinitionId], references: [id], onDelete: SetNull)
   isVisitorAnchor  Boolean            @default(false)
+  member           Member?            @relation(fields: [memberId], references: [id])
+  order            SeatingOrder       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  roleDefinition   RoleDefinition?    @relation(fields: [roleDefinitionId], references: [id])
 
   @@unique([orderId, seatNumber])
   @@index([orderId, seatNumber])
@@ -833,13 +558,13 @@ model SeatingAssignment {
 model SeatingAvoidancePair {
   id        String   @id @default(uuid())
   chapterId String
-  chapter   Chapter  @relation(fields: [chapterId], references: [id], onDelete: Cascade)
   memberAId String
-  memberA   Member   @relation("SeatingAvoidanceA", fields: [memberAId], references: [id], onDelete: Cascade)
   memberBId String
-  memberB   Member   @relation("SeatingAvoidanceB", fields: [memberBId], references: [id], onDelete: Cascade)
   reason    String?
   createdAt DateTime @default(now())
+  chapter   Chapter  @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  memberA   Member   @relation("SeatingAvoidanceA", fields: [memberAId], references: [id], onDelete: Cascade)
+  memberB   Member   @relation("SeatingAvoidanceB", fields: [memberBId], references: [id], onDelete: Cascade)
 
   @@unique([chapterId, memberAId, memberBId])
   @@index([chapterId])
@@ -848,19 +573,19 @@ model SeatingAvoidancePair {
 model SeatingLayoutDefaults {
   id                  String   @id @default(uuid())
   chapterId           String   @unique
-  chapter             Chapter  @relation(fields: [chapterId], references: [id], onDelete: Cascade)
   ltSeats             Int      @default(3)
   innerPerSide        Int      @default(26)
   middlePerSide       Int      @default(0)
   outerPerSide        Int      @default(27)
   showrunnerMemberId  String?
-  showrunnerMember    Member?  @relation("SeatingShowrunner", fields: [showrunnerMemberId], references: [id], onDelete: SetNull)
   showrunner2MemberId String?
-  showrunner2Member   Member?  @relation("SeatingShowrunner2", fields: [showrunner2MemberId], references: [id], onDelete: SetNull)
   showrunner3MemberId String?
-  showrunner3Member   Member?  @relation("SeatingShowrunner3", fields: [showrunner3MemberId], references: [id], onDelete: SetNull)
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
+  chapter             Chapter  @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  showrunner2Member   Member?  @relation("SeatingShowrunner2", fields: [showrunner2MemberId], references: [id])
+  showrunner3Member   Member?  @relation("SeatingShowrunner3", fields: [showrunner3MemberId], references: [id])
+  showrunnerMember    Member?  @relation("SeatingShowrunner", fields: [showrunnerMemberId], references: [id])
 }
 
 model SeatingPowerTeamMember {
@@ -868,41 +593,33 @@ model SeatingPowerTeamMember {
   chapterId String
   memberId  String
   createdAt DateTime @default(now())
-
-  chapter Chapter @relation(fields: [chapterId], references: [id], onDelete: Cascade)
-  member  Member  @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  chapter   Chapter  @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  member    Member   @relation(fields: [memberId], references: [id], onDelete: Cascade)
 
   @@unique([chapterId, memberId])
   @@index([chapterId])
 }
 
-// ============================================
-// SLIDE DEFINITIONS (DB-driven slide catalog)
-// ============================================
-
-// Per-chapter slide catalog — allows dynamic add/remove/reorder of slides
 model SlideDefinition {
   id             String        @id @default(uuid())
   chapterId      String
-  chapter        Chapter       @relation(fields: [chapterId], references: [id], onDelete: Cascade)
-  slideKey       String // e.g., "slide_01_welcome" or "slide_custom_abc123"
-  label          String // Human-readable name
+  slideKey       String
+  label          String
   slideType      SlideType
-  section        String // "Opening", "Announcements & Sponsors", etc.
-  templateKey    String // Python service template: "welcome", "single_person", "grid", etc.
+  section        String
+  templateKey    String
   displayOrder   Int           @default(0)
   isEnabled      Boolean       @default(true)
   isCustom       Boolean       @default(false)
-  config         Json          @default("{}") // DEPRECATED: removed in Phase B (master-layout cutover); use masterLayoutId instead
+  config         Json          @default("{}")
   masterLayoutId String?
-  masterLayout   MasterLayout? @relation(fields: [masterLayoutId], references: [id], onDelete: SetNull)
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
-  // R11 / M34 — last-mutator user id (User.id) for /slide-manager edit
-  // history. Nullable for cron / migration / system writes.
   updatedBy      String?
   /// Soft-archive. Default catalog slides archive instead of hard-delete.
   isArchived     Boolean       @default(false)
+  chapter        Chapter       @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  masterLayout   MasterLayout? @relation(fields: [masterLayoutId], references: [id])
 
   @@unique([chapterId, slideKey])
   @@index([chapterId, slideType])
@@ -911,11 +628,9 @@ model SlideDefinition {
   @@index([masterLayoutId])
 }
 
-// Named PPT sequences: ordered SlideDefinition ids for generate-full.
 model PptSequence {
   id                        String   @id @default(uuid())
   chapterId                 String
-  chapter                   Chapter  @relation(fields: [chapterId], references: [id], onDelete: Cascade)
   name                      String
   deckType                  String   @default("DEFAULT_MEETING_SEQUENCE")
   orderedSlideDefinitionIds Json     @default("[]")
@@ -923,61 +638,47 @@ model PptSequence {
   updatedAt                 DateTime @updatedAt
   createdBy                 String?
   updatedBy                 String?
+  chapter                   Chapter  @relation(fields: [chapterId], references: [id], onDelete: Cascade)
 
   @@unique([chapterId, name])
   @@index([chapterId])
 }
 
-// ============================================
-// MASTER LAYOUTS (PPT slide design library)
-// ============================================
-//
-// A MasterLayout is a chapter-wide reusable visual design (background, header
-// chrome, footer chrome, decorative shapes, slot regions for dynamic content).
-// SlideDefinition rows pick a MasterLayout via masterLayoutId — many slides
-// can share one layout. See docs/plans/2026-04-29-ppt-master-slide-editor.md.
-
 model MasterLayout {
-  id            String   @id @default(uuid())
-  chapterId     String
-  chapter       Chapter  @relation(fields: [chapterId], references: [id], onDelete: Cascade)
-  name          String // user-facing, unique per chapter
-  description   String?
-  document      Json // MasterLayoutDocument JSON (Zod-validated server-side; see src/lib/ppt/master-layout.ts)
-  thumbnailUrl  String?
-  schemaVersion Int      @default(1)
-  isArchived    Boolean  @default(false)
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
-  createdBy     String?
-  updatedBy     String?
-
-  slideDefinitions   SlideDefinition[]
+  id                 String              @id @default(uuid())
+  chapterId          String
+  name               String
+  description        String?
+  document           Json
+  thumbnailUrl       String?
+  schemaVersion      Int                 @default(1)
+  isArchived         Boolean             @default(false)
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+  createdBy          String?
+  updatedBy          String?
   activeForChapters  Chapter[]           @relation("ChapterActiveLayout")
+  chapter            Chapter             @relation(fields: [chapterId], references: [id], onDelete: Cascade)
   presentationSlides PresentationSlide[]
+  slideDefinitions   SlideDefinition[]
 
   @@unique([chapterId, name])
   @@index([chapterId])
   @@index([chapterId, isArchived])
 }
 
-// ============================================
-// PRESENTATIONS & CUSTOM SLIDES
-// ============================================
-
 model Presentation {
-  id          String   @id @default(uuid())
+  id          String              @id @default(uuid())
   chapterId   String
-  chapter     Chapter  @relation(fields: [chapterId], references: [id], onDelete: Cascade)
   name        String
   description String?
-  isArchived  Boolean  @default(false)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  isArchived  Boolean             @default(false)
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
   createdBy   String?
   updatedBy   String?
-
-  slides PresentationSlide[]
+  chapter     Chapter             @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  slides      PresentationSlide[]
 
   @@index([chapterId])
   @@index([chapterId, isArchived])
@@ -986,30 +687,25 @@ model Presentation {
 model PresentationSlide {
   id             String        @id @default(uuid())
   presentationId String
-  presentation   Presentation  @relation(fields: [presentationId], references: [id], onDelete: Cascade)
   masterLayoutId String?
-  masterLayout   MasterLayout? @relation(fields: [masterLayoutId], references: [id], onDelete: SetNull)
   displayOrder   Int           @default(0)
   title          String?
   background     Json          @default("{}")
   elements       Json          @default("[]")
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
+  masterLayout   MasterLayout? @relation(fields: [masterLayoutId], references: [id])
+  presentation   Presentation  @relation(fields: [presentationId], references: [id], onDelete: Cascade)
 
   @@index([presentationId])
   @@index([presentationId, displayOrder])
   @@index([masterLayoutId])
 }
 
-// Chapter-wide reusable image library used by MasterLayout (backgrounds,
-// logos, decorative graphics). SHA256-deduped per chapter. PNG/JPG only
-// (SVG deferred). Storage: public/uploads/layouts/<chapterId>/<sha256>.<ext>.
-
 model LayoutAsset {
   id           String   @id @default(uuid())
   chapterId    String
-  chapter      Chapter  @relation(fields: [chapterId], references: [id], onDelete: Cascade)
-  filename     String // <sha256>.<ext> on disk
+  filename     String
   originalName String
   mimeType     String
   width        Int
@@ -1019,47 +715,40 @@ model LayoutAsset {
   tags         String[]
   createdAt    DateTime @default(now())
   createdBy    String?
+  chapter      Chapter  @relation(fields: [chapterId], references: [id], onDelete: Cascade)
 
   @@unique([chapterId, sha256])
   @@index([chapterId])
 }
 
-// OTP for member profile verification
 model ProfileOtp {
   id        String   @id @default(uuid())
   memberId  String
-  member    Member   @relation(fields: [memberId], references: [id], onDelete: Cascade)
   codeHash  String
   email     String
   verified  Boolean  @default(false)
   expiresAt DateTime
   createdAt DateTime @default(now())
+  member    Member   @relation(fields: [memberId], references: [id], onDelete: Cascade)
 
   @@index([memberId])
 }
 
-// Chapter audio track — one per chapter (Weekly Presentation countdown music).
-// Stored outside public/ on the audio_uploads Docker volume; served auth-gated
-// via /api/chapters/:id/audio-tracks/:trackId/stream.
 model ChapterAudioTrack {
   id        String   @id @default(cuid())
   chapterId String   @unique
-  chapter   Chapter  @relation(fields: [chapterId], references: [id], onDelete: Cascade)
-  filename  String // original filename shown in the UI
-  filePath  String // absolute server path: /app/uploads/audio/{chapterId}/{uuid}.ext
+  filename  String
+  filePath  String
   mimeType  String
   sizeBytes Int
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+  chapter   Chapter  @relation(fields: [chapterId], references: [id], onDelete: Cascade)
 }
 
-// Chapter-wide branding theme: logo, header/footer bands, background, and
-// color palette. One row per chapter. Stored as individual columns (not JSON)
-// so individual fields can be patched atomically.
 model ChapterTheme {
   id                 String   @id @default(uuid())
   chapterId          String   @unique
-  chapter            Chapter  @relation(fields: [chapterId], references: [id], onDelete: Cascade)
   /// LayoutAsset.id for the chapter logo (null = not set).
   logoAssetId        String?
   /// Logo position in slide-inches from slide left edge (default 0.5").
@@ -1150,24 +839,24 @@ model ChapterTheme {
   footerTextYIn      Float?
   updatedAt          DateTime @updatedAt
   updatedBy          String?
+  chapter            Chapter  @relation(fields: [chapterId], references: [id], onDelete: Cascade)
 
   @@index([chapterId])
 }
 
 model Module {
-  id                      String       @id @default(uuid())
-  key                     String       @unique // "scoring-system" | "profile-reviews" | "assignments" | "seating" | "slide-manager" | "layouts" | "ppt-builder" | "attendance"
+  id                      String                      @id @default(uuid())
+  key                     String                      @unique
   name                    String
   description             String?
-  pricePerMemberPerTenure Decimal      @default(0) // rate for one 6-month tenure, per member
-  currency                String       @default("INR")
-  status                  ModuleStatus @default(ACTIVE)
-  displayOrder            Int          @default(0)
-  createdAt               DateTime     @default(now())
-  updatedAt               DateTime     @updatedAt
-
-  subscriptions ChapterModuleSubscription[]
-  subFeatures   ModuleSubFeature[]
+  pricePerMemberPerTenure Decimal                     @default(0)
+  currency                String                      @default("INR")
+  status                  ModuleStatus                @default(ACTIVE)
+  displayOrder            Int                         @default(0)
+  createdAt               DateTime                    @default(now())
+  updatedAt               DateTime                    @updatedAt
+  subscriptions           ChapterModuleSubscription[]
+  subFeatures             ModuleSubFeature[]
 
   @@index([status])
 }
@@ -1183,29 +872,28 @@ model PlatformSettings {
 model ModuleSubFeature {
   id           String   @id @default(uuid())
   moduleId     String
-  module       Module   @relation(fields: [moduleId], references: [id], onDelete: Cascade)
   name         String
   displayOrder Int      @default(0)
   isActive     Boolean  @default(true)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
+  module       Module   @relation(fields: [moduleId], references: [id], onDelete: Cascade)
 
   @@index([moduleId])
 }
 
 model ChapterModuleSubscription {
-  id                 String             @id @default(uuid())
+  id                 String                @id @default(uuid())
   chapterId          String
-  chapter            Chapter            @relation(fields: [chapterId], references: [id], onDelete: Cascade)
   moduleId           String
-  module             Module             @relation(fields: [moduleId], references: [id])
-  status             SubscriptionStatus @default(ACTIVE)
+  status             SubscriptionStatus    @default(ACTIVE)
   currentPeriodStart DateTime
-  currentPeriodEnd   DateTime // always equals Chapter.subscriptionRenewalDate
-  createdAt          DateTime           @default(now())
-  updatedAt          DateTime           @updatedAt
-
-  payments SubscriptionPayment[]
+  currentPeriodEnd   DateTime
+  createdAt          DateTime              @default(now())
+  updatedAt          DateTime              @updatedAt
+  chapter            Chapter               @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  module             Module                @relation(fields: [moduleId], references: [id])
+  payments           SubscriptionPayment[]
 
   @@unique([chapterId, moduleId])
   @@index([chapterId])
@@ -1215,13 +903,13 @@ model ChapterModuleSubscription {
 model SubscriptionPayment {
   id               String                    @id @default(uuid())
   subscriptionId   String
-  subscription     ChapterModuleSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
   amount           Decimal
   currency         String
-  proratedMonths   Int? // null = full 6-month tenure
-  gatewayPaymentId String                    @unique // multi-module single-charge payments may use `${realGatewayId}:${moduleId}` to satisfy uniqueness when one charge covers several modules — this is a known interim workaround, not a clean design; do not "fix" it as part of this task
-  status           String // "SUCCESS" | "FAILED"
+  proratedMonths   Int?
+  gatewayPaymentId String                    @unique
+  status           String
   paidAt           DateTime                  @default(now())
+  subscription     ChapterModuleSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
 
   @@index([subscriptionId])
 }
@@ -1229,36 +917,281 @@ model SubscriptionPayment {
 model AttendanceRecord {
   id             String           @id @default(uuid())
   chapterId      String
-  chapter        Chapter          @relation(fields: [chapterId], references: [id], onDelete: Cascade)
   memberId       String
-  member         Member           @relation(fields: [memberId], references: [id], onDelete: Cascade)
-  meetingDate    DateTime // date-only semantics, stored at midnight UTC
-  status         AttendanceStatus // no PRESENT value — absence of a row IS present
-  markedByUserId String // plain field, no relation — matches RawActivityData.importedBy's existing convention
+  meetingDate    DateTime
+  status         AttendanceStatus
+  markedByUserId String
   markedAt       DateTime         @default(now())
   updatedAt      DateTime         @updatedAt
+  chapter        Chapter          @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  member         Member           @relation(fields: [memberId], references: [id], onDelete: Cascade)
 
   @@unique([memberId, meetingDate])
   @@index([chapterId, meetingDate])
 }
 
-// ============================================
-// PPT GENERATION RATE LIMITS (5/day, 20/month)
-// ============================================
-
 model PptGenerationLog {
   id          String   @id @default(uuid())
   chapterId   String
-  chapter     Chapter  @relation(fields: [chapterId], references: [id], onDelete: Cascade)
   generatedAt DateTime @default(now())
-  source      String // "auto-generate" | "generate-bundle" | "manual"
+  source      String
+  chapter     Chapter  @relation(fields: [chapterId], references: [id], onDelete: Cascade)
 
   @@index([chapterId, generatedAt])
 }
 
-// ============================================
-// CHAPTER FEATURES (VP, President, Showrunner, RSVP)
-// ============================================
+model MeetingRegistration {
+  id          String                    @id @default(uuid())
+  chapterId   String
+  memberId    String
+  meetingDate DateTime
+  response    MeetingRegistrationStatus
+  submittedAt DateTime                  @default(now())
+  updatedAt   DateTime                  @updatedAt
+  chapter     Chapter                   @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  member      Member                    @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@unique([memberId, meetingDate])
+  @@index([chapterId, meetingDate])
+}
+
+model MeetingCompletion {
+  id                String    @id @default(uuid())
+  chapterId         String
+  meetingDate       DateTime
+  completedBy       String
+  completedAt       DateTime  @default(now())
+  reportGeneratedAt DateTime?
+  chapter           Chapter   @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+
+  @@unique([chapterId, meetingDate])
+  @@index([chapterId, meetingDate])
+}
+
+model Notification {
+  id        String    @id @default(uuid())
+  chapterId String
+  userId    String?
+  title     String
+  body      String
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+  chapter   Chapter   @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  user      User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([chapterId, createdAt])
+  @@index([userId, readAt])
+}
+
+model MeetingScript {
+  id        String   @id @default(uuid())
+  chapterId String
+  title     String
+  content   String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String?
+  updatedBy String?
+  chapter   Chapter  @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+
+  @@index([chapterId])
+  @@index([chapterId, updatedAt])
+}
+
+model PresidentTodo {
+  id           String                  @id @default(uuid())
+  chapterId    String
+  title        String
+  notes        String?
+  visibility   PresidentTodoVisibility @default(ALL_MEMBERS)
+  isCompleted  Boolean                 @default(false)
+  completedAt  DateTime?
+  completedBy  String?
+  displayOrder Int                     @default(0)
+  createdAt    DateTime                @default(now())
+  updatedAt    DateTime                @updatedAt
+  chapter      Chapter                 @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+
+  @@index([chapterId, isCompleted])
+  @@index([chapterId, displayOrder])
+}
+
+model MeetingBuild {
+  id          String             @id @default(uuid())
+  chapterId   String
+  meetingDate DateTime
+  status      MeetingBuildStatus @default(PLANNED)
+  startedBy   String?
+  startedAt   DateTime?
+  readyBy     String?
+  readyAt     DateTime?
+  reviewedBy  String?
+  reviewedAt  DateTime?
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+  chapter     Chapter            @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+
+  @@unique([chapterId, meetingDate])
+  @@index([chapterId, meetingDate])
+}
+
+model PresidentUpdateProposal {
+  id               String                    @id @default(uuid())
+  chapterId        String
+  targetType       PresidentUpdateTargetType
+  targetId         String?
+  title            String
+  description      String?
+  suggestedChanges Json
+  status           PresidentUpdateStatus     @default(PENDING)
+  submittedBy      String?
+  submittedAt      DateTime                  @default(now())
+  reviewedBy       String?
+  reviewedAt       DateTime?
+  reviewNote       String?
+  chapter          Chapter                   @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+
+  @@index([chapterId, status])
+  @@index([chapterId, submittedAt])
+}
+
+model MemberConnection {
+  id           String   @id @default(uuid())
+  fromMemberId String
+  toMemberId   String
+  createdAt    DateTime @default(now())
+  fromMember   Member   @relation("ConnectionFrom", fields: [fromMemberId], references: [id], onDelete: Cascade)
+  toMember     Member   @relation("ConnectionTo", fields: [toMemberId], references: [id], onDelete: Cascade)
+
+  @@unique([fromMemberId, toMemberId])
+  @@index([fromMemberId])
+  @@index([toMemberId])
+}
+
+enum UserRole {
+  SUPER_ADMIN
+  CHAPTER_ADMIN
+  LT_MEMBER
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  EXPIRED
+  CANCELLED
+}
+
+enum ModuleStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum AttendanceStatus {
+  ABSENT
+  SUB
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  PENDING
+}
+
+enum ChapterStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum MemberStatus {
+  ACTIVE
+  INACTIVE
+  ON_LEAVE
+}
+
+enum ReportType {
+  MONTHLY
+  CURRENT_MONTH
+  SLIPS_AUDIT
+}
+
+enum ImportSource {
+  CSV_UPLOAD
+  PDF_UPLOAD
+  MANUAL
+  API_SYNC
+  BNI_AUTOMATION
+}
+
+enum ColorStatus {
+  GREEN
+  AMBER
+  RED
+  GREY
+}
+
+enum MeetingDay {
+  SUNDAY
+  MONDAY
+  TUESDAY
+  WEDNESDAY
+  THURSDAY
+  FRIDAY
+  SATURDAY
+}
+
+enum RoleFrequency {
+  WEEKLY
+  MONTHLY
+  TENURE
+}
+
+enum SlideType {
+  STATIC
+  DATA_DRIVEN
+  DESIGNATION
+  RULES_BASED
+}
+
+enum SlideDisplayMode {
+  ROLE_TITLE
+  COMPANY_INFO
+  MEMBER_NAME
+  COMPANY_ONLY
+  BLANK
+}
+
+enum BniFetchJobStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum BniReportType {
+  PALMS
+  SPONSOR
+  SLIPS_AUDIT
+  CHAPTER_ROSTER
+  MEMBER_TRAINING
+}
+
+enum ProfileSubmissionStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum SeatingOrderStatus {
+  DRAFT
+  PUBLISHED
+}
+
+enum SeatAssignmentType {
+  PERSON_LOCKED
+  ROLE_LOCKED
+  FREE
+  EMPTY
+}
 
 enum PptLayoutOption {
   PPT_STANDARD
@@ -1303,132 +1236,4 @@ enum PresidentUpdateStatus {
   PENDING
   APPROVED
   REJECTED
-}
-
-model MeetingRegistration {
-  id          String                    @id @default(uuid())
-  chapterId   String
-  chapter     Chapter                   @relation(fields: [chapterId], references: [id], onDelete: Cascade)
-  memberId    String
-  member      Member                    @relation(fields: [memberId], references: [id], onDelete: Cascade)
-  meetingDate DateTime
-  response    MeetingRegistrationStatus
-  submittedAt DateTime                  @default(now())
-  updatedAt   DateTime                  @updatedAt
-
-  @@unique([memberId, meetingDate])
-  @@index([chapterId, meetingDate])
-}
-
-model MeetingCompletion {
-  id                String    @id @default(uuid())
-  chapterId         String
-  chapter           Chapter   @relation(fields: [chapterId], references: [id], onDelete: Cascade)
-  meetingDate       DateTime
-  completedBy       String
-  completedAt       DateTime  @default(now())
-  reportGeneratedAt DateTime?
-
-  @@unique([chapterId, meetingDate])
-  @@index([chapterId, meetingDate])
-}
-
-model Notification {
-  id        String    @id @default(uuid())
-  chapterId String
-  chapter   Chapter   @relation(fields: [chapterId], references: [id], onDelete: Cascade)
-  userId    String?
-  user      User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  title     String
-  body      String
-  readAt    DateTime?
-  createdAt DateTime  @default(now())
-
-  @@index([chapterId, createdAt])
-  @@index([userId, readAt])
-}
-
-model MeetingScript {
-  id        String   @id @default(uuid())
-  chapterId String
-  chapter   Chapter  @relation(fields: [chapterId], references: [id], onDelete: Cascade)
-  title     String
-  content   String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  createdBy String?
-  updatedBy String?
-
-  @@index([chapterId])
-  @@index([chapterId, updatedAt])
-}
-
-model PresidentTodo {
-  id           String                  @id @default(uuid())
-  chapterId    String
-  chapter      Chapter                 @relation(fields: [chapterId], references: [id], onDelete: Cascade)
-  title        String
-  notes        String?
-  visibility   PresidentTodoVisibility @default(ALL_MEMBERS)
-  isCompleted  Boolean                 @default(false)
-  completedAt  DateTime?
-  completedBy  String?
-  displayOrder Int                     @default(0)
-  createdAt    DateTime                @default(now())
-  updatedAt    DateTime                @updatedAt
-
-  @@index([chapterId, isCompleted])
-  @@index([chapterId, displayOrder])
-}
-
-model MeetingBuild {
-  id          String             @id @default(uuid())
-  chapterId   String
-  chapter     Chapter            @relation(fields: [chapterId], references: [id], onDelete: Cascade)
-  meetingDate DateTime
-  status      MeetingBuildStatus @default(PLANNED)
-  startedBy   String?
-  startedAt   DateTime?
-  readyBy     String?
-  readyAt     DateTime?
-  reviewedBy  String?
-  reviewedAt  DateTime?
-  createdAt   DateTime           @default(now())
-  updatedAt   DateTime           @updatedAt
-
-  @@unique([chapterId, meetingDate])
-  @@index([chapterId, meetingDate])
-}
-
-model PresidentUpdateProposal {
-  id               String                    @id @default(uuid())
-  chapterId        String
-  chapter          Chapter                   @relation(fields: [chapterId], references: [id], onDelete: Cascade)
-  targetType       PresidentUpdateTargetType
-  targetId         String?
-  title            String
-  description      String?
-  suggestedChanges Json
-  status           PresidentUpdateStatus     @default(PENDING)
-  submittedBy      String?
-  submittedAt      DateTime                  @default(now())
-  reviewedBy       String?
-  reviewedAt       DateTime?
-  reviewNote       String?
-
-  @@index([chapterId, status])
-  @@index([chapterId, submittedAt])
-}
-
-model MemberConnection {
-  id           String   @id @default(uuid())
-  fromMemberId String
-  fromMember   Member   @relation("ConnectionFrom", fields: [fromMemberId], references: [id], onDelete: Cascade)
-  toMemberId   String
-  toMember     Member   @relation("ConnectionTo", fields: [toMemberId], references: [id], onDelete: Cascade)
-  createdAt    DateTime @default(now())
-
-  @@unique([fromMemberId, toMemberId])
-  @@index([fromMemberId])
-  @@index([toMemberId])
 }

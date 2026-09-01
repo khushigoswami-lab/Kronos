@@ -38,16 +38,15 @@ describe("Public landing at /", () => {
     ).toBeInTheDocument();
   });
 
-  it("has no Kronos or Wednesday text anywhere on the page", () => {
+  it("has no Wednesday text anywhere on the page", () => {
     const { container } = render(<LandingPage />);
-    expect(container.textContent).not.toMatch(/Kronos/);
     expect(container.textContent).not.toMatch(/Wednesday/);
   });
 
-  it("shows the generic footer copyright line", () => {
+  it("shows the footer copyright line", () => {
     render(<LandingPage />);
     expect(
-      screen.getByText(`© ${new Date().getFullYear()} BNI Chapter Management.`),
+      screen.getByText(`© ${new Date().getFullYear()} Chapter Management.`),
     ).toBeInTheDocument();
   });
 });

@@ -19,8 +19,8 @@ const MODULES = seedData.modules as Array<{
   displayOrder: number;
   status: "ACTIVE" | "INACTIVE";
 }>;
-// Prices confirmed by chapter owner 2026-07-14: Traffic Light ₹20/member/6mo,
-// PPT Suite ₹30/member/6mo, Reports free. Still editable later via a
+// Prices confirmed: Traffic Light ₹20/member/6mo,
+// PPT Suite ₹25/member/6mo, Reports ₹5/member/6mo. Still editable later via a
 // lightweight admin edit surface (Phase 2, not built in this task).
 
 const OLD_MODULE_KEYS: string[] = seedData.oldModuleKeys;
