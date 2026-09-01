@@ -43,6 +43,8 @@ describe("ModuleShowcase", () => {
 
     expect(screen.queryByText(/three modules/i)).not.toBeInTheDocument();
     expect(screen.getByText(/two modules, priced where it counts/i)).toBeInTheDocument();
+    expect(screen.getByText("Terms & Conditions")).toBeInTheDocument();
+    expect(screen.getByText(/Training Included/i)).toBeInTheDocument();
   });
 
   it("does not throw and still renders when the modules query rejects", async () => {
