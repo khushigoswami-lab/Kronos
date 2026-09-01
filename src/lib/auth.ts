@@ -5,6 +5,7 @@ import { verifyPassword, hashPassword } from "@/lib/auth-utils";
 import { authConfig } from "./auth.config";
 import { PLAN_KEYS, type PlanKey } from "@/lib/plans";
 import { getPlatformSettings } from "@/lib/billing-settings";
+import { checkChapterSeatLimit } from "@/lib/seat-limit";
 
 class AccountInactiveSignin extends CredentialsSignin {
   code = "account_inactive";
@@ -139,6 +140,8 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           token.planKeys = [...PLAN_KEYS];
           token.renewalLockoutAt = null;
           token.pptSetupCompleted = true;
+          token.seatLimitExceeded = false;
+          token.seatCeiling = null;
         } else if (user.chapterId) {
           const activeSubs = await prisma.chapterModuleSubscription.findMany({
             where: { chapterId: user.chapterId, status: "ACTIVE" },
@@ -151,10 +154,15 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
             select: { pptSetupCompletedAt: true },
           });
           token.pptSetupCompleted = Boolean(chapter?.pptSetupCompletedAt);
+          const seatStatus = await checkChapterSeatLimit(user.chapterId);
+          token.seatLimitExceeded = seatStatus.seatLimitExceeded;
+          token.seatCeiling = seatStatus.seatCeiling;
         } else {
           token.planKeys = [];
           token.renewalLockoutAt = null;
           token.pptSetupCompleted = true;
+          token.seatLimitExceeded = false;
+          token.seatCeiling = null;
         }
       } else if (trigger === "update" && token.chapterId && token.role !== "SUPER_ADMIN") {
         // Client-triggered session refresh (e.g. after a renew or role change action)
@@ -164,6 +172,9 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           select: { pptSetupCompletedAt: true },
         });
         token.pptSetupCompleted = Boolean(chapter?.pptSetupCompletedAt);
+        const seatStatus = await checkChapterSeatLimit(token.chapterId as string);
+        token.seatLimitExceeded = seatStatus.seatLimitExceeded;
+        token.seatCeiling = seatStatus.seatCeiling;
 
         if (token.memberId) {
           const designations = await prisma.chapterDesignation.findMany({
@@ -187,6 +198,8 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         session.user.pptSetupCompleted = token.pptSetupCompleted;
         session.user.memberId = (token.memberId as string | null) ?? null;
         session.user.designations = (token.designations as string[]) ?? [];
+        session.user.seatLimitExceeded = Boolean(token.seatLimitExceeded);
+        session.user.seatCeiling = (token.seatCeiling as number | null) ?? null;
       }
       return session;
     },

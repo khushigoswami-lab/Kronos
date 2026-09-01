@@ -41,6 +41,12 @@ export const authConfig: NextAuthConfig = {
         token.renewalLockoutAt = user.renewalLockoutAt ?? null;
         token.memberId = user.memberId ?? null;
         token.designations = user.designations ?? [];
+        if (user.seatLimitExceeded !== undefined) {
+          token.seatLimitExceeded = user.seatLimitExceeded;
+        }
+        if (user.seatCeiling !== undefined) {
+          token.seatCeiling = user.seatCeiling;
+        }
         if (user.pptSetupCompleted !== undefined) {
           token.pptSetupCompleted = user.pptSetupCompleted;
         }
@@ -60,6 +66,8 @@ export const authConfig: NextAuthConfig = {
         session.user.pptSetupCompleted = token.pptSetupCompleted;
         session.user.memberId = (token.memberId as string | null) ?? null;
         session.user.designations = (token.designations as string[]) ?? [];
+        session.user.seatLimitExceeded = (token.seatLimitExceeded as boolean) ?? false;
+        session.user.seatCeiling = (token.seatCeiling as number | null) ?? null;
       }
       return session;
     },
@@ -119,6 +127,22 @@ export const authConfig: NextAuthConfig = {
         Date.now() > new Date(renewalLockoutAt).getTime()
       ) {
         return Response.redirect(new URL("/account/renew", request.nextUrl), 307);
+      }
+
+      // Seat limit lockout: if active members exceed chapter seatCeiling + 3 grace allowance,
+      // redirect users to /account/seat-limit (or allow payment/order APIs).
+      const seatLimitExceeded = auth?.user?.seatLimitExceeded;
+      const isSeatLimitAllowedPath =
+        pathname === "/account/seat-limit" ||
+        pathname === "/onboarding/purchase" ||
+        pathname.startsWith("/api/public/") ||
+        pathname.startsWith("/api/auth/");
+      if (
+        seatLimitExceeded &&
+        auth?.user?.role !== "SUPER_ADMIN" &&
+        !isSeatLimitAllowedPath
+      ) {
+        return Response.redirect(new URL("/account/seat-limit", request.nextUrl), 307);
       }
 
       const pptSetupCompleted = auth?.user?.pptSetupCompleted;

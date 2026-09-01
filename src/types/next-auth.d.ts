@@ -15,6 +15,8 @@ declare module "next-auth" {
       pptSetupCompleted?: boolean;
       memberId?: string | null;
       designations?: string[];
+      seatLimitExceeded?: boolean;
+      seatCeiling?: number | null;
     } & DefaultSession["user"];
   }
 
@@ -31,6 +33,8 @@ declare module "next-auth" {
     pptSetupCompleted?: boolean;
     memberId?: string | null;
     designations?: string[];
+    seatLimitExceeded?: boolean;
+    seatCeiling?: number | null;
   }
 }
 
@@ -46,5 +50,7 @@ declare module "next-auth/jwt" {
     pptSetupCompleted?: boolean;
     memberId?: string | null;
     designations?: string[];
+    seatLimitExceeded?: boolean;
+    seatCeiling?: number | null;
   }
 }
