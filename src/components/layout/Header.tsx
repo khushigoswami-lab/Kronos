@@ -4,6 +4,7 @@ import { Menu, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "./ThemeToggle";
 import { NotificationBell } from "./NotificationBell";
+import { SeatLimitHeaderWarning } from "./SeatLimitHeaderWarning";
 
 interface HeaderProps {
   title?: string;
@@ -38,7 +39,8 @@ export function Header({ title, onMenuClick, isSidebarOpen = false }: HeaderProp
           <h1 className="text-xl font-semibold text-foreground">{title}</h1>
         )}
       </div>
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-3">
+        <SeatLimitHeaderWarning />
         <NotificationBell />
         <ThemeToggle />
       </div>

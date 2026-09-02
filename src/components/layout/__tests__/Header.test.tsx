@@ -7,6 +7,10 @@ vi.mock("@/contexts/ChapterContext", () => ({
   useChapterContext: () => ({ selectedChapterId: "chapter-1" }),
 }));
 
+vi.mock("next-auth/react", () => ({
+  useSession: () => ({ data: null }),
+}));
+
 vi.mock("next-themes", () => ({
   useTheme: () => ({ theme: "light", resolvedTheme: "light", setTheme: vi.fn() }),
 }));

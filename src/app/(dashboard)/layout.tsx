@@ -5,6 +5,7 @@ import { Sidebar } from "@/components/layout/Sidebar";
 import { Header } from "@/components/layout/Header";
 import { BniConnectBanner } from "@/components/bni-automation";
 import { OverdueBanner } from "@/components/dashboard/OverdueBanner";
+import { SeatLimitWarningBanner } from "@/components/dashboard/SeatLimitWarningBanner";
 import { useChapterContext } from "@/contexts/ChapterContext";
 import { cn } from "@/lib/utils";
 
@@ -55,6 +56,7 @@ export default function DashboardLayout({
           isSidebarOpen={sidebarOpen}
         />
         <main className="flex-1 min-h-0 overflow-y-auto p-4 lg:p-6 space-y-4">
+          <SeatLimitWarningBanner />
           <OverdueBanner />
           <BniConnectBanner chapterId={selectedChapterId} />
           {children}

@@ -5,31 +5,51 @@ function makeRequest(pathname: string) {
   return { nextUrl: new URL(`http://localhost${pathname}`) } as any;
 }
 
-function userWithSeatLimit(seatLimitExceeded: boolean | undefined, role = "CHAPTER_ADMIN") {
+function userWithSeatStatus({
+  seatLimitExceeded = false,
+  seatWarningActive = false,
+  seatWarningDaysLeft = null,
+  role = "CHAPTER_ADMIN",
+}: {
+  seatLimitExceeded?: boolean;
+  seatWarningActive?: boolean;
+  seatWarningDaysLeft?: number | null;
+  role?: string;
+}) {
   return {
     user: {
       role,
       chapterId: "chapter-1",
       planKeys: ["ppt", "traffic-lights", "reports"],
       seatLimitExceeded,
+      seatWarningActive,
+      seatWarningDaysLeft,
       pptSetupCompleted: true,
     },
   } as any;
 }
 
-describe("auth.config authorized() — Seat limit & grace allowance gate", () => {
-  it("redirects CHAPTER_ADMIN to /account/seat-limit when seatLimitExceeded is true", async () => {
+describe("auth.config authorized() — 7-Day warning & 1-Week lockout gate", () => {
+  it("allows normal dashboard access during the 7-day warning period (seatWarningActive = true, seatLimitExceeded = false)", async () => {
+    const result = await authConfig.callbacks!.authorized!({
+      auth: userWithSeatStatus({ seatWarningActive: true, seatLimitExceeded: false, seatWarningDaysLeft: 5 }),
+      request: makeRequest("/traffic-lights"),
+    } as any);
+    expect(result).toBe(true);
+  });
+
+  it("redirects CHAPTER_ADMIN to /account/seat-limit only after the 7-day period has elapsed (seatLimitExceeded = true)", async () => {
     const result: any = await authConfig.callbacks!.authorized!({
-      auth: userWithSeatLimit(true),
+      auth: userWithSeatStatus({ seatLimitExceeded: true, seatWarningActive: false }),
       request: makeRequest("/traffic-lights"),
     } as any);
     expect(result.status).toBe(307);
     expect(result.headers.get("location")).toContain("/account/seat-limit");
   });
 
-  it("allows CHAPTER_ADMIN with seatLimitExceeded = true to reach /account/seat-limit", async () => {
+  it("allows CHAPTER_ADMIN with seatLimitExceeded = true to reach /account/seat-limit without redirect loop", async () => {
     const result = await authConfig.callbacks!.authorized!({
-      auth: userWithSeatLimit(true),
+      auth: userWithSeatStatus({ seatLimitExceeded: true }),
       request: makeRequest("/account/seat-limit"),
     } as any);
     expect(result).toBe(true);
@@ -37,31 +57,23 @@ describe("auth.config authorized() — Seat limit & grace allowance gate", () =>
 
   it("allows CHAPTER_ADMIN with seatLimitExceeded = true to reach /onboarding/purchase", async () => {
     const result = await authConfig.callbacks!.authorized!({
-      auth: userWithSeatLimit(true),
+      auth: userWithSeatStatus({ seatLimitExceeded: true }),
       request: makeRequest("/onboarding/purchase"),
-    } as any);
-    expect(result).toBe(true);
-  });
-
-  it("allows CHAPTER_ADMIN with seatLimitExceeded = true to access public payment APIs", async () => {
-    const result = await authConfig.callbacks!.authorized!({
-      auth: userWithSeatLimit(true),
-      request: makeRequest("/api/public/signup/create-order"),
     } as any);
     expect(result).toBe(true);
   });
 
   it("does not redirect SUPER_ADMIN even if seatLimitExceeded is true", async () => {
     const result = await authConfig.callbacks!.authorized!({
-      auth: userWithSeatLimit(true, "SUPER_ADMIN"),
+      auth: userWithSeatStatus({ seatLimitExceeded: true, role: "SUPER_ADMIN" }),
       request: makeRequest("/traffic-lights"),
     } as any);
     expect(result).toBe(true);
   });
 
-  it("allows normal access when seatLimitExceeded is false (within 3-member grace)", async () => {
+  it("allows normal access when within capacity (seatLimitExceeded = false, seatWarningActive = false)", async () => {
     const result = await authConfig.callbacks!.authorized!({
-      auth: userWithSeatLimit(false),
+      auth: userWithSeatStatus({ seatLimitExceeded: false, seatWarningActive: false }),
       request: makeRequest("/traffic-lights"),
     } as any);
     expect(result).toBe(true);

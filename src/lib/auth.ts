@@ -141,6 +141,10 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           token.renewalLockoutAt = null;
           token.pptSetupCompleted = true;
           token.seatLimitExceeded = false;
+          token.seatWarningActive = false;
+          token.seatWarningDaysLeft = null;
+          token.graceLimit = null;
+          token.activeMemberCount = 0;
           token.seatCeiling = null;
         } else if (user.chapterId) {
           const activeSubs = await prisma.chapterModuleSubscription.findMany({
@@ -156,12 +160,20 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           token.pptSetupCompleted = Boolean(chapter?.pptSetupCompletedAt);
           const seatStatus = await checkChapterSeatLimit(user.chapterId);
           token.seatLimitExceeded = seatStatus.seatLimitExceeded;
+          token.seatWarningActive = seatStatus.seatWarningActive;
+          token.seatWarningDaysLeft = seatStatus.daysRemaining;
+          token.graceLimit = seatStatus.graceLimit;
+          token.activeMemberCount = seatStatus.activeMemberCount;
           token.seatCeiling = seatStatus.seatCeiling;
         } else {
           token.planKeys = [];
           token.renewalLockoutAt = null;
           token.pptSetupCompleted = true;
           token.seatLimitExceeded = false;
+          token.seatWarningActive = false;
+          token.seatWarningDaysLeft = null;
+          token.graceLimit = null;
+          token.activeMemberCount = 0;
           token.seatCeiling = null;
         }
       } else if (trigger === "update" && token.chapterId && token.role !== "SUPER_ADMIN") {
@@ -174,6 +186,10 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         token.pptSetupCompleted = Boolean(chapter?.pptSetupCompletedAt);
         const seatStatus = await checkChapterSeatLimit(token.chapterId as string);
         token.seatLimitExceeded = seatStatus.seatLimitExceeded;
+        token.seatWarningActive = seatStatus.seatWarningActive;
+        token.seatWarningDaysLeft = seatStatus.daysRemaining;
+        token.graceLimit = seatStatus.graceLimit;
+        token.activeMemberCount = seatStatus.activeMemberCount;
         token.seatCeiling = seatStatus.seatCeiling;
 
         if (token.memberId) {
@@ -199,6 +215,10 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         session.user.memberId = (token.memberId as string | null) ?? null;
         session.user.designations = (token.designations as string[]) ?? [];
         session.user.seatLimitExceeded = Boolean(token.seatLimitExceeded);
+        session.user.seatWarningActive = Boolean(token.seatWarningActive);
+        session.user.seatWarningDaysLeft = (token.seatWarningDaysLeft as number | null) ?? null;
+        session.user.graceLimit = (token.graceLimit as number | null) ?? null;
+        session.user.activeMemberCount = (token.activeMemberCount as number | undefined);
         session.user.seatCeiling = (token.seatCeiling as number | null) ?? null;
       }
       return session;

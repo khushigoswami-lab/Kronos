@@ -16,6 +16,10 @@ declare module "next-auth" {
       memberId?: string | null;
       designations?: string[];
       seatLimitExceeded?: boolean;
+      seatWarningActive?: boolean;
+      seatWarningDaysLeft?: number | null;
+      graceLimit?: number | null;
+      activeMemberCount?: number;
       seatCeiling?: number | null;
     } & DefaultSession["user"];
   }
@@ -34,6 +38,10 @@ declare module "next-auth" {
     memberId?: string | null;
     designations?: string[];
     seatLimitExceeded?: boolean;
+    seatWarningActive?: boolean;
+    seatWarningDaysLeft?: number | null;
+    graceLimit?: number | null;
+    activeMemberCount?: number;
     seatCeiling?: number | null;
   }
 }
@@ -51,6 +59,10 @@ declare module "next-auth/jwt" {
     memberId?: string | null;
     designations?: string[];
     seatLimitExceeded?: boolean;
+    seatWarningActive?: boolean;
+    seatWarningDaysLeft?: number | null;
+    graceLimit?: number | null;
+    activeMemberCount?: number;
     seatCeiling?: number | null;
   }
 }

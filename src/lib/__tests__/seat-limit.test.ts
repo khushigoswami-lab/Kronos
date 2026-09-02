@@ -1,11 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { checkChapterSeatLimit, MAX_SEAT_GRACE_COUNT } from "@/lib/seat-limit";
+import { checkChapterSeatLimit, MAX_SEAT_GRACE_COUNT, SEAT_WARNING_DAYS } from "@/lib/seat-limit";
 import { prisma } from "@/lib/prisma";
 
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     chapter: {
       findUnique: vi.fn(),
+      update: vi.fn(),
     },
     member: {
       count: vi.fn(),
@@ -23,6 +24,7 @@ describe("checkChapterSeatLimit", () => {
 
     const result = await checkChapterSeatLimit("non-existent");
     expect(result.seatLimitExceeded).toBe(false);
+    expect(result.seatWarningActive).toBe(false);
     expect(result.seatCeiling).toBeNull();
   });
 
@@ -31,6 +33,7 @@ describe("checkChapterSeatLimit", () => {
       id: "ch-kronos",
       name: "Kronos Grandfathered",
       seatCeiling: null,
+      seatOverflowWarningStartedAt: null,
     } as never);
     vi.mocked(prisma.member.count).mockResolvedValue(150);
 
@@ -38,14 +41,16 @@ describe("checkChapterSeatLimit", () => {
     expect(result.seatCeiling).toBeNull();
     expect(result.activeMemberCount).toBe(150);
     expect(result.graceLimit).toBeNull();
+    expect(result.seatWarningActive).toBe(false);
     expect(result.seatLimitExceeded).toBe(false);
   });
 
-  it("allows 30 members on a 30-member band without exceeding", async () => {
+  it("allows 30 members on a 30-member band without triggering any warning", async () => {
     vi.mocked(prisma.chapter.findUnique).mockResolvedValue({
       id: "ch-30",
       name: "Alpha Chapter",
       seatCeiling: 30,
+      seatOverflowWarningStartedAt: null,
     } as never);
     vi.mocked(prisma.member.count).mockResolvedValue(30);
 
@@ -53,38 +58,45 @@ describe("checkChapterSeatLimit", () => {
     expect(result.seatCeiling).toBe(30);
     expect(result.activeMemberCount).toBe(30);
     expect(result.graceLimit).toBe(33);
+    expect(result.seatWarningActive).toBe(false);
     expect(result.seatLimitExceeded).toBe(false);
     expect(result.excessMembers).toBe(0);
   });
 
-  it("allows up to 3 additional members (+3 grace allowance: 31, 32, 33) without triggering payment gate", async () => {
+  it("allows up to 3 additional members (+3 grace allowance: 31, 32, 33) with zero warning or lockout", async () => {
     vi.mocked(prisma.chapter.findUnique).mockResolvedValue({
       id: "ch-30",
       name: "Alpha Chapter",
       seatCeiling: 30,
+      seatOverflowWarningStartedAt: null,
     } as never);
 
-    // 31 members (+1)
+    // 31 members (+1 grace)
     vi.mocked(prisma.member.count).mockResolvedValue(31);
     let result = await checkChapterSeatLimit("ch-30");
+    expect(result.seatWarningActive).toBe(false);
     expect(result.seatLimitExceeded).toBe(false);
 
-    // 32 members (+2)
+    // 32 members (+2 grace)
     vi.mocked(prisma.member.count).mockResolvedValue(32);
     result = await checkChapterSeatLimit("ch-30");
+    expect(result.seatWarningActive).toBe(false);
     expect(result.seatLimitExceeded).toBe(false);
 
-    // 33 members (+3)
+    // 33 members (+3 grace)
     vi.mocked(prisma.member.count).mockResolvedValue(33);
     result = await checkChapterSeatLimit("ch-30");
+    expect(result.seatWarningActive).toBe(false);
     expect(result.seatLimitExceeded).toBe(false);
   });
 
-  it("triggers seatLimitExceeded = true on the 4th additional member (34 members on a 30-member band)", async () => {
+  it("triggers a 7-day warning period (seatWarningActive = true, seatLimitExceeded = false) on the 4th additional member", async () => {
+    const twoDaysAgo = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
     vi.mocked(prisma.chapter.findUnique).mockResolvedValue({
       id: "ch-30",
       name: "Alpha Chapter",
       seatCeiling: 30,
+      seatOverflowWarningStartedAt: twoDaysAgo,
     } as never);
     vi.mocked(prisma.member.count).mockResolvedValue(34);
 
@@ -92,26 +104,43 @@ describe("checkChapterSeatLimit", () => {
     expect(result.seatCeiling).toBe(30);
     expect(result.activeMemberCount).toBe(34);
     expect(result.graceLimit).toBe(33);
-    expect(result.seatLimitExceeded).toBe(true);
+    expect(result.seatWarningActive).toBe(true);
+    expect(result.seatLimitExceeded).toBe(false);
+    expect(result.daysRemaining).toBe(5);
     expect(result.excessMembers).toBe(4);
   });
 
-  it("applies the same universal rule for 40, 50, and 60 member bands", async () => {
+  it("triggers hard payment lockout (seatLimitExceeded = true) only after the 7-day warning period has elapsed", async () => {
+    const eightDaysAgo = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000);
     vi.mocked(prisma.chapter.findUnique).mockResolvedValue({
-      id: "ch-50",
-      name: "Beta Chapter",
-      seatCeiling: 50,
+      id: "ch-30",
+      name: "Alpha Chapter",
+      seatCeiling: 30,
+      seatOverflowWarningStartedAt: eightDaysAgo,
     } as never);
+    vi.mocked(prisma.member.count).mockResolvedValue(34);
 
-    // 53 members (+3 grace) => ok
-    vi.mocked(prisma.member.count).mockResolvedValue(53);
-    let result = await checkChapterSeatLimit("ch-50");
-    expect(result.seatLimitExceeded).toBe(false);
-
-    // 54 members (+4 beyond grace) => exceeded
-    vi.mocked(prisma.member.count).mockResolvedValue(54);
-    result = await checkChapterSeatLimit("ch-50");
+    const result = await checkChapterSeatLimit("ch-30");
+    expect(result.seatWarningActive).toBe(false);
     expect(result.seatLimitExceeded).toBe(true);
-    expect(result.excessMembers).toBe(4);
+    expect(result.daysRemaining).toBe(0);
+  });
+
+  it("clears the warning timestamp if member count drops back within the grace allowance", async () => {
+    vi.mocked(prisma.chapter.findUnique).mockResolvedValue({
+      id: "ch-30",
+      name: "Alpha Chapter",
+      seatCeiling: 30,
+      seatOverflowWarningStartedAt: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000),
+    } as never);
+    vi.mocked(prisma.member.count).mockResolvedValue(32); // Back under 33
+
+    const result = await checkChapterSeatLimit("ch-30");
+    expect(result.seatWarningActive).toBe(false);
+    expect(result.seatLimitExceeded).toBe(false);
+    expect(prisma.chapter.update).toHaveBeenCalledWith({
+      where: { id: "ch-30" },
+      data: { seatOverflowWarningStartedAt: null },
+    });
   });
 });

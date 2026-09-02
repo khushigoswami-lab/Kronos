@@ -44,6 +44,18 @@ export const authConfig: NextAuthConfig = {
         if (user.seatLimitExceeded !== undefined) {
           token.seatLimitExceeded = user.seatLimitExceeded;
         }
+        if (user.seatWarningActive !== undefined) {
+          token.seatWarningActive = user.seatWarningActive;
+        }
+        if (user.seatWarningDaysLeft !== undefined) {
+          token.seatWarningDaysLeft = user.seatWarningDaysLeft;
+        }
+        if (user.graceLimit !== undefined) {
+          token.graceLimit = user.graceLimit;
+        }
+        if (user.activeMemberCount !== undefined) {
+          token.activeMemberCount = user.activeMemberCount;
+        }
         if (user.seatCeiling !== undefined) {
           token.seatCeiling = user.seatCeiling;
         }
@@ -67,6 +79,10 @@ export const authConfig: NextAuthConfig = {
         session.user.memberId = (token.memberId as string | null) ?? null;
         session.user.designations = (token.designations as string[]) ?? [];
         session.user.seatLimitExceeded = (token.seatLimitExceeded as boolean) ?? false;
+        session.user.seatWarningActive = (token.seatWarningActive as boolean) ?? false;
+        session.user.seatWarningDaysLeft = (token.seatWarningDaysLeft as number | null) ?? null;
+        session.user.graceLimit = (token.graceLimit as number | null) ?? null;
+        session.user.activeMemberCount = (token.activeMemberCount as number | undefined);
         session.user.seatCeiling = (token.seatCeiling as number | null) ?? null;
       }
       return session;
