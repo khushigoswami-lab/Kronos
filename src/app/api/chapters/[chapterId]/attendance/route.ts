@@ -38,7 +38,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     const [members, records] = await Promise.all([
       prisma.member.findMany({
         where: { chapterId, status: "ACTIVE" },
-        select: { id: true, firstName: true, lastName: true, company: true },
+        select: { id: true, firstName: true, lastName: true, company: true, phone: true },
         orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
       }),
       prisma.attendanceRecord.findMany({
@@ -53,6 +53,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       memberId: m.id,
       name: `${m.firstName} ${m.lastName}`.trim(),
       company: m.company,
+      phone: m.phone,
       // Absence of a row means PRESENT (AttendanceRecord spec).
       status: statusByMember.get(m.id) ?? ("PRESENT" as const),
     }));

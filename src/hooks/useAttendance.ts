@@ -8,6 +8,7 @@ export interface AttendanceRow {
   memberId: string;
   name: string;
   company: string;
+  phone?: string | null;
   status: AttendanceStatus;
 }
 

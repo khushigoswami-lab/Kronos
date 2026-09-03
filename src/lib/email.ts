@@ -509,3 +509,75 @@ export async function sendProfileSubmissionAdminNotificationEmail(
     html,
   });
 }
+
+export async function sendAdminWelcomeEmail(
+  to: string,
+  firstName: string,
+  lastName: string,
+  chapterName: string,
+  randomPassword: string
+): Promise<void> {
+  const from = process.env.SMTP_FROM || '"BNI Kronos" <noreply@technodoc.in>';
+
+  const html = `
+    <!DOCTYPE html>
+    <html>
+    <head>
+      <meta charset="utf-8" />
+      <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    </head>
+    <body style="margin:0;padding:0;background-color:#f4f4f4;font-family:Arial,Helvetica,sans-serif;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#f4f4f4;padding:24px 0;">
+        <tr>
+          <td align="center">
+            <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="background-color:#ffffff;border-radius:8px;overflow:hidden;">
+              <tr>
+                <td style="background-color:#cc0000;padding:24px;text-align:center;">
+                  <h1 style="margin:0;color:#ffffff;font-size:24px;font-weight:bold;">BNI Kronos</h1>
+                  <p style="margin:4px 0 0;color:#ffcccc;font-size:13px;">Welcome to your new chapter!</p>
+                </td>
+              </tr>
+              <tr>
+                <td style="padding:32px 24px;">
+                  <p style="margin:0 0 16px;color:#333333;font-size:16px;">
+                    Hi <strong>${escapeHtml(firstName)} ${escapeHtml(lastName)}</strong>,
+                  </p>
+                  <p style="margin:0 0 16px;color:#555555;font-size:14px;">
+                    Your new chapter <strong>${escapeHtml(chapterName)}</strong> has been successfully created.
+                  </p>
+                  <p style="margin:0 0 8px;color:#555555;font-size:14px;">
+                    Here are your temporary login details:
+                  </p>
+                  <p style="margin:0 0 8px;color:#555555;font-size:14px;">
+                    <strong>Email:</strong> ${escapeHtml(to)}
+                  </p>
+                  <p style="margin:0 0 24px;color:#555555;font-size:14px;">
+                    <strong>Password:</strong> ${escapeHtml(randomPassword)}
+                  </p>
+                  <p style="margin:0 0 16px;color:#555555;font-size:14px;">
+                    Please log in and change your password as soon as possible.
+                  </p>
+                </td>
+              </tr>
+              <tr>
+                <td style="background-color:#fafafa;padding:16px 24px;text-align:center;border-top:1px solid #eeeeee;">
+                  <p style="margin:0;color:#999999;font-size:11px;">
+                    Powered by <strong>TechnoDoc Solutions</strong>
+                  </p>
+                </td>
+              </tr>
+            </table>
+          </td>
+        </tr>
+      </table>
+    </body>
+    </html>
+  `;
+
+  await transporter.sendMail({
+    from,
+    to,
+    subject: `Welcome to BNI Kronos — ${chapterName}`,
+    html,
+  });
+}

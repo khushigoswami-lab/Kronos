@@ -757,9 +757,9 @@ describe("E2E Manual Browser QA: Full Leadership Team User Flow", () => {
       const presItem = DASHBOARD_NAV.find((r) => r.href === "/president-dashboard");
       expect(presItem?.requiredDesignations).toEqual(["president"]);
 
-      // Check Profile Reviews requires VP / President
+      // Check Profile Reviews is accessible to all chapter roles (no requiredDesignations)
       const profileItem = DASHBOARD_NAV.find((r) => r.href === "/profile-reviews");
-      expect(profileItem?.requiredDesignations).toEqual(["vice-president", "vp", "president"]);
+      expect(profileItem?.requiredDesignations).toBeUndefined();
 
       // Check Showrunner requires showrunner / president
       const showrunnerItem = DASHBOARD_NAV.find((r) => r.href === "/showrunner");

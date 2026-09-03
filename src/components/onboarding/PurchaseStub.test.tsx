@@ -55,8 +55,8 @@ describe("PurchaseStub", () => {
   it("renders each plan as a card with its plain-language subtitle, sub-features, and price", async () => {
     mockModulesFetch();
     render(<PurchaseStub />);
-    await waitFor(() => expect(screen.getByText("Traffic Light")).toBeInTheDocument());
-    expect(screen.getByText("PPT Suite")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getAllByText("Traffic Light")[0]).toBeInTheDocument());
+    expect(screen.getAllByText("PPT Suite")[0]).toBeInTheDocument();
     expect(
       screen.getByText("Weekly red/amber/green performance scoring for every member.")
     ).toBeInTheDocument();
@@ -67,18 +67,20 @@ describe("PurchaseStub", () => {
   it("shows Skip & Continue button when nothing is selected", async () => {
     mockModulesFetch();
     render(<PurchaseStub />);
-    await waitFor(() => expect(screen.getByText("Traffic Light")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getAllByText("Traffic Light")[0]).toBeInTheDocument());
 
+    // Uncheck both modules to verify skip button appears when nothing is selected
+    fireEvent.click(screen.getByRole("checkbox", { name: /traffic light/i }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /ppt suite/i }));
     expect(screen.getByRole("button", { name: "Skip & Continue" })).toBeInTheDocument();
   });
 
-  it("shows Proceed to Payment when modules are selected", async () => {
+  it("shows Proceed to Zoho Payment when modules are selected", async () => {
     mockModulesFetch();
     render(<PurchaseStub />);
-    await waitFor(() => expect(screen.getByText("Traffic Light")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getAllByText("Traffic Light")[0]).toBeInTheDocument());
 
-    fireEvent.click(screen.getByRole("checkbox", { name: /traffic light/i }));
-    expect(screen.getByRole("button", { name: "Proceed to Payment" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Proceed to Zoho Payment" })).toBeInTheDocument();
   });
 
   it("shows an explicit empty state when no modules are available", async () => {

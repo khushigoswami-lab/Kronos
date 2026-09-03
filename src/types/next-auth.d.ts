@@ -8,6 +8,7 @@ declare module "next-auth" {
       id: string;
       role: UserRole;
       chapterId: string | null;
+      chapterSlug: string | null;
       firstName: string;
       lastName: string;
       planKeys: string[];
@@ -28,6 +29,7 @@ declare module "next-auth" {
     id: string;
     role: UserRole;
     chapterId: string | null;
+    chapterSlug: string | null;
     firstName: string;
     lastName: string;
     // Optional here: authorize() doesn't compute it — the jwt callback
@@ -51,6 +53,7 @@ declare module "next-auth/jwt" {
     id: string;
     role: UserRole;
     chapterId: string | null;
+    chapterSlug: string | null;
     firstName: string;
     lastName: string;
     planKeys: string[];

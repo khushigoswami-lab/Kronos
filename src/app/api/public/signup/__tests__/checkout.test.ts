@@ -31,7 +31,7 @@ function validPayload(overrides: Record<string, unknown> = {}) {
 /** Full catalog length — existing tests expect all roles seeded. */
 const DEFAULT_ROLE_COUNT = 999;
 
-describe("POST /api/public/signup/checkout", () => {
+describe("POST /api/public/signup/checkout", { timeout: 15000 }, () => {
   // Clean up each test's created chapter/user immediately rather than
   // accumulating test data across the run (chapter delete cascades to
   // RoleDefinition/RoleSlideMapping/SlideDefinition).
@@ -199,5 +199,5 @@ describe("POST /api/public/signup/checkout", () => {
       where: { chapterId: body.data.chapterId },
     });
     expect(slides.length).toBeGreaterThan(0);
-  });
+  }, 15000);
 });

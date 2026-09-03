@@ -9,7 +9,7 @@ vi.mock("@/lib/prisma", () => ({
   },
 }));
 
-import { buildDownloadFilename } from "../auto-generate/route";
+import { buildDownloadFilename } from "../auto-generate/cutoff";
 
 describe("buildDownloadFilename", () => {
   // Asia/Kolkata is UTC+5:30 year-round (no DST). All tests use UTC-epoch

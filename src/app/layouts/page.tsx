@@ -25,6 +25,7 @@ export default async function LayoutsPage() {
         id: session.user.id ?? "",
         role: session.user.role ?? "CHAPTER_ADMIN",
         chapterId: session.user.chapterId ?? null,
+        designations: session.user.designations ?? [],
       }}
     />
   );

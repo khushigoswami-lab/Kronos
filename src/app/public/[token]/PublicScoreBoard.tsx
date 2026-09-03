@@ -207,11 +207,11 @@ export function PublicScoreBoard({
 
       {/* Footer */}
       <div className="px-4 py-6 flex flex-col items-center gap-2">
-        <p className="text-[10px] uppercase tracking-widest text-muted-foreground">Powered by</p>
+        <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium">Powered by Technodoc Solutions</p>
         <a href="https://technodoc.in" target="_blank" rel="noopener noreferrer">
           <img
             src="/images/TechnoDoc-Logo.png"
-            alt="TechnoDoc Solutions"
+            alt="Technodoc Solutions"
             className="h-16 bg-white rounded-lg p-1 opacity-70 hover:opacity-100 transition-opacity"
           />
         </a>

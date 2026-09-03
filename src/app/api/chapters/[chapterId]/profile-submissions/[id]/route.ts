@@ -3,7 +3,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { titleCaseName } from "@/lib/utils";
 import { snapshotMemberProfile } from "@/lib/profile-snapshot";
-import { hasDesignation, ROLE_SLUGS } from "@/lib/authorization";
+import { hasDesignation, isChapterOperator, ROLE_SLUGS } from "@/lib/authorization";
 
 type RouteParams = { params: Promise<{ chapterId: string; id: string }> };
 
@@ -72,7 +72,9 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  const canReview = await hasDesignation(session.user, chapterId, ROLE_SLUGS.VP);
+  const isOperator = isChapterOperator(session.user, chapterId);
+  const isVp = await hasDesignation(session.user, chapterId, ROLE_SLUGS.VP);
+  const canReview = isOperator || isVp;
   if (!canReview) {
     return NextResponse.json(
       { error: "Forbidden: Vice President or Chapter Admin access required" },

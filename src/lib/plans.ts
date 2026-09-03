@@ -21,8 +21,28 @@ export const CORE_PAGES = [
 
 /** True if `pathname` requires a plan (i.e. is not core) and, if so, which plan owns it. */
 export function planForPath(pathname: string): PlanKey | null {
+  // Strip the /[chapterSlug] prefix if present for dashboard routes.
+  // We assume dashboard routes are always of the form /[slug]/[page]
+  // Note: /api/ and /admin/ are not dashboard routes, but we can safely
+  // match against the last segment or just check if it ends with / includes.
+  let normalized = pathname;
+  const parts = pathname.split("/");
+  // If the first segment is not a known page or system route, it's a chapterSlug prefix
+  const knownPrefixes = new Set([
+    "api",
+    "admin",
+    "login",
+    "account",
+    ...CORE_PAGES.map((p) => p.replace(/^\//, "")),
+    ...Object.values(PLAN_PAGES).flat().map((p) => p.replace(/^\//, "")),
+  ]);
+
+  if (parts.length >= 3 && !knownPrefixes.has(parts[1])) {
+    normalized = "/" + parts.slice(2).join("/");
+  }
+
   for (const key of PLAN_KEYS) {
-    if (PLAN_PAGES[key].some((p) => pathname === p || pathname.startsWith(p + "/"))) {
+    if (PLAN_PAGES[key].some((p) => normalized === p || normalized.startsWith(p + "/"))) {
       return key;
     }
   }

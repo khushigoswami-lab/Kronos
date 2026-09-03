@@ -56,6 +56,38 @@ describe("PptSetupWizard", () => {
           ),
         );
       }
+      if (url.includes("/bni-credentials")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              credential: {
+                id: "cred-1",
+                isValidated: true,
+                lastValidatedAt: "2026-08-20T00:00:00.000Z",
+                validationError: null,
+              },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      if (url.includes("/bni-fetch")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              jobId: "job-1",
+              message: "Fetch started",
+              activeJob: null,
+              lastFetchByType: {
+                PALMS: { success: true },
+                SPONSOR: { success: true },
+                SLIPS_AUDIT: { success: true },
+              },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
       return Promise.resolve(
         new Response(
           JSON.stringify({
@@ -69,26 +101,35 @@ describe("PptSetupWizard", () => {
     });
   });
 
-  it("shows PPT type choices including Welcome and Default Meeting Sequence", async () => {
-    render(<PptSetupWizard />);
-    expect(await screen.findByText("Welcome PPT")).toBeInTheDocument();
-    expect(screen.getByText("Intro PPT")).toBeInTheDocument();
-    expect(screen.getByText("Default Meeting Sequence PPT")).toBeInTheDocument();
-  });
-
-  it("refreshes the JWT with a truthy update payload before leaving the wizard", async () => {
-    // next-auth@5: update() with zero args only GETs /api/auth/session and never
-    // sets trigger:"update", so pptSetupCompleted stays false and middleware
-    // bounces the user straight back to this page.
+  it("advances through the wizard steps: Credentials -> Reports -> PPT Type -> Layout", async () => {
     const user = userEvent.setup();
     render(<PptSetupWizard />);
 
-    await screen.findByText("Welcome PPT");
-    await user.click(screen.getByRole("button", { name: "Continue" }));
-    await user.click(screen.getByRole("button", { name: "Finish setup" }));
+    // Step 1: BNI Credentials
+    expect(await screen.findByText("BNI Connect Credentials")).toBeInTheDocument();
+    const credBtn = screen.getByRole("button", { name: /continue to reports/i });
+    await user.click(credBtn);
 
-    await waitFor(() => expect(updateMock).toHaveBeenCalled());
-    expect(updateMock).toHaveBeenCalledWith({});
+    // Step 2: Sponsor & Traffic Lights reports
+    expect(await screen.findByText("Sponsor & Traffic Lights Connection")).toBeInTheDocument();
+    const reportsBtn = screen.getByRole("button", { name: /continue to ppt setup/i });
+    await user.click(reportsBtn);
+
+    // Step 3: PPT Type
+    expect(await screen.findByText("Choose PPT type")).toBeInTheDocument();
+    expect(screen.getByText("Welcome PPT")).toBeInTheDocument();
+    expect(screen.getByText("Intro PPT")).toBeInTheDocument();
+    expect(screen.getByText("Default Meeting Sequence PPT")).toBeInTheDocument();
+
+    const continueBtn = screen.getByRole("button", { name: "Continue" });
+    await user.click(continueBtn);
+
+    // Step 4: PPT Layout
+    expect(await screen.findByText("Choose PPT layout")).toBeInTheDocument();
+    const finishBtn = screen.getByRole("button", { name: "Finish setup" });
+    await user.click(finishBtn);
+
+    await waitFor(() => expect(updateMock).toHaveBeenCalledWith({}));
     expect(pushMock).toHaveBeenCalledWith("/traffic-lights");
   });
 });

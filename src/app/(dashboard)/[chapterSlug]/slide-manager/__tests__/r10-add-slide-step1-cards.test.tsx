@@ -12,7 +12,7 @@ import {
   AddSlideOptionCard,
   type AddSlideOptionValue,
 } from "@/components/slide-manager/AddSlideOptionCard";
-import { AddSlideDialog } from "../page";
+import { AddSlideDialog } from "@/components/slide-manager/AddSlideDialog";
 import type { SlideDefinition } from "@/hooks/useSlideDefinitions";
 
 function makeSlide(overrides: Partial<SlideDefinition> = {}): SlideDefinition {

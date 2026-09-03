@@ -15,7 +15,7 @@
  */
 import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { AddSlideDialog } from "../page";
+import { AddSlideDialog } from "@/components/slide-manager/AddSlideDialog";
 import type { SlideDefinition } from "@/hooks/useSlideDefinitions";
 
 function makeSlide(overrides: Partial<SlideDefinition> = {}): SlideDefinition {

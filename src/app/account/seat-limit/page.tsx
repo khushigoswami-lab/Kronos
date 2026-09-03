@@ -15,12 +15,12 @@ export default async function SeatLimitPage() {
     redirect("/login");
   }
   if (!session.user.chapterId || session.user.role === "SUPER_ADMIN") {
-    redirect("/traffic-lights");
+    redirect("/");
   }
 
   const status = await checkChapterSeatLimit(session.user.chapterId);
   if (!status.seatLimitExceeded) {
-    redirect("/traffic-lights");
+    redirect("/");
   }
 
   return <SeatLimitPaymentGate status={status} />;

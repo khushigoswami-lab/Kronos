@@ -25,7 +25,7 @@ vi.mock("@/lib/ppt/cutoff-timestamp", () => ({
 }));
 
 import { computeCutoffTimestamp } from "@/lib/ppt/cutoff-timestamp";
-import { computeCutoffForRequest } from "../route";
+import { computeCutoffForRequest } from "../cutoff";
 
 const WEDNESDAY_CHAPTER = {
   meetingDay: "WEDNESDAY" as const,

@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
-import { Loader2 } from "lucide-react";
+import { Loader2, CheckCircle2, AlertCircle, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   Card,
   CardContent,
@@ -21,12 +23,37 @@ import {
 } from "@/lib/ppt/deck-type";
 import type { PptLayoutOptionValue } from "@/lib/ppt/layout-options";
 
+type WizardStep = 1 | 2 | 3 | 4;
+
 export function PptSetupWizard() {
   const router = useRouter();
   const { data: session, update, status } = useSession();
   const chapterId = session?.user?.chapterId ?? null;
 
-  const [step, setStep] = useState<1 | 2>(1);
+  const [step, setStep] = useState<WizardStep>(1);
+
+  // Step 1: BNI Credentials state
+  const [bniUsername, setBniUsername] = useState("");
+  const [bniPassword, setBniPassword] = useState("");
+  const [hasExistingCredentials, setHasExistingCredentials] = useState(false);
+  const [isSavingCredentials, setIsSavingCredentials] = useState(false);
+  const [credentialsError, setCredentialsError] = useState<string | null>(null);
+
+  // Step 2: Connection & Progress state
+  const [fetchJobStatus, setFetchJobStatus] = useState<"IDLE" | "FETCHING" | "SUCCESS" | "FAILED">("IDLE");
+  const [fetchProgressMsg, setFetchProgressMsg] = useState("Connecting to BNI Connect...");
+  const [reportStatuses, setReportStatuses] = useState<{
+    palms: "pending" | "success" | "error";
+    sponsor: "pending" | "success" | "error";
+    slips: "pending" | "success" | "error";
+  }>({
+    palms: "pending",
+    sponsor: "pending",
+    slips: "pending",
+  });
+  const pollTimerRef = useRef<NodeJS.Timeout | null>(null);
+
+  // Step 3 & 4: PPT Setup state
   const [deckType, setDeckType] = useState<PptDeckType>("DEFAULT_MEETING_SEQUENCE");
   const [layout, setLayout] = useState<PptLayoutOptionValue>("CUSTOM");
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -34,6 +61,7 @@ export function PptSetupWizard() {
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
 
+  // Initial load: fetch PPT setup and BNI credentials status
   useEffect(() => {
     if (status === "loading") return;
     if (!chapterId) {
@@ -41,24 +69,145 @@ export function PptSetupWizard() {
       return;
     }
     let cancelled = false;
-    fetch(`/api/chapters/${chapterId}/ppt-setup`)
-      .then((res) => (res.ok ? res.json() : Promise.reject(new Error("load failed"))))
-      .then((data: { preferredDeckType?: PptDeckType; pptLayoutOption?: PptLayoutOptionValue }) => {
+
+    Promise.all([
+      fetch(`/api/chapters/${chapterId}/ppt-setup`)
+        .then((res) => (res.ok ? res.json() : null))
+        .catch(() => null),
+      fetch(`/api/chapters/${chapterId}/bni-credentials`)
+        .then((res) => (res.ok ? res.json() : null))
+        .catch(() => null),
+    ])
+      .then(([pptData, credData]) => {
         if (cancelled) return;
-        if (data.preferredDeckType) setDeckType(data.preferredDeckType);
-        if (data.pptLayoutOption) setLayout(data.pptLayoutOption);
+        if (pptData) {
+          if (pptData.preferredDeckType) setDeckType(pptData.preferredDeckType);
+          if (pptData.pptLayoutOption) setLayout(pptData.pptLayoutOption);
+        }
+        if (credData?.credential) {
+          setHasExistingCredentials(true);
+        }
       })
       .catch(() => {
-        if (!cancelled) setLoadError("Could not load PPT setup. Try refreshing the page.");
+        if (!cancelled) setLoadError("Could not load setup details. Try refreshing.");
       })
       .finally(() => {
         if (!cancelled) setIsLoading(false);
       });
+
     return () => {
       cancelled = true;
+      if (pollTimerRef.current) clearInterval(pollTimerRef.current);
     };
   }, [chapterId, status]);
 
+  // Handle Save Credentials (Step 1 -> 2)
+  async function handleSaveCredentials(e?: React.FormEvent) {
+    if (e) e.preventDefault();
+    if (!chapterId) return;
+
+    if (hasExistingCredentials && !bniUsername && !bniPassword) {
+      // User chooses to keep existing credentials
+      setStep(2);
+      startFetchConnection();
+      return;
+    }
+
+    if (!bniUsername.trim() || !bniPassword.trim()) {
+      setCredentialsError("Please provide both BNI Connect username and password.");
+      return;
+    }
+
+    setIsSavingCredentials(true);
+    setCredentialsError(null);
+
+    try {
+      const res = await fetch(`/api/chapters/${chapterId}/bni-credentials`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: bniUsername.trim(), password: bniPassword.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to save BNI Connect credentials");
+      }
+      setHasExistingCredentials(true);
+      setStep(2);
+      startFetchConnection();
+    } catch (err) {
+      setCredentialsError(err instanceof Error ? err.message : "Failed to connect credentials");
+    } finally {
+      setIsSavingCredentials(false);
+    }
+  }
+
+  // Poll fetch status (Step 2)
+  const pollStatus = useCallback(async () => {
+    if (!chapterId) return;
+    try {
+      const res = await fetch(`/api/chapters/${chapterId}/bni-fetch/status`);
+      if (!res.ok) return;
+      const data = await res.json();
+
+      const palms = data.lastFetchByType?.PALMS?.success ? "success" : data.activeJob ? "pending" : "pending";
+      const sponsor = data.lastFetchByType?.SPONSOR?.success ? "success" : data.activeJob ? "pending" : "pending";
+      const slips = data.lastFetchByType?.SLIPS_AUDIT?.success ? "success" : data.activeJob ? "pending" : "pending";
+
+      setReportStatuses({
+        palms: palms as "pending" | "success" | "error",
+        sponsor: sponsor as "pending" | "success" | "error",
+        slips: slips as "pending" | "success" | "error",
+      });
+
+      if (!data.activeJob) {
+        setFetchJobStatus("SUCCESS");
+        setFetchProgressMsg("Traffic Lights and Sponsor reports connected successfully!");
+        if (pollTimerRef.current) clearInterval(pollTimerRef.current);
+      } else {
+        setFetchProgressMsg(`Fetching chapter reports from BNI Connect (${data.activeJob.status.toLowerCase()})...`);
+      }
+    } catch {
+      // Ignore transient polling failures
+    }
+  }, [chapterId]);
+
+  // Start Fetch Connection (Step 2)
+  const startFetchConnection = useCallback(async () => {
+    if (!chapterId) return;
+    setFetchJobStatus("FETCHING");
+    setFetchProgressMsg("Initiating connection to BNI Connect...");
+    setReportStatuses({ palms: "pending", sponsor: "pending", slips: "pending" });
+
+    try {
+      const res = await fetch(`/api/chapters/${chapterId}/bni-fetch`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reportTypes: ["PALMS", "SPONSOR", "SLIPS_AUDIT"] }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        if (!data.jobId && res.status !== 409) {
+          setFetchProgressMsg(data.error || "Unable to start report fetch. You may retry or continue.");
+          setFetchJobStatus("FAILED");
+          return;
+        }
+      }
+      setFetchProgressMsg("Downloading PALMS, Sponsor, and Slips reports...");
+
+      if (pollTimerRef.current) clearInterval(pollTimerRef.current);
+      pollTimerRef.current = setInterval(pollStatus, 2500);
+
+      // Timeout fallback after 15 seconds: allow user to proceed
+      setTimeout(() => {
+        setFetchJobStatus((curr) => (curr === "FETCHING" ? "SUCCESS" : curr));
+      }, 15000);
+    } catch {
+      setFetchProgressMsg("Fetch connection timed out. You may continue to PPT setup.");
+      setFetchJobStatus("FAILED");
+    }
+  }, [chapterId, pollStatus]);
+
+  // Step 4: Finish PPT Setup
   async function finish() {
     if (!chapterId) return;
     setIsSaving(true);
@@ -76,12 +225,8 @@ export function PptSetupWizard() {
       if (!response.ok) {
         throw new Error("save failed");
       }
-      // Must pass a truthy payload — next-auth@5's update() with zero args
-      // only GETs /api/auth/session and never sets trigger:"update", so the
-      // JWT keeps pptSetupCompleted=false and middleware bounces us back here.
       await update({});
       router.push("/traffic-lights");
-      router.refresh();
     } catch {
       setSubmitError("Could not save PPT setup. Please try again.");
     } finally {
@@ -108,20 +253,36 @@ export function PptSetupWizard() {
   }
 
   return (
-    <Card className="mx-auto w-full max-w-2xl">
+    <Card className="mx-auto w-full max-w-2xl shadow-sm border border-border">
       <CardHeader>
-        <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-          Step {step} of 2
-        </p>
-        <CardTitle className="text-2xl">
-          {step === 1 ? "Choose PPT type" : "Choose PPT layout"}
+        <div className="flex items-center justify-between">
+          <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            Step {step} of 4
+          </p>
+          <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <span className={step === 1 ? "font-semibold text-primary" : ""}>1. Credentials</span>
+            <span>&bull;</span>
+            <span className={step === 2 ? "font-semibold text-primary" : ""}>2. Reports</span>
+            <span>&bull;</span>
+            <span className={step === 3 ? "font-semibold text-primary" : ""}>3. PPT Type</span>
+            <span>&bull;</span>
+            <span className={step === 4 ? "font-semibold text-primary" : ""}>4. Layout</span>
+          </div>
+        </div>
+        <CardTitle className="text-2xl mt-1">
+          {step === 1 && "BNI Connect Credentials"}
+          {step === 2 && "Sponsor & Traffic Lights Connection"}
+          {step === 3 && "Choose PPT type"}
+          {step === 4 && "Choose PPT layout"}
         </CardTitle>
         <CardDescription>
-          {step === 1
-            ? "This sets the default meeting deck sequence for your chapter."
-            : "This sets the chrome look of generated slides."}
+          {step === 1 && "Connect your BNI Connect account to automate Traffic Lights and Sponsor data."}
+          {step === 2 && "Connecting and retrieving your chapter's latest reports."}
+          {step === 3 && "This sets the default meeting deck sequence for your chapter."}
+          {step === 4 && "This sets the chrome look of generated slides."}
         </CardDescription>
       </CardHeader>
+
       <CardContent className="space-y-4">
         {loadError && (
           <p className="text-sm text-destructive" role="alert">
@@ -134,7 +295,124 @@ export function PptSetupWizard() {
           </p>
         )}
 
+        {/* STEP 1: BNI CONNECT CREDENTIALS */}
         {step === 1 && (
+          <form onSubmit={handleSaveCredentials} className="space-y-4">
+            {hasExistingCredentials && (
+              <div className="rounded-lg border border-emerald-500/20 bg-emerald-50/50 dark:bg-emerald-950/20 p-3.5 text-sm text-emerald-700 dark:text-emerald-300 flex items-center gap-2">
+                <CheckCircle2 className="h-5 w-5 flex-shrink-0 text-emerald-600 dark:text-emerald-400" />
+                <span>BNI Connect credentials are already configured for this chapter. You can proceed or enter new credentials below.</span>
+              </div>
+            )}
+
+            {credentialsError && (
+              <div className="rounded-lg border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive flex items-center gap-2">
+                <AlertCircle className="h-4 w-4 flex-shrink-0" />
+                <span>{credentialsError}</span>
+              </div>
+            )}
+
+            <div className="space-y-2">
+              <Label htmlFor="bni-username">BNI Connect Username / Email</Label>
+              <Input
+                id="bni-username"
+                type="text"
+                placeholder="e.g. user@bni.com"
+                value={bniUsername}
+                onChange={(e) => setBniUsername(e.target.value)}
+                autoComplete="username"
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="bni-password">BNI Connect Password</Label>
+              <Input
+                id="bni-password"
+                type="password"
+                placeholder="••••••••"
+                value={bniPassword}
+                onChange={(e) => setBniPassword(e.target.value)}
+                autoComplete="current-password"
+              />
+            </div>
+          </form>
+        )}
+
+        {/* STEP 2: SPONSOR & TRAFFIC LIGHTS CONNECTION (WAIT / PROGRESS) */}
+        {step === 2 && (
+          <div className="space-y-5 py-2">
+            <div className="rounded-lg border border-border bg-muted/40 p-4 space-y-3">
+              <div className="flex items-center gap-3">
+                {fetchJobStatus === "FETCHING" ? (
+                  <Loader2 className="h-6 w-6 animate-spin text-primary flex-shrink-0" />
+                ) : fetchJobStatus === "SUCCESS" ? (
+                  <CheckCircle2 className="h-6 w-6 text-emerald-600 flex-shrink-0" />
+                ) : (
+                  <AlertCircle className="h-6 w-6 text-amber-500 flex-shrink-0" />
+                )}
+                <div>
+                  <p className="text-sm font-semibold text-foreground">{fetchProgressMsg}</p>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    {fetchJobStatus === "FETCHING"
+                      ? "Synchronizing PALMS, Sponsor, and Slips Audit reports..."
+                      : "Reports verified and ready for PPT automation."}
+                  </p>
+                </div>
+              </div>
+
+              {/* Progress items */}
+              <div className="grid grid-cols-3 gap-2 pt-2 border-t border-border">
+                <div className="rounded bg-background p-2.5 text-center text-xs border border-border">
+                  <span className="font-medium block mb-1">PALMS Report</span>
+                  {reportStatuses.palms === "success" ? (
+                    <span className="text-emerald-600 font-semibold flex items-center justify-center gap-1">
+                      <CheckCircle2 className="h-3.5 w-3.5" /> Connected
+                    </span>
+                  ) : (
+                    <span className="text-muted-foreground flex items-center justify-center gap-1">
+                      <Loader2 className="h-3 w-3 animate-spin" /> In Progress
+                    </span>
+                  )}
+                </div>
+                <div className="rounded bg-background p-2.5 text-center text-xs border border-border">
+                  <span className="font-medium block mb-1">Sponsor Report</span>
+                  {reportStatuses.sponsor === "success" ? (
+                    <span className="text-emerald-600 font-semibold flex items-center justify-center gap-1">
+                      <CheckCircle2 className="h-3.5 w-3.5" /> Connected
+                    </span>
+                  ) : (
+                    <span className="text-muted-foreground flex items-center justify-center gap-1">
+                      <Loader2 className="h-3 w-3 animate-spin" /> In Progress
+                    </span>
+                  )}
+                </div>
+                <div className="rounded bg-background p-2.5 text-center text-xs border border-border">
+                  <span className="font-medium block mb-1">Traffic Lights</span>
+                  {reportStatuses.slips === "success" ? (
+                    <span className="text-emerald-600 font-semibold flex items-center justify-center gap-1">
+                      <CheckCircle2 className="h-3.5 w-3.5" /> Connected
+                    </span>
+                  ) : (
+                    <span className="text-muted-foreground flex items-center justify-center gap-1">
+                      <Loader2 className="h-3 w-3 animate-spin" /> In Progress
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {fetchJobStatus === "FAILED" && (
+              <div className="flex justify-center pt-2">
+                <Button variant="outline" size="sm" onClick={startFetchConnection} className="gap-1.5">
+                  <RefreshCw className="h-3.5 w-3.5" /> Retry Report Connection
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* STEP 3: CHOOSE PPT TYPE */}
+        {step === 3 && (
           <div role="radiogroup" aria-label="PPT type" className="grid gap-3">
             {PPT_DECK_TYPES.map((type) => {
               const selected = deckType === type;
@@ -158,7 +436,8 @@ export function PptSetupWizard() {
           </div>
         )}
 
-        {step === 2 && (
+        {/* STEP 4: CHOOSE PPT LAYOUT */}
+        {step === 4 && (
           <PptLayoutOptionCard
             chapterId={chapterId}
             hideSave
@@ -167,20 +446,44 @@ export function PptSetupWizard() {
           />
         )}
       </CardContent>
-      <CardFooter className="flex justify-between">
+
+      <CardFooter className="flex justify-between border-t border-border pt-4">
         <Button
           type="button"
           variant="outline"
-          disabled={step === 1 || isSaving}
-          onClick={() => setStep(1)}
+          disabled={step === 1 || isSaving || isSavingCredentials}
+          onClick={() => setStep((s) => (s > 1 ? ((s - 1) as WizardStep) : s))}
         >
           Back
         </Button>
-        {step === 1 ? (
-          <Button type="button" onClick={() => setStep(2)}>
+
+        {step === 1 && (
+          <Button
+            type="button"
+            onClick={() => handleSaveCredentials()}
+            disabled={isSavingCredentials}
+          >
+            {isSavingCredentials && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
+            {hasExistingCredentials && !bniUsername ? "Continue to Reports" : "Connect & Continue"}
+          </Button>
+        )}
+
+        {step === 2 && (
+          <Button
+            type="button"
+            onClick={() => setStep(3)}
+          >
+            Continue to PPT Setup
+          </Button>
+        )}
+
+        {step === 3 && (
+          <Button type="button" onClick={() => setStep(4)}>
             Continue
           </Button>
-        ) : (
+        )}
+
+        {step === 4 && (
           <Button type="button" onClick={finish} disabled={isSaving}>
             {isSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
             Finish setup

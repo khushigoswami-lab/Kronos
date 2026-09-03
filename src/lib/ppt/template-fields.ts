@@ -84,6 +84,14 @@ export const TEMPLATE_FIELDS: Readonly<Record<TemplateKey, ReadonlyArray<FieldSp
     { name: "names", kind: "names", required: true, label: "Visitor list" },
     { name: "logo", kind: "logo", required: false, label: "Logo" },
   ],
+  mentor_card: [
+    { name: "title", kind: "title", required: false, label: "Title", hint: "e.g. Mentor Coordinator / Mentors" },
+    { name: "photos", kind: "photo_grid", required: true, label: "Mentor Photos", hint: "Mentor & mentee photos" },
+    { name: "names", kind: "names", required: true, label: "Mentor Names", hint: "Names and designations" },
+    { name: "subtitle", kind: "subtitle", required: false, label: "Role / Mentee details", hint: "Assigned mentee or role title" },
+    { name: "company", kind: "body", required: false, label: "Company Info", hint: "Company name & category" },
+    { name: "logo", kind: "logo", required: false, label: "Logo" },
+  ],
 
   // ── Stats / number templates ──────────────────────────────────────────────
 

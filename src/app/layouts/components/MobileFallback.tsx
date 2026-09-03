@@ -54,7 +54,7 @@ export function MobileFallback({ theme }: { theme: "dark" | "light" }) {
           desktop with a viewport at least 1024px wide.
         </p>
         <Link
-          href="/traffic-lights"
+          href="/"
           style={{
             display: "inline-block",
             padding: "8px 16px",

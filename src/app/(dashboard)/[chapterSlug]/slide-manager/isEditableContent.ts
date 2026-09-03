@@ -14,8 +14,9 @@ import type { SlideDefinition } from "@/hooks/useSlideDefinitions";
  * - RULES_BASED: rule-coupled, no inline edit.
  */
 export function isEditableContent(
-  slide: Pick<SlideDefinition, "slideType" | "isCustom">,
+  slide: Pick<SlideDefinition, "slideType" | "isCustom"> & { slideKey?: string },
 ): boolean {
+  if (slide.slideKey === "slide_58_referral_last_month") return true;
   if (slide.slideType === "DATA_DRIVEN") return true;
   if (slide.slideType === "STATIC") return true;
   if (slide.slideType === "DESIGNATION" && slide.isCustom) return true;

@@ -26,7 +26,7 @@ import type { SlideDefinition } from "@/hooks/useSlideDefinitions";
 // We import the dialog via a module-level dynamic require inside a helper —
 // page.tsx is a heavy module ("use client" + many hooks) but the dialog
 // itself is a small functional component with explicit props.
-import { AddSlideDialog } from "../page";
+import { AddSlideDialog } from "@/components/slide-manager/AddSlideDialog";
 
 function makeSlide(overrides: Partial<SlideDefinition> = {}): SlideDefinition {
   return {

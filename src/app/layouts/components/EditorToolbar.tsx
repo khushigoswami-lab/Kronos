@@ -237,7 +237,7 @@ export function EditorToolbar({
         </button>
       ) : (
         <Link
-          href="/traffic-lights"
+          href="/"
           title="Back to dashboard"
           style={{
             display: "inline-flex",

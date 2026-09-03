@@ -101,47 +101,7 @@ async function getChapter(preferredChapterId?: string | null): Promise<ChapterWi
   });
 }
 
-/**
- * R14 MR-C helper: turn a request body + chapter into the slip-cutoff Date the
- * data-layer loaders should filter by.
- *
- * - Returns `undefined` when no `meetingDate` is in the body. The downstream
- *   loaders (`loadRulesBasedCounts`, `buildRulesBasedSlides`) interpret that
- *   as "no filter — match pre-R14 behavior". This preserves backward compat
- *   for legacy callers that don't pass a meeting date.
- * - Throws `Error("Invalid meeting date for chapter meetingDay")` if the
- *   parsed weekday doesn't line up with the chapter's configured meetingDay.
- *   The POST handler converts this to a 400.
- * - Throws `Error("Invalid meeting date")` if the string can't be parsed.
- *
- * Extracted from the POST handler so the cutoff-computation path is unit-
- * testable without standing up every dependency the route pulls in.
- */
-export function computeCutoffForRequest(
-  body: { meetingDate?: unknown },
-  chapter: Pick<
-    ChapterWithCutoff,
-    "meetingDay" | "timezone" | "slipCutoffDayOffset" | "slipCutoffTimeOfDay"
-  >,
-): Date | undefined {
-  const raw = typeof body.meetingDate === "string" ? body.meetingDate.trim() : "";
-  if (!raw) return undefined;
-
-  // Parse as a calendar date in UTC. `new Date("YYYY-MM-DD")` is spec-defined
-  // as UTC midnight, so the weekday derived from it matches the calendar day
-  // regardless of where the server lives.
-  const parsed = new Date(raw);
-  if (Number.isNaN(parsed.getTime())) {
-    throw new Error("Invalid meeting date");
-  }
-
-  return computeCutoffTimestamp(parsed, {
-    meetingDay: chapter.meetingDay,
-    timezone: chapter.timezone,
-    slipCutoffDayOffset: chapter.slipCutoffDayOffset,
-    slipCutoffTimeOfDay: chapter.slipCutoffTimeOfDay,
-  });
-}
+import { computeCutoffForRequest, buildDownloadFilename } from "./cutoff";
 
 /** Shared member select shape used by both GET and POST */
 const MEMBER_SELECT = {
@@ -506,6 +466,12 @@ export async function POST(request: NextRequest) {
             { key: "full_bleed", type: "hidden", default: "" },
             { key: "value", type: "text", default: "" },
             { key: "label", type: "text", default: "" },
+            {
+              key: "visitors",
+              type: "visitor_list",
+              count: 10,
+              visitor_fields: ["visitor_name", "invited_by"],
+            },
           ],
         };
       });
@@ -537,6 +503,20 @@ export async function POST(request: NextRequest) {
           if (isRoleManaged && generatorProvided) continue;
           effectiveCfg[k] = v;
         }
+      }
+
+      if (def.slideKey === "slide_58_referral_last_month") {
+        if (cfgObj.fetchMode === "manual") {
+          slides[def.slideKey] = {
+            ...(slides[def.slideKey] || { title: "Referral Passed Last Month" }),
+            ...(cfgObj.title ? { title: String(cfgObj.title) } : {}),
+            ...(cfgObj.value !== undefined && cfgObj.value !== "" ? { value: String(cfgObj.value) } : {}),
+            ...(cfgObj.showTimer !== undefined ? { showTimer: cfgObj.showTimer } : {}),
+          };
+        } else if (cfgObj.showTimer !== undefined && slides[def.slideKey]) {
+          slides[def.slideKey].showTimer = cfgObj.showTimer as any;
+        }
+        continue;
       }
 
       slides[def.slideKey] = {
@@ -734,31 +714,3 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: String(e) }, { status: 500 });
   }
 }
-
-/**
- * Format current time (in Asia/Kolkata / IST) into a filename-safe ISO-like
- * string: `YYYY-MM-DD_HH-MM-SS`. Colons replaced with dashes (Windows-safe).
- * Server runs in UTC; chapter is India-based, so the admin reading the
- * filename wants local IST wall-clock time, not UTC.
- *
- * Each generation gets a unique filename — user can re-download during
- * testing without the browser silently overwriting the previous file.
- */
-export function buildDownloadFilename(now: Date = new Date()): string {
-  const parts = new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Asia/Kolkata",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: false,
-  }).formatToParts(now);
-  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "00";
-  // Node v8/ICU returns "24" for midnight in some releases when hour12:false;
-  // normalise to "00" so the filename is always a valid ISO-like timestamp.
-  const hour = get("hour") === "24" ? "00" : get("hour");
-  return `BNI_Kronos_Meeting_${get("year")}-${get("month")}-${get("day")}_${hour}-${get("minute")}-${get("second")}.pptx`;
-}
-

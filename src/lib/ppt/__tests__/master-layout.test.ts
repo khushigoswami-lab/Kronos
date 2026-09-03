@@ -403,8 +403,8 @@ describe("layout-defaults factory", () => {
 });
 
 describe("TEMPLATE_SLOT_SCHEMA coverage", () => {
-  it("matches the 26 keys in TEMPLATE_MAP (ppt-service/slide_templates.py)", () => {
-    expect(TEMPLATE_KEYS.length).toBe(26);
+  it("matches the keys in TEMPLATE_MAP (ppt-service/slide_templates.py) + mentor_card", () => {
+    expect(TEMPLATE_KEYS.length).toBe(27);
   });
 
   it("every templateKey has a schema entry with arrays for required + optional", () => {

@@ -4,6 +4,7 @@ import { signOut, useSession } from "next-auth/react";
 import { LogOut, Settings, User } from "lucide-react";
 import Link from "next/link";
 
+import { useParams } from "next/navigation";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import {
   DropdownMenu,
@@ -21,6 +22,8 @@ interface UserMenuProps {
 
 export function UserMenu({ variant = "header" }: UserMenuProps) {
   const { data: session } = useSession();
+  const params = useParams();
+  const slug = params?.chapterSlug as string;
 
   if (!session?.user) {
     return null;
@@ -85,13 +88,13 @@ export function UserMenu({ variant = "header" }: UserMenuProps) {
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
         <DropdownMenuItem asChild>
-          <Link href="/settings" className="flex items-center cursor-pointer">
+          <Link href={slug ? `/${slug}/settings` : "/settings"} className="flex items-center cursor-pointer">
             <User className="mr-2 h-4 w-4" />
             Profile
           </Link>
         </DropdownMenuItem>
         <DropdownMenuItem asChild>
-          <Link href="/settings" className="flex items-center cursor-pointer">
+          <Link href={slug ? `/${slug}/settings` : "/settings"} className="flex items-center cursor-pointer">
             <Settings className="mr-2 h-4 w-4" />
             Settings
           </Link>

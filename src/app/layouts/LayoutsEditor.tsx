@@ -44,7 +44,7 @@ const LEFT_COLLAPSED_KEY = "kronos.editor-left-collapsed";
 const RIGHT_COLLAPSED_KEY = "kronos.editor-right-collapsed";
 type EditorTheme = "dark" | "light";
 
-type CurrentUser = { id: string; role: string; chapterId: string | null };
+type CurrentUser = { id: string; role: string; chapterId: string | null; designations?: string[] };
 
 export type LibraryItem = LayoutListEntry & {
   templateKey: TemplateKey | null;
@@ -53,6 +53,10 @@ export type LibraryItem = LayoutListEntry & {
 };
 
 export function LayoutsEditor({ currentUser, initialSlideLabel, onBack }: { currentUser: CurrentUser; initialSlideLabel?: string; onBack?: () => void }) {
+  const isSuperAdmin = currentUser.role === "SUPER_ADMIN";
+  const isChapterAdmin = currentUser.role === "CHAPTER_ADMIN";
+  const isShowrunner = (currentUser.designations ?? []).includes("showrunner");
+  const canEditLayouts = isSuperAdmin || isChapterAdmin || isShowrunner;
   const [theme, setTheme] = useState<EditorTheme>(() => {
     if (typeof window !== "undefined") {
       const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
@@ -514,6 +518,7 @@ export function LayoutsEditor({ currentUser, initialSlideLabel, onBack }: { curr
           onExpandLeftRail={() => setLeftRailCollapsed(false)}
           onExpandRightRail={() => setRightRailCollapsed(false)}
           onBack={onBack}
+          canEditLayouts={canEditLayouts}
         />
       </div>
     </ChapterAssetsProvider>
@@ -635,6 +640,7 @@ function LayoutSession({
   onExpandLeftRail,
   onExpandRightRail,
   onBack,
+  canEditLayouts = true,
 }: {
   activeFull: LayoutFull;
   theme: EditorTheme;
@@ -662,6 +668,7 @@ function LayoutSession({
   onExpandLeftRail?: () => void;
   onExpandRightRail?: () => void;
   onBack?: () => void;
+  canEditLayouts?: boolean;
 }) {
   const docState = useLayoutDocument(activeFull.document);
   const applyLayout = useApplyActiveLayout(chapterId);
@@ -899,7 +906,8 @@ function LayoutSession({
           items={decoratedItems}
           activeId={activeFull.id}
           onSelect={handleSelectLayoutWithAutoSave}
-          canApplyToAllSlides={Boolean(chapterId)}
+          canApplyToAllSlides={Boolean(chapterId) && canEditLayouts}
+          readOnly={!canEditLayouts}
           collapsed={leftRailCollapsed}
           onToggleCollapse={onToggleLeftRail}
           actions={{

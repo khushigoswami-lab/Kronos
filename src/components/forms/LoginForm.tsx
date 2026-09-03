@@ -61,10 +61,8 @@ export function LoginForm() {
         return;
       }
 
-      router.push("/traffic-lights");
-      router.refresh();
+      window.location.href = "/";
     } catch {
-      setError("An unexpected error occurred. Please try again.");
     } finally {
       setIsLoading(false);
     }

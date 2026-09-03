@@ -160,7 +160,7 @@ export function ImportResults({ result, onReset }: ImportResultsProps) {
         <Button variant="outline" onClick={onReset}>
           Import More Data
         </Button>
-        <Link href="/traffic-lights">
+        <Link href="/">
           <Button>View Traffic Lights</Button>
         </Link>
       </div>

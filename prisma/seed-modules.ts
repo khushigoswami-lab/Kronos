@@ -61,30 +61,30 @@ async function seedModulesAndGrandfatherKronos() {
   }
 
   const kronos = await prisma.chapter.findFirst({ where: { slug: "kronos" } });
-  if (!kronos) {
-    throw new Error("Kronos chapter not found — abort, do not seed a fresh empty grandfathering");
-  }
-
-  await prisma.chapter.update({
-    where: { id: kronos.id },
-    data: { seatCeiling: null, subscriptionRenewalDate: new Date("2099-01-01") },
-  });
-
-  const allModules = await prisma.module.findMany();
-  for (const m of allModules) {
-    await prisma.chapterModuleSubscription.upsert({
-      where: { chapterId_moduleId: { chapterId: kronos.id, moduleId: m.id } },
-      create: {
-        chapterId: kronos.id,
-        moduleId: m.id,
-        currentPeriodStart: new Date(),
-        currentPeriodEnd: new Date("2099-01-01"),
-      },
-      update: {},
+  if (kronos) {
+    await prisma.chapter.update({
+      where: { id: kronos.id },
+      data: { seatCeiling: null, subscriptionRenewalDate: new Date("2099-01-01") },
     });
-  }
 
-  console.log(`Seeded ${allModules.length} modules and grandfathered chapter "${kronos.name}" (${kronos.id}).`);
+    const allModules = await prisma.module.findMany();
+    for (const m of allModules) {
+      await prisma.chapterModuleSubscription.upsert({
+        where: { chapterId_moduleId: { chapterId: kronos.id, moduleId: m.id } },
+        create: {
+          chapterId: kronos.id,
+          moduleId: m.id,
+          currentPeriodStart: new Date(),
+          currentPeriodEnd: new Date("2099-01-01"),
+        },
+        update: {},
+      });
+    }
+    console.log(`Seeded ${allModules.length} modules and grandfathered chapter "${kronos.name}" (${kronos.id}).`);
+  } else {
+    const allModules = await prisma.module.findMany();
+    console.log(`Seeded ${allModules.length} modules (Kronos chapter not found, skipped grandfathering).`);
+  }
 }
 
 seedModulesAndGrandfatherKronos()

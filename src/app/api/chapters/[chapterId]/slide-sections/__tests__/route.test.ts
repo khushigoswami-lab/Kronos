@@ -1,0 +1,136 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { NextRequest } from "next/server";
+
+vi.mock("@/lib/auth", () => ({ auth: vi.fn() }));
+vi.mock("@/lib/prisma", () => ({
+  prisma: {
+    chapter: {
+      findUnique: vi.fn(),
+      update: vi.fn(),
+    },
+    slideDefinition: {
+      count: vi.fn(),
+      updateMany: vi.fn(),
+    },
+    $transaction: vi.fn((promises) => Promise.all(promises)),
+  },
+}));
+
+import { GET, POST, PATCH, DELETE } from "../route";
+import { auth } from "@/lib/auth";
+import { prisma } from "@/lib/prisma";
+
+function makeReq(method: string, body?: unknown): NextRequest {
+  return new NextRequest("http://localhost/api/chapters/ch-1/slide-sections", {
+    method,
+    body: body ? JSON.stringify(body) : undefined,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+function params(chapterId = "ch-1") {
+  return { params: Promise.resolve({ chapterId }) };
+}
+
+describe("API /api/chapters/[chapterId]/slide-sections", () => {
+  afterEach(() => {
+    vi.resetAllMocks();
+  });
+
+  it("GET returns default sections when none configured", async () => {
+    vi.mocked(auth).mockResolvedValue({ user: { role: "SUPER_ADMIN" } } as never);
+    vi.mocked(prisma.chapter.findUnique).mockResolvedValue({ id: "ch-1", settings: {} } as never);
+
+    const res = await GET(makeReq("GET"), params());
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.sections).toContain("Opening");
+    expect(body.sections).toContain("Leadership Team");
+  });
+
+  it("POST adds a new section", async () => {
+    vi.mocked(auth).mockResolvedValue({ user: { role: "CHAPTER_ADMIN", chapterId: "ch-1" } } as never);
+    vi.mocked(prisma.chapter.findUnique).mockResolvedValue({
+      id: "ch-1",
+      settings: { slideSections: ["Opening", "Closing"] },
+    } as never);
+    vi.mocked(prisma.chapter.update).mockResolvedValue({} as never);
+
+    const res = await POST(
+      makeReq("POST", { name: "Featured Speaker", insertAfter: "Opening" }),
+      params()
+    );
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.sections).toEqual(["Opening", "Featured Speaker", "Closing"]);
+  });
+
+  it("POST rejects duplicate section name", async () => {
+    vi.mocked(auth).mockResolvedValue({ user: { role: "CHAPTER_ADMIN", chapterId: "ch-1" } } as never);
+    vi.mocked(prisma.chapter.findUnique).mockResolvedValue({
+      id: "ch-1",
+      settings: { slideSections: ["Opening", "Closing"] },
+    } as never);
+
+    const res = await POST(makeReq("POST", { name: "opening" }), params());
+    expect(res.status).toBe(400);
+    const body = await res.json();
+    expect(body.error).toMatch(/already exists/i);
+  });
+
+  it("PATCH renames section and updates slide definitions", async () => {
+    vi.mocked(auth).mockResolvedValue({ user: { role: "CHAPTER_ADMIN", chapterId: "ch-1" } } as never);
+    vi.mocked(prisma.chapter.findUnique).mockResolvedValue({
+      id: "ch-1",
+      settings: { slideSections: ["Opening", "Networking", "Closing"] },
+    } as never);
+    vi.mocked(prisma.chapter.update).mockResolvedValue({} as never);
+    vi.mocked(prisma.slideDefinition.updateMany).mockResolvedValue({ count: 4 } as never);
+
+    const res = await PATCH(
+      makeReq("PATCH", { action: "rename", oldName: "Networking", newName: "Open Networking" }),
+      params()
+    );
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.sections).toEqual(["Opening", "Open Networking", "Closing"]);
+    expect(prisma.slideDefinition.updateMany).toHaveBeenCalledWith({
+      where: { chapterId: "ch-1", section: "Networking" },
+      data: { section: "Open Networking" },
+    });
+  });
+
+  it("DELETE blocks deleting section if slides exist", async () => {
+    vi.mocked(auth).mockResolvedValue({ user: { role: "CHAPTER_ADMIN", chapterId: "ch-1" } } as never);
+    vi.mocked(prisma.chapter.findUnique).mockResolvedValue({
+      id: "ch-1",
+      settings: { slideSections: ["Opening", "Speakers", "Closing"] },
+    } as never);
+    // 3 slides in Speakers!
+    vi.mocked(prisma.slideDefinition.count).mockResolvedValue(3);
+
+    const res = await DELETE(makeReq("DELETE", { name: "Speakers" }), params());
+    expect(res.status).toBe(400);
+    const body = await res.json();
+    expect(body.error).toContain("contains 3 slides");
+    expect(body.error).toContain("move the slides");
+    expect(prisma.chapter.update).not.toHaveBeenCalled();
+  });
+
+  it("DELETE allows deleting section when slide count is 0", async () => {
+    vi.mocked(auth).mockResolvedValue({ user: { role: "CHAPTER_ADMIN", chapterId: "ch-1" } } as never);
+    vi.mocked(prisma.chapter.findUnique).mockResolvedValue({
+      id: "ch-1",
+      settings: { slideSections: ["Opening", "Empty Awards", "Closing"] },
+    } as never);
+    // 0 slides in Empty Awards!
+    vi.mocked(prisma.slideDefinition.count).mockResolvedValue(0);
+    vi.mocked(prisma.chapter.update).mockResolvedValue({} as never);
+
+    const res = await DELETE(makeReq("DELETE", { name: "Empty Awards" }), params());
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.sections).toEqual(["Opening", "Closing"]);
+    expect(prisma.chapter.update).toHaveBeenCalled();
+  });
+});

@@ -9,7 +9,7 @@ export default async function RenewPage() {
     redirect("/login");
   }
   if (!session.user.chapterId) {
-    redirect("/traffic-lights");
+    redirect("/");
   }
 
   const chapter = await prisma.chapter.findUnique({

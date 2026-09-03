@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useParams } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { cn } from "@/lib/utils";
 import { DASHBOARD_NAV, ADMIN_NAV } from "@/constants/routes";
@@ -15,6 +15,8 @@ interface SidebarProps {
 
 export function Sidebar({ onClose }: SidebarProps) {
   const pathname = usePathname();
+  const params = useParams();
+  const chapterSlug = params?.chapterSlug as string;
   const { data: session } = useSession();
   const isSuperAdmin = session?.user?.role === "SUPER_ADMIN";
   const isChapterAdmin = session?.user?.role === "CHAPTER_ADMIN";
@@ -26,7 +28,16 @@ export function Sidebar({ onClose }: SidebarProps) {
     <div className="flex flex-col h-full bg-sidebar border-r border-sidebar-border transition-colors">
       {/* Logo */}
       <div className="flex items-center h-16 px-6 border-b border-sidebar-border">
-        <Link href="/traffic-lights" className="flex items-center gap-3">
+        <Link
+          href={
+            chapterSlug
+              ? planKeys.includes("traffic-lights")
+                ? `/${chapterSlug}/traffic-lights`
+                : `/${chapterSlug}/members`
+              : "/traffic-lights"
+          }
+          className="flex items-center gap-3"
+        >
           <div className="w-10 h-10 bg-primary rounded-full flex items-center justify-center">
             <span className="text-primary-foreground font-bold text-sm">BNI</span>
           </div>
@@ -48,24 +59,31 @@ export function Sidebar({ onClose }: SidebarProps) {
         </div>
 
         {DASHBOARD_NAV.filter((item) => {
+          // PPT Builder etc. — never shown to non-super-admins
           if (item.superAdminOnly && !isSuperAdmin) return false;
-          if (item.operatorOnly && !isOperator) return false;
+          if (isSuperAdmin) return true;
+          // Apply plan gating to all chapter users (including Chapter Admins)
           if (item.requiredPlan && !planKeys.includes(item.requiredPlan)) return false;
-          if (item.requiredDesignations && !isOperator) {
+          // Operator only (e.g. Roles & Logins)
+          if (item.operatorOnly && !isChapterAdmin) return false;
+          // Designation-specific items (President Dashboard, Showrunner)
+          if (item.requiredDesignations) {
             const hasDesignation = item.requiredDesignations.some((slug) =>
-              userDesignations.includes(slug),
+              userDesignations.includes(slug)
             );
-            if (!hasDesignation) return false;
+            if (!hasDesignation && !isChapterAdmin) return false;
           }
           return true;
         }).map((item) => {
-          const isActive = pathname === item.href;
+          // Pages marked rootLevel live outside (dashboard)/[chapterSlug] — no slug prefix
+          const itemHref = (!item.rootLevel && chapterSlug) ? `/${chapterSlug}${item.href}` : item.href;
+          const isActive = pathname === itemHref || pathname.startsWith(itemHref + "/");
           const Icon = item.icon;
 
           return (
             <Link
               key={item.href}
-              href={item.href}
+              href={itemHref}
               onClick={onClose}
               className={cn(
                 "flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors",
@@ -125,13 +143,15 @@ export function Sidebar({ onClose }: SidebarProps) {
         </div>
 
         {/* Powered by */}
-        <div className="flex flex-col items-center gap-1">
-          <p className="text-[10px] uppercase tracking-widest text-muted-foreground">Powered by</p>
+        <div className="flex flex-col items-center gap-1.5">
+          <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium text-center">
+            Powered by Technodoc Solutions
+          </p>
           <a href="https://technodoc.in" target="_blank" rel="noopener noreferrer">
             <img
               src="/images/TechnoDoc-Logo.png"
-              alt="TechnoDoc Solutions"
-              className="h-8 w-auto object-contain bg-white rounded p-0.5 opacity-70 hover:opacity-100 transition-opacity"
+              alt="Technodoc Solutions"
+              className="h-8 w-auto object-contain bg-white rounded p-0.5 opacity-80 hover:opacity-100 transition-opacity"
             />
           </a>
         </div>

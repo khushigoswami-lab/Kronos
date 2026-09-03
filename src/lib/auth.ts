@@ -106,6 +106,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           email: user.email,
           role: user.role,
           chapterId: user.chapterId,
+          chapterSlug: user.chapter?.slug ?? null,
           firstName: user.firstName,
           lastName: user.lastName,
           memberId: user.memberId ?? null,
@@ -155,9 +156,10 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           token.renewalLockoutAt = await computeRenewalLockoutAt(user.chapterId);
           const chapter = await prisma.chapter.findUnique({
             where: { id: user.chapterId },
-            select: { pptSetupCompletedAt: true },
+            select: { pptSetupCompletedAt: true, slug: true },
           });
           token.pptSetupCompleted = Boolean(chapter?.pptSetupCompletedAt);
+          token.chapterSlug = chapter?.slug ?? null;
           const seatStatus = await checkChapterSeatLimit(user.chapterId);
           token.seatLimitExceeded = seatStatus.seatLimitExceeded;
           token.seatWarningActive = seatStatus.seatWarningActive;
@@ -175,15 +177,17 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           token.graceLimit = null;
           token.activeMemberCount = 0;
           token.seatCeiling = null;
+          token.chapterSlug = null;
         }
       } else if (trigger === "update" && token.chapterId && token.role !== "SUPER_ADMIN") {
         // Client-triggered session refresh (e.g. after a renew or role change action)
         token.renewalLockoutAt = await computeRenewalLockoutAt(token.chapterId as string);
         const chapter = await prisma.chapter.findUnique({
           where: { id: token.chapterId as string },
-          select: { pptSetupCompletedAt: true },
+          select: { pptSetupCompletedAt: true, slug: true },
         });
         token.pptSetupCompleted = Boolean(chapter?.pptSetupCompletedAt);
+        token.chapterSlug = chapter?.slug ?? null;
         const seatStatus = await checkChapterSeatLimit(token.chapterId as string);
         token.seatLimitExceeded = seatStatus.seatLimitExceeded;
         token.seatWarningActive = seatStatus.seatWarningActive;
@@ -207,6 +211,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         session.user.id = token.id as string;
         session.user.role = token.role as "SUPER_ADMIN" | "CHAPTER_ADMIN" | "LT_MEMBER";
         session.user.chapterId = token.chapterId as string | null;
+        session.user.chapterSlug = token.chapterSlug as string | null;
         session.user.firstName = token.firstName as string;
         session.user.lastName = token.lastName as string;
         session.user.planKeys = (token.planKeys as string[]) ?? [];

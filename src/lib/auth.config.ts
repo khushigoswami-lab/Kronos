@@ -93,8 +93,13 @@ export const authConfig: NextAuthConfig = {
 
       // Authenticated users hitting the public home go straight to the app.
       if (pathname === "/" && isLoggedIn) {
+        if (auth?.user?.role === "SUPER_ADMIN") {
+          return Response.redirect(new URL("/admin", request.nextUrl), 307);
+        }
+        const slug = auth?.user?.chapterSlug;
+        const target = slug ? `/${slug}/traffic-lights` : "/traffic-lights";
         return Response.redirect(
-          new URL("/traffic-lights", request.nextUrl),
+          new URL(target, request.nextUrl),
           307,
         );
       }
@@ -108,6 +113,7 @@ export const authConfig: NextAuthConfig = {
         "/welcome",
         "/signup",
         "/onboarding/purchase",
+        "/demo",
       ];
       if (
         publicRoutes.includes(pathname) ||
@@ -126,6 +132,23 @@ export const authConfig: NextAuthConfig = {
       // Admin routes require SUPER_ADMIN role
       if (pathname.startsWith("/admin")) {
         return auth?.user?.role === "SUPER_ADMIN";
+      }
+
+      // Cross-chapter access protection
+      // If the route has a chapter slug prefix, ensure it matches the user's chapter
+      const parts = pathname.split("/");
+      const RESERVED_PREFIXES = ["api", "admin", "account", "onboarding", "public", "profile", "meeting", "layouts", "login", "signup", "welcome", "forgot-password", "reset-password"];
+      if (
+        parts.length >= 2 &&
+        parts[1] &&
+        !RESERVED_PREFIXES.includes(parts[1]) &&
+        auth?.user?.role !== "SUPER_ADMIN"
+      ) {
+        const routeSlug = parts[1];
+        if (auth?.user?.chapterSlug && routeSlug !== auth?.user?.chapterSlug) {
+           const rest = parts.slice(2).join("/");
+           return Response.redirect(new URL(`/${auth.user.chapterSlug}/${rest}`, request.nextUrl), 307);
+        }
       }
 
       // Renewal lockout: overrides even core/plan-gated access, but never
@@ -186,7 +209,9 @@ export const authConfig: NextAuthConfig = {
         auth?.user?.role !== "SUPER_ADMIN" &&
         !auth?.user?.planKeys?.includes(requiredPlan)
       ) {
-        return Response.redirect(new URL("/members", request.nextUrl));
+        const slug = auth?.user?.chapterSlug;
+        const target = slug ? `/${slug}/members` : "/members";
+        return Response.redirect(new URL(target, request.nextUrl));
       }
 
       return true;

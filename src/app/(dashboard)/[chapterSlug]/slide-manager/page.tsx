@@ -78,6 +78,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { useSlideSections } from "@/hooks/useSlideSections";
+import {
+  AddSectionDialog,
+  RenameSectionDialog,
+  DeleteSectionDialog,
+} from "@/components/slide-manager/SectionDialogs";
 import {
   ChevronDown,
   ChevronRight,
@@ -99,6 +105,12 @@ import {
   Users,
   Pencil,
   Paintbrush,
+  FolderPlus,
+  MoreVertical,
+  Edit3,
+  ArrowUp,
+  ArrowDown,
+  FolderOpen,
 } from "lucide-react";
 import {
   DropdownMenu,
@@ -141,6 +153,7 @@ interface SortableSlideProps {
   onMoveToSection: (slideId: string, targetSection: string) => void;
   onAddLayout: (slide: SlideDefinition) => void;
   onEditVisually: (slide: SlideDefinition) => void;
+  allSections: string[];
   orphanSections: string[];
   isPending: boolean;
   isCloning: boolean;
@@ -149,7 +162,7 @@ interface SortableSlideProps {
   chapterId: string;
 }
 
-function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onPreviewContent, onMoveToSection, onAddLayout, onEditVisually, orphanSections, isPending, isCloning, health, range, chapterId }: SortableSlideProps) {
+function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onPreviewContent, onMoveToSection, onAddLayout, onEditVisually, allSections, orphanSections, isPending, isCloning, health, range, chapterId }: SortableSlideProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: slide.id,
     data: { section: slide.section },
@@ -262,7 +275,7 @@ function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onPr
       id={`slide-${slide.slideKey}`}
       style={style}
       className={cn(
-        "group flex items-center gap-3 px-3 py-2.5 rounded-lg border bg-card transition-all",
+        "group flex items-center gap-3 px-3 py-2.5 rounded-lg border bg-card transition-all w-full",
         isDragging && "opacity-50 shadow-lg z-50 ring-2 ring-primary",
         !slide.isEnabled && "opacity-60"
       )}
@@ -286,8 +299,14 @@ function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onPr
       </div>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <div className="flex items-center gap-1.5 min-w-0">
-          <span className={cn("text-sm font-medium truncate", !slide.isEnabled && "line-through text-muted-foreground")}>
+        <div className="flex items-center gap-2 min-w-0">
+          <span
+            className={cn(
+              "text-sm font-medium truncate",
+              !slide.isEnabled && "line-through text-muted-foreground"
+            )}
+            title={slide.label}
+          >
             {slide.label}
           </span>
           {Boolean((slide.config as Record<string, unknown> | null)?.showTimer) && (
@@ -298,26 +317,19 @@ function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onPr
         </div>
       </div>
 
-      {/* InfoChip — fixed-width slot at lg+ keeps the toggle column-aligned
-          across rows regardless of which chip variant is rendered. min-w-0
-          on the slot lets the inner badge's truncate kick in for long role
-          names like "Visitor Gifting Partners" without wrapping to 2 lines. */}
-      <div className="hidden lg:flex items-center shrink-0 w-[10rem] min-w-0 overflow-hidden">
+      {/* InfoChip — auto-width chip slot, taking only required width */}
+      <div className="hidden sm:flex items-center shrink-0 w-[110px] justify-start">
         {infoChip}
       </div>
 
-      {/* Rendered slide position indicator. Tabular numerals keep digits
-          column-aligned across rows. The slot ALWAYS renders so the action
-          cluster stays column-aligned across enabled, disabled, and
-          not-yet-numbered rows alike (2026-05-09: disabled "Sponsor Break"
-          rows were collapsing this slot, shifting toggles left). */}
+      {/* Rendered slide position indicator */}
       {(() => {
         const display = resolveSlideRangeDisplay(range, slide.isEnabled);
         return (
           <span
             aria-hidden={display.isPlaceholder ? "true" : undefined}
             className={cn(
-              "hidden sm:inline-block shrink-0 text-[11px] tabular-nums min-w-[5.5rem] text-right",
+              "hidden md:inline-block shrink-0 text-[11px] tabular-nums text-right px-1 w-9",
               display.isPlaceholder ? "text-muted-foreground/50" : "text-muted-foreground",
             )}
             title={display.tooltip}
@@ -327,15 +339,12 @@ function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onPr
         );
       })()}
 
-      {/*
-        R11 / M34 — refined-minimalism inline edit-history meta chip.
-        Sits between slide-position label and the action cluster so the
-        eye scans handle → title → meta → position → history → actions.
-        Hidden on <sm to keep mobile rows uncluttered.
-      */}
-      <EditHistoryBadge updatedAt={slide.updatedAt} updatedBy={slide.updatedBy} />
+      {/* EditHistoryBadge — only visible on large/extra large screens so it doesn't crowd out the slide title */}
+      <div className="hidden xl:flex items-center shrink-0 w-20 justify-end">
+        <EditHistoryBadge updatedAt={slide.updatedAt} updatedBy={slide.updatedBy} />
+      </div>
 
-      <div className="flex items-center gap-1.5 shrink-0">
+      <div className="flex items-center gap-1.5 shrink-0 ml-auto">
         {/* Visual Edit — opens PPT Builder canvas for this slide */}
         <Button
           variant="ghost"
@@ -417,15 +426,15 @@ function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onPr
               disabled={isPending}
               aria-label={`Move ${slide.label} to a different section`}
               title="Move to section…"
-              className="h-11 w-11 sm:h-9 sm:w-9 p-0 cursor-pointer text-muted-foreground hover:text-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              className="h-11 w-11 sm:h-7 sm:w-7 p-0 cursor-pointer text-muted-foreground hover:text-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             >
-              <FolderInput className="h-4 w-4" />
+              <FolderInput className="h-3.5 w-3.5" />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-56">
             <DropdownMenuLabel>Move to section</DropdownMenuLabel>
             <DropdownMenuSeparator />
-            {SLIDE_SECTIONS.filter((s) => s !== slide.section).map((s) => (
+            {allSections.filter((s) => s !== slide.section).map((s) => (
               <DropdownMenuItem
                 key={s}
                 onClick={() => onMoveToSection(slide.id, s)}
@@ -433,14 +442,14 @@ function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onPr
                 {s}
               </DropdownMenuItem>
             ))}
-            {orphanSections.filter((s) => s !== slide.section).length > 0 && (
+            {orphanSections.filter((s) => s !== slide.section && !allSections.includes(s)).length > 0 && (
               <>
                 <DropdownMenuSeparator />
                 <DropdownMenuLabel className="text-xs italic text-muted-foreground">
-                  Orphan sections
+                  Other sections
                 </DropdownMenuLabel>
                 {orphanSections
-                  .filter((s) => s !== slide.section)
+                  .filter((s) => s !== slide.section && !allSections.includes(s))
                   .map((s) => (
                     <DropdownMenuItem
                       key={s}
@@ -492,33 +501,21 @@ function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onPr
           disabled={isPending}
           className="scale-75"
         />
-        {/* R12 / Change B4 — delete slot via explicit placeholder when the
-            slide isn't custom (see pencil note above for why we don't use
-            invisible buttons here anymore). */}
-        {slide.isCustom ? (
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => onDelete(slide.id)}
-            disabled={isPending}
-            aria-label={`Delete ${slide.label}`}
-            className="h-11 w-11 sm:h-7 sm:w-7 p-0 text-muted-foreground hover:text-destructive"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-          </Button>
-        ) : (
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => onDelete(slide.id)}
-            disabled={isPending}
-            aria-label={`Archive ${slide.label}`}
-            title="Archive"
-            className="h-11 w-11 sm:h-7 sm:w-7 p-0 text-muted-foreground hover:text-destructive"
-          >
-            <Archive className="h-3.5 w-3.5" />
-          </Button>
-        )}
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => {
+            if (confirm(`Delete slide "${slide.label}"?`)) {
+              onDelete(slide.id);
+            }
+          }}
+          disabled={isPending}
+          aria-label={`Delete ${slide.label}`}
+          title="Delete slide"
+          className="h-11 w-11 sm:h-7 sm:w-7 p-0 text-muted-foreground hover:text-destructive"
+        >
+          <Trash2 className="h-3.5 w-3.5" />
+        </Button>
       </div>
     </div>
   );
@@ -577,6 +574,11 @@ interface SectionGroupProps {
   onMoveToSection: (slideId: string, targetSection: string) => void;
   onAddLayout: (slide: SlideDefinition) => void;
   onEditVisually: (slide: SlideDefinition) => void;
+  onRenameSection: (section: string) => void;
+  onDeleteSection: (section: string, count: number) => void;
+  onMoveSectionUp?: () => void;
+  onMoveSectionDown?: () => void;
+  allSections: string[];
   orphanSections: string[];
   isPending: boolean;
   isCloning: boolean;
@@ -585,7 +587,30 @@ interface SectionGroupProps {
   chapterId: string;
 }
 
-function SectionGroup({ section, slides, isOrphan, onToggle, onDelete, onClone, onEditContent, onPreviewContent, onMoveToSection, onAddLayout, onEditVisually, orphanSections, isPending, isCloning, healthBySlide, numbering, chapterId }: SectionGroupProps) {
+function SectionGroup({
+  section,
+  slides,
+  isOrphan,
+  onToggle,
+  onDelete,
+  onClone,
+  onEditContent,
+  onPreviewContent,
+  onMoveToSection,
+  onAddLayout,
+  onEditVisually,
+  onRenameSection,
+  onDeleteSection,
+  onMoveSectionUp,
+  onMoveSectionDown,
+  allSections,
+  orphanSections,
+  isPending,
+  isCloning,
+  healthBySlide,
+  numbering,
+  chapterId,
+}: SectionGroupProps) {
   const [collapsed, setCollapsed] = useState(false);
   const enabledCount = slides.filter((s) => s.isEnabled).length;
   const { active } = useDndContext();
@@ -597,24 +622,69 @@ function SectionGroup({ section, slides, isOrphan, onToggle, onDelete, onClone, 
 
   return (
     <div className="space-y-1">
-      <button
-        onClick={() => setCollapsed(!collapsed)}
-        className="flex items-center gap-2 w-full px-2 py-1.5 rounded-md hover:bg-muted/50 cursor-pointer transition-colors"
-      >
-        {collapsed ? <ChevronRight className="h-4 w-4 text-muted-foreground" /> : <ChevronDown className="h-4 w-4 text-muted-foreground" />}
-        <span className="text-sm font-semibold">{section}</span>
-        {isOrphan && (
-          <span
-            className="text-xs italic text-muted-foreground"
-            title="This section is not part of the canonical PPT structure"
-          >
-            (orphan)
-          </span>
-        )}
-        <Badge variant="secondary" className="text-[10px] px-1.5 py-0 h-4 ml-auto">
-          {enabledCount}/{slides.length}
-        </Badge>
-      </button>
+      <div className="flex items-center gap-2 w-full px-2 py-1.5 rounded-md hover:bg-muted/40 transition-colors group/sec">
+        <button
+          onClick={() => setCollapsed(!collapsed)}
+          className="flex items-center gap-2 flex-1 text-left cursor-pointer"
+        >
+          {collapsed ? <ChevronRight className="h-4 w-4 text-muted-foreground" /> : <ChevronDown className="h-4 w-4 text-muted-foreground" />}
+          <span className="text-sm font-semibold">{section}</span>
+          {isOrphan && (
+            <span
+              className="text-xs italic text-muted-foreground"
+              title="This section is not part of the standard PPT structure"
+            >
+              (custom)
+            </span>
+          )}
+          <Badge variant="secondary" className="text-[10px] px-1.5 py-0 h-4 ml-2">
+            {enabledCount}/{slides.length}
+          </Badge>
+        </button>
+
+        {/* Section Actions: Rename, Reorder, Delete */}
+        <div className="flex items-center gap-1">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-7 w-7 p-0 cursor-pointer text-muted-foreground hover:text-foreground"
+                title="Section Options"
+              >
+                <MoreVertical className="h-3.5 w-3.5" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-48">
+              <DropdownMenuItem onClick={() => onRenameSection(section)}>
+                <Edit3 className="mr-2 h-4 w-4" />
+                <span>Rename Section</span>
+              </DropdownMenuItem>
+              {onMoveSectionUp && (
+                <DropdownMenuItem onClick={onMoveSectionUp}>
+                  <ArrowUp className="mr-2 h-4 w-4" />
+                  <span>Move Up in Flow</span>
+                </DropdownMenuItem>
+              )}
+              {onMoveSectionDown && (
+                <DropdownMenuItem onClick={onMoveSectionDown}>
+                  <ArrowDown className="mr-2 h-4 w-4" />
+                  <span>Move Down in Flow</span>
+                </DropdownMenuItem>
+              )}
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                onClick={() => onDeleteSection(section, slides.length)}
+                className="text-destructive focus:text-destructive"
+              >
+                <Trash2 className="mr-2 h-4 w-4" />
+                <span>Delete Section</span>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      </div>
+
       {!collapsed && (
         <div
           ref={setNodeRef}
@@ -624,40 +694,51 @@ function SectionGroup({ section, slides, isOrphan, onToggle, onDelete, onClone, 
             isDragActive && isOver && "border-solid border-primary bg-primary/10"
           )}
         >
-          <SortableContext items={slides.map((s) => s.id)} strategy={verticalListSortingStrategy}>
-            {slides.map((slide) => {
-              const baseRange = numbering[slide.slideKey];
-              const overflowRows = collectOverflowRows(slide.slideKey, numbering);
-              return (
-                <div key={slide.id}>
-                  <SortableSlide
-                    slide={slide}
-                    onToggle={onToggle}
-                    onDelete={onDelete}
-                    onClone={onClone}
-                    onEditContent={onEditContent}
-                    onPreviewContent={onPreviewContent}
-                    onMoveToSection={onMoveToSection}
-                    onAddLayout={onAddLayout}
-                    onEditVisually={onEditVisually}
-                    orphanSections={orphanSections}
-                    isPending={isPending}
-                    isCloning={isCloning}
-                    health={healthBySlide.get(slide.slideKey)}
-                    range={baseRange}
-                    chapterId={chapterId}
-                  />
-                  {overflowRows.map(({ key, range }) => (
-                    <PageOverflowRow
-                      key={key}
-                      label={`${slide.label} (page ${key.split("__").at(-1)})`}
-                      range={range}
+          {slides.length === 0 ? (
+            <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-border/80 bg-muted/20 py-4 px-3 text-center my-1">
+              <FolderOpen className="h-5 w-5 text-muted-foreground/60 mb-1" />
+              <p className="text-xs font-medium text-foreground">Empty Section</p>
+              <p className="text-[11px] text-muted-foreground mt-0.5">
+                Drag slides here or select "Move to section…" from any slide. Or delete this section if not needed.
+              </p>
+            </div>
+          ) : (
+            <SortableContext items={slides.map((s) => s.id)} strategy={verticalListSortingStrategy}>
+              {slides.map((slide) => {
+                const baseRange = numbering[slide.slideKey];
+                const overflowRows = collectOverflowRows(slide.slideKey, numbering);
+                return (
+                  <div key={slide.id} className="w-full">
+                    <SortableSlide
+                      slide={slide}
+                      onToggle={onToggle}
+                      onDelete={onDelete}
+                      onClone={onClone}
+                      onEditContent={onEditContent}
+                      onPreviewContent={onPreviewContent}
+                      onMoveToSection={onMoveToSection}
+                      onAddLayout={onAddLayout}
+                      onEditVisually={onEditVisually}
+                      allSections={allSections}
+                      orphanSections={orphanSections}
+                      isPending={isPending}
+                      isCloning={isCloning}
+                      health={healthBySlide.get(slide.slideKey)}
+                      range={baseRange}
+                      chapterId={chapterId}
                     />
-                  ))}
-                </div>
-              );
-            })}
-          </SortableContext>
+                    {overflowRows.map(({ key, range }) => (
+                      <PageOverflowRow
+                        key={key}
+                        label={`${slide.label} (page ${key.split("__").at(-1)})`}
+                        range={range}
+                      />
+                    ))}
+                  </div>
+                );
+              })}
+            </SortableContext>
+          )}
         </div>
       )}
     </div>
@@ -688,166 +769,7 @@ import {
   AddSlideOptionCard,
   type AddSlideOptionValue,
 } from "@/components/slide-manager/AddSlideOptionCard";
-import {
-  AddSlideStep2Form,
-  type AddSlideSubmitData,
-} from "@/components/slide-manager/AddSlideStep2Form";
-import { Square, Image as ImageIcon, Crown as CrownIcon, Video, Presentation } from "lucide-react";
-
-const OPTION_DEFINITIONS: {
-  value: AddSlideOptionValue;
-  label: string;
-  description: string;
-  icon: React.ReactNode;
-}[] = [
-  {
-    value: "a",
-    label: "Blank + Text",
-    description: "Themed canvas with optional title and centered body text.",
-    icon: <Square className="h-4 w-4" />,
-  },
-  {
-    value: "b",
-    label: "Blank + Image",
-    description: "Themed canvas with an uploaded image (logos, banners, art).",
-    icon: <ImageIcon className="h-4 w-4" />,
-  },
-  {
-    value: "c",
-    label: "Designation",
-    description: "Role slide for one or multiple members; assigned later.",
-    icon: <CrownIcon className="h-4 w-4" />,
-  },
-  {
-    value: "d",
-    label: "Video",
-    description: "Embedded video clip with optional full-bleed mode.",
-    icon: <Video className="h-4 w-4" />,
-  },
-  {
-    value: "e",
-    label: "PowerPoint Embed",
-    description: "Click-to-launch external .pptx during the meeting.",
-    icon: <Presentation className="h-4 w-4" />,
-  },
-];
-
-interface AddSlideDialogProps {
-  open: boolean;
-  onClose: () => void;
-  onAdd: (data: {
-    label: string;
-    slideType: string;
-    section: string;
-    templateKey: string;
-    config?: Record<string, unknown>;
-    displayOrder?: number;
-    /**
-     * R12-followup: file picked in step 2. The page-level handler runs the
-     * upload using the freshly-created slideId and writes config[fieldKey]
-     * to the resulting `/uploads/...` URL — so the deck has the asset on
-     * the very next regen, no extra pencil round-trip.
-     */
-    pendingUpload?: {
-      file: File;
-      fieldKey: "image" | "video_path" | "pptx_path";
-    } | null;
-  }) => void;
-  sections: string[];
-  isPending: boolean;
-  slides: SlideDefinition[];
-}
-
-// `slides` prop is retained on the public type (tests + parent callers pass
-// it) but R10 doesn't need it — Round 9's section-block invariant places
-// new slides at the end of the chosen section automatically. Kept around
-// in case a future "Insert After X" affordance returns.
-export function AddSlideDialog({ open, onClose, onAdd, sections, isPending }: AddSlideDialogProps) {
-  // Two-step state machine.
-  const [step, setStep] = useState<1 | 2>(1);
-  const [option, setOption] = useState<AddSlideOptionValue | null>(null);
-
-  // Reset to step 1 each time the dialog opens.
-  useEffect(() => {
-    if (!open) return;
-    setStep(1);
-    setOption(null);
-  }, [open]);
-
-  const handleOptionPick = (v: AddSlideOptionValue) => {
-    setOption(v);
-    setStep(2);
-  };
-
-  const handleBack = () => {
-    setStep(1);
-    setOption(null);
-  };
-
-  const handleSubmit = (data: AddSlideSubmitData) => {
-    // Pass through to onAdd. displayOrder is intentionally omitted so the
-    // server places the new slide at the END of its section block per the
-    // Round 9 invariant.
-    onAdd({
-      label: data.label,
-      slideType: data.slideType,
-      section: data.section,
-      templateKey: data.templateKey,
-      config: data.config,
-      pendingUpload: data.pendingUpload,
-    });
-    onClose();
-  };
-
-  return (
-    <Dialog open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
-      <DialogContent className="max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>{step === 1 ? "Add a Slide" : "Slide Details"}</DialogTitle>
-          <p className="text-sm text-muted-foreground pt-1">
-            {step === 1
-              ? "Pick a slide type. You can edit and upload assets after creation."
-              : "Fill in the details. The slide is placed at the end of the chosen section."}
-          </p>
-        </DialogHeader>
-
-        {step === 1 && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 py-2">
-            {OPTION_DEFINITIONS.map((opt) => (
-              <AddSlideOptionCard
-                key={opt.value}
-                value={opt.value}
-                label={opt.label}
-                description={opt.description}
-                icon={opt.icon}
-                selected={option === opt.value}
-                onClick={() => handleOptionPick(opt.value)}
-              />
-            ))}
-          </div>
-        )}
-
-        {step === 2 && option && (
-          <AddSlideStep2Form
-            option={option}
-            sections={sections.length ? sections : SLIDE_SECTIONS.slice()}
-            defaultSection={sections[0]}
-            isPending={isPending}
-            onCancel={onClose}
-            onBack={handleBack}
-            onSubmit={handleSubmit}
-          />
-        )}
-
-        {step === 1 && (
-          <DialogFooter>
-            <Button variant="outline" onClick={onClose}>Cancel</Button>
-          </DialogFooter>
-        )}
-      </DialogContent>
-    </Dialog>
-  );
-}
+import { AddSlideDialog } from "@/components/slide-manager/AddSlideDialog";
 
 // ── Main Page ──
 
@@ -880,6 +802,42 @@ export default function SlideManagerPage() {
   const [typeFilter, setTypeFilter] = useState<string>("all");
   const [showDisabled, setShowDisabled] = useState(true);
   const [addDialogOpen, setAddDialogOpen] = useState(false);
+  const [showAddSection, setShowAddSection] = useState(false);
+  const [renamingSection, setRenamingSection] = useState<string | null>(null);
+  const [deletingSectionData, setDeletingSectionData] = useState<{ name: string; slidesCount: number } | null>(null);
+
+  const {
+    sections: configuredSections,
+    addSection,
+    isAddingSection,
+    renameSection,
+    isRenamingSection,
+    reorderSections,
+    deleteSection,
+    isDeletingSection,
+  } = useSlideSections(selectedChapterId);
+
+  const allSections = useMemo(() => {
+    if (configuredSections && configuredSections.length > 0) {
+      return configuredSections;
+    }
+    return [...SLIDE_SECTIONS];
+  }, [configuredSections]);
+
+  const handleMoveSection = async (sectionName: string, direction: "up" | "down") => {
+    const idx = allSections.indexOf(sectionName);
+    if (idx === -1) return;
+    const targetIdx = direction === "up" ? idx - 1 : idx + 1;
+    if (targetIdx < 0 || targetIdx >= allSections.length) return;
+
+    const next = [...allSections];
+    const temp = next[idx];
+    next[idx] = next[targetIdx];
+    next[targetIdx] = temp;
+
+    await reorderSections(next);
+  };
+
   const [localSlides, setLocalSlides] = useState<SlideDefinition[] | null>(null);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [contentSlide, setContentSlide] = useState<SlideDefinition | null>(null);
@@ -959,25 +917,26 @@ export default function SlideManagerPage() {
     return filtered;
   }, [slides, search, typeFilter, showDisabled]);
 
-  // R9 / M29 — group by canonical SLIDE_SECTIONS order, hide empty
-  // canonical sections, render orphan sections last with a subtle
-  // "(orphan)" suffix. Pure logic lives in groupSlidesBySection so the
-  // ordering is unit-tested without mounting this page.
+  const hasActiveFilter = Boolean(search || typeFilter !== "all" || !showDisabled);
   const groupedSlides = useMemo(
-    () => groupSlidesBySection(filteredSlides),
-    [filteredSlides],
+    () =>
+      groupSlidesBySection(filteredSlides, {
+        configuredSections: allSections,
+        includeEmptySections: !hasActiveFilter,
+      }),
+    [filteredSlides, allSections, hasActiveFilter],
   );
 
   // Orphan sections derived from CURRENT localSlides (not just filtered) so
   // the Move-to-section menu offers them even when filters hide rows.
   const orphanSections = useMemo(() => {
-    const canonical = new Set<string>(SLIDE_SECTIONS);
+    const configured = new Set<string>(allSections);
     const seen = new Set<string>();
     for (const s of slides) {
-      if (!canonical.has(s.section)) seen.add(s.section);
+      if (!configured.has(s.section)) seen.add(s.section);
     }
     return [...seen].sort();
-  }, [slides]);
+  }, [slides, allSections]);
 
   // Stats
   const totalEnabled = slides.filter((s) => s.isEnabled).length;
@@ -1224,6 +1183,15 @@ export default function SlideManagerPage() {
               Discard
             </Button>
           )}
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setShowAddSection(true)}
+            className="gap-1.5 cursor-pointer"
+          >
+            <FolderPlus className="h-4 w-4 text-red-600" />
+            Add Section
+          </Button>
           <Button variant="outline" size="sm" onClick={() => setAddDialogOpen(true)} className="gap-1.5">
             <Plus className="h-4 w-4" />
             Add Slide
@@ -1344,7 +1312,7 @@ export default function SlideManagerPage() {
             onDragEnd={handleDragEnd}
           >
             <div className="space-y-4">
-              {groupedSlides.map(({ section, slides: sectionSlides, isOrphan }) => (
+              {groupedSlides.map(({ section, slides: sectionSlides, isOrphan }, sIdx) => (
                 <SectionGroup
                   key={section}
                   section={section}
@@ -1362,6 +1330,11 @@ export default function SlideManagerPage() {
                   onMoveToSection={handleMoveSlide}
                   onAddLayout={setLayoutPickerSlide}
                   onEditVisually={setVisualEditSlide}
+                  onRenameSection={(sec) => setRenamingSection(sec)}
+                  onDeleteSection={(sec, count) => setDeletingSectionData({ name: sec, slidesCount: count })}
+                  onMoveSectionUp={sIdx > 0 ? () => handleMoveSection(section, "up") : undefined}
+                  onMoveSectionDown={sIdx < groupedSlides.length - 1 ? () => handleMoveSection(section, "down") : undefined}
+                  allSections={allSections}
                   orphanSections={orphanSections}
                   isPending={isPending}
                   isCloning={cloneSlide.isPending}
@@ -1386,10 +1359,46 @@ export default function SlideManagerPage() {
         open={addDialogOpen}
         onClose={() => setAddDialogOpen(false)}
         onAdd={handleAddSlide}
-        sections={sections}
+        sections={allSections}
         isPending={createSlide.isPending}
         slides={slides}
       />
+
+      {/* Configurable Section Dialogs */}
+      <AddSectionDialog
+        open={showAddSection}
+        onClose={() => setShowAddSection(false)}
+        existingSections={allSections}
+        onAdd={async (name, insertAfter) => {
+          await addSection({ name, insertAfter });
+        }}
+        isPending={isAddingSection}
+      />
+
+      {renamingSection && (
+        <RenameSectionDialog
+          open={Boolean(renamingSection)}
+          onClose={() => setRenamingSection(null)}
+          currentName={renamingSection}
+          onRename={async (oldName, newName) => {
+            await renameSection({ oldName, newName });
+          }}
+          isPending={isRenamingSection}
+        />
+      )}
+
+      {deletingSectionData && (
+        <DeleteSectionDialog
+          open={Boolean(deletingSectionData)}
+          onClose={() => setDeletingSectionData(null)}
+          sectionName={deletingSectionData.name}
+          slidesCount={deletingSectionData.slidesCount}
+          onDelete={async (name) => {
+            await deleteSection(name);
+          }}
+          isPending={isDeletingSection}
+        />
+      )}
 
       {/* Slide Content Editor Panel */}
       <SlideContentPanel

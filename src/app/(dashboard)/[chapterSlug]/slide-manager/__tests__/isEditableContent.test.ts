@@ -43,4 +43,14 @@ describe("isEditableContent (slide-manager Pencil-button gate)", () => {
   it("treats a custom DESIGNATION slide (e.g. 'Dhurandhar of Kronos') as editable", () => {
     expect(isEditableContent({ slideType: "DESIGNATION", isCustom: true })).toBe(true);
   });
+
+  it("treats slide_58_referral_last_month as editable (for Auto-Fetch vs Manual)", () => {
+    expect(
+      isEditableContent({
+        slideType: "RULES_BASED",
+        isCustom: false,
+        slideKey: "slide_58_referral_last_month",
+      }),
+    ).toBe(true);
+  });
 });

@@ -2,7 +2,8 @@
 
 import { useMemo, useState } from "react";
 import { useChapterContext } from "@/contexts/ChapterContext";
-import { AlertCircle, Loader2, CheckCircle2, UserX, UserCheck, Download, Printer } from "lucide-react";
+import { useSession } from "next-auth/react";
+import { AlertCircle, Loader2, CheckCircle2, UserX, UserCheck, Download, Printer, MessageSquare } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
@@ -16,6 +17,7 @@ import {
 } from "@/hooks/useAttendance";
 import { MeetingRegistrationPanel } from "@/components/attendance/MeetingRegistrationPanel";
 import { attendanceReportCsv } from "@/lib/attendance/attendance-report";
+import { AttendanceWhatsAppModal } from "@/components/attendance/AttendanceWhatsAppModal";
 
 const STATUS_CYCLE: AttendanceStatus[] = ["PRESENT", "ABSENT", "SUB"];
 
@@ -31,10 +33,18 @@ function todayIso(): string {
 }
 
 export default function AttendancePage() {
-  const { selectedChapterId: chapterId } = useChapterContext();
+  const { data: session } = useSession();
+  const { selectedChapterId: chapterId, selectedChapter } = useChapterContext();
   const [meetingDate, setMeetingDate] = useState(todayIso());
   const [localStatuses, setLocalStatuses] = useState<Map<string, AttendanceStatus>>(new Map());
   const [dirty, setDirty] = useState(false);
+
+  const isAuthorizedForWhatsApp = useMemo(() => {
+    if (!session?.user) return false;
+    if (session.user.role === "SUPER_ADMIN" || session.user.role === "CHAPTER_ADMIN") return true;
+    const des = session.user.designations ?? [];
+    return des.includes("attendance-coordinator") || des.includes("attendance");
+  }, [session]);
 
   const { data, isLoading, isError } = useAttendance(chapterId ?? null, meetingDate);
   const bulkUpdate = useBulkUpdateAttendance(chapterId ?? "");
@@ -124,6 +134,20 @@ export default function AttendancePage() {
             <Printer className="h-4 w-4 mr-1" aria-hidden="true" />
             Print
           </Button>
+          {isAuthorizedForWhatsApp && data && (
+            <AttendanceWhatsAppModal
+              chapterId={chapterId}
+              chapterName={selectedChapter?.name ?? "Chapter"}
+              meetingDate={meetingDate}
+              members={rows.map((r) => ({
+                memberId: r.memberId,
+                name: r.name,
+                company: r.company,
+                status: r.status,
+                phone: r.phone ?? undefined,
+              }))}
+            />
+          )}
           <Button size="sm" onClick={handleSave} disabled={!dirty || bulkUpdate.isPending}>
             {bulkUpdate.isPending && <Loader2 className="h-4 w-4 animate-spin mr-1" />}
             Save
@@ -184,21 +208,47 @@ export default function AttendancePage() {
               {rows.map((row) => {
                 const meta = STATUS_META[row.status];
                 return (
-                  <button
+                  <div
                     key={row.memberId}
-                    type="button"
-                    onClick={() => handleCycle(row.memberId, row.status)}
-                    className={cn(
-                      "w-full flex items-center justify-between gap-2 rounded-md border border-border/60 px-3 py-2",
-                      "hover:bg-accent transition-colors duration-150 text-left",
-                    )}
+                    className="w-full flex items-center justify-between gap-2 rounded-md border border-border/60 px-3 py-2 hover:bg-accent/40 transition-colors"
                   >
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium truncate">{row.name}</p>
-                      <p className="text-xs text-muted-foreground truncate">{row.company}</p>
-                    </div>
-                    <Badge variant={meta.variant}>{meta.label}</Badge>
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => handleCycle(row.memberId, row.status)}
+                      className="min-w-0 flex-1 flex items-center justify-between gap-2 text-left cursor-pointer"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium truncate">{row.name}</p>
+                        <p className="text-xs text-muted-foreground truncate">{row.company}</p>
+                      </div>
+                      <Badge variant={meta.variant}>{meta.label}</Badge>
+                    </button>
+                    {isAuthorizedForWhatsApp && (
+                      <AttendanceWhatsAppModal
+                        chapterId={chapterId}
+                        chapterName={selectedChapter?.name ?? "Chapter"}
+                        meetingDate={meetingDate}
+                        members={rows.map((r) => ({
+                          memberId: r.memberId,
+                          name: r.name,
+                          company: r.company,
+                          status: r.status,
+                          phone: r.phone ?? undefined,
+                        }))}
+                        preselectedMemberId={row.memberId}
+                        triggerButton={
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-7 w-7 text-muted-foreground hover:text-emerald-600 hover:bg-emerald-500/10"
+                            title={`Send WhatsApp notice to ${row.name}`}
+                          >
+                            <MessageSquare className="h-4 w-4" />
+                          </Button>
+                        }
+                      />
+                    )}
+                  </div>
                 );
               })}
             </CardContent>

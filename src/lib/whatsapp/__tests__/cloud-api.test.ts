@@ -52,4 +52,27 @@ describe("sendWhatsAppTemplate", () => {
       expect(result.error).toContain("Template name does not exist");
     }
   });
+
+  it("posts a direct text message to Graph API via sendWhatsAppTextMessage", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ messages: [{ id: "wamid.text.123" }] }),
+    });
+
+    const result = await (await import("../cloud-api")).sendWhatsAppTextMessage({
+      credentials: { phoneNumberId: "456", accessToken: "token-abc" },
+      to: "+91 99999 88888",
+      text: "Hello from Attendance Coordinator",
+      fetchImpl,
+    });
+
+    expect(result).toEqual({ ok: true, messageId: "wamid.text.123" });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchImpl.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(`https://graph.facebook.com/${WHATSAPP_GRAPH_VERSION}/456/messages`);
+    const body = JSON.parse(init.body as string);
+    expect(body.type).toBe("text");
+    expect(body.text.body).toBe("Hello from Attendance Coordinator");
+    expect(body.to).toBe("919999988888");
+  });
 });

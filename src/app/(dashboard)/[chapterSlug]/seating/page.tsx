@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useSession } from "next-auth/react";
 import {
   Loader2,
   Smartphone,
@@ -126,6 +127,15 @@ function ConfirmDialog({
 // --- Main page ---------------------------------------------------------------
 
 export default function SeatingPage() {
+  const { data: session } = useSession();
+  const isSuperAdmin = session?.user?.role === "SUPER_ADMIN";
+  const isChapterAdmin = session?.user?.role === "CHAPTER_ADMIN";
+  const designations = session?.user?.designations ?? [];
+  const isShowrunner = designations.includes("showrunner");
+  // Seating editing restricted strictly to Showrunner & Chapter Admin / Superadmin
+  // President, VP, and ST have view-only access
+  const canEditSeating = isSuperAdmin || isChapterAdmin || isShowrunner;
+
   const { selectedChapterId: chapterId, isLoading: chapterLoading } =
     useChapterContext();
 
@@ -735,105 +745,107 @@ export default function SeatingPage() {
           </div>
 
           {/* CENTER: action buttons */}
-          <div
-            style={{
-              flex: 1,
-              display: "flex",
-              alignItems: "center",
-              gap: "8px",
-              justifyContent: "center",
-            }}
-          >
-            {/* Shuffle + ignore-locks toggle grouped */}
-            <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
+          {canEditSeating && (
+            <div
+              style={{
+                flex: 1,
+                display: "flex",
+                alignItems: "center",
+                gap: "8px",
+                justifyContent: "center",
+              }}
+            >
+              {/* Shuffle + ignore-locks toggle grouped */}
+              <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleRandomize}
+                  disabled={!isDraft || randomizeMut.isPending}
+                  aria-label="Shuffle seating"
+                >
+                  {randomizeMut.isPending ? (
+                    <Loader2 className="animate-spin" style={{ width: 14, height: 14, marginRight: 4 }} />
+                  ) : (
+                    <Shuffle style={{ width: 14, height: 14, marginRight: 4 }} />
+                  )}
+                  Shuffle
+                </Button>
+                {/* Ignore locks toggle — only meaningful when a draft exists */}
+                {isDraft && (
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={ignoreLocks}
+                    aria-label="Ignore locked seats when shuffling"
+                    title={ignoreLocks ? "Ignoring locked seats" : "Respecting locked seats"}
+                    onClick={() => setIgnoreLocks((v) => !v)}
+                    style={{
+                      width: "28px",
+                      height: "16px",
+                      borderRadius: "8px",
+                      border: "none",
+                      cursor: "pointer",
+                      background: ignoreLocks ? "var(--bni-red, #CF202E)" : "var(--border)",
+                      position: "relative",
+                      flexShrink: 0,
+                      transition: "background 150ms ease",
+                    }}
+                  >
+                    <span
+                      style={{
+                        position: "absolute",
+                        top: "2px",
+                        left: ignoreLocks ? "14px" : "2px",
+                        width: "12px",
+                        height: "12px",
+                        borderRadius: "50%",
+                        background: "white",
+                        transition: "left 150ms ease",
+                      }}
+                    />
+                  </button>
+                )}
+              </div>
+
               <Button
                 variant="outline"
                 size="sm"
-                onClick={handleRandomize}
-                disabled={!isDraft || randomizeMut.isPending}
-                aria-label="Shuffle seating"
+                onClick={handleImportCsv}
+                disabled={!isDraft}
+                aria-label="Import CSV"
               >
-                {randomizeMut.isPending ? (
+                <FileUp style={{ width: 14, height: 14, marginRight: 4 }} />
+                Import CSV
+              </Button>
+
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleApplyPrevious}
+                disabled={!isDraft || applyPreviousMut.isPending}
+                aria-label="Apply previous seating"
+              >
+                {applyPreviousMut.isPending ? (
                   <Loader2 className="animate-spin" style={{ width: 14, height: 14, marginRight: 4 }} />
                 ) : (
-                  <Shuffle style={{ width: 14, height: 14, marginRight: 4 }} />
+                  <RotateCcw style={{ width: 14, height: 14, marginRight: 4 }} />
                 )}
-                Shuffle
+                Apply Previous
               </Button>
-              {/* Ignore locks toggle — only meaningful when a draft exists */}
-              {isDraft && (
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={ignoreLocks}
-                  aria-label="Ignore locked seats when shuffling"
-                  title={ignoreLocks ? "Ignoring locked seats" : "Respecting locked seats"}
-                  onClick={() => setIgnoreLocks((v) => !v)}
-                  style={{
-                    width: "28px",
-                    height: "16px",
-                    borderRadius: "8px",
-                    border: "none",
-                    cursor: "pointer",
-                    background: ignoreLocks ? "var(--bni-red, #CF202E)" : "var(--border)",
-                    position: "relative",
-                    flexShrink: 0,
-                    transition: "background 150ms ease",
-                  }}
-                >
-                  <span
-                    style={{
-                      position: "absolute",
-                      top: "2px",
-                      left: ignoreLocks ? "14px" : "2px",
-                      width: "12px",
-                      height: "12px",
-                      borderRadius: "50%",
-                      background: "white",
-                      transition: "left 150ms ease",
-                    }}
-                  />
-                </button>
-              )}
+
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleResetDraft}
+                disabled={!isDraft}
+                aria-label="Reset draft"
+              >
+                <Trash2 style={{ width: 14, height: 14, marginRight: 4 }} />
+                Reset
+              </Button>
             </div>
-
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleImportCsv}
-              disabled={!isDraft}
-              aria-label="Import CSV"
-            >
-              <FileUp style={{ width: 14, height: 14, marginRight: 4 }} />
-              Import CSV
-            </Button>
-
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleApplyPrevious}
-              disabled={!isDraft || applyPreviousMut.isPending}
-              aria-label="Apply previous seating"
-            >
-              {applyPreviousMut.isPending ? (
-                <Loader2 className="animate-spin" style={{ width: 14, height: 14, marginRight: 4 }} />
-              ) : (
-                <RotateCcw style={{ width: 14, height: 14, marginRight: 4 }} />
-              )}
-              Apply Previous
-            </Button>
-
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleResetDraft}
-              disabled={!isDraft}
-              aria-label="Reset draft"
-            >
-              <Trash2 style={{ width: 14, height: 14, marginRight: 4 }} />
-              Reset
-            </Button>
-          </div>
+          )}
 
           {/* RIGHT: history + toggle + publish/new-draft */}
           <div
@@ -844,6 +856,22 @@ export default function SeatingPage() {
               gap: "8px",
             }}
           >
+            {!canEditSeating && (
+              <span
+                style={{
+                  fontSize: "11px",
+                  padding: "3px 8px",
+                  borderRadius: "4px",
+                  background: "var(--muted)",
+                  color: "var(--muted-foreground)",
+                  fontWeight: 600,
+                  border: "1px solid var(--border)",
+                }}
+              >
+                View Only
+              </span>
+            )}
+
             <Button
               variant="ghost"
               size="sm"
@@ -874,8 +902,8 @@ export default function SeatingPage() {
               </Button>
             )}
 
-            {/* Publish button (when draft exists) */}
-            {isDraft && (
+            {/* Publish button (when draft exists and user can edit) */}
+            {canEditSeating && isDraft && (
               <Button
                 size="sm"
                 onClick={handlePublish}
@@ -893,8 +921,8 @@ export default function SeatingPage() {
               </Button>
             )}
 
-            {/* New draft button (when only published exists) */}
-            {!isDraft && published && (
+            {/* New draft button (when only published exists and user can edit) */}
+            {canEditSeating && !isDraft && published && (
               <Button
                 variant="outline"
                 size="sm"
@@ -1093,11 +1121,11 @@ export default function SeatingPage() {
               assignments={displayAssignments}
               selectedSeat={selectedSeat ?? undefined}
               onSeatClick={handleSeatClick}
-              editable={isChartEditable(isDraft, isDesktop, viewingPublished)}
+              editable={canEditSeating && isChartEditable(isDraft, isDesktop, viewingPublished)}
               showrunnerMemberIds={showrunnerMemberIds}
               powerTeamMemberIds={powerTeamMemberIds}
-              onSwap={handleSeatSwap}
-              onLockToggle={handleLockToggle}
+              onSwap={canEditSeating ? handleSeatSwap : () => {}}
+              onLockToggle={canEditSeating ? handleLockToggle : () => {}}
             />
           </section>
 
@@ -1122,16 +1150,16 @@ export default function SeatingPage() {
                     <SidePanel
                       layout={storedLayout}
                       assignments={displayAssignments}
-                      isDraft={isDraft}
-                      onLayoutChange={handleLayoutChange}
-                      onVisitorCountChange={setVisitorCount}
+                      isDraft={canEditSeating && isDraft}
+                      onLayoutChange={canEditSeating ? handleLayoutChange : () => {}}
+                      onVisitorCountChange={canEditSeating ? setVisitorCount : () => {}}
                       visitorCount={visitorCount}
                       activeMembers={activeMembers}
                       showrunnerMemberIds={showrunnerMemberIds}
-                      onShowrunnerChange={handleShowrunnerChange}
+                      onShowrunnerChange={canEditSeating ? handleShowrunnerChange : () => {}}
                       powerTeamMembers={powerTeamMembers}
-                      onAddPowerTeamMember={handleAddPowerTeamMember}
-                      onRemovePowerTeamMember={handleRemovePowerTeamMember}
+                      onAddPowerTeamMember={canEditSeating ? handleAddPowerTeamMember : () => {}}
+                      onRemovePowerTeamMember={canEditSeating ? handleRemovePowerTeamMember : () => {}}
                       isAddingPowerTeam={addPowerTeamMut.isPending}
                       chapterId={chapterId ?? ""}
                     />
@@ -1188,7 +1216,7 @@ export default function SeatingPage() {
         seatNumber={selectedSeat}
         assignment={selectedAssignment}
         open={popoverOpen}
-        isDraft={isDraft && !viewingPublished}
+        isDraft={canEditSeating && isDraft && !viewingPublished}
         activeMembers={activeMembers}
         seatedMemberIds={seatedMemberIds}
         roles={activeRoles}

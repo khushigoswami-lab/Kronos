@@ -46,8 +46,9 @@ export function useSlideSchemas() {
 
 export function useSchemaForSlide(slideKey: string | null | undefined) {
   const q = useSlideSchemas();
+  const baseKey = slideKey ? slideKey.split("__clone_")[0] : null;
   const schema = slideKey
-    ? q.data?.data.find((s) => s.id === slideKey) ?? null
+    ? q.data?.data.find((s) => s.id === slideKey || (baseKey && s.id === baseKey)) ?? null
     : null;
   return { schema, isLoading: q.isLoading, error: q.error };
 }

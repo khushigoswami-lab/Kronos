@@ -31,7 +31,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { ChapterForm } from "@/components/forms/ChapterForm";
 import { formatDate, formatCurrency } from "@/lib/utils";
-import { Plus, Search, Eye, Trash2, Loader2, Calculator } from "lucide-react";
+import { Plus, Search, Eye, Trash2, Loader2, Calculator, Archive } from "lucide-react";
 import { toast } from "sonner";
 
 export default function ChaptersPage() {
@@ -240,14 +240,27 @@ export default function ChaptersPage() {
                               )}
                             </Button>
                           )}
-                          {chapter.status === "ACTIVE" && (
+                          {chapter.status === "ACTIVE" ? (
                             <Button
                               variant="ghost"
                               size="sm"
                               className="transition-colors duration-150"
                               onClick={() => handleDeleteChapter(chapter.id, chapter.name)}
                               disabled={deleteChapter.isPending}
-                              aria-label={`Deactivate ${chapter.name}`}
+                              aria-label={`Archive ${chapter.name}`}
+                              title="Archive Chapter (Deactivate)"
+                            >
+                              <Archive className="h-4 w-4 text-amber-600" aria-hidden="true" />
+                            </Button>
+                          ) : (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="transition-colors duration-150"
+                              onClick={() => handleDeleteChapter(chapter.id, chapter.name)}
+                              disabled={deleteChapter.isPending}
+                              aria-label={`Delete ${chapter.name}`}
+                              title="Delete Chapter"
                             >
                               <Trash2 className="h-4 w-4 text-destructive" aria-hidden="true" />
                             </Button>

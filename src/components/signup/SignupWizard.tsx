@@ -42,7 +42,7 @@ const STEP_FIELDS: Path<SignupInput>[][] = [
   ["chapterName", "adminEmail"],
   ["meetingDay"],
   ["skipLtSetup", "ltRoleCount"],
-  ["adminFirstName", "adminLastName", "password", "confirmPassword"],
+  ["adminFirstName", "adminLastName"],
 ];
 
 const MEETING_DAY_LABELS: Record<string, string> = {
@@ -75,8 +75,6 @@ export function SignupWizard() {
       ltRoleCount: undefined,
       adminFirstName: "",
       adminLastName: "",
-      password: "",
-      confirmPassword: "",
     },
   });
 
@@ -351,27 +349,6 @@ export function SignupWizard() {
                     <p className="text-sm text-destructive">{errors.adminLastName.message}</p>
                   )}
                 </div>
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="password">Password</Label>
-                <Input id="password" type="password" autoComplete="new-password" {...register("password")} />
-                {errors.password && (
-                  <p className="text-sm text-destructive">{errors.password.message}</p>
-                )}
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="confirmPassword">Confirm password</Label>
-                <Input
-                  id="confirmPassword"
-                  type="password"
-                  autoComplete="new-password"
-                  {...register("confirmPassword")}
-                />
-                {errors.confirmPassword && (
-                  <p className="text-sm text-destructive">{errors.confirmPassword.message}</p>
-                )}
               </div>
             </>
           )}

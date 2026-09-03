@@ -43,7 +43,7 @@ export default function DashboardError({ error, reset }: ErrorProps) {
               Try Again
             </Button>
             <Button variant="outline" className="flex-1" asChild>
-              <a href="/traffic-lights">
+              <a href="/">
                 <Home className="h-4 w-4 mr-2" />
                 Go Home
               </a>

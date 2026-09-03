@@ -289,9 +289,6 @@ export const DEFAULT_STARTER_SLIDE_KEYS: ReadonlySet<string> = new Set([
   "slide_02_national_anthem", // National Anthem
   "slide_04_president_announcement_1", // President Welcome
   "slide_50_visitor_introductions", // Visitor Introduction
-  "slide_53_referral_stats", // Referral Summary
-  "slide_66_referrals_testimonials", // Testimonials
-  "slide_93_thank_you", // Closing Slide
 ]);
 
 /**

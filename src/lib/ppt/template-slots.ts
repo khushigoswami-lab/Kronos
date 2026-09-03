@@ -33,6 +33,7 @@ export const TEMPLATE_SLOT_SCHEMA = {
   champion: { required: ["photo_grid", "names", "title"], optional: ["body", "logo"] },
   sponsor: { required: ["photo_grid", "names"], optional: ["title", "logo"] },
   visitor_welcome: { required: ["photo_grid", "names"], optional: ["title", "logo"] },
+  mentor_card: { required: ["photo_grid", "names"], optional: ["title", "subtitle", "body", "logo"] },
 
   // Stats / number templates
   stats: { required: ["title", "body"], optional: ["logo"] },

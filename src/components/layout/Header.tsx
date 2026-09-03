@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "./ThemeToggle";
 import { NotificationBell } from "./NotificationBell";
 import { SeatLimitHeaderWarning } from "./SeatLimitHeaderWarning";
+import { PptDownloadHeaderButton } from "@/components/ppt/PptDownloadHeaderButton";
 
 interface HeaderProps {
   title?: string;
@@ -40,6 +41,7 @@ export function Header({ title, onMenuClick, isSidebarOpen = false }: HeaderProp
         )}
       </div>
       <div className="flex items-center gap-3">
+        <PptDownloadHeaderButton />
         <SeatLimitHeaderWarning />
         <NotificationBell />
         <ThemeToggle />

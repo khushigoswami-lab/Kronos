@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 export default function AuthLayout({
   children,
 }: {
@@ -17,8 +19,20 @@ export default function AuthLayout({
             Meeting, Scoring &amp; Slide Management for BNI Chapters
           </p>
         </div>
+
         {children}
+
+        <p className="text-center text-sm text-muted-foreground">
+          Want to see how it works?{" "}
+          <Link
+            href="/demo"
+            className="text-primary font-medium hover:underline"
+          >
+            Watch demo &amp; request login
+          </Link>
+        </p>
       </div>
     </div>
   );
 }
+

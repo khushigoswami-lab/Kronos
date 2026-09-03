@@ -10,8 +10,13 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Building2, Loader2 } from "lucide-react";
+import { useRouter, usePathname, useParams } from "next/navigation";
 
 export function ChapterSelector() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const params = useParams();
+  const currentSlug = params?.chapterSlug as string;
   const { selectedChapter, setSelectedChapter, isSuperAdmin, isLoading } =
     useChapterContext();
   const { data: chaptersData, isLoading: isLoadingChapters } = useChapters(
@@ -50,6 +55,11 @@ export function ChapterSelector() {
         onValueChange={(chapterId) => {
           const chapter = chapters.find((c) => c.id === chapterId);
           setSelectedChapter(chapter || null);
+          if (chapter && currentSlug) {
+            // Re-construct the pathname with the new slug
+            const newPathname = pathname.replace(`/${currentSlug}`, `/${chapter.slug}`);
+            router.push(newPathname);
+          }
         }}
       >
         <SelectTrigger className="w-full">

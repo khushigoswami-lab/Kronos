@@ -14,7 +14,7 @@ export default async function AdminLayout({
   }
 
   if (session.user.role !== "SUPER_ADMIN") {
-    redirect("/traffic-lights");
+    redirect("/");
   }
 
   return <AdminLayoutClient>{children}</AdminLayoutClient>;

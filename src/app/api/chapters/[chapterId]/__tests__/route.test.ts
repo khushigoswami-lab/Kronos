@@ -130,7 +130,7 @@ describe("PUT /api/chapters/[chapterId]", () => {
     } as never);
 
     const response = await PUT(
-      putRequest({ meetingDay: "FRIDAY", name: "Renamed Chapter" }),
+      putRequest({ meetingDay: "FRIDAY", seatCeiling: 100 }),
       routeContext(),
     );
 

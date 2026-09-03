@@ -33,6 +33,7 @@ export interface NavItem {
   operatorOnly?: boolean;
   requiredDesignations?: string[];
   requiredPlan?: PlanKey;
+  rootLevel?: boolean;
 }
 
 export const DASHBOARD_NAV: NavItem[] = [
@@ -79,7 +80,6 @@ export const DASHBOARD_NAV: NavItem[] = [
     href: "/profile-reviews",
     icon: FileText,
     description: "Review member profile submissions",
-    requiredDesignations: ["vice-president", "vp", "president"],
   },
   {
     title: "Performance reports",
@@ -129,6 +129,7 @@ export const DASHBOARD_NAV: NavItem[] = [
     icon: Frame,
     description: "Design reusable PPT master slide layouts",
     requiredPlan: "ppt",
+    rootLevel: true,
   },
   {
     title: "President",

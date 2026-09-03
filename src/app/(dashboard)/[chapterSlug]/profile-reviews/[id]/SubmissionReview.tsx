@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
+import { useSession } from "next-auth/react";
 import { useChapterContext } from "@/contexts/ChapterContext";
 import { useProfileSubmission, useReviewSubmission } from "@/hooks/useProfileSubmissions";
 import { computeSubmissionDiff } from "@/lib/profile-reviews/computeSubmissionDiff";
@@ -150,6 +151,12 @@ export default function SubmissionReview({ id }: SubmissionReviewProps) {
     submittedData as Record<string, unknown>,
     currentProfile as Record<string, unknown>,
   );
+  const { data: session } = useSession();
+  const isSuperAdmin = session?.user?.role === "SUPER_ADMIN";
+  const isChapterAdmin = session?.user?.role === "CHAPTER_ADMIN" && session?.user?.chapterId === chapterId;
+  const isVp = session?.user?.designations?.some((d) => ["vice-president", "vp"].includes(d));
+  const canApproveReject = isSuperAdmin || isChapterAdmin || isVp;
+
   const isReviewed = submission.status !== "PENDING";
 
   const allFields = Array.from(
@@ -264,62 +271,68 @@ export default function SubmissionReview({ id }: SubmissionReviewProps) {
 
       {/* Action buttons (only for pending) */}
       {!isReviewed && (
-        <div className="flex items-center gap-3">
-          <Button
-            onClick={handleApprove}
-            disabled={reviewMutation.isPending}
-            className="bg-status-success-text hover:bg-status-success-text/85 text-white"
-          >
-            {reviewMutation.isPending ? (
-              <Loader2 className="h-4 w-4 mr-2 animate-spin" aria-hidden="true" />
-            ) : (
-              <CheckCircle className="h-4 w-4 mr-2" aria-hidden="true" />
-            )}
-            Approve
-          </Button>
-          {!showRejectForm ? (
+        canApproveReject ? (
+          <div className="flex items-center gap-3">
             <Button
-              variant="outline"
-              onClick={() => setShowRejectForm(true)}
-              className="border-destructive/30 text-destructive hover:bg-destructive/10"
+              onClick={handleApprove}
+              disabled={reviewMutation.isPending}
+              className="bg-status-success-text hover:bg-status-success-text/85 text-white"
             >
-              <XCircle className="h-4 w-4 mr-2" aria-hidden="true" />
-              Reject
+              {reviewMutation.isPending ? (
+                <Loader2 className="h-4 w-4 mr-2 animate-spin" aria-hidden="true" />
+              ) : (
+                <CheckCircle className="h-4 w-4 mr-2" aria-hidden="true" />
+              )}
+              Approve
             </Button>
-          ) : (
-            <div className="flex items-start gap-2 flex-1">
-              <textarea
-                value={rejectReason}
-                onChange={(e) => setRejectReason(e.target.value)}
-                placeholder="Reason for rejection..."
-                className="flex-1 border border-border rounded-md p-2 text-sm resize-none h-20 bg-card text-foreground"
-              />
-              <div className="flex flex-col gap-1">
-                <Button
-                  size="sm"
-                  variant="destructive"
-                  onClick={handleReject}
-                  disabled={!rejectReason.trim() || reviewMutation.isPending}
-                >
-                  {reviewMutation.isPending && (
-                    <Loader2 className="h-3 w-3 mr-1 animate-spin" aria-hidden="true" />
-                  )}
-                  Confirm
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => {
-                    setShowRejectForm(false);
-                    setRejectReason("");
-                  }}
-                >
-                  Cancel
-                </Button>
+            {!showRejectForm ? (
+              <Button
+                variant="outline"
+                onClick={() => setShowRejectForm(true)}
+                className="border-destructive/30 text-destructive hover:bg-destructive/10"
+              >
+                <XCircle className="h-4 w-4 mr-2" aria-hidden="true" />
+                Reject
+              </Button>
+            ) : (
+              <div className="flex items-start gap-2 flex-1">
+                <textarea
+                  value={rejectReason}
+                  onChange={(e) => setRejectReason(e.target.value)}
+                  placeholder="Reason for rejection..."
+                  className="flex-1 border border-border rounded-md p-2 text-sm resize-none h-20 bg-card text-foreground"
+                />
+                <div className="flex flex-col gap-1">
+                  <Button
+                    size="sm"
+                    variant="destructive"
+                    onClick={handleReject}
+                    disabled={!rejectReason.trim() || reviewMutation.isPending}
+                  >
+                    {reviewMutation.isPending && (
+                      <Loader2 className="h-3 w-3 mr-1 animate-spin" aria-hidden="true" />
+                    )}
+                    Confirm
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      setShowRejectForm(false);
+                      setRejectReason("");
+                    }}
+                  >
+                    Cancel
+                  </Button>
+                </div>
               </div>
-            </div>
-          )}
-        </div>
+            )}
+          </div>
+        ) : (
+          <div className="rounded-lg border border-border bg-muted/40 px-4 py-3 text-sm text-muted-foreground">
+            View-only mode. Approving or rejecting submissions requires Vice President or Chapter Admin access.
+          </div>
+        )
       )}
 
       {/* Mutation error */}

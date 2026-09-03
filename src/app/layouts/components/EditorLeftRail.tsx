@@ -46,6 +46,10 @@ const CATEGORY_ORDER: ReadonlyArray<{
     ],
   },
   {
+    label: "Mentors / MT",
+    keys: ["mentor_card"],
+  },
+  {
     label: "Stats",
     keys: ["stats", "member_stats", "person_stats", "big_value"],
   },
@@ -96,6 +100,7 @@ export function EditorLeftRail({
   canApplyToAllSlides,
   collapsed = false,
   onToggleCollapse,
+  readOnly = false,
 }: {
   items: LibraryItem[];
   activeId: string;
@@ -107,6 +112,7 @@ export function EditorLeftRail({
   canApplyToAllSlides: boolean;
   collapsed?: boolean;
   onToggleCollapse?: () => void;
+  readOnly?: boolean;
 }) {
   const [query, setQuery] = useState("");
   const [showNewDialog, setShowNewDialog] = useState(false);
@@ -191,6 +197,7 @@ export function EditorLeftRail({
       <Header
         onToggleCollapse={onToggleCollapse}
         onClickNew={() => setShowNewDialog(true)}
+        readOnly={readOnly}
         onClickClear={async () => {
           if (
             !window.confirm(
@@ -322,6 +329,7 @@ export function EditorLeftRail({
                                 }
                               }
                             }}
+                            readOnly={readOnly}
                           />
                         );
                       })}
@@ -472,10 +480,12 @@ function Header({
   onClickNew,
   onClickClear,
   onToggleCollapse,
+  readOnly = false,
 }: {
   onClickNew: () => void;
   onClickClear: () => void | Promise<void>;
   onToggleCollapse?: () => void;
+  readOnly?: boolean;
 }) {
   return (
     <div
@@ -499,47 +509,66 @@ function Header({
         <span style={{ color: "var(--text-primary)", fontWeight: 700 }}>Slide Deck</span>
       </div>
       <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-        <button
-          type="button"
-          onClick={onClickClear}
-          title="Clear library — archive every layout"
-          aria-label="Clear library — archive every layout"
-          style={{
-            background: "transparent",
-            border: "1px solid var(--border-strong)",
-            borderRadius: 4,
-            padding: "3px 6px",
-            color: "var(--danger)",
-            cursor: "pointer",
-            display: "inline-flex",
-            alignItems: "center",
-          }}
-        >
-          <Trash2 size={12} />
-        </button>
-        <button
-          type="button"
-          onClick={onClickNew}
-          title="New Slide Layout"
-          aria-label="New Slide Layout"
-          style={{
-            background: "linear-gradient(135deg, #2563eb, #1d4ed8)",
-            border: "none",
-            borderRadius: 4,
-            padding: "4px 8px",
-            color: "#ffffff",
-            fontWeight: 600,
-            fontSize: 11,
-            cursor: "pointer",
-            display: "inline-flex",
-            alignItems: "center",
-            gap: 4,
-            boxShadow: "0 1px 3px rgba(0,0,0,0.2)",
-          }}
-        >
-          <Plus size={13} />
-          <span>New Slide</span>
-        </button>
+        {readOnly ? (
+          <span
+            style={{
+              fontSize: 10,
+              padding: "2px 6px",
+              borderRadius: 4,
+              background: "rgba(100,116,139,0.15)",
+              color: "var(--text-muted, #94a3b8)",
+              fontWeight: 600,
+              border: "1px solid var(--border)",
+              textTransform: "none",
+            }}
+          >
+            View Only
+          </span>
+        ) : (
+          <>
+            <button
+              type="button"
+              onClick={onClickClear}
+              title="Clear library — archive every layout"
+              aria-label="Clear library — archive every layout"
+              style={{
+                background: "transparent",
+                border: "1px solid var(--border-strong)",
+                borderRadius: 4,
+                padding: "3px 6px",
+                color: "var(--danger)",
+                cursor: "pointer",
+                display: "inline-flex",
+                alignItems: "center",
+              }}
+            >
+              <Trash2 size={12} />
+            </button>
+            <button
+              type="button"
+              onClick={onClickNew}
+              title="New Slide Layout"
+              aria-label="New Slide Layout"
+              style={{
+                background: "linear-gradient(135deg, #2563eb, #1d4ed8)",
+                border: "none",
+                borderRadius: 4,
+                padding: "4px 8px",
+                color: "#ffffff",
+                fontWeight: 600,
+                fontSize: 11,
+                cursor: "pointer",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 4,
+                boxShadow: "0 1px 3px rgba(0,0,0,0.2)",
+              }}
+            >
+              <Plus size={13} />
+              <span>New Slide</span>
+            </button>
+          </>
+        )}
         {onToggleCollapse ? (
           <button
             type="button"
@@ -580,6 +609,7 @@ function LibraryRow({
   onApply,
   onArchive,
   onResetToFactory,
+  readOnly = false,
 }: {
   item: LibraryItem;
   index?: number;
@@ -594,6 +624,7 @@ function LibraryRow({
   onApply: () => void;
   onArchive: () => void | Promise<void>;
   onResetToFactory: () => void | Promise<void>;
+  readOnly?: boolean;
 }) {
   const displayName = stripDefaultPrefix(item.name);
   const [hover, setHover] = useState(false);
@@ -737,7 +768,7 @@ function LibraryRow({
         </div>
       </div>
 
-      {!renaming && hover ? (
+      {!renaming && hover && !readOnly ? (
         <div
           style={{
             position: "absolute",
