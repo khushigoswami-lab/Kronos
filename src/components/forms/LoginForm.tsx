@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { signIn } from "next-auth/react";
 import { useForm } from "react-hook-form";
@@ -148,12 +149,12 @@ export function LoginForm() {
             {isLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
             Sign In
           </Button>
-          <a
+          <Link
             href="/forgot-password"
             className="text-sm text-muted-foreground hover:text-primary transition-colors duration-150"
           >
             Forgot your password?
-          </a>
+          </Link>
         </CardFooter>
       </form>
     </Card>

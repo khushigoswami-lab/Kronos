@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { AlertCircle, RefreshCw, Home } from "lucide-react";
@@ -43,10 +44,10 @@ export default function DashboardError({ error, reset }: ErrorProps) {
               Try Again
             </Button>
             <Button variant="outline" className="flex-1" asChild>
-              <a href="/">
+              <Link href="/">
                 <Home className="h-4 w-4 mr-2" />
                 Go Home
-              </a>
+              </Link>
             </Button>
           </div>
 

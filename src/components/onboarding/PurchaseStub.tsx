@@ -2,6 +2,7 @@
 import { Label } from "@/components/ui/label";
 
 import { useEffect, useRef, useState, useMemo } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Loader2, CheckCircle2, PartyPopper, Check, ShieldCheck, CreditCard, QrCode, Building2, Lock, ArrowRight } from "lucide-react";
 import Script from "next/script";
@@ -277,7 +278,7 @@ export function PurchaseStub() {
         </CardHeader>
         <CardFooter>
           <Button asChild>
-            <a href="/signup">Back to signup</a>
+            <Link href="/signup">Back to signup</Link>
           </Button>
         </CardFooter>
       </Card>

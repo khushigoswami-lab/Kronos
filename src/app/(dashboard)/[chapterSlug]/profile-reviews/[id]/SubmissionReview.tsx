@@ -109,6 +109,7 @@ interface SubmissionReviewProps {
 }
 
 export default function SubmissionReview({ id }: SubmissionReviewProps) {
+  const { data: session } = useSession();
   const { selectedChapterId: chapterId } = useChapterContext();
   const { data, isLoading, error } = useProfileSubmission(chapterId ?? null, id);
   const reviewMutation = useReviewSubmission();
@@ -151,7 +152,6 @@ export default function SubmissionReview({ id }: SubmissionReviewProps) {
     submittedData as Record<string, unknown>,
     currentProfile as Record<string, unknown>,
   );
-  const { data: session } = useSession();
   const isSuperAdmin = session?.user?.role === "SUPER_ADMIN";
   const isChapterAdmin = session?.user?.role === "CHAPTER_ADMIN" && session?.user?.chapterId === chapterId;
   const isVp = session?.user?.designations?.some((d) => ["vice-president", "vp"].includes(d));

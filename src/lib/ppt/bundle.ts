@@ -2,6 +2,7 @@
 
 import path from "path";
 import { stat } from "fs/promises";
+import { NextResponse } from "next/server";
 
 import type { PptExternalAttachment } from "./jobs/types";
 import {
@@ -104,7 +105,6 @@ export function buildBundleResponse(
   mainBuf: Buffer,
   externalMap: Record<string, string>,
 ): Response {
-  const { NextResponse } = require("next/server") as typeof import("next/server");
   const hasExternal = Object.keys(externalMap).length > 0;
   const contentType = hasExternal ? "application/zip" : "application/vnd.openxmlformats-officedocument.presentationml.presentation";
   return new NextResponse(new Uint8Array(mainBuf), {
