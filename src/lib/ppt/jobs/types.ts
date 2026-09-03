@@ -1,0 +1,233 @@
+export type PptJobState =
+  | "QUEUED"
+  | "RUNNING"
+  | "READY"
+  | "FAILED"
+  | "EXPIRED";
+
+export interface PptExternalAttachment {
+  memberName: `presentations/${string}.pptx`;
+  sourcePath: string;
+  size: number;
+  mtimeNs: string;
+}
+
+export interface PptJobRequest {
+  fingerprint: string;
+  chapterId: string;
+  downloadFilename: string;
+  payload: Record<string, unknown>;
+  attachments: PptExternalAttachment[];
+  contractVersion: number;
+}
+
+export interface PptJobError {
+  code: string;
+  message: string;
+  diagnosticId: string;
+}
+
+export interface PptJobStatus {
+  jobId: string;
+  chapterId: string;
+  status: PptJobState;
+  phase: string;
+  queuePosition: number | null;
+  slidesCount: number | null;
+  slideKeys: Array<string | null>;
+  filename: string | null;
+  artifactSize: number | null;
+  etag: string | null;
+  createdAt: string;
+  startedAt: string | null;
+  completedAt: string | null;
+  expiresAt: string | null;
+  error: PptJobError | null;
+}
+
+export interface PptJobAdmission extends PptJobStatus {
+  deduplicated: boolean;
+}
+
+export interface PptJobSubmission extends PptJobAdmission {
+  statusUrl: string;
+  downloadUrl: string;
+}
+
+const PPT_JOB_STATES = new Set<PptJobState>([
+  "QUEUED",
+  "RUNNING",
+  "READY",
+  "FAILED",
+  "EXPIRED",
+]);
+
+const STATUS_KEYS = [
+  "jobId",
+  "chapterId",
+  "status",
+  "phase",
+  "queuePosition",
+  "slidesCount",
+  "slideKeys",
+  "filename",
+  "artifactSize",
+  "etag",
+  "createdAt",
+  "startedAt",
+  "completedAt",
+  "expiresAt",
+  "error",
+] as const;
+
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const ISO_TIMESTAMP_RE =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/;
+
+function invalid(reason: string): never {
+  throw new TypeError(`Invalid PPT job response: ${reason}`);
+}
+
+function requireExactKeys(
+  value: Record<string, unknown>,
+  keys: readonly string[],
+): void {
+  const actual = Object.keys(value).sort();
+  const expected = [...keys].sort();
+  if (
+    actual.length !== expected.length ||
+    actual.some((key, index) => key !== expected[index])
+  ) {
+    invalid("response has an invalid schema");
+  }
+}
+
+function requireRecord(value: unknown): Record<string, unknown> {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    invalid("response must be an object");
+  }
+  return value as Record<string, unknown>;
+}
+
+function requireString(value: unknown, field: string): string {
+  if (typeof value !== "string" || value.length === 0) {
+    invalid(`${field} must be a non-empty string`);
+  }
+  return value;
+}
+
+function requireUuid(value: unknown, field: string): string {
+  const parsed = requireString(value, field);
+  if (!UUID_RE.test(parsed)) invalid(`${field} must be a canonical UUID`);
+  return parsed;
+}
+
+function requireNullableString(value: unknown, field: string): string | null {
+  if (value === null) return null;
+  return requireString(value, field);
+}
+
+function requireNonNegativeInteger(
+  value: unknown,
+  field: string,
+): number {
+  if (!Number.isSafeInteger(value) || (value as number) < 0) {
+    invalid(`${field} must be a non-negative safe integer`);
+  }
+  return value as number;
+}
+
+function requireNullableInteger(value: unknown, field: string): number | null {
+  return value === null ? null : requireNonNegativeInteger(value, field);
+}
+
+function requireTimestamp(value: unknown, field: string): string {
+  const parsed = requireString(value, field);
+  if (!ISO_TIMESTAMP_RE.test(parsed) || !Number.isFinite(Date.parse(parsed))) {
+    invalid(`${field} must be an ISO-8601 timestamp`);
+  }
+  return parsed;
+}
+
+function requireNullableTimestamp(value: unknown, field: string): string | null {
+  return value === null ? null : requireTimestamp(value, field);
+}
+
+function parseError(value: unknown): PptJobError | null {
+  if (value === null) return null;
+  const record = requireRecord(value);
+  requireExactKeys(record, ["code", "message", "diagnosticId"]);
+  return {
+    code: requireString(record.code, "error.code"),
+    message: requireString(record.message, "error.message"),
+    diagnosticId: requireUuid(record.diagnosticId, "error.diagnosticId"),
+  };
+}
+
+export function parsePptJobStatus(value: unknown): PptJobStatus {
+  const record = requireRecord(value);
+  requireExactKeys(record, STATUS_KEYS);
+
+  if (typeof record.status !== "string" || !PPT_JOB_STATES.has(record.status as PptJobState)) {
+    invalid("status is not recognized");
+  }
+  if (
+    !Array.isArray(record.slideKeys) ||
+    !record.slideKeys.every((key) => key === null || typeof key === "string")
+  ) {
+    invalid("slideKeys must be an array of strings or null values");
+  }
+
+  const job: PptJobStatus = {
+    jobId: requireUuid(record.jobId, "jobId"),
+    chapterId: requireString(record.chapterId, "chapterId"),
+    status: record.status as PptJobState,
+    phase: requireString(record.phase, "phase"),
+    queuePosition: requireNullableInteger(record.queuePosition, "queuePosition"),
+    slidesCount: requireNullableInteger(record.slidesCount, "slidesCount"),
+    slideKeys: record.slideKeys as Array<string | null>,
+    filename: requireNullableString(record.filename, "filename"),
+    artifactSize: requireNullableInteger(record.artifactSize, "artifactSize"),
+    etag: requireNullableString(record.etag, "etag"),
+    createdAt: requireTimestamp(record.createdAt, "createdAt"),
+    startedAt: requireNullableTimestamp(record.startedAt, "startedAt"),
+    completedAt: requireNullableTimestamp(record.completedAt, "completedAt"),
+    expiresAt: requireNullableTimestamp(record.expiresAt, "expiresAt"),
+    error: parseError(record.error),
+  };
+
+  if (job.status === "READY") {
+    if (job.filename === null) invalid("READY PPT job is missing filename");
+    if (job.artifactSize === null) {
+      invalid("READY PPT job is missing artifactSize");
+    }
+    if (job.etag === null) invalid("READY PPT job is missing etag");
+    if (job.expiresAt === null) invalid("READY PPT job is missing expiresAt");
+  }
+
+  return job;
+}
+
+export function parsePptJobAdmission(value: unknown): PptJobAdmission {
+  const record = requireRecord(value);
+  requireExactKeys(record, [...STATUS_KEYS, "deduplicated"]);
+  if (typeof record.deduplicated !== "boolean") {
+    invalid("deduplicated must be a boolean");
+  }
+  const { deduplicated, ...status } = record;
+  return {
+    ...parsePptJobStatus(status),
+    deduplicated,
+  };
+}
+
+export function addPublicPptJobUrls<T extends PptJobStatus>(
+  job: T,
+): T & { statusUrl: string; downloadUrl: string } {
+  return {
+    ...job,
+    statusUrl: `/api/ppt/jobs/${job.jobId}`,
+    downloadUrl: `/api/ppt/jobs/${job.jobId}/download`,
+  };
+}

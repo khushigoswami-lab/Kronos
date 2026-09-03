@@ -145,7 +145,7 @@ export async function GET(request: NextRequest) {
   return NextResponse.json(data);
 }
 
-// POST /api/ppt?action=save|generate|generate-full|upload
+// POST /api/ppt?action=save|generate|upload
 export async function POST(request: NextRequest) {
   const action = request.nextUrl.searchParams.get("action");
 
@@ -163,7 +163,6 @@ export async function POST(request: NextRequest) {
   const endpointMap: Record<string, string> = {
     save: "/meeting-data",
     generate: "/generate",
-    "generate-full": "/generate-full",
   };
 
   const endpoint = endpointMap[action ?? ""];
@@ -175,19 +174,15 @@ export async function POST(request: NextRequest) {
 
   // Enrich body.enabled with the SlideDefinition catalog so disabled slides
   // are explicitly false (closes the C10 manual-builder leak). Applies to all
-  // three actions: save persists meeting-data.json, generate/generate-full
-  // forward to ppt-service. Doing this before resolveAssetPaths is fine —
+  // save persists meeting-data.json and generate forwards to ppt-service.
+  // Doing this before resolveAssetPaths is fine —
   // enrichment only touches body.enabled, not asset URLs.
-  if (
-    action === "save" ||
-    action === "generate" ||
-    action === "generate-full"
-  ) {
+  if (action === "save" || action === "generate") {
     body = await enrichEnabledDict(body);
   }
 
   // Resolve public photo URLs to absolute filesystem paths before forwarding to Flask
-  if (action === "generate-full" || action === "generate") {
+  if (action === "generate") {
     body = resolveAssetPaths(body);
   }
 

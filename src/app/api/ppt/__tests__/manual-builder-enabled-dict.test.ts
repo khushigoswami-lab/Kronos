@@ -37,6 +37,17 @@ vi.mock("@/lib/prisma", () => ({
   },
 }));
 
+const jobMocks = vi.hoisted(() => ({
+  auth: vi.fn(),
+  submitPptJob: vi.fn(),
+}));
+
+vi.mock("@/lib/auth", () => ({ auth: jobMocks.auth }));
+vi.mock("@/lib/ppt/jobs/client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/ppt/jobs/client")>()),
+  submitPptJob: jobMocks.submitPptJob,
+}));
+
 import { prisma } from "@/lib/prisma";
 
 // We import the routes AFTER the mocks so they pick up the mocked prisma.
@@ -44,10 +55,48 @@ import { POST as bundlePOST } from "../generate-bundle/route";
 import { POST as pptPOST } from "../route";
 
 const CHAPTER_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const JOB_ID = "11111111-1111-4111-8111-111111111111";
+
+function submittedBundlePayload(): { enabled: Record<string, boolean> } {
+  return jobMocks.submitPptJob.mock.calls[0][0].payload;
+}
+
+beforeEach(() => {
+  jobMocks.auth.mockResolvedValue({
+    user: {
+      id: "admin-1",
+      role: "CHAPTER_ADMIN",
+      chapterId: CHAPTER_ID,
+      email: "admin@example.test",
+    },
+    expires: "2026-08-27T00:00:00.000Z",
+  });
+  jobMocks.submitPptJob.mockResolvedValue({
+    jobId: JOB_ID,
+    chapterId: CHAPTER_ID,
+    status: "QUEUED",
+    phase: "queued",
+    queuePosition: 1,
+    slidesCount: null,
+    slideKeys: [],
+    filename: null,
+    artifactSize: null,
+    etag: null,
+    createdAt: "2026-08-26T08:30:00.000Z",
+    startedAt: null,
+    completedAt: null,
+    expiresAt: null,
+    error: null,
+    deduplicated: false,
+  });
+});
 
 // Capture the body that the route forwards to the Python ppt-service so we
 // can assert its `enabled` dict shape.
-function installFetchSpy(): { lastForwardedBody: () => unknown } {
+function installFetchSpy(): {
+  lastForwardedBody: () => unknown;
+  fetchCalls: () => number;
+} {
   let captured: unknown = null;
   const fetchMock = vi.fn(async (url: unknown, init?: { body?: string }) => {
     if (typeof url === "string" && url.includes("/generate-full")) {
@@ -84,7 +133,10 @@ function installFetchSpy(): { lastForwardedBody: () => unknown } {
     return new Response("{}", { status: 200 });
   });
   vi.stubGlobal("fetch", fetchMock);
-  return { lastForwardedBody: () => captured };
+  return {
+    lastForwardedBody: () => captured,
+    fetchCalls: () => fetchMock.mock.calls.length,
+  };
 }
 
 function makeJsonRequest(url: string, body: unknown): NextRequest {
@@ -112,16 +164,16 @@ describe("POST /api/ppt/generate-bundle — enabled-dict enrichment", () => {
       { slideKey: "slide_99_disabled", isEnabled: false },
     ]);
 
-    const spy = installFetchSpy();
+    installFetchSpy();
     const req = makeJsonRequest("http://localhost/api/ppt/generate-bundle", {
       slides: {},
       enabled: {}, // The bug-shape: stale meeting-data.json with empty toggles
     });
 
     const res = await bundlePOST(req);
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(202);
 
-    const forwarded = spy.lastForwardedBody() as { enabled: Record<string, boolean> };
+    const forwarded = submittedBundlePayload();
     expect(forwarded.enabled).toEqual({
       slide_01_welcome: true,
       slide_99_disabled: false, // <-- explicit false closes the leak
@@ -140,16 +192,16 @@ describe("POST /api/ppt/generate-bundle — enabled-dict enrichment", () => {
       { slideKey: "slide_02_agenda", isEnabled: true }, // user just re-enabled
     ]);
 
-    const spy = installFetchSpy();
+    installFetchSpy();
     const req = makeJsonRequest("http://localhost/api/ppt/generate-bundle", {
       slides: {},
       enabled: { slide_02_agenda: false }, // STALE: from older meeting_data.json
     });
 
     const res = await bundlePOST(req);
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(202);
 
-    const forwarded = spy.lastForwardedBody() as { enabled: Record<string, boolean> };
+    const forwarded = submittedBundlePayload();
     // Catalog wins: re-activation takes effect.
     expect(forwarded.enabled.slide_02_agenda).toBe(true);
     expect(forwarded.enabled.slide_01_welcome).toBe(true);
@@ -163,16 +215,16 @@ describe("POST /api/ppt/generate-bundle — enabled-dict enrichment", () => {
       { slideKey: "slide_01_welcome", isEnabled: true },
     ]);
 
-    const spy = installFetchSpy();
+    installFetchSpy();
     const req = makeJsonRequest("http://localhost/api/ppt/generate-bundle", {
       slides: {},
       enabled: { custom_slide_xyz: true }, // not in the catalog
     });
 
     const res = await bundlePOST(req);
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(202);
 
-    const forwarded = spy.lastForwardedBody() as { enabled: Record<string, boolean> };
+    const forwarded = submittedBundlePayload();
     expect(forwarded.enabled.slide_01_welcome).toBe(true);
     expect(forwarded.enabled.custom_slide_xyz).toBe(true);
   });
@@ -184,16 +236,16 @@ describe("POST /api/ppt/generate-bundle — enabled-dict enrichment", () => {
       { slideKey: "slide_99_disabled", isEnabled: false },
     ]);
 
-    const spy = installFetchSpy();
+    installFetchSpy();
     const req = makeJsonRequest("http://localhost/api/ppt/generate-bundle", {
       slides: {},
       // no `enabled` field
     });
 
     const res = await bundlePOST(req);
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(202);
 
-    const forwarded = spy.lastForwardedBody() as { enabled: Record<string, boolean> };
+    const forwarded = submittedBundlePayload();
     expect(forwarded.enabled.slide_99_disabled).toBe(false);
     expect(forwarded.enabled.slide_01_welcome).toBe(true);
   });
@@ -206,7 +258,7 @@ describe("POST /api/ppt/generate-bundle — enabled-dict enrichment", () => {
       { slideKey: "slide_21b_5_consecutive_months", isEnabled: true, templateKey: "big_value", config: {} },
     ]);
 
-    const spy = installFetchSpy();
+    installFetchSpy();
     const request = makeJsonRequest("http://localhost/api/ppt/generate-bundle", {
       slides: {
         slide_20a_triple_diamond_club: { title: "Triple Diamond Club", people: [] },
@@ -217,63 +269,31 @@ describe("POST /api/ppt/generate-bundle — enabled-dict enrichment", () => {
     });
 
     const response = await bundlePOST(request);
-    expect(response.status).toBe(200);
-    const forwarded = spy.lastForwardedBody() as { enabled: Record<string, boolean> };
+    expect(response.status).toBe(202);
+    const forwarded = submittedBundlePayload();
     expect(forwarded.enabled.slide_20a_triple_diamond_club).toBe(false);
     expect(forwarded.enabled.slide_20b_four_diamonds_club).toBe(true);
     expect(forwarded.enabled.slide_21b_5_consecutive_months).toBe(true);
   });
 });
 
-// ── /api/ppt?action=generate-full ───────────────────────────────────────────
+// ── retired synchronous full-deck action ────────────────────────────────────
 
-describe("POST /api/ppt?action=generate-full — enabled-dict enrichment", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    vi.mocked(prisma.chapter.findFirst as any).mockResolvedValue({ id: CHAPTER_ID });
-  });
+it("rejects the retired generate-full action without querying or forwarding", async () => {
+  vi.clearAllMocks();
+  const fetchSpy = installFetchSpy();
+  const request = makeJsonRequest(
+    "http://localhost/api/ppt?action=generate-full",
+    { slides: {}, enabled: {} },
+  );
 
-  it("enriches body.enabled before forwarding to ppt-service", async () => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    vi.mocked(prisma.slideDefinition.findMany as any).mockResolvedValue([
-      { slideKey: "slide_01_welcome", isEnabled: true },
-      { slideKey: "slide_99_disabled", isEnabled: false },
-    ]);
+  const response = await pptPOST(request);
 
-    const spy = installFetchSpy();
-    const req = makeJsonRequest(
-      "http://localhost/api/ppt?action=generate-full",
-      { slides: {}, enabled: {} },
-    );
-
-    const res = await pptPOST(req);
-    expect(res.status).toBe(200);
-
-    const forwarded = spy.lastForwardedBody() as { enabled: Record<string, boolean> };
-    expect(forwarded.enabled).toEqual({
-      slide_01_welcome: true,
-      slide_99_disabled: false,
-    });
-  });
-
-  it("suppresses a title-only Diamond payload before forwarding", async () => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    vi.mocked(prisma.slideDefinition.findMany as any).mockResolvedValue([
-      { slideKey: "slide_20a_triple_diamond_club", isEnabled: true, templateKey: "multi_person", config: {} },
-    ]);
-
-    const spy = installFetchSpy();
-    const request = makeJsonRequest(
-      "http://localhost/api/ppt?action=generate-full",
-      { slides: { slide_20a_triple_diamond_club: { title: "Triple Diamond Club" } }, enabled: {} },
-    );
-
-    const response = await pptPOST(request);
-    expect(response.status).toBe(200);
-    const forwarded = spy.lastForwardedBody() as { enabled: Record<string, boolean> };
-    expect(forwarded.enabled.slide_20a_triple_diamond_club).toBe(false);
-  });
+  expect(response.status).toBe(400);
+  expect(await response.json()).toEqual({ error: "Invalid action" });
+  expect(fetchSpy.lastForwardedBody()).toBeNull();
+  expect(fetchSpy.fetchCalls()).toBe(0);
+  expect(prisma.slideDefinition.findMany).not.toHaveBeenCalled();
 });
 
 // ── /api/ppt?action=generate ────────────────────────────────────────────────

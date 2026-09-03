@@ -35,6 +35,13 @@ import {
 import { toast } from "sonner";
 import { useChapterContext } from "@/contexts/ChapterContext";
 import { useMembers } from "@/hooks/useMembers";
+import { usePptGenerationJob } from "@/hooks/usePptGenerationJob";
+import {
+  clearPptBuilderJobPointer,
+  createPptBuilderJobPointer,
+  persistPptBuilderJobPointer,
+  usePptBuilderJobResume,
+} from "@/hooks/usePptBuilderJobResume";
 import { PersonListEditor } from "@/components/ppt/PersonListEditor";
 import { VisitorListEditor } from "@/components/ppt/VisitorListEditor";
 import { StatListEditor } from "@/components/ppt/StatListEditor";
@@ -99,123 +106,12 @@ const api = {
 };
 
 // ── Progress helpers ─────────────────────────────────────────────
-// The PPT generate endpoints take 20-40s on a full chapter deck (Python renders
-// all enabled slides, then the bundle streams a ~270 MB zip). A plain "Generating…"
-// spinner during that feels indistinguishable from a hang, so these helpers
-// surface phase + elapsed time + byte counter instead.
+// A phase and elapsed time keep the queued job visibly active without reading
+// the ZIP bytes into browser memory.
 
 function formatElapsed(ms: number): string {
   const s = Math.max(0, Math.floor(ms / 1000));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-}
-
-/**
- * Read a fetch Response body chunk-by-chunk, calling `onBytes` after each
- * chunk so callers can drive a progress indicator. Returns the final Blob.
- * Used by both generate paths so neither blocks on `await res.blob()` (which
- * gives no visibility while the ~270 MB zip is streaming back).
- */
-async function streamBinaryToBlob(
-  res: Response,
-  onBytes: (received: number, expected: number) => void,
-): Promise<Blob> {
-  // Prefer real Content-Length; fall back to server-provided estimate.
-  // X-Expected-Bytes is emitted by the zip bundle route (which streams via
-  // Transfer-Encoding: chunked and therefore has no Content-Length).
-  const expected =
-    Number(res.headers.get("Content-Length")) ||
-    Number(res.headers.get("X-Expected-Bytes")) ||
-    0;
-
-  if (!res.body) return res.blob();
-  const reader = res.body.getReader();
-  const parts: BlobPart[] = [];
-  let received = 0;
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (value) {
-      // Copy into a fresh ArrayBuffer so BlobPart's type narrowing is satisfied;
-      // slice() returns ArrayBuffer, not the SharedArrayBuffer-ish ArrayBufferLike
-      // that the raw Uint8Array carries.
-      parts.push(
-        value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength),
-      );
-      received += value.byteLength;
-      onBytes(received, expected);
-    }
-  }
-  return new Blob(parts, {
-    type: res.headers.get("Content-Type") || undefined,
-  });
-}
-
-interface GenerateCallbacks {
-  onPhase: (phase: string) => void;
-  onBytes: (received: number, expected: number) => void;
-}
-
-interface GenerateResult {
-  filename: string;
-  slidesGenerated: number;
-  hasBundle: boolean;
-  /** Blob URL of the generated file. Caller stores this as a fallback
-   *  download link so a blocked auto-click (popup-blocker, headless tab)
-   *  can still be recovered by clicking the visible link. Caller is
-   *  responsible for revoking when a new generate starts. */
-  blobUrl: string;
-}
-
-/**
- * POST to a binary-returning generate endpoint, stream the response with
- * progress callbacks, then trigger a browser download via blob URL.
- * Both Auto-Generate and the manual Generate button route through this.
- * Returns the blob URL so the caller can also surface it as a visible
- * fallback link, in case the auto-click gets blocked by the browser.
- */
-async function downloadGeneratedDeck(
-  url: string,
-  body: unknown,
-  fallbackFilename: string,
-  { onPhase, onBytes }: GenerateCallbacks,
-): Promise<GenerateResult> {
-  onPhase("Rendering slides");
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-
-  if (!res.ok) {
-    let detail = "";
-    try {
-      const j = await res.json();
-      detail = j.error || JSON.stringify(j);
-    } catch {
-      detail = `HTTP ${res.status}`;
-    }
-    throw new Error(detail);
-  }
-
-  const disposition = res.headers.get("Content-Disposition") || "";
-  const filenameMatch = /filename="?([^";]+)"?/.exec(disposition);
-  const filename = filenameMatch?.[1] || fallbackFilename;
-  const slidesGenerated = Number(res.headers.get("X-Slides-Generated")) || 0;
-  const hasBundle = res.headers.get("X-Has-Bundle") === "1";
-
-  onPhase(hasBundle ? "Downloading bundle" : "Downloading");
-  const blob = await streamBinaryToBlob(res, onBytes);
-
-  onPhase("Starting download");
-  const blobUrl = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = blobUrl;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-
-  return { filename, slidesGenerated, hasBundle, blobUrl };
 }
 
 // ── Main Component ───────────────────────────────────────────────
@@ -223,6 +119,7 @@ async function downloadGeneratedDeck(
 export default function PPTBuilderPage() {
   const { selectedChapterId } = useChapterContext();
   const { data: membersData } = useMembers(selectedChapterId, { status: "ACTIVE", limit: 100 });
+  const pptJob = usePptGenerationJob();
 
   const [meetingConfig, setMeetingConfig] = useState<SlideDef[]>([]);
   const [meetingData, setMeetingData] = useState<MeetingData>({ slides: {}, enabled: {} });
@@ -261,6 +158,12 @@ export default function PPTBuilderPage() {
     const d = new Date();
     return d.toISOString().split("T")[0]; // YYYY-MM-DD
   });
+  usePptBuilderJobResume({
+    selectedChapterId,
+    resume: pptJob.resume,
+    setMode,
+    setMeetingDate,
+  });
   const [weeklySlideCount, setWeeklySlideCount] = useState(0);
   const [weeklyMembers, setWeeklyMembers] = useState<string[]>([]);
   const [seatingInfo, setSeatingInfo] = useState<{ fileName?: string; uploadedAt?: string; totalSeats?: number } | null>(null);
@@ -274,17 +177,11 @@ export default function PPTBuilderPage() {
   const [selectedSlideId, setSelectedSlideId] = useState("");
   const [sectionFilter, setSectionFilter] = useState("All");
   const [cards, setCards] = useState<Record<string, string>[]>([{}]);
-  const [generating, setGenerating] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
+  const generating = pptJob.isGenerating;
 
-  // Generate-progress state: surfaces phase + elapsed + bytes under the button
-  // so a 30-40s generate doesn't look like a hang.
-  const [genPhase, setGenPhase] = useState("");
+  // Surface the durable job phase and elapsed time under both generate buttons.
   const [genStartMs, setGenStartMs] = useState<number | null>(null);
-  const [genDownloadStartMs, setGenDownloadStartMs] = useState<number | null>(null);
-  const [genBytes, setGenBytes] = useState(0);
-  const [genExpected, setGenExpected] = useState(0);
   const [nowTick, setNowTick] = useState(0);
   useEffect(() => {
     if (!generating || genStartMs === null) return;
@@ -294,55 +191,9 @@ export default function PPTBuilderPage() {
   const genElapsedMs =
     generating && genStartMs !== null ? Math.max(nowTick, Date.now()) - genStartMs : 0;
 
-  // Handler for streaming byte progress. Captures the moment the first byte
-  // arrives so ETA is computed over download time alone (excluding the
-  // backend-render wait, which has different per-second behavior).
-  const handleGenBytes = useCallback(
-    (received: number, expected: number) => {
-      setGenBytes(received);
-      if (expected > 0) setGenExpected(expected);
-      setGenDownloadStartMs((prev) => (prev === null ? Date.now() : prev));
-    },
-    [],
-  );
-
-  // Pretty progress line: "Downloading bundle · 0:24 · 47.3 / 270.1 MB (18%) · ~1:38 left"
-  const genStatusLine = (() => {
-    if (!generating) return "";
-    const phase = genPhase || "Working";
-    const elapsed = formatElapsed(genElapsedMs);
-    if (genBytes === 0) return `${phase} · ${elapsed}`;
-
-    const mb = (genBytes / (1024 * 1024)).toFixed(1);
-    if (!genExpected || genExpected <= genBytes) {
-      return `${phase} · ${elapsed} · ${mb} MB received`;
-    }
-
-    const totalMb = (genExpected / (1024 * 1024)).toFixed(1);
-    const pct = Math.max(1, Math.min(99, Math.floor((genBytes / genExpected) * 100)));
-
-    // ETA from download-only rate. Needs a few seconds of data to stabilize,
-    // so we don't surface an ETA until we've seen >=1 second of download and
-    // a meaningful fraction of bytes.
-    let etaFragment = "";
-    if (genDownloadStartMs !== null) {
-      const dlElapsedMs = Date.now() - genDownloadStartMs;
-      if (dlElapsedMs > 1500 && genBytes > 512 * 1024) {
-        const bytesPerMs = genBytes / dlElapsedMs;
-        const remainingMs = Math.max(0, (genExpected - genBytes) / bytesPerMs);
-        etaFragment = ` · ~${formatElapsed(remainingMs)} left`;
-      }
-    }
-    return `${phase} · ${elapsed} · ${mb} / ${totalMb} MB (${pct}%)${etaFragment}`;
-  })();
-
-  const resetGenerateProgress = () => {
-    setGenPhase("");
-    setGenStartMs(null);
-    setGenDownloadStartMs(null);
-    setGenBytes(0);
-    setGenExpected(0);
-  };
+  const genStatusLine = generating
+    ? `${pptJob.progress.phaseLabel || "Queued"} · ${formatElapsed(genElapsedMs)}`
+    : "";
 
   const selectedSlideDef = meetingConfig.find((s) => s.id === selectedSlideId);
 
@@ -407,38 +258,39 @@ export default function PPTBuilderPage() {
   // ── Name selection ──
   // ── Auto Generate ──
   const handleAutoGenerate = async () => {
-    setGenerating(true);
-    setDownloadUrl(null);
+    if (!selectedChapterId) {
+      toast.error("Select a chapter first");
+      return;
+    }
+    const pointer = createPptBuilderJobPointer(
+      selectedChapterId,
+      meetingDate,
+      "auto",
+    );
+    persistPptBuilderJobPointer(pointer);
     setGenStartMs(Date.now());
-    setGenBytes(0);
-    setGenPhase("Preparing");
     try {
-      const result = await downloadGeneratedDeck(
-        "/api/ppt/auto-generate",
-        {
+      const result = await pptJob.submit({
+        url: "/api/ppt/auto-generate",
+        body: {
           meetingDate: new Date(meetingDate + "T00:00:00").toLocaleDateString("en-GB", {
             day: "numeric",
             month: "long",
             year: "numeric",
           }),
           weeklyMembers,
+          chapterId: selectedChapterId,
         },
-        "BNI_Kronos_Meeting.pptx",
-        { onPhase: setGenPhase, onBytes: handleGenBytes },
-      );
-      // Also expose the blob as a visible fallback link in case the auto-click
-      // got silently suppressed by the browser. Revoke the previous URL so we
-      // don't leak memory across back-to-back generates.
-      setDownloadUrl((prev) => {
-        if (prev?.startsWith("blob:")) URL.revokeObjectURL(prev);
-        return result.blobUrl;
+        storageKey: pointer.storageKey,
+        chapterId: selectedChapterId,
+        meetingDate,
       });
-      toast.success(`PPT generated with ${result.slidesGenerated} slides!`);
+      toast.success(`ZIP ready with ${result.slidesCount} slides`);
     } catch (e) {
+      clearPptBuilderJobPointer(selectedChapterId, pointer.storageKey);
       toast.error("Error: " + (e instanceof Error ? e.message : "Auto-generation failed"));
     } finally {
-      setGenerating(false);
-      resetGenerateProgress();
+      setGenStartMs(null);
     }
   };
 
@@ -475,7 +327,6 @@ export default function PPTBuilderPage() {
   const selectSlide = useCallback(
     (slideId: string) => {
       setSelectedSlideId(slideId);
-      setDownloadUrl(null);
 
       const slideDef = meetingConfig.find((s) => s.id === slideId);
       const isPersonSlide = slideDef?.fields.some((f) => f.type === "person_list" || f.type === "committee_rows");
@@ -595,28 +446,31 @@ export default function PPTBuilderPage() {
       await saveCards();
     }
 
-    setGenerating(true);
-    setDownloadUrl(null);
+    if (!selectedChapterId) {
+      toast.error("Select a chapter first");
+      return;
+    }
+    const pointer = createPptBuilderJobPointer(
+      selectedChapterId,
+      meetingDate,
+      "manual",
+    );
+    persistPptBuilderJobPointer(pointer);
     setGenStartMs(Date.now());
-    setGenBytes(0);
-    setGenPhase("Preparing");
     try {
-      const result = await downloadGeneratedDeck(
-        "/api/ppt/generate-bundle",
-        { ...meetingData },
-        "BNI_Kronos_Meeting.pptx",
-        { onPhase: setGenPhase, onBytes: handleGenBytes },
-      );
-      setDownloadUrl((prev) => {
-        if (prev?.startsWith("blob:")) URL.revokeObjectURL(prev);
-        return result.blobUrl;
+      const result = await pptJob.submit({
+        url: "/api/ppt/generate-bundle",
+        body: { ...meetingData, chapterId: selectedChapterId },
+        storageKey: pointer.storageKey,
+        chapterId: selectedChapterId,
+        meetingDate,
       });
-      toast.success("PPT generated!");
+      toast.success(`ZIP ready with ${result.slidesCount} slides`);
     } catch (e) {
+      clearPptBuilderJobPointer(selectedChapterId, pointer.storageKey);
       toast.error("Error: " + (e instanceof Error ? e.message : "Generation failed"));
     } finally {
-      setGenerating(false);
-      resetGenerateProgress();
+      setGenStartMs(null);
     }
   };
 
@@ -724,9 +578,13 @@ export default function PPTBuilderPage() {
             Build your BNI Kronos meeting presentation
           </p>
         </div>
-        {downloadUrl && (
-          <a href={downloadUrl} className="text-sm font-medium text-green-600 hover:underline flex items-center gap-1">
-            <Download className="h-4 w-4" /> Download PPT
+        {pptJob.progress.downloadUrl && (
+          <a
+            href={pptJob.progress.downloadUrl}
+            download={pptJob.progress.filename ?? undefined}
+            className="text-sm font-medium text-green-600 hover:underline flex items-center gap-1"
+          >
+            <Download className="h-4 w-4" /> Download ZIP
           </a>
         )}
       </div>
@@ -1494,12 +1352,13 @@ export default function PPTBuilderPage() {
             <span className="text-xs text-muted-foreground tabular-nums">{genStatusLine}</span>
           )}
         </div>
-        {downloadUrl && (
+        {pptJob.progress.downloadUrl && (
           <a
-            href={downloadUrl}
+            href={pptJob.progress.downloadUrl}
+            download={pptJob.progress.filename ?? undefined}
             className="text-bni-red font-semibold text-sm hover:underline"
           >
-            Download PPT
+            Download ZIP
           </a>
         )}
       </div>

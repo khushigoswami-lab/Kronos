@@ -2,9 +2,11 @@ import { describe, beforeEach, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 const mocks = vi.hoisted(() => ({
+  auth: vi.fn(),
   prisma: {
     chapter: {
       findFirst: vi.fn(),
+      findUnique: vi.fn(),
       update: vi.fn(),
     },
     member: {
@@ -13,21 +15,17 @@ const mocks = vi.hoisted(() => ({
     slideDefinition: {
       findMany: vi.fn(),
     },
-    pptSequence: {
-      findFirst: vi.fn(),
-    },
   },
   buildDesignationSlides: vi.fn(),
   buildRulesBasedSlides: vi.fn(),
   buildDataDrivenSlides: vi.fn(),
   loadPublishedSeatingMembers: vi.fn(),
   applySlideStyleOverrides: vi.fn(),
-  assertPptGenerationAllowed: vi.fn(),
-  logPptGeneration: vi.fn(),
+  submitPptJob: vi.fn(),
 }));
 
+vi.mock("@/lib/auth", () => ({ auth: mocks.auth }));
 vi.mock("@/lib/prisma", () => ({ prisma: mocks.prisma }));
-vi.mock("@/lib/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/ppt", () => ({
   buildDesignationSlides: mocks.buildDesignationSlides,
   buildRulesBasedSlides: mocks.buildRulesBasedSlides,
@@ -37,28 +35,21 @@ vi.mock("@/lib/ppt/seating-members", () => ({
   loadPublishedSeatingMembers: mocks.loadPublishedSeatingMembers,
 }));
 vi.mock("@/lib/ppt/bundle", () => ({
-  buildBundleResponse: vi.fn(async () => new Response("pptx")),
+  collectExternalAttachments: vi.fn(async () => []),
   prepareExternalPptxPayload: vi.fn(() => ({})),
   resolveAssetPathsDeep: vi.fn((payload) => payload),
 }));
-vi.mock("@/lib/ppt-slides", () => ({
-  SLIDE_CATALOG: [],
-  SLIDE_SPEC_MAP: new Map(),
-  TRAFFIC_LIGHT_SLIDE_KEY: "slide_traffic_lights_board",
+vi.mock("@/lib/ppt/jobs/client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/ppt/jobs/client")>()),
+  submitPptJob: mocks.submitPptJob,
 }));
+vi.mock("@/lib/ppt-slides", () => ({ SLIDE_SPEC_MAP: new Map(), SLIDE_CATALOG: [] }));
 vi.mock("@/lib/ppt/slide-style-overrides", () => ({
   applySlideStyleOverrides: mocks.applySlideStyleOverrides,
 }));
 vi.mock("@/lib/ppt/clone-title-helper", () => ({
   deriveCloneTitle: vi.fn(() => ""),
   looksLikeClone: vi.fn(() => false),
-}));
-vi.mock("@/lib/ppt/generation-limits-service", () => ({
-  assertPptGenerationAllowed: mocks.assertPptGenerationAllowed,
-  logPptGeneration: mocks.logPptGeneration,
-  PptGenerationRateLimitError: class PptGenerationRateLimitError extends Error {
-    counts = {};
-  },
 }));
 
 import { POST } from "../route";
@@ -120,21 +111,45 @@ function request(slides: Record<string, unknown>) {
 describe("POST /api/ppt/auto-generate — Diamond final-payload visibility", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.prisma.chapter.findFirst.mockResolvedValue({
+    mocks.auth.mockResolvedValue({
+      user: {
+        id: "admin-1",
+        role: "CHAPTER_ADMIN",
+        chapterId: CHAPTER_ID,
+        email: "admin@example.test",
+      },
+      expires: "2026-08-27T00:00:00.000Z",
+    });
+    mocks.prisma.chapter.findUnique.mockResolvedValue({
       id: CHAPTER_ID,
       meetingDay: "WEDNESDAY",
       timezone: "Asia/Kolkata",
       slipCutoffDayOffset: -1,
       slipCutoffTimeOfDay: "21:30",
-      pptLayoutOption: "CUSTOM",
     });
     mocks.prisma.member.findMany.mockResolvedValue([]);
     mocks.buildDesignationSlides.mockResolvedValue([]);
     mocks.buildDataDrivenSlides.mockResolvedValue(undefined);
     mocks.loadPublishedSeatingMembers.mockResolvedValue(null);
     mocks.applySlideStyleOverrides.mockImplementation(() => undefined);
-    mocks.assertPptGenerationAllowed.mockResolvedValue(undefined);
-    mocks.logPptGeneration.mockResolvedValue(undefined);
+    mocks.submitPptJob.mockResolvedValue({
+      jobId: "11111111-1111-4111-8111-111111111111",
+      chapterId: CHAPTER_ID,
+      status: "QUEUED",
+      phase: "queued",
+      queuePosition: 1,
+      slidesCount: null,
+      slideKeys: [],
+      filename: null,
+      artifactSize: null,
+      etag: null,
+      createdAt: "2026-08-26T08:30:00.000Z",
+      startedAt: null,
+      completedAt: null,
+      expiresAt: null,
+      error: null,
+      deduplicated: false,
+    });
     mocks.buildRulesBasedSlides.mockImplementation(async (slides: Record<string, unknown>) => {
       // This is generator output that config/manual merging must supersede.
       slides[TRIPLE] = { people: [{ name: "Generated member" }] };
@@ -143,17 +158,7 @@ describe("POST /api/ppt/auto-generate — Diamond final-payload visibility", () 
   });
 
   it("suppresses final empty Diamond payloads after generator/config/manual merging", async () => {
-    const persistedPayloads: Array<{ enabled: Record<string, boolean> }> = [];
-    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: { body?: string }) => {
-      if (url.endsWith("/meeting-data")) {
-        persistedPayloads.push(JSON.parse(init?.body ?? "{}"));
-        return new Response("{}", { status: 200 });
-      }
-      if (url.endsWith("/generate-full")) {
-        return new Response(JSON.stringify({ filename: "deck.pptx" }), { status: 200 });
-      }
-      return new Response(new Uint8Array([0x50, 0x4b]), { status: 200 });
-    }));
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 200 })));
     configureDefinitions();
 
     const response = await POST(request({
@@ -161,9 +166,9 @@ describe("POST /api/ppt/auto-generate — Diamond final-payload visibility", () 
       [FOUR]: { people: [] },
     }));
 
-    expect(response.status).toBe(200);
-    expect(persistedPayloads).toHaveLength(1);
-    expect(persistedPayloads[0].enabled).toMatchObject({
+    expect(response.status).toBe(202);
+    const submittedPayload = mocks.submitPptJob.mock.calls[0][0].payload;
+    expect(submittedPayload.enabled).toMatchObject({
       [TRIPLE]: false,
       [FOUR]: false,
       [NON_TARGET]: true,
@@ -171,24 +176,15 @@ describe("POST /api/ppt/auto-generate — Diamond final-payload visibility", () 
   });
 
   it("keeps a final non-empty manual Diamond people override enabled", async () => {
-    const persistedPayloads: Array<{ enabled: Record<string, boolean> }> = [];
-    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: { body?: string }) => {
-      if (url.endsWith("/meeting-data")) {
-        persistedPayloads.push(JSON.parse(init?.body ?? "{}"));
-        return new Response("{}", { status: 200 });
-      }
-      if (url.endsWith("/generate-full")) {
-        return new Response(JSON.stringify({ filename: "deck.pptx" }), { status: 200 });
-      }
-      return new Response(new Uint8Array([0x50, 0x4b]), { status: 200 });
-    }));
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 200 })));
     configureDefinitions();
 
     const response = await POST(request({
       [FOUR]: { people: [{}] },
     }));
 
-    expect(response.status).toBe(200);
-    expect(persistedPayloads[0].enabled[FOUR]).toBe(true);
+    expect(response.status).toBe(202);
+    const submittedPayload = mocks.submitPptJob.mock.calls[0][0].payload;
+    expect(submittedPayload.enabled[FOUR]).toBe(true);
   });
 });

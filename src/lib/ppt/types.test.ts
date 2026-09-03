@@ -66,6 +66,14 @@ describe("resolvePhotoPath", () => {
     expect(resolvePhotoPath(undefined)).toBe("");
     expect(resolvePhotoPath("")).toBe("");
   });
+
+  it.each([
+    "/uploads/../../etc/passwd",
+    "/uploads/chapter/../secret.jpg",
+    "/uploads/chapter\\secret.jpg",
+  ])("rejects a non-canonical upload URL: %s", (unsafeUrl) => {
+    expect(() => resolvePhotoPath(unsafeUrl)).toThrow("Invalid PPT asset path");
+  });
 });
 
 describe("resolveUploadPath", () => {
@@ -85,6 +93,12 @@ describe("resolveUploadPath", () => {
     expect(resolveUploadPath(null)).toBe("");
     expect(resolveUploadPath(undefined)).toBe("");
     expect(resolveUploadPath("")).toBe("");
+  });
+
+  it("rejects upload traversal", () => {
+    expect(() => resolveUploadPath("/uploads/../secret.mp4")).toThrow(
+      "Invalid PPT asset path",
+    );
   });
 });
 

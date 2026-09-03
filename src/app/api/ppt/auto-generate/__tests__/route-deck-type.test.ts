@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   prisma: {
     chapter: {
       findFirst: vi.fn(),
+      findUnique: vi.fn(),
       update: vi.fn(),
     },
     member: {
@@ -25,6 +26,7 @@ const mocks = vi.hoisted(() => ({
   applySlideStyleOverrides: vi.fn(),
   assertPptGenerationAllowed: vi.fn(),
   logPptGeneration: vi.fn(),
+  submitPptJob: vi.fn(),
 }));
 
 vi.mock("@/lib/auth", () => ({ auth: mocks.auth }));
@@ -41,6 +43,11 @@ vi.mock("@/lib/ppt/bundle", () => ({
   buildBundleResponse: vi.fn(async () => new Response("pptx")),
   prepareExternalPptxPayload: vi.fn(() => ({})),
   resolveAssetPathsDeep: vi.fn((payload) => payload),
+  collectExternalAttachments: vi.fn(async () => []),
+}));
+vi.mock("@/lib/ppt/jobs/client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/ppt/jobs/client")>()),
+  submitPptJob: mocks.submitPptJob,
 }));
 vi.mock("@/lib/ppt/slide-style-overrides", () => ({
   applySlideStyleOverrides: mocks.applySlideStyleOverrides,
@@ -111,6 +118,32 @@ describe("POST /api/ppt/auto-generate deckType", () => {
       slipCutoffTimeOfDay: "21:30",
       pptLayoutOption: "CUSTOM",
     });
+    mocks.prisma.chapter.findUnique.mockResolvedValue({
+      id: CHAPTER_ID,
+      meetingDay: "WEDNESDAY",
+      timezone: "Asia/Kolkata",
+      slipCutoffDayOffset: -1,
+      slipCutoffTimeOfDay: "21:30",
+      pptLayoutOption: "CUSTOM",
+    });
+    mocks.submitPptJob.mockResolvedValue({
+      jobId: "11111111-1111-4111-8111-111111111111",
+      chapterId: CHAPTER_ID,
+      status: "QUEUED",
+      phase: "queued",
+      queuePosition: 1,
+      slidesCount: null,
+      slideKeys: [],
+      filename: null,
+      artifactSize: null,
+      etag: null,
+      createdAt: "2026-08-26T08:30:00.000Z",
+      startedAt: null,
+      completedAt: null,
+      expiresAt: null,
+      error: null,
+      deduplicated: false,
+    });
     mocks.prisma.member.findMany.mockResolvedValue([]);
     mocks.prisma.chapter.update.mockResolvedValue({});
     mocks.buildDesignationSlides.mockResolvedValue([]);
@@ -149,7 +182,7 @@ describe("POST /api/ppt/auto-generate deckType", () => {
 
     const response = await POST(request({ deckType: "WELCOME" }));
 
-    expect(response.status).toBe(200);
+    expect(response.status).toBe(202);
     expect(persistedPayloads[0].enabled).toMatchObject({
       slide_01_welcome: true,
       slide_03_success_story: true,
@@ -173,10 +206,10 @@ describe("POST /api/ppt/auto-generate deckType", () => {
 
     const response = await POST(request({ deckType: "WELCOME" }));
 
-    expect(response.status).toBe(200);
-    expect(mocks.prisma.chapter.findFirst).toHaveBeenCalledWith(
+    expect(response.status).toBe(202);
+    expect(mocks.prisma.chapter.findUnique).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: CHAPTER_ID, status: "ACTIVE" },
+        where: { id: CHAPTER_ID },
       }),
     );
     expect(mocks.prisma.member.findMany).toHaveBeenCalledWith(

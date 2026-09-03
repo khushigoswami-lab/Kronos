@@ -79,7 +79,8 @@ export function PptDownloadHeaderButton() {
   }
 
   const handleDownload = async () => {
-    const result = await generate({ meetingDate, deckType });
+    if (!chapterId) return;
+    const result = await generate({ meetingDate, chapterId });
     if (result) {
       setOpen(false);
     }
@@ -149,12 +150,8 @@ export function PptDownloadHeaderButton() {
               </div>
               <div className="w-full bg-muted rounded-full h-1.5 overflow-hidden">
                 <div
-                  className="bg-primary h-1.5 transition-all duration-300"
-                  style={{
-                    width: progress.expectedBytes
-                      ? `${Math.min(100, Math.round((progress.receivedBytes / progress.expectedBytes) * 100))}%`
-                      : "40%",
-                  }}
+                  className="bg-primary h-1.5 animate-pulse"
+                  style={{ width: progress.phase === "rendering" ? "60%" : progress.phase === "packaging" ? "85%" : "40%" }}
                 />
               </div>
             </div>

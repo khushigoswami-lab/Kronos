@@ -1,0 +1,78 @@
+import { NextResponse } from "next/server";
+
+import { auth } from "@/lib/auth";
+import {
+  authorizePptJob,
+  isValidPptJobId,
+} from "@/lib/ppt/jobs/authorization";
+import { getPptJob } from "@/lib/ppt/jobs/client";
+import { cacheDeckNumberingIfNewer } from "@/lib/ppt/jobs/numbering";
+import { addPublicPptJobUrls } from "@/lib/ppt/jobs/types";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+const STATUS_HEADERS = { "Cache-Control": "no-store" };
+
+function errorResponse(error: string, status: number): NextResponse {
+  return NextResponse.json(
+    { error },
+    { status, headers: STATUS_HEADERS },
+  );
+}
+
+function lookupFailureStatus(error: unknown): 404 | 410 | 502 {
+  if (error && typeof error === "object" && "status" in error) {
+    const status = (error as { status?: unknown }).status;
+    if (status === 404 || status === 410) return status;
+  }
+  return 502;
+}
+
+export async function GET(
+  _request: Request,
+  context: { params: Promise<{ jobId: string }> },
+) {
+  const session = await auth();
+  if (!session?.user) return errorResponse("Unauthorized", 401);
+
+  const { jobId } = await context.params;
+  if (!isValidPptJobId(jobId)) {
+    return errorResponse("Invalid job ID", 400);
+  }
+
+  let job;
+  try {
+    job = await getPptJob(jobId);
+  } catch (error) {
+    const status = lookupFailureStatus(error);
+    return errorResponse(
+      status === 404 ? "PPT job not found" : "PPT job unavailable",
+      status,
+    );
+  }
+
+  const authorization = authorizePptJob(session, job.chapterId);
+  if (!authorization.ok) {
+    return errorResponse(authorization.error, authorization.status);
+  }
+
+  if (
+    job.status === "READY" &&
+    job.slideKeys.length > 0 &&
+    job.completedAt
+  ) {
+    await cacheDeckNumberingIfNewer({
+      chapterId: job.chapterId,
+      jobId: job.jobId,
+      slideKeys: job.slideKeys,
+      slidesCount: job.slidesCount ?? job.slideKeys.length,
+      generatedAt: job.completedAt,
+    }).catch(() => console.error("[ppt-job] numbering cache failed"));
+  }
+
+  return NextResponse.json(addPublicPptJobUrls(job), {
+    status: job.status === "EXPIRED" ? 410 : 200,
+    headers: STATUS_HEADERS,
+  });
+}

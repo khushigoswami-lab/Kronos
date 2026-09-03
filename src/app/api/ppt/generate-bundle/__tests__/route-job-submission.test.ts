@@ -1,0 +1,260 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { NextRequest } from "next/server";
+
+import type {
+  PptExternalAttachment,
+  PptJobAdmission,
+} from "@/lib/ppt/jobs/types";
+
+const CHAPTER_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const OTHER_CHAPTER_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const JOB_ID = "11111111-1111-4111-8111-111111111111";
+
+const ATTACHMENTS: PptExternalAttachment[] = [
+  {
+    memberName: "presentations/slide_9.pptx",
+    sourcePath: "/app/uploads/slide_9.pptx",
+    size: 123,
+    mtimeNs: "456000000000",
+  },
+];
+
+const mocks = vi.hoisted(() => ({
+  auth: vi.fn(),
+  prisma: {
+    chapter: { findFirst: vi.fn() },
+    slideDefinition: { findMany: vi.fn() },
+  },
+  prepareExternalPptxPayload: vi.fn(),
+  resolveAssetPathsDeep: vi.fn(),
+  collectExternalAttachments: vi.fn(),
+  submitPptJob: vi.fn(),
+}));
+
+vi.mock("@/lib/auth", () => ({ auth: mocks.auth }));
+vi.mock("@/lib/prisma", () => ({ prisma: mocks.prisma }));
+vi.mock("@/lib/ppt/bundle", () => ({
+  prepareExternalPptxPayload: mocks.prepareExternalPptxPayload,
+  resolveAssetPathsDeep: mocks.resolveAssetPathsDeep,
+  collectExternalAttachments: mocks.collectExternalAttachments,
+}));
+vi.mock("@/lib/ppt/jobs/client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/ppt/jobs/client")>()),
+  submitPptJob: mocks.submitPptJob,
+}));
+
+import { PptJobHttpError } from "@/lib/ppt/jobs/client";
+import { POST } from "../route";
+
+function chapterAdminSession(chapterId: string) {
+  return {
+    user: {
+      id: "admin-1",
+      role: "CHAPTER_ADMIN",
+      chapterId,
+      email: "admin@example.test",
+    },
+    expires: "2026-08-27T00:00:00.000Z",
+  };
+}
+
+function queuedSubmission(
+  overrides: Partial<PptJobAdmission> = {},
+): PptJobAdmission {
+  return {
+    jobId: JOB_ID,
+    chapterId: CHAPTER_ID,
+    status: "QUEUED",
+    phase: "queued",
+    queuePosition: 1,
+    slidesCount: null,
+    slideKeys: [],
+    filename: null,
+    artifactSize: null,
+    etag: null,
+    createdAt: "2026-08-26T08:30:00.000Z",
+    startedAt: null,
+    completedAt: null,
+    expiresAt: null,
+    error: null,
+    deduplicated: false,
+    ...overrides,
+  };
+}
+
+function manualRequest(body: Record<string, unknown> = {}) {
+  return new NextRequest("http://localhost/api/ppt/generate-bundle", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      slides: {},
+      enabled: {},
+      chapterId: CHAPTER_ID,
+      ...body,
+    }),
+  });
+}
+
+function definitions() {
+  return [
+    {
+      slideKey: "slide_01_welcome",
+      isEnabled: true,
+      templateKey: "title_only",
+      config: {},
+    },
+    {
+      slideKey: "slide_20a_triple_diamond_club",
+      isEnabled: true,
+      templateKey: "multi_person",
+      config: {},
+    },
+    {
+      slideKey: "slide_46a_power_slots",
+      isEnabled: true,
+      templateKey: "power_slot",
+      config: { power_slots: [{ media_path: "/uploads/video.mp4" }] },
+    },
+  ];
+}
+
+describe("POST /api/ppt/generate-bundle job submission", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.auth.mockResolvedValue(chapterAdminSession(CHAPTER_ID));
+    mocks.prisma.slideDefinition.findMany.mockResolvedValue(definitions());
+    mocks.prepareExternalPptxPayload.mockReturnValue({
+      slide_9: "/app/uploads/slide_9.pptx",
+    });
+    mocks.resolveAssetPathsDeep.mockImplementation((value) => value);
+    mocks.collectExternalAttachments.mockResolvedValue(ATTACHMENTS);
+    mocks.submitPptJob.mockResolvedValue(queuedSubmission());
+    vi.stubGlobal("fetch", vi.fn());
+  });
+
+  it("submits the enriched manual payload and always requests a ZIP", async () => {
+    const response = await POST(manualRequest({
+      slides: {
+        slide_20a_triple_diamond_club: { title: "Triple Diamond Club", people: [] },
+        slide_46a_power_slots: {
+          power_slots: [{ media_path: "/uploads/video.mp4" }],
+        },
+      },
+      enabled: { custom_slide: true },
+    }));
+
+    expect(response.status).toBe(202);
+    expect(await response.json()).toMatchObject({
+      jobId: JOB_ID,
+      status: "QUEUED",
+      statusUrl: `/api/ppt/jobs/${JOB_ID}`,
+      downloadUrl: `/api/ppt/jobs/${JOB_ID}/download`,
+    });
+    expect(mocks.prisma.slideDefinition.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { chapterId: CHAPTER_ID } }),
+    );
+    expect(mocks.collectExternalAttachments).toHaveBeenCalledWith({
+      slide_9: "/app/uploads/slide_9.pptx",
+    });
+    expect(mocks.submitPptJob).toHaveBeenCalledWith(expect.objectContaining({
+      fingerprint: expect.stringMatching(/^[a-f0-9]{64}$/),
+      chapterId: CHAPTER_ID,
+      downloadFilename: expect.stringMatching(/\.zip$/),
+      payload: expect.objectContaining({
+        slides: expect.any(Object),
+        enabled: {
+          slide_01_welcome: true,
+          slide_20a_triple_diamond_club: false,
+          slide_46a_power_slots: false,
+          custom_slide: true,
+        },
+      }),
+      attachments: ATTACHMENTS,
+      contractVersion: 1,
+    }));
+    expect(mocks.submitPptJob.mock.calls[0][0].payload).not.toHaveProperty("chapterId");
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("rejects unauthenticated requests before parsing or querying payload data", async () => {
+    mocks.auth.mockResolvedValue(null);
+
+    const response = await POST(manualRequest());
+
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: "Unauthorized" });
+    expect(mocks.prisma.chapter.findFirst).not.toHaveBeenCalled();
+    expect(mocks.prisma.slideDefinition.findMany).not.toHaveBeenCalled();
+    expect(mocks.submitPptJob).not.toHaveBeenCalled();
+  });
+
+  it("rejects a chapter admin's cross-chapter request before slide queries", async () => {
+    const response = await POST(manualRequest({ chapterId: OTHER_CHAPTER_ID }));
+
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ error: "Forbidden" });
+    expect(mocks.prisma.slideDefinition.findMany).not.toHaveBeenCalled();
+    expect(mocks.submitPptJob).not.toHaveBeenCalled();
+  });
+
+  it("rejects a declared external deck that disappeared before submission", async () => {
+    mocks.collectExternalAttachments.mockRejectedValue(
+      new Error("External PPT missing: slide_9"),
+    );
+
+    const response = await POST(manualRequest({
+      slides: { slide_9: { pptx_path: "/uploads/slide_9.pptx" } },
+    }));
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: "Invalid external PPT attachment" });
+    expect(mocks.submitPptJob).not.toHaveBeenCalled();
+  });
+
+  it("uses a stable fingerprint for identical effective manual snapshots", async () => {
+    await POST(manualRequest());
+    await POST(manualRequest());
+
+    expect(mocks.submitPptJob.mock.calls[1][0].fingerprint).toBe(
+      mocks.submitPptJob.mock.calls[0][0].fingerprint,
+    );
+  });
+
+  it.each([
+    { upstream: 400, expected: 400 },
+    { upstream: 507, expected: 507 },
+  ])("maps admission HTTP $upstream without leaking internal details", async ({
+    upstream,
+    expected,
+  }) => {
+    mocks.submitPptJob.mockRejectedValue(
+      new PptJobHttpError("private upstream diagnostic", upstream, null),
+    );
+
+    const response = await POST(manualRequest());
+
+    expect(response.status).toBe(expected);
+    expect(JSON.stringify(await response.json())).not.toContain("private");
+  });
+
+  it("preserves Retry-After for queue admission failures", async () => {
+    mocks.submitPptJob.mockRejectedValue(
+      new PptJobHttpError("private queue detail", 429, 7),
+    );
+
+    const response = await POST(manualRequest());
+
+    expect(response.status).toBe(429);
+    expect(response.headers.get("retry-after")).toBe("7");
+    expect(JSON.stringify(await response.json())).not.toContain("private");
+  });
+
+  it("maps job-service network failures to a non-leaking 502", async () => {
+    mocks.submitPptJob.mockRejectedValue(new TypeError("private response body"));
+
+    const response = await POST(manualRequest());
+
+    expect(response.status).toBe(502);
+    expect(await response.json()).toEqual({ error: "PPT service unavailable" });
+  });
+});

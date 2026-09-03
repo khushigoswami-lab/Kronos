@@ -47,7 +47,7 @@ export function MeetingBuildPanel({ chapterId }: { chapterId: string }) {
   );
 
   const generateForMeetingDate = async (date: string) => {
-    await generate({ meetingDate: date, weeklyMembers: [] });
+    await generate({ meetingDate: date, weeklyMembers: [], chapterId });
     setLastGeneratedMeetingDate(date);
   };
 
@@ -107,7 +107,7 @@ export function MeetingBuildPanel({ chapterId }: { chapterId: string }) {
 
   const isBusy = startBuild.isPending || advanceBuild.isPending || isGenerating;
   const hasReviewDeck =
-    progress.phase === "done" && progress.blobUrl && progress.filename;
+    progress.phase === "done" && progress.downloadUrl && progress.filename;
   const canReviewGeneratedDeck = (build: MeetingBuild) => {
     if (!hasReviewDeck) return false;
     if (lastGeneratedMeetingDate) return lastGeneratedMeetingDate === build.meetingDate;
@@ -207,7 +207,7 @@ export function MeetingBuildPanel({ chapterId }: { chapterId: string }) {
                     {(build.status === "READY" || build.status === "REVIEWED") &&
                       canReviewGeneratedDeck(build) && (
                         <a
-                          href={progress.blobUrl ?? undefined}
+                          href={progress.downloadUrl ?? undefined}
                           download={progress.filename ?? undefined}
                           className="inline-flex h-8 items-center gap-1.5 rounded-md border border-input bg-background px-3 text-xs font-medium shadow-sm transition-colors hover:bg-accent hover:text-accent-foreground"
                         >

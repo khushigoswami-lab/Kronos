@@ -57,13 +57,13 @@ def test_slide_schemas_serializer_uses_get_for_template():
     )
 
 
-def test_generate_full_loop_uses_get_for_template():
-    """The slide-iteration loop in /generate-full must also use .get()
+def test_full_generation_loop_uses_get_for_template():
+    """The extracted slide-iteration loop must use .get()
     AND skip slides where neither static nor _template_key is set.
     """
     here = os.path.dirname(os.path.abspath(__file__))
-    app_py = os.path.join(os.path.dirname(here), 'app.py')
-    with open(app_py, encoding='utf-8') as f:
+    full_generation_py = os.path.join(os.path.dirname(here), 'full_generation.py')
+    with open(full_generation_py, encoding='utf-8') as f:
         src = f.read()
     assert "default_template = slide_def['template']" not in src, (
         "Render loop must not bracket-access slide_def['template'] — "

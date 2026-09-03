@@ -1,6 +1,6 @@
-import path from "path";
 import { resolveRoleSubtitle } from "./resolve-role-subtitle.mjs";
 import { resolveCategorySubtitle } from "./resolve-category-subtitle.mjs";
+import { resolvePptAssetUrl } from "./asset-paths.ts";
 
 export type SlideData = Record<string, unknown>;
 export type DisplayMode = "ROLE_TITLE" | "COMPANY_INFO" | "MEMBER_NAME" | "COMPANY_ONLY" | "BLANK";
@@ -60,13 +60,7 @@ export interface MemberWithId extends MemberForSlide {
  */
 export function resolvePhotoPath(photoUrl: string | null | undefined): string {
   if (!photoUrl) return "";
-  if (photoUrl.startsWith("/uploads/")) {
-    return path.join(process.cwd(), photoUrl);
-  }
-  if (photoUrl.startsWith("/member-photos/")) {
-    return path.join(process.cwd(), "public", photoUrl);
-  }
-  return photoUrl;
+  return resolvePptAssetUrl(photoUrl);
 }
 
 /**
@@ -75,10 +69,7 @@ export function resolvePhotoPath(photoUrl: string | null | undefined): string {
  */
 export function resolveUploadPath(url: string | null | undefined): string {
   if (!url) return "";
-  if (url.startsWith("/uploads/")) {
-    return path.join(process.cwd(), url);
-  }
-  return url;
+  return resolvePptAssetUrl(url);
 }
 
 /**

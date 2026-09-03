@@ -69,19 +69,18 @@ test("auto-generate skipFromDeck does NOT OR with isInterleaveOnlySlide (M26 inv
   );
 });
 
-test("auto-generate has post-walk suppression after resolveAssetPathsDeep (M27)", () => {
+test("auto-generate suppresses interleave-only slides after asset resolution and before job submission (M27)", () => {
   const src = read(AUTO_GEN_ROUTE);
-  // Two structural requirements:
-  //   1. resolveAssetPathsDeep is called and its result captured.
-  //   2. AFTER that line, an iteration over slide defs flips enabled[slideKey]
-  //      to false when isInterleaveOnlySlide(slideKey, templateKey) is true.
   const resolveIdx = src.indexOf("resolveAssetPathsDeep(");
-  assert.ok(resolveIdx >= 0, "auto-generate must still call resolveAssetPathsDeep");
-  const after = src.slice(resolveIdx);
-  assert.match(
-    after,
-    /isInterleaveOnlySlide\s*\(/,
-    "auto-generate must call isInterleaveOnlySlide AFTER resolveAssetPathsDeep (post-walk suppression)",
+  const suppressIdx = src.indexOf("applyInterleaveSuppression(", resolveIdx);
+  const submitIdx = src.indexOf("submitPptJob(", suppressIdx);
+  assert.ok(
+    resolveIdx >= 0 && suppressIdx >= 0 && submitIdx >= 0,
+    "auto-generate must resolve assets, apply interleave suppression, and submit a PPT job",
+  );
+  assert.ok(
+    resolveIdx < suppressIdx && suppressIdx < submitIdx,
+    "auto-generate must apply interleave suppression AFTER resolveAssetPathsDeep and BEFORE submitPptJob",
   );
 });
 
@@ -106,15 +105,18 @@ test("generate-bundle skipFromDeck does NOT OR with isInterleaveOnlySlide (M26 i
   );
 });
 
-test("generate-bundle has post-walk suppression after resolveAssetPathsDeep (M27)", () => {
+test("generate-bundle suppresses interleave-only slides after asset resolution and before job submission (M27)", () => {
   const src = read(BUNDLE_ROUTE);
   const resolveIdx = src.indexOf("resolveAssetPathsDeep(");
-  assert.ok(resolveIdx >= 0, "generate-bundle must still call resolveAssetPathsDeep");
-  const after = src.slice(resolveIdx);
-  assert.match(
-    after,
-    /isInterleaveOnlySlide\s*\(/,
-    "generate-bundle must call isInterleaveOnlySlide AFTER resolveAssetPathsDeep (post-walk suppression)",
+  const suppressIdx = src.indexOf("applyInterleaveSuppression(", resolveIdx);
+  const submitIdx = src.indexOf("submitPptJob(", suppressIdx);
+  assert.ok(
+    resolveIdx >= 0 && suppressIdx >= 0 && submitIdx >= 0,
+    "generate-bundle must resolve assets, apply interleave suppression, and submit a PPT job",
+  );
+  assert.ok(
+    resolveIdx < suppressIdx && suppressIdx < submitIdx,
+    "generate-bundle must apply interleave suppression AFTER resolveAssetPathsDeep and BEFORE submitPptJob",
   );
 });
 
@@ -130,26 +132,24 @@ test("generate-bundle still calls slideHasMissingRequiredAsset (unchanged)", () 
   assert.match(src, /slideHasMissingRequiredAsset\s*\(/);
 });
 
-test("auto-generate still calls resolveAssetPathsDeep before sending to Python", () => {
+test("auto-generate still calls resolveAssetPathsDeep before async job submission", () => {
   const src = read(AUTO_GEN_ROUTE);
-  // resolveAssetPathsDeep must run BEFORE the /generate-full POST so absolute
-  // paths land in the payload.
   const walkIdx = src.indexOf("resolveAssetPathsDeep(");
-  const fetchIdx = src.indexOf("/generate-full");
-  assert.ok(walkIdx >= 0 && fetchIdx >= 0);
+  const submitIdx = src.indexOf("submitPptJob(", walkIdx);
+  assert.ok(walkIdx >= 0 && submitIdx >= 0);
   assert.ok(
-    walkIdx < fetchIdx,
-    "resolveAssetPathsDeep must run BEFORE the /generate-full POST",
+    walkIdx < submitIdx,
+    "resolveAssetPathsDeep must run BEFORE submitPptJob",
   );
 });
 
-test("generate-bundle still calls resolveAssetPathsDeep before sending to Python", () => {
+test("generate-bundle still calls resolveAssetPathsDeep before async job submission", () => {
   const src = read(BUNDLE_ROUTE);
   const walkIdx = src.indexOf("resolveAssetPathsDeep(");
-  const fetchIdx = src.indexOf("/generate-full");
-  assert.ok(walkIdx >= 0 && fetchIdx >= 0);
+  const submitIdx = src.indexOf("submitPptJob(", walkIdx);
+  assert.ok(walkIdx >= 0 && submitIdx >= 0);
   assert.ok(
-    walkIdx < fetchIdx,
-    "resolveAssetPathsDeep must run BEFORE the /generate-full POST",
+    walkIdx < submitIdx,
+    "resolveAssetPathsDeep must run BEFORE submitPptJob",
   );
 });

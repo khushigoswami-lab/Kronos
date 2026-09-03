@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => ({
   applySlideStyleOverrides: vi.fn(),
   assertPptGenerationAllowed: vi.fn(),
   logPptGeneration: vi.fn(),
+  submitPptJob: vi.fn(),
 }));
 
 vi.mock("@/lib/auth", () => ({ auth: mocks.auth }));
@@ -37,6 +38,15 @@ vi.mock("@/lib/ppt", () => ({
 }));
 vi.mock("@/lib/ppt/seating-members", () => ({
   loadPublishedSeatingMembers: mocks.loadPublishedSeatingMembers,
+}));
+vi.mock("@/lib/ppt/bundle", () => ({
+  prepareExternalPptxPayload: vi.fn(() => ({})),
+  resolveAssetPathsDeep: vi.fn((payload) => payload),
+  collectExternalAttachments: vi.fn(async () => []),
+}));
+vi.mock("@/lib/ppt/jobs/client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/ppt/jobs/client")>()),
+  submitPptJob: mocks.submitPptJob,
 }));
 vi.mock("@/lib/ppt/slide-style-overrides", () => ({
   applySlideStyleOverrides: mocks.applySlideStyleOverrides,
@@ -100,6 +110,24 @@ describe("POST /api/ppt/auto-generate — Referral Passed Last Month (Auto-Fetch
     mocks.assertPptGenerationAllowed.mockResolvedValue(undefined);
     mocks.logPptGeneration.mockResolvedValue(undefined);
     mocks.prisma.chapter.update.mockResolvedValue({});
+    mocks.submitPptJob.mockResolvedValue({
+      jobId: "11111111-1111-4111-8111-111111111111",
+      chapterId: CHAPTER_ID,
+      status: "QUEUED",
+      phase: "queued",
+      queuePosition: 1,
+      slidesCount: null,
+      slideKeys: [],
+      filename: null,
+      artifactSize: null,
+      etag: null,
+      createdAt: "2026-08-26T08:30:00.000Z",
+      startedAt: null,
+      completedAt: null,
+      expiresAt: null,
+      error: null,
+      deduplicated: false,
+    });
   });
 
   it("preserves auto-generated PALMS referrals count when fetchMode is auto", async () => {
@@ -142,7 +170,7 @@ describe("POST /api/ppt/auto-generate — Referral Passed Last Month (Auto-Fetch
     );
 
     const res = await POST(request());
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(202);
 
     expect(persistedPayloads.length).toBeGreaterThan(0);
     const referralSlide = persistedPayloads[0].slides["slide_58_referral_last_month"];
@@ -189,7 +217,7 @@ describe("POST /api/ppt/auto-generate — Referral Passed Last Month (Auto-Fetch
     );
 
     const res = await POST(request());
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(202);
 
     expect(persistedPayloads.length).toBeGreaterThan(0);
     const referralSlide = persistedPayloads[0].slides["slide_58_referral_last_month"];

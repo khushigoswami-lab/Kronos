@@ -1,0 +1,207 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({ transaction: vi.fn() }));
+
+vi.mock("@/lib/prisma", () => ({
+  prisma: { $transaction: mocks.transaction },
+}));
+
+import { cacheDeckNumberingIfNewer } from "../numbering";
+
+const CHAPTER_ID = "chapter-1";
+const OLDER_JOB_ID = "11111111-1111-4111-8111-111111111111";
+const NEWER_JOB_ID = "22222222-2222-4222-8222-222222222222";
+
+function numbering(overrides: Record<string, unknown> = {}) {
+  return {
+    chapterId: CHAPTER_ID,
+    jobId: NEWER_JOB_ID,
+    slideKeys: ["opening", null, "closing"],
+    slidesCount: 3,
+    generatedAt: "2026-08-26T10:00:00.000Z",
+    ...overrides,
+  };
+}
+
+function installTransaction(existing: unknown) {
+  const events: string[] = [];
+  const update = vi.fn(async ({ data }: { data: { lastDeckNumbering: unknown } }) => {
+    events.push("update");
+    return data;
+  });
+  const tx = {
+    $queryRaw: vi.fn(async () => {
+      events.push("lock");
+      return [{ id: CHAPTER_ID }];
+    }),
+    chapter: {
+      findUnique: vi.fn(async () => {
+        events.push("read");
+        return { lastDeckNumbering: existing };
+      }),
+      update,
+    },
+  };
+  mocks.transaction.mockImplementation(async (callback) => {
+    events.push("begin");
+    const result = await callback(tx);
+    events.push("commit");
+    return result;
+  });
+  return { events, tx, update };
+}
+
+describe("cacheDeckNumberingIfNewer", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("locks the chapter row before reading and updates inside one transaction", async () => {
+    const { events, tx, update } = installTransaction(null);
+
+    await expect(cacheDeckNumberingIfNewer(numbering())).resolves.toBe(true);
+
+    expect(events).toEqual(["begin", "lock", "read", "update", "commit"]);
+    expect(tx.$queryRaw).toHaveBeenCalledOnce();
+    const [queryParts, chapterId] = tx.$queryRaw.mock.calls[0] as unknown as [
+      TemplateStringsArray,
+      string,
+    ];
+    expect(Array.from(queryParts).join("?")).toContain("FOR UPDATE");
+    expect(chapterId).toBe(CHAPTER_ID);
+    expect(update).toHaveBeenCalledWith({
+      where: { id: CHAPTER_ID },
+      data: {
+        lastDeckNumbering: {
+          jobId: NEWER_JOB_ID,
+          slideKeys: ["opening", null, "closing"],
+          slidesCount: 3,
+          generatedAt: "2026-08-26T10:00:00.000Z",
+        },
+      },
+    });
+  });
+
+  it("lets newer data replace a valid older cache", async () => {
+    const { update } = installTransaction({
+      jobId: OLDER_JOB_ID,
+      slideKeys: ["old"],
+      slidesCount: 1,
+      generatedAt: "2026-08-26T09:00:00.000Z",
+    });
+
+    await expect(cacheDeckNumberingIfNewer(numbering())).resolves.toBe(true);
+    expect(update).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["older", "2026-08-26T08:00:00.000Z"],
+    ["equal but different", "2026-08-26T10:00:00.000Z"],
+  ])("does not let an %s job overwrite valid newer numbering", async (_name, generatedAt) => {
+    const { update } = installTransaction({
+      jobId: NEWER_JOB_ID,
+      slideKeys: ["newest"],
+      slidesCount: 1,
+      generatedAt: "2026-08-26T10:00:00.000Z",
+    });
+
+    await expect(
+      cacheDeckNumberingIfNewer(
+        numbering({ jobId: OLDER_JOB_ID, generatedAt }),
+      ),
+    ).resolves.toBe(false);
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it("preserves a newer valid legacy cache that predates job IDs", async () => {
+    const { update } = installTransaction({
+      slideKeys: ["legacy-newest"],
+      slidesCount: 1,
+      generatedAt: "2026-08-26T11:00:00.000Z",
+    });
+
+    await expect(cacheDeckNumberingIfNewer(numbering())).resolves.toBe(false);
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["invalid timestamp", { jobId: OLDER_JOB_ID, slideKeys: ["old"], slidesCount: 1, generatedAt: "not-a-date" }],
+    ["invalid slide keys", { jobId: OLDER_JOB_ID, slideKeys: [false], slidesCount: 1, generatedAt: "2026-08-26T11:00:00.000Z" }],
+    ["invalid count", { jobId: OLDER_JOB_ID, slideKeys: ["old"], slidesCount: -1, generatedAt: "2026-08-26T11:00:00.000Z" }],
+    ["mismatched count", { jobId: OLDER_JOB_ID, slideKeys: ["old"], slidesCount: 2, generatedAt: "2026-08-26T11:00:00.000Z" }],
+  ])("replaces an existing cache with %s instead of trusting it", async (_name, existing) => {
+    const { update } = installTransaction(existing);
+
+    await expect(cacheDeckNumberingIfNewer(numbering())).resolves.toBe(true);
+    expect(update).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["invalid timestamp", { generatedAt: "not-a-date" }],
+    ["invalid slide keys", { slideKeys: [false] }],
+    ["invalid count", { slidesCount: -1 }],
+    ["mismatched count", { slidesCount: 2 }],
+    ["invalid job UUID", { jobId: "../../job" }],
+  ])("rejects input with %s before opening a transaction", async (_name, overrides) => {
+    await expect(
+      cacheDeckNumberingIfNewer(numbering(overrides)),
+    ).rejects.toThrow(TypeError);
+    expect(mocks.transaction).not.toHaveBeenCalled();
+  });
+
+  it("serializes concurrent transactions so a delayed older poll cannot win", async () => {
+    let stored: unknown = null;
+    let lockTail = Promise.resolve();
+    const transactionEvents: string[] = [];
+
+    mocks.transaction.mockImplementation(async (callback) => {
+      let releaseLock!: () => void;
+      const previousLock = lockTail;
+      lockTail = new Promise<void>((resolve) => {
+        releaseLock = resolve;
+      });
+      const tx = {
+        $queryRaw: vi.fn(async () => {
+          await previousLock;
+          transactionEvents.push("lock");
+          return [{ id: CHAPTER_ID }];
+        }),
+        chapter: {
+          findUnique: vi.fn(async () => {
+            transactionEvents.push("read");
+            return { lastDeckNumbering: stored };
+          }),
+          update: vi.fn(async ({ data }: { data: { lastDeckNumbering: unknown } }) => {
+            transactionEvents.push("update");
+            stored = data.lastDeckNumbering;
+          }),
+        },
+      };
+      try {
+        return await callback(tx);
+      } finally {
+        releaseLock();
+      }
+    });
+
+    const newer = cacheDeckNumberingIfNewer(numbering());
+    const delayedOlder = cacheDeckNumberingIfNewer(
+      numbering({
+        jobId: OLDER_JOB_ID,
+        slideKeys: ["old"],
+        slidesCount: 1,
+        generatedAt: "2026-08-26T09:00:00.000Z",
+      }),
+    );
+
+    await expect(Promise.all([newer, delayedOlder])).resolves.toEqual([true, false]);
+    expect(stored).toMatchObject({
+      jobId: NEWER_JOB_ID,
+      generatedAt: "2026-08-26T10:00:00.000Z",
+    });
+    expect(transactionEvents).toEqual([
+      "lock", "read", "update",
+      "lock", "read",
+    ]);
+  });
+});

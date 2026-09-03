@@ -1,92 +1,163 @@
 # PPT Service Architecture
 
-> **⚠️ Potentially stale — verify before acting on specifics.** Base content dates to 2026-04-14; moved from Claude memory to docs on 2026-04-24. Module names, line counts, and the photo-size / inter-card-gap table in particular drift often. Cross-check against current `ppt-service/templates_*.py` before making decisions. **Last verified against current code: 2026-04-24.**
+This document describes the durable PPT-job contract implemented in this
+repository at the time of writing. It is not evidence that the same code,
+configuration, containers, or Cloudflare Worker are deployed. Verify live
+identity and configuration before any operational action.
 
-## PPT Generation Pipeline
+## Request paths
 
-1. **Node.js** (`src/app/api/ppt/auto-generate/route.ts`) builds slide data JSON from DB (designations, members, scores)
-2. Sends JSON to **Python Flask** (`ppt-service/`) at `POST /generate-full`
-3. Python renders PPTX using `python-pptx` library
+```text
+Slide Manager or PPT Builder
+  -> authenticated Next.js routes
+       POST /api/ppt/auto-generate or /api/ppt/generate-bundle
+       GET  /api/ppt/jobs/<jobId>
+       GET  /api/ppt/jobs/<jobId>/download
+  -> internal Docker-network PPT service
+       POST /jobs, GET /jobs/<jobId>, GET /jobs/<jobId>/download
+  -> persistent job metadata and ZIP volumes
+```
 
-## Python PPT Service Structure (refactored 2026-04-14)
+Next.js authenticates and authorizes the caller for the selected chapter,
+constructs an immutable render snapshot, resolves permitted attachment paths,
+and derives a SHA-256 fingerprint scoped to chapter and generation-contract
+version. The internal service does not accept arbitrary output locations.
+Knowledge of a job UUID alone is not authorization at the public route.
 
-6 modules in `ppt-service/`:
+Both submit routes return `202 Accepted`, including the job ID, current state,
+deduplication flag, and public status/download URLs. Public status responses
+are `Cache-Control: no-store`. The status route also performs the idempotent,
+monotonic `Chapter.lastDeckNumbering` update for a ready job with slide keys.
 
-| Module | Contents | ~Lines |
-|--------|----------|--------|
-| `theme.py` | Constants, colors, paths, `_add_bg()`, `_add_rounded_photo()`, `_add_title()`, `_add_label()`, video helpers, `title_case()`, `SAFE_*` constants | ~580 |
-| `templates_person.py` | `build_single_person_slide`, `build_multi_person_slide`, `_build_person_grid_slide`, `build_side_by_side_slide`, `_MULTI_PERSON_LAYOUT` table | ~420 |
-| `templates_content.py` | `build_welcome_slide`, `build_video_slide`, `build_stats_slide`, `build_ethics_slide`, `build_sponsor_slide`, `build_champion_slide`, etc. | ~560 |
-| `templates_weekly.py` | `build_weekly_presentation_slide`, `build_referrals_testimonials_slide` | ~690 |
-| `templates_misc.py` | `build_visitor_welcome_slide`, `build_title_only_slide`, `build_speaker_rotation_slide`, `build_core_values_slide`, `build_investment_card_slide`, etc. | ~780 |
-| `slide_templates.py` | Entry point: `TEMPLATE_MAP` (27 templates) + `build_full_presentation()` | ~120 |
+## Durable queue and states
 
-## Theme System
+The service persists each request and record below `ppt_data:/app/data`:
 
-- **Base template**: `ppt-service/static/assets/kronos_theme.pptx` — Layout 11 has top bar (#growbeyond + BNI KRONOS) and bottom bar (red curve + LT19 + GROW BEYOND)
-- **Background**: `ppt-service/static/assets/theme_background.jpeg` — radiating lines, set as slide background image fill via `_add_bg(slide)` on every slide
-- **Layout**: All slides use `slide_layouts[11]` (1_Title Only) to inherit the bars
-- **Rendering order**: background fill → layout bars → slide content shapes
-- **Safe-zone constants** (in `theme.py`): `SAFE_TOP`, `SAFE_BOTTOM`, `SAFE_LEFT`, `SAFE_RIGHT`, `SAFE_W`, `SAFE_H` — body zone bounds. Layout 11 header chrome ends at y=1.21", footer chrome begins at y=6.41". Templates drawing content should clamp against these, not hardcoded numbers.
+```text
+/app/data/ppt-jobs/<job-id>/request.json   immutable accepted snapshot
+/app/data/ppt-jobs/<job-id>/job.json       durable state and artifact metadata
+/app/data/ppt-work/                        private intermediate PPTX files
+/app/static/downloads/<job-id>.zip         published ready artifact
+```
 
-## Photo Styling
+`PPT_JOB_ROOT`, `PPT_JOB_WORK_ROOT`, and `PPT_JOB_DOWNLOAD_ROOT` configure
+those roots; Compose maps `ppt_data` to `/app/data` and `ppt_downloads` to
+`/app/static/downloads`. The archive directory is not a public static download
+surface: authenticated Next.js routes proxy the internal download response.
 
-`_add_rounded_photo()` in `theme.py` — applies to ALL member photos:
-- `roundRect` preset geometry with `adj=50000` (pill/oval shape)
-- White solid fill with 85% shade (depth effect behind photo)
-- 2pt light gray border (`#BFBFBF`)
-- Matches the manual BNI PPT 13april.pptx reference exactly
+States are `QUEUED`, `RUNNING`, `READY`, `FAILED`, and `EXPIRED`.
 
-## Photo Sizes per Member Count
+- A matching fingerprint reuses a `QUEUED`, `RUNNING`, or unexpired `READY`
+  record. Failed and expired records are never reused.
+- A newly admitted job starts `QUEUED`, renders as the sole `RUNNING` job,
+  packages to a temporary ZIP, then becomes `READY` only after verification
+  and atomic publication. Rendering/packaging failures become `FAILED` with a
+  diagnostic ID; the detailed exception remains in service logs.
+- On startup, valid ready ZIPs stay ready, queued jobs are reconstructed in
+  FIFO creation order, and one interrupted running attempt is requeued. A
+  second interrupted attempt fails rather than looping forever. Invalid ready
+  artifacts fail, and stale temporary files are removed.
+- Retention changes eligible `READY` records to `EXPIRED`; it never deletes an
+  active download, a running job, or unrelated host files.
 
-Per-count layout lives in `_MULTI_PERSON_LAYOUT` table in `templates_person.py:482-492` (verify against current code before acting — the table is tuned per visual review and has changed several times):
+The queue has one worker thread and at most three distinct queued jobs by its
+default configuration. This is a **single PPT-service instance** design. The
+in-process worker lock does not coordinate separate containers or hosts. Do
+not scale `ppt-service` above one instance while this design is in use.
 
-| Count | Photo W x H | Row Split | Inter-card gap |
-|-------|-------------|-----------|----------------|
-| 2 | 3.03" × 3.54" | 1 row | 3.273" |
-| 3 | 2.20" × 2.80" | 1 row | 1.367" |
-| 4 | 1.70" × 2.13" | 1 row | 0.911" |
-| 5 | 1.43" × 1.78" | 3+2 | 2.622" |
-| 6 | 1.43" × 1.78" | 3+3 | 2.622" |
-| 7 | 1.40" × 1.78" | 4+3 | 1.444" |
-| 8 | 1.22" × 1.53" | 4+4 | 1.684" |
-| 9 | 1.20" × 1.50" | 5+4 | 1.033" |
-| 10 | 1.20" × 1.50" | 5+5 | 1.033" |
+The migration trigger is explicit: introduce coordinated persistence such as a
+Postgres-backed queue and object storage before either (a) operating more than
+one PPT-service instance or (b) moving artifacts off the current host. Until
+then, a multi-instance rollout is unsupported.
 
-Max 10 per slide. Auto-pagination for 11+ members (balanced split — e.g. 11 → 6+5). Max per role is configurable via the Designations page (`role.maxPerSlide`); practical default is 8.
+## ZIP artifact and download contract
 
-## Template Types
+The only successful user artifact is a ZIP. It always contains non-empty
+`main.pptx` at archive root, and includes external decks only as validated,
+unique `presentations/<slide-key>.pptx` members. The service writes with
+`ZIP_STORED`, reopens the temporary archive, runs `ZipFile.testzip()`, checks
+expected members and `main.pptx`, calculates a strong SHA-256 ETag, and
+atomically renames it to the final ZIP before setting `READY`.
 
-Only 2 active types used by designations system:
-- `single_person` — photo left, role+name right (no top title)
-- `multi_person` — auto-layout grid, auto-paginate at max count
+For a ready job, the browser navigates to its authenticated download URL; it
+does not load the artifact into JavaScript memory. The Next.js proxy preserves
+the service stream and forwards `Range` and `If-Range`. Complete and valid
+single-range responses provide `application/zip`, a sanitized `.zip`
+`Content-Disposition`, exact `Content-Length`, strong `ETag`,
+`Accept-Ranges: bytes`, and `Cache-Control: private, no-store`. Valid ranges
+return `206` and `Content-Range`; an invalid range returns `416` with
+`Content-Range: bytes */<size>`.
 
-Rules-based and special templates exist for specific slides (weekly_presentation, welcome, champion, sponsor, etc.). Legacy types (`side_by_side`, `grid`, `committee`) are in code but not used by new designations.
+The browser polls status while a job is active, backs off from one to five
+seconds with jitter, pauses polling in a hidden tab, and retains a direct
+**Download ZIP** link after readiness. A refreshed page may resume known job
+state, but durable server state is authoritative. Disconnecting a page or a
+download does not cancel a shared job or delete its artifact.
 
-## Slide Config
+## Retention and storage protection
 
-`ppt-service/meeting_config.py` — defines all ~93 slides with IDs, order, labels, templates, fields. The frontend PPT builder reads this config.
+Retention runs at service startup, hourly, and before admission of a distinct
+job. The repository configuration is:
 
-## Reference File
+| Control | Value |
+| --- | ---: |
+| ready-artifact age | 24 hours (`86400` seconds) |
+| retained ready artifacts | 10 |
+| total ready ZIP bytes | 5 GiB (`5368709120`) |
+| required free filesystem space | 15 GiB (`16106127360`) |
+| queued distinct jobs | 3 |
 
-`BNI PPT 13april.pptx` — the manually-created reference PPT that all auto-generated slides should match in terms of styling, sizing, and layout.
+Cleanup expires by age first, then evicts the oldest ready artifacts until
+count, bytes, and free-space requirements hold. If managed artifacts cannot
+restore the free-space floor, new distinct submissions receive `507`; it does
+not remove user uploads or unrelated files. A single ZIP larger than the hard
+byte limit is not published.
 
-## Name Casing
+## Health and observability
 
-`title_case()` in `theme.py` normalizes ALL names displayed in PPT:
-- First letter capital, rest lowercase: "ANKUSH" → "Ankush"
-- Preserves: Dr., CA, CS, BNI, LVH, VP, ST, IT, HR
-- Single letters stay uppercase (middle initials)
+`GET /health` on the PPT service returns normal service status plus a `pptJobs`
+object with `workerAlive`, `runningJob`, `queueDepth`, `readyArtifacts`,
+`readyBytes`, `freeDiskBytes`, `lastCleanupAt`, and `cleanupHealthy`. Inspect
+these fields after startup and throughout acceptance; a generic HTTP 200 alone
+does not demonstrate queue or storage readiness.
 
-`titleCaseName()` in `src/lib/utils.ts` — same logic for Node.js side, applied at BNI import ingestion.
+Structured service logs include a job ID and fingerprint prefix, never the
+render payload. Expected events include submission/deduplication, queue
+rejection, render and packaging boundaries, ready/failure, range download,
+startup recovery, expiry, and reclaimed cleanup bytes. Retain the acceptance
+job IDs, timestamps, response headers, health captures, and relevant logs in
+the approved change record.
 
-## Key Paths
+## Edge boundary
 
-- Slide templates: `ppt-service/templates_*.py`
-- Theme helpers: `ppt-service/theme.py`
-- Meeting config: `ppt-service/meeting_config.py`
-- Theme assets: `ppt-service/static/assets/`
-- Member photos: `public/uploads/members/` (shared Docker volume `member_photos`)
-- PPT slide catalog for UI: `src/lib/ppt-slides.ts`
-- Auto-generate route: `src/app/api/ppt/auto-generate/route.ts`
-- Multi-member layout table: `ppt-service/templates_person.py:482-492`
+Cloudflare Worker source is dashboard-managed, not repository-managed here.
+The intended edge behavior is a 95-second timer for time to origin response
+headers only; it must be cleared once `fetch()` resolves with headers so a
+streamed body can exceed 95 seconds. The Worker implementation, deployment ID,
+route attachment, and rollback version must be captured from Cloudflare during
+an approved edge change. See `docs/runbooks/ppt-async-generation-rollout.md`.
+
+## Renderer and theme reference
+
+The job worker calls `full_generation.generate_full_deck()`, which preserves
+the existing renderer behaviour and returns slide count plus normalized
+`slide_keys`. The compatibility `/generate-full` route remains internal legacy
+behaviour; new browser generation paths use the job API above.
+
+The renderer is split across `theme.py`, `templates_person.py`,
+`templates_content.py`, `templates_weekly.py`, `templates_misc.py`, and
+`slide_templates.py`. The base template is
+`ppt-service/static/assets/kronos_theme.pptx`; its layout 11 provides the
+header/footer chrome. `theme_background.jpeg` is applied as the slide
+background, and templates should use the `SAFE_*` bounds in `theme.py`.
+
+`_add_rounded_photo()` supplies the shared round-rectangle photo treatment,
+including the white depth fill and light-gray border. Per-count member layout
+and pagination remain tuned implementation details in
+`templates_person.py`; verify that source before changing a slide layout.
+
+`meeting_config.py` supplies the default catalog, while the app passes custom
+definitions and ordered enabled state in the immutable job snapshot. Member
+photo mounts, slide content, profile uploads, audio, and static uploads are
+read through the server-configured attachment-root allowlist. The worker
+rejects attachment paths outside that allowlist.

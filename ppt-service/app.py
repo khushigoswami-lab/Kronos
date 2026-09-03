@@ -4,18 +4,23 @@ Run on a separate port from the main radio_inline app.
 """
 
 import os
-import re
 import uuid
 import json
 import time
 import tempfile
 import logging
+import atexit
 import hashlib
 import threading
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Mapping
 
 from flask import Flask, request, render_template, jsonify, send_file
 from slide_templates import build_full_presentation, TEMPLATE_MAP
 from meeting_config import MEETING_SLIDES
+from full_generation import NoRenderableSlidesError, generate_full_deck
+from ppt_jobs import JobStore, PptJobManager, create_jobs_blueprint
 
 logging.basicConfig(
     filename=os.path.join(os.path.dirname(os.path.abspath(__file__)), 'bni_ppt.log'),
@@ -58,95 +63,6 @@ def cleanup_old_downloads(max_age_seconds: int = 86400) -> None:
         log.warning(f"Cleanup failed (non-fatal): {e}")
 
 
-# Overflow chunks emitted by Node's distributeEvenly() are keyed
-# f"{baseSlideId}__{n}" (n starting at 2). Python must render them
-# alongside the base slide; meeting_config.py only knows the base IDs.
-OVERFLOW_KEY_RE = re.compile(r'^(?P<base>.+)__(?P<idx>\d+)$')
-
-_POISONED_PUBLIC_RE = re.compile(r'^(?:/app(?:/public)?)?/uploads/(members|profile|slide-content)/')
-
-
-def _resolve_media_path(url_path):
-    """Convert a URL-style upload path to an absolute container filesystem path.
-
-    Mirrors the resolveAssetPaths() logic in src/app/api/ppt/route.ts so that
-    /preview-slide renders photos correctly even though it reads meeting-data
-    directly (without the Node-side path resolution that generate-full does).
-
-      /uploads/(members|profile|slide-content)/... -> /app/public/uploads/...
-      /uploads/...                                  -> /app/uploads/...
-      /member-photos/...                            -> /app/public/member-photos/...
-      Already-absolute /app/... paths               -> unchanged (from stale meeting-data)
-    """
-    if not url_path or not isinstance(url_path, str):
-        return url_path
-    if _POISONED_PUBLIC_RE.match(url_path):
-        rel = re.sub(r'^/app(?:/public)?', '', url_path)
-        return '/app/public' + rel
-    if url_path.startswith('/uploads/members/') or \
-       url_path.startswith('/uploads/profile/') or \
-       url_path.startswith('/uploads/slide-content/'):
-        return '/app/public' + url_path
-    if url_path.startswith('/uploads/'):
-        return '/app' + url_path
-    if url_path.startswith('/member-photos/'):
-        return '/app/public' + url_path
-    return url_path
-
-
-def _resolve_media_paths_deep(obj):
-    """Recursively walk obj and resolve URL-style photo paths to container paths."""
-    if isinstance(obj, str):
-        return _resolve_media_path(obj)
-    if isinstance(obj, list):
-        return [_resolve_media_paths_deep(item) for item in obj]
-    if isinstance(obj, dict):
-        return {k: _resolve_media_paths_deep(v) for k, v in obj.items()}
-    return obj
-
-
-def _collect_overflow_keys(slide_data, base_id):
-    """Return overflow keys for base_id sorted by chunk index ascending."""
-    matches = []
-    for key in slide_data.keys():
-        m = OVERFLOW_KEY_RE.match(key)
-        if m and m.group('base') == base_id:
-            matches.append((int(m.group('idx')), key))
-    matches.sort(key=lambda x: x[0])
-    return [k for _, k in matches]
-
-
-def should_render_slide(slide_id, enabled):
-    """Decide whether a slide_id should appear in the rendered deck.
-
-    Modes:
-    - Legacy (empty dict / None / non-dict input): render everything. This
-      preserves backward compat with stale meeting-data.json files saved
-      before Task C10 — those files often have an empty `enabled` dict
-      because the manual /ppt-builder UI never populated it.
-    - Strict (non-empty dict): only render slides explicitly marked True.
-      Missing slide_ids are SKIPPED, not rendered. This closes the
-      enabled-default leak documented in Task C10: the Node side now
-      sends a complete dict for every SlideDefinition row, so any slide
-      not in the dict is intentionally absent from the catalog and must
-      not be rendered.
-
-    Overflow chunks (`baseId__2`, `baseId__3`, …) inherit the base slide's
-    enabled state — they are emitted at runtime by Node's distributeEvenly
-    and are never present in the dict themselves.
-    """
-    if not isinstance(enabled, dict) or len(enabled) == 0:
-        return True  # legacy: empty dict means "render all"
-    if slide_id in enabled:
-        return bool(enabled[slide_id])
-    # Overflow chunk? Inherit the base id's flag.
-    m = OVERFLOW_KEY_RE.match(slide_id)
-    if m:
-        base = m.group('base')
-        if base in enabled:
-            return bool(enabled[base])
-    return False  # strict mode: unknown slide_id → skip
-
 
 @app.route('/')
 def index():
@@ -155,7 +71,11 @@ def index():
 
 @app.route('/health')
 def health():
-    return jsonify({'status': 'ok'})
+    body = {'status': 'ok'}
+    manager = app.extensions.get('ppt_job_manager')
+    if manager is not None:
+        body['pptJobs'] = manager.health()
+    return jsonify(body)
 
 
 @app.route('/generate', methods=['POST'])
@@ -873,259 +793,22 @@ def generate_full():
     cleanup_old_downloads()
     try:
         payload = request.get_json() or {}
-        slide_data = payload.get('slides', {})
-        enabled = payload.get('enabled', {})
-
-        # Chapter branding (MR-E, 2026-07-10): identity + resolved chrome for
-        # this deck. Node resolves each slide's effective MasterLayout
-        # document (per-slide override -> chapter's active snapshot -> null)
-        # before calling us; we just thread it through to the renderer.
-        chapter_id = payload.get('chapter_id')
-        kronos_chapter_id = payload.get('kronos_chapter_id')
-        resolved_layouts = payload.get('resolved_layouts') or {}
-        asset_lookup = payload.get('asset_lookup') or {}
-
-        # Merge custom slides from payload with base config
-        custom_slides = payload.get('custom_slides', [])
-        all_slides = list(MEETING_SLIDES)
-        for cs in custom_slides:
-            all_slides.append(cs)
-
-        # Custom slides created via the slide-manager UI aren't in MEETING_SLIDES.
-        # The Node layer sends them as `custom_slide_defs` (slideKey → template/
-        # label/section/fields) so we can synthesise a slide_def and render them.
-        # Without this, user-added slides silently drop from the deck.
-        custom_defs = payload.get('custom_slide_defs', []) if isinstance(payload, dict) else []
-        if isinstance(custom_defs, list):
-            known_ids = {s['id'] for s in all_slides}
-            for cd in custom_defs:
-                if not isinstance(cd, dict):
-                    continue
-                cid = cd.get('id')
-                if not cid or cid in known_ids:
-                    continue
-                all_slides.append({
-                    'id': cid,
-                    'label': cd.get('label', cid),
-                    'section': cd.get('section', 'Custom'),
-                    'template': cd.get('template') or 'title_only',
-                    'fields': cd.get('fields', []),
-                    'order': 10_000,  # falls back via slide_order logic below
-                })
-
-        # Prefer user's saved order from SlideDefinition.displayOrder (passed as
-        # slide_order list). Slides not in slide_order fall back to MEETING_SLIDES.order
-        # positioned after all known ones.
-        slide_order = payload.get('slide_order', []) if isinstance(payload, dict) else []
-        if isinstance(slide_order, list) and slide_order:
-            order_index = {sid: i for i, sid in enumerate(slide_order)}
-            # Slides not in slide_order go last, sorted by their config 'order' field
-            all_slides.sort(key=lambda s: (order_index.get(s['id'], 10_000 + s.get('order', 999))))
-        else:
-            all_slides.sort(key=lambda s: s.get('order', 999))
-
-        # ── Recurring groups: "set once, apply everywhere" ──
-        # For each recurring_group, find the first slide with data and copy to all others
-        recurring_groups = {}
-        for slide_def in all_slides:
-            group = slide_def.get('recurring_group')
-            if group:
-                if group not in recurring_groups:
-                    recurring_groups[group] = []
-                recurring_groups[group].append(slide_def['id'])
-
-        for group, slide_ids in recurring_groups.items():
-            # Find the first slide in this group that has user data
-            source_data = None
-            for sid in slide_ids:
-                d = slide_data.get(sid, {})
-                if not isinstance(d, dict):
-                    continue
-                if d and any(v for k, v in d.items() if k not in ('title',)):
-                    source_data = d
-                    break
-            # Copy source data to all slides in the group
-            if source_data:
-                for sid in slide_ids:
-                    existing = slide_data.get(sid, {})
-                    if not isinstance(existing, dict):
-                        slide_data[sid] = dict(source_data)
-                    elif not any(v for k, v in existing.items() if k not in ('title',)):
-                        slide_data[sid] = dict(source_data)
-
-        slides_config = []
-        for slide_def in all_slides:
-            slide_id = slide_def['id']
-
-            # Skip disabled slides (overflow chunks inherit the base's enabled
-            # state). See should_render_slide() for the legacy-vs-strict mode
-            # contract — Task C10 fixed the leak where missing slide_ids
-            # silently rendered even when SlideDefinition.isEnabled was false.
-            if not should_render_slide(slide_id, enabled):
-                continue
-
-            # DESIGNATION slides may intentionally omit `template` in
-            # meeting_config — their template comes from RoleSlideMapping.templateKey
-            # injected as `_template_key` on each emitted slide data dict.
-            # Without .get() this KeyError'd whenever Node sent slide data for a
-            # DESIGNATION slide whose meeting_config entry has no template
-            # (e.g. slide_49b_silver_sponsor_video after the C13 conversion).
-            default_template = slide_def.get('template')
-
-            # Render base slide + any overflow chunks (__2, __3, …) emitted by
-            # Node's distributeEvenly for roles whose assigned members exceed
-            # maxPerSlide. Each chunk goes through the same processing as the base.
-            rendered_ids = [slide_id] + _collect_overflow_keys(slide_data, slide_id)
-            for render_id in rendered_ids:
-                data = slide_data.get(render_id, {})
-                if not isinstance(data, dict):
-                    data = {}
-
-                # Per-slide template override. DESIGNATION slides' RoleSlideMapping
-                # can pick a different template (single_person, presenter_card,
-                # sponsor_video_sequence, etc.) than the meeting_config default.
-                # Node injects `_template_key` into each emitted slide data dict;
-                # falls through to meeting_config's default when absent. Without
-                # this the admin UI's per-mapping template picker is silently
-                # ignored at render time — picker lies, users get wrong layout.
-                template = data.get('_template_key') or default_template
-                if not template:
-                    # No static template AND Node sent no _template_key —
-                    # typically a DESIGNATION slide whose role has no members
-                    # assigned (or no role mapping at all). Skip silently
-                    # rather than KeyError'ing further down — same effect as
-                    # the slide being disabled.
-                    continue
-
-                # Handle multi-card slides
-                if '_cards' in data:
-                    cards = data['_cards']
-                    # Check if this slide has person_list / committee_rows fields
-                    person_field = next(
-                        (f for f in slide_def.get('fields', [])
-                         if f.get('type') in ('person_list', 'committee_rows')),
-                        None
-                    )
-
-                    if person_field:
-                        pkey = person_field['key']
-
-                        if len(cards) == 1:
-                            # New format: single card with JSON-encoded people list
-                            card = dict(cards[0])
-                            if isinstance(card.get(pkey), str):
-                                try:
-                                    card[pkey] = json.loads(card[pkey])
-                                except (json.JSONDecodeError, TypeError):
-                                    card[pkey] = []
-                        else:
-                            # Old format: multiple cards, each representing a person
-                            # Merge them into a single card with a people list
-                            people = []
-                            for c in cards:
-                                person = {}
-                                for pf in (person_field.get('person_fields') or ['name', 'photo']):
-                                    if c.get(pf):
-                                        person[pf] = c[pf]
-                                if person.get('name'):
-                                    people.append(person)
-                            card = {pkey: people}
-
-                        # Apply defaults
-                        for field in slide_def.get('fields', []):
-                            key = field['key']
-                            if key not in card or not card[key]:
-                                default = field.get('default', '')
-                                if default:
-                                    card[key] = default
-                            # list-form defaults (stat_list, person_list, slot_list): if caller didn't
-                            # supply the list, fall back to the config-declared defaults array.
-                            if field.get('type') in ('stat_list', 'person_list', 'slot_list'):
-                                defaults_list = field.get('defaults')
-                                if defaults_list and not card.get(key):
-                                    card[key] = list(defaults_list)
-                        slides_config.append({'template': template, 'data': card, '_origin_id': render_id})
-                    else:
-                        # Non-person slides: each card becomes its own slide
-                        for card_data in cards:
-                            card = dict(card_data)
-                            for field in slide_def.get('fields', []):
-                                key = field['key']
-                                if key not in card or not card[key]:
-                                    default = field.get('default', '')
-                                    if default:
-                                        card[key] = default
-                                # list-form defaults (stat_list, person_list, slot_list): if caller didn't
-                                # supply the list, fall back to the config-declared defaults array.
-                                if field.get('type') in ('stat_list', 'person_list', 'slot_list'):
-                                    defaults_list = field.get('defaults')
-                                    if defaults_list and not card.get(key):
-                                        card[key] = list(defaults_list)
-                            slides_config.append({'template': template, 'data': card, '_origin_id': render_id})
-                    continue
-
-                # Apply defaults from config
-                for field in slide_def.get('fields', []):
-                    key = field['key']
-                    if key not in data or not data[key]:
-                        default = field.get('default', '')
-                        if default:
-                            data[key] = default
-                    # list-form defaults (stat_list, person_list, slot_list): if caller didn't
-                    # supply the list, fall back to the config-declared defaults array.
-                    if field.get('type') in ('stat_list', 'person_list', 'slot_list'):
-                        defaults_list = field.get('defaults')
-                        if defaults_list and not data.get(key):
-                            data[key] = list(defaults_list)
-
-                # Convert textarea content for text_content template
-                if template == 'text_content' and 'content' in data and isinstance(data['content'], str):
-                    # Keep as string, the template handles splitting
-                    pass
-
-                # Convert textarea items for ethics template
-                if template == 'ethics' and 'items' in data and isinstance(data['items'], str):
-                    data['items'] = [line.strip() for line in data['items'].split('\n') if line.strip()]
-
-                slides_config.append({'template': template, 'data': data, '_origin_id': render_id})
-
-        if not slides_config:
-            return jsonify({'error': 'No slides to generate'}), 400
-
-        log.info(f"Generating full meeting PPT with {len(slides_config)} slides")
-
         unique_id = uuid.uuid4().hex[:8]
         filename = f'BNI_Kronos_Meeting_{unique_id}.pptx'
         output_path = os.path.join(DOWNLOADS_DIR, filename)
 
-        prs = build_full_presentation(
-            slides_config, output_path,
-            chapter_id=chapter_id, kronos_chapter_id=kronos_chapter_id,
-            resolved_layouts=resolved_layouts, asset_lookup=asset_lookup,
-        )
+        result = generate_full_deck(payload, output_path)
 
-        # R12-architecture: ordered slide_keys aligned 1:1 with prs.slides.
-        # Node persists this on Chapter.lastDeckNumbering and serves it as
-        # the authoritative numbering for /slide-manager — so the UI never
-        # drifts from the actual deck again. Strip overflow suffixes (e.g.
-        # `slide_X__2`) back to their base key so the cache groups every
-        # rendered page under the SlideDefinition that owns it.
-        raw_keys = list(getattr(prs, '_origin_keys', []))
-        slide_keys = []
-        for key in raw_keys:
-            if isinstance(key, str) and '__' in key:
-                slide_keys.append(key.split('__', 1)[0])
-            else:
-                slide_keys.append(key)
-
-        log.info(f"Full meeting PPT generated: {filename} ({len(prs.slides)} slides)")
+        log.info(f"Full meeting PPT generated: {filename} ({result.slides_count} slides)")
         return jsonify({
             'url': f'/static/downloads/{filename}',
             'filename': filename,
-            'slides_count': len(prs.slides),
-            'slide_keys': slide_keys,
+            'slides_count': result.slides_count,
+            'slide_keys': result.slide_keys,
         })
 
+    except NoRenderableSlidesError as e:
+        return jsonify({'error': str(e)}), 400
     except Exception as e:
         import traceback
         tb = traceback.format_exc()
@@ -1396,7 +1079,99 @@ def preview_pptx_file():
         return jsonify({'error': str(e)}), 500
 
 
-if __name__ == '__main__':
+@dataclass(frozen=True)
+class PptJobConfig:
+    job_root: Path
+    work_root: Path
+    download_root: Path
+    allowed_attachment_roots: tuple[Path, ...]
+    queue_limit: int
+    retention_seconds: int
+    max_ready: int
+    max_bytes: int
+    min_free_bytes: int
+    cleanup_interval_seconds: int
+
+
+def _required_path(environ: Mapping[str, str], name: str) -> Path:
+    raw = environ.get(name, '').strip()
+    path = Path(raw)
+    if not raw or not path.is_absolute():
+        raise ValueError(f'{name} must be an absolute path')
+    return path
+
+
+def _required_int(environ: Mapping[str, str], name: str, *, minimum: int) -> int:
+    raw = environ.get(name, '').strip()
+    try:
+        value = int(raw)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f'{name} must be an integer') from exc
+    if value < minimum:
+        raise ValueError(f'{name} must be at least {minimum}')
+    return value
+
+
+def load_ppt_job_config(environ: Mapping[str, str]) -> PptJobConfig:
+    """Load the complete server-controlled job configuration."""
+    roots_raw = environ.get('PPT_JOB_ALLOWED_ATTACHMENT_ROOTS', '')
+    roots = tuple(Path(value.strip()) for value in roots_raw.split(',') if value.strip())
+    if not roots or any(not root.is_absolute() for root in roots):
+        raise ValueError('PPT_JOB_ALLOWED_ATTACHMENT_ROOTS must contain absolute paths')
+    return PptJobConfig(
+        job_root=_required_path(environ, 'PPT_JOB_ROOT'),
+        work_root=_required_path(environ, 'PPT_JOB_WORK_ROOT'),
+        download_root=_required_path(environ, 'PPT_JOB_DOWNLOAD_ROOT'),
+        allowed_attachment_roots=roots,
+        queue_limit=_required_int(environ, 'PPT_JOB_QUEUE_LIMIT', minimum=0),
+        retention_seconds=_required_int(environ, 'PPT_JOB_RETENTION_SECONDS', minimum=1),
+        max_ready=_required_int(environ, 'PPT_JOB_MAX_READY', minimum=1),
+        max_bytes=_required_int(environ, 'PPT_JOB_MAX_BYTES', minimum=1),
+        min_free_bytes=_required_int(environ, 'PPT_JOB_MIN_FREE_BYTES', minimum=0),
+        cleanup_interval_seconds=_required_int(
+            environ, 'PPT_JOB_CLEANUP_INTERVAL_SECONDS', minimum=1
+        ),
+    )
+
+
+def build_ppt_job_manager(config: PptJobConfig) -> PptJobManager:
+    """Construct, but do not start, the service's sole job manager."""
+    return PptJobManager(
+        JobStore(config.job_root),
+        config.download_root,
+        work_dir=config.work_root,
+        allowed_attachment_roots=config.allowed_attachment_roots,
+        queue_limit=config.queue_limit,
+        max_age_seconds=config.retention_seconds,
+        ready_ttl_seconds=config.retention_seconds,
+        max_ready=config.max_ready,
+        max_bytes=config.max_bytes,
+        min_free_bytes=config.min_free_bytes,
+        cleanup_interval_seconds=config.cleanup_interval_seconds,
+    )
+
+
+def register_ppt_job_routes(flask_app: Flask, manager: PptJobManager) -> None:
+    """Bind the injected manager to one app without owning its lifecycle."""
+    if 'ppt_job_manager' in flask_app.extensions:
+        raise RuntimeError('PPT job routes are already configured')
+    flask_app.extensions['ppt_job_manager'] = manager
+    flask_app.register_blueprint(create_jobs_blueprint(manager))
+
+
+def run_service(environ: Mapping[str, str] = os.environ) -> None:
+    """Start the worker only in the executable service startup path."""
     from waitress import serve
+
+    manager = build_ppt_job_manager(load_ppt_job_config(environ))
+    register_ppt_job_routes(app, manager)
+    manager.start()
+    atexit.register(manager.stop, timeout=30)
     print("BNI PPT Maker running on http://127.0.0.1:5051")
-    serve(app, host='0.0.0.0', port=5051, channel_timeout=120)
+    try:
+        serve(app, host='0.0.0.0', port=5051, channel_timeout=120)
+    finally:
+        manager.stop(timeout=30)
+
+if __name__ == '__main__':
+    run_service()
