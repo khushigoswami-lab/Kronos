@@ -67,4 +67,17 @@ describe("BniConnectBanner", () => {
     render(<BniConnectBanner chapterId="chapter-42" />);
     expect(global.fetch).toHaveBeenCalledWith("/api/chapters/chapter-42/bni-credentials/status");
   });
+
+  it("shows progress cards for PALMS, Sponsor, and Slips Audit in the banner", async () => {
+    (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ isValidated: false }),
+    });
+    render(<BniConnectBanner chapterId="chapter-1" />);
+    expect(await screen.findByText("PALMS Report")).toBeInTheDocument();
+    expect(screen.getByText("Sponsor Report")).toBeInTheDocument();
+    expect(screen.getByText("Slips Audit")).toBeInTheDocument();
+  });
 });
+
