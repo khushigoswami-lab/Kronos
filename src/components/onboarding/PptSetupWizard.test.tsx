@@ -56,38 +56,6 @@ describe("PptSetupWizard", () => {
           ),
         );
       }
-      if (url.includes("/bni-credentials")) {
-        return Promise.resolve(
-          new Response(
-            JSON.stringify({
-              credential: {
-                id: "cred-1",
-                isValidated: true,
-                lastValidatedAt: "2026-08-20T00:00:00.000Z",
-                validationError: null,
-              },
-            }),
-            { status: 200, headers: { "Content-Type": "application/json" } },
-          ),
-        );
-      }
-      if (url.includes("/bni-fetch")) {
-        return Promise.resolve(
-          new Response(
-            JSON.stringify({
-              jobId: "job-1",
-              message: "Fetch started",
-              activeJob: null,
-              lastFetchByType: {
-                PALMS: { success: true },
-                SPONSOR: { success: true },
-                SLIPS_AUDIT: { success: true },
-              },
-            }),
-            { status: 200, headers: { "Content-Type": "application/json" } },
-          ),
-        );
-      }
       return Promise.resolve(
         new Response(
           JSON.stringify({
@@ -101,44 +69,19 @@ describe("PptSetupWizard", () => {
     });
   });
 
-  it("advances through the wizard steps: Credentials -> Reports -> Layout", async () => {
+  it("renders layout choice and finishes setup into dashboard", async () => {
     const user = userEvent.setup();
     render(<PptSetupWizard />);
 
-    // Step 1: BNI Credentials
-    expect(await screen.findByText("BNI Connect Credentials")).toBeInTheDocument();
-    const credBtn = screen.getByRole("button", { name: /continue to reports/i });
-    await user.click(credBtn);
-
-    // Step 2: Sponsor & Traffic Lights reports
-    expect(await screen.findByText("Sponsor & Traffic Lights Connection")).toBeInTheDocument();
-    const reportsBtn = screen.getByRole("button", { name: /continue to layout/i });
-    await user.click(reportsBtn);
-
-    // Step 3: PPT Layout
     expect(await screen.findByText("Choose PPT layout")).toBeInTheDocument();
-    const finishBtn = screen.getByRole("button", { name: "Finish setup" });
+    expect(
+      screen.getByText("This sets the chrome look of generated slides for your chapter."),
+    ).toBeInTheDocument();
+
+    const finishBtn = screen.getByRole("button", { name: /finish setup/i });
     await user.click(finishBtn);
 
     await waitFor(() => expect(updateMock).toHaveBeenCalledWith({}));
     expect(pushMock).toHaveBeenCalledWith("/traffic-lights");
-  });
-
-  it("allows user to skip credentials and jump between steps", async () => {
-    const user = userEvent.setup();
-    render(<PptSetupWizard />);
-
-    expect(await screen.findByText("BNI Connect Credentials")).toBeInTheDocument();
-    const skipBtn = screen.getByRole("button", { name: /skip for now/i });
-    await user.click(skipBtn);
-
-    // Advances to Step 2 with skipped status
-    expect(await screen.findByText("Sponsor & Traffic Lights Connection")).toBeInTheDocument();
-    expect(screen.getByText(/bni connect credentials skipped/i)).toBeInTheDocument();
-
-    // User can jump directly to Step 3 via top stepper
-    const layoutStepBtn = screen.getByRole("button", { name: "3. Layout" });
-    await user.click(layoutStepBtn);
-    expect(await screen.findByText("Choose PPT layout")).toBeInTheDocument();
   });
 });
