@@ -4,6 +4,7 @@ Run on a separate port from the main radio_inline app.
 """
 
 import os
+import re
 import uuid
 import json
 import time
@@ -894,6 +895,47 @@ def generate_presentation():
         tb = traceback.format_exc()
         log.error(f"Presentation generation failed: {e}\n{tb}")
         return jsonify({'error': str(e), 'traceback': tb}), 500
+
+
+_POISONED_PUBLIC_RE = re.compile(r'^(?:/app(?:/public)?)?/uploads/(members|profile|slide-content)/')
+
+
+def _resolve_media_path(url_path):
+    """Resolve a browser-style URL path to an absolute filesystem path in the container.
+
+    MAPPINGS:
+      /uploads/members/...                          -> /app/public/uploads/members/...
+      /uploads/profile/...                          -> /app/public/uploads/profile/...
+      /uploads/slide-content/...                    -> /app/public/uploads/slide-content/...
+      /uploads/...                                  -> /app/uploads/...
+      /member-photos/...                            -> /app/public/member-photos/...
+      Already-absolute /app/... paths               -> unchanged (from stale meeting-data)
+    """
+    if not url_path or not isinstance(url_path, str):
+        return url_path
+    if _POISONED_PUBLIC_RE.match(url_path):
+        rel = re.sub(r'^/app(?:/public)?', '', url_path)
+        return '/app/public' + rel
+    if url_path.startswith('/uploads/members/') or \
+       url_path.startswith('/uploads/profile/') or \
+       url_path.startswith('/uploads/slide-content/'):
+        return '/app/public' + url_path
+    if url_path.startswith('/uploads/'):
+        return '/app' + url_path
+    if url_path.startswith('/member-photos/'):
+        return '/app/public' + url_path
+    return url_path
+
+
+def _resolve_media_paths_deep(obj):
+    """Recursively walk obj and resolve URL-style photo paths to container paths."""
+    if isinstance(obj, str):
+        return _resolve_media_path(obj)
+    if isinstance(obj, list):
+        return [_resolve_media_paths_deep(item) for item in obj]
+    if isinstance(obj, dict):
+        return {k: _resolve_media_paths_deep(v) for k, v in obj.items()}
+    return obj
 
 
 @app.route('/preview-slide', methods=['POST'])
