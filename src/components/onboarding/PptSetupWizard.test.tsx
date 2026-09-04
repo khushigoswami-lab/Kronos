@@ -101,7 +101,7 @@ describe("PptSetupWizard", () => {
     });
   });
 
-  it("advances through the wizard steps: Credentials -> Reports -> PPT Type -> Layout", async () => {
+  it("advances through the wizard steps: Credentials -> Reports -> Layout", async () => {
     const user = userEvent.setup();
     render(<PptSetupWizard />);
 
@@ -112,19 +112,10 @@ describe("PptSetupWizard", () => {
 
     // Step 2: Sponsor & Traffic Lights reports
     expect(await screen.findByText("Sponsor & Traffic Lights Connection")).toBeInTheDocument();
-    const reportsBtn = screen.getByRole("button", { name: /continue to ppt setup/i });
+    const reportsBtn = screen.getByRole("button", { name: /continue to layout/i });
     await user.click(reportsBtn);
 
-    // Step 3: PPT Type
-    expect(await screen.findByText("Choose PPT type")).toBeInTheDocument();
-    expect(screen.getByText("Welcome PPT")).toBeInTheDocument();
-    expect(screen.getByText("Intro PPT")).toBeInTheDocument();
-    expect(screen.getByText("Default Meeting Sequence PPT")).toBeInTheDocument();
-
-    const continueBtn = screen.getByRole("button", { name: "Continue" });
-    await user.click(continueBtn);
-
-    // Step 4: PPT Layout
+    // Step 3: PPT Layout
     expect(await screen.findByText("Choose PPT layout")).toBeInTheDocument();
     const finishBtn = screen.getByRole("button", { name: "Finish setup" });
     await user.click(finishBtn);
@@ -145,8 +136,8 @@ describe("PptSetupWizard", () => {
     expect(await screen.findByText("Sponsor & Traffic Lights Connection")).toBeInTheDocument();
     expect(screen.getByText(/bni connect credentials skipped/i)).toBeInTheDocument();
 
-    // User can jump directly to Step 4 via top stepper
-    const layoutStepBtn = screen.getByRole("button", { name: "4. Layout" });
+    // User can jump directly to Step 3 via top stepper
+    const layoutStepBtn = screen.getByRole("button", { name: "3. Layout" });
     await user.click(layoutStepBtn);
     expect(await screen.findByText("Choose PPT layout")).toBeInTheDocument();
   });

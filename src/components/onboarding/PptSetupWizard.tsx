@@ -16,15 +16,10 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { PptLayoutOptionCard } from "@/components/settings/PptLayoutOptionCard";
-import {
-  PPT_DECK_TYPE_LABELS,
-  PPT_DECK_TYPES,
-  type PptDeckType,
-} from "@/lib/ppt/deck-type";
 import type { PptLayoutOptionValue } from "@/lib/ppt/layout-options";
 import { cn } from "@/lib/utils";
 
-type WizardStep = 1 | 2 | 3 | 4;
+type WizardStep = 1 | 2 | 3;
 
 export function PptSetupWizard() {
   const router = useRouter();
@@ -54,8 +49,7 @@ export function PptSetupWizard() {
   });
   const pollTimerRef = useRef<NodeJS.Timeout | null>(null);
 
-  // Step 3 & 4: PPT Setup state
-  const [deckType, setDeckType] = useState<PptDeckType>("DEFAULT_MEETING_SEQUENCE");
+  // Step 3: PPT Layout Setup state
   const [layout, setLayout] = useState<PptLayoutOptionValue>("CUSTOM");
   const [loadError, setLoadError] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -82,7 +76,6 @@ export function PptSetupWizard() {
       .then(([pptData, credData]) => {
         if (cancelled) return;
         if (pptData) {
-          if (pptData.preferredDeckType) setDeckType(pptData.preferredDeckType);
           if (pptData.pptLayoutOption) setLayout(pptData.pptLayoutOption);
         }
         if (credData?.credential) {
@@ -215,7 +208,7 @@ export function PptSetupWizard() {
     }
   }, [chapterId, pollStatus]);
 
-  // Step 4: Finish PPT Setup
+  // Step 3: Finish PPT Setup
   async function finish() {
     if (!chapterId) return;
     setIsSaving(true);
@@ -225,7 +218,7 @@ export function PptSetupWizard() {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          preferredDeckType: deckType,
+          preferredDeckType: "DEFAULT_MEETING_SEQUENCE",
           pptLayoutOption: layout,
           complete: true,
         }),
@@ -265,7 +258,7 @@ export function PptSetupWizard() {
       <CardHeader>
         <div className="flex items-center justify-between">
           <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            Step {step} of 4
+            Step {step} of 3
           </p>
           <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
             <button
@@ -289,29 +282,19 @@ export function PptSetupWizard() {
               onClick={() => setStep(3)}
               className={cn("hover:underline transition-colors focus:outline-none", step === 3 ? "font-semibold text-primary" : "")}
             >
-              3. PPT Type
-            </button>
-            <span>&bull;</span>
-            <button
-              type="button"
-              onClick={() => setStep(4)}
-              className={cn("hover:underline transition-colors focus:outline-none", step === 4 ? "font-semibold text-primary" : "")}
-            >
-              4. Layout
+              3. Layout
             </button>
           </div>
         </div>
         <CardTitle className="text-2xl mt-1">
           {step === 1 && "BNI Connect Credentials"}
           {step === 2 && "Sponsor & Traffic Lights Connection"}
-          {step === 3 && "Choose PPT type"}
-          {step === 4 && "Choose PPT layout"}
+          {step === 3 && "Choose PPT layout"}
         </CardTitle>
         <CardDescription>
           {step === 1 && "Connect your BNI Connect account to automate Traffic Lights and Sponsor data."}
           {step === 2 && "Connecting and retrieving your chapter's latest reports."}
-          {step === 3 && "This sets the default meeting deck sequence for your chapter."}
-          {step === 4 && "This sets the chrome look of generated slides."}
+          {step === 3 && "This sets the chrome look of generated slides."}
         </CardDescription>
       </CardHeader>
 
@@ -460,33 +443,8 @@ export function PptSetupWizard() {
           </div>
         )}
 
-        {/* STEP 3: CHOOSE PPT TYPE */}
+        {/* STEP 3: CHOOSE PPT LAYOUT */}
         {step === 3 && (
-          <div role="radiogroup" aria-label="PPT type" className="grid gap-3">
-            {PPT_DECK_TYPES.map((type) => {
-              const selected = deckType === type;
-              return (
-                <button
-                  key={type}
-                  type="button"
-                  role="radio"
-                  aria-checked={selected}
-                  onClick={() => setDeckType(type)}
-                  className={
-                    selected
-                      ? "rounded-lg border border-primary bg-primary/5 p-4 text-left ring-1 ring-primary"
-                      : "rounded-lg border border-border bg-card p-4 text-left hover:bg-muted/40"
-                  }
-                >
-                  <span className="block text-sm font-medium">{PPT_DECK_TYPE_LABELS[type]}</span>
-                </button>
-              );
-            })}
-          </div>
-        )}
-
-        {/* STEP 4: CHOOSE PPT LAYOUT */}
-        {step === 4 && (
           <PptLayoutOptionCard
             chapterId={chapterId}
             hideSave
@@ -532,17 +490,11 @@ export function PptSetupWizard() {
             type="button"
             onClick={() => setStep(3)}
           >
-            Continue to PPT Setup &rarr;
+            Continue to Layout &rarr;
           </Button>
         )}
 
         {step === 3 && (
-          <Button type="button" onClick={() => setStep(4)}>
-            Continue
-          </Button>
-        )}
-
-        {step === 4 && (
           <Button type="button" onClick={finish} disabled={isSaving}>
             {isSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
             Finish setup
