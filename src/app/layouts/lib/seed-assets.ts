@@ -21,12 +21,14 @@ export const SEED_ASSETS = {
   background: `${SEED_ASSET_PREFIX}kronos-bg`,
   header: `${SEED_ASSET_PREFIX}kronos-header`,
   footer: `${SEED_ASSET_PREFIX}kronos-footer`,
+  logo: `${SEED_ASSET_PREFIX}bni-logo`,
 } as const;
 
 const SEED_FILENAMES: Record<string, string> = {
   "kronos-bg": "kronos-bg.jpeg",
   "kronos-header": "kronos-header.png",
   "kronos-footer": "kronos-footer.png",
+  "bni-logo": "bni-logo.png",
 };
 
 /**

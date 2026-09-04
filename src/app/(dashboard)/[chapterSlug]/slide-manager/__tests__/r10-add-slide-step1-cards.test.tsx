@@ -114,10 +114,10 @@ describe("R10 — AddSlideDialog renders five option cards in step 1", () => {
   it("shows all five option cards", () => {
     openDialog();
     expect(
-      screen.getByRole("button", { name: /Blank \+ Text/i }),
+      screen.getByRole("button", { name: /Blank [+/] Text/i }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: /Blank \+ Image/i }),
+      screen.getByRole("button", { name: /Blank [+/] Image/i }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: /Designation/i }),
@@ -130,7 +130,7 @@ describe("R10 — AddSlideDialog renders five option cards in step 1", () => {
 
   it("clicking a card navigates to step 2", () => {
     openDialog();
-    fireEvent.click(screen.getByRole("button", { name: /Blank \+ Text/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Blank [+/] Text/i }));
     // Step 2 must show the universal title input.
     expect(
       screen.getByPlaceholderText(/Optional.*slide title/i),
@@ -139,13 +139,13 @@ describe("R10 — AddSlideDialog renders five option cards in step 1", () => {
 
   it("step 2 has a Back button to return to step 1", () => {
     openDialog();
-    fireEvent.click(screen.getByRole("button", { name: /Blank \+ Text/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Blank [+/] Text/i }));
     const back = screen.getByRole("button", { name: /Back/i });
     expect(back).toBeInTheDocument();
     fireEvent.click(back);
     // Re-rendered step 1 — five option cards again.
     expect(
-      screen.getByRole("button", { name: /Blank \+ Image/i }),
+      screen.getByRole("button", { name: /Blank [+/] Image/i }),
     ).toBeInTheDocument();
   });
 });

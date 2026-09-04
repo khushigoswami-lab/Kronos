@@ -278,24 +278,37 @@ def _render_text(slide, el: dict) -> None:
         "bottom": MSO_ANCHOR.BOTTOM,
     }.get(align, MSO_ANCHOR.TOP)
 
-    p = tf.paragraphs[0]
-    p.text = el.get("text", "")
-    p.alignment = {
+    raw_text = el.get("text", "")
+    lines = raw_text.split("\n") if "\n" in raw_text else [raw_text]
+    font = el.get("font", {})
+    font_name = font.get("family", "Calibri")
+    font_size = font.get("size", 16)
+    font_color = _hex_to_rgb(font.get("color", "#000000"))
+    font_bold = _font_is_bold(font.get("weight", 400))
+    align_val = {
         "left": PP_ALIGN.LEFT,
         "center": PP_ALIGN.CENTER,
         "right": PP_ALIGN.RIGHT,
     }.get(el.get("align", "left"), PP_ALIGN.LEFT)
-    font = el.get("font", {})
-    p.font.size = Pt(font.get("size", 16))
-    p.font.color.rgb = _hex_to_rgb(font.get("color", "#000000"))
-    p.font.bold = _font_is_bold(font.get("weight", 400))
-    p.font.name = font.get("family", "Inter")
-    if font.get("italic"):
-        p.font.italic = True
-    if font.get("underline"):
-        p.font.underline = True
+
+    for i, line_text in enumerate(lines):
+        p = tf.paragraphs[0] if i == 0 else tf.add_paragraph()
+        p.text = line_text
+        p.alignment = align_val
+        p.font.size = Pt(font_size)
+        p.font.color.rgb = font_color
+        p.font.bold = font_bold
+        p.font.name = font_name
+        if font.get("italic"):
+            p.font.italic = True
+        if font.get("underline"):
+            p.font.underline = True
+        if font.get("lineSpacing"):
+            p.line_spacing = font.get("lineSpacing")
+
     if el.get("rotation"):
         txBox.rotation = el["rotation"]
+
 
 
 def _render_missing_asset_placeholder(slide, bbox: dict) -> None:
@@ -355,6 +368,22 @@ def _render_image(slide, el: dict, asset_lookup: Dict[str, str]) -> None:
         pic.rotation = el["rotation"]
 
 
+def _render_line(slide, el: dict) -> None:
+    from pptx.util import Pt as _Pt
+    p_from = el["from"]
+    p_to = el["to"]
+    connector = slide.shapes.add_connector(
+        1,  # MSO_CONNECTOR_TYPE.STRAIGHT
+        Inches(p_from["x"]),
+        Inches(p_from["y"]),
+        Inches(p_to["x"]),
+        Inches(p_to["y"]),
+    )
+    line = connector.line
+    line.color.rgb = _hex_to_rgb(el["stroke"]["color"])
+    line.width = _Pt(el["stroke"]["width"])
+
+
 def _render_arrow(slide, el: dict) -> None:
     from pptx.util import Pt as _Pt
     from pptx.enum.shapes import MSO_CONNECTOR
@@ -394,6 +423,118 @@ def _render_ellipse(slide, el: dict) -> None:
         shape.rotation = el["rotation"]
 
 
+def _render_table(slide, el: dict) -> None:
+    bbox = el["bbox"]
+    rows = el.get("rows", len(el.get("cells", [])))
+    cols = el.get("cols", len(el.get("cells", [[]])[0]) if el.get("cells") else 1)
+    if rows <= 0 or cols <= 0:
+        return
+    table_shape = slide.shapes.add_table(
+        rows,
+        cols,
+        Inches(bbox["x"]),
+        Inches(bbox["y"]),
+        Inches(bbox["w"]),
+        Inches(bbox["h"]),
+    )
+    tbl = table_shape.table
+    col_widths = el.get("colWidths")
+    if col_widths and len(col_widths) == cols:
+        for idx, cw in enumerate(col_widths):
+            tbl.columns[idx].width = Inches(cw)
+    row_heights = el.get("rowHeights")
+    if row_heights and len(row_heights) == rows:
+        for idx, rh in enumerate(row_heights):
+            tbl.rows[idx].height = Inches(rh)
+
+    cells_data = el.get("cells", [])
+    for r_idx in range(min(rows, len(cells_data))):
+        row_data = cells_data[r_idx]
+        for c_idx in range(min(cols, len(row_data))):
+            cell_spec = row_data[c_idx]
+            cell = tbl.cell(r_idx, c_idx)
+            cell.margin_left = Inches(0.08)
+            cell.margin_right = Inches(0.08)
+            cell.margin_top = Inches(0.05)
+            cell.margin_bottom = Inches(0.05)
+
+            # Fill
+            cell_fill = cell_spec.get("fill")
+            if cell_fill:
+                cell.fill.solid()
+                cell.fill.fore_color.rgb = _hex_to_rgb(cell_fill.get("color", "#FFFFFF"))
+
+            # Text
+            text = cell_spec.get("text", "")
+            tf = cell.text_frame
+            tf.word_wrap = True
+            p = tf.paragraphs[0]
+            p.text = text
+            font = cell_spec.get("font", {})
+            p.font.name = font.get("family", "Calibri")
+            p.font.size = Pt(font.get("size", 14))
+            p.font.bold = _font_is_bold(font.get("weight", 400))
+            if font.get("color"):
+                p.font.color.rgb = _hex_to_rgb(font["color"])
+            if font.get("italic"):
+                p.font.italic = True
+            align = cell_spec.get("align", "left")
+            p.alignment = {
+                "left": PP_ALIGN.LEFT,
+                "center": PP_ALIGN.CENTER,
+                "right": PP_ALIGN.RIGHT,
+            }.get(align, PP_ALIGN.LEFT)
+            valign = cell_spec.get("verticalAlign", "middle")
+            cell.vertical_anchor = {
+                "top": MSO_ANCHOR.TOP,
+                "middle": MSO_ANCHOR.MIDDLE,
+                "bottom": MSO_ANCHOR.BOTTOM,
+            }.get(valign, MSO_ANCHOR.MIDDLE)
+
+
+def _render_media(slide, el: dict, asset_lookup: Dict[str, str]) -> None:
+    bbox = el["bbox"]
+    asset_id = el.get("assetId") or el.get("url", "")
+    path = asset_lookup.get(asset_id) if asset_id else None
+    if not path or not os.path.exists(path):
+        if el.get("url") and os.path.exists(el["url"]):
+            path = el["url"]
+
+    # Check static timer files if assetId is a timer keyword or filename
+    if not path or not os.path.exists(path):
+        candidate_paths = [
+            os.path.join(os.path.dirname(__file__), "static", "assets", asset_id),
+            os.path.join(os.path.dirname(__file__), "static", "assets", f"{asset_id}.mp4"),
+            os.path.join(os.path.dirname(__file__), "..", "public", asset_id),
+            os.path.join(os.path.dirname(__file__), "..", "public", "videos", asset_id),
+        ]
+        for cp in candidate_paths:
+            if os.path.exists(cp):
+                path = cp
+                break
+
+    if not path or not os.path.exists(path):
+        _render_missing_asset_placeholder(slide, bbox)
+        return
+
+    poster_path = None
+    poster_id = el.get("posterAssetId")
+    if poster_id and poster_id in asset_lookup:
+        poster_path = asset_lookup[poster_id]
+
+    try:
+        slide.shapes.add_movie(
+            path,
+            left=Inches(bbox["x"]),
+            top=Inches(bbox["y"]),
+            width=Inches(bbox["w"]),
+            height=Inches(bbox["h"]),
+            poster_frame_image=poster_path,
+        )
+    except Exception:
+        _render_missing_asset_placeholder(slide, bbox)
+
+
 def render_elements(slide, elements: list, asset_lookup: Optional[Dict[str, str]] = None) -> None:
     """Render an array of elements onto slide in exact array order (Z-order)."""
     asset_lookup = asset_lookup or {}
@@ -411,6 +552,11 @@ def render_elements(slide, elements: list, asset_lookup: Optional[Dict[str, str]
             _render_ellipse(slide, el)
         elif t == "arrow":
             _render_arrow(slide, el)
+        elif t == "table":
+            _render_table(slide, el)
+        elif t == "media":
+            _render_media(slide, el, asset_lookup)
+
 
 
 def _compute_background_fit_rect(

@@ -33,8 +33,8 @@ const SLIDES: SlideDefinition[] = [
 ];
 
 const OPTIONS: { name: RegExp; templateKey: string }[] = [
-  { name: /Blank \+ Text/i, templateKey: "blank" },
-  { name: /Blank \+ Image/i, templateKey: "image_slide" },
+  { name: /Blank [+/] Text/i, templateKey: "blank" },
+  { name: /Blank [+/] Image/i, templateKey: "image_slide" },
   { name: /Designation/i, templateKey: "single_person" },
   { name: /Video/i, templateKey: "video" },
   { name: /PowerPoint Embed/i, templateKey: "external_pptx" },

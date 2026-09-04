@@ -164,8 +164,8 @@ function SlidePreview({
   const logoUrl = useResolvedAssetUrl(theme.logoAssetId);
   const logoImg = useUrlImage(logoUrl);
 
-  const headerH = (theme.headerHeightIn ?? 1.0) * PX_PER_IN;
-  const footerH = (theme.footerHeightIn ?? 0.5) * PX_PER_IN;
+  const headerH = (theme.headerHeightIn ?? 0.6) * PX_PER_IN;
+  const footerH = (theme.footerHeightIn ?? 1.1) * PX_PER_IN;
 
   const chNameX = (theme.chapterNameXIn ?? 0.5) * PX_PER_IN;
   const chNameY = (theme.chapterNameYIn ?? 6.5) * PX_PER_IN;
@@ -492,11 +492,11 @@ export function ThemeTab({
     logo2Opacity: null,
     logos: [],
     headerAssetId: null,
-    headerHeightIn: 1.0,
+    headerHeightIn: 0.6,
     headerEnabled: false,
     headerOpacity: null,
     footerAssetId: null,
-    footerHeightIn: 0.5,
+    footerHeightIn: 1.1,
     footerEnabled: false,
     footerOpacity: null,
     bgAssetId: null,
@@ -771,8 +771,25 @@ export function ThemeTab({
               />
               
               {t.headerEnabled && (
-                <div style={{ marginTop: 8 }}>
+                <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 4 }}>
                   <OpacityRow label="Band opacity" value={t.headerOpacity} onChange={(v) => onUpdate({ headerOpacity: v })} />
+                  {/* Height slider */}
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, height: 28 }}>
+                    <span style={{ fontSize: 11, color: "var(--text-secondary)", flex: 1, whiteSpace: "nowrap" }}>Height (in)</span>
+                    <input
+                      type="range"
+                      min={0.2}
+                      max={2.5}
+                      step={0.05}
+                      value={t.headerHeightIn ?? 0.6}
+                      onChange={(e) => onUpdate({ headerHeightIn: Number(e.target.value) })}
+                      onMouseUp={() => void onSave({ headerHeightIn: t.headerHeightIn ?? 0.6 })}
+                      style={{ flex: 2, accentColor: "var(--selection)" }}
+                    />
+                    <span style={{ fontSize: 10, color: "var(--text-muted)", fontFamily: "monospace", width: 36, textAlign: "right" }}>
+                      {(t.headerHeightIn ?? 0.6).toFixed(2)}″
+                    </span>
+                  </div>
                 </div>
               )}
 
@@ -782,24 +799,26 @@ export function ThemeTab({
                   type="text"
                   value={t.headerText ?? ""}
                   onChange={(e) => onUpdate({ headerText: e.target.value || null })}
+                  onBlur={() => void onSave({ headerText: t.headerText || null })}
                   placeholder="Text displayed on header band…"
                   style={{ fontSize: 12, padding: "5px 8px", borderRadius: 3, border: "1px solid var(--border)", background: "var(--raised)", color: "var(--text-primary)", width: "100%", boxSizing: "border-box" }}
                 />
                 {t.headerText && (
                   <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 6 }}>
-                    <ColorRow label="Text color" value={t.headerTextColor ?? "#FFFFFF"} onChange={(v) => onUpdate({ headerTextColor: v })} />
+                    <ColorRow label="Text color" value={t.headerTextColor ?? "#FFFFFF"} onChange={(v) => { onUpdate({ headerTextColor: v }); void onSave({ headerTextColor: v }); }} />
                     <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                       <span style={{ fontSize: 11, color: "var(--text-secondary)", flex: 1 }}>Size (pt)</span>
                       <input type="range" min={6} max={48} step={1} value={t.headerTextSize ?? 12}
                         onChange={(e) => onUpdate({ headerTextSize: Number(e.target.value) })}
+                        onMouseUp={() => void onSave({ headerTextSize: t.headerTextSize ?? 12 })}
                         style={{ flex: 3 }} />
                       <span style={{ fontSize: 11, width: 24, textAlign: "right" }}>{t.headerTextSize ?? 12}</span>
                     </div>
                     <div style={{ display: "flex", gap: 6 }}>
-                      <button type="button" onClick={() => onUpdate({ headerTextBold: !t.headerTextBold })}
+                      <button type="button" onClick={() => { const next = !t.headerTextBold; onUpdate({ headerTextBold: next }); void onSave({ headerTextBold: next }); }}
                         style={{ fontSize: 11, padding: "3px 12px", border: "1px solid var(--border)", borderRadius: 3, fontWeight: 700,
                           background: t.headerTextBold ? "var(--selection)" : "var(--raised)", color: t.headerTextBold ? "#fff" : "var(--text-primary)", cursor: "pointer" }}>B</button>
-                      <button type="button" onClick={() => onUpdate({ headerTextItalic: !t.headerTextItalic })}
+                      <button type="button" onClick={() => { const next = !t.headerTextItalic; onUpdate({ headerTextItalic: next }); void onSave({ headerTextItalic: next }); }}
                         style={{ fontSize: 11, padding: "3px 12px", border: "1px solid var(--border)", borderRadius: 3, fontStyle: "italic",
                           background: t.headerTextItalic ? "var(--selection)" : "var(--raised)", color: t.headerTextItalic ? "#fff" : "var(--text-primary)", cursor: "pointer" }}>I</button>
                     </div>
@@ -845,8 +864,25 @@ export function ThemeTab({
               />
               
               {t.footerEnabled && (
-                <div style={{ marginTop: 8 }}>
+                <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 4 }}>
                   <OpacityRow label="Band opacity" value={t.footerOpacity} onChange={(v) => onUpdate({ footerOpacity: v })} />
+                  {/* Height slider */}
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, height: 28 }}>
+                    <span style={{ fontSize: 11, color: "var(--text-secondary)", flex: 1, whiteSpace: "nowrap" }}>Height (in)</span>
+                    <input
+                      type="range"
+                      min={0.2}
+                      max={2.5}
+                      step={0.05}
+                      value={t.footerHeightIn ?? 1.1}
+                      onChange={(e) => onUpdate({ footerHeightIn: Number(e.target.value) })}
+                      onMouseUp={() => void onSave({ footerHeightIn: t.footerHeightIn ?? 1.1 })}
+                      style={{ flex: 2, accentColor: "var(--selection)" }}
+                    />
+                    <span style={{ fontSize: 10, color: "var(--text-muted)", fontFamily: "monospace", width: 36, textAlign: "right" }}>
+                      {(t.footerHeightIn ?? 1.1).toFixed(2)}″
+                    </span>
+                  </div>
                 </div>
               )}
 
@@ -856,24 +892,26 @@ export function ThemeTab({
                   type="text"
                   value={t.footerText ?? ""}
                   onChange={(e) => onUpdate({ footerText: e.target.value || null })}
+                  onBlur={() => void onSave({ footerText: t.footerText || null })}
                   placeholder="Text displayed on footer band…"
                   style={{ fontSize: 12, padding: "5px 8px", borderRadius: 3, border: "1px solid var(--border)", background: "var(--raised)", color: "var(--text-primary)", width: "100%", boxSizing: "border-box" }}
                 />
                 {t.footerText && (
                   <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 6 }}>
-                    <ColorRow label="Text color" value={t.footerTextColor ?? "#FFFFFF"} onChange={(v) => onUpdate({ footerTextColor: v })} />
+                    <ColorRow label="Text color" value={t.footerTextColor ?? "#FFFFFF"} onChange={(v) => { onUpdate({ footerTextColor: v }); void onSave({ footerTextColor: v }); }} />
                     <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                       <span style={{ fontSize: 11, color: "var(--text-secondary)", flex: 1 }}>Size (pt)</span>
                       <input type="range" min={6} max={48} step={1} value={t.footerTextSize ?? 12}
                         onChange={(e) => onUpdate({ footerTextSize: Number(e.target.value) })}
+                        onMouseUp={() => void onSave({ footerTextSize: t.footerTextSize ?? 12 })}
                         style={{ flex: 3 }} />
                       <span style={{ fontSize: 11, width: 24, textAlign: "right" }}>{t.footerTextSize ?? 12}</span>
                     </div>
                     <div style={{ display: "flex", gap: 6 }}>
-                      <button type="button" onClick={() => onUpdate({ footerTextBold: !t.footerTextBold })}
+                      <button type="button" onClick={() => { const next = !t.footerTextBold; onUpdate({ footerTextBold: next }); void onSave({ footerTextBold: next }); }}
                         style={{ fontSize: 11, padding: "3px 12px", border: "1px solid var(--border)", borderRadius: 3, fontWeight: 700,
                           background: t.footerTextBold ? "var(--selection)" : "var(--raised)", color: t.footerTextBold ? "#fff" : "var(--text-primary)", cursor: "pointer" }}>B</button>
-                      <button type="button" onClick={() => onUpdate({ footerTextItalic: !t.footerTextItalic })}
+                      <button type="button" onClick={() => { const next = !t.footerTextItalic; onUpdate({ footerTextItalic: next }); void onSave({ footerTextItalic: next }); }}
                         style={{ fontSize: 11, padding: "3px 12px", border: "1px solid var(--border)", borderRadius: 3, fontStyle: "italic",
                           background: t.footerTextItalic ? "var(--selection)" : "var(--raised)", color: t.footerTextItalic ? "#fff" : "var(--text-primary)", cursor: "pointer" }}>I</button>
                     </div>

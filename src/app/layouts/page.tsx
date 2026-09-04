@@ -13,11 +13,16 @@ import { LayoutsEditor } from "./LayoutsEditor";
 
 export const dynamic = "force-dynamic";
 
-export default async function LayoutsPage() {
+export default async function LayoutsPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ layoutId?: string }>;
+}) {
   const session = await auth();
   if (!session?.user) {
     redirect("/login?callbackUrl=/layouts");
   }
+  const sp = searchParams ? await searchParams : undefined;
 
   return (
     <LayoutsEditor
@@ -27,6 +32,7 @@ export default async function LayoutsPage() {
         chapterId: session.user.chapterId ?? null,
         designations: session.user.designations ?? [],
       }}
+      initialLayoutId={sp?.layoutId}
     />
   );
 }

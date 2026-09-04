@@ -28,6 +28,8 @@ import {
   resolveSlotVerticalAlign,
 } from "../lib/slot-render-helpers";
 import { BrandOverlay } from "./BrandOverlay";
+import { FloatingSelectionToolbar } from "./FloatingSelectionToolbar";
+import { SlideQuickInsertBar } from "./SlideQuickInsertBar";
 
 const PX_PER_INCH = 96;
 const SLIDE_W_PX = SLIDE_W_INCHES * PX_PER_INCH;
@@ -54,26 +56,26 @@ export function EditorCanvas({
   previewCount,
   chapterTheme,
   onUpdateChapterTheme,
+  chapterId,
 }: {
   theme: "dark" | "light";
   document: LayoutDocumentState;
   activeTool: EditorTool;
   onSelectTool: (tool: EditorTool) => void;
   previewCount: number;
-  // Chapter branding (MR-E follow-up): logo/header/footer/background from
-  // the Theme > Brand panel. The canvas is the admin's WYSIWYG surface, so
-  // it must show the same chrome the exported PPTX gets (generate-bundle /
-  // preview-slide already merge this in) — without this, the canvas showed
-  // a blank slide even after uploading a working logo/background, since
-  // ChapterTheme was only ever wired into the server-side export.
   chapterTheme?: ChapterThemeData | null;
   onUpdateChapterTheme: (patch: Partial<ChapterThemeData>) => void;
+  chapterId?: string | null;
 }) {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const [viewport, setViewport] = useState({ w: 0, h: 0 });
   const [zoom, setZoom] = useState(0.5);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [autoFit, setAutoFit] = useState(true);
+  const [editingTextId, setEditingTextId] = useState<string | null>(null);
+  const [initialTypedChar, setInitialTypedChar] = useState<string | null>(null);
+  const [showBrandOverlay, setShowBrandOverlay] = useState<boolean>(true);
+  const [videoLightbox, setVideoLightbox] = useState<{ url: string; name: string } | null>(null);
   // Drag-to-create state. Coordinates are slide-inches (not pixels) so the
   // preview stays aligned regardless of zoom/pan.
   const [pendingDrag, setPendingDrag] = useState<
@@ -143,7 +145,9 @@ export function EditorCanvas({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement)?.tagName === "INPUT") return;
+      const targetTag = (e.target as HTMLElement)?.tagName;
+      if (targetTag === "INPUT" || targetTag === "TEXTAREA") return;
+
       if (e.key === "0") setAutoFit(true);
       else if (e.key === "1") {
         setAutoFit(false);
@@ -157,6 +161,35 @@ export function EditorCanvas({
         docState.redo();
       } else if (e.key === "Escape") {
         docState.setSelection(null);
+        setEditingTextId(null);
+        setInitialTypedChar(null);
+      } else if ((e.key === "Enter" || e.key === "F2") && docState.selectionId) {
+        const id = docState.selectionId;
+        const isTextEl = docState.doc.elements.some((el) => el.id === id && el.type === "text");
+        const isTextSlot = docState.doc.slots.some((s) => s.id === id && (s.kind === "title" || s.kind === "subtitle" || s.kind === "body"));
+        const isBrandText = id === "chapter-theme-header-text" || id === "chapter-theme-footer-text";
+        if (isTextEl || isTextSlot || isBrandText) {
+          e.preventDefault();
+          setInitialTypedChar(null);
+          setEditingTextId(id);
+        }
+      } else if (
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        e.key.length === 1 &&
+        docState.selectionId &&
+        editingTextId === null
+      ) {
+        const id = docState.selectionId;
+        const isTextEl = docState.doc.elements.some((el) => el.id === id && el.type === "text");
+        const isTextSlot = docState.doc.slots.some((s) => s.id === id && (s.kind === "title" || s.kind === "subtitle" || s.kind === "body"));
+        const isBrandText = id === "chapter-theme-header-text" || id === "chapter-theme-footer-text";
+        if (isTextEl || isTextSlot || isBrandText) {
+          e.preventDefault();
+          setInitialTypedChar(e.key);
+          setEditingTextId(id);
+        }
       } else if ((e.key === "Delete" || e.key === "Backspace") && docState.selectionId) {
         e.preventDefault();
         const id = docState.selectionId;
@@ -164,13 +197,21 @@ export function EditorCanvas({
           docState.removeSlot(id);
         } else if (docState.doc.elements.some((el) => el.id === id)) {
           docState.removeElement(id);
+        } else if (id.startsWith("chapter-theme-logo-") && chapterTheme) {
+          const idx = parseInt(id.replace("chapter-theme-logo-", ""), 10);
+          const currentLogos = chapterTheme.logos ? [...chapterTheme.logos] : [];
+          const nextLogos = currentLogos.filter((_, i) => i !== idx);
+          onUpdateChapterTheme({
+            logos: nextLogos,
+            logoAssetId: nextLogos[0]?.assetId ?? null,
+          });
         }
         docState.setSelection(null);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [docState]);
+  }, [docState, chapterTheme, onUpdateChapterTheme, editingTextId]);
 
   const slideOrigin = {
     x: (viewport.w - SLIDE_W_PX * zoom) / 2 + pan.x,
@@ -254,13 +295,23 @@ export function EditorCanvas({
     onSelectTool("select");
   };
 
-  const [editingTextId, setEditingTextId] = useState<string | null>(null);
-  const [showBrandOverlay, setShowBrandOverlay] = useState<boolean>(true);
-  const [videoLightbox, setVideoLightbox] = useState<{ url: string; name: string } | null>(null);
-
   type EditingTarget =
     | { kind: "element"; target: Extract<LayoutElement, { type: "text" }> }
-    | { kind: "slot"; target: Extract<LayoutSlot, { kind: "title" | "subtitle" | "body" }> };
+    | { kind: "slot"; target: Extract<LayoutSlot, { kind: "title" | "subtitle" | "body" }> }
+    | {
+        kind: "brand-header";
+        text: string;
+        bbox: { x: number; y: number; w: number; h: number };
+        font: LayoutFontSpec;
+        align: "left" | "center" | "right";
+      }
+    | {
+        kind: "brand-footer";
+        text: string;
+        bbox: { x: number; y: number; w: number; h: number };
+        font: LayoutFontSpec;
+        align: "left" | "center" | "right";
+      };
 
   const editingTarget = useMemo<EditingTarget | null>(() => {
     if (!editingTextId) return null;
@@ -274,8 +325,98 @@ export function EditorCanvas({
     ) as Extract<LayoutSlot, { kind: "title" | "subtitle" | "body" }> | undefined;
     if (slot) return { kind: "slot", target: slot };
 
+    if (editingTextId === "chapter-theme-header-text" && chapterTheme) {
+      return {
+        kind: "brand-header",
+        text: chapterTheme.headerText || "",
+        bbox: {
+          x: chapterTheme.headerTextXIn ?? 0.5,
+          y: chapterTheme.headerTextYIn ?? 0.2,
+          w: 5.0,
+          h: 0.6,
+        },
+        font: {
+          family: "Calibri",
+          size: chapterTheme.headerTextSize ?? 12,
+          weight: chapterTheme.headerTextBold ? 700 : 400,
+          italic: chapterTheme.headerTextItalic ?? false,
+          color: chapterTheme.headerTextColor || "#666666",
+        },
+        align: "left",
+      };
+    }
+
+    if (editingTextId === "chapter-theme-footer-text" && chapterTheme) {
+      return {
+        kind: "brand-footer",
+        text: chapterTheme.footerText || "",
+        bbox: {
+          x: chapterTheme.footerTextXIn ?? 2.5,
+          y: chapterTheme.footerTextYIn ?? 6.8,
+          w: 8.333,
+          h: 0.5,
+        },
+        font: {
+          family: "Calibri",
+          size: chapterTheme.footerTextSize ?? 12,
+          weight: chapterTheme.footerTextBold ? 700 : 400,
+          italic: chapterTheme.footerTextItalic ?? false,
+          color: chapterTheme.footerTextColor || "#666666",
+        },
+        align: "center",
+      };
+    }
+
     return null;
-  }, [editingTextId, docState.doc.elements, docState.doc.slots]);
+  }, [editingTextId, docState.doc.elements, docState.doc.slots, chapterTheme]);
+
+  const handleAddText = () => {
+    const newId = `text-${Date.now()}`;
+    const newEl: LayoutElement = {
+      id: newId,
+      type: "text",
+      bbox: { x: 3.5, y: 2.8, w: 6.333, h: 1.0 },
+      font: { family: "Calibri", size: 32, weight: 700, color: "#222222" },
+      text: "Click to add text",
+      align: "center",
+      verticalAlign: "middle",
+    };
+    docState.addElement(newEl);
+    docState.setSelection(newId);
+    setEditingTextId(newId);
+    toast.success("New text box added! Type your text.");
+  };
+
+  const handleAddImage = (assetId: string) => {
+    const newId = `img-${Date.now()}`;
+    const newEl: LayoutElement = {
+      id: newId,
+      type: "image",
+      bbox: { x: 4.0, y: 2.0, w: 5.333, h: 3.5 },
+      assetId,
+    };
+    docState.addElement(newEl);
+    docState.setSelection(newId);
+  };
+
+  const handleAddShape = () => {
+    const newId = `rect-${Date.now()}`;
+    const newEl: LayoutElement = {
+      id: newId,
+      type: "rect",
+      bbox: { x: 4.5, y: 2.5, w: 4.333, h: 2.5 },
+      fill: { type: "solid", color: "#C8102E" },
+      cornerRadius: 0.1,
+    };
+    docState.addElement(newEl);
+    docState.setSelection(newId);
+    toast.success("Shape added to slide!");
+  };
+
+  const handleDragMove = () => {
+    trRef.current?.update();
+    trRef.current?.getLayer()?.batchDraw();
+  };
 
   return (
     <div
@@ -315,6 +456,10 @@ export function EditorCanvas({
                 slideOriginX={slideOrigin.x}
                 slideOriginY={slideOrigin.y}
                 docElements={docState.doc.elements}
+                selectedId={docState.selectionId}
+                onSelectId={(id) => docState.setSelection(id)}
+                isEditingTextId={editingTextId}
+                onStartEditingText={(id) => setEditingTextId(id)}
               />
             ) : null}
 
@@ -327,9 +472,11 @@ export function EditorCanvas({
                 dim={dim}
                 zoom={zoom}
                 interactive={!isCreating}
+                selected={docState.selectionId === el.id}
                 isEditingText={editingTextId === el.id}
                 onSelect={() => docState.setSelection(el.id)}
                 onStartEditing={() => setEditingTextId(el.id)}
+                onDragMove={handleDragMove}
                 onDrag={(partial) => docState.updateElementInteractive(el.id, partial)}
                 onDragEnd={() => docState.commitInteractive()}
                 onTransformEnd={(partial) => {
@@ -360,6 +507,7 @@ export function EditorCanvas({
                 isEditingText={editingTextId === slot.id}
                 onSelect={() => docState.setSelection(slot.id)}
                 onStartEditing={() => setEditingTextId(slot.id)}
+                onDragMove={handleDragMove}
                 onDrag={(partial) => docState.updateSlotInteractive(slot.id, partial)}
                 onDragEnd={() => docState.commitInteractive()}
                 onTransformEnd={(partial) => {
@@ -425,6 +573,19 @@ export function EditorCanvas({
         </Stage>
       )}
 
+      {/* Quick Slide Insert Bar (PowerPoint Top Bar) */}
+      <SlideQuickInsertBar
+        onAddText={handleAddText}
+        onAddImage={handleAddImage}
+        onAddShape={handleAddShape}
+        canUndo={docState.canUndo}
+        canRedo={docState.canRedo}
+        onUndo={docState.undo}
+        onRedo={docState.redo}
+        chapterId={chapterId}
+        theme={theme}
+      />
+
       {/* Direct On-Canvas Text Editing HTML Textarea Overlay */}
       {editingTarget ? (
         <InlineTextOverlay
@@ -433,9 +594,42 @@ export function EditorCanvas({
           dim={dim}
           zoom={zoom}
           docState={docState}
-          onClose={() => setEditingTextId(null)}
+          onClose={() => {
+            setEditingTextId(null);
+            setInitialTypedChar(null);
+          }}
+          onUpdateChapterTheme={onUpdateChapterTheme}
+          initialTypedChar={initialTypedChar}
         />
       ) : null}
+
+      {/* Floating Selection Toolbar (PowerPoint Mini Toolbar) */}
+      {docState.selectionId && !editingTextId && (
+        <FloatingSelectionToolbar
+          selectionId={docState.selectionId}
+          elements={docState.doc.elements}
+          slots={docState.doc.slots}
+          chapterTheme={chapterTheme ?? null}
+          xy={xy}
+          dim={dim}
+          zoom={zoom}
+          viewport={viewport}
+          onUpdateElement={(id, partial) => docState.updateElement(id, partial)}
+          onRemoveElement={(id) => {
+            docState.removeElement(id);
+            docState.setSelection(null);
+          }}
+          onUpdateSlot={(id, partial) => docState.updateSlot(id, partial)}
+          onRemoveSlot={(id) => {
+            docState.removeSlot(id);
+            docState.setSelection(null);
+          }}
+          onUpdateChapterTheme={onUpdateChapterTheme}
+          onStartEditingText={(id) => setEditingTextId(id)}
+          chapterId={chapterId}
+          theme={theme}
+        />
+      )}
 
       <CanvasHud
         zoom={zoom}
@@ -481,37 +675,67 @@ function InlineTextOverlay({
   zoom,
   docState,
   onClose,
+  onUpdateChapterTheme,
+  initialTypedChar,
 }: {
   target:
     | { kind: "element"; target: Extract<LayoutElement, { type: "text" }> }
-    | { kind: "slot"; target: Extract<LayoutSlot, { kind: "title" | "subtitle" | "body" }> };
+    | { kind: "slot"; target: Extract<LayoutSlot, { kind: "title" | "subtitle" | "body" }> }
+    | {
+        kind: "brand-header";
+        text: string;
+        bbox: { x: number; y: number; w: number; h: number };
+        font: LayoutFontSpec;
+        align: "left" | "center" | "right";
+      }
+    | {
+        kind: "brand-footer";
+        text: string;
+        bbox: { x: number; y: number; w: number; h: number };
+        font: LayoutFontSpec;
+        align: "left" | "center" | "right";
+      };
   xy: XYFn;
   dim: DimFn;
   zoom: number;
   docState: LayoutDocumentState;
   onClose: () => void;
+  onUpdateChapterTheme?: (patch: Partial<ChapterThemeData>) => void;
+  initialTypedChar?: string | null;
 }) {
-  const initialText =
+  const baseText =
     target.kind === "element"
       ? target.target.text
-      : (target.target as { text?: string }).text ?? resolveSlotPreviewText(target.target);
+      : target.kind === "slot"
+      ? (target.target as { text?: string }).text ?? resolveSlotPreviewText(target.target)
+      : target.text;
+
+  const initialText = initialTypedChar
+    ? (baseText.startsWith("Click to add") || baseText.startsWith("Header") ? initialTypedChar : baseText + initialTypedChar)
+    : baseText;
 
   const font: LayoutFontSpec =
     target.kind === "element"
       ? target.target.font
-      : target.target.defaultFont ?? { family: "Calibri", size: 24, weight: 400, color: "#0F172A" };
+      : target.kind === "slot"
+      ? target.target.defaultFont ?? { family: "Calibri", size: 24, weight: 400, color: "#0F172A" }
+      : target.font;
 
   const align =
     target.kind === "element"
       ? target.target.align ?? "left"
-      : (target.target as { align?: "left" | "center" | "right" }).align ?? "left";
+      : target.kind === "slot"
+      ? (target.target as { align?: "left" | "center" | "right" }).align ?? "left"
+      : target.align;
 
   const verticalAlign =
     target.kind === "element"
       ? target.target.verticalAlign ?? "top"
-      : (target.target as { verticalAlign?: "top" | "middle" | "bottom" }).verticalAlign ?? "top";
+      : target.kind === "slot"
+      ? (target.target as { verticalAlign?: "top" | "middle" | "bottom" }).verticalAlign ?? "top"
+      : "middle";
 
-  const bbox = target.target.bbox;
+  const bbox = target.kind === "element" || target.kind === "slot" ? target.target.bbox : target.bbox;
 
   const [text, setText] = useState(initialText);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -519,31 +743,40 @@ function InlineTextOverlay({
   useEffect(() => {
     if (textareaRef.current) {
       textareaRef.current.focus();
-      if (initialText.startsWith("Click to add") || initialText.startsWith("Header")) {
+      if (!initialTypedChar && (initialText.startsWith("Click to add") || initialText.startsWith("Header"))) {
         textareaRef.current.select();
       } else {
         textareaRef.current.setSelectionRange(initialText.length, initialText.length);
       }
     }
-  }, []);
+  }, [initialTypedChar, initialText]);
 
   const handleChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     const val = e.target.value;
     setText(val);
     if (target.kind === "element") {
       docState.updateElementInteractive(target.target.id, { text: val });
-    } else {
+    } else if (target.kind === "slot") {
       docState.updateSlotInteractive(target.target.id, { text: val } as Partial<LayoutSlot>);
+    } else if (target.kind === "brand-header") {
+      onUpdateChapterTheme?.({ headerText: val });
+    } else if (target.kind === "brand-footer") {
+      onUpdateChapterTheme?.({ footerText: val });
     }
   };
 
   const handleBlur = () => {
     if (target.kind === "element") {
       docState.updateElementInteractive(target.target.id, { text });
-    } else {
+      docState.commitInteractive();
+    } else if (target.kind === "slot") {
       docState.updateSlotInteractive(target.target.id, { text } as Partial<LayoutSlot>);
+      docState.commitInteractive();
+    } else if (target.kind === "brand-header") {
+      onUpdateChapterTheme?.({ headerText: text });
+    } else if (target.kind === "brand-footer") {
+      onUpdateChapterTheme?.({ footerText: text });
     }
-    docState.commitInteractive();
     onClose();
   };
 
@@ -590,19 +823,22 @@ function InlineTextOverlay({
         fontStyle: font.italic ? "italic" : "normal",
         color: font.color ?? "inherit",
         textAlign: align,
-        background: "transparent",
-        border: "1.5px dashed var(--accent, #0284c7)",
-        borderRadius: 3,
+        background: "rgba(255, 255, 255, 0.95)",
+        border: "2px solid var(--accent, #0284c7)",
+        borderRadius: 4,
+        boxShadow: "0 0 0 3px rgba(2, 132, 199, 0.25)",
         outline: "none",
         resize: "none",
         overflow: "hidden",
         zIndex: 200,
-        paddingLeft: 4,
-        paddingRight: 4,
+        paddingLeft: 6,
+        paddingRight: 6,
         paddingTop: `${paddingTop}px`,
         boxSizing: "border-box",
         margin: 0,
         lineHeight: 1.2,
+        cursor: "text",
+        caretColor: font.color ?? "#0284c7",
       }}
     />
   );
@@ -619,9 +855,11 @@ function ElementShape({
   dim,
   zoom,
   interactive,
+  selected,
   isEditingText,
   onSelect,
   onStartEditing,
+  onDragMove,
   onDrag,
   onDragEnd,
   onTransformEnd,
@@ -636,9 +874,11 @@ function ElementShape({
   dim: DimFn;
   zoom: number;
   interactive: boolean;
+  selected?: boolean;
   isEditingText?: boolean;
   onSelect: () => void;
   onStartEditing?: () => void;
+  onDragMove?: (e: Konva.KonvaEventObject<DragEvent>) => void;
   onDrag: (partial: Partial<LayoutElement>) => void;
   onDragEnd: () => void;
   onTransformEnd: (partial: Partial<LayoutElement>) => void;
@@ -648,35 +888,19 @@ function ElementShape({
   pxPerInch: number;
   onPlayVideo?: (url: string, name: string) => void;
 }) {
-  const createDragBoundFunc = (itemW: number, itemH: number) => {
-    return (pos: { x: number; y: number }) => {
-      const slideW = SLIDE_W_INCHES * pxPerInch;
-      const slideH = SLIDE_H_INCHES * pxPerInch;
-      const minX = slideOriginX;
-      const minY = slideOriginY;
-      const maxX = slideOriginX + Math.max(0, slideW - itemW);
-      const maxY = slideOriginY + Math.max(0, slideH - itemH);
-
-      const clampedX = Math.min(maxX, Math.max(minX, pos.x));
-      const clampedY = Math.min(maxY, Math.max(minY, pos.y));
-
-      if (pos.x < minX - 0.5 || pos.x > maxX + 0.5 || pos.y < minY - 0.5 || pos.y > maxY + 0.5) {
-        toast.error("Elements must stay inside the slide canvas", { id: "canvas-bound-warning" });
-      }
-      return { x: clampedX, y: clampedY };
-    };
-  };
-
-  // Common drag/transform handlers convert canvas px → layout inches.
-  const dragHandler = (e: Konva.KonvaEventObject<DragEvent>) => {
-    if (element.type === "line") return; // line handled separately
-    const xIn = (e.target.x() - slideOriginX) / pxPerInch;
-    const yIn = (e.target.y() - slideOriginY) / pxPerInch;
-    onDrag({ bbox: { ...(element as Exclude<LayoutElement, { type: "line" }>).bbox, x: xIn, y: yIn } } as Partial<LayoutElement>);
+  const dragEndHandler = (e: Konva.KonvaEventObject<DragEvent>) => {
+    if (element.type === "line" || element.type === "arrow" || !("bbox" in element)) return;
+    const node = (e.currentTarget || e.target) as Konva.Node;
+    const xIn = (node.x() - slideOriginX) / pxPerInch;
+    const yIn = (node.y() - slideOriginY) / pxPerInch;
+    const clampedX = Math.max(-0.5, Math.min(SLIDE_W_INCHES - 0.2, xIn));
+    const clampedY = Math.max(-0.5, Math.min(SLIDE_H_INCHES - 0.2, yIn));
+    onDrag({ bbox: { ...element.bbox, x: clampedX, y: clampedY } } as Partial<LayoutElement>);
+    onDragEnd();
   };
 
   const transformHandler = (node: Konva.Node) => {
-    if (element.type === "line") return;
+    if (element.type === "line" || element.type === "arrow" || !("bbox" in element)) return;
     const sx = node.scaleX();
     const sy = node.scaleY();
     node.scaleX(1);
@@ -708,14 +932,20 @@ function ElementShape({
           opacity={element.opacity ?? 1}
           listening={interactive}
           draggable={interactive}
-          dragBoundFunc={createDragBoundFunc(dim(element.bbox.w), dim(element.bbox.h))}
-          onMouseDown={(e) => {
-            e.cancelBubble = true;
+          onMouseDown={() => {
             onSelect();
           }}
-          onDragMove={dragHandler}
-          onDragEnd={onDragEnd}
+          onDragMove={onDragMove}
+          onDragEnd={dragEndHandler}
           onTransformEnd={(e) => transformHandler(e.target)}
+          onMouseEnter={(e) => {
+            const stage = e.target.getStage();
+            if (stage && interactive) stage.container().style.cursor = "move";
+          }}
+          onMouseLeave={(e) => {
+            const stage = e.target.getStage();
+            if (stage) stage.container().style.cursor = "default";
+          }}
         />
       );
     }
@@ -734,10 +964,27 @@ function ElementShape({
           rotation={element.rotation ?? 0}
           listening={interactive}
           draggable={interactive}
-          dragBoundFunc={createDragBoundFunc(dim(element.bbox.w), dim(element.bbox.h))}
-          onMouseDown={(e) => {
-            e.cancelBubble = true;
+          onMouseDown={() => {
             onSelect();
+          }}
+          onDragMove={onDragMove}
+          onDragEnd={(e) => {
+            const node = (e.currentTarget || e.target) as Konva.Node;
+            const xIn = (node.x() - dim(element.bbox.w) / 2 - slideOriginX) / pxPerInch;
+            const yIn = (node.y() - dim(element.bbox.h) / 2 - slideOriginY) / pxPerInch;
+            const clampedX = Math.max(-0.5, Math.min(SLIDE_W_INCHES - 0.2, xIn));
+            const clampedY = Math.max(-0.5, Math.min(SLIDE_H_INCHES - 0.2, yIn));
+            onDrag({ bbox: { ...element.bbox, x: clampedX, y: clampedY } } as Partial<LayoutElement>);
+            onDragEnd();
+          }}
+          onTransformEnd={(e) => transformHandler(e.target)}
+          onMouseEnter={(e) => {
+            const stage = e.target.getStage();
+            if (stage && interactive) stage.container().style.cursor = "move";
+          }}
+          onMouseLeave={(e) => {
+            const stage = e.target.getStage();
+            if (stage) stage.container().style.cursor = "default";
           }}
         />
       );
@@ -780,28 +1027,33 @@ function ElementShape({
           x={x}
           y={y}
           listening={interactive}
-          draggable={interactive}
-          dragBoundFunc={createDragBoundFunc(w, h)}
-          onMouseDown={(e) => {
-            e.cancelBubble = true;
-            onSelect();
+          draggable={interactive && !isEditingText}
+          onMouseDown={() => {
             if (isPptxLauncher) {
+              onSelect();
               void handlePptClick();
-            } else if (element.text.startsWith("Click to add") || isEmpty) {
-              onStartEditing?.();
+              return;
             }
+            onSelect();
           }}
-          onDblClick={(e) => {
-            e.cancelBubble = true;
+          onDblClick={() => {
             if (isPptxLauncher) {
               void handlePptClick();
             } else {
               onStartEditing?.();
             }
           }}
-          onDragMove={dragHandler}
-          onDragEnd={onDragEnd}
+          onDragMove={onDragMove}
+          onDragEnd={dragEndHandler}
           onTransformEnd={(e) => transformHandler(e.target)}
+          onMouseEnter={(e) => {
+            const stage = e.target.getStage();
+            if (stage && interactive && !isEditingText) stage.container().style.cursor = "move";
+          }}
+          onMouseLeave={(e) => {
+            const stage = e.target.getStage();
+            if (stage) stage.container().style.cursor = "default";
+          }}
         >
           <Rect
             width={w}
@@ -866,13 +1118,140 @@ function ElementShape({
           rotation={imgEl.rotation ?? 0}
           interactive={interactive}
           onSelect={onSelect}
-          onDragMove={dragHandler}
-          onDragEnd={onDragEnd}
+          onDragMove={onDragMove}
+          onDragEnd={dragEndHandler}
           onTransformEnd={(e) => transformHandler(e.target)}
           registerRef={registerRef}
-          dragBoundFunc={createDragBoundFunc(dim(imgEl.bbox.w), dim(imgEl.bbox.h))}
           onPlayVideo={onPlayVideo}
         />
+      );
+    }
+    case "table": {
+      const tblEl = element;
+      const { x, y } = xy(tblEl.bbox.x, tblEl.bbox.y);
+      const w = dim(tblEl.bbox.w);
+      const h = dim(tblEl.bbox.h);
+      const rows = tblEl.rows || tblEl.cells.length || 1;
+      const cols = tblEl.cols || (tblEl.cells[0]?.length ?? 1);
+      const colWidthsPx = tblEl.colWidths
+        ? tblEl.colWidths.map((cw) => dim(cw))
+        : Array(cols).fill(w / cols);
+      const rowHeightsPx = tblEl.rowHeights
+        ? tblEl.rowHeights.map((rh) => dim(rh))
+        : Array(rows).fill(h / rows);
+
+      return (
+        <Group
+          ref={(n) => registerRef(n)}
+          x={x}
+          y={y}
+          draggable={interactive}
+          listening={interactive}
+          onMouseDown={() => {
+            onSelect();
+          }}
+          onDragMove={onDragMove}
+          onDragEnd={dragEndHandler}
+          onTransformEnd={(e) => transformHandler(e.target)}
+          onMouseEnter={(e) => {
+            const stage = e.target.getStage();
+            if (stage && interactive) stage.container().style.cursor = "move";
+          }}
+          onMouseLeave={(e) => {
+            const stage = e.target.getStage();
+            if (stage) stage.container().style.cursor = "default";
+          }}
+        >
+          <Rect
+            width={w}
+            height={h}
+            stroke={tblEl.borderColor || "#CBD5E1"}
+            strokeWidth={tblEl.borderWidth || 1}
+          />
+          {tblEl.cells.map((row, rIdx) => {
+            let cellY = 0;
+            for (let r = 0; r < rIdx; r++) cellY += rowHeightsPx[r] || h / rows;
+            const cellH = rowHeightsPx[rIdx] || h / rows;
+
+            return row.map((cell, cIdx) => {
+              let cellX = 0;
+              for (let c = 0; c < cIdx; c++) cellX += colWidthsPx[c] || w / cols;
+              const cellW = colWidthsPx[cIdx] || w / cols;
+
+              return (
+                <Group key={`tbl-cell-${rIdx}-${cIdx}`} x={cellX} y={cellY}>
+                  <Rect
+                    width={cellW}
+                    height={cellH}
+                    fill={cell.fill?.type === "solid" ? cell.fill.color : "#FFFFFF"}
+                    stroke={tblEl.borderColor || "#E2E8F0"}
+                    strokeWidth={0.5}
+                  />
+                  <Text
+                    x={8}
+                    y={cellH / 2 - 8}
+                    width={cellW - 16}
+                    height={cellH}
+                    text={cell.text}
+                    fontFamily={cell.font?.family || "Calibri"}
+                    fontSize={(cell.font?.size || 14) * zoom}
+                    fontStyle={cell.font?.weight && cell.font.weight >= 600 ? "bold" : "normal"}
+                    fill={cell.font?.color || "#222222"}
+                    align={cell.align || "left"}
+                    verticalAlign="middle"
+                    listening={false}
+                  />
+                </Group>
+              );
+            });
+          })}
+        </Group>
+      );
+    }
+    case "media": {
+      const medEl = element;
+      const { x, y } = xy(medEl.bbox.x, medEl.bbox.y);
+      const w = dim(medEl.bbox.w);
+      const h = dim(medEl.bbox.h);
+      const label = medEl.durationSeconds ? `${medEl.durationSeconds}s Timer` : "Media / Video";
+
+      return (
+        <Group
+          ref={(n) => registerRef(n)}
+          x={x}
+          y={y}
+          draggable={interactive}
+          listening={interactive}
+          onMouseDown={() => {
+            onSelect();
+          }}
+          onDragMove={onDragMove}
+          onDragEnd={dragEndHandler}
+          onTransformEnd={(e) => transformHandler(e.target)}
+          onMouseEnter={(e) => {
+            const stage = e.target.getStage();
+            if (stage && interactive) stage.container().style.cursor = "move";
+          }}
+          onMouseLeave={(e) => {
+            const stage = e.target.getStage();
+            if (stage) stage.container().style.cursor = "default";
+          }}
+        >
+          <Rect width={w} height={h} fill="#1E293B" stroke="#C8102E" strokeWidth={2} cornerRadius={6} />
+          <Rect x={w / 2 - 16} y={h / 2 - 20} width={32} height={24} fill="#C8102E" cornerRadius={4} />
+          <Text
+            x={0}
+            y={h / 2 + 8}
+            width={w}
+            text={label}
+            fontFamily="Calibri"
+            fontSize={12 * zoom}
+            fontStyle="bold"
+            fill="#FFFFFF"
+            align="center"
+            listening={false}
+          />
+        </Group>
       );
     }
     default: {
@@ -895,11 +1274,10 @@ function ElementShape({
             rotation={anyEl.rotation ?? 0}
             interactive={interactive}
             onSelect={onSelect}
-            onDragMove={dragHandler}
-            onDragEnd={onDragEnd}
+            onDragMove={onDragMove}
+            onDragEnd={dragEndHandler}
             onTransformEnd={(e) => transformHandler(e.target)}
             registerRef={registerRef}
-            dragBoundFunc={createDragBoundFunc(dim(anyEl.bbox.w), dim(anyEl.bbox.h))}
             onPlayVideo={onPlayVideo}
           />
         );
@@ -936,7 +1314,7 @@ function ImageElementShape({
   interactive: boolean;
   onSelect: () => void;
   onDragMove?: (e: Konva.KonvaEventObject<DragEvent>) => void;
-  onDragEnd?: () => void;
+  onDragEnd?: (e: Konva.KonvaEventObject<DragEvent>) => void;
   onTransformEnd?: (e: Konva.KonvaEventObject<Event>) => void;
   registerRef: (node: Konva.Node | null) => void;
   dragBoundFunc?: (pos: { x: number; y: number }) => { x: number; y: number };
@@ -987,9 +1365,18 @@ function ImageElementShape({
     assetId.endsWith(".ppt") ||
     (url && /\.(pptx|ppt)(\?|$)/i.test(url));
 
-  const handleMouseDown = (e: Konva.KonvaEventObject<MouseEvent>) => {
-    e.cancelBubble = true;
+  const handleMouseDown = () => {
     onSelect();
+  };
+
+  const handleMouseEnter = (e: Konva.KonvaEventObject<MouseEvent>) => {
+    const stage = e.target.getStage();
+    if (stage && interactive) stage.container().style.cursor = "move";
+  };
+
+  const handleMouseLeave = (e: Konva.KonvaEventObject<MouseEvent>) => {
+    const stage = e.target.getStage();
+    if (stage) stage.container().style.cursor = "default";
   };
 
   const handleOpenMedia = () => {
@@ -1026,12 +1413,13 @@ function ImageElementShape({
         rotation={rotation}
         listening={interactive}
         draggable={interactive}
-        dragBoundFunc={dragBoundFunc}
         onMouseDown={handleMouseDown}
         onDblClick={handlePlayVideo}
         onDragMove={onDragMove}
         onDragEnd={onDragEnd}
         onTransformEnd={onTransformEnd}
+        onMouseEnter={handleMouseEnter}
+        onMouseLeave={handleMouseLeave}
       >
         <Rect
           width={width}
@@ -1047,24 +1435,23 @@ function ImageElementShape({
             x={4}
             y={4}
             width={Math.max(10, width - 8)}
-            height={Math.max(10, height - 26)}
+            height={Math.max(10, height - 8)}
             fill="#1E293B"
             cornerRadius={4}
           />
         ) : null}
-        {/* Play Circle Icon */}
+        {/* Play Button Indicator */}
         <Circle
           x={width / 2}
           y={circleY}
           radius={playCircleRadius}
-          fill="#2563EB"
-          shadowColor="rgba(0,0,0,0.4)"
-          shadowBlur={4}
+          fill="#3B82F6"
+          opacity={0.9}
         />
-        {playCircleRadius >= 6 ? (
+        {playCircleRadius >= 8 ? (
           <Text
             x={width / 2 - playCircleRadius}
-            y={circleY - playCircleRadius * 0.55}
+            y={circleY - playCircleRadius / 2 - 2}
             width={playCircleRadius * 2}
             text="▶"
             fontSize={Math.max(8, playCircleRadius * 1.05)}
@@ -1103,12 +1490,13 @@ function ImageElementShape({
         rotation={rotation}
         listening={interactive}
         draggable={interactive}
-        dragBoundFunc={dragBoundFunc}
         onMouseDown={handleMouseDown}
         onDblClick={handleOpenMedia}
         onDragMove={onDragMove}
         onDragEnd={onDragEnd}
         onTransformEnd={onTransformEnd}
+        onMouseEnter={handleMouseEnter}
+        onMouseLeave={handleMouseLeave}
       >
         <Rect
           width={width}
@@ -1158,11 +1546,12 @@ function ImageElementShape({
         rotation={rotation}
         listening={interactive}
         draggable={interactive}
-        dragBoundFunc={dragBoundFunc}
         onMouseDown={handleMouseDown}
         onDragMove={onDragMove}
         onDragEnd={onDragEnd}
         onTransformEnd={onTransformEnd}
+        onMouseEnter={handleMouseEnter}
+        onMouseLeave={handleMouseLeave}
       />
     );
   }
@@ -1175,11 +1564,12 @@ function ImageElementShape({
       ref={(n) => registerRef(n)}
       listening={interactive}
       draggable={interactive}
-      dragBoundFunc={dragBoundFunc}
       onMouseDown={handleMouseDown}
       onDragMove={onDragMove}
       onDragEnd={onDragEnd}
       onTransformEnd={onTransformEnd}
+      onMouseEnter={handleMouseEnter}
+      onMouseLeave={handleMouseLeave}
     >
       <Rect
         width={width}
@@ -1288,6 +1678,7 @@ function SlotOverlay({
   isEditingText,
   onSelect,
   onStartEditing,
+  onDragMove,
   onDrag,
   onDragEnd,
   onTransformEnd,
@@ -1308,6 +1699,7 @@ function SlotOverlay({
   isEditingText?: boolean;
   onSelect: () => void;
   onStartEditing?: () => void;
+  onDragMove?: (e: Konva.KonvaEventObject<DragEvent>) => void;
   onDrag: (partial: Partial<LayoutSlot>) => void;
   onDragEnd: () => void;
   onTransformEnd: (partial: Partial<LayoutSlot>) => void;
@@ -1403,16 +1795,10 @@ function SlotOverlay({
       listening={isInteractive}
       draggable={isInteractive}
       dragBoundFunc={createDragBoundFunc(w, h)}
-      onMouseDown={(e) => {
+      onDragMove={onDragMove}
+      onMouseDown={() => {
         if (!isInteractive) return;
-        e.cancelBubble = true;
         onSelect();
-        if (slot.kind === "title" || slot.kind === "subtitle" || slot.kind === "body") {
-          const slotText = (slot as { text?: string }).text ?? resolveSlotPreviewText(slot);
-          if (slotText.startsWith("Click to add") || slotText.startsWith("Header")) {
-            onStartEditing?.();
-          }
-        }
       }}
       onDblClick={(e) => {
         if (!isInteractive) return;
@@ -1421,12 +1807,12 @@ function SlotOverlay({
           onStartEditing?.();
         }
       }}
-      onDragMove={(e) => {
+      onDragEnd={(e) => {
         const xIn = (e.target.x() - slideOriginX) / pxPerInch;
         const yIn = (e.target.y() - slideOriginY) / pxPerInch;
-        onDrag({ bbox: { ...slot.bbox, x: xIn, y: yIn } } as Partial<LayoutSlot>);
+        onDrag({ bbox: { ...slot.bbox, x: Math.max(0, xIn), y: Math.max(0, yIn) } } as Partial<LayoutSlot>);
+        onDragEnd();
       }}
-      onDragEnd={onDragEnd}
       onTransformEnd={(e) => transformHandler(e.target)}
     >
       <Rect
@@ -1481,7 +1867,9 @@ function SlotOverlay({
         />
       ) : null}
       {slot.kind === "title" || slot.kind === "subtitle" || slot.kind === "body" ? (
-        <SlotMockText slot={slot} bboxW={w} bboxH={h} pxPerInch={pxPerInch} />
+        isEditingText ? null : (
+          <SlotMockText slot={slot} bboxW={w} bboxH={h} pxPerInch={pxPerInch} />
+        )
       ) : null}
       {slot.kind === "names" && !isCoLocatedNames ? (
         <NamesSlotHint bboxW={w} bboxH={h} accent={accent} />
@@ -2063,6 +2451,52 @@ function makeNewElement(
         from: { x: start.x, y: start.y },
         to: { x: current.x, y: current.y },
         stroke: { color: "#0F172A", width: 1 },
+      };
+    case "arrow":
+      return {
+        id,
+        type: "arrow",
+        from: { x: start.x, y: start.y },
+        to: { x: current.x, y: current.y },
+        stroke: { color: "#C8102E", width: 2 },
+      };
+    case "table":
+      return {
+        id,
+        type: "table",
+        bbox: { x, y, w: w < 1.0 ? 8 : w, h: h < 1.0 ? 3 : h },
+        rows: 3,
+        cols: 3,
+        colWidths: [(w < 1.0 ? 8 : w) * 0.15, (w < 1.0 ? 8 : w) * 0.45, (w < 1.0 ? 8 : w) * 0.4],
+        cells: [
+          [
+            { text: "#", font: { family: "Calibri", size: 14, weight: 700, color: "#FFFFFF" }, fill: { type: "solid", color: "#C8102E" }, align: "center", verticalAlign: "middle" },
+            { text: "Visitor Name", font: { family: "Calibri", size: 14, weight: 700, color: "#FFFFFF" }, fill: { type: "solid", color: "#C8102E" }, align: "left", verticalAlign: "middle" },
+            { text: "Invited By", font: { family: "Calibri", size: 14, weight: 700, color: "#FFFFFF" }, fill: { type: "solid", color: "#C8102E" }, align: "left", verticalAlign: "middle" },
+          ],
+          [
+            { text: "1", font: { family: "Calibri", size: 13, weight: 400, color: "#222222" }, align: "center", verticalAlign: "middle" },
+            { text: "", font: { family: "Calibri", size: 13, weight: 400, color: "#222222" }, align: "left", verticalAlign: "middle" },
+            { text: "", font: { family: "Calibri", size: 13, weight: 400, color: "#555555" }, align: "left", verticalAlign: "middle" },
+          ],
+          [
+            { text: "2", font: { family: "Calibri", size: 13, weight: 400, color: "#222222" }, align: "center", verticalAlign: "middle" },
+            { text: "", font: { family: "Calibri", size: 13, weight: 400, color: "#222222" }, align: "left", verticalAlign: "middle" },
+            { text: "", font: { family: "Calibri", size: 13, weight: 400, color: "#555555" }, align: "left", verticalAlign: "middle" },
+          ],
+        ],
+        borderColor: "#CBD5E1",
+        borderWidth: 1,
+      };
+    case "media":
+      return {
+        id,
+        type: "media",
+        bbox: { x, y, w: w < 0.5 ? 1.5 : w, h: h < 0.5 ? 1.5 : h },
+        assetId: "countdown_30s_240px_silent.mp4",
+        mediaType: "video",
+        durationSeconds: 30,
+        autoPlay: true,
       };
     case "image":
     case "select":

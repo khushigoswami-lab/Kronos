@@ -29,6 +29,10 @@ export function BrandOverlay({
   slideOriginX,
   slideOriginY,
   docElements,
+  selectedId: propSelectedId,
+  onSelectId,
+  isEditingTextId,
+  onStartEditingText,
 }: {
   theme: ChapterThemeData | null;
   onUpdateTheme: (patch: Partial<ChapterThemeData>) => void;
@@ -38,8 +42,18 @@ export function BrandOverlay({
   slideOriginX: number;
   slideOriginY: number;
   docElements?: LayoutElement[];
+  selectedId?: string | null;
+  onSelectId?: (id: string | null) => void;
+  isEditingTextId?: string | null;
+  onStartEditingText?: (id: string) => void;
 }) {
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [internalSelectedId, setInternalSelectedId] = useState<string | null>(null);
+  const selectedId = propSelectedId !== undefined ? propSelectedId : internalSelectedId;
+  const handleSelect = (id: string | null) => {
+    setInternalSelectedId(id);
+    onSelectId?.(id);
+  };
+
   const trRef = useRef<Konva.Transformer>(null);
   const nodeRefs = useRef<Map<string, Konva.Node>>(new Map());
   const { assets: chapterAssets } = useChapterAssets();
@@ -61,7 +75,7 @@ export function BrandOverlay({
   );
 
   const attachTransformer = (id: string) => {
-    setSelectedId(id);
+    handleSelect(id);
     const node = nodeRefs.current.get(id);
     if (node && trRef.current) {
       trRef.current.nodes([node]);
@@ -69,20 +83,29 @@ export function BrandOverlay({
     }
   };
 
-  // NOTE: deviates from the brief's literal `<Group onMouseDown={(e) => {
-  // if (e.target === e.target.getStage()) deselect(); }}>` — Konva's Stage
-  // only invokes handlers registered directly on the Stage node for a miss
-  // click (Stage#_pointerdown calls `_fire`, not `_fireAndBubble`, when no
-  // shape is hit), so a handler on a nested Group never receives it. That
-  // made "click empty canvas to deselect" dead code. Attaching the listener
-  // to the live Konva Stage instance (once mounted, via the Transformer's
-  // ref) fixes it without touching EditorCanvas's own stage-level handlers.
+  // Sync transformer with external or internal selectedId
+  useEffect(() => {
+    if (!selectedId) {
+      trRef.current?.nodes([]);
+      trRef.current?.getLayer()?.batchDraw();
+      return;
+    }
+    const node = nodeRefs.current.get(selectedId);
+    if (node && trRef.current) {
+      trRef.current.nodes([node]);
+      trRef.current.getLayer()?.batchDraw();
+    } else if (trRef.current) {
+      trRef.current.nodes([]);
+      trRef.current.getLayer()?.batchDraw();
+    }
+  }, [selectedId]);
+
   useEffect(() => {
     const stage = trRef.current?.getStage();
     if (!stage) return;
     const handler = (e: Konva.KonvaEventObject<MouseEvent>) => {
       if (e.target === stage) {
-        setSelectedId(null);
+        handleSelect(null);
         trRef.current?.nodes([]);
       }
     };
@@ -115,7 +138,7 @@ export function BrandOverlay({
             logoOpacity: nextLogos[0]?.opacity ?? null,
           };
           onUpdateTheme(patch);
-          setSelectedId(null);
+          handleSelect(null);
           trRef.current?.nodes([]);
         }
       }
@@ -165,7 +188,7 @@ export function BrandOverlay({
           id="chapter-theme-footer-band"
           assetId={theme.footerAssetId}
           color={theme.colorSecondary ?? "#1A1A2E"}
-          heightIn={theme.footerHeightIn ?? 0.4}
+          heightIn={theme.footerHeightIn ?? 1.1}
           opacity={theme.footerOpacity ?? 1}
           anchor="bottom"
           xy={xy}
@@ -176,7 +199,7 @@ export function BrandOverlay({
         />
       )}
 
-      {/* Header/footer text — position-only drag */}
+      {/* Header/footer text — position-only drag + inline editable */}
       {headerTextEl?.type === "text" && (
         <BrandTextShape
           id="chapter-theme-header-text"
@@ -186,6 +209,14 @@ export function BrandOverlay({
           pxPerInch={pxPerInch}
           slideOriginX={slideOriginX}
           slideOriginY={slideOriginY}
+          selected={selectedId === "chapter-theme-header-text"}
+          isEditingText={isEditingTextId === "chapter-theme-header-text"}
+          registerRef={(n) => {
+            if (n) nodeRefs.current.set("chapter-theme-header-text", n);
+            else nodeRefs.current.delete("chapter-theme-header-text");
+          }}
+          onSelect={() => handleSelect("chapter-theme-header-text")}
+          onStartEditing={() => onStartEditingText?.("chapter-theme-header-text")}
           onCommit={(xIn, yIn) => onUpdateTheme({ headerTextXIn: xIn, headerTextYIn: yIn } as Partial<ChapterThemeData>)}
         />
       )}
@@ -198,6 +229,14 @@ export function BrandOverlay({
           pxPerInch={pxPerInch}
           slideOriginX={slideOriginX}
           slideOriginY={slideOriginY}
+          selected={selectedId === "chapter-theme-footer-text"}
+          isEditingText={isEditingTextId === "chapter-theme-footer-text"}
+          registerRef={(n) => {
+            if (n) nodeRefs.current.set("chapter-theme-footer-text", n);
+            else nodeRefs.current.delete("chapter-theme-footer-text");
+          }}
+          onSelect={() => handleSelect("chapter-theme-footer-text")}
+          onStartEditing={() => onStartEditingText?.("chapter-theme-footer-text")}
           onCommit={(xIn, yIn) => onUpdateTheme({ footerTextXIn: xIn, footerTextYIn: yIn } as Partial<ChapterThemeData>)}
         />
       )}
@@ -470,7 +509,7 @@ function BrandBandShape({
   );
 }
 
-// ── Header/footer text: position-only drag ──
+// ── Header/footer text: position drag + inline edit ──
 
 function BrandTextShape({
   id,
@@ -480,6 +519,11 @@ function BrandTextShape({
   pxPerInch,
   slideOriginX,
   slideOriginY,
+  selected,
+  isEditingText,
+  registerRef,
+  onSelect,
+  onStartEditing,
   onCommit,
 }: {
   id: string;
@@ -489,25 +533,32 @@ function BrandTextShape({
   pxPerInch: number;
   slideOriginX: number;
   slideOriginY: number;
+  selected?: boolean;
+  isEditingText?: boolean;
+  registerRef?: (n: Konva.Node | null) => void;
+  onSelect?: () => void;
+  onStartEditing?: () => void;
   onCommit: (xIn: number, yIn: number) => void;
 }) {
   const { x, y } = xy(element.bbox.x, element.bbox.y);
+  const w = dim(element.bbox.w);
+  const h = dim(element.bbox.h);
+
   return (
-    <KonvaText
-      id={id}
+    <Group
+      ref={(n) => registerRef?.(n)}
       x={x}
       y={y}
-      width={dim(element.bbox.w)}
-      height={dim(element.bbox.h)}
-      text={element.text}
-      fontFamily={element.font.family}
-      fontSize={(element.font.size * pxPerInch) / 72}
-      fontStyle={`${element.font.italic ? "italic" : "normal"} ${element.font.weight >= 600 ? "bold" : "normal"}`}
-      fill={element.font.color}
-      align={element.align}
-      verticalAlign={element.verticalAlign}
       draggable
       listening
+      onMouseDown={(e) => {
+        e.cancelBubble = true;
+        onSelect?.();
+      }}
+      onDblClick={(e) => {
+        e.cancelBubble = true;
+        onStartEditing?.();
+      }}
       onDragEnd={(e) => {
         const { x: cx, y: cy } = clampToSlide(
           (e.target.x() - slideOriginX) / pxPerInch,
@@ -517,7 +568,27 @@ function BrandTextShape({
         );
         onCommit(cx, cy);
       }}
-    />
+    >
+      <Rect
+        width={w}
+        height={h}
+        fill="rgba(0,0,0,0.001)"
+        stroke={selected ? "#0284c7" : undefined}
+        strokeWidth={selected ? 1.5 : 0}
+        dash={selected ? [4, 4] : undefined}
+      />
+      <KonvaText
+        width={w}
+        height={h}
+        text={isEditingText ? "" : element.text}
+        fontFamily={element.font.family}
+        fontSize={(element.font.size * pxPerInch) / 72}
+        fontStyle={`${element.font.italic ? "italic" : "normal"} ${element.font.weight >= 600 ? "bold" : "normal"}`}
+        fill={element.font.color}
+        align={element.align}
+        verticalAlign={element.verticalAlign}
+      />
+    </Group>
   );
 }
 

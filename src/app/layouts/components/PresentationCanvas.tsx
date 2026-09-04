@@ -126,6 +126,114 @@ export function PresentationCanvas({
   const isCreating = activeTool !== "select" && activeTool !== "image";
 
   const onStageMouseDown = (e: Konva.KonvaEventObject<MouseEvent>) => {
+    if (activeTool !== "select" && activeTool !== "image") {
+      const stage = e.target.getStage();
+      const pointer = stage?.getPointerPosition();
+      if (pointer) {
+        const pt = pointerToSlideInches(pointer);
+        const id = `el-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        if (activeTool === "table") {
+          presentation.addElement({
+            id,
+            type: "table",
+            bbox: { x: pt.x, y: pt.y, w: 8, h: 3 },
+            rows: 3,
+            cols: 3,
+            colWidths: [1.2, 3.6, 3.2],
+            cells: [
+              [
+                { text: "#", font: { family: "Calibri", size: 14, weight: 700, color: "#FFFFFF" }, fill: { type: "solid", color: "#C8102E" }, align: "center", verticalAlign: "middle" },
+                { text: "Visitor Name", font: { family: "Calibri", size: 14, weight: 700, color: "#FFFFFF" }, fill: { type: "solid", color: "#C8102E" }, align: "left", verticalAlign: "middle" },
+                { text: "Invited By", font: { family: "Calibri", size: 14, weight: 700, color: "#FFFFFF" }, fill: { type: "solid", color: "#C8102E" }, align: "left", verticalAlign: "middle" },
+              ],
+              [
+                { text: "1", font: { family: "Calibri", size: 13, weight: 400, color: "#222222" }, align: "center", verticalAlign: "middle" },
+                { text: "", font: { family: "Calibri", size: 13, weight: 400, color: "#222222" }, align: "left", verticalAlign: "middle" },
+                { text: "", font: { family: "Calibri", size: 13, weight: 400, color: "#555555" }, align: "left", verticalAlign: "middle" },
+              ],
+              [
+                { text: "2", font: { family: "Calibri", size: 13, weight: 400, color: "#222222" }, align: "center", verticalAlign: "middle" },
+                { text: "", font: { family: "Calibri", size: 13, weight: 400, color: "#222222" }, align: "left", verticalAlign: "middle" },
+                { text: "", font: { family: "Calibri", size: 13, weight: 400, color: "#555555" }, align: "left", verticalAlign: "middle" },
+              ],
+            ],
+            borderColor: "#CBD5E1",
+            borderWidth: 1,
+          });
+          onSelectTool("select");
+          return;
+        }
+        if (activeTool === "media") {
+          presentation.addElement({
+            id,
+            type: "media",
+            bbox: { x: pt.x, y: pt.y, w: 1.5, h: 1.5 },
+            assetId: "countdown_30s_240px_silent.mp4",
+            mediaType: "video",
+            durationSeconds: 30,
+            autoPlay: true,
+          });
+          onSelectTool("select");
+          return;
+        }
+        if (activeTool === "rect") {
+          presentation.addElement({
+            id,
+            type: "rect",
+            bbox: { x: pt.x, y: pt.y, w: 2.5, h: 1.5 },
+            fill: { type: "solid", color: "#C8102E" },
+          });
+          onSelectTool("select");
+          return;
+        }
+        if (activeTool === "text") {
+          presentation.addElement({
+            id,
+            type: "text",
+            bbox: { x: pt.x, y: pt.y, w: 4, h: 0.8 },
+            text: "Text",
+            font: { family: "Calibri", size: 24, weight: 400, color: "#0F172A" },
+            align: "left",
+            verticalAlign: "top",
+          });
+          onSelectTool("select");
+          return;
+        }
+        if (activeTool === "ellipse") {
+          presentation.addElement({
+            id,
+            type: "ellipse",
+            bbox: { x: pt.x, y: pt.y, w: 2, h: 1.5 },
+            fill: { type: "solid", color: "#228B22" },
+          });
+          onSelectTool("select");
+          return;
+        }
+        if (activeTool === "line") {
+          presentation.addElement({
+            id,
+            type: "line",
+            from: { x: pt.x, y: pt.y },
+            to: { x: pt.x + 2, y: pt.y },
+            stroke: { color: "#C8102E", width: 2 },
+          });
+          onSelectTool("select");
+          return;
+        }
+        if (activeTool === "arrow") {
+          presentation.addElement({
+            id,
+            type: "arrow",
+            from: { x: pt.x, y: pt.y },
+            to: { x: pt.x + 2, y: pt.y },
+            stroke: { color: "#C8102E", width: 2 },
+          });
+          onSelectTool("select");
+          return;
+        }
+      }
+    }
+
     if (e.target === e.target.getStage()) {
       presentation.setSelection(null);
     }
@@ -533,6 +641,142 @@ function RenderPresentationElement({
     );
   }
 
+  if (el.type === "table") {
+    const x = el.bbox.x * PX_PER_INCH;
+    const y = el.bbox.y * PX_PER_INCH;
+    const width = el.bbox.w * PX_PER_INCH;
+    const height = el.bbox.h * PX_PER_INCH;
+    const rows = el.rows || el.cells.length || 1;
+    const cols = el.cols || (el.cells[0]?.length ?? 1);
+    const colWidthsPx = el.colWidths
+      ? el.colWidths.map((w) => w * PX_PER_INCH)
+      : Array(cols).fill(width / cols);
+    const rowHeightsPx = el.rowHeights
+      ? el.rowHeights.map((h) => h * PX_PER_INCH)
+      : Array(rows).fill(height / rows);
+
+    return (
+      <Group
+        ref={registerRef}
+        x={x}
+        y={y}
+        width={width}
+        height={height}
+        draggable
+        onClick={onSelect}
+        onDragEnd={(e) => {
+          const nx = e.target.x() / PX_PER_INCH;
+          const ny = e.target.y() / PX_PER_INCH;
+          onChange({ bbox: { ...el.bbox, x: nx, y: ny } });
+        }}
+      >
+        <Rect
+          x={0}
+          y={0}
+          width={width}
+          height={height}
+          stroke={el.borderColor || "#CBD5E1"}
+          strokeWidth={el.borderWidth || 1}
+        />
+        {el.cells.map((row, rIdx) => {
+          let cellY = 0;
+          for (let r = 0; r < rIdx; r++) cellY += rowHeightsPx[r] || height / rows;
+          const cellH = rowHeightsPx[rIdx] || height / rows;
+
+          return row.map((cell, cIdx) => {
+            let cellX = 0;
+            for (let c = 0; c < cIdx; c++) cellX += colWidthsPx[c] || width / cols;
+            const cellW = colWidthsPx[cIdx] || width / cols;
+
+            return (
+              <Group key={`cell-${rIdx}-${cIdx}`} x={cellX} y={cellY}>
+                <Rect
+                  x={0}
+                  y={0}
+                  width={cellW}
+                  height={cellH}
+                  fill={cell.fill?.type === "solid" ? cell.fill.color : "#FFFFFF"}
+                  stroke={el.borderColor || "#E2E8F0"}
+                  strokeWidth={0.5}
+                />
+                <Text
+                  x={8}
+                  y={cellH / 2 - 8}
+                  width={cellW - 16}
+                  height={cellH}
+                  text={cell.text}
+                  fontFamily={cell.font?.family || "Calibri"}
+                  fontSize={cell.font?.size || 14}
+                  fontStyle={cell.font?.weight && cell.font.weight >= 600 ? "bold" : "normal"}
+                  fill={cell.font?.color || "#222222"}
+                  align={cell.align || "left"}
+                  verticalAlign="middle"
+                  listening={false}
+                />
+              </Group>
+            );
+          });
+        })}
+      </Group>
+    );
+  }
+
+  if (el.type === "media") {
+    const x = el.bbox.x * PX_PER_INCH;
+    const y = el.bbox.y * PX_PER_INCH;
+    const width = el.bbox.w * PX_PER_INCH;
+    const height = el.bbox.h * PX_PER_INCH;
+    const label = el.durationSeconds ? `${el.durationSeconds}s Timer` : "Media Video";
+
+    return (
+      <Group
+        ref={registerRef}
+        x={x}
+        y={y}
+        width={width}
+        height={height}
+        draggable
+        onClick={onSelect}
+        onDragEnd={(e) => {
+          const nx = e.target.x() / PX_PER_INCH;
+          const ny = e.target.y() / PX_PER_INCH;
+          onChange({ bbox: { ...el.bbox, x: nx, y: ny } });
+        }}
+      >
+        <Rect
+          x={0}
+          y={0}
+          width={width}
+          height={height}
+          fill="#1E293B"
+          stroke="#C8102E"
+          strokeWidth={2}
+          cornerRadius={6}
+        />
+        <Rect
+          x={width / 2 - 16}
+          y={height / 2 - 20}
+          width={32}
+          height={24}
+          fill="#C8102E"
+          cornerRadius={4}
+        />
+        <Text
+          x={0}
+          y={height / 2 + 8}
+          width={width}
+          text={label}
+          fontFamily="Calibri"
+          fontSize={12}
+          fontStyle="bold"
+          fill="#FFFFFF"
+          align="center"
+          listening={false}
+        />
+      </Group>
+    );
+  }
+
   return null;
 }
 
@@ -559,12 +803,87 @@ function RenderMasterElement({ element }: { element: any }) {
         width={element.bbox.w * PX_PER_INCH}
         height={element.bbox.h * PX_PER_INCH}
         text={element.text}
-        fontFamily={element.font?.family ?? "Inter"}
+        fontFamily={element.font?.family ?? "Calibri"}
         fontSize={element.font?.size ?? 16}
         fill={element.font?.color ?? "#000000"}
         align={element.align ?? "left"}
         listening={false}
       />
+    );
+  }
+  if (element.type === "table") {
+    const x = element.bbox.x * PX_PER_INCH;
+    const y = element.bbox.y * PX_PER_INCH;
+    const width = element.bbox.w * PX_PER_INCH;
+    const height = element.bbox.h * PX_PER_INCH;
+    const rows = element.rows || element.cells?.length || 1;
+    const cols = element.cols || (element.cells?.[0]?.length ?? 1);
+    const colWidthsPx = element.colWidths
+      ? element.colWidths.map((w: number) => w * PX_PER_INCH)
+      : Array(cols).fill(width / cols);
+    const rowHeightsPx = element.rowHeights
+      ? element.rowHeights.map((h: number) => h * PX_PER_INCH)
+      : Array(rows).fill(height / rows);
+
+    return (
+      <Group x={x} y={y} listening={false}>
+        <Rect
+          x={0}
+          y={0}
+          width={width}
+          height={height}
+          stroke={element.borderColor || "#CBD5E1"}
+          strokeWidth={element.borderWidth || 1}
+        />
+        {element.cells?.map((row: any[], rIdx: number) => {
+          let cellY = 0;
+          for (let r = 0; r < rIdx; r++) cellY += rowHeightsPx[r] || height / rows;
+          const cellH = rowHeightsPx[rIdx] || height / rows;
+          return row.map((cell: any, cIdx: number) => {
+            let cellX = 0;
+            for (let c = 0; c < cIdx; c++) cellX += colWidthsPx[c] || width / cols;
+            const cellW = colWidthsPx[cIdx] || width / cols;
+            return (
+              <Group key={`mcell-${rIdx}-${cIdx}`} x={cellX} y={cellY}>
+                <Rect
+                  x={0}
+                  y={0}
+                  width={cellW}
+                  height={cellH}
+                  fill={cell.fill?.type === "solid" ? cell.fill.color : "#FFFFFF"}
+                  stroke={element.borderColor || "#E2E8F0"}
+                  strokeWidth={0.5}
+                />
+                <Text
+                  x={6}
+                  y={cellH / 2 - 7}
+                  width={cellW - 12}
+                  text={cell.text}
+                  fontFamily={cell.font?.family || "Calibri"}
+                  fontSize={cell.font?.size || 13}
+                  fontStyle={cell.font?.weight && cell.font.weight >= 600 ? "bold" : "normal"}
+                  fill={cell.font?.color || "#222222"}
+                  align={cell.align || "left"}
+                />
+              </Group>
+            );
+          });
+        })}
+      </Group>
+    );
+  }
+  if (element.type === "media") {
+    const x = element.bbox.x * PX_PER_INCH;
+    const y = element.bbox.y * PX_PER_INCH;
+    const width = element.bbox.w * PX_PER_INCH;
+    const height = element.bbox.h * PX_PER_INCH;
+    const label = element.durationSeconds ? `${element.durationSeconds}s Timer` : "Media Video";
+    return (
+      <Group x={x} y={y} listening={false}>
+        <Rect x={0} y={0} width={width} height={height} fill="#1E293B" stroke="#C8102E" strokeWidth={2} cornerRadius={6} />
+        <Rect x={width / 2 - 16} y={height / 2 - 20} width={32} height={24} fill="#C8102E" cornerRadius={4} />
+        <Text x={0} y={height / 2 + 8} width={width} text={label} fontFamily="Calibri" fontSize={12} fontStyle="bold" fill="#FFFFFF" align="center" />
+      </Group>
     );
   }
   return null;

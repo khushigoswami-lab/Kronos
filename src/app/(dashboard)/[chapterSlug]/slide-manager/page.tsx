@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSession } from "next-auth/react";
 import { useChapterContext } from "@/contexts/ChapterContext";
-import { LayoutsEditor } from "@/app/layouts/LayoutsEditor";
 import {
   useSlideDefinitions,
   useUpdateSlide,
@@ -69,6 +68,7 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
+  DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog";
 import {
@@ -104,7 +104,7 @@ import {
   FileText,
   Users,
   Pencil,
-  Paintbrush,
+  ExternalLink,
   FolderPlus,
   MoreVertical,
   Edit3,
@@ -152,7 +152,6 @@ interface SortableSlideProps {
   onPreviewContent: (slide: SlideDefinition) => void;
   onMoveToSection: (slideId: string, targetSection: string) => void;
   onAddLayout: (slide: SlideDefinition) => void;
-  onEditVisually: (slide: SlideDefinition) => void;
   allSections: string[];
   orphanSections: string[];
   isPending: boolean;
@@ -162,7 +161,7 @@ interface SortableSlideProps {
   chapterId: string;
 }
 
-function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onPreviewContent, onMoveToSection, onAddLayout, onEditVisually, allSections, orphanSections, isPending, isCloning, health, range, chapterId }: SortableSlideProps) {
+function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onPreviewContent, onMoveToSection, onAddLayout, allSections, orphanSections, isPending, isCloning, health, range, chapterId }: SortableSlideProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: slide.id,
     data: { section: slide.section },
@@ -299,7 +298,7 @@ function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onPr
       </div>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="flex items-center gap-2 min-w-0 flex-wrap">
           <span
             className={cn(
               "text-sm font-medium truncate",
@@ -309,6 +308,20 @@ function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onPr
           >
             {slide.label}
           </span>
+          {slide.masterLayoutId && (
+            <Badge
+              variant="outline"
+              className="text-[10px] px-1.5 py-0 h-4 shrink-0 font-medium border-primary/40 bg-primary/5 text-primary flex items-center gap-1 cursor-pointer hover:bg-primary/10"
+              onClick={(e) => {
+                e.stopPropagation();
+                onAddLayout(slide);
+              }}
+              title="Click to view or change layout"
+            >
+              <LayoutGrid className="h-2.5 w-2.5" />
+              Layout assigned
+            </Badge>
+          )}
           {Boolean((slide.config as Record<string, unknown> | null)?.showTimer) && (
             <Badge variant="secondary" className="text-[10px] px-1.5 py-0 h-4 shrink-0 font-medium bg-amber-500/10 text-amber-600 border-amber-500/20">
               ⏱️ Timer
@@ -345,22 +358,6 @@ function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onPr
       </div>
 
       <div className="flex items-center gap-1.5 shrink-0 ml-auto">
-        {/* Visual Edit — opens PPT Builder canvas for this slide */}
-        <Button
-          variant="ghost"
-          size="sm"
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={() => onEditVisually(slide)}
-          disabled={isPending}
-          aria-label={`Edit ${slide.label} visually in PPT Builder`}
-          title="Edit visually in PPT Builder"
-          className={cn(
-            "h-11 w-11 sm:h-7 sm:w-7 p-0 cursor-pointer text-muted-foreground hover:text-violet-500",
-            "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
-          )}
-        >
-          <Paintbrush className="h-3.5 w-3.5" />
-        </Button>
         {/* Eye — preview: always rendered on every row type */}
         <Button
           variant="ghost"
@@ -573,7 +570,6 @@ interface SectionGroupProps {
   onPreviewContent: (slide: SlideDefinition) => void;
   onMoveToSection: (slideId: string, targetSection: string) => void;
   onAddLayout: (slide: SlideDefinition) => void;
-  onEditVisually: (slide: SlideDefinition) => void;
   onRenameSection: (section: string) => void;
   onDeleteSection: (section: string, count: number) => void;
   onMoveSectionUp?: () => void;
@@ -598,7 +594,6 @@ function SectionGroup({
   onPreviewContent,
   onMoveToSection,
   onAddLayout,
-  onEditVisually,
   onRenameSection,
   onDeleteSection,
   onMoveSectionUp,
@@ -718,7 +713,6 @@ function SectionGroup({
                       onPreviewContent={onPreviewContent}
                       onMoveToSection={onMoveToSection}
                       onAddLayout={onAddLayout}
-                      onEditVisually={onEditVisually}
                       allSections={allSections}
                       orphanSections={orphanSections}
                       isPending={isPending}
@@ -844,7 +838,6 @@ export default function SlideManagerPage() {
   const [previewSlide, setPreviewSlide] = useState<SlideDefinition | null>(null);
   const [previewTotalPages, setPreviewTotalPages] = useState(1);
   const [layoutPickerSlide, setLayoutPickerSlide] = useState<SlideDefinition | null>(null);
-  const [visualEditSlide, setVisualEditSlide] = useState<SlideDefinition | null>(null);
 
   // Layouts for the per-slide "Add Layout" picker — only fetched once the
   // dialog is actually open, since most Slide Manager visits never touch it.
@@ -1146,21 +1139,12 @@ export default function SlideManagerPage() {
   }
 
   return (
-    <div style={{ display: "flex", gap: 0, height: visualEditSlide ? "100%" : undefined, overflow: visualEditSlide ? "hidden" : undefined }}>
-      {/* ── Slide List Column ── */}
-      <div
-        style={{
-          flex: visualEditSlide ? "0 0 420px" : "1",
-          overflowY: "auto",
-          minWidth: 0,
-        }}
-      >
-      <div
-        className={cn(
-          "space-y-6 max-w-4xl",
-          hasUnsavedChanges && "pb-24 sm:pb-0 sm:pt-20",
-        )}
-      >
+    <div
+      className={cn(
+        "space-y-6 max-w-4xl",
+        hasUnsavedChanges && "pb-24 sm:pb-0 sm:pt-20",
+      )}
+    >
       <UnsavedChangesBar
         hasChanges={hasUnsavedChanges}
         changeCount={changeCount}
@@ -1329,7 +1313,6 @@ export default function SlideManagerPage() {
                   }}
                   onMoveToSection={handleMoveSlide}
                   onAddLayout={setLayoutPickerSlide}
-                  onEditVisually={setVisualEditSlide}
                   onRenameSection={(sec) => setRenamingSection(sec)}
                   onDeleteSection={(sec, count) => setDeletingSectionData({ name: sec, slidesCount: count })}
                   onMoveSectionUp={sIdx > 0 ? () => handleMoveSection(section, "up") : undefined}
@@ -1432,11 +1415,27 @@ export default function SlideManagerPage() {
         open={layoutPickerSlide !== null}
         onOpenChange={(open) => !open && setLayoutPickerSlide(null)}
       >
-        <DialogContent>
+        <DialogContent className="max-w-xl">
           <DialogHeader>
-            <DialogTitle>
-              Choose a layout for &ldquo;{layoutPickerSlide?.label}&rdquo;
-            </DialogTitle>
+            <div className="flex items-center justify-between pr-4">
+              <div>
+                <DialogTitle>
+                  Choose a layout for &ldquo;{layoutPickerSlide?.label}&rdquo;
+                </DialogTitle>
+                <DialogDescription className="text-xs text-muted-foreground mt-0.5">
+                  Select a layout template defined in the Layouts section.
+                </DialogDescription>
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                className="text-xs h-7 gap-1 border-primary/30 text-primary hover:bg-primary/10"
+                onClick={() => window.open("/layouts", "_blank")}
+                title="Open Layouts section in new tab"
+              >
+                Layouts Section <ExternalLink className="h-3 w-3" />
+              </Button>
+            </div>
           </DialogHeader>
           <div className="flex flex-col gap-3 max-h-[60vh] overflow-y-auto p-1">
             {layoutsLoading ? (
@@ -1446,13 +1445,24 @@ export default function SlideManagerPage() {
                 Couldn&apos;t load layouts. Check your connection and reopen this dialog to retry.
               </p>
             ) : !layoutsData?.layouts.length ? (
-              <p className="text-sm text-muted-foreground py-4 text-center">
-                No saved layouts yet — create one in the Layout Editor first.
-              </p>
+              <div className="text-center py-6">
+                <p className="text-sm text-muted-foreground mb-3">
+                  No saved layouts yet — define custom layouts in the Layouts section first.
+                </p>
+                <Button
+                  size="sm"
+                  onClick={() => window.open("/layouts", "_blank")}
+                >
+                  Open Layouts Section <ExternalLink className="h-3.5 w-3.5 ml-1.5" />
+                </Button>
+              </div>
             ) : (
               <>
-                <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wider px-1">
-                  Saved Custom Layouts ({layoutsData.layouts.length})
+                <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground uppercase tracking-wider px-1">
+                  <span>Saved Custom Layouts ({layoutsData.layouts.length})</span>
+                  <span className="text-[11px] normal-case text-muted-foreground/80 font-normal">
+                    Defined in /layouts
+                  </span>
                 </div>
                 {layoutsData.layouts.map((layout) => {
                   const isCurrent = layoutPickerSlide?.masterLayoutId === layout.id;
@@ -1479,30 +1489,43 @@ export default function SlideManagerPage() {
                         </span>
                       </div>
 
-                      <Button
-                        size="sm"
-                        variant={isCurrent ? "secondary" : "default"}
-                        disabled={updateSlide.isPending || isCurrent}
-                        onClick={() => {
-                          if (!layoutPickerSlide) return;
-                          const slideId = layoutPickerSlide.id;
-                          updateSlide.mutate(
-                            { slideId, masterLayoutId: layout.id },
-                            {
-                              onSuccess: () => {
-                                setLocalSlides((prev) =>
-                                  applySlideUpdate(prev, { id: slideId, masterLayoutId: layout.id }),
-                                );
-                                toast.success(`Assigned "${layout.name}" to ${layoutPickerSlide.label}`);
-                                setLayoutPickerSlide(null);
+                      <div className="flex items-center gap-2">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-8 text-xs text-muted-foreground hover:text-foreground"
+                          onClick={() => {
+                            window.open(`/layouts?layoutId=${layout.id}`, "_blank");
+                          }}
+                          title="Open and edit this layout in Layouts section"
+                        >
+                          Edit Layout <ExternalLink className="h-3 w-3 ml-1" />
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant={isCurrent ? "secondary" : "default"}
+                          disabled={updateSlide.isPending || isCurrent}
+                          onClick={() => {
+                            if (!layoutPickerSlide) return;
+                            const slideId = layoutPickerSlide.id;
+                            updateSlide.mutate(
+                              { slideId, masterLayoutId: layout.id },
+                              {
+                                onSuccess: () => {
+                                  setLocalSlides((prev) =>
+                                    applySlideUpdate(prev, { id: slideId, masterLayoutId: layout.id }),
+                                  );
+                                  toast.success(`Assigned "${layout.name}" to ${layoutPickerSlide.label}`);
+                                  setLayoutPickerSlide(null);
+                                },
+                                onError: () => toast.error(`Failed to assign "${layout.name}"`),
                               },
-                              onError: () => toast.error(`Failed to assign "${layout.name}"`),
-                            },
-                          );
-                        }}
-                      >
-                        {isCurrent ? "Currently Used" : "Use this Layout"}
-                      </Button>
+                            );
+                          }}
+                        >
+                          {isCurrent ? "Currently Used" : "Use this Layout"}
+                        </Button>
+                      </div>
                     </div>
                   );
                 })}
@@ -1539,24 +1562,6 @@ export default function SlideManagerPage() {
           </div>
         </DialogContent>
       </Dialog>
-
-      </div>{/* end inner space-y-6 div */}
-      </div>{/* end slide list column */}
-
-      {/* ── Canvas Editor Column (same as Layouts page) ── */}
-      {visualEditSlide && (
-        <div style={{ flex: 1, minWidth: 0, overflow: "hidden", height: "100%" }}>
-          <LayoutsEditor
-            currentUser={{
-              id: session?.user?.id ?? "",
-              role: session?.user?.role ?? "CHAPTER_ADMIN",
-              chapterId: selectedChapterId ?? (session?.user as any)?.chapterId ?? null,
-            }}
-            initialSlideLabel={visualEditSlide.label}
-            onBack={() => setVisualEditSlide(null)}
-          />
-        </div>
-      )}
     </div>
   );
 }

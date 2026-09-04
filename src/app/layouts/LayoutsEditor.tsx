@@ -52,7 +52,17 @@ export type LibraryItem = LayoutListEntry & {
   targetScope?: "ALL" | "MEMBER_SLIDES" | "STATIC_SLIDES";
 };
 
-export function LayoutsEditor({ currentUser, initialSlideLabel, onBack }: { currentUser: CurrentUser; initialSlideLabel?: string; onBack?: () => void }) {
+export function LayoutsEditor({
+  currentUser,
+  initialSlideLabel,
+  initialLayoutId,
+  onBack,
+}: {
+  currentUser: CurrentUser;
+  initialSlideLabel?: string;
+  initialLayoutId?: string;
+  onBack?: () => void;
+}) {
   const isSuperAdmin = currentUser.role === "SUPER_ADMIN";
   const isChapterAdmin = currentUser.role === "CHAPTER_ADMIN";
   const isShowrunner = (currentUser.designations ?? []).includes("showrunner");
@@ -65,8 +75,8 @@ export function LayoutsEditor({ currentUser, initialSlideLabel, onBack }: { curr
     return "light";
   });
   const [viewportWidth, setViewportWidth] = useState<number | null>(null);
-  const [activeId, setActiveId] = useState<string | null>(null);
-  const [workspaceMode, setWorkspaceMode] = useState<"presentation" | "layouts">("presentation");
+  const [activeId, setActiveId] = useState<string | null>(initialLayoutId ?? null);
+  const [workspaceMode, setWorkspaceMode] = useState<"presentation" | "layouts">("layouts");
   const [leftRailCollapsed, setLeftRailCollapsed] = useState<boolean>(() => {
     if (typeof window !== "undefined") {
       return window.localStorage.getItem(LEFT_COLLAPSED_KEY) === "true";
@@ -183,14 +193,21 @@ export function LayoutsEditor({ currentUser, initialSlideLabel, onBack }: { curr
 
   useEffect(() => {
     if (library.status.kind !== "ready") return;
+    const urlParams = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
+    const requestedId = initialLayoutId || urlParams?.get("layoutId");
+    if (requestedId && library.layouts.some((l) => l.id === requestedId)) {
+      if (activeId !== requestedId) setActiveId(requestedId);
+      return;
+    }
     if (activeId && library.layouts.some((l) => l.id === activeId)) return;
     const stored = typeof window !== "undefined" ? window.localStorage.getItem(ACTIVE_LAYOUT_ID_STORAGE_KEY) : null;
     const matched = stored && library.layouts.find((l) => l.id === stored);
-    const targetId = matched ? matched.id : (library.layouts[0]?.id ?? null);
+    const welcomeLayout = library.layouts.find((l) => parseTemplateKeyFromName(l.name) === "welcome");
+    const targetId = matched ? matched.id : (welcomeLayout?.id ?? library.layouts[0]?.id ?? null);
     if (targetId !== activeId) {
       setActiveId(targetId);
     }
-  }, [library.status.kind, library.layouts, activeId]);
+  }, [library.status.kind, library.layouts, activeId, initialLayoutId]);
 
   const activeFull: LayoutFull | null = activeId
     ? (library.getCached(activeId) ?? null)
@@ -825,11 +842,29 @@ function LayoutSession({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [docState.isDirty]);
 
+  const autoSaveDocTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   const onSave = async () => {
+    if (autoSaveDocTimerRef.current) {
+      clearTimeout(autoSaveDocTimerRef.current);
+      autoSaveDocTimerRef.current = null;
+    }
     await library.saveDocument(activeFull.id, docState.doc);
     onThemeSave();
     docState.markSaved();
   };
+
+  useEffect(() => {
+    if (docState.isDirty) {
+      if (autoSaveDocTimerRef.current) clearTimeout(autoSaveDocTimerRef.current);
+      autoSaveDocTimerRef.current = setTimeout(() => {
+        void onSave();
+      }, 1500);
+    }
+    return () => {
+      if (autoSaveDocTimerRef.current) clearTimeout(autoSaveDocTimerRef.current);
+    };
+  }, [docState.isDirty, docState.doc]);
 
   // Image tool has no drag-to-create preview (there's no asset picked yet
   // when the drag starts) — instead, picking or uploading an asset in the
@@ -997,6 +1032,7 @@ function LayoutSession({
             previewCount={previewCount}
             chapterTheme={chapterTheme}
             onUpdateChapterTheme={onThemeUpdate}
+            chapterId={chapterId}
           />
         </div>
         <EditorRightRail

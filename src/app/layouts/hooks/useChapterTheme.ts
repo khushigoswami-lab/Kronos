@@ -115,6 +115,10 @@ export function useChapterTheme(chapterId: string | null) {
 
   const save = useCallback(
     async (data?: Partial<Omit<ChapterThemeData, "id" | "chapterId">>) => {
+      if (autoSaveTimerRef.current) {
+        clearTimeout(autoSaveTimerRef.current);
+        autoSaveTimerRef.current = null;
+      }
       if (!chapterId) return;
       setSaveStatus("saving");
       try {
@@ -216,9 +220,22 @@ export function useChapterTheme(chapterId: string | null) {
         themeRef.current = next;
         return next;
       });
+
+      // Automatically persist to DB with 700ms debounce
+      if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
+      autoSaveTimerRef.current = setTimeout(() => {
+        void save();
+      }, 700);
     },
-    [chapterId],
+    [chapterId, save],
   );
+
+  useEffect(() => {
+    return () => {
+      if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
+      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    };
+  }, []);
 
   return { theme, loading, saveStatus, update, save };
 }

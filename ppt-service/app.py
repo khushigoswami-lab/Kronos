@@ -832,16 +832,40 @@ def generate_presentation():
         if not slides:
             return jsonify({'error': 'No slides in presentation'}), 400
 
-        prs = Presentation()
-        prs.slide_width = Inches(13.333)
-        prs.slide_height = Inches(7.5)
-        blank_layout = prs.slide_layouts[6]
+        theme_path = os.path.join(os.path.dirname(__file__), 'static', 'assets', 'kronos_theme.pptx')
+        if os.path.exists(theme_path):
+            prs = Presentation(theme_path)
+            while len(prs.slides) > 0:
+                rId = prs.slides._sldIdLst[0].rId
+                prs.part.drop_rel(rId)
+                del prs.slides._sldIdLst[0]
+            bni_layout = prs.slide_layouts[11] if len(prs.slide_layouts) > 11 else prs.slide_layouts[0]
+            blank_layout = prs.slide_layouts[6] if len(prs.slide_layouts) > 6 else prs.slide_layouts[0]
+        else:
+            prs = Presentation()
+            prs.slide_width = Inches(13.333)
+            prs.slide_height = Inches(7.5)
+            bni_layout = prs.slide_layouts[6]
+            blank_layout = prs.slide_layouts[6]
 
         for s in slides:
-            slide = prs.slides.add_slide(blank_layout)
+            # Check if this slide needs a custom blank canvas or BNI theme chrome
+            bg_info = s.get('background') or {}
+            master_doc = s.get('masterLayoutDocument')
+            if master_doc and isinstance(master_doc, dict):
+                master_bg = master_doc.get('background') or {}
+                if master_bg.get('type') == 'image' or (master_bg.get('type') == 'color' and master_bg.get('value', '').upper() not in ['#FFFFFF', '#FFF', '']):
+                    chosen_layout = blank_layout
+                else:
+                    chosen_layout = bni_layout
+            elif bg_info.get('type') == 'image' or (bg_info.get('type') == 'color' and bg_info.get('value', '').upper() not in ['#FFFFFF', '#FFF', '']):
+                chosen_layout = blank_layout
+            else:
+                chosen_layout = bni_layout
+
+            slide = prs.slides.add_slide(chosen_layout)
 
             # 1. Apply MasterLayout chrome if provided
-            master_doc = s.get('masterLayoutDocument')
             if master_doc and isinstance(master_doc, dict):
                 render_chrome(slide, master_doc, asset_lookup)
             elif s.get('background'):

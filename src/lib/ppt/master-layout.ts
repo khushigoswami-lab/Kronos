@@ -137,12 +137,58 @@ const ellipseElementSchema = z.object({
   rotation: z.number().finite().min(-360).max(360).optional(),
 });
 
+const arrowElementSchema = z.object({
+  ...elementBase,
+  type: z.literal("arrow"),
+  from: pointSchema,
+  to: pointSchema,
+  stroke: strokeSchema,
+});
+
+const tableCellSchema = z.object({
+  text: z.string(),
+  font: fontSpecSchema.optional(),
+  fill: fillSchema.optional(),
+  align: hAlign.optional(),
+  verticalAlign: vAlign.optional(),
+});
+
+const tableElementSchema = z.object({
+  ...elementBase,
+  type: z.literal("table"),
+  bbox: bboxSchema,
+  rows: z.number().int().min(1).max(50),
+  cols: z.number().int().min(1).max(20),
+  colWidths: z.array(z.number().finite()).optional(),
+  rowHeights: z.array(z.number().finite()).optional(),
+  cells: z.array(z.array(tableCellSchema)),
+  borderColor: hexColor.optional(),
+  borderWidth: z.number().finite().min(0).max(20).optional(),
+});
+
+const mediaElementSchema = z.object({
+  ...elementBase,
+  type: z.literal("media"),
+  bbox: bboxSchema,
+  assetId: z.string().optional(),
+  url: z.string().optional(),
+  mediaType: z.enum(["video", "audio"]).default("video"),
+  posterAssetId: z.string().optional(),
+  posterUrl: z.string().optional(),
+  durationSeconds: z.number().optional(),
+  autoPlay: z.boolean().optional(),
+  loop: z.boolean().optional(),
+});
+
 const elementSchema = z.discriminatedUnion("type", [
   rectElementSchema,
   textElementSchema,
   imageElementSchema,
   lineElementSchema,
   ellipseElementSchema,
+  arrowElementSchema,
+  tableElementSchema,
+  mediaElementSchema,
 ]);
 
 // ── Slots (dynamic regions Python fills with meeting data) ──────────────────
@@ -180,7 +226,15 @@ const photoGridSlotSchema = z.object({
   borderWidth: z.number().finite().min(0).max(20).optional(),
   photoSource: z.enum(["auto", "manual"]).optional(),
   overrideImages: z.array(z.string()).optional(),
-  photoCount: z.number().int().min(1).max(8).optional(),
+  photoCount: z.number().int().min(1).max(10).optional(),
+  captionConfig: z
+    .object({
+      enabled: z.boolean(),
+      nameFont: fontSpecSchema.optional(),
+      subFont: fontSpecSchema.optional(),
+      height: z.number().optional(),
+    })
+    .optional(),
 });
 
 const namesSlotSchema = z.object({
@@ -293,6 +347,10 @@ export type TextElement = z.infer<typeof textElementSchema>;
 export type ImageElement = z.infer<typeof imageElementSchema>;
 export type LineElement = z.infer<typeof lineElementSchema>;
 export type EllipseElement = z.infer<typeof ellipseElementSchema>;
+export type ArrowElement = z.infer<typeof arrowElementSchema>;
+export type TableCell = z.infer<typeof tableCellSchema>;
+export type TableElement = z.infer<typeof tableElementSchema>;
+export type MediaElement = z.infer<typeof mediaElementSchema>;
 export type PhotoGridSlot = z.infer<typeof photoGridSlotSchema>;
 export type NamesSlot = z.infer<typeof namesSlotSchema>;
 export type TitleSlot = z.infer<typeof titleSlotSchema>;

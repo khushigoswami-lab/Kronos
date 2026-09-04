@@ -10,6 +10,7 @@ import type {
   LayoutFontSpec,
   LayoutBackground,
   PhotoShape,
+  TableElement,
 } from "@/lib/ppt/master-layout";
 import { PHOTO_SHAPES } from "@/lib/ppt/master-layout";
 import { TEMPLATE_KEYS, type TemplateKey } from "@/lib/ppt/template-slots";
@@ -342,6 +343,10 @@ function PropertiesBody({
         element={selected.element}
         chapterId={chapterId}
         onUpdate={(partial) => document.updateElement(selected.element.id, partial)}
+        onDelete={() => {
+          document.removeElement(selected.element.id);
+          document.setSelection(null);
+        }}
       />
     );
   }
@@ -716,10 +721,12 @@ function ElementInspector({
   element,
   chapterId,
   onUpdate,
+  onDelete,
 }: {
   element: LayoutElement;
   chapterId?: string | null;
   onUpdate: (partial: Partial<LayoutElement>) => void;
+  onDelete?: () => void;
 }) {
   const friendlyTitle = humanizeElementType(element.type);
   const isPptxElement =
@@ -763,6 +770,55 @@ function ElementInspector({
               placeholder="Text content"
             />
           </Row>
+        ) : null}
+        {element.type === "table" ? (
+          <TableDataEditor
+            element={element}
+            onUpdate={(partial) => onUpdate(partial as Partial<LayoutElement>)}
+          />
+        ) : null}
+        {element.type === "media" ? (
+          <>
+            <Row label="Video / Audio File">
+              <TextInput
+                value={element.url ?? element.assetId ?? ""}
+                onChange={(v) => onUpdate({ url: v, assetId: v } as Partial<LayoutElement>)}
+                placeholder="filename.mp4 or URL"
+              />
+            </Row>
+            <Row label="Type">
+              <Select
+                value={element.mediaType ?? "video"}
+                options={[
+                  { value: "video", label: "Video" },
+                  { value: "audio", label: "Audio" },
+                ]}
+                onChange={(mediaType) => onUpdate({ mediaType: mediaType as "video" | "audio" } as Partial<LayoutElement>)}
+              />
+            </Row>
+            <Row label="Duration">
+              <SmallNumber
+                value={element.durationSeconds ?? 0}
+                step={1}
+                min={0}
+                max={3600}
+                suffix="s"
+                onChange={(durationSeconds) => onUpdate({ durationSeconds } as Partial<LayoutElement>)}
+              />
+            </Row>
+            <Row label="Autoplay">
+              <Checkbox
+                checked={element.autoPlay ?? true}
+                onChange={(autoPlay) => onUpdate({ autoPlay } as Partial<LayoutElement>)}
+              />
+            </Row>
+            <Row label="Loop">
+              <Checkbox
+                checked={element.loop ?? false}
+                onChange={(loop) => onUpdate({ loop } as Partial<LayoutElement>)}
+              />
+            </Row>
+          </>
         ) : null}
       </Section>
 
@@ -908,7 +964,287 @@ function ElementInspector({
         </Section>
       )}
 
+      {/* ── Image element: upload / replace / remove photo ── */}
+      {element.type === "image" && (
+        <ImageAssetEditor
+          assetId={element.assetId ?? null}
+          chapterId={chapterId ?? null}
+          onUpdate={(assetId) => onUpdate({ assetId } as Partial<LayoutElement>)}
+          onRemove={() => onUpdate({ assetId: undefined } as Partial<LayoutElement>)}
+        />
+      )}
+
       <Hint>Drag the element on the slide to move or resize it.</Hint>
+
+      {/* ── Delete element ── */}
+      {onDelete && (
+        <div style={{ padding: "8px 12px 12px" }}>
+          <button
+            type="button"
+            onClick={() => {
+              if (window.confirm("Remove this element from the slide?")) onDelete();
+            }}
+            style={{
+              width: "100%",
+              padding: "8px 12px",
+              background: "transparent",
+              border: "1px solid var(--danger, #ef4444)",
+              borderRadius: 5,
+              color: "var(--danger, #ef4444)",
+              fontWeight: 600,
+              fontSize: 12,
+              cursor: "pointer",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 6,
+            }}
+          >
+            <Trash2 size={13} />
+            Delete Element
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Image asset editor — upload / replace / clear ─────────────────────────
+function ImageAssetEditor({
+  assetId,
+  chapterId,
+  onUpdate,
+  onRemove,
+}: {
+  assetId: string | null;
+  chapterId: string | null;
+  onUpdate: (assetId: string) => void;
+  onRemove: () => void;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
+  const { upsert } = useChapterAssets();
+  const previewUrl = useResolvedAssetUrl(assetId);
+
+  const handleFile = async (file: File) => {
+    if (!chapterId) {
+      toast.error("Open this layout from a chapter to upload a photo");
+      return;
+    }
+    setUploading(true);
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      const res = await fetch(
+        `/api/uploads/layout-asset?chapterId=${encodeURIComponent(chapterId)}`,
+        { method: "POST", body: form },
+      );
+      if (!res.ok) throw new Error("Upload failed");
+      const body = (await res.json()) as { asset: ChapterAsset };
+      upsert(body.asset);
+      onUpdate(body.asset.id);
+    } catch {
+      toast.error("Could not upload photo");
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  return (
+    <Section title="Photo">
+      {/* Upload zone */}
+      <div
+        onDrop={(e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) void handleFile(f); }}
+        onDragOver={(e) => e.preventDefault()}
+        onClick={() => !uploading && inputRef.current?.click()}
+        title={chapterId ? "Click or drag a photo here" : "Open from a chapter to upload"}
+        style={{
+          width: "100%",
+          aspectRatio: "16 / 9",
+          border: "1.5px dashed var(--border-strong)",
+          borderRadius: 6,
+          background: "var(--raised)",
+          cursor: uploading || !chapterId ? "not-allowed" : "pointer",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          overflow: "hidden",
+          position: "relative",
+          marginBottom: 6,
+        }}
+      >
+        {previewUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={previewUrl}
+            alt="Element photo"
+            style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+          />
+        ) : (
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
+            {uploading ? (
+              <Loader2 size={18} color="var(--text-muted)" style={{ animation: "spin 1s linear infinite" }} />
+            ) : (
+              <Upload size={18} color="var(--text-muted)" />
+            )}
+            <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
+              {uploading ? "Uploading…" : chapterId ? "Click or drag to upload" : "No chapter selected"}
+            </span>
+          </div>
+        )}
+      </div>
+      <input
+        ref={inputRef}
+        type="file"
+        accept="image/*"
+        style={{ display: "none" }}
+        onChange={(e) => { const f = e.target.files?.[0]; if (f) void handleFile(f); }}
+      />
+      {/* Remove button */}
+      {assetId && (
+        <button
+          type="button"
+          onClick={onRemove}
+          style={{
+            width: "100%",
+            padding: "5px 8px",
+            background: "transparent",
+            border: "1px solid var(--border-strong)",
+            borderRadius: 4,
+            color: "var(--text-muted)",
+            fontSize: 11,
+            cursor: "pointer",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 5,
+          }}
+        >
+          <Trash2 size={11} />
+          Remove Photo
+        </button>
+      )}
+    </Section>
+  );
+}
+
+function TableDataEditor({
+  element,
+  onUpdate,
+}: {
+  element: TableElement;
+  onUpdate: (partial: Partial<TableElement>) => void;
+}) {
+  const updateCell = (rIdx: number, cIdx: number, text: string) => {
+    const nextCells = element.cells.map((row, r) =>
+      r === rIdx
+        ? row.map((cell, c) => (c === cIdx ? { ...cell, text } : cell))
+        : row
+    );
+    onUpdate({ cells: nextCells });
+  };
+
+  const addRow = () => {
+    const cols = element.cols || (element.cells[0]?.length ?? 3);
+    const newRowIdx = element.cells.length;
+    const newRow = Array.from({ length: cols }, (_, cIdx) => ({
+      text: cIdx === 0 ? String(newRowIdx) : "",
+      font: { family: "Calibri", size: 14, weight: 400 as const, color: "#222222" },
+      align: cIdx === 0 ? ("center" as const) : ("left" as const),
+      verticalAlign: "middle" as const,
+    }));
+    const nextCells = [...element.cells, newRow];
+    onUpdate({
+      rows: nextCells.length,
+      cells: nextCells,
+      rowHeights: element.rowHeights ? [...element.rowHeights, 0.65] : undefined,
+    });
+  };
+
+  const removeRow = (rIdx: number) => {
+    if (element.cells.length <= 1) return;
+    const nextCells = element.cells.filter((_, r) => r !== rIdx);
+    onUpdate({
+      rows: nextCells.length,
+      cells: nextCells,
+      rowHeights: element.rowHeights ? element.rowHeights.filter((_, r) => r !== rIdx) : undefined,
+    });
+  };
+
+  const headerRow = element.cells[0] || [];
+  const colHeaders = headerRow.map((c) => c.text || "Column");
+
+  return (
+    <div className="space-y-3 pt-1">
+      <div className="flex items-center justify-between">
+        <span className="text-[11px] font-semibold" style={{ color: "var(--text-secondary)" }}>
+          VISITOR ROWS & DATA
+        </span>
+        <button
+          type="button"
+          onClick={addRow}
+          className="text-xs px-2 py-0.5 rounded bg-red-600 text-white hover:bg-red-700 font-medium"
+        >
+          + Add Row
+        </button>
+      </div>
+
+      <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
+        {element.cells.map((row, rIdx) => {
+          const isHeader = rIdx === 0;
+          return (
+            <div
+              key={`trow-${rIdx}`}
+              className="p-2 rounded space-y-1.5"
+              style={{
+                background: isHeader ? "rgba(200, 16, 46, 0.08)" : "var(--raised, #1e293b)",
+                border: isHeader ? "1px solid rgba(200, 16, 46, 0.3)" : "1px solid var(--border)",
+              }}
+            >
+              <div className="flex items-center justify-between text-[11px] font-medium">
+                <span style={{ color: isHeader ? "#C8102E" : "var(--text-secondary)" }}>
+                  {isHeader ? "Header Row" : `Visitor #${rIdx}`}
+                </span>
+                {!isHeader && element.cells.length > 2 && (
+                  <button
+                    type="button"
+                    onClick={() => removeRow(rIdx)}
+                    className="text-[10px] text-red-500 hover:text-red-400 font-normal"
+                    title="Remove Row"
+                  >
+                    Delete
+                  </button>
+                )}
+              </div>
+
+              <div
+                className="grid gap-1.5"
+                style={{
+                  gridTemplateColumns: row.length === 3 ? "2.2rem 1fr 1fr" : `repeat(${row.length}, 1fr)`,
+                }}
+              >
+                {row.map((cell, cIdx) => (
+                  <input
+                    key={`tcell-${rIdx}-${cIdx}`}
+                    type="text"
+                    value={cell.text}
+                    placeholder={colHeaders[cIdx] || `Col ${cIdx + 1}`}
+                    onChange={(e) => updateCell(rIdx, cIdx, e.target.value)}
+                    className="px-1.5 py-1 text-xs rounded"
+                    style={{
+                      border: "1px solid var(--border)",
+                      background: "var(--canvas-backdrop, #0f172a)",
+                      color: isHeader ? "#C8102E" : "var(--text-primary)",
+                      fontWeight: isHeader || (cell.font?.weight && cell.font.weight >= 600) ? 600 : 400,
+                      textAlign: cell.align === "center" ? "center" : "left",
+                    }}
+                  />
+                ))}
+              </div>
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }
@@ -1216,13 +1552,17 @@ function humanizeSlotKind(k: LayoutSlot["kind"]): string {
 }
 
 function humanizeElementType(t: LayoutElement["type"]): string {
-  return {
+  const map: Record<LayoutElement["type"], string> = {
     text: "Text",
     image: "Image",
     rect: "Rectangle",
     ellipse: "Oval",
     line: "Line",
-  }[t];
+    arrow: "Arrow",
+    table: "Table",
+    media: "Media",
+  };
+  return map[t] || "Element";
 }
 
 function humanizePhotoShape(s: PhotoShape): string {

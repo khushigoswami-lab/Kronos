@@ -498,6 +498,84 @@ function ElementProperties({
         </div>
       ) : null}
 
+      {/* Table Properties */}
+      {el.type === "table" ? (
+        <div className="space-y-3 pt-4" style={{ borderTop: "1px solid var(--border)" }}>
+          <label className="text-[11px] font-semibold" style={{ color: "var(--text-secondary)" }}>TABLE PROPERTIES</label>
+          <div className="flex items-center justify-between">
+            <span style={{ color: "var(--text-secondary)" }}>Rows:</span>
+            <span className="font-mono text-xs" style={{ color: "var(--text-primary)" }}>{el.rows || el.cells.length}</span>
+          </div>
+          <div className="flex items-center justify-between">
+            <span style={{ color: "var(--text-secondary)" }}>Columns:</span>
+            <span className="font-mono text-xs" style={{ color: "var(--text-primary)" }}>{el.cols || (el.cells[0]?.length ?? 0)}</span>
+          </div>
+          <div className="flex items-center justify-between">
+            <span style={{ color: "var(--text-secondary)" }}>Border Color:</span>
+            <input
+              type="color"
+              value={el.borderColor || "#CBD5E1"}
+              onChange={(e) => presentation.updateElement(el.id, { borderColor: e.target.value })}
+              className="h-6 w-6 cursor-pointer border-0 bg-transparent"
+            />
+          </div>
+        </div>
+      ) : null}
+
+      {/* Media Properties */}
+      {el.type === "media" ? (
+        <div className="space-y-3 pt-4" style={{ borderTop: "1px solid var(--border)" }}>
+          <label className="text-[11px] font-semibold" style={{ color: "var(--text-secondary)" }}>MEDIA & COUNTDOWN TIMER</label>
+          <div className="space-y-1">
+            <span style={{ color: "var(--text-secondary)" }}>Timer / Video Preset:</span>
+            <select
+              value={el.assetId || ""}
+              onChange={(e) => {
+                const val = e.target.value;
+                const dur = val.includes("15s") ? 15 : val.includes("30s") ? 30 : 60;
+                presentation.updateElement(el.id, { assetId: val, durationSeconds: dur });
+              }}
+              className="w-full rounded px-2 py-1.5 text-xs"
+              style={{
+                border: "1px solid var(--border)",
+                background: "var(--raised)",
+                color: "var(--text-primary)",
+              }}
+            >
+              <option value="countdown_30s_240px_silent.mp4">30s Countdown Timer (Weekly Presentation)</option>
+              <option value="countdown_15s_240px_silent.mp4">15s Countdown Timer (Referrals)</option>
+              <option value="bni_anthem.mp4">BNI Anthem</option>
+              <option value="custom">Custom Media File</option>
+            </select>
+          </div>
+          <div className="flex items-center justify-between">
+            <span style={{ color: "var(--text-secondary)" }}>Duration (Seconds):</span>
+            <input
+              type="number"
+              min="1"
+              max="600"
+              value={el.durationSeconds || 30}
+              onChange={(e) => presentation.updateElement(el.id, { durationSeconds: parseInt(e.target.value) || 30 })}
+              className="w-16 rounded px-2 py-1"
+              style={{
+                border: "1px solid var(--border)",
+                background: "var(--raised)",
+                color: "var(--text-primary)",
+              }}
+            />
+          </div>
+          <div className="flex items-center justify-between">
+            <span style={{ color: "var(--text-secondary)" }}>Auto Play:</span>
+            <input
+              type="checkbox"
+              checked={el.autoPlay ?? true}
+              onChange={(e) => presentation.updateElement(el.id, { autoPlay: e.target.checked })}
+              className="rounded"
+            />
+          </div>
+        </div>
+      ) : null}
+
       {/* Z-Order Layering Controls */}
       <div className="space-y-2 pt-4" style={{ borderTop: "1px solid var(--border)" }}>
         <label className="text-[11px] font-semibold" style={{ color: "var(--text-secondary)" }}>LAYERING (Z-ORDER)</label>

@@ -33,48 +33,70 @@ const CATEGORY_ORDER: ReadonlyArray<{
   label: string;
   keys: ReadonlyArray<TemplateKey>;
 }> = [
+  // ── 1. Opening ────────────────────────────────────────────────────────────
   {
-    label: "People",
-    keys: [
-      "multi_person",
-      "single_person",
-      "side_by_side",
-      "presenter_card",
-      "champion",
-      "sponsor",
-      "visitor_welcome",
-    ],
+    label: "Opening",
+    keys: ["welcome"],
   },
+  // ── 2. National Anthem ────────────────────────────────────────────────────
+  {
+    label: "National Anthem",
+    keys: ["video"],
+  },
+  // ── 3. Success Stories ────────────────────────────────────────────────────
+  {
+    label: "Success Stories",
+    keys: ["single_person", "side_by_side"],
+  },
+  // ── 4. Announcements ──────────────────────────────────────────────────────
+  {
+    label: "Announcements",
+    keys: ["presenter_card", "title_only", "text_content", "image_slide"],
+  },
+  // ── 5. Sponsors & Partners ────────────────────────────────────────────────
+  {
+    label: "Sponsors & Partners",
+    keys: ["sponsor", "multi_person", "champion", "sponsor_video_sequence"],
+  },
+  // ── 6. Visitors & Guests ──────────────────────────────────────────────────
+  {
+    label: "Visitors & Guests",
+    keys: ["visitor_welcome"],
+  },
+  // ── 7. Mentors / MT ───────────────────────────────────────────────────────
   {
     label: "Mentors / MT",
     keys: ["mentor_card"],
   },
+  // ── 8. Weekly Presentations ───────────────────────────────────────────────
   {
-    label: "Stats",
-    keys: ["stats", "member_stats", "person_stats", "big_value"],
-  },
-  {
-    label: "Content",
-    keys: [
-      "welcome",
-      "text_content",
-      "title_only",
-      "i_have",
-      "ethics",
-      "core_values",
-      "speaker_rotation",
-      "image_slide",
-      "renewal_columns",
-      "investment_card",
-    ],
-  },
-  {
-    label: "Bespoke",
+    label: "Weekly Presentations",
     keys: ["weekly_presentation", "referrals_testimonials"],
   },
+  // ── 9. Feature Presentation ───────────────────────────────────────────────
   {
-    label: "External",
-    keys: ["external_pptx", "video", "sponsor_video_sequence"],
+    label: "Feature Presentation",
+    keys: ["speaker_rotation"],
+  },
+  // ── 10. Education & Core Values ───────────────────────────────────────────
+  {
+    label: "Education & Core Values",
+    keys: ["i_have", "ethics", "core_values"],
+  },
+  // ── 11. Membership & Investment ───────────────────────────────────────────
+  {
+    label: "Membership & Investment",
+    keys: ["investment_card", "renewal_columns"],
+  },
+  // ── 12. Stats & Metrics ───────────────────────────────────────────────────
+  {
+    label: "Stats & Metrics",
+    keys: ["stats", "member_stats", "person_stats", "big_value"],
+  },
+  // ── 13. External Media ────────────────────────────────────────────────────
+  {
+    label: "External Media",
+    keys: ["external_pptx"],
   },
 ];
 
@@ -90,6 +112,35 @@ export type LibraryActions = {
   onArchive: (id: string) => Promise<void>;
   onResetToFactory: (id: string) => Promise<void>;
   onClearLibrary: () => Promise<{ archived: number; skipped: number }>;
+};
+
+const TEMPLATE_SEARCH_ALIASES: Record<string, string> = {
+  video: "national anthem anthem video media external player national",
+  welcome: "welcome slide 1 opening title meeting date chapter logo",
+  visitor_welcome: "visitor welcome visitors table guests invited by",
+  single_person: "success story single person member president leadership",
+  multi_person: "silver sponsors chapter partners committee team grid multi person",
+  presenter_card: "president announcement coordinator presenter card",
+  weekly_presentation: "weekly presentation 30s timer 30 seconds member presentation",
+  referrals_testimonials: "referrals testimonials 15s timer 15 seconds",
+  speaker_rotation: "feature presentation speaker rotation upcoming speakers",
+  investment_card: "annual investment membership fee renewal fees",
+  sponsor: "title sponsor feature sponsor",
+  champion: "champion monthly champion",
+  mentor_card: "mentor coordinators mt mentors",
+};
+
+const TEMPLATE_SUBTITLES: Record<string, string> = {
+  video: "National Anthem",
+  welcome: "Meeting Opening",
+  visitor_welcome: "Visitors Table",
+  single_person: "Success Story / Member",
+  multi_person: "Sponsors & Teams",
+  presenter_card: "Announcements",
+  weekly_presentation: "30s Presentation",
+  referrals_testimonials: "15s Testimonials",
+  speaker_rotation: "Feature Rotation",
+  investment_card: "Annual Membership Fee",
 };
 
 export function EditorLeftRail({
@@ -125,7 +176,9 @@ export function EditorLeftRail({
     const q = query.trim().toLowerCase();
     if (!q) return items;
     return items.filter((item) => {
-      const hay = `${item.name} ${item.templateKey ?? ""}`.toLowerCase();
+      const alias = item.templateKey ? (TEMPLATE_SEARCH_ALIASES[item.templateKey] ?? "") : "";
+      const subtitle = item.templateKey ? (TEMPLATE_SUBTITLES[item.templateKey] ?? "") : "";
+      const hay = `${item.name} ${item.templateKey ?? ""} ${alias} ${subtitle}`.toLowerCase();
       return hay.includes(q);
     });
   }, [items, query]);
@@ -154,6 +207,17 @@ export function EditorLeftRail({
       "Custom",
     ].filter((label) => (groupedByCategory.get(label)?.length ?? 0) > 0);
   }, [groupedByCategory]);
+
+  const orderedDisplayList = useMemo(() => {
+    const list: LibraryItem[] = [];
+    for (const label of visibleCategories) {
+      const itemsInGroup = groupedByCategory.get(label) ?? [];
+      for (const it of itemsInGroup) {
+        list.push(it);
+      }
+    }
+    return list;
+  }, [visibleCategories, groupedByCategory]);
 
   const toggleCategory = (label: string) => {
     setCollapsedCategories((prev) => ({
@@ -288,12 +352,12 @@ export function EditorLeftRail({
                   {!isCollapsed && (
                     <div style={{ display: "flex", flexDirection: "column", gap: 3, marginTop: 2, marginBottom: 4 }}>
                       {groupItems.map((item, itemIdx) => {
-                        const globalIndex = filteredItems.findIndex((x) => x.id === item.id);
+                        const displayIndex = orderedDisplayList.findIndex((x) => x.id === item.id);
                         return (
                           <LibraryRow
                             key={item.id}
                             item={item}
-                            index={globalIndex >= 0 ? globalIndex : itemIdx}
+                            index={displayIndex >= 0 ? displayIndex : itemIdx}
                             active={activeId === item.id}
                             renaming={renameTargetId === item.id}
                             onClick={() => onSelect(item.id)}
@@ -762,6 +826,21 @@ function LibraryRow({
             {displayName}
           </span>
         )}
+
+        {item.templateKey && TEMPLATE_SUBTITLES[item.templateKey] ? (
+          <span
+            style={{
+              fontSize: 10,
+              color: active ? "rgba(59, 130, 246, 0.9)" : "var(--text-muted)",
+              whiteSpace: "nowrap",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              marginTop: -1,
+            }}
+          >
+            {TEMPLATE_SUBTITLES[item.templateKey]}
+          </span>
+        ) : null}
 
         <div style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
           {!renaming && item.isActive ? <ActiveBadge scope={item.targetScope} /> : null}

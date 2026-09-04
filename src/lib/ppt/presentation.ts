@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { SLIDE_W_INCHES, SLIDE_H_INCHES } from "./master-layout";
 
 const hexColor = z
   .string()
@@ -119,6 +118,40 @@ export const presentationArrowElementSchema = z.object({
   stroke: strokeSchema,
 });
 
+export const presentationTableCellSchema = z.object({
+  text: z.string(),
+  font: presentationFontSpecSchema.optional(),
+  fill: fillSchema.optional(),
+  align: hAlign.optional(),
+  verticalAlign: vAlign.optional(),
+});
+
+export const presentationTableElementSchema = z.object({
+  id: z.string().min(1),
+  type: z.literal("table"),
+  bbox: bboxSchema,
+  rows: z.number().int().min(1).max(50),
+  cols: z.number().int().min(1).max(20),
+  colWidths: z.array(z.number().finite()).optional(),
+  rowHeights: z.array(z.number().finite()).optional(),
+  cells: z.array(z.array(presentationTableCellSchema)),
+  borderColor: hexColor.optional(),
+  borderWidth: z.number().finite().min(0).max(20).optional(),
+});
+
+export const presentationMediaElementSchema = z.object({
+  id: z.string().min(1),
+  type: z.literal("media"),
+  bbox: bboxSchema,
+  assetId: z.string().optional(),
+  url: z.string().optional(),
+  mediaType: z.enum(["video", "audio"]).default("video"),
+  posterAssetId: z.string().optional(),
+  posterUrl: z.string().optional(),
+  durationSeconds: z.number().optional(),
+  autoPlay: z.boolean().optional(),
+});
+
 export const presentationElementSchema = z.discriminatedUnion("type", [
   presentationRectElementSchema,
   presentationTextElementSchema,
@@ -126,6 +159,8 @@ export const presentationElementSchema = z.discriminatedUnion("type", [
   presentationLineElementSchema,
   presentationEllipseElementSchema,
   presentationArrowElementSchema,
+  presentationTableElementSchema,
+  presentationMediaElementSchema,
 ]);
 
 export const presentationSlideDocumentSchema = z.object({
@@ -146,6 +181,10 @@ export const presentationDocumentSchema = z.object({
 });
 
 export type PresentationElement = z.infer<typeof presentationElementSchema>;
+export type PresentationTableElement = z.infer<typeof presentationTableElementSchema>;
+export type PresentationMediaElement = z.infer<typeof presentationMediaElementSchema>;
+export type PresentationTableCell = z.infer<typeof presentationTableCellSchema>;
 export type PresentationSlideDocument = z.infer<typeof presentationSlideDocumentSchema>;
 export type PresentationDocument = z.infer<typeof presentationDocumentSchema>;
 export type PresentationBackground = z.infer<typeof presentationBackgroundSchema>;
+

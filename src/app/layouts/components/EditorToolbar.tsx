@@ -29,6 +29,8 @@ import {
   ListOrdered,
   RectangleHorizontal,
   Shapes,
+  Table as TableIcon,
+  Video as VideoIcon,
 } from "lucide-react";
 import type { SaveStatus } from "../hooks/useLayoutLibrary";
 import type { EditorTool } from "../hooks/useEditorTool";
@@ -59,6 +61,8 @@ const DRAW_TOOLS: { tool: EditorTool; label: string; icon: React.ReactNode }[] =
 
 const INSERT_TOOLS: { tool: EditorTool; label: string; icon: React.ReactNode }[] = [
   { tool: "image", label: "Image (I)", icon: <ImageIcon size={15} /> },
+  { tool: "table", label: "Table (B)", icon: <TableIcon size={15} /> },
+  { tool: "media", label: "Media / Video (M)", icon: <VideoIcon size={15} /> },
 ];
 
 export function EditorToolbar({

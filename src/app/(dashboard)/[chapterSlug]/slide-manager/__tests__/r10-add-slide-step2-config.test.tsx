@@ -65,12 +65,12 @@ function clickAdd() {
 
 describe("R10 — Step 2 per-option fields", () => {
   it("option a (Blank + Text) renders a body_text textarea", () => {
-    openAtOption(/Blank \+ Text/i, () => {});
+    openAtOption(/Blank [+/] Text/i, () => {});
     expect(screen.getByLabelText(/Body text/i)).toBeInTheDocument();
   });
 
   it("option b (Blank + Image) renders image upload + full_slide toggle", () => {
-    openAtOption(/Blank \+ Image/i, () => {});
+    openAtOption(/Blank [+/] Image/i, () => {});
     const fileInput = screen.getByLabelText(/^Image$/i) as HTMLInputElement;
     expect(fileInput.type).toBe("file");
     expect(fileInput.accept).toMatch(/image/);
@@ -102,7 +102,7 @@ describe("R10 — Step 2 per-option fields", () => {
 describe("R10 — Step 2 submit payloads", () => {
   it("option a submits templateKey=blank, slideType=STATIC, config has body_text", () => {
     const onAdd = vi.fn();
-    openAtOption(/Blank \+ Text/i, onAdd);
+    openAtOption(/Blank [+/] Text/i, onAdd);
     fillName("Special Note");
     const ta = screen.getByLabelText(/Body text/i);
     fireEvent.change(ta, { target: { value: "Hello world" } });
