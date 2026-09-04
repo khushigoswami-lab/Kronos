@@ -221,32 +221,15 @@ describe("computeCutoffTimestamp — DST transition (NY spring-forward 2026-03-0
 // 7. Mismatched meetingDate / meetingDay throws a clear error
 // ---------------------------------------------------------------------------
 
-describe("computeCutoffTimestamp — defensive weekday validation", () => {
-  it("throws when meetingDate weekday does not match chapter.meetingDay", () => {
-    // 2026-05-12 is a Tuesday in Asia/Kolkata.
+describe("computeCutoffTimestamp — weekday flexibility", () => {
+  it("computes cutoff even when meetingDate weekday does not match chapter.meetingDay", () => {
+    // 2026-05-12 is a Tuesday in Asia/Kolkata. Cutoff for dayOffset=-1 at 21:30 IST is Monday 2026-05-11 21:30 IST = 16:00Z.
     const tuesdayMeeting = chapterLocalMidnight(2026, 5, 12, "Asia/Kolkata");
-    expect(() =>
-      computeCutoffTimestamp(tuesdayMeeting, {
-        meetingDay: "WEDNESDAY",
-        timezone: "Asia/Kolkata",
-      }),
-    ).toThrow(/weekday/i);
-  });
-
-  it("error message includes both the expected and actual weekday", () => {
-    const tuesdayMeeting = chapterLocalMidnight(2026, 5, 12, "Asia/Kolkata");
-    expect(() =>
-      computeCutoffTimestamp(tuesdayMeeting, {
-        meetingDay: "WEDNESDAY",
-        timezone: "Asia/Kolkata",
-      }),
-    ).toThrow(/WEDNESDAY/);
-    expect(() =>
-      computeCutoffTimestamp(tuesdayMeeting, {
-        meetingDay: "WEDNESDAY",
-        timezone: "Asia/Kolkata",
-      }),
-    ).toThrow(/TUESDAY/);
+    const cutoff = computeCutoffTimestamp(tuesdayMeeting, {
+      meetingDay: "WEDNESDAY",
+      timezone: "Asia/Kolkata",
+    });
+    expect(cutoff.toISOString()).toBe("2026-05-11T16:00:00.000Z");
   });
 });
 

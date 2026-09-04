@@ -229,21 +229,19 @@ export function computeCutoffTimestamp(
   //    chapter-local day. Time-of-day on `meetingDate` is discarded.
   const localParts = extractChapterLocalParts(meetingDate, chapter.timezone);
 
-  // 3. Validate the weekday matches the chapter's meetingDay.
+  // 3. Weekday check: if the meeting date differs from chapter's configured
+  //    meetingDay, log a debug warning rather than throwing so downloads can
+  //    occur on and for any day.
   const actualWeekdayNum = WEEKDAY_TO_NUM[localParts.weekday];
   const expectedWeekdayNum = MEETING_DAY_TO_NUM[chapter.meetingDay];
   if (
-    actualWeekdayNum === undefined ||
+    actualWeekdayNum !== undefined &&
+    expectedWeekdayNum !== undefined &&
     actualWeekdayNum !== expectedWeekdayNum
   ) {
-    const actualName =
-      actualWeekdayNum !== undefined
-        ? NUM_TO_MEETING_DAY[actualWeekdayNum]
-        : localParts.weekday || "unknown";
-    throw new Error(
-      `meetingDate weekday (${actualName}) does not match chapter meetingDay (${chapter.meetingDay}) ` +
-        `when interpreted in timezone ${chapter.timezone}. ` +
-        `Pass the actual meeting date, not a random calendar date.`,
+    const actualName = NUM_TO_MEETING_DAY[actualWeekdayNum] ?? localParts.weekday;
+    console.warn(
+      `[ppt] meetingDate weekday (${actualName}) differs from chapter meetingDay (${chapter.meetingDay}) — proceeding with requested date.`,
     );
   }
 

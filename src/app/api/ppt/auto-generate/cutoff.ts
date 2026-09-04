@@ -20,15 +20,11 @@ export function computeCutoffForRequest(
     throw new Error("Invalid meeting date");
   }
 
-  if (!chapter.meetingDay) {
-    throw new Error("Invalid meeting date for chapter meetingDay");
-  }
-
   return computeCutoffTimestamp(parsed, {
-    meetingDay: chapter.meetingDay,
-    timezone: chapter.timezone,
-    slipCutoffDayOffset: chapter.slipCutoffDayOffset,
-    slipCutoffTimeOfDay: chapter.slipCutoffTimeOfDay,
+    meetingDay: chapter.meetingDay || "WEDNESDAY",
+    timezone: chapter.timezone || "Asia/Kolkata",
+    slipCutoffDayOffset: chapter.slipCutoffDayOffset ?? -1,
+    slipCutoffTimeOfDay: chapter.slipCutoffTimeOfDay || "21:30",
   });
 }
 

@@ -399,11 +399,9 @@ export async function POST(request: NextRequest) {
     if (chapter) {
       try {
         cutoff = computeCutoffForRequest(body, chapter);
-      } catch {
-        return NextResponse.json(
-          { error: "Invalid meeting date for chapter meetingDay" },
-          { status: 400 },
-        );
+      } catch (err) {
+        console.warn("[ppt] cutoff computation fallback:", err);
+        cutoff = undefined;
       }
     }
     if (cutoff) {
