@@ -41,8 +41,7 @@ describe("ModuleShowcase", () => {
     expect(screen.getByText("PPT Suite")).toBeInTheDocument();
     expect(screen.getByText("Seating Arrangement")).toBeInTheDocument();
 
-    expect(screen.queryByText(/three modules/i)).not.toBeInTheDocument();
-    expect(screen.getByText(/two modules, priced where it counts/i)).toBeInTheDocument();
+    expect(screen.getByText(/three modules, priced where it counts/i)).toBeInTheDocument();
   });
 
   it("does not throw and still renders when the modules query rejects", async () => {

@@ -45,7 +45,7 @@ const FALLBACK_MODULES: Array<{
     key: "traffic-lights",
     name: "Traffic Light",
     description: "Weekly red/amber/green performance scoring for every member.",
-    pricePerMemberPerTenure: { toNumber: () => 20 },
+    pricePerMemberPerTenure: { toNumber: () => 12 },
     subFeatures: [{ name: "Evolution" }, { name: "Scoring System" }, { name: "Members" }],
   },
   {
@@ -107,10 +107,10 @@ export async function ModuleShowcase() {
             style={{ fontFamily: "var(--font-display, 'Fraunces', serif)" }}
             className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl"
           >
-            Two modules, priced where it counts.
+            Three modules, priced where it counts.
           </h2>
           <p className="mt-4 text-muted-foreground">
-            Traffic Light and PPT Suite are priced per member — add them when
+            Traffic Light, PPT Suite, and Reports are priced per member — add them when
             you&apos;re ready.
           </p>
         </div>
