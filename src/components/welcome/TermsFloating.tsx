@@ -30,23 +30,25 @@ export function TermsCard({ className = "" }: { className?: string }) {
   return (
     <div
       id="terms"
-      className={`rounded-xl border border-border/80 bg-muted/40 p-5 shadow-sm text-left backdrop-blur transition-all hover:border-primary/30 hover:shadow-md ${className}`}
+      className={`w-full rounded-xl border border-border/80 bg-muted/40 p-5 sm:p-6 shadow-sm text-left backdrop-blur transition-all hover:border-primary/30 hover:shadow-md ${className}`}
     >
-      <div className="flex items-center gap-2 text-foreground font-semibold text-sm">
-        <FileText className="h-4 w-4 text-primary" aria-hidden="true" />
-        <span>Terms &amp; Conditions</span>
+      <div className="flex flex-col lg:flex-row lg:items-center gap-4 lg:gap-8">
+        <div className="flex shrink-0 items-center gap-2 text-foreground font-semibold text-sm border-b lg:border-b-0 lg:border-r border-border/70 pb-3 lg:pb-0 lg:pr-6">
+          <FileText className="h-4 w-4 text-primary" aria-hidden="true" />
+          <span className="whitespace-nowrap">Terms &amp; Conditions</span>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 lg:gap-6 flex-1 text-xs sm:text-sm text-muted-foreground">
+          {TERMS_ITEMS.map((item) => (
+            <div key={item.title} className="flex items-start gap-2">
+              <span className="text-primary font-bold mt-0.5">•</span>
+              <span>
+                <strong className="text-foreground font-medium">{item.title}</strong>{" "}
+                {item.description}
+              </span>
+            </div>
+          ))}
+        </div>
       </div>
-      <ul className="mt-3 space-y-2 text-xs sm:text-sm text-muted-foreground">
-        {TERMS_ITEMS.map((item) => (
-          <li key={item.title} className="flex items-start gap-2">
-            <span className="text-primary font-bold">•</span>
-            <span>
-              <strong className="text-foreground">{item.title}</strong>{" "}
-              {item.description}
-            </span>
-          </li>
-        ))}
-      </ul>
     </div>
   );
 }
@@ -65,24 +67,29 @@ export function TermsFloating() {
             <span>Terms &amp; Conditions</span>
           </button>
         </DialogTrigger>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-base font-semibold">
               <FileText className="h-4 w-4 text-primary" aria-hidden="true" />
               <span>Terms &amp; Conditions</span>
             </DialogTitle>
           </DialogHeader>
-          <ul className="mt-2 space-y-3 text-xs sm:text-sm text-muted-foreground">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2 text-xs sm:text-sm text-muted-foreground">
             {TERMS_ITEMS.map((item) => (
-              <li key={item.title} className="flex items-start gap-2">
-                <span className="text-primary font-bold">•</span>
+              <div
+                key={item.title}
+                className="flex items-start gap-2 rounded-lg border border-border/60 bg-muted/20 p-3"
+              >
+                <span className="text-primary font-bold mt-0.5">•</span>
                 <span>
-                  <strong className="text-foreground">{item.title}</strong>{" "}
+                  <strong className="text-foreground font-medium">
+                    {item.title}
+                  </strong>{" "}
                   {item.description}
                 </span>
-              </li>
+              </div>
             ))}
-          </ul>
+          </div>
         </DialogContent>
       </Dialog>
     </div>

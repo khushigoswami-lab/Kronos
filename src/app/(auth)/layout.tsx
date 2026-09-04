@@ -34,7 +34,7 @@ export default function AuthLayout({
 
         <div className="flex flex-col items-center gap-1.5 pt-2 text-center">
           <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium">
-            Powered by TechnoDoc
+            Powered by TechnoDoc Solutions
           </p>
           <a
             href="https://technodoc.in"

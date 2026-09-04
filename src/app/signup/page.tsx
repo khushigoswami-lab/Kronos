@@ -35,7 +35,7 @@ export default function SignupPage() {
 
       <div className="mt-16 flex flex-col items-center justify-center gap-2 text-center">
         <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-          Powered by TechnoDoc
+          Powered by TechnoDoc Solutions
         </p>
         <a
           href="https://technodoc.in"

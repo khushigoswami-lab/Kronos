@@ -106,7 +106,7 @@ export default function LandingPage() {
       <footer className="border-t border-border">
         <div className="mx-auto max-w-7xl px-6 py-12 sm:px-8 lg:px-12">
           {/* Floating Terms & Conditions Box in Footer */}
-          <TermsCard className="mx-auto mb-12 max-w-3xl" />
+          <TermsCard className="mb-12" />
 
           <div className="grid grid-cols-1 gap-10 sm:grid-cols-3">
             <div>
@@ -210,33 +210,12 @@ export default function LandingPage() {
                   </Link>
                 </li>
               </ul>
-              <div className="mt-6 flex flex-col items-start gap-2">
-                <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                  Powered by TechnoDoc
-                </p>
-                <a
-                  href="https://technodoc.in"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="transition-transform hover:scale-105"
-                  title="TechnoDoc Solutions"
-                >
-                  <img
-                    src="/images/TechnoDoc-Logo.png"
-                    alt="TechnoDoc Solutions"
-                    className="h-9 w-auto rounded-md bg-white p-1 shadow-sm opacity-90 hover:opacity-100 transition-opacity"
-                  />
-                </a>
-                <p className="text-xs text-muted-foreground">
-                  Ahmedabad, India
-                </p>
-              </div>
             </div>
           </div>
 
           <div className="mt-12 flex flex-col items-center justify-center gap-2.5 border-t border-border pt-8 text-center">
             <p className="text-[11px] font-semibold uppercase tracking-widest text-muted-foreground">
-              Powered by TechnoDoc
+              Powered by TechnoDoc Solutions
             </p>
             <a
               href="https://technodoc.in"

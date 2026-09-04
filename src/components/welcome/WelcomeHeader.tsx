@@ -35,8 +35,8 @@ export function WelcomeHeader() {
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center transition-opacity hover:opacity-80"
-              aria-label="Powered by TechnoDoc"
-              title="Powered by TechnoDoc"
+              aria-label="Powered by TechnoDoc Solutions"
+              title="Powered by TechnoDoc Solutions"
             >
               <img
                 src="/images/TechnoDoc-Logo.png"
