@@ -194,6 +194,8 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     orderBy: { submittedAt: "desc" },
   });
 
+  const isCreated = !existingPending;
+
   const submission = existingPending
     ? await prisma.profileSubmission.update({
         where: { id: existingPending.id },
@@ -214,26 +216,29 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         },
       });
 
-  try {
-    await sendProfileSubmissionConfirmationEmail(
-      member.email,
-      `${member.firstName} ${member.lastName}`,
-      chapter.name,
-      parsed.data
-    );
-  } catch (err) {
-    console.error("Failed to send profile submission confirmation email:", err);
-  }
+  // Only trigger emails when a submission is newly created (stop pushing emails on updates/resubmissions)
+  if (isCreated) {
+    try {
+      await sendProfileSubmissionConfirmationEmail(
+        member.email,
+        `${member.firstName} ${member.lastName}`,
+        chapter.name,
+        parsed.data
+      );
+    } catch (err) {
+      console.error("Failed to send profile submission confirmation email:", err);
+    }
 
-  try {
-    await sendProfileSubmissionAdminNotificationEmail(
-      chapter.name,
-      `${member.firstName} ${member.lastName}`,
-      member.email,
-      parsed.data
-    );
-  } catch (err) {
-    console.error("Failed to send profile submission admin notification email:", err);
+    try {
+      await sendProfileSubmissionAdminNotificationEmail(
+        chapter.name,
+        `${member.firstName} ${member.lastName}`,
+        member.email,
+        parsed.data
+      );
+    } catch (err) {
+      console.error("Failed to send profile submission admin notification email:", err);
+    }
   }
 
   // Wipe any in-progress draft now that the member has submitted. The submission

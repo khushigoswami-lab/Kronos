@@ -273,7 +273,7 @@ describe("POST /api/public/:token/members/:memberId/profile — submission email
     errSpy.mockRestore();
   });
 
-  it("sends both emails again on a resubmission (existing PENDING row updated)", async () => {
+  it("does not send emails again on a resubmission (existing PENDING row updated — only triggers when created)", async () => {
     vi.mocked(prisma.profileSubmission.findFirst).mockResolvedValue({
       id: "submission-existing-pending",
       memberProfileId: PROFILE_ID,
@@ -286,7 +286,7 @@ describe("POST /api/public/:token/members/:memberId/profile — submission email
 
     expect(res.status).toBe(200);
     expect(prisma.profileSubmission.update).toHaveBeenCalledTimes(1);
-    expect(sendProfileSubmissionConfirmationEmail).toHaveBeenCalledTimes(1);
-    expect(sendProfileSubmissionAdminNotificationEmail).toHaveBeenCalledTimes(1);
+    expect(sendProfileSubmissionConfirmationEmail).not.toHaveBeenCalled();
+    expect(sendProfileSubmissionAdminNotificationEmail).not.toHaveBeenCalled();
   });
 });
