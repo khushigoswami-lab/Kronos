@@ -3,7 +3,7 @@
 import { useEffect, useState, useRef, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
-import { Loader2, CheckCircle2, AlertCircle, RefreshCw } from "lucide-react";
+import { Loader2, CheckCircle2, AlertCircle, RefreshCw, Info } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -22,6 +22,7 @@ import {
   type PptDeckType,
 } from "@/lib/ppt/deck-type";
 import type { PptLayoutOptionValue } from "@/lib/ppt/layout-options";
+import { cn } from "@/lib/utils";
 
 type WizardStep = 1 | 2 | 3 | 4;
 
@@ -40,7 +41,7 @@ export function PptSetupWizard() {
   const [credentialsError, setCredentialsError] = useState<string | null>(null);
 
   // Step 2: Connection & Progress state
-  const [fetchJobStatus, setFetchJobStatus] = useState<"IDLE" | "FETCHING" | "SUCCESS" | "FAILED">("IDLE");
+  const [fetchJobStatus, setFetchJobStatus] = useState<"IDLE" | "FETCHING" | "SUCCESS" | "FAILED" | "SKIPPED">("IDLE");
   const [fetchProgressMsg, setFetchProgressMsg] = useState("Connecting to BNI Connect...");
   const [reportStatuses, setReportStatuses] = useState<{
     palms: "pending" | "success" | "error";
@@ -139,6 +140,13 @@ export function PptSetupWizard() {
     } finally {
       setIsSavingCredentials(false);
     }
+  }
+
+  function handleSkipCredentials() {
+    setCredentialsError(null);
+    setFetchJobStatus("SKIPPED");
+    setFetchProgressMsg("BNI Connect credentials skipped for now. You can configure them later in Chapter Settings.");
+    setStep(2);
   }
 
   // Poll fetch status (Step 2)
@@ -260,13 +268,37 @@ export function PptSetupWizard() {
             Step {step} of 4
           </p>
           <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            <span className={step === 1 ? "font-semibold text-primary" : ""}>1. Credentials</span>
+            <button
+              type="button"
+              onClick={() => setStep(1)}
+              className={cn("hover:underline transition-colors focus:outline-none", step === 1 ? "font-semibold text-primary" : "")}
+            >
+              1. Credentials
+            </button>
             <span>&bull;</span>
-            <span className={step === 2 ? "font-semibold text-primary" : ""}>2. Reports</span>
+            <button
+              type="button"
+              onClick={() => setStep(2)}
+              className={cn("hover:underline transition-colors focus:outline-none", step === 2 ? "font-semibold text-primary" : "")}
+            >
+              2. Reports
+            </button>
             <span>&bull;</span>
-            <span className={step === 3 ? "font-semibold text-primary" : ""}>3. PPT Type</span>
+            <button
+              type="button"
+              onClick={() => setStep(3)}
+              className={cn("hover:underline transition-colors focus:outline-none", step === 3 ? "font-semibold text-primary" : "")}
+            >
+              3. PPT Type
+            </button>
             <span>&bull;</span>
-            <span className={step === 4 ? "font-semibold text-primary" : ""}>4. Layout</span>
+            <button
+              type="button"
+              onClick={() => setStep(4)}
+              className={cn("hover:underline transition-colors focus:outline-none", step === 4 ? "font-semibold text-primary" : "")}
+            >
+              4. Layout
+            </button>
           </div>
         </div>
         <CardTitle className="text-2xl mt-1">
@@ -335,6 +367,17 @@ export function PptSetupWizard() {
                 autoComplete="current-password"
               />
             </div>
+
+            <div className="rounded-md border border-dashed border-border bg-muted/20 p-3 text-xs text-muted-foreground flex items-center justify-between">
+              <span>Testing or don&apos;t have credentials handy?</span>
+              <button
+                type="button"
+                onClick={handleSkipCredentials}
+                className="font-medium text-primary hover:underline ml-2"
+              >
+                Skip BNI Connect for now &rarr;
+              </button>
+            </div>
           </form>
         )}
 
@@ -347,13 +390,17 @@ export function PptSetupWizard() {
                   <Loader2 className="h-6 w-6 animate-spin text-primary flex-shrink-0" />
                 ) : fetchJobStatus === "SUCCESS" ? (
                   <CheckCircle2 className="h-6 w-6 text-emerald-600 flex-shrink-0" />
+                ) : fetchJobStatus === "SKIPPED" ? (
+                  <Info className="h-6 w-6 text-primary flex-shrink-0" />
                 ) : (
                   <AlertCircle className="h-6 w-6 text-amber-500 flex-shrink-0" />
                 )}
                 <div>
                   <p className="text-sm font-semibold text-foreground">{fetchProgressMsg}</p>
                   <p className="text-xs text-muted-foreground mt-0.5">
-                    {fetchJobStatus === "FETCHING"
+                    {fetchJobStatus === "SKIPPED"
+                      ? "You can configure BNI Connect automation anytime from Chapter Settings."
+                      : fetchJobStatus === "FETCHING"
                       ? "Synchronizing PALMS, Sponsor, and Slips Audit reports..."
                       : "Reports verified and ready for PPT automation."}
                   </p>
@@ -361,44 +408,46 @@ export function PptSetupWizard() {
               </div>
 
               {/* Progress items */}
-              <div className="grid grid-cols-3 gap-2 pt-2 border-t border-border">
-                <div className="rounded bg-background p-2.5 text-center text-xs border border-border">
-                  <span className="font-medium block mb-1">PALMS Report</span>
-                  {reportStatuses.palms === "success" ? (
-                    <span className="text-emerald-600 font-semibold flex items-center justify-center gap-1">
-                      <CheckCircle2 className="h-3.5 w-3.5" /> Connected
-                    </span>
-                  ) : (
-                    <span className="text-muted-foreground flex items-center justify-center gap-1">
-                      <Loader2 className="h-3 w-3 animate-spin" /> In Progress
-                    </span>
-                  )}
+              {fetchJobStatus !== "SKIPPED" && (
+                <div className="grid grid-cols-3 gap-2 pt-2 border-t border-border">
+                  <div className="rounded bg-background p-2.5 text-center text-xs border border-border">
+                    <span className="font-medium block mb-1">PALMS Report</span>
+                    {reportStatuses.palms === "success" ? (
+                      <span className="text-emerald-600 font-semibold flex items-center justify-center gap-1">
+                        <CheckCircle2 className="h-3.5 w-3.5" /> Connected
+                      </span>
+                    ) : (
+                      <span className="text-muted-foreground flex items-center justify-center gap-1">
+                        <Loader2 className="h-3 w-3 animate-spin" /> In Progress
+                      </span>
+                    )}
+                  </div>
+                  <div className="rounded bg-background p-2.5 text-center text-xs border border-border">
+                    <span className="font-medium block mb-1">Sponsor Report</span>
+                    {reportStatuses.sponsor === "success" ? (
+                      <span className="text-emerald-600 font-semibold flex items-center justify-center gap-1">
+                        <CheckCircle2 className="h-3.5 w-3.5" /> Connected
+                      </span>
+                    ) : (
+                      <span className="text-muted-foreground flex items-center justify-center gap-1">
+                        <Loader2 className="h-3 w-3 animate-spin" /> In Progress
+                      </span>
+                    )}
+                  </div>
+                  <div className="rounded bg-background p-2.5 text-center text-xs border border-border">
+                    <span className="font-medium block mb-1">Slips Audit</span>
+                    {reportStatuses.slips === "success" ? (
+                      <span className="text-emerald-600 font-semibold flex items-center justify-center gap-1">
+                        <CheckCircle2 className="h-3.5 w-3.5" /> Connected
+                      </span>
+                    ) : (
+                      <span className="text-muted-foreground flex items-center justify-center gap-1">
+                        <Loader2 className="h-3 w-3 animate-spin" /> In Progress
+                      </span>
+                    )}
+                  </div>
                 </div>
-                <div className="rounded bg-background p-2.5 text-center text-xs border border-border">
-                  <span className="font-medium block mb-1">Sponsor Report</span>
-                  {reportStatuses.sponsor === "success" ? (
-                    <span className="text-emerald-600 font-semibold flex items-center justify-center gap-1">
-                      <CheckCircle2 className="h-3.5 w-3.5" /> Connected
-                    </span>
-                  ) : (
-                    <span className="text-muted-foreground flex items-center justify-center gap-1">
-                      <Loader2 className="h-3 w-3 animate-spin" /> In Progress
-                    </span>
-                  )}
-                </div>
-                <div className="rounded bg-background p-2.5 text-center text-xs border border-border">
-                  <span className="font-medium block mb-1">Traffic Lights</span>
-                  {reportStatuses.slips === "success" ? (
-                    <span className="text-emerald-600 font-semibold flex items-center justify-center gap-1">
-                      <CheckCircle2 className="h-3.5 w-3.5" /> Connected
-                    </span>
-                  ) : (
-                    <span className="text-muted-foreground flex items-center justify-center gap-1">
-                      <Loader2 className="h-3 w-3 animate-spin" /> In Progress
-                    </span>
-                  )}
-                </div>
-              </div>
+              )}
             </div>
 
             {fetchJobStatus === "FAILED" && (
@@ -458,14 +507,24 @@ export function PptSetupWizard() {
         </Button>
 
         {step === 1 && (
-          <Button
-            type="button"
-            onClick={() => handleSaveCredentials()}
-            disabled={isSavingCredentials}
-          >
-            {isSavingCredentials && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
-            {hasExistingCredentials && !bniUsername ? "Continue to Reports" : "Connect & Continue"}
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={handleSkipCredentials}
+              disabled={isSavingCredentials}
+            >
+              Skip for now
+            </Button>
+            <Button
+              type="button"
+              onClick={() => handleSaveCredentials()}
+              disabled={isSavingCredentials}
+            >
+              {isSavingCredentials && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
+              {hasExistingCredentials && !bniUsername ? "Continue to Reports" : "Connect & Continue"}
+            </Button>
+          </div>
         )}
 
         {step === 2 && (
@@ -473,7 +532,7 @@ export function PptSetupWizard() {
             type="button"
             onClick={() => setStep(3)}
           >
-            Continue to PPT Setup
+            Continue to PPT Setup &rarr;
           </Button>
         )}
 

@@ -132,4 +132,22 @@ describe("PptSetupWizard", () => {
     await waitFor(() => expect(updateMock).toHaveBeenCalledWith({}));
     expect(pushMock).toHaveBeenCalledWith("/traffic-lights");
   });
+
+  it("allows user to skip credentials and jump between steps", async () => {
+    const user = userEvent.setup();
+    render(<PptSetupWizard />);
+
+    expect(await screen.findByText("BNI Connect Credentials")).toBeInTheDocument();
+    const skipBtn = screen.getByRole("button", { name: /skip for now/i });
+    await user.click(skipBtn);
+
+    // Advances to Step 2 with skipped status
+    expect(await screen.findByText("Sponsor & Traffic Lights Connection")).toBeInTheDocument();
+    expect(screen.getByText(/bni connect credentials skipped/i)).toBeInTheDocument();
+
+    // User can jump directly to Step 4 via top stepper
+    const layoutStepBtn = screen.getByRole("button", { name: "4. Layout" });
+    await user.click(layoutStepBtn);
+    expect(await screen.findByText("Choose PPT layout")).toBeInTheDocument();
+  });
 });
