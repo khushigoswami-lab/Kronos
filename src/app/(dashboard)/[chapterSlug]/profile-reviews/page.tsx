@@ -22,6 +22,13 @@ const STATUS_FILTERS = [
   { label: "Rejected", value: "REJECTED" },
 ] as const;
 
+function formatSubmissionDate(submission: { submittedAt?: string | null; createdAt?: string | null }): string {
+  const raw = submission.submittedAt || submission.createdAt;
+  if (!raw) return "";
+  const d = new Date(raw);
+  return isNaN(d.getTime()) ? "" : d.toLocaleDateString();
+}
+
 export default function ProfileReviewsPage() {
   const { selectedChapterId: chapterId } = useChapterContext();
   const [statusFilter, setStatusFilter] = useState<string | undefined>(undefined);
@@ -117,7 +124,7 @@ export default function ProfileReviewsPage() {
                   </div>
                   <div className="flex items-center gap-3">
                     <span className="text-sm text-muted-foreground">
-                      {new Date(submission.submittedAt ?? (submission as any).createdAt).toLocaleDateString()}
+                      {formatSubmissionDate(submission)}
                     </span>
                     <Badge
                       variant={

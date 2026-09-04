@@ -17,7 +17,6 @@ import {
   ClipboardCheck,
   Award,
   MonitorPlay,
-  BarChart3,
   CalendarCheck,
   type LucideIcon,
 } from "lucide-react";
@@ -80,13 +79,6 @@ export const DASHBOARD_NAV: NavItem[] = [
     href: "/profile-reviews",
     icon: FileText,
     description: "Review member profile submissions",
-  },
-  {
-    title: "Performance reports",
-    href: "/performance-reports",
-    icon: BarChart3,
-    description: "View chapter performance metrics",
-    requiredPlan: "reports",
   },
   {
     title: "Post-meeting",

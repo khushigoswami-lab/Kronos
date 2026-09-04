@@ -37,7 +37,17 @@ export async function GET(
       where: { member: { chapterId }, status: "PENDING" },
     });
 
-    return NextResponse.json({ data: submissions, pendingCount });
+    const mappedSubmissions = submissions.map((sub) => {
+      const dateVal = sub.submittedAt || sub.reviewedAt || new Date();
+      const isoStr = dateVal instanceof Date ? dateVal.toISOString() : new Date(dateVal).toISOString();
+      return {
+        ...sub,
+        submittedAt: isoStr,
+        createdAt: isoStr,
+      };
+    });
+
+    return NextResponse.json({ data: mappedSubmissions, pendingCount });
   } catch (error) {
     console.error("Error fetching profile submissions:", error);
     return NextResponse.json(

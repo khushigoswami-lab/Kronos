@@ -98,13 +98,17 @@ describe("DASHBOARD_NAV Phase 1 meeting modules", () => {
   });
 
   it.each([
-    ["/performance-reports", "Performance reports", "reports"],
     ["/post-meeting", "Post-meeting", "reports"],
   ] as const)("gates %s (%s) behind the reports plan", (href, title, plan) => {
     const entry = DASHBOARD_NAV.find((item) => item.href === href);
     expect(entry).toBeDefined();
     expect(entry?.title).toBe(title);
     expect(entry?.requiredPlan).toBe(plan);
+  });
+
+  it("does not surface /performance-reports in nav", () => {
+    expect(DASHBOARD_NAV.find((item) => item.href === "/performance-reports")).toBeUndefined();
+    expect(DASHBOARD_NAV.map((item) => item.title)).not.toContain("Performance reports");
   });
 
   it("still does not surface /summary after Phase 1 nav additions", () => {
