@@ -14,6 +14,7 @@ describe("planForPath", () => {
     ["/reports", "reports"],
     ["/president-dashboard", "ppt"],
     ["/showrunner", "ppt"],
+    ["/performance-reports", "reports"],
     ["/post-meeting", "reports"],
   ])("%s requires the %s plan", (path, expected) => {
     expect(planForPath(path)).toBe(expected);

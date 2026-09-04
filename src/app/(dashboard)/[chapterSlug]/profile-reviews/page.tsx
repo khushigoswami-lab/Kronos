@@ -4,8 +4,6 @@ import { useState } from "react";
 import Link from "next/link";
 import { useChapterContext } from "@/contexts/ChapterContext";
 import { useProfileSubmissions } from "@/hooks/useProfileSubmissions";
-import { VpFormMonitoringDashboard } from "@/components/vp/VpFormMonitoringDashboard";
-import { DropOffTracking } from "@/components/vp/DropOffTracking";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -53,21 +51,6 @@ export default function ProfileReviewsPage() {
             {data.pendingCount} pending
           </Badge>
         )}
-      </div>
-
-      <div className="mb-8 space-y-8">
-        <section>
-          <h2 className="text-lg font-semibold text-foreground mb-3">Form monitoring</h2>
-          <VpFormMonitoringDashboard chapterId={chapterId} />
-        </section>
-        <section>
-          <h2 className="text-lg font-semibold text-foreground mb-1">Membership drop-off</h2>
-          <p className="text-sm text-muted-foreground mb-3">
-            Joins versus members who left the chapter (INACTIVE). This is a membership
-            funnel, not form-abandon tracking.
-          </p>
-          <DropOffTracking chapterId={chapterId} />
-        </section>
       </div>
 
       {/* Status filter buttons */}
@@ -134,7 +117,7 @@ export default function ProfileReviewsPage() {
                   </div>
                   <div className="flex items-center gap-3">
                     <span className="text-sm text-muted-foreground">
-                      {new Date(submission.submittedAt).toLocaleDateString()}
+                      {new Date(submission.submittedAt ?? (submission as any).createdAt).toLocaleDateString()}
                     </span>
                     <Badge
                       variant={

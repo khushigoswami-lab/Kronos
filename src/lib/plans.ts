@@ -4,7 +4,7 @@ export type PlanKey = (typeof PLAN_KEYS)[number];
 export const PLAN_PAGES: Record<PlanKey, string[]> = {
   "traffic-lights": ["/traffic-lights", "/scoring-system"],
   ppt: ["/slide-manager", "/layouts", "/assignments", "/seating", "/president-dashboard", "/showrunner"],
-  reports: ["/reports", "/post-meeting"],
+  reports: ["/reports", "/performance-reports", "/post-meeting"],
 };
 
 /** Free/core pages — never gated, visible regardless of plan ownership. */

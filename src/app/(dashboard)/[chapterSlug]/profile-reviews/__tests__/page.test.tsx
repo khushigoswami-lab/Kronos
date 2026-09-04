@@ -14,24 +14,15 @@ vi.mock("@/hooks/useProfileSubmissions", () => ({
   }),
 }));
 
-vi.mock("@/components/vp/VpFormMonitoringDashboard", () => ({
-  VpFormMonitoringDashboard: () => <div>Form monitoring dashboard</div>,
-}));
-
-vi.mock("@/components/vp/DropOffTracking", () => ({
-  DropOffTracking: () => <div>Membership drop-off panel</div>,
-}));
-
-describe("ProfileReviewsPage VP widgets", () => {
+describe("ProfileReviewsPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it("shows form monitoring and membership drop-off on the reviews page", () => {
+  it("renders the clean profile reviews page layout", () => {
     render(<ProfileReviewsPage />);
-    expect(screen.getByText("Form monitoring dashboard")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Membership drop-off" })).toBeInTheDocument();
-    expect(screen.getByText(/not form-abandon/i)).toBeInTheDocument();
-    expect(screen.getByText("Membership drop-off panel")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Profile Reviews" })).toBeInTheDocument();
+    expect(screen.getByText("Review and approve member profile submissions")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "All" })).toBeInTheDocument();
   });
 });

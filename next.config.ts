@@ -64,8 +64,6 @@ const nextConfig: NextConfig = {
     return [
       { source: "/designations", destination: "/assignments", permanent: false },
       { source: "/designations/:path*", destination: "/assignments/:path*", permanent: false },
-      { source: "/performance-reports", destination: "/traffic-lights", permanent: false },
-      { source: "/:chapterSlug/performance-reports", destination: "/:chapterSlug/traffic-lights", permanent: false },
     ];
   },
 
