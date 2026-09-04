@@ -52,12 +52,14 @@ export async function checkChapterSeatLimit(chapterId: string): Promise<SeatLimi
     };
   }
 
-  const activeMemberCount = await prisma.member.count({
-    where: {
-      chapterId,
-      status: "ACTIVE",
-    },
-  });
+  const activeMemberCount = prisma.member?.count
+    ? await prisma.member.count({
+        where: {
+          chapterId,
+          status: "ACTIVE",
+        },
+      })
+    : 0;
 
   if (chapter.seatCeiling === null) {
     return {

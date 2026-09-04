@@ -6,6 +6,10 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams("chapterId=test-chapter-id"),
 }));
 
+vi.mock("next-auth/react", () => ({
+  signIn: vi.fn().mockResolvedValue({ ok: true }),
+}));
+
 import { PurchaseStub } from "./PurchaseStub";
 import { formatCurrency } from "@/lib/utils";
 

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getPlatformSettings } from "@/lib/billing-settings";
+import { generateAutoLoginToken } from "@/lib/auth-utils";
 
 const verifySchema = z.object({
   chapterId: z.string().min(1),
@@ -39,6 +40,7 @@ export async function POST(request: NextRequest) {
   // 2. Activate Account & Provision Subscriptions
   const admin = await prisma.user.findFirst({
     where: { chapterId, role: "CHAPTER_ADMIN" },
+    include: { chapter: true },
   });
 
   if (!admin) {
@@ -84,17 +86,23 @@ export async function POST(request: NextRequest) {
       const modulePrice = Number(mod.pricePerMemberPerTenure) * seatCount;
       totalAmount += modulePrice;
 
-      // Log payment history
+      // Log payment history with unique gatewayPaymentId per module subscription
       if (!bypassPayment && zoho_payment_session_id) {
-        await prisma.subscriptionPayment.create({
-          data: {
-            subscriptionId: sub.id,
-            amount: modulePrice,
-            currency: "INR",
-            gatewayPaymentId: zoho_payment_session_id,
-            status: "SUCCESS",
-          }
+        const paymentRef = `${zoho_payment_session_id}_${mod.key}`;
+        const existing = await prisma.subscriptionPayment.findUnique({
+          where: { gatewayPaymentId: paymentRef },
         });
+        if (!existing) {
+          await prisma.subscriptionPayment.create({
+            data: {
+              subscriptionId: sub.id,
+              amount: modulePrice,
+              currency: "INR",
+              gatewayPaymentId: paymentRef,
+              status: "SUCCESS",
+            },
+          });
+        }
       }
     }
     
@@ -108,7 +116,21 @@ export async function POST(request: NextRequest) {
     }
   }
 
+  const autoLoginToken = generateAutoLoginToken(admin.id, admin.email);
+  const chapterSlug = admin.chapter?.slug ?? null;
+  const targetUrl = chapterSlug ? `/${chapterSlug}` : "/";
+
   return NextResponse.json({
-    data: { activated: true, alreadyActive: wasAlreadyActive, subscribedModules },
+    data: {
+      activated: true,
+      alreadyActive: wasAlreadyActive,
+      subscribedModules,
+      autoLogin: {
+        email: admin.email,
+        token: autoLoginToken,
+        chapterSlug,
+        targetUrl,
+      },
+    },
   });
 }

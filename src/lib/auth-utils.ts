@@ -30,3 +30,40 @@ export function generateRandomPassword(length: number = 12): string {
   }
   return password;
 }
+
+export function generateAutoLoginToken(userId: string, email: string): string {
+  const crypto = require("crypto");
+  const secret = process.env.NEXTAUTH_SECRET || process.env.BNI_ENCRYPTION_KEY || "kronos-auth-secret";
+  const timestamp = Date.now().toString();
+  const payload = `${userId}:${email.toLowerCase().trim()}:${timestamp}`;
+  const hmac = crypto.createHmac("sha256", secret).update(payload).digest("hex");
+  return `${Buffer.from(payload).toString("base64url")}.${hmac}`;
+}
+
+export function verifyAutoLoginToken(token: string, expectedEmail: string): boolean {
+  try {
+    const crypto = require("crypto");
+    const parts = token.split(".");
+    if (parts.length !== 2) return false;
+    const [encodedPayload, sig] = parts;
+    if (!encodedPayload || !sig) return false;
+
+    const payload = Buffer.from(encodedPayload, "base64url").toString("utf-8");
+    const [userId, email, timestampStr] = payload.split(":");
+    if (!userId || !email || !timestampStr) return false;
+
+    if (email.toLowerCase().trim() !== expectedEmail.toLowerCase().trim()) return false;
+
+    // Token valid for 15 minutes
+    const timestamp = parseInt(timestampStr, 10);
+    if (isNaN(timestamp) || Date.now() - timestamp > 15 * 60 * 1000) {
+      return false;
+    }
+
+    const secret = process.env.NEXTAUTH_SECRET || process.env.BNI_ENCRYPTION_KEY || "kronos-auth-secret";
+    const expectedHmac = crypto.createHmac("sha256", secret).update(payload).digest("hex");
+    return sig === expectedHmac;
+  } catch {
+    return false;
+  }
+}

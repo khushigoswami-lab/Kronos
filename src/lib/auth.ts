@@ -1,7 +1,7 @@
 import NextAuth, { CredentialsSignin } from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import { prisma } from "@/lib/prisma";
-import { verifyPassword, hashPassword } from "@/lib/auth-utils";
+import { verifyPassword, hashPassword, verifyAutoLoginToken } from "@/lib/auth-utils";
 import { authConfig } from "./auth.config";
 import { PLAN_KEYS, type PlanKey } from "@/lib/plans";
 import { getPlatformSettings } from "@/lib/billing-settings";
@@ -35,13 +35,51 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       credentials: {
         email: { label: "Email", type: "email" },
         password: { label: "Password", type: "password" },
+        autoLoginToken: { label: "Auto Login Token", type: "text" },
       },
       async authorize(credentials) {
-        if (!credentials?.email || !credentials?.password) {
+        if (!credentials?.email) {
           return null;
         }
 
         const email = (credentials.email as string).toLowerCase().trim();
+
+        // 1. Auto-login token flow (e.g. immediately after onboarding payment)
+        if (credentials.autoLoginToken) {
+          const tokenStr = credentials.autoLoginToken as string;
+          const isTokenValid =
+            typeof verifyAutoLoginToken === "function" ? verifyAutoLoginToken(tokenStr, email) : false;
+          if (isTokenValid) {
+            const user = await prisma.user.findUnique({
+              where: { email },
+              include: { chapter: true },
+            });
+
+            if (user && user.status === "ACTIVE") {
+              await prisma.user.update({
+                where: { id: user.id },
+                data: { lastLoginAt: new Date() },
+              });
+
+              return {
+                id: user.id,
+                email: user.email,
+                role: user.role,
+                chapterId: user.chapterId,
+                chapterSlug: user.chapter?.slug ?? null,
+                firstName: user.firstName,
+                lastName: user.lastName,
+                memberId: user.memberId ?? null,
+              };
+            }
+          }
+          return null;
+        }
+
+        if (!credentials?.password) {
+          return null;
+        }
+
         const password = credentials.password as string;
 
         let user = await prisma.user.findUnique({

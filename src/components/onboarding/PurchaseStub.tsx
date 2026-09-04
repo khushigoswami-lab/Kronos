@@ -4,6 +4,7 @@ import { Label } from "@/components/ui/label";
 import { useEffect, useRef, useState, useMemo } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { signIn } from "next-auth/react";
 import { Loader2, CheckCircle2, PartyPopper, Check, ShieldCheck, CreditCard, QrCode, Building2, Lock, ArrowRight } from "lucide-react";
 import Script from "next/script";
 
@@ -67,6 +68,7 @@ export function PurchaseStub() {
   const [zohoSessionId, setZohoSessionId] = useState("");
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<"upi" | "card" | "netbanking">("upi");
   const [isProcessingPayment, setIsProcessingPayment] = useState(false);
+  const [redirectUrl, setRedirectUrl] = useState<string | null>(null);
   const confirmationHeadingRef = useRef<HTMLHeadingElement>(null);
 
   const seatCount = chapterSeatCeiling ?? 0;
@@ -123,6 +125,7 @@ export function PurchaseStub() {
   async function confirmSimulatedZohoPayment() {
     if (!chapterId) return;
     setIsProcessingPayment(true);
+    setStatusMessage("Processing payment & signing you in…");
     const moduleKeys = Array.from(selectedKeys);
     try {
       const verifyRes = await fetch("/api/public/signup/verify", {
@@ -147,6 +150,29 @@ export function PurchaseStub() {
         gateway: "Zoho Payments",
         modules: active.length > 0 ? active : Array.from(selectedKeys),
       });
+
+      const autoLogin = verifyBody.data?.autoLogin;
+      const target = autoLogin?.targetUrl || (autoLogin?.chapterSlug ? `/${autoLogin.chapterSlug}` : "/");
+      if (target) setRedirectUrl(target);
+
+      if (autoLogin?.email && autoLogin?.token) {
+        setStatusMessage("Payment successful! Letting you in…");
+        try {
+          const loginRes = await signIn("credentials", {
+            email: autoLogin.email,
+            autoLoginToken: autoLogin.token,
+            redirect: false,
+          });
+          if (!loginRes?.error) {
+            setShowZohoGatewayModal(false);
+            window.location.href = target;
+            return;
+          }
+        } catch (loginErr) {
+          console.error("Auto-login error:", loginErr);
+        }
+      }
+
       setShowZohoGatewayModal(false);
       setStatus("done");
       setStatusMessage("Payment successful! Account activated.");
@@ -164,7 +190,7 @@ export function PurchaseStub() {
     // If skipping or 0 modules selected
     if (moduleKeys.length === 0) {
       setStatus("activating");
-      setStatusMessage("Activating chapter…");
+      setStatusMessage("Activating chapter & signing you in…");
       setErrorMessage(null);
       try {
         const verifyRes = await fetch("/api/public/signup/verify", {
@@ -175,6 +201,27 @@ export function PurchaseStub() {
         if (!verifyRes.ok) throw new Error("Failed to activate.");
         const verifyBody = await verifyRes.json();
         setActivatedModules(verifyBody.data?.subscribedModules ?? []);
+
+        const autoLogin = verifyBody.data?.autoLogin;
+        const target = autoLogin?.targetUrl || (autoLogin?.chapterSlug ? `/${autoLogin.chapterSlug}` : "/");
+        if (target) setRedirectUrl(target);
+
+        if (autoLogin?.email && autoLogin?.token) {
+          try {
+            const loginRes = await signIn("credentials", {
+              email: autoLogin.email,
+              autoLoginToken: autoLogin.token,
+              redirect: false,
+            });
+            if (!loginRes?.error) {
+              window.location.href = target;
+              return;
+            }
+          } catch (loginErr) {
+            console.error("Auto-login error:", loginErr);
+          }
+        }
+
         setStatus("done");
         setStatusMessage("Account activated");
       } catch (err: any) {
@@ -213,7 +260,7 @@ export function PurchaseStub() {
         zpay.checkout({
           payment_session_id: data.payment_session_id,
           onSuccess: async function (response: any) {
-            setStatusMessage("Verifying payment…");
+            setStatusMessage("Verifying payment & signing you in…");
             try {
               const verifyRes = await fetch("/api/public/signup/verify", {
                 method: "POST",
@@ -237,6 +284,27 @@ export function PurchaseStub() {
                 gateway: "Zoho Payments",
                 modules: active.length > 0 ? active : Array.from(selectedKeys),
               });
+
+              const autoLogin = verifyBody.data?.autoLogin;
+              const target = autoLogin?.targetUrl || (autoLogin?.chapterSlug ? `/${autoLogin.chapterSlug}` : "/");
+              if (target) setRedirectUrl(target);
+
+              if (autoLogin?.email && autoLogin?.token) {
+                try {
+                  const loginRes = await signIn("credentials", {
+                    email: autoLogin.email,
+                    autoLoginToken: autoLogin.token,
+                    redirect: false,
+                  });
+                  if (!loginRes?.error) {
+                    window.location.href = target;
+                    return;
+                  }
+                } catch (loginErr) {
+                  console.error("Auto-login error:", loginErr);
+                }
+              }
+
               setStatus("done");
               setStatusMessage("Payment successful! Account activated.");
             } catch (err: any) {
@@ -366,7 +434,7 @@ export function PurchaseStub() {
           <div className="rounded-md bg-emerald-500/10 border border-emerald-500/20 p-3 text-xs text-emerald-900 dark:text-emerald-200">
             <p className="font-semibold mb-0.5">Account & Chapter Activated</p>
             <p className="text-muted-foreground">
-              Your subscription is active. Check your email for your temporary password to begin setting up your chapter slides and members.
+              Your subscription is active. You are all set to begin setting up your chapter slides and members.
             </p>
           </div>
         </CardContent>
@@ -374,9 +442,11 @@ export function PurchaseStub() {
         <CardFooter className="flex flex-col sm:flex-row gap-3">
           <Button
             className="w-full h-11 text-base bg-red-600 hover:bg-red-700 text-white"
-            onClick={() => router.push("/login?from=setup")}
+            onClick={() => {
+              window.location.href = redirectUrl || "/login?from=setup";
+            }}
           >
-            Setup my Chapter
+            Enter Chapter Dashboard
           </Button>
         </CardFooter>
       </Card>
@@ -660,7 +730,7 @@ export function PurchaseStub() {
               {isProcessingPayment ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
-                  <span>Processing Payment via Zoho...</span>
+                  <span>Processing & Entering Chapter...</span>
                 </>
               ) : (
                 <>
