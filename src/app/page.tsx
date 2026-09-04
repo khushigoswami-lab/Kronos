@@ -11,6 +11,7 @@ import { ModuleShowcase } from "@/components/welcome/ModuleShowcase";
 import { TrustStrip } from "@/components/welcome/TrustStrip";
 import { FaqSection } from "@/components/welcome/FaqSection";
 import { ContactSection } from "@/components/welcome/ContactSection";
+import { TermsFloating, TermsCard } from "@/components/welcome/TermsFloating";
 
 export const metadata: Metadata = {
   title: "Chapter Management | Scoring, Seating, Slides & Members",
@@ -104,6 +105,9 @@ export default function LandingPage() {
 
       <footer className="border-t border-border">
         <div className="mx-auto max-w-7xl px-6 py-12 sm:px-8 lg:px-12">
+          {/* Floating Terms & Conditions Box in Footer */}
+          <TermsCard className="mx-auto mb-12 max-w-3xl" />
+
           <div className="grid grid-cols-1 gap-10 sm:grid-cols-3">
             <div>
               <div className="flex items-center gap-2.5">
@@ -173,6 +177,14 @@ export default function LandingPage() {
                     FAQ&apos;S
                   </a>
                 </li>
+                <li>
+                  <a
+                    href="#terms"
+                    className="text-muted-foreground transition-colors duration-150 hover:text-foreground"
+                  >
+                    Terms &amp; Conditions
+                  </a>
+                </li>
               </ul>
             </div>
 
@@ -198,19 +210,55 @@ export default function LandingPage() {
                   </Link>
                 </li>
               </ul>
-              <p className="mt-6 text-sm text-muted-foreground">
-                Built by TechnoDoc Solutions.
-                <br />
-                Ahmedabad, India.
-              </p>
+              <div className="mt-6 flex flex-col items-start gap-2">
+                <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                  Powered by TechnoDoc
+                </p>
+                <a
+                  href="https://technodoc.in"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="transition-transform hover:scale-105"
+                  title="TechnoDoc Solutions"
+                >
+                  <img
+                    src="/images/TechnoDoc-Logo.png"
+                    alt="TechnoDoc Solutions"
+                    className="h-9 w-auto rounded-md bg-white p-1 shadow-sm opacity-90 hover:opacity-100 transition-opacity"
+                  />
+                </a>
+                <p className="text-xs text-muted-foreground">
+                  Ahmedabad, India
+                </p>
+              </div>
             </div>
           </div>
 
-          <div className="mt-10 border-t border-border pt-6 text-center text-sm text-muted-foreground">
-            © {new Date().getFullYear()} Chapter Management.
+          <div className="mt-12 flex flex-col items-center justify-center gap-2.5 border-t border-border pt-8 text-center">
+            <p className="text-[11px] font-semibold uppercase tracking-widest text-muted-foreground">
+              Powered by TechnoDoc
+            </p>
+            <a
+              href="https://technodoc.in"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center transition-transform hover:scale-105"
+              title="TechnoDoc Solutions"
+            >
+              <img
+                src="/images/TechnoDoc-Logo.png"
+                alt="TechnoDoc Solutions"
+                className="h-10 w-auto rounded-md bg-white p-1.5 shadow-sm opacity-90 hover:opacity-100 transition-opacity"
+              />
+            </a>
+            <p className="mt-3 text-xs text-muted-foreground">
+              © {new Date().getFullYear()} Chapter Management.
+            </p>
           </div>
         </div>
       </footer>
+
+      <TermsFloating />
     </main>
   );
 }

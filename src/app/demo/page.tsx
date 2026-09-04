@@ -122,6 +122,25 @@ export default function DemoPage() {
             </button>
           </form>
         </div>
+
+        <div className="flex flex-col items-center justify-center gap-2 pt-6 text-center">
+          <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+            Powered by TechnoDoc
+          </p>
+          <a
+            href="https://technodoc.in"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="transition-transform hover:scale-105"
+            title="TechnoDoc Solutions"
+          >
+            <img
+              src="/images/TechnoDoc-Logo.png"
+              alt="TechnoDoc Solutions"
+              className="h-8 w-auto rounded-md bg-white p-1 shadow-sm opacity-85 hover:opacity-100 transition-opacity"
+            />
+          </a>
+        </div>
       </div>
     </main>
   );

@@ -49,4 +49,21 @@ describe("Public landing at /", () => {
       screen.getByText(`© ${new Date().getFullYear()} Chapter Management.`),
     ).toBeInTheDocument();
   });
+
+  it("displays Powered by TechnoDoc branding with logo linking to technodoc.in", () => {
+    render(<LandingPage />);
+    const poweredBy = screen.getAllByText(/Powered by TechnoDoc/i);
+    expect(poweredBy.length).toBeGreaterThan(0);
+    const logoLinks = screen.getAllByRole("link", { name: /TechnoDoc/i });
+    expect(logoLinks.length).toBeGreaterThan(0);
+    expect(logoLinks[0]).toHaveAttribute("href", "https://technodoc.in");
+  });
+
+  it("renders Terms & Conditions floating in the footer area", () => {
+    render(<LandingPage />);
+    const termsHeadings = screen.getAllByText(/Terms & Conditions/i);
+    expect(termsHeadings.length).toBeGreaterThan(0);
+    expect(screen.getByText(/Training Included:/i)).toBeInTheDocument();
+    expect(screen.getByText(/Meeting Setup Support:/i)).toBeInTheDocument();
+  });
 });

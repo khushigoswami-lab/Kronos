@@ -49,4 +49,11 @@ describe("WelcomeHeader", () => {
     const login = screen.getByRole("link", { name: "Log in" });
     expect(login).toHaveAttribute("href", "/login");
   });
+
+  it("shows Powered by TechnoDoc branding badge linking to technodoc.in", () => {
+    render(<WelcomeHeader />);
+    expect(screen.getByText("Powered by")).toBeInTheDocument();
+    const link = screen.getByRole("link", { name: /Powered by TechnoDoc/i });
+    expect(link).toHaveAttribute("href", "https://technodoc.in");
+  });
 });

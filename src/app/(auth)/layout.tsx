@@ -31,6 +31,25 @@ export default function AuthLayout({
             Watch demo &amp; request login
           </Link>
         </p>
+
+        <div className="flex flex-col items-center gap-1.5 pt-2 text-center">
+          <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium">
+            Powered by TechnoDoc
+          </p>
+          <a
+            href="https://technodoc.in"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="transition-transform hover:scale-105"
+            title="TechnoDoc Solutions"
+          >
+            <img
+              src="/images/TechnoDoc-Logo.png"
+              alt="TechnoDoc Solutions"
+              className="h-8 w-auto object-contain bg-white rounded p-1 shadow-sm opacity-85 hover:opacity-100 transition-opacity"
+            />
+          </a>
+        </div>
       </div>
     </div>
   );

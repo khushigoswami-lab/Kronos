@@ -11,10 +11,6 @@ import {
   BarChart3,
   Presentation,
   ClipboardList,
-  GraduationCap,
-  Wrench,
-  MonitorPlay,
-  FileText,
   type LucideIcon,
 } from "lucide-react";
 
@@ -173,28 +169,6 @@ export async function ModuleShowcase() {
               </Card>
             );
           })}
-        </div>
-
-        {/* Terms & Conditions Box */}
-        <div className="mx-auto mt-10 max-w-2xl rounded-lg border border-border/80 bg-muted/30 p-4 sm:p-5 space-y-2.5 text-left">
-          <div className="flex items-center gap-2 text-foreground font-semibold text-sm">
-            <FileText className="h-4 w-4 text-primary" />
-            <span>Terms &amp; Conditions</span>
-          </div>
-          <ul className="space-y-1.5 text-xs sm:text-sm text-muted-foreground">
-            <li className="flex items-start gap-2">
-              <span className="text-primary font-bold">•</span>
-              <span><strong>Training Included:</strong> Complete operational training is provided for chapter administrators and leadership team.</span>
-            </li>
-            <li className="flex items-start gap-2">
-              <span className="text-primary font-bold">•</span>
-              <span><strong>Initial Setup:</strong> Dedicated setup assistance will incur an initial setup fee.</span>
-            </li>
-            <li className="flex items-start gap-2">
-              <span className="text-primary font-bold">•</span>
-              <span><strong>Meeting Setup Support:</strong> Live meeting setup support will be additionally charged at ₹3,000.</span>
-            </li>
-          </ul>
         </div>
       </div>
     </section>
