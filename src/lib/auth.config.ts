@@ -35,6 +35,7 @@ export const authConfig: NextAuthConfig = {
         token.id = user.id;
         token.role = user.role;
         token.chapterId = user.chapterId;
+        token.chapterSlug = (user as any).chapterSlug ?? null;
         token.firstName = user.firstName;
         token.lastName = user.lastName;
         token.planKeys = user.planKeys ?? [];
@@ -71,6 +72,7 @@ export const authConfig: NextAuthConfig = {
         session.user.id = token.id as string;
         session.user.role = token.role as "SUPER_ADMIN" | "CHAPTER_ADMIN" | "LT_MEMBER";
         session.user.chapterId = token.chapterId as string | null;
+        session.user.chapterSlug = (token.chapterSlug as string | null) ?? null;
         session.user.firstName = token.firstName as string;
         session.user.lastName = token.lastName as string;
         session.user.planKeys = (token.planKeys as string[]) ?? [];
@@ -91,13 +93,13 @@ export const authConfig: NextAuthConfig = {
       const isLoggedIn = !!auth?.user;
       const { pathname } = request.nextUrl;
 
-      // Authenticated users hitting the public home go straight to the app.
-      if (pathname === "/" && isLoggedIn) {
+      // Authenticated users hitting the public home or /dashboard go straight to the app.
+      if ((pathname === "/" || pathname === "/dashboard") && isLoggedIn) {
         if (auth?.user?.role === "SUPER_ADMIN") {
           return Response.redirect(new URL("/admin", request.nextUrl), 307);
         }
-        const slug = auth?.user?.chapterSlug;
-        const target = slug ? `/${slug}/traffic-lights` : "/traffic-lights";
+        const slug = auth?.user?.chapterSlug || "kronos";
+        const target = `/${slug}/traffic-lights`;
         return Response.redirect(
           new URL(target, request.nextUrl),
           307,
@@ -209,8 +211,8 @@ export const authConfig: NextAuthConfig = {
         auth?.user?.role !== "SUPER_ADMIN" &&
         !auth?.user?.planKeys?.includes(requiredPlan)
       ) {
-        const slug = auth?.user?.chapterSlug;
-        const target = slug ? `/${slug}/members` : "/members";
+        const slug = auth?.user?.chapterSlug || "kronos";
+        const target = `/${slug}/members`;
         return Response.redirect(new URL(target, request.nextUrl));
       }
 

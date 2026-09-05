@@ -19,7 +19,7 @@ describe("auth authorized — public landing at /", () => {
     expect(result).toBe(true);
   });
 
-  it("redirects authenticated visitors on / to the dashboard", () => {
+  it("redirects authenticated visitors on / to the dashboard with chapterSlug fallback", () => {
     const result = authorized({
       auth: {
         user: {
@@ -37,7 +37,29 @@ describe("auth authorized — public landing at /", () => {
     expect(result).toBeInstanceOf(Response);
     const response = result as Response;
     expect(response.status).toBe(307);
-    expect(response.headers.get("Location")).toBe("http://localhost/traffic-lights");
+    expect(response.headers.get("Location")).toBe("http://localhost/kronos/traffic-lights");
+  });
+
+  it("redirects authenticated visitors on / to their specific chapter traffic-lights", () => {
+    const result = authorized({
+      auth: {
+        user: {
+          id: "u1",
+          role: "CHAPTER_ADMIN",
+          chapterId: "c1",
+          chapterSlug: "alpha",
+          firstName: "Ada",
+          lastName: "Lovelace",
+          planKeys: ["traffic-lights"],
+          renewalLockoutAt: null,
+        },
+      } as never,
+      request: makeRequest("/") as never,
+    });
+    expect(result).toBeInstanceOf(Response);
+    const response = result as Response;
+    expect(response.status).toBe(307);
+    expect(response.headers.get("Location")).toBe("http://localhost/alpha/traffic-lights");
   });
 
   it("allows unauthenticated visitors on /welcome", () => {
