@@ -12,7 +12,30 @@ vi.mock("nodemailer", () => ({
   },
 }));
 
-import { formatSubmittedFields, sendPostMeetingReportEmail } from "../email";
+import { formatSubmittedFields, sendPostMeetingReportEmail, isDummyEmail } from "../email";
+
+describe("isDummyEmail", () => {
+  it("identifies standard RFC 2606 example and test domains as dummy", () => {
+    expect(isDummyEmail("admin-12345@example.com")).toBe(true);
+    expect(isDummyEmail("test@example.org")).toBe(true);
+    expect(isDummyEmail("user@example.net")).toBe(true);
+    expect(isDummyEmail("john@test.com")).toBe(true);
+    expect(isDummyEmail("dev@localhost")).toBe(true);
+    expect(isDummyEmail("anyone@domain.test")).toBe(true);
+    expect(isDummyEmail("mock@subdomain.invalid")).toBe(true);
+  });
+
+  it("identifies arrays containing dummy domains", () => {
+    expect(isDummyEmail(["president@example.com", "admin@example.com"])).toBe(true);
+    expect(isDummyEmail(["real@technodoc.in", "admin@example.com"])).toBe(true);
+  });
+
+  it("does not flag real corporate or public domains", () => {
+    expect(isDummyEmail("developer02@technodoc.in")).toBe(false);
+    expect(isDummyEmail("president@bnikronos.in")).toBe(false);
+    expect(isDummyEmail("member@gmail.com")).toBe(false);
+  });
+});
 
 describe("formatSubmittedFields", () => {
   it("skips undefined, null, and empty-string values", () => {

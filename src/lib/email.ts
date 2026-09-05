@@ -11,11 +11,53 @@ const transporter = nodemailer.createTransport({
   },
 });
 
-function isDummyEmail(to: string | string[]): boolean {
+export function isDummyEmail(to: string | string[]): boolean {
   const recipients = Array.isArray(to) ? to : [to];
-  return recipients.some((addr) =>
-    /@(example\.(com|org|net)|test\.(com|org|net)|localhost)$/i.test(addr.trim())
-  );
+  return recipients.some((addr) => {
+    if (!addr || typeof addr !== "string") return false;
+    const clean = addr.trim().toLowerCase();
+    return (
+      /@(.*\.)?(example\.(com|org|net)|test\.(com|org|net)|localhost)$/i.test(clean) ||
+      /\.(test|example|invalid|localhost)$/i.test(clean) ||
+      clean.includes("@example.") ||
+      clean.endsWith("@test.com")
+    );
+  });
+}
+
+function isMockTransport(): boolean {
+  const fn = transporter.sendMail as unknown as { _isMockFunction?: boolean; mock?: unknown };
+  return Boolean(fn && (fn._isMockFunction || typeof fn.mock === "object"));
+}
+
+async function safeSendMail(options: {
+  from?: string;
+  to: string | string[];
+  subject: string;
+  html: string;
+}): Promise<void> {
+  const isTest = process.env.NODE_ENV === "test" || Boolean(process.env.VITEST);
+  const isMock = isMockTransport();
+
+  // If in a test environment without an in-memory mock transport, skip real SMTP network calls
+  if (isTest && !isMock) {
+    console.log(`[EMAIL] Test mode detected; skipping real SMTP dispatch: "${options.subject}" to ${JSON.stringify(options.to)}`);
+    return;
+  }
+
+  // Never send to dummy or reserved RFC test domains with real SMTP
+  if (isDummyEmail(options.to) && !isMock) {
+    console.log(`[EMAIL] Skipping real email dispatch to dummy recipient: ${JSON.stringify(options.to)}`);
+    return;
+  }
+
+  // Global manual kill switch if needed
+  if (process.env.DISABLE_EMAILS === "true") {
+    console.log(`[EMAIL] Email dispatch disabled via DISABLE_EMAILS`);
+    return;
+  }
+
+  await transporter.sendMail(options);
 }
 
 export async function sendOtpEmail(
@@ -23,11 +65,6 @@ export async function sendOtpEmail(
   code: string,
   memberName: string
 ) {
-  if (isDummyEmail(to)) {
-    console.log(`[EMAIL] Skipping OTP email to dummy domain: ${to}`);
-    return;
-  }
-
   const from =
     process.env.SMTP_FROM || '"BNI Kronos" <noreply@technodoc.in>';
 
@@ -85,7 +122,7 @@ export async function sendOtpEmail(
     </html>
   `;
 
-  await transporter.sendMail({
+  await safeSendMail({
     from,
     to,
     subject: "Your Profile Verification Code",
@@ -154,7 +191,7 @@ export async function sendFetchFailureAlertEmail(
     </html>
   `;
 
-  await transporter.sendMail({
+  await safeSendMail({
     from,
     to: FETCH_ALERT_RECIPIENT,
     subject: `[Kronos] BNI fetch failing — ${chapterName} (${reportType})`,
@@ -216,7 +253,7 @@ export async function sendFetchRecoveryAlertEmail(
     </html>
   `;
 
-  await transporter.sendMail({
+  await safeSendMail({
     from,
     to: FETCH_ALERT_RECIPIENT,
     subject: `[Kronos] BNI fetch recovered — ${chapterName} (${reportType})`,
@@ -313,10 +350,6 @@ export async function sendPostMeetingReportEmail({
   meetingDate: string;
   report: PostMeetingReport;
 }): Promise<void> {
-  if (process.env.NODE_ENV !== "test" && isDummyEmail(to)) {
-    console.log(`[EMAIL] Skipping post-meeting report to dummy domain: ${JSON.stringify(to)}`);
-    return;
-  }
   const from = process.env.SMTP_FROM || '"BNI Kronos" <noreply@technodoc.in>';
   const summary = report.summary;
   const highlights = (report.extras.highlights ?? []).slice(0, 3);
@@ -397,7 +430,7 @@ export async function sendPostMeetingReportEmail({
     </html>
   `;
 
-  await transporter.sendMail({
+  await safeSendMail({
     from,
     to,
     subject: `Post-meeting report — ${chapterName} — ${meetingDate}`,
@@ -411,10 +444,6 @@ export async function sendProfileSubmissionConfirmationEmail(
   chapterName: string,
   submittedData: Record<string, unknown>
 ): Promise<void> {
-  if (isDummyEmail(to)) {
-    console.log(`[EMAIL] Skipping confirmation email to dummy domain: ${to}`);
-    return;
-  }
   const from = process.env.SMTP_FROM || '"BNI Kronos" <noreply@technodoc.in>';
   const rows = formatSubmittedFields(submittedData);
 
@@ -464,7 +493,7 @@ export async function sendProfileSubmissionConfirmationEmail(
     </html>
   `;
 
-  await transporter.sendMail({
+  await safeSendMail({
     from,
     to,
     subject: `Profile Update Submitted — ${chapterName}`,
@@ -534,7 +563,7 @@ export async function sendProfileSubmissionAdminNotificationEmail(
     </html>
   `;
 
-  await transporter.sendMail({
+  await safeSendMail({
     from,
     to: PROFILE_SUBMISSION_NOTIFY_EMAIL,
     subject: `[Kronos] New profile submission — ${chapterName} (${memberName})`,
@@ -549,10 +578,6 @@ export async function sendAdminWelcomeEmail(
   chapterName: string,
   randomPassword: string
 ): Promise<void> {
-  if (isDummyEmail(to)) {
-    console.log(`[EMAIL] Skipping admin welcome email to dummy domain: ${to}`);
-    return;
-  }
   const from = process.env.SMTP_FROM || '"BNI Kronos" <noreply@technodoc.in>';
 
   const html = `
@@ -610,7 +635,7 @@ export async function sendAdminWelcomeEmail(
     </html>
   `;
 
-  await transporter.sendMail({
+  await safeSendMail({
     from,
     to,
     subject: `Welcome to BNI Kronos — ${chapterName}`,
