@@ -237,6 +237,8 @@ log_info "Prisma migrations complete"
 # are unaffected; docker compose rm skips them.
 # shellcheck disable=SC2086
 docker compose $COMPOSE_FILES rm --force app 2>/dev/null || true
+# Aggressively clean up any orphaned containers stuck in 'created' or 'exited' state
+docker rm -f $(docker ps -aq --filter status=created --filter status=exited) 2>/dev/null || true
 log_info "Scaling app to 2 instances (old + new)..."
 # shellcheck disable=SC2086
 docker compose $COMPOSE_FILES up -d --no-deps --scale app=2 --no-recreate app
