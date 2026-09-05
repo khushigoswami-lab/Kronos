@@ -5,9 +5,25 @@ import { redirect } from "next/navigation";
 export default async function MembersRedirectPage() {
   const session = await auth();
 
-  let slug: string | null = session?.user?.chapterSlug ?? null;
+  if (!session?.user) {
+    redirect("/login");
+  }
 
-  if (!slug && session?.user?.chapterId) {
+  if (session.user.role === "SUPER_ADMIN") {
+    redirect("/admin");
+  }
+
+  let slug: string | null = session.user.chapterSlug ?? null;
+
+  if (!slug && session.user.id) {
+    const user = await prisma.user.findUnique({
+      where: { id: session.user.id },
+      select: { chapter: { select: { slug: true } } },
+    });
+    slug = user?.chapter?.slug ?? null;
+  }
+
+  if (!slug && session.user.chapterId) {
     const chapter = await prisma.chapter.findUnique({
       where: { id: session.user.chapterId },
       select: { slug: true },
@@ -16,11 +32,7 @@ export default async function MembersRedirectPage() {
   }
 
   if (!slug) {
-    const chapter = await prisma.chapter.findFirst({
-      select: { slug: true },
-      orderBy: { createdAt: "asc" },
-    });
-    slug = chapter?.slug ?? "kronos";
+    redirect("/onboarding/purchase");
   }
 
   redirect(`/${slug}/members`);

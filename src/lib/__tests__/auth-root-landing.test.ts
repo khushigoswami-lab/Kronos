@@ -19,7 +19,7 @@ describe("auth authorized — public landing at /", () => {
     expect(result).toBe(true);
   });
 
-  it("redirects authenticated visitors on / to the dashboard with chapterSlug fallback", () => {
+  it("redirects authenticated visitors on / to /traffic-lights when chapterSlug is not in session", () => {
     const result = authorized({
       auth: {
         user: {
@@ -37,7 +37,7 @@ describe("auth authorized — public landing at /", () => {
     expect(result).toBeInstanceOf(Response);
     const response = result as Response;
     expect(response.status).toBe(307);
-    expect(response.headers.get("Location")).toBe("http://localhost/kronos/traffic-lights");
+    expect(response.headers.get("Location")).toBe("http://localhost/traffic-lights");
   });
 
   it("redirects authenticated visitors on / to their specific chapter traffic-lights", () => {

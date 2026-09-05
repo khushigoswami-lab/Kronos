@@ -98,8 +98,8 @@ export const authConfig: NextAuthConfig = {
         if (auth?.user?.role === "SUPER_ADMIN") {
           return Response.redirect(new URL("/admin", request.nextUrl), 307);
         }
-        const slug = auth?.user?.chapterSlug || "kronos";
-        const target = `/${slug}/traffic-lights`;
+        const slug = auth?.user?.chapterSlug;
+        const target = slug ? `/${slug}/traffic-lights` : "/traffic-lights";
         return Response.redirect(
           new URL(target, request.nextUrl),
           307,
@@ -211,8 +211,8 @@ export const authConfig: NextAuthConfig = {
         auth?.user?.role !== "SUPER_ADMIN" &&
         !auth?.user?.planKeys?.includes(requiredPlan)
       ) {
-        const slug = auth?.user?.chapterSlug || "kronos";
-        const target = `/${slug}/members`;
+        const slug = auth?.user?.chapterSlug;
+        const target = slug ? `/${slug}/members` : "/members";
         return Response.redirect(new URL(target, request.nextUrl));
       }
 
