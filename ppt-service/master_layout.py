@@ -349,7 +349,12 @@ def _render_missing_asset_placeholder(slide, bbox: dict) -> None:
 def _render_image(slide, el: dict, asset_lookup: Dict[str, str]) -> None:
     bbox = el["bbox"]
     asset_id = el["assetId"]
-    path = asset_lookup.get(asset_id)
+    
+    if asset_id == "_seed/bni-logo":
+        from theme import BNI_LOGO
+        path = BNI_LOGO
+    else:
+        path = asset_lookup.get(asset_id)
     if not path or not os.path.exists(path):
         # Asset missing (stale assetId, or missing upload).
         # Skip placeholder for synthetic chapter branding elements.
@@ -617,13 +622,10 @@ def _render_background(slide, bg: dict, asset_lookup: Dict[str, str]) -> None:
     elif bg["type"] == "image":
         asset_id = bg.get("assetId") or bg.get("url", "")
         if asset_id == "_seed/kronos-bg":
-            # Built-in BNI sunburst is already part of the presentation master theme background
-            # for Kronos chapters, but for other chapters using blank_theme.pptx we must draw it.
-            # We'll let it fall through to asset_lookup which contains the absolute path.
-            pass
-        if not asset_id:
-            return
-        path = asset_lookup.get(asset_id) if asset_id else None
+            from theme import THEME_BG
+            path = THEME_BG
+        else:
+            path = asset_lookup.get(asset_id) if asset_id else None
         if not path or not os.path.exists(path):
             if bg.get("url") and os.path.exists(bg["url"]):
                 path = bg["url"]
@@ -680,7 +682,13 @@ def render_chrome(slide, doc: dict, asset_lookup: Optional[Dict[str, str]] = Non
     if is_empty_or_default_layout(doc):
         return
     asset_lookup = asset_lookup or {}
-    _render_background(slide, doc["background"], asset_lookup)
+    _render_background(slide, doc.get("background", {"type": "theme"}), asset_lookup)
+    
+    # Do not render Next.js MasterLayout chrome for Welcome Slide,
+    # as it is fully handled by templates_content.py's build_welcome_slide.
+    if doc.get("templateKey") == "welcome":
+        return
+        
     render_elements(slide, doc.get("elements", []), asset_lookup)
 
 
