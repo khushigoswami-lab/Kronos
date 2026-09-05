@@ -166,7 +166,9 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
   }
 }
 
-// DELETE /api/chapters/:chapterId - Soft delete chapter (set to INACTIVE)
+// DELETE /api/chapters/:chapterId
+// Default: soft delete (status=INACTIVE).
+// SUPER_ADMIN + ?hard=true: permanent purge (cascades related rows).
 export async function DELETE(request: NextRequest, { params }: RouteParams) {
   try {
     const session = await auth();
@@ -189,13 +191,40 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Chapter not found" }, { status: 404 });
     }
 
-    // Soft delete - set status to INACTIVE
-    const chapter = await prisma.chapter.update({
-      where: { id: chapterId },
-      data: { status: "INACTIVE" },
+    const hard = request.nextUrl.searchParams.get("hard") === "true";
+
+    if (!hard) {
+      // Soft delete - set status to INACTIVE
+      const chapter = await prisma.chapter.update({
+        where: { id: chapterId },
+        data: { status: "INACTIVE" },
+      });
+      return NextResponse.json({ data: chapter });
+    }
+
+    // Hard delete: clear self-FK + non-cascading children, then delete chapter.
+    await prisma.$transaction(async (tx) => {
+      await tx.chapter.update({
+        where: { id: chapterId },
+        data: {
+          activeMasterLayoutId: null,
+          activeLayoutSnapshot: Prisma.DbNull,
+        },
+      });
+
+      // User.chapterId has no onDelete cascade
+      await tx.user.deleteMany({ where: { chapterId } });
+
+      // No Prisma relation / FK on these; remove explicitly
+      await tx.profileSnapshot.deleteMany({ where: { chapterId } });
+      await tx.seatingArrangement.deleteMany({ where: { chapterId } });
+
+      await tx.chapter.delete({ where: { id: chapterId } });
     });
 
-    return NextResponse.json({ data: chapter });
+    return NextResponse.json({
+      data: { id: chapterId, slug: existingChapter.slug, hardDeleted: true },
+    });
   } catch (error) {
     console.error("Error deleting chapter:", error);
     return NextResponse.json(
