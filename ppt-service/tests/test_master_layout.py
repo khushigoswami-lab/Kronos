@@ -316,8 +316,8 @@ def test_render_background_never_paints_seed_kronos_asset(tmp_path):
     render_chrome(slide, doc, asset_lookup={"_seed/kronos-bg": str(img_path)})
 
     # No picture shape is drawn -- preserving base master layout background
-    assert any(s.shape_type == 13 for s in slide.shapes)
-    assert len(slide.shapes) == 1
+    assert not any(s.shape_type == 13 for s in slide.shapes)
+    assert len(slide.shapes) == 0
 
 
 

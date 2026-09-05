@@ -622,8 +622,9 @@ def _render_background(slide, bg: dict, asset_lookup: Dict[str, str]) -> None:
     elif bg["type"] == "image":
         asset_id = bg.get("assetId") or bg.get("url", "")
         if asset_id == "_seed/kronos-bg":
-            from theme import THEME_BG
-            path = THEME_BG
+            # The background and branding are already baked into the presentation master theme.
+            # Do not draw any image shape, otherwise it will cover the master layout elements!
+            return
         else:
             path = asset_lookup.get(asset_id) if asset_id else None
         if not path or not os.path.exists(path):
