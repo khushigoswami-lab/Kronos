@@ -1866,12 +1866,15 @@ function SlotOverlay({
           previewCount={previewCount}
         />
       ) : null}
-      {slot.kind === "title" || slot.kind === "subtitle" || slot.kind === "body" ? (
+      {slot.kind === "title" ||
+      slot.kind === "subtitle" ||
+      slot.kind === "body" ||
+      (slot.kind === "names" && !isCoLocatedNames && slot.defaultFont) ? (
         isEditingText ? null : (
           <SlotMockText slot={slot} bboxW={w} bboxH={h} pxPerInch={pxPerInch} />
         )
       ) : null}
-      {slot.kind === "names" && !isCoLocatedNames ? (
+      {slot.kind === "names" && !isCoLocatedNames && !slot.defaultFont ? (
         <NamesSlotHint bboxW={w} bboxH={h} accent={accent} />
       ) : null}
       {slotKind === "ppt_slot" ? (
@@ -2171,14 +2174,14 @@ function SlotMockText({
   bboxH,
   pxPerInch,
 }: {
-  slot: Extract<LayoutSlot, { kind: "title" | "subtitle" | "body" }>;
+  slot: Extract<LayoutSlot, { kind: "title" | "subtitle" | "body" | "names" }>;
   bboxW: number;
   bboxH: number;
   pxPerInch: number;
 }) {
   const text = resolveSlotPreviewText(slot);
   const font: LayoutFontSpec | undefined =
-    slot.kind === "body" ? slot.defaultFont : slot.defaultFont;
+    slot.kind === "body" || slot.kind === "names" ? slot.defaultFont : slot.defaultFont;
   if (!font) return null;
   const fittedPt = fitFontPt(text, font.size);
   // Convert pt to canvas px through pxPerInch so the mock text scales
@@ -2197,7 +2200,7 @@ function SlotMockText({
       fontSize={fittedPx}
       fontStyle={resolveSlotFontStyle(font)}
       fill={font.color}
-      align={(slot as { align?: "left" | "center" | "right" }).align ?? (slot.kind === "body" ? "left" : "center")}
+      align={(slot as { align?: "left" | "center" | "right" }).align ?? (slot.kind === "body" || slot.kind === "names" ? "left" : "center")}
       verticalAlign={resolveSlotVerticalAlign(
         slot as { verticalAlign?: "top" | "middle" | "bottom" },
         slot.kind,

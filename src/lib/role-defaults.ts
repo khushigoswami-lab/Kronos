@@ -289,6 +289,18 @@ export const DEFAULT_ROLES: DefaultRole[] = [
       { slideId: "slide_37_champions", displayOrder: 1, templateKey: "champions_auto" },
     ],
   },
+  {
+    name: "Success Story",
+    slug: "success-story",
+    allowMultiple: false,
+    frequency: "WEEKLY",
+    displayMode: "COMPANY_INFO",
+    maxPerSlide: 1,
+    templateKey: "single_person",
+    slideMappings: [
+      { slideId: "slide_03_success_story", displayOrder: 1, templateKey: "single_person" },
+    ],
+  },
 ];
 
 export function selectDefaultRolesForSignup({

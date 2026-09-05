@@ -3,6 +3,9 @@ import { Prisma } from "@prisma/client";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { updateMasterLayoutSchema } from "@/lib/validations/master-layout";
+import { defaultLayoutDocument } from "@/lib/ppt/layout-defaults";
+import { TEMPLATE_KEYS, type TemplateKey } from "@/lib/ppt/template-slots";
+import { parseTemplateKeyFromName } from "@/app/layouts/lib/template-key-parse";
 
 type RouteParams = { params: Promise<{ id: string }> };
 
@@ -32,6 +35,20 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
         { error: "This chapter does not have the ppt plan." },
         { status: 403 }
       );
+    }
+
+    // Auto-upgrade legacy empty document to rich canonical BNI layout
+    const doc = layout.document as any;
+    if ((!doc?.slots || doc.slots.length === 0) && (!doc?.elements || doc.elements.length === 0)) {
+      const templateKey = (doc?.templateKey ?? parseTemplateKeyFromName(layout.name)) as TemplateKey | undefined;
+      if (templateKey && (TEMPLATE_KEYS as readonly string[]).includes(templateKey)) {
+        const upgradedDoc = defaultLayoutDocument(templateKey);
+        await prisma.masterLayout.update({
+          where: { id: layout.id },
+          data: { document: upgradedDoc as any },
+        });
+        layout.document = upgradedDoc as any;
+      }
     }
 
     return NextResponse.json({ layout });

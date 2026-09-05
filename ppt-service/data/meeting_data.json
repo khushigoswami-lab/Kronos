@@ -20,7 +20,11 @@
     "slide_03_success_story": {
       "_cards": [
         {
-          "people": "[{\"name\":\"DIVYA PATEL\",\"role\":\"\",\"photo\":\"/uploads/members/darshan-panchal.png\"},{\"name\":\"Viral Shah\",\"role\":\"\",\"photo\":\"/uploads/members/dhruv-shah.png\"}]"
+          "title": "Success Story",
+          "name": "Vishakha Kataria",
+          "category": "Foreign Education Consultant",
+          "company": "Aoem (apogee - Overseas Education Mentoring)",
+          "photo": ""
         }
       ]
     },

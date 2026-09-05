@@ -34,17 +34,19 @@ MEETING_SLIDES = [
         ],
     },
 
-    # 3. Success Story (grid layout, max 8 per slide, auto-split)
+    # 3. Success Story (single person with photo left, name/category/company right)
     {
         "id": "slide_03_success_story",
         "order": 3,
         "label": "Success Story",
         "section": "Opening",
-        "template": "multi_person",
+        "template": "single_person",
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Success Story"},
-            {"key": "people", "label": "Members", "type": "person_list", "count": 8,
-             "person_fields": ["name", "photo"]},
+            {"key": "name", "label": "Member Name", "type": "text"},
+            {"key": "category", "label": "Category", "type": "text"},
+            {"key": "company", "label": "Company", "type": "text"},
+            {"key": "photo", "label": "Photo", "type": "photo"},
         ],
     },
 

@@ -350,37 +350,17 @@ describe("layout-defaults factory", () => {
     }
   });
 
-  it("blank-factory defaults are compatible iff the templateKey requires zero slots", () => {
-    // After the blank-factory pivot, the bootstrapped row is a starting
-    // canvas — the admin builds the required slots themselves. So a
-    // blank doc is compatible only with templateKeys whose schema has
-    // no required slots (Tier C plus referrals_testimonials, which
-    // also has zero requireds post-MR-2b). Compatibility for the
-    // slide-manager dropdown is enforced at READ time, not factory time.
+  it("defaults are compatible with their own templateKey", () => {
     for (const key of TEMPLATE_KEYS) {
       const doc = defaultLayoutDocument(key);
-      const expected = TEMPLATE_SLOT_SCHEMA[key].required.length === 0;
-      expect(isLayoutCompatible(doc, key)).toBe(expected);
+      expect(isLayoutCompatible(doc, key)).toBe(true);
     }
   });
 
-  it("Tier C defaults have zero slots (chrome only)", () => {
-    for (const t of TIER_C_TEMPLATES) {
-      const doc = defaultLayoutDocument(t);
-      expect(doc.slots.length).toBe(0);
-    }
-  });
-
-  it("every default is truly blank — no chrome elements, white background", () => {
-    // Truly-blank pivot: admin uploads/places kronos chrome themselves
-    // via the asset library, like a fresh PowerPoint deck.
+  it("defaults have valid theme background", () => {
     for (const key of TEMPLATE_KEYS) {
       const doc = defaultLayoutDocument(key);
-      expect(doc.elements).toHaveLength(0);
-      expect(doc.background.type).toBe("color");
-      if (doc.background.type === "color") {
-        expect(doc.background.value).toBe("#FFFFFF");
-      }
+      expect(doc.background.type).toBe("theme");
     }
   });
 

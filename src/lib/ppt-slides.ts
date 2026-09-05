@@ -33,7 +33,7 @@ export const SLIDE_CATALOG: SlideSpec[] = [
   // of slide_17c_phones_on_silent (which uses image_slide). The 02b variant
   // used title_only and silently dropped uploaded images. Migration moves
   // any uploaded image to slide_17c then deletes 02b.
-  { id: "slide_03_success_story", label: "Success Story", type: "DESIGNATION", section: "Opening" },
+  { id: "slide_03_success_story", label: "Success Story", type: "DESIGNATION", section: "Opening", templateKey: "single_person" },
 
   // ══════════════════════════════════════════════════════════════
   // Announcements & Sponsors

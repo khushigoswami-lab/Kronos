@@ -1,9 +1,10 @@
-const MOCK_TEXT_BY_KIND: Record<"title" | "subtitle" | "body", string> = {
+const MOCK_TEXT_BY_KIND: Record<"title" | "subtitle" | "body" | "names", string> = {
   title: "Slide Title",
   subtitle: "Subtitle copy goes here",
   body:
     "Body text — fills with slide content at generation time. Admins set " +
     "default font, color, and alignment here.",
+  names: "Member Name",
 };
 
 /** Resolves what SlotMockText should display: the admin's own preview-text
@@ -11,10 +12,10 @@ const MOCK_TEXT_BY_KIND: Record<"title" | "subtitle" | "body", string> = {
  * a preview-only string — it never reaches the real PPTX export, which
  * fills slots with actual per-meeting data at generation time. */
 export function resolveSlotPreviewText(slot: {
-  kind: "title" | "subtitle" | "body";
+  kind: "title" | "subtitle" | "body" | "names";
   text?: string;
 }): string {
-  return slot.text && slot.text.trim() ? slot.text : MOCK_TEXT_BY_KIND[slot.kind];
+  return slot.text && slot.text.trim() ? slot.text : (MOCK_TEXT_BY_KIND[slot.kind] ?? "Member Name");
 }
 
 /** Konva `fontStyle` string from a font spec's weight + italic flag.
@@ -28,10 +29,11 @@ export function resolveSlotFontStyle(font: { weight: number; italic?: boolean })
   return "normal";
 }
 
-const DEFAULT_VERTICAL_ALIGN: Record<"title" | "subtitle" | "body", "top" | "middle" | "bottom"> = {
+const DEFAULT_VERTICAL_ALIGN: Record<"title" | "subtitle" | "body" | "names", "top" | "middle" | "bottom"> = {
   title: "middle",
   subtitle: "middle",
   body: "top",
+  names: "middle",
 };
 
 /** Resolves a slot's effective vertical alignment: the admin's own choice
@@ -39,7 +41,7 @@ const DEFAULT_VERTICAL_ALIGN: Record<"title" | "subtitle" | "body", "top" | "mid
  * defaults SlotMockText used before this field existed). */
 export function resolveSlotVerticalAlign(
   slot: { verticalAlign?: "top" | "middle" | "bottom" },
-  kind: "title" | "subtitle" | "body",
+  kind: "title" | "subtitle" | "body" | "names",
 ): "top" | "middle" | "bottom" {
   return slot.verticalAlign ?? DEFAULT_VERTICAL_ALIGN[kind];
 }

@@ -30,7 +30,7 @@ data = {
         # ── OPENING ──
         "slide_01_welcome": {"date": "10 - April - 2026"},
         "slide_02_national_anthem": {"title": "National Anthem"},
-        "slide_03_success_story": {"_cards": [{"title": "Success Story", "people": json.dumps(members_3)}]},
+        "slide_03_success_story": {"_cards": [{"title": "Success Story", "name": "Vishakha Kataria", "category": "Foreign Education Consultant", "company": "Aoem (apogee - Overseas Education Mentoring)", "photo": ""}]},
 
         # ── PRESIDENT (recurring — fill one, all 13 get same via Flask) ──
         "slide_04_president_announcement_1": {"_cards": [{"title": "President Announcement", "name": "Gaurang Shah", "photo": ""}]},
