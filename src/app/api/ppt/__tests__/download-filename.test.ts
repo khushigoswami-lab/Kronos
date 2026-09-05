@@ -9,7 +9,7 @@ vi.mock("@/lib/prisma", () => ({
   },
 }));
 
-import { buildDownloadFilename } from "../auto-generate/cutoff";
+import { buildDownloadFilename, buildZipDownloadFilename } from "../auto-generate/cutoff";
 
 describe("buildDownloadFilename", () => {
   // Asia/Kolkata is UTC+5:30 year-round (no DST). All tests use UTC-epoch
@@ -21,6 +21,26 @@ describe("buildDownloadFilename", () => {
     const d = new Date(Date.UTC(2026, 3, 5, 3, 37, 3));
     expect(buildDownloadFilename(d)).toBe(
       "BNI_Kronos_Meeting_2026-04-05_09-07-03.pptx",
+    );
+  });
+
+  it("formats dynamically for other chapters", () => {
+    const d = new Date(Date.UTC(2026, 3, 5, 3, 37, 3));
+    expect(buildDownloadFilename("Titans", d)).toBe(
+      "BNI_Titans_Meeting_2026-04-05_09-07-03.pptx",
+    );
+    expect(buildDownloadFilename("BNI Alpha", d)).toBe(
+      "BNI_Alpha_Meeting_2026-04-05_09-07-03.pptx",
+    );
+    expect(buildDownloadFilename(null, d)).toBe(
+      "BNI_Meeting_2026-04-05_09-07-03.pptx",
+    );
+  });
+
+  it("formats zip filename with buildZipDownloadFilename", () => {
+    const d = new Date(Date.UTC(2026, 3, 5, 3, 37, 3));
+    expect(buildZipDownloadFilename("Titans", d)).toBe(
+      "BNI_Titans_Meeting_2026-04-05_09-07-03.zip",
     );
   });
 

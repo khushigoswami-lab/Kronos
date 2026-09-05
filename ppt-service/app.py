@@ -79,6 +79,14 @@ def health():
     return jsonify(body)
 
 
+def _format_chapter_filename_prefix(chapter_name: str | None) -> str:
+    if not chapter_name:
+        return "BNI"
+    clean = re.sub(r'^BNI\s+', '', str(chapter_name), flags=re.I).strip()
+    safe = re.sub(r'[^a-zA-Z0-9_-]', '_', clean).strip('_')
+    return f"BNI_{safe}" if safe else "BNI"
+
+
 @app.route('/generate', methods=['POST'])
 def generate():
     """Generate PPT from JSON slide configs."""
@@ -95,7 +103,8 @@ def generate():
         log.info(f"Generating BNI PPT with {len(slides_config)} slides")
 
         unique_id = uuid.uuid4().hex[:8]
-        filename = f'BNI_Kronos_{unique_id}.pptx'
+        prefix = _format_chapter_filename_prefix(payload.get('chapter_name') or payload.get('chapter', {}).get('name'))
+        filename = f'{prefix}_{unique_id}.pptx'
         output_path = os.path.join(DOWNLOADS_DIR, filename)
 
         build_full_presentation(slides_config, output_path)
@@ -795,7 +804,8 @@ def generate_full():
     try:
         payload = request.get_json() or {}
         unique_id = uuid.uuid4().hex[:8]
-        filename = f'BNI_Kronos_Meeting_{unique_id}.pptx'
+        prefix = _format_chapter_filename_prefix(payload.get('chapter_name') or payload.get('chapter', {}).get('name'))
+        filename = f'{prefix}_Meeting_{unique_id}.pptx'
         output_path = os.path.join(DOWNLOADS_DIR, filename)
 
         result = generate_full_deck(payload, output_path)

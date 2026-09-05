@@ -31,8 +31,8 @@ FIXED_NOW = datetime(2026, 8, 26, 12, 0, tzinfo=timezone.utc)
 class ObservedJobStore(JobStore):
     """Real disk store with a condition used only to await persisted states."""
 
-    def __init__(self, root):
-        super().__init__(root)
+    def __init__(self, root, clock=lambda: FIXED_NOW):
+        super().__init__(root, clock=clock)
         self.changed = threading.Condition()
         self.history = []
 

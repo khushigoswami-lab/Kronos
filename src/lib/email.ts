@@ -60,13 +60,21 @@ async function safeSendMail(options: {
   await transporter.sendMail(options);
 }
 
+function formatChapterDisplay(chapterName?: string | null): string {
+  if (!chapterName || !chapterName.trim()) return "BNI";
+  const trimmed = chapterName.trim();
+  return /^bni\b/i.test(trimmed) ? trimmed : `BNI ${trimmed}`;
+}
+
 export async function sendOtpEmail(
   to: string,
   code: string,
-  memberName: string
+  memberName: string,
+  chapterName?: string,
 ) {
+  const displayTitle = formatChapterDisplay(chapterName);
   const from =
-    process.env.SMTP_FROM || '"BNI Kronos" <noreply@technodoc.in>';
+    process.env.SMTP_FROM || `"${displayTitle}" <noreply@technodoc.in>`;
 
   const html = `
     <!DOCTYPE html>
@@ -83,7 +91,7 @@ export async function sendOtpEmail(
               <!-- Header -->
               <tr>
                 <td style="background-color:#cc0000;padding:24px;text-align:center;">
-                  <h1 style="margin:0;color:#ffffff;font-size:24px;font-weight:bold;">BNI Kronos</h1>
+                  <h1 style="margin:0;color:#ffffff;font-size:24px;font-weight:bold;">${escapeHtml(displayTitle)}</h1>
                   <p style="margin:4px 0 0;color:#ffcccc;font-size:13px;">Profile Verification</p>
                 </td>
               </tr>
@@ -141,8 +149,9 @@ export async function sendFetchFailureAlertEmail(
   if (process.env.NODE_ENV === "test" || process.env.VITEST) {
     return;
   }
+  const displayTitle = formatChapterDisplay(chapterName);
   const from =
-    process.env.SMTP_FROM || '"BNI Kronos" <noreply@technodoc.in>';
+    process.env.SMTP_FROM || `"${displayTitle}" <noreply@technodoc.in>`;
   const timestamp = new Date().toISOString();
 
   const html = `
@@ -159,7 +168,7 @@ export async function sendFetchFailureAlertEmail(
             <table role="presentation" width="480" cellpadding="0" cellspacing="0" style="background-color:#ffffff;border-radius:8px;overflow:hidden;">
               <tr>
                 <td style="background-color:#cc0000;padding:24px;text-align:center;">
-                  <h1 style="margin:0;color:#ffffff;font-size:24px;font-weight:bold;">BNI Kronos</h1>
+                  <h1 style="margin:0;color:#ffffff;font-size:24px;font-weight:bold;">${escapeHtml(displayTitle)}</h1>
                   <p style="margin:4px 0 0;color:#ffcccc;font-size:13px;">Fetch Failure Alert</p>
                 </td>
               </tr>
@@ -194,7 +203,7 @@ export async function sendFetchFailureAlertEmail(
   await safeSendMail({
     from,
     to: FETCH_ALERT_RECIPIENT,
-    subject: `[Kronos] BNI fetch failing — ${chapterName} (${reportType})`,
+    subject: `[${displayTitle}] BNI fetch failing — ${chapterName} (${reportType})`,
     html,
   });
 }
@@ -206,9 +215,11 @@ export async function sendFetchRecoveryAlertEmail(
   if (process.env.NODE_ENV === "test" || process.env.VITEST) {
     return;
   }
+  const displayTitle = formatChapterDisplay(chapterName);
   const from =
-    process.env.SMTP_FROM || '"BNI Kronos" <noreply@technodoc.in>';
+    process.env.SMTP_FROM || `"${displayTitle}" <noreply@technodoc.in>`;
   const timestamp = new Date().toISOString();
+  const recipients = FETCH_ALERT_RECIPIENT;
 
   const html = `
     <!DOCTYPE html>
@@ -224,7 +235,7 @@ export async function sendFetchRecoveryAlertEmail(
             <table role="presentation" width="480" cellpadding="0" cellspacing="0" style="background-color:#ffffff;border-radius:8px;overflow:hidden;">
               <tr>
                 <td style="background-color:#0a8a3d;padding:24px;text-align:center;">
-                  <h1 style="margin:0;color:#ffffff;font-size:24px;font-weight:bold;">BNI Kronos</h1>
+                  <h1 style="margin:0;color:#ffffff;font-size:24px;font-weight:bold;">${escapeHtml(displayTitle)}</h1>
                   <p style="margin:4px 0 0;color:#d4f5df;font-size:13px;">Fetch Recovered</p>
                 </td>
               </tr>
@@ -255,8 +266,8 @@ export async function sendFetchRecoveryAlertEmail(
 
   await safeSendMail({
     from,
-    to: FETCH_ALERT_RECIPIENT,
-    subject: `[Kronos] BNI fetch recovered — ${chapterName} (${reportType})`,
+    to: recipients,
+    subject: `[${displayTitle}] BNI fetch recovered — ${chapterName} (${reportType})`,
     html,
   });
 }
@@ -350,7 +361,8 @@ export async function sendPostMeetingReportEmail({
   meetingDate: string;
   report: PostMeetingReport;
 }): Promise<void> {
-  const from = process.env.SMTP_FROM || '"BNI Kronos" <noreply@technodoc.in>';
+  const displayTitle = formatChapterDisplay(chapterName);
+  const from = process.env.SMTP_FROM || `"${displayTitle}" <noreply@technodoc.in>`;
   const summary = report.summary;
   const highlights = (report.extras.highlights ?? []).slice(0, 3);
   const highlightsHtml = highlights
@@ -394,7 +406,7 @@ export async function sendPostMeetingReportEmail({
             <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="background-color:#ffffff;border-radius:8px;overflow:hidden;">
               <tr>
                 <td style="background-color:#cc0000;padding:24px;text-align:center;">
-                  <h1 style="margin:0;color:#ffffff;font-size:24px;font-weight:bold;">BNI Kronos</h1>
+                  <h1 style="margin:0;color:#ffffff;font-size:24px;font-weight:bold;">${escapeHtml(displayTitle)}</h1>
                   <p style="margin:4px 0 0;color:#ffcccc;font-size:13px;">Post-Meeting Report</p>
                 </td>
               </tr>
@@ -444,7 +456,8 @@ export async function sendProfileSubmissionConfirmationEmail(
   chapterName: string,
   submittedData: Record<string, unknown>
 ): Promise<void> {
-  const from = process.env.SMTP_FROM || '"BNI Kronos" <noreply@technodoc.in>';
+  const displayTitle = formatChapterDisplay(chapterName);
+  const from = process.env.SMTP_FROM || `"${displayTitle}" <noreply@technodoc.in>`;
   const rows = formatSubmittedFields(submittedData);
 
   const html = `
@@ -461,7 +474,7 @@ export async function sendProfileSubmissionConfirmationEmail(
             <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="background-color:#ffffff;border-radius:8px;overflow:hidden;">
               <tr>
                 <td style="background-color:#cc0000;padding:24px;text-align:center;">
-                  <h1 style="margin:0;color:#ffffff;font-size:24px;font-weight:bold;">BNI Kronos</h1>
+                  <h1 style="margin:0;color:#ffffff;font-size:24px;font-weight:bold;">${escapeHtml(displayTitle)}</h1>
                   <p style="margin:4px 0 0;color:#ffcccc;font-size:13px;">Profile Update Submitted</p>
                 </td>
               </tr>
@@ -513,7 +526,8 @@ export async function sendProfileSubmissionAdminNotificationEmail(
   if (!PROFILE_SUBMISSION_NOTIFY_EMAIL || PROFILE_SUBMISSION_NOTIFY_EMAIL === "disabled" || isDummyEmail(PROFILE_SUBMISSION_NOTIFY_EMAIL)) {
     return;
   }
-  const from = process.env.SMTP_FROM || '"BNI Kronos" <noreply@technodoc.in>';
+  const displayTitle = formatChapterDisplay(chapterName);
+  const from = process.env.SMTP_FROM || `"${displayTitle}" <noreply@technodoc.in>`;
   const rows = formatSubmittedFields(submittedData);
 
   const html = `
@@ -530,7 +544,7 @@ export async function sendProfileSubmissionAdminNotificationEmail(
             <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="background-color:#ffffff;border-radius:8px;overflow:hidden;">
               <tr>
                 <td style="background-color:#cc0000;padding:24px;text-align:center;">
-                  <h1 style="margin:0;color:#ffffff;font-size:24px;font-weight:bold;">BNI Kronos</h1>
+                  <h1 style="margin:0;color:#ffffff;font-size:24px;font-weight:bold;">${escapeHtml(displayTitle)}</h1>
                   <p style="margin:4px 0 0;color:#ffcccc;font-size:13px;">New Profile Submission</p>
                 </td>
               </tr>
@@ -566,7 +580,7 @@ export async function sendProfileSubmissionAdminNotificationEmail(
   await safeSendMail({
     from,
     to: PROFILE_SUBMISSION_NOTIFY_EMAIL,
-    subject: `[Kronos] New profile submission — ${chapterName} (${memberName})`,
+    subject: `[${chapterName}] New profile submission — ${chapterName} (${memberName})`,
     html,
   });
 }
@@ -578,7 +592,8 @@ export async function sendAdminWelcomeEmail(
   chapterName: string,
   randomPassword: string
 ): Promise<void> {
-  const from = process.env.SMTP_FROM || '"BNI Kronos" <noreply@technodoc.in>';
+  const displayTitle = formatChapterDisplay(chapterName);
+  const from = process.env.SMTP_FROM || `"${displayTitle}" <noreply@technodoc.in>`;
 
   const html = `
     <!DOCTYPE html>
@@ -594,7 +609,7 @@ export async function sendAdminWelcomeEmail(
             <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="background-color:#ffffff;border-radius:8px;overflow:hidden;">
               <tr>
                 <td style="background-color:#cc0000;padding:24px;text-align:center;">
-                  <h1 style="margin:0;color:#ffffff;font-size:24px;font-weight:bold;">BNI Kronos</h1>
+                  <h1 style="margin:0;color:#ffffff;font-size:24px;font-weight:bold;">${escapeHtml(displayTitle)}</h1>
                   <p style="margin:4px 0 0;color:#ffcccc;font-size:13px;">Welcome to your new chapter!</p>
                 </td>
               </tr>
@@ -638,7 +653,7 @@ export async function sendAdminWelcomeEmail(
   await safeSendMail({
     from,
     to,
-    subject: `Welcome to BNI Kronos — ${chapterName}`,
+    subject: `Welcome to ${displayTitle}`,
     html,
   });
 }

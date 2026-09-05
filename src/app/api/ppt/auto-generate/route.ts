@@ -25,6 +25,7 @@ import {
 } from "@/lib/ppt/slide-asset-check";
 import { deriveCloneTitle, looksLikeClone } from "@/lib/ppt/clone-title-helper";
 import { computeCutoffTimestamp } from "@/lib/ppt/cutoff-timestamp";
+import { buildZipDownloadFilename } from "./cutoff";
 import { applyAutoGeneratePayloadVisibility } from "./enabled-definitions";
 import { z } from "zod";
 import { PPT_DECK_TYPES, slideIdsForDeckType } from "@/lib/ppt/deck-type";
@@ -74,6 +75,7 @@ async function getChapterId(): Promise<string> {
 /** Fetch cutoff configuration for the caller's authorized chapter. */
 type ChapterWithCutoff = {
   id: string;
+  name: string;
   meetingDay: MeetingDay;
   timezone: string;
   slipCutoffDayOffset: number;
@@ -85,6 +87,7 @@ async function getChapterById(chapterId: string): Promise<ChapterWithCutoff | nu
     where: { id: chapterId },
     select: {
       id: true,
+      name: true,
       meetingDay: true,
       timezone: true,
       slipCutoffDayOffset: true,
@@ -694,7 +697,7 @@ export async function POST(request: NextRequest) {
       const job = await submitPptJob({
         fingerprint,
         chapterId,
-        downloadFilename: buildDownloadFilename().replace(/\.pptx$/, ".zip"),
+        downloadFilename: buildZipDownloadFilename(chapter.name),
         payload: resolvedMeetingData,
         attachments,
         contractVersion: 1,
@@ -706,32 +709,5 @@ export async function POST(request: NextRequest) {
   } catch (e) {
     return errorResponse("Failed to prepare PPT generation", 500);
   }
-}
-
-/**
- * Format current time (in Asia/Kolkata / IST) into a filename-safe ISO-like
- * string: `YYYY-MM-DD_HH-MM-SS`. Colons replaced with dashes (Windows-safe).
- * Server runs in UTC; chapter is India-based, so the admin reading the
- * filename wants local IST wall-clock time, not UTC.
- *
- * Each generation gets a unique filename — user can re-download during
- * testing without the browser silently overwriting the previous file.
- */
-function buildDownloadFilename(now: Date = new Date()): string {
-  const parts = new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Asia/Kolkata",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: false,
-  }).formatToParts(now);
-  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "00";
-  // Node v8/ICU returns "24" for midnight in some releases when hour12:false;
-  // normalise to "00" so the filename is always a valid ISO-like timestamp.
-  const hour = get("hour") === "24" ? "00" : get("hour");
-  return `BNI_Kronos_Meeting_${get("year")}-${get("month")}-${get("day")}_${hour}-${get("minute")}-${get("second")}.pptx`;
 }
 

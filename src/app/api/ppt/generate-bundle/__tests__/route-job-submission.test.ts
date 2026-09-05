@@ -22,7 +22,7 @@ const ATTACHMENTS: PptExternalAttachment[] = [
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
   prisma: {
-    chapter: { findFirst: vi.fn() },
+    chapter: { findFirst: vi.fn(), findUnique: vi.fn() },
     slideDefinition: { findMany: vi.fn() },
   },
   prepareExternalPptxPayload: vi.fn(),

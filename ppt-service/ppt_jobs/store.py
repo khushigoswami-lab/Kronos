@@ -35,8 +35,9 @@ def _atomic_json_write(path: Path, value: dict[str, Any]) -> None:
 class JobStore:
     """A process-local synchronized view of immutable requests and mutable jobs."""
 
-    def __init__(self, root: str | Path) -> None:
+    def __init__(self, root: str | Path, clock: Callable[[], datetime] = utc_now) -> None:
         self._root = Path(root)
+        self._clock = clock
         self._lock = threading.RLock()
         with self._lock:
             self._root.mkdir(parents=True, exist_ok=True)
@@ -61,7 +62,7 @@ class JobStore:
                 download_filename=request.download_filename,
                 status=JobStatus.QUEUED,
                 phase="queued",
-                created_at=utc_now(),
+                created_at=self._clock(),
             )
             _atomic_json_write(job_dir / "request.json", request.to_dict())
             _atomic_json_write(job_dir / "job.json", record.to_dict())
@@ -116,7 +117,7 @@ class JobStore:
         with self._lock:
             if not isinstance(fingerprint, str):
                 raise ValueError("fingerprint must be a string")
-            now = utc_now()
+            now = self._clock()
             candidates = [
                 record
                 for record in self.list_records()

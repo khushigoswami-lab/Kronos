@@ -22,6 +22,7 @@ import { resolveAuthorizedPptChapter } from "@/lib/ppt/jobs/authorization";
 import { PptJobHttpError, submitPptJob } from "@/lib/ppt/jobs/client";
 import { createPptJobFingerprint } from "@/lib/ppt/jobs/fingerprint";
 import { addPublicPptJobUrls } from "@/lib/ppt/jobs/types";
+import { buildZipDownloadFilename } from "../auto-generate/cutoff";
 
 export const runtime = "nodejs";
 
@@ -56,23 +57,6 @@ function jobSubmissionErrorResponse(error: unknown): NextResponse {
     }
   }
   return errorResponse("PPT service unavailable", 502);
-}
-
-function zipDownloadFilename(now: Date = new Date()): string {
-  const parts = new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Asia/Kolkata",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: false,
-  }).formatToParts(now);
-  const get = (type: string) =>
-    parts.find((part) => part.type === type)?.value ?? "00";
-  const hour = get("hour") === "24" ? "00" : get("hour");
-  return `BNI_Kronos_Meeting_${get("year")}-${get("month")}-${get("day")}_${hour}-${get("minute")}-${get("second")}.zip`;
 }
 
 function applyInterleaveSuppression(
@@ -195,11 +179,22 @@ export async function POST(request: NextRequest) {
       attachments,
     });
 
+    let chapterName: string | null = null;
+    try {
+      const chapter = await prisma.chapter.findUnique({
+        where: { id: chapterId },
+        select: { name: true },
+      });
+      chapterName = chapter?.name ?? null;
+    } catch {
+      // Non-fatal if chapter lookup fails or is unmocked
+    }
+
     try {
       const job = await submitPptJob({
         fingerprint,
         chapterId,
-        downloadFilename: zipDownloadFilename(),
+        downloadFilename: buildZipDownloadFilename(chapterName),
         payload: resolvedPayload,
         attachments,
         contractVersion: 1,

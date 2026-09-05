@@ -1,4 +1,5 @@
 import bcrypt from "bcrypt";
+import crypto from "crypto";
 
 const SALT_ROUNDS = 12;
 
@@ -32,7 +33,6 @@ export function generateRandomPassword(length: number = 12): string {
 }
 
 export function generateAutoLoginToken(userId: string, email: string): string {
-  const crypto = require("crypto");
   const secret = process.env.NEXTAUTH_SECRET || process.env.BNI_ENCRYPTION_KEY || "kronos-auth-secret";
   const timestamp = Date.now().toString();
   const payload = `${userId}:${email.toLowerCase().trim()}:${timestamp}`;
@@ -42,7 +42,6 @@ export function generateAutoLoginToken(userId: string, email: string): string {
 
 export function verifyAutoLoginToken(token: string, expectedEmail: string): boolean {
   try {
-    const crypto = require("crypto");
     const parts = token.split(".");
     if (parts.length !== 2) return false;
     const [encodedPayload, sig] = parts;

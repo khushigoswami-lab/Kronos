@@ -651,6 +651,21 @@ def _render_background(slide, bg: dict, asset_lookup: Dict[str, str]) -> None:
         slide.shapes._spTree.insert(2, pic.element)
 
 
+def is_empty_or_default_layout(doc: Optional[dict]) -> bool:
+    """Return True if doc has no custom elements and has default/theme white background."""
+    if not doc or not isinstance(doc, dict):
+        return True
+    elements = doc.get("elements")
+    if elements and len(elements) > 0:
+        return False
+    bg = doc.get("background")
+    if not bg or not isinstance(bg, dict):
+        return True
+    bg_type = bg.get("type", "color")
+    bg_val = str(bg.get("value", "")).upper()
+    return bg_type == "theme" or (bg_type == "color" and bg_val in ("#FFFFFF", "WHITE", ""))
+
+
 def render_chrome(slide, doc: dict, asset_lookup: Optional[Dict[str, str]] = None) -> None:
     """Render the document's background + static elements onto `slide`.
     Order: background first, then elements in array order. Slot regions are
@@ -659,6 +674,8 @@ def render_chrome(slide, doc: dict, asset_lookup: Optional[Dict[str, str]] = Non
     `asset_lookup` is a dict mapping LayoutAsset.id to absolute filesystem
     path. When None (or asset missing), image elements are silently skipped.
     """
+    if is_empty_or_default_layout(doc):
+        return
     asset_lookup = asset_lookup or {}
     _render_background(slide, doc["background"], asset_lookup)
     render_elements(slide, doc.get("elements", []), asset_lookup)
