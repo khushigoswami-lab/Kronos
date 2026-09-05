@@ -21,4 +21,6 @@ def build_education_slot_slide(prs, data=None):
         return build_image_slide(prs, {**data, 'full_slide': 'false'})
     if data.get('pptx_path'):
         return build_external_pptx_slide(prs, data)
+    if data.get('_is_preview'):
+        return build_video_slide(prs, {**data, 'title': data.get('title') or 'Education Slot'})
     return None

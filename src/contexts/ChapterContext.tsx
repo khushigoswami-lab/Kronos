@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useState, useEffect, ReactNode } from "react";
 import { useSession } from "next-auth/react";
+import { useParams } from "next/navigation";
 import { Chapter } from "@/hooks/useChapters";
 
 interface ChapterContextValue {
@@ -18,6 +19,8 @@ const STORAGE_KEY = "selectedChapterId";
 
 export function ChapterProvider({ children }: { children: ReactNode }) {
   const { data: session, status } = useSession();
+  const params = useParams();
+  const routeSlug = params?.chapterSlug as string | undefined;
   const [selectedChapter, setSelectedChapterState] = useState<Chapter | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
@@ -45,12 +48,32 @@ export function ChapterProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  // Initialize chapter from session or storage
+  // Initialize chapter from route, session or storage
   useEffect(() => {
     if (status === "loading") return;
 
     if (!session?.user) {
       setIsLoading(false);
+      return;
+    }
+
+    // If route has a chapterSlug, sync selectedChapter with that slug
+    if (routeSlug) {
+      if (selectedChapter?.slug !== routeSlug) {
+        setIsLoading(true);
+        fetch(`/api/chapters/${encodeURIComponent(routeSlug)}`)
+          .then((res) => (res.ok ? res.json() : null))
+          .then((data) => {
+            if (data?.data) {
+              setSelectedChapterState(data.data);
+              sessionStorage.setItem(STORAGE_KEY, data.data.id);
+            }
+          })
+          .catch(console.error)
+          .finally(() => setIsLoading(false));
+      } else {
+        setIsLoading(false);
+      }
       return;
     }
 
@@ -102,7 +125,7 @@ export function ChapterProvider({ children }: { children: ReactNode }) {
         selectFirstActiveChapter();
       }
     }
-  }, [session, status, isSuperAdmin]);
+  }, [session, status, isSuperAdmin, routeSlug]);
 
   const setSelectedChapter = (chapter: Chapter | null) => {
     setSelectedChapterState(chapter);

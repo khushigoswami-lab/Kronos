@@ -9,10 +9,6 @@ export default async function MembersRedirectPage() {
     redirect("/login");
   }
 
-  if (session.user.role === "SUPER_ADMIN") {
-    redirect("/admin");
-  }
-
   let slug: string | null = session.user.chapterSlug ?? null;
 
   if (!slug && session.user.id) {
@@ -31,7 +27,19 @@ export default async function MembersRedirectPage() {
     slug = chapter?.slug ?? null;
   }
 
+  if (!slug && session.user.role === "SUPER_ADMIN") {
+    const firstChapter = await prisma.chapter.findFirst({
+      where: { status: "ACTIVE" },
+      select: { slug: true },
+      orderBy: { createdAt: "asc" },
+    });
+    slug = firstChapter?.slug ?? null;
+  }
+
   if (!slug) {
+    if (session.user.role === "SUPER_ADMIN") {
+      redirect("/admin");
+    }
     redirect("/onboarding/purchase");
   }
 

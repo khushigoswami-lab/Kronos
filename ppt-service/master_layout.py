@@ -612,11 +612,12 @@ def _render_background(slide, bg: dict, asset_lookup: Dict[str, str]) -> None:
     if bg["type"] == "color":
         _render_color_background(slide, bg["value"])
     elif bg["type"] == "theme":
-        _render_color_background(slide, "#FFFFFF")
+        # Preserve the base presentation theme background (e.g. BNI sunburst in slide_layouts[11])
+        return
     elif bg["type"] == "image":
         asset_id = bg.get("assetId") or bg.get("url", "")
         if asset_id == "_seed/kronos-bg":
-            _render_color_background(slide, "#FFFFFF")
+            # Built-in BNI sunburst is already part of the presentation master theme background
             return
         if not asset_id:
             return

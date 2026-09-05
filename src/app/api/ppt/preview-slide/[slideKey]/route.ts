@@ -17,6 +17,7 @@ import {
   buildLayoutAssetDimensions,
 } from "@/lib/ppt/layout-asset-lookup";
 import { collectDocumentAssetIds } from "@/lib/ppt/collect-document-asset-ids";
+import { SLIDE_TEMPLATE_MAP } from "@/lib/ppt-slides";
 
 const PPT_SERVICE_URL = process.env.PPT_SERVICE_URL || "http://127.0.0.1:5051";
 
@@ -95,15 +96,18 @@ export async function GET(
     });
     overrideDocument = (override?.document ?? null) as MasterLayoutDocument | null;
   } else {
+    const template = slide.templateKey || SLIDE_TEMPLATE_MAP[slideKey] || "title_only";
     const match = await prisma.masterLayout.findFirst({
       where: {
         chapterId,
-        OR: [
-          { name: { contains: slideKey, mode: "insensitive" } },
-          { name: { contains: slide.templateKey ?? slideKey, mode: "insensitive" } },
-          { name: { contains: slide.label ?? slideKey, mode: "insensitive" } },
-        ],
         isArchived: false,
+        OR: [
+          { name: `Default — ${template}` },
+          { name: `Default — ${slideKey}` },
+          { name: `Default — ${slide.label}` },
+          { name: slideKey },
+          { name: template },
+        ],
       },
       select: { document: true },
     });
@@ -203,7 +207,7 @@ export async function GET(
     }
 
     // Provide clean fallback preview placeholders when slide data has no populated member/people
-    const template = slide.templateKey || "title_only";
+    const template = slide.templateKey || SLIDE_TEMPLATE_MAP[slideKey] || "title_only";
     if (template === "single_person" || template === "side_by_side") {
       if (!data.name && !data.company && !data.category && !data.photo) {
         data = {
@@ -219,8 +223,10 @@ export async function GET(
         data = {
           title: (data.title as string) || slide.label,
           people: [
-            { name: "Member 1", company: "Company 1", category: "Category 1" },
-            { name: "Member 2", company: "Company 2", category: "Category 2" },
+            { name: "Partner 1", company: "Company 1", category: "Category 1" },
+            { name: "Partner 2", company: "Company 2", category: "Category 2" },
+            { name: "Partner 3", company: "Company 3", category: "Category 3" },
+            { name: "Partner 4", company: "Company 4", category: "Category 4" },
           ],
           ...data,
         };
@@ -235,6 +241,95 @@ export async function GET(
           ...data,
         };
       }
+    } else if (template === "video") {
+      data = {
+        title: (data.title as string) || slide.label,
+        ...data,
+      };
+    } else if (template === "welcome") {
+      data = {
+        title: (data.title as string) || "WELCOME TO",
+        chapter_name: (data.chapter_name as string) || "BNI Chapter",
+        meeting_date: (data.meeting_date as string) || "Meeting Date / Details",
+        ...data,
+      };
+    } else if (template === "visitor_welcome") {
+      if (!data.visitors || (Array.isArray(data.visitors) && data.visitors.length === 0)) {
+        data = {
+          title: (data.title as string) || slide.label,
+          visitors: [
+            { visitor_name: "Visitor Name 1", company: "Company 1", invited_by: "Host Member 1" },
+            { visitor_name: "Visitor Name 2", company: "Company 2", invited_by: "Host Member 2" },
+          ],
+          ...data,
+        };
+      }
+    } else if (template === "education_slot") {
+      if (!data.video_path && !data.image && !data.pptx_path) {
+        data = {
+          title: (data.title as string) || slide.label,
+          _is_preview: true,
+          ...data,
+        };
+      }
+    } else if (template === "power_slot") {
+      if (!data.media_path && !data.media_type && !data.power_slots) {
+        data = {
+          title: (data.title as string) || slide.label,
+          media_type: "video",
+          next_presenter: "Next Presenter",
+          _is_preview: true,
+          ...data,
+        };
+      }
+    } else if (template === "quote") {
+      if (!data.content) {
+        data = {
+          title: (data.title as string) || slide.label,
+          content: "Success isn't just about what you accomplish in your life,\nit's about what you inspire others to do.",
+          ...data,
+        };
+      }
+    } else if (template === "blank") {
+      data = {
+        title: (data.title as string) || slide.label,
+        body_text: (data.body_text as string) || "Blank Slide Canvas",
+        ...data,
+      };
+    } else if (template === "traffic_lights") {
+      data = {
+        title: (data.title as string) || slide.label,
+        green: data.green ?? 15,
+        yellow: data.yellow ?? 8,
+        red: data.red ?? 3,
+        members: data.members ?? [
+          { name: "Green Member 1", color: "green" },
+          { name: "Yellow Member 1", color: "yellow" },
+          { name: "Red Member 1", color: "red" },
+        ],
+        ...data,
+      };
+    } else if (template === "stats") {
+      data = {
+        title: (data.title as string) || slide.label,
+        stats: data.stats ?? [
+          { label: "Referrals", value: "120" },
+          { label: "Visitors", value: "25" },
+        ],
+        ...data,
+      };
+    } else if (template === "big_value") {
+      data = {
+        title: (data.title as string) || slide.label,
+        value: data.value ?? "₹1.5 Cr",
+        caption: data.caption ?? "Thank You For Closed Business",
+        ...data,
+      };
+    } else if (template === "core_values" || template === "ethics" || template === "title_only") {
+      data = {
+        title: (data.title as string) || slide.label,
+        ...data,
+      };
     }
   }
 

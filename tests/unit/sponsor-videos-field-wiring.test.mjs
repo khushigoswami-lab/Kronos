@@ -30,7 +30,7 @@ test("useSlideSchemas hook type union includes 'sponsor_videos'", () => {
 
 test("DynamicField dispatcher (fields/index.tsx) routes 'sponsor_videos' to SponsorVideosField", () => {
   const src = readFileSync(
-    join(REPO, "src/app/(dashboard)/slide-manager/fields/index.tsx"),
+    join(REPO, "src/app/(dashboard)/[chapterSlug]/slide-manager/fields/index.tsx"),
     "utf-8",
   );
   assert.match(src, /case "sponsor_videos"/);

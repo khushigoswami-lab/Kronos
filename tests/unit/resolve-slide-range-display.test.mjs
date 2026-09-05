@@ -13,7 +13,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { resolveSlideRangeDisplay } from "../../src/app/(dashboard)/slide-manager/resolveSlideRangeDisplay.ts";
+import { resolveSlideRangeDisplay } from "../../src/app/(dashboard)/[chapterSlug]/slide-manager/resolveSlideRangeDisplay.ts";
 
 const EM_DASH = "—";
 

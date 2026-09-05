@@ -3,6 +3,7 @@ import { resolveEffectiveLayout } from "./resolve-effective-layout";
 import { resolveChapterLayoutSource } from "./layout-options";
 import { collectDocumentAssetIds } from "./collect-document-asset-ids";
 import { buildLayoutAssetLookup } from "./layout-asset-lookup";
+import { SLIDE_TEMPLATE_MAP } from "@/lib/ppt-slides";
 import type { PptLayoutOption } from "@prisma/client";
 
 // ============================================================================
@@ -72,12 +73,18 @@ export function resolveChapterSlideLayouts(
       ? (layoutById.get(def.masterLayoutId) ?? null)
       : null;
     if (!overrideDoc) {
-      const match = layoutByName.find(
-        (m) =>
-          m.name.toLowerCase().includes(def.slideKey.toLowerCase()) ||
-          m.name.toLowerCase().includes((def.templateKey ?? def.slideKey).toLowerCase()) ||
-          m.name.toLowerCase().includes((def.label ?? def.slideKey).toLowerCase()),
-      );
+      const template = def.templateKey || SLIDE_TEMPLATE_MAP[def.slideKey];
+      const match = layoutByName.find((m) => {
+        const docTmpl = (m.document as any)?.templateKey;
+        const nameLower = m.name.toLowerCase();
+        if (template) {
+          if (docTmpl && String(docTmpl).toLowerCase() === template.toLowerCase()) return true;
+          if (nameLower === `default — ${template}`.toLowerCase() || nameLower === template.toLowerCase()) return true;
+        }
+        if (nameLower === `default — ${def.slideKey}`.toLowerCase() || nameLower === def.slideKey.toLowerCase()) return true;
+        if (def.label && (nameLower === `default — ${def.label}`.toLowerCase() || nameLower === def.label.toLowerCase())) return true;
+        return false;
+      });
       if (match) overrideDoc = match.document;
     }
     const result = resolveEffectiveLayout({

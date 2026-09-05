@@ -185,6 +185,20 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           token.graceLimit = null;
           token.activeMemberCount = 0;
           token.seatCeiling = null;
+          if (user.chapterId) {
+            const chapter = await prisma.chapter.findUnique({
+              where: { id: user.chapterId },
+              select: { slug: true },
+            });
+            token.chapterSlug = chapter?.slug ?? null;
+          } else {
+            const firstChapter = await prisma.chapter.findFirst({
+              where: { status: "ACTIVE" },
+              select: { slug: true },
+              orderBy: { createdAt: "asc" },
+            });
+            token.chapterSlug = firstChapter?.slug ?? null;
+          }
         } else if (user.chapterId) {
           const activeSubs = await prisma.chapterModuleSubscription.findMany({
             where: { chapterId: user.chapterId, status: "ACTIVE" },

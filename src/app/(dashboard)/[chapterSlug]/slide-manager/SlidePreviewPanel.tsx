@@ -32,14 +32,16 @@ export function SlidePreviewPanel({
   const [currentPage, setCurrentPage] = useState(1);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [videoMode, setVideoMode] = useState<"slide" | "video">("slide");
 
   useEffect(() => {
     setCurrentPage(1);
+    setVideoMode("slide");
   }, [slide?.slideKey]);
 
   // Show spinner whenever the image src changes (new slide or page)
   useEffect(() => {
-    if (!open || !slide || slide.templateKey === "video") return;
+    if (!open || !slide) return;
     setIsLoading(true);
     setError(null);
   }, [open, slide?.slideKey, currentPage]);
@@ -54,9 +56,7 @@ export function SlidePreviewPanel({
       : null
     : null;
 
-  const previewSrc = !isVideoSlide
-    ? `/api/ppt/preview-slide/${encodeURIComponent(slide.slideKey)}?chapterId=${encodeURIComponent(chapterId)}&page=${currentPage}&t=${encodeURIComponent(slide.updatedAt ?? "")}`
-    : null;
+  const previewSrc = `/api/ppt/preview-slide/${encodeURIComponent(slide.slideKey)}?chapterId=${encodeURIComponent(chapterId)}&page=${currentPage}&t=${encodeURIComponent(slide.updatedAt ?? "")}`;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -64,36 +64,64 @@ export function SlidePreviewPanel({
         <DialogHeader>
           <DialogTitle className="flex items-center justify-between gap-4 pr-8">
             <span className="truncate">{slide.label}</span>
-            {isEditable && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  onOpenChange(false);
-                  onEditContent(slide);
-                }}
-                className="shrink-0 gap-1.5"
-              >
-                <Pencil className="h-3.5 w-3.5" />
-                Edit
-              </Button>
-            )}
+            <div className="flex items-center gap-2">
+              {isVideoSlide && videoUrl && (
+                <div className="inline-flex rounded-lg border bg-muted p-0.5 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setVideoMode("slide")}
+                    className={`px-2.5 py-1 rounded-md font-medium transition-colors ${
+                      videoMode === "slide"
+                        ? "bg-background text-foreground shadow-sm"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    Slide
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setVideoMode("video")}
+                    className={`px-2.5 py-1 rounded-md font-medium transition-colors ${
+                      videoMode === "video"
+                        ? "bg-background text-foreground shadow-sm"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    Video
+                  </button>
+                </div>
+              )}
+              {isEditable && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    onOpenChange(false);
+                    onEditContent(slide);
+                  }}
+                  className="shrink-0 gap-1.5"
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                  Edit
+                </Button>
+              )}
+            </div>
           </DialogTitle>
         </DialogHeader>
 
         <div className="relative flex flex-col items-center justify-center min-h-[200px] bg-muted/20 rounded-md overflow-hidden">
-          {isLoading && (
-            <div className="absolute inset-0 flex items-center justify-center bg-muted/20">
+          {isLoading && videoMode === "slide" && (
+            <div className="absolute inset-0 flex items-center justify-center bg-muted/20 z-10">
               <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
             </div>
           )}
-          {!isLoading && error && (
+          {!isLoading && error && videoMode === "slide" && (
             <div className="text-center px-6 py-4">
               <p className="text-sm font-medium text-destructive">Preview failed</p>
               <p className="text-xs text-muted-foreground mt-1 break-all">{error}</p>
             </div>
           )}
-          {!isVideoSlide && previewSrc && (
+          {videoMode === "slide" && (
             <img
               key={previewSrc}
               src={previewSrc}
@@ -107,18 +135,14 @@ export function SlidePreviewPanel({
               }}
             />
           )}
-          {isVideoSlide && (
-            videoUrl ? (
-              <div className="w-full aspect-video rounded-md overflow-hidden bg-black">
-                <video
-                  src={videoUrl}
-                  controls
-                  className="w-full h-full object-contain"
-                />
-              </div>
-            ) : (
-              <p className="text-sm text-muted-foreground">No video uploaded yet</p>
-            )
+          {videoMode === "video" && videoUrl && (
+            <div className="w-full aspect-video rounded-md overflow-hidden bg-black">
+              <video
+                src={videoUrl}
+                controls
+                className="w-full h-full object-contain"
+              />
+            </div>
           )}
         </div>
 

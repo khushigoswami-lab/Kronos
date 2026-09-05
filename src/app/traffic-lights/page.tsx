@@ -9,10 +9,6 @@ export default async function TrafficLightsRedirectPage() {
     redirect("/login");
   }
 
-  if (session.user.role === "SUPER_ADMIN") {
-    redirect("/admin");
-  }
-
   // 1. Direct slug from session
   let slug: string | null = session.user.chapterSlug ?? null;
 
@@ -34,8 +30,21 @@ export default async function TrafficLightsRedirectPage() {
     slug = chapter?.slug ?? null;
   }
 
-  // 4. If the user still has no associated chapter, redirect to onboarding/purchase
+  // 4. For super admin, dynamically find first active chapter
+  if (!slug && session.user.role === "SUPER_ADMIN") {
+    const firstChapter = await prisma.chapter.findFirst({
+      where: { status: "ACTIVE" },
+      select: { slug: true },
+      orderBy: { createdAt: "asc" },
+    });
+    slug = firstChapter?.slug ?? null;
+  }
+
+  // 5. If the user still has no associated chapter, redirect to onboarding/purchase
   if (!slug) {
+    if (session.user.role === "SUPER_ADMIN") {
+      redirect("/admin");
+    }
     redirect("/onboarding/purchase");
   }
 

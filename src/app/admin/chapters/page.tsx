@@ -31,7 +31,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { ChapterForm } from "@/components/forms/ChapterForm";
 import { formatDate, formatCurrency } from "@/lib/utils";
-import { Plus, Search, Eye, Trash2, Loader2, Calculator, Archive } from "lucide-react";
+import { Plus, Search, Eye, Trash2, Loader2, Calculator, Archive, SlidersHorizontal } from "lucide-react";
 import { toast } from "sonner";
 
 export default function ChaptersPage() {
@@ -213,6 +213,19 @@ export default function ChaptersPage() {
                       <TableCell>{formatDate(chapter.createdAt)}</TableCell>
                       <TableCell className="text-right">
                         <div className="flex items-center justify-end gap-2">
+                          {chapter.status === "ACTIVE" && (
+                            <Link href={`/${chapter.slug}/slide-manager`}>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="transition-colors duration-150"
+                                aria-label={`Open Slide Manager for ${chapter.name}`}
+                                title={`Open Slide Manager for ${chapter.name}`}
+                              >
+                                <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+                              </Button>
+                            </Link>
+                          )}
                           <Link href={`/admin/chapters/${chapter.id}`}>
                             <Button
                               variant="ghost"

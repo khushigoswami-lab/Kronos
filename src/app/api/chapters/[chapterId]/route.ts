@@ -17,16 +17,9 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    // Super admin can access any chapter, chapter admin only their own
-    if (
-      session.user.role !== "SUPER_ADMIN" &&
-      session.user.chapterId !== chapterId
-    ) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
-
-    const chapter = await prisma.chapter.findUnique({
-      where: { id: chapterId },
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(chapterId);
+    const chapter = await prisma.chapter.findFirst({
+      where: isUuid ? { id: chapterId } : { slug: chapterId },
       include: {
         _count: {
           select: {
@@ -50,6 +43,15 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
 
     if (!chapter) {
       return NextResponse.json({ error: "Chapter not found" }, { status: 404 });
+    }
+
+    // Super admin can access any chapter, chapter admin only their own
+    if (
+      session.user.role !== "SUPER_ADMIN" &&
+      session.user.chapterId !== chapter.id &&
+      session.user.chapterSlug !== chapter.slug
+    ) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
     return NextResponse.json({ data: chapter });

@@ -136,10 +136,53 @@ export const authConfig: NextAuthConfig = {
         return auth?.user?.role === "SUPER_ADMIN";
       }
 
+      const parts = pathname.split("/");
+
+      // Redirect bare dashboard routes without chapterSlug to the user's chapter
+      const CHAPTER_DASHBOARD_ROUTES = [
+        "traffic-lights",
+        "evolution",
+        "scoring-system",
+        "members",
+        "attendance",
+        "profile-reviews",
+        "post-meeting",
+        "assignments",
+        "roles",
+        "seating",
+        "slide-manager",
+        "president-dashboard",
+        "showrunner",
+        "ppt-builder",
+        "settings",
+        "upload",
+        "summary",
+      ];
+      if (parts.length >= 2 && parts[1] && CHAPTER_DASHBOARD_ROUTES.includes(parts[1])) {
+        if (auth?.user?.chapterSlug) {
+          const rest = parts.slice(1).join("/");
+          return Response.redirect(new URL(`/${auth.user.chapterSlug}/${rest}`, request.nextUrl), 307);
+        }
+      }
+
       // Cross-chapter access protection
       // If the route has a chapter slug prefix, ensure it matches the user's chapter
-      const parts = pathname.split("/");
-      const RESERVED_PREFIXES = ["api", "admin", "account", "onboarding", "public", "profile", "meeting", "layouts", "login", "signup", "welcome", "forgot-password", "reset-password"];
+      const RESERVED_PREFIXES = [
+        "api",
+        "admin",
+        "account",
+        "onboarding",
+        "public",
+        "profile",
+        "meeting",
+        "layouts",
+        "login",
+        "signup",
+        "welcome",
+        "forgot-password",
+        "reset-password",
+        ...CHAPTER_DASHBOARD_ROUTES,
+      ];
       if (
         parts.length >= 2 &&
         parts[1] &&

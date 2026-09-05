@@ -361,7 +361,7 @@ WHERE NOT EXISTS (
 UPDATE "MasterLayout"
 SET "document" = '{"version":1,"templateKey":"welcome","size":{"w":13.333,"h":7.5,"unit":"in"},"background":{"type":"theme"},"elements":[{"id":"bni-welcome-text","type":"text","bbox":{"x":2.5,"y":0.8,"w":8.333,"h":0.8},"text":"WELCOME TO","font":{"family":"Calibri","size":40,"weight":700,"color":"#222222"},"align":"center","verticalAlign":"middle"},{"id":"bni-center-logo","type":"image","bbox":{"x":3.666,"y":1.45,"w":6,"h":3.2},"assetId":"_seed/bni-logo"}],"slots":[{"id":"slot-body","kind":"body","name":"date","label":"Meeting Date","text":"Meeting Date / Details","defaultFont":{"family":"Calibri","size":32,"weight":700,"color":"#222222"},"bbox":{"x":2.5,"y":4.85,"w":8.333,"h":0.7}}]}'::jsonb,
     "updatedAt" = NOW()
-WHERE ("name" = 'Default — welcome' OR "name" ILIKE '%welcome%')
+WHERE ("name" = 'Default — welcome' OR ("name" ILIKE '%welcome%' AND "name" NOT ILIKE '%visitor%'))
   AND (
     "document" IS NULL
     OR "document"->'slots' IS NULL
@@ -383,7 +383,7 @@ FROM "Chapter" c
 WHERE NOT EXISTS (
   SELECT 1 FROM "MasterLayout" m
   WHERE m."chapterId" = c."id"
-    AND (m."name" = 'Default — welcome' OR m."name" ILIKE '%welcome%')
+    AND (m."name" = 'Default — welcome' OR (m."name" ILIKE '%welcome%' AND m."name" NOT ILIKE '%visitor%'))
 );
 
 -- Template: text_content
@@ -792,12 +792,107 @@ WHERE NOT EXISTS (
     AND (m."name" = 'Default — sponsor_video_sequence' OR m."name" ILIKE '%sponsor_video_sequence%')
 );
 
+-- Template: traffic_lights
+INSERT INTO "MasterLayout" ("id", "chapterId", "name", "description", "document", "schemaVersion", "isArchived", "createdAt", "updatedAt")
+SELECT
+  gen_random_uuid()::text,
+  c."id",
+  'Default — traffic_lights',
+  'Default layout for traffic_lights',
+  '{"version":1,"templateKey":"traffic_lights","size":{"w":13.333,"h":7.5,"unit":"in"},"background":{"type":"theme"},"elements":[],"slots":[{"id":"slot-title","kind":"title","name":"title","label":"Title","text":"Traffic Lights","defaultFont":{"family":"Calibri","size":40,"weight":700,"color":"#C8102E"},"align":"center","bbox":{"x":0.5,"y":0.15,"w":12.333,"h":0.9}}]}'::jsonb,
+  1,
+  false,
+  NOW(),
+  NOW()
+FROM "Chapter" c
+WHERE NOT EXISTS (
+  SELECT 1 FROM "MasterLayout" m
+  WHERE m."chapterId" = c."id"
+    AND (m."name" = 'Default — traffic_lights' OR m."name" ILIKE '%traffic_lights%')
+);
+
+-- Template: education_slot
+INSERT INTO "MasterLayout" ("id", "chapterId", "name", "description", "document", "schemaVersion", "isArchived", "createdAt", "updatedAt")
+SELECT
+  gen_random_uuid()::text,
+  c."id",
+  'Default — education_slot',
+  'Default layout for education_slot',
+  '{"version":1,"templateKey":"education_slot","size":{"w":13.333,"h":7.5,"unit":"in"},"background":{"type":"theme"},"elements":[],"slots":[{"id":"slot-title","kind":"title","name":"title","label":"Title","text":"Education Slot","defaultFont":{"family":"Calibri","size":40,"weight":700,"color":"#C8102E"},"align":"center","bbox":{"x":0.5,"y":0.15,"w":12.333,"h":0.9}}]}'::jsonb,
+  1,
+  false,
+  NOW(),
+  NOW()
+FROM "Chapter" c
+WHERE NOT EXISTS (
+  SELECT 1 FROM "MasterLayout" m
+  WHERE m."chapterId" = c."id"
+    AND (m."name" = 'Default — education_slot' OR m."name" ILIKE '%education_slot%')
+);
+
+-- Template: power_slot
+INSERT INTO "MasterLayout" ("id", "chapterId", "name", "description", "document", "schemaVersion", "isArchived", "createdAt", "updatedAt")
+SELECT
+  gen_random_uuid()::text,
+  c."id",
+  'Default — power_slot',
+  'Default layout for power_slot',
+  '{"version":1,"templateKey":"power_slot","size":{"w":13.333,"h":7.5,"unit":"in"},"background":{"type":"theme"},"elements":[],"slots":[{"id":"slot-title","kind":"title","name":"title","label":"Title","text":"Power Slot","defaultFont":{"family":"Calibri","size":40,"weight":700,"color":"#C8102E"},"align":"center","bbox":{"x":0.5,"y":0.15,"w":12.333,"h":0.9}}]}'::jsonb,
+  1,
+  false,
+  NOW(),
+  NOW()
+FROM "Chapter" c
+WHERE NOT EXISTS (
+  SELECT 1 FROM "MasterLayout" m
+  WHERE m."chapterId" = c."id"
+    AND (m."name" = 'Default — power_slot' OR m."name" ILIKE '%power_slot%')
+);
+
+-- Template: quote
+INSERT INTO "MasterLayout" ("id", "chapterId", "name", "description", "document", "schemaVersion", "isArchived", "createdAt", "updatedAt")
+SELECT
+  gen_random_uuid()::text,
+  c."id",
+  'Default — quote',
+  'Default layout for quote',
+  '{"version":1,"templateKey":"quote","size":{"w":13.333,"h":7.5,"unit":"in"},"background":{"type":"theme"},"elements":[],"slots":[{"id":"slot-title","kind":"title","name":"title","label":"Title","text":"Positive Quote","defaultFont":{"family":"Calibri","size":40,"weight":700,"color":"#C8102E"},"align":"center","bbox":{"x":0.5,"y":0.15,"w":12.333,"h":0.9}}]}'::jsonb,
+  1,
+  false,
+  NOW(),
+  NOW()
+FROM "Chapter" c
+WHERE NOT EXISTS (
+  SELECT 1 FROM "MasterLayout" m
+  WHERE m."chapterId" = c."id"
+    AND (m."name" = 'Default — quote' OR m."name" ILIKE '%quote%')
+);
+
+-- Template: blank
+INSERT INTO "MasterLayout" ("id", "chapterId", "name", "description", "document", "schemaVersion", "isArchived", "createdAt", "updatedAt")
+SELECT
+  gen_random_uuid()::text,
+  c."id",
+  'Default — blank',
+  'Default layout for blank',
+  '{"version":1,"templateKey":"blank","size":{"w":13.333,"h":7.5,"unit":"in"},"background":{"type":"theme"},"elements":[],"slots":[{"id":"slot-title","kind":"title","name":"title","label":"Title","text":"Blank Slide","defaultFont":{"family":"Calibri","size":40,"weight":700,"color":"#C8102E"},"align":"center","bbox":{"x":0.5,"y":0.15,"w":12.333,"h":0.9}}]}'::jsonb,
+  1,
+  false,
+  NOW(),
+  NOW()
+FROM "Chapter" c
+WHERE NOT EXISTS (
+  SELECT 1 FROM "MasterLayout" m
+  WHERE m."chapterId" = c."id"
+    AND (m."name" = 'Default — blank' OR m."name" ILIKE '%blank%')
+);
+
 -- Ensure every chapter has an active master layout and snapshot
 UPDATE "Chapter" c
 SET "activeMasterLayoutId" = (
   SELECT m."id" FROM "MasterLayout" m
   WHERE m."chapterId" = c."id" AND m."isArchived" = false
-  ORDER BY (CASE WHEN m."name" ILIKE '%welcome%' THEN 0 ELSE 1 END), m."createdAt" ASC
+  ORDER BY (CASE WHEN m."name" = 'Default — welcome' THEN 0 WHEN m."name" ILIKE '%welcome%' AND m."name" NOT ILIKE '%visitor%' THEN 1 ELSE 2 END), m."createdAt" ASC
   LIMIT 1
 )
 WHERE c."activeMasterLayoutId" IS NULL

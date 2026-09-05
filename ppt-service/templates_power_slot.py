@@ -99,12 +99,11 @@ def build_power_slot_slide(prs, data=None):
     # standalone-render logic.
     if "power_slots" in data:
         if not data.get("power_slots"):
-            return None
-    # Per-item interleave shape carries flat media keys. With NEITHER a
-    # 'power_slots' array NOR any media metadata, there's nothing to render —
-    # return None so app.py's None-skip kicks in instead of emitting a blank.
+            if not data.get("_is_preview"):
+                return None
     elif not data.get("media_path") and not data.get("media_type"):
-        return None
+        if not data.get("_is_preview"):
+            return None
     slide = prs.slides.add_slide(prs.slide_layouts[11])
 
     title = (data.get("title") or "Power Slot").strip()

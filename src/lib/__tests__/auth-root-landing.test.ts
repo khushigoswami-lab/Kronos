@@ -69,4 +69,47 @@ describe("auth authorized — public landing at /", () => {
     });
     expect(result).toBe(true);
   });
+
+  it("redirects authenticated visitors on bare dashboard route /seating to their chapter /alpha/seating", () => {
+    const result = authorized({
+      auth: {
+        user: {
+          id: "u1",
+          role: "CHAPTER_ADMIN",
+          chapterId: "c1",
+          chapterSlug: "alpha",
+          firstName: "Ada",
+          lastName: "Lovelace",
+          planKeys: ["traffic-lights", "ppt"],
+          renewalLockoutAt: null,
+        },
+      } as never,
+      request: makeRequest("/seating") as never,
+    });
+    expect(result).toBeInstanceOf(Response);
+    const response = result as Response;
+    expect(response.status).toBe(307);
+    expect(response.headers.get("Location")).toBe("http://localhost/alpha/seating");
+  });
+
+  it("redirects authenticated superadmin on bare dashboard route /slide-manager to their chapter /alpha/slide-manager", () => {
+    const result = authorized({
+      auth: {
+        user: {
+          id: "admin-1",
+          role: "SUPER_ADMIN",
+          chapterSlug: "alpha",
+          firstName: "Super",
+          lastName: "Admin",
+          planKeys: ["traffic-lights", "ppt", "reports"],
+          renewalLockoutAt: null,
+        },
+      } as never,
+      request: makeRequest("/slide-manager") as never,
+    });
+    expect(result).toBeInstanceOf(Response);
+    const response = result as Response;
+    expect(response.status).toBe(307);
+    expect(response.headers.get("Location")).toBe("http://localhost/alpha/slide-manager");
+  });
 });

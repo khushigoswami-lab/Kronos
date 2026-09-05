@@ -5,6 +5,7 @@ import { usePathname, useParams } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { cn } from "@/lib/utils";
 import { DASHBOARD_NAV, ADMIN_NAV } from "@/constants/routes";
+import { useChapterContext } from "@/contexts/ChapterContext";
 import { ChapterSelector } from "./ChapterSelector";
 import { ThemeToggle } from "./ThemeToggle";
 import { UserMenu } from "./UserMenu";
@@ -16,13 +17,18 @@ interface SidebarProps {
 export function Sidebar({ onClose }: SidebarProps) {
   const pathname = usePathname();
   const params = useParams();
-  const chapterSlug = params?.chapterSlug as string;
   const { data: session } = useSession();
+  const { selectedChapter } = useChapterContext();
   const isSuperAdmin = session?.user?.role === "SUPER_ADMIN";
   const isChapterAdmin = session?.user?.role === "CHAPTER_ADMIN";
   const isOperator = isSuperAdmin || isChapterAdmin;
   const userDesignations = session?.user?.designations ?? [];
   const planKeys = session?.user?.planKeys ?? [];
+
+  const currentChapterSlug =
+    (params?.chapterSlug as string) ||
+    selectedChapter?.slug ||
+    session?.user?.chapterSlug;
 
   return (
     <div className="flex flex-col h-full bg-sidebar border-r border-sidebar-border transition-colors">
@@ -30,11 +36,13 @@ export function Sidebar({ onClose }: SidebarProps) {
       <div className="flex items-center h-16 px-6 border-b border-sidebar-border">
         <Link
           href={
-            chapterSlug
-              ? planKeys.includes("traffic-lights")
-                ? `/${chapterSlug}/traffic-lights`
-                : `/${chapterSlug}/members`
-              : "/traffic-lights"
+            currentChapterSlug
+              ? planKeys.includes("traffic-lights") || isSuperAdmin
+                ? `/${currentChapterSlug}/traffic-lights`
+                : `/${currentChapterSlug}/members`
+              : isSuperAdmin
+                ? "/admin"
+                : "/traffic-lights"
           }
           className="flex items-center gap-3"
         >
@@ -76,7 +84,7 @@ export function Sidebar({ onClose }: SidebarProps) {
           return true;
         }).map((item) => {
           // Pages marked rootLevel live outside (dashboard)/[chapterSlug] — no slug prefix
-          const itemHref = (!item.rootLevel && chapterSlug) ? `/${chapterSlug}${item.href}` : item.href;
+          const itemHref = (!item.rootLevel && currentChapterSlug) ? `/${currentChapterSlug}${item.href}` : item.href;
           const isActive = pathname === itemHref || pathname.startsWith(itemHref + "/");
           const Icon = item.icon;
 

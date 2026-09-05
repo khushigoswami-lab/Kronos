@@ -17,7 +17,7 @@ import {
 } from "@/components/ui/dialog";
 import { ChapterForm } from "@/components/forms/ChapterForm";
 import { formatDate, formatCurrency } from "@/lib/utils";
-import { ArrowLeft, Edit, Trash2, Users, Building2, Loader2 } from "lucide-react";
+import { ArrowLeft, Edit, Trash2, Users, Building2, Loader2, SlidersHorizontal } from "lucide-react";
 import { toast } from "sonner";
 import { ChapterScoringRulesForm } from "@/components/forms/ChapterScoringRulesForm";
 import { BniAutomationSection } from "@/components/bni-automation";
@@ -142,6 +142,15 @@ export default function ChapterDetailPage({ params }: PageProps) {
               />
             </DialogContent>
           </Dialog>
+
+          {chapter.status === "ACTIVE" && (
+            <Link href={`/${chapter.slug}/slide-manager`}>
+              <Button variant="outline">
+                <SlidersHorizontal className="h-4 w-4 mr-2" />
+                Slide Manager
+              </Button>
+            </Link>
+          )}
 
           {chapter.status === "ACTIVE" && (
             <Button

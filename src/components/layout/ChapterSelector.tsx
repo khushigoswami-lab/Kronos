@@ -55,10 +55,15 @@ export function ChapterSelector() {
         onValueChange={(chapterId) => {
           const chapter = chapters.find((c) => c.id === chapterId);
           setSelectedChapter(chapter || null);
-          if (chapter && currentSlug) {
-            // Re-construct the pathname with the new slug
-            const newPathname = pathname.replace(`/${currentSlug}`, `/${chapter.slug}`);
-            router.push(newPathname);
+          if (chapter) {
+            if (currentSlug) {
+              // Re-construct the pathname with the new slug
+              const newPathname = pathname.replace(`/${currentSlug}`, `/${chapter.slug}`);
+              router.push(newPathname);
+            } else {
+              // From /admin or root route, navigate directly to chapter's slide-manager
+              router.push(`/${chapter.slug}/slide-manager`);
+            }
           }
         }}
       >

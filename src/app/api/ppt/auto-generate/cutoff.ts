@@ -55,7 +55,7 @@ export function buildDownloadFilename(
 
   if (chapterNameOrDate instanceof Date) {
     now = chapterNameOrDate;
-    chapterName = "Kronos";
+    chapterName = null;
   } else {
     chapterName = chapterNameOrDate ?? null;
     if (maybeDate instanceof Date) {

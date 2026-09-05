@@ -33,8 +33,10 @@ export const SLIDE_CATALOG: SlideSpec[] = [
   // of slide_17c_phones_on_silent (which uses image_slide). The 02b variant
   // used title_only and silently dropped uploaded images. Migration moves
   // any uploaded image to slide_17c then deletes 02b.
-  { id: "slide_03_success_story", label: "Success Story", type: "DESIGNATION", section: "Opening", templateKey: "single_person" },
+  { id: "slide_03_success_story", label: "Success Story", type: "DESIGNATION", section: "Opening" },
 
+  // ══════════════════════════════════════════════════════════════
+  // Announcements & Sponsors
   // ══════════════════════════════════════════════════════════════
   // Announcements & Sponsors
   // ══════════════════════════════════════════════════════════════
@@ -123,11 +125,6 @@ export const SLIDE_CATALOG: SlideSpec[] = [
   // Champions
   // ══════════════════════════════════════════════════════════════
   { id: "slide_36_president_announcement_6", label: "President Announcement", type: "DESIGNATION", section: "Champions" },
-  // R11 M35 (2026-05-07): Champions of the Month converted to DESIGNATION.
-  // VP self-services member assignment via /designations; the
-  // `champions_auto` Python template (set on RoleSlideMapping.templateKey)
-  // branches by count — 1 → sponsor_card-style; 2-6 → grid.
-  // DESIGNATION rows have no catalog templateKey by convention.
   { id: "slide_37_champions", label: "Champions of the Month", type: "DESIGNATION", section: "Champions" },
 
   // ══════════════════════════════════════════════════════════════
@@ -262,6 +259,71 @@ export const PPT_SLIDES: { id: string; label: string }[] = SLIDE_CATALOG.map((s)
 
 /** Lookup: slide ID → label */
 export const SLIDE_LABEL_MAP = new Map(PPT_SLIDES.map((s) => [s.id, s.label]));
+
+/** Lookup: slide ID → templateKey */
+export const CANONICAL_DESIGNATION_TEMPLATES: Record<string, string> = {
+  "slide_03_success_story": "single_person",
+  "slide_04_president_announcement_1": "single_person",
+  "slide_05_title_sponsor": "single_person",
+  "slide_06_gold_sponsor": "multi_person",
+  "slide_07_silver_sponsors": "multi_person",
+  "slide_07a_silver_sponsor_a": "presenter_card",
+  "slide_07b_silver_sponsor_b": "presenter_card",
+  "slide_07c_silver_sponsor_c": "presenter_card",
+  "slide_07d_silver_sponsor_d": "presenter_card",
+  "slide_07e_silver_sponsor_e": "presenter_card",
+  "slide_07f_silver_sponsor_f": "presenter_card",
+  "slide_08_chapter_partners": "multi_person",
+  "slide_09_visitor_gifting_partners": "multi_person",
+  "slide_10_president_announcement_2": "single_person",
+  "slide_11_leadership_team": "multi_person",
+  "slide_12_membership_committee": "multi_person",
+  "slide_13_leadership_team_2": "multi_person",
+  "slide_14_visitor_host_lead": "multi_person",
+  "slide_15_visitor_host_members": "multi_person",
+  "slide_16_president_announcement_3": "single_person",
+  "slide_17_extended_lt": "multi_person",
+  "slide_17b_notable_networker": "single_person",
+  "slide_22_mentor_coordinator": "multi_person",
+  "slide_23_mentors": "multi_person",
+  "slide_24_president_announcement_4": "single_person",
+  "slide_25_title_sponsor_2": "single_person",
+  "slide_27_president_announcement_5": "single_person",
+  "slide_35_networking_education": "single_person",
+  "slide_36_president_announcement_6": "single_person",
+  "slide_37_champions": "multi_person",
+  "slide_38_president_announcement_7": "single_person",
+  "slide_39_gold_sponsor_2": "multi_person",
+  "slide_41_president_announcement_8": "single_person",
+  "slide_48_president_announcement_9": "single_person",
+  "slide_49_silver_sponsor_announce": "multi_person",
+  "slide_49b_silver_sponsor_video": "video",
+  "slide_62_feature_presentor_1": "presenter_card",
+  "slide_62c_feature_presentor_2": "presenter_card",
+  "slide_63_launchpad": "presenter_card",
+  "slide_63c_announcement": "multi_person",
+  "slide_63d_go_green_announcement": "multi_person",
+  "slide_64_president_announcement_10": "single_person",
+  "slide_60a_fastest_finger_first": "single_person",
+  "slide_68_president_announcement_11": "single_person",
+  "slide_70_st_report_2": "title_only",
+  "slide_75_president_announcement_12": "single_person",
+  "slide_76_training_announcement": "multi_person",
+  "slide_78_event_announcement": "multi_person",
+  "slide_80_symposium_announcement": "multi_person",
+  "slide_80c_powerteam_announcement": "multi_person",
+  "slide_81_st_announcement": "single_person",
+  "slide_91_president_announcement_13": "single_person"
+};
+
+/** Lookup: slide ID → templateKey (including canonical fallback for DESIGNATION slides) */
+export const SLIDE_TEMPLATE_MAP: Record<string, string> = {
+  ...CANONICAL_DESIGNATION_TEMPLATES,
+  ...Object.fromEntries(
+  SLIDE_CATALOG.filter((s) => s.templateKey).map((s) => [s.id, s.templateKey!])
+  ),
+};
+
 
 // ── New lookup helpers ──────────────────────────────────────────
 

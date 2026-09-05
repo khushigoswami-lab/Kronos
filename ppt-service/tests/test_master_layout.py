@@ -294,7 +294,8 @@ def test_render_background_image_missing_asset_draws_placeholder():
 
 def test_render_background_never_paints_seed_kronos_asset(tmp_path):
     """The seed Kronos JPEG is a bootstrap asset, not a user-selected
-    background. If it reaches Python, render it as a plain white slide."""
+    background. If it reaches Python, preserve the presentation layout background
+    without painting the seed image or covering it."""
     from PIL import Image
 
     img_path = tmp_path / "kronos-bg.jpeg"
@@ -314,10 +315,10 @@ def test_render_background_never_paints_seed_kronos_asset(tmp_path):
     }
     render_chrome(slide, doc, asset_lookup={"_seed/kronos-bg": str(img_path)})
 
-    assert len(slide.shapes) == 1
-    bg = slide.shapes[0]
-    assert bg.shape_type != 13  # PICTURE
-    assert bg.fill.fore_color.rgb == RGBColor(0xFF, 0xFF, 0xFF)
+    # No picture shape is drawn -- preserving base master layout background
+    assert not any(s.shape_type == 13 for s in slide.shapes)
+    assert len(slide.shapes) == 0
+
 
 
 def test_render_background_cover_crops_and_centers_wide_image(tmp_path):
