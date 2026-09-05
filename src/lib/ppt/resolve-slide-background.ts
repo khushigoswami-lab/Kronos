@@ -19,8 +19,8 @@ export function resolveSlideBackground(
     return slideBackground;
   }
   if (slideBackground.type === "image") {
-    if (!slideBackground.assetId || slideBackground.assetId === "_seed/kronos-bg") {
-      return { type: "color", value: "#FFFFFF" };
+    if (!slideBackground.assetId) {
+      return { type: "theme" };
     }
     return slideBackground;
   }
@@ -34,5 +34,7 @@ export function resolveSlideBackground(
     return { type: "image", assetId: theme.bgAssetId, fit };
   }
 
-  return { type: "color", value: "#FFFFFF" };
+  // Fallback to the default BNI sunburst background instead of a solid white block,
+  // because chapters without a custom theme should still get the standard branding.
+  return { type: "image", assetId: "_seed/kronos-bg", fit: "cover" };
 }
