@@ -700,7 +700,8 @@ function SlideProperties({
             color: "var(--text-primary)",
           }}
         >
-          <option value="">(Blank Layout — No Chrome)</option>
+          <option value="">Default Chapter Layout (Inherited)</option>
+          <option value="__blank__">(Blank Layout — No Chrome)</option>
           {masterLayouts.map((l) => (
             <option key={l.id} value={l.id}>
               {l.name}

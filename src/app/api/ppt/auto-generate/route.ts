@@ -30,6 +30,11 @@ import { applyAutoGeneratePayloadVisibility } from "./enabled-definitions";
 import { z } from "zod";
 import { PPT_DECK_TYPES, slideIdsForDeckType } from "@/lib/ppt/deck-type";
 import { orderSlideKeysBySequence } from "@/lib/ppt/apply-ppt-sequence";
+import {
+  resolveChapterSlideLayouts,
+  injectChapterLayouts,
+} from "@/lib/ppt/chapter-layout-injection";
+import type { MasterLayoutDocument } from "@/lib/ppt/master-layout";
 import type { MeetingDay } from "@prisma/client";
 
 const autoGenerateRequestSchema = z.object({
@@ -80,6 +85,8 @@ type ChapterWithCutoff = {
   timezone: string;
   slipCutoffDayOffset: number;
   slipCutoffTimeOfDay: string;
+  pptLayoutOption?: any;
+  activeLayoutSnapshot?: any;
 };
 
 async function getChapterById(chapterId: string): Promise<ChapterWithCutoff | null> {
@@ -92,6 +99,8 @@ async function getChapterById(chapterId: string): Promise<ChapterWithCutoff | nu
       timezone: true,
       slipCutoffDayOffset: true,
       slipCutoffTimeOfDay: true,
+      pptLayoutOption: true,
+      activeLayoutSnapshot: true,
     },
   });
 }
@@ -475,6 +484,7 @@ export async function POST(request: NextRequest) {
         isCustom: true,
         isEnabled: true,
         config: true,
+        masterLayoutId: true,
       },
     });
     let slideOrder = allSlideDefs.map((d) => d.slideKey);
@@ -688,17 +698,62 @@ export async function POST(request: NextRequest) {
     // standalones don't ship.
       applyInterleaveSuppression(resolvedMeetingData, allSlideDefs);
 
+      // Resolve chapter layouts for all slides in the deck
+      let payloadToSubmit: Record<string, unknown> = resolvedMeetingData;
+      try {
+        const chapterMasterLayouts = prisma.masterLayout?.findMany
+          ? await prisma.masterLayout.findMany({
+              where: { chapterId, isArchived: false },
+              select: { id: true, name: true, document: true },
+            })
+          : [];
+        const layoutAssets = prisma.layoutAsset?.findMany
+          ? await prisma.layoutAsset.findMany({
+              where: { chapterId },
+              select: { id: true, chapterId: true, filename: true },
+            })
+          : [];
+        const layoutResolution = resolveChapterSlideLayouts(
+          {
+            chapterId,
+            kronosChapterId: process.env.KRONOS_CHAPTER_ID ?? null,
+            pptLayoutOption: chapter.pptLayoutOption,
+            activeLayoutSnapshot: chapter.activeLayoutSnapshot as MasterLayoutDocument | null,
+            slideDefs: allSlideDefs.map((d) => ({
+              slideKey: d.slideKey,
+              templateKey: d.templateKey,
+              label: d.label,
+              masterLayoutId: d.masterLayoutId,
+            })),
+            masterLayouts: chapterMasterLayouts.map((l) => ({
+              id: l.id,
+              name: l.name,
+              document: l.document as MasterLayoutDocument,
+            })),
+          },
+          layoutAssets,
+        );
+        payloadToSubmit = injectChapterLayouts({
+          body: resolvedMeetingData,
+          chapterId,
+          kronosChapterId: process.env.KRONOS_CHAPTER_ID ?? null,
+          resolution: layoutResolution,
+        });
+      } catch (err) {
+        console.warn("[auto-generate] layout injection error:", err);
+      }
+
       const attachments = await collectExternalAttachments(externalMap);
       const fingerprint = createPptJobFingerprint({
         chapterId,
-        payload: resolvedMeetingData,
+        payload: payloadToSubmit,
         attachments,
       });
       const job = await submitPptJob({
         fingerprint,
         chapterId,
         downloadFilename: buildZipDownloadFilename(chapter.name),
-        payload: resolvedMeetingData,
+        payload: payloadToSubmit,
         attachments,
         contractVersion: 1,
       });

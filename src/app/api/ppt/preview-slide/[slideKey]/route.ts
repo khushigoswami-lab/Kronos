@@ -201,6 +201,41 @@ export async function GET(
     ) {
       data = slide.config as Record<string, unknown>;
     }
+
+    // Provide clean fallback preview placeholders when slide data has no populated member/people
+    const template = slide.templateKey || "title_only";
+    if (template === "single_person" || template === "side_by_side") {
+      if (!data.name && !data.company && !data.category && !data.photo) {
+        data = {
+          title: (data.title as string) || slide.label,
+          name: "Member Name",
+          category: "Category",
+          company: "Company Name",
+          ...data,
+        };
+      }
+    } else if (template === "multi_person" || template === "sponsor" || template === "champion") {
+      if (!data.people || (Array.isArray(data.people) && data.people.length === 0)) {
+        data = {
+          title: (data.title as string) || slide.label,
+          people: [
+            { name: "Member 1", company: "Company 1", category: "Category 1" },
+            { name: "Member 2", company: "Company 2", category: "Category 2" },
+          ],
+          ...data,
+        };
+      }
+    } else if (template === "presenter_card" || template === "mentor_card") {
+      if (!data.name && !data.company && !data.category) {
+        data = {
+          title: (data.title as string) || slide.label,
+          name: "Presenter Name",
+          company: "Company Name",
+          category: "Category",
+          ...data,
+        };
+      }
+    }
   }
 
   const kronosChapterId = process.env.KRONOS_CHAPTER_ID ?? null;

@@ -7,12 +7,25 @@ import { TEMPLATE_KEYS, type TemplateKey } from "@/lib/ppt/template-slots";
  * their templateKey in `document.templateKey` instead.
  */
 export function parseTemplateKeyFromName(name: string): TemplateKey | null {
+  if (!name) return null;
   const m = name.match(/^Default\s*[—-]\s*([a-z_]+)\s*$/i);
-  if (!m) return null;
-  const candidate = m[1].toLowerCase();
-  return (TEMPLATE_KEYS as readonly string[]).includes(candidate)
-    ? (candidate as TemplateKey)
-    : null;
+  if (m) {
+    const candidate = m[1].toLowerCase();
+    if ((TEMPLATE_KEYS as readonly string[]).includes(candidate)) {
+      return candidate as TemplateKey;
+    }
+  }
+  const lower = name.toLowerCase();
+  for (const k of TEMPLATE_KEYS) {
+    if (lower.includes(k)) return k;
+  }
+  if (lower.includes("success") || lower.includes("single person") || lower.includes("single_person")) return "single_person";
+  if (lower.includes("gold") || lower.includes("silver") || lower.includes("multi person") || lower.includes("sponsor")) return "multi_person";
+  if (lower.includes("presenter") || lower.includes("speaker")) return "presenter_card";
+  if (lower.includes("welcome")) return "welcome";
+  if (lower.includes("anthem") || lower.includes("video")) return "video";
+  if (lower.includes("stat")) return "stats";
+  return null;
 }
 
 /**

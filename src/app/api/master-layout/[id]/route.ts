@@ -39,16 +39,17 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
 
     // Auto-upgrade legacy empty document to rich canonical BNI layout
     const doc = layout.document as any;
-    if ((!doc?.slots || doc.slots.length === 0) && (!doc?.elements || doc.elements.length === 0)) {
+    if (!doc?.slots || doc.slots.length === 0) {
       const templateKey = (doc?.templateKey ?? parseTemplateKeyFromName(layout.name)) as TemplateKey | undefined;
-      if (templateKey && (TEMPLATE_KEYS as readonly string[]).includes(templateKey)) {
-        const upgradedDoc = defaultLayoutDocument(templateKey);
-        await prisma.masterLayout.update({
-          where: { id: layout.id },
-          data: { document: upgradedDoc as any },
-        });
-        layout.document = upgradedDoc as any;
-      }
+      const effectiveKey = (templateKey && (TEMPLATE_KEYS as readonly string[]).includes(templateKey))
+        ? templateKey
+        : ("single_person" as TemplateKey);
+      const upgradedDoc = defaultLayoutDocument(effectiveKey);
+      await prisma.masterLayout.update({
+        where: { id: layout.id },
+        data: { document: upgradedDoc as any },
+      });
+      layout.document = upgradedDoc as any;
     }
 
     return NextResponse.json({ layout });

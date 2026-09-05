@@ -23,6 +23,11 @@ import { PptJobHttpError, submitPptJob } from "@/lib/ppt/jobs/client";
 import { createPptJobFingerprint } from "@/lib/ppt/jobs/fingerprint";
 import { addPublicPptJobUrls } from "@/lib/ppt/jobs/types";
 import { buildZipDownloadFilename } from "../auto-generate/cutoff";
+import {
+  resolveChapterSlideLayouts,
+  injectChapterLayouts,
+} from "@/lib/ppt/chapter-layout-injection";
+import type { MasterLayoutDocument } from "@/lib/ppt/master-layout";
 
 export const runtime = "nodejs";
 
@@ -31,6 +36,8 @@ type SlideDefinition = {
   isEnabled: boolean;
   templateKey: string | null;
   config: unknown;
+  label?: string | null;
+  masterLayoutId?: string | null;
 };
 
 function errorResponse(
@@ -119,6 +126,8 @@ export async function POST(request: NextRequest) {
           isEnabled: true,
           templateKey: true,
           config: true,
+          label: true,
+          masterLayoutId: true,
         },
       });
 
@@ -173,29 +182,69 @@ export async function POST(request: NextRequest) {
       return errorResponse("Invalid external PPT attachment", 400);
     }
 
-    const fingerprint = createPptJobFingerprint({
-      chapterId,
-      payload: resolvedPayload,
-      attachments,
-    });
-
     let chapterName: string | null = null;
+    let payloadToSubmit: Record<string, unknown> = resolvedPayload;
     try {
       const chapter = await prisma.chapter.findUnique({
         where: { id: chapterId },
-        select: { name: true },
+        select: { name: true, pptLayoutOption: true, activeLayoutSnapshot: true },
       });
       chapterName = chapter?.name ?? null;
+
+      const chapterMasterLayouts = prisma.masterLayout?.findMany
+        ? await prisma.masterLayout.findMany({
+            where: { chapterId, isArchived: false },
+            select: { id: true, name: true, document: true },
+          })
+        : [];
+      const layoutAssets = prisma.layoutAsset?.findMany
+        ? await prisma.layoutAsset.findMany({
+            where: { chapterId },
+            select: { id: true, chapterId: true, filename: true },
+          })
+        : [];
+      const layoutResolution = resolveChapterSlideLayouts(
+        {
+          chapterId,
+          kronosChapterId: process.env.KRONOS_CHAPTER_ID ?? null,
+          pptLayoutOption: chapter?.pptLayoutOption,
+          activeLayoutSnapshot: chapter?.activeLayoutSnapshot as MasterLayoutDocument | null,
+          slideDefs: slideDefinitions.map((d) => ({
+            slideKey: d.slideKey,
+            templateKey: d.templateKey,
+            label: d.label ?? d.slideKey,
+            masterLayoutId: d.masterLayoutId ?? null,
+          })),
+          masterLayouts: chapterMasterLayouts.map((l) => ({
+            id: l.id,
+            name: l.name,
+            document: l.document as MasterLayoutDocument,
+          })),
+        },
+        layoutAssets,
+      );
+      payloadToSubmit = injectChapterLayouts({
+        body: resolvedPayload,
+        chapterId,
+        kronosChapterId: process.env.KRONOS_CHAPTER_ID ?? null,
+        resolution: layoutResolution,
+      });
     } catch {
       // Non-fatal if chapter lookup fails or is unmocked
     }
+
+    const fingerprint = createPptJobFingerprint({
+      chapterId,
+      payload: payloadToSubmit,
+      attachments,
+    });
 
     try {
       const job = await submitPptJob({
         fingerprint,
         chapterId,
         downloadFilename: buildZipDownloadFilename(chapterName),
-        payload: resolvedPayload,
+        payload: payloadToSubmit,
         attachments,
         contractVersion: 1,
       });

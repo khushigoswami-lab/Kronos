@@ -72,10 +72,19 @@ export function PresentationCanvas({
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
 
   const activeSlide = presentation.activeSlide;
+  const defaultMasterDoc: MasterLayoutDocument | null = useMemo(() => {
+    const values = Object.values(masterLayouts);
+    if (values.length === 0) return null;
+    return values.find((d) => d.templateKey === "welcome") ?? values[0] ?? null;
+  }, [masterLayouts]);
+
   const assignedMasterDoc: MasterLayoutDocument | null = useMemo(() => {
-    if (!activeSlide?.masterLayoutId) return null;
-    return masterLayouts[activeSlide.masterLayoutId] ?? null;
-  }, [activeSlide?.masterLayoutId, masterLayouts]);
+    if (activeSlide?.masterLayoutId === "__blank__") return null;
+    if (activeSlide?.masterLayoutId && masterLayouts[activeSlide.masterLayoutId]) {
+      return masterLayouts[activeSlide.masterLayoutId];
+    }
+    return defaultMasterDoc;
+  }, [activeSlide?.masterLayoutId, masterLayouts, defaultMasterDoc]);
 
   useEffect(() => {
     const el = wrapperRef.current;

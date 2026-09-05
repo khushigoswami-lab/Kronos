@@ -22,6 +22,7 @@ import { useTargetLayout } from "./hooks/useTargetLayout";
 import type { ApiError, LayoutFull, LayoutListEntry } from "./lib/api-client";
 import { ChapterAssetsProvider } from "./lib/assets-context";
 import { nextDuplicateLayoutName } from "./lib/duplicate-layout-name";
+import { parseTemplateKeyFromName } from "./lib/template-key-parse";
 import { useChapterContext } from "@/contexts/ChapterContext";
 import { useSlideDefinitions } from "@/hooks/useSlideDefinitions";
 import type { SlideTargetSelection } from "./components/SlideTargetDropdown";
@@ -591,16 +592,6 @@ export function EmptyLibrary({
   );
 }
 
-function parseTemplateKeyFromName(name: string): TemplateKey | null {
-  // Default layouts ship as "Default — <templateKey>". Once the editor
-  // pulls the document, doc.templateKey overrides this heuristic.
-  const m = name.match(/^Default\s*[—-]\s*([a-z_]+)\s*$/i);
-  if (!m) return null;
-  const candidate = m[1].toLowerCase();
-  return (TEMPLATE_KEYS as readonly string[]).includes(candidate)
-    ? (candidate as TemplateKey)
-    : null;
-}
 
 function FullScreenStatus({
   children,

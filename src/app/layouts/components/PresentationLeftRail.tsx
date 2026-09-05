@@ -233,7 +233,8 @@ export function PresentationLeftRail({
                       color: "var(--text-primary)",
                     }}
                   >
-                    <option value="">(Blank Layout)</option>
+                    <option value="">Default Chapter Layout (Inherited)</option>
+                    <option value="__blank__">(Blank — No Chrome)</option>
                     {masterLayouts.map((l) => (
                       <option key={l.id} value={l.id}>
                         {l.name}

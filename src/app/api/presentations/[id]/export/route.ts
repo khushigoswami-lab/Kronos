@@ -44,13 +44,26 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Presentation or slides not found" }, { status: 404 });
     }
 
+    const chapter = await prisma.chapter.findUnique({
+      where: { id: ctx.chapterId },
+      select: { activeLayoutSnapshot: true, activeMasterLayoutId: true },
+    });
+    let defaultDoc = (chapter?.activeLayoutSnapshot as any) ?? null;
+    if (!defaultDoc && chapter?.activeMasterLayoutId) {
+      const activeMaster = await prisma.masterLayout.findUnique({
+        where: { id: chapter.activeMasterLayoutId },
+        select: { document: true },
+      });
+      defaultDoc = (activeMaster?.document as any) ?? null;
+    }
+
     // Build payload for Python ppt-service
     const slidesPayload = presentation.slides.map((s) => ({
       id: s.id,
       title: s.title,
       background: s.background,
       elements: s.elements,
-      masterLayoutDocument: s.masterLayout?.document ?? null,
+      masterLayoutDocument: s.masterLayout?.document ?? defaultDoc,
     }));
 
     const rawPayload = {
