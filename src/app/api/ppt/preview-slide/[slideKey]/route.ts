@@ -126,6 +126,7 @@ export async function GET(
   // instead of only showing per-slide MasterLayout customization. Isolated
   // in its own try/catch so a lookup failure degrades to "no branding
   // applied" rather than breaking the whole preview.
+  const kronosChapterId = process.env.KRONOS_CHAPTER_ID ?? null;
   let assetLookup: Record<string, string> = {};
   let resolvedDocument = resolvedDocumentBeforeTheme;
   try {
@@ -335,8 +336,6 @@ export async function GET(
       };
     }
   }
-
-  const kronosChapterId = process.env.KRONOS_CHAPTER_ID ?? null;
 
   let previewRes: Response;
   try {
