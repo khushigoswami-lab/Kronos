@@ -29,7 +29,7 @@ export function ChapterProvider({ children }: { children: ReactNode }) {
   // Helper function to fetch and auto-select the first active chapter
   const selectFirstActiveChapter = async () => {
     try {
-      const response = await fetch('/api/chapters?status=ACTIVE&limit=1');
+      const response = await fetch('/api/chapters?limit=1');
       if (!response.ok) {
         setIsLoading(false);
         return;

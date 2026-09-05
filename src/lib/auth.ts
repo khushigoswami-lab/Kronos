@@ -193,7 +193,6 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
             token.chapterSlug = chapter?.slug ?? null;
           } else {
             const firstChapter = await prisma.chapter.findFirst({
-              where: { status: "ACTIVE" },
               select: { slug: true },
               orderBy: { createdAt: "asc" },
             });

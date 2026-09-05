@@ -29,7 +29,6 @@ export default async function SlideManagerRedirectPage() {
 
   if (!slug && session.user.role === "SUPER_ADMIN") {
     const firstChapter = await prisma.chapter.findFirst({
-      where: { status: "ACTIVE" },
       select: { slug: true },
       orderBy: { createdAt: "asc" },
     });

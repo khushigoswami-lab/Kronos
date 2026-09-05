@@ -33,7 +33,6 @@ export default async function TrafficLightsRedirectPage() {
   // 4. For super admin, dynamically find first active chapter
   if (!slug && session.user.role === "SUPER_ADMIN") {
     const firstChapter = await prisma.chapter.findFirst({
-      where: { status: "ACTIVE" },
       select: { slug: true },
       orderBy: { createdAt: "asc" },
     });

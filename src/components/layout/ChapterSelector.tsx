@@ -21,7 +21,6 @@ export function ChapterSelector() {
     useChapterContext();
   const { data: chaptersData, isLoading: isLoadingChapters } = useChapters(
     {
-      status: "ACTIVE",
       limit: 100,
     },
     { enabled: isSuperAdmin }
