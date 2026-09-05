@@ -618,7 +618,9 @@ def _render_background(slide, bg: dict, asset_lookup: Dict[str, str]) -> None:
         asset_id = bg.get("assetId") or bg.get("url", "")
         if asset_id == "_seed/kronos-bg":
             # Built-in BNI sunburst is already part of the presentation master theme background
-            return
+            # for Kronos chapters, but for other chapters using blank_theme.pptx we must draw it.
+            # We'll let it fall through to asset_lookup which contains the absolute path.
+            pass
         if not asset_id:
             return
         path = asset_lookup.get(asset_id) if asset_id else None
