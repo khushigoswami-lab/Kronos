@@ -27,6 +27,7 @@ import {
   resolveChapterSlideLayouts,
   injectChapterLayouts,
 } from "@/lib/ppt/chapter-layout-injection";
+import { buildLayoutAssetDimensions } from "@/lib/ppt/layout-asset-lookup";
 import type { MasterLayoutDocument } from "@/lib/ppt/master-layout";
 
 export const runtime = "nodejs";
@@ -200,9 +201,12 @@ export async function POST(request: NextRequest) {
       const layoutAssets = prisma.layoutAsset?.findMany
         ? await prisma.layoutAsset.findMany({
             where: { chapterId },
-            select: { id: true, chapterId: true, filename: true },
+            select: { id: true, chapterId: true, filename: true, width: true, height: true },
           })
         : [];
+      const chapterTheme = prisma.chapterTheme?.findUnique
+        ? await prisma.chapterTheme.findUnique({ where: { chapterId } })
+        : null;
       const layoutResolution = resolveChapterSlideLayouts(
         {
           chapterId,
@@ -222,6 +226,10 @@ export async function POST(request: NextRequest) {
           })),
         },
         layoutAssets,
+        {
+          chapterTheme,
+          assetDimensions: buildLayoutAssetDimensions(layoutAssets),
+        },
       );
       payloadToSubmit = injectChapterLayouts({
         body: resolvedPayload,

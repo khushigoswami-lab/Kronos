@@ -4,6 +4,7 @@ import {
   resolveChapterSlideLayouts,
   type ChapterLayoutInjectionContext,
 } from "../chapter-layout-injection";
+import type { ChapterThemeBrandFields } from "../chapter-theme-elements";
 import { getPptLayoutPresetDocument } from "../layout-options";
 import type { MasterLayoutDocument } from "../master-layout";
 
@@ -26,6 +27,59 @@ function makeContext(overrides: Partial<ChapterLayoutInjectionContext> = {}): Ch
     ],
     masterLayouts: [],
     ...overrides,
+  };
+}
+
+function logoOnlyTheme(logoAssetId = "logo-asset-1"): ChapterThemeBrandFields {
+  return {
+    logoAssetId,
+    logoXIn: 0.5,
+    logoYIn: 6.0,
+    logoWidthIn: 1.5,
+    logoOpacity: null,
+    logo2AssetId: null,
+    logo2XIn: null,
+    logo2YIn: null,
+    logo2WidthIn: null,
+    logo2Opacity: null,
+    logos: null,
+    headerAssetId: null,
+    headerHeightIn: null,
+    headerEnabled: false,
+    headerOpacity: null,
+    footerAssetId: null,
+    footerHeightIn: null,
+    footerEnabled: false,
+    footerOpacity: null,
+    bgAssetId: null,
+    bgFit: null,
+    bgEnabled: false,
+    colorPrimary: null,
+    colorSecondary: null,
+    headerText: null,
+    headerTextColor: null,
+    headerTextSize: null,
+    headerTextBold: false,
+    headerTextItalic: false,
+    headerTextXIn: null,
+    headerTextYIn: null,
+    footerText: null,
+    footerTextColor: null,
+    footerTextSize: null,
+    footerTextBold: false,
+    footerTextItalic: false,
+    footerTextXIn: null,
+    footerTextYIn: null,
+    timerEnabled: false,
+    timerSeconds: null,
+    timerXIn: null,
+    timerYIn: null,
+    timerSizeIn: null,
+    timerBgColor: null,
+    timerTextColor: null,
+    timerBorderRadius: null,
+    timerShape: null,
+    timerFontFamily: null,
   };
 }
 
@@ -78,6 +132,50 @@ describe("resolveChapterSlideLayouts", () => {
     // unreferenced assets do not.
     expect(result.assetLookup["asset-1"]).toBeTruthy();
     expect(result.assetLookup["asset-2"]).toBeUndefined();
+  });
+
+  it("merges chapter theme logo into resolved layouts for non-Kronos chapters", () => {
+    const result = resolveChapterSlideLayouts(
+      makeContext(),
+      [{ id: "logo-asset-1", chapterId: "chapter-1", filename: "logo.png" }],
+      {
+        chapterTheme: logoOnlyTheme(),
+        assetDimensions: { "logo-asset-1": { width: 200, height: 100 } },
+      },
+    );
+    const doc = result.resolvedLayouts.slide_a;
+    expect(doc).not.toBeNull();
+    const logoEl = doc!.elements.find((e) => e.id === "chapter-theme-logo-0");
+    expect(logoEl).toBeDefined();
+    expect(logoEl).toMatchObject({
+      type: "image",
+      assetId: "logo-asset-1",
+    });
+    expect(result.assetLookup["logo-asset-1"]).toBeTruthy();
+  });
+
+  it("skips theme merge for the Kronos chapter (same id as kronosChapterId)", () => {
+    const kronosId = "kronos-1";
+    const result = resolveChapterSlideLayouts(
+      makeContext({ chapterId: kronosId, kronosChapterId: kronosId }),
+      [{ id: "logo-asset-1", chapterId: kronosId, filename: "logo.png" }],
+      {
+        chapterTheme: logoOnlyTheme(),
+        assetDimensions: { "logo-asset-1": { width: 200, height: 100 } },
+      },
+    );
+    expect(result.resolvedLayouts.slide_a).toEqual(blankDoc);
+    expect(result.resolvedLayouts.slide_a!.elements).toEqual([]);
+
+    const body = { slides: { x: 1 } };
+    const injected = injectChapterLayouts({
+      body,
+      chapterId: kronosId,
+      kronosChapterId: kronosId,
+      resolution: result,
+    });
+    expect(injected).toBe(body);
+    expect(injected).not.toHaveProperty("resolved_layouts");
   });
 });
 

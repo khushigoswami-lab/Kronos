@@ -3,6 +3,11 @@ import { resolveEffectiveLayout } from "./resolve-effective-layout";
 import { resolveChapterLayoutSource } from "./layout-options";
 import { collectDocumentAssetIds } from "./collect-document-asset-ids";
 import { buildLayoutAssetLookup } from "./layout-asset-lookup";
+import {
+  mergeChapterThemeIntoDocument,
+  type AssetDimensions,
+  type ChapterThemeBrandFields,
+} from "./chapter-theme-elements";
 import { SLIDE_TEMPLATE_MAP } from "@/lib/ppt-slides";
 import type { PptLayoutOption } from "@prisma/client";
 
@@ -23,7 +28,8 @@ import type { PptLayoutOption } from "@prisma/client";
 // ppt-service keeps kronos_theme.pptx and skips chrome for that chapter, and
 // the one-click deck output stays byte-identical to pre-feature behavior.
 // Non-Kronos chapters get the injected identity + layouts so the selected
-// layout option renders.
+// layout option renders. Theme merge (logo/header/footer/bg) is also skipped
+// for Kronos so it never fights the baked theme.
 // ============================================================================
 
 export interface ChapterLayoutInjectionContext {
@@ -49,15 +55,27 @@ export interface ChapterLayoutResolutionResult {
   assetLookup: Record<string, string>;
 }
 
+export interface ResolveChapterSlideLayoutsOptions {
+  /** Chapter Brand-panel theme; merged into each resolved layout for non-Kronos chapters. */
+  chapterTheme?: ChapterThemeBrandFields | null;
+  /** Asset width/height for logo aspect-ratio math during theme merge. */
+  assetDimensions?: Record<string, AssetDimensions>;
+}
+
 /**
  * Resolve the effective layout document for every slideKey the way
  * /generate-bundle does: per-slide override (incl. name-based fallback
  * match) → chapter source (selected preset, or the active snapshot for
  * CUSTOM) → blank.
+ *
+ * When `options.chapterTheme` is provided and the chapter is not Kronos,
+ * each resolved document is enriched via `mergeChapterThemeIntoDocument`
+ * (same path preview uses) before asset_lookup is built.
  */
 export function resolveChapterSlideLayouts(
   ctx: ChapterLayoutInjectionContext,
   assetRows: Array<{ id: string; chapterId: string; filename: string }>,
+  options?: ResolveChapterSlideLayoutsOptions,
 ): ChapterLayoutResolutionResult {
   const chapterSource = resolveChapterLayoutSource({
     option: ctx.pptLayoutOption ?? null,
@@ -94,6 +112,28 @@ export function resolveChapterSlideLayouts(
     resolvedLayouts[def.slideKey] = result.document;
   }
 
+  const isKronos =
+    Boolean(ctx.chapterId) &&
+    Boolean(ctx.kronosChapterId) &&
+    ctx.chapterId === ctx.kronosChapterId;
+
+  const theme = options?.chapterTheme;
+  if (theme && !isKronos) {
+    const dims = options?.assetDimensions ?? {};
+    for (const slideKey of Object.keys(resolvedLayouts)) {
+      // Per-slide showTimer config is not available on this path; pass false
+      // and let mergeChapterThemeIntoDocument honor docHasTimer / theme.timerEnabled.
+      resolvedLayouts[slideKey] = mergeChapterThemeIntoDocument(
+        resolvedLayouts[slideKey],
+        theme,
+        dims,
+        { showTimer: false },
+      );
+    }
+  }
+
+  // Rebuild after theme merge so logo/header/footer/bg asset ids are included
+  // (seed assets are always added inside buildLayoutAssetLookup).
   const referencedAssetIds = new Set<string>();
   for (const doc of Object.values(resolvedLayouts)) {
     for (const id of collectDocumentAssetIds(doc)) referencedAssetIds.add(id);
