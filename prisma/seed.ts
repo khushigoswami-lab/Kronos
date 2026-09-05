@@ -1,6 +1,7 @@
 import { PrismaClient, UserRole, UserStatus } from "@prisma/client";
 import * as bcrypt from "bcrypt";
 import { seedDefaultSlides } from "../src/lib/seedRoleDefaults";
+import { DEFAULT_STARTER_SLIDE_KEYS } from "../src/lib/ppt-slides";
 
 const prisma = new PrismaClient();
 
@@ -160,8 +161,17 @@ async function main() {
   const allChapters = await prisma.chapter.findMany({ select: { id: true, name: true } });
   for (const chapter of allChapters) {
     await seedDefaultSlides(prisma, chapter.id);
+    await prisma.slideDefinition.updateMany({
+      where: {
+        chapterId: chapter.id,
+        slideKey: { in: Array.from(DEFAULT_STARTER_SLIDE_KEYS) },
+      },
+      data: {
+        isEnabled: true,
+      },
+    });
   }
-  console.log(`  Seeded slide definitions for ${allChapters.length} chapter(s)`);
+  console.log(`  Seeded and enabled standard slide definitions for ${allChapters.length} chapter(s)`);
 
   console.log("\nDatabase seed completed successfully!");
 }

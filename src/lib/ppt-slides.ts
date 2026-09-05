@@ -284,12 +284,16 @@ export const getSlidesBySection = (section: string) => SLIDE_CATALOG.filter((s) 
 /** Always in the catalog; enabled automatically when layout is TRAFFIC_LIGHT_FORMAT. */
 export const TRAFFIC_LIGHT_SLIDE_KEY = "slide_traffic_lights_board";
 
-export const DEFAULT_STARTER_SLIDE_KEYS: ReadonlySet<string> = new Set([
-  "slide_01_welcome", // Title Page
-  "slide_02_national_anthem", // National Anthem
-  "slide_04_president_announcement_1", // President Welcome
-  "slide_50_visitor_introductions", // Visitor Introduction
-]);
+export const DEFAULT_STARTER_SLIDE_KEYS: ReadonlySet<string> = new Set(
+  SLIDE_CATALOG
+    .filter(
+      (s) =>
+        s.id !== "slide_traffic_lights_board" &&
+        s.id !== "slide_99_blank_template" &&
+        (s.templateKey !== "video" || s.id === "slide_02_national_anthem")
+    )
+    .map((s) => s.id)
+);
 
 /**
  * Canonical, exhaustive list of all PPT slide sections in the order they
