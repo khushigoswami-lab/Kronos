@@ -112,21 +112,22 @@ export function EditHistoryBadge({
           // the slide content panel if needed.
           // min-w stabilises layout when updatedAt arrives async.
           className={cn(
-            "hidden sm:inline-flex items-center gap-1 shrink-0 text-[11px] tabular-nums min-w-[5.5rem] justify-end",
+            "hidden sm:inline-flex items-center gap-1 shrink-0 text-[11px] tabular-nums min-w-[5.5rem] max-w-full justify-end",
             "text-slate-600 dark:text-zinc-500 hover:text-slate-900 dark:hover:text-zinc-300",
             "transition-colors duration-200",
             className,
           )}
           aria-label={`Last edited ${relative}${hasName ? ` by ${trimmedName}` : ""}`}
+          title={tooltipText}
         >
           <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
-          <span>{relative}</span>
+          <span className="truncate min-w-0">{relative}</span>
           {hasName && (
             <>
-              <span aria-hidden="true" className="text-slate-400 dark:text-zinc-600">
+              <span aria-hidden="true" className="text-slate-400 dark:text-zinc-600 shrink-0">
                 ·
               </span>
-              <span className="text-slate-500 dark:text-zinc-400 truncate max-w-[7rem]">
+              <span className="text-slate-500 dark:text-zinc-400 truncate min-w-0 max-w-[7rem]">
                 {trimmedName}
               </span>
             </>

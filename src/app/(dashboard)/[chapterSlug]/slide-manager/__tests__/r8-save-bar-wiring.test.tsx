@@ -91,3 +91,13 @@ describe("R8 M28 — slide-manager page adopts UnsavedChangesBar", () => {
     );
   });
 });
+
+describe("Slide Manager EditHistoryBadge column — no overlap with Slide N", () => {
+  it("gives EditHistoryBadge a wide truncated meta column (not w-20)", () => {
+    // Regression: w-20 (80px) was far too narrow for "Jun 16, 2026 · Name"
+    // and overflowed left into the Slide N label.
+    expect(PAGE_SRC).not.toMatch(/EditHistoryBadge[\s\S]{0,200}shrink-0 w-20\b/);
+    expect(PAGE_SRC).toMatch(/min-w-\[10rem\].*EditHistoryBadge|EditHistoryBadge[\s\S]{0,120}min-w-0 max-w-full/);
+    expect(PAGE_SRC).toMatch(/w-\[11rem\].*min-w-\[10rem\]|min-w-\[10rem\].*max-w-\[12\.5rem\]/);
+  });
+});

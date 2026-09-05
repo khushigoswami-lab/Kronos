@@ -86,7 +86,14 @@ function logoOnlyTheme(logoAssetId = "logo-asset-1"): ChapterThemeBrandFields {
 describe("resolveChapterSlideLayouts", () => {
   it("CUSTOM resolves slides to the active snapshot", () => {
     const result = resolveChapterSlideLayouts(makeContext(), []);
-    expect(result.resolvedLayouts).toEqual({ slide_a: blankDoc });
+    expect(result.resolvedLayouts).toEqual({
+      slide_a: { ...blankDoc, templateKey: "welcome" },
+    });
+  });
+
+  it("stamps templateKey from the slide def when the snapshot omits it", () => {
+    const result = resolveChapterSlideLayouts(makeContext(), []);
+    expect(result.resolvedLayouts.slide_a?.templateKey).toBe("welcome");
   });
 
   it("a concrete preset overrides the snapshot for slides without an override", () => {
@@ -94,7 +101,11 @@ describe("resolveChapterSlideLayouts", () => {
       makeContext({ pptLayoutOption: "EXECUTIVE_VIEW" }),
       [],
     );
-    expect(result.resolvedLayouts.slide_a).toEqual(getPptLayoutPresetDocument("EXECUTIVE_VIEW"));
+    const preset = getPptLayoutPresetDocument("EXECUTIVE_VIEW");
+    expect(result.resolvedLayouts.slide_a).toEqual({
+      ...preset!,
+      templateKey: preset?.templateKey ?? "welcome",
+    });
   });
 
   it("per-slide override wins over the preset", () => {
@@ -110,7 +121,10 @@ describe("resolveChapterSlideLayouts", () => {
       }),
       [],
     );
-    expect(result.resolvedLayouts.slide_a).toEqual(overrideDoc);
+    expect(result.resolvedLayouts.slide_a).toEqual({
+      ...overrideDoc,
+      templateKey: "welcome",
+    });
   });
 
   it("builds assetLookup only for assets referenced by resolved documents", () => {
@@ -164,7 +178,10 @@ describe("resolveChapterSlideLayouts", () => {
         assetDimensions: { "logo-asset-1": { width: 200, height: 100 } },
       },
     );
-    expect(result.resolvedLayouts.slide_a).toEqual(blankDoc);
+    expect(result.resolvedLayouts.slide_a).toEqual({
+      ...blankDoc,
+      templateKey: "welcome",
+    });
     expect(result.resolvedLayouts.slide_a!.elements).toEqual([]);
 
     const body = { slides: { x: 1 } };

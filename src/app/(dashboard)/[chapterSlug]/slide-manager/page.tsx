@@ -352,9 +352,13 @@ function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onPr
         );
       })()}
 
-      {/* EditHistoryBadge — only visible on large/extra large screens so it doesn't crowd out the slide title */}
-      <div className="hidden xl:flex items-center shrink-0 w-20 justify-end">
-        <EditHistoryBadge updatedAt={slide.updatedAt} updatedBy={slide.updatedBy} />
+      {/* EditHistoryBadge — xl+ only; wide enough for date · name without overlapping Slide N */}
+      <div className="hidden xl:flex items-center shrink-0 w-[11rem] min-w-[10rem] max-w-[12.5rem] justify-end overflow-hidden">
+        <EditHistoryBadge
+          updatedAt={slide.updatedAt}
+          updatedBy={slide.updatedBy}
+          className="min-w-0 max-w-full"
+        />
       </div>
 
       <div className="flex items-center gap-1.5 shrink-0 ml-auto">

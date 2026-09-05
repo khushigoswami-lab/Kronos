@@ -350,3 +350,93 @@ def test_render_background_cover_crops_and_centers_wide_image(tmp_path):
     assert pic.width > Emu(int(13.333 * 914400))
     # Horizontally centered: left offset is negative (image starts before slide edge).
     assert pic.left < 0
+
+
+def test_render_chrome_skips_seed_header_when_theme_background(tmp_path):
+    """Theme background means baked layout-11 chrome is already present.
+    Seed header/footer/bg image elements must not paint on top (double chrome)."""
+    from PIL import Image
+    from master_layout import uses_baked_theme_chrome
+
+    header_path = tmp_path / "kronos-header.png"
+    Image.new("RGB", (200, 40), color="blue").save(header_path)
+
+    prs = Presentation()
+    prs.slide_width = Emu(int(13.333 * 914400))
+    prs.slide_height = Emu(int(7.5 * 914400))
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+
+    doc = {
+        "version": 1,
+        "templateKey": "title_only",
+        "size": {"w": 13.333, "h": 7.5, "unit": "in"},
+        "background": {"type": "theme"},
+        "elements": [
+            {
+                "id": "chapter-theme-header",
+                "type": "image",
+                "bbox": {"x": 0, "y": 0, "w": 13.333, "h": 0.6},
+                "assetId": "_seed/kronos-header",
+            },
+            {
+                "id": "custom-logo",
+                "type": "image",
+                "bbox": {"x": 0.5, "y": 6.0, "w": 1.5, "h": 0.8},
+                "assetId": "custom-logo-1",
+            },
+        ],
+        "slots": [],
+    }
+    assert uses_baked_theme_chrome(doc) is True
+
+    custom_path = tmp_path / "custom.png"
+    Image.new("RGB", (100, 50), color="green").save(custom_path)
+
+    render_chrome(
+        slide,
+        doc,
+        asset_lookup={
+            "_seed/kronos-header": str(header_path),
+            "custom-logo-1": str(custom_path),
+        },
+    )
+
+    # Only the custom (non-seed) logo picture is painted; seed header skipped.
+    pictures = [s for s in slide.shapes if s.shape_type == 13]
+    assert len(pictures) == 1
+
+
+def test_render_chrome_skips_seed_header_when_seed_bg_image(tmp_path):
+    """Post-merge docs often replace theme with `_seed/kronos-bg` image.
+    Same baked-chrome rule: do not paint seed header on top."""
+    from PIL import Image
+
+    header_path = tmp_path / "kronos-header.png"
+    Image.new("RGB", (200, 40), color="blue").save(header_path)
+
+    prs = Presentation()
+    prs.slide_width = Emu(int(13.333 * 914400))
+    prs.slide_height = Emu(int(7.5 * 914400))
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+
+    doc = {
+        "version": 1,
+        "size": {"w": 13.333, "h": 7.5, "unit": "in"},
+        "background": {"type": "image", "assetId": "_seed/kronos-bg", "fit": "cover"},
+        "elements": [
+            {
+                "id": "chapter-theme-header",
+                "type": "image",
+                "bbox": {"x": 0, "y": 0, "w": 13.333, "h": 0.6},
+                "assetId": "_seed/kronos-header",
+            },
+        ],
+        "slots": [],
+    }
+    render_chrome(
+        slide,
+        doc,
+        asset_lookup={"_seed/kronos-header": str(header_path)},
+    )
+    assert not any(s.shape_type == 13 for s in slide.shapes)
+    assert len(slide.shapes) == 0

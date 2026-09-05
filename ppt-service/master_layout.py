@@ -657,6 +657,15 @@ def _render_background(slide, bg: dict, asset_lookup: Dict[str, str]) -> None:
         slide.shapes._spTree.insert(2, pic.element)
 
 
+# Seed assets that duplicate chrome already baked into kronos_theme.pptx
+# (layout 11). Painting them again causes double header/footer/logo.
+_SEED_BAKED_CHROME_ASSETS = frozenset({
+    "_seed/kronos-bg",
+    "_seed/kronos-header",
+    "_seed/kronos-footer",
+})
+
+
 def is_empty_or_default_layout(doc: Optional[dict]) -> bool:
     """Return True if doc has no custom elements and has default/theme white background."""
     if not doc or not isinstance(doc, dict):
@@ -670,6 +679,38 @@ def is_empty_or_default_layout(doc: Optional[dict]) -> bool:
     bg_type = bg.get("type", "color")
     bg_val = str(bg.get("value", "")).upper()
     return bg_type == "theme" or (bg_type == "color" and bg_val in ("#FFFFFF", "WHITE", ""))
+
+
+def uses_baked_theme_chrome(doc: Optional[dict]) -> bool:
+    """True when the slide relies on presentation-master / layout-11 chrome.
+
+    background.type == "theme" preserves the base deck chrome. After
+    mergeChapterThemeIntoDocument, that often becomes
+    ``{type: image, assetId: _seed/kronos-bg}`` which Python also refuses to
+    paint — same baked chrome. In both cases seed header/footer images must
+    not be drawn on top.
+    """
+    if not doc or not isinstance(doc, dict):
+        return False
+    bg = doc.get("background")
+    if not bg or not isinstance(bg, dict):
+        return False
+    if bg.get("type") == "theme":
+        return True
+    return bg.get("type") == "image" and bg.get("assetId") == "_seed/kronos-bg"
+
+
+def _filter_seed_baked_chrome_elements(elements: list) -> list:
+    """Drop seed header/footer/bg image elements; keep custom (non-seed) assets."""
+    out = []
+    for el in elements or []:
+        if (
+            el.get("type") == "image"
+            and el.get("assetId") in _SEED_BAKED_CHROME_ASSETS
+        ):
+            continue
+        out.append(el)
+    return out
 
 
 def render_chrome(slide, doc: dict, asset_lookup: Optional[Dict[str, str]] = None) -> None:
@@ -689,8 +730,11 @@ def render_chrome(slide, doc: dict, asset_lookup: Optional[Dict[str, str]] = Non
     # as it is fully handled by templates_content.py's build_welcome_slide.
     if doc.get("templateKey") == "welcome":
         return
-        
-    render_elements(slide, doc.get("elements", []), asset_lookup)
+
+    elements = doc.get("elements", [])
+    if uses_baked_theme_chrome(doc):
+        elements = _filter_seed_baked_chrome_elements(elements)
+    render_elements(slide, elements, asset_lookup)
 
 
 # ── Public API surface ────────────────────────────────────────────────────
@@ -704,4 +748,5 @@ __all__ = [
     "get_slot",
     "slots_of_kind",
     "render_chrome",
+    "uses_baked_theme_chrome",
 ]

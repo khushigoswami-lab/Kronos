@@ -17,6 +17,7 @@ import {
   buildLayoutAssetDimensions,
 } from "@/lib/ppt/layout-asset-lookup";
 import { collectDocumentAssetIds } from "@/lib/ppt/collect-document-asset-ids";
+import { stampDocumentTemplateKey } from "@/lib/ppt/chapter-layout-injection";
 import { SLIDE_TEMPLATE_MAP } from "@/lib/ppt-slides";
 
 const PPT_SERVICE_URL = process.env.PPT_SERVICE_URL || "http://127.0.0.1:5051";
@@ -120,6 +121,15 @@ export async function GET(
     chapterActiveSnapshot,
   });
 
+  // Ensure templateKey reaches ppt-service so welcome (and similar) chrome
+  // early-returns work even when the active snapshot omitted templateKey.
+  const slideTemplateKey =
+    slide.templateKey || SLIDE_TEMPLATE_MAP[slideKey] || "title_only";
+  const stampedBeforeTheme = stampDocumentTemplateKey(
+    resolvedDocumentBeforeTheme,
+    slideTemplateKey,
+  );
+
   // Chapter branding: merge the chapter's Brand-panel theme (logo/header/
   // footer/background) into the resolved document the same way
   // /generate-bundle does, so the thumbnail actually matches the real deck
@@ -128,7 +138,7 @@ export async function GET(
   // applied" rather than breaking the whole preview.
   const kronosChapterId = process.env.KRONOS_CHAPTER_ID ?? null;
   let assetLookup: Record<string, string> = {};
-  let resolvedDocument = resolvedDocumentBeforeTheme;
+  let resolvedDocument = stampedBeforeTheme;
   try {
     const chapterTheme = await prisma.chapterTheme.findUnique({ where: { chapterId } });
     const themeAssetIds = chapterTheme
@@ -144,7 +154,7 @@ export async function GET(
         ].filter((id): id is string => Boolean(id))
       : [];
     const referencedAssetIds = [
-      ...new Set([...collectDocumentAssetIds(resolvedDocumentBeforeTheme), ...themeAssetIds]),
+      ...new Set([...collectDocumentAssetIds(stampedBeforeTheme), ...themeAssetIds]),
     ];
     const referencedAssets = referencedAssetIds.length
       ? await prisma.layoutAsset.findMany({
@@ -158,14 +168,15 @@ export async function GET(
       const isKronosChapter = Boolean(chapterId && kronosChapterId && chapterId === kronosChapterId);
       if (!isKronosChapter) {
         const slideConfig = (slide.config as Record<string, unknown> | null) ?? {};
-        const docHasTimer = resolvedDocumentBeforeTheme?.elements?.some((e) => (e.type as string) === "timer" || e.id?.includes("timer")) ?? false;
+        const docHasTimer = stampedBeforeTheme?.elements?.some((e) => (e.type as string) === "timer" || e.id?.includes("timer")) ?? false;
         const slideShowTimer = Boolean(slideConfig.showTimer) || docHasTimer;
         resolvedDocument = mergeChapterThemeIntoDocument(
-          resolvedDocumentBeforeTheme,
+          stampedBeforeTheme,
           chapterTheme,
           assetDimensions,
           { showTimer: slideShowTimer },
         );
+        resolvedDocument = stampDocumentTemplateKey(resolvedDocument, slideTemplateKey);
       }
     }
   } catch (e) {

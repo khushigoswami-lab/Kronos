@@ -72,6 +72,20 @@ export interface ResolveChapterSlideLayoutsOptions {
  * each resolved document is enriched via `mergeChapterThemeIntoDocument`
  * (same path preview uses) before asset_lookup is built.
  */
+/**
+ * Stamp slide templateKey onto a resolved layout document when missing.
+ * ppt-service `render_chrome` uses `doc.templateKey === "welcome"` to skip
+ * MasterLayout chrome that would double-paint baked kronos_theme layout 11.
+ */
+export function stampDocumentTemplateKey(
+  doc: MasterLayoutDocument | null,
+  templateKey: string | null | undefined,
+): MasterLayoutDocument | null {
+  if (!doc || !templateKey) return doc;
+  if (doc.templateKey) return doc;
+  return { ...doc, templateKey };
+}
+
 export function resolveChapterSlideLayouts(
   ctx: ChapterLayoutInjectionContext,
   assetRows: Array<{ id: string; chapterId: string; filename: string }>,
@@ -87,11 +101,11 @@ export function resolveChapterSlideLayouts(
 
   const resolvedLayouts: Record<string, MasterLayoutDocument | null> = {};
   for (const def of ctx.slideDefs) {
+    const template = def.templateKey || SLIDE_TEMPLATE_MAP[def.slideKey] || null;
     let overrideDoc = def.masterLayoutId
       ? (layoutById.get(def.masterLayoutId) ?? null)
       : null;
     if (!overrideDoc) {
-      const template = def.templateKey || SLIDE_TEMPLATE_MAP[def.slideKey];
       const match = layoutByName.find((m) => {
         const docTmpl = (m.document as any)?.templateKey;
         const nameLower = m.name.toLowerCase();
@@ -109,7 +123,7 @@ export function resolveChapterSlideLayouts(
       slideOverrideDocument: overrideDoc,
       chapterActiveSnapshot: chapterSource,
     });
-    resolvedLayouts[def.slideKey] = result.document;
+    resolvedLayouts[def.slideKey] = stampDocumentTemplateKey(result.document, template);
   }
 
   const isKronos =
@@ -120,14 +134,24 @@ export function resolveChapterSlideLayouts(
   const theme = options?.chapterTheme;
   if (theme && !isKronos) {
     const dims = options?.assetDimensions ?? {};
+    const templateBySlideKey = new Map(
+      ctx.slideDefs.map((d) => [
+        d.slideKey,
+        d.templateKey || SLIDE_TEMPLATE_MAP[d.slideKey] || null,
+      ]),
+    );
     for (const slideKey of Object.keys(resolvedLayouts)) {
       // Per-slide showTimer config is not available on this path; pass false
       // and let mergeChapterThemeIntoDocument honor docHasTimer / theme.timerEnabled.
-      resolvedLayouts[slideKey] = mergeChapterThemeIntoDocument(
+      const merged = mergeChapterThemeIntoDocument(
         resolvedLayouts[slideKey],
         theme,
         dims,
         { showTimer: false },
+      );
+      resolvedLayouts[slideKey] = stampDocumentTemplateKey(
+        merged,
+        templateBySlideKey.get(slideKey),
       );
     }
   }
