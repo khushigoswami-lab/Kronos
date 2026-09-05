@@ -154,15 +154,18 @@ export async function GET(
     assetLookup = buildLayoutAssetLookup(referencedAssets);
     const assetDimensions = buildLayoutAssetDimensions(referencedAssets);
     if (chapterTheme) {
-      const slideConfig = (slide.config as Record<string, unknown> | null) ?? {};
-      const docHasTimer = resolvedDocumentBeforeTheme?.elements?.some((e) => (e.type as string) === "timer" || e.id?.includes("timer")) ?? false;
-      const slideShowTimer = Boolean(slideConfig.showTimer) || docHasTimer;
-      resolvedDocument = mergeChapterThemeIntoDocument(
-        resolvedDocumentBeforeTheme,
-        chapterTheme,
-        assetDimensions,
-        { showTimer: slideShowTimer },
-      );
+      const isKronosChapter = Boolean(chapterId && kronosChapterId && chapterId === kronosChapterId);
+      if (!isKronosChapter) {
+        const slideConfig = (slide.config as Record<string, unknown> | null) ?? {};
+        const docHasTimer = resolvedDocumentBeforeTheme?.elements?.some((e) => (e.type as string) === "timer" || e.id?.includes("timer")) ?? false;
+        const slideShowTimer = Boolean(slideConfig.showTimer) || docHasTimer;
+        resolvedDocument = mergeChapterThemeIntoDocument(
+          resolvedDocumentBeforeTheme,
+          chapterTheme,
+          assetDimensions,
+          { showTimer: slideShowTimer },
+        );
+      }
     }
   } catch (e) {
     console.warn("[preview-slide] asset lookup & branding enrichment skipped:", e);
