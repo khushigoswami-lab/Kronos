@@ -17,3 +17,19 @@ if (typeof globalThis.crypto.randomUUID !== "function") {
 afterEach(() => {
   cleanup();
 });
+
+// Globally mock nodemailer in tests to prevent any test from sending real emails
+import { vi } from "vitest";
+vi.mock("nodemailer", () => {
+  const mockSendMail = vi.fn().mockResolvedValue({ messageId: "test-message-id" });
+  return {
+    default: {
+      createTransport: vi.fn(() => ({
+        sendMail: mockSendMail,
+      })),
+    },
+    createTransport: vi.fn(() => ({
+      sendMail: mockSendMail,
+    })),
+  };
+});

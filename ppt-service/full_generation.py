@@ -208,7 +208,16 @@ def generate_full_deck(payload: Mapping[str, Any], output_path: str) -> Generati
     slides_config = build_slides_config(payload)
     if not slides_config:
         raise NoRenderableSlidesError('No slides to generate')
-    presentation = build_full_presentation(slides_config, output_path)
+    kwargs = {}
+    if 'chapter_id' in payload:
+        kwargs['chapter_id'] = payload['chapter_id']
+    if 'kronos_chapter_id' in payload:
+        kwargs['kronos_chapter_id'] = payload['kronos_chapter_id']
+    if 'resolved_layouts' in payload:
+        kwargs['resolved_layouts'] = payload['resolved_layouts']
+    if 'asset_lookup' in payload:
+        kwargs['asset_lookup'] = payload['asset_lookup']
+    presentation = build_full_presentation(slides_config, output_path, **kwargs)
     slide_keys = [
         key.split('__', 1)[0] if isinstance(key, str) and '__' in key else key
         for key in list(getattr(presentation, '_origin_keys', []))

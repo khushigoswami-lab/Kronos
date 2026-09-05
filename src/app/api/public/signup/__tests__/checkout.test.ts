@@ -1,6 +1,11 @@
-import { describe, test, expect, afterEach, afterAll } from "vitest";
+import { describe, test, expect, afterEach, afterAll, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
+
+vi.mock("@/lib/email", () => ({
+  sendAdminWelcomeEmail: vi.fn().mockResolvedValue(undefined),
+}));
+
 import { POST } from "../checkout/route";
 
 function makeRequest(body: unknown): NextRequest {

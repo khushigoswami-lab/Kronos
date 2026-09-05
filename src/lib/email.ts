@@ -11,11 +11,23 @@ const transporter = nodemailer.createTransport({
   },
 });
 
+function isDummyEmail(to: string | string[]): boolean {
+  const recipients = Array.isArray(to) ? to : [to];
+  return recipients.some((addr) =>
+    /@(example\.(com|org|net)|test\.(com|org|net)|localhost)$/i.test(addr.trim())
+  );
+}
+
 export async function sendOtpEmail(
   to: string,
   code: string,
   memberName: string
 ) {
+  if (isDummyEmail(to)) {
+    console.log(`[EMAIL] Skipping OTP email to dummy domain: ${to}`);
+    return;
+  }
+
   const from =
     process.env.SMTP_FROM || '"BNI Kronos" <noreply@technodoc.in>';
 
@@ -89,6 +101,9 @@ export async function sendFetchFailureAlertEmail(
   reportType: string,
   errorMessage: string | null
 ): Promise<void> {
+  if (process.env.NODE_ENV === "test" || process.env.VITEST) {
+    return;
+  }
   const from =
     process.env.SMTP_FROM || '"BNI Kronos" <noreply@technodoc.in>';
   const timestamp = new Date().toISOString();
@@ -151,6 +166,9 @@ export async function sendFetchRecoveryAlertEmail(
   chapterName: string,
   reportType: string
 ): Promise<void> {
+  if (process.env.NODE_ENV === "test" || process.env.VITEST) {
+    return;
+  }
   const from =
     process.env.SMTP_FROM || '"BNI Kronos" <noreply@technodoc.in>';
   const timestamp = new Date().toISOString();
@@ -295,6 +313,10 @@ export async function sendPostMeetingReportEmail({
   meetingDate: string;
   report: PostMeetingReport;
 }): Promise<void> {
+  if (process.env.NODE_ENV !== "test" && isDummyEmail(to)) {
+    console.log(`[EMAIL] Skipping post-meeting report to dummy domain: ${JSON.stringify(to)}`);
+    return;
+  }
   const from = process.env.SMTP_FROM || '"BNI Kronos" <noreply@technodoc.in>';
   const summary = report.summary;
   const highlights = (report.extras.highlights ?? []).slice(0, 3);
@@ -389,6 +411,10 @@ export async function sendProfileSubmissionConfirmationEmail(
   chapterName: string,
   submittedData: Record<string, unknown>
 ): Promise<void> {
+  if (isDummyEmail(to)) {
+    console.log(`[EMAIL] Skipping confirmation email to dummy domain: ${to}`);
+    return;
+  }
   const from = process.env.SMTP_FROM || '"BNI Kronos" <noreply@technodoc.in>';
   const rows = formatSubmittedFields(submittedData);
 
@@ -452,6 +478,12 @@ export async function sendProfileSubmissionAdminNotificationEmail(
   memberEmail: string,
   submittedData: Record<string, unknown>
 ): Promise<void> {
+  if (process.env.NODE_ENV === "test" || process.env.VITEST) {
+    return;
+  }
+  if (!PROFILE_SUBMISSION_NOTIFY_EMAIL || PROFILE_SUBMISSION_NOTIFY_EMAIL === "disabled" || isDummyEmail(PROFILE_SUBMISSION_NOTIFY_EMAIL)) {
+    return;
+  }
   const from = process.env.SMTP_FROM || '"BNI Kronos" <noreply@technodoc.in>';
   const rows = formatSubmittedFields(submittedData);
 
@@ -517,6 +549,10 @@ export async function sendAdminWelcomeEmail(
   chapterName: string,
   randomPassword: string
 ): Promise<void> {
+  if (isDummyEmail(to)) {
+    console.log(`[EMAIL] Skipping admin welcome email to dummy domain: ${to}`);
+    return;
+  }
   const from = process.env.SMTP_FROM || '"BNI Kronos" <noreply@technodoc.in>';
 
   const html = `

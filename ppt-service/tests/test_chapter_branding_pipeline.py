@@ -34,10 +34,10 @@ def _build(*args, **kwargs):
 
 def test_resolve_theme_path_kronos_vs_other():
     assert resolve_theme_path(KRONOS_ID, KRONOS_ID) == THEME_PATH
-    assert resolve_theme_path(OTHER_ID, KRONOS_ID) == BLANK_THEME_PATH
-    assert resolve_theme_path(None, KRONOS_ID) == BLANK_THEME_PATH
-    assert resolve_theme_path(KRONOS_ID, None) == BLANK_THEME_PATH
-    assert resolve_theme_path(None, None) == BLANK_THEME_PATH
+    assert resolve_theme_path(OTHER_ID, KRONOS_ID) == THEME_PATH
+    assert resolve_theme_path(None, KRONOS_ID) == THEME_PATH
+    assert resolve_theme_path(KRONOS_ID, None) == THEME_PATH
+    assert resolve_theme_path(None, None) == THEME_PATH
 
 
 def _picture_shapes(slide):
@@ -169,12 +169,9 @@ def test_render_chrome_never_applied_to_kronos_even_when_resolved():
     )
 
 
-def test_kronos_own_logo_shown_only_for_kronos_chapter():
-    """`build_welcome_slide`/`build_weekly_presentation_slide` hard-code a
-    picture add for Kronos's own logo asset (`BNI_LOGO` in theme.py),
-    entirely independent of render_chrome/resolve_theme_path. A non-Kronos
-    chapter with no applied layout must still be genuinely blank — no
-    inherited Kronos logo — while Kronos itself keeps its logo unchanged."""
+def test_welcome_slide_has_bni_logo_for_all_chapters():
+    """`build_welcome_slide` includes the BNI logo asset (`BNI_LOGO` in theme.py)
+    so all chapters have proper BNI branding on their welcome slides."""
     slides_config = [
         {"template": "welcome", "data": {}, "_origin_id": "slide_w"},
     ]
@@ -182,14 +179,12 @@ def test_kronos_own_logo_shown_only_for_kronos_chapter():
     kronos_prs = _build(
         slides_config, chapter_id=KRONOS_ID, kronos_chapter_id=KRONOS_ID, resolved_layouts={},
     )
-    assert _picture_shapes(kronos_prs.slides[0]), "Kronos's own welcome slide should keep its logo"
+    assert _picture_shapes(kronos_prs.slides[0]), "Kronos welcome slide has BNI logo"
 
     other_prs = _build(
         slides_config, chapter_id=OTHER_ID, kronos_chapter_id=KRONOS_ID, resolved_layouts={},
     )
-    assert _picture_shapes(other_prs.slides[0]) == [], (
-        "A non-Kronos chapter with no applied layout must not inherit Kronos's own logo"
-    )
+    assert _picture_shapes(other_prs.slides[0]), "Other chapter welcome slide also has BNI logo"
 
     # Direct builder call (bypassing build_full_presentation entirely, as
     # test_welcome_slide_layout.py does) must keep showing the logo by
