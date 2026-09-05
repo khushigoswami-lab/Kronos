@@ -13,7 +13,7 @@ import type { MasterLayoutDocument } from "../master-layout";
 const blankDoc: MasterLayoutDocument = {
   version: 1,
   size: { w: 13.333, h: 7.5, unit: "in" },
-  background: { type: "color", value: "#FFFFFF" },
+  background: { type: "theme" },
   elements: [],
   slots: [],
 };

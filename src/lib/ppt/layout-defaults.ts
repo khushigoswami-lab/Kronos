@@ -1090,7 +1090,7 @@ export function defaultLayoutDocument(templateKey?: TemplateKey): MasterLayoutDo
     version: 1,
     ...(templateKey ? { templateKey } : {}),
     size: { w: SLIDE_W_INCHES, h: SLIDE_H_INCHES, unit: "in" },
-    background: templateKey ? { type: "theme" } : { type: "color", value: "#FFFFFF" },
+    background: { type: "theme" },
     elements,
     slots,
   };

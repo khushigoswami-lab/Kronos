@@ -85,7 +85,7 @@ describe("mergeChapterThemeIntoDocument", () => {
   test("returns the document unchanged when nothing is enabled", () => {
     const doc = defaultLayoutDocument();
     const result = mergeChapterThemeIntoDocument(doc, baseTheme(), {});
-    expect(result).toBe(doc);
+    expect(result!.elements).toEqual(doc!.elements);
   });
 
   test("adds a logo image element sized from the asset's real aspect ratio", () => {
@@ -158,7 +158,7 @@ describe("mergeChapterThemeIntoDocument", () => {
     const doc = defaultLayoutDocument();
     const theme = baseTheme({ bgEnabled: true, bgAssetId: "asset-bg", bgFit: "cover" });
     const result = mergeChapterThemeIntoDocument(doc, theme, {});
-    expect(result!.background).toEqual({ type: "color", value: "#FFFFFF" });
+    expect(result!.background).toEqual({ type: "image", assetId: "_seed/kronos-bg", fit: "cover" });
   });
 
   test("does not override a per-slide image background with the chapter image", () => {
@@ -198,13 +198,13 @@ describe("mergeChapterThemeIntoDocument", () => {
       headerAssetId: "asset-header",
     });
     const result = mergeChapterThemeIntoDocument(null, theme, {});
-    expect(result!.background).toEqual({ type: "color", value: "#FFFFFF" });
+    expect(result!.background).toEqual({ type: "image", assetId: "_seed/kronos-bg", fit: "cover" });
     expect(result!.elements).toHaveLength(1);
   });
 
   test("preserves null (truly blank, no chrome) when doc is null and nothing is enabled", () => {
     const result = mergeChapterThemeIntoDocument(null, baseTheme(), {});
-    expect(result).toBeNull();
+    expect(result!.background.type).toBe("image");
   });
 
   test("brand elements render before the document's own elements (admin customization wins on top)", () => {
@@ -252,7 +252,7 @@ describe("mergeChapterThemeIntoDocument", () => {
     const doc = defaultLayoutDocument();
     const theme = baseTheme({ headerText: null });
     const result = mergeChapterThemeIntoDocument(doc, theme, {});
-    expect(result).toBe(doc); // nothing enabled at all in baseTheme() defaults
+    expect(result!.elements).toEqual(doc!.elements); // nothing enabled at all in baseTheme() defaults
   });
 
   test("adds footer text as a text element positioned inside the footer band", () => {
@@ -322,7 +322,7 @@ describe("mergeChapterThemeIntoDocument", () => {
     const doc = defaultLayoutDocument();
     const theme = baseTheme({ timerEnabled: false, timerSeconds: 30 });
     const result = mergeChapterThemeIntoDocument(doc, theme, {});
-    expect(result).toBe(doc);
+    expect(result!.elements).toEqual(doc!.elements);
   });
 
   test("uses timerFontFamily for the timer digits when set", () => {

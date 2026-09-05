@@ -20,7 +20,7 @@ import { defaultLayoutDocument, defaultLayoutName } from "../layout-defaults";
 const minimalDoc = (slots: MasterLayoutDocument["slots"] = []): MasterLayoutDocument => ({
   version: 1,
   size: { w: SLIDE_W_INCHES, h: SLIDE_H_INCHES, unit: "in" },
-  background: { type: "color", value: "#FFFFFF" },
+  background: { type: "theme" },
   elements: [],
   slots,
 });
