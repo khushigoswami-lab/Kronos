@@ -5,6 +5,7 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { profileSubmissionSchema } from "@/lib/validations/profile";
 
@@ -80,22 +81,39 @@ export async function POST(
     const body = await request.json();
     const data = profileSubmissionSchema.parse(body);
 
-    // Create a submission with the changed fields
-    const submission = await prisma.profileSubmission.create({
-      data: {
-        memberProfileId: profile.id,
-        submittedData: JSON.parse(JSON.stringify(data)),
-      },
+    // Pending-replaces-pending: keep at most one PENDING row per member.
+    // Always stamp memberId so chapter-scoped submission queries work.
+    const existingPending = await prisma.profileSubmission.findFirst({
+      where: { memberId: profile.memberId, status: "PENDING" },
+      orderBy: { submittedAt: "desc" },
     });
+
+    const submission = existingPending
+      ? await prisma.profileSubmission.update({
+          where: { id: existingPending.id },
+          data: {
+            memberProfileId: profile.id,
+            memberId: profile.memberId,
+            submittedData: JSON.parse(JSON.stringify(data)),
+            submittedAt: new Date(),
+          },
+        })
+      : await prisma.profileSubmission.create({
+          data: {
+            memberProfileId: profile.id,
+            memberId: profile.memberId,
+            submittedData: JSON.parse(JSON.stringify(data)),
+          },
+        });
 
     return NextResponse.json(
       { data: submission, message: "Profile submitted for review" },
       { status: 201 }
     );
   } catch (error) {
-    if (error instanceof Error && error.name === "ZodError") {
+    if (error instanceof z.ZodError) {
       return NextResponse.json(
-        { error: "Validation error", details: error },
+        { error: "Validation error", details: error.flatten() },
         { status: 400 }
       );
     }
