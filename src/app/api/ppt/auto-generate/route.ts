@@ -38,7 +38,6 @@ import { buildLayoutAssetDimensions } from "@/lib/ppt/layout-asset-lookup";
 import type { MasterLayoutDocument } from "@/lib/ppt/master-layout";
 import type { MeetingDay } from "@prisma/client";
 import { markAutoGenerateStep } from "@/lib/ppt/auto-generate-step";
-import { stripExternalPptxFromPayload } from "@/lib/ppt/strip-external-pptx";
 
 const autoGenerateRequestSchema = z.object({
   deckType: z.enum(PPT_DECK_TYPES).optional(),
@@ -807,22 +806,17 @@ export async function POST(request: NextRequest) {
         external: Object.keys(externalMap).length,
         keys: Object.keys(externalMap).slice(0, 20),
       });
-      // Staging ppt-service was hard-failing ASSET_VALIDATION on optional media
-      // and required pptx_path. Soften optional validation in ppt-service, and
-      // deep-strip every pptx_* field here (including nested _cards) so the
-      // main deck still ships. Probe path already reached READY ~310 slides.
-      const attachments: Awaited<ReturnType<typeof collectExternalAttachments>> = [];
-      const { strippedSlideKeys } = stripExternalPptxFromPayload(payloadToSubmit);
-      markAutoGenerateStep("attachments-stripped", {
-        missing: strippedSlideKeys,
-        reason: "skip-external-pptx-auto-generate",
+      // Include external PPTX decks in the ZIP (presentations/). Skip missing
+      // files so a bad/orphan pptx_path cannot hang or 502 the whole generate;
+      // uploaded Kronos reference decks must resolve so the ZIP matches prod.
+      const attachments = await collectExternalAttachments(externalMap, {
+        skipMissing: true,
       });
-      // Bust ppt-service job dedupe against prior ASSET_VALIDATION_FAILED runs.
-      payloadToSubmit = {
-        ...payloadToSubmit,
-        auto_generate_asset_policy: "skip-external-pptx-v3",
-      };
-      markAutoGenerateStep("attachments", { count: attachments.length });
+      markAutoGenerateStep("attachments", {
+        count: attachments.length,
+        requested: Object.keys(externalMap).length,
+        members: attachments.map((a) => a.memberName),
+      });
       const fingerprint = createPptJobFingerprint({
         chapterId,
         payload: payloadToSubmit,
