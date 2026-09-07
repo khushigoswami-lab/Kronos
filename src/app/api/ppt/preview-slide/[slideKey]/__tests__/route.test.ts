@@ -105,4 +105,61 @@ describe("GET /api/ppt/preview-slide/[slideKey]", () => {
     await prisma.slideDefinition.delete({ where: { id: slide.id } });
     await prisma.chapter.delete({ where: { id: chapter.id } });
   });
+
+  it("forces welcome chapter_name from the requested chapter, not shared meeting-data", async () => {
+    const chapter = await prisma.chapter.create({
+      data: {
+        name: "Kronos",
+        slug: `welcome-name-${Date.now()}`,
+        meetingDay: "WEDNESDAY",
+      },
+    });
+    const slide = await prisma.slideDefinition.create({
+      data: {
+        chapterId: chapter.id,
+        slideKey: "slide_01_welcome",
+        label: "Welcome",
+        slideType: "STATIC",
+        section: "Opening",
+        templateKey: "welcome",
+        displayOrder: 1,
+      },
+    });
+
+    let capturedBody: Record<string, unknown> | null = null;
+    global.fetch = vi.fn(async (url: string, init?: RequestInit) => {
+      if (typeof url === "string" && url.includes("/meeting-data")) {
+        return new Response(
+          JSON.stringify({
+            slides: {
+              slide_01_welcome: { chapter_name: "Test", date: "09 September 2026" },
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      if (typeof url === "string" && url.includes("/preview-slide")) {
+        capturedBody = JSON.parse(init?.body as string);
+        return new Response(new ArrayBuffer(4), {
+          status: 200,
+          headers: { "Content-Type": "image/png" },
+        });
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    }) as typeof fetch;
+
+    const request = new NextRequest(
+      `http://x/api/ppt/preview-slide/slide_01_welcome?chapterId=${chapter.id}`,
+    );
+    const response = await GET(request, {
+      params: Promise.resolve({ slideKey: "slide_01_welcome" }),
+    });
+    expect(response.status).toBe(200);
+    expect(capturedBody).not.toBeNull();
+    expect((capturedBody!.data as Record<string, unknown>).chapter_name).toBe("Kronos");
+    expect((capturedBody!.data as Record<string, unknown>).chapter_name).not.toBe("Test");
+
+    await prisma.slideDefinition.delete({ where: { id: slide.id } });
+    await prisma.chapter.delete({ where: { id: chapter.id } });
+  });
 });

@@ -71,7 +71,7 @@ export async function GET(
     }),
     prisma.chapter.findUnique({
       where: { id: chapterId },
-      select: { activeLayoutSnapshot: true },
+      select: { activeLayoutSnapshot: true, name: true, tagline: true },
     }),
   ]);
 
@@ -262,11 +262,16 @@ export async function GET(
         ...data,
       };
     } else if (template === "welcome") {
+      // Always use THIS chapter's name — never trust shared ppt-service
+      // /meeting-data (it can retain another chapter's last-run values and
+      // caused Kronos previews to show "WELCOME TO Test").
       data = {
-        title: (data.title as string) || "WELCOME TO",
-        chapter_name: (data.chapter_name as string) || "BNI Chapter",
-        meeting_date: (data.meeting_date as string) || "Meeting Date / Details",
         ...data,
+        title: (data.title as string) || "WELCOME TO",
+        chapter_name: chapter?.name?.trim() || "BNI Chapter",
+        tagline:
+          typeof chapter?.tagline === "string" ? chapter.tagline : (data.tagline as string) || "",
+        meeting_date: (data.meeting_date as string) || "Meeting Date / Details",
       };
     } else if (template === "visitor_welcome") {
       if (!data.visitors || (Array.isArray(data.visitors) && data.visitors.length === 0)) {
