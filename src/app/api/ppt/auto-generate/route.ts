@@ -67,8 +67,6 @@ const GENERATOR_CONSUMED_CONFIG_KEYS = new Set([
   "sponsor_videos",
 ]);
 
-const PPT_SERVICE_URL = process.env.PPT_SERVICE_URL || "http://127.0.0.1:5051";
-
 export const runtime = "nodejs";
 export const maxDuration = 300;
 
@@ -662,16 +660,13 @@ export async function POST(request: NextRequest) {
     try {
       const externalMap = prepareExternalPptxPayload(meetingData);
 
-    // Save the pre-resolve version (human-readable /uploads paths preserved;
-    // pptx_rel_target now baked) so ppt-builder can read it back unchanged.
-      await fetch(`${PPT_SERVICE_URL}/meeting-data`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(meetingData),
-      });
+      // Skip the ppt-builder /meeting-data mirror on the auto-generate job path.
+      // Awaiting JSON.stringify of the full Kronos deck here doubled peak memory
+      // and contributed to Cloudflare plain 502s (origin worker death). Manual
+      // /generate-bundle and ppt-builder keep their own save paths.
 
-    // For the generate call, rewrite /uploads/... → absolute filesystem paths
-    // so Python can open the files.
+      // For the generate call, rewrite /uploads/... → absolute filesystem paths
+      // so Python can open the files.
       const resolvedMeetingData = resolveAssetPathsDeep(meetingData) as {
         slides: Record<string, unknown>;
         enabled: Record<string, boolean>;
@@ -679,76 +674,90 @@ export async function POST(request: NextRequest) {
         custom_slide_defs: unknown[];
       };
 
-    // Round 7 M27 (C34/C36 regression after M26 narrowed M21):
-    // Re-suppress standalone deck rendering of interleave-only slides AFTER
-    // the asset-resolution walker has already traversed their configs. The
-    // walker has now embedded any /uploads/... media into the payload; this
-    // post-walk step flips Python's `enabled[slideKey]` to false so
-    // `should_render_slide()` skips emitting the blank standalone card.
-    //
-    // Two slides are affected:
-    //   - slide_46a_power_slots (templateKey="power_slot") — items consumed
-    //     by the slide_46_weekly_presentation interleave (Round 4 M8).
-    //   - slide_60a_fastest_finger_first — assignments consumed by the
-    //     slide_66_referrals_testimonials interleave (Round 4 M9).
-    //
-    // Why post-walk and not in skipFromDeck above: M26 (C41) found that
-    // computing skipFromDeck=true at enabled-dict time broke media
-    // embedding for the 5 power-slot items. Doing it here, AFTER
-    // resolveAssetPathsDeep, gets us both — embedding works AND blank
-    // standalones don't ship.
+      // Round 7 M27 (C34/C36 regression after M26 narrowed M21):
+      // Re-suppress standalone deck rendering of interleave-only slides AFTER
+      // the asset-resolution walker has already traversed their configs. The
+      // walker has now embedded any /uploads/... media into the payload; this
+      // post-walk step flips Python's `enabled[slideKey]` to false so
+      // `should_render_slide()` skips emitting the blank standalone card.
+      //
+      // Two slides are affected:
+      //   - slide_46a_power_slots (templateKey="power_slot") — items consumed
+      //     by the slide_46_weekly_presentation interleave (Round 4 M8).
+      //   - slide_60a_fastest_finger_first — assignments consumed by the
+      //     slide_66_referrals_testimonials interleave (Round 4 M9).
+      //
+      // Why post-walk and not in skipFromDeck above: M26 (C41) found that
+      // computing skipFromDeck=true at enabled-dict time broke media
+      // embedding for the 5 power-slot items. Doing it here, AFTER
+      // resolveAssetPathsDeep, gets us both — embedding works AND blank
+      // standalones don't ship.
       applyInterleaveSuppression(resolvedMeetingData, allSlideDefs);
 
-      // Resolve chapter layouts for all slides in the deck
+      // Resolve chapter layouts for all slides in the deck. Skip the heavy
+      // MasterLayout fan-out when this IS the Kronos chapter — injectChapterLayouts
+      // would discard it anyway, and loading every layout doc burns memory.
       let payloadToSubmit: Record<string, unknown> = resolvedMeetingData;
-      try {
-        const chapterMasterLayouts = prisma.masterLayout?.findMany
-          ? await prisma.masterLayout.findMany({
-              where: { chapterId, isArchived: false },
-              select: { id: true, name: true, document: true },
-            })
-          : [];
-        const layoutAssets = prisma.layoutAsset?.findMany
-          ? await prisma.layoutAsset.findMany({
-              where: { chapterId },
-              select: { id: true, chapterId: true, filename: true, width: true, height: true },
-            })
-          : [];
-        const chapterTheme = prisma.chapterTheme?.findUnique
-          ? await prisma.chapterTheme.findUnique({ where: { chapterId } })
-          : null;
-        const layoutResolution = resolveChapterSlideLayouts(
-          {
+      const kronosChapterId = process.env.KRONOS_CHAPTER_ID ?? null;
+      const isKronosChapter =
+        Boolean(kronosChapterId) && chapterId === kronosChapterId;
+      if (!isKronosChapter) {
+        try {
+          const chapterMasterLayouts = prisma.masterLayout?.findMany
+            ? await prisma.masterLayout.findMany({
+                where: { chapterId, isArchived: false },
+                select: { id: true, name: true, document: true },
+              })
+            : [];
+          const layoutAssets = prisma.layoutAsset?.findMany
+            ? await prisma.layoutAsset.findMany({
+                where: { chapterId },
+                select: {
+                  id: true,
+                  chapterId: true,
+                  filename: true,
+                  width: true,
+                  height: true,
+                },
+              })
+            : [];
+          const chapterTheme = prisma.chapterTheme?.findUnique
+            ? await prisma.chapterTheme.findUnique({ where: { chapterId } })
+            : null;
+          const layoutResolution = resolveChapterSlideLayouts(
+            {
+              chapterId,
+              kronosChapterId,
+              pptLayoutOption: chapter.pptLayoutOption,
+              activeLayoutSnapshot:
+                chapter.activeLayoutSnapshot as MasterLayoutDocument | null,
+              slideDefs: allSlideDefs.map((d) => ({
+                slideKey: d.slideKey,
+                templateKey: d.templateKey,
+                label: d.label,
+                masterLayoutId: d.masterLayoutId,
+              })),
+              masterLayouts: chapterMasterLayouts.map((l) => ({
+                id: l.id,
+                name: l.name,
+                document: l.document as MasterLayoutDocument,
+              })),
+            },
+            layoutAssets,
+            {
+              chapterTheme,
+              assetDimensions: buildLayoutAssetDimensions(layoutAssets),
+            },
+          );
+          payloadToSubmit = injectChapterLayouts({
+            body: resolvedMeetingData,
             chapterId,
-            kronosChapterId: process.env.KRONOS_CHAPTER_ID ?? null,
-            pptLayoutOption: chapter.pptLayoutOption,
-            activeLayoutSnapshot: chapter.activeLayoutSnapshot as MasterLayoutDocument | null,
-            slideDefs: allSlideDefs.map((d) => ({
-              slideKey: d.slideKey,
-              templateKey: d.templateKey,
-              label: d.label,
-              masterLayoutId: d.masterLayoutId,
-            })),
-            masterLayouts: chapterMasterLayouts.map((l) => ({
-              id: l.id,
-              name: l.name,
-              document: l.document as MasterLayoutDocument,
-            })),
-          },
-          layoutAssets,
-          {
-            chapterTheme,
-            assetDimensions: buildLayoutAssetDimensions(layoutAssets),
-          },
-        );
-        payloadToSubmit = injectChapterLayouts({
-          body: resolvedMeetingData,
-          chapterId,
-          kronosChapterId: process.env.KRONOS_CHAPTER_ID ?? null,
-          resolution: layoutResolution,
-        });
-      } catch (err) {
-        console.warn("[auto-generate] layout injection error:", err);
+            kronosChapterId,
+            resolution: layoutResolution,
+          });
+        } catch (err) {
+          console.warn("[auto-generate] layout injection error:", err);
+        }
       }
 
       const attachments = await collectExternalAttachments(externalMap);
@@ -767,9 +776,11 @@ export async function POST(request: NextRequest) {
       });
       return NextResponse.json(addPublicPptJobUrls(job), { status: 202 });
     } catch (error) {
+      console.error("[auto-generate] job submission failed:", error);
       return jobSubmissionErrorResponse(error);
     }
   } catch (e) {
+    console.error("[auto-generate] prepare failed:", e);
     return errorResponse("Failed to prepare PPT generation", 500);
   }
 }

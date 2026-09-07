@@ -5,7 +5,7 @@ import {
   type PptJobRequest,
   type PptJobStatus,
 } from "./types";
-import { canonicalJson } from "./fingerprint";
+import { canonicalPayloadJson } from "./fingerprint";
 
 export class PptJobHttpError extends Error {
   readonly status: number;
@@ -78,7 +78,7 @@ function serializeRequest(request: PptJobRequest): string {
   if (payloadProto !== Object.prototype && payloadProto !== null) {
     throw new TypeError("PPT job payload must be a plain object");
   }
-  const payload = canonicalJson(request.payload);
+  const payload = canonicalPayloadJson(request.payload);
 
   const attachments = request.attachments.map((attachment) => {
     if (!Number.isSafeInteger(attachment.size) || attachment.size < 0) {

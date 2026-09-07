@@ -68,6 +68,28 @@ export function canonicalJson(value: unknown): string {
   return canonicalize(value, new Set());
 }
 
+/**
+ * Cache canonical payload JSON by object identity so fingerprint + HTTP body
+ * serialization can share one walk of large auto-generate decks (avoids 2×
+ * peak string memory that OOMs the Next worker → Cloudflare plain 502).
+ */
+const payloadCanonicalCache = new WeakMap<object, string>();
+
+export function canonicalPayloadJson(payload: unknown): string {
+  if (
+    payload !== null &&
+    typeof payload === "object" &&
+    !Array.isArray(payload)
+  ) {
+    const cached = payloadCanonicalCache.get(payload);
+    if (cached !== undefined) return cached;
+    const encoded = canonicalJson(payload);
+    payloadCanonicalCache.set(payload, encoded);
+    return encoded;
+  }
+  return canonicalJson(payload);
+}
+
 export function createPptJobFingerprint(input: FingerprintInput): string {
   const attachments = [...input.attachments].sort((left, right) => {
     const leftIdentity = canonicalJson(left);
@@ -75,14 +97,17 @@ export function createPptJobFingerprint(input: FingerprintInput): string {
     return leftIdentity < rightIdentity ? -1 : leftIdentity > rightIdentity ? 1 : 0;
   });
 
-  return createHash("sha256")
-    .update(
-      canonicalJson({
-        contractVersion: input.contractVersion ?? 1,
-        chapterId: input.chapterId,
-        payload: input.payload,
-        attachments,
-      }),
-    )
-    .digest("hex");
+  const contractVersion = input.contractVersion ?? 1;
+  const payloadCanon = canonicalPayloadJson(input.payload);
+  // Keep key order identical to canonicalJson({attachments,chapterId,contractVersion,payload}).
+  const preimage = [
+    "{",
+    `"attachments":${canonicalJson(attachments)},`,
+    `"chapterId":${JSON.stringify(input.chapterId)},`,
+    `"contractVersion":${canonicalJson(contractVersion)},`,
+    `"payload":${payloadCanon}`,
+    "}",
+  ].join("");
+
+  return createHash("sha256").update(preimage).digest("hex");
 }
