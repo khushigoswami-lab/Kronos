@@ -838,6 +838,11 @@ export async function POST(request: NextRequest) {
           reason: "skip-external-pptx-auto-generate",
         });
       }
+      // Bust ppt-service job dedupe against prior ASSET_VALIDATION_FAILED runs.
+      payloadToSubmit = {
+        ...payloadToSubmit,
+        auto_generate_asset_policy: "skip-external-pptx-v1",
+      };
       markAutoGenerateStep("attachments", { count: attachments.length });
       const fingerprint = createPptJobFingerprint({
         chapterId,
