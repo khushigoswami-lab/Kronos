@@ -811,37 +811,39 @@ export async function POST(request: NextRequest) {
       // path (no config-merged pptx) reaches READY ~310 slides. Until the
       // shared-mount/path contract is fixed, drop external PPTX slides from the
       // auto-generate payload so the rest of the deck still ships.
-      const externalKeys = Object.keys(externalMap);
       const attachments: Awaited<ReturnType<typeof collectExternalAttachments>> = [];
-      if (externalKeys.length > 0) {
-        const slidesObj =
-          payloadToSubmit.slides &&
-          typeof payloadToSubmit.slides === "object" &&
-          !Array.isArray(payloadToSubmit.slides)
-            ? (payloadToSubmit.slides as Record<string, Record<string, unknown>>)
-            : null;
-        const enabledObj =
-          payloadToSubmit.enabled &&
-          typeof payloadToSubmit.enabled === "object" &&
-          !Array.isArray(payloadToSubmit.enabled)
-            ? (payloadToSubmit.enabled as Record<string, boolean>)
-            : null;
-        for (const slideKey of externalKeys) {
-          if (slidesObj?.[slideKey]) {
-            const { pptx_path: _p, pptx_rel_target: _r, ...rest } = slidesObj[slideKey];
+      const slidesObj =
+        payloadToSubmit.slides &&
+        typeof payloadToSubmit.slides === "object" &&
+        !Array.isArray(payloadToSubmit.slides)
+          ? (payloadToSubmit.slides as Record<string, Record<string, unknown>>)
+          : null;
+      const enabledObj =
+        payloadToSubmit.enabled &&
+        typeof payloadToSubmit.enabled === "object" &&
+        !Array.isArray(payloadToSubmit.enabled)
+          ? (payloadToSubmit.enabled as Record<string, boolean>)
+          : null;
+      const stripped: string[] = [];
+      if (slidesObj) {
+        for (const [slideKey, cfg] of Object.entries(slidesObj)) {
+          if (!cfg || typeof cfg !== "object") continue;
+          if ("pptx_path" in cfg || "pptx_rel_target" in cfg) {
+            const { pptx_path: _p, pptx_rel_target: _r, ...rest } = cfg;
             slidesObj[slideKey] = rest;
+            if (enabledObj) enabledObj[slideKey] = false;
+            stripped.push(slideKey);
           }
-          if (enabledObj) enabledObj[slideKey] = false;
         }
-        markAutoGenerateStep("attachments-stripped", {
-          missing: externalKeys,
-          reason: "skip-external-pptx-auto-generate",
-        });
       }
+      markAutoGenerateStep("attachments-stripped", {
+        missing: stripped,
+        reason: "skip-external-pptx-auto-generate",
+      });
       // Bust ppt-service job dedupe against prior ASSET_VALIDATION_FAILED runs.
       payloadToSubmit = {
         ...payloadToSubmit,
-        auto_generate_asset_policy: "skip-external-pptx-v1",
+        auto_generate_asset_policy: "skip-external-pptx-v2",
       };
       markAutoGenerateStep("attachments", { count: attachments.length });
       const fingerprint = createPptJobFingerprint({
