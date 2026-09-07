@@ -43,36 +43,59 @@ export function prepareExternalPptxPayload(body: unknown): Record<string, string
 /** Collect stable metadata for external PPTX files before job submission. */
 export async function collectExternalAttachments(
   externalMap: Record<string, string>,
+  options: { statTimeoutMs?: number; skipMissing?: boolean } = {},
 ): Promise<PptExternalAttachment[]> {
+  const statTimeoutMs = options.statTimeoutMs ?? 750;
+  const skipMissing = options.skipMissing ?? false;
   const entries = Object.entries(externalMap).sort(([left], [right]) =>
     left < right ? -1 : left > right ? 1 : 0,
   );
 
-  return Promise.all(
-    entries.map(async ([slug, sourcePath]) => {
-      if (!/^[A-Za-z0-9_-]+$/.test(slug)) {
-        throw new Error(`Unsafe external PPT slide key: ${slug}`);
-      }
-      if (path.extname(sourcePath).toLowerCase() !== ".pptx") {
-        throw new Error(`External PPT must be a .pptx file: ${slug}`);
-      }
+  const results = await Promise.all(
+    entries.map(async ([slug, sourcePath]): Promise<PptExternalAttachment | null> => {
+      try {
+        if (!/^[A-Za-z0-9_-]+$/.test(slug)) {
+          throw new Error(`Unsafe external PPT slide key: ${slug}`);
+        }
+        if (path.extname(sourcePath).toLowerCase() !== ".pptx") {
+          throw new Error(`External PPT must be a .pptx file: ${slug}`);
+        }
 
-      const info = await stat(sourcePath, { bigint: true });
-      if (!info.isFile()) {
-        throw new Error(`External PPT is not a file: ${slug}`);
-      }
-      if (info.size < BigInt(0) || info.size > BigInt(Number.MAX_SAFE_INTEGER)) {
-        throw new Error(`External PPT size is not a safe integer: ${slug}`);
-      }
+        // Staging Kronos had Cloudflare plain 502s when a bad/missing mount path
+        // made `stat` hang until the proxy killed the request. Bound every stat.
+        const info = await Promise.race([
+          stat(sourcePath, { bigint: true }),
+          new Promise<never>((_, reject) => {
+            setTimeout(
+              () => reject(new Error(`stat timed out for ${slug}: ${sourcePath}`)),
+              statTimeoutMs,
+            );
+          }),
+        ]);
+        if (!info.isFile()) {
+          throw new Error(`External PPT is not a file: ${slug}`);
+        }
+        if (info.size < BigInt(0) || info.size > BigInt(Number.MAX_SAFE_INTEGER)) {
+          throw new Error(`External PPT size is not a safe integer: ${slug}`);
+        }
 
-      return {
-        memberName: `presentations/${slug}.pptx`,
-        sourcePath,
-        size: Number(info.size),
-        mtimeNs: info.mtimeNs.toString(),
-      };
+        return {
+          memberName: `presentations/${slug}.pptx`,
+          sourcePath,
+          size: Number(info.size),
+          mtimeNs: info.mtimeNs.toString(),
+        };
+      } catch (err) {
+        if (skipMissing) {
+          console.warn("[ppt] skipping external attachment:", slug, err);
+          return null;
+        }
+        throw err;
+      }
     }),
   );
+
+  return results.filter((row): row is PptExternalAttachment => row !== null);
 }
 
 /** Recursively rewrite PPT asset URLs to their mounted filesystem paths. */

@@ -802,7 +802,14 @@ export async function POST(request: NextRequest) {
         }
       }
 
-      const attachments = await collectExternalAttachments(externalMap);
+      markAutoGenerateStep("attachments-start", {
+        external: Object.keys(externalMap).length,
+        keys: Object.keys(externalMap).slice(0, 20),
+      });
+      const attachments = await collectExternalAttachments(externalMap, {
+        statTimeoutMs: 750,
+        skipMissing: true,
+      });
       markAutoGenerateStep("attachments", { count: attachments.length });
       const fingerprint = createPptJobFingerprint({
         chapterId,
