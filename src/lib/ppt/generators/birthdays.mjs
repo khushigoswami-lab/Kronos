@@ -105,6 +105,7 @@ export async function generateBirthdaySlides({ chapterId, anchorDate, prisma }) 
 
   // Window: day AFTER anchor through next meeting day (inclusive)
   const anchor = new Date(anchorDate);
+  if (Number.isNaN(anchor.getTime())) return null;
   anchor.setHours(0, 0, 0, 0);
 
   const start = new Date(anchor);

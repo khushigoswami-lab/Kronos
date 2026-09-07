@@ -292,21 +292,31 @@ export async function buildRulesBasedSlides(
     })
   ).map((m) => m.id);
 
-  const slipsRows = await prisma.rawActivityData.findMany({
-    where: { chapterId, reportType: "SLIPS_AUDIT", memberId: { in: activeIds }, ...importedAtFilter },
-    orderBy: { importedAt: "desc" },
-    select: {
-      memberId: true,
-      referralsGiven: true,
-      oneToOnes: true,
-      visitorsInvited: true,
-      tyfcbValue: true,
-      importedAt: true,
-    },
-  });
-  const latestByMember = new Map<string, (typeof slipsRows)[number]>();
-  for (const r of slipsRows) if (!latestByMember.has(r.memberId)) latestByMember.set(r.memberId, r);
-  const latest = [...latestByMember.values()];
+  // Distinct+orderBy keeps one newest row per member. Loading full SLIPS_AUDIT
+  // history for every ACTIVE member OOMs the Next worker on Kronos-sized chapters
+  // (Cloudflare plain 502 on /api/ppt/auto-generate).
+  const slipsRows =
+    activeIds.length === 0
+      ? []
+      : await prisma.rawActivityData.findMany({
+          where: {
+            chapterId,
+            reportType: "SLIPS_AUDIT",
+            memberId: { in: activeIds },
+            ...importedAtFilter,
+          },
+          orderBy: { importedAt: "desc" },
+          distinct: ["memberId"],
+          select: {
+            memberId: true,
+            referralsGiven: true,
+            oneToOnes: true,
+            visitorsInvited: true,
+            tyfcbValue: true,
+            importedAt: true,
+          },
+        });
+  const latest = slipsRows;
 
   const inr = (n: number) =>
     new Intl.NumberFormat("en-IN", {

@@ -80,6 +80,7 @@ async function getChapterId(): Promise<string> {
 type ChapterWithCutoff = {
   id: string;
   name: string;
+  slug: string;
   meetingDay: MeetingDay;
   timezone: string;
   slipCutoffDayOffset: number;
@@ -94,6 +95,7 @@ async function getChapterById(chapterId: string): Promise<ChapterWithCutoff | nu
     select: {
       id: true,
       name: true,
+      slug: true,
       meetingDay: true,
       timezone: true,
       slipCutoffDayOffset: true,
@@ -694,13 +696,16 @@ export async function POST(request: NextRequest) {
       // standalones don't ship.
       applyInterleaveSuppression(resolvedMeetingData, allSlideDefs);
 
-      // Resolve chapter layouts for all slides in the deck. Skip the heavy
-      // MasterLayout fan-out when this IS the Kronos chapter — injectChapterLayouts
-      // would discard it anyway, and loading every layout doc burns memory.
+      // Skip MasterLayout fan-out for the real Kronos chapter. Matching only on
+      // KRONOS_CHAPTER_ID fails on staging when that env still points at prod's
+      // UUID — injectChapterLayouts then embeds ~140 layout docs into an already
+      // large member deck and the Next worker dies (Cloudflare plain 502).
+      // Probe confirmed generators+submit succeed without this fan-out.
       let payloadToSubmit: Record<string, unknown> = resolvedMeetingData;
       const kronosChapterId = process.env.KRONOS_CHAPTER_ID ?? null;
       const isKronosChapter =
-        Boolean(kronosChapterId) && chapterId === kronosChapterId;
+        chapter.slug === "kronos" ||
+        (Boolean(kronosChapterId) && chapterId === kronosChapterId);
       if (!isKronosChapter) {
         try {
           const chapterMasterLayouts = prisma.masterLayout?.findMany

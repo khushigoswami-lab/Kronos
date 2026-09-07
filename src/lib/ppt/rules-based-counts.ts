@@ -187,26 +187,29 @@ export async function loadRulesBasedCounts(
     })
   ).map((m) => m.id);
 
-  const slipsRows = await prisma.rawActivityData.findMany({
-    where: {
-      chapterId,
-      reportType: "SLIPS_AUDIT",
-      memberId: { in: activeIds },
-      ...importedAtFilter,
-    },
-    orderBy: { importedAt: "desc" },
-    select: {
-      memberId: true,
-      referralsGiven: true,
-      oneToOnes: true,
-      visitorsInvited: true,
-      tyfcbValue: true,
-      importedAt: true,
-    },
-  });
-  const latestByMember = new Map<string, (typeof slipsRows)[number]>();
-  for (const r of slipsRows) if (!latestByMember.has(r.memberId)) latestByMember.set(r.memberId, r);
-  const latestSlips = [...latestByMember.values()];
+  // Distinct+orderBy keeps one newest row per member (see rules-based.ts).
+  const slipsRows =
+    activeIds.length === 0
+      ? []
+      : await prisma.rawActivityData.findMany({
+          where: {
+            chapterId,
+            reportType: "SLIPS_AUDIT",
+            memberId: { in: activeIds },
+            ...importedAtFilter,
+          },
+          orderBy: { importedAt: "desc" },
+          distinct: ["memberId"],
+          select: {
+            memberId: true,
+            referralsGiven: true,
+            oneToOnes: true,
+            visitorsInvited: true,
+            tyfcbValue: true,
+            importedAt: true,
+          },
+        });
+  const latestSlips = slipsRows;
 
   const oneToOnesThisWeek = latestSlips.reduce((s, r) => s + r.oneToOnes, 0);
   const referralsThisWeek = latestSlips.reduce((s, r) => s + r.referralsGiven, 0);
