@@ -75,9 +75,7 @@ def _validate_local_file(
             return str(candidate)
         except ValueError:
             continue
-    if allow_missing:
-        # Outside allowed roots — blank optional media rather than failing the job.
-        return None
+    # Existing file outside owned roots is always a hard failure (path escape).
     raise AssetValidationError("renderer asset is unavailable")
 
 
