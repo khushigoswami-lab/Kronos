@@ -810,6 +810,42 @@ export async function POST(request: NextRequest) {
         statTimeoutMs: 750,
         skipMissing: true,
       });
+      // If a pptx_path was in the payload but the file couldn't be stated (missing
+      // mount / timeout), drop it from the payload and disable the slide so
+      // ppt-service doesn't fail the whole job with ASSET_VALIDATION_FAILED.
+      // attachment.memberName is presentations/${slideKey}.pptx
+      const attachedSlideKeys = new Set(
+        attachments.map((a) =>
+          a.memberName.replace(/^presentations\//, "").replace(/\.pptx$/i, ""),
+        ),
+      );
+      const missingExternal = Object.keys(externalMap).filter(
+        (slideKey) => !attachedSlideKeys.has(slideKey),
+      );
+      if (missingExternal.length > 0) {
+        const slidesObj =
+          payloadToSubmit.slides &&
+          typeof payloadToSubmit.slides === "object" &&
+          !Array.isArray(payloadToSubmit.slides)
+            ? (payloadToSubmit.slides as Record<string, Record<string, unknown>>)
+            : null;
+        const enabledObj =
+          payloadToSubmit.enabled &&
+          typeof payloadToSubmit.enabled === "object" &&
+          !Array.isArray(payloadToSubmit.enabled)
+            ? (payloadToSubmit.enabled as Record<string, boolean>)
+            : null;
+        for (const slideKey of missingExternal) {
+          if (slidesObj?.[slideKey]) {
+            const { pptx_path: _p, pptx_rel_target: _r, ...rest } = slidesObj[slideKey];
+            slidesObj[slideKey] = rest;
+          }
+          if (enabledObj) enabledObj[slideKey] = false;
+        }
+        markAutoGenerateStep("attachments-stripped", {
+          missing: missingExternal,
+        });
+      }
       markAutoGenerateStep("attachments", { count: attachments.length });
       const fingerprint = createPptJobFingerprint({
         chapterId,
