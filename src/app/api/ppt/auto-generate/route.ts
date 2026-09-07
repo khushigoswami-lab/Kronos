@@ -37,6 +37,7 @@ import {
 import { buildLayoutAssetDimensions } from "@/lib/ppt/layout-asset-lookup";
 import type { MasterLayoutDocument } from "@/lib/ppt/master-layout";
 import type { MeetingDay } from "@prisma/client";
+import { markAutoGenerateStep } from "@/lib/ppt/auto-generate-step";
 
 const autoGenerateRequestSchema = z.object({
   deckType: z.enum(PPT_DECK_TYPES).optional(),
@@ -379,8 +380,10 @@ export async function POST(request: NextRequest) {
     const { auth } = await import("@/lib/auth");
     const session = await auth();
     if (!session?.user) return errorResponse("Unauthorized", 401);
+    markAutoGenerateStep("auth");
 
     const body = await request.json();
+    markAutoGenerateStep("body-parsed");
     const parsedBody = autoGenerateRequestSchema.safeParse(body);
     if (!parsedBody.success) {
       return errorResponse("Invalid deckType", 400);
@@ -400,8 +403,10 @@ export async function POST(request: NextRequest) {
       return errorResponse(authorization.error, authorization.status);
     }
     const chapterId = authorization.chapterId;
+    markAutoGenerateStep("authorized", { chapterId });
     const chapter = await getChapterById(chapterId);
     if (!chapter) return errorResponse("No chapter context", 400);
+    markAutoGenerateStep("chapter-loaded", { slug: chapter.slug });
 
     // R14 MR-C: derive the slip-cutoff timestamp from `body.meetingDate` and
     // the chapter's cutoff config. `undefined` means "no filter" (legacy
@@ -425,22 +430,30 @@ export async function POST(request: NextRequest) {
     }
 
     // Fetch all active members with profile data
+    markAutoGenerateStep("members-start");
     const members = await prisma.member.findMany({
       where: { status: "ACTIVE", chapterId },
       select: MEMBER_SELECT,
     });
+    markAutoGenerateStep("members-done", { count: members.length });
 
     // Build slides using generators
     const slides: Record<string, SlideData> = {};
 
     // 1. Designation-based slides (roles → people on slides)
+    markAutoGenerateStep("designation-start");
     await buildDesignationSlides(slides, chapterId);
+    markAutoGenerateStep("designation-done", { slideKeys: Object.keys(slides).length });
 
     const seatingMembers = await loadPublishedSeatingMembers(chapterId);
+    markAutoGenerateStep("seating-done", {
+      seated: seatingMembers?.length ?? null,
+    });
 
     // 2. Rules-based slides (weekly presentation, champions, green smiley, clubs)
     //    Pass the R14 cutoff so RawActivityData reads filter to rows imported
     //    before the slip-cutoff anchor (or unfiltered when cutoff is undefined).
+    markAutoGenerateStep("rules-start");
     await buildRulesBasedSlides(
       slides,
       chapterId,
@@ -449,9 +462,12 @@ export async function POST(request: NextRequest) {
       seatingMembers as MemberForSlide[] | null,
       cutoff,
     );
+    markAutoGenerateStep("rules-done", { slideKeys: Object.keys(slides).length });
 
     // 3. Data-driven slides (welcome, referrals, stats)
+    markAutoGenerateStep("dataDriven-start");
     await buildDataDrivenSlides(slides, members as MemberForSlide[], body, chapterId);
+    markAutoGenerateStep("dataDriven-done", { slideKeys: Object.keys(slides).length });
 
     // 3.5. Per-slide content from SlideDefinition.config — set via the slide-manager
     //      "Edit Content" panel. Merges on top of generator output so user-saved
@@ -464,6 +480,9 @@ export async function POST(request: NextRequest) {
     const slideDefsWithContent = await prisma.slideDefinition.findMany({
       where: { chapterId, isEnabled: true },
       select: { slideKey: true, config: true },
+    });
+    markAutoGenerateStep("slideDefs-content", {
+      count: slideDefsWithContent.length,
     });
 
     // User-saved slide order from the slide-manager "Reorder" UI. We fetch ALL
@@ -488,6 +507,7 @@ export async function POST(request: NextRequest) {
         masterLayoutId: true,
       },
     });
+    markAutoGenerateStep("slideDefs-all", { count: allSlideDefs.length });
     let slideOrder = allSlideDefs.map((d) => d.slideKey);
     let sequenceKeySet: Set<string> | null = null;
     if (parsedBody.data.sequenceId) {
@@ -598,6 +618,7 @@ export async function POST(request: NextRequest) {
     // 4a. Apply per-slide style overrides (data-driven font/layout knobs for
     //     specific slide_ids; future theme builder will replace this static map).
     applySlideStyleOverrides(slides);
+    markAutoGenerateStep("style-overrides");
 
     // 4b. Propagate meeting date from /ppt-builder picker into slide_01_welcome.
     //    Picker always wins over saved SlideDefinition.config for the date field.
@@ -649,6 +670,9 @@ export async function POST(request: NextRequest) {
       };
     });
     const enabledDict = buildEnabledDict(slideDefsForEnabled, body.enabled);
+    markAutoGenerateStep("enabled-dict", {
+      enabledTrue: Object.values(enabledDict).filter(Boolean).length,
+    });
 
     const meetingData = {
       slides,
@@ -656,11 +680,18 @@ export async function POST(request: NextRequest) {
       slide_order: slideOrder,
       custom_slide_defs: customSlideDefs,
     };
+    markAutoGenerateStep("meeting-data-built", {
+      slideKeys: Object.keys(slides).length,
+      customDefs: customSlideDefs.length,
+    });
 
     // Detect external_pptx slides and bake relative hyperlinks; collect the
     // slug → source-path map for the zip bundler. Mutates meetingData.slides in place.
     try {
       const externalMap = prepareExternalPptxPayload(meetingData);
+      markAutoGenerateStep("external-prepared", {
+        external: Object.keys(externalMap).length,
+      });
 
       // Skip the ppt-builder /meeting-data mirror on the auto-generate job path.
       // Awaiting JSON.stringify of the full Kronos deck here doubled peak memory
@@ -675,6 +706,7 @@ export async function POST(request: NextRequest) {
         slide_order: string[];
         custom_slide_defs: unknown[];
       };
+      markAutoGenerateStep("assets-resolved");
 
       // Round 7 M27 (C34/C36 regression after M26 narrowed M21):
       // Re-suppress standalone deck rendering of interleave-only slides AFTER
@@ -706,6 +738,11 @@ export async function POST(request: NextRequest) {
       const isKronosChapter =
         chapter.slug === "kronos" ||
         (Boolean(kronosChapterId) && chapterId === kronosChapterId);
+      markAutoGenerateStep("layout-gate", {
+        isKronosChapter,
+        slug: chapter.slug,
+        kronosChapterId,
+      });
       if (!isKronosChapter) {
         try {
           const chapterMasterLayouts = prisma.masterLayout?.findMany
@@ -766,11 +803,13 @@ export async function POST(request: NextRequest) {
       }
 
       const attachments = await collectExternalAttachments(externalMap);
+      markAutoGenerateStep("attachments", { count: attachments.length });
       const fingerprint = createPptJobFingerprint({
         chapterId,
         payload: payloadToSubmit,
         attachments,
       });
+      markAutoGenerateStep("fingerprint", { fingerprint: fingerprint.slice(0, 12) });
       const job = await submitPptJob({
         fingerprint,
         chapterId,
@@ -779,6 +818,7 @@ export async function POST(request: NextRequest) {
         attachments,
         contractVersion: 1,
       });
+      markAutoGenerateStep("submitted", { jobId: job.jobId });
       return NextResponse.json(addPublicPptJobUrls(job), { status: 202 });
     } catch (error) {
       console.error("[auto-generate] job submission failed:", error);

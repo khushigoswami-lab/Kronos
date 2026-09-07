@@ -27,6 +27,7 @@ import { createPptJobFingerprint } from "@/lib/ppt/jobs/fingerprint";
 import { submitPptJob } from "@/lib/ppt/jobs/client";
 import { addPublicPptJobUrls } from "@/lib/ppt/jobs/types";
 import { buildZipDownloadFilename } from "../cutoff";
+import { markAutoGenerateStep, readAutoGenerateStep } from "@/lib/ppt/auto-generate-step";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -42,6 +43,7 @@ const PHASES = [
   "assets",
   "fingerprint",
   "submit",
+  "lastStep",
 ] as const;
 
 type Phase = (typeof PHASES)[number];
@@ -97,6 +99,13 @@ export async function GET(request: NextRequest) {
     const phaseParam =
       (request.nextUrl.searchParams.get("phase")?.trim() as Phase | undefined) ||
       "fingerprint";
+    if (phaseParam === "lastStep") {
+      return NextResponse.json({
+        ok: true,
+        phase: "lastStep",
+        last: readAutoGenerateStep(),
+      });
+    }
     if (!chapterId) {
       return NextResponse.json({ error: "chapterId required" }, { status: 400 });
     }
