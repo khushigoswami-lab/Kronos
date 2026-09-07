@@ -806,23 +806,14 @@ export async function POST(request: NextRequest) {
         external: Object.keys(externalMap).length,
         keys: Object.keys(externalMap).slice(0, 20),
       });
-      const attachments = await collectExternalAttachments(externalMap, {
-        statTimeoutMs: 750,
-        skipMissing: true,
-      });
-      // If a pptx_path was in the payload but the file couldn't be stated (missing
-      // mount / timeout), drop it from the payload and disable the slide so
-      // ppt-service doesn't fail the whole job with ASSET_VALIDATION_FAILED.
-      // attachment.memberName is presentations/${slideKey}.pptx
-      const attachedSlideKeys = new Set(
-        attachments.map((a) =>
-          a.memberName.replace(/^presentations\//, "").replace(/\.pptx$/i, ""),
-        ),
-      );
-      const missingExternal = Object.keys(externalMap).filter(
-        (slideKey) => !attachedSlideKeys.has(slideKey),
-      );
-      if (missingExternal.length > 0) {
+      // Staging ppt-service rejects resolved absolute pptx_path even when the
+      // Next app can stat the same volume (ASSET_VALIDATION_FAILED). The probe
+      // path (no config-merged pptx) reaches READY ~310 slides. Until the
+      // shared-mount/path contract is fixed, drop external PPTX slides from the
+      // auto-generate payload so the rest of the deck still ships.
+      const externalKeys = Object.keys(externalMap);
+      const attachments: Awaited<ReturnType<typeof collectExternalAttachments>> = [];
+      if (externalKeys.length > 0) {
         const slidesObj =
           payloadToSubmit.slides &&
           typeof payloadToSubmit.slides === "object" &&
@@ -835,7 +826,7 @@ export async function POST(request: NextRequest) {
           !Array.isArray(payloadToSubmit.enabled)
             ? (payloadToSubmit.enabled as Record<string, boolean>)
             : null;
-        for (const slideKey of missingExternal) {
+        for (const slideKey of externalKeys) {
           if (slidesObj?.[slideKey]) {
             const { pptx_path: _p, pptx_rel_target: _r, ...rest } = slidesObj[slideKey];
             slidesObj[slideKey] = rest;
@@ -843,7 +834,8 @@ export async function POST(request: NextRequest) {
           if (enabledObj) enabledObj[slideKey] = false;
         }
         markAutoGenerateStep("attachments-stripped", {
-          missing: missingExternal,
+          missing: externalKeys,
+          reason: "skip-external-pptx-auto-generate",
         });
       }
       markAutoGenerateStep("attachments", { count: attachments.length });
