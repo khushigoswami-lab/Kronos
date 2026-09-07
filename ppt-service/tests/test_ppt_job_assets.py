@@ -51,11 +51,12 @@ def test_missing_external_pptx_inside_allowed_root_remains_a_hard_failure(tmp_pa
         validate_renderer_asset_paths(payload, [uploads])
 
 
-def test_missing_optional_asset_outside_allowed_root_remains_a_hard_failure(tmp_path):
-    """Fallback applies only to missing files under a server-owned upload root."""
+def test_missing_optional_asset_outside_allowed_root_is_blanked(tmp_path):
+    """Missing optional media outside owned roots blanks instead of failing the deck."""
     uploads = tmp_path / "uploads"
     uploads.mkdir()
     payload = {"slides": {"member": {"company_logo": str(tmp_path / "private.png")}}}
 
-    with pytest.raises(AssetValidationError):
-        validate_renderer_asset_paths(payload, [uploads])
+    validated = validate_renderer_asset_paths(payload, [uploads])
+
+    assert validated["slides"]["member"]["company_logo"] == ""

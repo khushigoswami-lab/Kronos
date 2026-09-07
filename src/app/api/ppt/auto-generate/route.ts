@@ -38,6 +38,7 @@ import { buildLayoutAssetDimensions } from "@/lib/ppt/layout-asset-lookup";
 import type { MasterLayoutDocument } from "@/lib/ppt/master-layout";
 import type { MeetingDay } from "@prisma/client";
 import { markAutoGenerateStep } from "@/lib/ppt/auto-generate-step";
+import { stripExternalPptxFromPayload } from "@/lib/ppt/strip-external-pptx";
 
 const autoGenerateRequestSchema = z.object({
   deckType: z.enum(PPT_DECK_TYPES).optional(),
@@ -806,44 +807,20 @@ export async function POST(request: NextRequest) {
         external: Object.keys(externalMap).length,
         keys: Object.keys(externalMap).slice(0, 20),
       });
-      // Staging ppt-service rejects resolved absolute pptx_path even when the
-      // Next app can stat the same volume (ASSET_VALIDATION_FAILED). The probe
-      // path (no config-merged pptx) reaches READY ~310 slides. Until the
-      // shared-mount/path contract is fixed, drop external PPTX slides from the
-      // auto-generate payload so the rest of the deck still ships.
+      // Staging ppt-service was hard-failing ASSET_VALIDATION on optional media
+      // and required pptx_path. Soften optional validation in ppt-service, and
+      // deep-strip every pptx_* field here (including nested _cards) so the
+      // main deck still ships. Probe path already reached READY ~310 slides.
       const attachments: Awaited<ReturnType<typeof collectExternalAttachments>> = [];
-      const slidesObj =
-        payloadToSubmit.slides &&
-        typeof payloadToSubmit.slides === "object" &&
-        !Array.isArray(payloadToSubmit.slides)
-          ? (payloadToSubmit.slides as Record<string, Record<string, unknown>>)
-          : null;
-      const enabledObj =
-        payloadToSubmit.enabled &&
-        typeof payloadToSubmit.enabled === "object" &&
-        !Array.isArray(payloadToSubmit.enabled)
-          ? (payloadToSubmit.enabled as Record<string, boolean>)
-          : null;
-      const stripped: string[] = [];
-      if (slidesObj) {
-        for (const [slideKey, cfg] of Object.entries(slidesObj)) {
-          if (!cfg || typeof cfg !== "object") continue;
-          if ("pptx_path" in cfg || "pptx_rel_target" in cfg) {
-            const { pptx_path: _p, pptx_rel_target: _r, ...rest } = cfg;
-            slidesObj[slideKey] = rest;
-            if (enabledObj) enabledObj[slideKey] = false;
-            stripped.push(slideKey);
-          }
-        }
-      }
+      const { strippedSlideKeys } = stripExternalPptxFromPayload(payloadToSubmit);
       markAutoGenerateStep("attachments-stripped", {
-        missing: stripped,
+        missing: strippedSlideKeys,
         reason: "skip-external-pptx-auto-generate",
       });
       // Bust ppt-service job dedupe against prior ASSET_VALIDATION_FAILED runs.
       payloadToSubmit = {
         ...payloadToSubmit,
-        auto_generate_asset_policy: "skip-external-pptx-v2",
+        auto_generate_asset_policy: "skip-external-pptx-v3",
       };
       markAutoGenerateStep("attachments", { count: attachments.length });
       const fingerprint = createPptJobFingerprint({

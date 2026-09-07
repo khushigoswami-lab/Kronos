@@ -55,12 +55,19 @@ def _validate_local_file(
     try:
         candidate = Path(value).resolve(strict=True)
     except FileNotFoundError as exc:
-        if allow_missing and _missing_path_is_under_allowed_root(value, allowed_roots):
+        # Optional fields (photos/videos/audio) must not fail the whole deck when
+        # a file or parent folder is missing on staging. Required fields (pptx)
+        # still raise.
+        if allow_missing:
             return None
         raise AssetValidationError("renderer asset is unavailable") from exc
     except (OSError, RuntimeError) as exc:
+        if allow_missing:
+            return None
         raise AssetValidationError("renderer asset is unavailable") from exc
     if not candidate.is_file():
+        if allow_missing:
+            return None
         raise AssetValidationError("renderer asset is unavailable")
     for root in allowed_roots:
         try:
@@ -68,6 +75,9 @@ def _validate_local_file(
             return str(candidate)
         except ValueError:
             continue
+    if allow_missing:
+        # Outside allowed roots — blank optional media rather than failing the job.
+        return None
     raise AssetValidationError("renderer asset is unavailable")
 
 
