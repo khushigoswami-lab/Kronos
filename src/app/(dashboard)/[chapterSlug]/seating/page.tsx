@@ -1235,7 +1235,7 @@ export default function SeatingPage() {
       <ConfirmDialog
         open={confirmPublish}
         title="Publish seating?"
-        description="This will replace the currently published seating arrangement. Members will see the new layout immediately."
+        description="This will replace the currently published seating arrangement. Members will see the new layout immediately, and PPT auto-generate will use this seat order for weekly presenters."
         confirmLabel="Publish"
         onConfirm={handlePublishConfirmed}
         onCancel={() => setConfirmPublish(false)}

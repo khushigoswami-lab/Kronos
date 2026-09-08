@@ -8,6 +8,7 @@ import {
   MULTI_MEMBER_TEMPLATES,
   SPONSOR_SEQUENCE_TEMPLATES,
 } from "./designation-core.mjs";
+import { resolveMaxSlidePages } from "../resolve-max-slide-pages.mjs";
 
 // Re-export so callers can import helpers from the designation module
 // (handy for tests and for future consumers that already import from here).
@@ -86,12 +87,40 @@ export async function buildDesignationSlides(
     byRoleDef.get(key)!.members.push({ ...d.member, subRoleTitle: d.title });
   }
 
+  const chapterRow = await prisma.chapter.findUnique({
+    where: { id: chapterId },
+    select: { settings: true },
+  });
+  const chapterSettings = (chapterRow?.settings ?? {}) as {
+    championsMaxSlidePages?: number;
+  };
+  const chapterChampionsMax =
+    typeof chapterSettings.championsMaxSlidePages === "number"
+      ? chapterSettings.championsMaxSlidePages
+      : undefined;
+
+  const groups = Array.from(byRoleDef.values()).map(({ role, members }) => {
+    const championsMapping = role.slideMappings.find((m) => m.templateKey === "champions_auto");
+    if (!championsMapping) return { role, members };
+    return {
+      role: {
+        ...role,
+        maxSlidePages: resolveMaxSlidePages({
+          templateKey: "champions_auto",
+          roleMaxSlidePages: role.maxSlidePages,
+          chapterChampionsMaxSlidePages: chapterChampionsMax,
+        }),
+      },
+      members,
+    };
+  });
+
   // Delegate to the pure core. `buildSlideData` is typed with DisplayMode but
   // the core is plain JS — the cast is safe because the core only ever passes
   // our own groups back into the injected helpers.
   return buildDesignationSlidesCore(
     slides as Record<string, unknown>,
-    Array.from(byRoleDef.values()),
+    groups,
     {
       buildSlideData: (templateKey: string, members: unknown[], roleName: string, displayMode: string) =>
         buildSlideData(

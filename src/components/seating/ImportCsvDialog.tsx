@@ -121,7 +121,8 @@ export function ImportCsvDialog({
             are skipped and listed as warnings, everything else still
             imports. Use &quot;VISITOR&quot; to anchor a seat with no member.
             The current draft will be replaced; the published arrangement is
-            never modified.
+            never modified. After you publish, this seat order drives weekly
+            presenters in PPT auto-generate.
           </DialogDescription>
         </DialogHeader>
 

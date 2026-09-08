@@ -6,6 +6,7 @@ import {
   computeDesignationSlideCount,
   SPONSOR_SEQUENCE_TEMPLATES,
 } from "./designation-slide-count.mjs";
+import { resolveMaxSlidePages } from "./resolve-max-slide-pages.mjs";
 import { slideHasMissingRequiredAsset } from "./slide-asset-check.mjs";
 import { loadSeatingMemberCount } from "./seating-members";
 
@@ -74,6 +75,18 @@ export async function fetchSlideNumbering(
   // Published → Draft → Legacy → Active fallback chain as the PPT generator
   // so slide positions stay in sync with the generated deck.
   const weeklySlideCount = await loadSeatingMemberCount(chapterId);
+
+  const chapterRow = await prisma.chapter.findUnique({
+    where: { id: chapterId },
+    select: { settings: true },
+  });
+  const chapterSettings = (chapterRow?.settings ?? {}) as {
+    championsMaxSlidePages?: number;
+  };
+  const chapterChampionsMax =
+    typeof chapterSettings.championsMaxSlidePages === "number"
+      ? chapterSettings.championsMaxSlidePages
+      : undefined;
 
   // C18: load power slot config so that slide_46a_power_slots contributes its
   // slot count to the slide numbering (each slot = 1 rendered slide position).
@@ -240,7 +253,11 @@ export async function fetchSlideNumbering(
         templateKey,
         memberCount,
         maxPerSlide: mapping.roleDefinition.maxPerSlide,
-        maxSlidePages: mapping.roleDefinition.maxSlidePages,
+        maxSlidePages: resolveMaxSlidePages({
+          templateKey,
+          roleMaxSlidePages: mapping.roleDefinition.maxSlidePages,
+          chapterChampionsMaxSlidePages: chapterChampionsMax,
+        }),
         videoCount,
       });
       continue;

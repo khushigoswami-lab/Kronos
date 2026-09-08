@@ -4,6 +4,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 export interface ChapterSettings {
   maxPerSlide?: number;
+  /** Chapter default overflow cap for champions_auto roles (1–20). */
+  championsMaxSlidePages?: number;
   [key: string]: unknown;
 }
 

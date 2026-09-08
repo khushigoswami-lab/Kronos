@@ -1342,8 +1342,9 @@ function MaxSlidePagesInline({ role, chapterId, isChampionsRole }: MaxSlidePages
         className="h-8 text-sm"
       />
       <p className="text-[10px] text-muted-foreground leading-relaxed">
-        Hard cap on overflow pages. Empty uses template default
-        {isChampionsRole ? " (Champions: 2)" : " (no cap)"}.
+        Hard cap on overflow pages. Empty uses chapter PPT default
+        {isChampionsRole ? " (Champions)" : ""} or template default
+        {isChampionsRole ? " (2)" : " (no cap)"}.
       </p>
     </div>
   );

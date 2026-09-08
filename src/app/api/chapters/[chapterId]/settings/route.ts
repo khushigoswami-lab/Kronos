@@ -8,6 +8,7 @@ type RouteParams = { params: Promise<{ chapterId: string }> };
 
 const patchSettingsSchema = z.object({
   maxPerSlide: z.number().int().min(1).max(50).optional(),
+  championsMaxSlidePages: z.number().int().min(1).max(20).nullable().optional(),
 });
 
 // GET /api/chapters/:chapterId/settings - return the chapter.settings JSON blob

@@ -23,6 +23,10 @@ const DEFAULT_MAX_PER_SLIDE = 8;
 const MIN_MAX_PER_SLIDE = 1;
 const MAX_MAX_PER_SLIDE = 50;
 
+const DEFAULT_CHAMPIONS_MAX_SLIDES = 2;
+const MIN_MAX_SLIDES = 1;
+const MAX_MAX_SLIDES = 20;
+
 export function ChapterPPTDefaultsTab() {
   const { selectedChapterId } = useChapterContext();
   const { data: settings, isLoading } = useChapterSettings(selectedChapterId);
@@ -30,6 +34,9 @@ export function ChapterPPTDefaultsTab() {
 
   const [maxPerSlide, setMaxPerSlide] = useState<string>(
     String(DEFAULT_MAX_PER_SLIDE)
+  );
+  const [championsMaxSlidePages, setChampionsMaxSlidePages] = useState<string>(
+    String(DEFAULT_CHAMPIONS_MAX_SLIDES)
   );
 
   // Sync local input state when the query resolves or the chapter changes.
@@ -39,25 +46,44 @@ export function ChapterPPTDefaultsTab() {
     } else {
       setMaxPerSlide(String(DEFAULT_MAX_PER_SLIDE));
     }
+    if (settings && typeof settings.championsMaxSlidePages === "number") {
+      setChampionsMaxSlidePages(String(settings.championsMaxSlidePages));
+    } else {
+      setChampionsMaxSlidePages(String(DEFAULT_CHAMPIONS_MAX_SLIDES));
+    }
   }, [settings, selectedChapterId]);
 
   const handleSave = async () => {
     if (!selectedChapterId) return;
-    const parsed = Number(maxPerSlide);
+    const parsedMax = Number(maxPerSlide);
     if (
-      !Number.isInteger(parsed) ||
-      parsed < MIN_MAX_PER_SLIDE ||
-      parsed > MAX_MAX_PER_SLIDE
+      !Number.isInteger(parsedMax) ||
+      parsedMax < MIN_MAX_PER_SLIDE ||
+      parsedMax > MAX_MAX_PER_SLIDE
     ) {
       toast.error(
         `Max members per slide must be an integer between ${MIN_MAX_PER_SLIDE} and ${MAX_MAX_PER_SLIDE}`
       );
       return;
     }
+    const parsedChampions = Number(championsMaxSlidePages);
+    if (
+      !Number.isInteger(parsedChampions) ||
+      parsedChampions < MIN_MAX_SLIDES ||
+      parsedChampions > MAX_MAX_SLIDES
+    ) {
+      toast.error(
+        `Champions max slides must be an integer between ${MIN_MAX_SLIDES} and ${MAX_MAX_SLIDES}`
+      );
+      return;
+    }
     try {
       await updateSettings.mutateAsync({
         chapterId: selectedChapterId,
-        data: { maxPerSlide: parsed },
+        data: {
+          maxPerSlide: parsedMax,
+          championsMaxSlidePages: parsedChampions,
+        },
       });
       toast.success("PPT defaults saved");
     } catch (error) {
@@ -87,8 +113,9 @@ export function ChapterPPTDefaultsTab() {
           <div>
             <CardTitle>PPT Slide Defaults</CardTitle>
             <CardDescription>
-              Defaults applied to newly created roles. Existing roles keep their
-              own configured values.
+              Chapter-wide PPT split rules. Per-role overrides live on
+              Assignments → role gear. Slide on/off and titles live in Slide
+              Manager; weekly order comes from published Seating.
             </CardDescription>
           </div>
         </div>
@@ -97,7 +124,7 @@ export function ChapterPPTDefaultsTab() {
         {isLoading ? (
           <div className="py-8 text-center text-muted-foreground">Loading...</div>
         ) : (
-          <div className="space-y-4 max-w-sm">
+          <div className="space-y-6 max-w-sm">
             <div className="space-y-2">
               <Label htmlFor="maxPerSlide">Default max members per slide</Label>
               <Input
@@ -109,14 +136,28 @@ export function ChapterPPTDefaultsTab() {
                 onChange={(e) => setMaxPerSlide(e.target.value)}
               />
               <p className="text-xs text-muted-foreground">
-                When a new role is created without an explicit value, this
-                default is used. Falls back to {DEFAULT_MAX_PER_SLIDE} if unset.
+                Applied when a new role is created without an explicit value.
+                Falls back to {DEFAULT_MAX_PER_SLIDE} if unset.
               </p>
             </div>
-            <Button
-              onClick={handleSave}
-              disabled={updateSettings.isPending}
-            >
+            <div className="space-y-2">
+              <Label htmlFor="championsMaxSlidePages">
+                Champions max slides (overflow cap)
+              </Label>
+              <Input
+                id="championsMaxSlidePages"
+                type="number"
+                min={MIN_MAX_SLIDES}
+                max={MAX_MAX_SLIDES}
+                value={championsMaxSlidePages}
+                onChange={(e) => setChampionsMaxSlidePages(e.target.value)}
+              />
+              <p className="text-xs text-muted-foreground">
+                Used for Champion of the Month when the role has no Max slides
+                override. Default {DEFAULT_CHAMPIONS_MAX_SLIDES}.
+              </p>
+            </div>
+            <Button onClick={handleSave} disabled={updateSettings.isPending}>
               {updateSettings.isPending ? (
                 <>
                   <Loader2 className="h-4 w-4 mr-2 animate-spin" />

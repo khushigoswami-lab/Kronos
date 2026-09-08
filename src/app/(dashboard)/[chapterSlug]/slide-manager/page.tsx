@@ -777,7 +777,7 @@ export default function SlideManagerPage() {
   const isSuperAdmin = session?.user?.role === "SUPER_ADMIN";
   const queryClient = useQueryClient();
   const { data, isLoading } = useSlideDefinitions(selectedChapterId, false);
-  const { data: health } = useSlideHealth();
+  const { data: health } = useSlideHealth(selectedChapterId);
   const updateSlide = useUpdateSlide(selectedChapterId);
   const reorderSlides = useReorderSlides(selectedChapterId);
   const createSlide = useCreateSlide(selectedChapterId);
@@ -1162,7 +1162,10 @@ export default function SlideManagerPage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Slide Manager</h1>
           <p className="text-sm text-muted-foreground mt-1">
-            Manage your meeting presentation slides. Drag to reorder, toggle to enable/disable.
+            Enable/disable slides, reorder sections, and edit titles and content
+            (visitors, announcements). Multi-member split rules are on Assignments;
+            weekly presenter order comes from published Seating; chapter defaults
+            are under Settings → PPT Defaults.
           </p>
         </div>
         <div className="flex items-center gap-2">
