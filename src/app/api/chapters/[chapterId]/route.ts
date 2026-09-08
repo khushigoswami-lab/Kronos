@@ -126,6 +126,9 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
         ...(data.tagline !== undefined && { tagline: data.tagline }),
         ...(isSuperAdmin && data.status && { status: data.status }),
         ...(isSuperAdmin && data.settings && { settings: data.settings as Prisma.InputJsonValue }),
+        ...(isSuperAdmin && data.isReferenceChapter !== undefined && {
+          isReferenceChapter: data.isReferenceChapter,
+        }),
       },
       include: {
         _count: {

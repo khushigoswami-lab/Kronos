@@ -24,8 +24,7 @@ import {
   isInterleaveOnlySlide,
 } from "@/lib/ppt/slide-asset-check";
 import { deriveCloneTitle, looksLikeClone } from "@/lib/ppt/clone-title-helper";
-import { computeCutoffTimestamp } from "@/lib/ppt/cutoff-timestamp";
-import { buildZipDownloadFilename } from "./cutoff";
+import { buildZipDownloadFilename, computeCutoffForRequest } from "./cutoff";
 import { applyAutoGeneratePayloadVisibility } from "./enabled-definitions";
 import { z } from "zod";
 import { PPT_DECK_TYPES, slideIdsForDeckType } from "@/lib/ppt/deck-type";
@@ -71,12 +70,6 @@ const GENERATOR_CONSUMED_CONFIG_KEYS = new Set([
 export const runtime = "nodejs";
 export const maxDuration = 300;
 
-/** Use the first active chapter — single-chapter deployment */
-async function getChapterId(): Promise<string> {
-  const chapter = await prisma.chapter.findFirst({ where: { status: "ACTIVE" }, select: { id: true } });
-  return chapter?.id ?? "default";
-}
-
 /** Fetch cutoff configuration for the caller's authorized chapter. */
 type ChapterWithCutoff = {
   id: string;
@@ -88,6 +81,7 @@ type ChapterWithCutoff = {
   slipCutoffTimeOfDay: string;
   pptLayoutOption?: any;
   activeLayoutSnapshot?: any;
+  isReferenceChapter: boolean;
 };
 
 async function getChapterById(chapterId: string): Promise<ChapterWithCutoff | null> {
@@ -103,6 +97,7 @@ async function getChapterById(chapterId: string): Promise<ChapterWithCutoff | nu
       slipCutoffTimeOfDay: true,
       pptLayoutOption: true,
       activeLayoutSnapshot: true,
+      isReferenceChapter: true,
     },
   });
 }
@@ -144,48 +139,6 @@ function applyInterleaveSuppression(
   }
 }
 
-/**
- * R14 MR-C helper: turn a request body + chapter into the slip-cutoff Date the
- * data-layer loaders should filter by.
- *
- * - Returns `undefined` when no `meetingDate` is in the body. The downstream
- *   loaders (`loadRulesBasedCounts`, `buildRulesBasedSlides`) interpret that
- *   as "no filter — match pre-R14 behavior". This preserves backward compat
- *   for legacy callers that don't pass a meeting date.
- * - Throws `Error("Invalid meeting date for chapter meetingDay")` if the
- *   parsed weekday doesn't line up with the chapter's configured meetingDay.
- *   The POST handler converts this to a 400.
- * - Throws `Error("Invalid meeting date")` if the string can't be parsed.
- *
- * Extracted from the POST handler so the cutoff-computation path is unit-
- * testable without standing up every dependency the route pulls in.
- */
-export function computeCutoffForRequest(
-  body: { meetingDate?: unknown },
-  chapter: Pick<
-    ChapterWithCutoff,
-    "meetingDay" | "timezone" | "slipCutoffDayOffset" | "slipCutoffTimeOfDay"
-  >,
-): Date | undefined {
-  const raw = typeof body.meetingDate === "string" ? body.meetingDate.trim() : "";
-  if (!raw) return undefined;
-
-  // Parse as a calendar date in UTC. `new Date("YYYY-MM-DD")` is spec-defined
-  // as UTC midnight, so the weekday derived from it matches the calendar day
-  // regardless of where the server lives.
-  const parsed = new Date(raw);
-  if (Number.isNaN(parsed.getTime())) {
-    throw new Error("Invalid meeting date");
-  }
-
-  return computeCutoffTimestamp(parsed, {
-    meetingDay: chapter.meetingDay,
-    timezone: chapter.timezone,
-    slipCutoffDayOffset: chapter.slipCutoffDayOffset,
-    slipCutoffTimeOfDay: chapter.slipCutoffTimeOfDay,
-  });
-}
-
 /** Shared member select shape used by both GET and POST */
 const MEMBER_SELECT = {
   id: true,
@@ -212,12 +165,25 @@ const MEMBER_SELECT = {
 } as const;
 
 // GET /api/ppt/auto-generate — preview what will be auto-filled
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
-    const chapterId = await getChapterId();
+    const { auth } = await import("@/lib/auth");
+    const session = await auth();
+    if (!session?.user) return errorResponse("Unauthorized", 401);
+
+    const requestedChapterId =
+      request.nextUrl.searchParams.get("chapterId")?.trim() || null;
+    const authorization = await resolveAuthorizedPptChapter(
+      session,
+      requestedChapterId,
+    );
+    if (!authorization.ok) {
+      return errorResponse(authorization.error, authorization.status);
+    }
+    const chapterId = authorization.chapterId;
 
     const members = await prisma.member.findMany({
-      where: { status: "ACTIVE" },
+      where: { status: "ACTIVE", chapterId },
       select: MEMBER_SELECT,
       orderBy: [{ firstName: "asc" }],
     });
@@ -257,8 +223,9 @@ export async function GET() {
       }
     }
 
-    // Get latest scores for champions
+    // Get latest scores for champions (authorized chapter only)
     const latestMonth = await prisma.monthlyScore.findFirst({
+      where: { chapterId },
       orderBy: { month: "desc" },
       select: { month: true },
     });
@@ -272,7 +239,7 @@ export async function GET() {
 
     if (latestMonth) {
       const scores = await prisma.monthlyScore.findMany({
-        where: { month: latestMonth.month },
+        where: { month: latestMonth.month, chapterId },
         include: { member: { select: { firstName: true, lastName: true } } },
         orderBy: { totalScore: "desc" },
       });
@@ -412,15 +379,14 @@ export async function POST(request: NextRequest) {
     // the chapter's cutoff config. `undefined` means "no filter" (legacy
     // behavior; happens when a caller omits meetingDate). If the meeting date
     // doesn't fall on the chapter's configured meetingDay, surface a 400
-    // rather than letting computeCutoffTimestamp's throw bubble as a 500.
+    // rather than swallowing the error and generating with no filter.
     let cutoff: Date | undefined;
-    if (chapter) {
-      try {
-        cutoff = computeCutoffForRequest(body, chapter);
-      } catch (err) {
-        console.warn("[ppt] cutoff computation fallback:", err);
-        cutoff = undefined;
-      }
+    try {
+      cutoff = computeCutoffForRequest(body, chapter);
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : "Invalid meeting date for cutoff";
+      return errorResponse(message, 400);
     }
     if (cutoff) {
       console.info("[ppt] applying slip-cutoff filter", {
@@ -613,6 +579,21 @@ export async function POST(request: NextRequest) {
         ...(slides[def.slideKey] || {}),
         ...effectiveCfg,
       };
+
+      // Multi-page DESIGNATION/RULES expansions use `${slideKey}__2`, `__3`, …
+      // Merge the same SlideDefinition.config onto those overflow keys so
+      // overrides like an explicit `title` apply to every rendered page
+      // (e.g. Champion of the Month singular on both champions_auto pages).
+      const overflowPrefix = `${def.slideKey}__`;
+      for (const key of Object.keys(slides)) {
+        if (!key.startsWith(overflowPrefix)) continue;
+        const suffix = key.slice(overflowPrefix.length);
+        if (!/^\d+$/.test(suffix)) continue;
+        slides[key] = {
+          ...(slides[key] || {}),
+          ...effectiveCfg,
+        };
+      }
     }
 
     // 4a. Apply per-slide style overrides (data-driven font/layout knobs for
@@ -626,6 +607,19 @@ export async function POST(request: NextRequest) {
       slides["slide_01_welcome"] = {
         ...(slides["slide_01_welcome"] || {}),
         date: body.meetingDate.trim(),
+      };
+    }
+
+    // Reference chapters (Kronos) bake the chapter name into theme chrome /
+    // logo — keep the welcome line as bare "WELCOME TO" to match the
+    // official deck title extract.
+    if (
+      (chapter.isReferenceChapter || chapter.slug === "kronos") &&
+      slides["slide_01_welcome"]
+    ) {
+      slides["slide_01_welcome"] = {
+        ...slides["slide_01_welcome"],
+        chapter_name: "",
       };
     }
 
@@ -728,22 +722,20 @@ export async function POST(request: NextRequest) {
       // standalones don't ship.
       applyInterleaveSuppression(resolvedMeetingData, allSlideDefs);
 
-      // Skip MasterLayout fan-out for the real Kronos chapter. Matching only on
-      // KRONOS_CHAPTER_ID fails on staging when that env still points at prod's
-      // UUID — injectChapterLayouts then embeds ~140 layout docs into an already
-      // large member deck and the Next worker dies (Cloudflare plain 502).
-      // Probe confirmed generators+submit succeed without this fan-out.
+      // Skip MasterLayout fan-out for reference chapters (baked theme).
+      // Matching only on slug/KRONOS_CHAPTER_ID previously failed on staging
+      // when that env still pointed at prod's UUID — injectChapterLayouts then
+      // embedded ~140 layout docs into an already large member deck and the
+      // Next worker died (Cloudflare plain 502). Probe confirmed
+      // generators+submit succeed without this fan-out.
       let payloadToSubmit: Record<string, unknown> = resolvedMeetingData;
-      const kronosChapterId = process.env.KRONOS_CHAPTER_ID ?? null;
-      const isKronosChapter =
-        chapter.slug === "kronos" ||
-        (Boolean(kronosChapterId) && chapterId === kronosChapterId);
+      const isReferenceChapter =
+        Boolean(chapter.isReferenceChapter) || chapter.slug === "kronos";
       markAutoGenerateStep("layout-gate", {
-        isKronosChapter,
+        isReferenceChapter,
         slug: chapter.slug,
-        kronosChapterId,
       });
-      if (!isKronosChapter) {
+      if (!isReferenceChapter) {
         try {
           const chapterMasterLayouts = prisma.masterLayout?.findMany
             ? await prisma.masterLayout.findMany({
@@ -769,7 +761,7 @@ export async function POST(request: NextRequest) {
           const layoutResolution = resolveChapterSlideLayouts(
             {
               chapterId,
-              kronosChapterId,
+              isReferenceChapter,
               pptLayoutOption: chapter.pptLayoutOption,
               activeLayoutSnapshot:
                 chapter.activeLayoutSnapshot as MasterLayoutDocument | null,
@@ -794,7 +786,7 @@ export async function POST(request: NextRequest) {
           payloadToSubmit = injectChapterLayouts({
             body: resolvedMeetingData,
             chapterId,
-            kronosChapterId,
+            isReferenceChapter,
             resolution: layoutResolution,
           });
         } catch (err) {

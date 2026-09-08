@@ -81,6 +81,8 @@ export const updateChapterSchema = z.object({
     .nullable()
     .optional()
     .transform((value) => (value === "" ? null : value)),
+  /** SUPER_ADMIN only — enables baked kronos_theme.pptx chrome path. */
+  isReferenceChapter: z.boolean().optional(),
 });
 
 export const chapterQuerySchema = z.object({
