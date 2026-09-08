@@ -627,7 +627,12 @@ export async function POST(request: NextRequest) {
     const manualSlides = body.slides || {};
     for (const [slideId, data] of Object.entries(manualSlides)) {
       if (data && Object.keys(data as Record<string, unknown>).length > 0) {
-        slides[slideId] = data as Record<string, unknown>;
+        // Merge on top of generator output so callers can override a single
+        // field (e.g. title) without wiping members/photo payloads.
+        slides[slideId] = {
+          ...(slides[slideId] || {}),
+          ...(data as Record<string, unknown>),
+        };
       }
     }
 
