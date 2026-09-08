@@ -40,9 +40,6 @@ import {
   useDeleteDraft,
   useSaveDraft,
   useUpdateLayoutDefaults,
-  usePowerTeam,
-  useAddPowerTeamMember,
-  useRemovePowerTeamMember,
   seatingKeys,
 } from "@/hooks/useSeating";
 import type { ResolvedAssignment, SeatingLayout, SeatingOrder } from "@/types/seating";
@@ -288,14 +285,6 @@ export default function SeatingPage() {
     ? `${layoutDefaults.showrunnerMember.firstName} ${layoutDefaults.showrunnerMember.lastName}`
     : null;
 
-  // -- Power Team data --
-  const { data: powerTeamData } = usePowerTeam(chapterId ?? "");
-  const powerTeamMembers = powerTeamData ?? [];
-  const powerTeamMemberIds = useMemo(
-    () => powerTeamMembers.map((pt) => pt.memberId),
-    [powerTeamMembers],
-  );
-
   // -- Mutations --
   const createDraftMut = useCreateDraft(chapterId ?? "");
   const publishMut = usePublishDraft(chapterId ?? "");
@@ -304,8 +293,6 @@ export default function SeatingPage() {
   const deleteDraftMut = useDeleteDraft(chapterId ?? "");
   const saveDraftMut = useSaveDraft(chapterId ?? "");
   const updateLayoutMut = useUpdateLayoutDefaults(chapterId ?? "");
-  const addPowerTeamMut = useAddPowerTeamMember(chapterId ?? "");
-  const removePowerTeamMut = useRemovePowerTeamMember(chapterId ?? "");
 
   // -- Handlers --
   const handleSeatClick = useCallback(
@@ -445,22 +432,6 @@ export default function SeatingPage() {
       });
     },
     [draft, chapterId, assignments, saveDraftMut],
-  );
-
-  const handleAddPowerTeamMember = useCallback(
-    (memberId: string) => {
-      if (!chapterId) return;
-      addPowerTeamMut.mutate({ memberId });
-    },
-    [chapterId, addPowerTeamMut],
-  );
-
-  const handleRemovePowerTeamMember = useCallback(
-    (memberId: string) => {
-      if (!chapterId) return;
-      removePowerTeamMut.mutate({ memberId });
-    },
-    [chapterId, removePowerTeamMut],
   );
 
   /**
@@ -1123,7 +1094,6 @@ export default function SeatingPage() {
               onSeatClick={handleSeatClick}
               editable={canEditSeating && isChartEditable(isDraft, isDesktop, viewingPublished)}
               showrunnerMemberIds={showrunnerMemberIds}
-              powerTeamMemberIds={powerTeamMemberIds}
               onSwap={canEditSeating ? handleSeatSwap : () => {}}
               onLockToggle={canEditSeating ? handleLockToggle : () => {}}
             />
@@ -1157,10 +1127,6 @@ export default function SeatingPage() {
                       activeMembers={activeMembers}
                       showrunnerMemberIds={showrunnerMemberIds}
                       onShowrunnerChange={canEditSeating ? handleShowrunnerChange : () => {}}
-                      powerTeamMembers={powerTeamMembers}
-                      onAddPowerTeamMember={canEditSeating ? handleAddPowerTeamMember : () => {}}
-                      onRemovePowerTeamMember={canEditSeating ? handleRemovePowerTeamMember : () => {}}
-                      isAddingPowerTeam={addPowerTeamMut.isPending}
                       chapterId={chapterId ?? ""}
                     />
                   </div>

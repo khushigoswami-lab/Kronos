@@ -1,21 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Loader2, Plus, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { LayoutConfig } from "@/components/seating/LayoutConfig";
 import { AtAGlance } from "@/components/seating/AtAGlance";
 import { AvoidancePairsSection } from "@/components/seating/AvoidancePairsSection";
 import type { ResolvedAssignment, SeatingLayout } from "@/types/seating";
-import type { PowerTeamMember } from "@/hooks/useSeating";
 
 // ─── Prop types ─────────────────────────────────────────────────────────────
 
@@ -33,11 +23,6 @@ type SidePanelProps = {
   /** Up to 3 showrunner member IDs (null = slot not set). */
   showrunnerMemberIds?: (string | null)[];
   onShowrunnerChange?: (idx: number, memberId: string | null) => void;
-  /** Power Team */
-  powerTeamMembers?: PowerTeamMember[];
-  onAddPowerTeamMember?: (memberId: string) => void;
-  onRemovePowerTeamMember?: (memberId: string) => void;
-  isAddingPowerTeam?: boolean;
   /** Chapter ID — required for avoidance-pairs section. */
   chapterId: string;
 };
@@ -125,140 +110,6 @@ function VisitorInput({ value, onChange }: VisitorInputProps) {
   );
 }
 
-// ─── Power Team section ───────────────────────────────────────────────────────
-
-type PowerTeamSectionProps = {
-  activeMembers: ActiveMember[];
-  powerTeamMembers: PowerTeamMember[];
-  onAdd: (memberId: string) => void;
-  onRemove: (memberId: string) => void;
-  isAdding?: boolean;
-};
-
-function PowerTeamSection({
-  activeMembers,
-  powerTeamMembers,
-  onAdd,
-  onRemove,
-  isAdding = false,
-}: PowerTeamSectionProps) {
-  const [selectedId, setSelectedId] = useState("");
-
-  const powerTeamMemberIds = new Set(powerTeamMembers.map((p) => p.memberId));
-  const available = [...activeMembers]
-    .filter((m) => !powerTeamMemberIds.has(m.id))
-    .sort((a, b) =>
-      `${a.firstName} ${a.lastName}`.localeCompare(`${b.firstName} ${b.lastName}`)
-    );
-
-  const handleAdd = () => {
-    if (!selectedId) return;
-    onAdd(selectedId);
-    setSelectedId("");
-  };
-
-  return (
-    <div className="panel-section">
-      <SectionHeader>Power Team</SectionHeader>
-
-      {/* Picker + Add */}
-      <div style={{ display: "flex", gap: "6px", marginBottom: "6px" }}>
-        <Select value={selectedId} onValueChange={setSelectedId}>
-          <SelectTrigger className="flex-1 h-7 text-[11px]">
-            <SelectValue placeholder="Add member…" />
-          </SelectTrigger>
-          <SelectContent>
-            {available.length === 0 ? (
-              <div style={{ padding: "8px 12px", fontSize: "11px", color: "var(--muted-foreground)" }}>
-                All members added
-              </div>
-            ) : (
-              available.map((m) => (
-                <SelectItem key={m.id} value={m.id} className="text-xs">
-                  {m.firstName} {m.lastName}
-                </SelectItem>
-              ))
-            )}
-          </SelectContent>
-        </Select>
-        <Button
-          size="sm"
-          disabled={!selectedId || isAdding}
-          onClick={handleAdd}
-          style={{ height: "28px", padding: "0 8px", flexShrink: 0 }}
-          title="Add to Power Team"
-        >
-          {isAdding ? (
-            <Loader2 size={12} className="animate-spin" />
-          ) : (
-            <Plus size={12} />
-          )}
-        </Button>
-      </div>
-
-      <p
-        style={{
-          fontSize: "10px",
-          color: "var(--text-subtle, var(--muted-foreground))",
-          margin: "0 0 8px 0",
-          lineHeight: 1.4,
-        }}
-      >
-        Power Team members are marked with a <strong>P</strong> badge on the chart.
-      </p>
-
-      {/* Member list */}
-      {powerTeamMembers.length === 0 ? (
-        <p style={{ fontSize: "11px", color: "var(--muted-foreground)", fontStyle: "italic" }}>
-          No members added yet.
-        </p>
-      ) : (
-        <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "4px" }}>
-          {powerTeamMembers.map((pt) => (
-            <li
-              key={pt.id}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                padding: "4px 8px",
-                borderRadius: "4px",
-                background: "var(--card)",
-                border: "1px solid var(--border)",
-                fontSize: "11px",
-                color: "var(--foreground)",
-              }}
-            >
-              <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                {pt.member.firstName} {pt.member.lastName}
-              </span>
-              <button
-                type="button"
-                onClick={() => onRemove(pt.memberId)}
-                aria-label="Remove from Power Team"
-                style={{
-                  background: "none",
-                  border: "none",
-                  cursor: "pointer",
-                  color: "var(--muted-foreground)",
-                  padding: "0",
-                  display: "flex",
-                  alignItems: "center",
-                  flexShrink: 0,
-                }}
-                onMouseEnter={(e) => { e.currentTarget.style.color = "var(--destructive)"; }}
-                onMouseLeave={(e) => { e.currentTarget.style.color = "var(--muted-foreground)"; }}
-              >
-                <X size={11} />
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-}
-
 // ─── SidePanel ───────────────────────────────────────────────────────────────
 
 export function SidePanel({
@@ -271,10 +122,6 @@ export function SidePanel({
   activeMembers,
   showrunnerMemberIds = [],
   onShowrunnerChange,
-  powerTeamMembers = [],
-  onAddPowerTeamMember,
-  onRemovePowerTeamMember,
-  isAddingPowerTeam = false,
   chapterId,
 }: SidePanelProps) {
   return (
@@ -314,18 +161,7 @@ export function SidePanel({
       {/* 3 — Avoidance Pairs */}
       <AvoidancePairsSection chapterId={chapterId} activeMembers={activeMembers ?? []} />
 
-      {/* 4 — Power Team */}
-      {onAddPowerTeamMember && onRemovePowerTeamMember && (
-        <PowerTeamSection
-          activeMembers={activeMembers ?? []}
-          powerTeamMembers={powerTeamMembers}
-          onAdd={onAddPowerTeamMember}
-          onRemove={onRemovePowerTeamMember}
-          isAdding={isAddingPowerTeam}
-        />
-      )}
-
-      {/* 5 — At a Glance */}
+      {/* 4 — At a Glance */}
       <AtAGlance assignments={assignments} layout={layout} />
     </aside>
   );
