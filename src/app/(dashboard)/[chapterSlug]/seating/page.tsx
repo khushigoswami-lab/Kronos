@@ -184,20 +184,16 @@ export default function SeatingPage() {
   }, []);
 
   // Responsive breakpoints
-  const [showLeftRail, setShowLeftRail] = useState(false);
+  const showLeftRail = false;
   const [showRightRail, setShowRightRail] = useState(true);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const leftMq = window.matchMedia("(min-width: 1440px)");
     const rightMq = window.matchMedia("(min-width: 1024px)");
-    const updateLeft = () => setShowLeftRail(leftMq.matches);
     const updateRight = () => setShowRightRail(rightMq.matches);
-    updateLeft(); updateRight();
-    leftMq.addEventListener("change", updateLeft);
+    updateRight();
     rightMq.addEventListener("change", updateRight);
     return () => {
-      leftMq.removeEventListener("change", updateLeft);
       rightMq.removeEventListener("change", updateRight);
     };
   }, []);

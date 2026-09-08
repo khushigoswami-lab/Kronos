@@ -50,9 +50,7 @@ const ROW_GAP = 1;             // px — gap between rows within an ArmColumn
 const COL_GAP_PX = 6;         // px — gap between arm columns in the arm flex row
 const HEAD_SEAT_GAP = 3;      // px — gap between SeatCells in HeadTable (HeadTable.tsx line 73)
 const MIN_SEAT_W = 84;        // px — floor to keep seats legible on small screens
-const MAX_SEAT_W = 144;       // px — cap to prevent comically wide seats at 1920px
-const CENTER_GAP_FRAC = 0.35; // fraction of availW allocated to center gap when fraction dominates
-const CENTER_GAP_MAX = 520;   // px — absolute maximum center gap
+const MAX_SEAT_W = 240;       // px — generous cap so member names fit without truncation
 const COL_LABEL_H = 14;      // px — ColumnLabel rendered height (7px text + 4mb + 3pb)
 const HEAD_TABLE_H = 56;     // px — HeadTable rendered height (LT label + designation + seat)
 const CHART_PAD_TB = 8;      // px — chartRef total vertical padding (padding: "4px 0")
@@ -69,8 +67,8 @@ type ChartGeom = {
 };
 
 const DEFAULT_GEOM: ChartGeom = {
-  seatW: 104,
-  centerGap: 318, // 3 × 104 + 2 × 3
+  seatW: 140,
+  centerGap: 3 * 140 + 2 * 3 + 24,
   scale: 1,
   innerWrap: { rowsPerCol: 99, numCols: 1 },
   outerWrap: { rowsPerCol: 99, numCols: 1 },
@@ -117,46 +115,41 @@ function chunkSeats(seats: number[], rowsPerCol: number): number[][] {
 }
 
 /**
- * Computes seatW and centerGap that together fill availW exactly.
+ * Computes seatW and centerGap that together fill availW to utilize the full UI.
  *
- * Constraint A: N×seatW + N×COL_GAP + centerGap = availW
- * Constraint B: centerGap ≥ headTableW = 3×seatW + 2×HEAD_SEAT_GAP
- *               centerGap ≤ CENTER_GAP_MAX
- *               (fraction fallback: min(CENTER_GAP_MAX, availW×CENTER_GAP_FRAC))
+ * Gaps:
+ * - Between arm columns: (N - 1) * COL_GAP_PX
+ * - Between head table seats: (hSeats - 1) * HEAD_SEAT_GAP
+ * - Center breathing room: 24px
  *
- * We try the fraction-dominant case first; if the head table is wider, we solve
- * the head-table-dominant case algebraically, then clamp seatW and fill remaining
- * space back into centerGap.
+ * Formula:
+ * (N + hSeats) * seatW + fixedGaps = availW
+ * seatW = (availW - fixedGaps) / (N + hSeats)
  */
 function solveGeom(
   availW: number,
   N: number,
+  headSeats: number = 3,
 ): { seatW: number; centerGap: number } {
+  const hSeats = Math.max(1, headSeats);
   if (N === 0 || availW <= 0) {
-    return { seatW: 104, centerGap: 3 * 104 + 2 * HEAD_SEAT_GAP };
+    return { seatW: 140, centerGap: hSeats * 140 + (hSeats - 1) * HEAD_SEAT_GAP + 24 };
   }
 
-  // Fraction-dominant attempt: centerGap = clamp(fraction, _, max)
-  const fracGap = Math.min(CENTER_GAP_MAX, availW * CENTER_GAP_FRAC);
-  const fracS = (availW - N * COL_GAP_PX - fracGap) / N;
-  const headW_frac = 3 * fracS + 2 * HEAD_SEAT_GAP;
+  const totalCols = N + hSeats;
+  const fixedGaps = (N - 1) * COL_GAP_PX + (hSeats - 1) * HEAD_SEAT_GAP + 24;
 
-  let seatW: number;
-  let centerGap: number;
+  const rawS = (availW - fixedGaps) / totalCols;
+  const seatW = Math.max(MIN_SEAT_W, Math.min(MAX_SEAT_W, Math.round(rawS)));
 
-  if (headW_frac <= fracGap) {
-    // Fraction dominates: head table fits inside fraction gap
-    seatW = Math.max(MIN_SEAT_W, Math.min(MAX_SEAT_W, Math.round(fracS)));
-    centerGap = Math.max(3 * seatW + 2 * HEAD_SEAT_GAP, fracGap);
-  } else {
-    // Head-table dominates: solve (N+3)×s + N×g + 2×htGap = W
-    const htS = (availW - N * COL_GAP_PX - 2 * HEAD_SEAT_GAP) / (N + 3);
-    seatW = Math.max(MIN_SEAT_W, Math.min(MAX_SEAT_W, Math.round(htS)));
-    // After clamping seatW, fill remaining width into centerGap
-    const remaining = availW - N * (seatW + COL_GAP_PX);
-    const minGap = 3 * seatW + 2 * HEAD_SEAT_GAP;
-    centerGap = Math.max(minGap, Math.min(CENTER_GAP_MAX, remaining));
-  }
+  const headTableW = hSeats * seatW + (hSeats - 1) * HEAD_SEAT_GAP;
+
+  // Remaining width allocated to center gap so total chart width fills availW exactly
+  const armWidthTotal = N * seatW + Math.max(0, N - 2) * COL_GAP_PX;
+  const remainingForCenter = availW - armWidthTotal - 2 * COL_GAP_PX;
+
+  // Center gap accommodates head table with clean margins, expanding to absorb remaining space
+  const centerGap = Math.max(headTableW + 20, remainingForCenter);
 
   return { seatW, centerGap };
 }
@@ -325,20 +318,21 @@ export function SeatingChart({
         innerWrap.numCols + outerWrap.numCols + (hasMiddle ? middleWrap.numCols : 0);
       const N = armColsPerSide * 2;
 
-      // Solve for fluid seat width + center gap
-      const { seatW, centerGap } = solveGeom(availW, N);
+      // Expected chart height based on the maximum rows in any arm
+      const maxRows = Math.max(
+        innerWrap.rowsPerCol,
+        outerWrap.rowsPerCol,
+        hasMiddle ? middleWrap.rowsPerCol : 0,
+      );
+      const expectedH = maxRows * (SEAT_H + ROW_GAP) + COL_LABEL_H + HEAD_TABLE_H + CHART_PAD_TB;
 
-      // Natural chart width (for two-axis scale computation)
-      const chartW = N * seatW + N * COL_GAP_PX + centerGap;
+      // Height scale factor: if rows exceed available height, downscale slightly
+      const heightScale = availH > 0 && expectedH > 0 ? availH / expectedH : 1;
+      const scale = Math.min(1.15, Math.max(0.78, heightScale));
 
-      // Natural chart height — DOM-measured (includes labels, head table, padding)
-      const chartH = chartRef.current.scrollHeight;
-
-      // Two-axis scale — no Math.min(1,…) cap: upscaling allowed for short rosters
-      const scale =
-        chartW > 0 && chartH > 0
-          ? Math.min(availW / chartW, availH / chartH)
-          : 1;
+      // Solve for fluid seat width in unscaled coordinate space so the scaled visual width exactly equals availW
+      const effectiveAvailW = availW / scale;
+      const { seatW, centerGap } = solveGeom(effectiveAvailW, N, cols.head.length);
 
       setGeom({ seatW, centerGap, scale, innerWrap, outerWrap, middleWrap });
     };
@@ -347,7 +341,7 @@ export function SeatingChart({
     const ro = new ResizeObserver(measure);
     if (containerRef.current) ro.observe(containerRef.current);
     return () => ro.disconnect();
-  }, [layout, hasMiddle]);
+  }, [layout, hasMiddle, cols.head.length]);
 
   // Drag-drop sensors — small distance to avoid hijacking ordinary clicks.
   const sensors = useSensors(
@@ -409,7 +403,15 @@ export function SeatingChart({
   const chart = (
     <div
       ref={containerRef}
-      style={{ width: "100%", height: "100%", display: "flex", alignItems: "flex-start", justifyContent: "center" }}
+      style={{
+        width: "100%",
+        height: "100%",
+        flex: 1,
+        minHeight: 0,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+      }}
     >
       <style dangerouslySetInnerHTML={{ __html: animStyle }} />
 
@@ -420,7 +422,7 @@ export function SeatingChart({
           flexDirection: "column",
           alignItems: "center",
           padding: "4px 0",
-          transformOrigin: "top center",
+          transformOrigin: "center center",
           transform: geom.scale !== 1 ? `scale(${geom.scale})` : undefined,
           // Fluid seat width propagated via CSS custom property to SeatCell + HeadTable
           '--seat-w': `${geom.seatW}px`,
