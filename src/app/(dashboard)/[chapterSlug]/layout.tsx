@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { usePathname } from "next/navigation";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { Header } from "@/components/layout/Header";
 import { BniConnectBanner } from "@/components/bni-automation";
@@ -16,6 +17,8 @@ export default function DashboardLayout({
 }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const { selectedChapterId } = useChapterContext();
+  const pathname = usePathname();
+  const isFullBleed = pathname?.includes("/seating");
 
   return (
     <div className="flex h-full overflow-hidden bg-background transition-colors">
@@ -55,7 +58,14 @@ export default function DashboardLayout({
           onMenuClick={() => setSidebarOpen((open) => !open)}
           isSidebarOpen={sidebarOpen}
         />
-        <main className="flex-1 min-h-0 overflow-y-auto p-4 lg:p-6 space-y-4">
+        <main
+          className={cn(
+            "flex-1 min-h-0",
+            isFullBleed
+              ? "overflow-hidden p-0 flex flex-col"
+              : "overflow-y-auto p-4 lg:p-6 space-y-4"
+          )}
+        >
           <SeatLimitWarningBanner />
           <OverdueBanner />
           <BniConnectBanner chapterId={selectedChapterId} />
