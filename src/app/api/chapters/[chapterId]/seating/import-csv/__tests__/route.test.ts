@@ -537,4 +537,40 @@ describe("POST /api/chapters/:chapterId/seating/import-csv", () => {
     expect(json.imported).toBe(2);
     expect(json.warnings).toEqual([]);
   });
+
+  it("imports a sitting-arrangement chart .xlsx (no seat/member_name header)", async () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    vi.mocked(prisma.seatingOrder.findFirst).mockResolvedValue(null);
+    // Layout must fit seats up to 57
+    vi.mocked(prisma.seatingLayoutDefaults.findUnique).mockResolvedValue({
+      chapterId: CHAPTER_ID,
+      ltSeats: 3,
+      innerPerSide: 26,
+      middlePerSide: 0,
+      outerPerSide: 27,
+      showrunnerMemberId: null,
+      showrunner2MemberId: null,
+      showrunner3MemberId: null,
+    } as never);
+    mockTransactionFor(3);
+
+    const xlsx = xlsxBuffer([
+      ["", "", "", "", "", "LT19- KRONOS SITTING ARRANGEMENT"],
+      ["", "Alice Smith", "1", "Bob Jones", "2", "", "3", "VISITOR"],
+    ]);
+    const res = await importCsv(
+      makeRequest(
+        xlsx,
+        "sitting.xlsx",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+      ),
+      {
+        params: Promise.resolve({ chapterId: CHAPTER_ID }),
+      }
+    );
+    const json = await res.json();
+
+    expect(res.status).toBe(201);
+    expect(json.imported).toBe(3);
+  });
 });

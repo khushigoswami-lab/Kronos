@@ -114,12 +114,11 @@ export function ImportCsvDialog({
         <DialogHeader>
           <DialogTitle>Import seating from CSV or Excel</DialogTitle>
           <DialogDescription>
-            Two-column file (.csv, .xls, .xlsx) with header{" "}
-            <code>seat,member_name</code>. Member names are matched to active
-            members after normalizing case, spacing and title prefixes (e.g.
-            &quot;CA&quot;, &quot;Dr.&quot;) — rows that still don&apos;t match
-            are skipped and listed as warnings, everything else still
-            imports. Use &quot;VISITOR&quot; to anchor a seat with no member.
+            Upload a two-column file (.csv, .xls, .xlsx) with header{" "}
+            <code>seat,member_name</code>, or a BNI sitting-arrangement Excel
+            chart (names next to seat numbers). Member names are matched after
+            normalizing case, spacing and title prefixes (e.g. &quot;CA&quot;,
+            &quot;Dr.&quot;). Use &quot;VISITOR&quot; for empty visitor seats.
             The current draft will be replaced; the published arrangement is
             never modified. After you publish, this seat order drives weekly
             presenters in PPT auto-generate.

@@ -5,6 +5,10 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { titleCaseName } from "@/lib/utils";
 import { detectFileFormat } from "@/lib/import/excel-parser";
+import {
+  looksLikeSittingArrangement,
+  parseSittingArrangementGrid,
+} from "@/lib/seating/parse-sitting-arrangement";
 
 type RouteParams = { params: Promise<{ chapterId: string }> };
 
@@ -163,9 +167,32 @@ function parseAndValidateCsv(
 }
 
 /**
+ * Finds a tabular header row (seat + member_name aliases) in the first few
+ * rows of a sheet. Returns null when none is present.
+ */
+function findTabularHeaderRow(
+  sheetRows: unknown[][]
+): { headerIndex: number; fields: string[] } | null {
+  const scanLimit = Math.min(sheetRows.length, 10);
+  for (let i = 0; i < scanLimit; i++) {
+    const fields = (sheetRows[i] ?? []).map((h) =>
+      normalizeHeader(String(h ?? ""))
+    );
+    const hasSeat = fields.some((f) => HEADER_ALIASES_SEAT.includes(f));
+    const hasMember = fields.some((f) => HEADER_ALIASES_MEMBER.includes(f));
+    if (hasSeat && hasMember) {
+      return { headerIndex: i, fields };
+    }
+  }
+  return null;
+}
+
+/**
  * Parses an uploaded .xls/.xlsx buffer into the same row shape
- * parseAndValidateCsv produces, reusing the same header-alias matching and
- * structural validation.
+ * parseAndValidateCsv produces. Supports:
+ *   1. Tabular sheets with a seat/member_name header (anywhere in the first
+ *      10 rows)
+ *   2. Visual BNI "sitting arrangement" charts (Name|Seat grid layouts)
  */
 function parseAndValidateExcel(
   buffer: ArrayBuffer
@@ -190,16 +217,65 @@ function parseAndValidateExcel(
     return { rows: [], errors: [{ row: 1, message: "File has no data rows." }] };
   }
 
-  const fields = sheetRows[0].map((h) => normalizeHeader(String(h ?? "")));
-  const records: Record<string, string>[] = sheetRows.slice(1).map((row) => {
-    const rec: Record<string, string> = {};
-    fields.forEach((f, i) => {
-      rec[f] = String(row[i] ?? "");
-    });
-    return rec;
-  });
+  const tabular = findTabularHeaderRow(sheetRows);
+  if (tabular) {
+    const { headerIndex, fields } = tabular;
+    const records: Record<string, string>[] = sheetRows
+      .slice(headerIndex + 1)
+      .map((row) => {
+        const rec: Record<string, string> = {};
+        fields.forEach((f, i) => {
+          rec[f] = String(row[i] ?? "");
+        });
+        return rec;
+      });
+    return buildRowsFromRecords(records, fields);
+  }
 
-  return buildRowsFromRecords(records, fields);
+  if (looksLikeSittingArrangement(sheetRows)) {
+    const pairs = parseSittingArrangementGrid(sheetRows);
+    const rows: ParsedRow[] = [];
+    const errors: CsvImportRowError[] = [];
+    const seenSeats = new Set<number>();
+
+    for (const p of pairs) {
+      if (seenSeats.has(p.seat)) {
+        errors.push({
+          row: p.rowIndex,
+          message: `Duplicate seat ${p.seat}.`,
+        });
+        continue;
+      }
+      seenSeats.add(p.seat);
+      rows.push({
+        rowIndex: p.rowIndex,
+        seat: p.seat,
+        memberName: p.memberName,
+      });
+    }
+
+    if (errors.length > 0) {
+      return { rows: [], errors };
+    }
+    if (rows.length === 0) {
+      return {
+        rows: [],
+        errors: [{ row: 1, message: "File has no data rows." }],
+      };
+    }
+    return { rows, errors: [] };
+  }
+
+  return {
+    rows: [],
+    errors: [
+      {
+        row: 1,
+        message:
+          "File must have a header row with columns 'seat' and 'member_name', or be a sitting-arrangement chart with seat numbers next to member names.",
+      },
+    ],
+  };
 }
 
 /**
