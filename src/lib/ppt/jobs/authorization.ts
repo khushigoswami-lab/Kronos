@@ -1,6 +1,5 @@
 import type { Session } from "next-auth";
-
-import { prisma } from "@/lib/prisma";
+import { NextResponse } from "next/server";
 
 export type PptJobAuthorization =
   | { ok: true }
@@ -35,6 +34,13 @@ export function authorizePptJob(
   return { ok: true };
 }
 
+/**
+ * Resolve the chapter a PPT caller may access.
+ *
+ * Fail closed: never invent a chapter (no first-ACTIVE / oldest-chapter /
+ * "default" / kronos slug fallback). SUPER_ADMIN must supply an explicit
+ * chapterId (query/body) or already have one on the session.
+ */
 export async function resolveAuthorizedPptChapter(
   session: Session | null,
   requestedChapterId: string | null,
@@ -43,31 +49,58 @@ export async function resolveAuthorizedPptChapter(
     return { ok: false, status: 401, error: "Unauthorized" };
   }
 
-  if (session.user.role !== "SUPER_ADMIN") {
-    if (!session.user.chapterId) {
-      return { ok: false, status: 400, error: "No chapter context" };
+  const requested =
+    typeof requestedChapterId === "string" && requestedChapterId.trim()
+      ? requestedChapterId.trim()
+      : null;
+
+  if (session.user.role === "SUPER_ADMIN") {
+    if (requested) {
+      return { ok: true, chapterId: requested };
     }
-    if (
-      requestedChapterId &&
-      requestedChapterId !== session.user.chapterId
-    ) {
-      return { ok: false, status: 403, error: "Forbidden" };
+    if (session.user.chapterId) {
+      return { ok: true, chapterId: session.user.chapterId };
     }
-    return { ok: true, chapterId: session.user.chapterId };
+    return { ok: false, status: 400, error: "No chapter context" };
   }
 
-  if (requestedChapterId) {
-    return { ok: true, chapterId: requestedChapterId };
+  if (!session.user.chapterId) {
+    return { ok: false, status: 400, error: "No chapter context" };
   }
-  if (session.user.chapterId) {
-    return { ok: true, chapterId: session.user.chapterId };
+  if (requested && requested !== session.user.chapterId) {
+    return { ok: false, status: 403, error: "Forbidden" };
   }
+  return { ok: true, chapterId: session.user.chapterId };
+}
 
-  const chapter = await prisma.chapter.findFirst({
-    select: { id: true },
-    orderBy: { createdAt: "asc" },
-  });
-  return chapter
-    ? { ok: true, chapterId: chapter.id }
-    : { ok: false, status: 400, error: "No chapter context" };
+export function pptAuthErrorResponse(
+  authorization: Extract<AuthorizedPptChapter, { ok: false }> | Extract<PptJobAuthorization, { ok: false }>,
+): NextResponse {
+  return NextResponse.json(
+    { error: authorization.error },
+    { status: authorization.status },
+  );
+}
+
+/** Parse chapterId from query string (?chapterId=) or JSON body field. */
+export function readRequestedChapterId(
+  searchParams: URLSearchParams,
+  body?: unknown,
+): string | null {
+  const fromQuery = searchParams.get("chapterId")?.trim();
+  if (fromQuery) return fromQuery;
+  if (body && typeof body === "object" && !Array.isArray(body)) {
+    const value = (body as Record<string, unknown>).chapterId;
+    if (typeof value === "string" && value.trim()) return value.trim();
+  }
+  return null;
+}
+
+/**
+ * Layout assets live at `/uploads/layouts/<chapterId>/<filename>`.
+ * Returns null when the path is not a chapter-scoped layouts URL.
+ */
+export function chapterIdFromLayoutsSrc(src: string): string | null {
+  const match = /^\/uploads\/layouts\/([^/]+)\//.exec(src.replace(/\\/g, "/"));
+  return match?.[1] ?? null;
 }
