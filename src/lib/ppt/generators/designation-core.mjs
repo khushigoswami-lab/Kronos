@@ -33,11 +33,12 @@
 //     to pick up per-slot video uploads. Pass `() => undefined` to skip
 //     this lookup (tests / legacy callers).
 
-import { distributeEvenly } from "./distribute-evenly.mjs";
+import { distributeEvenly, distributeEvenlyCapped } from "./distribute-evenly.mjs";
 import {
   SINGLE_MEMBER_TEMPLATES,
   MULTI_MEMBER_TEMPLATES,
   SPONSOR_SEQUENCE_TEMPLATES,
+  CHAMPIONS_AUTO_MAX_PAGES,
 } from "../designation-slide-count.mjs";
 
 export {
@@ -126,11 +127,20 @@ export function buildDesignationSlidesCore(slides, groups, deps) {
         continue;
       }
 
-      // ── multi_person: chunk across maxPerSlide
+      // ── multi_person / champions_auto: chunk across maxPerSlide
+      // champions_auto hard-caps at 2 pages so large winner lists never
+      // invent a 3rd+ Champions slide.
       if (MULTI_MEMBER_TEMPLATES.has(templateKey)) {
         if (roleMembers.length === 0) continue;
         if (roleMembers.length > role.maxPerSlide) {
-          const chunkSizes = distributeEvenly(roleMembers.length, role.maxPerSlide);
+          const chunkSizes =
+            templateKey === "champions_auto"
+              ? distributeEvenlyCapped(
+                  roleMembers.length,
+                  role.maxPerSlide,
+                  CHAMPIONS_AUTO_MAX_PAGES
+                )
+              : distributeEvenly(roleMembers.length, role.maxPerSlide);
           let offset = 0;
           chunkSizes.forEach((size, index) => {
             const chunk = roleMembers.slice(offset, offset + size);

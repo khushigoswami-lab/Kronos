@@ -284,6 +284,7 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     allowMultiple: true,
     frequency: "MONTHLY",
     displayMode: "COMPANY_INFO",
+    // Overflow splits across at most 2 champions_auto pages (see CHAMPIONS_AUTO_MAX_PAGES).
     maxPerSlide: 6,
     slideMappings: [
       { slideId: "slide_37_champions", displayOrder: 1, templateKey: "champions_auto" },

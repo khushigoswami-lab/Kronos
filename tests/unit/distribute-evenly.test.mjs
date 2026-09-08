@@ -8,7 +8,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { distributeEvenly } from "../../src/lib/ppt/generators/distribute-evenly.mjs";
+import {
+  distributeEvenly,
+  distributeEvenlyCapped,
+} from "../../src/lib/ppt/generators/distribute-evenly.mjs";
 
 test("returns a single-element array when total fits in one slide", () => {
   assert.deepEqual(distributeEvenly(5, 8), [5]);
@@ -71,4 +74,24 @@ test("invariant: chunks differ by at most 1 (evenly distributed)", () => {
       );
     }
   }
+});
+
+// ── distributeEvenlyCapped (champions_auto max 2 pages) ─────────────────────
+
+test("capped: within max → single chunk", () => {
+  assert.deepEqual(distributeEvenlyCapped(5, 6, 2), [5]);
+});
+
+test("capped: 8 members max 4 → exactly 2 pages [4,4]", () => {
+  assert.deepEqual(distributeEvenlyCapped(8, 4, 2), [4, 4]);
+});
+
+test("capped: 20 members max 6 would be 4 pages uncapped → still 2 [10,10]", () => {
+  assert.deepEqual(distributeEvenlyCapped(20, 6, 2), [10, 10]);
+  assert.equal(distributeEvenly(20, 6).length, 4);
+});
+
+test("capped: 13 members max 6 → 2 pages (not 3)", () => {
+  assert.deepEqual(distributeEvenlyCapped(13, 6, 2), [7, 6]);
+  assert.equal(distributeEvenly(13, 6).length, 3);
 });

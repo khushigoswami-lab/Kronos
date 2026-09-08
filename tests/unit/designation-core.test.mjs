@@ -274,6 +274,33 @@ test("multi_person with members within maxPerSlide → single slide, all members
   assert.equal(slides["slide_lt"].memberCount, 6);
 });
 
+test("champions_auto with 20 members maxPerSlide=6 → exactly 2 slides (hard cap)", () => {
+  const slides = {};
+  const members = Array.from({ length: 20 }, (_, i) => mkMember(`C${i}`, "x"));
+  const groups = [
+    mkGroup({
+      name: "Champion of the Month",
+      maxPerSlide: 6,
+      slideMappings: [{ slideId: "slide_37_champions", templateKey: "champions_auto" }],
+      members,
+    }),
+  ];
+
+  buildDesignationSlidesCore(slides, groups, {
+    buildSlideData: mockBuildSlideData,
+    resolveUploadPath: mockResolveUploadPath,
+    lookupCatalogTemplateKey: () => undefined,
+  });
+
+  assert.deepEqual(
+    Object.keys(slides).sort(),
+    ["slide_37_champions", "slide_37_champions__2"].sort()
+  );
+  assert.equal(slides["slide_37_champions"].memberCount, 10);
+  assert.equal(slides["slide_37_champions__2"].memberCount, 10);
+  assert.ok(!("slide_37_champions__3" in slides));
+});
+
 // ── sponsor_video_sequence ──────────────────────────────────────────────────
 
 test("sponsor_video_sequence: 3 sponsors, 2 with videos → 5 slide units (name+video interleaved)", () => {

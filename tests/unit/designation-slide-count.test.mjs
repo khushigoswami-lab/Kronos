@@ -38,6 +38,29 @@ test("multi_person: 1 member → 1", () => {
   );
 });
 
+// ── champions_auto: at most 2 pages ─────────────────────────────────────────
+
+test("champions_auto: 6 members max 6 → 1 slide", () => {
+  assert.equal(
+    computeDesignationSlideCount({ templateKey: "champions_auto", memberCount: 6, maxPerSlide: 6 }),
+    1
+  );
+});
+
+test("champions_auto: 8 members max 4 → 2 slides", () => {
+  assert.equal(
+    computeDesignationSlideCount({ templateKey: "champions_auto", memberCount: 8, maxPerSlide: 4 }),
+    2
+  );
+});
+
+test("champions_auto: 20 members max 6 → still only 2 slides (hard cap)", () => {
+  assert.equal(
+    computeDesignationSlideCount({ templateKey: "champions_auto", memberCount: 20, maxPerSlide: 6 }),
+    2
+  );
+});
+
 // ── single-member templates: 1 slide PER designation ────────────────────────
 
 test("single_person: 3 designations → 3 slides", () => {

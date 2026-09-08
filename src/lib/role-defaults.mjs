@@ -324,7 +324,8 @@ export const DEFAULT_ROLES = [
   // single hard-coded member) with auto-switching `champions_auto`
   // template that branches by member count: 1 → sponsor_card-style;
   // 2-6 → grid (2x1, 3x1, 2x2, 3x2). VP self-services assignment via
-  // /designations. maxPerSlide=6 caps the visible grid.
+  // /designations. maxPerSlide=6 caps the visible grid; overflow splits
+  // into at most 2 champions_auto pages (never a 3rd+).
   {
     name: "Champions of the Month",
     slug: "champions-of-the-month",

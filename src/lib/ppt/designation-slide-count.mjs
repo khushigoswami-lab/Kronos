@@ -29,10 +29,13 @@ export const SINGLE_MEMBER_TEMPLATES = new Set([
  * (auto-switching between sponsor_card-style for N=1 and a grid for
  * N≥2). With maxPerSlide=6 the role yields exactly one rendered slide
  * for any assignment count up to 6; beyond that the generator splits
- * additional pages (the Python template defensively caps each slide
- * at 6 to keep the grid sane).
+ * across at most 2 pages (never `__3`+). The Python template
+ * defensively caps each slide at 6 to keep the grid sane.
  */
 export const MULTI_MEMBER_TEMPLATES = new Set(["multi_person", "champions_auto"]);
+
+/** Hard page cap for champions_auto overflow (Kronos / multi-winner). */
+export const CHAMPIONS_AUTO_MAX_PAGES = 2;
 
 /**
  * Templates that emit an interleaved sequence of "name" + "video" units per
@@ -55,6 +58,11 @@ export const SPONSOR_SEQUENCE_TEMPLATES = new Set(["sponsor_video_sequence"]);
  */
 export function computeDesignationSlideCount({ templateKey, memberCount, maxPerSlide, videoCount = 0 }) {
   if (memberCount <= 0) return 0;
+
+  if (templateKey === "champions_auto") {
+    const max = maxPerSlide || 6;
+    return Math.min(CHAMPIONS_AUTO_MAX_PAGES, Math.max(1, Math.ceil(memberCount / max)));
+  }
 
   if (MULTI_MEMBER_TEMPLATES.has(templateKey)) {
     const max = maxPerSlide || 8;
