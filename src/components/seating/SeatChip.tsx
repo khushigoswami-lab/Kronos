@@ -97,6 +97,7 @@ export function SeatChip({
         isSelected={isSelected}
         onClick={onClick}
         isPowerTeam={isPowerTeam}
+        onLockToggle={draggable ? onLockToggle : undefined}
       />
 
       {/* Showrunner star — top-left corner, doesn't conflict with the tag in top-right */}
@@ -118,12 +119,12 @@ export function SeatChip({
         </span>
       )}
 
-      {/* Lock toggle — bottom-right, only shown for non-empty seats when interactive */}
-      {draggable && !isEmpty && onLockToggle && (
+      {/* Lock toggle for unlocked seats in draft mode — click to lock */}
+      {draggable && !isEmpty && !isLocked && onLockToggle && (
         <button
           type="button"
-          aria-label={isLocked ? "Unlock seat" : "Lock seat"}
-          title={isLocked ? "Unlock seat" : "Lock seat"}
+          aria-label="Lock seat"
+          title="Lock seat"
           onPointerDown={(e) => {
             // Block dnd-kit from picking up this PointerDown as a drag start
             e.stopPropagation();
@@ -134,27 +135,21 @@ export function SeatChip({
           }}
           style={{
             position: "absolute",
-            bottom: "1px",
-            right: "1px",
+            bottom: "2px",
+            right: "3px",
             background: "transparent",
             border: "none",
             padding: "0",
             margin: "0",
             cursor: "pointer",
-            color: isLocked
-              ? "var(--seating-lock, #D4A574)"
-              : "var(--text-subtle, var(--muted-foreground))",
+            color: "var(--text-subtle, var(--muted-foreground))",
             display: "flex",
             alignItems: "center",
-            opacity: isLocked ? 1 : 0.55,
+            opacity: 0.45,
             lineHeight: 0,
           }}
         >
-          {isLocked ? (
-            <Lock size={9} strokeWidth={2} />
-          ) : (
-            <Unlock size={9} strokeWidth={2} />
-          )}
+          <Unlock size={9} strokeWidth={2} />
         </button>
       )}
     </div>

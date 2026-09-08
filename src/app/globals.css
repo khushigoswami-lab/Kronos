@@ -103,10 +103,10 @@
   --seating-toolbar-h: 48px;
   --seating-rail-transition-duration: 240ms;
   --text-subtle: #8A8A92;
-  --seating-lock: #C4905A;
+  --seating-lock: #D97706;
   --seating-visitor: #4A82C4;
 
-  /* Seating page â€” alias vars for mockup compatibility */
+  /* Seating page — alias vars for mockup compatibility */
   --text: var(--foreground);
   --text-muted: var(--muted-foreground);
   --surface: var(--muted);
@@ -114,8 +114,10 @@
   --border-strong: rgba(0,0,0,0.18);
   --bni-red-soft: rgba(207, 32, 46, 0.10);
   --bni-red-glow: rgba(207, 32, 46, 0.22);
-  --lock-soft: rgba(196, 144, 90, 0.12);
-  --lock-strong: rgba(196, 144, 90, 0.45);
+  --lock-soft: rgba(245, 158, 11, 0.14);
+  --lock-strong: rgba(217, 119, 6, 0.60);
+  --lock-badge-bg: #D97706;
+  --lock-badge-text: #FFFFFF;
   --visitor-soft: rgba(74, 130, 196, 0.12);
   --visitor-strong: rgba(74, 130, 196, 0.45);
   /* Font alias vars for SeatCell compatibility */
@@ -193,12 +195,12 @@
   --traffic-grey-surface-text: #BDBDBD;
   --traffic-grey-surface-border: rgba(158, 158, 158, 0.35);
 
-  /* Seating Page Tokens â€” Dark */
+  /* Seating Page Tokens — Dark */
   --text-subtle: #5C5C64;
-  --seating-lock: #D4A574;
+  --seating-lock: #FBBF24;
   --seating-visitor: #6B9BD1;
 
-  /* Seating page â€” dark mode overrides */
+  /* Seating page — dark mode overrides */
   --text: var(--foreground);
   --text-muted: var(--muted-foreground);
   --surface: var(--muted);
@@ -206,8 +208,10 @@
   --border-strong: rgba(255,255,255,0.18);
   --bni-red-soft: rgba(207, 32, 46, 0.10);
   --bni-red-glow: rgba(207, 32, 46, 0.22);
-  --lock-soft: rgba(212, 165, 116, 0.12);
-  --lock-strong: rgba(212, 165, 116, 0.45);
+  --lock-soft: rgba(245, 158, 11, 0.18);
+  --lock-strong: rgba(245, 158, 11, 0.65);
+  --lock-badge-bg: #F59E0B;
+  --lock-badge-text: #0F1117;
   --visitor-soft: rgba(107, 155, 209, 0.12);
   --visitor-strong: rgba(107, 155, 209, 0.45);
 }

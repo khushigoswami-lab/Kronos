@@ -1,6 +1,6 @@
 "use client";
 
-import { Star } from "lucide-react";
+import { Star, Lock } from "lucide-react";
 import type { ResolvedAssignment } from "@/types/seating";
 
 export type SeatCellProps = {
@@ -11,6 +11,8 @@ export type SeatCellProps = {
   isPowerTeam?: boolean;
   /** When true, renders a showrunner star (matches the SeatChip star used in arm seats). */
   isShowrunner?: boolean;
+  /** Optional lock toggle callback */
+  onLockToggle?: (seatNumber: number) => void;
 };
 
 /** Derives the display name from the resolved assignment. */
@@ -29,7 +31,7 @@ function resolveTag(a: ResolvedAssignment): string | null {
   if (a.isVisitorAnchor) return "V";
   if (a.assignmentType === "PERSON_LOCKED" || a.assignmentType === "ROLE_LOCKED") {
     if (a.role) return a.role.slug.slice(0, 3).toUpperCase();
-    return "LT";
+    return null;
   }
   return null;
 }
@@ -61,10 +63,14 @@ export function SeatCell({
   onClick,
   isPowerTeam = false,
   isShowrunner = false,
+  onLockToggle,
 }: SeatCellProps) {
   const name = resolveName(assignment);
   const tag = resolveTag(assignment);
   const variant = resolveVariant(assignment);
+  const isLocked =
+    assignment.assignmentType === "PERSON_LOCKED" ||
+    assignment.assignmentType === "ROLE_LOCKED";
   const padded = String(assignment.seatNumber).padStart(3, "0");
 
   const handleClick = () => onClick?.(assignment.seatNumber);
@@ -100,7 +106,7 @@ export function SeatCell({
           ...(variant === "locked" && {
             background:
               "linear-gradient(135deg, var(--card) 0%, var(--lock-soft) 100%)",
-            border: "1px solid var(--lock-strong)",
+            border: "1.5px solid var(--seating-lock, #D97706)",
           }),
           ...(variant === "showrunner" && {
             background:
@@ -160,15 +166,80 @@ export function SeatCell({
           textOverflow: "ellipsis",
           flex: 1,
           textAlign: "center",
-          paddingRight: tag ? "10px" : "2px",
+          paddingRight: isLocked || tag ? "18px" : "2px",
           lineHeight: 1,
         } as React.CSSProperties}
       >
         {name}
       </span>
 
-      {/* Tag top-right: LT, MC, V, etc. */}
-      {tag && (
+      {/* Lock symbol badge for locked seats */}
+      {isLocked && variant !== "empty" && (
+        <span
+          aria-label={onLockToggle ? "Click to unlock seat" : "Locked seat"}
+          title={
+            onLockToggle
+              ? "Locked seat — click to unlock"
+              : assignment.role
+                ? `Locked: ${assignment.role.name}`
+                : "Locked seat"
+          }
+          onClick={
+            onLockToggle
+              ? (e) => {
+                  e.stopPropagation();
+                  onLockToggle(assignment.seatNumber);
+                }
+              : undefined
+          }
+          onPointerDown={
+            onLockToggle
+              ? (e) => {
+                  e.stopPropagation();
+                }
+              : undefined
+          }
+          style={{
+            position: "absolute",
+            top: "2px",
+            right: "3px",
+            display: "inline-flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: "2px",
+            color: "var(--lock-badge-text, #FFFFFF)",
+            background: "var(--lock-badge-bg, var(--seating-lock, #D97706))",
+            borderRadius: "3px",
+            padding: tag ? "1px 4px" : "2px",
+            minWidth: tag ? "auto" : "15px",
+            height: "15px",
+            boxShadow: "0 1px 2px rgba(0,0,0,0.15)",
+            cursor: onLockToggle ? "pointer" : "default",
+            pointerEvents: onLockToggle ? "auto" : "none",
+            lineHeight: 1,
+            zIndex: 2,
+          }}
+        >
+          <Lock size={9} strokeWidth={2.6} />
+          {tag && (
+            <span
+              style={{
+                fontFamily: "var(--font-mono, 'Geist Mono', monospace)",
+                fontSize: "7px",
+                fontWeight: 700,
+                textTransform: "uppercase",
+                letterSpacing: "0.04em",
+                lineHeight: 1,
+              }}
+            >
+              {tag}
+            </span>
+          )}
+        </span>
+      )}
+
+      {/* Other tags (e.g. Visitor "V") when not locked */}
+      {!isLocked && tag && (
         <span
           style={{
             position: "absolute",
@@ -184,7 +255,7 @@ export function SeatCell({
                 ? "var(--seating-visitor, #6B9BD1)"
                 : variant === "showrunner"
                   ? "var(--bni-red)"
-                  : "var(--seating-lock, #D4A574)",
+                  : "var(--seating-lock, #D97706)",
           }}
         >
           {tag}
