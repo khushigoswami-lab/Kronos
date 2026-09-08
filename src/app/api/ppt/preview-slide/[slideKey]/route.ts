@@ -71,7 +71,7 @@ export async function GET(
     }),
     prisma.chapter.findUnique({
       where: { id: chapterId },
-      select: { activeLayoutSnapshot: true, name: true, tagline: true },
+      select: { activeLayoutSnapshot: true, isReferenceChapter: true, name: true, tagline: true },
     }),
   ]);
 
@@ -136,7 +136,7 @@ export async function GET(
   // instead of only showing per-slide MasterLayout customization. Isolated
   // in its own try/catch so a lookup failure degrades to "no branding
   // applied" rather than breaking the whole preview.
-  const kronosChapterId = process.env.KRONOS_CHAPTER_ID ?? null;
+  const isReferenceChapter = Boolean(chapter?.isReferenceChapter);
   let assetLookup: Record<string, string> = {};
   let resolvedDocument = stampedBeforeTheme;
   try {
@@ -165,7 +165,7 @@ export async function GET(
     assetLookup = buildLayoutAssetLookup(referencedAssets);
     const assetDimensions = buildLayoutAssetDimensions(referencedAssets);
     if (chapterTheme) {
-      const isKronosChapter = Boolean(chapterId && kronosChapterId && chapterId === kronosChapterId);
+      const isKronosChapter = isReferenceChapter;
       if (!isKronosChapter) {
         const slideConfig = (slide.config as Record<string, unknown> | null) ?? {};
         const docHasTimer = stampedBeforeTheme?.elements?.some((e) => (e.type as string) === "timer" || e.id?.includes("timer")) ?? false;
@@ -363,7 +363,7 @@ export async function GET(
         data,
         ...(customSlideDef ? { customSlideDef } : {}),
         chapter_id: chapterId,
-        ...(kronosChapterId ? { kronos_chapter_id: kronosChapterId } : {}),
+        
         resolved_layouts: { [slideKey]: resolvedDocument },
         ...(Object.keys(assetLookup).length > 0 ? { asset_lookup: assetLookup } : {}),
       }),

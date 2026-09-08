@@ -7,20 +7,22 @@ import { auth } from "@/lib/auth";
 vi.mock("@/lib/auth", () => ({ auth: vi.fn() }));
 
 describe("GET /api/ppt/preview-slide/[slideKey]", () => {
-  const originalKronosId = process.env.KRONOS_CHAPTER_ID;
   const originalFetch = global.fetch;
 
   beforeEach(() => {
-    vi.mocked(auth).mockResolvedValue({ user: { id: "u1" } } as never);
-    process.env.KRONOS_CHAPTER_ID = "kronos-chapter-id";
+    vi.mocked(auth).mockResolvedValue({
+      user: { id: "u1", role: "SUPER_ADMIN", chapterId: null },
+    } as never);
+    if (!process.env.PPT_SERVICE_URL?.trim()) {
+      process.env.PPT_SERVICE_URL = "http://127.0.0.1:5051";
+    }
   });
 
   afterEach(() => {
-    process.env.KRONOS_CHAPTER_ID = originalKronosId;
     global.fetch = originalFetch;
   });
 
-  it("sends chapter_id, kronos_chapter_id, and the resolved chapter-active layout to ppt-service", async () => {
+  it("sends chapter_id and the resolved chapter-active layout to ppt-service", async () => {
     const chapter = await prisma.chapter.create({
       data: { name: "Preview Test Chapter", slug: `preview-test-${Date.now()}`, meetingDay: "WEDNESDAY" },
     });
@@ -63,8 +65,10 @@ describe("GET /api/ppt/preview-slide/[slideKey]", () => {
 
     expect(capturedBody).not.toBeNull();
     expect(capturedBody!.chapter_id).toBe(chapter.id);
-    expect(capturedBody!.kronos_chapter_id).toBe("kronos-chapter-id");
-    expect(capturedBody!.resolved_layouts).toEqual({ slide_welcome: doc });
+    expect(capturedBody!).not.toHaveProperty("kronos_chapter_id");
+    expect(capturedBody!.resolved_layouts).toEqual({
+      slide_welcome: { ...doc, templateKey: "welcome" },
+    });
 
     await prisma.slideDefinition.delete({ where: { id: slide.id } });
     await prisma.chapter.update({ where: { id: chapter.id }, data: { activeMasterLayoutId: null } });

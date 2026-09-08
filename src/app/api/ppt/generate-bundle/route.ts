@@ -188,7 +188,7 @@ export async function POST(request: NextRequest) {
     try {
       const chapter = await prisma.chapter.findUnique({
         where: { id: chapterId },
-        select: { name: true, pptLayoutOption: true, activeLayoutSnapshot: true },
+        select: { name: true, pptLayoutOption: true, activeLayoutSnapshot: true, isReferenceChapter: true },
       });
       chapterName = chapter?.name ?? null;
 
@@ -210,7 +210,7 @@ export async function POST(request: NextRequest) {
       const layoutResolution = resolveChapterSlideLayouts(
         {
           chapterId,
-          kronosChapterId: process.env.KRONOS_CHAPTER_ID ?? null,
+          isReferenceChapter: Boolean(chapter?.isReferenceChapter),
           pptLayoutOption: chapter?.pptLayoutOption,
           activeLayoutSnapshot: chapter?.activeLayoutSnapshot as MasterLayoutDocument | null,
           slideDefs: slideDefinitions.map((d) => ({
@@ -234,7 +234,7 @@ export async function POST(request: NextRequest) {
       payloadToSubmit = injectChapterLayouts({
         body: resolvedPayload,
         chapterId,
-        kronosChapterId: process.env.KRONOS_CHAPTER_ID ?? null,
+        isReferenceChapter: Boolean(chapter?.isReferenceChapter),
         resolution: layoutResolution,
       });
     } catch {
