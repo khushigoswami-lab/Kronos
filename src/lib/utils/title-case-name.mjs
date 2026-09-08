@@ -1,10 +1,10 @@
 const KEEP_UPPER = new Set(["CA", "CS", "LVH", "LT", "VP", "ST", "BNI", "IT", "HR"]);
-const DR_VARIANTS = new Set(["DR", "DR.", "Dr", "Dr.", "dr", "dr."]);
+const DR_VARIANTS = new Set(["DR", "DR.", "Dr", "Dr.", "dr", "dr.", "DR,", "Dr,", "dr,"]);
 
-// Pre-pass A: split "PREFIX.NAME" at the dot, regardless of case.
-// e.g. "DR.BINNY" → "DR. BINNY", "CA.Saharsh" → "CA. Saharsh".
-// The dot is an unambiguous structural marker — no lookahead ambiguity.
-const TITLE_DOT_GLUE_RE = /\b(Dr|DR|dr|CA|CS|LVH|LT|VP|ST|BNI|IT|HR)\.([A-Za-z])/g;
+// Pre-pass A: split "PREFIX.NAME" or "PREFIX,NAME" at the punctuation, regardless of case.
+// e.g. "DR.BINNY" → "DR. BINNY", "CA.Saharsh" → "CA. Saharsh", "Dr,Nitinkumar" → "Dr. Nitinkumar".
+// The punctuation is an unambiguous structural marker — no lookahead ambiguity.
+const TITLE_DOT_GLUE_RE = /\b(Dr|DR|dr|CA|CS|LVH|LT|VP|ST|BNI|IT|HR)[\.,]([A-Za-z])/g;
 
 // Pre-pass B: split "PREFIXName" (no dot, no space) where the name starts with
 // cap+lower — the signature of a proper name ("CSJaymeen" → "CS Jaymeen").
@@ -17,7 +17,7 @@ const TITLE_NOSPACE_GLUE_RE = /\b(Dr\.?|DR\.?|dr\.?|CA\.?|CS\.?|LVH\.?|LT\.?|VP\
  * Normalize a name for display:
  *   - collapses whitespace
  *   - inserts a space after a title prefix when the author omitted it ("Dr.Binny" → "Dr. Binny")
- *   - maps any Dr/DR/dr (with or without dot) to "Dr." (capital D, dot)
+ *   - maps any Dr/DR/dr (with or without dot or comma) to "Dr." (capital D, dot)
  *   - keeps CA/CS/LVH/LT/VP/ST/BNI/IT/HR ALL-CAPS (no trailing dot even if user typed one)
  *   - title-cases every other word (first letter upper, rest lower)
  *   - preserves author spelling — "Virral", "Dhrumell" are left alone
@@ -27,7 +27,7 @@ const TITLE_NOSPACE_GLUE_RE = /\b(Dr\.?|DR\.?|dr\.?|CA\.?|CS\.?|LVH\.?|LT\.?|VP\
  */
 export function titleCaseName(text) {
   if (!text) return text;
-  // Step 1a: split "PREFIX.NAME" at the dot (handles "DR.BINNY", "CA.Saharsh").
+  // Step 1a: split "PREFIX.NAME" at the dot/comma (handles "DR.BINNY", "CA.Saharsh", "Dr,Nitinkumar").
   const dotSplit = text.trim().replace(TITLE_DOT_GLUE_RE, (_, pfx, letter) => `${pfx}. ${letter}`);
   // Step 1b: split "PREFIXName" where name starts cap+lower (handles "CSJaymeen").
   //          Safe against all-caps: "DREAM" lookahead "EA" (A≠lower) → no match.
@@ -41,11 +41,12 @@ export function titleCaseName(text) {
     .map((w) => {
       if (!w) return w;
       if (DR_VARIANTS.has(w)) return "Dr.";
-      const stripped = w.replace(/\.$/, "");
+      const stripped = w.replace(/[\.,]+$/, "");
       const upper = stripped.toUpperCase();
+      if (upper === "DR") return "Dr.";
       if (KEEP_UPPER.has(upper)) return upper;
       if (w.length === 1) return w.toUpperCase();
-      return w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
+      return stripped.charAt(0).toUpperCase() + stripped.slice(1).toLowerCase();
     })
     .join(" ");
 }

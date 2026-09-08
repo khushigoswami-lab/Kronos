@@ -334,6 +334,26 @@ describe("POST /api/chapters/:chapterId/seating/import-csv", () => {
     expect(json.imported).toBe(1);
   });
 
+  it("matches a CSV name with a comma after title prefix (e.g. 'Dr, Nitinkumar Rathod') against a DB member", async () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    vi.mocked(prisma.seatingOrder.findFirst).mockResolvedValue(null);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    vi.mocked(prisma.member.findMany).mockResolvedValue([
+      { id: ALICE_ID, firstName: "Nitinkumar", lastName: "Rathod" },
+    ] as any);
+    mockTransactionFor(1);
+
+    const csv = 'seat,member_name\n1,"Dr, Nitinkumar Rathod"\n';
+    const res = await importCsv(makeRequest(csvBuffer(csv)), {
+      params: Promise.resolve({ chapterId: CHAPTER_ID }),
+    });
+    const json = await res.json();
+
+    expect(res.status).toBe(201);
+    expect(json.imported).toBe(1);
+    expect(json.warnings).toEqual([]);
+  });
+
   it("creates a visitor-anchor seat (not a resolution failure) for a VISITOR row", async () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     vi.mocked(prisma.seatingOrder.findFirst).mockResolvedValue(null);

@@ -87,3 +87,16 @@ test("all-caps DRAMA CLUB is not split (DB input)", () => {
 test("all-caps DR BINNY SHAH gets Dr. prefix (DB input)", () => {
   assert.equal(titleCaseName("DR BINNY SHAH"), "Dr. Binny Shah");
 });
+
+test("Dr, with comma normalizes to Dr.", () => {
+  assert.equal(titleCaseName("Dr, Nitinkumar Rathod"), "Dr. Nitinkumar Rathod");
+});
+
+test("all-caps DR, with comma normalizes to Dr.", () => {
+  assert.equal(titleCaseName("DR, NITINKUMAR RATHOD"), "Dr. Nitinkumar Rathod");
+});
+
+test("CA, with comma normalizes to CA without punctuation", () => {
+  assert.equal(titleCaseName("CA, Saharsh Gandhi"), "CA Saharsh Gandhi");
+});
+

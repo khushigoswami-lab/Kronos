@@ -25,19 +25,20 @@ describe("parseSittingArrangementGrid", () => {
     expect(bySeat[55]).toBe("CA Saharsh Gandhi");
     expect(bySeat[54]).toBe("Smit shah");
     expect(bySeat[56]).toBe("Pradeep Punjabi");
-    expect(bySeat[91]).toBe("DARSHAN PANCHAL");
+    expect(bySeat[21]).toBe("DARSHAN PANCHAL");
     expect(bySeat[20]).toBe("Vyomesh Shah");
     expect(bySeat[4]).toBe("Anuj Anjaria");
-    expect(bySeat[109]).toBe("Abhishek Mandhania");
+    expect(bySeat[5]).toBe("Abhishek Mandhania");
     expect(bySeat[106]).toBe("VISITOR");
     expect(bySeat[107]).toBe("VISITOR");
     expect(bySeat[1]).toBe("Gaurang Shah");
     expect(bySeat[2]).toBe("Stavan Pandya");
     expect(bySeat[3]).toBe("KINNARI SONI");
-    // Orphan seat numbers without an adjacent name are skipped
-    expect(bySeat[21]).toBeUndefined();
+    // Empty outer seats without an adjacent name are not assigned
+    expect(bySeat[91]).toBeUndefined();
     expect(bySeat[90]).toBeUndefined();
-    expect(bySeat[5]).toBeUndefined();
+    expect(bySeat[109]).toBeUndefined();
+    expect(bySeat[108]).toBeUndefined();
   });
 
   it("looksLikeSittingArrangement is true for chart grids and false for tiny sheets", () => {

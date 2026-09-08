@@ -47,7 +47,7 @@ function memberKey(firstName: string, lastName: string): string {
 function stripLeadingTitle(name: string): string {
   const parts = name.trim().split(/\s+/);
   if (parts.length <= 1) return name.trim();
-  const first = parts[0].replace(/\.$/, "").toUpperCase();
+  const first = parts[0].replace(/[\.,]+$/, "").toUpperCase();
   if (TITLE_TOKENS.has(first)) {
     return parts.slice(1).join(" ");
   }
@@ -56,15 +56,15 @@ function stripLeadingTitle(name: string): string {
 
 /**
  * Canonical comparison key for deterministic (never fuzzy) name matching:
- * strip a stray trailing period (export-tool artifact, not a title marker),
- * apply titleCaseName() normalization (case/whitespace/dot-glue), then strip
- * a leading title token. Applied identically to both the CSV name and the
- * DB's "firstName lastName" — this symmetry is what makes the match work
- * regardless of which side the title designation appears on.
+ * strip stray trailing punctuation (export-tool artifact, not a title marker),
+ * apply titleCaseName() normalization (case/whitespace/dot-glue/comma-cleanup),
+ * then strip a leading title token. Applied identically to both the CSV name
+ * and the DB's "firstName lastName" — this symmetry is what makes the match
+ * work regardless of which side the title designation appears on.
  */
 function matchKey(rawName: string): string {
-  const withoutTrailingDot = rawName.trim().replace(/\.+$/, "");
-  return stripLeadingTitle(titleCaseName(withoutTrailingDot)).toUpperCase();
+  const withoutTrailingPunct = rawName.trim().replace(/[\.,]+$/, "");
+  return stripLeadingTitle(titleCaseName(withoutTrailingPunct)).toUpperCase();
 }
 
 /**
@@ -422,12 +422,14 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
 
     /**
      * Split a raw full name into { firstName, lastName }.
+     * - Normalizes title casing and punctuation ("Dr," → "Dr.")
      * - If only one word: firstName = word, lastName = "."
      * - Otherwise: firstName = first word, lastName = rest
      * Titles like "Dr." are left in place so the display name looks right.
      */
     function splitName(raw: string): { firstName: string; lastName: string } {
-      const parts = raw.trim().split(/\s+/);
+      const normalized = titleCaseName(raw.trim());
+      const parts = normalized.split(/\s+/);
       if (parts.length === 1) return { firstName: parts[0], lastName: "." };
       return { firstName: parts[0], lastName: parts.slice(1).join(" ") };
     }

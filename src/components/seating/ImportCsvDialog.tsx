@@ -236,9 +236,23 @@ export function ImportCsvDialog({
                     style={{ color: "var(--muted-foreground)" }}
                   >
                     <AlertCircle className="w-3.5 h-3.5" />
-                    {success.warnings.length === 1
-                      ? "1 row skipped — needs attention"
-                      : `${success.warnings.length} rows skipped — need attention`}
+                    {(() => {
+                      const skippedCount = success.warnings.filter(
+                        (w) => !w.message.includes("added as a new member")
+                      ).length;
+                      const noticeCount = success.warnings.length - skippedCount;
+                      if (skippedCount > 0 && noticeCount > 0) {
+                        return `${skippedCount} row${skippedCount === 1 ? "" : "s"} skipped, ${noticeCount} notice${noticeCount === 1 ? "" : "s"} — need attention`;
+                      }
+                      if (skippedCount > 0) {
+                        return skippedCount === 1
+                          ? "1 row skipped — needs attention"
+                          : `${skippedCount} rows skipped — need attention`;
+                      }
+                      return noticeCount === 1
+                        ? "1 notice — needs attention"
+                        : `${noticeCount} notices — need attention`;
+                    })()}
                   </div>
                   <ul className="space-y-1">
                     {success.warnings.map((w, i) => (
