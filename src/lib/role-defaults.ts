@@ -18,6 +18,8 @@ export interface DefaultRole {
   frequency: RoleFrequency;
   displayMode: "ROLE_TITLE" | "COMPANY_INFO" | "MEMBER_NAME" | "COMPANY_ONLY";
   maxPerSlide?: number;
+  /** Hard overflow page cap; omit for template default. */
+  maxSlidePages?: number;
   templateKey?: string;
   slideMappings: DefaultRoleSlideMapping[];
 }
@@ -286,6 +288,7 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     displayMode: "COMPANY_INFO",
     // Overflow splits across at most 2 champions_auto pages (see CHAMPIONS_AUTO_MAX_PAGES).
     maxPerSlide: 6,
+    maxSlidePages: 2,
     slideMappings: [
       { slideId: "slide_37_champions", displayOrder: 1, templateKey: "champions_auto" },
     ],

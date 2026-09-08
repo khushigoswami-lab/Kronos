@@ -61,6 +61,30 @@ test("champions_auto: 20 members max 6 → still only 2 slides (hard cap)", () =
   );
 });
 
+test("champions_auto: maxSlidePages=3 overrides default cap of 2", () => {
+  assert.equal(
+    computeDesignationSlideCount({
+      templateKey: "champions_auto",
+      memberCount: 20,
+      maxPerSlide: 6,
+      maxSlidePages: 3,
+    }),
+    3
+  );
+});
+
+test("multi_person: maxSlidePages=2 caps 15/5 from 3 → 2", () => {
+  assert.equal(
+    computeDesignationSlideCount({
+      templateKey: "multi_person",
+      memberCount: 15,
+      maxPerSlide: 5,
+      maxSlidePages: 2,
+    }),
+    2
+  );
+});
+
 // ── single-member templates: 1 slide PER designation ────────────────────────
 
 test("single_person: 3 designations → 3 slides", () => {

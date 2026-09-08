@@ -53,7 +53,7 @@ export {
  * one slide mapping (used by the UI to surface "auto-filled" feedback).
  *
  * @param {Record<string, any>} slides
- * @param {Array<{role: { name: string; maxPerSlide: number; displayMode?: string; slideMappings: Array<{slideId: string; templateKey: string | null; displayMode?: string | null}> }, members: Array<any>}>} groups
+ * @param {Array<{role: { name: string; maxPerSlide: number; maxSlidePages?: number | null; displayMode?: string; slideMappings: Array<{slideId: string; templateKey: string | null; displayMode?: string | null}> }, members: Array<any>}>} groups
  * @param {{
  *   buildSlideData: (templateKey: string, members: any[], roleName: string, displayMode: string) => any,
  *   resolveUploadPath: (url: string | null | undefined) => string,
@@ -128,19 +128,21 @@ export function buildDesignationSlidesCore(slides, groups, deps) {
       }
 
       // ── multi_person / champions_auto: chunk across maxPerSlide
-      // champions_auto hard-caps at 2 pages so large winner lists never
-      // invent a 3rd+ Champions slide.
+      // Optional role.maxSlidePages hard-caps overflow (champions_auto
+      // defaults to CHAMPIONS_AUTO_MAX_PAGES when unset).
       if (MULTI_MEMBER_TEMPLATES.has(templateKey)) {
         if (roleMembers.length === 0) continue;
         if (roleMembers.length > role.maxPerSlide) {
-          const chunkSizes =
-            templateKey === "champions_auto"
-              ? distributeEvenlyCapped(
-                  roleMembers.length,
-                  role.maxPerSlide,
-                  CHAMPIONS_AUTO_MAX_PAGES
-                )
-              : distributeEvenly(roleMembers.length, role.maxPerSlide);
+          const configuredCap =
+            typeof role.maxSlidePages === "number" && role.maxSlidePages > 0
+              ? role.maxSlidePages
+              : null;
+          const pageCap =
+            configuredCap ??
+            (templateKey === "champions_auto" ? CHAMPIONS_AUTO_MAX_PAGES : null);
+          const chunkSizes = pageCap
+            ? distributeEvenlyCapped(roleMembers.length, role.maxPerSlide, pageCap)
+            : distributeEvenly(roleMembers.length, role.maxPerSlide);
           let offset = 0;
           chunkSizes.forEach((size, index) => {
             const chunk = roleMembers.slice(offset, offset + size);

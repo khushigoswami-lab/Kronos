@@ -14,6 +14,7 @@ const updateRoleSchema = z.object({
   frequency: z.enum(["WEEKLY", "MONTHLY", "TENURE"]).optional(),
   isActive: z.boolean().optional(),
   maxPerSlide: z.number().int().min(1).max(50).optional(),
+  maxSlidePages: z.number().int().min(1).max(20).nullable().optional(),
   displayMode: z.enum(["ROLE_TITLE", "COMPANY_INFO", "MEMBER_NAME", "BLANK"]).optional(),
 });
 

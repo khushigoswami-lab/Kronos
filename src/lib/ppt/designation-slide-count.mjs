@@ -52,21 +52,39 @@ export const SPONSOR_SEQUENCE_TEMPLATES = new Set(["sponsor_video_sequence"]);
  * @param {string} args.templateKey  The mapping's templateKey (e.g. "multi_person").
  * @param {number} args.memberCount  Number of designations (members) for the role.
  * @param {number} args.maxPerSlide  Role's maxPerSlide (only used by multi_person).
+ * @param {number|null|undefined} [args.maxSlidePages] Optional hard page cap from
+ *   RoleDefinition.maxSlidePages. null/undefined → template default
+ *   (champions_auto: CHAMPIONS_AUTO_MAX_PAGES, multi_person: unlimited).
  * @param {number} [args.videoCount] Count of members with a productServiceVideo,
  *                                    only consulted for sponsor_video_sequence.
  * @returns {number}
  */
-export function computeDesignationSlideCount({ templateKey, memberCount, maxPerSlide, videoCount = 0 }) {
+export function computeDesignationSlideCount({
+  templateKey,
+  memberCount,
+  maxPerSlide,
+  maxSlidePages,
+  videoCount = 0,
+}) {
   if (memberCount <= 0) return 0;
 
   if (templateKey === "champions_auto") {
     const max = maxPerSlide || 6;
-    return Math.min(CHAMPIONS_AUTO_MAX_PAGES, Math.max(1, Math.ceil(memberCount / max)));
+    const uncapped = Math.max(1, Math.ceil(memberCount / max));
+    const pageCap =
+      typeof maxSlidePages === "number" && maxSlidePages > 0
+        ? maxSlidePages
+        : CHAMPIONS_AUTO_MAX_PAGES;
+    return Math.min(pageCap, uncapped);
   }
 
   if (MULTI_MEMBER_TEMPLATES.has(templateKey)) {
     const max = maxPerSlide || 8;
-    return Math.max(1, Math.ceil(memberCount / max));
+    const uncapped = Math.max(1, Math.ceil(memberCount / max));
+    if (typeof maxSlidePages === "number" && maxSlidePages > 0) {
+      return Math.min(maxSlidePages, uncapped);
+    }
+    return uncapped;
   }
 
   if (SINGLE_MEMBER_TEMPLATES.has(templateKey)) {

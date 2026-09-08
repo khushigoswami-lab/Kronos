@@ -13,6 +13,7 @@ interface DefaultRole {
   frequency: RoleFrequency;
   displayMode: DisplayMode; // Smart default for this role's slide subtitle
   maxPerSlide?: number;
+  maxSlidePages?: number;
   slideMappings: { slideId: string; displayOrder: number; templateKey?: string }[];
 }
 
@@ -42,6 +43,7 @@ export async function seedDefaultRoles(
         displayMode: role.displayMode as SlideDisplayMode,
         displayOrder: displayOrderStart + i,
         ...(role.maxPerSlide !== undefined ? { maxPerSlide: role.maxPerSlide } : {}),
+        ...(role.maxSlidePages !== undefined ? { maxSlidePages: role.maxSlidePages } : {}),
       },
     });
 

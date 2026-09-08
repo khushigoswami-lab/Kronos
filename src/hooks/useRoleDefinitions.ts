@@ -29,6 +29,7 @@ export interface SlideMapping {
   slideId: string;
   displayOrder: number;
   displayMode: SlideDisplayMode;
+  templateKey?: string | null;
 }
 
 export interface RoleDefinition {
@@ -41,6 +42,8 @@ export interface RoleDefinition {
   displayOrder: number;
   isActive: boolean;
   maxPerSlide: number;
+  /** Hard overflow page cap; null = template default. */
+  maxSlidePages: number | null;
   displayMode: SlideDisplayMode;
   assigneeCount: number;
   lastUpdated: string;
@@ -64,7 +67,14 @@ export function useRoleDefinitions(chapterId: string | null, options?: { include
 export function useCreateRole(chapterId: string | null) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (data: { name: string; allowMultiple: boolean; frequency: string; maxPerSlide?: number; displayMode?: SlideDisplayMode }) => {
+    mutationFn: async (data: {
+      name: string;
+      allowMultiple: boolean;
+      frequency: string;
+      maxPerSlide?: number;
+      maxSlidePages?: number | null;
+      displayMode?: SlideDisplayMode;
+    }) => {
       const res = await fetch(`/api/chapters/${chapterId}/role-definitions`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -82,7 +92,19 @@ export function useCreateRole(chapterId: string | null) {
 export function useUpdateRole(chapterId: string | null) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({ roleId, ...data }: { roleId: string; name?: string; allowMultiple?: boolean; frequency?: string; isActive?: boolean; maxPerSlide?: number; displayMode?: SlideDisplayMode }) => {
+    mutationFn: async ({
+      roleId,
+      ...data
+    }: {
+      roleId: string;
+      name?: string;
+      allowMultiple?: boolean;
+      frequency?: string;
+      isActive?: boolean;
+      maxPerSlide?: number;
+      maxSlidePages?: number | null;
+      displayMode?: SlideDisplayMode;
+    }) => {
       const res = await fetch(`/api/chapters/${chapterId}/role-definitions/${roleId}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },

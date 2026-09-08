@@ -74,11 +74,12 @@ function mockResolveUploadPath(url) {
 }
 
 /** Build a role group like what designation.ts assembles from prisma rows. */
-function mkGroup({ name, maxPerSlide = 8, displayMode = "COMPANY_INFO", slideMappings, members }) {
+function mkGroup({ name, maxPerSlide = 8, maxSlidePages = null, displayMode = "COMPANY_INFO", slideMappings, members }) {
   return {
     role: {
       name,
       maxPerSlide,
+      maxSlidePages,
       displayMode,
       slideMappings,
     },
@@ -299,6 +300,30 @@ test("champions_auto with 20 members maxPerSlide=6 → exactly 2 slides (hard ca
   assert.equal(slides["slide_37_champions"].memberCount, 10);
   assert.equal(slides["slide_37_champions__2"].memberCount, 10);
   assert.ok(!("slide_37_champions__3" in slides));
+});
+
+test("champions_auto respects role.maxSlidePages=3", () => {
+  const slides = {};
+  const members = Array.from({ length: 18 }, (_, i) => mkMember(`C${i}`, "x"));
+  const groups = [
+    mkGroup({
+      name: "Champion of the Month",
+      maxPerSlide: 6,
+      maxSlidePages: 3,
+      slideMappings: [{ slideId: "slide_37_champions", templateKey: "champions_auto" }],
+      members,
+    }),
+  ];
+
+  buildDesignationSlidesCore(slides, groups, {
+    buildSlideData: mockBuildSlideData,
+    resolveUploadPath: mockResolveUploadPath,
+    lookupCatalogTemplateKey: () => undefined,
+  });
+
+  assert.equal(Object.keys(slides).length, 3);
+  assert.ok("slide_37_champions__3" in slides);
+  assert.ok(!("slide_37_champions__4" in slides));
 });
 
 // ── sponsor_video_sequence ──────────────────────────────────────────────────

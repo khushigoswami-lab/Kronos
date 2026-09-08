@@ -23,6 +23,7 @@
  * @property {"WEEKLY" | "MONTHLY" | "TENURE"} frequency
  * @property {"ROLE_TITLE" | "COMPANY_INFO" | "MEMBER_NAME" | "COMPANY_ONLY"} displayMode
  * @property {number} [maxPerSlide]           Defaults to 8 in the schema
+ * @property {number} [maxSlidePages]         Hard overflow page cap (Champions: 2)
  * @property {DefaultRoleSlideMapping[]} slideMappings
  */
 
@@ -333,6 +334,7 @@ export const DEFAULT_ROLES = [
     frequency: "MONTHLY",
     displayMode: "COMPANY_INFO",
     maxPerSlide: 6,
+    maxSlidePages: 2,
     slideMappings: [
       { slideId: "slide_37_champions", displayOrder: 1, templateKey: "champions_auto" },
     ],

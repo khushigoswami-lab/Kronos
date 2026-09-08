@@ -13,6 +13,7 @@ const createRoleSchema = z.object({
   allowMultiple: z.boolean(),
   frequency: z.enum(["WEEKLY", "MONTHLY", "TENURE"]),
   maxPerSlide: z.number().int().min(1).max(50).optional(),
+  maxSlidePages: z.number().int().min(1).max(20).nullable().optional(),
   displayMode: z.enum(["ROLE_TITLE", "COMPANY_INFO", "MEMBER_NAME", "BLANK"]).optional(),
 });
 
@@ -122,6 +123,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         frequency: parsed.frequency,
         displayOrder,
         ...(resolvedMaxPerSlide !== undefined ? { maxPerSlide: resolvedMaxPerSlide } : {}),
+        ...(parsed.maxSlidePages !== undefined ? { maxSlidePages: parsed.maxSlidePages } : {}),
         ...(parsed.displayMode !== undefined ? { displayMode: parsed.displayMode } : {}),
         updatedBy: actor?.id ?? null,
       },

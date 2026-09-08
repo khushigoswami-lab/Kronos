@@ -68,6 +68,9 @@ model Chapter {
   whatsappPhoneNumberId        String?
   whatsappTokenCiphertext      String?
   whatsappTokenIv              String?
+  /// When true, PPT pipeline keeps reference-theme behavior (skip layout fan-out /
+  /// baked theme chrome). Set for the platform reference chapter (historically Kronos).
+  isReferenceChapter           Boolean                     @default(false)
   attendanceRecords            AttendanceRecord[]
   bniCredential                BniCredential?
   bniFetchHistory              BniFetchHistory[]
@@ -462,6 +465,9 @@ model RoleDefinition {
   displayOrder       Int                  @default(0)
   isActive           Boolean              @default(true)
   maxPerSlide        Int                  @default(8)
+  /// Hard cap on overflow pages for multi-member templates (null = template default:
+  /// champions_auto → 2, multi_person → unlimited).
+  maxSlidePages      Int?
   displayMode        SlideDisplayMode     @default(COMPANY_INFO)
   createdAt          DateTime             @default(now())
   updatedAt          DateTime             @updatedAt

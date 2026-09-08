@@ -100,6 +100,7 @@ export async function fetchSlideNumbering(
       roleDefinition: {
         select: {
           maxPerSlide: true,
+          maxSlidePages: true,
           _count: { select: { designations: true } },
         },
       },
@@ -239,6 +240,7 @@ export async function fetchSlideNumbering(
         templateKey,
         memberCount,
         maxPerSlide: mapping.roleDefinition.maxPerSlide,
+        maxSlidePages: mapping.roleDefinition.maxSlidePages,
         videoCount,
       });
       continue;

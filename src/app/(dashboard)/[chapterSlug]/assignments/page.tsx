@@ -127,7 +127,7 @@ const DISPLAY_MODE_OPTIONS: { value: SlideDisplayMode; label: string }[] = [
   { value: "BLANK", label: "Blank" },
 ];
 
-const MULTI_SLIDE_TEMPLATES = new Set(["multi_person"]);
+const MULTI_SLIDE_TEMPLATES = new Set(["multi_person", "champions_auto"]);
 
 // --- Helpers ---
 
@@ -817,8 +817,15 @@ function RoleSection({ role, chapterId, assignments, members, justAddedClientId,
   const roleHasDuplicates = duplicateInRoleCount > 0;
 
   const showDisplayMode = role.slideMappings.length > 0;
-  const hasMultiSlide = role.slideMappings.some((m) => MULTI_SLIDE_TEMPLATES.has(SLIDE_SPEC_MAP.get(m.slideId)?.templateKey ?? ""));
+  const hasMultiSlide = role.slideMappings.some((m) => {
+    const fromMapping = m.templateKey;
+    const fromCatalog = SLIDE_SPEC_MAP.get(m.slideId)?.templateKey ?? "";
+    return MULTI_SLIDE_TEMPLATES.has(fromMapping || fromCatalog);
+  });
   const showMaxPerSlide = role.allowMultiple && hasMultiSlide;
+  const isChampionsRole = role.slideMappings.some(
+    (m) => (m.templateKey || SLIDE_SPEC_MAP.get(m.slideId)?.templateKey) === "champions_auto"
+  );
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
@@ -941,6 +948,17 @@ function RoleSection({ role, chapterId, assignments, members, justAddedClientId,
               <div className="space-y-1">
                 <Label className="text-xs">Max members per slide</Label>
                 <MaxPerSlideInline role={role} chapterId={chapterId} />
+              </div>
+            )}
+
+            {showMaxPerSlide && (
+              <div className="space-y-1">
+                <Label className="text-xs">Max slides</Label>
+                <MaxSlidePagesInline
+                  role={role}
+                  chapterId={chapterId}
+                  isChampionsRole={isChampionsRole}
+                />
               </div>
             )}
 
@@ -1266,7 +1284,66 @@ function MaxPerSlideInline({ role, chapterId }: MaxPerSlideInlineProps) {
         className="h-8 text-sm"
       />
       <p className="text-[10px] text-muted-foreground leading-relaxed">
-        Members over this limit split to additional slides.
+        Members over this limit split evenly across additional slides.
+      </p>
+    </div>
+  );
+}
+
+interface MaxSlidePagesInlineProps {
+  role: RoleDefinition;
+  chapterId: string;
+  isChampionsRole: boolean;
+}
+
+function MaxSlidePagesInline({ role, chapterId, isChampionsRole }: MaxSlidePagesInlineProps) {
+  const [draft, setDraft] = useState<string>(
+    role.maxSlidePages != null ? String(role.maxSlidePages) : ""
+  );
+  const updateRole = useUpdateRole(chapterId);
+
+  useEffect(() => {
+    setDraft(role.maxSlidePages != null ? String(role.maxSlidePages) : "");
+  }, [role.maxSlidePages]);
+
+  const commit = async () => {
+    const trimmed = draft.trim();
+    const next: number | null =
+      trimmed === ""
+        ? null
+        : Math.min(20, Math.max(1, Math.floor(Number(trimmed)) || 1));
+    if (next === role.maxSlidePages) return;
+    try {
+      await updateRole.mutateAsync({ roleId: role.id, maxSlidePages: next });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to update max slides");
+      setDraft(role.maxSlidePages != null ? String(role.maxSlidePages) : "");
+    }
+  };
+
+  return (
+    <div className="space-y-1">
+      <Input
+        id={`max-slide-pages-inline-${role.id}`}
+        type="number"
+        min={1}
+        max={20}
+        placeholder={isChampionsRole ? "Default: 2" : "No cap"}
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={() => commit()}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            commit();
+          }
+        }}
+        disabled={updateRole.isPending}
+        className="h-8 text-sm"
+      />
+      <p className="text-[10px] text-muted-foreground leading-relaxed">
+        Hard cap on overflow pages. Empty uses template default
+        {isChampionsRole ? " (Champions: 2)" : " (no cap)"}.
       </p>
     </div>
   );
@@ -1408,7 +1485,7 @@ interface RoleEditDialogProps {
 function RoleEditDialog({ role, chapterId, onClose, onRequestDelete }: RoleEditDialogProps) {
   const updateRole = useUpdateRole(chapterId);
   const updateSlides = useUpdateSlideMappings(chapterId);
-  const { data: health } = useSlideHealth();
+  const { data: health } = useSlideHealth(chapterId);
 
   const [name, setName] = useState(role.name);
   const [allowMultiple, setAllowMultiple] = useState(role.allowMultiple);
@@ -1743,7 +1820,7 @@ function SlideAdder({ existingSlideIds, onAdd, currentRoleId = null, chapterId }
   const [selectedTemplate, setSelectedTemplate] = useState<string>("");
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const { data: health } = useSlideHealth();
+  const { data: health } = useSlideHealth(chapterId);
   // R12-followup: pull the chapter's full slide list so we can include custom
   // DESIGNATION rows (admin-added via /slide-manager Add Slide). The static
   // SLIDE_CATALOG is the system seed only and silently hides them.
@@ -1949,7 +2026,7 @@ interface RoleCreateDialogProps {
 function RoleCreateDialog({ chapterId, onClose }: RoleCreateDialogProps) {
   const createRole = useCreateRole(chapterId);
   const updateSlides = useUpdateSlideMappings(chapterId);
-  const { data: health } = useSlideHealth();
+  const { data: health } = useSlideHealth(chapterId);
 
   const [name, setName] = useState("");
   const [allowMultiple, setAllowMultiple] = useState(false);
