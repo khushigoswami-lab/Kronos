@@ -23,18 +23,19 @@ import type { PptLayoutOption } from "@prisma/client";
 // (resolveEffectiveLayout + resolveChapterLayoutSource) so both deck paths
 // resolve identically.
 //
-// Kronos exemption: when the chapter IS the Kronos chapter
-// (chapter_id === KRONOS_CHAPTER_ID), the payload is left untouched —
+// Reference-chapter exemption: when Chapter.isReferenceChapter is true
+// (historically the Kronos chapter), the payload is left untouched —
 // ppt-service keeps kronos_theme.pptx and skips chrome for that chapter, and
 // the one-click deck output stays byte-identical to pre-feature behavior.
-// Non-Kronos chapters get the injected identity + layouts so the selected
+// Non-reference chapters get the injected identity + layouts so the selected
 // layout option renders. Theme merge (logo/header/footer/bg) is also skipped
-// for Kronos so it never fights the baked theme.
+// for reference chapters so it never fights the baked theme.
 // ============================================================================
 
 export interface ChapterLayoutInjectionContext {
   chapterId: string | null;
-  kronosChapterId: string | null;
+  /** True for the baked-theme reference chapter (e.g. Kronos). */
+  isReferenceChapter: boolean;
   /** Selected PPT layout option (undefined → treated as CUSTOM). */
   pptLayoutOption: PptLayoutOption | null | undefined;
   /** Published active-layout snapshot. */
@@ -56,7 +57,7 @@ export interface ChapterLayoutResolutionResult {
 }
 
 export interface ResolveChapterSlideLayoutsOptions {
-  /** Chapter Brand-panel theme; merged into each resolved layout for non-Kronos chapters. */
+  /** Chapter Brand-panel theme; merged into each resolved layout for non-reference chapters. */
   chapterTheme?: ChapterThemeBrandFields | null;
   /** Asset width/height for logo aspect-ratio math during theme merge. */
   assetDimensions?: Record<string, AssetDimensions>;
@@ -68,9 +69,10 @@ export interface ResolveChapterSlideLayoutsOptions {
  * match) → chapter source (selected preset, or the active snapshot for
  * CUSTOM) → blank.
  *
- * When `options.chapterTheme` is provided and the chapter is not Kronos,
- * each resolved document is enriched via `mergeChapterThemeIntoDocument`
- * (same path preview uses) before asset_lookup is built.
+ * When `options.chapterTheme` is provided and the chapter is not a
+ * reference chapter, each resolved document is enriched via
+ * `mergeChapterThemeIntoDocument` (same path preview uses) before
+ * asset_lookup is built.
  */
 /**
  * Stamp slide templateKey onto a resolved layout document when missing.
@@ -126,13 +128,8 @@ export function resolveChapterSlideLayouts(
     resolvedLayouts[def.slideKey] = stampDocumentTemplateKey(result.document, template);
   }
 
-  const isKronos =
-    Boolean(ctx.chapterId) &&
-    Boolean(ctx.kronosChapterId) &&
-    ctx.chapterId === ctx.kronosChapterId;
-
   const theme = options?.chapterTheme;
-  if (theme && !isKronos) {
+  if (theme && !ctx.isReferenceChapter) {
     const dims = options?.assetDimensions ?? {};
     const templateBySlideKey = new Map(
       ctx.slideDefs.map((d) => [
@@ -172,22 +169,19 @@ export function resolveChapterSlideLayouts(
 /**
  * Inject chapter identity + resolved layouts into the generate-full payload.
  * Returns a NEW body object (the input is not mutated). Leaves the body
- * untouched when the chapter is the Kronos chapter (see module header).
+ * untouched when the chapter is a reference chapter (see module header).
  */
 export function injectChapterLayouts(input: {
   body: Record<string, unknown>;
   chapterId: string | null;
-  kronosChapterId: string | null;
+  isReferenceChapter: boolean;
   resolution: ChapterLayoutResolutionResult;
 }): Record<string, unknown> {
-  const { body, chapterId, kronosChapterId, resolution } = input;
-  const isKronos =
-    Boolean(chapterId) && Boolean(kronosChapterId) && chapterId === kronosChapterId;
-  if (!chapterId || isKronos) return body;
+  const { body, chapterId, isReferenceChapter, resolution } = input;
+  if (!chapterId || isReferenceChapter) return body;
 
   const out: Record<string, unknown> = { ...body };
   out.chapter_id = chapterId;
-  if (kronosChapterId) out.kronos_chapter_id = kronosChapterId;
   if (Object.keys(resolution.resolvedLayouts).length > 0) {
     out.resolved_layouts = resolution.resolvedLayouts;
   }

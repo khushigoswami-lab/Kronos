@@ -19,7 +19,7 @@ const blankDoc: MasterLayoutDocument = {
 function makeContext(overrides: Partial<ChapterLayoutInjectionContext> = {}): ChapterLayoutInjectionContext {
   return {
     chapterId: "chapter-1",
-    kronosChapterId: "kronos-1",
+    isReferenceChapter: false,
     pptLayoutOption: "CUSTOM",
     activeLayoutSnapshot: blankDoc,
     slideDefs: [
@@ -168,10 +168,10 @@ describe("resolveChapterSlideLayouts", () => {
     expect(result.assetLookup["logo-asset-1"]).toBeTruthy();
   });
 
-  it("skips theme merge for the Kronos chapter (same id as kronosChapterId)", () => {
+  it("skips theme merge for a reference chapter", () => {
     const kronosId = "kronos-1";
     const result = resolveChapterSlideLayouts(
-      makeContext({ chapterId: kronosId, kronosChapterId: kronosId }),
+      makeContext({ chapterId: kronosId, isReferenceChapter: true }),
       [{ id: "logo-asset-1", chapterId: kronosId, filename: "logo.png" }],
       {
         chapterTheme: logoOnlyTheme(),
@@ -188,7 +188,7 @@ describe("resolveChapterSlideLayouts", () => {
     const injected = injectChapterLayouts({
       body,
       chapterId: kronosId,
-      kronosChapterId: kronosId,
+      isReferenceChapter: true,
       resolution: result,
     });
     expect(injected).toBe(body);
@@ -199,25 +199,25 @@ describe("resolveChapterSlideLayouts", () => {
 describe("injectChapterLayouts", () => {
   const resolution = { resolvedLayouts: { slide_a: blankDoc }, assetLookup: {} };
 
-  it("injects chapter identity + layouts for a non-Kronos chapter", () => {
+  it("injects chapter identity + layouts for a non-reference chapter", () => {
     const out = injectChapterLayouts({
       body: { slides: {} },
       chapterId: "chapter-1",
-      kronosChapterId: "kronos-1",
+      isReferenceChapter: false,
       resolution,
     });
     expect(out).not.toBe({ slides: {} });
     expect(out.chapter_id).toBe("chapter-1");
-    expect(out.kronos_chapter_id).toBe("kronos-1");
+    expect(out).not.toHaveProperty("kronos_chapter_id");
     expect(out.resolved_layouts).toEqual({ slide_a: blankDoc });
   });
 
-  it("leaves the payload untouched for the Kronos chapter itself", () => {
+  it("leaves the payload untouched for a reference chapter", () => {
     const body = { slides: { x: 1 }, enabled: {} };
     const out = injectChapterLayouts({
       body,
       chapterId: "kronos-1",
-      kronosChapterId: "kronos-1",
+      isReferenceChapter: true,
       resolution,
     });
     expect(out).toBe(body);
@@ -225,11 +225,11 @@ describe("injectChapterLayouts", () => {
     expect(out).not.toHaveProperty("resolved_layouts");
   });
 
-  it("injects with kronosChapterId absent (env unset)", () => {
+  it("injects for a non-reference chapter", () => {
     const out = injectChapterLayouts({
       body: {},
       chapterId: "chapter-1",
-      kronosChapterId: null,
+      isReferenceChapter: false,
       resolution,
     });
     expect(out.chapter_id).toBe("chapter-1");
@@ -240,7 +240,7 @@ describe("injectChapterLayouts", () => {
     const out = injectChapterLayouts({
       body: {},
       chapterId: "chapter-1",
-      kronosChapterId: null,
+      isReferenceChapter: false,
       resolution: { resolvedLayouts: {}, assetLookup: {} },
     });
     expect(out.chapter_id).toBe("chapter-1");
@@ -253,7 +253,7 @@ describe("injectChapterLayouts", () => {
     injectChapterLayouts({
       body,
       chapterId: "chapter-1",
-      kronosChapterId: "kronos-1",
+      isReferenceChapter: false,
       resolution,
     });
     expect(body).toEqual({ slides: {} });
