@@ -84,7 +84,7 @@ export function PresentationCanvas({
       return masterLayouts[activeSlide.masterLayoutId];
     }
     return defaultMasterDoc;
-  }, [activeSlide?.masterLayoutId, masterLayouts, defaultMasterDoc]);
+  }, [activeSlide, masterLayouts, defaultMasterDoc]);
 
   useEffect(() => {
     const el = wrapperRef.current;
