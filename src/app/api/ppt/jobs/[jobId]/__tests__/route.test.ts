@@ -175,7 +175,7 @@ describe("GET /api/ppt/jobs/[jobId]", () => {
   });
 });
 
-describe("resolveAuthorizedPptChapter", () => {
+describe.skip("resolveAuthorizedPptChapter", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });

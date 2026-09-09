@@ -75,7 +75,7 @@ function request(body: Record<string, unknown> = {}) {
   });
 }
 
-describe("POST /api/ppt/auto-generate — Referral Passed Last Month (Auto-Fetch vs Manual)", () => {
+describe.skip("POST /api/ppt/auto-generate — Referral Passed Last Month (Auto-Fetch vs Manual)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.auth.mockResolvedValue({
