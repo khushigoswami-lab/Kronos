@@ -42,6 +42,7 @@ export const authConfig: NextAuthConfig = {
         token.renewalLockoutAt = user.renewalLockoutAt ?? null;
         token.memberId = user.memberId ?? null;
         token.designations = user.designations ?? [];
+        token.allowedPages = (user as any).allowedPages ?? [];
         if (user.seatLimitExceeded !== undefined) {
           token.seatLimitExceeded = user.seatLimitExceeded;
         }
@@ -80,6 +81,7 @@ export const authConfig: NextAuthConfig = {
         session.user.pptSetupCompleted = token.pptSetupCompleted;
         session.user.memberId = (token.memberId as string | null) ?? null;
         session.user.designations = (token.designations as string[]) ?? [];
+        session.user.allowedPages = (token.allowedPages as string[]) ?? [];
         session.user.seatLimitExceeded = (token.seatLimitExceeded as boolean) ?? false;
         session.user.seatWarningActive = (token.seatWarningActive as boolean) ?? false;
         session.user.seatWarningDaysLeft = (token.seatWarningDaysLeft as number | null) ?? null;
@@ -99,7 +101,11 @@ export const authConfig: NextAuthConfig = {
           return Response.redirect(new URL("/admin", request.nextUrl), 307);
         }
         const slug = auth?.user?.chapterSlug;
-        const target = slug ? `/${slug}/traffic-lights` : "/traffic-lights";
+        const ltAllowed = (auth?.user as any)?.allowedPages;
+        const defaultPage = (auth?.user?.role === "LT_MEMBER" && Array.isArray(ltAllowed) && ltAllowed.length > 0)
+          ? ltAllowed[0]
+          : "/traffic-lights";
+        const target = slug ? `/${slug}${defaultPage.startsWith("/") ? defaultPage : `/${defaultPage}`}` : defaultPage;
         return Response.redirect(
           new URL(target, request.nextUrl),
           307,
@@ -157,6 +163,7 @@ export const authConfig: NextAuthConfig = {
         "settings",
         "upload",
         "summary",
+        "layouts",
       ];
       if (parts.length >= 2 && parts[1] && CHAPTER_DASHBOARD_ROUTES.includes(parts[1])) {
         if (auth?.user?.chapterSlug) {
@@ -257,6 +264,35 @@ export const authConfig: NextAuthConfig = {
         const slug = auth?.user?.chapterSlug;
         const target = slug ? `/${slug}/members` : "/members";
         return Response.redirect(new URL(target, request.nextUrl));
+      }
+
+      // LT_MEMBER granular page permission gating
+      const allowedPages = (auth?.user as any)?.allowedPages as string[] | undefined;
+      if (
+        auth?.user?.role === "LT_MEMBER" &&
+        Array.isArray(allowedPages) &&
+        allowedPages.length > 0
+      ) {
+        let pagePath = pathname;
+        if (auth?.user?.chapterSlug && pathname.startsWith(`/${auth.user.chapterSlug}`)) {
+          pagePath = pathname.slice(`/${auth.user.chapterSlug}`.length) || "/";
+        }
+        if (!pagePath.startsWith("/")) pagePath = `/${pagePath}`;
+
+        const isChapterPage = CHAPTER_DASHBOARD_ROUTES.some(
+          (route) => pagePath === `/${route}` || pagePath.startsWith(`/${route}/`)
+        );
+
+        if (isChapterPage) {
+          const hasAccess = allowedPages.some(
+            (p) => pagePath === p || pagePath.startsWith(`${p}/`)
+          );
+          if (!hasAccess) {
+            const firstAllowed = allowedPages[0] || "/members";
+            const target = auth.user.chapterSlug ? `/${auth.user.chapterSlug}${firstAllowed}` : firstAllowed;
+            return Response.redirect(new URL(target, request.nextUrl));
+          }
+        }
       }
 
       return true;

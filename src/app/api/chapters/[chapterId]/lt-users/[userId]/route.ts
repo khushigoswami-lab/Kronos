@@ -51,6 +51,7 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
         lastName: user.lastName,
         role: user.role,
         status: user.status,
+        allowedPages: user.allowedPages ?? [],
         memberId: user.memberId,
         phone: user.member?.phone ?? null,
         designations: user.member?.designations.map((d) => ({
@@ -104,7 +105,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       );
     }
 
-    const { email, phone, status, roleDefinitionIds } = parsed.data;
+    const { email, phone, status, roleDefinitionIds, allowedPages } = parsed.data;
 
     // Check email collision if email is being updated
     if (email && email.toLowerCase() !== targetUser.email.toLowerCase()) {
@@ -142,6 +143,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         data: {
           ...(email && { email: email.toLowerCase() }),
           ...(status && { status }),
+          ...(allowedPages !== undefined && { allowedPages }),
         },
       });
 
@@ -180,6 +182,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         id: updatedUser.id,
         email: updatedUser.email,
         status: updatedUser.status,
+        allowedPages: updatedUser.allowedPages,
       },
       message: "LT user updated successfully",
     });

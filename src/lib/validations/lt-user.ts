@@ -12,6 +12,7 @@ export const createLtUserSchema = z.object({
   roleDefinitionIds: z
     .array(z.string().uuid("Invalid role definition ID"))
     .min(1, "At least one role designation is required"),
+  allowedPages: z.array(z.string()).optional(),
 });
 
 export const updateLtUserSchema = z.object({
@@ -21,6 +22,7 @@ export const updateLtUserSchema = z.object({
   roleDefinitionIds: z
     .array(z.string().uuid("Invalid role definition ID"))
     .optional(),
+  allowedPages: z.array(z.string()).optional(),
 });
 
 export const resetLtPasswordSchema = z.object({

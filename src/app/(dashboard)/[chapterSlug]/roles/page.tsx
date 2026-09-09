@@ -63,9 +63,57 @@ import {
   UserPlus,
   UserX,
   Users,
+  Settings,
 } from "lucide-react";
 import { toast } from "sonner";
 import Link from "next/link";
+import { cn } from "@/lib/utils";
+
+export interface AvailablePage {
+  id: string;
+  name: string;
+  path: string;
+  category: "Operations" | "Meetings & Presentation" | "Analytics & Settings";
+}
+
+export const AVAILABLE_PAGES: AvailablePage[] = [
+  // Operations
+  { id: "attendance", name: "Attendance", path: "/attendance", category: "Operations" },
+  { id: "profile-reviews", name: "Profile Reviews", path: "/profile-reviews", category: "Operations" },
+  { id: "post-meeting", name: "Post-meeting", path: "/post-meeting", category: "Operations" },
+  { id: "members", name: "Members", path: "/members", category: "Operations" },
+  { id: "assignments", name: "Assignments", path: "/assignments", category: "Operations" },
+
+  // Meetings & Presentation
+  { id: "president-dashboard", name: "President", path: "/president-dashboard", category: "Meetings & Presentation" },
+  { id: "showrunner", name: "Showrunner", path: "/showrunner", category: "Meetings & Presentation" },
+  { id: "seating", name: "Seating", path: "/seating", category: "Meetings & Presentation" },
+  { id: "slide-manager", name: "Slide Manager", path: "/slide-manager", category: "Meetings & Presentation" },
+  { id: "layouts", name: "Layouts", path: "/layouts", category: "Meetings & Presentation" },
+
+  // Analytics & Settings
+  { id: "traffic-lights", name: "Traffic Lights", path: "/traffic-lights", category: "Analytics & Settings" },
+  { id: "evolution", name: "Evolution", path: "/evolution", category: "Analytics & Settings" },
+  { id: "scoring-system", name: "Scoring System", path: "/scoring-system", category: "Analytics & Settings" },
+  { id: "settings", name: "Settings", path: "/settings", category: "Analytics & Settings" },
+];
+
+export const ROLE_PAGE_PRESETS: Record<string, string[]> = {
+  vp: ["/attendance", "/profile-reviews", "/traffic-lights", "/evolution"],
+  "vice-president": ["/attendance", "/profile-reviews", "/traffic-lights", "/evolution"],
+  president: [
+    "/president-dashboard",
+    "/attendance",
+    "/profile-reviews",
+    "/post-meeting",
+    "/traffic-lights",
+    "/evolution",
+    "/members",
+  ],
+  showrunner: ["/showrunner", "/slide-manager", "/seating", "/layouts"],
+  secretary: ["/attendance", "/post-meeting", "/members", "/evolution"],
+  "secretary-treasurer": ["/attendance", "/post-meeting", "/members", "/evolution"],
+};
 
 export default function RolesPage() {
   const { data: session } = useSession();
@@ -95,11 +143,13 @@ export default function RolesPage() {
   const [phone, setPhone] = useState("");
   const [customPassword, setCustomPassword] = useState("");
   const [selectedRoleIds, setSelectedRoleIds] = useState<string[]>([]);
+  const [selectedAllowedPages, setSelectedAllowedPages] = useState<string[]>([]);
   const [memberSearch, setMemberSearch] = useState("");
   const [dialogRoleTitle, setDialogRoleTitle] = useState("Create Leadership Team Account");
 
   const [editingUser, setEditingUser] = useState<LTUser | null>(null);
   const [editRoleIds, setEditRoleIds] = useState<string[]>([]);
+  const [editAllowedPages, setEditAllowedPages] = useState<string[]>([]);
 
   const [createdCredentials, setCreatedCredentials] = useState<{
     email: string;
@@ -194,6 +244,26 @@ export default function RolesPage() {
     );
   }, [availableMembers, memberSearch]);
 
+  const applyPreset = (presetPages: string[], isEdit = false) => {
+    if (isEdit) {
+      setEditAllowedPages(presetPages);
+    } else {
+      setSelectedAllowedPages(presetPages);
+    }
+  };
+
+  const toggleAllowedPage = (pagePath: string, isEdit = false) => {
+    if (isEdit) {
+      setEditAllowedPages((prev) =>
+        prev.includes(pagePath) ? prev.filter((p) => p !== pagePath) : [...prev, pagePath]
+      );
+    } else {
+      setSelectedAllowedPages((prev) =>
+        prev.includes(pagePath) ? prev.filter((p) => p !== pagePath) : [...prev, pagePath]
+      );
+    }
+  };
+
   const openQuickCreate = (targetRole?: RoleDefinition, defaultTitle?: string) => {
     setSelectedMemberId("");
     setEmail("");
@@ -202,8 +272,12 @@ export default function RolesPage() {
     setDialogRoleTitle(defaultTitle || "Create Leadership Team Account");
     if (targetRole) {
       setSelectedRoleIds([targetRole.id]);
+      const roleSlug = targetRole.slug.toLowerCase();
+      const preset = ROLE_PAGE_PRESETS[roleSlug] || ["/attendance", "/traffic-lights"];
+      setSelectedAllowedPages(preset);
     } else {
       setSelectedRoleIds([]);
+      setSelectedAllowedPages([]);
     }
     setCreateDialogOpen(true);
   };
@@ -217,6 +291,18 @@ export default function RolesPage() {
 
     const existingRoles = member.designations?.map((d) => d.roleDefinitionId) || [];
     setSelectedRoleIds(existingRoles.length > 0 ? existingRoles : []);
+
+    let initialPages: string[] = [];
+    if (member.designations && member.designations.length > 0) {
+      for (const d of member.designations) {
+        const rDef = roleDefinitions.find((r) => r.id === d.roleDefinitionId);
+        if (rDef && ROLE_PAGE_PRESETS[rDef.slug.toLowerCase()]) {
+          initialPages = ROLE_PAGE_PRESETS[rDef.slug.toLowerCase()];
+          break;
+        }
+      }
+    }
+    setSelectedAllowedPages(initialPages.length > 0 ? initialPages : ROLE_PAGE_PRESETS.vp);
     setCreateDialogOpen(true);
   };
 
@@ -229,6 +315,13 @@ export default function RolesPage() {
       if (selectedRoleIds.length === 0) {
         const existingRoles = member.designations?.map((d) => d.roleDefinitionId) || [];
         setSelectedRoleIds(existingRoles.length > 0 ? existingRoles : []);
+        for (const d of (member.designations || [])) {
+          const rDef = roleDefinitions.find((r) => r.id === d.roleDefinitionId);
+          if (rDef && ROLE_PAGE_PRESETS[rDef.slug.toLowerCase()]) {
+            setSelectedAllowedPages(ROLE_PAGE_PRESETS[rDef.slug.toLowerCase()]);
+            break;
+          }
+        }
       }
     }
   };
@@ -255,6 +348,7 @@ export default function RolesPage() {
         password: customPassword.trim() || undefined,
         phone: phone.trim() || undefined,
         roleDefinitionIds: selectedRoleIds,
+        allowedPages: selectedAllowedPages,
       });
 
       const member = activeMembers.find((m) => m.id === selectedMemberId);
@@ -264,6 +358,7 @@ export default function RolesPage() {
       setPhone("");
       setCustomPassword("");
       setSelectedRoleIds([]);
+      setSelectedAllowedPages([]);
 
       setCreatedCredentials({
         email: result.data.email || email,
@@ -282,6 +377,7 @@ export default function RolesPage() {
     const currentRoles =
       user.member?.designations.map((d) => d.roleDefinitionId) || [];
     setEditRoleIds(currentRoles);
+    setEditAllowedPages(user.allowedPages && user.allowedPages.length > 0 ? user.allowedPages : []);
   };
 
   const handleEditSubmit = async () => {
@@ -296,10 +392,11 @@ export default function RolesPage() {
         userId: editingUser.id,
         input: {
           roleDefinitionIds: editRoleIds,
+          allowedPages: editAllowedPages,
         },
       });
       setEditingUser(null);
-      toast.success("Role designations updated successfully");
+      toast.success("Role designations & page rights updated successfully");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to update roles");
     }
@@ -674,6 +771,7 @@ export default function RolesPage() {
                         <th className="px-4 py-3">Member & Company</th>
                         <th className="px-4 py-3">Login Email</th>
                         <th className="px-4 py-3">Assigned Designation(s)</th>
+                        <th className="px-4 py-3">Page Access (Rights)</th>
                         <th className="px-4 py-3">Status</th>
                         <th className="px-4 py-3">Last Login</th>
                         <th className="px-4 py-3 text-right">Actions</th>
@@ -682,6 +780,7 @@ export default function RolesPage() {
                     <tbody className="divide-y">
                       {ltUsers.map((user) => {
                         const designations = user.member?.designations || [];
+                        const pages = user.allowedPages || [];
                         return (
                           <tr key={user.id} className="hover:bg-muted/30 transition-colors">
                             <td className="px-4 py-3">
@@ -716,6 +815,40 @@ export default function RolesPage() {
                             </td>
 
                             <td className="px-4 py-3">
+                              {pages.length > 0 ? (
+                                <div className="flex flex-wrap gap-1 items-center max-w-xs">
+                                  {pages.slice(0, 3).map((p) => {
+                                    const pageDef = AVAILABLE_PAGES.find((ap) => ap.path === p);
+                                    return (
+                                      <Badge
+                                        key={p}
+                                        variant="outline"
+                                        className="text-[11px] px-1.5 py-0 bg-primary/5 text-primary border-primary/30"
+                                      >
+                                        {pageDef?.name || p.replace("/", "")}
+                                      </Badge>
+                                    );
+                                  })}
+                                  {pages.length > 3 && (
+                                    <Badge
+                                      variant="secondary"
+                                      className="text-[10px] px-1.5 py-0"
+                                      title={pages
+                                        .map((p) => AVAILABLE_PAGES.find((ap) => ap.path === p)?.name || p)
+                                        .join(", ")}
+                                    >
+                                      +{pages.length - 3} more
+                                    </Badge>
+                                  )}
+                                </div>
+                              ) : (
+                                <Badge variant="outline" className="text-[11px] text-muted-foreground font-normal">
+                                  All designated pages
+                                </Badge>
+                              )}
+                            </td>
+
+                            <td className="px-4 py-3">
                               <Badge
                                 variant={user.status === "ACTIVE" ? "default" : "destructive"}
                                 className="text-xs"
@@ -739,8 +872,8 @@ export default function RolesPage() {
                                 </DropdownMenuTrigger>
                                 <DropdownMenuContent align="end">
                                   <DropdownMenuItem onClick={() => handleEditOpen(user)}>
-                                    <Crown className="h-4 w-4 mr-2" />
-                                    Edit Designations
+                                    <ShieldCheck className="h-4 w-4 mr-2 text-primary" />
+                                    Edit Roles & Page Rights
                                   </DropdownMenuItem>
 
                                   <DropdownMenuItem onClick={() => handleResetPassword(user)}>
@@ -881,11 +1014,11 @@ export default function RolesPage() {
 
       {/* Create Account Dialog */}
       <Dialog open={createDialogOpen} onOpenChange={setCreateDialogOpen}>
-        <DialogContent className="sm:max-w-lg">
+        <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{dialogRoleTitle}</DialogTitle>
             <DialogDescription>
-              Assign login credentials to an active chapter member with specific role permissions.
+              Assign login credentials to an active chapter member with specific role and page access rights.
             </DialogDescription>
           </DialogHeader>
 
@@ -944,13 +1077,14 @@ export default function RolesPage() {
               </p>
             </div>
 
+            {/* Role Designation Selection */}
             <div className="space-y-2 pt-2 border-t">
               <Label className="font-semibold">Assign Role Designation(s)</Label>
               <p className="text-xs text-muted-foreground mb-2">
-                Select one or more roles. A user holding multiple designations has full access to all corresponding tools.
+                Select one or more designations. (e.g. Vice President, Showrunner, Secretary).
               </p>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto p-1 border rounded-md">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-40 overflow-y-auto p-1 border rounded-md">
                 {roleDefinitions.length === 0 ? (
                   <div className="col-span-2 text-xs text-muted-foreground p-3 text-center">
                     Loading chapter designations...
@@ -968,6 +1102,10 @@ export default function RolesPage() {
                           onCheckedChange={(checked) => {
                             if (checked) {
                               setSelectedRoleIds((prev) => [...prev, role.id]);
+                              const roleSlug = role.slug.toLowerCase();
+                              if (ROLE_PAGE_PRESETS[roleSlug] && selectedAllowedPages.length === 0) {
+                                setSelectedAllowedPages(ROLE_PAGE_PRESETS[roleSlug]);
+                              }
                             } else {
                               setSelectedRoleIds((prev) =>
                                 prev.filter((id) => id !== role.id),
@@ -983,7 +1121,130 @@ export default function RolesPage() {
               </div>
             </div>
 
-            <DialogFooter className="pt-4">
+            {/* Page Access Rights Checklist */}
+            <div className="space-y-3 pt-3 border-t">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                <div>
+                  <Label className="font-semibold text-sm flex items-center gap-2">
+                    <ShieldCheck className="h-4 w-4 text-primary" />
+                    Allowed Pages (Tick Rights)
+                  </Label>
+                  <p className="text-xs text-muted-foreground">
+                    Tick which pages this login can access. The user will only see these pages in navigation.
+                  </p>
+                </div>
+                <Badge variant="secondary" className="text-xs self-start sm:self-auto font-medium">
+                  {selectedAllowedPages.length} of {AVAILABLE_PAGES.length} pages ticked
+                </Badge>
+              </div>
+
+              {/* Quick Presets Toolbar */}
+              <div className="flex flex-wrap items-center gap-1.5 p-2 bg-muted/40 rounded-md border text-xs">
+                <span className="text-[11px] font-semibold text-muted-foreground mr-1">Quick Presets:</span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-6 px-2 text-[11px]"
+                  onClick={() => applyPreset(ROLE_PAGE_PRESETS.vp, false)}
+                >
+                  VP Preset
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-6 px-2 text-[11px]"
+                  onClick={() => applyPreset(ROLE_PAGE_PRESETS.president, false)}
+                >
+                  President
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-6 px-2 text-[11px]"
+                  onClick={() => applyPreset(ROLE_PAGE_PRESETS.showrunner, false)}
+                >
+                  Showrunner
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-6 px-2 text-[11px]"
+                  onClick={() => applyPreset(ROLE_PAGE_PRESETS.secretary, false)}
+                >
+                  Secretary
+                </Button>
+                <div className="ml-auto flex items-center gap-1">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-6 px-2 text-[11px]"
+                    onClick={() => applyPreset(AVAILABLE_PAGES.map((p) => p.path), false)}
+                  >
+                    Select All
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-6 px-2 text-[11px] text-destructive hover:text-destructive"
+                    onClick={() => applyPreset([], false)}
+                  >
+                    Clear All
+                  </Button>
+                </div>
+              </div>
+
+              {/* Categorized Checkbox List */}
+              <div className="space-y-3 max-h-60 overflow-y-auto pr-1">
+                {(["Operations", "Meetings & Presentation", "Analytics & Settings"] as const).map((category) => {
+                  const categoryPages = AVAILABLE_PAGES.filter((p) => p.category === category);
+                  return (
+                    <div key={category} className="space-y-1.5">
+                      <div className="text-[10px] uppercase tracking-wider font-semibold text-muted-foreground px-1">
+                        {category}
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {categoryPages.map((page) => {
+                          const isChecked = selectedAllowedPages.includes(page.path);
+                          return (
+                            <label
+                              key={page.id}
+                              className={cn(
+                                "flex items-start gap-2.5 p-2 rounded-md border cursor-pointer transition-colors text-xs",
+                                isChecked
+                                  ? "bg-primary/5 border-primary/40 text-foreground"
+                                  : "hover:bg-muted/40 border-border text-muted-foreground"
+                              )}
+                            >
+                              <Checkbox
+                                checked={isChecked}
+                                onCheckedChange={() => toggleAllowedPage(page.path, false)}
+                                className="mt-0.5"
+                              />
+                              <div className="flex-1 min-w-0">
+                                <div className="font-medium text-foreground flex items-center justify-between gap-1">
+                                  <span>{page.name}</span>
+                                  <code className="text-[10px] text-muted-foreground font-mono">
+                                    {page.path}
+                                  </code>
+                                </div>
+                              </div>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <DialogFooter className="pt-4 border-t">
               <Button
                 type="button"
                 variant="outline"
@@ -1002,46 +1263,176 @@ export default function RolesPage() {
         </DialogContent>
       </Dialog>
 
-      {/* Edit Designations Dialog */}
+      {/* Edit Designations & Page Rights Dialog */}
       <Dialog open={!!editingUser} onOpenChange={() => setEditingUser(null)}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>Edit Assigned Designations</DialogTitle>
+            <DialogTitle>Edit Roles & Page Rights</DialogTitle>
             <DialogDescription>
-              Update the roles assigned to {editingUser?.member?.name || editingUser?.firstName}.
+              Update assigned designations and dashboard page rights for {editingUser?.member?.name || editingUser?.firstName}.
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-3 py-2">
-            <Label className="text-xs text-muted-foreground">Select Designations</Label>
-            <div className="grid grid-cols-1 gap-2 max-h-60 overflow-y-auto p-1 border rounded-md">
-              {roleDefinitions.map((role) => {
-                const isChecked = editRoleIds.includes(role.id);
-                return (
-                  <label
-                    key={role.id}
-                    className="flex items-center gap-2 p-2 rounded hover:bg-muted/50 cursor-pointer text-sm"
+          <div className="space-y-4 py-2">
+            {/* Roles Selection */}
+            <div className="space-y-2">
+              <Label className="font-semibold text-sm">Assigned Role Designation(s)</Label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-40 overflow-y-auto p-1 border rounded-md">
+                {roleDefinitions.map((role) => {
+                  const isChecked = editRoleIds.includes(role.id);
+                  return (
+                    <label
+                      key={role.id}
+                      className="flex items-center gap-2 p-2 rounded hover:bg-muted/50 cursor-pointer text-xs"
+                    >
+                      <Checkbox
+                        checked={isChecked}
+                        onCheckedChange={(checked) => {
+                          if (checked) {
+                            setEditRoleIds((prev) => [...prev, role.id]);
+                            const roleSlug = role.slug.toLowerCase();
+                            if (ROLE_PAGE_PRESETS[roleSlug] && editAllowedPages.length === 0) {
+                              setEditAllowedPages(ROLE_PAGE_PRESETS[roleSlug]);
+                            }
+                          } else {
+                            setEditRoleIds((prev) =>
+                              prev.filter((id) => id !== role.id),
+                            );
+                          }
+                        }}
+                      />
+                      <span className="font-medium">{role.name}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Allowed Pages Selection */}
+            <div className="space-y-3 pt-3 border-t">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                <div>
+                  <Label className="font-semibold text-sm flex items-center gap-2">
+                    <ShieldCheck className="h-4 w-4 text-primary" />
+                    Allowed Pages (Tick Rights)
+                  </Label>
+                  <p className="text-xs text-muted-foreground">
+                    Tick which pages this login can access. The user will be restricted to ticked pages.
+                  </p>
+                </div>
+                <Badge variant="secondary" className="text-xs self-start sm:self-auto font-medium">
+                  {editAllowedPages.length} of {AVAILABLE_PAGES.length} pages ticked
+                </Badge>
+              </div>
+
+              {/* Quick Presets Toolbar */}
+              <div className="flex flex-wrap items-center gap-1.5 p-2 bg-muted/40 rounded-md border text-xs">
+                <span className="text-[11px] font-semibold text-muted-foreground mr-1">Quick Presets:</span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-6 px-2 text-[11px]"
+                  onClick={() => applyPreset(ROLE_PAGE_PRESETS.vp, true)}
+                >
+                  VP Preset
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-6 px-2 text-[11px]"
+                  onClick={() => applyPreset(ROLE_PAGE_PRESETS.president, true)}
+                >
+                  President
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-6 px-2 text-[11px]"
+                  onClick={() => applyPreset(ROLE_PAGE_PRESETS.showrunner, true)}
+                >
+                  Showrunner
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-6 px-2 text-[11px]"
+                  onClick={() => applyPreset(ROLE_PAGE_PRESETS.secretary, true)}
+                >
+                  Secretary
+                </Button>
+                <div className="ml-auto flex items-center gap-1">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-6 px-2 text-[11px]"
+                    onClick={() => applyPreset(AVAILABLE_PAGES.map((p) => p.path), true)}
                   >
-                    <Checkbox
-                      checked={isChecked}
-                      onCheckedChange={(checked) => {
-                        if (checked) {
-                          setEditRoleIds((prev) => [...prev, role.id]);
-                        } else {
-                          setEditRoleIds((prev) =>
-                            prev.filter((id) => id !== role.id),
+                    Select All
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-6 px-2 text-[11px] text-destructive hover:text-destructive"
+                    onClick={() => applyPreset([], true)}
+                  >
+                    Clear All
+                  </Button>
+                </div>
+              </div>
+
+              {/* Categorized Checkbox List */}
+              <div className="space-y-3 max-h-60 overflow-y-auto pr-1">
+                {(["Operations", "Meetings & Presentation", "Analytics & Settings"] as const).map((category) => {
+                  const categoryPages = AVAILABLE_PAGES.filter((p) => p.category === category);
+                  return (
+                    <div key={category} className="space-y-1.5">
+                      <div className="text-[10px] uppercase tracking-wider font-semibold text-muted-foreground px-1">
+                        {category}
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {categoryPages.map((page) => {
+                          const isChecked = editAllowedPages.includes(page.path);
+                          return (
+                            <label
+                              key={page.id}
+                              className={cn(
+                                "flex items-start gap-2.5 p-2 rounded-md border cursor-pointer transition-colors text-xs",
+                                isChecked
+                                  ? "bg-primary/5 border-primary/40 text-foreground"
+                                  : "hover:bg-muted/40 border-border text-muted-foreground"
+                              )}
+                            >
+                              <Checkbox
+                                checked={isChecked}
+                                onCheckedChange={() => toggleAllowedPage(page.path, true)}
+                                className="mt-0.5"
+                              />
+                              <div className="flex-1 min-w-0">
+                                <div className="font-medium text-foreground flex items-center justify-between gap-1">
+                                  <span>{page.name}</span>
+                                  <code className="text-[10px] text-muted-foreground font-mono">
+                                    {page.path}
+                                  </code>
+                                </div>
+                              </div>
+                            </label>
                           );
-                        }
-                      }}
-                    />
-                    <span>{role.name}</span>
-                  </label>
-                );
-              })}
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           </div>
 
-          <DialogFooter>
+          <DialogFooter className="pt-4 border-t">
             <Button variant="outline" onClick={() => setEditingUser(null)}>
               Cancel
             </Button>
@@ -1049,7 +1440,7 @@ export default function RolesPage() {
               {updateLTUser.isPending && (
                 <Loader2 className="h-4 w-4 mr-2 animate-spin" />
               )}
-              Save Designations
+              Save Roles & Rights
             </Button>
           </DialogFooter>
         </DialogContent>

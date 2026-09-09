@@ -9,6 +9,7 @@ import { useChapterContext } from "@/contexts/ChapterContext";
 import { ChapterSelector } from "./ChapterSelector";
 import { ThemeToggle } from "./ThemeToggle";
 import { UserMenu } from "./UserMenu";
+import { getVendorUrl } from "@/lib/branding";
 
 interface SidebarProps {
   onClose?: () => void;
@@ -21,14 +22,22 @@ export function Sidebar({ onClose }: SidebarProps) {
   const { selectedChapter } = useChapterContext();
   const isSuperAdmin = session?.user?.role === "SUPER_ADMIN";
   const isChapterAdmin = session?.user?.role === "CHAPTER_ADMIN";
+  const isLtMember = session?.user?.role === "LT_MEMBER";
   const isOperator = isSuperAdmin || isChapterAdmin;
   const userDesignations = session?.user?.designations ?? [];
+  const allowedPages = session?.user?.allowedPages ?? [];
   const planKeys = session?.user?.planKeys ?? [];
 
   const currentChapterSlug =
     (params?.chapterSlug as string) ||
     selectedChapter?.slug ||
     session?.user?.chapterSlug;
+
+  const defaultPage = (isLtMember && allowedPages.length > 0)
+    ? allowedPages[0]
+    : planKeys.includes("traffic-lights") || isSuperAdmin
+      ? "/traffic-lights"
+      : "/members";
 
   return (
     <div className="flex flex-col h-full bg-sidebar border-r border-sidebar-border transition-colors">
@@ -37,12 +46,10 @@ export function Sidebar({ onClose }: SidebarProps) {
         <Link
           href={
             currentChapterSlug
-              ? planKeys.includes("traffic-lights") || isSuperAdmin
-                ? `/${currentChapterSlug}/traffic-lights`
-                : `/${currentChapterSlug}/members`
+              ? `/${currentChapterSlug}${defaultPage}`
               : isSuperAdmin
                 ? "/admin"
-                : "/traffic-lights"
+                : defaultPage
           }
           className="flex items-center gap-3"
         >
@@ -74,6 +81,10 @@ export function Sidebar({ onClose }: SidebarProps) {
           if (item.requiredPlan && !planKeys.includes(item.requiredPlan)) return false;
           // Operator only (e.g. Roles & Logins)
           if (item.operatorOnly && !isChapterAdmin) return false;
+          // LT Member granular page permissions
+          if (isLtMember && allowedPages.length > 0) {
+            return allowedPages.includes(item.href);
+          }
           // Designation-specific items (President Dashboard, Showrunner)
           if (item.requiredDesignations) {
             const hasDesignation = item.requiredDesignations.some((slug) =>
@@ -155,13 +166,23 @@ export function Sidebar({ onClose }: SidebarProps) {
           <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium text-center">
             Powered by Technodoc Solutions
           </p>
-          <a href="https://technodoc.in" target="_blank" rel="noopener noreferrer">
-            <img
-              src="/images/TechnoDoc-Logo.png"
-              alt="Technodoc Solutions"
-              className="h-8 w-auto object-contain bg-white rounded p-0.5 opacity-80 hover:opacity-100 transition-opacity"
-            />
-          </a>
+          {(() => {
+            const vendorUrl = getVendorUrl();
+            const logo = (
+              <img
+                src="/images/TechnoDoc-Logo.png"
+                alt="Technodoc Solutions"
+                className="h-8 w-auto object-contain bg-white rounded p-0.5 opacity-80 hover:opacity-100 transition-opacity"
+              />
+            );
+            return vendorUrl ? (
+              <a href={vendorUrl} target="_blank" rel="noopener noreferrer">
+                {logo}
+              </a>
+            ) : (
+              logo
+            );
+          })()}
         </div>
       </div>
     </div>

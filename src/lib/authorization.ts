@@ -6,6 +6,7 @@ export interface SessionUser {
   chapterId?: string | null;
   memberId?: string | null;
   designations?: string[];
+  allowedPages?: string[];
 }
 
 export const ROLE_SLUGS = {
@@ -130,28 +131,39 @@ export async function resolveChapterUserPermissions(
     };
   }
 
-  // LT_MEMBER permissions based on active designations
+  // LT_MEMBER permissions based on allowedPages (if set) or active designations fallback
+  const allowedPages = user.allowedPages;
+  const hasPagePermissions = Array.isArray(allowedPages) && allowedPages.length > 0;
+
   const [
     canReviewProfiles,
     canManageAttendance,
     canCompleteMeeting,
     canManageShowrunner,
     canManagePresidentDashboard,
-  ] = await Promise.all([
-    hasDesignation(user, chapterId, ROLE_SLUGS.VP),
-    hasDesignation(user, chapterId, [...ROLE_SLUGS.ATTENDANCE, ...ROLE_SLUGS.VP]),
-    hasDesignation(user, chapterId, ROLE_SLUGS.PRESIDENT),
-    hasDesignation(user, chapterId, ROLE_SLUGS.SHOWRUNNER),
-    hasDesignation(user, chapterId, [
-      ROLE_SLUGS.PRESIDENT,
-      ...ROLE_SLUGS.VP,
-      ROLE_SLUGS.SHOWRUNNER,
-      ...ROLE_SLUGS.SECRETARY,
-      ...ROLE_SLUGS.ATTENDANCE,
-      ...ROLE_SLUGS.EDUCATION,
-      ...ROLE_SLUGS.VISITOR_HOST,
-    ]),
-  ]);
+  ] = hasPagePermissions
+    ? [
+        allowedPages.includes("/profile-reviews"),
+        allowedPages.includes("/attendance"),
+        allowedPages.includes("/post-meeting"),
+        allowedPages.includes("/showrunner"),
+        allowedPages.includes("/president-dashboard"),
+      ]
+    : await Promise.all([
+        hasDesignation(user, chapterId, ROLE_SLUGS.VP),
+        hasDesignation(user, chapterId, [...ROLE_SLUGS.ATTENDANCE, ...ROLE_SLUGS.VP]),
+        hasDesignation(user, chapterId, ROLE_SLUGS.PRESIDENT),
+        hasDesignation(user, chapterId, ROLE_SLUGS.SHOWRUNNER),
+        hasDesignation(user, chapterId, [
+          ROLE_SLUGS.PRESIDENT,
+          ...ROLE_SLUGS.VP,
+          ROLE_SLUGS.SHOWRUNNER,
+          ...ROLE_SLUGS.SECRETARY,
+          ...ROLE_SLUGS.ATTENDANCE,
+          ...ROLE_SLUGS.EDUCATION,
+          ...ROLE_SLUGS.VISITOR_HOST,
+        ]),
+      ]);
 
   return {
     canManageChapter: false,

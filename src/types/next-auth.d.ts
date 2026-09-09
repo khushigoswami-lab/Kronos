@@ -16,6 +16,7 @@ declare module "next-auth" {
       pptSetupCompleted?: boolean;
       memberId?: string | null;
       designations?: string[];
+      allowedPages?: string[];
       seatLimitExceeded?: boolean;
       seatWarningActive?: boolean;
       seatWarningDaysLeft?: number | null;
@@ -39,6 +40,7 @@ declare module "next-auth" {
     pptSetupCompleted?: boolean;
     memberId?: string | null;
     designations?: string[];
+    allowedPages?: string[];
     seatLimitExceeded?: boolean;
     seatWarningActive?: boolean;
     seatWarningDaysLeft?: number | null;
@@ -61,6 +63,7 @@ declare module "next-auth/jwt" {
     pptSetupCompleted?: boolean;
     memberId?: string | null;
     designations?: string[];
+    allowedPages?: string[];
     seatLimitExceeded?: boolean;
     seatWarningActive?: boolean;
     seatWarningDaysLeft?: number | null;

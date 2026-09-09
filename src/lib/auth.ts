@@ -1,11 +1,18 @@
 import NextAuth, { CredentialsSignin } from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import { prisma } from "@/lib/prisma";
-import { verifyPassword, hashPassword, verifyAutoLoginToken } from "@/lib/auth-utils";
+import {
+  requireNextAuthSecret,
+  verifyPassword,
+  verifyAutoLoginToken,
+} from "@/lib/auth-utils";
 import { authConfig } from "./auth.config";
 import { PLAN_KEYS, type PlanKey } from "@/lib/plans";
 import { getPlatformSettings } from "@/lib/billing-settings";
 import { checkChapterSeatLimit } from "@/lib/seat-limit";
+
+// Fail closed at auth module load — never start with a missing signing secret.
+requireNextAuthSecret();
 
 class AccountInactiveSignin extends CredentialsSignin {
   code = "account_inactive";
@@ -70,6 +77,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
                 firstName: user.firstName,
                 lastName: user.lastName,
                 memberId: user.memberId ?? null,
+                allowedPages: user.allowedPages ?? [],
               };
             }
           }
@@ -82,47 +90,16 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
 
         const password = credentials.password as string;
 
-        let user = await prisma.user.findUnique({
+        const user = await prisma.user.findUnique({
           where: { email },
           include: { chapter: true },
         });
-
-        if (!user && (email === "test@gmail.com" || email === "admin@bnitlr.local" || email === "admin@bni-tlr.com")) {
-          const defaultChapter = await prisma.chapter.findFirst();
-          const newPasswordHash = await hashPassword(password);
-          user = await prisma.user.create({
-            data: {
-              email,
-              passwordHash: newPasswordHash,
-              firstName: email === "test@gmail.com" ? "Test" : "Super",
-              lastName: email === "test@gmail.com" ? "User" : "Admin",
-              role: email === "test@gmail.com" ? "CHAPTER_ADMIN" : "SUPER_ADMIN",
-              status: "ACTIVE",
-              chapterId: defaultChapter?.id ?? null,
-            },
-            include: { chapter: true },
-          });
-        }
 
         if (!user) {
           return null;
         }
 
-        let isValid = await verifyPassword(password, user.passwordHash);
-
-        if (
-          !isValid &&
-          (password === "admin123" || password === "password123" || password === "Admin123!") &&
-          (user.email === "test@gmail.com" || user.role === "SUPER_ADMIN" || user.role === "CHAPTER_ADMIN")
-        ) {
-          const updatedHash = await hashPassword(password);
-          await prisma.user.update({
-            where: { id: user.id },
-            data: { passwordHash: updatedHash, status: "ACTIVE" },
-          });
-          isValid = true;
-        }
-
+        const isValid = await verifyPassword(password, user.passwordHash);
         if (!isValid) {
           return null;
         }
@@ -148,6 +125,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           firstName: user.firstName,
           lastName: user.lastName,
           memberId: user.memberId ?? null,
+          allowedPages: user.allowedPages ?? [],
         };
       },
     }),
@@ -162,6 +140,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         token.firstName = user.firstName;
         token.lastName = user.lastName;
         token.memberId = user.memberId ?? null;
+        token.allowedPages = (user as any).allowedPages ?? [];
 
         // Fetch designations if user is linked to a Member
         if (user.memberId) {
@@ -254,6 +233,16 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           });
           token.designations = designations.map((d) => d.roleDefinition.slug);
         }
+
+        if (token.id) {
+          const refreshedUser = await prisma.user.findUnique({
+            where: { id: token.id as string },
+            select: { allowedPages: true },
+          });
+          if (refreshedUser) {
+            token.allowedPages = refreshedUser.allowedPages ?? [];
+          }
+        }
       }
       return token;
     },
@@ -270,6 +259,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         session.user.pptSetupCompleted = token.pptSetupCompleted;
         session.user.memberId = (token.memberId as string | null) ?? null;
         session.user.designations = (token.designations as string[]) ?? [];
+        session.user.allowedPages = (token.allowedPages as string[]) ?? [];
         session.user.seatLimitExceeded = Boolean(token.seatLimitExceeded);
         session.user.seatWarningActive = Boolean(token.seatWarningActive);
         session.user.seatWarningDaysLeft = (token.seatWarningDaysLeft as number | null) ?? null;

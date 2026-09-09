@@ -30,6 +30,7 @@ export interface LTUser {
   lastLoginAt: string | null;
   createdAt: string;
   memberId: string | null;
+  allowedPages?: string[];
   member: LTUserMember | null;
 }
 

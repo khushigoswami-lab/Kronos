@@ -33,6 +33,7 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
         lastName: true,
         role: true,
         status: true,
+        allowedPages: true,
         lastLoginAt: true,
         createdAt: true,
         memberId: true,
@@ -72,6 +73,7 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
       lastName: u.lastName,
       role: u.role,
       status: u.status,
+      allowedPages: u.allowedPages ?? [],
       lastLoginAt: u.lastLoginAt?.toISOString() ?? null,
       createdAt: u.createdAt.toISOString(),
       memberId: u.memberId,
@@ -124,7 +126,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       );
     }
 
-    const { memberId, email, password: rawPassword, phone, roleDefinitionIds } = parsed.data;
+    const { memberId, email, password: rawPassword, phone, roleDefinitionIds, allowedPages } = parsed.data;
 
     // Verify member exists in this chapter
     const member = await prisma.member.findFirst({
@@ -195,6 +197,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
           firstName: member.firstName,
           lastName: member.lastName,
           status: "ACTIVE",
+          allowedPages: allowedPages ?? [],
         },
       });
 
@@ -237,6 +240,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
           role: newUser.role,
           status: newUser.status,
           memberId: newUser.memberId,
+          allowedPages: newUser.allowedPages,
         },
         tempPassword: finalPassword,
         message: "Leadership Team account created successfully",
