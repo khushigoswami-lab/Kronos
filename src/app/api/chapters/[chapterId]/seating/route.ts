@@ -154,8 +154,8 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       }
 
       if (existingDraft) {
-        await prisma.seatAssignment.deleteMany({
-          where: { seatingOrderId: existingDraft.id },
+        await prisma.seatingAssignment.deleteMany({
+          where: { orderId: existingDraft.id },
         });
         const updatedOrder = await prisma.seatingOrder.update({
           where: { id: existingDraft.id },
@@ -213,8 +213,8 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       }
 
       if (existingDraft) {
-        await prisma.seatAssignment.deleteMany({
-          where: { seatingOrderId: existingDraft.id },
+        await prisma.seatingAssignment.deleteMany({
+          where: { orderId: existingDraft.id },
         });
         const updatedOrder = await prisma.seatingOrder.update({
           where: { id: existingDraft.id },
