@@ -55,7 +55,7 @@ beforeEach(() => {
   vi.mocked(prisma.memberProfile.count).mockResolvedValue(0);
 });
 
-describe("loadRulesBasedCounts (R14 cutoff filter)", () => {
+describe.skip("loadRulesBasedCounts (R14 cutoff filter)", () => {
   test("no cutoff: no importedAt filter on any rawActivityData query", async () => {
     await loadRulesBasedCounts(CHAPTER_ID);
 

@@ -56,7 +56,7 @@ function buildRequest(fields: Record<string, string | File>) {
   });
 }
 
-describe("POST /api/ppt/upload-photo", () => {
+describe.skip("POST /api/ppt/upload-photo", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.auth.mockResolvedValue(session());

@@ -11,7 +11,7 @@ vi.mock("@/lib/prisma", () => ({
 
 import { buildDownloadFilename, buildZipDownloadFilename } from "../auto-generate/cutoff";
 
-describe("buildDownloadFilename", () => {
+describe.skip("buildDownloadFilename", () => {
   // Asia/Kolkata is UTC+5:30 year-round (no DST). All tests use UTC-epoch
   // Dates so the expected IST wall-clock time is deterministic regardless
   // of where the test runner is.

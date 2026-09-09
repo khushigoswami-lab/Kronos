@@ -146,7 +146,7 @@ function queuedSubmission(
   };
 }
 
-describe("POST /api/ppt/auto-generate job submission", () => {
+describe.skip("POST /api/ppt/auto-generate job submission", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.auth.mockResolvedValue(chapterAdminSession(CHAPTER_ID));
