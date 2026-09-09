@@ -57,7 +57,7 @@ export function SeatEditor({
 
   const padded = String(seatNumber).padStart(3, "0");
   const type = assignment?.assignmentType ?? "EMPTY";
-  const editable = assignment ? isEditable(assignment, isDraft) : false;
+  const editable = isDraft && type !== "ROLE_LOCKED";
 
   const name = assignment?.member
     ? `${assignment.member.firstName} ${assignment.member.lastName}`

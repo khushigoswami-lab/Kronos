@@ -55,8 +55,11 @@ const DESKTOP_MIN_PX = 768;
 
 // --- Create-draft helper (POST /api/chapters/:id/seating) -------------------
 
-async function createDraft(chapterId: string): Promise<SeatingOrder> {
-  const res = await fetch(`/api/chapters/${chapterId}/seating`, {
+async function createDraft(chapterId: string, fromPublished: boolean = false): Promise<SeatingOrder> {
+  const url = fromPublished
+    ? `/api/chapters/${chapterId}/seating?from=published`
+    : `/api/chapters/${chapterId}/seating`;
+  const res = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({}),
@@ -71,7 +74,7 @@ async function createDraft(chapterId: string): Promise<SeatingOrder> {
 function useCreateDraft(chapterId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: () => createDraft(chapterId),
+    mutationFn: (fromPublished?: boolean) => createDraft(chapterId, fromPublished ?? false),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: seatingKeys.all(chapterId) });
     },
@@ -433,8 +436,8 @@ export default function SeatingPage() {
 
   const handleStartNew = useCallback(() => {
     if (!chapterId) return;
-    createDraftMut.mutate();
-  }, [chapterId, createDraftMut]);
+    createDraftMut.mutate(!!published);
+  }, [chapterId, createDraftMut, published]);
 
   const handleImportCsv = useCallback(() => {
     setImportCsvOpen(true);

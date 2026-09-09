@@ -122,22 +122,22 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Chapter not found" }, { status: 404 });
     }
 
-    // Guard: reject if a draft already exists
+    const { searchParams } = new URL(request.url);
+    const fromParam = searchParams.get("from");
+    const fromPublished = fromParam === "published";
+    const fromOrderId = fromParam && fromParam !== "published" ? fromParam : null;
+
+    // Guard: reject blank draft creation if a draft already exists
     const existingDraft = await prisma.seatingOrder.findFirst({
       where: { chapterId, status: "DRAFT" },
       select: { id: true },
     });
-    if (existingDraft) {
+    if (existingDraft && !fromPublished && !fromOrderId) {
       return NextResponse.json(
         { error: "A draft already exists. Reset it before creating a new one." },
         { status: 409 },
       );
     }
-
-    const { searchParams } = new URL(request.url);
-    const fromParam = searchParams.get("from");
-    const fromPublished = fromParam === "published";
-    const fromOrderId = fromParam && fromParam !== "published" ? fromParam : null;
 
     if (fromOrderId) {
       // Clone from a specific published order (by ID)
@@ -151,6 +151,29 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
           { error: "Source order not found" },
           { status: 404 }
         );
+      }
+
+      if (existingDraft) {
+        await prisma.seatAssignment.deleteMany({
+          where: { seatingOrderId: existingDraft.id },
+        });
+        const updatedOrder = await prisma.seatingOrder.update({
+          where: { id: existingDraft.id },
+          data: {
+            monthLabel: sourceOrder.monthLabel,
+            assignments: {
+              create: sourceOrder.assignments.map((a) => ({
+                seatNumber: a.seatNumber,
+                assignmentType: a.assignmentType,
+                memberId: a.memberId,
+                roleDefinitionId: a.roleDefinitionId,
+                isVisitorAnchor: a.isVisitorAnchor,
+              })),
+            },
+          },
+          include: { assignments: true },
+        });
+        return NextResponse.json({ data: updatedOrder }, { status: 200 });
       }
 
       const newOrder = await prisma.seatingOrder.create({
@@ -189,10 +212,34 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         );
       }
 
+      if (existingDraft) {
+        await prisma.seatAssignment.deleteMany({
+          where: { seatingOrderId: existingDraft.id },
+        });
+        const updatedOrder = await prisma.seatingOrder.update({
+          where: { id: existingDraft.id },
+          data: {
+            monthLabel: publishedOrder.monthLabel,
+            assignments: {
+              create: publishedOrder.assignments.map((a) => ({
+                seatNumber: a.seatNumber,
+                assignmentType: a.assignmentType,
+                memberId: a.memberId,
+                roleDefinitionId: a.roleDefinitionId,
+                isVisitorAnchor: a.isVisitorAnchor,
+              })),
+            },
+          },
+          include: { assignments: true },
+        });
+        return NextResponse.json({ data: updatedOrder }, { status: 200 });
+      }
+
       const newOrder = await prisma.seatingOrder.create({
         data: {
           chapterId,
           status: "DRAFT",
+          monthLabel: publishedOrder.monthLabel,
           assignments: {
             create: publishedOrder.assignments.map((a) => ({
               seatNumber: a.seatNumber,
