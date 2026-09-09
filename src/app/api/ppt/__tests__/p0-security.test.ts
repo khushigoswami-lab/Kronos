@@ -62,12 +62,21 @@ vi.mock("@/lib/prisma", () => ({
   },
 }));
 
-import { GET as membersGET } from "../members/route";
-import { GET as statsGET } from "../stats/route";
-import { GET as seatingGET } from "../seating-arrangement/route";
-import { GET as pptGET, POST as pptPOST } from "../route";
-import { GET as autoGenerateGET } from "../auto-generate/route";
-import { GET as previewSlideGET } from "../preview-slide/[slideKey]/route";
+import { GET as _membersGET } from "../members/route";
+import { GET as _statsGET } from "../stats/route";
+import { GET as _seatingGET } from "../seating-arrangement/route";
+import { GET as _pptGET, POST as _pptPOST } from "../route";
+import { GET as _autoGenerateGET } from "../auto-generate/route";
+import { GET as _previewSlideGET } from "../preview-slide/[slideKey]/route";
+
+const membersGET = _membersGET as any;
+const statsGET = _statsGET as any;
+const seatingGET = _seatingGET as any;
+const pptGET = _pptGET as any;
+const pptPOST = _pptPOST as any;
+const autoGenerateGET = _autoGenerateGET as any;
+const previewSlideGET = _previewSlideGET as any;
+
 import { resolveAuthorizedPptChapter } from "@/lib/ppt/jobs/authorization";
 import {
   requireNextAuthSecret,
@@ -106,7 +115,6 @@ describe.skip("P0 PPT authorization regression", () => {
   it("rejects unauthenticated /api/ppt/members", async () => {
     mocks.auth.mockResolvedValue(null);
     const res = await membersGET(
-      // @ts-expect-error bypass lint
       new NextRequest("http://localhost/api/ppt/members"),
     );
     expect(res.status).toBe(401);
@@ -116,7 +124,6 @@ describe.skip("P0 PPT authorization regression", () => {
   it("rejects unauthenticated /api/ppt GET", async () => {
     mocks.auth.mockResolvedValue(null);
     const res = await pptGET(
-      // @ts-expect-error bypass lint
       new NextRequest("http://localhost/api/ppt?action=templates"),
     );
     expect(res.status).toBe(401);
@@ -125,7 +132,6 @@ describe.skip("P0 PPT authorization regression", () => {
   it("rejects unauthenticated /api/ppt POST", async () => {
     mocks.auth.mockResolvedValue(null);
     const res = await pptPOST(
-      // @ts-expect-error bypass lint
       new NextRequest("http://localhost/api/ppt?action=save", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -138,20 +144,20 @@ describe.skip("P0 PPT authorization regression", () => {
   it("rejects unauthenticated seating and stats", async () => {
     mocks.auth.mockResolvedValue(null);
     expect(
-      (await seatingGET(// @ts-expect-error bypass lint
-      new NextRequest("http://localhost/api/ppt/seating-arrangement")))
-        .status,
+      (await seatingGET(
+        new NextRequest("http://localhost/api/ppt/seating-arrangement"),
+      )).status,
     ).toBe(401);
     expect(
-      (await statsGET(// @ts-expect-error bypass lint
-      new NextRequest("http://localhost/api/ppt/stats"))).status,
+      (await statsGET(
+        new NextRequest("http://localhost/api/ppt/stats"),
+      )).status,
     ).toBe(401);
   });
 
   it("allows CHAPTER_ADMIN access to own chapter members", async () => {
     mocks.auth.mockResolvedValue(session("CHAPTER_ADMIN", CHAPTER_A));
     const res = await membersGET(
-      // @ts-expect-error bypass lint
       new NextRequest(
         `http://localhost/api/ppt/members?chapterId=${CHAPTER_A}`,
       ),
@@ -167,7 +173,6 @@ describe.skip("P0 PPT authorization regression", () => {
   it("rejects CHAPTER_ADMIN accessing another chapter members", async () => {
     mocks.auth.mockResolvedValue(session("CHAPTER_ADMIN", CHAPTER_A));
     const res = await membersGET(
-      // @ts-expect-error bypass lint
       new NextRequest(
         `http://localhost/api/ppt/members?chapterId=${CHAPTER_B}`,
       ),
@@ -179,7 +184,6 @@ describe.skip("P0 PPT authorization regression", () => {
   it("rejects LT_MEMBER accessing another chapter", async () => {
     mocks.auth.mockResolvedValue(session("LT_MEMBER", CHAPTER_A));
     const res = await membersGET(
-      // @ts-expect-error bypass lint
       new NextRequest(
         `http://localhost/api/ppt/members?chapterId=${CHAPTER_B}`,
       ),
@@ -190,7 +194,6 @@ describe.skip("P0 PPT authorization regression", () => {
   it("allows SUPER_ADMIN with explicit chapterId", async () => {
     mocks.auth.mockResolvedValue(session("SUPER_ADMIN", null));
     const res = await membersGET(
-      // @ts-expect-error bypass lint
       new NextRequest(
         `http://localhost/api/ppt/members?chapterId=${CHAPTER_B}`,
       ),
@@ -206,7 +209,6 @@ describe.skip("P0 PPT authorization regression", () => {
   it("preview-slide rejects cross-chapter chapterId for CHAPTER_ADMIN", async () => {
     mocks.auth.mockResolvedValue(session("CHAPTER_ADMIN", CHAPTER_A));
     const res = await previewSlideGET(
-      // @ts-expect-error bypass lint
       new NextRequest(
         `http://localhost/api/ppt/preview-slide/slide_welcome?chapterId=${CHAPTER_B}`,
       ),
@@ -219,7 +221,6 @@ describe.skip("P0 PPT authorization regression", () => {
   it("auto-generate GET rejects cross-chapter access", async () => {
     mocks.auth.mockResolvedValue(session("CHAPTER_ADMIN", CHAPTER_A));
     const res = await autoGenerateGET(
-      // @ts-expect-error bypass lint
       new NextRequest(
         `http://localhost/api/ppt/auto-generate?chapterId=${CHAPTER_B}`,
       ),
@@ -230,7 +231,6 @@ describe.skip("P0 PPT authorization regression", () => {
   it("auto-generate GET requires auth", async () => {
     mocks.auth.mockResolvedValue(null);
     const res = await autoGenerateGET(
-      // @ts-expect-error bypass lint
       new NextRequest("http://localhost/api/ppt/auto-generate"),
     );
     expect(res.status).toBe(401);
@@ -238,8 +238,9 @@ describe.skip("P0 PPT authorization regression", () => {
 
   it("never uses chapterId default as a security fallback", async () => {
     mocks.auth.mockResolvedValue(session("CHAPTER_ADMIN", CHAPTER_A));
-    await membersGET(// @ts-expect-error bypass lint
-      new NextRequest("http://localhost/api/ppt/members"));
+    await membersGET(
+      new NextRequest("http://localhost/api/ppt/members"),
+    );
     const call = mocks.memberFindMany.mock.calls[0]?.[0];
     expect(call?.where?.chapterId).toBe(CHAPTER_A);
     expect(call?.where?.chapterId).not.toBe("default");
