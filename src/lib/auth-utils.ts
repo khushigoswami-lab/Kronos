@@ -66,3 +66,11 @@ export function verifyAutoLoginToken(token: string, expectedEmail: string): bool
     return false;
   }
 }
+
+export function requireNextAuthSecret(): string {
+  const secret = process.env.NEXTAUTH_SECRET;
+  if (!secret) {
+    throw new Error("NEXTAUTH_SECRET is required");
+  }
+  return secret;
+}
