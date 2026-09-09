@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { Lock, Unlock } from "lucide-react";
 import type { ResolvedAssignment } from "@/types/seating";
 import { isEditable } from "@/lib/seating/seat-editor-logic";
 
@@ -23,6 +24,7 @@ type SeatEditorProps = {
   onAssign: (seatNumber: number, memberId: string) => void;
   onClear: (seatNumber: number) => void;
   onRoleLock: (seatNumber: number, roleId: string, roleName: string, roleSlug: string) => void;
+  onLockToggle?: (seatNumber: number) => void;
   onClose: () => void;
 };
 
@@ -38,6 +40,7 @@ export function SeatEditor({
   onAssign,
   onClear,
   onRoleLock,
+  onLockToggle,
   onClose,
 }: SeatEditorProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -59,16 +62,6 @@ export function SeatEditor({
   const name = assignment?.member
     ? `${assignment.member.firstName} ${assignment.member.lastName}`
     : assignment?.role?.name ?? "—";
-
-  // Type label shown in the info line
-  const typeLabel =
-    type === "PERSON_LOCKED"
-      ? "Person locked"
-      : type === "ROLE_LOCKED"
-        ? `Role locked${assignment?.role ? ` · ${assignment.role.name}` : ""}`
-        : type === "FREE"
-          ? "Free seat"
-          : "Empty";
 
   const hasAssignedMember = assignment?.member != null;
 
@@ -150,41 +143,114 @@ export function SeatEditor({
             fontSize: "15px",
             fontWeight: 500,
             color: "var(--foreground)",
-            margin: "0 0 2px 0",
+            margin: "0 0 4px 0",
             letterSpacing: "-0.01em",
           }}
         >
           {name}
         </p>
 
-        {/* ── Assignment type + visitor anchor ── */}
-        <p
-          style={{
-            fontSize: "11px",
-            color: "var(--muted-foreground)",
-            margin: "0 0 10px 0",
-          }}
-        >
-          {typeLabel}
-          {assignment?.isVisitorAnchor && " · Visitor anchor"}
+        {/* ── Clear status badge indicator ── */}
+        <div style={{ display: "flex", alignItems: "center", gap: "6px", marginBottom: "12px", flexWrap: "wrap" }}>
+          {type === "PERSON_LOCKED" ? (
+            <span
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "4px",
+                fontSize: "10px",
+                fontWeight: 600,
+                color: "#FFFFFF",
+                background: "var(--seating-lock, #D97706)",
+                padding: "2px 7px",
+                borderRadius: "4px",
+                letterSpacing: "0.02em",
+              }}
+            >
+              <Lock size={11} strokeWidth={2.4} />
+              Member Locked
+            </span>
+          ) : type === "ROLE_LOCKED" ? (
+            <span
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "4px",
+                fontSize: "10px",
+                fontWeight: 600,
+                color: "#FFFFFF",
+                background: "var(--bni-red, #CF202E)",
+                padding: "2px 7px",
+                borderRadius: "4px",
+                letterSpacing: "0.02em",
+              }}
+            >
+              <Lock size={11} strokeWidth={2.4} />
+              Role Locked
+            </span>
+          ) : hasAssignedMember ? (
+            <span
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "4px",
+                fontSize: "10px",
+                fontWeight: 500,
+                color: "var(--foreground)",
+                background: "var(--accent, rgba(0,0,0,0.06))",
+                border: "1px solid var(--border)",
+                padding: "2px 7px",
+                borderRadius: "4px",
+                letterSpacing: "0.02em",
+              }}
+            >
+              <Unlock size={11} strokeWidth={2} />
+              Member Unlocked
+            </span>
+          ) : (
+            <span
+              style={{
+                fontSize: "10px",
+                color: "var(--muted-foreground)",
+                fontFamily: "var(--font-mono, 'Geist Mono', monospace)",
+              }}
+            >
+              Empty seat
+            </span>
+          )}
+
+          {assignment?.isVisitorAnchor && (
+            <span
+              style={{
+                fontSize: "10px",
+                padding: "2px 6px",
+                borderRadius: "3px",
+                background: "rgba(107,155,209,0.15)",
+                color: "var(--seating-visitor, #6B9BD1)",
+                fontWeight: 600,
+              }}
+            >
+              Visitor anchor
+            </span>
+          )}
+
           {!isDraft && (
             <span
               style={{
-                marginLeft: "6px",
+                fontSize: "9px",
+                fontFamily: "var(--font-mono, 'Geist Mono', monospace)",
                 padding: "1px 5px",
                 background: "var(--card)",
                 border: "1px solid var(--border)",
                 borderRadius: "3px",
-                fontSize: "9px",
-                fontFamily: "var(--font-mono, 'Geist Mono', monospace)",
-                letterSpacing: "0.08em",
                 color: "var(--muted-foreground)",
+                letterSpacing: "0.08em",
               }}
             >
               Published
             </span>
           )}
-        </p>
+        </div>
 
         {/* ── Info-only mode: ROLE_LOCKED or published order ── */}
         {!editable && (
@@ -207,8 +273,89 @@ export function SeatEditor({
         {/* ── Edit controls ── */}
         {editable && (
           <div style={{ borderTop: "1px solid var(--border)", paddingTop: "10px" }}>
-            {/* Clear button (only when a member is assigned) */}
-            {hasAssignedMember && (
+            {/* Explicit Lock / Unlock Member action */}
+            {hasAssignedMember && onLockToggle && (
+              <div style={{ marginBottom: "10px" }}>
+                {type === "PERSON_LOCKED" ? (
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => onLockToggle(seatNumber)}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        gap: "6px",
+                        width: "100%",
+                        padding: "7px 10px",
+                        borderRadius: "5px",
+                        border: "1px solid var(--seating-lock, #D97706)",
+                        background: "rgba(217, 119, 6, 0.08)",
+                        color: "var(--seating-lock, #D97706)",
+                        fontSize: "12px",
+                        fontWeight: 600,
+                        cursor: "pointer",
+                        fontFamily: "inherit",
+                        transition: "all 120ms ease",
+                      }}
+                    >
+                      <Unlock size={14} strokeWidth={2.2} />
+                      Unlock Member
+                    </button>
+                    <p
+                      style={{
+                        fontSize: "10px",
+                        color: "var(--muted-foreground)",
+                        margin: "4px 0 0 0",
+                        textAlign: "center",
+                      }}
+                    >
+                      Member is fixed. Unlock to allow moving or shuffling.
+                    </p>
+                  </div>
+                ) : type === "FREE" ? (
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => onLockToggle(seatNumber)}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        gap: "6px",
+                        width: "100%",
+                        padding: "7px 10px",
+                        borderRadius: "5px",
+                        border: "1px solid var(--border-strong, var(--border))",
+                        background: "var(--card)",
+                        color: "var(--foreground)",
+                        fontSize: "12px",
+                        fontWeight: 600,
+                        cursor: "pointer",
+                        fontFamily: "inherit",
+                        transition: "all 120ms ease",
+                      }}
+                    >
+                      <Lock size={14} strokeWidth={2.2} />
+                      Lock Member to Seat
+                    </button>
+                    <p
+                      style={{
+                        fontSize: "10px",
+                        color: "var(--muted-foreground)",
+                        margin: "4px 0 0 0",
+                        textAlign: "center",
+                      }}
+                    >
+                      Lock to keep this member fixed in this seat during Shuffle.
+                    </p>
+                  </div>
+                ) : null}
+              </div>
+            )}
+
+            {/* Clear button (only when a member is assigned and NOT locked) */}
+            {hasAssignedMember && type !== "PERSON_LOCKED" && (
               <button
                 type="button"
                 onClick={() => {
@@ -237,7 +384,7 @@ export function SeatEditor({
             )}
 
             {/* ── Role-lock subsection ── */}
-            {roles.length > 0 && (
+            {roles.length > 0 && type !== "PERSON_LOCKED" && (
               <div style={{ marginBottom: "10px" }}>
                 <label
                   htmlFor="seat-role-select"
@@ -330,19 +477,45 @@ export function SeatEditor({
               </div>
             )}
 
-            {/* Member picker label */}
-            <p
-              style={{
-                fontSize: "9px",
-                fontFamily: "var(--font-mono, 'Geist Mono', monospace)",
-                letterSpacing: "0.08em",
-                color: "var(--muted-foreground)",
-                textTransform: "uppercase",
-                margin: "0 0 6px 0",
-              }}
-            >
-              {hasAssignedMember ? "Change to…" : "Assign member"}
-            </p>
+            {/* Member picker section */}
+            {type === "PERSON_LOCKED" ? (
+              <div
+                style={{
+                  padding: "10px 12px",
+                  borderRadius: "6px",
+                  background: "rgba(217, 119, 6, 0.08)",
+                  border: "1px dashed var(--seating-lock, #D97706)",
+                  marginTop: "8px",
+                  marginBottom: "8px",
+                }}
+              >
+                <p
+                  style={{
+                    margin: 0,
+                    fontSize: "11px",
+                    color: "var(--seating-lock, #D97706)",
+                    fontWeight: 500,
+                    lineHeight: 1.4,
+                  }}
+                >
+                  This member is locked to Seat {padded}. To reassign or clear this seat, click &ldquo;Unlock Member&rdquo; above.
+                </p>
+              </div>
+            ) : (
+              <>
+                {/* Member picker label */}
+                <p
+                  style={{
+                    fontSize: "9px",
+                    fontFamily: "var(--font-mono, 'Geist Mono', monospace)",
+                    letterSpacing: "0.08em",
+                    color: "var(--muted-foreground)",
+                    textTransform: "uppercase",
+                    margin: "0 0 6px 0",
+                  }}
+                >
+                  {hasAssignedMember ? "Change to…" : "Assign member"}
+                </p>
 
             {/* Scrollable member list */}
             <div
@@ -449,8 +622,10 @@ export function SeatEditor({
                 );
               })}
             </div>
-          </div>
+          </>
         )}
+      </div>
+    )}
       </div>
     </div>
   );

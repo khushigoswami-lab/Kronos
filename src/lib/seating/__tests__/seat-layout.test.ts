@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildColumnOrder, seatToGridPosition, computeEffectiveLayout, computeArmWrap } from "../seat-layout";
+import { buildColumnOrder, seatToGridPosition, computeEffectiveLayout, computeArmWrap, arePhysicallyAdjacent } from "../seat-layout";
 import type { SeatingLayout } from "@/types/seating";
 
 // Small 3x3 layout for predictable math
@@ -452,4 +452,82 @@ describe("computeArmWrap", () => {
     expect(computeArmWrap(27, 10)).toEqual({ rowsPerCol: 9, numCols: 3 });
   });
 });
+
+describe("arePhysicallyAdjacent", () => {
+  it("returns false if comparing the exact same seat to itself", () => {
+    expect(arePhysicallyAdjacent(5, 5, SMALL)).toBe(false);
+  });
+
+  describe("Head table (President, VP, ST)", () => {
+    it("VP (2) and President (1) are physically adjacent", () => {
+      expect(arePhysicallyAdjacent(2, 1, SMALL)).toBe(true);
+      expect(arePhysicallyAdjacent(1, 2, SMALL)).toBe(true);
+    });
+
+    it("President (1) and ST (3) are physically adjacent", () => {
+      expect(arePhysicallyAdjacent(1, 3, SMALL)).toBe(true);
+      expect(arePhysicallyAdjacent(3, 1, SMALL)).toBe(true);
+    });
+
+    it("VP (2) and ST (3) are separated by President (1) and NOT adjacent", () => {
+      expect(arePhysicallyAdjacent(2, 3, SMALL)).toBe(false);
+      expect(arePhysicallyAdjacent(3, 2, SMALL)).toBe(false);
+    });
+  });
+
+  describe("Head table to arm transitions", () => {
+    it("VP (2) is physically adjacent to nearest innerLeft row 0 (seat 5)", () => {
+      expect(arePhysicallyAdjacent(2, 5, SMALL)).toBe(true);
+      expect(arePhysicallyAdjacent(5, 2, SMALL)).toBe(true);
+    });
+
+    it("ST (3) is physically adjacent to nearest innerRight row 0 (seat 4)", () => {
+      expect(arePhysicallyAdjacent(3, 4, SMALL)).toBe(true);
+      expect(arePhysicallyAdjacent(4, 3, SMALL)).toBe(true);
+    });
+
+    it("President (1) is centered and not directly adjacent to arm seats", () => {
+      expect(arePhysicallyAdjacent(1, 5, SMALL)).toBe(false);
+      expect(arePhysicallyAdjacent(1, 4, SMALL)).toBe(false);
+    });
+  });
+
+  describe("Same arm adjacency", () => {
+    it("consecutive seats on the same arm are adjacent (5 and 7)", () => {
+      expect(arePhysicallyAdjacent(5, 7, SMALL)).toBe(true);
+      expect(arePhysicallyAdjacent(7, 5, SMALL)).toBe(true);
+    });
+
+    it("seats separated by 2 rows on the same arm are NOT adjacent (5 and 9)", () => {
+      expect(arePhysicallyAdjacent(5, 9, SMALL)).toBe(false);
+      expect(arePhysicallyAdjacent(9, 5, SMALL)).toBe(false);
+    });
+  });
+
+  describe("Across-the-aisle non-adjacency (the linear |A-B|===1 fallacy)", () => {
+    it("seat 4 and seat 5 have numeric diff 1 but are on opposite arms separated by center aisle", () => {
+      expect(arePhysicallyAdjacent(4, 5, SMALL)).toBe(false);
+      expect(arePhysicallyAdjacent(5, 4, SMALL)).toBe(false);
+    });
+
+    it("opposite arm seats are never adjacent", () => {
+      expect(arePhysicallyAdjacent(6, 7, SMALL)).toBe(false);
+      expect(arePhysicallyAdjacent(8, 9, SMALL)).toBe(false);
+    });
+  });
+
+  describe("Parallel rings on the same side", () => {
+    it("adjacent rows in parallel rings (innerLeft row 0 vs outerLeft row 0) are adjacent", () => {
+      // In SMALL: innerLeft row 0 is 5, outerLeft row 0 (nearest head) is 15
+      expect(arePhysicallyAdjacent(5, 15, SMALL)).toBe(true);
+      expect(arePhysicallyAdjacent(15, 5, SMALL)).toBe(true);
+    });
+
+    it("far rows across parallel rings are not adjacent (innerLeft row 2 vs outerLeft row 0)", () => {
+      // innerLeft row 2 is 9, outerLeft row 0 is 15
+      expect(arePhysicallyAdjacent(9, 15, SMALL)).toBe(false);
+    });
+  });
+});
+
 

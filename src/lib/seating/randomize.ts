@@ -1,5 +1,5 @@
-// Pure, DB-free randomize function for seating arrangements.
-// No side effects — fully testable in isolation.
+import type { SeatingLayout } from "@/types/seating";
+import { arePhysicallyAdjacent } from "./seat-layout";
 
 export type AssignmentType = "PERSON_LOCKED" | "ROLE_LOCKED" | "FREE" | "EMPTY";
 
@@ -16,10 +16,18 @@ export type RandomizeInput = {
   /** Member IDs of active members in the chapter */
   activeMembers: string[];
   avoidancePairs: Array<{ memberAId: string; memberBId: string }>;
+  layout?: SeatingLayout;
 };
 
 export type RandomizeResult = {
   assignments: Assignment[];
+};
+
+const DEFAULT_LAYOUT: SeatingLayout = {
+  ltSeats: 3,
+  innerPerSide: 26,
+  middlePerSide: 0,
+  outerPerSide: 27,
 };
 
 // ---------------------------------------------------------------------------
@@ -34,10 +42,10 @@ function shuffleInPlace<T>(arr: T[]): T[] {
 }
 
 // ---------------------------------------------------------------------------
-// Check whether two seat numbers are adjacent (v1: consecutive integers)
+// Check whether two seat numbers are physically adjacent
 // ---------------------------------------------------------------------------
-function areAdjacent(seatA: number, seatB: number): boolean {
-  return Math.abs(seatA - seatB) === 1;
+function areAdjacent(seatA: number, seatB: number, layout: SeatingLayout): boolean {
+  return arePhysicallyAdjacent(seatA, seatB, layout);
 }
 
 // ---------------------------------------------------------------------------
@@ -46,7 +54,8 @@ function areAdjacent(seatA: number, seatB: number): boolean {
 // ---------------------------------------------------------------------------
 function findViolation(
   assignments: Assignment[],
-  avoidancePairs: RandomizeInput["avoidancePairs"]
+  avoidancePairs: RandomizeInput["avoidancePairs"],
+  layout: SeatingLayout,
 ): { memberAId: string; memberBId: string } | null {
   const memberToSeat = new Map<string, number>();
   for (const a of assignments) {
@@ -58,7 +67,7 @@ function findViolation(
   for (const pair of avoidancePairs) {
     const seatA = memberToSeat.get(pair.memberAId);
     const seatB = memberToSeat.get(pair.memberBId);
-    if (seatA !== undefined && seatB !== undefined && areAdjacent(seatA, seatB)) {
+    if (seatA !== undefined && seatB !== undefined && areAdjacent(seatA, seatB, layout)) {
       return pair;
     }
   }
@@ -70,15 +79,18 @@ function findViolation(
 // ---------------------------------------------------------------------------
 export function randomize(input: RandomizeInput): RandomizeResult {
   const { assignments, activeMembers, avoidancePairs } = input;
+  const layout = input.layout ?? DEFAULT_LAYOUT;
 
   // Deep-copy to avoid mutating caller data
   const result: Assignment[] = assignments.map((a) => ({ ...a }));
 
-  // Identify FREE seats eligible for random assignment:
-  // - assignmentType === "FREE"
+  // Identify seats eligible for random assignment:
+  // - assignmentType is FREE or EMPTY
   // - NOT isVisitorAnchor
   const freeSeats = result.filter(
-    (a) => a.assignmentType === "FREE" && !a.isVisitorAnchor
+    (a) =>
+      (a.assignmentType === "FREE" || a.assignmentType === "EMPTY") &&
+      !a.isVisitorAnchor
   );
 
   // Visitor anchor seats: mark as EMPTY regardless
@@ -106,6 +118,9 @@ export function randomize(input: RandomizeInput): RandomizeResult {
   // Shuffle the free pool using Fisher-Yates
   shuffleInPlace(freePool);
 
+  // Also shuffle free seats so members can be distributed across all available seats
+  shuffleInPlace(freeSeats);
+
   // Assign shuffled members to free seats (as many as fit)
   for (let i = 0; i < freeSeats.length; i++) {
     const seat = freeSeats[i];
@@ -132,7 +147,7 @@ export function randomize(input: RandomizeInput): RandomizeResult {
     .map(({ idx }) => idx);
 
   for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
-    const violation = findViolation(result, avoidancePairs);
+    const violation = findViolation(result, avoidancePairs, layout);
     if (violation === null) break; // No violations — we're done
 
     if (attempt === MAX_RETRIES - 1) {
@@ -182,7 +197,7 @@ export function randomize(input: RandomizeInput): RandomizeResult {
       if (idx === currentSlotIdx) return false;
       const candidateSeat = result[idx].seatNumber;
       for (const pSeat of partnerSeats) {
-        if (areAdjacent(candidateSeat, pSeat)) return false;
+        if (areAdjacent(candidateSeat, pSeat, layout)) return false;
       }
       // Also check that the member currently at the candidate slot
       // won't create a new violation with memberToMove's avoidance partners

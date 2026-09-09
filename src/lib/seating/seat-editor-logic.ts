@@ -19,7 +19,13 @@ export function applyAssign(
   memberPool: MemberStub[],
 ): ResolvedAssignment[] {
   const target = assignments.find((a) => a.seatNumber === seatNumber);
-  if (!target || target.assignmentType === "ROLE_LOCKED") return assignments;
+  if (
+    !target ||
+    target.assignmentType === "ROLE_LOCKED" ||
+    target.assignmentType === "PERSON_LOCKED"
+  ) {
+    return assignments;
+  }
 
   const member = memberPool.find((m) => m.id === memberId) ?? null;
 
@@ -40,11 +46,21 @@ export function applyAssign(
 /**
  * Clear the assignment at `seatNumber`.
  * Sets assignmentType to "EMPTY", nulls member and role, preserves isVisitorAnchor.
+ * If the seat is PERSON_LOCKED or ROLE_LOCKED, it cannot be cleared without unlocking first.
  */
 export function applyClear(
   assignments: ResolvedAssignment[],
   seatNumber: number,
 ): ResolvedAssignment[] {
+  const target = assignments.find((a) => a.seatNumber === seatNumber);
+  if (
+    !target ||
+    target.assignmentType === "ROLE_LOCKED" ||
+    target.assignmentType === "PERSON_LOCKED"
+  ) {
+    return assignments;
+  }
+
   return assignments.map((a) => {
     if (a.seatNumber !== seatNumber) return a;
     return {

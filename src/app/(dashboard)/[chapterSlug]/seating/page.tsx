@@ -47,6 +47,7 @@ import { computeEffectiveLayout } from "@/lib/seating/seat-layout";
 import { applyAssign, applyClear, applyRoleLock, getSeatedMemberIds } from "@/lib/seating/seat-editor-logic";
 import { useMembers } from "@/hooks/useMembers";
 import { useRoleDefinitions } from "@/hooks/useRoleDefinitions";
+import { useAvoidancePairs } from "@/hooks/useAvoidancePairs";
 import { getDisplayAssignments, isChartEditable } from "./seating-config-logic";
 
 /** Tailwind sm breakpoint -- drag/edit disabled below this. */
@@ -165,8 +166,11 @@ export default function SeatingPage() {
   const [visitorCount, setVisitorCount] = useState(0);
   // MR-4: draft vs published view toggle
   const [viewingPublished, setViewingPublished] = useState(false);
-  // MR-4: shuffle ignore-locks toggle
-  const [ignoreLocks, setIgnoreLocks] = useState(false);
+  // Shuffle confirmation & review state
+  const [confirmShuffle, setConfirmShuffle] = useState(false);
+  const [confirmShuffleAll, setConfirmShuffleAll] = useState(false);
+  const [shuffleReviewOpen, setShuffleReviewOpen] = useState(false);
+  const [preShuffleAssignments, setPreShuffleAssignments] = useState<ResolvedAssignment[] | null>(null);
   // -- Mobile detection (read-only below 768px) --
   const [isDesktop, setIsDesktop] = useState(true);
   useEffect(() => {
@@ -281,6 +285,34 @@ export default function SeatingPage() {
     ? `${layoutDefaults.showrunnerMember.firstName} ${layoutDefaults.showrunnerMember.lastName}`
     : null;
 
+  // Avoidance pairs for constraint counts
+  const { data: avoidancePairs = [] } = useAvoidancePairs(chapterId ?? null);
+
+  const lockedCount = useMemo(
+    () =>
+      assignments.filter(
+        (a) =>
+          (a.assignmentType === "PERSON_LOCKED" || a.assignmentType === "ROLE_LOCKED") &&
+          a.member != null,
+      ).length,
+    [assignments],
+  );
+
+  const availableSeatsCount = useMemo(
+    () =>
+      assignments.filter(
+        (a) =>
+          (a.assignmentType === "FREE" || a.assignmentType === "EMPTY") &&
+          !a.isVisitorAnchor,
+      ).length,
+    [assignments],
+  );
+
+  const unlockedCount = useMemo(
+    () => Math.max(0, activeMemberCount - lockedCount),
+    [activeMemberCount, lockedCount],
+  );
+
   // -- Mutations --
   const createDraftMut = useCreateDraft(chapterId ?? "");
   const publishMut = usePublishDraft(chapterId ?? "");
@@ -341,10 +373,38 @@ export default function SeatingPage() {
     [chapterId, updateLayoutMut],
   );
 
-  const handleRandomize = useCallback(() => {
-    if (!draft?.id || !chapterId) return;
-    randomizeMut.mutate({ orderId: draft.id, preserveLocked: !ignoreLocks });
-  }, [draft, chapterId, randomizeMut, ignoreLocks]);
+  const handleExecuteShuffle = useCallback(
+    (preserveLocked: boolean = true) => {
+      if (!draft?.id || !chapterId) return;
+      // Capture snapshot of current assignments before shuffling for Undo
+      setPreShuffleAssignments(assignments.map((a) => ({ ...a })));
+      setConfirmShuffle(false);
+      setConfirmShuffleAll(false);
+
+      randomizeMut.mutate(
+        { orderId: draft.id, preserveLocked },
+        {
+          onSuccess: () => {
+            setShuffleReviewOpen(true);
+          },
+        },
+      );
+    },
+    [draft, chapterId, assignments, randomizeMut],
+  );
+
+  const handleUndoShuffle = useCallback(() => {
+    if (!draft?.id || !chapterId || !preShuffleAssignments) return;
+    saveDraftMut.mutate(
+      { orderId: draft.id, assignments: preShuffleAssignments },
+      {
+        onSuccess: () => {
+          setShuffleReviewOpen(false);
+          setPreShuffleAssignments(null);
+        },
+      },
+    );
+  }, [draft, chapterId, preShuffleAssignments, saveDraftMut]);
 
   const handleApplyPrevious = useCallback(() => {
     if (!chapterId) return;
@@ -393,14 +453,24 @@ export default function SeatingPage() {
    * Swap two seats in the current draft. Optimistic -- call the saveDraft
    * mutation with the swapped assignments. On error react-query invalidation
    * will rehydrate the original.
+   * Lock protection: locked seats cannot be swapped via drag-and-drop.
    */
   const handleSeatSwap = useCallback(
     (sourceSeat: number, targetSeat: number) => {
       if (!draft?.id || !chapterId) return;
+      const source = assignments.find((x) => x.seatNumber === sourceSeat);
+      const target = assignments.find((x) => x.seatNumber === targetSeat);
+      const isSourceLocked =
+        source?.assignmentType === "PERSON_LOCKED" ||
+        source?.assignmentType === "ROLE_LOCKED";
+      const isTargetLocked =
+        target?.assignmentType === "PERSON_LOCKED" ||
+        target?.assignmentType === "ROLE_LOCKED";
+      if (isSourceLocked || isTargetLocked) return;
+
       // Build a fresh assignments map with the two seats swapped.
       const next: ResolvedAssignment[] = assignments.map((a) => {
         if (a.seatNumber === sourceSeat) {
-          const target = assignments.find((x) => x.seatNumber === targetSeat);
           return {
             ...a,
             assignmentType: target?.assignmentType ?? "EMPTY",
@@ -410,7 +480,6 @@ export default function SeatingPage() {
           };
         }
         if (a.seatNumber === targetSeat) {
-          const source = assignments.find((x) => x.seatNumber === sourceSeat);
           return {
             ...a,
             assignmentType: source?.assignmentType ?? "EMPTY",
@@ -722,58 +791,21 @@ export default function SeatingPage() {
                 justifyContent: "center",
               }}
             >
-              {/* Shuffle + ignore-locks toggle grouped */}
-              <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={handleRandomize}
-                  disabled={!isDraft || randomizeMut.isPending}
-                  aria-label="Shuffle seating"
-                >
-                  {randomizeMut.isPending ? (
-                    <Loader2 className="animate-spin" style={{ width: 14, height: 14, marginRight: 4 }} />
-                  ) : (
-                    <Shuffle style={{ width: 14, height: 14, marginRight: 4 }} />
-                  )}
-                  Shuffle
-                </Button>
-                {/* Ignore locks toggle — only meaningful when a draft exists */}
-                {isDraft && (
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={ignoreLocks}
-                    aria-label="Ignore locked seats when shuffling"
-                    title={ignoreLocks ? "Ignoring locked seats" : "Respecting locked seats"}
-                    onClick={() => setIgnoreLocks((v) => !v)}
-                    style={{
-                      width: "28px",
-                      height: "16px",
-                      borderRadius: "8px",
-                      border: "none",
-                      cursor: "pointer",
-                      background: ignoreLocks ? "var(--bni-red, #CF202E)" : "var(--border)",
-                      position: "relative",
-                      flexShrink: 0,
-                      transition: "background 150ms ease",
-                    }}
-                  >
-                    <span
-                      style={{
-                        position: "absolute",
-                        top: "2px",
-                        left: ignoreLocks ? "14px" : "2px",
-                        width: "12px",
-                        height: "12px",
-                        borderRadius: "50%",
-                        background: "white",
-                        transition: "left 150ms ease",
-                      }}
-                    />
-                  </button>
+              {/* Shuffle button */}
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setConfirmShuffle(true)}
+                disabled={!isDraft || randomizeMut.isPending}
+                aria-label="Shuffle seating"
+              >
+                {randomizeMut.isPending ? (
+                  <Loader2 className="animate-spin" style={{ width: 14, height: 14, marginRight: 4 }} />
+                ) : (
+                  <Shuffle style={{ width: 14, height: 14, marginRight: 4 }} />
                 )}
-              </div>
+                Shuffle Seating
+              </Button>
 
               <Button
                 variant="outline"
@@ -1083,6 +1115,70 @@ export default function SeatingPage() {
               </div>
             )}
 
+            {/* -- Post-shuffle review bar -- */}
+            {shuffleReviewOpen && (
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  padding: "8px 16px",
+                  background: "var(--card)",
+                  border: "1px solid var(--border-strong, var(--border))",
+                  borderRadius: "6px",
+                  marginBottom: "12px",
+                  width: "100%",
+                  boxShadow: "0 2px 8px rgba(0,0,0,0.08)",
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                  <span style={{ fontSize: "12px", fontWeight: 600, color: "var(--foreground)" }}>
+                    Seating shuffled
+                  </span>
+                  <span style={{ fontSize: "11px", color: "var(--muted-foreground)" }}>
+                    Review the new arrangement below.
+                  </span>
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      setShuffleReviewOpen(false);
+                      setPreShuffleAssignments(null);
+                    }}
+                    style={{ fontSize: "11px", height: "26px", padding: "0 10px" }}
+                  >
+                    Keep This Arrangement
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => handleExecuteShuffle(true)}
+                    disabled={randomizeMut.isPending}
+                    style={{ fontSize: "11px", height: "26px", padding: "0 10px" }}
+                  >
+                    {randomizeMut.isPending ? (
+                      <Loader2 className="animate-spin" style={{ width: 12, height: 12, marginRight: 4 }} />
+                    ) : (
+                      <Shuffle style={{ width: 12, height: 12, marginRight: 4 }} />
+                    )}
+                    Try Again
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={handleUndoShuffle}
+                    disabled={saveDraftMut.isPending || !preShuffleAssignments}
+                    style={{ fontSize: "11px", height: "26px", padding: "0 10px", color: "var(--destructive, #b91c1c)" }}
+                  >
+                    <RotateCcw style={{ width: 12, height: 12, marginRight: 4 }} />
+                    Undo
+                  </Button>
+                </div>
+              </div>
+            )}
+
             <SeatingChart
               layout={currentLayout}
               assignments={displayAssignments}
@@ -1176,7 +1272,7 @@ export default function SeatingPage() {
       {/* -- Seat editor (Phase 4) -- */}
       <SeatEditor
         seatNumber={selectedSeat}
-        assignment={selectedAssignment}
+        assignment={displayAssignments.find((x) => x.seatNumber === selectedSeat) ?? selectedAssignment}
         open={popoverOpen}
         isDraft={canEditSeating && isDraft && !viewingPublished}
         activeMembers={activeMembers}
@@ -1186,6 +1282,7 @@ export default function SeatingPage() {
         onAssign={handleSeatAssign}
         onClear={handleSeatClear}
         onRoleLock={handleRoleLock}
+        onLockToggle={canEditSeating ? handleLockToggle : undefined}
         onClose={() => {
           setPopoverOpen(false);
           setSelectedSeat(null);
@@ -1212,6 +1309,75 @@ export default function SeatingPage() {
         destructive
         onConfirm={handleResetConfirmed}
         onCancel={() => setConfirmReset(false)}
+      />
+
+      {/* -- Shuffle Seating Preview & Confirmation Dialog -- */}
+      <Dialog open={confirmShuffle} onOpenChange={(v) => !v && setConfirmShuffle(false)}>
+        <DialogContent style={{ maxWidth: "420px" }}>
+          <DialogHeader>
+            <DialogTitle>Shuffle Seating</DialogTitle>
+            <DialogDescription asChild>
+              <div style={{ display: "flex", flexDirection: "column", gap: "8px", marginTop: "8px", fontSize: "13px", color: "var(--foreground)" }}>
+                <p style={{ margin: 0 }}>
+                  <strong>{unlockedCount}</strong> unlocked members will be redistributed across <strong>{availableSeatsCount}</strong> available seats.
+                </p>
+                <p style={{ margin: 0, color: "var(--muted-foreground)" }}>
+                  <strong>{lockedCount}</strong> locked members will remain in their current seats.
+                </p>
+                {avoidancePairs.length > 0 && (
+                  <p style={{ margin: 0, fontSize: "12px", color: "var(--text-subtle, var(--muted-foreground))" }}>
+                    Keep Apart rules will be applied ({avoidancePairs.length} active pair{avoidancePairs.length === 1 ? "" : "s"}).
+                  </p>
+                )}
+              </div>
+            </DialogDescription>
+          </DialogHeader>
+          <div style={{ borderTop: "1px dashed var(--border)", paddingTop: "8px", marginTop: "4px" }}>
+            <button
+              type="button"
+              onClick={() => {
+                setConfirmShuffle(false);
+                setConfirmShuffleAll(true);
+              }}
+              style={{
+                background: "none",
+                border: "none",
+                padding: "0",
+                fontSize: "11px",
+                color: "var(--muted-foreground)",
+                textDecoration: "underline",
+                cursor: "pointer",
+              }}
+            >
+              Shuffle Including Locked Members...
+            </button>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setConfirmShuffle(false)}>
+              Cancel
+            </Button>
+            <Button
+              onClick={() => handleExecuteShuffle(true)}
+              disabled={randomizeMut.isPending}
+            >
+              {randomizeMut.isPending && (
+                <Loader2 className="animate-spin" style={{ width: 14, height: 14, marginRight: 4 }} />
+              )}
+              Shuffle Seating
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* -- Explicit Warning Modal for Shuffle Including Locked Members -- */}
+      <ConfirmDialog
+        open={confirmShuffleAll}
+        title="Shuffle Including Locked Members?"
+        description="This will move members currently locked to their seats. This cannot be undone automatically."
+        confirmLabel="Continue"
+        destructive={true}
+        onConfirm={() => handleExecuteShuffle(false)}
+        onCancel={() => setConfirmShuffleAll(false)}
       />
 
       {/* -- CSV import dialog -- */}

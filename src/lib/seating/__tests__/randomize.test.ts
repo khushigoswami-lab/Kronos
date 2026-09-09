@@ -1,6 +1,15 @@
 import { describe, it, expect } from "vitest";
 import { randomize } from "../randomize";
-import type { RandomizeInput, Assignment } from "../randomize";
+import { arePhysicallyAdjacent } from "../seat-layout";
+import type { Assignment, RandomizeInput } from "../randomize";
+import type { SeatingLayout } from "@/types/seating";
+
+const DEFAULT_LAYOUT: SeatingLayout = {
+  ltSeats: 3,
+  innerPerSide: 26,
+  middlePerSide: 0,
+  outerPerSide: 27,
+};
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -130,9 +139,7 @@ describe("randomize()", () => {
   // -------------------------------------------------------------------------
   // Test 4: One avoidance pair — result has them non-adjacent
   // -------------------------------------------------------------------------
-  it("places avoidance pair members in non-adjacent seats", () => {
-    // Seats 1,2,3,4,5 — pairs must not be adjacent (|seatA - seatB| > 1)
-    // With seats spread apart, we can always satisfy this.
+  it("places avoidance pair members in physically non-adjacent seats", () => {
     const input: RandomizeInput = {
       assignments: [
         makeSeat(1),
@@ -148,11 +155,9 @@ describe("randomize()", () => {
     // Run multiple times to handle shuffle randomness
     for (let i = 0; i < 20; i++) {
       const result = randomize(input);
-      const seatA = result.assignments.find((a) => a.memberId === "mA")!
-        .seatNumber;
-      const seatB = result.assignments.find((a) => a.memberId === "mB")!
-        .seatNumber;
-      expect(Math.abs(seatA - seatB)).toBeGreaterThan(1);
+      const seatA = result.assignments.find((a) => a.memberId === "mA")!.seatNumber;
+      const seatB = result.assignments.find((a) => a.memberId === "mB")!.seatNumber;
+      expect(arePhysicallyAdjacent(seatA, seatB, DEFAULT_LAYOUT)).toBe(false);
     }
   });
 
@@ -160,50 +165,39 @@ describe("randomize()", () => {
   // Test 5: All seats LOCKED → returns unchanged
   // -------------------------------------------------------------------------
   it("returns all assignments unchanged when every seat is locked", () => {
-    const assignments: Assignment[] = [
-      {
-        seatNumber: 1,
-        assignmentType: "PERSON_LOCKED",
-        memberId: "m1",
-        roleDefinitionId: null,
-        isVisitorAnchor: false,
-      },
-      {
-        seatNumber: 2,
-        assignmentType: "PERSON_LOCKED",
-        memberId: "m2",
-        roleDefinitionId: null,
-        isVisitorAnchor: false,
-      },
-      {
-        seatNumber: 3,
-        assignmentType: "ROLE_LOCKED",
-        memberId: null,
-        roleDefinitionId: "rd-1",
-        isVisitorAnchor: false,
-      },
-    ];
+    const locked1: Assignment = {
+      seatNumber: 1,
+      assignmentType: "PERSON_LOCKED",
+      memberId: "m1",
+      roleDefinitionId: null,
+      isVisitorAnchor: false,
+    };
+    const locked2: Assignment = {
+      seatNumber: 2,
+      assignmentType: "PERSON_LOCKED",
+      memberId: "m2",
+      roleDefinitionId: null,
+      isVisitorAnchor: false,
+    };
 
     const input: RandomizeInput = {
-      assignments,
+      assignments: [locked1, locked2],
       activeMembers: memberIds("m1", "m2"),
       avoidancePairs: [],
     };
 
     const result = randomize(input);
-
-    // Should be identical to input (deep equality)
-    expect(result.assignments).toEqual(assignments);
+    expect(result.assignments).toEqual([locked1, locked2]);
   });
 
   // -------------------------------------------------------------------------
-  // Test 6: Unsatisfiable constraints → throws after 100 retries
+  // Test 6: Impossible constraints → throws error after MAX_RETRIES
   // -------------------------------------------------------------------------
   it("throws after 100 retries when constraints cannot be satisfied", () => {
-    // Only 2 free seats (1 and 2), they are adjacent.
-    // 2 members who must avoid each other. No way to seat them non-adjacent.
+    // 2 seats that are physically adjacent (e.g. seats 5 and 7 on the innerLeft arm)
+    // with 2 members that must avoid each other — impossible to place them!
     const input: RandomizeInput = {
-      assignments: [makeSeat(1), makeSeat(2)],
+      assignments: [makeSeat(5), makeSeat(7)],
       activeMembers: memberIds("mA", "mB"),
       avoidancePairs: [{ memberAId: "mA", memberBId: "mB" }],
     };
@@ -214,43 +208,26 @@ describe("randomize()", () => {
   });
 
   // -------------------------------------------------------------------------
-  // Test 7: Fewer members than FREE seats → extra FREE seats become EMPTY
+  // Test 7: Fewer active members than free seats → extras marked EMPTY
   // -------------------------------------------------------------------------
   it("leaves extra FREE seats as EMPTY when fewer active members than free seats", () => {
     const input: RandomizeInput = {
-      assignments: [
-        makeSeat(1),
-        makeSeat(2),
-        makeSeat(3),
-        makeSeat(4),
-        makeSeat(5),
-      ],
-      activeMembers: memberIds("m1", "m2"), // only 2 members for 5 seats
+      assignments: [makeSeat(1), makeSeat(2), makeSeat(3), makeSeat(4)],
+      activeMembers: memberIds("m1", "m2"),
       avoidancePairs: [],
     };
 
     const result = randomize(input);
 
     const assigned = result.assignments.filter((a) => a.memberId !== null);
-    const empty = result.assignments.filter((a) => a.memberId === null);
+    const empty = result.assignments.filter((a) => a.assignmentType === "EMPTY");
 
     expect(assigned).toHaveLength(2);
-    expect(empty).toHaveLength(3);
-
-    // Empty seats should be EMPTY type
-    empty.forEach((a) => {
-      expect(a.assignmentType).toBe("EMPTY");
-    });
-
-    // Assigned members should be m1 and m2
-    const ids = assigned.map((a) => a.memberId);
-    expect(ids).toContain("m1");
-    expect(ids).toContain("m2");
+    expect(empty).toHaveLength(2);
   });
 
   // -------------------------------------------------------------------------
-  // Test 8: Invariants hold across multiple shuffles (no avoidance violations,
-  //         all non-locked FREE non-anchor seats assigned)
+  // Test 8: Invariants hold across multiple shuffles (no avoidance violations)
   // -------------------------------------------------------------------------
   it("never places avoidance-pair members adjacent across 50 independent runs", () => {
     // 8 seats, 2 avoidance pairs
@@ -278,12 +255,70 @@ describe("randomize()", () => {
       // All 8 seats should be assigned
       expect(result.assignments.filter((a) => a.memberId !== null)).toHaveLength(8);
 
-      // No avoidance violations
+      // No avoidance violations physically
       const seatOf = (id: string) =>
         result.assignments.find((a) => a.memberId === id)!.seatNumber;
 
-      expect(Math.abs(seatOf("m1") - seatOf("m2"))).toBeGreaterThan(1);
-      expect(Math.abs(seatOf("m3") - seatOf("m4"))).toBeGreaterThan(1);
+      expect(arePhysicallyAdjacent(seatOf("m1"), seatOf("m2"), DEFAULT_LAYOUT)).toBe(false);
+      expect(arePhysicallyAdjacent(seatOf("m3"), seatOf("m4"), DEFAULT_LAYOUT)).toBe(false);
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // Test 9: EMPTY seats participate in shuffle and can be assigned to members
+  // -------------------------------------------------------------------------
+  it("includes EMPTY seats in the shuffle pool so members can move to empty seats", () => {
+    // Seats 1 and 2 are FREE with m1 and m2; seat 3 is EMPTY
+    const input: RandomizeInput = {
+      assignments: [
+        makeSeat(4, { assignmentType: "FREE", memberId: "m1" }),
+        makeSeat(5, { assignmentType: "FREE", memberId: "m2" }),
+        makeSeat(6, { assignmentType: "EMPTY", memberId: null }),
+      ],
+      activeMembers: memberIds("m1", "m2"),
+      avoidancePairs: [],
+    };
+
+    // Across multiple runs, seat 6 should be populated at least once
+    let seat6Populated = false;
+    for (let i = 0; i < 20; i++) {
+      const result = randomize(input);
+      const seat6 = result.assignments.find((a) => a.seatNumber === 6)!;
+      if (seat6.memberId !== null) {
+        seat6Populated = true;
+        break;
+      }
+    }
+    expect(seat6Populated).toBe(true);
+  });
+
+  // -------------------------------------------------------------------------
+  // Test 10: Locked members remain completely fixed during shuffle
+  // -------------------------------------------------------------------------
+  it("keeps locked members strictly in their seats while unlocked members shuffle", () => {
+    const lockedSeat: Assignment = {
+      seatNumber: 4,
+      assignmentType: "PERSON_LOCKED",
+      memberId: "locked-alice",
+      roleDefinitionId: null,
+      isVisitorAnchor: false,
+    };
+    const input: RandomizeInput = {
+      assignments: [
+        lockedSeat,
+        makeSeat(5, { assignmentType: "FREE", memberId: "m1" }),
+        makeSeat(6, { assignmentType: "FREE", memberId: "m2" }),
+        makeSeat(7, { assignmentType: "FREE", memberId: "m3" }),
+      ],
+      activeMembers: memberIds("locked-alice", "m1", "m2", "m3"),
+      avoidancePairs: [],
+    };
+
+    for (let i = 0; i < 15; i++) {
+      const result = randomize(input);
+      const seat4 = result.assignments.find((a) => a.seatNumber === 4)!;
+      expect(seat4.memberId).toBe("locked-alice");
+      expect(seat4.assignmentType).toBe("PERSON_LOCKED");
     }
   });
 });

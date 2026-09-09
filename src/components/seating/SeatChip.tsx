@@ -46,9 +46,9 @@ export function SeatChip({
   const isEmpty = assignment.assignmentType === "EMPTY";
   const hasMember = assignment.member !== null;
 
-  // Drag origin: only seats with a member (or with a role-lock placeholder)
-  // can be dragged. Empty cells are drop targets only.
-  const dragEnabled = draggable && (hasMember || isLocked);
+  // Drag origin: only unlocked seats with a member can be dragged.
+  // Locked members and empty cells cannot be dragged.
+  const dragEnabled = draggable && hasMember && !isLocked;
 
   const {
     attributes,
@@ -61,9 +61,10 @@ export function SeatChip({
     data: { seatNumber: assignment.seatNumber },
   });
 
+  // Drop target: cannot drop onto locked seats or when not in editable draft mode
   const { setNodeRef: setDropRef, isOver } = useDroppable({
     id: seatId,
-    disabled: !draggable,
+    disabled: !draggable || isLocked,
     data: { seatNumber: assignment.seatNumber },
   });
 
@@ -82,9 +83,9 @@ export function SeatChip({
       {...(dragEnabled ? listeners : {})}
       style={{
         position: "relative",
-        cursor: dragEnabled ? "grab" : undefined,
+        cursor: dragEnabled ? "grab" : isLocked && draggable ? "not-allowed" : undefined,
         opacity: isDragging ? 0.4 : 1,
-        outline: isOver && draggable ? "2px solid var(--bni-red, #CF202E)" : undefined,
+        outline: isOver && draggable && !isLocked ? "2px solid var(--bni-red, #CF202E)" : undefined,
         outlineOffset: isOver ? "2px" : undefined,
         borderRadius: "4px",
         transition: "outline 80ms ease",

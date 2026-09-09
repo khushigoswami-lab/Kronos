@@ -91,6 +91,19 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       select: { memberAId: true, memberBId: true },
     });
 
+    // Fetch layout defaults for this chapter to compute physical 2D adjacency
+    const layoutDefaults = await prisma.seatingLayoutDefaults.findUnique({
+      where: { chapterId },
+    });
+    const layout = layoutDefaults
+      ? {
+          ltSeats: layoutDefaults.ltSeats,
+          innerPerSide: layoutDefaults.innerPerSide,
+          middlePerSide: layoutDefaults.middlePerSide,
+          outerPerSide: layoutDefaults.outerPerSide,
+        }
+      : undefined;
+
     // Build the Assignment[] for the pure function
     // If preserveLocked === false, treat all seats as FREE (except visitor anchors)
     const assignments: Assignment[] = order.assignments.map((a) => ({
@@ -112,6 +125,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         assignments,
         activeMembers: activeMembers.map((m) => m.id),
         avoidancePairs,
+        layout,
       });
     } catch (err) {
       if (err instanceof Error) {

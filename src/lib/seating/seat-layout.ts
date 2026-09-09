@@ -200,3 +200,109 @@ export function computeArmWrap(
   const rowsPerCol = Math.ceil(seatsPerArm / numCols);
   return { rowsPerCol, numCols };
 }
+
+/**
+ * Determines if two seats are physically adjacent in the room according to the BNI seating geometry.
+ *
+ * Rules:
+ * 1. Along the same column/arm: adjacent if row difference is 1.
+ * 2. Head table: VP (2) is adjacent to President (1); President (1) is adjacent to ST (3).
+ *    (VP and ST are not adjacent, President sits between them).
+ * 3. Head table to arms:
+ *    - VP (seat 2) connects to innerLeft row 0.
+ *    - ST (seat 3) connects to innerRight row 0.
+ * 4. Parallel columns on the same side (inner <-> middle <-> outer):
+ *    Adjacent if their columns are side-by-side on the same wing and Math.abs(rowA - rowB) <= 1.
+ * 5. Across the central room aisle: Left wing seats and Right wing seats are NEVER adjacent.
+ */
+export function arePhysicallyAdjacent(
+  seatA: number,
+  seatB: number,
+  layout: SeatingLayout,
+): boolean {
+  if (seatA === seatB) return false;
+
+  const posA = seatToGridPosition(seatA, layout);
+  const posB = seatToGridPosition(seatB, layout);
+
+  if (posA.row < 0 || posB.row < 0) {
+    // If either seat is not in the layout, fallback to simple difference if numbers are small
+    return Math.abs(seatA - seatB) === 1;
+  }
+
+  // Case 1: Both at the head table
+  if (posA.column === "head" && posB.column === "head") {
+    // Standard 3-seat BNI head table: 2 (VP) | 1 (President) | 3 (ST)
+    if (layout.ltSeats === 3) {
+      return (
+        (seatA === 1 && (seatB === 2 || seatB === 3)) ||
+        (seatB === 1 && (seatA === 2 || seatA === 3))
+      );
+    }
+    return Math.abs(posA.row - posB.row) === 1;
+  }
+
+  // Case 2: One at head table, one in an arm
+  if (posA.column === "head" || posB.column === "head") {
+    const headSeat = posA.column === "head" ? seatA : seatB;
+    const armPos = posA.column === "head" ? posB : posA;
+
+    // VP (seat 2) sits next to innerLeft row 0 (nearest head)
+    if (headSeat === 2 && armPos.column === "innerLeft" && armPos.row === 0) {
+      return true;
+    }
+    // ST (seat 3) sits next to innerRight row 0 (nearest head)
+    if (headSeat === 3 && armPos.column === "innerRight" && armPos.row === 0) {
+      return true;
+    }
+    return false;
+  }
+
+  // Case 3: Across the central aisle (Left vs Right) -> NEVER adjacent
+  const isLeftA = posA.column === "innerLeft" || posA.column === "middleLeft" || posA.column === "outerLeft";
+  const isLeftB = posB.column === "innerLeft" || posB.column === "middleLeft" || posB.column === "outerLeft";
+  if (isLeftA !== isLeftB) {
+    return false;
+  }
+
+  // Case 4: Same column
+  if (posA.column === posB.column) {
+    return Math.abs(posA.row - posB.row) === 1;
+  }
+
+  // Case 5: Adjacent parallel columns on the same side
+  const hasMiddle = layout.middlePerSide > 0;
+  let colsAdjacent = false;
+
+  if (isLeftA && isLeftB) {
+    if (hasMiddle) {
+      colsAdjacent =
+        (posA.column === "innerLeft" && posB.column === "middleLeft") ||
+        (posA.column === "middleLeft" && (posB.column === "innerLeft" || posB.column === "outerLeft")) ||
+        (posA.column === "outerLeft" && posB.column === "middleLeft");
+    } else {
+      colsAdjacent =
+        (posA.column === "innerLeft" && posB.column === "outerLeft") ||
+        (posA.column === "outerLeft" && posB.column === "innerLeft");
+    }
+  } else {
+    // Both on right side
+    if (hasMiddle) {
+      colsAdjacent =
+        (posA.column === "innerRight" && posB.column === "middleRight") ||
+        (posA.column === "middleRight" && (posB.column === "innerRight" || posB.column === "outerRight")) ||
+        (posA.column === "outerRight" && posB.column === "middleRight");
+    } else {
+      colsAdjacent =
+        (posA.column === "innerRight" && posB.column === "outerRight") ||
+        (posA.column === "outerRight" && posB.column === "innerRight");
+    }
+  }
+
+  if (colsAdjacent) {
+    return Math.abs(posA.row - posB.row) <= 1;
+  }
+
+  return false;
+}
+

@@ -98,6 +98,21 @@ describe("applyAssign()", () => {
     expect(seat7.member).toBeNull();
   });
 
+  it("does not assign to a PERSON_LOCKED seat (no-op)", () => {
+    const assignments: ResolvedAssignment[] = [
+      makeAssignment(7, {
+        assignmentType: "PERSON_LOCKED",
+        member: { id: "m1", firstName: "Alice", lastName: "Smith" },
+      }),
+    ];
+
+    const result = applyAssign(assignments, 7, "m3", MEMBER_POOL);
+
+    const seat7 = result.find((a) => a.seatNumber === 7)!;
+    expect(seat7.assignmentType).toBe("PERSON_LOCKED");
+    expect(seat7.member?.id).toBe("m1");
+  });
+
   it("applyAssign with unknown memberId sets member to null", () => {
     const assignments: ResolvedAssignment[] = [
       makeAssignment(1, { assignmentType: "FREE" }),
@@ -116,7 +131,7 @@ describe("applyClear()", () => {
   it("sets EMPTY, nulls member and role, preserves isVisitorAnchor", () => {
     const assignments: ResolvedAssignment[] = [
       makeAssignment(3, {
-        assignmentType: "PERSON_LOCKED",
+        assignmentType: "FREE",
         member: { id: "m1", firstName: "Alice", lastName: "Smith" },
         isVisitorAnchor: true,
       }),
@@ -129,6 +144,33 @@ describe("applyClear()", () => {
     expect(seat3.member).toBeNull();
     expect(seat3.role).toBeNull();
     expect(seat3.isVisitorAnchor).toBe(true);
+  });
+
+  it("does not clear a PERSON_LOCKED seat (no-op)", () => {
+    const assignments: ResolvedAssignment[] = [
+      makeAssignment(3, {
+        assignmentType: "PERSON_LOCKED",
+        member: { id: "m1", firstName: "Alice", lastName: "Smith" },
+      }),
+    ];
+
+    const result = applyClear(assignments, 3);
+    const seat3 = result.find((a) => a.seatNumber === 3)!;
+    expect(seat3.assignmentType).toBe("PERSON_LOCKED");
+    expect(seat3.member?.id).toBe("m1");
+  });
+
+  it("does not clear a ROLE_LOCKED seat (no-op)", () => {
+    const assignments: ResolvedAssignment[] = [
+      makeAssignment(1, {
+        assignmentType: "ROLE_LOCKED",
+        role: { id: "r1", name: "President", slug: "president" },
+      }),
+    ];
+
+    const result = applyClear(assignments, 1);
+    const seat1 = result.find((a) => a.seatNumber === 1)!;
+    expect(seat1.assignmentType).toBe("ROLE_LOCKED");
   });
 
   it("is a no-op when seatNumber does not exist in assignments", () => {
