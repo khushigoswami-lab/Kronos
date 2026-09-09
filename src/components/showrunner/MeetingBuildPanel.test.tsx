@@ -145,6 +145,7 @@ describe("MeetingBuildPanel deck generation", () => {
 
     await waitFor(() => {
       expect(generate).toHaveBeenCalledWith({
+        chapterId: expect.any(String),
         meetingDate: "2026-09-02",
         weeklyMembers: [],
       });
@@ -192,6 +193,7 @@ describe("MeetingBuildPanel deck generation", () => {
 
     await waitFor(() => {
       expect(generate).toHaveBeenCalledWith({
+        chapterId: expect.any(String),
         meetingDate: "2026-08-26",
         weeklyMembers: [],
       });
@@ -237,7 +239,7 @@ describe("MeetingBuildPanel deck generation", () => {
         slidesGenerated: 12,
         hasBundle: false,
         filename: "meeting.pptx",
-        blobUrl: "blob:deck",
+        downloadUrl: "blob:deck",
       },
       isGenerating: false,
       generate,
@@ -276,7 +278,7 @@ describe("MeetingBuildPanel deck generation", () => {
         slidesGenerated: 12,
         hasBundle: false,
         filename: "meeting.pptx",
-        blobUrl: "blob:deck",
+        downloadUrl: "blob:deck",
       },
       isGenerating: false,
       generate,

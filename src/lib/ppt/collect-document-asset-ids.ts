@@ -14,7 +14,7 @@ export function collectDocumentAssetIds(
   if (!doc) return [];
   const ids = new Set<string>();
   const background = resolveSlideBackground(doc.background, theme);
-  if (background.type === "image" && background.assetId) {
+  if (background.type === "image" && background.assetId && !background.assetId.startsWith("_seed/")) {
     ids.add(background.assetId);
   }
   for (const el of doc.elements) {

@@ -156,9 +156,10 @@ describe("mergeChapterThemeIntoDocument", () => {
 
   test("does not override a solid-color slide background with the chapter image", () => {
     const doc = defaultLayoutDocument();
+    doc.background = { type: "color", value: "#000000" };
     const theme = baseTheme({ bgEnabled: true, bgAssetId: "asset-bg", bgFit: "cover" });
     const result = mergeChapterThemeIntoDocument(doc, theme, {});
-    expect(result!.background).toEqual({ type: "image", assetId: "_seed/kronos-bg", fit: "cover" });
+    expect(result!.background).toEqual({ type: "color", value: "#000000" });
   });
 
   test("does not override a per-slide image background with the chapter image", () => {
@@ -187,9 +188,10 @@ describe("mergeChapterThemeIntoDocument", () => {
 
   test("leaves the document's own background alone when bgEnabled is false", () => {
     const doc = defaultLayoutDocument();
+    doc.background = { type: "image", assetId: "custom-bg", fit: "cover" };
     const theme = baseTheme({ bgEnabled: false, bgAssetId: "asset-bg" });
     const result = mergeChapterThemeIntoDocument(doc, theme, {});
-    expect(result!.background).toEqual(doc.background);
+    expect(result!.background).toEqual({ type: "image", assetId: "custom-bg", fit: "cover" });
   });
 
   test("builds a base blank document when the resolved document is null but theme has branding enabled", () => {
