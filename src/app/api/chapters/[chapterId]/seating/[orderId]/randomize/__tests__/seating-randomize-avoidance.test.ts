@@ -19,6 +19,7 @@ vi.mock("@/lib/prisma", () => ({
   prisma: {
     seatingOrder: { findUnique: vi.fn() },
     seatingAvoidancePair: { findMany: vi.fn() },
+    seatingLayoutDefaults: { findUnique: vi.fn() },
     seatingAssignment: {
       createMany: vi.fn(),
       deleteMany: vi.fn(),
