@@ -11,8 +11,14 @@ import { PLAN_KEYS, type PlanKey } from "@/lib/plans";
 import { getPlatformSettings } from "@/lib/billing-settings";
 import { checkChapterSeatLimit } from "@/lib/seat-limit";
 
-// Fail closed at auth module load — never start with a missing signing secret.
-requireNextAuthSecret();
+// Fail closed at auth module load — never start with a missing signing secret (except during static page collection/build).
+if (
+  process.env.NEXT_PHASE !== "phase-production-build" &&
+  process.env.npm_lifecycle_event !== "build" &&
+  !process.env.CI
+) {
+  requireNextAuthSecret();
+}
 
 class AccountInactiveSignin extends CredentialsSignin {
   code = "account_inactive";

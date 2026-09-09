@@ -29,6 +29,7 @@ RUN npx prisma generate
 
 # Build the application
 ENV NEXT_TELEMETRY_DISABLED=1
+ENV NEXTAUTH_SECRET=docker-build-placeholder
 RUN npm run build
 
 # Stage 3: Runner

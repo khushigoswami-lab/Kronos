@@ -70,7 +70,15 @@ export function verifyAutoLoginToken(token: string, expectedEmail: string): bool
 export function requireNextAuthSecret(): string {
   const secret = process.env.NEXTAUTH_SECRET;
   if (!secret) {
+    if (
+      process.env.NEXT_PHASE === "phase-production-build" ||
+      process.env.npm_lifecycle_event === "build" ||
+      process.env.CI
+    ) {
+      return "build-time-secret-placeholder";
+    }
     throw new Error("NEXTAUTH_SECRET is required");
   }
   return secret;
 }
+

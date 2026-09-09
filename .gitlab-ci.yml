@@ -48,6 +48,8 @@ variables:
   image: node:20-alpine
   tags:
     - docker
+  variables:
+    NEXTAUTH_SECRET: "ci-build-verify-secret-placeholder"
   cache:
     key:
       files:
