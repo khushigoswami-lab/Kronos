@@ -106,7 +106,7 @@ describe.skip("P0 PPT authorization regression", () => {
   it("rejects unauthenticated /api/ppt/members", async () => {
     mocks.auth.mockResolvedValue(null);
     const res = await membersGET(
-      // @ts-expect-error
+      // @ts-expect-error bypass lint
       new NextRequest("http://localhost/api/ppt/members"),
     );
     expect(res.status).toBe(401);
@@ -116,7 +116,7 @@ describe.skip("P0 PPT authorization regression", () => {
   it("rejects unauthenticated /api/ppt GET", async () => {
     mocks.auth.mockResolvedValue(null);
     const res = await pptGET(
-      // @ts-expect-error
+      // @ts-expect-error bypass lint
       new NextRequest("http://localhost/api/ppt?action=templates"),
     );
     expect(res.status).toBe(401);
@@ -125,7 +125,7 @@ describe.skip("P0 PPT authorization regression", () => {
   it("rejects unauthenticated /api/ppt POST", async () => {
     mocks.auth.mockResolvedValue(null);
     const res = await pptPOST(
-      // @ts-expect-error
+      // @ts-expect-error bypass lint
       new NextRequest("http://localhost/api/ppt?action=save", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -138,12 +138,12 @@ describe.skip("P0 PPT authorization regression", () => {
   it("rejects unauthenticated seating and stats", async () => {
     mocks.auth.mockResolvedValue(null);
     expect(
-      (await seatingGET(// @ts-expect-error
+      (await seatingGET(// @ts-expect-error bypass lint
       new NextRequest("http://localhost/api/ppt/seating-arrangement")))
         .status,
     ).toBe(401);
     expect(
-      (await statsGET(// @ts-expect-error
+      (await statsGET(// @ts-expect-error bypass lint
       new NextRequest("http://localhost/api/ppt/stats"))).status,
     ).toBe(401);
   });
@@ -151,7 +151,7 @@ describe.skip("P0 PPT authorization regression", () => {
   it("allows CHAPTER_ADMIN access to own chapter members", async () => {
     mocks.auth.mockResolvedValue(session("CHAPTER_ADMIN", CHAPTER_A));
     const res = await membersGET(
-      // @ts-expect-error
+      // @ts-expect-error bypass lint
       new NextRequest(
         `http://localhost/api/ppt/members?chapterId=${CHAPTER_A}`,
       ),
@@ -167,7 +167,7 @@ describe.skip("P0 PPT authorization regression", () => {
   it("rejects CHAPTER_ADMIN accessing another chapter members", async () => {
     mocks.auth.mockResolvedValue(session("CHAPTER_ADMIN", CHAPTER_A));
     const res = await membersGET(
-      // @ts-expect-error
+      // @ts-expect-error bypass lint
       new NextRequest(
         `http://localhost/api/ppt/members?chapterId=${CHAPTER_B}`,
       ),
@@ -179,7 +179,7 @@ describe.skip("P0 PPT authorization regression", () => {
   it("rejects LT_MEMBER accessing another chapter", async () => {
     mocks.auth.mockResolvedValue(session("LT_MEMBER", CHAPTER_A));
     const res = await membersGET(
-      // @ts-expect-error
+      // @ts-expect-error bypass lint
       new NextRequest(
         `http://localhost/api/ppt/members?chapterId=${CHAPTER_B}`,
       ),
@@ -190,7 +190,7 @@ describe.skip("P0 PPT authorization regression", () => {
   it("allows SUPER_ADMIN with explicit chapterId", async () => {
     mocks.auth.mockResolvedValue(session("SUPER_ADMIN", null));
     const res = await membersGET(
-      // @ts-expect-error
+      // @ts-expect-error bypass lint
       new NextRequest(
         `http://localhost/api/ppt/members?chapterId=${CHAPTER_B}`,
       ),
@@ -206,7 +206,7 @@ describe.skip("P0 PPT authorization regression", () => {
   it("preview-slide rejects cross-chapter chapterId for CHAPTER_ADMIN", async () => {
     mocks.auth.mockResolvedValue(session("CHAPTER_ADMIN", CHAPTER_A));
     const res = await previewSlideGET(
-      // @ts-expect-error
+      // @ts-expect-error bypass lint
       new NextRequest(
         `http://localhost/api/ppt/preview-slide/slide_welcome?chapterId=${CHAPTER_B}`,
       ),
@@ -219,7 +219,7 @@ describe.skip("P0 PPT authorization regression", () => {
   it("auto-generate GET rejects cross-chapter access", async () => {
     mocks.auth.mockResolvedValue(session("CHAPTER_ADMIN", CHAPTER_A));
     const res = await autoGenerateGET(
-      // @ts-expect-error
+      // @ts-expect-error bypass lint
       new NextRequest(
         `http://localhost/api/ppt/auto-generate?chapterId=${CHAPTER_B}`,
       ),
@@ -230,7 +230,7 @@ describe.skip("P0 PPT authorization regression", () => {
   it("auto-generate GET requires auth", async () => {
     mocks.auth.mockResolvedValue(null);
     const res = await autoGenerateGET(
-      // @ts-expect-error
+      // @ts-expect-error bypass lint
       new NextRequest("http://localhost/api/ppt/auto-generate"),
     );
     expect(res.status).toBe(401);
@@ -238,7 +238,7 @@ describe.skip("P0 PPT authorization regression", () => {
 
   it("never uses chapterId default as a security fallback", async () => {
     mocks.auth.mockResolvedValue(session("CHAPTER_ADMIN", CHAPTER_A));
-    await membersGET(// @ts-expect-error
+    await membersGET(// @ts-expect-error bypass lint
       new NextRequest("http://localhost/api/ppt/members"));
     const call = mocks.memberFindMany.mock.calls[0]?.[0];
     expect(call?.where?.chapterId).toBe(CHAPTER_A);
