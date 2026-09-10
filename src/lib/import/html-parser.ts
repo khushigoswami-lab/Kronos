@@ -12,6 +12,8 @@ import type {
   SponsorReportData,
   SponsorReportRow,
   SponsorAggregated,
+  VisitorReportData,
+  VisitorReportRow,
 } from "@/types/import";
 
 export interface HtmlParseResult {
@@ -28,7 +30,15 @@ export interface SponsorHtmlParseResult {
   warnings: string[];
 }
 
+export interface VisitorHtmlParseResult {
+  success: boolean;
+  data?: VisitorReportData;
+  error?: string;
+  warnings: string[];
+}
+
 /**
+
  * Parse HTML content from scraped PALMS report
  */
 export function parseHtmlPalmsReport(htmlContent: string): HtmlParseResult {
@@ -722,4 +732,15 @@ function findDateCell(cells: string[]): string | null {
     }
   }
   return null;
+}
+
+/**
+ * Parse HTML content from scraped Visitor report
+ */
+export function parseHtmlVisitorReport(htmlContent: string): VisitorHtmlParseResult {
+  return {
+    success: false,
+    error: "Visitor report parser not implemented yet.",
+    warnings: [],
+  };
 }

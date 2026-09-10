@@ -107,6 +107,7 @@ model Chapter {
   seatingPowerTeam             SeatingPowerTeamMember[]
   slideDefinitions             SlideDefinition[]
   users                        User[]
+  visitors                     Visitor[]
 
   @@index([slug])
   @@index([status])
@@ -150,11 +151,28 @@ model Member {
   seatingShowrunnerOf  SeatingLayoutDefaults[]  @relation("SeatingShowrunner")
   seatingPowerTeam     SeatingPowerTeamMember[]
   user                 User?
+  invitedVisitors      Visitor[]
 
   @@unique([chapterId, email])
   @@index([chapterId])
   @@index([status])
   @@index([connectedByMemberId])
+}
+
+model Visitor {
+  id          String   @id @default(uuid())
+  chapterId   String
+  visitDate   DateTime
+  name        String
+  profession  String?
+  invitedById String?
+  contactInfo String?
+  importedAt  DateTime @default(now())
+
+  chapter   Chapter @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  invitedBy Member? @relation(fields: [invitedById], references: [id], onDelete: SetNull)
+
+  @@index([chapterId, visitDate])
 }
 
 model RawActivityData {
@@ -1180,6 +1198,7 @@ enum BniReportType {
   SLIPS_AUDIT
   CHAPTER_ROSTER
   MEMBER_TRAINING
+  VISITOR
 }
 
 enum ProfileSubmissionStatus {

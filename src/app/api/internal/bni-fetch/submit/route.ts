@@ -314,6 +314,36 @@ export async function POST(request: NextRequest) {
       });
     }
 
+    if (reportType === "VISITOR") {
+      const importResult = await processVisitorHtml(
+        job.chapterId,
+        htmlContent,
+        reportMonth || job.reportMonth || getCurrentMonth(),
+        job.triggeredBy
+      );
+
+      const previousVisitorHistory = await prisma.bniFetchHistory.findFirst({
+        where: { chapterId: job.chapterId, reportType: "VISITOR" },
+        orderBy: { createdAt: "desc" },
+      });
+
+      await prisma.bniFetchHistory.create({
+        data: {
+          chapterId: job.chapterId,
+          jobId: job.id,
+          reportType: "VISITOR",
+          success: importResult.success,
+          reportMonth: reportMonth || job.reportMonth || getCurrentMonth(),
+          errorMessage: importResult.success ? null : importResult.errors?.join("; "),
+        },
+      });
+
+      return NextResponse.json({
+        success: importResult.success,
+        errors: importResult.errors,
+      });
+    }
+
     return NextResponse.json(
       { error: `Report type ${reportType} not supported` },
       { status: 400 }
@@ -1149,4 +1179,14 @@ async function processSlipsAuditHtml(
     activatedCount,
     deactivatedCount,
   };
+}
+
+async function processVisitorHtml(
+  chapterId: string,
+  htmlContent: string,
+  reportMonth: string,
+  triggeredBy: string | null
+): Promise<{ success: boolean; errors?: string[] }> {
+  // Skeleton implementation
+  return { success: true };
 }

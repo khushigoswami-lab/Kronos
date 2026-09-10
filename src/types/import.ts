@@ -2,7 +2,7 @@
  * Import Types for BNI Connect Excel Report Parsing
  */
 
-export type BniReportType = "PALMS" | "SLIPS_AUDIT" | "SPONSOR";
+export type BniReportType = "PALMS" | "SLIPS_AUDIT" | "SPONSOR" | "VISITOR";
 
 export interface ReportDetectionResult {
   type: BniReportType | null;
@@ -137,7 +137,31 @@ export interface SponsorReportData {
   totalRows: number;
 }
 
-export type ParsedReportData = PalmsReportData | SlipsAuditData | SponsorReportData;
+export type ParsedReportData = PalmsReportData | SlipsAuditData | SponsorReportData | VisitorReportData;
+
+/**
+ * Visitor Report parsed data
+ */
+export interface VisitorReportRow {
+  visitDate: string;
+  visitorName: string;
+  profession?: string;
+  invitedBy?: string;
+  contactInfo?: string;
+  rawRow: Record<string, unknown>;
+}
+
+export interface VisitorReportData {
+  type: "VISITOR";
+  metadata: {
+    chapterName: string;
+    dateFrom?: string;
+    dateTo?: string;
+    headerRow: number;
+  };
+  records: VisitorReportRow[];
+  totalRows: number;
+}
 
 /**
  * Member matching types
