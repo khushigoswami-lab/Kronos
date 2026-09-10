@@ -11,7 +11,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 
-type ReportType = "PALMS" | "SPONSOR" | "SLIPS_AUDIT";
+type ReportType = "PALMS" | "SPONSOR" | "SLIPS_AUDIT" | "VISITOR";
 
 interface FetchStatus {
   activeJob: {
@@ -50,6 +50,7 @@ const REPORT_TYPE_LABELS: Record<ReportType, string> = {
   PALMS: "PALMS",
   SPONSOR: "Sponsor",
   SLIPS_AUDIT: "Slips Audit",
+  VISITOR: "Visitor",
 };
 
 export function AutofetchBadge({ chapterId }: AutofetchBadgeProps) {
@@ -224,7 +225,7 @@ export function AutofetchBadge({ chapterId }: AutofetchBadgeProps) {
       {/* Last fetch by type */}
       <div className="text-xs space-y-1">
         <div className="font-medium">Last Fetch:</div>
-        {(["PALMS", "SPONSOR", "SLIPS_AUDIT"] as ReportType[]).map((type) => {
+        {(["PALMS", "SPONSOR", "SLIPS_AUDIT", "VISITOR"] as ReportType[]).map((type) => {
           const lastFetch = status?.lastFetchByType[type];
           return (
             <div key={type} className="flex items-center justify-between gap-3">

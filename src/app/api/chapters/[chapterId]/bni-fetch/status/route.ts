@@ -40,7 +40,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     });
 
     // Get last successful fetch for each report type
-    const reportTypes: BniReportType[] = ["PALMS", "SPONSOR", "SLIPS_AUDIT"];
+    const reportTypes: BniReportType[] = ["PALMS", "SPONSOR", "SLIPS_AUDIT", "VISITOR"];
     const lastFetchByType: Record<
       string,
       {
