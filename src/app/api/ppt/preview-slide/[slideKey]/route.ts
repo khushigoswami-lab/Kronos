@@ -20,7 +20,9 @@ import { collectDocumentAssetIds } from "@/lib/ppt/collect-document-asset-ids";
 import { stampDocumentTemplateKey } from "@/lib/ppt/chapter-layout-injection";
 import { SLIDE_TEMPLATE_MAP } from "@/lib/ppt-slides";
 
-const PPT_SERVICE_URL = process.env.PPT_SERVICE_URL || "http://127.0.0.1:5051";
+const PPT_SERVICE_URL =
+  process.env.PPT_SERVICE_URL ||
+  (process.env.NODE_ENV === "production" ? "http://ppt-service:5051" : "http://127.0.0.1:5051");
 
 export const runtime = "nodejs";
 // LibreOffice cold-start can take ~15 s; warm runs are ~5 s.

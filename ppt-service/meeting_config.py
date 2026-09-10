@@ -487,6 +487,18 @@ MEETING_SLIDES = [
         ],
     },
     {
+        "id": "slide_18b_gold_club",
+        "order": 18.1,
+        "label": "Gold Club Members",
+        "section": "Clubs & Recognition",
+        "template": "multi_person",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "default": "Gold Club Members"},
+            {"key": "people", "label": "Members", "type": "person_list", "count": 8,
+             "person_fields": ["name", "role", "photo"]},
+        ],
+    },
+    {
         "id": "slide_19_vilfredo_club",
         "order": 19,
         "label": "Vilfredo Club Members",

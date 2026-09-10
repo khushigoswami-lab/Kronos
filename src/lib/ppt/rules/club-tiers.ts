@@ -8,6 +8,7 @@ export type ClubTierKey =
 
 export type ClubCountKey =
   | "silverClubMembers"
+  | "goldClubMembers"
   | "vilfredoClubMembers"
   | "doubleDiamondClubMembers"
   | "tripleDiamondClub"
@@ -60,8 +61,8 @@ export const CLUB_TIERS: readonly ClubTier[] = Object.freeze([
     min: 6,
     label: "Gold Club",
     renderTitle: "Gold Club Members",
-    slideKey: null,
-    countKey: null,
+    slideKey: "slide_18b_gold_club",
+    countKey: "goldClubMembers",
   },
   {
     key: "silver",
@@ -91,6 +92,7 @@ export function countClubTierValues(
 ): Record<ClubCountKey, number> {
   const counts: Record<ClubCountKey, number> = {
     silverClubMembers: 0,
+    goldClubMembers: 0,
     vilfredoClubMembers: 0,
     doubleDiamondClubMembers: 0,
     tripleDiamondClub: 0,

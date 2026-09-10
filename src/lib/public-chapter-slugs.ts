@@ -10,10 +10,41 @@
 
 export const PUBLIC_CHAPTER_SLUGS: ReadonlySet<string> = new Set(["kronos"]);
 
+export const CHAPTER_DASHBOARD_ROUTES: ReadonlySet<string> = new Set([
+  "traffic-lights",
+  "evolution",
+  "scoring-system",
+  "members",
+  "attendance",
+  "profile-reviews",
+  "post-meeting",
+  "assignments",
+  "roles",
+  "seating",
+  "slide-manager",
+  "slide-rules",
+  "president-dashboard",
+  "showrunner",
+  "ppt-builder",
+  "settings",
+  "upload",
+  "summary",
+  "layouts",
+]);
+
 export function isPublicChapterSlugPath(pathname: string): boolean {
   // Match exactly /<slug> or /<slug>/<segment>. Anything deeper is treated
   // as an auth-protected route to keep the surface area tight.
-  const m = /^\/([a-z][a-z0-9-]*)(?:\/[^/]+)?\/?$/.exec(pathname);
+  const m = /^\/([a-z][a-z0-9-]*)(?:\/([^/]+))?\/?$/.exec(pathname);
   if (!m) return false;
-  return PUBLIC_CHAPTER_SLUGS.has(m[1]);
+  const slug = m[1];
+  const secondSegment = m[2];
+
+  if (!PUBLIC_CHAPTER_SLUGS.has(slug)) return false;
+  if (!secondSegment) return true;
+
+  // Reject known protected chapter dashboard routes
+  if (CHAPTER_DASHBOARD_ROUTES.has(secondSegment)) return false;
+
+  return true;
 }

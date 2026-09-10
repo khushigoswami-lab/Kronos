@@ -6,7 +6,9 @@ import { prisma } from "@/lib/prisma";
 import { saveFile, validateFile, FileCategory } from "@/lib/upload";
 
 const UPLOAD_DIR = process.env.UPLOAD_DIR || "./uploads";
-const PPT_SERVICE_URL = process.env.PPT_SERVICE_URL || "http://127.0.0.1:5051";
+const PPT_SERVICE_URL =
+  process.env.PPT_SERVICE_URL ||
+  (process.env.NODE_ENV === "production" ? "http://ppt-service:5051" : "http://127.0.0.1:5051");
 
 // Allow large video uploads (matched to MAX_SIZES.video = 1 GB) to finish
 // before being shrunk by /transcode-video. Default route timeout would

@@ -24,6 +24,14 @@ describe("isPublicChapterSlugPath — middleware public-route detection", () => 
     expect(isPublicChapterSlugPath("/traffic-lights")).toBe(false);
   });
 
+  it("rejects chapter-prefixed dashboard routes like /kronos/members, /kronos/slide-rules, /kronos/roles", () => {
+    expect(isPublicChapterSlugPath("/kronos/members")).toBe(false);
+    expect(isPublicChapterSlugPath("/kronos/slide-rules")).toBe(false);
+    expect(isPublicChapterSlugPath("/kronos/roles")).toBe(false);
+    expect(isPublicChapterSlugPath("/kronos/seating")).toBe(false);
+    expect(isPublicChapterSlugPath("/kronos/settings")).toBe(false);
+  });
+
   it("rejects deep paths beyond <slug>/<segment>", () => {
     expect(isPublicChapterSlugPath("/kronos/abc/def")).toBe(false);
   });

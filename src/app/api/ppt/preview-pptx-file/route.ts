@@ -3,7 +3,9 @@ import { auth } from "@/lib/auth";
 import fs from "fs";
 import path from "path";
 
-const PPT_SERVICE_URL = process.env.PPT_SERVICE_URL || "http://127.0.0.1:5051";
+const PPT_SERVICE_URL =
+  process.env.PPT_SERVICE_URL ||
+  (process.env.NODE_ENV === "production" ? "http://ppt-service:5051" : "http://127.0.0.1:5051");
 
 export async function GET(request: NextRequest) {
   try {

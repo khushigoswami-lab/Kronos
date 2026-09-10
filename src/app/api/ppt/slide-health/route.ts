@@ -1,26 +1,26 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { SLIDE_CATALOG } from "@/lib/ppt-slides";
 import { computeSlideStatus, type SlideHealthRow } from "@/lib/ppt/slide-health";
 import { loadRulesBasedCounts } from "@/lib/ppt/rules-based-counts";
 
-async function getChapterId(): Promise<string | null> {
-  const chapter = await prisma.chapter.findFirst({
-    where: { status: "ACTIVE" }, select: { id: true },
-  });
-  return chapter?.id ?? null;
-}
-
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
     const session = await auth();
     if (!session?.user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-    const chapterId = await getChapterId();
+    const { searchParams } = new URL(request.url);
+    const requestedChapterId = searchParams.get("chapterId");
+    const chapterId =
+      session.user.role === "SUPER_ADMIN" && requestedChapterId
+        ? requestedChapterId
+        : (session.user.chapterId ?? (await prisma.chapter.findFirst({ where: { status: "ACTIVE" }, select: { id: true } }))?.id ?? null);
+
     if (!chapterId) return NextResponse.json({ rows: [] });
 
     const mappings = await prisma.roleSlideMapping.findMany({
+      where: { chapterId },
       include: {
         roleDefinition: {
           include: { _count: { select: { designations: { where: { chapterId } } } } },

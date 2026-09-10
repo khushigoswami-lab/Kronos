@@ -344,6 +344,22 @@ export default function SlideRulesPage() {
       toast.error("Please select a chapter first");
       return;
     }
+    if (!editClubLabel.trim()) {
+      toast.error("Rule name cannot be empty");
+      return;
+    }
+    const minVal = Number(editClubMin);
+    if (isNaN(minVal) || minVal < 0) {
+      toast.error("Minimum threshold must be 0 or greater");
+      return;
+    }
+    if (editClubMax !== "") {
+      const maxVal = Number(editClubMax);
+      if (isNaN(maxVal) || maxVal < minVal) {
+        toast.error("Maximum threshold cannot be less than minimum threshold");
+        return;
+      }
+    }
     setIsSavingClub(true);
     try {
       const configData = {
@@ -363,7 +379,7 @@ export default function SlideRulesPage() {
         const slide = slidesData?.data?.find((s) => s.id === editingSlideId);
         await updateSlide.mutateAsync({
           slideId: editingSlideId,
-          label: editClubLabel,
+          label: editClubLabel.trim(),
           isEnabled: editClubEnabled,
           templateKey: editClubTemplate,
           config: {
@@ -376,7 +392,7 @@ export default function SlideRulesPage() {
       } else if (selectedClubTier) {
         await createSlide.mutateAsync({
           slideKey: selectedClubTier.slideKey,
-          label: editClubLabel || selectedClubTier.label,
+          label: editClubLabel.trim() || selectedClubTier.label,
           slideType: "RULES_BASED",
           section: "Clubs & Recognition",
           templateKey: editClubTemplate,
@@ -398,6 +414,10 @@ export default function SlideRulesPage() {
   const handleCreateRule = async () => {
     if (!newRuleLabel.trim() || !chapterId) {
       toast.error("Please enter a rule name");
+      return;
+    }
+    if (Number(newRuleThreshold) < 0 || isNaN(Number(newRuleThreshold))) {
+      toast.error("Threshold must be 0 or greater");
       return;
     }
     setIsCreatingRule(true);

@@ -124,8 +124,11 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    // Only super admin can set chapter-specific rules
-    if (session.user.role !== "SUPER_ADMIN") {
+    // Super admin can set rules for any chapter, chapter admin for their own
+    if (
+      session.user.role !== "SUPER_ADMIN" &&
+      !(session.user.role === "CHAPTER_ADMIN" && session.user.chapterId === chapterId)
+    ) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 

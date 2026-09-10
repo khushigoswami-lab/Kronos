@@ -37,7 +37,7 @@ beforeEach(() => {
 });
 
 describe("loadRulesBasedCounts club tiers", () => {
-  it("partitions 4-5, 8-11, 12-17, 18-23, and 24+ exclusively", async () => {
+  it("partitions 4-5, 6-7, 8-11, 12-17, 18-23, and 24+ exclusively", async () => {
     vi.mocked(prisma.rawActivityData.findMany)
       .mockResolvedValueOnce(
         [4, 5, 6, 7, 8, 11, 12, 17, 18, 23, 24].map(
@@ -48,6 +48,7 @@ describe("loadRulesBasedCounts club tiers", () => {
 
     await expect(loadRulesBasedCounts(CHAPTER_ID)).resolves.toMatchObject({
       silverClubMembers: 2,
+      goldClubMembers: 2,
       vilfredoClubMembers: 2,
       doubleDiamondClubMembers: 2,
       tripleDiamondClub: 2,
@@ -71,6 +72,7 @@ describe("loadRulesBasedCounts club tiers", () => {
 
     await expect(loadRulesBasedCounts(CHAPTER_ID)).resolves.toMatchObject({
       silverClubMembers: 0,
+      goldClubMembers: 0,
       vilfredoClubMembers: 0,
       doubleDiamondClubMembers: 0,
       tripleDiamondClub: 0,

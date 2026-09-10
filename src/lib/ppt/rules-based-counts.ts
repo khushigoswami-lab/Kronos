@@ -33,6 +33,7 @@ export type RulesBasedCounts = {
   greenSmiley: number; // slide_21_green_smiley
   fiveConsecutiveGreen: number; // slide_21b_5_consecutive_months
   silverClubMembers: number; // slide_18_silver_club (4-5)
+  goldClubMembers: number; // slide_18b_gold_club (6-7)
   vilfredoClubMembers: number; // slide_19_vilfredo_club (8-11 lifetime sponsorships)
   doubleDiamondClubMembers: number; // slide_20_double_diamond_club (12-17)
   tripleDiamondClub: number; // slide_20a_triple_diamond_club (18-23)
@@ -103,6 +104,7 @@ export async function loadRulesBasedCounts(
       greenSmiley: 0,
       fiveConsecutiveGreen: 0,
       silverClubMembers: 0,
+      goldClubMembers: 0,
       vilfredoClubMembers: 0,
       doubleDiamondClubMembers: 0,
       tripleDiamondClub: 0,
@@ -150,6 +152,7 @@ export async function loadRulesBasedCounts(
   }
   const {
     silverClubMembers,
+    goldClubMembers,
     vilfredoClubMembers,
     doubleDiamondClubMembers,
     tripleDiamondClub,
@@ -263,6 +266,7 @@ export async function loadRulesBasedCounts(
     greenSmiley,
     fiveConsecutiveGreen,
     silverClubMembers,
+    goldClubMembers,
     vilfredoClubMembers,
     doubleDiamondClubMembers,
     tripleDiamondClub,

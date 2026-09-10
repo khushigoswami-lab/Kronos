@@ -72,7 +72,7 @@ export async function saveFile(
       : path.join(UPLOAD_DIR, chapterId, memberId);
 
   // Ensure directory exists
-  fs.mkdirSync(baseDir, { recursive: true });
+  await fs.promises.mkdir(baseDir, { recursive: true });
 
   // Determine extension from mime type
   const ext = mime.extension(file.type) || "bin";
@@ -81,12 +81,14 @@ export async function saveFile(
   const prefix = category === "product" && index !== undefined ? `${index}` : category;
 
   // Find next version number by scanning existing files
-  const existingFiles = fs.existsSync(baseDir)
-    ? fs.readdirSync(baseDir).filter((f) => {
-        const regex = new RegExp(`^${prefix}-v(\\d+)\\.`);
-        return regex.test(f);
-      })
-    : [];
+  let existingFiles: string[] = [];
+  try {
+    const dirEntries = await fs.promises.readdir(baseDir);
+    const regex = new RegExp(`^${prefix}-v(\\d+)\\.`);
+    existingFiles = dirEntries.filter((f) => regex.test(f));
+  } catch {
+    existingFiles = [];
+  }
 
   // Extract version numbers
   const versions = existingFiles
@@ -104,7 +106,7 @@ export async function saveFile(
 
   // Write file to disk
   const buffer = Buffer.from(await file.arrayBuffer());
-  fs.writeFileSync(filePath, buffer);
+  await fs.promises.writeFile(filePath, buffer);
 
   // Clean up old versions beyond MAX_VERSIONS
   const allVersionFiles = [...existingFiles, filename]
@@ -120,8 +122,10 @@ export async function saveFile(
     const toDelete = allVersionFiles.slice(0, allVersionFiles.length - MAX_VERSIONS);
     for (const item of toDelete) {
       const deletePath = path.join(baseDir, item.file);
-      if (fs.existsSync(deletePath)) {
-        fs.unlinkSync(deletePath);
+      try {
+        await fs.promises.unlink(deletePath);
+      } catch {
+        // file may already be removed or inaccessible
       }
     }
   }

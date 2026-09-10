@@ -27,6 +27,12 @@ export const RULES_BASED_MAP = {
       ? (c.clubTierNote || "No members in 4-5 lifetime sponsorships range")
       : "",
   }),
+  slide_18b_gold_club: (c) => ({
+    count: c.goldClubMembers ?? 0,
+    note: (c.goldClubMembers ?? 0) === 0
+      ? (c.clubTierNote || "No members in 6-7 lifetime sponsorships range")
+      : "",
+  }),
   slide_19_vilfredo_club: (c) => ({
     count: c.vilfredoClubMembers ?? 0,
     note: (c.vilfredoClubMembers ?? 0) === 0

@@ -2,7 +2,9 @@ import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { createSchemasCache } from "@/lib/ppt/slide-schemas-cache";
 
-const PPT_SERVICE_URL = process.env.PPT_SERVICE_URL ?? "http://127.0.0.1:5051";
+const PPT_SERVICE_URL =
+  process.env.PPT_SERVICE_URL ??
+  (process.env.NODE_ENV === "production" ? "http://ppt-service:5051" : "http://127.0.0.1:5051");
 
 const cache = createSchemasCache({
   fetcher: () => fetch(`${PPT_SERVICE_URL}/slide-schemas`, { cache: "no-store" }),

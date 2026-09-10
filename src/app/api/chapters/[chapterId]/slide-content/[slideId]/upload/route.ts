@@ -24,7 +24,9 @@ import {
   shouldCompressUpload,
 } from "@/lib/uploads/slide-content-upload";
 
-const PPT_SERVICE_URL = process.env.PPT_SERVICE_URL || "http://127.0.0.1:5051";
+const PPT_SERVICE_URL =
+  process.env.PPT_SERVICE_URL ||
+  (process.env.NODE_ENV === "production" ? "http://ppt-service:5051" : "http://127.0.0.1:5051");
 
 // Allow large .pptx streams to finish; default route duration on some runtimes
 // would otherwise cut off a 250 MB multipart upload mid-transfer.

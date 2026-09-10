@@ -41,11 +41,22 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     // dragged the slide.
     const actor = await getSessionUser();
 
+    // Verify all slide IDs belong to this chapter to prevent cross-tenant IDOR tampering
+    const count = await prisma.slideDefinition.count({
+      where: { id: { in: orderedIds }, chapterId },
+    });
+    if (count !== orderedIds.length) {
+      return NextResponse.json(
+        { error: "One or more slide IDs do not belong to this chapter" },
+        { status: 400 }
+      );
+    }
+
     // Update display order in a transaction
     await prisma.$transaction(
       orderedIds.map((id, index) =>
-        prisma.slideDefinition.update({
-          where: { id },
+        prisma.slideDefinition.updateMany({
+          where: { id, chapterId },
           data: { displayOrder: index + 1, updatedBy: actor?.id ?? null },
         })
       )

@@ -5,7 +5,9 @@ import { resolveChapterContext } from "../../../master-layout/_chapter";
 import { resolveAssetPathsDeep } from "@/lib/ppt/bundle";
 import { buildBundleResponse } from "@/lib/ppt/bundle";
 
-const PPT_SERVICE_URL = process.env.PPT_SERVICE_URL || "http://127.0.0.1:5051";
+const PPT_SERVICE_URL =
+  process.env.PPT_SERVICE_URL ||
+  (process.env.NODE_ENV === "production" ? "http://ppt-service:5051" : "http://127.0.0.1:5051");
 
 type RouteParams = { params: Promise<{ id: string }> };
 

@@ -37,6 +37,14 @@ function checkRateLimit(ip: string): boolean {
 export default function middleware(request: any) {
   const { pathname } = request.nextUrl;
 
+  // Enforce HTTPS in production when accessed via plain HTTP
+  const proto = request.headers.get("x-forwarded-proto");
+  if (process.env.NODE_ENV === "production" && proto === "http") {
+    const httpsUrl = request.nextUrl.clone();
+    httpsUrl.protocol = "https:";
+    return NextResponse.redirect(httpsUrl, 301);
+  }
+
   // Handle public routes — no auth, but rate limit + no-index
   if (
     pathname.startsWith("/public") ||
