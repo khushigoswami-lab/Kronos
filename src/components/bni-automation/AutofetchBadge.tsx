@@ -89,9 +89,28 @@ export function AutofetchBadge({ chapterId }: AutofetchBadgeProps) {
     return null;
   }
 
-  if (isLoading || error) {
-    return null; // Silently hide if loading or error
+  if (isLoading) {
+    return null; // Silently hide if loading
   }
+
+  if (error) {
+    return (
+      <TooltipProvider delayDuration={300}>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Badge variant="outline" className="bg-status-error border-status-error-border text-status-error-text flex items-center gap-1.5 cursor-help px-2 py-1 text-xs border">
+              <XCircle className="h-3 w-3" />
+              <span>Fetch Error</span>
+            </Badge>
+          </TooltipTrigger>
+          <TooltipContent side="bottom" className="max-w-xs text-xs text-destructive">
+            {error}
+          </TooltipContent>
+        </Tooltip>
+      </TooltipProvider>
+    );
+  }
+
 
   // Calculate most recent fetch across all report types
   const getMostRecentFetch = () => {
