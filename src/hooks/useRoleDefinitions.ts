@@ -119,6 +119,8 @@ export function useUpdateRole(chapterId: string | null) {
   });
 }
 
+export const useUpdateRoleDefinition = useUpdateRole;
+
 export function useDeleteRole(chapterId: string | null) {
   const queryClient = useQueryClient();
   return useMutation({

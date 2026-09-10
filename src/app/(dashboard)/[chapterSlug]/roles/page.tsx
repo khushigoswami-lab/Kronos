@@ -89,6 +89,7 @@ export const AVAILABLE_PAGES: AvailablePage[] = [
   { id: "showrunner", name: "Showrunner", path: "/showrunner", category: "Meetings & Presentation" },
   { id: "seating", name: "Seating", path: "/seating", category: "Meetings & Presentation" },
   { id: "slide-manager", name: "Slide Manager", path: "/slide-manager", category: "Meetings & Presentation" },
+  { id: "slide-rules", name: "Slide Rules", path: "/slide-rules", category: "Meetings & Presentation" },
   { id: "layouts", name: "Layouts", path: "/layouts", category: "Meetings & Presentation" },
 
   // Analytics & Settings

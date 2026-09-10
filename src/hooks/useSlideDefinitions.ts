@@ -75,11 +75,13 @@ export function useCreateSlide(chapterId: string | null) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (data: {
+      slideKey?: string;
       label: string;
       slideType: string;
       section: string;
       templateKey: string;
       displayOrder?: number;
+      isEnabled?: boolean;
       config?: Record<string, unknown>;
     }) => {
       const res = await fetch(`/api/chapters/${chapterId}/slide-definitions`, {
@@ -99,7 +101,7 @@ export function useCreateSlide(chapterId: string | null) {
 export function useUpdateSlide(chapterId: string | null) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({ slideId, ...data }: { slideId: string; label?: string; isEnabled?: boolean; section?: string; config?: Record<string, unknown>; masterLayoutId?: string | null }) => {
+    mutationFn: async ({ slideId, ...data }: { slideId: string; label?: string; isEnabled?: boolean; section?: string; templateKey?: string; config?: Record<string, unknown>; masterLayoutId?: string | null }) => {
       const res = await fetch(`/api/chapters/${chapterId}/slide-definitions/${slideId}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },

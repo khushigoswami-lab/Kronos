@@ -157,6 +157,7 @@ export const authConfig: NextAuthConfig = {
         "roles",
         "seating",
         "slide-manager",
+        "slide-rules",
         "president-dashboard",
         "showrunner",
         "ppt-builder",

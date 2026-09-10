@@ -18,6 +18,7 @@ import {
   Award,
   MonitorPlay,
   CalendarCheck,
+  BookOpen,
   type LucideIcon,
 } from "lucide-react";
 import type { PlanKey } from "@/lib/plans";
@@ -113,6 +114,13 @@ export const DASHBOARD_NAV: NavItem[] = [
     href: "/slide-manager",
     icon: SlidersHorizontal,
     description: "Configure meeting slide order and visibility",
+    requiredPlan: "ppt",
+  },
+  {
+    title: "Slide Rules",
+    href: "/slide-rules",
+    icon: BookOpen,
+    description: "Meeting presentation deck and recognition rules",
     requiredPlan: "ppt",
   },
   {
