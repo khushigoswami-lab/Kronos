@@ -81,6 +81,12 @@ export const updateChapterSchema = z.object({
     .nullable()
     .optional()
     .transform((value) => (value === "" ? null : value)),
+  publicPin: z
+    .string()
+    .max(20, "PIN must be 20 characters or fewer")
+    .nullable()
+    .optional()
+    .transform((value) => (value === "" ? null : value)),
   /** SUPER_ADMIN only — enables baked kronos_theme.pptx chrome path. */
   isReferenceChapter: z.boolean().optional(),
 });

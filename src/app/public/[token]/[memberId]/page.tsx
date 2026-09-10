@@ -8,6 +8,8 @@ import { ScorecardPeriodControls } from "@/components/scorecard/ScorecardPeriodC
 import { buildPeriodEntries } from "@/lib/utils/period-utils";
 import { getCurrentPeriodMonth } from "@/lib/utils/current-period";
 import { ArrowLeft } from "lucide-react";
+import { cookies } from "next/headers";
+import { PublicPinPrompt } from "@/components/public/PublicPinPrompt";
 
 export const metadata = { robots: "noindex, nofollow" };
 
@@ -33,6 +35,16 @@ export default async function PublicMemberScorePage({
   // address bar matches what's shared going forward. Bookmarks keep working.
   if (chapter.matchedBy === "token") {
     redirect(`/public/${chapter.slug}/${memberId}`);
+  }
+
+  const cookieStore = await cookies();
+  const settings = chapter.settings as Record<string, any>;
+  const publicPin = settings?.publicPin;
+  if (publicPin) {
+    const hasAccess = cookieStore.get(`public_pin_auth_${chapter.id}`)?.value === "true";
+    if (!hasAccess) {
+      return <PublicPinPrompt token={token} chapterName={chapter.name} />;
+    }
   }
 
   const member = await prisma.member.findFirst({

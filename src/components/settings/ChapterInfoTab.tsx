@@ -19,7 +19,7 @@ import {
   selectableMeetingDays,
   type MeetingDayType,
 } from "@/lib/validations/chapter";
-import { Loader2, Building2, Globe, DollarSign, Clock, User, CalendarDays, Save } from "lucide-react";
+import { Loader2, Building2, Globe, DollarSign, Clock, User, CalendarDays, Save, Lock } from "lucide-react";
 import { toast } from "sonner";
 
 const MEETING_DAY_LABELS: Record<MeetingDayType, string> = {
@@ -52,6 +52,7 @@ export function ChapterInfoTab() {
   const [meetingDay, setMeetingDay] = useState<MeetingDayType>("WEDNESDAY");
   const [tagline, setTagline] = useState("");
   const [timezone, setTimezone] = useState("Asia/Kolkata");
+  const [publicPin, setPublicPin] = useState("");
   const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
@@ -64,6 +65,11 @@ export function ChapterInfoTab() {
       );
       setTagline(selectedChapter.tagline ?? "");
       setTimezone(selectedChapter.timezone ?? "Asia/Kolkata");
+      setPublicPin(
+        (selectedChapter.settings && typeof selectedChapter.settings === 'object' && 'publicPin' in selectedChapter.settings)
+          ? String((selectedChapter.settings as Record<string, any>).publicPin || "")
+          : ""
+      );
     }
   }, [selectedChapter]);
 
@@ -107,6 +113,7 @@ export function ChapterInfoTab() {
         meetingDay,
         tagline: tagline.trim() || null,
         timezone,
+        publicPin: publicPin.trim() || null,
       };
 
       const response = await fetch(`/api/chapters/${chapter.id}`, {
@@ -127,6 +134,7 @@ export function ChapterInfoTab() {
         meetingDay: body.data?.meetingDay ?? meetingDay,
         tagline: body.data?.tagline ?? tagline,
         timezone: body.data?.timezone ?? timezone,
+        settings: body.data?.settings ?? chapter.settings,
         updatedAt: body.data?.updatedAt ?? chapter.updatedAt,
       });
 
@@ -257,7 +265,7 @@ export function ChapterInfoTab() {
             </div>
 
             {/* Chapter Tagline */}
-            <div className="sm:col-span-2 lg:col-span-3 space-y-2">
+            <div className="sm:col-span-2 lg:col-span-2 space-y-2">
               <Label htmlFor="tagline" className="text-sm font-medium">
                 Chapter Tagline (Shown on Welcome Slide)
               </Label>
@@ -269,6 +277,25 @@ export function ChapterInfoTab() {
                 placeholder="e.g. Growing Businesses, Building Leaders"
                 disabled={!canEdit || isSaving}
               />
+            </div>
+
+            {/* Public Page PIN */}
+            <div className="space-y-2">
+              <Label htmlFor="publicPin" className="text-sm font-medium flex items-center gap-1.5">
+                <Lock className="h-4 w-4 text-muted-foreground" />
+                Public Page PIN
+              </Label>
+              <Input
+                id="publicPin"
+                value={publicPin}
+                onChange={(e) => setPublicPin(e.target.value)}
+                placeholder="Leave blank for no PIN"
+                disabled={!canEdit || isSaving}
+                maxLength={20}
+              />
+              <p className="text-xs text-muted-foreground">
+                Requires members to enter this PIN to view the public scoreboard.
+              </p>
             </div>
           </div>
 

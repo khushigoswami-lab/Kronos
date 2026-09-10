@@ -94,6 +94,7 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
       "meetingDay",
       "tagline",
       "timezone",
+      "publicPin",
     ]);
 
     if (
@@ -125,7 +126,13 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
         ...(data.meetingDay && { meetingDay: data.meetingDay }),
         ...(data.tagline !== undefined && { tagline: data.tagline }),
         ...(isSuperAdmin && data.status && { status: data.status }),
-        ...(isSuperAdmin && data.settings && { settings: data.settings as Prisma.InputJsonValue }),
+        ...(data.publicPin !== undefined || (isSuperAdmin && data.settings) ? {
+          settings: {
+            ...(typeof existingChapter.settings === "object" && existingChapter.settings ? existingChapter.settings : {}),
+            ...(isSuperAdmin && typeof data.settings === "object" && data.settings ? data.settings : {}),
+            ...(data.publicPin !== undefined ? { publicPin: data.publicPin } : {})
+          } as Prisma.InputJsonValue
+        } : {}),
         ...(isSuperAdmin && data.isReferenceChapter !== undefined && {
           isReferenceChapter: data.isReferenceChapter,
         }),
@@ -155,6 +162,7 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     return NextResponse.json({ data: chapter });
   } catch (error) {
     if (error instanceof Error && error.name === "ZodError") {
+      console.log("Zod error:", error);
       return NextResponse.json(
         { error: "Validation error", details: error },
         { status: 400 }
