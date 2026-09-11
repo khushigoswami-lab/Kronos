@@ -7,7 +7,7 @@ import { Loader2, CheckCircle, XCircle, Clock, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { formatDistanceToNow } from "date-fns";
 
-type ReportType = "PALMS" | "SPONSOR" | "SLIPS_AUDIT";
+type ReportType = "PALMS" | "SPONSOR" | "SLIPS_AUDIT" | "VISITOR";
 
 interface FetchStatus {
   activeJob: {
@@ -47,6 +47,7 @@ const REPORT_TYPE_LABELS: Record<ReportType, string> = {
   PALMS: "PALMS",
   SPONSOR: "Sponsor",
   SLIPS_AUDIT: "Slips Audit",
+  VISITOR: "Visitor",
 };
 
 export function FetchStatusCard({ chapterId, refreshTrigger }: FetchStatusCardProps) {
