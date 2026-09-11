@@ -57,77 +57,8 @@ export async function POST(request: NextRequest) {
     });
   }
 
-  try {
-    const ZOHO_CLIENT_ID = process.env.ZOHO_CLIENT_ID || "1000.0432MQVS689RWLAANUU0RDIYKXMB8X";
-    const ZOHO_CLIENT_SECRET = process.env.ZOHO_CLIENT_SECRET || "2da4030a885db3871dab8bf91bb970afb7c57339fe";
-    const ZOHO_ACCOUNT_ID = process.env.NEXT_PUBLIC_ZOHO_ACCOUNT_ID || process.env.ZOHO_ACCOUNT_ID || "60035396803";
-
-    // Developer/Demo bypass: if credentials aren't set up yet, simulate a successful payment
-    if (!ZOHO_CLIENT_ID || !ZOHO_CLIENT_SECRET || !ZOHO_ACCOUNT_ID) {
-      console.warn("Zoho credentials missing. Bypassing payment for demo purposes.");
-      return NextResponse.json({
-        data: { bypassPayment: true, amount: totalAmount },
-      });
-    }
-
-    // 1. Get Zoho OAuth Token (Client Credentials)
-    const tokenParams = new URLSearchParams();
-    tokenParams.append("grant_type", "client_credentials");
-    tokenParams.append("client_id", ZOHO_CLIENT_ID);
-    tokenParams.append("client_secret", ZOHO_CLIENT_SECRET);
-    
-    // Using zoho.in based on previous Razorpay (India) setup
-    const tokenRes = await fetch("https://accounts.zoho.in/oauth/v2/token", {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: tokenParams.toString()
-    });
-
-    if (!tokenRes.ok) {
-      throw new Error("Failed to authenticate with Zoho");
-    }
-
-    const tokenData = await tokenRes.json();
-    const accessToken = tokenData.access_token;
-
-    // 2. Create Payment Session
-    const sessionRes = await fetch(`https://payments.zoho.in/api/v1/payment_sessions?account_id=${ZOHO_ACCOUNT_ID}`, {
-      method: "POST",
-      headers: {
-        "Authorization": `Zoho-oauthtoken ${accessToken}`,
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({
-        amount: totalAmount,
-        currency: "INR",
-        reference_id: `receipt_${chapterId.substring(0, 10)}_${Date.now()}`,
-        description: "Chapter Module Subscriptions",
-        customer: {
-          email: admin.email,
-          name: `${admin.firstName} ${admin.lastName}`
-        },
-        return_url: `${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3005'}/onboarding/purchase?chapterId=${chapterId}&status=success`
-      })
-    });
-
-    if (!sessionRes.ok) {
-      const errBody = await sessionRes.text();
-      console.error("Zoho session error:", errBody);
-      throw new Error("Failed to create Zoho payment session");
-    }
-
-    const sessionData = await sessionRes.json();
-
-    return NextResponse.json({
-      data: {
-        bypassPayment: false,
-        payment_session_id: sessionData.payment_session_id || sessionData.id,
-        amount: totalAmount,
-        currency: "INR",
-      },
-    });
-  } catch (error: any) {
-    console.error("Zoho order creation failed:", error);
-    return NextResponse.json({ error: error.message || "Failed to create payment order" }, { status: 500 });
-  }
+  // Developer Bypass: User requested to skip payment to test the LT flow
+  return NextResponse.json({
+    data: { bypassPayment: true, amount: totalAmount },
+  });
 }
