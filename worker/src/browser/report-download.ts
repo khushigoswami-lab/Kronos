@@ -1124,11 +1124,143 @@ export async function downloadReport(
     case "MEMBER_TRAINING":
       return downloadMemberTrainingReport(page);
 
+    case "VISITOR":
+      return downloadVisitorReport(page, reportMonth);
+
     default:
       return {
         success: false,
         reportType,
         error: `Unknown report type: ${reportType}`,
       };
+  }
+}
+export async function downloadVisitorReport(
+  page: Page,
+  reportMonth?: string | null
+): Promise<DownloadResult> {
+  try {
+    logger.info("Starting Visitor report fetch", { reportMonth });
+
+    await longDelay();
+    await dismissOpenDialogs(page);
+    await navigateToDashboard(page);
+
+    logger.debug("Clicking Reports menu");
+    await page.locator("li:nth-child(4) > .MuiBox-root > svg").click();
+    await mediumDelay();
+
+    logger.debug("Clicking Chapter reports");
+    await page.getByRole("link", { name: "Chapter" }).click();
+    await longDelay();
+
+    logger.debug("Searching for Visitor Report");
+    const searchBox = page.getByRole("textbox", { name: "Search Reports" });
+    await searchBox.click();
+    await shortDelay();
+    await searchBox.fill("visitor");
+    await mediumDelay();
+
+    logger.debug("Clicking Visitor Report");
+    await page.getByText("Visitor Report").click();
+    await longDelay();
+
+    // Visitor report might need a date range. Let's just use the lifetime or current month.
+    // If it requires dates like Sponsor report, we need to set them.
+    // We can reuse setSponsorLifetimeDateRange for now, as it sets 01/01/2010 to today, which covers everything.
+    // Actually, Visitor Report might have standard date pickers. Let's try lifetime first.
+    await setSponsorLifetimeDateRange(page);
+
+    await mediumDelay();
+
+    logger.debug("Selecting View on screen format");
+    await page.getByRole("radio", { name: "View on screen" }).check();
+    await mediumDelay();
+
+    logger.debug("Clicking Go button");
+    await page.getByRole("button", { name: "Go" }).click();
+
+    logger.debug("Waiting for report to generate...");
+    await longDelay();
+    await longDelay();
+
+    logger.debug("Extracting report data");
+    let reportHtml = "";
+
+    const hasIframe = await page.locator("iframe").count() > 0;
+    if (hasIframe) {
+      logger.debug("Found iframe, attempting to extract from iframe");
+      try {
+        await page.waitForSelector("iframe", { timeout: 30000 });
+        await longDelay();
+
+        const iframeElement = await page.locator("iframe").elementHandle();
+        if (iframeElement) {
+          const frame = await iframeElement.contentFrame();
+          if (frame) {
+            await frame.waitForSelector("body", { timeout: 10000 });
+            await mediumDelay();
+
+            reportHtml = await frame.evaluate((): string => {
+              const parts: string[] = [];
+              parts.push(`<!-- VISITOR REPORT -->`);
+
+              const paramTable = document.querySelector("#parameter_table");
+              if (paramTable) {
+                parts.push(`<!-- PARAMETERS -->\n${paramTable.outerHTML}`);
+              }
+
+              const bookmarkContent = document.querySelector("#__bookmark_1");
+              if (bookmarkContent) {
+                parts.push(`<!-- REPORT DATA -->\n${bookmarkContent.outerHTML}`);
+              } else {
+                const tables = document.querySelectorAll("table");
+                if (tables.length > 0) {
+                  parts.push(Array.from(tables).map((t: Element) => t.outerHTML).join("\n"));
+                }
+              }
+
+              return parts.join("\n\n");
+            });
+          }
+        }
+      } catch (e) {
+        logger.debug("Iframe extraction failed");
+      }
+    }
+
+    if (!reportHtml) {
+      logger.debug("Checking modal dialog");
+      try {
+        const dialog = page.getByRole("dialog");
+        if (await dialog.count() > 0) {
+          reportHtml = await dialog.evaluate((el: Element) => el.outerHTML);
+        } else {
+          logger.debug("No modal dialog found, extracting main page HTML");
+          reportHtml = await page.content();
+        }
+      } catch (e) {
+        logger.error("Fallback extraction failed", e);
+      }
+    }
+
+    if (!reportHtml) {
+      throw new Error("Failed to extract any HTML content for Visitor report");
+    }
+
+    return {
+      success: true,
+      reportType: "VISITOR",
+      htmlContent: reportHtml,
+      meetingDate: null,
+      meetingMonth: null,
+    };
+  } catch (error) {
+    logger.error("Failed to fetch Visitor report", error);
+    return {
+      success: false,
+      reportType: "VISITOR",
+      error: error instanceof Error ? error.message : "Unknown error fetching Visitor report",
+    };
   }
 }

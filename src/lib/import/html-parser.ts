@@ -738,9 +738,122 @@ function findDateCell(cells: string[]): string | null {
  * Parse HTML content from scraped Visitor report
  */
 export function parseHtmlVisitorReport(htmlContent: string): VisitorHtmlParseResult {
-  return {
-    success: false,
-    error: "Visitor report parser not implemented yet.",
-    warnings: [],
-  };
+  try {
+    const $ = cheerio.load(htmlContent);
+    const warnings: string[] = [];
+
+    // Parse the parameter table (metadata)
+    let chapterName = "Unknown";
+    let dateFrom = "";
+    let dateTo = "";
+
+    const paramTable = $("table").first();
+    if (paramTable.length > 0) {
+      const text = paramTable.text();
+      const chapterMatch = text.match(/Chapter:\s*([A-Za-z0-9\s&+-]+)/i);
+      if (chapterMatch) chapterName = chapterMatch[1].trim();
+
+      const dateMatch = text.match(/Date:\s*([0-9/]+)\s*to\s*([0-9/]+)/i);
+      if (dateMatch) {
+        dateFrom = dateMatch[1].trim();
+        dateTo = dateMatch[2].trim();
+      }
+    }
+
+    // Parse the data table
+    const dataTable = $("table.ReportList").first();
+    if (dataTable.length === 0) {
+      return {
+        success: false,
+        error: "Could not find Visitor Report data table (table.ReportList)",
+        warnings: [],
+      };
+    }
+
+    const visitors: VisitorReportRow[] = [];
+    let headerRowFound = false;
+    let headerRowIdx = 0;
+
+    // We need to map columns since the exact column names might vary
+    let visitDateIdx = -1;
+    let visitorNameIdx = -1;
+    let professionIdx = -1;
+    let invitedByIdx = -1;
+    let emailIdx = -1;
+    let phoneIdx = -1;
+
+    dataTable.find("tr").each((idx, row) => {
+      const $row = $(row);
+      const rowClass = $row.attr("class") || "";
+
+      // Look for the header row
+      if (rowClass.includes("Heading3")) {
+        headerRowFound = true;
+        headerRowIdx = idx;
+
+        $row.find("td, th").each((cIdx, cell) => {
+          const text = $(cell).text().trim().toLowerCase();
+          if (text.includes("visit date")) visitDateIdx = cIdx;
+          else if (text.includes("visitor name") || text === "name") visitorNameIdx = cIdx;
+          else if (text.includes("profession")) professionIdx = cIdx;
+          else if (text.includes("invited by")) invitedByIdx = cIdx;
+          else if (text.includes("email")) emailIdx = cIdx;
+          else if (text.includes("phone")) phoneIdx = cIdx;
+        });
+        return;
+      }
+
+      if (!headerRowFound) return;
+      if (rowClass.includes("Heading3")) return;
+
+      const cells = $row.find("td");
+      if (cells.length < 3) return; // Skip empty/sub-header rows
+
+      // Ensure we have the minimum required columns found
+      if (visitDateIdx === -1) visitDateIdx = 0;
+      if (visitorNameIdx === -1) visitorNameIdx = 1;
+
+      const visitDate = $(cells[visitDateIdx]).text().trim();
+      const visitorName = $(cells[visitorNameIdx]).text().trim();
+      const profession = professionIdx >= 0 ? $(cells[professionIdx]).text().trim() : undefined;
+      const invitedBy = invitedByIdx >= 0 ? $(cells[invitedByIdx]).text().trim() : undefined;
+      
+      const email = emailIdx >= 0 ? $(cells[emailIdx]).text().trim() : "";
+      const phone = phoneIdx >= 0 ? $(cells[phoneIdx]).text().trim() : "";
+      const contactInfo = [email, phone].filter(Boolean).join(" | ") || undefined;
+
+      if (visitDate && visitorName) {
+        visitors.push({
+          visitDate,
+          visitorName,
+          profession,
+          invitedBy,
+          contactInfo,
+          rawRow: {},
+        });
+      }
+    });
+
+    return {
+      success: true,
+      data: {
+        type: "VISITOR",
+        metadata: {
+          chapterName,
+          dateFrom,
+          dateTo,
+          headerRow: headerRowIdx,
+        },
+        visitors,
+        totalRows: visitors.length,
+      },
+      warnings,
+    };
+  } catch (error) {
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Unknown error parsing Visitor HTML",
+      warnings: [],
+    };
+  }
 }

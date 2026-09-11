@@ -10,7 +10,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { z } from "zod";
 import { BniReportType, ImportSource, Prisma } from "@prisma/client";
-import { parseHtmlPalmsReport, parseHtmlSponsorReport } from "@/lib/import/html-parser";
+import { parseHtmlPalmsReport, parseHtmlSponsorReport, parseHtmlVisitorReport } from "@/lib/import/html-parser";
 import { MemberMatcher } from "@/lib/import/member-matcher";
 import { normalizeName } from "@/lib/import/fuzzy-match";
 import { recalculateAllScores, getRolling6Months } from "@/lib/scoring/calculator";
@@ -1187,6 +1187,90 @@ async function processVisitorHtml(
   reportMonth: string,
   triggeredBy: string | null
 ): Promise<{ success: boolean; errors?: string[] }> {
-  // Skeleton implementation
-  return { success: true };
+  try {
+    const parseResult = parseHtmlVisitorReport(htmlContent);
+    if (!parseResult.success || !parseResult.data) {
+      return { success: false, errors: [parseResult.error || "Failed to parse Visitor HTML"] };
+    }
+
+    const { visitors } = parseResult.data;
+    if (visitors.length === 0) {
+      return { success: true };
+    }
+
+    // Get all members for matching
+    const members = await prisma.member.findMany({
+      where: { chapterId },
+      select: { id: true, firstName: true, lastName: true },
+    });
+    const matcher = new MemberMatcher(members);
+    const errors: string[] = [];
+
+    // Process visitors in a transaction to avoid partial imports
+    await prisma.$transaction(async (tx) => {
+      for (const visitorRow of visitors) {
+        // Parse date (assumes MM/DD/YYYY or similar, might need to normalize depending on BNI's format)
+        // usually BNI Connect outputs "M/D/YYYY" or "DD/MM/YYYY" depending on locale.
+        let visitDate = new Date(visitorRow.visitDate);
+        if (isNaN(visitDate.getTime())) {
+          errors.push(`Invalid date format for visitor ${visitorRow.visitorName}: ${visitorRow.visitDate}`);
+          continue;
+        }
+
+        // Match invitedBy to a member
+        let invitedById: string | null = null;
+        if (visitorRow.invitedBy) {
+          const matchResult = matcher.match(visitorRow.invitedBy);
+          if (matchResult.matched && matchResult.memberId) {
+            invitedById = matchResult.memberId;
+          } else {
+            // Note: Visitor will still be recorded but with null invitedById
+            errors.push(`Could not match invitedBy '${visitorRow.invitedBy}' for visitor ${visitorRow.visitorName}`);
+          }
+        }
+
+        // Upsert visitor record based on visitDate and visitorName
+        // Since people can have the same name, we use chapterId, visitDate, and name to find duplicates
+        const existingVisitor = await tx.visitor.findFirst({
+          where: {
+            chapterId,
+            visitDate,
+            name: visitorRow.visitorName,
+          },
+        });
+
+        if (existingVisitor) {
+          // Update missing fields
+          await tx.visitor.update({
+            where: { id: existingVisitor.id },
+            data: {
+              profession: visitorRow.profession || existingVisitor.profession,
+              invitedById: invitedById || existingVisitor.invitedById,
+              contactInfo: visitorRow.contactInfo || existingVisitor.contactInfo,
+            },
+          });
+        } else {
+          // Create new record
+          await tx.visitor.create({
+            data: {
+              chapterId,
+              visitDate,
+              name: visitorRow.visitorName,
+              profession: visitorRow.profession,
+              invitedById,
+              contactInfo: visitorRow.contactInfo,
+            },
+          });
+        }
+      }
+    });
+
+    return { success: true, errors: errors.length > 0 ? errors : undefined };
+  } catch (error) {
+    console.error("Error processing visitor html:", error);
+    return {
+      success: false,
+      errors: [error instanceof Error ? error.message : "Unknown error processing visitor HTML"],
+    };
+  }
 }
