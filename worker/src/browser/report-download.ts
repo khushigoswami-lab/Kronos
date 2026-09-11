@@ -1239,8 +1239,8 @@ export async function downloadVisitorReport(
           logger.debug("No modal dialog found, extracting main page HTML");
           reportHtml = await page.content();
         }
-      } catch (e) {
-        logger.error("Fallback extraction failed", e);
+      } catch (e: unknown) {
+        logger.error("Fallback extraction failed", { error: e instanceof Error ? e.message : String(e) });
       }
     }
 
@@ -1252,11 +1252,9 @@ export async function downloadVisitorReport(
       success: true,
       reportType: "VISITOR",
       htmlContent: reportHtml,
-      meetingDate: null,
-      meetingMonth: null,
     };
-  } catch (error) {
-    logger.error("Failed to fetch Visitor report", error);
+  } catch (error: unknown) {
+    logger.error("Failed to fetch Visitor report", { error: error instanceof Error ? error.message : String(error) });
     return {
       success: false,
       reportType: "VISITOR",

@@ -123,6 +123,7 @@ export async function processJob(
       PALMS: 3,
       CHAPTER_ROSTER: 4,
       MEMBER_TRAINING: 5,
+      VISITOR: 6,
     };
     const sortedReportTypes = [...job.reportTypes].sort(
       (a, b) => reportTypeOrder[a] - reportTypeOrder[b]

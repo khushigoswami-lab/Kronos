@@ -48,6 +48,7 @@ const REPORT_TYPE_LABELS: Record<BniReportType, string> = {
   PALMS: "PALMS Report",
   SLIPS_AUDIT: "Slips Audit Report",
   SPONSOR: "Sponsor Report",
+  VISITOR: "Visitor Report",
 };
 
 const REPORT_TYPE_COLORS: Record<BniReportType, string> = {

@@ -1193,7 +1193,7 @@ async function processVisitorHtml(
       return { success: false, errors: [parseResult.error || "Failed to parse Visitor HTML"] };
     }
 
-    const { visitors } = parseResult.data;
+    const { records: visitors } = parseResult.data;
     if (visitors.length === 0) {
       return { success: true };
     }
@@ -1220,8 +1220,8 @@ async function processVisitorHtml(
         // Match invitedBy to a member
         let invitedById: string | null = null;
         if (visitorRow.invitedBy) {
-          const matchResult = matcher.match(visitorRow.invitedBy);
-          if (matchResult.matched && matchResult.memberId) {
+          const matchResult = matcher.matchName(visitorRow.invitedBy);
+          if (matchResult.confidence !== "no_match" && matchResult.memberId) {
             invitedById = matchResult.memberId;
           } else {
             // Note: Visitor will still be recorded but with null invitedById
