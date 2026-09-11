@@ -62,12 +62,14 @@ export async function POST(request: NextRequest) {
     const ZOHO_CLIENT_SECRET = process.env.ZOHO_CLIENT_SECRET || "2da4030a885db3871dab8bf91bb970afb7c57339fe";
     const ZOHO_ACCOUNT_ID = process.env.NEXT_PUBLIC_ZOHO_ACCOUNT_ID || process.env.ZOHO_ACCOUNT_ID || "60035396803";
 
-    // 1. Get Zoho OAuth Token (Client Credentials)
+    // 1. Get Zoho OAuth Token (Refresh Token Grant)
+    const ZOHO_REFRESH_TOKEN = process.env.ZOHO_REFRESH_TOKEN || "1000.d2aaa7483244002cd213dc30c7c20171.f658675bcbc884efa2251de426b42419";
     const tokenParams = new URLSearchParams();
-    tokenParams.append("grant_type", "client_credentials");
+    tokenParams.append("grant_type", "refresh_token");
     tokenParams.append("client_id", ZOHO_CLIENT_ID);
     tokenParams.append("client_secret", ZOHO_CLIENT_SECRET);
-    tokenParams.append("scope", "ZohoPay.payments.CREATE");
+    tokenParams.append("refresh_token", ZOHO_REFRESH_TOKEN);
+    // scope is not required when refreshing a token
     
     // Using zoho.in based on previous Razorpay (India) setup
     const tokenRes = await fetch("https://accounts.zoho.in/oauth/v2/token", {
