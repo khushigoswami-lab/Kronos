@@ -1209,9 +1209,21 @@ async function processVisitorHtml(
     // Process visitors in a transaction to avoid partial imports
     await prisma.$transaction(async (tx) => {
       for (const visitorRow of visitors) {
-        // Parse date (assumes MM/DD/YYYY or similar, might need to normalize depending on BNI's format)
-        // usually BNI Connect outputs "M/D/YYYY" or "DD/MM/YYYY" depending on locale.
+        // Parse date (handles both MM/DD/YYYY and DD/MM/YYYY)
         let visitDate = new Date(visitorRow.visitDate);
+        if (isNaN(visitDate.getTime())) {
+          // Fallback: try parsing DD/MM/YYYY or DD-MM-YYYY
+          const parts = visitorRow.visitDate.split(/[\/\-]/);
+          if (parts.length === 3) {
+            // Assume parts are [DD, MM, YYYY]
+            const day = parseInt(parts[0], 10);
+            const month = parseInt(parts[1], 10) - 1; // 0-indexed
+            let year = parseInt(parts[2], 10);
+            if (year < 100) year += 2000;
+            visitDate = new Date(year, month, day);
+          }
+        }
+        
         if (isNaN(visitDate.getTime())) {
           errors.push(`Invalid date format for visitor ${visitorRow.visitorName}: ${visitorRow.visitDate}`);
           continue;
