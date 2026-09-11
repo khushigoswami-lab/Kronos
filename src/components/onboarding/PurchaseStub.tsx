@@ -251,9 +251,10 @@ export function PurchaseStub() {
       const { data } = await response.json();
 
       // 2. If real Zoho API credentials exist and script loaded:
-      if (process.env.NEXT_PUBLIC_ZOHO_ACCOUNT_ID && window.ZPayments && !data.bypassPayment) {
+      const accountId = process.env.NEXT_PUBLIC_ZOHO_ACCOUNT_ID || "60035396803";
+      if (accountId && window.ZPayments && !data.bypassPayment) {
         const zpay = new window.ZPayments({
-          account_id: process.env.NEXT_PUBLIC_ZOHO_ACCOUNT_ID,
+          account_id: accountId,
           mode: "test",
         });
 

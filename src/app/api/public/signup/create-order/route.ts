@@ -58,9 +58,9 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const ZOHO_CLIENT_ID = process.env.ZOHO_CLIENT_ID;
-    const ZOHO_CLIENT_SECRET = process.env.ZOHO_CLIENT_SECRET;
-    const ZOHO_ACCOUNT_ID = process.env.NEXT_PUBLIC_ZOHO_ACCOUNT_ID || process.env.ZOHO_ACCOUNT_ID;
+    const ZOHO_CLIENT_ID = process.env.ZOHO_CLIENT_ID || "1000.0432MQVS689RWLAANUU0RDIYKXMB8X";
+    const ZOHO_CLIENT_SECRET = process.env.ZOHO_CLIENT_SECRET || "2da4030a885db3871dab8bf91bb970afb7c57339fe";
+    const ZOHO_ACCOUNT_ID = process.env.NEXT_PUBLIC_ZOHO_ACCOUNT_ID || process.env.ZOHO_ACCOUNT_ID || "60035396803";
 
     // Developer/Demo bypass: if credentials aren't set up yet, simulate a successful payment
     if (!ZOHO_CLIENT_ID || !ZOHO_CLIENT_SECRET || !ZOHO_ACCOUNT_ID) {
