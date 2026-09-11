@@ -12,7 +12,7 @@ import {
 import { Download, Loader2, ChevronDown } from "lucide-react";
 import { toast } from "sonner";
 
-type ReportType = "PALMS" | "SPONSOR" | "SLIPS_AUDIT";
+type ReportType = "PALMS" | "SPONSOR" | "SLIPS_AUDIT" | "VISITOR";
 
 interface FetchButtonProps {
   chapterId: string;
@@ -25,6 +25,7 @@ const REPORT_TYPE_LABELS: Record<ReportType, string> = {
   PALMS: "PALMS Report",
   SPONSOR: "Sponsor Report",
   SLIPS_AUDIT: "Slips Audit",
+  VISITOR: "Visitor Report",
 };
 
 export function FetchButton({
@@ -38,6 +39,7 @@ export function FetchButton({
     "PALMS",
     "SPONSOR",
     "SLIPS_AUDIT",
+    "VISITOR",
   ]);
 
   const toggleReportType = (type: ReportType) => {

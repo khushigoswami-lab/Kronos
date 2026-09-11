@@ -121,7 +121,7 @@ async function evaluateMeetingDaySchedule(
     // PALMS, SPONSOR, CHAPTER_ROSTER, MEMBER_TRAINING skipped during cutoff window.
     const skipped: BniReportType[] = [];
     if (schedule.autoFetchPalms) skipped.push("PALMS");
-    if (schedule.autoFetchSponsor) skipped.push("SPONSOR");
+    if (schedule.autoFetchSponsor) skipped.push("SPONSOR", "VISITOR");
     if (skipped.length > 0) {
       logger.debug("Skipping non-SLIPS_AUDIT reportTypes during cutoff window", {
         scheduleId: schedule.id,
@@ -131,7 +131,7 @@ async function evaluateMeetingDaySchedule(
     }
   } else {
     if (schedule.autoFetchPalms) reportTypes.push("PALMS");
-    if (schedule.autoFetchSponsor) reportTypes.push("SPONSOR");
+    if (schedule.autoFetchSponsor) reportTypes.push("SPONSOR", "VISITOR");
     if (schedule.autoFetchSlipsAudit) reportTypes.push("SLIPS_AUDIT");
   }
 
@@ -326,7 +326,7 @@ async function evaluateCronSchedule(
     // Create a job for this schedule
     const reportTypes: BniReportType[] = [];
     if (schedule.autoFetchPalms) reportTypes.push("PALMS");
-    if (schedule.autoFetchSponsor) reportTypes.push("SPONSOR");
+    if (schedule.autoFetchSponsor) reportTypes.push("SPONSOR", "VISITOR");
     if (schedule.autoFetchSlipsAudit) reportTypes.push("SLIPS_AUDIT");
 
     if (reportTypes.length > 0) {

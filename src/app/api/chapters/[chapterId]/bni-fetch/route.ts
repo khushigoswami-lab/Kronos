@@ -15,7 +15,7 @@ interface RouteParams {
 
 const fetchRequestSchema = z.object({
   reportTypes: z
-    .array(z.enum(["PALMS", "SPONSOR", "SLIPS_AUDIT"]))
+    .array(z.enum(["PALMS", "SPONSOR", "SLIPS_AUDIT", "VISITOR"]))
     .min(1, "At least one report type is required"),
   reportMonth: z
     .string()
