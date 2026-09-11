@@ -255,7 +255,7 @@ export function PurchaseStub() {
       if (accountId && window.ZPayments && !data.bypassPayment) {
         const zpay = new window.ZPayments({
           account_id: accountId,
-          mode: "test",
+          mode: "live",
         });
 
         zpay.checkout({
