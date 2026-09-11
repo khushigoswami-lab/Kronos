@@ -819,13 +819,30 @@ export function parseHtmlVisitorReport(htmlContent: string): VisitorHtmlParseRes
       if (visitorNameIdx === -1) visitorNameIdx = 1;
 
       const visitDate = $(cells[visitDateIdx]).text().trim();
-      const visitorName = $(cells[visitorNameIdx]).text().trim();
-      const profession = professionIdx >= 0 ? $(cells[professionIdx]).text().trim() : undefined;
+      const visitorNameRaw = $(cells[visitorNameIdx]).text().trim();
+      let profession = professionIdx >= 0 ? $(cells[professionIdx]).text().trim() : undefined;
       const invitedBy = invitedByIdx >= 0 ? $(cells[invitedByIdx]).text().trim() : undefined;
       
       const email = emailIdx >= 0 ? $(cells[emailIdx]).text().trim() : "";
       const phone = phoneIdx >= 0 ? $(cells[phoneIdx]).text().trim() : "";
       const contactInfo = [email, phone].filter(Boolean).join(" | ") || undefined;
+
+      // Clean up the BNI Connect concatenated string format:
+      // "Ms Nidhi Shukla - Category- Doctor/Physician - from Ananta Hospital"
+      let visitorName = visitorNameRaw;
+      const parseRegex = /^(.*?)(?:\s*-\s*Category-\s*(.*?))?(?:\s*-\s*from\s*(.*))?$/i;
+      const match = visitorNameRaw.match(parseRegex);
+      
+      if (match) {
+        if (match[1]) visitorName = match[1].trim().replace(/-$/, '').trim();
+        const extractedProfession = match[2] ? match[2].trim().replace(/-$/, '').trim() : undefined;
+        const extractedCompany = match[3] ? match[3].trim().replace(/-$/, '').trim() : undefined;
+
+        // If the BNI table didn't have a dedicated profession column, use the extracted info
+        if (!profession && (extractedProfession || extractedCompany)) {
+          profession = [extractedProfession, extractedCompany].filter(Boolean).join(" at ");
+        }
+      }
 
       if (visitDate && visitorName) {
         visitors.push({
