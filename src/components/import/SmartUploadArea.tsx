@@ -55,6 +55,7 @@ const REPORT_TYPE_COLORS: Record<BniReportType, string> = {
   PALMS: "bg-status-info text-status-info-text",
   SLIPS_AUDIT: "bg-status-info text-status-info-text",
   SPONSOR: "bg-status-success text-status-success-text",
+  VISITOR: "bg-purple-100 text-purple-800",
 };
 
 type UploadStep = "upload" | "detecting" | "preview" | "importing" | "results";
