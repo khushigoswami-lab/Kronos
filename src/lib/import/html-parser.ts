@@ -6,6 +6,9 @@
  * This handles the iframe content from the report viewer.
  */
 
+import { load } from "cheerio";
+import { format, parse } from "date-fns";
+
 import type {
   PalmsReportData,
   PalmsReportRow,
@@ -739,7 +742,7 @@ function findDateCell(cells: string[]): string | null {
  */
 export function parseHtmlVisitorReport(htmlContent: string): VisitorHtmlParseResult {
   try {
-    const $ = cheerio.load(htmlContent);
+    const $ = load(htmlContent);
     const warnings: string[] = [];
 
     // Parse the parameter table (metadata)
@@ -782,7 +785,8 @@ export function parseHtmlVisitorReport(htmlContent: string): VisitorHtmlParseRes
     let emailIdx = -1;
     let phoneIdx = -1;
 
-    dataTable.find("tr").each((idx: number, row: cheerio.Element) => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    dataTable.find("tr").each((idx: number, row: any) => {
       const $row = $(row);
       const rowClass = $row.attr("class") || "";
 
@@ -791,7 +795,8 @@ export function parseHtmlVisitorReport(htmlContent: string): VisitorHtmlParseRes
         headerRowFound = true;
         headerRowIdx = idx;
 
-        $row.find("td, th").each((cIdx: number, cell: cheerio.Element) => {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        $row.find("td, th").each((cIdx: number, cell: any) => {
           const text = $(cell).text().trim().toLowerCase();
           if (text.includes("visit date")) visitDateIdx = cIdx;
           else if (text.includes("visitor name") || text === "name") visitorNameIdx = cIdx;
