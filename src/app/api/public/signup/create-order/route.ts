@@ -58,12 +58,18 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const ZOHO_CLIENT_ID = process.env.ZOHO_CLIENT_ID || "1000.0432MQVS689RWLAANUU0RDIYKXMB8X";
-    const ZOHO_CLIENT_SECRET = process.env.ZOHO_CLIENT_SECRET || "2da4030a885db3871dab8bf91bb970afb7c57339fe";
-    const ZOHO_ACCOUNT_ID = process.env.NEXT_PUBLIC_ZOHO_ACCOUNT_ID || process.env.ZOHO_ACCOUNT_ID || "60035396803";
+    const ZOHO_CLIENT_ID = process.env.ZOHO_CLIENT_ID;
+    const ZOHO_CLIENT_SECRET = process.env.ZOHO_CLIENT_SECRET;
+    const ZOHO_REFRESH_TOKEN = process.env.ZOHO_REFRESH_TOKEN;
+    const ZOHO_ACCOUNT_ID = process.env.NEXT_PUBLIC_ZOHO_ACCOUNT_ID || process.env.ZOHO_ACCOUNT_ID;
+
+    // Gracefully handle missing credentials without crashing the application
+    if (!ZOHO_CLIENT_ID || !ZOHO_CLIENT_SECRET || !ZOHO_REFRESH_TOKEN || !ZOHO_ACCOUNT_ID) {
+      console.error("Zoho credentials missing in environment variables. Ensure ZOHO_CLIENT_ID, ZOHO_CLIENT_SECRET, ZOHO_REFRESH_TOKEN, and NEXT_PUBLIC_ZOHO_ACCOUNT_ID are configured securely.");
+      return NextResponse.json({ error: "Payment gateway is currently unavailable due to missing configuration." }, { status: 503 });
+    }
 
     // 1. Get Zoho OAuth Token (Refresh Token Grant)
-    const ZOHO_REFRESH_TOKEN = process.env.ZOHO_REFRESH_TOKEN || "1000.d2aaa7483244002cd213dc30c7c20171.f658675bcbc884efa2251de426b42419";
     const tokenParams = new URLSearchParams();
     tokenParams.append("grant_type", "refresh_token");
     tokenParams.append("client_id", ZOHO_CLIENT_ID);
