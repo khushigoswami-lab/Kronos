@@ -67,16 +67,23 @@ export default function ChaptersPage() {
     }
   };
 
-  const handleDeleteChapter = async (id: string, name: string) => {
-    if (!confirm(`Are you sure you want to deactivate "${name}"?`)) {
+  const handleDeleteChapter = async (id: string, name: string, isInactive: boolean) => {
+    const action = isInactive ? "permanently delete" : "deactivate";
+    if (
+      !confirm(
+        isInactive
+          ? `Are you sure you want to permanently delete "${name}"?\n\nThis will remove the chapter, all its data, and free up all associated admin email accounts so they can register again.`
+          : `Are you sure you want to deactivate "${name}"?`
+      )
+    ) {
       return;
     }
 
     try {
-      await deleteChapter.mutateAsync(id);
-      toast.success("Chapter deactivated successfully");
+      await deleteChapter.mutateAsync({ id, hard: isInactive });
+      toast.success(isInactive ? "Chapter permanently deleted" : "Chapter deactivated successfully");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to deactivate chapter");
+      toast.error(err instanceof Error ? err.message : `Failed to ${action} chapter`);
     }
   };
 
@@ -258,7 +265,7 @@ export default function ChaptersPage() {
                               variant="ghost"
                               size="sm"
                               className="transition-colors duration-150"
-                              onClick={() => handleDeleteChapter(chapter.id, chapter.name)}
+                              onClick={() => handleDeleteChapter(chapter.id, chapter.name, false)}
                               disabled={deleteChapter.isPending}
                               aria-label={`Archive ${chapter.name}`}
                               title="Archive Chapter (Deactivate)"
@@ -270,10 +277,10 @@ export default function ChaptersPage() {
                               variant="ghost"
                               size="sm"
                               className="transition-colors duration-150"
-                              onClick={() => handleDeleteChapter(chapter.id, chapter.name)}
+                              onClick={() => handleDeleteChapter(chapter.id, chapter.name, true)}
                               disabled={deleteChapter.isPending}
-                              aria-label={`Delete ${chapter.name}`}
-                              title="Delete Chapter"
+                              aria-label={`Permanently Delete ${chapter.name}`}
+                              title="Permanently Delete Chapter"
                             >
                               <Trash2 className="h-4 w-4 text-destructive" aria-hidden="true" />
                             </Button>

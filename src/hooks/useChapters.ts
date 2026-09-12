@@ -106,8 +106,10 @@ async function updateChapter({ id, data }: { id: string; data: UpdateChapterInpu
   return response.json();
 }
 
-async function deleteChapter(id: string): Promise<{ data: Chapter }> {
-  const response = await fetch(`/api/chapters/${id}`, {
+async function deleteChapter(arg: string | { id: string; hard?: boolean }): Promise<{ data: Chapter }> {
+  const id = typeof arg === "string" ? arg : arg.id;
+  const hard = typeof arg === "object" && arg.hard;
+  const response = await fetch(`/api/chapters/${id}${hard ? "?hard=true" : ""}`, {
     method: "DELETE",
   });
   if (!response.ok) {

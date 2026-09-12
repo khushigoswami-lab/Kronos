@@ -223,6 +223,12 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
         },
       });
 
+      // Clean up checkouts and notifications
+      await tx.$executeRawUnsafe(`DELETE FROM "PendingCheckout" WHERE "chapterId" = $1`, chapterId).catch(() => {});
+      await tx.notification.deleteMany({
+        where: { user: { chapterId } },
+      }).catch(() => {});
+
       // User.chapterId has no onDelete cascade
       await tx.user.deleteMany({ where: { chapterId } });
 
