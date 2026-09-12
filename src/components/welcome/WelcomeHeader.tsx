@@ -6,11 +6,12 @@ import { Button } from "@/components/ui/button";
 const FONT_DISPLAY = "var(--font-display, 'Fraunces', serif)";
 
 const NAV_LINKS = [
-  { href: "#about", label: "About" },
-  { href: "#features", label: "Features" },
-  { href: "#how-it-works", label: "How it works" },
-  { href: "#benefits", label: "Benefits" },
-  { href: "#contact", label: "Contact" },
+  { href: "/#about", label: "About" },
+  { href: "/#features", label: "Features" },
+  { href: "/#how-it-works", label: "How it works" },
+  { href: "/#benefits", label: "Benefits" },
+  { href: "/pricing", label: "Pricing" },
+  { href: "/#contact", label: "Contact" },
 ] as const;
 
 export function WelcomeHeader() {

@@ -43,6 +43,7 @@ export default function middleware(request: any) {
     pathname.startsWith("/profile") ||
     pathname.startsWith("/meeting") ||
     pathname.startsWith("/demo") ||
+    pathname.startsWith("/pricing") ||
     pathname.startsWith("/api/public") ||
     isPublicChapterSlugPath(pathname)
   ) {

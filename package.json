@@ -81,6 +81,7 @@
     "papaparse": "5.5.3",
     "pdf-parse": "^2.4.5",
     "prisma": "5.22.0",
+    "puppeteer": "^25.10.0",
     "radix-ui": "^1.4.3",
     "react": "19.2.3",
     "react-dom": "19.2.3",

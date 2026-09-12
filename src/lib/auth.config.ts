@@ -119,6 +119,7 @@ export const authConfig: NextAuthConfig = {
         "/reset-password",
         "/",
         "/welcome",
+        "/pricing",
         "/signup",
         "/onboarding/purchase",
         "/demo",

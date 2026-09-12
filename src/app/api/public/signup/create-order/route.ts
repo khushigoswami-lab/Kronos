@@ -1,137 +1,173 @@
 import { NextRequest, NextResponse } from "next/server";
+import crypto from "crypto";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { zohoClient } from "@/lib/zoho";
 
 const createOrderSchema = z.object({
   chapterId: z.string().min(1),
   moduleKeys: z.array(z.string()).default([]),
 });
 
+/**
+ * Step 1: Server-Authoritative Session Creator
+ * Validates server pricing, stores pending order in DB state machine,
+ * and creates a Zoho Payments session via server-to-server API.
+ */
 export async function POST(request: NextRequest) {
   let body: unknown;
   try {
     body = await request.json();
   } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+    return NextResponse.json({ success: false, error: "Invalid JSON body" }, { status: 400 });
   }
 
   const parsed = createOrderSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: "chapterId is required" }, { status: 400 });
+    return NextResponse.json({ success: false, error: "chapterId is required" }, { status: 400 });
   }
   const { chapterId, moduleKeys } = parsed.data;
 
-  const admin = await prisma.user.findFirst({
-    where: { chapterId, role: "CHAPTER_ADMIN" },
-  });
-
-  if (!admin) {
-    return NextResponse.json({ error: "Signup not found" }, { status: 404 });
-  }
-
-  const chapter = await prisma.chapter.findUnique({
-    where: { id: chapterId },
-  });
+  // 1. Fetch chapter & admin details
+  const [chapter, admin] = await Promise.all([
+    prisma.chapter.findUnique({ where: { id: chapterId } }),
+    prisma.user.findFirst({ where: { chapterId, role: "CHAPTER_ADMIN" } }),
+  ]);
 
   if (!chapter) {
-    return NextResponse.json({ error: "Chapter not found" }, { status: 404 });
+    return NextResponse.json({ success: false, error: "Chapter not found" }, { status: 404 });
+  }
+  if (!admin) {
+    return NextResponse.json({ success: false, error: "Signup admin not found" }, { status: 404 });
   }
 
+  // 2. Authoritative server-side pricing calculation (Never trust client amount)
   const seatCount = chapter.seatCeiling ?? 0;
   let totalAmount = 0;
+  let activeModules: Array<{ key: string; name: string; pricePerMemberPerTenure: any }> = [];
 
   if (moduleKeys.length > 0) {
-    const modules = await prisma.module.findMany({
+    activeModules = await prisma.module.findMany({
       where: { key: { in: moduleKeys }, status: "ACTIVE" },
+      select: { key: true, name: true, pricePerMemberPerTenure: true },
     });
-    
-    for (const mod of modules) {
+
+    for (const mod of activeModules) {
       totalAmount += Number(mod.pricePerMemberPerTenure) * seatCount;
     }
   }
 
+  // 3. Handle zero-amount or free bypass
   if (totalAmount <= 0) {
-    // Bypass payment for zero-amount checkout
     return NextResponse.json({
-      data: { bypassPayment: true, amount: 0 },
+      success: true,
+      data: {
+        bypassPayment: true,
+        amount: 0,
+        currency: "INR",
+        reference_id: `FREE-${Date.now().toString(36).toUpperCase()}`,
+        payments_session_id: null,
+      },
     });
   }
 
+  // 4. Generate unique reference ID
+  const referenceId = "ORD-" + crypto.randomBytes(8).toString("hex").toUpperCase();
+
+  // 5. Record pending checkout in database state machine
   try {
-    const ZOHO_CLIENT_ID = process.env.ZOHO_CLIENT_ID;
-    const ZOHO_CLIENT_SECRET = process.env.ZOHO_CLIENT_SECRET;
-    const ZOHO_REFRESH_TOKEN = process.env.ZOHO_REFRESH_TOKEN;
-    const ZOHO_ACCOUNT_ID = process.env.NEXT_PUBLIC_ZOHO_ACCOUNT_ID || process.env.ZOHO_ACCOUNT_ID;
-
-    // Gracefully handle missing credentials without crashing the application
-    if (!ZOHO_CLIENT_ID || !ZOHO_CLIENT_SECRET || !ZOHO_REFRESH_TOKEN || !ZOHO_ACCOUNT_ID) {
-      console.error("Zoho credentials missing in environment variables. Ensure ZOHO_CLIENT_ID, ZOHO_CLIENT_SECRET, ZOHO_REFRESH_TOKEN, and NEXT_PUBLIC_ZOHO_ACCOUNT_ID are configured securely.");
-      return NextResponse.json({ error: "Payment gateway is currently unavailable due to missing configuration." }, { status: 503 });
-    }
-
-    // 1. Get Zoho OAuth Token (Refresh Token Grant)
-    const tokenParams = new URLSearchParams();
-    tokenParams.append("grant_type", "refresh_token");
-    tokenParams.append("client_id", ZOHO_CLIENT_ID);
-    tokenParams.append("client_secret", ZOHO_CLIENT_SECRET);
-    tokenParams.append("refresh_token", ZOHO_REFRESH_TOKEN);
-    // scope is not required when refreshing a token
-    
-    // Using zoho.in based on previous Razorpay (India) setup
-    const tokenRes = await fetch("https://accounts.zoho.in/oauth/v2/token", {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: tokenParams.toString()
-    });
-
-    if (!tokenRes.ok) {
-      throw new Error("Failed to authenticate with Zoho");
-    }
-
-    const tokenData = await tokenRes.json();
-    if (tokenData.error) {
-      throw new Error(`Zoho Auth Error: ${tokenData.error}`);
-    }
-    const accessToken = tokenData.access_token;
-
-    // 2. Create Payment Session
-    const sessionRes = await fetch(`https://payments.zoho.in/api/v1/payment_sessions?account_id=${ZOHO_ACCOUNT_ID}`, {
-      method: "POST",
-      headers: {
-        "Authorization": `Zoho-oauthtoken ${accessToken}`,
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({
-        amount: totalAmount,
-        currency: "INR",
-        reference_id: `receipt_${chapterId.substring(0, 10)}_${Date.now()}`,
-        description: "Chapter Module Subscriptions",
-        customer: {
-          email: admin.email,
-          name: `${admin.firstName} ${admin.lastName}`
+    await prisma.pendingCheckout.create({
+      data: {
+        referenceId,
+        chapterId,
+        customerEmail: admin.email.toLowerCase().trim(),
+        customerName: `${admin.firstName} ${admin.lastName}`.trim(),
+        payload: {
+          chapterId,
+          chapterName: chapter.name,
+          moduleKeys: activeModules.map((m) => m.key),
+          seatCount,
+          unitPrices: activeModules.map((m) => ({
+            key: m.key,
+            name: m.name,
+            price: Number(m.pricePerMemberPerTenure),
+          })),
         },
-        return_url: `${process.env.NEXT_PUBLIC_APP_URL || 'https://bni.letsdoitsmartly.com'}/onboarding/purchase?chapterId=${chapterId}&status=success`
-      })
+        totalAmount,
+        currency: "INR",
+        status: "pending",
+      },
+    });
+  } catch (dbErr: any) {
+    console.error("[create_order] Database error saving pending checkout:", dbErr);
+    return NextResponse.json(
+      { success: false, error: "Internal server error initializing order." },
+      { status: 500 }
+    );
+  }
+
+  // 6. Request Zoho Payments Session
+  const accountId =
+    process.env.NEXT_PUBLIC_ZOHO_ACCOUNT_ID || process.env.ZOHO_ACCOUNT_ID;
+
+  if (!accountId) {
+    console.error("[create_order] Missing ZOHO_ACCOUNT_ID in environment variables");
+    return NextResponse.json(
+      { success: false, error: "Payment gateway account ID is not configured." },
+      { status: 503 }
+    );
+  }
+
+  try {
+    const sessionResult = await zohoClient.createPaymentSession({
+      accountId,
+      amount: totalAmount,
+      currency: "INR",
+      description: `Order ${referenceId} - ${chapter.name}`,
+      referenceNumber: referenceId,
+      maxRetryCount: 3,
+      metaData: [
+        { key: "reference_id", value: referenceId },
+        { key: "chapter_id", value: chapterId },
+        { key: "email", value: admin.email },
+      ],
     });
 
-    if (!sessionRes.ok) {
-      const errBody = await sessionRes.text();
-      console.error("Zoho session error:", errBody);
-      throw new Error(`Failed to create Zoho payment session: ${errBody}`);
-    }
+    const paymentsSessionId = sessionResult.paymentsSessionId;
 
-    const sessionData = await sessionRes.json();
+    // Update pending checkout with session ID
+    await prisma.pendingCheckout.update({
+      where: { referenceId },
+      data: { paymentsSessionId },
+    });
 
     return NextResponse.json({
+      success: true,
       data: {
         bypassPayment: false,
-        payment_session_id: sessionData.payment_session_id || sessionData.id,
-        amount: totalAmount,
+        payments_session_id: paymentsSessionId,
+        reference_id: referenceId,
+        total_amount: totalAmount,
         currency: "INR",
       },
     });
-  } catch (error: any) {
-    console.error("Zoho order creation failed:", error);
-    return NextResponse.json({ error: error.message || "Failed to create payment order" }, { status: 500 });
+  } catch (gatewayErr: any) {
+    console.error("[create_order] Zoho Payment Session creation failed:", gatewayErr);
+
+    // Mark pending order as failed
+    await prisma.pendingCheckout
+      .update({
+        where: { referenceId },
+        data: { status: "failed" },
+      })
+      .catch(() => {});
+
+    return NextResponse.json(
+      {
+        success: false,
+        error: gatewayErr.message || "Failed to initialize payment gateway session.",
+      },
+      { status: 502 }
+    );
   }
 }

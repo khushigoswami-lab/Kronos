@@ -170,6 +170,14 @@ export default function LandingPage() {
                   </a>
                 </li>
                 <li>
+                  <Link
+                    href="/pricing"
+                    className="text-muted-foreground transition-colors duration-150 hover:text-foreground font-medium text-foreground/90"
+                  >
+                    Pricing &amp; Plans
+                  </Link>
+                </li>
+                <li>
                   <a
                     href="#faq"
                     className="text-muted-foreground transition-colors duration-150 hover:text-foreground"

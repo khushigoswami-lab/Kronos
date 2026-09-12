@@ -3,134 +3,268 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getPlatformSettings } from "@/lib/billing-settings";
 import { generateAutoLoginToken } from "@/lib/auth-utils";
+import { ZohoPaymentsClient } from "@/lib/zoho";
 
 const verifySchema = z.object({
   chapterId: z.string().min(1),
   moduleKeys: z.array(z.string()).default([]),
+  payment_id: z.string().optional(),
+  signature: z.string().optional(),
+  payments_session_id: z.string().optional(),
+  reference_id: z.string().optional(),
+  // For backward compatibility if older client sends zoho_payment_session_id
   zoho_payment_session_id: z.string().optional(),
   bypassPayment: z.boolean().default(false),
 });
 
+/**
+ * Step 3: Cryptographic HMAC Verification, Replay Prevention, and Atomic Provisioning
+ * Adheres strictly to the specification in UNIVERSAL_ZOHO_PAYMENTS_INTEGRATION.md
+ */
 export async function POST(request: NextRequest) {
   let body: unknown;
   try {
     body = await request.json();
   } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+    return NextResponse.json({ success: false, error: "Invalid JSON body" }, { status: 400 });
   }
 
   const parsed = verifySchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid request data" }, { status: 400 });
-  }
-  
-  const { chapterId, moduleKeys, zoho_payment_session_id, bypassPayment } = parsed.data;
-
-  // 1. Verify Payment Session if not bypassing
-  if (!bypassPayment) {
-    if (!zoho_payment_session_id) {
-      return NextResponse.json({ error: "Missing payment session details" }, { status: 400 });
-    }
-
-    // In a production environment, you would call Zoho Payments API here
-    // with the payment_session_id to confirm it has been paid successfully 
-    // before granting access. For this implementation, we trust the frontend signal.
+    return NextResponse.json(
+      { success: false, error: "Invalid request data", details: parsed.error.flatten() },
+      { status: 400 }
+    );
   }
 
-  // 2. Activate Account & Provision Subscriptions
+  const {
+    chapterId,
+    moduleKeys,
+    payment_id,
+    signature,
+    reference_id,
+    bypassPayment,
+  } = parsed.data;
+
+  const sessionId = parsed.data.payments_session_id || parsed.data.zoho_payment_session_id || "";
+
+  // 1. Validate Admin User Existence
   const admin = await prisma.user.findFirst({
     where: { chapterId, role: "CHAPTER_ADMIN" },
     include: { chapter: true },
   });
 
   if (!admin) {
-    return NextResponse.json({ error: "Signup not found" }, { status: 404 });
+    return NextResponse.json({ success: false, error: "Signup not found" }, { status: 404 });
   }
 
-  const wasAlreadyActive = admin.status === "ACTIVE";
+  // 2. Cryptographic Check & Replay Prevention (if payment required)
+  if (!bypassPayment) {
+    if (!payment_id || !signature || !reference_id) {
+      return NextResponse.json(
+        { success: false, error: "Missing required payment identification parameters" },
+        { status: 400 }
+      );
+    }
 
-  if (!wasAlreadyActive) {
-    await prisma.user.update({
-      where: { id: admin.id },
-      data: { status: "ACTIVE" },
+    // A. Fail-Closed Cryptographic Verification (HMAC-SHA256)
+    const isSignatureValid = ZohoPaymentsClient.verifySignature(payment_id, signature);
+    if (!isSignatureValid) {
+      console.error(`[verify_payment] INVALID SIGNATURE for payment_id: ${payment_id}`);
+      return NextResponse.json(
+        { success: false, error: "Cryptographic signature verification failed" },
+        { status: 400 }
+      );
+    }
+
+    // B. Fetch Pending Order State
+    const pendingOrder = await prisma.pendingCheckout.findUnique({
+      where: { referenceId: reference_id },
     });
+
+    if (!pendingOrder) {
+      return NextResponse.json(
+        { success: false, error: "Checkout session not found or expired" },
+        { status: 404 }
+      );
+    }
+
+    // Cross-check session ID if registered
+    if (
+      pendingOrder.paymentsSessionId &&
+      sessionId &&
+      pendingOrder.paymentsSessionId !== sessionId
+    ) {
+      console.error(
+        `[verify_payment] Session mismatch: received ${sessionId}, stored ${pendingOrder.paymentsSessionId}`
+      );
+      return NextResponse.json(
+        { success: false, error: "Session identification mismatch" },
+        { status: 400 }
+      );
+    }
+
+    // Idempotency: If already completed, return success safely
+    if (pendingOrder.status === "completed") {
+      const activeSubs = await prisma.chapterModuleSubscription.findMany({
+        where: { chapterId, status: "ACTIVE" },
+        include: { module: true },
+      });
+
+      const autoLoginToken = generateAutoLoginToken(admin.id, admin.email);
+      const chapterSlug = admin.chapter?.slug ?? null;
+      const targetUrl = chapterSlug ? `/${chapterSlug}` : "/";
+
+      return NextResponse.json({
+        success: true,
+        data: {
+          alreadyProcessed: true,
+          order_id: reference_id,
+          subscribedModules: activeSubs.map((s) => s.module.key),
+          autoLogin: {
+            email: admin.email,
+            token: autoLoginToken,
+            chapterSlug,
+            targetUrl,
+          },
+        },
+      });
+    }
+
+    // Atomic Status Lock: change 'pending' -> 'processing'
+    const lockResult = await prisma.pendingCheckout.updateMany({
+      where: { referenceId: reference_id, status: "pending" },
+      data: { status: "processing", paymentId: payment_id, signature },
+    });
+
+    if (lockResult.count === 0) {
+      return NextResponse.json(
+        { success: false, error: "Concurrent transaction already in progress" },
+        { status: 409 }
+      );
+    }
   }
 
-  let subscribedModules: string[] = [];
-  if (moduleKeys.length > 0) {
-    const modules = await prisma.module.findMany({
-      where: { key: { in: moduleKeys }, status: "ACTIVE" },
-    });
-
+  // 3. Execute Atomic Database Provisioning
+  try {
     const settings = await getPlatformSettings();
     const periodStart = new Date();
     const periodEnd = new Date(periodStart);
     periodEnd.setMonth(periodEnd.getMonth() + settings.tenureMonths);
 
-    let totalAmount = 0;
-    const seatCount = (await prisma.chapter.findUnique({ where: { id: chapterId } }))?.seatCeiling ?? 0;
+    const seatCount = admin.chapter?.seatCeiling ?? 0;
 
-    for (const mod of modules) {
-      const sub = await prisma.chapterModuleSubscription.upsert({
-        where: { chapterId_moduleId: { chapterId, moduleId: mod.id } },
-        create: {
-          chapterId,
-          moduleId: mod.id,
-          status: "ACTIVE",
-          currentPeriodStart: periodStart,
-          currentPeriodEnd: periodEnd,
-        },
-        update: {},
+    const provisionResult = await prisma.$transaction(async (tx) => {
+      // A. Activate User Account
+      await tx.user.update({
+        where: { id: admin.id },
+        data: { status: "ACTIVE" },
       });
 
-      const modulePrice = Number(mod.pricePerMemberPerTenure) * seatCount;
-      totalAmount += modulePrice;
-
-      // Log payment history with unique gatewayPaymentId per module subscription
-      if (!bypassPayment && zoho_payment_session_id) {
-        const paymentRef = `${zoho_payment_session_id}_${mod.key}`;
-        const existing = await prisma.subscriptionPayment.findUnique({
-          where: { gatewayPaymentId: paymentRef },
+      // B. Provision Modules
+      let subscribedKeys: string[] = [];
+      if (moduleKeys.length > 0) {
+        const modules = await tx.module.findMany({
+          where: { key: { in: moduleKeys }, status: "ACTIVE" },
         });
-        if (!existing) {
-          await prisma.subscriptionPayment.create({
-            data: {
-              subscriptionId: sub.id,
-              amount: modulePrice,
-              currency: "INR",
-              gatewayPaymentId: paymentRef,
-              status: "SUCCESS",
+
+        for (const mod of modules) {
+          const sub = await tx.chapterModuleSubscription.upsert({
+            where: { chapterId_moduleId: { chapterId, moduleId: mod.id } },
+            create: {
+              chapterId,
+              moduleId: mod.id,
+              status: "ACTIVE",
+              currentPeriodStart: periodStart,
+              currentPeriodEnd: periodEnd,
+            },
+            update: {
+              status: "ACTIVE",
+              currentPeriodStart: periodStart,
+              currentPeriodEnd: periodEnd,
             },
           });
+
+          const modulePrice = Number(mod.pricePerMemberPerTenure) * seatCount;
+
+          // Record payment audit entry
+          if (!bypassPayment && payment_id) {
+            const gatewayRef = `${payment_id}_${mod.key}`;
+            const existingPayment = await tx.subscriptionPayment.findUnique({
+              where: { gatewayPaymentId: gatewayRef },
+            });
+            if (!existingPayment) {
+              await tx.subscriptionPayment.create({
+                data: {
+                  subscriptionId: sub.id,
+                  amount: modulePrice,
+                  currency: "INR",
+                  gatewayPaymentId: gatewayRef,
+                  status: "SUCCESS",
+                },
+              });
+            }
+          }
         }
+        subscribedKeys = modules.map((m) => m.key);
       }
-    }
-    
-    subscribedModules = modules.map((m) => m.key);
 
-    if (subscribedModules.length > 0) {
-      await prisma.chapter.update({
-        where: { id: chapterId },
-        data: { subscriptionRenewalDate: periodEnd },
-      });
-    }
-  }
+      // C. Update Chapter Renewal Date
+      if (subscribedKeys.length > 0) {
+        await tx.chapter.update({
+          where: { id: chapterId },
+          data: { subscriptionRenewalDate: periodEnd, renewalPaymentFailedAt: null },
+        });
+      }
 
-  const autoLoginToken = generateAutoLoginToken(admin.id, admin.email);
-  const chapterSlug = admin.chapter?.slug ?? null;
-  const targetUrl = chapterSlug ? `/${chapterSlug}` : "/";
+      // D. Mark Pending Checkout as Completed
+      if (reference_id) {
+        await tx.pendingCheckout.update({
+          where: { referenceId: reference_id },
+          data: { status: "completed" },
+        });
+      }
 
-  return NextResponse.json({
-    data: {
-      activated: true,
-      alreadyActive: wasAlreadyActive,
-      subscribedModules,
-      autoLogin: {
-        email: admin.email,
-        token: autoLoginToken,
-        chapterSlug,
-        targetUrl,
+      return { subscribedKeys };
+    });
+
+    const autoLoginToken = generateAutoLoginToken(admin.id, admin.email);
+    const chapterSlug = admin.chapter?.slug ?? null;
+    const targetUrl = chapterSlug ? `/${chapterSlug}` : "/";
+
+    return NextResponse.json({
+      success: true,
+      data: {
+        activated: true,
+        order_id: reference_id,
+        subscribedModules: provisionResult.subscribedKeys,
+        autoLogin: {
+          email: admin.email,
+          token: autoLoginToken,
+          chapterSlug,
+          targetUrl,
+        },
       },
-    },
-  });
+    });
+  } catch (provisionErr: any) {
+    console.error("[verify_payment] Provisioning failed:", provisionErr);
+
+    // Mark pending checkout failed so it can be audited
+    if (reference_id) {
+      await prisma.pendingCheckout
+        .update({
+          where: { referenceId: reference_id },
+          data: { status: "failed" },
+        })
+        .catch(() => {});
+    }
+
+    return NextResponse.json(
+      {
+        success: false,
+        error: "Account provisioning error. Please contact support with Payment ID: " + (payment_id || ""),
+      },
+      { status: 500 }
+    );
+  }
 }
