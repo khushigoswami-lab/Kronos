@@ -50,7 +50,6 @@ interface PaymentReceipt {
 }
 
 export function PurchaseStub() {
-  const router = useRouter();
   const searchParams = useSearchParams();
   const chapterId = searchParams.get("chapterId");
 
