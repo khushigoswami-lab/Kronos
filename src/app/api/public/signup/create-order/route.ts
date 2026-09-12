@@ -75,8 +75,8 @@ export async function POST(request: NextRequest) {
   const referenceId = "ORD-" + crypto.randomBytes(8).toString("hex").toUpperCase();
 
   // 5. Record pending checkout in database state machine
-  try {
-    await prisma.pendingCheckout.create({
+  const insertCheckout = async () => {
+    return prisma.pendingCheckout.create({
       data: {
         referenceId,
         chapterId,
@@ -98,12 +98,42 @@ export async function POST(request: NextRequest) {
         status: "pending",
       },
     });
+  };
+
+  try {
+    await insertCheckout();
   } catch (dbErr: any) {
-    console.error("[create_order] Database error saving pending checkout:", dbErr);
-    return NextResponse.json(
-      { success: false, error: "Internal server error initializing order." },
-      { status: 500 }
-    );
+    console.warn("[create_order] Initial insert failed, attempting table self-healing:", dbErr?.message);
+    try {
+      await prisma.$executeRawUnsafe(`
+        CREATE TABLE IF NOT EXISTS "PendingCheckout" (
+          "referenceId" TEXT NOT NULL PRIMARY KEY,
+          "chapterId" TEXT NOT NULL,
+          "customerEmail" TEXT NOT NULL,
+          "customerName" TEXT,
+          "customerPhone" TEXT,
+          "payload" JSONB NOT NULL,
+          "totalAmount" DECIMAL(10,2) NOT NULL,
+          "currency" TEXT NOT NULL DEFAULT 'INR',
+          "paymentsSessionId" TEXT UNIQUE,
+          "paymentId" TEXT UNIQUE,
+          "signature" TEXT,
+          "status" TEXT NOT NULL DEFAULT 'pending',
+          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS "PendingCheckout_status_idx" ON "PendingCheckout"("status");
+        CREATE INDEX IF NOT EXISTS "PendingCheckout_customerEmail_idx" ON "PendingCheckout"("customerEmail");
+        CREATE INDEX IF NOT EXISTS "PendingCheckout_chapterId_idx" ON "PendingCheckout"("chapterId");
+      `);
+      await insertCheckout();
+    } catch (retryErr: any) {
+      console.error("[create_order] Database error saving pending checkout after self-heal:", retryErr);
+      return NextResponse.json(
+        { success: false, error: "Internal server error initializing order." },
+        { status: 500 }
+      );
+    }
   }
 
   // 6. Request Zoho Payments Session
