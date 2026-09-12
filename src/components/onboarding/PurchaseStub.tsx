@@ -191,8 +191,14 @@ export function PurchaseStub() {
       }
 
       // Step 2: Open Zoho Payments Hosted Modal (ZPayments.js)
-      const accountId = process.env.NEXT_PUBLIC_ZOHO_ACCOUNT_ID;
-      const apiKey = process.env.NEXT_PUBLIC_ZOHO_API_KEY || "";
+      const accountId =
+        orderData.account_id ||
+        process.env.NEXT_PUBLIC_ZOHO_ACCOUNT_ID ||
+        "60035396803";
+      const apiKey =
+        orderData.api_key ||
+        process.env.NEXT_PUBLIC_ZOHO_API_KEY ||
+        "1003.2d44007cbc28ce3285119f4ac758d854.702587377c1ecdb22019c757d7c668f0";
 
       if (!window.ZPayments) {
         throw new Error(

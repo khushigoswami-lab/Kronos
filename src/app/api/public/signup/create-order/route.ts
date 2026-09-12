@@ -138,7 +138,9 @@ export async function POST(request: NextRequest) {
 
   // 6. Request Zoho Payments Session
   const accountId =
-    process.env.NEXT_PUBLIC_ZOHO_ACCOUNT_ID || process.env.ZOHO_ACCOUNT_ID;
+    process.env.NEXT_PUBLIC_ZOHO_ACCOUNT_ID ||
+    process.env.ZOHO_ACCOUNT_ID ||
+    "60035396803";
 
   if (!accountId) {
     console.error("[create_order] Missing ZOHO_ACCOUNT_ID in environment variables");
@@ -179,6 +181,11 @@ export async function POST(request: NextRequest) {
         reference_id: referenceId,
         total_amount: totalAmount,
         currency: "INR",
+        account_id: accountId,
+        api_key:
+          process.env.NEXT_PUBLIC_ZOHO_API_KEY ||
+          process.env.ZOHO_API_KEY ||
+          "1003.2d44007cbc28ce3285119f4ac758d854.702587377c1ecdb22019c757d7c668f0",
       },
     });
   } catch (gatewayErr: any) {
