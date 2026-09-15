@@ -19,11 +19,12 @@ include:
   - template: Security/Secret-Detection.gitlab-ci.yml
 
 # Prevent duplicate pipelines: run MR pipeline OR branch pipeline, never both
+# Deployment branches (main, next) must run branch pipelines to execute build & deploy stages
 workflow:
   rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+    - if: $CI_COMMIT_BRANCH == "next"
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-    - if: $CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE != "merge_request_event"
-    - if: $CI_COMMIT_BRANCH == "next" && $CI_PIPELINE_SOURCE != "merge_request_event"
     - if: $CI_COMMIT_TAG
 
 stages:
@@ -167,7 +168,7 @@ build-next:
   tags:
     - docker
   rules:
-    - if: $CI_COMMIT_BRANCH == "next" && $CI_PIPELINE_SOURCE != "schedule"
+    - if: ($CI_COMMIT_BRANCH == "next" || $CI_MERGE_REQUEST_SOURCE_BRANCH_NAME == "next") && $CI_PIPELINE_SOURCE != "schedule"
   script:
     - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
     # App (Next.js) — use layer cache from previous staging build
@@ -248,7 +249,7 @@ deploy-next:
   tags:
     - docker
   rules:
-    - if: $CI_COMMIT_BRANCH == "next"
+    - if: $CI_COMMIT_BRANCH == "next" || $CI_MERGE_REQUEST_SOURCE_BRANCH_NAME == "next"
   environment:
     name: staging
     url: https://bni.letsdoitsmartly.com
@@ -313,7 +314,7 @@ seed-modules-next:
   needs:
     - deploy-next
   rules:
-    - if: $CI_COMMIT_BRANCH == "next"
+    - if: $CI_COMMIT_BRANCH == "next" || $CI_MERGE_REQUEST_SOURCE_BRANCH_NAME == "next"
       when: manual
   environment:
     name: staging
