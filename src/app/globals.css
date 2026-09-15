@@ -37,25 +37,25 @@
   --traffic-grey-surface-text: #616161;
   --traffic-grey-surface-border: rgba(158, 158, 158, 0.3);
 
-  /* Core Tokens â€” Light */
-  --background: #F0F1F3;
+  /* Core Tokens — Light (Warm yellowish / ivory palette, comfortable on the eyes) */
+  --background: #F7F4EA;
   --foreground: #202124;
-  --card: #FAFAFA;
+  --card: #FCFAF4;
   --card-foreground: #202124;
-  --popover: #FAFAFA;
+  --popover: #FCFAF4;
   --popover-foreground: #202124;
   --primary: #CF202E;
   --primary-foreground: #FFFFFF;
-  --secondary: #E8E8EA;
+  --secondary: #EAE6D8;
   --secondary-foreground: #202124;
-  --muted: #E8E8EA;
-  --muted-foreground: #5F6368;
-  --accent: #E8E8EA;
+  --muted: #EAE6D8;
+  --muted-foreground: #68645A;
+  --accent: #EAE6D8;
   --accent-foreground: #202124;
   --destructive: #DC2626;
   --destructive-foreground: #FFFFFF;
-  --border: #D2D2D4;
-  --input: #D2D2D4;
+  --border: #DDD7C7;
+  --input: #DDD7C7;
   --ring: #CF202E;
   --radius: 0.5rem;
 
@@ -84,13 +84,13 @@
   --chart-text: #656565;
 
   /* Sidebar */
-  --sidebar: #FAFAFA;
+  --sidebar: #FCFAF4;
   --sidebar-foreground: #202124;
   --sidebar-primary: #CF202E;
   --sidebar-primary-foreground: #FFFFFF;
-  --sidebar-accent: #EEEEEE;
+  --sidebar-accent: #EAE6D8;
   --sidebar-accent-foreground: #202124;
-  --sidebar-border: #D2D2D4;
+  --sidebar-border: #DDD7C7;
   --sidebar-ring: #CF202E;
 
   /* Ranking Colors */
