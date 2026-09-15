@@ -60,7 +60,7 @@ export default function LandingPage() {
                 Demo Video
               </Link>
             </Button>
-            <Button asChild size="lg" variant="ghost">
+            <Button asChild size="lg">
               <Link href="/login">Log in</Link>
             </Button>
           </div>
