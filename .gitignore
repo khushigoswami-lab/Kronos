@@ -143,3 +143,10 @@ photos-v2/
 .superpowers/
 implementation_*.csv
 UNIVERSAL_MULTI_AGENT_ORCHESTRATION.md
+*.zip
+*.mp4
+/*.pdf
+!public/docs/*.pdf
+query_history.ts
+test-schema.ts
+uploads/

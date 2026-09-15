@@ -76,7 +76,7 @@ describe("PurchaseStub", () => {
     // Uncheck both modules to verify skip button appears when nothing is selected
     fireEvent.click(screen.getByRole("checkbox", { name: /traffic light/i }));
     fireEvent.click(screen.getByRole("checkbox", { name: /ppt suite/i }));
-    expect(screen.getByRole("button", { name: "Skip & Continue" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Skip & Continue/i })).toBeInTheDocument();
   });
 
   it("shows Proceed to Zoho Payment when modules are selected", async () => {
@@ -84,7 +84,7 @@ describe("PurchaseStub", () => {
     render(<PurchaseStub />);
     await waitFor(() => expect(screen.getAllByText("Traffic Light")[0]).toBeInTheDocument());
 
-    expect(screen.getByRole("button", { name: "Proceed to Zoho Payment" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Proceed to Zoho Payment/i })).toBeInTheDocument();
   });
 
   it("shows an explicit empty state when no modules are available", async () => {

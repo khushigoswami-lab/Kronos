@@ -1,9 +1,10 @@
 import Link from "next/link";
 import type { Metadata } from "next";
+import { Download, ExternalLink, FileText } from "lucide-react";
 
 export const metadata: Metadata = {
-  title: "Demo | BNI Chapter Management",
-  description: "Watch a live demo of BNI Chapter Management and request a demo login.",
+  title: "Setup Guide | BNI Chapter Management",
+  description: "Step-by-step visual setup guide on how to create, register, and activate your BNI chapter.",
 };
 
 export default function DemoPage() {
@@ -17,28 +18,57 @@ export default function DemoPage() {
           </div>
           <span className="font-semibold text-base">Chapter Management</span>
         </div>
-        <Link href="/login" className="text-sm text-muted-foreground hover:text-foreground transition-colors">
-          ← Back to Login
-        </Link>
+        <div className="flex items-center gap-4">
+          <Link href="/signup" className="text-sm font-medium text-primary hover:underline">
+            Register Chapter →
+          </Link>
+          <Link href="/login" className="text-sm text-muted-foreground hover:text-foreground transition-colors">
+            ← Back to Login
+          </Link>
+        </div>
       </header>
 
-      <div className="max-w-4xl mx-auto px-6 py-12 space-y-12">
+      <div className="max-w-5xl mx-auto px-6 py-12 space-y-8">
         {/* Hero */}
         <div className="text-center space-y-3">
-          <h1 className="text-4xl font-bold">See it in action</h1>
-          <p className="text-muted-foreground text-lg max-w-xl mx-auto">
-            Watch how BNI Chapters manage meetings, scores, presentations and more — all from one dashboard.
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">
+            <FileText className="h-3.5 w-3.5" />
+            Official Step-by-Step Setup Guide
+          </span>
+          <h1 className="text-4xl font-bold tracking-tight sm:text-5xl">
+            How to Create and Set Up a New BNI Chapter
+          </h1>
+          <p className="text-muted-foreground text-lg max-w-2xl mx-auto">
+            Follow this visual guide to register your BNI chapter, select member limits, set meeting details, configure admin information, and choose your activation modules.
           </p>
+
+          <div className="pt-2 flex items-center justify-center gap-3">
+            <a
+              href="/docs/bni-chapter-setup-guide.pdf"
+              download="How-to-Create-and-Set-Up-a-New-BNI-Chapter.pdf"
+              className="inline-flex items-center gap-2 rounded-lg bg-primary text-primary-foreground px-4 py-2.5 text-sm font-semibold shadow hover:bg-primary/90 transition-colors"
+            >
+              <Download className="h-4 w-4" />
+              Download PDF Guide
+            </a>
+            <a
+              href="/docs/bni-chapter-setup-guide.pdf"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 rounded-lg border border-border bg-background px-4 py-2.5 text-sm font-medium text-foreground hover:bg-muted transition-colors"
+            >
+              <ExternalLink className="h-4 w-4" />
+              Open Fullscreen
+            </a>
+          </div>
         </div>
 
-        {/* Video */}
-        <div className="rounded-2xl overflow-hidden shadow-2xl border border-border bg-black aspect-video w-full">
+        {/* PDF Document Viewer */}
+        <div className="rounded-2xl overflow-hidden shadow-2xl border border-border bg-muted/40 w-full h-[850px] relative">
           <iframe
-            className="w-full h-full"
-            src="https://www.youtube.com/embed/YOUR_VIDEO_ID?rel=0&modestbranding=1"
-            title="BNI Chapter Management Demo"
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-            allowFullScreen
+            src="/docs/bni-chapter-setup-guide.pdf#toolbar=1&navpanes=0"
+            title="How to Create and Set Up a New BNI Chapter"
+            className="w-full h-full border-0"
           />
         </div>
 

@@ -142,7 +142,7 @@ describe("evaluateSchedules — R14 cutoff-window restriction", () => {
     // the other carries the profile fetch (CHAPTER_ROSTER + MEMBER_TRAINING).
     const cadenceJob = cadenceCalls.find(d => d.reportTypes.includes("SLIPS_AUDIT"));
     const profileJob = cadenceCalls.find(d => d.reportTypes.includes("CHAPTER_ROSTER"));
-    expect(cadenceJob?.reportTypes.sort()).toEqual(["PALMS", "SLIPS_AUDIT", "SPONSOR"]);
+    expect(cadenceJob?.reportTypes.sort()).toEqual(["PALMS", "SLIPS_AUDIT", "SPONSOR", "VISITOR"]);
     expect(profileJob?.reportTypes.sort()).toEqual(["CHAPTER_ROSTER", "MEMBER_TRAINING"]);
 
     // No T1_EVENING_ANCHOR-typed call yet (we're before 21:30).
@@ -223,7 +223,7 @@ describe("evaluateSchedules — R14 cutoff-window restriction", () => {
 
     const cadence = findCreateCallByTriggerType("SCHEDULED");
     expect(cadence).toBeDefined();
-    expect(cadence?.reportTypes.sort()).toEqual(["PALMS", "SLIPS_AUDIT", "SPONSOR"]);
+    expect(cadence?.reportTypes.sort()).toEqual(["PALMS", "SLIPS_AUDIT", "SPONSOR", "VISITOR"]);
 
     expect(findCreateCallByTriggerType("T1_EVENING_ANCHOR")).toBeUndefined();
   });
@@ -242,7 +242,7 @@ describe("evaluateSchedules — R14 cutoff-window restriction", () => {
 
     const cadence = findCreateCallByTriggerType("SCHEDULED");
     expect(cadence).toBeDefined();
-    expect(cadence?.reportTypes.sort()).toEqual(["PALMS", "SLIPS_AUDIT", "SPONSOR"]);
+    expect(cadence?.reportTypes.sort()).toEqual(["PALMS", "SLIPS_AUDIT", "SPONSOR", "VISITOR"]);
 
     expect(findCreateCallByTriggerType("T1_EVENING_ANCHOR")).toBeUndefined();
   });

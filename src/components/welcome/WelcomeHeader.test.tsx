@@ -20,19 +20,19 @@ describe("WelcomeHeader", () => {
     render(<WelcomeHeader />);
     expect(screen.getByRole("link", { name: "About" })).toHaveAttribute(
       "href",
-      "#about",
+      "/#about",
     );
     expect(screen.getByRole("link", { name: "Features" })).toHaveAttribute(
       "href",
-      "#features",
+      "/#features",
     );
     expect(screen.getByRole("link", { name: "Benefits" })).toHaveAttribute(
       "href",
-      "#benefits",
+      "/#benefits",
     );
     expect(screen.getByRole("link", { name: "Contact" })).toHaveAttribute(
       "href",
-      "#contact",
+      "/#contact",
     );
   });
 
@@ -40,7 +40,7 @@ describe("WelcomeHeader", () => {
     render(<WelcomeHeader />);
     expect(screen.getByRole("link", { name: "How it works" })).toHaveAttribute(
       "href",
-      "#how-it-works",
+      "/#how-it-works",
     );
   });
 

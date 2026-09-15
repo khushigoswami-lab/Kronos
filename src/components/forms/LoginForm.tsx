@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { signIn } from "next-auth/react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Loader2, Eye, EyeOff } from "lucide-react";
+import { Loader2, Eye, EyeOff, FileText } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -155,6 +155,15 @@ export function LoginForm() {
           >
             Forgot your password?
           </Link>
+          <div className="pt-2 border-t border-border/60 w-full text-center">
+            <Link
+              href="/demo"
+              className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors"
+            >
+              <FileText className="h-3.5 w-3.5 text-primary" />
+              <span>Step-by-step chapter setup guide (PDF)</span>
+            </Link>
+          </div>
         </CardFooter>
       </form>
     </Card>
