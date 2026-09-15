@@ -65,11 +65,30 @@ export default function DemoPage() {
 
         {/* PDF Document Viewer */}
         <div className="rounded-2xl overflow-hidden shadow-2xl border border-border bg-muted/40 w-full h-[850px] relative">
-          <iframe
-            src="/docs/bni-chapter-setup-guide.pdf#toolbar=1&navpanes=0"
-            title="How to Create and Set Up a New BNI Chapter"
+          <object
+            data="/docs/bni-chapter-setup-guide.pdf#toolbar=1&navpanes=0"
+            type="application/pdf"
             className="w-full h-full border-0"
-          />
+          >
+            <iframe
+              src="/docs/bni-chapter-setup-guide.pdf#toolbar=1&navpanes=0"
+              title="How to Create and Set Up a New BNI Chapter"
+              className="w-full h-full border-0"
+            >
+              <div className="flex flex-col items-center justify-center h-full p-6 text-center">
+                <p className="text-muted-foreground mb-4">
+                  Your browser does not support inline PDF viewing.
+                </p>
+                <a
+                  href="/docs/bni-chapter-setup-guide.pdf"
+                  className="inline-flex items-center gap-2 rounded-lg bg-primary text-primary-foreground px-4 py-2 text-sm font-semibold"
+                >
+                  <Download className="h-4 w-4" />
+                  Download PDF Guide
+                </a>
+              </div>
+            </iframe>
+          </object>
         </div>
 
         {/* Request Form */}
