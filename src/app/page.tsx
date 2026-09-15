@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Users, FileText } from "lucide-react";
+import { Users, PlayCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { WelcomeHeader } from "@/components/welcome/WelcomeHeader";
 import { AboutSection } from "@/components/welcome/AboutSection";
@@ -56,8 +56,8 @@ export default function LandingPage() {
             </Button>
             <Button asChild size="lg" variant="outline" className="gap-2">
               <Link href="/demo">
-                <FileText className="h-4 w-4 text-primary" />
-                Setup Guide
+                <PlayCircle className="h-4 w-4 text-primary" />
+                Demo Video
               </Link>
             </Button>
             <Button asChild size="lg" variant="ghost">

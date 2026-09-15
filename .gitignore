@@ -145,6 +145,7 @@ implementation_*.csv
 UNIVERSAL_MULTI_AGENT_ORCHESTRATION.md
 *.zip
 *.mp4
+!public/videos/*.mp4
 /*.pdf
 !public/docs/*.pdf
 query_history.ts

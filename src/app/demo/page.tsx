@@ -1,10 +1,11 @@
 import Link from "next/link";
 import type { Metadata } from "next";
-import { Download, ExternalLink, FileText } from "lucide-react";
+import DemoViewer from "./DemoViewer";
+import { PlayCircle } from "lucide-react";
 
 export const metadata: Metadata = {
-  title: "Setup Guide | BNI Chapter Management",
-  description: "Step-by-step visual setup guide on how to create, register, and activate your BNI chapter.",
+  title: "Demo Video & Setup Guide | BNI Chapter Management",
+  description: "Watch the BNI chapter walkthrough demo video or explore the step-by-step visual PDF setup guide.",
 };
 
 export default function DemoPage() {
@@ -32,64 +33,19 @@ export default function DemoPage() {
         {/* Hero */}
         <div className="text-center space-y-3">
           <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">
-            <FileText className="h-3.5 w-3.5" />
-            Official Step-by-Step Setup Guide
+            <PlayCircle className="h-3.5 w-3.5" />
+            Walkthrough &amp; Setup Guide
           </span>
           <h1 className="text-4xl font-bold tracking-tight sm:text-5xl">
-            How to Create and Set Up a New BNI Chapter
+            See It In Action
           </h1>
           <p className="text-muted-foreground text-lg max-w-2xl mx-auto">
-            Follow this visual guide to register your BNI chapter, select member limits, set meeting details, configure admin information, and choose your activation modules.
+            Watch how BNI Chapters manage meetings, scores, presentations and more — all from one dashboard.
           </p>
-
-          <div className="pt-2 flex items-center justify-center gap-3">
-            <a
-              href="/docs/bni-chapter-setup-guide.pdf"
-              download="How-to-Create-and-Set-Up-a-New-BNI-Chapter.pdf"
-              className="inline-flex items-center gap-2 rounded-lg bg-primary text-primary-foreground px-4 py-2.5 text-sm font-semibold shadow hover:bg-primary/90 transition-colors"
-            >
-              <Download className="h-4 w-4" />
-              Download PDF Guide
-            </a>
-            <a
-              href="/docs/bni-chapter-setup-guide.pdf"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 rounded-lg border border-border bg-background px-4 py-2.5 text-sm font-medium text-foreground hover:bg-muted transition-colors"
-            >
-              <ExternalLink className="h-4 w-4" />
-              Open Fullscreen
-            </a>
-          </div>
         </div>
 
-        {/* PDF Document Viewer */}
-        <div className="rounded-2xl overflow-hidden shadow-2xl border border-border bg-muted/40 w-full h-[850px] relative">
-          <object
-            data="/docs/bni-chapter-setup-guide.pdf#toolbar=1&navpanes=0"
-            type="application/pdf"
-            className="w-full h-full border-0"
-          >
-            <iframe
-              src="/docs/bni-chapter-setup-guide.pdf#toolbar=1&navpanes=0"
-              title="How to Create and Set Up a New BNI Chapter"
-              className="w-full h-full border-0"
-            >
-              <div className="flex flex-col items-center justify-center h-full p-6 text-center">
-                <p className="text-muted-foreground mb-4">
-                  Your browser does not support inline PDF viewing.
-                </p>
-                <a
-                  href="/docs/bni-chapter-setup-guide.pdf"
-                  className="inline-flex items-center gap-2 rounded-lg bg-primary text-primary-foreground px-4 py-2 text-sm font-semibold"
-                >
-                  <Download className="h-4 w-4" />
-                  Download PDF Guide
-                </a>
-              </div>
-            </iframe>
-          </object>
-        </div>
+        {/* Demo Video & Add-on PDF Viewer */}
+        <DemoViewer />
 
         {/* Request Form */}
         <div className="bg-card border border-border rounded-2xl p-8 max-w-xl mx-auto shadow-sm">
