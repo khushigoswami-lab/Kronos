@@ -98,7 +98,7 @@ export default function DemoViewer() {
                   </span>
                 </div>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  Prefer a document? View all 24 setup steps with screenshots, admin settings, and module activations.
+                  Prefer a document? View all 23 setup steps with screenshots, admin settings, and module activations.
                 </p>
               </div>
             </div>
@@ -118,7 +118,7 @@ export default function DemoViewer() {
                 className="inline-flex items-center gap-1.5 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 px-3.5 py-2 text-xs font-semibold shadow-sm transition-colors"
               >
                 <Download className="h-3.5 w-3.5" />
-                Download (2.1 MB)
+                Download (1.2 MB)
               </a>
             </div>
           </div>
@@ -135,7 +135,7 @@ export default function DemoViewer() {
               ← Return to Demo Video
             </button>
             <span className="text-xs text-muted-foreground">
-              Official 24-Step Chapter Setup Guide
+              Official 23-Step Chapter Setup Guide
             </span>
           </div>
 
