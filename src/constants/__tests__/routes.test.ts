@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { DASHBOARD_NAV } from "../routes";
+import { DASHBOARD_NAV, ADMIN_NAV } from "../routes";
 
 /**
  * R13 MR-D — `/summary` is intentionally trimmed from the sidebar.
@@ -107,8 +107,14 @@ describe("DASHBOARD_NAV Phase 1 meeting modules", () => {
     expect(DASHBOARD_NAV.map((item) => item.title)).not.toContain("Performance reports");
   });
 
-  it("still does not surface /summary after Phase 1 nav additions", () => {
-    expect(DASHBOARD_NAV.find((item) => item.href === "/summary")).toBeUndefined();
-    expect(DASHBOARD_NAV.map((item) => item.title)).not.toContain("Summary");
+  it("does not surface /slide-rules in dashboard nav", () => {
+    expect(DASHBOARD_NAV.find((item) => item.href === "/slide-rules")).toBeUndefined();
+  });
+
+  it("surfaces /slide-rules in admin nav", () => {
+    const entry = ADMIN_NAV.find((item) => item.href === "/slide-rules");
+    expect(entry).toBeDefined();
+    expect(entry?.title).toBe("Slide Rules");
+    expect(entry?.operatorOnly).toBe(true);
   });
 });

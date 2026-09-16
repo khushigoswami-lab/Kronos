@@ -118,7 +118,7 @@ export function Sidebar({ onClose }: SidebarProps) {
         })}
 
         {/* Admin Section */}
-        {isSuperAdmin && (
+        {isOperator && (
           <>
             <div className="pt-6 mb-4">
               <p className="px-3 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
@@ -126,14 +126,22 @@ export function Sidebar({ onClose }: SidebarProps) {
               </p>
             </div>
 
-            {ADMIN_NAV.map((item) => {
-              const isActive = pathname === item.href;
+            {ADMIN_NAV.filter((item) => {
+              if (item.superAdminOnly && !isSuperAdmin) return false;
+              if (item.operatorOnly && !isOperator) return false;
+              return true;
+            }).map((item) => {
+              const itemHref =
+                !item.rootLevel && currentChapterSlug && !item.href.startsWith("/admin")
+                  ? `/${currentChapterSlug}${item.href}`
+                  : item.href;
+              const isActive = pathname === itemHref || pathname.startsWith(itemHref + "/");
               const Icon = item.icon;
 
               return (
                 <Link
                   key={item.href}
-                  href={item.href}
+                  href={itemHref}
                   onClick={onClose}
                   className={cn(
                     "flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors",

@@ -109,13 +109,6 @@ export const DASHBOARD_NAV: NavItem[] = [
     requiredPlan: "ppt",
   },
   {
-    title: "Slide Rules",
-    href: "/slide-rules",
-    icon: BookOpen,
-    description: "Meeting presentation deck and recognition rules",
-    requiredPlan: "ppt",
-  },
-  {
     title: "Layouts",
     href: "/layouts",
     icon: Frame,
@@ -189,6 +182,13 @@ export const ADMIN_NAV: NavItem[] = [
     icon: Tag,
     description: "Manage purchasable plans and their features",
     superAdminOnly: true,
+  },
+  {
+    title: "Slide Rules",
+    href: "/slide-rules",
+    icon: BookOpen,
+    description: "Meeting presentation deck and recognition rules",
+    operatorOnly: true,
   },
 ];
 
