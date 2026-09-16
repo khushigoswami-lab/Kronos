@@ -165,7 +165,6 @@ export const authConfig: NextAuthConfig = {
         "settings",
         "upload",
         "summary",
-        "layouts",
       ];
       if (parts.length >= 2 && parts[1] && CHAPTER_DASHBOARD_ROUTES.includes(parts[1])) {
         if (auth?.user?.chapterSlug) {
