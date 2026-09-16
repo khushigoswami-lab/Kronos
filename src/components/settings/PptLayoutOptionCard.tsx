@@ -10,11 +10,18 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Loader2, LayoutTemplate, CheckCircle2, Save } from "lucide-react";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Loader2, LayoutTemplate, Save } from "lucide-react";
 import { toast } from "sonner";
-import { cn } from "@/lib/utils";
 import {
   PPT_LAYOUT_OPTION_META,
+  getPptLayoutOptionMeta,
   type PptLayoutOptionValue,
 } from "@/lib/ppt/layout-options";
 import {
@@ -92,6 +99,7 @@ export function PptLayoutOptionCard({
   }
 
   const dirty = selected !== null && data?.pptLayoutOption !== selected;
+  const currentMeta = selected ? getPptLayoutOptionMeta(selected) : null;
 
   return (
     <Card>
@@ -114,66 +122,97 @@ export function PptLayoutOptionCard({
           <div className="py-8 text-center text-muted-foreground">Loading...</div>
         ) : (
           <div className="space-y-4">
-            <div
-              role="radiogroup"
-              aria-label="PPT layout option"
-              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"
-            >
-              {PPT_LAYOUT_OPTION_META.map((option) => {
-                const isSelected = selected === option.value;
-                return (
-                  <button
-                    key={option.value}
-                    type="button"
-                    role="radio"
-                    aria-checked={isSelected}
-                    onClick={() => handleSelect(option.value)}
-                    disabled={isLoading || updateOption.isPending}
-                    className={cn(
-                      "flex flex-col gap-3 rounded-xl border p-3.5 text-left transition-all cursor-pointer group",
-                      "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
-                      "disabled:cursor-not-allowed disabled:opacity-60",
-                      isSelected
-                        ? "border-primary bg-primary/5 ring-1 ring-primary shadow-xs"
-                        : "border-border/80 bg-card hover:bg-muted/40 hover:border-border",
-                    )}
+            {/* Dropdown Selector Row */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="space-y-0.5">
+                <label
+                  htmlFor="ppt-layout-select"
+                  className="text-sm font-semibold text-foreground"
+                >
+                  Layout Theme
+                </label>
+                <p className="text-xs text-muted-foreground">
+                  Select a preset design from the dropdown
+                </p>
+              </div>
+
+              <div className="w-full sm:w-80">
+                <Select
+                  value={selected ?? ""}
+                  onValueChange={(val) => handleSelect(val as PptLayoutOptionValue)}
+                  disabled={isLoading || updateOption.isPending}
+                >
+                  <SelectTrigger
+                    id="ppt-layout-select"
+                    className="w-full h-10 bg-background text-sm cursor-pointer"
                   >
-                    {/* Mini deck preview */}
-                    <span
-                      aria-hidden="true"
-                      className="block h-14 w-full overflow-hidden rounded-lg border border-border shadow-2xs"
-                      style={{ backgroundColor: option.swatch.background }}
-                    >
-                      <span
-                        className="block h-2.5 w-full"
-                        style={{ backgroundColor: option.swatch.accent }}
-                      />
-                      <span className="block px-2.5 pt-2">
-                        <span
-                          className="block h-1.5 w-3/4 rounded-sm opacity-80"
-                          style={{ backgroundColor: option.swatch.accent }}
-                        />
-                        <span
-                          className="mt-1.5 block h-1 w-1/2 rounded-sm opacity-50"
-                          style={{ backgroundColor: option.swatch.accent }}
-                        />
-                      </span>
-                    </span>
-                    <span className="space-y-1">
-                      <span className="flex items-center justify-between text-sm font-semibold text-foreground">
-                        {option.label}
-                        {isSelected && (
-                          <CheckCircle2 className="h-4 w-4 text-primary shrink-0 ml-1.5" />
-                        )}
-                      </span>
-                      <span className="block text-xs text-muted-foreground leading-relaxed">
-                        {option.description}
-                      </span>
-                    </span>
-                  </button>
-                );
-              })}
+                    <SelectValue placeholder="Select a layout preset" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {PPT_LAYOUT_OPTION_META.map((option) => (
+                      <SelectItem
+                        key={option.value}
+                        value={option.value}
+                        className="cursor-pointer"
+                      >
+                        <div className="flex items-center gap-2.5">
+                          <span
+                            aria-hidden="true"
+                            className="h-3 w-3 rounded-full shrink-0 border border-border/80"
+                            style={{ backgroundColor: option.swatch.accent }}
+                          />
+                          <span className="font-medium">{option.label}</span>
+                        </div>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
             </div>
+
+            {/* Selected Layout Live Preview ("and there they can see") */}
+            {currentMeta && (
+              <div className="rounded-xl border border-border/80 bg-muted/20 p-4 transition-all">
+                <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+                  {/* Mini deck preview */}
+                  <div
+                    aria-hidden="true"
+                    className="h-16 w-32 shrink-0 overflow-hidden rounded-lg border border-border shadow-2xs"
+                    style={{ backgroundColor: currentMeta.swatch.background }}
+                  >
+                    <div
+                      className="h-3 w-full"
+                      style={{ backgroundColor: currentMeta.swatch.accent }}
+                    />
+                    <div className="p-2 space-y-1">
+                      <div
+                        className="h-1.5 w-3/4 rounded-xs opacity-80"
+                        style={{ backgroundColor: currentMeta.swatch.accent }}
+                      />
+                      <div
+                        className="h-1 w-1/2 rounded-xs opacity-50"
+                        style={{ backgroundColor: currentMeta.swatch.accent }}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Theme details */}
+                  <div className="space-y-1 flex-1 min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-semibold text-foreground">
+                        {currentMeta.label}
+                      </span>
+                      <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
+                        Selected Theme
+                      </span>
+                    </div>
+                    <p className="text-xs text-muted-foreground leading-relaxed">
+                      {currentMeta.description}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
 
             {isError && value === undefined && (
               <p className="text-sm text-destructive" role="alert">

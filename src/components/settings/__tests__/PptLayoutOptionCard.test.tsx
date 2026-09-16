@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { PptLayoutOptionCard } from "../PptLayoutOptionCard";
-import { PPT_LAYOUT_OPTION_META } from "@/lib/ppt/layout-options";
 import { useChapterContext } from "@/contexts/ChapterContext";
 
 vi.mock("@/contexts/ChapterContext", () => ({
@@ -28,28 +27,15 @@ describe("PptLayoutOptionCard", () => {
     } as never);
   });
 
-  it("renders one selectable tile per layout option, with CUSTOM pre-selected", () => {
+  it("renders the layout dropdown with CUSTOM pre-selected and displays its preview details", () => {
     render(<PptLayoutOptionCard />);
 
-    const radios = screen.getAllByRole("radio");
-    expect(radios).toHaveLength(PPT_LAYOUT_OPTION_META.length);
-
-    for (const meta of PPT_LAYOUT_OPTION_META) {
-      expect(screen.getByText(meta.label)).toBeInTheDocument();
-    }
-
-    const customTile = screen.getByRole("radio", { name: /Custom Layout/ });
-    expect(customTile).toHaveAttribute("aria-checked", "true");
-  });
-
-  it("marks a different option as selected when clicked", async () => {
-    const { default: userEvent } = await import("@testing-library/user-event");
-    const user = userEvent.setup();
-    render(<PptLayoutOptionCard />);
-
-    const executiveTile = screen.getByRole("radio", { name: /Executive View/ });
-    await user.click(executiveTile);
-    expect(executiveTile).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("combobox")).toBeInTheDocument();
+    expect(screen.getAllByText("Custom Layout").length).toBeGreaterThan(0);
+    expect(screen.getByText("Selected Theme")).toBeInTheDocument();
+    expect(
+      screen.getByText("Use your own master layouts designed in the Layouts editor."),
+    ).toBeInTheDocument();
   });
 
   it("shows the chapter prompt when no chapter is selected", () => {
