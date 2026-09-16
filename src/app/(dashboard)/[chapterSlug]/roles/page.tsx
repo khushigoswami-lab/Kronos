@@ -80,7 +80,6 @@ export const AVAILABLE_PAGES: AvailablePage[] = [
   // Operations
   { id: "attendance", name: "Attendance", path: "/attendance", category: "Operations" },
   { id: "profile-reviews", name: "Profile Reviews", path: "/profile-reviews", category: "Operations" },
-  { id: "post-meeting", name: "Post-meeting", path: "/post-meeting", category: "Operations" },
   { id: "members", name: "Members", path: "/members", category: "Operations" },
   { id: "assignments", name: "Assignments", path: "/assignments", category: "Operations" },
 
@@ -106,14 +105,13 @@ export const ROLE_PAGE_PRESETS: Record<string, string[]> = {
     "/president-dashboard",
     "/attendance",
     "/profile-reviews",
-    "/post-meeting",
     "/traffic-lights",
     "/evolution",
     "/members",
   ],
   showrunner: ["/showrunner", "/slide-manager", "/seating", "/layouts"],
-  secretary: ["/attendance", "/post-meeting", "/members", "/evolution"],
-  "secretary-treasurer": ["/attendance", "/post-meeting", "/members", "/evolution"],
+  secretary: ["/attendance", "/members", "/evolution"],
+  "secretary-treasurer": ["/attendance", "/members", "/evolution"],
 };
 
 export default function RolesPage() {
