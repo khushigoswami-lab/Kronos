@@ -36,7 +36,7 @@ export function NewLayoutDialog({
   };
 
   return (
-    <Modal title="New Slide Layout" onClose={onClose}>
+    <Modal title="New Slide Layout" onClose={onClose} width={480}>
       <form
         onSubmit={(e) => {
           e.preventDefault();
