@@ -69,7 +69,7 @@ describe("SettingsPage", () => {
     } as never);
   });
 
-  it("mounts ChapterInfoTab with meeting day details", () => {
+  it("mounts ChapterInfoTab with meeting day details by default", () => {
     render(<SettingsPage />);
 
     expect(screen.getByText("Chapter Information")).toBeInTheDocument();
@@ -81,52 +81,31 @@ describe("SettingsPage", () => {
     render(<SettingsPage />);
 
     // Click Presentation tab
-    const presentationTab = screen.getByRole("tab", { name: /Presentation/i });
-    fireEvent.click(presentationTab);
+    const presentationTabs = screen.getAllByRole("tab", { name: /Presentation/i });
+    fireEvent.click(presentationTabs[0]);
 
     expect(screen.getByText("PPT defaults tab")).toBeInTheDocument();
     expect(screen.getByText("PPT layout option card")).toBeInTheDocument();
     expect(screen.getByText("Meeting audio card")).toBeInTheDocument();
 
     // Click BNI Automation tab
-    const bniTab = screen.getByRole("tab", { name: /BNI Automation/i });
-    fireEvent.click(bniTab);
+    const bniTabs = screen.getAllByRole("tab", { name: /BNI Automation/i });
+    fireEvent.click(bniTabs[0]);
 
     expect(screen.getByText("BNI automation tab")).toBeInTheDocument();
     expect(screen.getByText("Scheduling tab")).toBeInTheDocument();
 
+    // Click Scoring & Rules tab
+    const rulesTabs = screen.getAllByRole("tab", { name: /Scoring & Rules/i });
+    fireEvent.click(rulesTabs[0]);
+
+    expect(screen.getByText("Scoring rules tab")).toBeInTheDocument();
+    expect(screen.getByText("Import mappings tab")).toBeInTheDocument();
+
     // Click Profile tab
-    const profileTab = screen.getByRole("tab", { name: /Profile/i });
-    fireEvent.click(profileTab);
-
-    expect(screen.getByText("Profile tab")).toBeInTheDocument();
-  });
-
-  it("filters settings in real-time when searching in setting finder", async () => {
-    const { fireEvent } = await import("@testing-library/react");
-    render(<SettingsPage />);
-
-    const searchInput = screen.getByPlaceholderText(/Find a setting/i);
-    fireEvent.change(searchInput, { target: { value: "audio" } });
-
-    expect(screen.getByText("Meeting Audio Soundtrack")).toBeInTheDocument();
-
-    // Clicking the result jumps to presentations tab
-    const resultBtn = screen.getByText("Meeting Audio Soundtrack").closest("button");
-    if (resultBtn) {
-      fireEvent.click(resultBtn);
-    }
-    expect(screen.getByText("PPT defaults tab")).toBeInTheDocument();
-  });
-
-  it("switches to appropriate tab when quick-jump chip is clicked", async () => {
-    const { fireEvent } = await import("@testing-library/react");
-    render(<SettingsPage />);
-
-    const chip = screen.getByRole("button", { name: "Change Password" });
-    fireEvent.click(chip);
+    const profileTabs = screen.getAllByRole("tab", { name: /My Profile/i });
+    fireEvent.click(profileTabs[0]);
 
     expect(screen.getByText("Profile tab")).toBeInTheDocument();
   });
 });
-
