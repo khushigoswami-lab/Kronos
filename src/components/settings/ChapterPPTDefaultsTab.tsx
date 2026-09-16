@@ -12,7 +12,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Loader2, Presentation, Save } from "lucide-react";
+import { Loader2, Presentation, Save, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import {
   useChapterSettings,
@@ -154,6 +154,16 @@ export function ChapterPPTDefaultsTab() {
                 />
                 <p className="text-xs text-muted-foreground">
                   Used for Champion of the Month when role has no override. Default is {DEFAULT_CHAMPIONS_MAX_SLIDES}.
+                </p>
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-xl border border-border/80 bg-muted/20 text-xs text-muted-foreground flex items-start gap-3 max-w-2xl">
+              <Sparkles className="h-4 w-4 text-primary shrink-0 mt-0.5" />
+              <div className="space-y-0.5">
+                <p className="font-semibold text-foreground">How Presentation Defaults Work</p>
+                <p>
+                  These defaults govern automatic slide pagination across weekly meeting decks. Per-role overrides can still be configured individually under <strong>Assignments &rarr; Role Settings</strong>.
                 </p>
               </div>
             </div>

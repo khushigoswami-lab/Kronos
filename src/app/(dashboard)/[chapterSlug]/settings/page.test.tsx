@@ -33,10 +33,6 @@ vi.mock("@/components/settings/ChapterPPTDefaultsTab", () => ({
   ChapterPPTDefaultsTab: () => <div>PPT defaults tab</div>,
 }));
 
-vi.mock("@/components/settings/WhatsAppSettingsTab", () => ({
-  WhatsAppSettingsTab: () => <div>WhatsApp settings tab</div>,
-}));
-
 vi.mock("@/components/audio/MeetingAudioCard", () => ({
   MeetingAudioCard: () => <div>Meeting audio card</div>,
 }));
@@ -84,18 +80,20 @@ describe("SettingsPage", () => {
     const { fireEvent } = await import("@testing-library/react");
     render(<SettingsPage />);
 
+    // Click Presentation tab
+    const presentationTab = screen.getByRole("tab", { name: /Presentation/i });
+    fireEvent.click(presentationTab);
+
+    expect(screen.getByText("PPT defaults tab")).toBeInTheDocument();
+    expect(screen.getByText("PPT layout option card")).toBeInTheDocument();
+    expect(screen.getByText("Meeting audio card")).toBeInTheDocument();
+
     // Click BNI Automation tab
     const bniTab = screen.getByRole("tab", { name: /BNI Automation/i });
     fireEvent.click(bniTab);
 
     expect(screen.getByText("BNI automation tab")).toBeInTheDocument();
     expect(screen.getByText("Scheduling tab")).toBeInTheDocument();
-
-    // Click WhatsApp tab
-    const waTab = screen.getByRole("tab", { name: /WhatsApp/i });
-    fireEvent.click(waTab);
-
-    expect(screen.getByText("WhatsApp settings tab")).toBeInTheDocument();
 
     // Click Profile tab
     const profileTab = screen.getByRole("tab", { name: /Profile/i });

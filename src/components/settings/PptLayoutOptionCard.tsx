@@ -10,7 +10,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Loader2, LayoutTemplate } from "lucide-react";
+import { Loader2, LayoutTemplate, CheckCircle2, Save } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import {
@@ -96,13 +96,15 @@ export function PptLayoutOptionCard({
   return (
     <Card>
       <CardHeader>
-        <div className="flex items-center gap-2">
-          <LayoutTemplate className="h-5 w-5 text-primary" />
+        <div className="flex items-center gap-3">
+          <div className="p-2.5 rounded-xl bg-primary/10 text-primary border border-primary/20 shrink-0">
+            <LayoutTemplate className="h-5 w-5" />
+          </div>
           <div>
-            <CardTitle>PPT Layout</CardTitle>
+            <CardTitle>Presentation Layout Theme</CardTitle>
             <CardDescription>
               Choose how your generated meeting deck looks. The option applies
-              to every slide that has no layout of its own.
+              to every slide that has no custom layout of its own.
             </CardDescription>
           </div>
         </div>
@@ -128,41 +130,43 @@ export function PptLayoutOptionCard({
                     onClick={() => handleSelect(option.value)}
                     disabled={isLoading || updateOption.isPending}
                     className={cn(
-                      "flex flex-col gap-3 rounded-lg border p-3 text-left transition-colors",
+                      "flex flex-col gap-3 rounded-xl border p-3.5 text-left transition-all cursor-pointer group",
                       "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
                       "disabled:cursor-not-allowed disabled:opacity-60",
                       isSelected
-                        ? "border-primary bg-primary/5 ring-1 ring-primary"
-                        : "border-border bg-card hover:bg-muted/40",
+                        ? "border-primary bg-primary/5 ring-1 ring-primary shadow-xs"
+                        : "border-border/80 bg-card hover:bg-muted/40 hover:border-border",
                     )}
                   >
-                    {/* Mini deck preview — top band + canvas mimic the chrome
-                        each option applies to generated slides. */}
+                    {/* Mini deck preview */}
                     <span
                       aria-hidden="true"
-                      className="block h-12 w-full overflow-hidden rounded border border-border"
+                      className="block h-14 w-full overflow-hidden rounded-lg border border-border shadow-2xs"
                       style={{ backgroundColor: option.swatch.background }}
                     >
                       <span
-                        className="block h-2 w-full"
+                        className="block h-2.5 w-full"
                         style={{ backgroundColor: option.swatch.accent }}
                       />
-                      <span className="block px-2 pt-1.5">
+                      <span className="block px-2.5 pt-2">
                         <span
-                          className="block h-1 w-3/4 rounded-sm opacity-70"
+                          className="block h-1.5 w-3/4 rounded-sm opacity-80"
                           style={{ backgroundColor: option.swatch.accent }}
                         />
                         <span
-                          className="mt-1 block h-1 w-1/2 rounded-sm opacity-40"
+                          className="mt-1.5 block h-1 w-1/2 rounded-sm opacity-50"
                           style={{ backgroundColor: option.swatch.accent }}
                         />
                       </span>
                     </span>
                     <span className="space-y-1">
-                      <span className="block text-sm font-medium">
+                      <span className="flex items-center justify-between text-sm font-semibold text-foreground">
                         {option.label}
+                        {isSelected && (
+                          <CheckCircle2 className="h-4 w-4 text-primary shrink-0 ml-1.5" />
+                        )}
                       </span>
-                      <span className="block text-xs text-muted-foreground">
+                      <span className="block text-xs text-muted-foreground leading-relaxed">
                         {option.description}
                       </span>
                     </span>
@@ -178,27 +182,23 @@ export function PptLayoutOptionCard({
             )}
 
             {!hideSave && (
-            <div className="flex items-center gap-3">
-              <Button
-                onClick={handleSave}
-                disabled={
-                  !dirty || isLoading || updateOption.isPending
-                }
-              >
-                {updateOption.isPending ? (
-                  <>
-                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                    Saving...
-                  </>
-                ) : (
-                  "Save"
-                )}
-              </Button>
-              <p className="text-xs text-muted-foreground">
-                Slides with their own layout keep it. Custom Layout uses your
-                designs from the Layouts editor.
-              </p>
-            </div>
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-4 mt-6 border-t border-border">
+                <p className="text-xs text-muted-foreground">
+                  Slides with custom layouts keep their styling. &ldquo;Custom Layout&rdquo; uses designs from the Layouts editor.
+                </p>
+                <Button
+                  onClick={handleSave}
+                  disabled={!dirty || isLoading || updateOption.isPending}
+                  className="gap-2 shrink-0 cursor-pointer"
+                >
+                  {updateOption.isPending ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Save className="h-4 w-4" />
+                  )}
+                  Save Layout Theme
+                </Button>
+              </div>
             )}
           </div>
         )}

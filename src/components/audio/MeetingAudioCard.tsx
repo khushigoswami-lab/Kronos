@@ -146,26 +146,33 @@ export function MeetingAudioCard({ chapterId }: MeetingAudioCardProps) {
     <>
       <Card>
         <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-base">
-            <Music className="h-4 w-4 text-muted-foreground" />
-            Weekly Presentation
-          </CardTitle>
-          <CardDescription>30 second countdown background music</CardDescription>
+          <div className="flex items-center gap-3">
+            <div className="p-2.5 rounded-xl bg-primary/10 text-primary border border-primary/20 shrink-0">
+              <Music className="h-5 w-5" />
+            </div>
+            <div>
+              <CardTitle>Meeting Audio Soundtrack</CardTitle>
+              <CardDescription>
+                Upload background music for the 30-second Weekly Presentation countdown timer slides
+              </CardDescription>
+            </div>
+          </div>
         </CardHeader>
         <CardContent className="space-y-4">
           {isLoading ? (
-            <div className="flex items-center gap-2 text-sm text-muted-foreground">
+            <div className="flex items-center gap-2 text-sm text-muted-foreground py-4">
               <Loader2 className="h-4 w-4 animate-spin" />
-              Loading&hellip;
+              Loading audio track&hellip;
             </div>
           ) : track ? (
             <div className="space-y-3">
-              <div className="text-sm text-muted-foreground">
-                <span className="font-medium text-foreground truncate">{track.filename}</span>
-                {" · "}
-                {formatBytes(track.sizeBytes)}
-                {" · "}
-                {formatDate(track.createdAt)}
+              <div className="flex items-center justify-between text-sm text-muted-foreground p-3 rounded-lg bg-muted/20 border border-border/80">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Music className="h-4 w-4 text-primary shrink-0" />
+                  <span className="font-medium text-foreground truncate">{track.filename}</span>
+                  <span>({formatBytes(track.sizeBytes)})</span>
+                </div>
+                <span className="text-xs shrink-0">{formatDate(track.createdAt)}</span>
               </div>
               <audio
                 key={track.id}
@@ -173,32 +180,32 @@ export function MeetingAudioCard({ chapterId }: MeetingAudioCardProps) {
                 controls
                 className="w-full rounded-md h-10"
               />
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap gap-2 pt-1">
                 <Button
                   variant="outline"
                   size="sm"
                   disabled={uploading}
                   onClick={() => fileInputRef.current?.click()}
-                  className="min-h-[44px]"
+                  className="gap-2 cursor-pointer"
                 >
                   {uploading ? (
-                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                    <Loader2 className="h-4 w-4 animate-spin" />
                   ) : (
-                    <RefreshCw className="h-4 w-4 mr-2" />
+                    <RefreshCw className="h-4 w-4" />
                   )}
-                  Replace
+                  Replace Audio
                 </Button>
                 <Button
                   variant="default"
                   size="sm"
                   disabled={testingPpt}
                   onClick={() => void handleTestInPpt()}
-                  className="min-h-[44px]"
+                  className="gap-2 cursor-pointer"
                 >
                   {testingPpt ? (
-                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                    <Loader2 className="h-4 w-4 animate-spin" />
                   ) : (
-                    <Download className="h-4 w-4 mr-2" />
+                    <Download className="h-4 w-4" />
                   )}
                   Test in PPT
                 </Button>
@@ -207,12 +214,12 @@ export function MeetingAudioCard({ chapterId }: MeetingAudioCardProps) {
                   size="sm"
                   disabled={deleteTrack.isPending}
                   onClick={() => setConfirmDeleteOpen(true)}
-                  className="min-h-[44px]"
+                  className="gap-2 cursor-pointer"
                 >
                   {deleteTrack.isPending ? (
-                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                    <Loader2 className="h-4 w-4 animate-spin" />
                   ) : (
-                    <Trash2 className="h-4 w-4 mr-2" />
+                    <Trash2 className="h-4 w-4" />
                   )}
                   Delete
                 </Button>
@@ -220,16 +227,15 @@ export function MeetingAudioCard({ chapterId }: MeetingAudioCardProps) {
             </div>
           ) : (
             <div className="space-y-3">
-              <p className="text-sm text-muted-foreground">No audio track configured</p>
               <div
                 role="button"
                 tabIndex={0}
                 aria-label="Upload audio track"
                 className={[
-                  "border-2 border-dashed rounded-lg p-8 text-center cursor-pointer transition-colors",
+                  "border-2 border-dashed rounded-xl p-8 text-center cursor-pointer transition-all",
                   dragActive
-                    ? "border-primary bg-primary/5"
-                    : "border-border hover:border-primary hover:bg-muted/50",
+                    ? "border-primary bg-primary/5 scale-[0.99]"
+                    : "border-border/80 hover:border-primary/50 hover:bg-muted/30",
                 ].join(" ")}
                 onClick={() => fileInputRef.current?.click()}
                 onKeyDown={(e) => {
@@ -240,15 +246,23 @@ export function MeetingAudioCard({ chapterId }: MeetingAudioCardProps) {
                 onDrop={handleDrop}
               >
                 {uploading ? (
-                  <div className="flex flex-col items-center gap-2 text-muted-foreground">
-                    <Loader2 className="h-6 w-6 animate-spin" />
-                    <span className="text-sm">Uploading&hellip;</span>
+                  <div className="flex flex-col items-center gap-2 text-muted-foreground py-2">
+                    <Loader2 className="h-8 w-8 animate-spin text-primary" />
+                    <span className="text-sm font-medium">Uploading audio track&hellip;</span>
                   </div>
                 ) : (
-                  <div className="flex flex-col items-center gap-2 text-muted-foreground">
-                    <Music className="h-6 w-6" />
-                    <span className="text-sm">Drop MP3 / WAV / AAC here or click to upload</span>
-                    <span className="text-xs">Max 30 MB</span>
+                  <div className="flex flex-col items-center gap-2.5 text-muted-foreground">
+                    <div className="p-3 rounded-full bg-primary/10 text-primary">
+                      <Music className="h-6 w-6" />
+                    </div>
+                    <div className="space-y-1">
+                      <p className="text-sm font-medium text-foreground">
+                        Click to upload or drag & drop soundtrack
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        Supports MP3, WAV, AAC, M4A, OGG up to 30 MB
+                      </p>
+                    </div>
                   </div>
                 )}
               </div>

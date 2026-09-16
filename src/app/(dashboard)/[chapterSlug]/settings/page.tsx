@@ -8,7 +8,6 @@ import { BniAutomationTab } from "@/components/settings/BniAutomationTab";
 import { SchedulingTab } from "@/components/settings/SchedulingTab";
 import { ChapterPPTDefaultsTab } from "@/components/settings/ChapterPPTDefaultsTab";
 import { PptLayoutOptionCard } from "@/components/settings/PptLayoutOptionCard";
-import { WhatsAppSettingsTab } from "@/components/settings/WhatsAppSettingsTab";
 import { ScoringRulesTab } from "@/components/settings/ScoringRulesTab";
 import { ImportMappingsTab } from "@/components/settings/ImportMappingsTab";
 import { MeetingAudioCard } from "@/components/audio/MeetingAudioCard";
@@ -20,7 +19,6 @@ import {
   Building2,
   Presentation,
   Cpu,
-  MessageSquare,
   Scale,
   UserCheck,
   Search,
@@ -78,7 +76,7 @@ const ALL_SETTINGS_ITEMS: SettingItem[] = [
   },
   {
     id: "ppt-layout",
-    name: "PPT Layout Preset",
+    name: "PPT Layout Theme",
     tabId: "presentations",
     description: "Choose chapter-wide layout theme for presentation slides",
     keywords: ["layout", "theme", "master layout", "preset", "design", "ppt style"],
@@ -103,13 +101,6 @@ const ALL_SETTINGS_ITEMS: SettingItem[] = [
     tabId: "automation",
     description: "Weekly deadline for slips and reports before chapter meetings",
     keywords: ["cutoff", "scheduling", "slip cutoff", "audit cutoff", "deadline", "time of day", "offset"],
-  },
-  {
-    id: "whatsapp-cloud",
-    name: "WhatsApp Cloud API",
-    tabId: "whatsapp",
-    description: "Meta Cloud API credentials for automated reminders & report links",
-    keywords: ["whatsapp", "meta", "phone id", "token", "access token", "cloud api", "reminders", "messages"],
   },
   {
     id: "scoring-rules",
@@ -152,8 +143,8 @@ const SETTINGS_CATEGORIES = [
   },
   {
     id: "presentations",
-    label: "Presentations",
-    fullName: "Presentations & Media",
+    label: "Presentation",
+    fullName: "Presentation & Media",
     shortDesc: "Slide limits, layouts & audio music",
     icon: Presentation,
     badge: null,
@@ -164,14 +155,6 @@ const SETTINGS_CATEGORIES = [
     fullName: "Automation & Sync",
     shortDesc: "BNI Connect & slip cutoff schedule",
     icon: Cpu,
-    badge: null,
-  },
-  {
-    id: "whatsapp",
-    label: "WhatsApp",
-    fullName: "WhatsApp Messaging",
-    shortDesc: "Meta Cloud API & messaging",
-    icon: MessageSquare,
     badge: null,
   },
   {
@@ -200,7 +183,6 @@ const QUICK_FINDER_CHIPS = [
   { label: "PPT Slide Limits", tabId: "presentations", query: "ppt" },
   { label: "BNI Connect Auto-Fetch", tabId: "automation", query: "bni connect" },
   { label: "Slip Audit Cutoff", tabId: "automation", query: "cutoff" },
-  { label: "WhatsApp Cloud API", tabId: "whatsapp", query: "whatsapp" },
   { label: "Change Password", tabId: "account", query: "password" },
 ];
 
@@ -209,8 +191,7 @@ function normalizeTab(param: string | null): TabId {
   const lower = param.toLowerCase().trim();
   if (lower === "profile" || lower === "account" || lower === "user") return "account";
   if (lower === "bni-automation" || lower === "automation" || lower === "bni") return "automation";
-  if (lower === "presentations" || lower === "ppt" || lower === "media" || lower === "audio") return "presentations";
-  if (lower === "whatsapp" || lower === "notifications") return "whatsapp";
+  if (lower === "presentation" || lower === "presentations" || lower === "ppt" || lower === "media" || lower === "audio") return "presentations";
   if (lower === "rules" || lower === "scoring" || lower === "mappings") return "rules";
   if (lower === "chapter" || lower === "general") return "chapter";
   return "chapter";
@@ -455,7 +436,7 @@ function SettingsContent() {
               <HelpCircle className="h-3.5 w-3.5 text-primary" /> Need assistance?
             </div>
             <p>
-              Settings apply immediately upon saving. Chapter-wide PPT slide changes apply to upcoming meeting slide generation.
+              Settings apply immediately upon saving. Chapter-wide presentation changes automatically apply to upcoming meeting decks.
             </p>
           </div>
         </div>
@@ -489,21 +470,13 @@ function SettingsContent() {
             </div>
           )}
 
-          {/* Tab 2: Presentations & Media */}
+          {/* Tab 2: Presentation & Media */}
           {activeTab === "presentations" && (
             <div className="space-y-6 animate-in fade-in-50 duration-200">
               <ChapterPPTDefaultsTab />
               <PptLayoutOptionCard />
               {selectedChapterId ? (
-                <div className="space-y-2">
-                  <div className="px-1">
-                    <h3 className="text-sm font-semibold text-foreground">Meeting Audio Track</h3>
-                    <p className="text-xs text-muted-foreground">
-                      Upload background music for Weekly Presentation countdown timer slides.
-                    </p>
-                  </div>
-                  <MeetingAudioCard chapterId={selectedChapterId} />
-                </div>
+                <MeetingAudioCard chapterId={selectedChapterId} />
               ) : null}
             </div>
           )}
@@ -516,14 +489,7 @@ function SettingsContent() {
             </div>
           )}
 
-          {/* Tab 4: WhatsApp Messaging */}
-          {activeTab === "whatsapp" && (
-            <div className="space-y-6 animate-in fade-in-50 duration-200">
-              <WhatsAppSettingsTab />
-            </div>
-          )}
-
-          {/* Tab 5: Scoring & Rules */}
+          {/* Tab 4: Scoring & Rules */}
           {activeTab === "rules" && (
             <div className="space-y-6 animate-in fade-in-50 duration-200">
               <ScoringRulesTab />
@@ -531,7 +497,7 @@ function SettingsContent() {
             </div>
           )}
 
-          {/* Tab 6: My Account & Profile */}
+          {/* Tab 5: My Account & Profile */}
           {activeTab === "account" && (
             <div className="space-y-6 animate-in fade-in-50 duration-200">
               <ProfileTab />
