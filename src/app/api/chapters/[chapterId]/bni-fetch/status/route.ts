@@ -70,6 +70,44 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       lastFetchByType[reportType] = lastFetch;
     }
 
+    // Fallback: If no automated fetch for SLIPS_AUDIT, check manual importBatch or rawActivityData
+    if (!lastFetchByType["SLIPS_AUDIT"]) {
+      const lastManualImport = await prisma.importBatch.findFirst({
+        where: {
+          chapterId,
+          OR: [{ reportType: "SLIPS_AUDIT" }, { reportType: "CURRENT_MONTH" }],
+        },
+        orderBy: { importedAt: "desc" },
+        select: {
+          importedAt: true,
+          reportMonth: true,
+        },
+      });
+
+      if (lastManualImport) {
+        lastFetchByType["SLIPS_AUDIT"] = {
+          success: true,
+          completedAt: lastManualImport.importedAt,
+          reportMonth: lastManualImport.reportMonth || "",
+          errorMessage: null,
+        };
+      } else {
+        const rawSlips = await prisma.rawActivityData.findFirst({
+          where: { chapterId, reportType: "SLIPS_AUDIT" },
+          orderBy: { importedAt: "desc" },
+          select: { importedAt: true, reportMonth: true },
+        });
+        if (rawSlips) {
+          lastFetchByType["SLIPS_AUDIT"] = {
+            success: true,
+            completedAt: rawSlips.importedAt,
+            reportMonth: rawSlips.reportMonth || "",
+            errorMessage: null,
+          };
+        }
+      }
+    }
+
     // Get next scheduled fetch time
     const schedule = await prisma.bniFetchSchedule.findUnique({
       where: { chapterId },

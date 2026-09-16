@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, useMemo } from "react";
-import { Download, Loader2, Presentation } from "lucide-react";
-import { nextWednesday } from "date-fns";
+import { useState, useMemo, useEffect } from "react";
+import { Download, Loader2, Presentation, Clock, CheckCircle2, AlertCircle } from "lucide-react";
+import { nextWednesday, formatDistanceToNow } from "date-fns";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -31,6 +32,12 @@ import {
   type PptDeckType,
 } from "@/lib/ppt/deck-type";
 
+interface SlipsAuditInfo {
+  completedAt: string | null;
+  reportMonth?: string | null;
+  success?: boolean;
+}
+
 function toIsoDate(d: Date): string {
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, "0");
@@ -48,6 +55,28 @@ export function PptDownloadHeaderButton() {
   const [deckType, setDeckType] = useState<PptDeckType>("DEFAULT_MEETING_SEQUENCE");
 
   const { generate, isGenerating, progress } = usePptAutoGenerate();
+  const [slipsAuditInfo, setSlipsAuditInfo] = useState<SlipsAuditInfo | null>(null);
+  const [loadingSlips, setLoadingSlips] = useState(false);
+
+  useEffect(() => {
+    if (!open || !chapterId) return;
+    let isMounted = true;
+    setLoadingSlips(true);
+    fetch(`/api/chapters/${chapterId}/bni-fetch/status`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (isMounted && data?.lastFetchByType?.SLIPS_AUDIT) {
+          setSlipsAuditInfo(data.lastFetchByType.SLIPS_AUDIT);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (isMounted) setLoadingSlips(false);
+      });
+    return () => {
+      isMounted = false;
+    };
+  }, [open, chapterId]);
 
   // Permissions check:
   // Accessible only to President, VP, and LT when the chapter has the 'ppt' plan.
@@ -140,6 +169,67 @@ export function PptDownloadHeaderButton() {
                 ))}
               </SelectContent>
             </Select>
+          </div>
+
+          {/* Slips Audit Status card */}
+          <div className="rounded-lg border p-3 bg-muted/40 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                Slips Audit Status
+              </span>
+              {loadingSlips ? (
+                <Badge variant="outline" className="text-xs gap-1">
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                  Checking...
+                </Badge>
+              ) : slipsAuditInfo?.completedAt ? (
+                <Badge variant="outline" className="bg-emerald-500/10 text-emerald-600 border-emerald-500/20 text-xs gap-1">
+                  <CheckCircle2 className="h-3 w-3" />
+                  Fetched
+                </Badge>
+              ) : (
+                <Badge variant="outline" className="bg-amber-500/10 text-amber-600 border-amber-500/20 text-xs gap-1">
+                  <AlertCircle className="h-3 w-3" />
+                  Not Fetched
+                </Badge>
+              )}
+            </div>
+
+            {loadingSlips ? (
+              <p className="text-xs text-muted-foreground">Checking Slips Audit fetch status...</p>
+            ) : slipsAuditInfo?.completedAt ? (
+              <div className="text-xs space-y-1">
+                <div className="flex items-center gap-1.5 text-foreground font-medium flex-wrap">
+                  <Clock className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                  <span>
+                    {new Date(slipsAuditInfo.completedAt).toLocaleString(undefined, {
+                      weekday: "short",
+                      year: "numeric",
+                      month: "short",
+                      day: "numeric",
+                      hour: "numeric",
+                      minute: "2-digit",
+                      hour12: true,
+                    })}
+                  </span>
+                  <span className="text-muted-foreground font-normal">
+                    ({formatDistanceToNow(new Date(slipsAuditInfo.completedAt), { addSuffix: true })})
+                  </span>
+                </div>
+                {slipsAuditInfo.reportMonth && (
+                  <p className="text-muted-foreground">
+                    Report Month: {slipsAuditInfo.reportMonth}
+                  </p>
+                )}
+                <p className="text-muted-foreground pt-1 border-t text-[11px]">
+                  ✓ Presentation will be compiled using this Slips Audit data.
+                </p>
+              </div>
+            ) : (
+              <p className="text-xs text-amber-600">
+                No Slips Audit records found for this chapter yet. Member slip stats will use defaults.
+              </p>
+            )}
           </div>
 
           {isGenerating && (

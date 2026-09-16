@@ -1,12 +1,29 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { nextWednesday } from "date-fns";
-import { Download, Loader2, Zap } from "lucide-react";
+import { formatDistanceToNow, nextWednesday } from "date-fns";
+import {
+  AlertCircle,
+  CheckCircle2,
+  Clock,
+  Download,
+  FileSpreadsheet,
+  Loader2,
+  Zap,
+} from "lucide-react";
 import { toast } from "sonner";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { DatePicker } from "@/components/ui/date-picker";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { useChapterContext } from "@/contexts/ChapterContext";
 import { usePptAutoGenerate } from "@/hooks/usePptAutoGenerate";
@@ -16,6 +33,12 @@ function toIsoDate(date: Date): string {
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
+}
+
+interface SlipsAuditInfo {
+  completedAt: string | null;
+  reportMonth?: string | null;
+  success?: boolean;
 }
 
 export interface GenerateDeckPanelProps {
@@ -33,6 +56,30 @@ export function GenerateDeckPanel({
   const isDateLocked = Boolean(lockedMeetingDate);
   const { selectedChapterId } = useChapterContext();
   const { progress, isGenerating, generate, resume, reset } = usePptAutoGenerate();
+  const [downloadModalOpen, setDownloadModalOpen] = useState(false);
+  const [loadingSlips, setLoadingSlips] = useState(false);
+  const [slipsAuditInfo, setSlipsAuditInfo] = useState<SlipsAuditInfo | null>(null);
+
+  const handleOpenDownloadModal = async (e?: React.MouseEvent) => {
+    e?.preventDefault();
+    setDownloadModalOpen(true);
+    if (!selectedChapterId) return;
+
+    setLoadingSlips(true);
+    try {
+      const res = await fetch(`/api/chapters/${selectedChapterId}/bni-fetch/status`);
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.lastFetchByType?.SLIPS_AUDIT) {
+          setSlipsAuditInfo(data.lastFetchByType.SLIPS_AUDIT);
+        }
+      }
+    } catch {
+      // Retain existing or null status
+    } finally {
+      setLoadingSlips(false);
+    }
+  };
 
   useEffect(() => {
     if (!selectedChapterId || !meetingDate) {
@@ -70,65 +117,178 @@ export function GenerateDeckPanel({
     progress.phase === "done" && progress.downloadUrl && progress.filename;
 
   return (
-    <Card>
-      <CardContent className="pt-4 pb-4">
-        <div className="flex flex-col sm:flex-row sm:items-end gap-3">
-          <div className="flex-shrink-0 w-full sm:w-48">
-            <Label htmlFor="generate-meeting-date" className="text-xs text-muted-foreground">
-              Meeting date
-            </Label>
-            <DatePicker
-              id="generate-meeting-date"
-              value={meetingDate}
-              onChange={setSelectedMeetingDate}
-              placeholder="Pick a date"
-              disabled={isGenerating || isDateLocked}
-              className="mt-1.5"
-            />
+    <>
+      <Card>
+        <CardContent className="pt-4 pb-4">
+          <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+            <div className="flex-shrink-0 w-full sm:w-48">
+              <Label htmlFor="generate-meeting-date" className="text-xs text-muted-foreground">
+                Meeting date
+              </Label>
+              <DatePicker
+                id="generate-meeting-date"
+                value={meetingDate}
+                onChange={setSelectedMeetingDate}
+                placeholder="Pick a date"
+                disabled={isGenerating || isDateLocked}
+                className="mt-1.5"
+              />
+            </div>
+
+            <Button
+              type="button"
+              onClick={handleGenerate}
+              disabled={isGenerating}
+              className="gap-2 sm:w-auto"
+            >
+              {isGenerating ? (
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+              ) : (
+                <Zap className="h-4 w-4" aria-hidden />
+              )}
+              Auto Generate PPT
+            </Button>
+
+            <div className="flex-1 min-w-0 flex flex-col justify-end gap-1">
+              {progress.phaseLabel && progress.phase !== "error" && (
+                <p
+                  className="text-xs text-muted-foreground"
+                  role="status"
+                  aria-live="polite"
+                  data-testid="generate-status-line"
+                >
+                  {progress.phaseLabel}
+                </p>
+              )}
+              {progress.phase === "error" && progress.error && (
+                <p className="text-xs text-red-600" role="alert">
+                  {progress.error}
+                </p>
+              )}
+              {showDownload && (
+                <a
+                  href={progress.downloadUrl!}
+                  download={progress.filename!}
+                  onClick={handleOpenDownloadModal}
+                  className="text-xs font-medium text-emerald-600 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Download className="h-3.5 w-3.5" /> Download ZIP
+                </a>
+              )}
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Slips Audit Status & PPT Download Popup Modal */}
+      <Dialog open={downloadModalOpen} onOpenChange={setDownloadModalOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <FileSpreadsheet className="h-5 w-5 text-primary" />
+              Download Presentation Deck
+            </DialogTitle>
+            <DialogDescription>
+              Review the Slips Audit data status for this meeting deck before downloading.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3 py-2">
+            <div className="rounded-lg border p-4 bg-muted/40 space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  Slips Audit Status
+                </span>
+                {loadingSlips ? (
+                  <Badge variant="outline" className="text-xs gap-1">
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                    Checking...
+                  </Badge>
+                ) : slipsAuditInfo?.completedAt ? (
+                  <Badge variant="outline" className="bg-emerald-500/10 text-emerald-600 border-emerald-500/20 text-xs gap-1">
+                    <CheckCircle2 className="h-3 w-3" />
+                    Fetched
+                  </Badge>
+                ) : (
+                  <Badge variant="outline" className="bg-amber-500/10 text-amber-600 border-amber-500/20 text-xs gap-1">
+                    <AlertCircle className="h-3 w-3" />
+                    Not Fetched
+                  </Badge>
+                )}
+              </div>
+
+              {loadingSlips ? (
+                <div className="py-2 flex items-center justify-center text-xs text-muted-foreground gap-2">
+                  <Loader2 className="h-4 w-4 animate-spin text-primary" />
+                  <span>Loading Slips Audit timestamp...</span>
+                </div>
+              ) : slipsAuditInfo?.completedAt ? (
+                <div className="space-y-1.5 text-sm">
+                  <div className="flex items-center gap-2 text-foreground font-medium flex-wrap">
+                    <Clock className="h-4 w-4 text-muted-foreground shrink-0" />
+                    <span>
+                      {new Date(slipsAuditInfo.completedAt).toLocaleString(undefined, {
+                        weekday: "short",
+                        year: "numeric",
+                        month: "short",
+                        day: "numeric",
+                        hour: "numeric",
+                        minute: "2-digit",
+                        hour12: true,
+                      })}
+                    </span>
+                    <span className="text-xs text-muted-foreground font-normal">
+                      ({formatDistanceToNow(new Date(slipsAuditInfo.completedAt), { addSuffix: true })})
+                    </span>
+                  </div>
+                  {slipsAuditInfo.reportMonth && (
+                    <p className="text-xs text-muted-foreground pl-6">
+                      Report Month: {slipsAuditInfo.reportMonth}
+                    </p>
+                  )}
+                  <p className="text-xs text-muted-foreground pt-2 border-t mt-2">
+                    ✓ Slide Manager has compiled the presentation with this Slips Audit data.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-1.5 text-sm text-muted-foreground">
+                  <p>
+                    No Slips Audit records have been fetched or imported for this chapter yet.
+                  </p>
+                  <p className="text-xs text-amber-600">
+                    Weekly member slip statistics (referrals, 1-to-1s, TYFCB) may be empty or use fallback data.
+                  </p>
+                </div>
+              )}
+            </div>
           </div>
 
-          <Button
-            type="button"
-            onClick={handleGenerate}
-            disabled={isGenerating}
-            className="gap-2 sm:w-auto"
-          >
-            {isGenerating ? (
-              <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-            ) : (
-              <Zap className="h-4 w-4" aria-hidden />
-            )}
-            Auto Generate PPT
-          </Button>
-
-          <div className="flex-1 min-w-0 flex flex-col justify-end gap-1">
-            {progress.phaseLabel && progress.phase !== "error" && (
-              <p
-                className="text-xs text-muted-foreground"
-                role="status"
-                aria-live="polite"
-                data-testid="generate-status-line"
+          <DialogFooter className="flex flex-row items-center justify-end gap-2 sm:gap-2">
+            <Button
+              variant="outline"
+              type="button"
+              onClick={() => setDownloadModalOpen(false)}
+            >
+              Cancel
+            </Button>
+            {progress.downloadUrl && progress.filename && (
+              <Button
+                asChild
+                className="gap-2 bg-emerald-600 hover:bg-emerald-700 text-white"
               >
-                {progress.phaseLabel}
-              </p>
+                <a
+                  href={progress.downloadUrl}
+                  download={progress.filename}
+                  onClick={() => setDownloadModalOpen(false)}
+                >
+                  <Download className="h-4 w-4" />
+                  Download PPT (ZIP)
+                </a>
+              </Button>
             )}
-            {progress.phase === "error" && progress.error && (
-              <p className="text-xs text-red-600" role="alert">
-                {progress.error}
-              </p>
-            )}
-            {showDownload && (
-              <a
-                href={progress.downloadUrl!}
-                download={progress.filename!}
-                className="text-xs font-medium text-emerald-600 hover:underline inline-flex items-center gap-1"
-              >
-                <Download className="h-3.5 w-3.5" /> Download ZIP
-              </a>
-            )}
-          </div>
-        </div>
-      </CardContent>
-    </Card>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
