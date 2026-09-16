@@ -15,7 +15,7 @@ interface HeaderProps {
 
 export function Header({ title, onMenuClick, isSidebarOpen = false }: HeaderProps) {
   return (
-    <header className="h-16 bg-muted border-b border-border flex items-center px-4 lg:px-6 transition-colors">
+    <header className="h-16 bg-sidebar border-b border-border flex items-center px-4 lg:px-6 transition-colors">
       <div className="flex items-center gap-4 flex-1">
         {/* Mobile menu button */}
         <Button

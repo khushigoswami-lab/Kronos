@@ -40,9 +40,9 @@
   /* Core Tokens — Light (Warm yellowish / ivory palette, comfortable on the eyes) */
   --background: #F7F4EA;
   --foreground: #202124;
-  --card: #FCFAF4;
+  --card: #FFFFFF;
   --card-foreground: #202124;
-  --popover: #FCFAF4;
+  --popover: #FFFFFF;
   --popover-foreground: #202124;
   --primary: #CF202E;
   --primary-foreground: #FFFFFF;
@@ -83,8 +83,8 @@
   --chart-grid: #EEEEEE;
   --chart-text: #656565;
 
-  /* Sidebar */
-  --sidebar: #FCFAF4;
+  /* Sidebar — Unified with canvas background */
+  --sidebar: #F7F4EA;
   --sidebar-foreground: #202124;
   --sidebar-primary: #CF202E;
   --sidebar-primary-foreground: #FFFFFF;
