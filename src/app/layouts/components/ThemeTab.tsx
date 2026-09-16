@@ -1,7 +1,10 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { Upload, Eye, EyeOff, Palette } from "lucide-react";
+import { Upload, Eye, EyeOff, Palette, Music, Trash2, Loader2, RefreshCw } from "lucide-react";
+import { toast } from "sonner";
+import { useChapterAudioTrack, useDeleteChapterAudioTrack } from "@/hooks/useChapterAudioTrack";
+import { useQueryClient } from "@tanstack/react-query";
 import type { ChapterThemeData, LogoEntry, ThemeSaveStatus } from "../hooks/useChapterTheme";
 import { normalizeLogos } from "@/lib/ppt/chapter-theme-elements";
 import { useResolvedAssetUrl, useUrlImage } from "../lib/seed-assets";
@@ -431,6 +434,281 @@ function OpacityRow({
       <span style={{ fontSize: 10, color: "var(--text-muted)", fontFamily: "monospace", width: 30, textAlign: "right" }}>
         {pct}%
       </span>
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────
+// Sub-component: meeting countdown soundtrack
+// ─────────────────────────────────────────────────────────────
+const ACCEPTED_AUDIO_MIMES = [
+  "audio/mpeg",
+  "audio/mp4",
+  "audio/wav",
+  "audio/x-wav",
+  "audio/wave",
+  "audio/ogg",
+  "audio/aac",
+];
+const MAX_AUDIO_BYTES = 30 * 1024 * 1024;
+
+function formatAudioBytes(bytes: number): string {
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function ThemeAudioSection({ chapterId }: { chapterId: string | null }) {
+  const { data: track, isLoading } = useChapterAudioTrack(chapterId);
+  const deleteTrack = useDeleteChapterAudioTrack();
+  const queryClient = useQueryClient();
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [dragActive, setDragActive] = useState(false);
+
+  const handleUpload = async (file: File) => {
+    if (!chapterId) return;
+    if (!ACCEPTED_AUDIO_MIMES.includes(file.type)) {
+      toast.error("Unsupported format. Please upload an MP3, WAV, AAC, OGG, or M4A file.");
+      return;
+    }
+    if (file.size > MAX_AUDIO_BYTES) {
+      toast.error(`Audio file too large (${formatAudioBytes(file.size)}). Max 30 MB.`);
+      return;
+    }
+
+    setUploading(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await fetch(`/api/chapters/${chapterId}/audio-tracks`, {
+        method: "POST",
+        body: fd,
+      });
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({}));
+        throw new Error(json.error ?? `Upload failed (${res.status})`);
+      }
+      await queryClient.invalidateQueries({ queryKey: ["chapter-audio-track", chapterId] });
+      toast.success("Meeting soundtrack uploaded");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to upload audio");
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!chapterId || !track || deleting) return;
+    setDeleting(true);
+    try {
+      await deleteTrack.mutateAsync({ chapterId, trackId: track.id });
+      toast.success("Meeting soundtrack removed");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to delete audio");
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  return (
+    <div style={sectionBox}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <Music size={13} style={{ color: "var(--selection)" }} />
+          <span style={labelStyle}>Meeting Soundtrack</span>
+        </div>
+        {track && (
+          <span style={{ fontSize: 10, color: "var(--text-muted)" }}>
+            {formatAudioBytes(track.sizeBytes)}
+          </span>
+        )}
+      </div>
+
+      <p style={{ fontSize: 10, color: "var(--text-muted)", margin: "0 0 8px 0", lineHeight: 1.3 }}>
+        Background music for the 30-second Weekly Presentation countdown slides.
+      </p>
+
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="audio/*,.mp3,.wav,.aac,.ogg,.m4a"
+        style={{ display: "none" }}
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) void handleUpload(file);
+          e.target.value = "";
+        }}
+      />
+
+      {isLoading ? (
+        <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "8px 0", fontSize: 11, color: "var(--text-muted)" }}>
+          <Loader2 size={12} className="animate-spin" />
+          <span>Loading soundtrack&hellip;</span>
+        </div>
+      ) : track ? (
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <div
+            style={{
+              padding: "6px 8px",
+              borderRadius: 4,
+              background: "var(--raised)",
+              border: "1px solid var(--border)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 6,
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0, overflow: "hidden" }}>
+              <Music size={12} style={{ color: "var(--selection)", flexShrink: 0 }} />
+              <span
+                style={{
+                  fontSize: 11,
+                  fontWeight: 500,
+                  color: "var(--text-primary)",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                }}
+                title={track.filename}
+              >
+                {track.filename}
+              </span>
+            </div>
+            <button
+              type="button"
+              title="Delete soundtrack"
+              disabled={deleting}
+              onClick={handleDelete}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                width: 22,
+                height: 22,
+                borderRadius: 4,
+                background: "transparent",
+                color: "var(--danger)",
+                border: "none",
+                cursor: "pointer",
+                flexShrink: 0,
+              }}
+            >
+              {deleting ? <Loader2 size={11} className="animate-spin" /> : <Trash2 size={12} />}
+            </button>
+          </div>
+
+          <audio
+            controls
+            src={track.streamUrl}
+            style={{
+              width: "100%",
+              height: 28,
+              borderRadius: 4,
+            }}
+          />
+
+          <div style={{ display: "flex", gap: 6, marginTop: 2 }}>
+            <button
+              type="button"
+              disabled={uploading}
+              onClick={() => fileInputRef.current?.click()}
+              style={{
+                flex: 1,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 4,
+                padding: "4px 8px",
+                fontSize: 10,
+                fontWeight: 600,
+                borderRadius: 4,
+                border: "1px solid var(--border)",
+                background: "var(--raised)",
+                color: "var(--text-primary)",
+                cursor: "pointer",
+              }}
+            >
+              {uploading ? <Loader2 size={11} className="animate-spin" /> : <RefreshCw size={11} />}
+              Replace Audio
+            </button>
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={handleDelete}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 4,
+                padding: "4px 8px",
+                fontSize: 10,
+                fontWeight: 600,
+                borderRadius: 4,
+                border: "1px solid var(--border)",
+                background: "transparent",
+                color: "var(--danger)",
+                cursor: "pointer",
+              }}
+            >
+              {deleting ? <Loader2 size={11} className="animate-spin" /> : <Trash2 size={11} />}
+              Remove
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div
+          role="button"
+          tabIndex={0}
+          aria-label="Upload meeting soundtrack"
+          onClick={() => fileInputRef.current?.click()}
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDragActive(true);
+          }}
+          onDragLeave={() => setDragActive(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDragActive(false);
+            const file = e.dataTransfer.files?.[0];
+            if (file) void handleUpload(file);
+          }}
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 4,
+            width: "100%",
+            padding: "14px 8px",
+            border: `1.5px dashed ${dragActive ? "var(--selection)" : "var(--border-strong)"}`,
+            borderRadius: 6,
+            background: dragActive ? "rgba(99, 102, 241, 0.05)" : "var(--raised)",
+            color: "var(--text-muted)",
+            cursor: "pointer",
+            transition: "all 0.15s ease",
+          }}
+        >
+          {uploading ? (
+            <>
+              <Loader2 size={16} className="animate-spin" style={{ color: "var(--selection)" }} />
+              <span style={{ fontSize: 11, color: "var(--text-primary)" }}>Uploading soundtrack&hellip;</span>
+            </>
+          ) : (
+            <>
+              <Music size={16} style={{ color: "var(--selection)" }} />
+              <span style={{ fontSize: 11, fontWeight: 500, color: "var(--text-primary)" }}>
+                Click to upload soundtrack
+              </span>
+              <span style={{ fontSize: 9, color: "var(--text-muted)" }}>
+                MP3, WAV, AAC, M4A up to 30 MB
+              </span>
+            </>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -1053,6 +1331,9 @@ export function ThemeTab({
                 </div>
               )}
             </div>
+
+            {/* Meeting Soundtrack Section */}
+            <ThemeAudioSection chapterId={chapterId} />
           </div>
       </div>
 
