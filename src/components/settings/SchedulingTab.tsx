@@ -19,7 +19,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { CalendarClock, Loader2 } from "lucide-react";
+import { CalendarClock, Loader2, Save } from "lucide-react";
 import { toast } from "sonner";
 import {
   useChapterScheduling,
@@ -206,13 +206,14 @@ export function SchedulingTab() {
   return (
     <Card>
       <CardHeader>
-        <div className="flex items-center gap-2">
-          <CalendarClock className="h-5 w-5 text-primary" />
+        <div className="flex items-center gap-3">
+          <div className="p-2.5 rounded-xl bg-primary/10 text-primary border border-primary/20 shrink-0">
+            <CalendarClock className="h-5 w-5" />
+          </div>
           <div>
-            <CardTitle>Scheduling</CardTitle>
+            <CardTitle>Slip Audit Cutoff Scheduling</CardTitle>
             <CardDescription>
-              Set the weekly Slip Audit cutoff. After cutoff, the automation
-              switches to Slip-Audit-only pulls until the next meeting ends.
+              Configure the weekly data cutoff deadline before chapter meetings
             </CardDescription>
           </div>
         </div>
@@ -298,20 +299,20 @@ export function SchedulingTab() {
               cutoff.
             </p>
 
-            <Button
-              onClick={handleSave}
-              disabled={updateScheduling.isPending}
-              className="cursor-pointer"
-            >
-              {updateScheduling.isPending ? (
-                <>
-                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                  Saving...
-                </>
-              ) : (
-                "Save"
-              )}
-            </Button>
+            <div className="flex justify-end pt-4 mt-6 border-t border-border">
+              <Button
+                onClick={handleSave}
+                disabled={updateScheduling.isPending}
+                className="gap-2 cursor-pointer"
+              >
+                {updateScheduling.isPending ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Save className="h-4 w-4" />
+                )}
+                Save Scheduling
+              </Button>
+            </div>
           </div>
         )}
       </CardContent>

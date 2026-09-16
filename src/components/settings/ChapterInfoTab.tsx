@@ -152,12 +152,12 @@ export function ChapterInfoTab() {
     <Card>
       <CardHeader>
         <div className="flex items-center gap-3">
-          <div className="p-2 bg-status-info rounded-lg">
-            <Building2 className="h-5 w-5 text-status-info-text" />
+          <div className="p-2.5 rounded-xl bg-primary/10 text-primary border border-primary/20 shrink-0">
+            <Building2 className="h-5 w-5" />
           </div>
           <div>
             <CardTitle>Chapter Information</CardTitle>
-            <CardDescription>{selectedChapter.name}</CardDescription>
+            <CardDescription>Manage core chapter identity, meeting schedule, and security PIN</CardDescription>
           </div>
         </div>
       </CardHeader>

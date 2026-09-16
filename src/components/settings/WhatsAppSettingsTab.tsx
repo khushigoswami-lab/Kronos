@@ -6,6 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { MessageSquare, Loader2, Save } from "lucide-react";
 import { toast } from "sonner";
 
 export function WhatsAppSettingsTab() {
@@ -87,35 +88,57 @@ export function WhatsAppSettingsTab() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>WhatsApp Cloud API</CardTitle>
-        <CardDescription>
-          Tokens stay on the server. {cloudEnabled ? "Cloud send is enabled." : "Set WHATSAPP_CLOUD_ENABLED=true to send via Meta."} Without credentials the app still offers wa.me links.
-        </CardDescription>
+        <div className="flex items-center gap-3">
+          <div className="p-2.5 rounded-xl bg-primary/10 text-primary border border-primary/20 shrink-0">
+            <MessageSquare className="h-5 w-5" />
+          </div>
+          <div>
+            <CardTitle>WhatsApp Cloud API</CardTitle>
+            <CardDescription>
+              {cloudEnabled
+                ? "Direct Meta Cloud API messaging is active for chapter reminders and report links."
+                : "Set up Meta credentials for automated meeting reminders and report links. Without credentials, wa.me links are used."}
+            </CardDescription>
+          </div>
+        </div>
       </CardHeader>
       <CardContent className="space-y-4">
-        <div className="space-y-2">
-          <Label htmlFor="wa-phone-id">Phone number ID</Label>
+        <div className="space-y-2 max-w-lg">
+          <Label htmlFor="wa-phone-id" className="font-medium">Phone number ID</Label>
           <Input
             id="wa-phone-id"
             value={phoneNumberId}
             onChange={(e) => setPhoneNumberId(e.target.value)}
             autoComplete="off"
+            placeholder="e.g. 106548792345678"
           />
         </div>
-        <div className="space-y-2">
-          <Label htmlFor="wa-token">Access token {tokenConfigured ? "(saved — enter a new value to replace)" : ""}</Label>
+        <div className="space-y-2 max-w-lg">
+          <Label htmlFor="wa-token" className="font-medium">
+            Access token {tokenConfigured ? "(saved — enter a new value to replace)" : ""}
+          </Label>
           <Input
             id="wa-token"
             type="password"
             value={accessToken}
             onChange={(e) => setAccessToken(e.target.value)}
             autoComplete="new-password"
-            placeholder={tokenConfigured ? "••••••••" : ""}
+            placeholder={tokenConfigured ? "••••••••••••••••" : "Paste Meta Cloud API token"}
           />
+          <p className="text-xs text-muted-foreground">
+            Tokens are securely stored encrypted on the server.
+          </p>
         </div>
-        <Button onClick={handleSave} disabled={saving}>
-          Save
-        </Button>
+        <div className="flex justify-end pt-4 mt-6 border-t border-border">
+          <Button onClick={handleSave} disabled={saving} className="gap-2">
+            {saving ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Save className="h-4 w-4" />
+            )}
+            Save WhatsApp Settings
+          </Button>
+        </div>
       </CardContent>
     </Card>
   );

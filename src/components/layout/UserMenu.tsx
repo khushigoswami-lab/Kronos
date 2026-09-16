@@ -88,13 +88,13 @@ export function UserMenu({ variant = "header" }: UserMenuProps) {
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
         <DropdownMenuItem asChild>
-          <Link href={slug ? `/${slug}/settings` : "/settings"} className="flex items-center cursor-pointer">
+          <Link href={slug ? `/${slug}/settings?tab=account` : "/settings?tab=account"} className="flex items-center cursor-pointer">
             <User className="mr-2 h-4 w-4" />
             Profile
           </Link>
         </DropdownMenuItem>
         <DropdownMenuItem asChild>
-          <Link href={slug ? `/${slug}/settings` : "/settings"} className="flex items-center cursor-pointer">
+          <Link href={slug ? `/${slug}/settings?tab=chapter` : "/settings?tab=chapter"} className="flex items-center cursor-pointer">
             <Settings className="mr-2 h-4 w-4" />
             Settings
           </Link>

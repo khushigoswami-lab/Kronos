@@ -12,7 +12,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Loader2, Presentation } from "lucide-react";
+import { Loader2, Presentation, Save } from "lucide-react";
 import { toast } from "sonner";
 import {
   useChapterSettings,
@@ -108,14 +108,14 @@ export function ChapterPPTDefaultsTab() {
   return (
     <Card>
       <CardHeader>
-        <div className="flex items-center gap-2">
-          <Presentation className="h-5 w-5 text-primary" />
+        <div className="flex items-center gap-3">
+          <div className="p-2.5 rounded-xl bg-primary/10 text-primary border border-primary/20 shrink-0">
+            <Presentation className="h-5 w-5" />
+          </div>
           <div>
             <CardTitle>PPT Slide Defaults</CardTitle>
             <CardDescription>
-              Chapter-wide PPT split rules. Per-role overrides live on
-              Assignments → role gear. Slide on/off and titles live in Slide
-              Manager; weekly order comes from published Seating.
+              Chapter-wide PPT member split rules and presentation capacity limits
             </CardDescription>
           </div>
         </div>
@@ -124,49 +124,50 @@ export function ChapterPPTDefaultsTab() {
         {isLoading ? (
           <div className="py-8 text-center text-muted-foreground">Loading...</div>
         ) : (
-          <div className="space-y-6 max-w-sm">
-            <div className="space-y-2">
-              <Label htmlFor="maxPerSlide">Default max members per slide</Label>
-              <Input
-                id="maxPerSlide"
-                type="number"
-                min={MIN_MAX_PER_SLIDE}
-                max={MAX_MAX_PER_SLIDE}
-                value={maxPerSlide}
-                onChange={(e) => setMaxPerSlide(e.target.value)}
-              />
-              <p className="text-xs text-muted-foreground">
-                Applied when a new role is created without an explicit value.
-                Falls back to {DEFAULT_MAX_PER_SLIDE} if unset.
-              </p>
+          <div className="space-y-6">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 max-w-2xl">
+              <div className="space-y-2">
+                <Label htmlFor="maxPerSlide" className="font-medium">Default max members per slide</Label>
+                <Input
+                  id="maxPerSlide"
+                  type="number"
+                  min={MIN_MAX_PER_SLIDE}
+                  max={MAX_MAX_PER_SLIDE}
+                  value={maxPerSlide}
+                  onChange={(e) => setMaxPerSlide(e.target.value)}
+                />
+                <p className="text-xs text-muted-foreground">
+                  Applied when a new role is created without an explicit value. Default is {DEFAULT_MAX_PER_SLIDE}.
+                </p>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="championsMaxSlidePages" className="font-medium">
+                  Champions max slides (overflow cap)
+                </Label>
+                <Input
+                  id="championsMaxSlidePages"
+                  type="number"
+                  min={MIN_MAX_SLIDES}
+                  max={MAX_MAX_SLIDES}
+                  value={championsMaxSlidePages}
+                  onChange={(e) => setChampionsMaxSlidePages(e.target.value)}
+                />
+                <p className="text-xs text-muted-foreground">
+                  Used for Champion of the Month when role has no override. Default is {DEFAULT_CHAMPIONS_MAX_SLIDES}.
+                </p>
+              </div>
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="championsMaxSlidePages">
-                Champions max slides (overflow cap)
-              </Label>
-              <Input
-                id="championsMaxSlidePages"
-                type="number"
-                min={MIN_MAX_SLIDES}
-                max={MAX_MAX_SLIDES}
-                value={championsMaxSlidePages}
-                onChange={(e) => setChampionsMaxSlidePages(e.target.value)}
-              />
-              <p className="text-xs text-muted-foreground">
-                Used for Champion of the Month when the role has no Max slides
-                override. Default {DEFAULT_CHAMPIONS_MAX_SLIDES}.
-              </p>
+
+            <div className="flex justify-end pt-4 border-t border-border">
+              <Button onClick={handleSave} disabled={updateSettings.isPending} className="gap-2">
+                {updateSettings.isPending ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Save className="h-4 w-4" />
+                )}
+                Save PPT Defaults
+              </Button>
             </div>
-            <Button onClick={handleSave} disabled={updateSettings.isPending}>
-              {updateSettings.isPending ? (
-                <>
-                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                  Saving...
-                </>
-              ) : (
-                "Save"
-              )}
-            </Button>
           </div>
         )}
       </CardContent>

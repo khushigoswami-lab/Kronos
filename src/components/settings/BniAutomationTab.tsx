@@ -79,12 +79,14 @@ export function BniAutomationTab() {
     <div className="space-y-6">
       <Card>
         <CardHeader>
-          <div className="flex items-center gap-2">
-            <CloudDownload className="h-5 w-5 text-primary" />
+          <div className="flex items-center gap-3">
+            <div className="p-2.5 rounded-xl bg-primary/10 text-primary border border-primary/20 shrink-0">
+              <CloudDownload className="h-5 w-5" />
+            </div>
             <div>
               <CardTitle>BNI Connect Automation</CardTitle>
               <CardDescription>
-                Configure automatic report fetching from BNI Connect Global
+                Configure automatic report fetching and credential sync from BNI Connect Global
               </CardDescription>
             </div>
           </div>
@@ -110,7 +112,7 @@ export function BniAutomationTab() {
         </CardHeader>
         <CardContent className="text-sm text-muted-foreground space-y-2">
           <p>
-            Once you've added your BNI Connect credentials, the system will automatically:
+            Once you&apos;ve added your BNI Connect credentials, the system will automatically:
           </p>
           <ul className="list-disc list-inside space-y-1 ml-2">
             <li>Fetch PALMS, Sponsor, and Slips Audit reports on a schedule</li>
