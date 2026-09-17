@@ -71,7 +71,7 @@ export default function DemoViewer() {
           {/* HTML5 Demo Video Player */}
           <div className="relative rounded-2xl overflow-hidden shadow-2xl border border-border bg-black aspect-[16/10] sm:aspect-video w-full flex items-center justify-center">
             <video
-              src="/videos/bni-chapter-setup-guide.mp4"
+              src="/videos/bni-demo.mp4"
               poster="/videos/bni-demo-poster.jpg"
               controls
               playsInline

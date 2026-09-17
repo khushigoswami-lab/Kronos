@@ -13,7 +13,7 @@ describe("DemoViewer component", () => {
     // Video is rendered in the DOM
     const video = document.querySelector("video");
     expect(video).toBeInTheDocument();
-    expect(video?.getAttribute("src")).toBe("/videos/bni-chapter-setup-guide.mp4");
+    expect(video?.getAttribute("src")).toBe("/videos/bni-demo.mp4");
   });
 
   it("switches to the PDF guide when the PDF tab or callout button is clicked", () => {
