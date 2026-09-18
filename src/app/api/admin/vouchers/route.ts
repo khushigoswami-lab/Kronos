@@ -14,6 +14,12 @@ const createVoucherSchema = z.object({
   discountType: z.enum(["FIXED_TOTAL", "PERCENTAGE", "FLAT_DISCOUNT"]).default("FIXED_TOTAL"),
   discountValue: z.coerce.number().positive("Discount value must be greater than 0"),
   isActive: z.boolean().default(true),
+  minOrderValue: z.coerce.number().positive().optional().nullable(),
+  maxDiscountCap: z.coerce.number().positive().optional().nullable(),
+  minModuleCount: z.coerce.number().int().positive().optional().nullable(),
+  applicableModules: z.array(z.string().trim()).default([]),
+  applicableChapters: z.array(z.string().trim()).default([]),
+  maxUsesPerChapter: z.coerce.number().int().positive().optional().nullable(),
   maxUses: z.coerce.number().int().positive().optional().nullable(),
   validFrom: z.string().datetime().optional().nullable(),
   validUntil: z.string().datetime().optional().nullable(),
@@ -57,6 +63,8 @@ export async function GET(request: NextRequest) {
     data: vouchers.map((v) => ({
       ...v,
       discountValue: Number(v.discountValue),
+      minOrderValue: v.minOrderValue ? Number(v.minOrderValue) : null,
+      maxDiscountCap: v.maxDiscountCap ? Number(v.maxDiscountCap) : null,
     })),
   });
 }
@@ -80,7 +88,22 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const { code, description, discountType, discountValue, isActive, maxUses, validFrom, validUntil } = parsed.data;
+  const {
+    code,
+    description,
+    discountType,
+    discountValue,
+    isActive,
+    minOrderValue,
+    maxDiscountCap,
+    minModuleCount,
+    applicableModules,
+    applicableChapters,
+    maxUsesPerChapter,
+    maxUses,
+    validFrom,
+    validUntil,
+  } = parsed.data;
   const normalizedCode = code.toUpperCase();
 
   // Validate percentage discount range
@@ -109,6 +132,12 @@ export async function POST(request: NextRequest) {
       discountType,
       discountValue,
       isActive: isActive ?? true,
+      minOrderValue: minOrderValue || null,
+      maxDiscountCap: maxDiscountCap || null,
+      minModuleCount: minModuleCount || null,
+      applicableModules: applicableModules || [],
+      applicableChapters: applicableChapters || [],
+      maxUsesPerChapter: maxUsesPerChapter !== undefined ? maxUsesPerChapter : 1,
       maxUses: maxUses || null,
       validFrom: validFrom ? new Date(validFrom) : null,
       validUntil: validUntil ? new Date(validUntil) : null,
@@ -121,6 +150,8 @@ export async function POST(request: NextRequest) {
     data: {
       ...voucher,
       discountValue: Number(voucher.discountValue),
+      minOrderValue: voucher.minOrderValue ? Number(voucher.minOrderValue) : null,
+      maxDiscountCap: voucher.maxDiscountCap ? Number(voucher.maxDiscountCap) : null,
     },
   });
 }

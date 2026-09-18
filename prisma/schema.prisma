@@ -1292,19 +1292,25 @@ enum VoucherDiscountType {
 }
 
 model Voucher {
-  id            String              @id @default(uuid())
-  code          String              @unique
-  description   String?
-  discountType  VoucherDiscountType @default(FIXED_TOTAL)
-  discountValue Decimal             @default(1)
-  isActive      Boolean             @default(true)
-  maxUses       Int?
-  usedCount     Int                 @default(0)
-  validFrom     DateTime?
-  validUntil    DateTime?
-  createdAt     DateTime            @default(now())
-  updatedAt     DateTime            @updatedAt
-  createdBy     String?
+  id                 String              @id @default(uuid())
+  code               String              @unique
+  description        String?
+  discountType       VoucherDiscountType @default(FIXED_TOTAL)
+  discountValue      Decimal             @default(1)
+  isActive           Boolean             @default(true)
+  minOrderValue      Decimal?
+  maxDiscountCap     Decimal?
+  minModuleCount     Int?
+  applicableModules  String[]            @default([])
+  applicableChapters String[]            @default([])
+  maxUsesPerChapter  Int?                @default(1)
+  maxUses            Int?
+  usedCount          Int                 @default(0)
+  validFrom          DateTime?
+  validUntil         DateTime?
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+  createdBy          String?
 
   @@index([code])
   @@index([isActive])

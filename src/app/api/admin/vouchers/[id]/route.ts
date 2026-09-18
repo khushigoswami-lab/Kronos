@@ -10,6 +10,12 @@ const updateVoucherSchema = z.object({
   discountType: z.enum(["FIXED_TOTAL", "PERCENTAGE", "FLAT_DISCOUNT"]).optional(),
   discountValue: z.coerce.number().positive("Discount value must be greater than 0").optional(),
   isActive: z.boolean().optional(),
+  minOrderValue: z.coerce.number().positive().optional().nullable(),
+  maxDiscountCap: z.coerce.number().positive().optional().nullable(),
+  minModuleCount: z.coerce.number().int().positive().optional().nullable(),
+  applicableModules: z.array(z.string().trim()).optional(),
+  applicableChapters: z.array(z.string().trim()).optional(),
+  maxUsesPerChapter: z.coerce.number().int().positive().optional().nullable(),
   maxUses: z.coerce.number().int().positive().optional().nullable(),
   validFrom: z.string().datetime().optional().nullable(),
   validUntil: z.string().datetime().optional().nullable(),
@@ -39,6 +45,8 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     data: {
       ...voucher,
       discountValue: Number(voucher.discountValue),
+      minOrderValue: voucher.minOrderValue ? Number(voucher.minOrderValue) : null,
+      maxDiscountCap: voucher.maxDiscountCap ? Number(voucher.maxDiscountCap) : null,
     },
   });
 }
@@ -92,6 +100,24 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
   if (parsed.data.isActive !== undefined) {
     data.isActive = parsed.data.isActive;
   }
+  if (parsed.data.minOrderValue !== undefined) {
+    data.minOrderValue = parsed.data.minOrderValue || null;
+  }
+  if (parsed.data.maxDiscountCap !== undefined) {
+    data.maxDiscountCap = parsed.data.maxDiscountCap || null;
+  }
+  if (parsed.data.minModuleCount !== undefined) {
+    data.minModuleCount = parsed.data.minModuleCount || null;
+  }
+  if (parsed.data.applicableModules !== undefined) {
+    data.applicableModules = parsed.data.applicableModules;
+  }
+  if (parsed.data.applicableChapters !== undefined) {
+    data.applicableChapters = parsed.data.applicableChapters;
+  }
+  if (parsed.data.maxUsesPerChapter !== undefined) {
+    data.maxUsesPerChapter = parsed.data.maxUsesPerChapter;
+  }
   if (parsed.data.maxUses !== undefined) {
     data.maxUses = parsed.data.maxUses || null;
   }
@@ -112,6 +138,8 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     data: {
       ...updated,
       discountValue: Number(updated.discountValue),
+      minOrderValue: updated.minOrderValue ? Number(updated.minOrderValue) : null,
+      maxDiscountCap: updated.maxDiscountCap ? Number(updated.maxDiscountCap) : null,
     },
   });
 }

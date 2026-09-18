@@ -2,14 +2,19 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { ONE_RUPEE_VOUCHERS } from "@/app/api/public/signup/create-order/route";
 
-// GET /api/public/vouchers/validate?code=... - Validate a voucher code during checkout
+// GET /api/public/vouchers/validate?code=... - Validate a voucher code during checkout against configurable rules
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const rawCode = searchParams.get("code")?.trim();
+  const chapterId = searchParams.get("chapterId")?.trim();
+  const rawCartTotal = searchParams.get("cartTotal");
+  const cartTotal = rawCartTotal !== null && !isNaN(Number(rawCartTotal)) ? Number(rawCartTotal) : null;
+  const rawModuleKeys = searchParams.get("moduleKeys")?.trim();
+  const selectedModuleKeys = rawModuleKeys ? rawModuleKeys.split(",").map((k) => k.trim()).filter(Boolean) : [];
 
   if (!rawCode) {
     return NextResponse.json(
-      { valid: false, error: "Please enter a voucher code" },
+      { valid: false, success: false, error: "Please enter a voucher code" },
       { status: 400 }
     );
   }
@@ -23,60 +28,133 @@ export async function GET(request: NextRequest) {
   });
 
   if (voucher) {
+    // Rule: Active status
     if (!voucher.isActive) {
       return NextResponse.json({
         valid: false,
+        success: false,
         error: `Voucher "${normalized}" is currently disabled`,
       });
     }
 
+    // Rule: Schedule start date
     if (voucher.validFrom && now < voucher.validFrom) {
       return NextResponse.json({
         valid: false,
-        error: `Voucher "${normalized}" is not active yet`,
+        success: false,
+        error: `Voucher "${normalized}" is not active yet (valid from ${voucher.validFrom.toLocaleDateString()})`,
       });
     }
 
+    // Rule: Schedule end date
     if (voucher.validUntil && now > voucher.validUntil) {
       return NextResponse.json({
         valid: false,
+        success: false,
         error: `Voucher "${normalized}" has expired`,
       });
     }
 
+    // Rule: Global max uses
     if (voucher.maxUses !== null && voucher.usedCount >= voucher.maxUses) {
       return NextResponse.json({
         valid: false,
+        success: false,
         error: `Voucher "${normalized}" has reached its maximum redemptions`,
       });
     }
 
+    // Rule: Minimum Order Value constraint
+    if (voucher.minOrderValue !== null && cartTotal !== null) {
+      const minVal = Number(voucher.minOrderValue);
+      if (cartTotal < minVal) {
+        return NextResponse.json({
+          valid: false,
+          success: false,
+          error: `Minimum order value of ₹${minVal.toLocaleString("en-IN")} required for voucher "${normalized}" (current total: ₹${cartTotal.toLocaleString("en-IN")})`,
+        });
+      }
+    }
+
+    // Rule: Minimum Module Count constraint
+    if (voucher.minModuleCount !== null && selectedModuleKeys.length > 0) {
+      if (selectedModuleKeys.length < voucher.minModuleCount) {
+        return NextResponse.json({
+          valid: false,
+          success: false,
+          error: `Voucher "${normalized}" requires at least ${voucher.minModuleCount} module${voucher.minModuleCount > 1 ? "s" : ""} to be selected`,
+        });
+      }
+    }
+
+    // Rule: Applicable Modules restriction
+    if (voucher.applicableModules && voucher.applicableModules.length > 0 && selectedModuleKeys.length > 0) {
+      const hasEligibleModule = selectedModuleKeys.some((k) => voucher.applicableModules.includes(k));
+      if (!hasEligibleModule) {
+        return NextResponse.json({
+          valid: false,
+          success: false,
+          error: `Voucher "${normalized}" is only applicable to selected modules: ${voucher.applicableModules.join(", ")}`,
+        });
+      }
+    }
+
+    // Rule: Applicable Chapters restriction
+    if (voucher.applicableChapters && voucher.applicableChapters.length > 0 && chapterId) {
+      if (!voucher.applicableChapters.includes(chapterId)) {
+        return NextResponse.json({
+          valid: false,
+          success: false,
+          error: `Voucher "${normalized}" is not valid for this chapter`,
+        });
+      }
+    }
+
+    const voucherPayload = {
+      code: voucher.code,
+      discountType: voucher.discountType,
+      discountValue: Number(voucher.discountValue),
+      description: voucher.description,
+      minOrderValue: voucher.minOrderValue ? Number(voucher.minOrderValue) : null,
+      maxDiscountCap: voucher.maxDiscountCap ? Number(voucher.maxDiscountCap) : null,
+      minModuleCount: voucher.minModuleCount,
+      applicableModules: voucher.applicableModules,
+      applicableChapters: voucher.applicableChapters,
+    };
+
     return NextResponse.json({
       valid: true,
-      voucher: {
-        code: voucher.code,
-        discountType: voucher.discountType,
-        discountValue: Number(voucher.discountValue),
-        description: voucher.description,
-      },
+      success: true,
+      data: voucherPayload,
+      voucher: voucherPayload,
     });
   }
 
   // 2. Fallback to hardcoded 1-Rupee test voucher set
   if (ONE_RUPEE_VOUCHERS.has(normalized)) {
+    const fallbackPayload = {
+      code: normalized,
+      discountType: "FIXED_TOTAL" as const,
+      discountValue: 1,
+      description: "Test ₹1 Voucher",
+      minOrderValue: null,
+      maxDiscountCap: null,
+      minModuleCount: null,
+      applicableModules: [],
+      applicableChapters: [],
+    };
+
     return NextResponse.json({
       valid: true,
-      voucher: {
-        code: normalized,
-        discountType: "FIXED_TOTAL",
-        discountValue: 1,
-        description: "Test ₹1 Voucher",
-      },
+      success: true,
+      data: fallbackPayload,
+      voucher: fallbackPayload,
     });
   }
 
   return NextResponse.json({
     valid: false,
+    success: false,
     error: `"${rawCode}" is not a valid voucher code`,
   });
 }

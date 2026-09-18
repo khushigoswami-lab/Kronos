@@ -74,6 +74,7 @@ export function PurchaseStub() {
     discountType: "FIXED_TOTAL" | "PERCENTAGE" | "FLAT_DISCOUNT";
     discountValue: number;
     description?: string | null;
+    maxDiscountCap?: number | null;
   } | null>(null);
   const [voucherError, setVoucherError] = useState<string | null>(null);
   const confirmationHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -101,7 +102,10 @@ export function PurchaseStub() {
       return voucherDetails?.discountValue ?? 1;
     }
     if (voucherDetails.discountType === "PERCENTAGE") {
-      const discount = Math.round((grandTotal * voucherDetails.discountValue) / 100);
+      let discount = Math.round((grandTotal * voucherDetails.discountValue) / 100);
+      if (voucherDetails.maxDiscountCap) {
+        discount = Math.min(discount, voucherDetails.maxDiscountCap);
+      }
       return Math.max(0, grandTotal - discount);
     }
     if (voucherDetails.discountType === "FLAT_DISCOUNT") {
@@ -131,16 +135,25 @@ export function PurchaseStub() {
       return;
     }
 
+    const params = new URLSearchParams({
+      code,
+      cartTotal: String(grandTotal),
+      moduleKeys: Array.from(selectedKeys).join(","),
+    });
+    if (chapterId) params.set("chapterId", chapterId);
+
     // Dynamic backend lookup
-    fetch(`/api/public/vouchers/validate?code=${encodeURIComponent(code)}`)
+    fetch(`/api/public/vouchers/validate?${params.toString()}`)
       .then((res) => res.json())
       .then((body) => {
-        if (body.success && body.data) {
-          setAppliedVoucher(body.data.code);
+        if (body.success && (body.data || body.voucher)) {
+          const v = body.data || body.voucher;
+          setAppliedVoucher(v.code);
           setVoucherDetails({
-            discountType: body.data.discountType,
-            discountValue: body.data.discountValue,
-            description: body.data.description,
+            discountType: v.discountType,
+            discountValue: v.discountValue,
+            description: v.description,
+            maxDiscountCap: v.maxDiscountCap,
           });
           setVoucherInput("");
           setVoucherError(null);

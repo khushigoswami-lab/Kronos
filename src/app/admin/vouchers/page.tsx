@@ -18,7 +18,12 @@ import {
   AlertCircle,
   RefreshCw,
   CheckCircle2,
-  XCircle,
+  Sliders,
+  ShieldCheck,
+  Building2,
+  PackageCheck,
+  Clock,
+  HelpCircle,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -28,6 +33,8 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Table,
   TableBody,
@@ -51,7 +58,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { formatCurrency, formatDate } from "@/lib/utils";
+import { formatDate } from "@/lib/utils";
+import { useModules } from "@/hooks/useModules";
+import { useChapters } from "@/hooks/useChapters";
 
 export interface VoucherItem {
   id: string;
@@ -60,9 +69,15 @@ export interface VoucherItem {
   discountType: "FIXED_TOTAL" | "PERCENTAGE" | "FLAT_DISCOUNT";
   discountValue: number;
   isActive: boolean;
+  minOrderValue: number | null;
+  maxDiscountCap: number | null;
+  minModuleCount: number | null;
+  applicableModules: string[];
+  applicableChapters: string[];
+  maxUsesPerChapter: number | null;
   maxUses: number | null;
   usedCount: number;
-  validFrom: string;
+  validFrom: string | null;
   validUntil: string | null;
   createdBy: string | null;
   createdAt: string;
@@ -70,6 +85,11 @@ export interface VoucherItem {
 }
 
 export default function AdminVouchersPage() {
+  const { data: modulesData } = useModules();
+  const { data: chaptersData } = useChapters({ limit: 100 });
+  const availableModules = modulesData?.data || [];
+  const availableChapters = chaptersData?.data || [];
+
   const [vouchers, setVouchers] = useState<VoucherItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -81,6 +101,7 @@ export default function AdminVouchersPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingVoucher, setEditingVoucher] = useState<VoucherItem | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [activeTab, setActiveTab] = useState("general");
 
   // Form fields
   const [formData, setFormData] = useState({
@@ -89,7 +110,15 @@ export default function AdminVouchersPage() {
     discountType: "FIXED_TOTAL" as "FIXED_TOTAL" | "PERCENTAGE" | "FLAT_DISCOUNT",
     discountValue: 1,
     isActive: true,
+    // Editable Rules
+    minOrderValue: "" as string | number,
+    maxDiscountCap: "" as string | number,
+    minModuleCount: "" as string | number,
+    applicableModules: [] as string[],
+    applicableChapters: [] as string[],
+    maxUsesPerChapter: "1" as string | number,
     maxUses: "" as string | number,
+    validFrom: "",
     validUntil: "",
   });
 
@@ -124,7 +153,7 @@ export default function AdminVouchersPage() {
     fetchVouchers();
   }, [fetchVouchers]);
 
-  // Derived filtered items
+  // Filtered vouchers
   const filteredVouchers = useMemo(() => {
     return vouchers.filter((v) => {
       if (search.trim()) {
@@ -147,13 +176,21 @@ export default function AdminVouchersPage() {
 
   function openCreateModal() {
     setEditingVoucher(null);
+    setActiveTab("general");
     setFormData({
       code: "",
       description: "",
       discountType: "FIXED_TOTAL",
       discountValue: 1,
       isActive: true,
+      minOrderValue: "",
+      maxDiscountCap: "",
+      minModuleCount: "",
+      applicableModules: [],
+      applicableChapters: [],
+      maxUsesPerChapter: "1",
       maxUses: "",
+      validFrom: "",
       validUntil: "",
     });
     setModalOpen(true);
@@ -161,13 +198,21 @@ export default function AdminVouchersPage() {
 
   function openEditModal(v: VoucherItem) {
     setEditingVoucher(v);
+    setActiveTab("general");
     setFormData({
       code: v.code,
       description: v.description || "",
       discountType: v.discountType,
       discountValue: v.discountValue,
       isActive: v.isActive,
+      minOrderValue: v.minOrderValue !== null ? v.minOrderValue : "",
+      maxDiscountCap: v.maxDiscountCap !== null ? v.maxDiscountCap : "",
+      minModuleCount: v.minModuleCount !== null ? v.minModuleCount : "",
+      applicableModules: v.applicableModules || [],
+      applicableChapters: v.applicableChapters || [],
+      maxUsesPerChapter: v.maxUsesPerChapter !== null ? v.maxUsesPerChapter : "",
       maxUses: v.maxUses !== null ? v.maxUses : "",
+      validFrom: v.validFrom ? new Date(v.validFrom).toISOString().split("T")[0] : "",
       validUntil: v.validUntil ? new Date(v.validUntil).toISOString().split("T")[0] : "",
     });
     setModalOpen(true);
@@ -178,16 +223,19 @@ export default function AdminVouchersPage() {
     const cleanCode = formData.code.trim().toUpperCase();
     if (!cleanCode) {
       toast.error("Please provide a voucher code");
+      setActiveTab("general");
       return;
     }
 
     if (formData.discountValue <= 0) {
       toast.error("Discount value must be greater than zero");
+      setActiveTab("general");
       return;
     }
 
     if (formData.discountType === "PERCENTAGE" && formData.discountValue > 100) {
       toast.error("Percentage discount cannot exceed 100%");
+      setActiveTab("general");
       return;
     }
 
@@ -199,12 +247,19 @@ export default function AdminVouchersPage() {
         discountType: formData.discountType,
         discountValue: Number(formData.discountValue),
         isActive: formData.isActive,
+        minOrderValue: formData.minOrderValue !== "" ? Number(formData.minOrderValue) : null,
+        maxDiscountCap: formData.maxDiscountCap !== "" ? Number(formData.maxDiscountCap) : null,
+        minModuleCount: formData.minModuleCount !== "" ? Number(formData.minModuleCount) : null,
+        applicableModules: formData.applicableModules,
+        applicableChapters: formData.applicableChapters,
+        maxUsesPerChapter: formData.maxUsesPerChapter !== "" ? Number(formData.maxUsesPerChapter) : null,
         maxUses: formData.maxUses !== "" ? Number(formData.maxUses) : null,
+        validFrom: formData.validFrom ? new Date(formData.validFrom).toISOString() : null,
         validUntil: formData.validUntil ? new Date(formData.validUntil).toISOString() : null,
       };
 
       if (editingVoucher) {
-        // Edit existing voucher
+        // Edit existing voucher and its rules
         const res = await fetch(`/api/admin/vouchers/${editingVoucher.id}`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
@@ -212,7 +267,7 @@ export default function AdminVouchersPage() {
         });
         const json = await res.json();
         if (res.ok && json.success) {
-          toast.success(`Voucher ${cleanCode} updated successfully`);
+          toast.success(`Voucher & rules for ${cleanCode} updated successfully`);
           setVouchers((prev) =>
             prev.map((item) => (item.id === editingVoucher.id ? json.data : item))
           );
@@ -221,7 +276,7 @@ export default function AdminVouchersPage() {
           toast.error(json.error || "Failed to update voucher");
         }
       } else {
-        // Create new voucher
+        // Create new voucher with rules
         const res = await fetch("/api/admin/vouchers", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -229,7 +284,7 @@ export default function AdminVouchersPage() {
         });
         const json = await res.json();
         if (res.ok && json.success) {
-          toast.success(`Voucher ${cleanCode} created successfully`);
+          toast.success(`Voucher ${cleanCode} created with custom rules`);
           setVouchers((prev) => [json.data, ...prev]);
           setModalOpen(false);
         } else {
@@ -245,7 +300,6 @@ export default function AdminVouchersPage() {
 
   async function handleToggleActive(v: VoucherItem) {
     const updatedStatus = !v.isActive;
-    // Optimistic UI update
     setVouchers((prev) =>
       prev.map((item) => (item.id === v.id ? { ...item, isActive: updatedStatus } : item))
     );
@@ -258,7 +312,6 @@ export default function AdminVouchersPage() {
       });
       const json = await res.json();
       if (!res.ok || !json.success) {
-        // Revert on failure
         setVouchers((prev) =>
           prev.map((item) => (item.id === v.id ? { ...item, isActive: v.isActive } : item))
         );
@@ -303,13 +356,31 @@ export default function AdminVouchersPage() {
     setTimeout(() => setCopiedCode(null), 2000);
   }
 
+  function toggleModuleSelection(key: string) {
+    setFormData((prev) => {
+      const current = new Set(prev.applicableModules);
+      if (current.has(key)) current.delete(key);
+      else current.add(key);
+      return { ...prev, applicableModules: Array.from(current) };
+    });
+  }
+
+  function toggleChapterSelection(id: string) {
+    setFormData((prev) => {
+      const current = new Set(prev.applicableChapters);
+      if (current.has(id)) current.delete(id);
+      else current.add(id);
+      return { ...prev, applicableChapters: Array.from(current) };
+    });
+  }
+
   function renderDiscountBadge(type: VoucherItem["discountType"], value: number) {
     switch (type) {
       case "FIXED_TOTAL":
         return (
           <Badge
             variant="outline"
-            className="border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-semibold flex items-center gap-1"
+            className="border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-semibold flex items-center gap-1 shrink-0"
           >
             <IndianRupee className="h-3 w-3" />
             ₹{value} Total Price
@@ -319,7 +390,7 @@ export default function AdminVouchersPage() {
         return (
           <Badge
             variant="outline"
-            className="border-blue-500/30 bg-blue-500/10 text-blue-700 dark:text-blue-300 font-semibold flex items-center gap-1"
+            className="border-blue-500/30 bg-blue-500/10 text-blue-700 dark:text-blue-300 font-semibold flex items-center gap-1 shrink-0"
           >
             <Percent className="h-3 w-3" />
             {value}% Off
@@ -329,7 +400,7 @@ export default function AdminVouchersPage() {
         return (
           <Badge
             variant="outline"
-            className="border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300 font-semibold flex items-center gap-1"
+            className="border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300 font-semibold flex items-center gap-1 shrink-0"
           >
             <IndianRupee className="h-3 w-3" />
             ₹{value} Flat Off
@@ -338,6 +409,60 @@ export default function AdminVouchersPage() {
       default:
         return <Badge variant="secondary">{value}</Badge>;
     }
+  }
+
+  function renderRulesSummaryBadges(v: VoucherItem) {
+    const badges = [];
+
+    if (v.minOrderValue) {
+      badges.push(
+        <Badge key="min-order" variant="secondary" className="text-[10px] bg-muted/80">
+          Min: ₹{Number(v.minOrderValue).toLocaleString("en-IN")}
+        </Badge>
+      );
+    }
+
+    if (v.maxDiscountCap) {
+      badges.push(
+        <Badge key="max-cap" variant="secondary" className="text-[10px] bg-muted/80">
+          Cap: ₹{Number(v.maxDiscountCap).toLocaleString("en-IN")}
+        </Badge>
+      );
+    }
+
+    if (v.applicableModules && v.applicableModules.length > 0) {
+      badges.push(
+        <Badge key="modules" variant="secondary" className="text-[10px] bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300">
+          {v.applicableModules.length} module{v.applicableModules.length > 1 ? "s" : ""} only
+        </Badge>
+      );
+    }
+
+    if (v.applicableChapters && v.applicableChapters.length > 0) {
+      badges.push(
+        <Badge key="chapters" variant="secondary" className="text-[10px] bg-purple-50 text-purple-700 dark:bg-purple-950 dark:text-purple-300">
+          {v.applicableChapters.length} chapter{v.applicableChapters.length > 1 ? "s" : ""} only
+        </Badge>
+      );
+    }
+
+    if (v.maxUsesPerChapter) {
+      badges.push(
+        <Badge key="per-chap" variant="secondary" className="text-[10px] bg-muted/80">
+          {v.maxUsesPerChapter}/chapter
+        </Badge>
+      );
+    }
+
+    if (badges.length === 0) {
+      return (
+        <span className="text-[11px] text-muted-foreground italic">
+          No extra constraints (Universal)
+        </span>
+      );
+    }
+
+    return <div className="flex flex-wrap gap-1">{badges}</div>;
   }
 
   return (
@@ -351,10 +476,10 @@ export default function AdminVouchersPage() {
             </div>
             <div>
               <h1 className="text-2xl font-bold tracking-tight text-foreground">
-                Voucher Management
+                Voucher Management & Rules Engine
               </h1>
               <p className="text-xs sm:text-sm text-muted-foreground">
-                Superadmin portal to create, configure, and monitor promo codes and test voucher stubs.
+                Configure discount rules, module scopes, minimum cart requirements, and per-chapter limits.
               </p>
             </div>
           </div>
@@ -490,12 +615,12 @@ export default function AdminVouchersPage() {
           <Table>
             <TableHeader>
               <TableRow className="bg-muted/40 hover:bg-muted/40">
-                <TableHead className="w-[170px] text-xs font-semibold">Code</TableHead>
+                <TableHead className="w-[160px] text-xs font-semibold">Code</TableHead>
                 <TableHead className="text-xs font-semibold">Discount</TableHead>
-                <TableHead className="text-xs font-semibold">Description</TableHead>
+                <TableHead className="text-xs font-semibold">Configured Rules & Constraints</TableHead>
                 <TableHead className="text-xs font-semibold text-center">Status</TableHead>
                 <TableHead className="text-xs font-semibold text-center">Redemptions</TableHead>
-                <TableHead className="text-xs font-semibold">Valid Until</TableHead>
+                <TableHead className="text-xs font-semibold">Valid Period</TableHead>
                 <TableHead className="text-xs font-semibold text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
@@ -518,46 +643,43 @@ export default function AdminVouchersPage() {
                       <p className="text-[11px] max-w-sm">
                         {search || statusFilter !== "ALL" || typeFilter !== "ALL"
                           ? "Try adjusting your filters to find what you're looking for."
-                          : "Get started by creating your first promotional or testing voucher code."}
+                          : "Get started by creating your first promotional voucher code."}
                       </p>
-                      {!search && statusFilter === "ALL" && typeFilter === "ALL" && (
-                        <Button
-                          onClick={openCreateModal}
-                          size="sm"
-                          variant="outline"
-                          className="mt-2 text-xs gap-1.5"
-                        >
-                          <Plus className="h-3.5 w-3.5" />
-                          Create First Voucher
-                        </Button>
-                      )}
                     </div>
                   </TableCell>
                 </TableRow>
               ) : (
                 filteredVouchers.map((v) => {
                   const isExpired = v.validUntil && new Date(v.validUntil) < new Date();
+                  const isNotStarted = v.validFrom && new Date(v.validFrom) > new Date();
                   const isExhausted = v.maxUses !== null && v.usedCount >= v.maxUses;
 
                   return (
                     <TableRow key={v.id} className="hover:bg-muted/30 transition-colors">
                       {/* Code Badge with Copy button */}
                       <TableCell className="font-medium">
-                        <div className="flex items-center gap-1.5">
-                          <code className="px-2 py-0.5 rounded bg-muted font-mono text-xs font-bold text-foreground tracking-wider border border-border/70">
-                            {v.code}
-                          </code>
-                          <button
-                            onClick={() => handleCopy(v.code)}
-                            className="p-1 rounded hover:bg-accent text-muted-foreground hover:text-foreground transition-colors"
-                            title="Copy code"
-                          >
-                            {copiedCode === v.code ? (
-                              <Check className="h-3.5 w-3.5 text-emerald-500" />
-                            ) : (
-                              <Copy className="h-3.5 w-3.5" />
-                            )}
-                          </button>
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-1.5">
+                            <code className="px-2 py-0.5 rounded bg-muted font-mono text-xs font-bold text-foreground tracking-wider border border-border/70">
+                              {v.code}
+                            </code>
+                            <button
+                              onClick={() => handleCopy(v.code)}
+                              className="p-1 rounded hover:bg-accent text-muted-foreground hover:text-foreground transition-colors"
+                              title="Copy code"
+                            >
+                              {copiedCode === v.code ? (
+                                <Check className="h-3.5 w-3.5 text-emerald-500" />
+                              ) : (
+                                <Copy className="h-3.5 w-3.5" />
+                              )}
+                            </button>
+                          </div>
+                          {v.description && (
+                            <p className="text-[11px] text-muted-foreground truncate max-w-[150px]">
+                              {v.description}
+                            </p>
+                          )}
                         </div>
                       </TableCell>
 
@@ -566,9 +688,9 @@ export default function AdminVouchersPage() {
                         {renderDiscountBadge(v.discountType, v.discountValue)}
                       </TableCell>
 
-                      {/* Description */}
-                      <TableCell className="text-xs text-muted-foreground max-w-[240px] truncate">
-                        {v.description || <span className="italic text-muted-foreground/60">—</span>}
+                      {/* Configured Rules Column */}
+                      <TableCell className="max-w-[280px]">
+                        {renderRulesSummaryBadges(v)}
                       </TableCell>
 
                       {/* Status Toggle & Badge */}
@@ -582,6 +704,10 @@ export default function AdminVouchersPage() {
                           {isExpired ? (
                             <Badge variant="destructive" className="text-[10px] px-1.5 py-0">
                               Expired
+                            </Badge>
+                          ) : isNotStarted ? (
+                            <Badge variant="outline" className="text-[10px] px-1.5 py-0 border-blue-500 text-blue-600 dark:text-blue-400">
+                              Upcoming
                             </Badge>
                           ) : isExhausted ? (
                             <Badge variant="outline" className="text-[10px] px-1.5 py-0 border-amber-500 text-amber-600 dark:text-amber-400">
@@ -609,14 +735,14 @@ export default function AdminVouchersPage() {
                         </span>
                       </TableCell>
 
-                      {/* Valid Until */}
+                      {/* Validity Period */}
                       <TableCell className="text-xs text-muted-foreground">
                         {v.validUntil ? (
                           <span className={isExpired ? "text-destructive font-medium" : ""}>
                             {formatDate(v.validUntil)}
                           </span>
                         ) : (
-                          <span className="text-muted-foreground/70">Never</span>
+                          <span className="text-muted-foreground/70">Never expires</span>
                         )}
                       </TableCell>
 
@@ -625,12 +751,13 @@ export default function AdminVouchersPage() {
                         <div className="flex items-center justify-end gap-1">
                           <Button
                             variant="ghost"
-                            size="icon"
-                            className="h-8 w-8 text-muted-foreground hover:text-foreground"
+                            size="sm"
+                            className="h-8 px-2 text-xs font-medium text-muted-foreground hover:text-foreground gap-1"
                             onClick={() => openEditModal(v)}
-                            title="Edit voucher"
+                            title="Edit voucher & rules"
                           >
                             <Pencil className="h-3.5 w-3.5" />
+                            <span className="hidden sm:inline">Edit Rules</span>
                           </Button>
                           <Button
                             variant="ghost"
@@ -652,184 +779,394 @@ export default function AdminVouchersPage() {
         </div>
       </Card>
 
-      {/* Create / Edit Dialog */}
+      {/* Create / Edit Dialog with Comprehensive Rule Configuration */}
       <Dialog open={modalOpen} onOpenChange={setModalOpen}>
-        <DialogContent className="sm:max-w-[480px]">
+        <DialogContent className="sm:max-w-[620px] max-h-[90vh] overflow-y-auto">
           <form onSubmit={handleSubmit}>
             <DialogHeader>
               <DialogTitle className="text-lg font-bold flex items-center gap-2">
                 <Ticket className="h-4 w-4 text-primary" />
-                {editingVoucher ? `Edit Voucher (${editingVoucher.code})` : "Create New Voucher"}
+                {editingVoucher ? `Edit Voucher & Rules (${editingVoucher.code})` : "Create Voucher & Define Rules"}
               </DialogTitle>
               <DialogDescription className="text-xs">
-                Configure discount rules, redemption limits, and validity period for this code.
+                Configure discount math, cart requirements, module/chapter restrictions, and usage limits.
               </DialogDescription>
             </DialogHeader>
 
-            <div className="space-y-4 py-4 text-xs">
-              {/* Voucher Code */}
-              <div className="space-y-1.5">
-                <Label htmlFor="voucher-code" className="text-xs font-semibold">
-                  Voucher Code *
-                </Label>
-                <Input
-                  id="voucher-code"
-                  placeholder="e.g. SUMMER50, TEST1RS"
-                  value={formData.code}
-                  onChange={(e) =>
-                    setFormData((prev) => ({
-                      ...prev,
-                      code: e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ""),
-                    }))
-                  }
-                  required
-                  disabled={Boolean(editingVoucher)}
-                  className="font-mono uppercase font-semibold h-9 text-xs"
-                />
-                <p className="text-[10px] text-muted-foreground">
-                  Alphanumeric characters only. Converted to uppercase automatically.
-                </p>
-              </div>
+            <Tabs value={activeTab} onValueChange={setActiveTab} className="mt-3">
+              <TabsList className="grid grid-cols-3 h-9 text-xs mb-4">
+                <TabsTrigger value="general" className="text-xs">1. General & Price</TabsTrigger>
+                <TabsTrigger value="cart-rules" className="text-xs">2. Cart & Discounts</TabsTrigger>
+                <TabsTrigger value="scope-rules" className="text-xs">3. Module & Chapter</TabsTrigger>
+              </TabsList>
 
-              {/* Description */}
-              <div className="space-y-1.5">
-                <Label htmlFor="voucher-desc" className="text-xs font-semibold">
-                  Customer-Facing Description
-                </Label>
-                <Input
-                  id="voucher-desc"
-                  placeholder="e.g. Special Launch Offer: All modules for ₹1 total!"
-                  value={formData.description}
-                  onChange={(e) =>
-                    setFormData((prev) => ({ ...prev, description: e.target.value }))
-                  }
-                  className="h-9 text-xs"
-                />
-              </div>
-
-              {/* Discount Type & Value */}
-              <div className="grid grid-cols-2 gap-3">
+              {/* TAB 1: General Info & Discount Type */}
+              <TabsContent value="general" className="space-y-4 text-xs">
+                {/* Voucher Code */}
                 <div className="space-y-1.5">
-                  <Label htmlFor="discount-type" className="text-xs font-semibold">
-                    Discount Type *
+                  <Label htmlFor="voucher-code" className="text-xs font-semibold">
+                    Voucher Code *
                   </Label>
-                  <Select
-                    value={formData.discountType}
-                    onValueChange={(val: any) =>
+                  <Input
+                    id="voucher-code"
+                    placeholder="e.g. SUMMER50, TEST1RS, WELCOME20"
+                    value={formData.code}
+                    onChange={(e) =>
                       setFormData((prev) => ({
                         ...prev,
-                        discountType: val,
-                        // sensible default if switching
-                        discountValue: val === "FIXED_TOTAL" ? 1 : val === "PERCENTAGE" ? 20 : 500,
+                        code: e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ""),
                       }))
                     }
-                  >
-                    <SelectTrigger id="discount-type" className="h-9 text-xs">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="FIXED_TOTAL" className="text-xs">
-                        Fixed Total (e.g. ₹1)
-                      </SelectItem>
-                      <SelectItem value="PERCENTAGE" className="text-xs">
-                        Percentage Off (%)
-                      </SelectItem>
-                      <SelectItem value="FLAT_DISCOUNT" className="text-xs">
-                        Flat Off (₹)
-                      </SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label htmlFor="discount-val" className="text-xs font-semibold">
-                    {formData.discountType === "PERCENTAGE"
-                      ? "Percentage (%) *"
-                      : formData.discountType === "FIXED_TOTAL"
-                      ? "Total Final Price (₹) *"
-                      : "Discount Amount (₹) *"}
-                  </Label>
-                  <div className="relative">
-                    <Input
-                      id="discount-val"
-                      type="number"
-                      step={formData.discountType === "PERCENTAGE" ? "1" : "0.01"}
-                      min="0.01"
-                      max={formData.discountType === "PERCENTAGE" ? "100" : undefined}
-                      value={formData.discountValue}
-                      onChange={(e) =>
-                        setFormData((prev) => ({
-                          ...prev,
-                          discountValue: parseFloat(e.target.value) || 0,
-                        }))
-                      }
-                      required
-                      className="h-9 text-xs pl-7"
-                    />
-                    <span className="absolute left-2.5 top-2.5 text-muted-foreground text-xs font-medium">
-                      {formData.discountType === "PERCENTAGE" ? "%" : "₹"}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Limits and Expiration */}
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <Label htmlFor="max-uses" className="text-xs font-semibold">
-                    Max Redemptions
-                  </Label>
-                  <Input
-                    id="max-uses"
-                    type="number"
-                    min="1"
-                    placeholder="Unlimited"
-                    value={formData.maxUses}
-                    onChange={(e) =>
-                      setFormData((prev) => ({ ...prev, maxUses: e.target.value }))
-                    }
-                    className="h-9 text-xs"
+                    required
+                    disabled={Boolean(editingVoucher)}
+                    className="font-mono uppercase font-semibold h-9 text-xs"
                   />
-                  <p className="text-[10px] text-muted-foreground">Leave empty for unlimited</p>
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label htmlFor="valid-until" className="text-xs font-semibold">
-                    Valid Until (Optional)
-                  </Label>
-                  <Input
-                    id="valid-until"
-                    type="date"
-                    value={formData.validUntil}
-                    onChange={(e) =>
-                      setFormData((prev) => ({ ...prev, validUntil: e.target.value }))
-                    }
-                    className="h-9 text-xs"
-                  />
-                </div>
-              </div>
-
-              {/* Active Toggle Switch */}
-              <div className="flex items-center justify-between p-3 rounded-lg border border-border/80 bg-muted/20">
-                <div className="space-y-0.5">
-                  <Label htmlFor="active-toggle" className="text-xs font-semibold cursor-pointer">
-                    Enable Voucher Immediately
-                  </Label>
                   <p className="text-[10px] text-muted-foreground">
-                    Inactive vouchers are rejected during public checkout validation.
+                    Alphanumeric characters only.
                   </p>
                 </div>
-                <Switch
-                  id="active-toggle"
-                  checked={formData.isActive}
-                  onCheckedChange={(checked) =>
-                    setFormData((prev) => ({ ...prev, isActive: checked }))
-                  }
-                />
-              </div>
-            </div>
 
-            <DialogFooter className="gap-2 sm:gap-0">
+                {/* Description */}
+                <div className="space-y-1.5">
+                  <Label htmlFor="voucher-desc" className="text-xs font-semibold">
+                    Customer-Facing Description
+                  </Label>
+                  <Input
+                    id="voucher-desc"
+                    placeholder="e.g. Special Launch Offer: All modules for ₹1 total!"
+                    value={formData.description}
+                    onChange={(e) =>
+                      setFormData((prev) => ({ ...prev, description: e.target.value }))
+                    }
+                    className="h-9 text-xs"
+                  />
+                </div>
+
+                {/* Discount Type & Value */}
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="discount-type" className="text-xs font-semibold">
+                      Discount Calculation Rule *
+                    </Label>
+                    <Select
+                      value={formData.discountType}
+                      onValueChange={(val: any) =>
+                        setFormData((prev) => ({
+                          ...prev,
+                          discountType: val,
+                          discountValue: val === "FIXED_TOTAL" ? 1 : val === "PERCENTAGE" ? 20 : 500,
+                        }))
+                      }
+                    >
+                      <SelectTrigger id="discount-type" className="h-9 text-xs">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="FIXED_TOTAL" className="text-xs">
+                          Fixed Total Price (e.g. ₹1)
+                        </SelectItem>
+                        <SelectItem value="PERCENTAGE" className="text-xs">
+                          Percentage Off (%)
+                        </SelectItem>
+                        <SelectItem value="FLAT_DISCOUNT" className="text-xs">
+                          Flat Amount Off (₹)
+                        </SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label htmlFor="discount-val" className="text-xs font-semibold">
+                      {formData.discountType === "PERCENTAGE"
+                        ? "Percentage (%) *"
+                        : formData.discountType === "FIXED_TOTAL"
+                        ? "Total Final Cart Price (₹) *"
+                        : "Flat Discount Amount (₹) *"}
+                    </Label>
+                    <div className="relative">
+                      <Input
+                        id="discount-val"
+                        type="number"
+                        step={formData.discountType === "PERCENTAGE" ? "1" : "0.01"}
+                        min="0.01"
+                        max={formData.discountType === "PERCENTAGE" ? "100" : undefined}
+                        value={formData.discountValue}
+                        onChange={(e) =>
+                          setFormData((prev) => ({
+                            ...prev,
+                            discountValue: parseFloat(e.target.value) || 0,
+                          }))
+                        }
+                        required
+                        className="h-9 text-xs pl-7"
+                      />
+                      <span className="absolute left-2.5 top-2.5 text-muted-foreground text-xs font-medium">
+                        {formData.discountType === "PERCENTAGE" ? "%" : "₹"}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Active Toggle Switch */}
+                <div className="flex items-center justify-between p-3 rounded-lg border border-border/80 bg-muted/20">
+                  <div className="space-y-0.5">
+                    <Label htmlFor="active-toggle" className="text-xs font-semibold cursor-pointer">
+                      Enable Voucher Immediately
+                    </Label>
+                    <p className="text-[10px] text-muted-foreground">
+                      Inactive vouchers cannot be applied during checkout.
+                    </p>
+                  </div>
+                  <Switch
+                    id="active-toggle"
+                    checked={formData.isActive}
+                    onCheckedChange={(checked) =>
+                      setFormData((prev) => ({ ...prev, isActive: checked }))
+                    }
+                  />
+                </div>
+              </TabsContent>
+
+              {/* TAB 2: Cart Value & Discount Cap Rules */}
+              <TabsContent value="cart-rules" className="space-y-4 text-xs">
+                <div className="p-3 rounded-lg border border-border/80 bg-muted/20 space-y-3">
+                  <div className="flex items-center gap-1.5 font-semibold text-foreground text-xs">
+                    <IndianRupee className="h-4 w-4 text-primary" />
+                    Cart & Order Value Rules
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="min-order-val" className="text-xs font-medium">
+                        Minimum Cart Value (₹)
+                      </Label>
+                      <Input
+                        id="min-order-val"
+                        type="number"
+                        min="0"
+                        placeholder="No minimum (e.g. ₹1,000)"
+                        value={formData.minOrderValue}
+                        onChange={(e) =>
+                          setFormData((prev) => ({ ...prev, minOrderValue: e.target.value }))
+                        }
+                        className="h-9 text-xs"
+                      />
+                      <p className="text-[10px] text-muted-foreground">
+                        Order must reach this amount before voucher can apply.
+                      </p>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label htmlFor="max-cap-val" className="text-xs font-medium">
+                        Maximum Discount Cap (₹)
+                      </Label>
+                      <Input
+                        id="max-cap-val"
+                        type="number"
+                        min="1"
+                        placeholder="No cap (e.g. ₹2,000)"
+                        value={formData.maxDiscountCap}
+                        onChange={(e) =>
+                          setFormData((prev) => ({ ...prev, maxDiscountCap: e.target.value }))
+                        }
+                        className="h-9 text-xs"
+                      />
+                      <p className="text-[10px] text-muted-foreground">
+                        Upper limit for percentage discounts to prevent excessive savings.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="p-3 rounded-lg border border-border/80 bg-muted/20 space-y-3">
+                  <div className="flex items-center gap-1.5 font-semibold text-foreground text-xs">
+                    <Clock className="h-4 w-4 text-primary" />
+                    Redemption & Date Constraints
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="per-chap-limit" className="text-xs font-medium">
+                        Max Uses Per Chapter
+                      </Label>
+                      <Input
+                        id="per-chap-limit"
+                        type="number"
+                        min="1"
+                        placeholder="1 (Recommended)"
+                        value={formData.maxUsesPerChapter}
+                        onChange={(e) =>
+                          setFormData((prev) => ({ ...prev, maxUsesPerChapter: e.target.value }))
+                        }
+                        className="h-9 text-xs"
+                      />
+                      <p className="text-[10px] text-muted-foreground">
+                        Leave blank for unlimited uses per chapter.
+                      </p>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label htmlFor="max-uses" className="text-xs font-medium">
+                        Global Total Uses (All Chapters)
+                      </Label>
+                      <Input
+                        id="max-uses"
+                        type="number"
+                        min="1"
+                        placeholder="Unlimited"
+                        value={formData.maxUses}
+                        onChange={(e) =>
+                          setFormData((prev) => ({ ...prev, maxUses: e.target.value }))
+                        }
+                        className="h-9 text-xs"
+                      />
+                      <p className="text-[10px] text-muted-foreground">
+                        Maximum lifetime redemptions across entire platform.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3 pt-1">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="valid-from" className="text-xs font-medium">
+                        Valid From (Start Date)
+                      </Label>
+                      <Input
+                        id="valid-from"
+                        type="date"
+                        value={formData.validFrom}
+                        onChange={(e) =>
+                          setFormData((prev) => ({ ...prev, validFrom: e.target.value }))
+                        }
+                        className="h-9 text-xs"
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label htmlFor="valid-until" className="text-xs font-medium">
+                        Valid Until (Expiry Date)
+                      </Label>
+                      <Input
+                        id="valid-until"
+                        type="date"
+                        value={formData.validUntil}
+                        onChange={(e) =>
+                          setFormData((prev) => ({ ...prev, validUntil: e.target.value }))
+                        }
+                        className="h-9 text-xs"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </TabsContent>
+
+              {/* TAB 3: Module & Chapter Scope Rules */}
+              <TabsContent value="scope-rules" className="space-y-4 text-xs">
+                {/* Module Scope */}
+                <div className="p-3 rounded-lg border border-border/80 bg-muted/20 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-foreground text-xs flex items-center gap-1.5">
+                      <PackageCheck className="h-4 w-4 text-primary" />
+                      Module Restrictions
+                    </span>
+                    <Badge variant="outline" className="text-[10px]">
+                      {formData.applicableModules.length === 0
+                        ? "All Modules Eligible"
+                        : `${formData.applicableModules.length} Modules Selected`}
+                    </Badge>
+                  </div>
+
+                  <p className="text-[11px] text-muted-foreground">
+                    Select specific modules that this voucher applies to. If none are selected, all modules are eligible.
+                  </p>
+
+                  <div className="grid grid-cols-2 gap-2 pt-1">
+                    {availableModules.map((m) => {
+                      const checked = formData.applicableModules.includes(m.key);
+                      return (
+                        <div
+                          key={m.key}
+                          onClick={() => toggleModuleSelection(m.key)}
+                          className={`flex items-center gap-2 p-2 rounded-md border cursor-pointer transition-colors ${
+                            checked
+                              ? "border-primary/50 bg-primary/10 text-foreground"
+                              : "border-border/60 hover:bg-muted/50 text-muted-foreground"
+                          }`}
+                        >
+                          <Checkbox
+                            checked={checked}
+                            onCheckedChange={() => toggleModuleSelection(m.key)}
+                          />
+                          <span className="text-xs font-medium">{m.name}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="pt-2 border-t border-border/60">
+                    <Label htmlFor="min-module-count" className="text-xs font-medium">
+                      Minimum Module Count Required
+                    </Label>
+                    <Input
+                      id="min-module-count"
+                      type="number"
+                      min="1"
+                      placeholder="e.g. 2 (must pick at least 2 modules)"
+                      value={formData.minModuleCount}
+                      onChange={(e) =>
+                        setFormData((prev) => ({ ...prev, minModuleCount: e.target.value }))
+                      }
+                      className="h-8 text-xs mt-1 max-w-[240px]"
+                    />
+                  </div>
+                </div>
+
+                {/* Chapter Scope */}
+                <div className="p-3 rounded-lg border border-border/80 bg-muted/20 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-foreground text-xs flex items-center gap-1.5">
+                      <Building2 className="h-4 w-4 text-primary" />
+                      Chapter Target Restrictions
+                    </span>
+                    <Badge variant="outline" className="text-[10px]">
+                      {formData.applicableChapters.length === 0
+                        ? "All Chapters Eligible"
+                        : `${formData.applicableChapters.length} Chapters Selected`}
+                    </Badge>
+                  </div>
+
+                  <p className="text-[11px] text-muted-foreground">
+                    Target this voucher only to specific chapters (e.g. pilot chapters). If empty, all chapters are eligible.
+                  </p>
+
+                  <div className="max-h-[160px] overflow-y-auto space-y-1.5 border border-border/60 rounded-md p-2 bg-background">
+                    {availableChapters.map((c) => {
+                      const checked = formData.applicableChapters.includes(c.id);
+                      return (
+                        <div
+                          key={c.id}
+                          onClick={() => toggleChapterSelection(c.id)}
+                          className={`flex items-center justify-between p-1.5 rounded text-xs cursor-pointer transition-colors ${
+                            checked ? "bg-primary/10 text-foreground font-medium" : "hover:bg-muted/40 text-muted-foreground"
+                          }`}
+                        >
+                          <div className="flex items-center gap-2">
+                            <Checkbox
+                              checked={checked}
+                              onCheckedChange={() => toggleChapterSelection(c.id)}
+                            />
+                            <span>{c.name}</span>
+                          </div>
+                          <span className="text-[10px] text-muted-foreground">/{c.slug}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </TabsContent>
+            </Tabs>
+
+            <DialogFooter className="gap-2 sm:gap-0 mt-5 pt-3 border-t border-border/70">
               <Button
                 type="button"
                 variant="outline"
@@ -842,7 +1179,7 @@ export default function AdminVouchersPage() {
               </Button>
               <Button type="submit" size="sm" disabled={submitting} className="text-xs font-semibold gap-1.5">
                 {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                {editingVoucher ? "Save Changes" : "Create Voucher"}
+                {editingVoucher ? "Save Configured Rules" : "Create Voucher with Rules"}
               </Button>
             </DialogFooter>
           </form>

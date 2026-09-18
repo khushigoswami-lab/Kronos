@@ -100,12 +100,39 @@ export async function POST(request: NextRequest) {
         );
       }
 
+      if (dbVoucher.minOrderValue !== null && totalAmount < Number(dbVoucher.minOrderValue)) {
+        return NextResponse.json(
+          { success: false, error: `Minimum order value of ₹${Number(dbVoucher.minOrderValue)} required for voucher "${normalized}"` },
+          { status: 400 }
+        );
+      }
+
+      if (dbVoucher.minModuleCount !== null && activeModules.length < dbVoucher.minModuleCount) {
+        return NextResponse.json(
+          { success: false, error: `Voucher "${normalized}" requires at least ${dbVoucher.minModuleCount} modules to be selected` },
+          { status: 400 }
+        );
+      }
+
+      if (dbVoucher.applicableChapters && dbVoucher.applicableChapters.length > 0) {
+        if (!dbVoucher.applicableChapters.includes(chapterId)) {
+          return NextResponse.json(
+            { success: false, error: `Voucher "${normalized}" is not valid for this chapter` },
+            { status: 400 }
+          );
+        }
+      }
+
       appliedVoucher = normalized;
       const val = Number(dbVoucher.discountValue);
       if (dbVoucher.discountType === "FIXED_TOTAL") {
         totalAmount = val;
       } else if (dbVoucher.discountType === "PERCENTAGE") {
-        totalAmount = Math.max(0, Math.round(totalAmount * (1 - val / 100)));
+        let discount = Math.round((totalAmount * val) / 100);
+        if (dbVoucher.maxDiscountCap !== null) {
+          discount = Math.min(discount, Number(dbVoucher.maxDiscountCap));
+        }
+        totalAmount = Math.max(0, totalAmount - discount);
       } else if (dbVoucher.discountType === "FLAT_DISCOUNT") {
         totalAmount = Math.max(0, totalAmount - val);
       }
