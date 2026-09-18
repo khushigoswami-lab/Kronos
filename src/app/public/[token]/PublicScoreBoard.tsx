@@ -24,27 +24,27 @@ const STATUS_CONFIG: Record<string, { bg: string; ring: string; text: string; la
 function RankBadge({ rank }: { rank: number }) {
   if (rank === 1) {
     return (
-      <div className="flex items-center justify-center w-8 h-8 rounded-full bg-gradient-to-br from-yellow-300 to-yellow-600 text-white shadow-sm ring-2 ring-yellow-500/20">
-        <Trophy className="w-4 h-4" />
+      <div className="flex items-center justify-center w-8 h-8 rounded-full bg-slate-900 text-slate-100 shadow-sm ring-2 ring-slate-800/20">
+        <Trophy className="w-4 h-4 text-amber-400" />
       </div>
     );
   }
   if (rank === 2) {
     return (
-      <div className="flex items-center justify-center w-8 h-8 rounded-full bg-gradient-to-br from-slate-300 to-slate-500 text-white text-sm font-bold shadow-sm ring-2 ring-slate-400/20">
+      <div className="flex items-center justify-center w-8 h-8 rounded-full bg-slate-200 text-slate-700 text-sm font-bold shadow-sm ring-1 ring-slate-300">
         {rank}
       </div>
     );
   }
   if (rank === 3) {
     return (
-      <div className="flex items-center justify-center w-8 h-8 rounded-full bg-gradient-to-br from-amber-600 to-amber-800 text-white text-sm font-bold shadow-sm ring-2 ring-amber-700/20">
+      <div className="flex items-center justify-center w-8 h-8 rounded-full bg-slate-200 text-slate-700 text-sm font-bold shadow-sm ring-1 ring-slate-300">
         {rank}
       </div>
     );
   }
   return (
-    <div className="flex items-center justify-center w-8 h-8 rounded-full bg-muted/50 text-muted-foreground text-sm font-bold">
+    <div className="flex items-center justify-center w-8 h-8 rounded-full bg-muted text-muted-foreground text-sm font-bold">
       {rank}
     </div>
   );
@@ -143,7 +143,7 @@ export function PublicScoreBoard({
                 placeholder="Find a member..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                className="w-full pl-10 pr-10 py-2.5 rounded-xl bg-muted/50 border border-border text-sm placeholder:text-muted-foreground focus:outline-none focus:bg-background focus:ring-2 focus:ring-primary/50 transition-all"
+                className="w-full pl-10 pr-10 py-2.5 rounded-xl bg-card border border-border text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/50 shadow-sm transition-all"
               />
               {search && (
                 <button 
@@ -157,7 +157,7 @@ export function PublicScoreBoard({
 
             {/* Sort & Filters Toolbar */}
             <div className="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0 hide-scrollbar" style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}>
-              <div className="flex p-1 bg-muted/50 rounded-xl border border-border shrink-0">
+              <div className="flex p-1 bg-card rounded-xl border border-border shrink-0 shadow-sm">
                 {[
                   { id: "ALL", label: "All", count: summary.all, dot: null },
                   { id: "GREEN", label: "Green", count: summary.green, dot: "bg-traffic-green" },
@@ -169,8 +169,8 @@ export function PublicScoreBoard({
                     onClick={() => setStatusFilter(filter.id)}
                     className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
                       statusFilter === filter.id 
-                        ? "bg-background shadow-sm text-foreground" 
-                        : "text-muted-foreground hover:text-foreground hover:bg-background/50"
+                        ? "bg-muted shadow-sm text-foreground" 
+                        : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
                     }`}
                   >
                     {filter.dot && <span className={`w-2 h-2 rounded-full ${filter.dot}`} />}
@@ -183,7 +183,7 @@ export function PublicScoreBoard({
                 <select
                   value={sortBy}
                   onChange={(e) => setSortBy(e.target.value as any)}
-                  className="appearance-none bg-muted/50 border border-border rounded-xl px-3 py-2.5 pr-8 text-xs font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-primary/50 transition-all cursor-pointer"
+                  className="appearance-none bg-card border border-border rounded-xl px-3 py-2.5 pr-8 text-xs font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-primary/50 shadow-sm transition-all cursor-pointer"
                 >
                   <option value="RANK">Sort by Rank</option>
                   <option value="SCORE">Sort by Score</option>
@@ -205,10 +205,7 @@ export function PublicScoreBoard({
             const changeColor = diff > 0 ? "text-traffic-green" : diff < 0 ? "text-traffic-red" : "text-muted-foreground";
             const ChangeIcon = diff > 0 ? TrendingUp : diff < 0 ? TrendingDown : Minus;
             
-            const podiumClass = member.rank === 1 ? 'ring-1 ring-yellow-500/40 bg-gradient-to-br from-yellow-500/10 to-transparent shadow-sm' : 
-                                member.rank === 2 ? 'ring-1 ring-slate-400/40 bg-gradient-to-br from-slate-400/10 to-transparent shadow-sm' : 
-                                member.rank === 3 ? 'ring-1 ring-amber-700/40 bg-gradient-to-br from-amber-700/10 to-transparent shadow-sm' : 
-                                'border border-border bg-card';
+            const podiumClass = "border border-border bg-card shadow-sm";
 
             return (
               <Link

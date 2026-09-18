@@ -20,7 +20,7 @@ export function ProjectedBadge({ className, id }: ProjectedBadgeProps) {
       data-testid="projected-badge"
       id={id}
       className={cn(
-        "inline-flex items-center gap-2 rounded-full bg-muted border border-border/80 px-3 py-1 text-xs sm:text-sm text-muted-foreground shadow-sm",
+        "inline-flex items-center gap-2 rounded-full bg-card border border-border px-3 py-1 text-xs sm:text-sm text-muted-foreground shadow-sm",
         className,
       )}
     >
