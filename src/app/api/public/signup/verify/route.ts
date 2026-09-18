@@ -163,15 +163,15 @@ export async function POST(request: NextRequest) {
         data: { status: "ACTIVE" },
       });
 
+      const orderPayload = pendingOrder?.payload as any;
+      const isVoucherActive = Boolean(orderPayload?.appliedVoucher);
+
       // B. Provision Modules
       let subscribedKeys: string[] = [];
       if (moduleKeys.length > 0) {
         const modules = await tx.module.findMany({
           where: { key: { in: moduleKeys }, status: "ACTIVE" },
         });
-
-        const orderPayload = pendingOrder?.payload as any;
-        const isVoucherActive = Boolean(orderPayload?.appliedVoucher);
 
         for (let i = 0; i < modules.length; i++) {
           const mod = modules[i];
@@ -231,6 +231,14 @@ export async function POST(request: NextRequest) {
         await tx.pendingCheckout.update({
           where: { referenceId: reference_id },
           data: { status: "completed" },
+        });
+      }
+
+      // E. Increment Voucher Redemptions if applied
+      if (orderPayload?.appliedVoucher) {
+        await tx.voucher.updateMany({
+          where: { code: String(orderPayload.appliedVoucher).toUpperCase() },
+          data: { usedCount: { increment: 1 } },
         });
       }
 

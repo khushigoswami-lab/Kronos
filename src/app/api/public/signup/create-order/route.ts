@@ -63,18 +63,60 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  // 3. Handle voucher discounts (e.g. 1 INR for all modules)
+  // 3. Handle voucher discounts (dynamic from DB with test fallback)
   let appliedVoucher: string | null = null;
   if (voucherCode) {
     const normalized = voucherCode.trim().toUpperCase();
-    if (ONE_RUPEE_VOUCHERS.has(normalized)) {
+    const now = new Date();
+
+    // Check database voucher first
+    const dbVoucher = await prisma.voucher.findUnique({
+      where: { code: normalized },
+    });
+
+    if (dbVoucher) {
+      if (!dbVoucher.isActive) {
+        return NextResponse.json(
+          { success: false, error: `Voucher "${normalized}" is currently disabled` },
+          { status: 400 }
+        );
+      }
+      if (dbVoucher.validFrom && now < dbVoucher.validFrom) {
+        return NextResponse.json(
+          { success: false, error: `Voucher "${normalized}" is not active yet` },
+          { status: 400 }
+        );
+      }
+      if (dbVoucher.validUntil && now > dbVoucher.validUntil) {
+        return NextResponse.json(
+          { success: false, error: `Voucher "${normalized}" has expired` },
+          { status: 400 }
+        );
+      }
+      if (dbVoucher.maxUses !== null && dbVoucher.usedCount >= dbVoucher.maxUses) {
+        return NextResponse.json(
+          { success: false, error: `Voucher "${normalized}" has reached its maximum redemptions` },
+          { status: 400 }
+        );
+      }
+
+      appliedVoucher = normalized;
+      const val = Number(dbVoucher.discountValue);
+      if (dbVoucher.discountType === "FIXED_TOTAL") {
+        totalAmount = val;
+      } else if (dbVoucher.discountType === "PERCENTAGE") {
+        totalAmount = Math.max(0, Math.round(totalAmount * (1 - val / 100)));
+      } else if (dbVoucher.discountType === "FLAT_DISCOUNT") {
+        totalAmount = Math.max(0, totalAmount - val);
+      }
+    } else if (ONE_RUPEE_VOUCHERS.has(normalized)) {
       appliedVoucher = normalized;
       if (activeModules.length > 0) {
         totalAmount = 1; // All modules cost 1 INR total!
       }
     } else {
       return NextResponse.json(
-        { success: false, error: `Invalid voucher code "${voucherCode}". Valid 1-Rupee test codes: TEST1RS, 1RS` },
+        { success: false, error: `Invalid voucher code "${voucherCode}".` },
         { status: 400 }
       );
     }

@@ -18,6 +18,7 @@ import {
   Award,
   MonitorPlay,
   BookOpen,
+  Ticket,
   type LucideIcon,
 } from "lucide-react";
 import type { PlanKey } from "@/lib/plans";
@@ -181,6 +182,13 @@ export const ADMIN_NAV: NavItem[] = [
     href: "/admin/plan-management",
     icon: Tag,
     description: "Manage purchasable plans and their features",
+    superAdminOnly: true,
+  },
+  {
+    title: "Vouchers",
+    href: "/admin/vouchers",
+    icon: Ticket,
+    description: "Manage discount and promo voucher codes",
     superAdminOnly: true,
   },
   {

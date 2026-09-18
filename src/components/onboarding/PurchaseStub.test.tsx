@@ -125,5 +125,64 @@ describe("PurchaseStub", () => {
       expect(screen.getByRole("button", { name: /Proceed to Zoho Payment \(₹1\.00\)/i })).toBeInTheDocument();
     });
   });
+
+  it("applies dynamic percentage voucher from API and updates payment calculation", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation((url) => {
+      const urlString = String(url);
+      if (urlString.includes("/api/public/modules")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              data: [
+                {
+                  key: "traffic-lights",
+                  name: "Traffic Light",
+                  description: "Weekly red/amber/green performance scoring.",
+                  pricePerMemberPerTenure: 10,
+                  currency: "INR",
+                  subFeatures: [],
+                },
+              ],
+              chapterSeatCeiling: 10, // 10 * 10 = ₹100 total
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          )
+        );
+      }
+      if (urlString.includes("/api/public/vouchers/validate")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              success: true,
+              data: {
+                code: "PROMO50",
+                discountType: "PERCENTAGE",
+                discountValue: 50,
+                description: "Half Price Special Promotion",
+              },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          )
+        );
+      }
+      return Promise.resolve(new Response(JSON.stringify({ data: {} }), { status: 200 }));
+    });
+
+    render(<PurchaseStub />);
+    await waitFor(() => expect(screen.getAllByText("Traffic Light")[0]).toBeInTheDocument());
+
+    const voucherInput = screen.getByPlaceholderText(/Enter voucher/i);
+    const applyButton = screen.getByRole("button", { name: /^Apply$/i });
+
+    fireEvent.change(voucherInput, { target: { value: "PROMO50" } });
+    fireEvent.click(applyButton);
+
+    await waitFor(() => {
+      expect(screen.getByText(/Voucher Active/i)).toBeInTheDocument();
+      expect(screen.getByText(/Half Price Special Promotion/i)).toBeInTheDocument();
+      // Total ₹100 - 50% = ₹50.00
+      expect(screen.getByRole("button", { name: /Proceed to Zoho Payment \(₹50\.00\)/i })).toBeInTheDocument();
+    });
+  });
 });
 

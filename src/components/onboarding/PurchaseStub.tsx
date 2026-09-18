@@ -70,6 +70,11 @@ export function PurchaseStub() {
   const [redirectUrl, setRedirectUrl] = useState<string | null>(null);
   const [voucherInput, setVoucherInput] = useState("");
   const [appliedVoucher, setAppliedVoucher] = useState<string | null>(null);
+  const [voucherDetails, setVoucherDetails] = useState<{
+    discountType: "FIXED_TOTAL" | "PERCENTAGE" | "FLAT_DISCOUNT";
+    discountValue: number;
+    description?: string | null;
+  } | null>(null);
   const [voucherError, setVoucherError] = useState<string | null>(null);
   const confirmationHeadingRef = useRef<HTMLHeadingElement>(null);
 
@@ -90,7 +95,20 @@ export function PurchaseStub() {
   );
 
   const isVoucherApplied = Boolean(appliedVoucher);
-  const effectiveTotal = isVoucherApplied && selectedKeys.size > 0 ? 1 : grandTotal;
+  const effectiveTotal = useMemo(() => {
+    if (!isVoucherApplied || selectedKeys.size === 0) return grandTotal;
+    if (!voucherDetails || voucherDetails.discountType === "FIXED_TOTAL") {
+      return voucherDetails?.discountValue ?? 1;
+    }
+    if (voucherDetails.discountType === "PERCENTAGE") {
+      const discount = Math.round((grandTotal * voucherDetails.discountValue) / 100);
+      return Math.max(0, grandTotal - discount);
+    }
+    if (voucherDetails.discountType === "FLAT_DISCOUNT") {
+      return Math.max(0, grandTotal - voucherDetails.discountValue);
+    }
+    return 1;
+  }, [isVoucherApplied, selectedKeys.size, grandTotal, voucherDetails]);
 
   const SUPPORTED_VOUCHERS = new Set(["TEST1RS", "1RS", "ONE", "VOUCHER1", "TEST1", "ONEINR"]);
 
@@ -103,15 +121,41 @@ export function PurchaseStub() {
     }
     if (SUPPORTED_VOUCHERS.has(code)) {
       setAppliedVoucher(code);
+      setVoucherDetails({
+        discountType: "FIXED_TOTAL",
+        discountValue: 1,
+        description: "Special Offer: All modules for ₹1.00 total!",
+      });
       setVoucherInput("");
       setVoucherError(null);
-    } else {
-      setVoucherError(`"${voucherInput}" is not a valid voucher. Try TEST1RS or 1RS.`);
+      return;
     }
+
+    // Dynamic backend lookup
+    fetch(`/api/public/vouchers/validate?code=${encodeURIComponent(code)}`)
+      .then((res) => res.json())
+      .then((body) => {
+        if (body.success && body.data) {
+          setAppliedVoucher(body.data.code);
+          setVoucherDetails({
+            discountType: body.data.discountType,
+            discountValue: body.data.discountValue,
+            description: body.data.description,
+          });
+          setVoucherInput("");
+          setVoucherError(null);
+        } else {
+          setVoucherError(body.error || `"${voucherInput}" is not a valid voucher. Try TEST1RS or 1RS.`);
+        }
+      })
+      .catch(() => {
+        setVoucherError("Failed to validate voucher. Please try again.");
+      });
   }
 
   function handleRemoveVoucher() {
     setAppliedVoucher(null);
+    setVoucherDetails(null);
     setVoucherError(null);
   }
 
@@ -584,7 +628,7 @@ export function PurchaseStub() {
                       <div>
                         <span className="font-semibold tracking-wider">{appliedVoucher}</span>
                         <span className="block text-[11px] text-emerald-700 dark:text-emerald-400">
-                          Special Offer: All modules for ₹1.00 total!
+                          {voucherDetails?.description || "Special Offer: All modules for ₹1.00 total!"}
                         </span>
                       </div>
                     </div>
@@ -641,7 +685,7 @@ export function PurchaseStub() {
               {appliedVoucher && (
                 <div className="flex justify-between text-xs text-emerald-600 dark:text-emerald-400 font-medium">
                   <span>Voucher Discount ({appliedVoucher}):</span>
-                  <span>-{formatCurrency(Math.max(0, grandTotal - 1), lineItems[0]?.currency ?? "INR")}</span>
+                  <span>-{formatCurrency(Math.max(0, grandTotal - effectiveTotal), lineItems[0]?.currency ?? "INR")}</span>
                 </div>
               )}
 
@@ -649,11 +693,11 @@ export function PurchaseStub() {
                 <div>
                   <span className="text-sm font-semibold text-foreground">Total Investment</span>
                   <span className="text-xs text-muted-foreground block">
-                    {appliedVoucher ? "Special 1 INR Voucher pricing" : "For 6 months chapter tenure"}
+                    {appliedVoucher ? "Special Voucher pricing" : "For 6 months chapter tenure"}
                   </span>
                 </div>
                 <div className="text-right">
-                  {appliedVoucher && grandTotal > 1 && (
+                  {appliedVoucher && grandTotal > effectiveTotal && (
                     <span className="text-xs text-muted-foreground line-through block">
                       {formatCurrency(grandTotal, lineItems[0]?.currency ?? "INR")}
                     </span>
