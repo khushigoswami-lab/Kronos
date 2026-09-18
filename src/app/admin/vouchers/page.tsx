@@ -842,46 +842,115 @@ export default function AdminVouchersPage() {
                   />
                 </div>
 
-                {/* Discount Type & Value */}
-                <div className="grid grid-cols-2 gap-3">
+                {/* Discount Type Calculation Rule Selector & Value */}
+                <div className="space-y-3">
                   <div className="space-y-1.5">
-                    <Label htmlFor="discount-type" className="text-xs font-semibold">
-                      Discount Calculation Rule *
+                    <Label className="text-xs font-semibold flex items-center justify-between">
+                      <span>Discount Calculation Rule *</span>
+                      <span className="text-[11px] text-muted-foreground font-normal">
+                        Click any card to change how discount is calculated
+                      </span>
                     </Label>
-                    <Select
-                      value={formData.discountType}
-                      onValueChange={(val: any) =>
-                        setFormData((prev) => ({
-                          ...prev,
-                          discountType: val,
-                          discountValue: val === "FIXED_TOTAL" ? 1 : val === "PERCENTAGE" ? 20 : 500,
-                        }))
-                      }
-                    >
-                      <SelectTrigger id="discount-type" className="h-9 text-xs">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="FIXED_TOTAL" className="text-xs">
-                          Fixed Total Price (e.g. ₹1)
-                        </SelectItem>
-                        <SelectItem value="PERCENTAGE" className="text-xs">
-                          Percentage Off (%)
-                        </SelectItem>
-                        <SelectItem value="FLAT_DISCOUNT" className="text-xs">
-                          Flat Amount Off (₹)
-                        </SelectItem>
-                      </SelectContent>
-                    </Select>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      {/* Fixed Total */}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setFormData((prev) => ({
+                            ...prev,
+                            discountType: "FIXED_TOTAL",
+                            discountValue: prev.discountType === "FIXED_TOTAL" ? prev.discountValue : 1,
+                          }))
+                        }
+                        className={`flex flex-col items-start p-3 rounded-lg border text-left transition-all cursor-pointer ${
+                          formData.discountType === "FIXED_TOTAL"
+                            ? "border-primary bg-primary/10 text-foreground ring-1 ring-primary shadow-sm"
+                            : "border-border bg-card hover:bg-muted/50 text-muted-foreground"
+                        }`}
+                      >
+                        <div className="flex items-center gap-1.5 font-semibold text-xs text-foreground">
+                          <Ticket className="w-3.5 h-3.5 text-primary" />
+                          <span>Fixed Total Price</span>
+                        </div>
+                        <p className="text-[10.5px] text-muted-foreground mt-1 leading-snug">
+                          Customer pays exactly this final total (e.g. ₹1 for payment testing)
+                        </p>
+                        {formData.discountType === "FIXED_TOTAL" && (
+                          <span className="mt-2 text-[10px] font-semibold text-primary inline-flex items-center gap-1">
+                            <CheckCircle2 className="w-3 h-3" /> Active Rule
+                          </span>
+                        )}
+                      </button>
+
+                      {/* Percentage */}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setFormData((prev) => ({
+                            ...prev,
+                            discountType: "PERCENTAGE",
+                            discountValue: prev.discountType === "PERCENTAGE" ? prev.discountValue : 20,
+                          }))
+                        }
+                        className={`flex flex-col items-start p-3 rounded-lg border text-left transition-all cursor-pointer ${
+                          formData.discountType === "PERCENTAGE"
+                            ? "border-primary bg-primary/10 text-foreground ring-1 ring-primary shadow-sm"
+                            : "border-border bg-card hover:bg-muted/50 text-muted-foreground"
+                        }`}
+                      >
+                        <div className="flex items-center gap-1.5 font-semibold text-xs text-foreground">
+                          <Percent className="w-3.5 h-3.5 text-primary" />
+                          <span>Percentage Off (%)</span>
+                        </div>
+                        <p className="text-[10.5px] text-muted-foreground mt-1 leading-snug">
+                          Deducts a percentage from cart total (e.g. 20% or 50% off)
+                        </p>
+                        {formData.discountType === "PERCENTAGE" && (
+                          <span className="mt-2 text-[10px] font-semibold text-primary inline-flex items-center gap-1">
+                            <CheckCircle2 className="w-3 h-3" /> Active Rule
+                          </span>
+                        )}
+                      </button>
+
+                      {/* Flat Amount */}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setFormData((prev) => ({
+                            ...prev,
+                            discountType: "FLAT_DISCOUNT",
+                            discountValue: prev.discountType === "FLAT_DISCOUNT" ? prev.discountValue : 500,
+                          }))
+                        }
+                        className={`flex flex-col items-start p-3 rounded-lg border text-left transition-all cursor-pointer ${
+                          formData.discountType === "FLAT_DISCOUNT"
+                            ? "border-primary bg-primary/10 text-foreground ring-1 ring-primary shadow-sm"
+                            : "border-border bg-card hover:bg-muted/50 text-muted-foreground"
+                        }`}
+                      >
+                        <div className="flex items-center gap-1.5 font-semibold text-xs text-foreground">
+                          <IndianRupee className="w-3.5 h-3.5 text-primary" />
+                          <span>Flat Amount Off (₹)</span>
+                        </div>
+                        <p className="text-[10.5px] text-muted-foreground mt-1 leading-snug">
+                          Deducts a flat rupee discount from cart (e.g. ₹500 off)
+                        </p>
+                        {formData.discountType === "FLAT_DISCOUNT" && (
+                          <span className="mt-2 text-[10px] font-semibold text-primary inline-flex items-center gap-1">
+                            <CheckCircle2 className="w-3 h-3" /> Active Rule
+                          </span>
+                        )}
+                      </button>
+                    </div>
                   </div>
 
                   <div className="space-y-1.5">
                     <Label htmlFor="discount-val" className="text-xs font-semibold">
                       {formData.discountType === "PERCENTAGE"
-                        ? "Percentage (%) *"
+                        ? "Discount Percentage (1 - 100%) *"
                         : formData.discountType === "FIXED_TOTAL"
-                        ? "Total Final Cart Price (₹) *"
-                        : "Flat Discount Amount (₹) *"}
+                        ? "Total Final Cart Price to Charge (₹) *"
+                        : "Flat Discount Rupee Deduction (₹) *"}
                     </Label>
                     <div className="relative">
                       <Input
@@ -904,6 +973,13 @@ export default function AdminVouchersPage() {
                         {formData.discountType === "PERCENTAGE" ? "%" : "₹"}
                       </span>
                     </div>
+                    <p className="text-[10.5px] text-muted-foreground">
+                      {formData.discountType === "PERCENTAGE"
+                        ? `A ${formData.discountValue || 0}% discount will be deducted from the customer's total at checkout.`
+                        : formData.discountType === "FIXED_TOTAL"
+                        ? `The customer's entire order total will be set to exactly ₹${formData.discountValue || 0} regardless of cart size.`
+                        : `A flat deduction of ₹${formData.discountValue || 0} will be subtracted from the customer's cart.`}
+                    </p>
                   </div>
                 </div>
 
