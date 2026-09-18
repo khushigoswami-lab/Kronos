@@ -124,22 +124,23 @@ export default async function PublicScoreBoardPage({
   }));
 
   return (
-    <>
-      <Suspense fallback={null}>
-        <PublicScoreboardControls
-          selectedPeriod={selectedPeriod}
-          currentPeriod={currentPeriod}
-          entries={periodEntries}
-        />
-      </Suspense>
-      <PublicScoreBoard
-        chapterName={chapter.name}
-        periodLabel={formatPeriodRange(selectedPeriod)}
-        members={members}
-        token={token}
-        isProjected={isProjected}
-        selectedPeriod={selectedPeriod}
-      />
-    </>
+    <PublicScoreBoard
+      chapterName={chapter.name}
+      periodLabel={formatPeriodRange(selectedPeriod)}
+      members={members}
+      token={token}
+      isProjected={isProjected}
+      selectedPeriod={selectedPeriod}
+      periodControls={
+        <Suspense fallback={null}>
+          <PublicScoreboardControls
+            selectedPeriod={selectedPeriod}
+            currentPeriod={currentPeriod}
+            entries={periodEntries}
+            hideBadges={true}
+          />
+        </Suspense>
+      }
+    />
   );
 }

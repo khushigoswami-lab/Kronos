@@ -8,11 +8,14 @@ import { PeriodTransitionBanner } from "./PeriodTransitionBanner";
 import { InProgressBadge } from "./InProgressBadge";
 import { ProjectedBadge } from "./ProjectedBadge";
 import { usePeriodTransition } from "@/hooks/usePeriodTransition";
+import { cn } from "@/lib/utils";
 
 interface PublicScoreboardControlsProps {
   selectedPeriod: string;
   currentPeriod: string;
   entries: PeriodEntry[];
+  className?: string;
+  hideBadges?: boolean;
 }
 
 /**
@@ -24,6 +27,8 @@ export function PublicScoreboardControls({
   selectedPeriod,
   currentPeriod,
   entries,
+  className,
+  hideBadges = false,
 }: PublicScoreboardControlsProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -41,7 +46,7 @@ export function PublicScoreboardControls({
   const isProjected = selectedPeriod > currentPeriod;
 
   return (
-    <div className="space-y-3">
+    <div className={cn("space-y-2", className)}>
       {shouldShow && previousPeriod && (
         <PeriodTransitionBanner
           previousPeriod={previousPeriod}
@@ -53,17 +58,18 @@ export function PublicScoreboardControls({
           onDismiss={dismiss}
         />
       )}
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center gap-2">
         <PeriodSelector
           entries={entries}
           value={selectedPeriod}
           onChange={(endMonth) => navigateToPeriod(endMonth)}
+          className="w-full sm:w-auto min-w-[210px] h-8.5 text-xs font-medium"
         />
-        {selectedPeriod === currentPeriod && (
-          <InProgressBadge />
-        )}
-        {isProjected && (
-          <ProjectedBadge />
+        {!hideBadges && (
+          <>
+            {selectedPeriod === currentPeriod && <InProgressBadge />}
+            {isProjected && <ProjectedBadge />}
+          </>
         )}
       </div>
     </div>
