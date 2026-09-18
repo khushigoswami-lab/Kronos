@@ -215,7 +215,7 @@ export function PublicScoreBoard({
         {/* Toolbar Row: Search, Segmented Status Filter & Sort Dropdown */}
         <div className="pt-3 sm:pt-3.5 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-2.5 sm:gap-3">
           {/* Compact Search Field */}
-          <div className="relative flex-1 min-w-[180px] max-w-full md:max-w-xs">
+          <div className="relative flex-1 min-w-[180px] max-w-full md:max-w-xs lg:max-w-sm">
             <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground/70 pointer-events-none" />
             <input
               type="text"
@@ -303,9 +303,9 @@ export function PublicScoreBoard({
         </div>
       </header>
 
-      {/* Member Cards Responsive Grid: 3-Col Desktop, 2-Col Tablet, 1-Col Mobile */}
+      {/* Member Cards Responsive Grid: Full width up to 5-Col on 2XL, 4-Col XL, 3-Col LG */}
       <main className="flex-1 w-full">
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-2.5 sm:gap-3">
           {filteredAndSorted.map((member, i) => {
             const config = STATUS_CONFIG[member.colorStatus] ?? STATUS_CONFIG.GREY;
             const diff = member.previousScore !== null ? member.totalScore - member.previousScore : 0;

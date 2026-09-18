@@ -12,7 +12,7 @@ export default function PublicLayout({
 }) {
   return (
     <div className="min-h-screen bg-background text-foreground antialiased selection:bg-primary/10 selection:text-primary">
-      <main className="mx-auto max-w-7xl px-3 sm:px-6 lg:px-8 py-4 sm:py-6">{children}</main>
+      <main className="w-full px-3 sm:px-5 lg:px-6 py-3 sm:py-4">{children}</main>
     </div>
   );
 }

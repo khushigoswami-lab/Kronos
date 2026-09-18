@@ -132,7 +132,7 @@ export default async function PublicMemberScorePage({
   };
 
   return (
-    <div className="px-4 py-6 sm:px-6 lg:px-8">
+    <div className="w-full max-w-7xl mx-auto py-2 sm:py-4">
       {/* Navigation */}
       <Link
         href={`/public/${token}${requestedPeriod ? `?period=${encodeURIComponent(requestedPeriod)}` : ""}`}
