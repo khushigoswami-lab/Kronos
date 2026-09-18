@@ -14,10 +14,13 @@ const authMiddleware = NextAuth(authConfig).auth;
 
 // Simple in-memory rate limiter for public routes
 const rateLimitMap = new Map<string, { count: number; resetTime: number }>();
-const RATE_LIMIT = 120;
+const RATE_LIMIT = 1200;
 const RATE_WINDOW = 60 * 1000;
 
-function checkRateLimit(ip: string): boolean {
+function checkRateLimit(ip: string, isPrefetch: boolean): boolean {
+  // Do not rate-limit background prefetch requests
+  if (isPrefetch) return true;
+
   const now = Date.now();
   const entry = rateLimitMap.get(ip);
 
@@ -47,15 +50,21 @@ export default function middleware(request: any) {
     pathname.startsWith("/api/public") ||
     isPublicChapterSlugPath(pathname)
   ) {
+    const isPrefetch =
+      request.headers.get("next-router-prefetch") === "1" ||
+      request.headers.get("purpose") === "prefetch" ||
+      request.headers.get("sec-purpose") === "prefetch";
+
     const ip =
       request.headers.get("cf-connecting-ip") ||
+      request.headers.get("x-real-ip") ||
       request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
       "unknown";
 
-    if (!checkRateLimit(ip)) {
+    if (!checkRateLimit(ip, isPrefetch)) {
       return new NextResponse("Too Many Requests", {
         status: 429,
-        headers: { "Retry-After": "60" },
+        headers: { "Retry-After": "10" },
       });
     }
 

@@ -20,19 +20,19 @@ export function ProjectedBadge({ className, id }: ProjectedBadgeProps) {
       data-testid="projected-badge"
       id={id}
       className={cn(
-        "inline-flex items-center gap-2 rounded-full bg-status-warning px-3 py-1 text-xs sm:text-sm text-status-warning-text italic shadow-sm",
+        "inline-flex items-center gap-2 rounded-full bg-muted border border-border/80 px-3 py-1 text-xs sm:text-sm text-muted-foreground shadow-sm",
         className,
       )}
     >
       <span
         aria-hidden="true"
-        className="inline-block h-2 w-2 rounded-full bg-status-warning-text animate-pulse"
+        className="inline-block h-2 w-2 rounded-full bg-muted-foreground/60 animate-pulse"
       />
-      <span className="font-semibold not-italic">
+      <span className="font-semibold text-foreground">
         Projected
       </span>
-      <span className="text-[11px] not-italic opacity-85 hidden sm:inline">
-        (Pace Forecast)
+      <span className="text-[11px] opacity-75 hidden sm:inline">
+        (Forecast)
       </span>
     </div>
   );

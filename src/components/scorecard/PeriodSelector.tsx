@@ -52,7 +52,7 @@ export function formatPeriodRange(endMonth: string): string {
 const KIND_STYLES: Record<PeriodKind, { label: string; pillClass: string }> = {
   past: { label: "Past", pillClass: "bg-muted text-muted-foreground" },
   current: { label: "In progress", pillClass: "bg-status-info text-status-info-text" },
-  future: { label: "Projected", pillClass: "bg-status-warning text-status-warning-text italic" },
+  future: { label: "Projected", pillClass: "bg-muted/80 text-muted-foreground border border-border/80" },
 };
 
 /**
