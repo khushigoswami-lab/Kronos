@@ -51,9 +51,16 @@ const STATUS_CONFIG: Record<
     text: "text-rose-600 dark:text-rose-400",
   },
   GREY: {
-    label: "Grey",
+    label: "Gray",
     badgeBg:
-      "bg-slate-50 text-slate-600 border-slate-200/60 dark:bg-slate-900/40 dark:text-slate-400 dark:border-slate-800/40",
+      "bg-slate-100 text-slate-700 border-slate-200/80 dark:bg-slate-900/60 dark:text-slate-300 dark:border-slate-800",
+    dot: "bg-slate-400",
+    text: "text-slate-500 dark:text-slate-400",
+  },
+  GRAY: {
+    label: "Gray",
+    badgeBg:
+      "bg-slate-100 text-slate-700 border-slate-200/80 dark:bg-slate-900/60 dark:text-slate-300 dark:border-slate-800",
     dot: "bg-slate-400",
     text: "text-slate-500 dark:text-slate-400",
   },
@@ -117,6 +124,10 @@ export function PublicScoreBoard({
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
   const [sortBy, setSortBy] = useState<"RANK" | "SCORE" | "CHANGE">("RANK");
+  const isMemberGrey = (status?: string | null) => {
+    const s = status?.toUpperCase() || "";
+    return s === "GREY" || s === "GRAY" || !["GREEN", "AMBER", "RED"].includes(s);
+  };
 
   const filteredAndSorted = useMemo(() => {
     let result = members;
@@ -129,7 +140,11 @@ export function PublicScoreBoard({
 
     // Status filter
     if (statusFilter !== "ALL") {
-      result = result.filter((m) => m.colorStatus === statusFilter);
+      if (statusFilter === "GREY" || statusFilter === "GRAY") {
+        result = result.filter((m) => isMemberGrey(m.colorStatus));
+      } else {
+        result = result.filter((m) => m.colorStatus?.toUpperCase() === statusFilter);
+      }
     }
 
     // Sorting
@@ -153,9 +168,10 @@ export function PublicScoreBoard({
 
   const summary = {
     all: members.length,
-    green: members.filter((m) => m.colorStatus === "GREEN").length,
-    amber: members.filter((m) => m.colorStatus === "AMBER").length,
-    red: members.filter((m) => m.colorStatus === "RED").length,
+    green: members.filter((m) => m.colorStatus?.toUpperCase() === "GREEN").length,
+    amber: members.filter((m) => m.colorStatus?.toUpperCase() === "AMBER").length,
+    red: members.filter((m) => m.colorStatus?.toUpperCase() === "RED").length,
+    grey: members.filter((m) => isMemberGrey(m.colorStatus)).length,
   };
 
   return (
@@ -236,6 +252,7 @@ export function PublicScoreBoard({
                 { id: "GREEN", label: "Green", count: summary.green, dot: "bg-emerald-500" },
                 { id: "AMBER", label: "Amber", count: summary.amber, dot: "bg-amber-500" },
                 { id: "RED", label: "Red", count: summary.red, dot: "bg-rose-500" },
+                { id: "GREY", label: "Gray", count: summary.grey, dot: "bg-slate-400" },
               ].map((filter) => {
                 const isActive = statusFilter === filter.id;
                 return (
