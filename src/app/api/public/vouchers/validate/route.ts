@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { ONE_RUPEE_VOUCHERS } from "@/app/api/public/signup/create-order/route";
+import { evaluateVoucherFormula } from "@/lib/voucher-formula";
 
 // GET /api/public/vouchers/validate?code=... - Validate a voucher code during checkout against configurable rules
 export async function GET(request: NextRequest) {
@@ -110,10 +111,34 @@ export async function GET(request: NextRequest) {
       }
     }
 
+    // Rule: Custom Formula Evaluation
+    let formulaDiscount = 0;
+    let formulaFinalPrice = cartTotal !== null ? cartTotal : 0;
+    if (voucher.discountType === "CUSTOM_FORMULA") {
+      const formulaRes = evaluateVoucherFormula(voucher.customFormula || "", {
+        cartTotal: cartTotal !== null ? cartTotal : 1000,
+        moduleCount: selectedModuleKeys.length,
+        formulaTarget: (voucher.formulaTarget as any) || "DISCOUNT",
+      });
+      if (!formulaRes.valid) {
+        return NextResponse.json({
+          valid: false,
+          success: false,
+          error: `Voucher formula error: ${formulaRes.error}`,
+        });
+      }
+      formulaDiscount = formulaRes.discountAmount;
+      formulaFinalPrice = formulaRes.finalPrice;
+    }
+
     const voucherPayload = {
       code: voucher.code,
       discountType: voucher.discountType,
       discountValue: Number(voucher.discountValue),
+      customFormula: voucher.customFormula,
+      formulaTarget: voucher.formulaTarget,
+      formulaDiscount: voucher.discountType === "CUSTOM_FORMULA" ? formulaDiscount : undefined,
+      formulaFinalPrice: voucher.discountType === "CUSTOM_FORMULA" ? formulaFinalPrice : undefined,
       description: voucher.description,
       minOrderValue: voucher.minOrderValue ? Number(voucher.minOrderValue) : null,
       maxDiscountCap: voucher.maxDiscountCap ? Number(voucher.maxDiscountCap) : null,

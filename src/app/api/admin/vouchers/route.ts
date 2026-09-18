@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { validateFormulaSyntax } from "@/lib/voucher-formula";
 
 const createVoucherSchema = z.object({
   code: z
@@ -11,8 +12,10 @@ const createVoucherSchema = z.object({
     .max(30, "Code cannot exceed 30 characters")
     .regex(/^[A-Za-z0-9_-]+$/, "Code must be alphanumeric and may include underscores or dashes"),
   description: z.string().trim().max(255).optional().nullable(),
-  discountType: z.enum(["FIXED_TOTAL", "PERCENTAGE", "FLAT_DISCOUNT"]).default("FIXED_TOTAL"),
-  discountValue: z.coerce.number().positive("Discount value must be greater than 0"),
+  discountType: z.enum(["FIXED_TOTAL", "PERCENTAGE", "FLAT_DISCOUNT", "CUSTOM_FORMULA"]).default("FIXED_TOTAL"),
+  discountValue: z.coerce.number().positive("Discount value must be greater than 0").default(1),
+  customFormula: z.string().trim().max(500).optional().nullable(),
+  formulaTarget: z.enum(["DISCOUNT", "FINAL_PRICE"]).default("DISCOUNT"),
   isActive: z.boolean().default(true),
   minOrderValue: z.coerce.number().positive().optional().nullable(),
   maxDiscountCap: z.coerce.number().positive().optional().nullable(),
@@ -93,6 +96,8 @@ export async function POST(request: NextRequest) {
     description,
     discountType,
     discountValue,
+    customFormula,
+    formulaTarget,
     isActive,
     minOrderValue,
     maxDiscountCap,
@@ -114,6 +119,23 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  // Validate custom formula
+  if (discountType === "CUSTOM_FORMULA") {
+    if (!customFormula || !customFormula.trim()) {
+      return NextResponse.json(
+        { error: "A formula expression is required when choosing Custom Formula" },
+        { status: 400 }
+      );
+    }
+    const syntaxCheck = validateFormulaSyntax(customFormula);
+    if (!syntaxCheck.valid) {
+      return NextResponse.json(
+        { error: `Invalid formula syntax: ${syntaxCheck.error}` },
+        { status: 400 }
+      );
+    }
+  }
+
   // Check code uniqueness
   const existing = await prisma.voucher.findUnique({
     where: { code: normalizedCode },
@@ -131,6 +153,8 @@ export async function POST(request: NextRequest) {
       description: description || null,
       discountType,
       discountValue,
+      customFormula: discountType === "CUSTOM_FORMULA" ? customFormula : null,
+      formulaTarget: discountType === "CUSTOM_FORMULA" ? formulaTarget : "DISCOUNT",
       isActive: isActive ?? true,
       minOrderValue: minOrderValue || null,
       maxDiscountCap: maxDiscountCap || null,

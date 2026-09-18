@@ -1,0 +1,6 @@
+-- AlterEnum
+ALTER TYPE "VoucherDiscountType" ADD VALUE IF NOT EXISTS 'CUSTOM_FORMULA';
+
+-- AlterTable
+ALTER TABLE "Voucher" ADD COLUMN IF NOT EXISTS "customFormula" TEXT;
+ALTER TABLE "Voucher" ADD COLUMN IF NOT EXISTS "formulaTarget" TEXT DEFAULT 'DISCOUNT';

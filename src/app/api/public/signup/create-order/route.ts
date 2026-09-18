@@ -3,6 +3,7 @@ import crypto from "crypto";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { zohoClient } from "@/lib/zoho";
+import { evaluateVoucherFormula } from "@/lib/voucher-formula";
 
 const createOrderSchema = z.object({
   chapterId: z.string().min(1),
@@ -135,6 +136,19 @@ export async function POST(request: NextRequest) {
         totalAmount = Math.max(0, totalAmount - discount);
       } else if (dbVoucher.discountType === "FLAT_DISCOUNT") {
         totalAmount = Math.max(0, totalAmount - val);
+      } else if (dbVoucher.discountType === "CUSTOM_FORMULA") {
+        const formulaRes = evaluateVoucherFormula(dbVoucher.customFormula || "", {
+          cartTotal: totalAmount,
+          moduleCount: activeModules.length,
+          formulaTarget: (dbVoucher.formulaTarget as any) || "DISCOUNT",
+        });
+        if (!formulaRes.valid) {
+          return NextResponse.json(
+            { success: false, error: `Voucher formula error: ${formulaRes.error}` },
+            { status: 400 }
+          );
+        }
+        totalAmount = formulaRes.finalPrice;
       }
     } else if (ONE_RUPEE_VOUCHERS.has(normalized)) {
       appliedVoucher = normalized;

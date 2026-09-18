@@ -24,8 +24,12 @@ import {
   PackageCheck,
   Clock,
   HelpCircle,
+  Zap,
+  Code2,
+  Calculator,
 } from "lucide-react";
 import { toast } from "sonner";
+import { evaluateVoucherFormula } from "@/lib/voucher-formula";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -66,8 +70,10 @@ export interface VoucherItem {
   id: string;
   code: string;
   description: string | null;
-  discountType: "FIXED_TOTAL" | "PERCENTAGE" | "FLAT_DISCOUNT";
+  discountType: "FIXED_TOTAL" | "PERCENTAGE" | "FLAT_DISCOUNT" | "CUSTOM_FORMULA";
   discountValue: number;
+  customFormula?: string | null;
+  formulaTarget?: "DISCOUNT" | "FINAL_PRICE" | null;
   isActive: boolean;
   minOrderValue: number | null;
   maxDiscountCap: number | null;
@@ -95,7 +101,7 @@ export default function AdminVouchersPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"ALL" | "ACTIVE" | "INACTIVE">("ALL");
-  const [typeFilter, setTypeFilter] = useState<"ALL" | "FIXED_TOTAL" | "PERCENTAGE" | "FLAT_DISCOUNT">("ALL");
+  const [typeFilter, setTypeFilter] = useState<"ALL" | "FIXED_TOTAL" | "PERCENTAGE" | "FLAT_DISCOUNT" | "CUSTOM_FORMULA">("ALL");
 
   // Create / Edit modal state
   const [modalOpen, setModalOpen] = useState(false);
@@ -107,8 +113,10 @@ export default function AdminVouchersPage() {
   const [formData, setFormData] = useState({
     code: "",
     description: "",
-    discountType: "FIXED_TOTAL" as "FIXED_TOTAL" | "PERCENTAGE" | "FLAT_DISCOUNT",
+    discountType: "FIXED_TOTAL" as "FIXED_TOTAL" | "PERCENTAGE" | "FLAT_DISCOUNT" | "CUSTOM_FORMULA",
     discountValue: 1,
+    customFormula: "moduleCount * 250",
+    formulaTarget: "DISCOUNT" as "DISCOUNT" | "FINAL_PRICE",
     isActive: true,
     // Editable Rules
     minOrderValue: "" as string | number,
@@ -121,6 +129,10 @@ export default function AdminVouchersPage() {
     validFrom: "",
     validUntil: "",
   });
+
+  // Simulator state for testing custom formulas
+  const [simCartTotal, setSimCartTotal] = useState(2400);
+  const [simModuleCount, setSimModuleCount] = useState(2);
 
   // Delete confirmation
   const [deleteTarget, setDeleteTarget] = useState<VoucherItem | null>(null);
@@ -182,6 +194,8 @@ export default function AdminVouchersPage() {
       description: "",
       discountType: "FIXED_TOTAL",
       discountValue: 1,
+      customFormula: "moduleCount * 250",
+      formulaTarget: "DISCOUNT",
       isActive: true,
       minOrderValue: "",
       maxDiscountCap: "",
@@ -204,6 +218,8 @@ export default function AdminVouchersPage() {
       description: v.description || "",
       discountType: v.discountType,
       discountValue: v.discountValue,
+      customFormula: v.customFormula || "moduleCount * 250",
+      formulaTarget: v.formulaTarget || "DISCOUNT",
       isActive: v.isActive,
       minOrderValue: v.minOrderValue !== null ? v.minOrderValue : "",
       maxDiscountCap: v.maxDiscountCap !== null ? v.maxDiscountCap : "",
@@ -227,7 +243,7 @@ export default function AdminVouchersPage() {
       return;
     }
 
-    if (formData.discountValue <= 0) {
+    if (formData.discountType !== "CUSTOM_FORMULA" && formData.discountValue <= 0) {
       toast.error("Discount value must be greater than zero");
       setActiveTab("general");
       return;
@@ -239,6 +255,24 @@ export default function AdminVouchersPage() {
       return;
     }
 
+    if (formData.discountType === "CUSTOM_FORMULA") {
+      if (!formData.customFormula.trim()) {
+        toast.error("Please enter a custom formula expression");
+        setActiveTab("general");
+        return;
+      }
+      const testRes = evaluateVoucherFormula(formData.customFormula, {
+        cartTotal: simCartTotal,
+        moduleCount: simModuleCount,
+        formulaTarget: formData.formulaTarget,
+      });
+      if (!testRes.valid) {
+        toast.error(`Formula Error: ${testRes.error}`);
+        setActiveTab("general");
+        return;
+      }
+    }
+
     setSubmitting(true);
     try {
       const payload = {
@@ -246,6 +280,8 @@ export default function AdminVouchersPage() {
         description: formData.description.trim() || undefined,
         discountType: formData.discountType,
         discountValue: Number(formData.discountValue),
+        customFormula: formData.discountType === "CUSTOM_FORMULA" ? formData.customFormula.trim() : null,
+        formulaTarget: formData.discountType === "CUSTOM_FORMULA" ? formData.formulaTarget : "DISCOUNT",
         isActive: formData.isActive,
         minOrderValue: formData.minOrderValue !== "" ? Number(formData.minOrderValue) : null,
         maxDiscountCap: formData.maxDiscountCap !== "" ? Number(formData.maxDiscountCap) : null,
@@ -406,6 +442,16 @@ export default function AdminVouchersPage() {
             ₹{value} Flat Off
           </Badge>
         );
+      case "CUSTOM_FORMULA":
+        return (
+          <Badge
+            variant="outline"
+            className="border-purple-500/30 bg-purple-500/10 text-purple-700 dark:text-purple-300 font-semibold flex items-center gap-1 shrink-0"
+          >
+            <Zap className="h-3 w-3 text-purple-500" />
+            Custom Formula
+          </Badge>
+        );
       default:
         return <Badge variant="secondary">{value}</Badge>;
     }
@@ -413,6 +459,14 @@ export default function AdminVouchersPage() {
 
   function renderRulesSummaryBadges(v: VoucherItem) {
     const badges = [];
+
+    if (v.discountType === "CUSTOM_FORMULA" && v.customFormula) {
+      badges.push(
+        <Badge key="formula" variant="secondary" className="text-[10px] bg-purple-100 text-purple-800 dark:bg-purple-950 dark:text-purple-300 font-mono border border-purple-300/40">
+          fx: {v.customFormula} ({v.formulaTarget === "FINAL_PRICE" ? "Pay" : "Discount"})
+        </Badge>
+      );
+    }
 
     if (v.minOrderValue) {
       badges.push(
@@ -602,6 +656,7 @@ export default function AdminVouchersPage() {
                   <SelectItem value="FIXED_TOTAL" className="text-xs">Fixed Total (₹1)</SelectItem>
                   <SelectItem value="PERCENTAGE" className="text-xs">Percentage (%)</SelectItem>
                   <SelectItem value="FLAT_DISCOUNT" className="text-xs">Flat Off (₹)</SelectItem>
+                  <SelectItem value="CUSTOM_FORMULA" className="text-xs">Custom Formula (⚡)</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -851,7 +906,7 @@ export default function AdminVouchersPage() {
                         Click any card to change how discount is calculated
                       </span>
                     </Label>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
                       {/* Fixed Total */}
                       <button
                         type="button"
@@ -862,7 +917,7 @@ export default function AdminVouchersPage() {
                             discountValue: prev.discountType === "FIXED_TOTAL" ? prev.discountValue : 1,
                           }))
                         }
-                        className={`flex flex-col items-start p-3 rounded-lg border text-left transition-all cursor-pointer ${
+                        className={`flex flex-col items-start p-2.5 rounded-lg border text-left transition-all cursor-pointer ${
                           formData.discountType === "FIXED_TOTAL"
                             ? "border-primary bg-primary/10 text-foreground ring-1 ring-primary shadow-sm"
                             : "border-border bg-card hover:bg-muted/50 text-muted-foreground"
@@ -870,14 +925,14 @@ export default function AdminVouchersPage() {
                       >
                         <div className="flex items-center gap-1.5 font-semibold text-xs text-foreground">
                           <Ticket className="w-3.5 h-3.5 text-primary" />
-                          <span>Fixed Total Price</span>
+                          <span>Fixed Total</span>
                         </div>
-                        <p className="text-[10.5px] text-muted-foreground mt-1 leading-snug">
-                          Customer pays exactly this final total (e.g. ₹1 for payment testing)
+                        <p className="text-[10px] text-muted-foreground mt-1 leading-snug">
+                          Customer pays fixed price (e.g. ₹1)
                         </p>
                         {formData.discountType === "FIXED_TOTAL" && (
                           <span className="mt-2 text-[10px] font-semibold text-primary inline-flex items-center gap-1">
-                            <CheckCircle2 className="w-3 h-3" /> Active Rule
+                            <CheckCircle2 className="w-3 h-3" /> Active
                           </span>
                         )}
                       </button>
@@ -892,7 +947,7 @@ export default function AdminVouchersPage() {
                             discountValue: prev.discountType === "PERCENTAGE" ? prev.discountValue : 20,
                           }))
                         }
-                        className={`flex flex-col items-start p-3 rounded-lg border text-left transition-all cursor-pointer ${
+                        className={`flex flex-col items-start p-2.5 rounded-lg border text-left transition-all cursor-pointer ${
                           formData.discountType === "PERCENTAGE"
                             ? "border-primary bg-primary/10 text-foreground ring-1 ring-primary shadow-sm"
                             : "border-border bg-card hover:bg-muted/50 text-muted-foreground"
@@ -900,14 +955,14 @@ export default function AdminVouchersPage() {
                       >
                         <div className="flex items-center gap-1.5 font-semibold text-xs text-foreground">
                           <Percent className="w-3.5 h-3.5 text-primary" />
-                          <span>Percentage Off (%)</span>
+                          <span>Percentage Off</span>
                         </div>
-                        <p className="text-[10.5px] text-muted-foreground mt-1 leading-snug">
-                          Deducts a percentage from cart total (e.g. 20% or 50% off)
+                        <p className="text-[10px] text-muted-foreground mt-1 leading-snug">
+                          Deducts % from cart (e.g. 20% off)
                         </p>
                         {formData.discountType === "PERCENTAGE" && (
                           <span className="mt-2 text-[10px] font-semibold text-primary inline-flex items-center gap-1">
-                            <CheckCircle2 className="w-3 h-3" /> Active Rule
+                            <CheckCircle2 className="w-3 h-3" /> Active
                           </span>
                         )}
                       </button>
@@ -922,7 +977,7 @@ export default function AdminVouchersPage() {
                             discountValue: prev.discountType === "FLAT_DISCOUNT" ? prev.discountValue : 500,
                           }))
                         }
-                        className={`flex flex-col items-start p-3 rounded-lg border text-left transition-all cursor-pointer ${
+                        className={`flex flex-col items-start p-2.5 rounded-lg border text-left transition-all cursor-pointer ${
                           formData.discountType === "FLAT_DISCOUNT"
                             ? "border-primary bg-primary/10 text-foreground ring-1 ring-primary shadow-sm"
                             : "border-border bg-card hover:bg-muted/50 text-muted-foreground"
@@ -930,57 +985,292 @@ export default function AdminVouchersPage() {
                       >
                         <div className="flex items-center gap-1.5 font-semibold text-xs text-foreground">
                           <IndianRupee className="w-3.5 h-3.5 text-primary" />
-                          <span>Flat Amount Off (₹)</span>
+                          <span>Flat Amount Off</span>
                         </div>
-                        <p className="text-[10.5px] text-muted-foreground mt-1 leading-snug">
-                          Deducts a flat rupee discount from cart (e.g. ₹500 off)
+                        <p className="text-[10px] text-muted-foreground mt-1 leading-snug">
+                          Deducts fixed rupees (e.g. ₹500 off)
                         </p>
                         {formData.discountType === "FLAT_DISCOUNT" && (
                           <span className="mt-2 text-[10px] font-semibold text-primary inline-flex items-center gap-1">
-                            <CheckCircle2 className="w-3 h-3" /> Active Rule
+                            <CheckCircle2 className="w-3 h-3" /> Active
+                          </span>
+                        )}
+                      </button>
+
+                      {/* Custom Formula */}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setFormData((prev) => ({
+                            ...prev,
+                            discountType: "CUSTOM_FORMULA",
+                            customFormula: prev.customFormula || "moduleCount * 250",
+                          }))
+                        }
+                        className={`flex flex-col items-start p-2.5 rounded-lg border text-left transition-all cursor-pointer ${
+                          formData.discountType === "CUSTOM_FORMULA"
+                            ? "border-purple-500 bg-purple-500/10 text-foreground ring-1 ring-purple-500 shadow-sm"
+                            : "border-border bg-card hover:bg-muted/50 text-muted-foreground"
+                        }`}
+                      >
+                        <div className="flex items-center gap-1.5 font-semibold text-xs text-foreground">
+                          <Zap className="w-3.5 h-3.5 text-purple-500" />
+                          <span>Custom Formula</span>
+                        </div>
+                        <p className="text-[10px] text-muted-foreground mt-1 leading-snug">
+                          Type custom rates, per module, or math
+                        </p>
+                        {formData.discountType === "CUSTOM_FORMULA" && (
+                          <span className="mt-2 text-[10px] font-semibold text-purple-600 dark:text-purple-400 inline-flex items-center gap-1">
+                            <CheckCircle2 className="w-3 h-3" /> Active
                           </span>
                         )}
                       </button>
                     </div>
                   </div>
 
-                  <div className="space-y-1.5">
-                    <Label htmlFor="discount-val" className="text-xs font-semibold">
-                      {formData.discountType === "PERCENTAGE"
-                        ? "Discount Percentage (1 - 100%) *"
-                        : formData.discountType === "FIXED_TOTAL"
-                        ? "Total Final Cart Price to Charge (₹) *"
-                        : "Flat Discount Rupee Deduction (₹) *"}
-                    </Label>
-                    <div className="relative">
-                      <Input
-                        id="discount-val"
-                        type="number"
-                        step={formData.discountType === "PERCENTAGE" ? "1" : "0.01"}
-                        min="0.01"
-                        max={formData.discountType === "PERCENTAGE" ? "100" : undefined}
-                        value={formData.discountValue}
-                        onChange={(e) =>
-                          setFormData((prev) => ({
-                            ...prev,
-                            discountValue: parseFloat(e.target.value) || 0,
-                          }))
-                        }
-                        required
-                        className="h-9 text-xs pl-7"
-                      />
-                      <span className="absolute left-2.5 top-2.5 text-muted-foreground text-xs font-medium">
-                        {formData.discountType === "PERCENTAGE" ? "%" : "₹"}
-                      </span>
+                  {formData.discountType === "CUSTOM_FORMULA" ? (
+                    /* CUSTOM FORMULA BUILDER & SIMULATOR */
+                    <div className="p-3.5 rounded-lg border border-purple-500/30 bg-purple-500/[0.04] space-y-3">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-1.5 font-semibold text-xs text-purple-900 dark:text-purple-200">
+                          <Code2 className="w-4 h-4 text-purple-600" />
+                          <span>Custom Calculation Formula & Rules</span>
+                        </div>
+
+                        {/* Formula Target Switcher */}
+                        <div className="flex items-center bg-muted/60 p-0.5 rounded-md border text-[10.5px]">
+                          <button
+                            type="button"
+                            onClick={() => setFormData((p) => ({ ...p, formulaTarget: "DISCOUNT" }))}
+                            className={`px-2 py-1 rounded transition-colors ${
+                              formData.formulaTarget === "DISCOUNT"
+                                ? "bg-primary text-primary-foreground font-semibold shadow-xs"
+                                : "text-muted-foreground hover:text-foreground"
+                            }`}
+                          >
+                            Deducts Discount (₹)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setFormData((p) => ({ ...p, formulaTarget: "FINAL_PRICE" }))}
+                            className={`px-2 py-1 rounded transition-colors ${
+                              formData.formulaTarget === "FINAL_PRICE"
+                                ? "bg-primary text-primary-foreground font-semibold shadow-xs"
+                                : "text-muted-foreground hover:text-foreground"
+                            }`}
+                          >
+                            Charges Final Price (₹)
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Formula Textarea/Input */}
+                      <div className="space-y-1.5">
+                        <Label htmlFor="custom-formula-input" className="text-xs font-semibold flex items-center justify-between">
+                          <span>Enter Formula Expression *</span>
+                          <span className="text-[10px] text-muted-foreground font-normal">
+                            Variables: <code className="font-mono text-primary font-bold">cartTotal</code>, <code className="font-mono text-primary font-bold">moduleCount</code>
+                          </span>
+                        </Label>
+                        <div className="relative">
+                          <Input
+                            id="custom-formula-input"
+                            value={formData.customFormula}
+                            onChange={(e) =>
+                              setFormData((prev) => ({ ...prev, customFormula: e.target.value }))
+                            }
+                            placeholder="e.g. moduleCount * 250 or moduleCount >= 3 ? cartTotal * 0.4 : cartTotal * 0.2"
+                            required
+                            className="font-mono text-xs h-9 bg-background"
+                          />
+                        </div>
+                      </div>
+
+                      {/* Quick Presets */}
+                      <div className="space-y-1.5">
+                        <span className="text-[10.5px] font-semibold text-muted-foreground">
+                          Quick Presets (Click to insert):
+                        </span>
+                        <div className="flex flex-wrap gap-1.5">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-6 text-[10px] px-2"
+                            onClick={() =>
+                              setFormData((p) => ({
+                                ...p,
+                                customFormula: "moduleCount * 250",
+                                formulaTarget: "DISCOUNT",
+                              }))
+                            }
+                          >
+                            ₹250 off per module
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-6 text-[10px] px-2"
+                            onClick={() =>
+                              setFormData((p) => ({
+                                ...p,
+                                customFormula: "moduleCount * 99",
+                                formulaTarget: "FINAL_PRICE",
+                              }))
+                            }
+                          >
+                            Charge ₹99 per module
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-6 text-[10px] px-2"
+                            onClick={() =>
+                              setFormData((p) => ({
+                                ...p,
+                                customFormula: "moduleCount >= 3 ? cartTotal * 0.4 : cartTotal * 0.2",
+                                formulaTarget: "DISCOUNT",
+                              }))
+                            }
+                          >
+                            Tiered: 40% if 3+ modules, else 20%
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-6 text-[10px] px-2"
+                            onClick={() =>
+                              setFormData((p) => ({
+                                ...p,
+                                customFormula: "min(cartTotal * 0.5, 1500)",
+                                formulaTarget: "DISCOUNT",
+                              }))
+                            }
+                          >
+                            50% off up to max ₹1,500
+                          </Button>
+                        </div>
+                      </div>
+
+                      {/* Live Formula Simulator & Validator */}
+                      {(() => {
+                        const simRes = evaluateVoucherFormula(formData.customFormula, {
+                          cartTotal: simCartTotal,
+                          moduleCount: simModuleCount,
+                          formulaTarget: formData.formulaTarget,
+                        });
+
+                        return (
+                          <div className="p-2.5 rounded-md border border-border/80 bg-background space-y-2">
+                            <div className="flex items-center justify-between">
+                              <div className="flex items-center gap-1.5 text-xs font-semibold">
+                                <Calculator className="w-3.5 h-3.5 text-primary" />
+                                <span>Formula Live Simulator</span>
+                              </div>
+                              {simRes.valid ? (
+                                <Badge variant="outline" className="text-[10px] border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">
+                                  ✓ Valid Syntax
+                                </Badge>
+                              ) : (
+                                <Badge variant="destructive" className="text-[10px]">
+                                  Syntax Error
+                                </Badge>
+                              )}
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-2 text-xs">
+                              <div>
+                                <span className="text-[10px] text-muted-foreground block mb-0.5">Test Cart Total (₹):</span>
+                                <Input
+                                  type="number"
+                                  min="0"
+                                  step="100"
+                                  value={simCartTotal}
+                                  onChange={(e) => setSimCartTotal(Number(e.target.value) || 0)}
+                                  className="h-7 text-xs font-mono"
+                                />
+                              </div>
+                              <div>
+                                <span className="text-[10px] text-muted-foreground block mb-0.5">Test Module Count:</span>
+                                <Input
+                                  type="number"
+                                  min="1"
+                                  max="10"
+                                  value={simModuleCount}
+                                  onChange={(e) => setSimModuleCount(Number(e.target.value) || 1)}
+                                  className="h-7 text-xs font-mono"
+                                />
+                              </div>
+                            </div>
+
+                            {simRes.valid ? (
+                              <div className="p-2 rounded bg-muted/40 text-xs flex items-center justify-between border">
+                                <div>
+                                  <span className="text-muted-foreground text-[11px]">Calculated Discount: </span>
+                                  <span className="font-bold text-emerald-600 dark:text-emerald-400">
+                                    ₹{simRes.discountAmount.toLocaleString("en-IN")}
+                                  </span>
+                                </div>
+                                <div>
+                                  <span className="text-muted-foreground text-[11px]">Final Cart Total: </span>
+                                  <span className="font-bold text-foreground">
+                                    ₹{simRes.finalPrice.toLocaleString("en-IN")}
+                                  </span>
+                                </div>
+                              </div>
+                            ) : (
+                              <p className="text-[11px] text-destructive bg-destructive/10 p-2 rounded border border-destructive/20">
+                                {simRes.error}
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </div>
-                    <p className="text-[10.5px] text-muted-foreground">
-                      {formData.discountType === "PERCENTAGE"
-                        ? `A ${formData.discountValue || 0}% discount will be deducted from the customer's total at checkout.`
-                        : formData.discountType === "FIXED_TOTAL"
-                        ? `The customer's entire order total will be set to exactly ₹${formData.discountValue || 0} regardless of cart size.`
-                        : `A flat deduction of ₹${formData.discountValue || 0} will be subtracted from the customer's cart.`}
-                    </p>
-                  </div>
+                  ) : (
+                    /* Standard Value Input for Fixed Total, Percentage, Flat Discount */
+                    <div className="space-y-1.5">
+                      <Label htmlFor="discount-val" className="text-xs font-semibold">
+                        {formData.discountType === "PERCENTAGE"
+                          ? "Discount Percentage (1 - 100%) *"
+                          : formData.discountType === "FIXED_TOTAL"
+                          ? "Total Final Cart Price to Charge (₹) *"
+                          : "Flat Discount Rupee Deduction (₹) *"}
+                      </Label>
+                      <div className="relative">
+                        <Input
+                          id="discount-val"
+                          type="number"
+                          step={formData.discountType === "PERCENTAGE" ? "1" : "0.01"}
+                          min="0.01"
+                          max={formData.discountType === "PERCENTAGE" ? "100" : undefined}
+                          value={formData.discountValue}
+                          onChange={(e) =>
+                            setFormData((prev) => ({
+                              ...prev,
+                              discountValue: parseFloat(e.target.value) || 0,
+                            }))
+                          }
+                          required
+                          className="h-9 text-xs pl-7"
+                        />
+                        <span className="absolute left-2.5 top-2.5 text-muted-foreground text-xs font-medium">
+                          {formData.discountType === "PERCENTAGE" ? "%" : "₹"}
+                        </span>
+                      </div>
+                      <p className="text-[10.5px] text-muted-foreground">
+                        {formData.discountType === "PERCENTAGE"
+                          ? `A ${formData.discountValue || 0}% discount will be deducted from the customer's total at checkout.`
+                          : formData.discountType === "FIXED_TOTAL"
+                          ? `The customer's entire order total will be set to exactly ₹${formData.discountValue || 0} regardless of cart size.`
+                          : `A flat deduction of ₹${formData.discountValue || 0} will be subtracted from the customer's cart.`}
+                      </p>
+                    </div>
+                  )}
                 </div>
 
                 {/* Active Toggle Switch */}

@@ -2,13 +2,16 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { validateFormulaSyntax } from "@/lib/voucher-formula";
 
 type RouteParams = { params: Promise<{ id: string }> };
 
 const updateVoucherSchema = z.object({
   description: z.string().trim().max(255).optional().nullable(),
-  discountType: z.enum(["FIXED_TOTAL", "PERCENTAGE", "FLAT_DISCOUNT"]).optional(),
+  discountType: z.enum(["FIXED_TOTAL", "PERCENTAGE", "FLAT_DISCOUNT", "CUSTOM_FORMULA"]).optional(),
   discountValue: z.coerce.number().positive("Discount value must be greater than 0").optional(),
+  customFormula: z.string().trim().max(500).optional().nullable(),
+  formulaTarget: z.enum(["DISCOUNT", "FINAL_PRICE"]).optional().nullable(),
   isActive: z.boolean().optional(),
   minOrderValue: z.coerce.number().positive().optional().nullable(),
   maxDiscountCap: z.coerce.number().positive().optional().nullable(),
@@ -86,8 +89,35 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
   if (parsed.data.discountType !== undefined) {
     data.discountType = parsed.data.discountType;
   }
+
+  const effectiveType = parsed.data.discountType || existing.discountType;
+  if (parsed.data.customFormula !== undefined) {
+    if (effectiveType === "CUSTOM_FORMULA") {
+      if (!parsed.data.customFormula || !parsed.data.customFormula.trim()) {
+        return NextResponse.json(
+          { error: "A formula expression is required when choosing Custom Formula" },
+          { status: 400 }
+        );
+      }
+      const syntaxCheck = validateFormulaSyntax(parsed.data.customFormula);
+      if (!syntaxCheck.valid) {
+        return NextResponse.json(
+          { error: `Invalid formula syntax: ${syntaxCheck.error}` },
+          { status: 400 }
+        );
+      }
+    }
+    data.customFormula = parsed.data.customFormula || null;
+  } else if (parsed.data.discountType && parsed.data.discountType !== "CUSTOM_FORMULA") {
+    data.customFormula = null;
+  }
+
+  if (parsed.data.formulaTarget !== undefined) {
+    data.formulaTarget = parsed.data.formulaTarget || "DISCOUNT";
+  }
+
   if (parsed.data.discountValue !== undefined) {
-    if (parsed.data.discountType === "PERCENTAGE" || (existing.discountType === "PERCENTAGE" && !parsed.data.discountType)) {
+    if (effectiveType === "PERCENTAGE") {
       if (parsed.data.discountValue <= 0 || parsed.data.discountValue > 100) {
         return NextResponse.json(
           { error: "Percentage discount must be between 1% and 100%" },

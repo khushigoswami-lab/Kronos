@@ -28,6 +28,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { evaluateVoucherFormula } from "@/lib/voucher-formula";
 import { formatCurrency } from "@/lib/utils";
 import { useZohoPayments, ZPAYMENTS_SDK_URL } from "@/hooks/useZohoPayments";
 
@@ -71,10 +72,12 @@ export function PurchaseStub() {
   const [voucherInput, setVoucherInput] = useState("");
   const [appliedVoucher, setAppliedVoucher] = useState<string | null>(null);
   const [voucherDetails, setVoucherDetails] = useState<{
-    discountType: "FIXED_TOTAL" | "PERCENTAGE" | "FLAT_DISCOUNT";
+    discountType: "FIXED_TOTAL" | "PERCENTAGE" | "FLAT_DISCOUNT" | "CUSTOM_FORMULA";
     discountValue: number;
     description?: string | null;
     maxDiscountCap?: number | null;
+    customFormula?: string | null;
+    formulaTarget?: string | null;
   } | null>(null);
   const [voucherError, setVoucherError] = useState<string | null>(null);
   const confirmationHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -91,7 +94,7 @@ export function PurchaseStub() {
     [modules, selectedKeys, seatCount]
   );
   const grandTotal = useMemo(
-    () => lineItems.reduce((acc, it) => acc + it.totalCost, 0),
+    () => lineItems.reduce((acc, item) => acc + item.totalCost, 0),
     [lineItems]
   );
 
@@ -110,6 +113,14 @@ export function PurchaseStub() {
     }
     if (voucherDetails.discountType === "FLAT_DISCOUNT") {
       return Math.max(0, grandTotal - voucherDetails.discountValue);
+    }
+    if (voucherDetails.discountType === "CUSTOM_FORMULA") {
+      const res = evaluateVoucherFormula(voucherDetails.customFormula || "", {
+        cartTotal: grandTotal,
+        moduleCount: selectedKeys.size,
+        formulaTarget: (voucherDetails.formulaTarget as any) || "DISCOUNT",
+      });
+      return res.valid ? res.finalPrice : grandTotal;
     }
     return 1;
   }, [isVoucherApplied, selectedKeys.size, grandTotal, voucherDetails]);
@@ -154,6 +165,8 @@ export function PurchaseStub() {
             discountValue: v.discountValue,
             description: v.description,
             maxDiscountCap: v.maxDiscountCap,
+            customFormula: v.customFormula,
+            formulaTarget: v.formulaTarget,
           });
           setVoucherInput("");
           setVoucherError(null);
