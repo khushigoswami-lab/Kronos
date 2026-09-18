@@ -58,6 +58,8 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: false, error: "Signup not found" }, { status: 404 });
   }
 
+  let pendingOrder: any = null;
+
   // 2. Cryptographic Check & Replay Prevention (if payment required)
   if (!bypassPayment) {
     if (!payment_id || !signature || !reference_id) {
@@ -78,7 +80,7 @@ export async function POST(request: NextRequest) {
     }
 
     // B. Fetch Pending Order State
-    const pendingOrder = await prisma.pendingCheckout.findUnique({
+    pendingOrder = await prisma.pendingCheckout.findUnique({
       where: { referenceId: reference_id },
     });
 
@@ -168,7 +170,11 @@ export async function POST(request: NextRequest) {
           where: { key: { in: moduleKeys }, status: "ACTIVE" },
         });
 
-        for (const mod of modules) {
+        const orderPayload = pendingOrder?.payload as any;
+        const isVoucherActive = Boolean(orderPayload?.appliedVoucher);
+
+        for (let i = 0; i < modules.length; i++) {
+          const mod = modules[i];
           const sub = await tx.chapterModuleSubscription.upsert({
             where: { chapterId_moduleId: { chapterId, moduleId: mod.id } },
             create: {
@@ -185,7 +191,10 @@ export async function POST(request: NextRequest) {
             },
           });
 
-          const modulePrice = Number(mod.pricePerMemberPerTenure) * seatCount;
+          // If voucher was applied (e.g. ₹1 test), allocate ₹1 on first module and ₹0 on others
+          const modulePrice = isVoucherActive
+            ? (i === 0 ? 1 : 0)
+            : Number(mod.pricePerMemberPerTenure) * seatCount;
 
           // Record payment audit entry
           if (!bypassPayment && payment_id) {

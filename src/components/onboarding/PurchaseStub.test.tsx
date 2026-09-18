@@ -107,4 +107,23 @@ describe("PurchaseStub", () => {
       expect(screen.getByText("No modules available to purchase.")).toBeInTheDocument()
     );
   });
+
+  it("applies TEST1RS voucher and updates payment button to 1 INR", async () => {
+    mockModulesFetch();
+    render(<PurchaseStub />);
+    await waitFor(() => expect(screen.getAllByText("Traffic Light")[0]).toBeInTheDocument());
+
+    const voucherInput = screen.getByPlaceholderText(/Enter voucher/i);
+    const applyButton = screen.getByRole("button", { name: /^Apply$/i });
+
+    fireEvent.change(voucherInput, { target: { value: "TEST1RS" } });
+    fireEvent.click(applyButton);
+
+    await waitFor(() => {
+      expect(screen.getByText(/Voucher Active/i)).toBeInTheDocument();
+      expect(screen.getByText(/Special Offer: All modules for ₹1.00 total!/i)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /Proceed to Zoho Payment \(₹1\.00\)/i })).toBeInTheDocument();
+    });
+  });
 });
+

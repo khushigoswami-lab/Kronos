@@ -7,7 +7,13 @@ import { zohoClient } from "@/lib/zoho";
 const createOrderSchema = z.object({
   chapterId: z.string().min(1),
   moduleKeys: z.array(z.string()).default([]),
+  voucherCode: z.string().trim().optional(),
 });
+
+/**
+ * Valid voucher codes that set the total price to ₹1 (useful for testing live gateway transactions)
+ */
+export const ONE_RUPEE_VOUCHERS = new Set(["TEST1RS", "1RS", "ONE", "VOUCHER1", "TEST1", "ONEINR"]);
 
 /**
  * Step 1: Server-Authoritative Session Creator
@@ -26,7 +32,7 @@ export async function POST(request: NextRequest) {
   if (!parsed.success) {
     return NextResponse.json({ success: false, error: "chapterId is required" }, { status: 400 });
   }
-  const { chapterId, moduleKeys } = parsed.data;
+  const { chapterId, moduleKeys, voucherCode } = parsed.data;
 
   // 1. Fetch chapter & admin details
   const [chapter, admin] = await Promise.all([
@@ -57,7 +63,24 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  // 3. Handle zero-amount or free bypass
+  // 3. Handle voucher discounts (e.g. 1 INR for all modules)
+  let appliedVoucher: string | null = null;
+  if (voucherCode) {
+    const normalized = voucherCode.trim().toUpperCase();
+    if (ONE_RUPEE_VOUCHERS.has(normalized)) {
+      appliedVoucher = normalized;
+      if (activeModules.length > 0) {
+        totalAmount = 1; // All modules cost 1 INR total!
+      }
+    } else {
+      return NextResponse.json(
+        { success: false, error: `Invalid voucher code "${voucherCode}". Valid 1-Rupee test codes: TEST1RS, 1RS` },
+        { status: 400 }
+      );
+    }
+  }
+
+  // 4. Handle zero-amount or free bypass
   if (totalAmount <= 0) {
     return NextResponse.json({
       success: true,
@@ -71,10 +94,10 @@ export async function POST(request: NextRequest) {
     });
   }
 
-  // 4. Generate unique reference ID
+  // 5. Generate unique reference ID
   const referenceId = "ORD-" + crypto.randomBytes(8).toString("hex").toUpperCase();
 
-  // 5. Record pending checkout in database state machine
+  // 6. Record pending checkout in database state machine
   const insertCheckout = async () => {
     return prisma.pendingCheckout.create({
       data: {
@@ -87,6 +110,7 @@ export async function POST(request: NextRequest) {
           chapterName: chapter.name,
           moduleKeys: activeModules.map((m) => m.key),
           seatCount,
+          appliedVoucher,
           unitPrices: activeModules.map((m) => ({
             key: m.key,
             name: m.name,
@@ -180,6 +204,7 @@ export async function POST(request: NextRequest) {
         payments_session_id: paymentsSessionId,
         reference_id: referenceId,
         total_amount: totalAmount,
+        applied_voucher: appliedVoucher,
         currency: "INR",
         account_id: accountId,
         api_key:

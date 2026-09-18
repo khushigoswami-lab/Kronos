@@ -11,10 +11,13 @@ import {
   ShieldCheck,
   CreditCard,
   AlertCircle,
+  Tag,
+  X,
 } from "lucide-react";
 import Script from "next/script";
 
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import {
@@ -65,6 +68,9 @@ export function PurchaseStub() {
   const [activatedModules, setActivatedModules] = useState<string[]>([]);
   const [paymentReceipt, setPaymentReceipt] = useState<PaymentReceipt | null>(null);
   const [redirectUrl, setRedirectUrl] = useState<string | null>(null);
+  const [voucherInput, setVoucherInput] = useState("");
+  const [appliedVoucher, setAppliedVoucher] = useState<string | null>(null);
+  const [voucherError, setVoucherError] = useState<string | null>(null);
   const confirmationHeadingRef = useRef<HTMLHeadingElement>(null);
 
   const seatCount = chapterSeatCeiling ?? 0;
@@ -82,6 +88,32 @@ export function PurchaseStub() {
     () => lineItems.reduce((acc, it) => acc + it.totalCost, 0),
     [lineItems]
   );
+
+  const isVoucherApplied = Boolean(appliedVoucher);
+  const effectiveTotal = isVoucherApplied && selectedKeys.size > 0 ? 1 : grandTotal;
+
+  const SUPPORTED_VOUCHERS = new Set(["TEST1RS", "1RS", "ONE", "VOUCHER1", "TEST1", "ONEINR"]);
+
+  function handleApplyVoucher() {
+    setVoucherError(null);
+    const code = voucherInput.trim().toUpperCase();
+    if (!code) {
+      setVoucherError("Please enter a voucher code.");
+      return;
+    }
+    if (SUPPORTED_VOUCHERS.has(code)) {
+      setAppliedVoucher(code);
+      setVoucherInput("");
+      setVoucherError(null);
+    } else {
+      setVoucherError(`"${voucherInput}" is not a valid voucher. Try TEST1RS or 1RS.`);
+    }
+  }
+
+  function handleRemoveVoucher() {
+    setAppliedVoucher(null);
+    setVoucherError(null);
+  }
 
   useEffect(() => {
     const query = chapterId ? `?chapterId=${encodeURIComponent(chapterId)}` : "";
@@ -175,7 +207,11 @@ export function PurchaseStub() {
       const response = await fetch("/api/public/signup/create-order", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ chapterId, moduleKeys }),
+        body: JSON.stringify({
+          chapterId,
+          moduleKeys,
+          voucherCode: appliedVoucher || undefined,
+        }),
       });
 
       const resJson = await response.json();
@@ -526,14 +562,104 @@ export function PurchaseStub() {
                   </div>
                 ))}
               </div>
+
+              {/* Voucher / Coupon Code input & status */}
+              <div className="border-t border-border/60 pt-3 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium text-foreground flex items-center gap-1.5">
+                    <Tag className="h-3.5 w-3.5 text-primary" />
+                    Have a Voucher or Promo Code?
+                  </span>
+                  {appliedVoucher && (
+                    <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                      Voucher Active
+                    </span>
+                  )}
+                </div>
+
+                {appliedVoucher ? (
+                  <div className="flex items-center justify-between p-2.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs">
+                    <div className="flex items-center gap-2 text-emerald-800 dark:text-emerald-300">
+                      <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                      <div>
+                        <span className="font-semibold tracking-wider">{appliedVoucher}</span>
+                        <span className="block text-[11px] text-emerald-700 dark:text-emerald-400">
+                          Special Offer: All modules for ₹1.00 total!
+                        </span>
+                      </div>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 px-2 text-xs text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                      onClick={handleRemoveVoucher}
+                    >
+                      <X className="h-3.5 w-3.5 mr-1" />
+                      Remove
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    <div className="flex gap-2">
+                      <Input
+                        type="text"
+                        placeholder="Enter voucher (e.g. TEST1RS)"
+                        value={voucherInput}
+                        onChange={(e) => {
+                          setVoucherInput(e.target.value);
+                          if (voucherError) setVoucherError(null);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            handleApplyVoucher();
+                          }
+                        }}
+                        className="h-8 text-xs uppercase placeholder:normal-case"
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={handleApplyVoucher}
+                        className="h-8 text-xs font-semibold px-3 shrink-0"
+                      >
+                        Apply
+                      </Button>
+                    </div>
+                    {voucherError && (
+                      <p className="text-[11px] text-destructive flex items-center gap-1">
+                        <AlertCircle className="h-3 w-3 shrink-0" />
+                        {voucherError}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {appliedVoucher && (
+                <div className="flex justify-between text-xs text-emerald-600 dark:text-emerald-400 font-medium">
+                  <span>Voucher Discount ({appliedVoucher}):</span>
+                  <span>-{formatCurrency(Math.max(0, grandTotal - 1), lineItems[0]?.currency ?? "INR")}</span>
+                </div>
+              )}
+
               <div className="border-t border-border/60 pt-2 flex items-baseline justify-between">
                 <div>
                   <span className="text-sm font-semibold text-foreground">Total Investment</span>
-                  <span className="text-xs text-muted-foreground block">For 6 months chapter tenure</span>
+                  <span className="text-xs text-muted-foreground block">
+                    {appliedVoucher ? "Special 1 INR Voucher pricing" : "For 6 months chapter tenure"}
+                  </span>
                 </div>
                 <div className="text-right">
-                  <span className="text-2xl font-bold text-foreground">
-                    {formatCurrency(grandTotal, lineItems[0]?.currency ?? "INR")}
+                  {appliedVoucher && grandTotal > 1 && (
+                    <span className="text-xs text-muted-foreground line-through block">
+                      {formatCurrency(grandTotal, lineItems[0]?.currency ?? "INR")}
+                    </span>
+                  )}
+                  <span className={`text-2xl font-bold ${appliedVoucher ? "text-emerald-600 dark:text-emerald-400" : "text-foreground"}`}>
+                    {formatCurrency(effectiveTotal, lineItems[0]?.currency ?? "INR")}
                   </span>
                 </div>
               </div>
@@ -570,7 +696,7 @@ export function PurchaseStub() {
             ) : selectedKeys.size > 0 ? (
               <>
                 <CreditCard className="h-4 w-4" />
-                <span>Proceed to Zoho Payment ({formatCurrency(grandTotal, lineItems[0]?.currency ?? "INR")})</span>
+                <span>Proceed to Zoho Payment ({formatCurrency(effectiveTotal, lineItems[0]?.currency ?? "INR")})</span>
               </>
             ) : (
               <span>Skip &amp; Continue with Free Core</span>
