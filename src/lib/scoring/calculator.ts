@@ -599,6 +599,29 @@ export async function recalculateAllScores(
     membersProcessed += result.success + result.noData;
   }
 
+  // Update projected scores for the upcoming period if chapter exists
+  if (months.length > 0) {
+    try {
+      const chapter = await prisma.chapter.findUnique({
+        where: { id: chapterId },
+        select: { meetingDay: true, timezone: true, slipCutoffTimeOfDay: true },
+      });
+      if (chapter) {
+        const { getCurrentPeriodMonth } = await import("@/lib/utils/current-period");
+        const { calculateAndStoreProjectedScores } = await import("./projected-calculator");
+        const currentPeriodMonth = getCurrentPeriodMonth(
+          new Date(),
+          chapter.meetingDay,
+          chapter.timezone,
+          chapter.slipCutoffTimeOfDay,
+        );
+        await calculateAndStoreProjectedScores(chapterId, currentPeriodMonth);
+      }
+    } catch (err) {
+      console.warn("Failed to update projected scores during recalculation:", err);
+    }
+  }
+
   return {
     monthsProcessed: months.length,
     membersProcessed,

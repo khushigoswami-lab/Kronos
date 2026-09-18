@@ -7,6 +7,8 @@ import { z } from "zod";
 import { getScoringRules } from "@/lib/scoring/calculator";
 import { findMatchingThreshold } from "@/lib/scoring/thresholds";
 import { TRAFFIC_LIGHT_COLORS } from "@/lib/constants/colors";
+import { getCurrentPeriodMonth } from "@/lib/utils/current-period";
+import { ensureProjectedScores } from "@/lib/scoring/projected-calculator";
 
 interface RouteParams {
   params: Promise<{ chapterId: string }>;
@@ -96,6 +98,18 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       page: searchParams.get("page") || 1,
       limit: searchParams.get("limit") || 25,
     });
+
+    // Check if projected period is queried
+    const currentPeriod = getCurrentPeriodMonth(
+      new Date(),
+      chapter.meetingDay,
+      chapter.timezone,
+      chapter.slipCutoffTimeOfDay,
+    );
+
+    if (query.endMonth > currentPeriod) {
+      await ensureProjectedScores(chapterId, currentPeriod);
+    }
 
     // Get scoring rules for color lookups
     const rules = await getScoringRules(chapterId);

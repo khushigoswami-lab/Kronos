@@ -8,6 +8,7 @@ import { PublicScoreBoard } from "./PublicScoreBoard";
 import { PublicScoreboardControls } from "@/components/scorecard/PublicScoreboardControls";
 import { cookies } from "next/headers";
 import { PublicPinPrompt } from "@/components/public/PublicPinPrompt";
+import { ensureProjectedScores } from "@/lib/scoring/projected-calculator";
 
 export const metadata = { robots: "noindex, nofollow" };
 
@@ -48,6 +49,7 @@ export default async function PublicScoreBoardPage({
   );
 
   const selectedPeriod = requestedPeriod ?? currentPeriod;
+  const isProjected = selectedPeriod > currentPeriod;
 
   const anyScore = await prisma.monthlyScore.findFirst({
     where: { chapterId: chapter.id },
@@ -63,6 +65,11 @@ export default async function PublicScoreBoardPage({
     );
   }
 
+  // If projected period is selected, ensure projected scores are computed and fresh
+  if (isProjected) {
+    await ensureProjectedScores(chapter.id, currentPeriod);
+  }
+
   // Past period disabled in the dropdown if no scores exist for it (newer chapters).
   const pastEnd = addMonths(currentPeriod, -1);
   const pastScoreExists = await prisma.monthlyScore.findFirst({
@@ -73,17 +80,21 @@ export default async function PublicScoreBoardPage({
     pastDisabled: !pastScoreExists,
   });
 
-  // Trend arrows relative to the displayed period — not hardcoded to latest.
-  const previousMonth = await prisma.monthlyScore.findFirst({
-    where: { chapterId: chapter.id, month: { lt: selectedPeriod } },
-    orderBy: { month: "desc" },
-    select: { month: true },
-  });
+  // Trend arrows: if projected, compare against current in-progress period; otherwise latest prior month.
+  const compareMonth = isProjected
+    ? currentPeriod
+    : (
+        await prisma.monthlyScore.findFirst({
+          where: { chapterId: chapter.id, month: { lt: selectedPeriod } },
+          orderBy: { month: "desc" },
+          select: { month: true },
+        })
+      )?.month;
 
   let previousScoreMap: Record<string, number> = {};
-  if (previousMonth) {
+  if (compareMonth) {
     const prevScores = await prisma.monthlyScore.findMany({
-      where: { chapterId: chapter.id, month: previousMonth.month },
+      where: { chapterId: chapter.id, month: compareMonth },
       select: { memberId: true, totalScore: true },
     });
     previousScoreMap = Object.fromEntries(
@@ -126,6 +137,8 @@ export default async function PublicScoreBoardPage({
         periodLabel={formatPeriodRange(selectedPeriod)}
         members={members}
         token={token}
+        isProjected={isProjected}
+        selectedPeriod={selectedPeriod}
       />
     </>
   );

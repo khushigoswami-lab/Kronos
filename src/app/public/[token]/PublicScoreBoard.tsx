@@ -55,11 +55,15 @@ export function PublicScoreBoard({
   periodLabel,
   members,
   token,
+  isProjected = false,
+  selectedPeriod,
 }: {
   chapterName: string;
   periodLabel: string;
   members: MemberScore[];
   token: string;
+  isProjected?: boolean;
+  selectedPeriod?: string;
 }) {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
@@ -115,9 +119,15 @@ export function PublicScoreBoard({
                 <h1 className="text-3xl font-extrabold tracking-tight">
                   {chapterName}
                 </h1>
-                <span className="px-2.5 py-0.5 rounded-full bg-primary/10 text-primary text-xs font-semibold uppercase tracking-wider">
-                  Live
-                </span>
+                {isProjected ? (
+                  <span className="px-2.5 py-0.5 rounded-full bg-status-warning text-status-warning-text text-xs font-semibold uppercase tracking-wider italic shadow-sm">
+                    Projected Forecast
+                  </span>
+                ) : (
+                  <span className="px-2.5 py-0.5 rounded-full bg-primary/10 text-primary text-xs font-semibold uppercase tracking-wider">
+                    Live
+                  </span>
+                )}
               </div>
               <p className="text-sm font-medium text-muted-foreground">{periodLabel}</p>
             </div>
@@ -203,7 +213,7 @@ export function PublicScoreBoard({
             return (
               <Link
                 key={member.memberId}
-                href={`/public/${token}/${member.memberId}`}
+                href={`/public/${token}/${member.memberId}${selectedPeriod ? `?period=${encodeURIComponent(selectedPeriod)}` : ""}`}
                 className={`group flex items-center p-4 rounded-2xl transition-all duration-200 hover:shadow-lg active:scale-[0.98] ${podiumClass} hover:border-primary/40 relative overflow-hidden`}
                 style={{ animationDelay: `${i * 15}ms` }}
               >
@@ -282,12 +292,21 @@ export function PublicScoreBoard({
           )}
         </div>
         
-        <div className="mt-8 flex items-start gap-2 p-3 bg-muted/30 rounded-xl border border-border/50 text-xs text-muted-foreground max-w-2xl mx-auto">
-          <Info className="w-4 h-4 shrink-0 text-muted-foreground/70" />
-          <p className="leading-relaxed">
-            Attendance for the next meeting is assumed as present. If you are marked absent, your score may decrease.
-          </p>
-        </div>
+        {isProjected ? (
+          <div className="mt-8 flex items-start gap-2 p-3 bg-status-warning/10 rounded-xl border border-status-warning/30 text-xs text-status-warning-text max-w-2xl mx-auto">
+            <Info className="w-4 h-4 shrink-0 text-status-warning-text/80 mt-0.5" />
+            <p className="leading-relaxed">
+              <strong>Projected Analysis:</strong> Scores are forecasted at current run-rate pace assuming 100% attendance in future meetings. Oldest month in the rolling 6-month window has been dropped.
+            </p>
+          </div>
+        ) : (
+          <div className="mt-8 flex items-start gap-2 p-3 bg-muted/30 rounded-xl border border-border/50 text-xs text-muted-foreground max-w-2xl mx-auto">
+            <Info className="w-4 h-4 shrink-0 text-muted-foreground/70" />
+            <p className="leading-relaxed">
+              Attendance for the next meeting is assumed as present. If you are marked absent, your score may decrease.
+            </p>
+          </div>
+        )}
       </div>
 
       {/* Footer */}

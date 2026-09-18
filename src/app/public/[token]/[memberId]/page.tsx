@@ -10,6 +10,7 @@ import { getCurrentPeriodMonth } from "@/lib/utils/current-period";
 import { ArrowLeft } from "lucide-react";
 import { cookies } from "next/headers";
 import { PublicPinPrompt } from "@/components/public/PublicPinPrompt";
+import { ensureProjectedScores } from "@/lib/scoring/projected-calculator";
 
 export const metadata = { robots: "noindex, nofollow" };
 
@@ -65,6 +66,11 @@ export default async function PublicMemberScorePage({
   );
 
   const selectedPeriod = requestedPeriod ?? currentPeriod;
+  const isProjected = selectedPeriod > currentPeriod;
+
+  if (isProjected) {
+    await ensureProjectedScores(chapter.id, currentPeriod);
+  }
 
   const monthlyScore = await prisma.monthlyScore.findFirst({
     where: { memberId: member.id, month: selectedPeriod },
@@ -105,7 +111,7 @@ export default async function PublicMemberScorePage({
     return (
       <div className="px-4 py-6 sm:px-6">
         <Link
-          href={`/public/${token}`}
+          href={`/public/${token}${requestedPeriod ? `?period=${encodeURIComponent(requestedPeriod)}` : ""}`}
           className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors mb-6"
         >
           <ArrowLeft className="h-4 w-4" />
@@ -129,7 +135,7 @@ export default async function PublicMemberScorePage({
     <div className="px-4 py-6 sm:px-6 lg:px-8">
       {/* Navigation */}
       <Link
-        href={`/public/${token}`}
+        href={`/public/${token}${requestedPeriod ? `?period=${encodeURIComponent(requestedPeriod)}` : ""}`}
         className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors"
       >
         <ArrowLeft className="h-4 w-4" />

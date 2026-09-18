@@ -6,6 +6,7 @@ import { PeriodSelector } from "./PeriodSelector";
 import type { PeriodEntry } from "@/lib/utils/period-utils";
 import { PeriodTransitionBanner } from "./PeriodTransitionBanner";
 import { InProgressBadge } from "./InProgressBadge";
+import { ProjectedBadge } from "./ProjectedBadge";
 import { usePeriodTransition } from "@/hooks/usePeriodTransition";
 
 interface PublicScoreboardControlsProps {
@@ -37,6 +38,8 @@ export function PublicScoreboardControls({
     [router, searchParams],
   );
 
+  const isProjected = selectedPeriod > currentPeriod;
+
   return (
     <div className="space-y-3">
       {shouldShow && previousPeriod && (
@@ -58,6 +61,9 @@ export function PublicScoreboardControls({
         />
         {selectedPeriod === currentPeriod && (
           <InProgressBadge />
+        )}
+        {isProjected && (
+          <ProjectedBadge />
         )}
       </div>
     </div>
