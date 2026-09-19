@@ -56,7 +56,7 @@ export function PublicPinPrompt({ token, chapterName, onUnlock }: PublicPinPromp
     <div className="flex min-h-[50vh] items-center justify-center p-4">
       <Card className="w-full max-w-md shadow-lg border-border/80">
         <CardHeader className="text-center space-y-3 pb-2">
-          {/* Chapter & BNI Branding row */}
+          {/* Chapter & TechnoDoc Branding row */}
           <div className="flex items-center justify-center gap-3">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
@@ -72,12 +72,9 @@ export function PublicPinPrompt({ token, chapterName, onUnlock }: PublicPinPromp
             </div>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              src="/images/bni-logo.png"
-              alt="BNI Logo"
-              className="h-7 w-auto object-contain bg-white/95 dark:bg-white rounded px-1 py-0.5 shadow-2xs border border-border/40"
-              onError={(e) => {
-                (e.target as HTMLImageElement).style.display = "none";
-              }}
+              src="/images/TechnoDoc-Logo.png"
+              alt="TechnoDoc Solutions"
+              className="h-7 w-auto object-contain bg-white rounded p-1 shadow-2xs border border-border/40"
             />
           </div>
 

@@ -23,9 +23,10 @@ describe("PublicHeader", () => {
     expect(chapterLogo).toBeInTheDocument();
     expect(chapterLogo).toHaveAttribute("src", "/images/chapter-logo.png");
 
-    const bniLogo = screen.getByAltText("BNI");
-    expect(bniLogo).toBeInTheDocument();
-    expect(bniLogo).toHaveAttribute("src", "/images/bni-logo.png");
+    const technoDocLogo = screen.getByAltText("TechnoDoc Solutions");
+    expect(technoDocLogo).toBeInTheDocument();
+    expect(technoDocLogo).toHaveAttribute("src", "/images/TechnoDoc-Logo.png");
+    expect(screen.getByText("Powered by")).toBeInTheDocument();
   });
 
   it("links to the chapter scoreboard", () => {

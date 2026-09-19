@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { ThemeToggle } from "@/components/layout/ThemeToggle";
-import { BarChart3 } from "lucide-react";
+import { BarChart3, ArrowRight } from "lucide-react";
 
 interface PublicHeaderProps {
   chapterName: string;
@@ -13,7 +13,6 @@ interface PublicHeaderProps {
 
 export function PublicHeader({ chapterName, token, slug }: PublicHeaderProps) {
   const [chapterLogoError, setChapterLogoError] = useState(false);
-  const [bniLogoError, setBniLogoError] = useState(false);
 
   const homeHref = `/public/${slug || token}`;
 
@@ -53,25 +52,38 @@ export function PublicHeader({ chapterName, token, slug }: PublicHeaderProps) {
           </div>
         </Link>
 
-        {/* Right: BNI Official Logo & Theme Toggle */}
-        <div className="flex items-center gap-2 sm:gap-4 shrink-0">
-          {!bniLogoError && (
-            <Link
-              href={homeHref}
-              className="flex items-center transition-opacity hover:opacity-90"
-              title="BNI Official Portal"
+        {/* Right: Own your chapter CTA, Powered by TechnoDoc Logo & Theme Toggle */}
+        <div className="flex items-center gap-2.5 sm:gap-3.5 shrink-0">
+          <Link
+            href="/signup"
+            className="hidden lg:inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:text-primary/90 bg-primary/10 hover:bg-primary/15 px-2.5 py-1 rounded-lg transition-colors border border-primary/20"
+          >
+            <span>Own your chapter</span>
+            <ArrowRight className="w-3 h-3" />
+          </Link>
+
+          <div className="flex items-center gap-1.5 sm:gap-2 sm:border-l sm:border-border/70 sm:pl-3">
+            <span className="hidden sm:inline-block text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+              Powered by
+            </span>
+            <a
+              href="https://technodoc.in"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center transition-opacity hover:opacity-85"
+              aria-label="Powered by TechnoDoc Solutions"
+              title="Powered by TechnoDoc Solutions"
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src="/images/bni-logo.png"
-                alt="BNI"
-                className="h-8 sm:h-10 w-auto object-contain bg-white/95 dark:bg-white rounded px-1.5 py-0.5 shadow-2xs border border-border/40 shrink-0"
-                onError={() => setBniLogoError(true)}
+                src="/images/TechnoDoc-Logo.png"
+                alt="TechnoDoc Solutions"
+                className="h-7 sm:h-8 w-auto object-contain rounded bg-white p-1 shadow-2xs border border-border/40 shrink-0 hover:scale-105 transition-transform"
               />
-            </Link>
-          )}
+            </a>
+          </div>
 
-          <div className="h-6 w-px bg-border/70 hidden sm:block" aria-hidden="true" />
+          <div className="h-5 w-px bg-border/70 hidden sm:block" aria-hidden="true" />
 
           <ThemeToggle />
         </div>
