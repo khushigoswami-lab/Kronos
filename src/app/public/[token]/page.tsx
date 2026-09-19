@@ -6,8 +6,6 @@ import { getCurrentPeriodMonth } from "@/lib/utils/current-period";
 import { addMonths, buildPeriodEntries, formatPeriodRange } from "@/lib/utils/period-utils";
 import { PublicScoreBoard } from "./PublicScoreBoard";
 import { PublicScoreboardControls } from "@/components/scorecard/PublicScoreboardControls";
-import { cookies } from "next/headers";
-import { PublicPinPrompt } from "@/components/public/PublicPinPrompt";
 import { ensureProjectedScores } from "@/lib/scoring/projected-calculator";
 
 export const metadata = { robots: "noindex, nofollow" };
@@ -27,16 +25,6 @@ export default async function PublicScoreBoardPage({
   // address bar matches what's shared going forward. Bookmarks keep working.
   if (chapter.matchedBy === "token") {
     redirect(`/public/${chapter.slug}`);
-  }
-
-  const cookieStore = await cookies();
-  const settings = chapter.settings as Record<string, any>;
-  const publicPin = settings?.publicPin;
-  if (publicPin) {
-    const hasAccess = cookieStore.get(`public_pin_auth_${chapter.id}`)?.value === "true";
-    if (!hasAccess) {
-      return <PublicPinPrompt token={token} chapterName={chapter.name} />;
-    }
   }
 
   // Meeting-day-aware current period (same as member scorecard).

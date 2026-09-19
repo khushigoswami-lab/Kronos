@@ -27,42 +27,42 @@ interface MemberScore {
 
 const STATUS_CONFIG: Record<
   string,
-  { label: string; badgeBg: string; text: string; dot: string }
+  { label: string; stroke: string; text: string; dot: string; badgeBg: string }
 > = {
   GREEN: {
     label: "Green",
-    badgeBg:
-      "bg-emerald-50 text-emerald-700 border-emerald-200/60 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800/40",
-    dot: "bg-emerald-500",
+    stroke: "stroke-emerald-500 text-emerald-500",
     text: "text-emerald-600 dark:text-emerald-400",
+    dot: "bg-emerald-500",
+    badgeBg: "bg-emerald-500/10",
   },
   AMBER: {
     label: "Amber",
-    badgeBg:
-      "bg-amber-50 text-amber-700 border-amber-200/60 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800/40",
-    dot: "bg-amber-500",
+    stroke: "stroke-amber-500 text-amber-500",
     text: "text-amber-600 dark:text-amber-400",
+    dot: "bg-amber-500",
+    badgeBg: "bg-amber-500/10",
   },
   RED: {
     label: "Red",
-    badgeBg:
-      "bg-rose-50 text-rose-700 border-rose-200/60 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800/40",
-    dot: "bg-rose-500",
+    stroke: "stroke-rose-500 text-rose-500",
     text: "text-rose-600 dark:text-rose-400",
+    dot: "bg-rose-500",
+    badgeBg: "bg-rose-500/10",
   },
   GREY: {
     label: "Gray",
-    badgeBg:
-      "bg-slate-100 text-slate-700 border-slate-200/80 dark:bg-slate-900/60 dark:text-slate-300 dark:border-slate-800",
-    dot: "bg-slate-400",
+    stroke: "stroke-slate-400 text-slate-400",
     text: "text-slate-500 dark:text-slate-400",
+    dot: "bg-slate-400",
+    badgeBg: "bg-slate-500/10",
   },
   GRAY: {
     label: "Gray",
-    badgeBg:
-      "bg-slate-100 text-slate-700 border-slate-200/80 dark:bg-slate-900/60 dark:text-slate-300 dark:border-slate-800",
-    dot: "bg-slate-400",
+    stroke: "stroke-slate-400 text-slate-400",
     text: "text-slate-500 dark:text-slate-400",
+    dot: "bg-slate-400",
+    badgeBg: "bg-slate-500/10",
   },
 };
 
@@ -71,7 +71,7 @@ function RankBadge({ rank }: { rank: number }) {
     return (
       <div
         title="Rank 1"
-        className="flex items-center justify-center w-7 h-7 rounded-lg bg-amber-500 text-white shadow-2xs font-bold text-xs ring-2 ring-amber-500/20 shrink-0"
+        className="flex items-center justify-center w-7 h-7 rounded-full bg-amber-500 text-white shadow-2xs font-bold text-xs shrink-0"
       >
         <Trophy className="w-3.5 h-3.5" strokeWidth={2.5} />
       </div>
@@ -81,7 +81,7 @@ function RankBadge({ rank }: { rank: number }) {
     return (
       <div
         title="Rank 2"
-        className="flex items-center justify-center w-7 h-7 rounded-lg bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs shadow-2xs ring-1 ring-slate-300 dark:ring-slate-600 shrink-0"
+        className="flex items-center justify-center w-7 h-7 rounded-full bg-slate-300 dark:bg-slate-700 text-slate-800 dark:text-slate-100 font-bold text-xs shadow-2xs shrink-0"
       >
         2
       </div>
@@ -91,15 +91,93 @@ function RankBadge({ rank }: { rank: number }) {
     return (
       <div
         title="Rank 3"
-        className="flex items-center justify-center w-7 h-7 rounded-lg bg-amber-700/80 text-white font-bold text-xs shadow-2xs ring-1 ring-amber-700/30 shrink-0"
+        className="flex items-center justify-center w-7 h-7 rounded-full bg-amber-700 text-white font-bold text-xs shadow-2xs shrink-0"
       >
         3
       </div>
     );
   }
   return (
-    <div className="flex items-center justify-center w-7 h-7 rounded-lg bg-muted text-muted-foreground font-semibold text-xs tabular-nums shrink-0">
+    <div className="flex items-center justify-center w-7 h-7 text-muted-foreground font-semibold text-xs tabular-nums shrink-0">
       {rank}
+    </div>
+  );
+}
+
+function ScoreRing({ score, colorStatus }: { score: number; colorStatus: string }) {
+  const config = STATUS_CONFIG[colorStatus] ?? STATUS_CONFIG.GREY;
+  const radius = 17;
+  const circumference = 2 * Math.PI * radius; // ~106.8
+  const clampedScore = Math.max(0, Math.min(100, score));
+  const strokeDashoffset = circumference - (clampedScore / 100) * circumference;
+
+  return (
+    <div className="relative w-11 h-11 sm:w-12 sm:h-12 flex items-center justify-center shrink-0">
+      <svg className="w-11 h-11 sm:w-12 sm:h-12 -rotate-90" viewBox="0 0 40 40">
+        {/* Background Track */}
+        <circle
+          cx="20"
+          cy="20"
+          r={radius}
+          fill="none"
+          strokeWidth="3"
+          className="stroke-border dark:stroke-border/40"
+        />
+        {/* Progress Arc */}
+        <circle
+          cx="20"
+          cy="20"
+          r={radius}
+          fill="none"
+          strokeWidth="3"
+          strokeDasharray={circumference}
+          strokeDashoffset={strokeDashoffset}
+          strokeLinecap="round"
+          className={`${config.stroke} transition-all duration-300 ease-out`}
+        />
+      </svg>
+      <span className="absolute inset-0 flex items-center justify-center text-xs sm:text-sm font-bold text-foreground tabular-nums">
+        {score}
+      </span>
+    </div>
+  );
+}
+
+function TrendIndicator({
+  current,
+  previous,
+}: {
+  current: number;
+  previous: number | null;
+}) {
+  if (previous === null) {
+    return (
+      <div className="flex flex-col items-center justify-center shrink-0 w-8 text-center leading-none">
+        <span className="text-[10px] text-muted-foreground/60 tabular-nums font-medium">-</span>
+        <span className="text-[10px] font-semibold text-muted-foreground/40 mt-1">-</span>
+      </div>
+    );
+  }
+
+  const diff = current - previous;
+  const color =
+    diff > 0
+      ? "text-emerald-600 dark:text-emerald-400"
+      : diff < 0
+      ? "text-rose-600 dark:text-rose-400"
+      : "text-muted-foreground";
+  const DiffIcon = diff > 0 ? TrendingUp : diff < 0 ? TrendingDown : Minus;
+  const diffText = diff > 0 ? `+${diff}` : diff < 0 ? `${diff}` : "0";
+
+  return (
+    <div className="flex flex-col items-center justify-center shrink-0 w-8 text-center leading-tight">
+      <span className="text-[10px] text-muted-foreground/70 tabular-nums font-medium">
+        {previous}
+      </span>
+      <div className={`flex items-center gap-0.5 mt-0.5 ${color}`}>
+        <DiffIcon className="w-2.5 h-2.5 shrink-0" strokeWidth={2.5} />
+        <span className="text-[10px] font-semibold tabular-nums">{diffText}</span>
+      </div>
     </div>
   );
 }
@@ -207,7 +285,29 @@ export function PublicScoreBoard({
             )}
           </div>
 
-          <div className="flex items-center justify-end">
+          <div className="flex items-center gap-2 sm:gap-3 justify-end">
+            {/* Quick Status Dots Summary */}
+            <div className="hidden sm:flex items-center gap-2 text-xs font-medium text-muted-foreground bg-muted/50 px-2.5 py-1 rounded-lg border border-border/60">
+              <span className="font-semibold text-foreground">{summary.all}</span>
+              <span className="text-border">|</span>
+              <span className="inline-flex items-center gap-1" title="Green">
+                <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                <span>{summary.green}</span>
+              </span>
+              <span className="inline-flex items-center gap-1" title="Amber">
+                <span className="w-2 h-2 rounded-full bg-amber-500" />
+                <span>{summary.amber}</span>
+              </span>
+              <span className="inline-flex items-center gap-1" title="Red">
+                <span className="w-2 h-2 rounded-full bg-rose-500" />
+                <span>{summary.red}</span>
+              </span>
+              <span className="inline-flex items-center gap-1" title="Gray">
+                <span className="w-2 h-2 rounded-full bg-slate-400" />
+                <span>{summary.grey}</span>
+              </span>
+            </div>
+
             <ThemeToggle />
           </div>
         </div>
@@ -333,55 +433,30 @@ export function PublicScoreBoard({
                   selectedPeriod ? `?period=${encodeURIComponent(selectedPeriod)}` : ""
                 }`}
                 prefetch={false}
-                className={`group relative flex items-center p-3 sm:p-3.5 rounded-xl border transition-all duration-150 ease-out hover:shadow-md hover:-translate-y-0.5 active:scale-[0.99] ${podiumClass}`}
+                className={`group relative flex items-center gap-2.5 sm:gap-3 p-2.5 sm:p-3 rounded-xl border transition-all duration-150 ease-out hover:shadow-md hover:-translate-y-0.5 active:scale-[0.99] ${podiumClass}`}
                 style={{ animationDelay: `${Math.min(i * 12, 300)}ms` }}
               >
                 {/* Rank Badge */}
-                <div className="shrink-0 mr-3">
-                  <RankBadge rank={member.rank} />
-                </div>
+                <RankBadge rank={member.rank} />
+
+                {/* Circular Colored Score Ring */}
+                <ScoreRing score={member.totalScore} colorStatus={member.colorStatus} />
+
+                {/* Prev Score & Trend Indicator */}
+                <TrendIndicator current={member.totalScore} previous={member.previousScore} />
 
                 {/* Primary Info: Member Name & Status */}
-                <div className="flex-1 min-w-0 mr-3">
+                <div className="flex-1 min-w-0">
                   <h3 className="text-sm font-semibold text-foreground truncate group-hover:text-primary transition-colors leading-snug">
                     {member.name}
                   </h3>
-                  <div className="flex items-center gap-1.5 mt-1">
-                    <span
-                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider border ${config.badgeBg}`}
-                    >
-                      <span className={`w-1.5 h-1.5 rounded-full ${config.dot}`} />
-                      {config.label}
-                    </span>
-                  </div>
+                  <p className={`text-xs font-medium mt-0.5 ${config.text}`}>
+                    {config.label}
+                  </p>
                 </div>
 
-                {/* Score & Change Section */}
-                <div className="flex items-center gap-2.5 shrink-0">
-                  <div className="flex flex-col items-end">
-                    <span className="text-xl sm:text-2xl font-black tabular-nums tracking-tight text-foreground leading-none">
-                      {member.totalScore}
-                    </span>
-
-                    {member.previousScore !== null && (
-                      <div className="flex items-center gap-1.5 mt-1">
-                        <span
-                          className={`inline-flex items-center gap-0.5 text-[11px] font-bold tabular-nums leading-none ${changeColor}`}
-                        >
-                          <ChangeIcon className="w-2.5 h-2.5" strokeWidth={3} />
-                          {diff > 0 ? `+${diff}` : diff}
-                        </span>
-                        <span className="text-muted-foreground/30 text-[9px]">•</span>
-                        <span className="text-[10px] font-medium text-muted-foreground/70 tabular-nums leading-none">
-                          Prev {member.previousScore}
-                        </span>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Navigation Chevron */}
-                  <ChevronRight className="w-4 h-4 text-muted-foreground/40 group-hover:text-foreground group-hover:translate-x-0.5 transition-all shrink-0" />
-                </div>
+                {/* Navigation Chevron */}
+                <ChevronRight className="w-4 h-4 text-muted-foreground/40 group-hover:text-foreground group-hover:translate-x-0.5 transition-all shrink-0 ml-auto" />
               </Link>
             );
           })}

@@ -12,9 +12,10 @@ import { toast } from "sonner";
 interface PublicPinPromptProps {
   token: string;
   chapterName: string;
+  onUnlock?: () => void;
 }
 
-export function PublicPinPrompt({ token, chapterName }: PublicPinPromptProps) {
+export function PublicPinPrompt({ token, chapterName, onUnlock }: PublicPinPromptProps) {
   const [pin, setPin] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const router = useRouter();
@@ -39,8 +40,11 @@ export function PublicPinPrompt({ token, chapterName }: PublicPinPromptProps) {
       }
 
       toast.success("Access granted");
-      // Refresh the page so the server component re-reads the cookie
-      router.refresh();
+      if (onUnlock) {
+        onUnlock();
+      } else {
+        router.refresh();
+      }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Incorrect PIN");
     } finally {

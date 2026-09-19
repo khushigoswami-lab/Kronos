@@ -22,15 +22,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     const correctPin = settings?.publicPin;
 
     if (!correctPin) {
-      const res = NextResponse.json({ success: true });
-      res.cookies.set(`public_pin_auth_${chapter.id}`, "true", {
-        path: "/",
-        httpOnly: true,
-        secure: process.env.NODE_ENV === "production",
-        sameSite: "lax",
-        maxAge: 30 * 24 * 60 * 60, // 30 days
-      });
-      return res;
+      return NextResponse.json({ success: true });
     }
 
     if (pin !== correctPin) {
@@ -38,13 +30,8 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     }
 
     const res = NextResponse.json({ success: true });
-    res.cookies.set(`public_pin_auth_${chapter.id}`, "true", {
-      path: "/",
-      httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: "lax",
-      maxAge: 30 * 24 * 60 * 60, // 30 days
-    });
+    // Remove persistent cookie so page refreshes always require the PIN
+    res.cookies.delete(`public_pin_auth_${chapter.id}`);
     return res;
   } catch (error) {
     console.error("Error verifying PIN:", error);
