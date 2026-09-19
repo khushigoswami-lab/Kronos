@@ -14,7 +14,6 @@ import {
   X,
   ArrowUpDown,
 } from "lucide-react";
-import { ThemeToggle } from "@/components/layout/ThemeToggle";
 
 interface MemberScore {
   rank: number;
@@ -307,8 +306,6 @@ export function PublicScoreBoard({
                 <span>{summary.grey}</span>
               </span>
             </div>
-
-            <ThemeToggle />
           </div>
         </div>
 
@@ -507,25 +504,6 @@ export function PublicScoreBoard({
           </div>
         )}
       </main>
-
-      {/* Clean Dashboard Footer */}
-      <footer className="mt-12 py-6 flex flex-col items-center gap-2 border-t border-border/60">
-        <p className="text-[10px] uppercase tracking-widest text-muted-foreground font-bold">
-          Powered by Technodoc Solutions
-        </p>
-        <a
-          href="https://technodoc.in"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="opacity-70 hover:opacity-100 transition-opacity"
-        >
-          <img
-            src="/images/TechnoDoc-Logo.png"
-            alt="Technodoc Solutions"
-            className="h-8 bg-white rounded p-1 shadow-2xs"
-          />
-        </a>
-      </footer>
     </div>
   );
 }

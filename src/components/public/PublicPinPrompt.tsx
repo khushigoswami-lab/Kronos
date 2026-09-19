@@ -54,15 +54,39 @@ export function PublicPinPrompt({ token, chapterName, onUnlock }: PublicPinPromp
 
   return (
     <div className="flex min-h-[50vh] items-center justify-center p-4">
-      <Card className="w-full max-w-md shadow-lg">
-        <CardHeader className="text-center space-y-2">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 mb-2">
-            <Lock className="h-6 w-6 text-primary" />
+      <Card className="w-full max-w-md shadow-lg border-border/80">
+        <CardHeader className="text-center space-y-3 pb-2">
+          {/* Chapter & BNI Branding row */}
+          <div className="flex items-center justify-center gap-3">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/images/chapter-logo.png"
+              alt="Chapter Logo"
+              className="h-9 w-auto object-contain bg-white rounded-md p-1 shadow-2xs border border-border/40"
+              onError={(e) => {
+                (e.target as HTMLImageElement).style.display = "none";
+              }}
+            />
+            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-primary/10 text-primary shrink-0">
+              <Lock className="h-5 w-5" />
+            </div>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/images/bni-logo.png"
+              alt="BNI Logo"
+              className="h-7 w-auto object-contain bg-white/95 dark:bg-white rounded px-1 py-0.5 shadow-2xs border border-border/40"
+              onError={(e) => {
+                (e.target as HTMLImageElement).style.display = "none";
+              }}
+            />
           </div>
-          <CardTitle className="text-2xl font-bold tracking-tight">Protected Scoreboard</CardTitle>
-          <CardDescription className="text-base">
-            Enter the PIN to view the traffic lights report for <strong>{chapterName}</strong>.
-          </CardDescription>
+
+          <div>
+            <CardTitle className="text-xl sm:text-2xl font-bold tracking-tight">Protected Scoreboard</CardTitle>
+            <CardDescription className="text-sm mt-1">
+              Enter the access PIN to view the official traffic lights report for <strong className="text-foreground">{chapterName}</strong>.
+            </CardDescription>
+          </div>
         </CardHeader>
         <form onSubmit={handleSubmit}>
           <CardContent className="pt-4">

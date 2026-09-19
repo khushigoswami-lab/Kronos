@@ -8,7 +8,20 @@ import { PublicScoreBoard } from "./PublicScoreBoard";
 import { PublicScoreboardControls } from "@/components/scorecard/PublicScoreboardControls";
 import { ensureProjectedScores } from "@/lib/scoring/projected-calculator";
 
-export const metadata = { robots: "noindex, nofollow" };
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ token: string }>;
+}) {
+  const { token } = await params;
+  const chapter = await resolveChapterByToken(token);
+  if (!chapter) return { title: "Chapter Scoreboard", robots: "noindex, nofollow" };
+  return {
+    title: `${chapter.name} | BNI Traffic Lights Scoreboard`,
+    description: `Official Traffic Lights scorecard and performance rankings for ${chapter.name}.`,
+    robots: "noindex, nofollow",
+  };
+}
 
 export default async function PublicScoreBoardPage({
   params,
@@ -46,9 +59,25 @@ export default async function PublicScoreBoardPage({
 
   if (!anyScore) {
     return (
-      <div className="text-center py-12">
-        <h1 className="text-2xl font-bold mb-2">{chapter.name}</h1>
-        <p className="text-muted-foreground">No scores available yet.</p>
+      <div className="flex flex-col items-center justify-center py-16 px-4 text-center">
+        <div className="max-w-md w-full p-8 rounded-2xl bg-card border border-border/80 shadow-xs flex flex-col items-center gap-3">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/images/chapter-logo.png"
+            alt={chapter.name}
+            className="h-14 w-auto object-contain bg-white rounded-lg p-1 shadow-2xs border border-border/50 mb-2"
+            onError={(e) => {
+              (e.target as HTMLImageElement).style.display = "none";
+            }}
+          />
+          <h1 className="text-xl sm:text-2xl font-bold text-foreground tracking-tight">{chapter.name}</h1>
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-muted text-muted-foreground text-xs font-semibold uppercase tracking-wider">
+            Official Chapter Scoreboard
+          </div>
+          <p className="text-sm text-muted-foreground mt-2">
+            No published scores are available yet for this chapter. Monthly rankings and traffic lights will appear once score data is imported.
+          </p>
+        </div>
       </div>
     );
   }

@@ -1,6 +1,8 @@
 import type { Viewport } from "next";
 import { resolveChapterByToken } from "@/lib/public-token";
 import { PublicPinGate } from "@/components/public/PublicPinGate";
+import { PublicHeader } from "@/components/public/PublicHeader";
+import { PublicFooter } from "@/components/public/PublicFooter";
 
 export const viewport: Viewport = {
   width: "device-width",
@@ -20,8 +22,13 @@ export default async function PublicLayout({
   const pinRequired = Boolean(settings?.publicPin);
 
   return (
-    <div className="min-h-screen bg-background text-foreground antialiased selection:bg-primary/10 selection:text-primary">
-      <main className="mx-auto max-w-7xl px-3 sm:px-6 lg:px-8 py-4 sm:py-6">
+    <div className="min-h-screen flex flex-col bg-background text-foreground antialiased selection:bg-primary/10 selection:text-primary">
+      <PublicHeader
+        chapterName={chapter?.name ?? "Chapter"}
+        token={token}
+        slug={chapter?.slug}
+      />
+      <main className="flex-1 mx-auto max-w-7xl w-full px-3 sm:px-6 lg:px-8 py-4 sm:py-6">
         <PublicPinGate
           pinRequired={pinRequired}
           token={token}
@@ -30,6 +37,7 @@ export default async function PublicLayout({
           {children}
         </PublicPinGate>
       </main>
+      <PublicFooter />
     </div>
   );
 }

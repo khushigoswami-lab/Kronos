@@ -10,7 +10,25 @@ import { getCurrentPeriodMonth } from "@/lib/utils/current-period";
 import { ArrowLeft } from "lucide-react";
 import { ensureProjectedScores } from "@/lib/scoring/projected-calculator";
 
-export const metadata = { robots: "noindex, nofollow" };
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ token: string; memberId: string }>;
+}) {
+  const { token, memberId } = await params;
+  const chapter = await resolveChapterByToken(token);
+  if (!chapter) return { title: "Member Scorecard", robots: "noindex, nofollow" };
+  const member = await prisma.member.findFirst({
+    where: { id: memberId, chapterId: chapter.id },
+    select: { firstName: true, lastName: true },
+  });
+  const name = member ? `${member.firstName} ${member.lastName}`.trim() : "Member";
+  return {
+    title: `${name} - Scorecard | ${chapter.name} BNI`,
+    description: `Official Traffic Lights scorecard and performance metrics for ${name} at ${chapter.name}.`,
+    robots: "noindex, nofollow",
+  };
+}
 
 const STATUS_STYLES: Record<string, { bg: string; text: string; label: string; glow: string }> = {
   GREEN: { bg: "bg-traffic-green/15", text: "text-traffic-green", label: "Green", glow: "shadow-traffic-green/10" },
@@ -122,13 +140,18 @@ export default async function PublicMemberScorePage({
   return (
     <div className="px-4 py-6 sm:px-6 lg:px-8">
       {/* Navigation */}
-      <Link
-        href={`/public/${token}${requestedPeriod ? `?period=${encodeURIComponent(requestedPeriod)}` : ""}`}
-        className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors"
-      >
-        <ArrowLeft className="h-4 w-4" />
-        Back
-      </Link>
+      <div className="flex items-center justify-between gap-2">
+        <Link
+          href={`/public/${token}${requestedPeriod ? `?period=${encodeURIComponent(requestedPeriod)}` : ""}`}
+          className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium text-muted-foreground hover:text-foreground transition-colors group"
+        >
+          <ArrowLeft className="h-4 w-4 group-hover:-translate-x-0.5 transition-transform" />
+          <span>Back to {chapter.name} Scoreboard</span>
+        </Link>
+        <span className="text-[11px] font-semibold text-muted-foreground/80 bg-muted/60 px-2.5 py-0.5 rounded-full border border-border/60">
+          Member Scorecard
+        </span>
+      </div>
 
       {/* Member Header */}
       <div className="mt-5 mb-4 flex items-center gap-4 lg:gap-6">
@@ -176,17 +199,6 @@ export default async function PublicMemberScorePage({
         <LiveImprovementDashboard monthlyScore={enrichedScore} />
       </div>
 
-      {/* Footer */}
-      <div className="mt-8 flex flex-col items-center gap-2">
-        <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium">Powered by Technodoc Solutions</p>
-        <a href="https://technodoc.in" target="_blank" rel="noopener noreferrer">
-          <img
-            src="/images/TechnoDoc-Logo.png"
-            alt="Technodoc Solutions"
-            className="h-16 bg-white rounded-lg p-1 opacity-70 hover:opacity-100 transition-opacity"
-          />
-        </a>
-      </div>
     </div>
   );
 }
