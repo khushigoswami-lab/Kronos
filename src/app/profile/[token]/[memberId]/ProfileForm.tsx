@@ -614,14 +614,22 @@ export function ProfileForm({
               </p>
             </div>
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src="/images/bni-logo.png"
-              alt="BNI"
-              className="h-10 sm:h-12 w-auto object-contain"
-              onError={(e) => {
-                (e.target as HTMLImageElement).style.display = "none";
-              }}
-            />
+            <a
+              href="https://technodoc.in"
+              target="_blank"
+              rel="noopener noreferrer"
+              title="Powered by TechnoDoc Solutions"
+              className="transition-transform hover:scale-105"
+            >
+              <img
+                src="/images/TechnoDoc-Logo.png"
+                alt="TechnoDoc Solutions"
+                className="h-9 sm:h-10 w-auto object-contain bg-white rounded p-1 border border-border/40 shadow-2xs"
+                onError={(e) => {
+                  (e.target as HTMLImageElement).style.display = "none";
+                }}
+              />
+            </a>
           </div>
         </div>
       </div>

@@ -16,9 +16,10 @@ export async function generateMetadata({
   const { token } = await params;
   const chapter = await resolveChapterByToken(token);
   if (!chapter) return { title: "Chapter Scoreboard", robots: "noindex, nofollow" };
+  const cleanChapterName = chapter.name.replace(/^BNI\s+/i, "").trim();
   return {
-    title: `${chapter.name} | BNI Traffic Lights Scoreboard`,
-    description: `Official Traffic Lights scorecard and performance rankings for ${chapter.name}.`,
+    title: `${cleanChapterName} | Traffic Lights Scoreboard - TechnoDoc Solutions`,
+    description: `Official Traffic Lights scorecard and performance rankings for ${cleanChapterName} powered by TechnoDoc Solutions.`,
     robots: "noindex, nofollow",
   };
 }
@@ -39,6 +40,8 @@ export default async function PublicScoreBoardPage({
   if (chapter.matchedBy === "token") {
     redirect(`/public/${chapter.slug}`);
   }
+
+  const cleanChapterName = chapter.name.replace(/^BNI\s+/i, "").trim();
 
   // Meeting-day-aware current period (same as member scorecard).
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -64,13 +67,13 @@ export default async function PublicScoreBoardPage({
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src="/images/chapter-logo.png"
-            alt={chapter.name}
+            alt={cleanChapterName}
             className="h-14 w-auto object-contain bg-white rounded-lg p-1 shadow-2xs border border-border/50 mb-2"
             onError={(e) => {
               (e.target as HTMLImageElement).style.display = "none";
             }}
           />
-          <h1 className="text-xl sm:text-2xl font-bold text-foreground tracking-tight">{chapter.name}</h1>
+          <h1 className="text-xl sm:text-2xl font-bold text-foreground tracking-tight">{cleanChapterName}</h1>
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-muted text-muted-foreground text-xs font-semibold uppercase tracking-wider">
             Official Chapter Scoreboard
           </div>

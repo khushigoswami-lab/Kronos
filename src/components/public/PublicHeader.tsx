@@ -14,6 +14,7 @@ interface PublicHeaderProps {
 export function PublicHeader({ chapterName, token, slug }: PublicHeaderProps) {
   const [chapterLogoError, setChapterLogoError] = useState(false);
 
+  const cleanChapterName = chapterName.replace(/^BNI\s+/i, "").trim();
   const homeHref = `/public/${slug || token}`;
 
   return (
@@ -23,13 +24,13 @@ export function PublicHeader({ chapterName, token, slug }: PublicHeaderProps) {
         <Link
           href={homeHref}
           className="group flex items-center gap-2.5 sm:gap-3 min-w-0 transition-opacity hover:opacity-95"
-          title={`Back to ${chapterName} Scoreboard`}
+          title={`Back to ${cleanChapterName} Scoreboard`}
         >
           {!chapterLogoError ? (
             /* eslint-disable-next-line @next/next/no-img-element */
             <img
               src="/images/chapter-logo.png"
-              alt={`${chapterName} Logo`}
+              alt={`${cleanChapterName} Logo`}
               className="h-10 sm:h-12 w-auto max-w-[120px] sm:max-w-[150px] object-contain bg-white rounded-lg p-1 shadow-2xs border border-border/50 shrink-0"
               onError={() => setChapterLogoError(true)}
             />
@@ -42,7 +43,7 @@ export function PublicHeader({ chapterName, token, slug }: PublicHeaderProps) {
           <div className="flex flex-col min-w-0">
             <div className="flex items-center gap-2">
               <span className="text-base sm:text-lg font-bold tracking-tight text-foreground truncate group-hover:text-primary transition-colors">
-                {chapterName}
+                {cleanChapterName}
               </span>
             </div>
             <div className="flex items-center gap-1.5 text-[11px] sm:text-xs text-muted-foreground font-medium">

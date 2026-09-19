@@ -23,9 +23,10 @@ export async function generateMetadata({
     select: { firstName: true, lastName: true },
   });
   const name = member ? `${member.firstName} ${member.lastName}`.trim() : "Member";
+  const cleanChapterName = chapter.name.replace(/^BNI\s+/i, "").trim();
   return {
-    title: `${name} - Scorecard | ${chapter.name} BNI`,
-    description: `Official Traffic Lights scorecard and performance metrics for ${name} at ${chapter.name}.`,
+    title: `${name} - Scorecard | ${cleanChapterName} - TechnoDoc Solutions`,
+    description: `Official Traffic Lights scorecard and performance metrics for ${name} at ${cleanChapterName} powered by TechnoDoc Solutions.`,
     robots: "noindex, nofollow",
   };
 }
@@ -53,6 +54,8 @@ export default async function PublicMemberScorePage({
   if (chapter.matchedBy === "token") {
     redirect(`/public/${chapter.slug}/${memberId}`);
   }
+
+  const cleanChapterName = chapter.name.replace(/^BNI\s+/i, "").trim();
 
   const member = await prisma.member.findFirst({
     where: { id: memberId, chapterId: chapter.id },
@@ -146,7 +149,7 @@ export default async function PublicMemberScorePage({
           className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium text-muted-foreground hover:text-foreground transition-colors group"
         >
           <ArrowLeft className="h-4 w-4 group-hover:-translate-x-0.5 transition-transform" />
-          <span>Back to {chapter.name} Scoreboard</span>
+          <span>Back to {cleanChapterName} Scoreboard</span>
         </Link>
         <span className="text-[11px] font-semibold text-muted-foreground/80 bg-muted/60 px-2.5 py-0.5 rounded-full border border-border/60">
           Member Scorecard

@@ -20,6 +20,8 @@ export function PublicPinPrompt({ token, chapterName, onUnlock }: PublicPinPromp
   const [isSubmitting, setIsSubmitting] = useState(false);
   const router = useRouter();
 
+  const cleanChapterName = chapterName.replace(/^BNI\s+/i, "").trim();
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!pin.trim()) return;
@@ -61,7 +63,7 @@ export function PublicPinPrompt({ token, chapterName, onUnlock }: PublicPinPromp
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src="/images/chapter-logo.png"
-              alt="Chapter Logo"
+              alt={`${cleanChapterName} Logo`}
               className="h-9 w-auto object-contain bg-white rounded-md p-1 shadow-2xs border border-border/40"
               onError={(e) => {
                 (e.target as HTMLImageElement).style.display = "none";
@@ -81,7 +83,7 @@ export function PublicPinPrompt({ token, chapterName, onUnlock }: PublicPinPromp
           <div>
             <CardTitle className="text-xl sm:text-2xl font-bold tracking-tight">Protected Scoreboard</CardTitle>
             <CardDescription className="text-sm mt-1">
-              Enter the access PIN to view the official traffic lights report for <strong className="text-foreground">{chapterName}</strong>.
+              Enter the access PIN to view the official traffic lights report for <strong className="text-foreground">{cleanChapterName}</strong>.
             </CardDescription>
           </div>
         </CardHeader>

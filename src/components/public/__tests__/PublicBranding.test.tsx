@@ -16,10 +16,10 @@ describe("PublicHeader", () => {
   it("renders chapter name, traffic lights subtitle, and branding images", () => {
     render(<PublicHeader chapterName="BNI Titans" token="titans-token" slug="titans" />);
 
-    expect(screen.getByText("BNI Titans")).toBeInTheDocument();
+    expect(screen.getByText("Titans")).toBeInTheDocument();
     expect(screen.getByText("Traffic Lights Scoreboard")).toBeInTheDocument();
 
-    const chapterLogo = screen.getByAltText("BNI Titans Logo");
+    const chapterLogo = screen.getByAltText("Titans Logo");
     expect(chapterLogo).toBeInTheDocument();
     expect(chapterLogo).toHaveAttribute("src", "/images/chapter-logo.png");
 
@@ -32,7 +32,7 @@ describe("PublicHeader", () => {
   it("links to the chapter scoreboard", () => {
     render(<PublicHeader chapterName="BNI Titans" token="titans-token" slug="titans" />);
 
-    const link = screen.getByTitle("Back to BNI Titans Scoreboard");
+    const link = screen.getByTitle("Back to Titans Scoreboard");
     expect(link).toHaveAttribute("href", "/public/titans");
   });
 });

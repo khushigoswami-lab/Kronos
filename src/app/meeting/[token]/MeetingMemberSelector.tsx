@@ -37,6 +37,8 @@ export function MeetingMemberSelector({
   const [search, setSearch] = useState("");
   const router = useRouter();
 
+  const cleanChapterName = chapterName.replace(/^BNI\s+/i, "").trim();
+
   const filtered = search
     ? members.filter(
         (m) =>
@@ -50,10 +52,11 @@ export function MeetingMemberSelector({
       <div className="bg-card border-b border-border shadow-sm">
         <div className="max-w-2xl mx-auto px-4 py-6 sm:px-6">
           <div className="flex items-center justify-between">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src="/images/chapter-logo.png"
-              alt="Chapter Logo"
-              className="h-16 sm:h-20 w-auto object-contain bg-white rounded-lg p-1"
+              alt={`${cleanChapterName} Logo`}
+              className="h-14 sm:h-16 w-auto object-contain bg-white rounded-lg p-1"
               onError={(e) => {
                 (e.target as HTMLImageElement).style.display = "none";
               }}
@@ -62,16 +65,25 @@ export function MeetingMemberSelector({
               <h1 className="text-2xl sm:text-3xl font-bold text-foreground">
                 Pre-Meeting RSVP
               </h1>
-              <p className="text-sm text-muted-foreground mt-1">{chapterName}</p>
+              <p className="text-sm text-muted-foreground mt-1">{cleanChapterName}</p>
             </div>
-            <img
-              src="/images/bni-logo.png"
-              alt="BNI"
-              className="h-12 sm:h-14 w-auto object-contain"
-              onError={(e) => {
-                (e.target as HTMLImageElement).style.display = "none";
-              }}
-            />
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <a
+              href="https://technodoc.in"
+              target="_blank"
+              rel="noopener noreferrer"
+              title="Powered by TechnoDoc Solutions"
+              className="transition-transform hover:scale-105"
+            >
+              <img
+                src="/images/TechnoDoc-Logo.png"
+                alt="TechnoDoc Solutions"
+                className="h-9 sm:h-11 w-auto object-contain bg-white rounded p-1 border border-border/40 shadow-2xs"
+                onError={(e) => {
+                  (e.target as HTMLImageElement).style.display = "none";
+                }}
+              />
+            </a>
           </div>
         </div>
       </div>

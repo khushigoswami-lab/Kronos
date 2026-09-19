@@ -23,8 +23,8 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: "BNI TLR Tracker",
-  description: "Traffic Light Report tracking system for BNI chapters",
+  title: "TLR Tracker | TechnoDoc Solutions",
+  description: "Automated Chapter Performance & Traffic Light Scoreboard powered by TechnoDoc Solutions",
 };
 
 export default function RootLayout({
