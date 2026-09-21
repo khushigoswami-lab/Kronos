@@ -149,17 +149,27 @@ export function FetchStatusCard({ chapterId, refreshTrigger }: FetchStatusCardPr
                 >
                   <span>{REPORT_TYPE_LABELS[type]}</span>
                   {lastFetch ? (
-                    <div className="flex items-center gap-2">
-                      {lastFetch.success ? (
-                        <CheckCircle className="h-4 w-4 text-status-success-text" />
-                      ) : (
-                        <XCircle className="h-4 w-4 text-status-error-text" />
+                    <div className="flex flex-col items-end gap-0.5">
+                      <div className="flex items-center gap-2">
+                        {lastFetch.success ? (
+                          <CheckCircle className="h-4 w-4 text-status-success-text" />
+                        ) : (
+                          <XCircle className="h-4 w-4 text-status-error-text" />
+                        )}
+                        <span className="text-xs text-muted-foreground">
+                          {formatDistanceToNow(new Date(lastFetch.completedAt), {
+                            addSuffix: true,
+                          })}
+                        </span>
+                      </div>
+                      {!lastFetch.success && lastFetch.errorMessage && (
+                        <span
+                          className="text-[11px] text-destructive max-w-[280px] text-right truncate"
+                          title={lastFetch.errorMessage}
+                        >
+                          {lastFetch.errorMessage}
+                        </span>
                       )}
-                      <span className="text-xs text-muted-foreground">
-                        {formatDistanceToNow(new Date(lastFetch.completedAt), {
-                          addSuffix: true,
-                        })}
-                      </span>
                     </div>
                   ) : (
                     <span className="text-xs text-muted-foreground">Never</span>

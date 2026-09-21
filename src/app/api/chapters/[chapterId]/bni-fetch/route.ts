@@ -83,7 +83,25 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
 
     const { reportTypes, reportMonth } = result.data;
 
-    // Check for actively executing or immediately pending job for same chapter
+    // Clean up any stale or exhausted jobs for this chapter so they don't block manual triggers
+    await prisma.bniFetchJob.updateMany({
+      where: {
+        chapterId,
+        status: { in: ["PENDING", "PROCESSING"] },
+        OR: [
+          { attempts: { gte: 3 } },
+          { createdAt: { lt: new Date(Date.now() - 15 * 60 * 1000) } },
+        ],
+      },
+      data: {
+        status: "FAILED",
+        lastError: "Replaced by manual fetch or timed out",
+        lockedAt: null,
+        lockedBy: null,
+      },
+    });
+
+    // Check for actively executing or fresh pending job for same chapter
     const activeLockCutoff = new Date(Date.now() - 15 * 60 * 1000);
     const existingJob = await prisma.bniFetchJob.findFirst({
       where: {
@@ -96,6 +114,8 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
           {
             status: "PENDING",
             scheduledFor: { lte: new Date() },
+            attempts: { lt: 3 },
+            createdAt: { gte: activeLockCutoff },
           },
         ],
       },
@@ -111,13 +131,13 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       );
     }
 
-    // Create fetch job with high priority for manual triggers
+    // Create fetch job with highest priority for manual triggers
     const job = await prisma.bniFetchJob.create({
       data: {
         chapterId,
         reportTypes: reportTypes as BniReportType[],
         reportMonth: reportMonth || null,
-        priority: 10, // High priority for manual triggers
+        priority: 100, // Highest priority for manual triggers
         status: "PENDING",
         triggeredBy: session.user.id,
         triggerType: "MANUAL",

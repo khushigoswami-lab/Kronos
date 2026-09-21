@@ -34,11 +34,31 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
-    // Get current active job (if any)
+    // Clean up dead jobs stuck in PENDING/PROCESSING with attempts >= 3 or created > 30 min ago
+    await prisma.bniFetchJob.updateMany({
+      where: {
+        chapterId,
+        status: { in: ["PENDING", "PROCESSING"] },
+        OR: [
+          { attempts: { gte: 3 } },
+          { createdAt: { lt: new Date(Date.now() - 30 * 60 * 1000) } },
+        ],
+      },
+      data: {
+        status: "FAILED",
+        lastError: "Timed out or exceeded maximum retry attempts",
+        lockedAt: null,
+        lockedBy: null,
+      },
+    }).catch(() => {});
+
+    // Get current active job (if any and still genuinely active)
     let activeJob = await prisma.bniFetchJob.findFirst({
       where: {
         chapterId,
         status: { in: ["PENDING", "PROCESSING"] },
+        attempts: { lt: 3 },
+        createdAt: { gte: new Date(Date.now() - 30 * 60 * 1000) },
       },
       orderBy: { createdAt: "desc" },
     });

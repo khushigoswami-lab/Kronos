@@ -131,12 +131,27 @@ export async function releaseStaleJobs(): Promise<number> {
   const lockTimeout = config.lockTimeoutMs;
   const staleThreshold = new Date(Date.now() - lockTimeout);
 
+  // 1. Mark jobs that exceeded maxAttempts as FAILED so they don't linger in PENDING
+  await prisma.bniFetchJob.updateMany({
+    where: {
+      status: "PROCESSING",
+      lockedAt: { lt: staleThreshold },
+      attempts: { gte: 3 },
+    },
+    data: {
+      status: "FAILED",
+      lastError: "Job failed: exceeded maximum attempts after lock timeout",
+      lockedAt: null,
+      lockedBy: null,
+    },
+  });
+
+  // 2. Return jobs with attempts < 3 back to PENDING for retry
   const result = await prisma.bniFetchJob.updateMany({
     where: {
       status: "PROCESSING",
-      lockedAt: {
-        lt: staleThreshold,
-      },
+      lockedAt: { lt: staleThreshold },
+      attempts: { lt: 3 },
     },
     data: {
       status: "PENDING",

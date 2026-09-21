@@ -65,7 +65,7 @@ export async function downloadPalmsReport(
     // STEP 2: Click on Summary PALMS Report
     // ================================================
     logger.debug("Clicking Summary PALMS Report");
-    await page.getByText("Summary PALMS ReportNew").click();
+    await page.getByText(/Summary PALMS Report/i).first().click();
     await longDelay();
 
     // ================================================
@@ -365,7 +365,7 @@ export async function downloadSlipsAuditReport(
     // STEP 2: Click on View PALMS Summary
     // ================================================
     logger.debug("Clicking View PALMS Summary");
-    await page.getByRole("link", { name: "View PALMS Summary" }).click();
+    await page.getByRole("link", { name: /View PALMS Summary/i }).first().click();
     await longDelay();
 
     // ================================================
@@ -635,14 +635,16 @@ export async function downloadSponsorReport(
     // ================================================
     logger.debug("Searching for Sponsor Report");
     const searchBox = page.getByRole("textbox", { name: "Search Reports" });
-    await searchBox.click();
-    await shortDelay();
-    await searchBox.fill("sponsor");
-    await mediumDelay();
+    if (await searchBox.isVisible({ timeout: 3000 }).catch(() => false)) {
+      await searchBox.click();
+      await shortDelay();
+      await searchBox.fill("sponsor");
+      await mediumDelay();
+    }
 
-    // Click on "Sponsor Report" in search results
+    // Click on "Sponsor Report" in search results or report list
     logger.debug("Clicking Sponsor Report");
-    await page.getByText("Sponsor Report").click();
+    await page.getByText(/Sponsor Report/i).first().click();
     await longDelay();
 
     // ================================================
