@@ -23,11 +23,26 @@ describe("BniConnectBanner", () => {
     expect(global.fetch).not.toHaveBeenCalled();
   });
 
-  it("renders nothing once credentials are validated", async () => {
-    (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
-      ok: true,
-      status: 200,
-      json: async () => ({ isValidated: true }),
+  it("renders nothing once credentials are validated and reports are fetched", async () => {
+    (global.fetch as ReturnType<typeof vi.fn>).mockImplementation(async (url: string) => {
+      if (typeof url === "string" && url.includes("/bni-fetch/status")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            lastFetchByType: {
+              PALMS: { success: true },
+              SPONSOR: { success: true },
+              SLIPS_AUDIT: { success: true },
+            },
+          }),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ isValidated: true }),
+      };
     });
     const { container } = render(<BniConnectBanner chapterId="chapter-1" />);
     await waitFor(() => expect(container).toBeEmptyDOMElement());
@@ -46,7 +61,7 @@ describe("BniConnectBanner", () => {
     expect(screen.getByRole("link", { name: "Connect Now" })).toHaveAttribute("href", "/settings");
   });
 
-  it("shows the connect notice when credentials exist but are not validated", async () => {
+  it("shows pulling data notice when credentials exist but validation or fetch is in progress", async () => {
     (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
       ok: true,
       status: 200,
@@ -54,8 +69,9 @@ describe("BniConnectBanner", () => {
     });
     render(<BniConnectBanner chapterId="chapter-1" />);
     expect(
-      await screen.findByText("Connect your BNI account to start pulling your chapter's data"),
+      await screen.findByText("BNI account connected — pulling your chapter's data..."),
     ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/settings");
   });
 
   it("fetches the status endpoint for the given chapter", () => {
@@ -80,4 +96,3 @@ describe("BniConnectBanner", () => {
     expect(screen.getByText("Slips Audit")).toBeInTheDocument();
   });
 });
-

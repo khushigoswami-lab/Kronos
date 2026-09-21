@@ -15,6 +15,7 @@ import {
 } from "./queue/poller";
 import { processJob, handleJobResult } from "./queue/processor";
 import { evaluateSchedules } from "./queue/scheduler";
+import { reconcileChaptersWithCredentials } from "./queue/reconcile";
 import { BrowserManager } from "./browser/manager";
 import { createShutdownHandler } from "./shutdown-handler";
 
@@ -38,11 +39,17 @@ async function main(): Promise<void> {
   // Initialize browser
   await browserManager.initialize();
 
+  // Initial reconciliation on worker boot
+  await reconcileChaptersWithCredentials();
+
   // Main polling loop
   while (!shutdownHandler.isShuttingDown) {
     try {
       // Release any stale jobs (from crashed workers)
       await releaseStaleJobs();
+
+      // Reconcile chapters with credentials (auto-healing)
+      await reconcileChaptersWithCredentials();
 
       // Evaluate schedules and create jobs if needed
       await evaluateSchedules();

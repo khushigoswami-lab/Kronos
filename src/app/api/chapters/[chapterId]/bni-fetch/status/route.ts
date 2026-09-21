@@ -8,6 +8,10 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { BniReportType } from "@prisma/client";
 
+import { subMonths, format } from "date-fns";
+
+const BACKFILL_MONTHS = 5;
+
 interface RouteParams {
   params: Promise<{ chapterId: string }>;
 }
@@ -31,7 +35,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     }
 
     // Get current active job (if any)
-    const activeJob = await prisma.bniFetchJob.findFirst({
+    let activeJob = await prisma.bniFetchJob.findFirst({
       where: {
         chapterId,
         status: { in: ["PENDING", "PROCESSING"] },
@@ -129,6 +133,76 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
         validationError: true,
       },
     });
+
+    // Auto-heal: If credentials exist, ensure schedule is enabled
+    if (credential && (!schedule || !schedule.isEnabled)) {
+      await prisma.bniFetchSchedule.upsert({
+        where: { chapterId },
+        create: {
+          chapterId,
+          isEnabled: true,
+          useMeetingDayScheduling: true,
+          autoFetchPalms: true,
+          autoFetchSponsor: true,
+          autoFetchSlipsAudit: true,
+          autoImportReports: true,
+          timezone: "Asia/Kolkata",
+        },
+        update: { isEnabled: true },
+      }).catch(() => {});
+    }
+
+    // Auto-heal: If credentials exist and NO active job is in progress, check if fetch/validation is needed
+    if (credential && !activeJob) {
+      if (!credential.isValidated) {
+        // Clear failed validation jobs
+        await prisma.bniFetchJob.deleteMany({
+          where: {
+            chapterId,
+            triggerType: "VALIDATION",
+            status: "FAILED",
+          },
+        }).catch(() => {});
+
+        activeJob = await prisma.bniFetchJob.create({
+          data: {
+            chapterId,
+            reportTypes: ["SPONSOR"],
+            status: "PENDING",
+            priority: 100,
+            triggeredBy: session.user.id || "SYSTEM",
+            triggerType: "VALIDATION",
+          },
+        }).catch(() => null);
+      } else if (!lastFetchByType["PALMS"]?.success) {
+        // Validated, but PALMS has never succeeded: queue full initial fetch & backfill
+        activeJob = await prisma.bniFetchJob.create({
+          data: {
+            chapterId,
+            reportTypes: ["CHAPTER_ROSTER", "MEMBER_TRAINING", "PALMS", "SPONSOR", "SLIPS_AUDIT"],
+            status: "PENDING",
+            priority: 100,
+            triggeredBy: session.user.id || "SYSTEM",
+            triggerType: "CONNECT_INITIAL_FETCH",
+          },
+        }).catch(() => null);
+
+        const now = new Date();
+        for (let i = 1; i <= BACKFILL_MONTHS; i++) {
+          await prisma.bniFetchJob.create({
+            data: {
+              chapterId,
+              reportTypes: ["PALMS", "SPONSOR"],
+              reportMonth: format(subMonths(now, i), "yyyy-MM"),
+              status: "PENDING",
+              priority: 90,
+              triggeredBy: session.user.id || "SYSTEM",
+              triggerType: "CONNECT_BACKFILL",
+            },
+          }).catch(() => null);
+        }
+      }
+    }
 
     return NextResponse.json({
       activeJob: activeJob
