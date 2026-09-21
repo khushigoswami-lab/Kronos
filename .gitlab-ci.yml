@@ -1,24 +1,18 @@
-# GitLab CI/CD Pipeline — BNI TLR Tracker
+# GitLab CI/CD Pipeline ? BNI TLR Tracker
 #
 # Required CI/CD Variables (set in GitLab > Settings > CI/CD > Variables):
-#   DEPLOY_SSH_KEY       — SSH private key for connecting to the app VM (file type)
-#   DEPLOY_HOST          — App VM Tailscale IP address
-#   DEPLOY_USER          — SSH user on the app VM (bni)
-#   ROLLBACK_TAG         — (optional) image tag to rollback to; if unset,
+#   DEPLOY_SSH_KEY       ? SSH private key for connecting to the app VM (file type)
+#   DEPLOY_HOST          ? App VM Tailscale IP address
+#   DEPLOY_USER          ? SSH user on the app VM (bni)
+#   ROLLBACK_TAG         ? (optional) image tag to rollback to; if unset,
 #                           rollback.sh reads .last-deploy-tag.prev
 #
-#   GITLAB_REVIEW_TOKEN  — PAT with api scope for AI code review comments (masked)
-#   ANTHROPIC_API_KEY    — Anthropic API key for Claude Sonnet (masked)
-#   AI_REVIEW_ENABLED    — Set to "true" to enable AI code review on MRs
+#   GITLAB_REVIEW_TOKEN  ? PAT with api scope for AI code review comments (masked)
+#   ANTHROPIC_API_KEY    ? Anthropic API key for Claude Sonnet (masked)
+#   AI_REVIEW_ENABLED    ? Set to "true" to enable AI code review on MRs
 #
 # Auto-provided by GitLab (no manual setup needed):
 #   CI_REGISTRY, CI_REGISTRY_USER, CI_REGISTRY_PASSWORD
-#
-# Container Registry Cleanup Policy (Native GitLab CE setting: Settings > Packages and registries > Cleanup policy):
-#   Keep tags matching: ^(prod|staging|latest|next-latest|v?[0-9]+(\.[0-9]+)*.*)$
-#   Keep the N most recent tags: 10
-#   Remove tags matching: .*
-#   Remove tags older than: 14d
 
 include:
   - template: Security/SAST.gitlab-ci.yml
@@ -33,6 +27,8 @@ workflow:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     - if: $CI_COMMIT_TAG
 
+# Container Registry retention is enforced by GitLab's native cleanup policy.
+# Scheduled API cleanup jobs do not belong in this pipeline.
 stages:
   - validate
   - build
@@ -82,7 +78,7 @@ lint-and-typecheck:
 
 # Run the bash deploy-script test harness on MRs that touch deploy/rollback
 # scripts, the harness itself, or this CI file. The harness uses a PATH-shim
-# `docker` mock so the runner only needs bash — no real Docker daemon.
+# `docker` mock so the runner only needs bash ? no real Docker daemon.
 # Without this job, breaking deploy-zero-downtime.sh would only surface at
 # the next deploy attempt (and trigger a rollback in prod). Adds ~10s to MRs
 # that touch the deploy surface; skipped entirely on unrelated MRs.
@@ -105,7 +101,7 @@ deploy-helpers-test:
 
 # --- Build stage ---
 
-# Verify the app builds successfully (MR only — no Docker, no push)
+# Verify the app builds successfully (MR only ? no Docker, no push)
 build-verify:
   stage: build
   extends: .node-setup
@@ -119,60 +115,78 @@ build-verify:
   script:
     - npm run build
 
-# Build all 3 service images once per commit and push with immutable short SHA tag.
-# Separates BuildKit cache into :buildcache and skips rebuild if already built for this commit.
+# Build all 3 service images and push to GitLab container registry (main only)
 build:
+  stage: build
+  # ffmpeg in ppt-service pulls ~200 Debian deps. On a cold runner cache (e.g.
+  # right after a runner restart or fresh install) the apt download alone can
+  # exceed the default 30m job timeout. 60m gives 2x headroom over warm-cache
+  # builds (~6m total) so a single cold start can't break a deploy.
+  timeout: 60m
+  tags:
+    - docker
+  rules:
+    # Exclude scheduled pipelines (e.g. registry-cleanup) from triggering a
+    # full image rebuild when they happen to target the main branch.
+    - if: $CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE != "schedule"
+  script:
+    - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+    # App (Next.js)
+    - >
+      docker build
+      --build-arg IMAGE_TAG=$CI_COMMIT_SHORT_SHA
+      -t $CI_REGISTRY_IMAGE/app:$CI_COMMIT_SHORT_SHA
+      -t $CI_REGISTRY_IMAGE/app:latest .
+    - docker push $CI_REGISTRY_IMAGE/app:$CI_COMMIT_SHORT_SHA
+    - docker push $CI_REGISTRY_IMAGE/app:latest
+    # PPT service
+    - >
+      docker build
+      -t $CI_REGISTRY_IMAGE/ppt-service:$CI_COMMIT_SHORT_SHA
+      -t $CI_REGISTRY_IMAGE/ppt-service:latest ./ppt-service
+    - docker push $CI_REGISTRY_IMAGE/ppt-service:$CI_COMMIT_SHORT_SHA
+    - docker push $CI_REGISTRY_IMAGE/ppt-service:latest
+    # Worker (Dockerfile at worker/Dockerfile, context is project root)
+    - >
+      docker build
+      -t $CI_REGISTRY_IMAGE/worker:$CI_COMMIT_SHORT_SHA
+      -t $CI_REGISTRY_IMAGE/worker:latest
+      -f worker/Dockerfile .
+    - docker push $CI_REGISTRY_IMAGE/worker:$CI_COMMIT_SHORT_SHA
+    - docker push $CI_REGISTRY_IMAGE/worker:latest
+    # Per-build size budget: fail the pipeline if any image has ballooned
+    # past its budget. Runs after push so the images are guaranteed to
+    # exist locally for `docker image inspect`. The script is POSIX sh
+    # (not bash) because the `docker:latest` build image is Alpine and
+    # does not ship bash.
+    - sh scripts/ci/check-image-size.sh
+
+# Build all 3 service images for staging and push to GitLab container registry (next only).
+# Tags images with $CI_COMMIT_SHORT_SHA and `next-latest` ? never collides with prod's `latest`.
+build-next:
   stage: build
   timeout: 60m
   tags:
     - docker
   rules:
-    - if: ($CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH == "next") && $CI_PIPELINE_SOURCE != "schedule"
+    - if: ($CI_COMMIT_BRANCH == "next" || $CI_MERGE_REQUEST_SOURCE_BRANCH_NAME == "next") && $CI_PIPELINE_SOURCE != "schedule"
   script:
     - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
-    - |
-      # Check if all 3 service images already exist for this commit SHA
-      IMAGES_EXIST=true
-      for svc in app ppt-service worker; do
-        if ! docker manifest inspect "$CI_REGISTRY_IMAGE/$svc:$CI_COMMIT_SHORT_SHA" >/dev/null 2>&1; then
-          IMAGES_EXIST=false
-          break
-        fi
-      done
-      if [ "$IMAGES_EXIST" = "true" ]; then
-        echo "All service images for $CI_COMMIT_SHORT_SHA already exist in registry. Skipping build."
-        exit 0
-      fi
-    # App (Next.js) — isolated buildcache
-    - docker pull $CI_REGISTRY_IMAGE/app:buildcache || true
-    - >
-      docker build
-      --cache-from $CI_REGISTRY_IMAGE/app:buildcache
-      --build-arg IMAGE_TAG=$CI_COMMIT_SHORT_SHA
-      -t $CI_REGISTRY_IMAGE/app:$CI_COMMIT_SHORT_SHA
-      -t $CI_REGISTRY_IMAGE/app:buildcache .
+    # App (Next.js) ? use layer cache from previous staging build
+    - docker pull $CI_REGISTRY_IMAGE/app:next-latest || true
+    - docker build --cache-from $CI_REGISTRY_IMAGE/app:next-latest --build-arg IMAGE_TAG=$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/app:$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/app:next-latest .
     - docker push $CI_REGISTRY_IMAGE/app:$CI_COMMIT_SHORT_SHA
-    - docker push $CI_REGISTRY_IMAGE/app:buildcache
-    # PPT service — isolated buildcache
-    - docker pull $CI_REGISTRY_IMAGE/ppt-service:buildcache || true
-    - >
-      docker build
-      --cache-from $CI_REGISTRY_IMAGE/ppt-service:buildcache
-      -t $CI_REGISTRY_IMAGE/ppt-service:$CI_COMMIT_SHORT_SHA
-      -t $CI_REGISTRY_IMAGE/ppt-service:buildcache ./ppt-service
+    - docker push $CI_REGISTRY_IMAGE/app:next-latest
+    # PPT service
+    - docker pull $CI_REGISTRY_IMAGE/ppt-service:next-latest || true
+    - docker build --cache-from $CI_REGISTRY_IMAGE/ppt-service:next-latest -t $CI_REGISTRY_IMAGE/ppt-service:$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/ppt-service:next-latest ./ppt-service
     - docker push $CI_REGISTRY_IMAGE/ppt-service:$CI_COMMIT_SHORT_SHA
-    - docker push $CI_REGISTRY_IMAGE/ppt-service:buildcache
-    # Worker (Dockerfile at worker/Dockerfile, context is project root) — isolated buildcache
-    - docker pull $CI_REGISTRY_IMAGE/worker:buildcache || true
-    - >
-      docker build
-      --cache-from $CI_REGISTRY_IMAGE/worker:buildcache
-      -t $CI_REGISTRY_IMAGE/worker:$CI_COMMIT_SHORT_SHA
-      -t $CI_REGISTRY_IMAGE/worker:buildcache
-      -f worker/Dockerfile .
+    - docker push $CI_REGISTRY_IMAGE/ppt-service:next-latest
+    # Worker (Dockerfile at worker/Dockerfile, context is project root)
+    - docker pull $CI_REGISTRY_IMAGE/worker:next-latest || true
+    - docker build --cache-from $CI_REGISTRY_IMAGE/worker:next-latest -t $CI_REGISTRY_IMAGE/worker:$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/worker:next-latest -f worker/Dockerfile .
     - docker push $CI_REGISTRY_IMAGE/worker:$CI_COMMIT_SHORT_SHA
-    - docker push $CI_REGISTRY_IMAGE/worker:buildcache
-    # Per-build size budget check
+    - docker push $CI_REGISTRY_IMAGE/worker:next-latest
     - sh scripts/ci/check-image-size.sh
 
 # --- Test stage ---
@@ -196,15 +210,15 @@ ai-code-review:
 # --- Deploy stage (main only, automatic) ---
 
 # Deploy to production via SSH (auto-triggers after successful build on main)
-# Promotes immutable SHA image to :prod and :latest without rebuilding.
 # Zero-downtime deploy with auto-rollback if smoke test fails
 deploy:
   stage: deploy
-  image: docker:latest
+  image: alpine:latest
   tags:
     - docker
   rules:
-    # Exclude scheduled pipelines from accidentally triggering a deploy
+    # Exclude scheduled pipelines so a weekly registry-cleanup schedule
+    # (which targets main) cannot accidentally fire a production deploy.
     - if: $CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE != "schedule"
   environment:
     name: production
@@ -215,20 +229,9 @@ deploy:
     - chmod 600 "$DEPLOY_SSH_KEY"
     - mkdir -p ~/.ssh && chmod 700 ~/.ssh
   script:
-    # Promote immutable SHA images to mutable prod and latest tags (no rebuild)
-    - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
-    - |
-      for svc in app ppt-service worker; do
-        echo "Promoting $svc:$CI_COMMIT_SHORT_SHA to :prod and :latest..."
-        docker pull "$CI_REGISTRY_IMAGE/$svc:$CI_COMMIT_SHORT_SHA"
-        docker tag "$CI_REGISTRY_IMAGE/$svc:$CI_COMMIT_SHORT_SHA" "$CI_REGISTRY_IMAGE/$svc:prod"
-        docker tag "$CI_REGISTRY_IMAGE/$svc:$CI_COMMIT_SHORT_SHA" "$CI_REGISTRY_IMAGE/$svc:latest"
-        docker push "$CI_REGISTRY_IMAGE/$svc:prod"
-        docker push "$CI_REGISTRY_IMAGE/$svc:latest"
-      done
     # Log disk usage in every deploy so accumulation trend is visible in CI
     # history without needing to SSH. The deploy script itself also refuses
-    # if > 80% full — this is just the forward-looking breadcrumb.
+    # if > 80% full ? this is just the forward-looking breadcrumb.
     - ssh -i "$DEPLOY_SSH_KEY" -o StrictHostKeyChecking=no $DEPLOY_USER@$DEPLOY_HOST
         "echo '--- pre-deploy disk ---' && df -h / /var/lib/docker 2>/dev/null | tail -2"
     - ssh -i "$DEPLOY_SSH_KEY" -o StrictHostKeyChecking=no $DEPLOY_USER@$DEPLOY_HOST
@@ -240,11 +243,10 @@ deploy:
         ./scripts/deploy-zero-downtime.sh $CI_COMMIT_SHORT_SHA"
 
 # Deploy to staging VM (.41) via SSH (auto-triggers on pushes to next)
-# Promotes immutable SHA image to :staging and :next-latest without rebuilding.
-# Zero-downtime deploy — pulls registry images built by build.
+# Zero-downtime deploy ? pulls registry images built by build-next.
 deploy-next:
   stage: deploy
-  image: docker:latest
+  image: alpine:latest
   tags:
     - docker
   rules:
@@ -258,17 +260,6 @@ deploy-next:
     - chmod 600 "$DEPLOY_SSH_KEY_NEXT"
     - mkdir -p ~/.ssh && chmod 700 ~/.ssh
   script:
-    # Promote immutable SHA images to mutable staging and next-latest tags (no rebuild)
-    - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
-    - |
-      for svc in app ppt-service worker; do
-        echo "Promoting $svc:$CI_COMMIT_SHORT_SHA to :staging and :next-latest..."
-        docker pull "$CI_REGISTRY_IMAGE/$svc:$CI_COMMIT_SHORT_SHA"
-        docker tag "$CI_REGISTRY_IMAGE/$svc:$CI_COMMIT_SHORT_SHA" "$CI_REGISTRY_IMAGE/$svc:staging"
-        docker tag "$CI_REGISTRY_IMAGE/$svc:$CI_COMMIT_SHORT_SHA" "$CI_REGISTRY_IMAGE/$svc:next-latest"
-        docker push "$CI_REGISTRY_IMAGE/$svc:staging"
-        docker push "$CI_REGISTRY_IMAGE/$svc:next-latest"
-      done
     - ssh -i "$DEPLOY_SSH_KEY_NEXT" -o StrictHostKeyChecking=no $DEPLOY_USER_NEXT@$DEPLOY_HOST_NEXT
         "cd ~/bni-tlr && git pull gitlab next &&
         CI_REGISTRY=$CI_REGISTRY
@@ -284,7 +275,7 @@ rollback:
   tags:
     - docker
   rules:
-    # Exclude scheduled pipelines — rollback is only meaningful off a real
+    # Exclude scheduled pipelines ? rollback is only meaningful off a real
     # push-to-main pipeline, not a maintenance schedule.
     - if: $CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE != "schedule"
       when: manual
@@ -309,7 +300,7 @@ rollback:
 # pricing) on the staging VM. Runs the same `docker compose run --rm --no-deps
 # app <cmd>` pattern deploy-zero-downtime.sh already uses for
 # `prisma migrate deploy` (scripts/deploy-zero-downtime.sh:231), so it only
-# touches the already-running `app` container on the staging box — no new
+# touches the already-running `app` container on the staging box ? no new
 # container, no image rebuild. Manual-only: seeding is a deliberate,
 # one-off data action, not something that should fire on every push to next.
 seed-modules-next:
@@ -317,7 +308,7 @@ seed-modules-next:
   image: alpine:latest
   tags:
     - docker
-  # deploy-next runs in this same stage (parallel by default) — without this,
+  # deploy-next runs in this same stage (parallel by default) ? without this,
   # clicking the manual seed job before deploy-next finishes pulling the new
   # image runs the seed script against the VM's still-old container, which
   # doesn't have this commit's files yet (MODULE_NOT_FOUND).
@@ -336,21 +327,22 @@ seed-modules-next:
     - mkdir -p ~/.ssh && chmod 700 ~/.ssh
   script:
     # Runs seed-modules.cjs (plain Node, no ts-node/typescript needed) since
-    # the production image's runtime stage never copies devDependencies —
+    # the production image's runtime stage never copies devDependencies ?
     # see Dockerfile's runner stage and prisma/seed-modules.cjs's header
     # comment for why a .ts entrypoint can't run there.
     #
     # docker-compose.prod.yml pins the app image to
-    # ${CI_REGISTRY_IMAGE:-bni-tlr}/app:${IMAGE_TAG:-latest} — deploy-next
+    # ${CI_REGISTRY_IMAGE:-bni-tlr}/app:${IMAGE_TAG:-latest} ? deploy-next
     # exports both vars only for its own script's process, so a fresh SSH
     # session (like this one) sees neither and silently falls back to the
     # `:latest` tag (production's tag, not staging's). Passing the exact
     # same values deploy-next used (this pipeline's own commit, since
     # `needs: deploy-next` guarantees it already deployed this SHA) fixes
-    # that — matches the pattern deploy-next/rollback already use.
+    # that ? matches the pattern deploy-next/rollback already use.
     - ssh -i "$DEPLOY_SSH_KEY_NEXT" -o StrictHostKeyChecking=no $DEPLOY_USER_NEXT@$DEPLOY_HOST_NEXT
         "cd ~/bni-tlr &&
         CI_REGISTRY_IMAGE=$CI_REGISTRY_IMAGE
         IMAGE_TAG=$CI_COMMIT_SHORT_SHA
         docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.traefik.yml
         run --rm --no-deps app node prisma/seed-modules.cjs"
+
