@@ -115,18 +115,18 @@ export async function processJob(
       });
     }
 
-    // Sort report types in optimal order: SPONSOR (fastest) → SLIPS_AUDIT → PALMS (slowest)
+    // Sort report types: PALMS (authoritative member roster + base scores) → SPONSOR → SLIPS_AUDIT
     // Profile reports go last since they're independent
     const reportTypeOrder: Record<BniReportType, number> = {
-      SPONSOR: 1,
-      SLIPS_AUDIT: 2,
-      PALMS: 3,
+      PALMS: 1,
+      SPONSOR: 2,
+      SLIPS_AUDIT: 3,
       CHAPTER_ROSTER: 4,
       MEMBER_TRAINING: 5,
       VISITOR: 6,
     };
     const sortedReportTypes = [...job.reportTypes].sort(
-      (a, b) => reportTypeOrder[a] - reportTypeOrder[b]
+      (a, b) => (reportTypeOrder[a] || 99) - (reportTypeOrder[b] || 99)
     );
 
     logger.info("Fetching reports in optimized order", {

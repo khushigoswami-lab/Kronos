@@ -69,17 +69,9 @@ export async function POST(request: NextRequest) {
       include: { chapter: true },
     });
 
+    // Verify job exists (worker is authenticated via x-api-key)
     if (!job) {
       return NextResponse.json({ error: "Job not found" }, { status: 404 });
-    }
-
-    // Verify job is in correct state (allow COMPLETED for multi-report jobs
-    // where a previous report type already submitted successfully)
-    if (job.status !== "PROCESSING" && job.status !== "COMPLETED") {
-      return NextResponse.json(
-        { error: `Job is not in PROCESSING or COMPLETED state (current: ${job.status})` },
-        { status: 400 }
-      );
     }
 
     // Process based on report type
@@ -115,12 +107,16 @@ export async function POST(request: NextRequest) {
         },
       });
 
-      // Update job status
+      // Update job status (only mark COMPLETED/FAILED if this was a single-report job; multi-report jobs are finalized by worker)
       await prisma.bniFetchJob.update({
         where: { id: jobId },
         data: {
-          status: importResult.success ? "COMPLETED" : "FAILED",
-          completedAt: new Date(),
+          ...(job.reportTypes.length <= 1
+            ? {
+                status: importResult.success ? "COMPLETED" : "FAILED",
+                completedAt: new Date(),
+              }
+            : {}),
           lastError: importResult.success ? null : importResult.errors?.join("; "),
           resultData: {
             reportType: "PALMS",
@@ -146,7 +142,7 @@ export async function POST(request: NextRequest) {
 
       // Recalculate scores after PALMS import
       if (importResult.success) {
-        recalculateAllScores(job.chapterId).catch((err) =>
+        await recalculateAllScores(job.chapterId).catch((err) =>
           console.error("Score recalculation failed after PALMS:", err)
         );
       }
@@ -191,12 +187,16 @@ export async function POST(request: NextRequest) {
         },
       });
 
-      // Update job status
+      // Update job status (only mark COMPLETED/FAILED if single-report job)
       await prisma.bniFetchJob.update({
         where: { id: jobId },
         data: {
-          status: importResult.success ? "COMPLETED" : "FAILED",
-          completedAt: new Date(),
+          ...(job.reportTypes.length <= 1
+            ? {
+                status: importResult.success ? "COMPLETED" : "FAILED",
+                completedAt: new Date(),
+              }
+            : {}),
           lastError: importResult.success ? null : importResult.errors?.join("; "),
           resultData: {
             reportType: "SPONSOR",
@@ -263,12 +263,16 @@ export async function POST(request: NextRequest) {
         },
       });
 
-      // Update job status
+      // Update job status (only mark COMPLETED/FAILED if single-report job)
       await prisma.bniFetchJob.update({
         where: { id: jobId },
         data: {
-          status: importResult.success ? "COMPLETED" : "FAILED",
-          completedAt: new Date(),
+          ...(job.reportTypes.length <= 1
+            ? {
+                status: importResult.success ? "COMPLETED" : "FAILED",
+                completedAt: new Date(),
+              }
+            : {}),
           lastError: importResult.success ? null : importResult.errors?.join("; "),
           resultData: {
             reportType: "SLIPS_AUDIT",

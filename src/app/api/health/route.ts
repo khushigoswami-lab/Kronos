@@ -9,18 +9,59 @@ export async function GET(request: Request) {
     await prisma.$queryRaw`SELECT 1`
 
     if (detail) {
-      type ColRow = { column_name: string }
-      const cols = await prisma.$queryRaw<ColRow[]>`
-        SELECT column_name FROM information_schema.columns
-        WHERE table_name = 'Member'
-        ORDER BY ordinal_position
-      `
+      const [memberCount, activeJobs, recentHistory, chapters] = await Promise.all([
+        prisma.member.count(),
+        prisma.bniFetchJob.findMany({
+          orderBy: { createdAt: 'desc' },
+          take: 5,
+          select: {
+            id: true,
+            triggerType: true,
+            reportTypes: true,
+            status: true,
+            attempts: true,
+            lastError: true,
+            createdAt: true,
+            startedAt: true,
+            completedAt: true,
+          },
+        }),
+        prisma.bniFetchHistory.findMany({
+          orderBy: { completedAt: 'desc' },
+          take: 10,
+          select: {
+            reportType: true,
+            success: true,
+            errorMessage: true,
+            durationMs: true,
+            completedAt: true,
+          },
+        }),
+        prisma.chapter.findMany({
+          select: {
+            id: true,
+            name: true,
+            slug: true,
+            bniCredential: {
+              select: {
+                isValidated: true,
+                validationStatus: true,
+                validationError: true,
+              },
+            },
+          },
+        }),
+      ]);
+
       return NextResponse.json({
         status: 'ok',
         db: 'connected',
-        memberColumns: cols.map((c) => c.column_name),
+        memberCount,
+        activeJobs,
+        recentHistory,
+        chapters,
         timestamp: new Date().toISOString(),
-      })
+      });
     }
 
     return NextResponse.json({ status: 'ok', db: 'connected', version: process.env.IMAGE_TAG || 'dev' })

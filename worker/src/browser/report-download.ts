@@ -43,37 +43,63 @@ async function fillDateInput(page: Page, inputSelector: string, dateValue: strin
  * Select "View on screen" radio option safely
  */
 async function selectViewOnScreen(page: Page): Promise<void> {
-  const candidates = [
-    page.getByRole("radio", { name: /View on screen/i }),
-    page.getByLabel(/View on screen/i),
-    page.locator('input[type="radio"][value*="screen" i]'),
-    page.getByText(/View on screen/i),
-  ];
-  for (const loc of candidates) {
-    if (await loc.first().isVisible({ timeout: 2000 }).catch(() => false)) {
-      await loc.first().click().catch(() => {});
+  // 1. Direct text or label click (most reliable in BNI Connect's MUI UI)
+  try {
+    const textLoc = page.getByText(/View on screen/i).first();
+    if (await textLoc.isVisible({ timeout: 1500 }).catch(() => false)) {
+      await textLoc.click({ timeout: 2000 }).catch(() => {});
       await shortDelay();
       return;
     }
-  }
+  } catch {}
+
+  // 2. Radio role or input with force: true
+  try {
+    const radio = page.getByRole("radio", { name: /View on screen/i }).first();
+    if (await radio.count() > 0) {
+      await radio.check({ force: true, timeout: 1500 }).catch(() => {});
+      await shortDelay();
+      return;
+    }
+  } catch {}
+
+  // 3. Fallback via DOM evaluation
+  try {
+    await page.evaluate(() => {
+      const inputs = Array.from(document.querySelectorAll('input[type="radio"]'));
+      for (const input of inputs) {
+        const label = input.closest("label") || document.querySelector(`label[for="${input.id}"]`);
+        if (
+          /screen/i.test((input as HTMLInputElement).value) ||
+          /screen/i.test(label?.textContent || "") ||
+          /screen/i.test(input.getAttribute("aria-label") || "")
+        ) {
+          (input as HTMLInputElement).checked = true;
+          (input as HTMLInputElement).dispatchEvent(new Event("change", { bubbles: true }));
+          (input as HTMLElement).click();
+          break;
+        }
+      }
+    });
+    await shortDelay();
+  } catch {}
 }
 
 /**
  * Click "Go" button safely
  */
 async function clickGoButton(page: Page): Promise<void> {
-  const candidates = [
-    page.getByRole("button", { name: /^Go$/i }),
-    page.locator('button:has-text("Go"), input[value="Go"], input[type="submit"][value="Go"]'),
-    page.getByText(/^Go$/i),
-  ];
-  for (const loc of candidates) {
-    if (await loc.first().isVisible({ timeout: 2000 }).catch(() => false)) {
-      await loc.first().click().catch(() => {});
-      return;
-    }
+  const button = page.getByRole("button", { name: /^Go$/i }).first();
+  if (await button.isVisible({ timeout: 2000 }).catch(() => false)) {
+    await button.click().catch(() => {});
+    return;
   }
-  await page.getByText(/^Go$/i).first().click({ timeout: 5000 }).catch(() => {});
+  const goText = page.getByText(/^Go$/i).first();
+  if (await goText.isVisible({ timeout: 2000 }).catch(() => false)) {
+    await goText.click().catch(() => {});
+    return;
+  }
+  await page.locator('button:has-text("Go"), input[value="Go"]').first().click({ timeout: 3000 }).catch(() => {});
 }
 
 /**
@@ -98,20 +124,25 @@ async function clickCloseButton(page: Page): Promise<void> {
  * Search and open a report by name on the Chapter Reports page
  */
 async function searchAndOpenChapterReport(page: Page, query: string, reportNameRegex: RegExp): Promise<void> {
+  // If report link is already visible in the list on the chapter reports page, click it directly!
+  const directLink = page.getByText(reportNameRegex).first();
+  if (await directLink.isVisible({ timeout: 2000 }).catch(() => false)) {
+    await directLink.click().catch(() => {});
+    await mediumDelay();
+    return;
+  }
+
+  // Otherwise, use search box
   const searchBox = page.getByRole("textbox", { name: "Search Reports" });
   if (await searchBox.isVisible({ timeout: 3000 }).catch(() => false)) {
     await searchBox.click().catch(() => {});
-    await shortDelay();
-    await searchBox.fill("");
-    if (query) {
-      await searchBox.fill(query);
-      await mediumDelay();
-    }
+    await searchBox.fill(query || "");
+    await mediumDelay();
   }
   const reportItem = page.getByText(reportNameRegex).first();
-  await reportItem.waitFor({ state: "visible", timeout: 15000 });
+  await reportItem.waitFor({ state: "visible", timeout: 12000 });
   await reportItem.click();
-  await longDelay();
+  await mediumDelay();
 }
 
 /**
@@ -159,31 +190,30 @@ export async function downloadPalmsReport(
     // STEP 6: Click Go and wait for iframe
     logger.debug("Clicking Go button");
     await clickGoButton(page);
-
-    await longDelay();
+    await mediumDelay();
 
     // Check if there's an error message or dialog
     const errorDialog = page.locator('[role="dialog"], .MuiAlert-root, .error-message');
-    if (await errorDialog.isVisible({ timeout: 2000 }).catch(() => false)) {
+    if (await errorDialog.isVisible({ timeout: 1500 }).catch(() => false)) {
       const errorText = await errorDialog.textContent();
       logger.warn("Dialog or error detected", { errorText });
     }
 
     logger.debug("Waiting for iframe to appear");
-    await page.waitForSelector("iframe", { timeout: 60000 });
-    await longDelay();
+    await page.waitForSelector("iframe", { timeout: 45000 });
+    await shortDelay();
 
     // STEP 7: Extract data from iframe
     logger.debug("Extracting data from iframe");
-    const allIframes = await page.locator("iframe").all();
     let frame: Frame | null = null;
+    const allIframes = await page.locator("iframe").all();
     for (const ifr of allIframes) {
       const handle = await ifr.elementHandle().catch(() => null);
       if (handle) {
         const f = await handle.contentFrame().catch(() => null);
         if (f) {
-          const hasContent = await f.evaluate(() => !!document.querySelector("#report_main1, table")).catch(() => false);
-          if (hasContent) {
+          const hasTable = await f.waitForSelector("#report_main1, table", { timeout: 4000 }).catch(() => null);
+          if (hasTable) {
             frame = f;
             break;
           }
@@ -194,6 +224,9 @@ export async function downloadPalmsReport(
     if (!frame) {
       const firstHandle = await page.locator("iframe").first().elementHandle().catch(() => null);
       frame = firstHandle ? await firstHandle.contentFrame().catch(() => null) : null;
+      if (frame) {
+        await frame.waitForSelector("#report_main1, table", { timeout: 25000 }).catch(() => null);
+      }
     }
 
     if (!frame) {
@@ -203,8 +236,6 @@ export async function downloadPalmsReport(
         error: "Could not access report iframe content",
       };
     }
-
-    await frame.waitForSelector("#report_main1, table", { timeout: 30000 }).catch(() => null);
     await mediumDelay();
 
     const reportHtml = await frame.evaluate((): string => {
@@ -269,7 +300,11 @@ async function setDateRange(page: Page, reportMonth: string): Promise<void> {
   logger.debug("Setting date range", { year, month });
 
   const startDate = new Date(year, month - 1, 1);
-  const endDate = new Date(year, month, 0);
+  const now = new Date();
+  let endDate = new Date(year, month, 0); // Last day of the month
+  if (endDate > now) {
+    endDate = now;
+  }
 
   const formatDate = (d: Date) => {
     const dd = String(d.getDate()).padStart(2, "0");
@@ -588,98 +623,105 @@ export async function downloadSponsorReport(
     logger.debug("Clicking Go button");
     await clickGoButton(page);
 
-    logger.debug("Waiting for report to generate...");
-    await longDelay();
-    await longDelay();
+    logger.debug("Waiting for sponsor report iframe to appear...");
+    await page.waitForSelector("iframe", { timeout: 45000 }).catch(() => null);
+    await shortDelay();
 
     logger.debug("Extracting report data");
     let reportHtml = "";
     let parameterInfo = "";
 
-    const hasIframe = await page.locator("iframe").count() > 0;
-    if (hasIframe) {
-      try {
-        await page.waitForSelector("iframe", { timeout: 30000 });
-        await longDelay();
-
-        const allIframes = await page.locator("iframe").all();
-        let frame: Frame | null = null;
-        for (const ifr of allIframes) {
-          const handle = await ifr.elementHandle().catch(() => null);
-          if (handle) {
-            const f = await handle.contentFrame().catch(() => null);
-            if (f) {
-              const hasTable = await f.evaluate(() => !!document.querySelector("#parameter_table, #__bookmark_1, table")).catch(() => false);
-              if (hasTable) {
-                frame = f;
-                break;
-              }
-            }
+    let frame: Frame | null = null;
+    const allIframes = await page.locator("iframe").all();
+    for (const ifr of allIframes) {
+      const handle = await ifr.elementHandle().catch(() => null);
+      if (handle) {
+        const f = await handle.contentFrame().catch(() => null);
+        if (f) {
+          const hasTable = await f.waitForSelector("#parameter_table, #__bookmark_1, table", { timeout: 4000 }).catch(() => null);
+          if (hasTable) {
+            frame = f;
+            break;
           }
         }
+      }
+    }
 
-        if (frame) {
-          reportHtml = await frame.evaluate((): string => {
-            const parts: string[] = [];
-            parts.push(`<!-- SPONSOR REPORT -->`);
-            const paramTable = document.querySelector("#parameter_table");
-            if (paramTable) parts.push(`<!-- PARAMETERS -->\n${paramTable.outerHTML}`);
-            const bookmarkContent = document.querySelector("#__bookmark_1");
-            if (bookmarkContent) {
-              parts.push(`<!-- REPORT DATA -->\n${bookmarkContent.outerHTML}`);
-            } else {
-              const tables = document.querySelectorAll("table");
-              if (tables.length > 0) {
-                parts.push(Array.from(tables).map((t: Element) => t.outerHTML).join("\n"));
-              }
-            }
-            return parts.join("\n\n");
-          });
+    if (!frame) {
+      const firstHandle = await page.locator("iframe").first().elementHandle().catch(() => null);
+      frame = firstHandle ? await firstHandle.contentFrame().catch(() => null) : null;
+      if (frame) {
+        await frame.waitForSelector("#parameter_table, #__bookmark_1, table", { timeout: 25000 }).catch(() => null);
+      }
+    }
 
-          parameterInfo = await frame.evaluate((): string => {
-            const paramTable = document.querySelector("#parameter_table");
-            return paramTable ? paramTable.textContent || "" : "";
-          });
+    if (frame) {
+      reportHtml = await frame.evaluate((): string => {
+        const parts: string[] = [];
+        parts.push(`<!-- SPONSOR REPORT -->`);
+        const paramTable = document.querySelector("#parameter_table");
+        if (paramTable) parts.push(`<!-- PARAMETERS -->\n${paramTable.outerHTML}`);
+        const bookmarkContent = document.querySelector("#__bookmark_1");
+        if (bookmarkContent) {
+          parts.push(`<!-- REPORT DATA -->\n${bookmarkContent.outerHTML}`);
+        } else {
+          const tables = document.querySelectorAll("table");
+          if (tables.length > 0) {
+            parts.push(Array.from(tables).map((t: Element) => t.outerHTML).join("\n"));
+          }
         }
-      } catch (e) {
-        logger.debug("Iframe extraction failed, will try modal dialog");
+        return parts.join("\n\n");
+      });
+
+      parameterInfo = await frame.evaluate((): string => {
+        const paramTable = document.querySelector("#parameter_table");
+        return paramTable ? paramTable.textContent || "" : "";
+      });
+    }
+
+    // Modal dialog fallback only if iframe truly has no content
+    if (!reportHtml || reportHtml.length < 100) {
+      logger.debug("Checking modal dialog fallback");
+      const dialog = page.locator('[role="dialog"], .MuiDialog-root');
+      if (await dialog.isVisible({ timeout: 2000 }).catch(() => false)) {
+        reportHtml = await page.evaluate((): string => {
+          const parts: string[] = [];
+          parts.push(`<!-- SPONSOR REPORT -->`);
+          const dialog = document.querySelector('[role="dialog"], .MuiDialog-root');
+          if (!dialog) return "";
+
+          const paramsText = dialog.textContent || "";
+          const chapterMatch = paramsText.match(/Chapter[:\s]*([^\n]+)/i);
+          const fromMatch = paramsText.match(/From[:\s]*(\d{1,2}\/\d{1,2}\/\d{2,4})/i);
+          const toMatch = paramsText.match(/To[:\s]*(\d{1,2}\/\d{1,2}\/\d{2,4})/i);
+
+          if (chapterMatch || fromMatch || toMatch) {
+            parts.push(`<!-- PARAMETERS -->`);
+            parts.push(`<!-- Chapter: ${chapterMatch ? chapterMatch[1].trim() : "Unknown"} -->`);
+            parts.push(`<!-- From: ${fromMatch ? fromMatch[1] : "Unknown"} -->`);
+            parts.push(`<!-- To: ${toMatch ? toMatch[1] : "Unknown"} -->`);
+          }
+
+          const tables = dialog.querySelectorAll("table");
+          if (tables.length > 0) {
+            parts.push(`<!-- REPORT DATA -->`);
+            tables.forEach((table, index) => {
+              parts.push(`<!-- Table ${index + 1} -->\n${table.outerHTML}`);
+            });
+          } else {
+            parts.push(`<!-- DIALOG CONTENT -->\n${dialog.innerHTML}`);
+          }
+          return parts.join("\n\n");
+        });
       }
     }
 
     if (!reportHtml || reportHtml.length < 100) {
-      logger.debug("Extracting from modal dialog");
-      await page.waitForSelector('[role="dialog"], .MuiDialog-root, .MuiModal-root', { timeout: 30000 }).catch(() => null);
-      await mediumDelay();
-
-      reportHtml = await page.evaluate((): string => {
-        const parts: string[] = [];
-        parts.push(`<!-- SPONSOR REPORT -->`);
-        const dialog = document.querySelector('[role="dialog"], .MuiDialog-root, .MuiModal-root');
-        if (!dialog) return "<!-- No dialog found -->";
-
-        const paramsText = dialog.textContent || "";
-        const chapterMatch = paramsText.match(/Chapter[:\s]*([^\n]+)/i);
-        const fromMatch = paramsText.match(/From[:\s]*(\d{1,2}\/\d{1,2}\/\d{2,4})/i);
-        const toMatch = paramsText.match(/To[:\s]*(\d{1,2}\/\d{1,2}\/\d{2,4})/i);
-
-        if (chapterMatch || fromMatch || toMatch) {
-          parts.push(`<!-- PARAMETERS -->`);
-          parts.push(`<!-- Chapter: ${chapterMatch ? chapterMatch[1].trim() : "Unknown"} -->`);
-          parts.push(`<!-- From: ${fromMatch ? fromMatch[1] : "Unknown"} -->`);
-          parts.push(`<!-- To: ${toMatch ? toMatch[1] : "Unknown"} -->`);
-        }
-
-        const tables = dialog.querySelectorAll("table");
-        if (tables.length > 0) {
-          parts.push(`<!-- REPORT DATA -->`);
-          tables.forEach((table, index) => {
-            parts.push(`<!-- Table ${index + 1} -->\n${table.outerHTML}`);
-          });
-        } else {
-          parts.push(`<!-- DIALOG CONTENT -->\n${dialog.innerHTML}`);
-        }
-        return parts.join("\n\n");
-      });
+      return {
+        success: false,
+        reportType: "SPONSOR",
+        error: "Failed to extract sponsor report table from page or iframe",
+      };
     }
 
     logger.info("Sponsor Report content extracted", {
@@ -757,122 +799,139 @@ async function navigateToDashboard(page: Page): Promise<void> {
  * Robust click for the Reports menu in BNI Connect sidebar
  */
 async function clickReportsMenu(page: Page): Promise<void> {
+  // Primary: The 4th sidebar icon (Reports) in BNI Connect's MUI navigation
+  const svgLoc = page.locator("li:nth-child(4) > .MuiBox-root > svg, li:nth-child(4) svg").first();
+  if (await svgLoc.isVisible({ timeout: 3000 }).catch(() => false)) {
+    await svgLoc.click().catch(() => {});
+    await mediumDelay();
+    return;
+  }
+
+  // Candidate buttons or links
   const candidateLocators = [
     page.getByRole("button", { name: /Reports/i }),
     page.getByRole("link", { name: /Reports/i }),
     page.locator('[aria-label*="Reports" i]'),
     page.locator('[title*="Reports" i]'),
-    page.locator('.MuiDrawer-root li:has-text("Reports")'),
-    page.locator('nav li:has-text("Reports")'),
-    page.locator('.MuiDrawer-root li').nth(3),
-    page.locator('nav li').nth(3),
-    page.locator("li:nth-child(4) > .MuiBox-root > svg"),
   ];
 
   for (const loc of candidateLocators) {
     if (await loc.first().isVisible({ timeout: 1500 }).catch(() => false)) {
-      logger.info("Found Reports menu item", { selector: loc.toString() });
       await loc.first().click().catch(() => {});
+      await mediumDelay();
       return;
     }
   }
 
   // Fallback: evaluate in DOM to find element containing "Reports" or 4th nav icon
-  const clicked = await page.evaluate(() => {
+  await page.evaluate(() => {
     const allLis = Array.from(document.querySelectorAll("nav li, .MuiDrawer-root li, aside li, li"));
-    for (const li of allLis) {
-      if (/Reports/i.test(li.textContent || "")) {
-        (li.querySelector("a, button, svg") as HTMLElement || li).click();
-        return true;
-      }
-    }
     const svgLis = allLis.filter(li => li.querySelector("svg"));
     if (svgLis.length >= 4) {
-      (svgLis[3].querySelector("svg, a, button") as HTMLElement || svgLis[3]).click();
-      return true;
+      const target = svgLis[3].querySelector("svg, a, button") || svgLis[3];
+      (target as HTMLElement).click();
+      return;
     }
-    return false;
+    for (const li of allLis) {
+      if (/Reports/i.test(li.textContent || "")) {
+        const target = li.querySelector("a, button, svg") || li;
+        (target as HTMLElement).click();
+        return;
+      }
+    }
   });
-
-  if (!clicked) {
-    await page.locator("li:nth-child(4) > .MuiBox-root > svg").first().click({ timeout: 10000 }).catch(() => {});
-  }
+  await mediumDelay();
 }
 
 /**
  * Robust click for the Operations menu in BNI Connect sidebar
  */
 async function clickOperationsMenu(page: Page): Promise<void> {
+  // Primary: The 3rd sidebar icon (Operations) in BNI Connect's MUI navigation
+  const svgLoc = page.locator("li:nth-child(3) > .MuiBox-root > svg, li:nth-child(3) svg").first();
+  if (await svgLoc.isVisible({ timeout: 3000 }).catch(() => false)) {
+    await svgLoc.click().catch(() => {});
+    await mediumDelay();
+    return;
+  }
+
   const candidateLocators = [
     page.getByRole("button", { name: /Operations/i }),
     page.getByRole("link", { name: /Operations/i }),
     page.locator('[aria-label*="Operations" i]'),
     page.locator('[title*="Operations" i]'),
-    page.locator('.MuiDrawer-root li:has-text("Operations")'),
-    page.locator('nav li:has-text("Operations")'),
-    page.locator('.MuiDrawer-root li').nth(1),
-    page.locator('.MuiDrawer-root li').nth(2),
-    page.locator('nav li').nth(2),
-    page.locator("li:nth-child(3) > .MuiBox-root > svg"),
   ];
 
   for (const loc of candidateLocators) {
     if (await loc.first().isVisible({ timeout: 1500 }).catch(() => false)) {
-      logger.info("Found Operations menu item", { selector: loc.toString() });
       await loc.first().click().catch(() => {});
+      await mediumDelay();
       return;
     }
   }
 
-  // Fallback: evaluate in DOM
-  const clicked = await page.evaluate(() => {
+  await page.evaluate(() => {
     const allLis = Array.from(document.querySelectorAll("nav li, .MuiDrawer-root li, aside li, li"));
+    const svgLis = allLis.filter(li => li.querySelector("svg"));
+    if (svgLis.length >= 3) {
+      const target = svgLis[2].querySelector("svg, a, button") || svgLis[2];
+      (target as HTMLElement).click();
+      return;
+    }
     for (const li of allLis) {
       if (/Operations/i.test(li.textContent || "")) {
-        (li.querySelector("a, button, svg") as HTMLElement || li).click();
-        return true;
+        const target = li.querySelector("a, button, svg") || li;
+        (target as HTMLElement).click();
+        return;
       }
     }
-    return false;
   });
-
-  if (!clicked) {
-    await page.locator("li:nth-child(3) > .MuiBox-root > svg").first().click({ timeout: 10000 }).catch(() => {});
-  }
+  await mediumDelay();
 }
 
 /**
  * Robust click for the Chapter submenu link
  */
 async function clickChapterReportsLink(page: Page): Promise<void> {
-  const candidateLocators = [
-    page.getByRole("link", { name: /^Chapter$/i }),
-    page.getByRole("button", { name: /^Chapter$/i }),
-    page.locator('a:has-text("Chapter"), button:has-text("Chapter"), [role="menuitem"]:has-text("Chapter")'),
-    page.getByText(/^Chapter$/i),
+  const chapterLink = page.getByRole("link", { name: "Chapter" }).or(page.getByText(/^Chapter$/i)).first();
+  if (await chapterLink.isVisible({ timeout: 3000 }).catch(() => false)) {
+    await chapterLink.click().catch(() => {});
+    await mediumDelay();
+    return;
+  }
+
+  const candidates = [
+    page.locator('a:has-text("Chapter"), [role="menuitem"]:has-text("Chapter")'),
+    page.getByText("Chapter"),
   ];
 
-  for (const loc of candidateLocators) {
+  for (const loc of candidates) {
     if (await loc.first().isVisible({ timeout: 2000 }).catch(() => false)) {
       await loc.first().click().catch(() => {});
+      await mediumDelay();
       return;
     }
   }
-
-  await page.getByText("Chapter").first().click({ timeout: 10000 }).catch(() => {});
 }
 
 /**
  * Helper: Navigate to Reports > Chapter tab
  */
 async function navigateToChapterReports(page: Page): Promise<void> {
-  await longDelay();
+  // If already on Chapter Reports page, do nothing!
+  const onChapterPage = await page.getByText(/Summary PALMS Report/i).first().isVisible({ timeout: 1500 }).catch(() => false);
+  if (onChapterPage) {
+    logger.debug("Already on Chapter Reports page");
+    return;
+  }
+
   await dismissOpenDialogs(page);
   await navigateToDashboard(page);
 
   logger.debug("Clicking Reports menu");
   await clickReportsMenu(page);
   await mediumDelay();
+
   logger.debug("Clicking Chapter reports");
   await clickChapterReportsLink(page);
   await longDelay();
