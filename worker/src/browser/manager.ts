@@ -42,7 +42,8 @@ export class BrowserManager {
   }
 
   async getPage(): Promise<Page> {
-    if (!this.page) {
+    if (!this.page || this.page.isClosed() || !this.browser || !this.browser.isConnected()) {
+      await this.cleanup();
       await this.initialize();
     }
 

@@ -83,7 +83,16 @@ export function useTrafficLights(params: UseTrafficLightsParams) {
     ],
     queryFn: () => fetchTrafficLights(params),
     enabled: !!params.chapterId && !!params.startMonth && !!params.endMonth,
-    refetchInterval: params.refetchInterval,
+    refetchInterval: (query) => {
+      if (params.refetchInterval !== undefined && params.refetchInterval !== false) {
+        return params.refetchInterval;
+      }
+      const resp = query.state.data as TrafficLightsResponse | undefined;
+      if (resp && resp.data?.summary?.totalMembers === 0) {
+        return 8_000;
+      }
+      return false;
+    },
   });
 }
 

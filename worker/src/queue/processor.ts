@@ -180,6 +180,8 @@ export async function processJob(
       });
 
       try {
+        const page = await browserManager.getPage();
+
         // Check if session is still valid before downloading report
         const sessionValid = await isSessionValid(page);
         if (!sessionValid) {
