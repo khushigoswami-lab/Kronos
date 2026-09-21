@@ -19,9 +19,11 @@ include:
   - template: Security/Secret-Detection.gitlab-ci.yml
 
 # Prevent duplicate pipelines: run MR pipeline OR branch pipeline, never both
-# Deployment branches (main, next) must run branch pipelines to execute build & deploy stages
+# Deployment branches (main, next) must run branch pipelines to execute build & deploy stages with protected CI variables
 workflow:
   rules:
+    - if: $CI_MERGE_REQUEST_SOURCE_BRANCH_NAME == "next" || $CI_MERGE_REQUEST_SOURCE_BRANCH_NAME == "main"
+      when: never
     - if: $CI_COMMIT_BRANCH == "main"
     - if: $CI_COMMIT_BRANCH == "next"
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
@@ -169,7 +171,7 @@ build-next:
   tags:
     - docker
   rules:
-    - if: ($CI_COMMIT_BRANCH == "next" || $CI_MERGE_REQUEST_SOURCE_BRANCH_NAME == "next") && $CI_PIPELINE_SOURCE != "schedule"
+    - if: $CI_COMMIT_BRANCH == "next" && $CI_PIPELINE_SOURCE != "schedule"
   script:
     - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
     # App (Next.js) ? use layer cache from previous staging build
@@ -250,12 +252,13 @@ deploy-next:
   tags:
     - docker
   rules:
-    - if: $CI_COMMIT_BRANCH == "next" || $CI_MERGE_REQUEST_SOURCE_BRANCH_NAME == "next"
+    - if: $CI_COMMIT_BRANCH == "next"
   environment:
     name: staging
     url: https://bni.letsdoitsmartly.com
   before_script:
     - apk add --no-cache openssh-client
+    - if [ -z "$DEPLOY_SSH_KEY_NEXT" ] || [ ! -f "$DEPLOY_SSH_KEY_NEXT" ]; then echo "DEPLOY_SSH_KEY_NEXT variable missing or not a file"; exit 1; fi
     - sed -i 's/\r$//' "$DEPLOY_SSH_KEY_NEXT"
     - chmod 600 "$DEPLOY_SSH_KEY_NEXT"
     - mkdir -p ~/.ssh && chmod 700 ~/.ssh
@@ -319,7 +322,7 @@ seed-modules-next:
   needs:
     - deploy-next
   rules:
-    - if: $CI_COMMIT_BRANCH == "next" || $CI_MERGE_REQUEST_SOURCE_BRANCH_NAME == "next"
+    - if: $CI_COMMIT_BRANCH == "next"
       when: manual
   environment:
     name: staging
