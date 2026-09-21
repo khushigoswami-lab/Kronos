@@ -41,7 +41,7 @@ export async function claimNextJob(): Promise<ClaimedJob | null> {
           "status" IN ('PENDING', 'FAILED')
           AND "scheduledFor" <= NOW()
           AND "attempts" < "maxAttempts"
-          AND ("lockedAt" IS NULL OR "lockedAt" < NOW() - INTERVAL '${lockTimeout} milliseconds')
+          AND ("lockedAt" IS NULL OR "lockedAt" < NOW() - (${lockTimeout} * INTERVAL '1 millisecond'))
         ORDER BY "priority" DESC, "scheduledFor" ASC
         LIMIT 1
         FOR UPDATE SKIP LOCKED
