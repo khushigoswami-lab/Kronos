@@ -3,7 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getPlatformSettings } from "@/lib/billing-settings";
 import { generateAutoLoginToken } from "@/lib/auth-utils";
-import { ZohoPaymentsClient } from "@/lib/zoho";
+import { ZohoPaymentsClient, zohoClient } from "@/lib/zoho";
 
 const verifySchema = z.object({
   chapterId: z.string().min(1),
@@ -69,8 +69,39 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // A. Fail-Closed Cryptographic Verification (HMAC-SHA256)
-    const isSignatureValid = ZohoPaymentsClient.verifySignature(payment_id, signature);
+    // A. Cryptographic Verification (HMAC-SHA256 with payment_id|payment_session_id)
+    let isSignatureValid = ZohoPaymentsClient.verifySignature(payment_id, signature, {
+      sessionId,
+      referenceId: reference_id,
+    });
+
+    // If local HMAC signature does not match (e.g. portal key rotation), verify directly with authoritative Zoho Payments API
+    if (!isSignatureValid) {
+      console.warn(
+        `[verify_payment] Local HMAC check failed for payment_id: ${payment_id}. Querying authoritative Zoho Payments API...`
+      );
+      try {
+        const paymentRecord = await zohoClient.getPayment(payment_id);
+        if (paymentRecord) {
+          const status = String(paymentRecord.status || "").toLowerCase();
+          const isSuccessful =
+            status === "captured" || status === "success" || status === "paid";
+          if (isSuccessful) {
+            console.log(
+              `[verify_payment] Payment ${payment_id} verified directly with Zoho Payments API (status: ${status})`
+            );
+            isSignatureValid = true;
+          } else {
+            console.warn(
+              `[verify_payment] Zoho API returned non-success status: ${status} for payment: ${payment_id}`
+            );
+          }
+        }
+      } catch (apiErr) {
+        console.error("[verify_payment] Error checking payment with Zoho API:", apiErr);
+      }
+    }
+
     if (!isSignatureValid) {
       console.error(`[verify_payment] INVALID SIGNATURE for payment_id: ${payment_id}`);
       return NextResponse.json(

@@ -58,6 +58,36 @@ describe("Zoho Payments Gateway Integration", () => {
     it("fails closed when signature has invalid hex length", () => {
       expect(ZohoPaymentsClient.verifySignature("pay_123", "short_sig", testSecretKey)).toBe(false);
     });
+
+    it("successfully verifies authentic Zoho checkout widget signature (payment_id|payment_session_id)", () => {
+      const paymentId = "pay_live_test_987654321";
+      const sessionId = "sess_live_123456789";
+      const validWidgetSignature = crypto
+        .createHmac("sha256", testSecretKey)
+        .update(`${paymentId}|${sessionId}`)
+        .digest("hex");
+
+      const result = ZohoPaymentsClient.verifySignature(paymentId, validWidgetSignature, {
+        signingKey: testSecretKey,
+        sessionId,
+      });
+      expect(result).toBe(true);
+    });
+
+    it("successfully verifies authentic base64 signature", () => {
+      const paymentId = "pay_live_test_987654321";
+      const sessionId = "sess_live_123456789";
+      const validBase64Signature = crypto
+        .createHmac("sha256", testSecretKey)
+        .update(`${paymentId}|${sessionId}`)
+        .digest("base64");
+
+      const result = ZohoPaymentsClient.verifySignature(paymentId, validBase64Signature, {
+        signingKey: testSecretKey,
+        sessionId,
+      });
+      expect(result).toBe(true);
+    });
   });
 
   describe("Token Manager (getZohoAccessToken)", () => {

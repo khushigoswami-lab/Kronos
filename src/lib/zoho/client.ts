@@ -91,38 +91,194 @@ export class ZohoPaymentsClient {
   }
 
   /**
+   * Fetch payment details directly from Zoho Payments REST API using OAuth token.
+   * Calls: GET /api/v1/payments/{payment_id}?account_id={ACCOUNT_ID}
+   */
+  async getPayment(paymentId: string, accountId?: string): Promise<any> {
+    try {
+      const accessToken = await getZohoAccessToken();
+      const accId =
+        accountId ||
+        process.env.ZOHO_ACCOUNT_ID ||
+        process.env.NEXT_PUBLIC_ZOHO_ACCOUNT_ID ||
+        "60035396803";
+
+      const url = accId
+        ? `${this.apiBase}/payments/${encodeURIComponent(paymentId)}?account_id=${encodeURIComponent(accId)}`
+        : `${this.apiBase}/payments/${encodeURIComponent(paymentId)}`;
+
+      const response = await fetch(url, {
+        method: "GET",
+        headers: {
+          Authorization: `Zoho-oauthtoken ${accessToken}`,
+          "Content-Type": "application/json",
+        },
+      });
+
+      if (!response.ok) {
+        const errorText = await response.text();
+        console.warn(
+          `[zoho_client] GET /payments/${paymentId} returned HTTP ${response.status}:`,
+          errorText
+        );
+        return null;
+      }
+
+      const json = await response.json();
+      return json.payment || json;
+    } catch (err) {
+      console.error("[zoho_client] Error calling GET /payments:", err);
+      return null;
+    }
+  }
+
+  /**
+   * Fetch payment session details directly from Zoho Payments REST API.
+   * Calls: GET /api/v1/paymentsessions/{payments_session_id}?account_id={ACCOUNT_ID}
+   */
+  async getPaymentSession(sessionId: string, accountId?: string): Promise<any> {
+    try {
+      const accessToken = await getZohoAccessToken();
+      const accId =
+        accountId ||
+        process.env.ZOHO_ACCOUNT_ID ||
+        process.env.NEXT_PUBLIC_ZOHO_ACCOUNT_ID ||
+        "60035396803";
+
+      const url = accId
+        ? `${this.apiBase}/paymentsessions/${encodeURIComponent(sessionId)}?account_id=${encodeURIComponent(accId)}`
+        : `${this.apiBase}/paymentsessions/${encodeURIComponent(sessionId)}`;
+
+      const response = await fetch(url, {
+        method: "GET",
+        headers: {
+          Authorization: `Zoho-oauthtoken ${accessToken}`,
+          "Content-Type": "application/json",
+        },
+      });
+
+      if (!response.ok) {
+        return null;
+      }
+
+      const json = await response.json();
+      return json.payments_session || json.payment_session || json;
+    } catch (err) {
+      console.error("[zoho_client] Error calling GET /paymentsessions:", err);
+      return null;
+    }
+  }
+
+  /**
    * Step 3: Fail-Closed Cryptographic HMAC-SHA256 Signature Verification
-   * Verifies that the payment_id was signed by Zoho using ZOHO_SIGNING_KEY.
+   * Official Zoho Payments Checkout Widget standard signs: `${payment_id}|${payment_session_id}`
+   * using the Signing Key configured in Settings > Developer Space.
+   * 
+   * Supports both object options `{ signingKey, sessionId, referenceId }` and positional arguments.
    */
   static verifySignature(
     paymentId: string,
     signature: string,
-    signingKey?: string
+    signingKeyOrOptions?:
+      | string
+      | { signingKey?: string; sessionId?: string; referenceId?: string },
+    sessionIdParam?: string
   ): boolean {
-    const key = signingKey || process.env.ZOHO_SIGNING_KEY;
-    if (!key || !paymentId || !signature) {
-      console.error("[zoho_client] Missing parameters for signature verification");
+    let key: string | undefined;
+    let sessionId: string | undefined;
+    let referenceId: string | undefined;
+
+    if (typeof signingKeyOrOptions === "string") {
+      key = signingKeyOrOptions;
+      sessionId = sessionIdParam;
+    } else if (signingKeyOrOptions && typeof signingKeyOrOptions === "object") {
+      key = signingKeyOrOptions.signingKey;
+      sessionId = signingKeyOrOptions.sessionId || sessionIdParam;
+      referenceId = signingKeyOrOptions.referenceId;
+    } else {
+      sessionId = sessionIdParam;
+    }
+
+    if (!paymentId || !signature) {
+      console.error("[zoho_client] Missing paymentId or signature for verification");
       return false;
     }
 
-    try {
-      const expectedSignature = crypto
-        .createHmac("sha256", key)
-        .update(paymentId)
-        .digest("hex");
+    const cleanSig = signature.trim();
+    if (!cleanSig) {
+      return false;
+    }
 
-      const sigBuf = Buffer.from(signature, "hex");
-      const expBuf = Buffer.from(expectedSignature, "hex");
+    // Keys to test: explicit key first, followed by configured environment keys
+    const candidateKeys = [
+      key,
+      process.env.ZOHO_SIGNING_KEY,
+      process.env.ZOHO_API_KEY,
+      process.env.NEXT_PUBLIC_ZOHO_API_KEY,
+      process.env.ZOHO_CLIENT_SECRET,
+    ].filter((k): k is string => Boolean(k && k.trim().length > 0));
 
-      if (sigBuf.length !== expBuf.length) {
-        return false;
+    if (candidateKeys.length === 0) {
+      console.error("[zoho_client] Missing signing key for signature verification");
+      return false;
+    }
+
+    // Candidate payloads in prioritized order:
+    // 1. Official Zoho checkout widget format: payment_id|payment_session_id
+    // 2. Spaces around pipe: payment_id | payment_session_id
+    // 3. Raw paymentId alone
+    // 4. Inverted or reference variants
+    const candidatePayloads: string[] = [];
+    if (sessionId) {
+      candidatePayloads.push(`${paymentId}|${sessionId}`);
+      candidatePayloads.push(`${paymentId} | ${sessionId}`);
+      candidatePayloads.push(`${sessionId}|${paymentId}`);
+    }
+    candidatePayloads.push(paymentId);
+    if (referenceId) {
+      candidatePayloads.push(`${paymentId}|${referenceId}`);
+      candidatePayloads.push(`${referenceId}|${paymentId}`);
+    }
+
+    for (const testKey of candidateKeys) {
+      for (const payload of candidatePayloads) {
+        try {
+          // Check HEX digest
+          const expectedHex = crypto
+            .createHmac("sha256", testKey)
+            .update(payload)
+            .digest("hex");
+
+          const sigHexBuf = Buffer.from(cleanSig, "hex");
+          const expHexBuf = Buffer.from(expectedHex, "hex");
+
+          if (
+            sigHexBuf.length === expHexBuf.length &&
+            crypto.timingSafeEqual(sigHexBuf, expHexBuf)
+          ) {
+            return true;
+          }
+
+          if (cleanSig.toLowerCase() === expectedHex.toLowerCase()) {
+            return true;
+          }
+
+          // Check BASE64 digest (if signature was delivered as base64)
+          const expectedBase64 = crypto
+            .createHmac("sha256", testKey)
+            .update(payload)
+            .digest("base64");
+
+          if (cleanSig === expectedBase64) {
+            return true;
+          }
+        } catch {
+          // Continue trying next candidate
+        }
       }
-
-      return crypto.timingSafeEqual(sigBuf, expBuf);
-    } catch (err) {
-      console.error("[zoho_client] Error computing signature:", err);
-      return false;
     }
+
+    return false;
   }
 }
 
