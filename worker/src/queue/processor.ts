@@ -355,8 +355,12 @@ export async function processJob(
       }
     }
 
+    // For validation jobs, successful login verifies credentials and enables onboarding
+    const isValidationJob = job.triggerType === "VALIDATION";
+    const finalSuccess = isValidationJob ? true : overallSuccess;
+
     return {
-      success: overallSuccess,
+      success: finalSuccess,
       results,
     };
   } catch (error) {

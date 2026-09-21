@@ -97,6 +97,48 @@ for svc in app ppt-service bni-worker; do
 done
 log_info "Images pulled successfully"
 
+# -- Step 6.1: Record rollback digests and history --------------------------
+mkdir -p logs
+if [[ -f .last-deploy-digests ]]; then
+    cp .last-deploy-digests .last-deploy-digests.prev
+fi
+
+: > .last-deploy-digests
+for svc in app ppt-service bni-worker; do
+    expected="${CI_REGISTRY_IMAGE}/${SVC_IMAGE[$svc]}:${IMAGE_TAG}"
+    digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$expected" 2>/dev/null || true)
+    if [[ -z "$digest" || "$digest" == "<no value>" ]]; then
+        digest=$(docker inspect --format '{{.Id}}' "$expected" 2>/dev/null || echo "unknown")
+    fi
+    echo "${svc}=${digest}" >> .last-deploy-digests
+done
+log_info "Recorded rollback image digests: $(tr '\n' ' ' < .last-deploy-digests)"
+
+ROLLBACK_TIMESTAMP=$(date '+%Y-%m-%d %H:%M:%S')
+echo "[$ROLLBACK_TIMESTAMP] ROLLBACK tag=$IMAGE_TAG digests=$(tr '\n' ' ' < .last-deploy-digests)" >> logs/deploy-history.log
+
+# -- Oldest-container picker -------------------------------------------------
+# Sort by .Created ascending and return the oldest container ID.
+oldest_container_id() {
+    local svc="$1"
+    local ids
+    # shellcheck disable=SC2086
+    ids=$(docker compose $COMPOSE_FILES ps -q "$svc")
+    if [[ -z "$ids" ]]; then
+        return 0
+    fi
+    local count
+    count=$(echo "$ids" | wc -l)
+    if [[ "$count" -eq 1 ]]; then
+        echo "$ids"
+        return 0
+    fi
+    echo "$ids" | xargs -r docker inspect --format '{{.Created}} {{.Id}}' \
+        | sort \
+        | head -1 \
+        | awk '{print $2}'
+}
+
 # -- Step 7: Rolling restart app (scale up, wait healthy, remove old) -------
 log_info "Scaling app to 2 instances (old + new)..."
 # shellcheck disable=SC2086
@@ -118,7 +160,7 @@ if [[ "$NEW_HEALTHY" != "true" ]]; then
 fi
 
 # shellcheck disable=SC2086
-OLD_CONTAINER=$(docker compose $COMPOSE_FILES ps -q app | head -1)
+OLD_CONTAINER=$(oldest_container_id app)
 if [[ -n "$OLD_CONTAINER" ]]; then
     log_info "Stopping old app container $OLD_CONTAINER..."
     docker stop "$OLD_CONTAINER" > /dev/null 2>&1
@@ -147,7 +189,7 @@ if [[ "$PPT_HEALTHY" != "true" ]]; then
 fi
 
 # shellcheck disable=SC2086
-OLD_PPT=$(docker compose $COMPOSE_FILES ps -q ppt-service | head -1)
+OLD_PPT=$(oldest_container_id ppt-service)
 if [[ -n "$OLD_PPT" ]]; then
     log_info "Stopping old ppt-service $OLD_PPT..."
     docker stop "$OLD_PPT" > /dev/null 2>&1

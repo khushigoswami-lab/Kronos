@@ -198,6 +198,16 @@ export function decideCutoffWindowAction(now: Date, job: ClaimedJob): CutoffWind
     return "run";
   }
 
+  // User-initiated, validation, and onboarding setup jobs must always run immediately
+  if (
+    job.triggerType === "VALIDATION" ||
+    job.triggerType === "MANUAL" ||
+    job.triggerType === "CONNECT_INITIAL_FETCH" ||
+    job.triggerType === "CONNECT_BACKFILL"
+  ) {
+    return "run";
+  }
+
   if (job.reportTypes.length === 1 && job.reportTypes[0] === "SLIPS_AUDIT") {
     return "run";
   }

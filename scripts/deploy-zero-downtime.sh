@@ -225,6 +225,28 @@ for svc in app ppt-service bni-worker; do
 done
 log_info "Images pulled successfully"
 
+# -- Step 7.1: Record immutable image digests and deployment history -------
+log_info "Recording immutable image digests..."
+mkdir -p logs
+if [[ -f .last-deploy-digests ]]; then
+    cp .last-deploy-digests .last-deploy-digests.prev
+    log_info "Saved previous deploy digests to .last-deploy-digests.prev"
+fi
+
+: > .last-deploy-digests
+for svc in app ppt-service bni-worker; do
+    expected="${CI_REGISTRY_IMAGE}/${SVC_IMAGE[$svc]}:${IMAGE_TAG}"
+    digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$expected" 2>/dev/null || true)
+    if [[ -z "$digest" || "$digest" == "<no value>" ]]; then
+        digest=$(docker inspect --format '{{.Id}}' "$expected" 2>/dev/null || echo "unknown")
+    fi
+    echo "${svc}=${digest}" >> .last-deploy-digests
+done
+log_info "Recorded image digests: $(tr '\n' ' ' < .last-deploy-digests)"
+
+DEPLOY_TIMESTAMP=$(date '+%Y-%m-%d %H:%M:%S')
+echo "[$DEPLOY_TIMESTAMP] DEPLOY tag=$IMAGE_TAG digests=$(tr '\n' ' ' < .last-deploy-digests)" >> logs/deploy-history.log
+
 # -- Step 8: Run Prisma migrations ------------------------------------------
 log_info "Running Prisma migrations via temp container..."
 # shellcheck disable=SC2086
@@ -369,13 +391,13 @@ for svc in app ppt-service bni-worker; do
     # ALSO match "registry/app-debug:..." and "registry/app-sidecar:..." and
     # we'd rotate tags out of unrelated repositories.
     docker images --format '{{.Repository}}:{{.Tag}}\t{{.CreatedAt}}' \
-        | awk -v repo="$repo" '$1 ~ "^"repo":" && $1 !~ /:latest$/ {print $0}' \
+        | awk -v repo="$repo" '$1 ~ "^"repo":" && $1 !~ /:(latest|next-latest|prod|staging|buildcache)$/ && $1 !~ /:v?[0-9]/ {print $0}' \
         | sort -rk2,2 -s \
         | tail -n +4 \
         | awk '{print $1}' \
         | xargs -r docker rmi -f 2>/dev/null || true
 done
-log_info "Image rotation: kept last 3 tags per service locally"
+log_info "Image rotation: kept last 3 SHA tags per service locally (protected :prod, :staging, :latest, :next-latest, :buildcache, semver)"
 
 # -- Step 15: Keep only last 10 backups ------------------------------------
 log_info "Cleaning up old backups (keeping last 10)..."

@@ -204,37 +204,27 @@ journalctl -u docker-cleanup.service -n 20
 | **Early signal** | Prometheus `DiskUsageHigh` (>85%, 10m) / `DiskUsageCritical` (>90%, 5m) | Configured in [`tds-infra/monitoring/prometheus/rules/alerts.yml`](https://192.168.0.25/tds/tds-infra/-/blob/main/monitoring/prometheus/rules/alerts.yml). Telegram via Alertmanager. |
 | **Deploy gate** | `scripts/deploy-zero-downtime.sh` `check_free_space()` | Refuses deploy when `/` ≥ 80%. `FORCE_DEPLOY=1` bypass for genuine emergencies. |
 
-### Registry retention (authoritative: scheduled CI job)
+### Registry retention (GitLab native container registry cleanup policy)
 
-GitLab CE accumulates every image from every MR in its container registry.
-Authoritative retention is enforced by the scheduled `registry-cleanup` job in
-`.gitlab-ci.yml`, which calls the GitLab API to keep only the 10 most recent
-tags (plus `:latest`) and drops tags older than 14 days. The UI cleanup policy
-below is kept as a belt-and-braces backup only.
+GitLab CE provides a native container registry cleanup policy to prevent storage accumulation without requiring custom maintenance jobs or API PAT tokens (`MAINTENANCE_PAT`).
 
-**One-time ops setup:**
+**Native cleanup policy configuration:**
 
-1. **Create the PAT.** In GitLab → User Settings → Access Tokens, generate a
-   PAT with `api` scope. Then add it under `tds/kronos` → Settings → CI/CD →
-   Variables as `MAINTENANCE_PAT` (type: Variable; flags: **Protected** and
-   **Masked**). Set a reasonable expiry (e.g. 90 days) and add a calendar
-   reminder to rotate — PATs expire silently, and if the scheduled
-   `registry-cleanup` job stops running, retention silently drifts onto the
-   belt-and-braces UI policy (30-day age vs 14-day here).
-2. **Schedule the job.** GitLab → `tds/kronos` → CI/CD → Schedules → New
-   schedule. Weekly (e.g. Sundays 04:00). Add a variable
-   `MAINTENANCE_JOB=registry-cleanup`. Target branch: `main`.
-3. **Verify first run.** After the first scheduled trigger, confirm the
-   pipeline's `registry-cleanup` job exits 0 and the job log lists the deleted
-   tags per repository.
+Navigate in GitLab to:
+`Settings` → `Packages and registries` → `Container Registry` → `Cleanup policy` (or `Clean up image tags`)
 
-**Belt-and-braces UI policy (optional):**
+Configure the following retention rules:
+- **Status**: Enabled
+- **Keep tags matching**: `^(prod|staging|latest|next-latest|v?[0-9]+(\.[0-9]+)*.*)$`
+- **Keep the N most recent tags**: `10`
+- **Remove tags matching**: `.*`
+- **Remove tags older than**: `14d`
 
-```
-Admin → Settings → Packages and registries → Container Registry → Cleanup policy
-Keep the N most recent tags: 10
-Remove tags older than: 30 days
-```
+**What this policy enforces:**
+1. **Preserves deployable & promotional tags**: `:prod`, `:staging`, `:latest`, and `:next-latest` are never removed.
+2. **Preserves semantic version tags**: Any release tag such as `:v1.0.0` or `:1.0` is permanently preserved.
+3. **Retains rollback capability**: The 10 most recent `$CI_COMMIT_SHORT_SHA` images per service are kept, enabling instant rollback to any recent commit.
+4. **Automated cleanup**: Stale untagged or older commit images beyond the newest 10 are deleted after 14 days by GitLab's built-in background worker without needing scheduled pipelines.
 
 ### Per-build image-size budget
 

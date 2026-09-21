@@ -300,3 +300,44 @@ describe("decideCutoffWindowAction — race condition (queued before, polled aft
     expect(decideCutoffWindowAction(TUE_21_35_IST, job)).toBe("run");
   });
 });
+
+// ---------------------------------------------------------------------------
+// Scenario 6 — VALIDATION, MANUAL, CONNECT_INITIAL_FETCH, CONNECT_BACKFILL
+// always run inside the cutoff window so credential setup and manual fetches
+// are never delayed.
+// ---------------------------------------------------------------------------
+
+describe("decideCutoffWindowAction — setup & manual triggers run inside cutoff window", () => {
+  test("VALIDATION inside window → run", () => {
+    const job = makeJob({
+      reportTypes: ["SPONSOR"],
+      triggerType: "VALIDATION",
+    });
+    expect(decideCutoffWindowAction(WED_AFTERNOON_INSIDE, job)).toBe("run");
+  });
+
+  test("MANUAL inside window → run", () => {
+    const job = makeJob({
+      reportTypes: ["PALMS", "SPONSOR"],
+      triggerType: "MANUAL",
+    });
+    expect(decideCutoffWindowAction(WED_AFTERNOON_INSIDE, job)).toBe("run");
+  });
+
+  test("CONNECT_INITIAL_FETCH inside window → run", () => {
+    const job = makeJob({
+      reportTypes: ["CHAPTER_ROSTER", "MEMBER_TRAINING", "PALMS", "SPONSOR", "SLIPS_AUDIT"],
+      triggerType: "CONNECT_INITIAL_FETCH",
+    });
+    expect(decideCutoffWindowAction(WED_AFTERNOON_INSIDE, job)).toBe("run");
+  });
+
+  test("CONNECT_BACKFILL inside window → run", () => {
+    const job = makeJob({
+      reportTypes: ["PALMS", "SPONSOR"],
+      triggerType: "CONNECT_BACKFILL",
+    });
+    expect(decideCutoffWindowAction(WED_AFTERNOON_INSIDE, job)).toBe("run");
+  });
+});
+

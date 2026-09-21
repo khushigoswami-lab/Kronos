@@ -15,7 +15,16 @@ interface RouteParams {
 
 const fetchRequestSchema = z.object({
   reportTypes: z
-    .array(z.enum(["PALMS", "SPONSOR", "SLIPS_AUDIT", "VISITOR"]))
+    .array(
+      z.enum([
+        "PALMS",
+        "SPONSOR",
+        "SLIPS_AUDIT",
+        "VISITOR",
+        "CHAPTER_ROSTER",
+        "MEMBER_TRAINING",
+      ])
+    )
     .min(1, "At least one report type is required"),
   reportMonth: z
     .string()
@@ -74,11 +83,21 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
 
     const { reportTypes, reportMonth } = result.data;
 
-    // Check for existing pending/processing job for same chapter
+    // Check for actively executing or immediately pending job for same chapter
+    const activeLockCutoff = new Date(Date.now() - 15 * 60 * 1000);
     const existingJob = await prisma.bniFetchJob.findFirst({
       where: {
         chapterId,
-        status: { in: ["PENDING", "PROCESSING"] },
+        OR: [
+          {
+            status: "PROCESSING",
+            lockedAt: { gte: activeLockCutoff },
+          },
+          {
+            status: "PENDING",
+            scheduledFor: { lte: new Date() },
+          },
+        ],
       },
     });
 

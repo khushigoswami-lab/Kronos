@@ -21,30 +21,22 @@ export async function loginToBniConnect(
       timeout: 30000,
     });
 
-    // Screenshot 1: After page load
-    await page.screenshot({ path: 'worker/bni-1-loaded.png', fullPage: true });
-    logger.info("Screenshot 1: Page loaded");
-
     // Human-like delay after page load
     await longDelay();
 
     // Wait for login form to be visible
-    await page.waitForSelector('input[type="text"], input[type="email"]', {
-      timeout: 10000,
+    await page.waitForSelector('input[name="username"], input[type="text"], input[type="email"]', {
+      timeout: 15000,
     });
 
     logger.debug("Login form found, filling credentials");
 
-    // Screenshot 2: Login form visible
-    await page.screenshot({ path: 'worker/bni-2-form-found.png', fullPage: true });
-    logger.info("Screenshot 2: Login form found");
-
     // ================================================
-    // SELECTORS FROM CODEGEN
+    // SELECTORS FROM CODEGEN & FALLBACKS
     // ================================================
 
     // Fill username
-    const usernameField = page.getByRole("textbox", { name: "Username" });
+    const usernameField = page.locator('input[name="username"], input[type="text"], input[type="email"]').first();
     await usernameField.click();
     await shortDelay();
     await usernameField.fill(username);
@@ -52,8 +44,8 @@ export async function loginToBniConnect(
     // Human-like delay between fields
     await mediumDelay();
 
-    // Fill password
-    const passwordField = page.getByRole("textbox", { name: "Password" });
+    // Fill password (use direct password input locator)
+    const passwordField = page.locator('input[name="password"], input[type="password"]').first();
     await passwordField.click();
     await shortDelay();
     await passwordField.fill(password);
@@ -63,49 +55,39 @@ export async function loginToBniConnect(
 
     logger.debug("Credentials filled, clicking Sign In button");
 
-    // Screenshot 3: Before clicking Sign In
-    await page.screenshot({ path: 'worker/bni-3-before-signin.png', fullPage: true });
-    logger.info("Screenshot 3: Credentials filled");
-
     // Click Sign In button
-    await page.getByRole("button", { name: "Sign In" }).click();
+    const submitBtn = page.locator('button[type="submit"], button:has-text("Sign In"), button:has-text("Sign-in")').first();
+    await submitBtn.click();
 
-    // Screenshot 4: After clicking Sign In
-    await page.screenshot({ path: 'worker/bni-4-after-signin.png', fullPage: true });
-    logger.info("Screenshot 4: After clicking Sign In");
-
-    // Wait for navigation to dashboard
+    // Wait for navigation to dashboard or error indication
     try {
-      await page.waitForURL("**/dashboard**", { timeout: 20000 });
-
-      // Screenshot 5: Dashboard loaded
-      await page.screenshot({ path: 'worker/bni-5-dashboard.png', fullPage: true });
-      logger.info("Screenshot 5: Dashboard loaded");
+      await Promise.race([
+        page.waitForURL((url) => url.pathname.includes("/dashboard") || (!url.pathname.includes("/login") && !url.pathname.endsWith("/login/")), { timeout: 25000 }),
+        page.waitForSelector('.error, .alert, [class*="error"], [class*="alert"]', { timeout: 15000 }),
+      ]);
     } catch {
-      // Screenshot 6: Timeout/error state
-      await page.screenshot({ path: 'worker/bni-6-error.png', fullPage: true });
-      logger.info("Screenshot 6: Error state");
+      // Timeout waiting for navigation or error selector
+    }
 
-      // Check if still on login page
-      const currentUrl = page.url();
-      if (currentUrl.includes("/login")) {
-        // Look for error messages
-        const errorElement = await page.$(".error, .alert, [class*='error']");
-        if (errorElement) {
-          const errorText = await errorElement.textContent();
-          return { success: false, error: errorText?.trim() || "Login failed" };
-        }
-        return { success: false, error: "Login failed - still on login page" };
+    // Check if still on login page
+    const currentUrl = page.url();
+    if (currentUrl.includes("/login")) {
+      // Look for error messages
+      const errorElement = await page.$(".error, .alert, [class*='error'], [class*='alert']");
+      if (errorElement) {
+        const errorText = await errorElement.textContent();
+        return { success: false, error: errorText?.trim() || "Login failed - invalid credentials" };
       }
+      return { success: false, error: "Login failed - still on login page" };
     }
 
     // Human-like delay after login
     await longDelay();
 
-    // Verify we're on dashboard
-    const currentUrl = page.url();
-    if (currentUrl.includes("/dashboard") || !currentUrl.includes("/login")) {
-      logger.info("Login successful", { url: currentUrl });
+    // Verify we're on dashboard or authenticated area
+    const postLoginUrl = page.url();
+    if (postLoginUrl.includes("/dashboard") || !postLoginUrl.includes("/login")) {
+      logger.info("Login successful", { url: postLoginUrl });
       return { success: true };
     }
 

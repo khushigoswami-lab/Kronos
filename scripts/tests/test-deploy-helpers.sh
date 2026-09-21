@@ -272,6 +272,12 @@ registry.example.com/app:sha3	2026-04-24 08:00:00 +0000 UTC
 registry.example.com/app:sha2	2026-04-24 07:00:00 +0000 UTC
 registry.example.com/app:sha1	2026-04-24 06:00:00 +0000 UTC
 registry.example.com/app:latest	2026-04-24 10:00:00 +0000 UTC
+registry.example.com/app:next-latest	2026-04-24 10:00:00 +0000 UTC
+registry.example.com/app:prod	2026-04-24 10:00:00 +0000 UTC
+registry.example.com/app:staging	2026-04-24 10:00:00 +0000 UTC
+registry.example.com/app:buildcache	2026-04-24 10:00:00 +0000 UTC
+registry.example.com/app:v1.2.3	2026-04-24 10:00:00 +0000 UTC
+registry.example.com/app:2.0.0	2026-04-24 10:00:00 +0000 UTC
 registry.example.com/ppt-service:shaP	2026-04-24 10:00:00 +0000 UTC
 registry.example.com/other/app:shaX	2026-04-24 10:00:00 +0000 UTC
 ROWS
@@ -294,7 +300,7 @@ MOCK
     declare -A SVC_IMAGE=( [app]=app [ppt-service]=ppt-service [bni-worker]=worker )
     repo="${CI_REGISTRY_IMAGE}/${SVC_IMAGE[$svc]}"
     docker images --format '{{.Repository}}:{{.Tag}}\t{{.CreatedAt}}' \
-        | awk -v repo="$repo" '$1 ~ "^"repo":" && $1 !~ /:latest$/ {print $0}' \
+        | awk -v repo="$repo" '$1 ~ "^"repo":" && $1 !~ /:(latest|next-latest|prod|staging|buildcache)$/ && $1 !~ /:v?[0-9]/ {print $0}' \
         | sort -rk2 \
         | tail -n +4 \
         | awk '{print $1}' \
@@ -307,9 +313,9 @@ MOCK
         echo "rotation removed wrong set: '$removed' != '$expected'" >&2
         exit 1
     fi
-    # Sanity: :latest and other repos must NOT appear in the removal log
-    if grep -q ':latest$' "$RMI_LOG"; then
-        echo "rotation removed :latest — bug" >&2
+    # Sanity: protected tags and other repos must NOT appear in the removal log
+    if grep -qE ':(latest|next-latest|prod|staging|buildcache|v1\.2\.3|2\.0\.0)$' "$RMI_LOG"; then
+        echo "rotation removed protected mutable or semver tag: $(cat "$RMI_LOG")" >&2
         exit 1
     fi
     if grep -q 'ppt-service\|other/app' "$RMI_LOG"; then
@@ -317,8 +323,8 @@ MOCK
         exit 1
     fi
     exit 0
-) && pass "rotation: keeps 3 newest SHA tags, removes older, skips :latest" \
-  || fail "rotation: keeps 3 newest SHA tags, removes older, skips :latest"
+) && pass "rotation: keeps 3 newest SHA tags, removes older, skips :latest, :prod, :staging, :next-latest, :buildcache, semver" \
+  || fail "rotation: keeps 3 newest SHA tags, removes older, skips :latest, :prod, :staging, :next-latest, :buildcache, semver"
 
 # ---------------------------------------------------------------------------
 # Layer 1: rotation is a no-op when fewer than 3 tagged images exist
@@ -356,7 +362,7 @@ MOCK
     declare -A SVC_IMAGE=( [app]=app )
     repo="${CI_REGISTRY_IMAGE}/${SVC_IMAGE[$svc]}"
     docker images --format '{{.Repository}}:{{.Tag}}\t{{.CreatedAt}}' \
-        | awk -v repo="$repo" '$1 ~ "^"repo":" && $1 !~ /:latest$/ {print $0}' \
+        | awk -v repo="$repo" '$1 ~ "^"repo":" && $1 !~ /:(latest|next-latest|prod|staging|buildcache)$/ && $1 !~ /:v?[0-9]/ {print $0}' \
         | sort -rk2 \
         | tail -n +4 \
         | awk '{print $1}' \
@@ -411,7 +417,7 @@ MOCK
     declare -A SVC_IMAGE=( [app]=app [ppt-service]=ppt-service [bni-worker]=worker )
     repo="${CI_REGISTRY_IMAGE}/${SVC_IMAGE[$svc]}"
     docker images --format '{{.Repository}}:{{.Tag}}\t{{.CreatedAt}}' \
-        | awk -v repo="$repo" '$1 ~ "^"repo":" && $1 !~ /:latest$/ {print $0}' \
+        | awk -v repo="$repo" '$1 ~ "^"repo":" && $1 !~ /:(latest|next-latest|prod|staging|buildcache)$/ && $1 !~ /:v?[0-9]/ {print $0}' \
         | sort -rk2 \
         | tail -n +4 \
         | awk '{print $1}' \
@@ -480,7 +486,7 @@ MOCK
     # Mirror production sort flags exactly — -rk2,2 -s. Any relaxation here
     # (e.g. plain -rk2, or dropping -s) would make this test flaky on ties.
     docker images --format '{{.Repository}}:{{.Tag}}\t{{.CreatedAt}}' \
-        | awk -v repo="$repo" '$1 ~ "^"repo":" && $1 !~ /:latest$/ {print $0}' \
+        | awk -v repo="$repo" '$1 ~ "^"repo":" && $1 !~ /:(latest|next-latest|prod|staging|buildcache)$/ && $1 !~ /:v?[0-9]/ {print $0}' \
         | sort -rk2,2 -s \
         | tail -n +4 \
         | awk '{print $1}' \
@@ -655,6 +661,99 @@ MOCK
     [[ "$got" == "https://kronos.letsdoitsmartly.com/api/health" ]]
 ) && pass "rollback smoke_url: defaults to kronos.letsdoitsmartly.com when PUBLIC_HOSTNAME unset" \
   || fail "rollback smoke_url: defaults to kronos.letsdoitsmartly.com when PUBLIC_HOSTNAME unset"
+
+# ---------------------------------------------------------------------------
+# Digest recording: records image digests and logs deploy history
+# ---------------------------------------------------------------------------
+(
+    TEST_DIR="$(mktemp -d)"
+    trap 'rm -rf "$TEST_DIR"' EXIT
+    cd "$TEST_DIR"
+
+    BIN_DIGEST="$(mktemp -d)"
+    trap 'rm -rf "$BIN_DIGEST"' EXIT
+    cat > "$BIN_DIGEST/docker" <<'MOCK'
+#!/usr/bin/env bash
+if [[ "$1" == "inspect" ]]; then
+    img="${@: -1}"
+    case "$img" in
+        *app:test-sha) echo "sha256:appdigest123456" ;;
+        *ppt-service:test-sha) echo "sha256:pptdigest123456" ;;
+        *worker:test-sha) echo "sha256:workerdigest123456" ;;
+        *) echo "<no value>" ;;
+    esac
+    exit 0
+fi
+exit 0
+MOCK
+    chmod +x "$BIN_DIGEST/docker"
+    export PATH="$BIN_DIGEST:$PATH"
+
+    export CI_REGISTRY_IMAGE="registry.example.com"
+    export IMAGE_TAG="test-sha"
+    declare -A SVC_IMAGE=( [app]=app [ppt-service]=ppt-service [bni-worker]=worker )
+
+    mkdir -p logs
+    : > .last-deploy-digests
+    for svc in app ppt-service bni-worker; do
+        expected="${CI_REGISTRY_IMAGE}/${SVC_IMAGE[$svc]}:${IMAGE_TAG}"
+        digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$expected" 2>/dev/null || true)
+        if [[ -z "$digest" || "$digest" == "<no value>" ]]; then
+            digest=$(docker inspect --format '{{.Id}}' "$expected" 2>/dev/null || echo "unknown")
+        fi
+        echo "${svc}=${digest}" >> .last-deploy-digests
+    done
+    DEPLOY_TIMESTAMP="2026-09-21 12:00:00"
+    echo "[$DEPLOY_TIMESTAMP] DEPLOY tag=$IMAGE_TAG digests=$(tr '\n' ' ' < .last-deploy-digests)" >> logs/deploy-history.log
+
+    grep -q "app=sha256:appdigest123456" .last-deploy-digests
+    grep -q "ppt-service=sha256:pptdigest123456" .last-deploy-digests
+    grep -q "bni-worker=sha256:workerdigest123456" .last-deploy-digests
+    grep -q "DEPLOY tag=test-sha" logs/deploy-history.log
+) && pass "digest-recording: accurately records .last-deploy-digests and deploy-history.log" \
+  || fail "digest-recording: accurately records .last-deploy-digests and deploy-history.log"
+
+# ---------------------------------------------------------------------------
+# rollback: oldest_container_id defined and picks oldest container
+# ---------------------------------------------------------------------------
+(
+    BIN_RB="$(mktemp -d)"
+    trap 'rm -rf "$BIN_RB"' EXIT
+    cat > "$BIN_RB/docker" <<'MOCK'
+#!/usr/bin/env bash
+case "$1 $2" in
+    "compose -f"*)
+        shift
+        while [[ "$1" == "-f" ]]; do shift 2; done
+        if [[ "$1" == "ps" ]]; then
+            echo "ctr-new"
+            echo "ctr-old"
+            exit 0
+        fi
+        ;;
+    "inspect --format"*)
+        shift 2
+        shift
+        for id in "$@"; do
+            case "$id" in
+                ctr-old) echo "2026-04-24T09:00:00Z ctr-old" ;;
+                ctr-new) echo "2026-04-24T10:00:00Z ctr-new" ;;
+            esac
+        done
+        exit 0
+        ;;
+esac
+exit 0
+MOCK
+    chmod +x "$BIN_RB/docker"
+    export PATH="$BIN_RB:$PATH"
+    export COMPOSE_FILES="-f docker-compose.yml"
+    # shellcheck disable=SC1090
+    source <(awk '/^oldest_container_id\(\)/,/^}$/' "$ROLLBACK_SCRIPT")
+    got=$(oldest_container_id app)
+    [[ "$got" == "ctr-old" ]]
+) && pass "rollback oldest_container_id: picks old container when ps lists new-first" \
+  || fail "rollback oldest_container_id: picks old container when ps lists new-first"
 
 echo
 echo "Ran $TESTS tests, $FAILS failures"

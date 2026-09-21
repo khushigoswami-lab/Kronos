@@ -43,6 +43,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       select: {
         id: true,
         isValidated: true,
+        validationStatus: true,
         lastValidatedAt: true,
         validationError: true,
         createdAt: true,
@@ -54,6 +55,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       hasCredentials: !!credential,
       ...(credential && {
         isValidated: credential.isValidated,
+        validationStatus: credential.validationStatus,
         lastValidatedAt: credential.lastValidatedAt,
         validationError: credential.validationError,
         createdAt: credential.createdAt,
@@ -121,6 +123,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         encryptedPassword: encrypted.encryptedPassword,
         iv: encrypted.iv,
         isValidated: false,
+        validationStatus: "INITIALIZING",
         createdBy: session.user.id,
       },
       update: {
@@ -128,7 +131,33 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         encryptedPassword: encrypted.encryptedPassword,
         iv: encrypted.iv,
         isValidated: false,
+        validationStatus: "INITIALIZING",
         validationError: null,
+      },
+    });
+
+    // Cancel any existing pending validation jobs to prevent duplicate execution
+    await prisma.bniFetchJob.updateMany({
+      where: {
+        chapterId,
+        triggerType: "VALIDATION",
+        status: "PENDING",
+      },
+      data: {
+        status: "FAILED",
+        lastError: "Superseded by new credentials submission",
+      },
+    });
+
+    // Auto-enable or upsert bniFetchSchedule
+    await prisma.bniFetchSchedule.upsert({
+      where: { chapterId },
+      create: {
+        chapterId,
+        isEnabled: true,
+      },
+      update: {
+        isEnabled: true,
       },
     });
 

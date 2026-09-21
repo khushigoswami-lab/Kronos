@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import { useChapterContext } from "@/contexts/ChapterContext";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { CredentialForm } from "@/components/bni-automation";
+import { CredentialForm, FetchStatusCard, FetchButton } from "@/components/bni-automation";
 import { CloudDownload } from "lucide-react";
 
 interface CredentialStatus {
@@ -17,6 +17,7 @@ export function BniAutomationTab() {
   const { selectedChapterId } = useChapterContext();
   const [credentialStatus, setCredentialStatus] = useState<CredentialStatus | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [refreshTrigger, setRefreshTrigger] = useState(0);
 
   useEffect(() => {
     if (!selectedChapterId) {
@@ -58,9 +59,14 @@ export function BniAutomationTab() {
             lastValidatedAt: data.lastValidatedAt ? new Date(data.lastValidatedAt) : null,
             validationError: data.validationError || null,
           });
+          setRefreshTrigger((prev) => prev + 1);
         })
         .catch((error) => console.error("Failed to refresh credential status:", error));
     }
+  };
+
+  const handleFetchStarted = () => {
+    setRefreshTrigger((prev) => prev + 1);
   };
 
   if (!selectedChapterId) {
@@ -105,6 +111,29 @@ export function BniAutomationTab() {
           )}
         </CardContent>
       </Card>
+
+      {credentialStatus?.hasCredentials && (
+        <Card>
+          <CardHeader>
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+              <div>
+                <CardTitle>Report Fetching & Status</CardTitle>
+                <CardDescription>
+                  View automated report sync status or trigger an immediate report fetch
+                </CardDescription>
+              </div>
+              <FetchButton
+                chapterId={selectedChapterId}
+                hasCredentials={credentialStatus.hasCredentials}
+                onFetchStarted={handleFetchStarted}
+              />
+            </div>
+          </CardHeader>
+          <CardContent>
+            <FetchStatusCard chapterId={selectedChapterId} refreshTrigger={refreshTrigger} />
+          </CardContent>
+        </Card>
+      )}
 
       <Card>
         <CardHeader>
