@@ -261,11 +261,15 @@ deploy-next:
     - mkdir -p ~/.ssh && chmod 700 ~/.ssh
   script:
     - ssh -i "$DEPLOY_SSH_KEY_NEXT" -o StrictHostKeyChecking=no $DEPLOY_USER_NEXT@$DEPLOY_HOST_NEXT
-        "cd ~/bni-tlr && git pull gitlab next &&
+        "cd ~/bni-tlr && git reset --hard && git clean -fd && git pull gitlab next &&
         CI_REGISTRY=$CI_REGISTRY
         CI_REGISTRY_USER=$CI_REGISTRY_USER
         CI_REGISTRY_PASSWORD=$CI_REGISTRY_PASSWORD
         CI_REGISTRY_IMAGE=$CI_REGISTRY_IMAGE
+        IMAGE_TAG=$CI_COMMIT_SHORT_SHA
+        DEPLOY_USER=$DEPLOY_USER_NEXT
+        DEPLOY_HOST=$DEPLOY_HOST_NEXT
+        PUBLIC_HOSTNAME=bni.letsdoitsmartly.com
         ./scripts/deploy-zero-downtime.sh $CI_COMMIT_SHORT_SHA"
 
 # Manual rollback job
