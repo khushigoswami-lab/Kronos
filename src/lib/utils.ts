@@ -25,10 +25,24 @@ export function formatMonth(month: string): string {
 }
 
 export function formatCurrency(value: number, currency: string = "USD"): string {
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency,
-  }).format(value);
+  const code = (currency || "USD").toUpperCase();
+  const locale =
+    code === "INR"
+      ? "en-IN"
+      : code === "GBP"
+        ? "en-GB"
+        : code === "EUR"
+          ? "en-IE"
+          : "en-US";
+  try {
+    return new Intl.NumberFormat(locale, {
+      style: "currency",
+      currency: code,
+      maximumFractionDigits: 2,
+    }).format(Number.isFinite(value) ? value : 0);
+  } catch {
+    return `${code} ${Number(value || 0).toLocaleString(locale)}`;
+  }
 }
 
 export function formatPercentage(value: number): string {

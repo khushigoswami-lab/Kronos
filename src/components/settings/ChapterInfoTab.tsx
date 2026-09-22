@@ -18,8 +18,9 @@ import {
   meetingDays,
   type MeetingDayType,
 } from "@/lib/validations/chapter";
-import { Loader2, Building2, Globe, DollarSign, Clock, User, CalendarDays, Save, Lock } from "lucide-react";
+import { Loader2, Building2, Globe, Banknote, Clock, User, CalendarDays, Save, Lock } from "lucide-react";
 import { toast } from "sonner";
+import { formatCurrency } from "@/lib/utils";
 
 const MEETING_DAY_LABELS: Record<MeetingDayType, string> = {
   SUNDAY: "Sunday",
@@ -239,18 +240,29 @@ export function ChapterInfoTab() {
                 Currency
               </Label>
               <div className="p-2.5 rounded-lg border border-border bg-muted/30 text-sm font-medium text-foreground">
-                {selectedChapter.currency}
+                {selectedChapter.currency === "INR"
+                  ? "INR (₹)"
+                  : selectedChapter.currency === "USD"
+                    ? "USD ($)"
+                    : selectedChapter.currency === "GBP"
+                      ? "GBP (£)"
+                      : selectedChapter.currency === "EUR"
+                        ? "EUR (€)"
+                        : selectedChapter.currency}
               </div>
             </div>
 
-            {/* Membership Fee (Fixed Display Only) */}
+            {/* Membership Fee (Fixed Display Only) — symbol follows chapter.currency */}
             <div className="space-y-2">
               <Label className="text-sm font-medium flex items-center gap-1.5 text-muted-foreground">
-                <DollarSign className="h-4 w-4" />
+                <Banknote className="h-4 w-4" />
                 Membership Fee
               </Label>
               <div className="p-2.5 rounded-lg border border-border bg-muted/30 text-sm font-medium text-foreground">
-                {selectedChapter.currency} {Number(selectedChapter.membershipFee).toLocaleString()}
+                {formatCurrency(
+                  Number(selectedChapter.membershipFee),
+                  selectedChapter.currency || "INR",
+                )}
               </div>
             </div>
 
