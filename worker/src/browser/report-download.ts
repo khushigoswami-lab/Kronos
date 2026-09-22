@@ -870,36 +870,91 @@ async function navigateToDashboard(page: Page): Promise<void> {
 }
 
 /**
- * Robust click for the Reports menu in BNI Connect sidebar
+ * Debug helper: dump the first N <li> elements' text + whether they contain
+ * an svg, so a navigation failure tells us exactly what was on screen
+ * instead of requiring another blind selector guess.
+ */
+async function dumpSidebarForDebug(page: Page, count = 12): Promise<unknown[]> {
+  return page
+    .evaluate((n) =>
+      Array.from(document.querySelectorAll("li"))
+        .slice(0, n)
+        .map((li, i) => ({
+          i,
+          hasSvg: !!li.querySelector("svg"),
+          text: (li.textContent || "").trim().slice(0, 40),
+        }))
+    , count)
+    .catch(() => []);
+}
+
+/**
+ * Robust click for the Reports menu in BNI Connect sidebar.
+ *
+ * IMPORTANT: do NOT scope this to nav/.MuiDrawer-root/aside — BNI Connect
+ * Global's sidebar <li> items are not wrapped in any of those containers.
+ * A scoped locator silently matches zero elements and always falls through
+ * to "not visible" (regression introduced and reverted — see c80265e).
+ * clickOperationsMenu below uses the identical unscoped nth-child(3) pattern
+ * and reliably works (Slips Audit succeeds), so mirror it exactly here.
  */
 async function clickReportsMenu(page: Page): Promise<void> {
-  // Sidebar only. A page-wide `li:nth-child(4)` matches unrelated lists and
-  // never opens Reports, so the Chapter Reports search box never appears.
-  const drawer = page.locator("nav, .MuiDrawer-root, aside");
-  const icon = drawer.locator("li:nth-child(4) > .MuiBox-root > svg").first();
-  if (await icon.isVisible({ timeout: 5000 }).catch(() => false)) {
-    await icon.click({ timeout: 5000 });
+  // Primary: the 4th sidebar icon (Reports) in BNI Connect's MUI navigation
+  const svgLoc = page.locator("li:nth-child(4) > .MuiBox-root > svg, li:nth-child(4) svg").first();
+  if (await svgLoc.isVisible({ timeout: 5000 }).catch(() => false)) {
+    await svgLoc.click().catch(() => {});
     await mediumDelay();
     return;
   }
 
   const candidateLocators = [
-    drawer.getByRole("button", { name: /^Reports$/i }),
-    drawer.getByRole("link", { name: /^Reports$/i }),
-    drawer.locator('[aria-label="Reports" i], [title="Reports" i]'),
-    page.getByRole("button", { name: /^Reports$/i }),
-    page.getByRole("link", { name: /^Reports$/i }),
+    page.getByRole("button", { name: /Reports/i }),
+    page.getByRole("link", { name: /Reports/i }),
+    page.locator('[aria-label*="Reports" i]'),
+    page.locator('[title*="Reports" i]'),
   ];
 
   for (const loc of candidateLocators) {
     if (await loc.first().isVisible({ timeout: 1500 }).catch(() => false)) {
-      await loc.first().click({ timeout: 5000 });
+      await loc.first().click().catch(() => {});
       await mediumDelay();
       return;
     }
   }
 
-  throw new Error("Reports sidebar icon was not visible");
+  // Last resort: raw DOM evaluate — 4th <li> with an svg, or any li whose
+  // text mentions "Reports". Bypasses Playwright role/accessibility lookup
+  // entirely in case the sidebar has no ARIA roles at all.
+  const clicked = await page
+    .evaluate(() => {
+      const allLis = Array.from(document.querySelectorAll("li"));
+      const svgLis = allLis.filter((li) => li.querySelector("svg"));
+      if (svgLis.length >= 4) {
+        const target = svgLis[3].querySelector("svg, a, button") || svgLis[3];
+        (target as HTMLElement).click();
+        return true;
+      }
+      for (const li of allLis) {
+        if (/Reports/i.test(li.textContent || "")) {
+          const target = li.querySelector("a, button, svg") || li;
+          (target as HTMLElement).click();
+          return true;
+        }
+      }
+      return false;
+    })
+    .catch(() => false);
+
+  if (clicked) {
+    await mediumDelay();
+    return;
+  }
+
+  const navDump = await dumpSidebarForDebug(page);
+  logger.error("Reports sidebar icon was not visible", { url: page.url(), navDump });
+  throw new Error(
+    `Reports sidebar icon was not visible (nav: ${JSON.stringify(navDump).slice(0, 500)})`
+  );
 }
 
 /**
@@ -952,23 +1007,44 @@ async function clickOperationsMenu(page: Page): Promise<void> {
  * Robust click for the Chapter submenu link
  */
 async function clickChapterReportsLink(page: Page): Promise<void> {
-  const chapterLink = page.getByRole("link", { name: /^Chapter$/i }).first();
-  if (await chapterLink.isVisible({ timeout: 8000 }).catch(() => false)) {
-    await chapterLink.click({ timeout: 5000 });
+  const candidateLocators = [
+    page.getByRole("link", { name: /^Chapter$/i }),
+    page.getByRole("button", { name: /^Chapter$/i }),
+    page.locator('a:has-text("Chapter"), button:has-text("Chapter"), [role="menuitem"]:has-text("Chapter")'),
+    page.getByText(/^Chapter$/i),
+  ];
+
+  for (const loc of candidateLocators) {
+    if (await loc.first().isVisible({ timeout: 2000 }).catch(() => false)) {
+      await loc.first().click().catch(() => {});
+      await mediumDelay();
+      return;
+    }
+  }
+
+  const clickedByText = await page
+    .getByText("Chapter")
+    .first()
+    .click({ timeout: 10000 })
+    .then(() => true)
+    .catch(() => false);
+  if (clickedByText) {
     await mediumDelay();
     return;
   }
 
-  const chapterButton = page.getByRole("button", { name: /^Chapter$/i }).or(
-    page.getByRole("menuitem", { name: /^Chapter$/i })
-  ).first();
-  if (await chapterButton.isVisible({ timeout: 3000 }).catch(() => false)) {
-    await chapterButton.click({ timeout: 5000 });
-    await mediumDelay();
-    return;
-  }
-
-  throw new Error("Chapter link was not visible after opening Reports");
+  const navDump = await page
+    .evaluate(() =>
+      Array.from(document.querySelectorAll('a, button, [role="menuitem"]'))
+        .slice(0, 20)
+        .map((el) => (el.textContent || "").trim().slice(0, 30))
+        .filter(Boolean)
+    )
+    .catch(() => []);
+  logger.error("Chapter link was not visible after opening Reports", { url: page.url(), navDump });
+  throw new Error(
+    `Chapter link was not visible after opening Reports (seen: ${JSON.stringify(navDump).slice(0, 400)})`
+  );
 }
 
 /**
