@@ -121,28 +121,88 @@ async function clickCloseButton(page: Page): Promise<void> {
 }
 
 /**
+ * True when the Chapter Reports list (with search box) is visible.
+ * Do NOT use report title text alone — it appears on other pages and caused
+ * navigateToChapterReports to skip navigation (e3c1ce1 regression).
+ */
+async function isOnChapterReportsListPage(page: Page): Promise<boolean> {
+  const searchBox = page.getByRole("textbox", { name: "Search Reports" });
+  return searchBox.isVisible({ timeout: 2000 }).catch(() => false);
+}
+
+/**
+ * Find a report row/link in the Chapter Reports list using several label patterns.
+ */
+async function findChapterReportListItem(page: Page, patterns: RegExp[]) {
+  for (const pattern of patterns) {
+    const link = page.getByRole("link", { name: pattern }).first();
+    if (await link.isVisible({ timeout: 800 }).catch(() => false)) {
+      return link;
+    }
+    const rowLink = page.locator('a, [role="button"], [role="menuitem"]').filter({ hasText: pattern }).first();
+    if (await rowLink.isVisible({ timeout: 800 }).catch(() => false)) {
+      return rowLink;
+    }
+    const text = page.getByText(pattern).first();
+    if (await text.isVisible({ timeout: 800 }).catch(() => false)) {
+      return text;
+    }
+  }
+  return null;
+}
+
+/**
  * Search and open a report by name on the Chapter Reports page
  */
-async function searchAndOpenChapterReport(page: Page, query: string, reportNameRegex: RegExp): Promise<void> {
-  // If report link is already visible in the list on the chapter reports page, click it directly!
-  const directLink = page.getByText(reportNameRegex).first();
-  if (await directLink.isVisible({ timeout: 2000 }).catch(() => false)) {
-    await directLink.click().catch(() => {});
-    await mediumDelay();
-    return;
+async function searchAndOpenChapterReport(
+  page: Page,
+  query: string,
+  reportNamePatterns: RegExp[]
+): Promise<void> {
+  const searchBox = page.getByRole("textbox", { name: "Search Reports" });
+  const hasSearch = await searchBox.isVisible({ timeout: 5000 }).catch(() => false);
+  if (!hasSearch) {
+    throw new Error("Chapter Reports search box not visible — navigation to Reports > Chapter may have failed");
   }
 
-  // Otherwise, use search box
-  const searchBox = page.getByRole("textbox", { name: "Search Reports" });
-  if (await searchBox.isVisible({ timeout: 3000 }).catch(() => false)) {
+  // Try an unfiltered match first (report may already be in view)
+  let reportItem = await findChapterReportListItem(page, reportNamePatterns);
+
+  if (!reportItem) {
     await searchBox.click().catch(() => {});
-    await searchBox.fill(query || "");
-    await mediumDelay();
+    await shortDelay();
+    await searchBox.fill("");
+    await shortDelay();
+    if (query) {
+      await searchBox.fill(query);
+      await mediumDelay();
+      await page.keyboard.press("Enter").catch(() => {});
+      await mediumDelay();
+    }
+    reportItem = await findChapterReportListItem(page, reportNamePatterns);
   }
-  const reportItem = page.getByText(reportNameRegex).first();
-  await reportItem.waitFor({ state: "visible", timeout: 12000 });
+
+  if (!reportItem) {
+    // Last resort: wait for any pattern to appear (BNI list can be slow)
+    for (const pattern of reportNamePatterns) {
+      const candidate = page.getByText(pattern).first();
+      try {
+        await candidate.waitFor({ state: "visible", timeout: 8000 });
+        reportItem = candidate;
+        break;
+      } catch {
+        // try next pattern
+      }
+    }
+  }
+
+  if (!reportItem) {
+    const labels = reportNamePatterns.map((p) => p.source).join(", ");
+    throw new Error(`Report not found in Chapter Reports list (${labels})`);
+  }
+
   await reportItem.click();
-  await mediumDelay();
+  await longDelay();
 }
 
 /**
@@ -161,7 +221,11 @@ export async function downloadPalmsReport(
 
     // STEP 2: Click on Summary PALMS Report
     logger.debug("Opening Summary PALMS Report");
-    await searchAndOpenChapterReport(page, "PALMS", /Summary PALMS Report/i);
+    await searchAndOpenChapterReport(page, "PALMS", [
+      /Summary PALMS Report/i,
+      /Chapter.*Summary PALMS/i,
+      /PALMS Report/i,
+    ]);
 
     // STEP 3: Set date range
     if (reportMonth) {
@@ -612,7 +676,10 @@ export async function downloadSponsorReport(
     await navigateToChapterReports(page);
 
     logger.debug("Opening Sponsor Report");
-    await searchAndOpenChapterReport(page, "sponsor", /Sponsor Report/i);
+    await searchAndOpenChapterReport(page, "sponsor", [
+      /Chapter.*Sponsor Report/i,
+      /Sponsor Report/i,
+    ]);
 
     await setSponsorLifetimeDateRange(page);
     await mediumDelay();
@@ -893,35 +960,31 @@ async function clickOperationsMenu(page: Page): Promise<void> {
  * Robust click for the Chapter submenu link
  */
 async function clickChapterReportsLink(page: Page): Promise<void> {
-  const chapterLink = page.getByRole("link", { name: "Chapter" }).or(page.getByText(/^Chapter$/i)).first();
-  if (await chapterLink.isVisible({ timeout: 3000 }).catch(() => false)) {
-    await chapterLink.click().catch(() => {});
-    await mediumDelay();
-    return;
-  }
-
-  const candidates = [
-    page.locator('a:has-text("Chapter"), [role="menuitem"]:has-text("Chapter")'),
-    page.getByText("Chapter"),
+  const candidateLocators = [
+    page.getByRole("link", { name: /^Chapter$/i }),
+    page.getByRole("button", { name: /^Chapter$/i }),
+    page.locator('a:has-text("Chapter"), button:has-text("Chapter"), [role="menuitem"]:has-text("Chapter")'),
+    page.getByText(/^Chapter$/i),
   ];
 
-  for (const loc of candidates) {
+  for (const loc of candidateLocators) {
     if (await loc.first().isVisible({ timeout: 2000 }).catch(() => false)) {
       await loc.first().click().catch(() => {});
       await mediumDelay();
       return;
     }
   }
+
+  await page.getByText("Chapter").first().click({ timeout: 10000 }).catch(() => {});
+  await mediumDelay();
 }
 
 /**
  * Helper: Navigate to Reports > Chapter tab
  */
 async function navigateToChapterReports(page: Page): Promise<void> {
-  // If already on Chapter Reports page, do nothing!
-  const onChapterPage = await page.getByText(/Summary PALMS Report/i).first().isVisible({ timeout: 1500 }).catch(() => false);
-  if (onChapterPage) {
-    logger.debug("Already on Chapter Reports page");
+  if (await isOnChapterReportsListPage(page)) {
+    logger.debug("Already on Chapter Reports list page");
     return;
   }
 
@@ -935,6 +998,19 @@ async function navigateToChapterReports(page: Page): Promise<void> {
   logger.debug("Clicking Chapter reports");
   await clickChapterReportsLink(page);
   await longDelay();
+
+  if (!(await isOnChapterReportsListPage(page))) {
+    // Retry once — sidebar submenu sometimes needs a second Reports click
+    logger.warn("Chapter Reports list not visible after first navigation; retrying");
+    await clickReportsMenu(page);
+    await mediumDelay();
+    await clickChapterReportsLink(page);
+    await longDelay();
+  }
+
+  if (!(await isOnChapterReportsListPage(page))) {
+    throw new Error("Failed to reach Chapter Reports list (Search Reports box not visible)");
+  }
 }
 
 /**
@@ -997,7 +1073,7 @@ export async function downloadChapterRosterReport(
     await navigateToChapterReports(page);
 
     logger.debug("Opening Chapter Roster Report");
-    await searchAndOpenChapterReport(page, "roster", /Chapter Roster Report/i);
+    await searchAndOpenChapterReport(page, "roster", [/Chapter Roster Report/i, /Roster Report/i]);
 
     logger.debug("Selecting View on screen");
     await selectViewOnScreen(page);
@@ -1044,7 +1120,7 @@ export async function downloadMemberTrainingReport(
     await navigateToChapterReports(page);
 
     logger.debug("Opening Member Training Report");
-    await searchAndOpenChapterReport(page, "training", /Member Training Report/i);
+    await searchAndOpenChapterReport(page, "training", [/Member Training Report/i, /Training Report/i]);
 
     logger.debug("Setting start date to 01/01/2011");
     await fillDateInput(page, 'input[name="startDate"], input#startDate', "01/01/2011");
@@ -1103,7 +1179,7 @@ export async function downloadVisitorReport(
     await navigateToChapterReports(page);
 
     logger.debug("Opening Visitor Report");
-    await searchAndOpenChapterReport(page, "visitor", /Visitor Report/i);
+    await searchAndOpenChapterReport(page, "visitor", [/Visitor Report/i]);
 
     await setSponsorLifetimeDateRange(page);
     await mediumDelay();
