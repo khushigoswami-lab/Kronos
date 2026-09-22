@@ -657,3 +657,121 @@ export async function sendAdminWelcomeEmail(
     html,
   });
 }
+
+export type ChapterSettingsChange = {
+  field: string;
+  from: string;
+  to: string;
+};
+
+const CHAPTER_SETTINGS_NOTIFY_EMAIL =
+  process.env.CHAPTER_SETTINGS_NOTIFY_EMAIL ||
+  process.env.FETCH_FAILURE_ALERT_EMAIL ||
+  "developer02@technodoc.in";
+
+/**
+ * Emails chapter admin + platform ops when chapter profile settings change
+ * (Meeting Day, name, timezone, tagline, public PIN, etc.).
+ */
+export async function sendChapterSettingsChangeEmail(params: {
+  chapterName: string;
+  changedByName: string;
+  changedByEmail: string;
+  changes: ChapterSettingsChange[];
+  extraRecipients?: string[];
+}): Promise<void> {
+  if (process.env.NODE_ENV === "test" || process.env.VITEST) {
+    return;
+  }
+  if (!params.changes.length) return;
+
+  const displayTitle = formatChapterDisplay(params.chapterName);
+  const from = process.env.SMTP_FROM || `"${displayTitle}" <noreply@technodoc.in>`;
+
+  const recipients = new Set<string>();
+  if (params.changedByEmail && !isDummyEmail(params.changedByEmail)) {
+    recipients.add(params.changedByEmail.trim().toLowerCase());
+  }
+  if (
+    CHAPTER_SETTINGS_NOTIFY_EMAIL &&
+    CHAPTER_SETTINGS_NOTIFY_EMAIL !== "disabled" &&
+    !isDummyEmail(CHAPTER_SETTINGS_NOTIFY_EMAIL)
+  ) {
+    recipients.add(CHAPTER_SETTINGS_NOTIFY_EMAIL.trim().toLowerCase());
+  }
+  for (const extra of params.extraRecipients ?? []) {
+    if (extra && !isDummyEmail(extra)) recipients.add(extra.trim().toLowerCase());
+  }
+  if (recipients.size === 0) return;
+
+  const rows = params.changes
+    .map(
+      (c) => `
+      <tr>
+        <td style="padding:8px 12px;border-bottom:1px solid #eeeeee;color:#333;font-size:14px;font-weight:bold;">${escapeHtml(c.field)}</td>
+        <td style="padding:8px 12px;border-bottom:1px solid #eeeeee;color:#666;font-size:14px;">${escapeHtml(c.from || "—")}</td>
+        <td style="padding:8px 12px;border-bottom:1px solid #eeeeee;color:#111;font-size:14px;">${escapeHtml(c.to || "—")}</td>
+      </tr>`,
+    )
+    .join("");
+
+  const html = `
+    <!DOCTYPE html>
+    <html>
+    <head>
+      <meta charset="utf-8" />
+      <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    </head>
+    <body style="margin:0;padding:0;background-color:#f4f4f4;font-family:Arial,Helvetica,sans-serif;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#f4f4f4;padding:24px 0;">
+        <tr>
+          <td align="center">
+            <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="background-color:#ffffff;border-radius:8px;overflow:hidden;">
+              <tr>
+                <td style="background-color:#cc0000;padding:24px;text-align:center;">
+                  <h1 style="margin:0;color:#ffffff;font-size:24px;font-weight:bold;">${escapeHtml(displayTitle)}</h1>
+                  <p style="margin:4px 0 0;color:#ffcccc;font-size:13px;">Chapter Settings Updated</p>
+                </td>
+              </tr>
+              <tr>
+                <td style="padding:32px 24px;">
+                  <p style="margin:0 0 16px;color:#333333;font-size:16px;">
+                    Chapter settings for <strong>${escapeHtml(params.chapterName)}</strong> were changed.
+                  </p>
+                  <p style="margin:0 0 24px;color:#555555;font-size:14px;">
+                    Changed by: <strong>${escapeHtml(params.changedByName)}</strong>
+                    (${escapeHtml(params.changedByEmail)})
+                  </p>
+                  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #eeeeee;border-radius:6px;overflow:hidden;">
+                    <tr style="background-color:#fafafa;">
+                      <th align="left" style="padding:8px 12px;font-size:12px;color:#666;text-transform:uppercase;">Field</th>
+                      <th align="left" style="padding:8px 12px;font-size:12px;color:#666;text-transform:uppercase;">From</th>
+                      <th align="left" style="padding:8px 12px;font-size:12px;color:#666;text-transform:uppercase;">To</th>
+                    </tr>
+                    ${rows}
+                  </table>
+                </td>
+              </tr>
+              <tr>
+                <td style="background-color:#fafafa;padding:16px 24px;text-align:center;border-top:1px solid #eeeeee;">
+                  <p style="margin:0;color:#999999;font-size:11px;">
+                    Powered by <strong>TechnoDoc Solutions</strong>
+                  </p>
+                </td>
+              </tr>
+            </table>
+          </td>
+        </tr>
+      </table>
+    </body>
+    </html>
+  `;
+
+  const changeSummary = params.changes.map((c) => c.field).join(", ");
+  await safeSendMail({
+    from,
+    to: Array.from(recipients),
+    subject: `[${params.chapterName}] Settings changed: ${changeSummary}`,
+    html,
+  });
+}

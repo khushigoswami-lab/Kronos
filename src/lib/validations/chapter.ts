@@ -70,7 +70,7 @@ export const updateChapterSchema = z.object({
     .string()
     .optional(),
   meetingDay: z
-    .enum(selectableMeetingDays)
+    .enum(meetingDays)
     .optional(),
   status: z
     .enum(["ACTIVE", "INACTIVE"])

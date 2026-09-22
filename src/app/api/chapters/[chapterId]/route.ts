@@ -4,8 +4,35 @@ import { prisma } from "@/lib/prisma";
 import { updateChapterSchema } from "@/lib/validations/chapter";
 import { Prisma } from "@prisma/client";
 import { recalculateAllScores } from "@/lib/scoring/calculator";
+import {
+  sendChapterSettingsChangeEmail,
+  type ChapterSettingsChange,
+} from "@/lib/email";
 
 type RouteParams = { params: Promise<{ chapterId: string }> };
+
+const MEETING_DAY_LABELS: Record<string, string> = {
+  SUNDAY: "Sunday",
+  MONDAY: "Monday",
+  TUESDAY: "Tuesday",
+  WEDNESDAY: "Wednesday",
+  THURSDAY: "Thursday",
+  FRIDAY: "Friday",
+  SATURDAY: "Saturday",
+};
+
+function displayMeetingDay(day: string | null | undefined): string {
+  if (!day) return "—";
+  return MEETING_DAY_LABELS[day] ?? day;
+}
+
+function pinLabel(settings: unknown): string {
+  if (settings && typeof settings === "object" && "publicPin" in settings) {
+    const pin = String((settings as Record<string, unknown>).publicPin ?? "").trim();
+    return pin ? "•••• (set)" : "None";
+  }
+  return "None";
+}
 
 // GET /api/chapters/:chapterId - Get chapter details
 export async function GET(request: NextRequest, { params }: RouteParams) {
@@ -156,6 +183,54 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     ) {
       recalculateAllScores(chapterId).catch((err) =>
         console.error("Score recalculation failed after fee change:", err)
+      );
+    }
+
+    const changes: ChapterSettingsChange[] = [];
+    if (data.name && data.name !== existingChapter.name) {
+      changes.push({ field: "Chapter Name", from: existingChapter.name, to: data.name });
+    }
+    if (data.meetingDay && data.meetingDay !== existingChapter.meetingDay) {
+      changes.push({
+        field: "Meeting Day",
+        from: displayMeetingDay(existingChapter.meetingDay),
+        to: displayMeetingDay(data.meetingDay),
+      });
+    }
+    if (data.timezone && data.timezone !== existingChapter.timezone) {
+      changes.push({
+        field: "Timezone",
+        from: existingChapter.timezone,
+        to: data.timezone,
+      });
+    }
+    if (data.tagline !== undefined && (data.tagline ?? null) !== (existingChapter.tagline ?? null)) {
+      changes.push({
+        field: "Tagline",
+        from: existingChapter.tagline?.trim() || "—",
+        to: data.tagline?.trim() || "—",
+      });
+    }
+    if (data.publicPin !== undefined) {
+      const oldPin = pinLabel(existingChapter.settings);
+      const newPin = data.publicPin?.trim() ? "•••• (set)" : "None";
+      if (oldPin !== newPin) {
+        changes.push({ field: "Public Page PIN", from: oldPin, to: newPin });
+      }
+    }
+
+    if (changes.length > 0) {
+      const changedByName =
+        [session.user.firstName, session.user.lastName].filter(Boolean).join(" ") ||
+        session.user.email ||
+        "Chapter Admin";
+      sendChapterSettingsChangeEmail({
+        chapterName: chapter.name,
+        changedByName,
+        changedByEmail: session.user.email || "",
+        changes,
+      }).catch((err) =>
+        console.error("Chapter settings change email failed:", err),
       );
     }
 

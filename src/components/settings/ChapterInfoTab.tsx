@@ -15,8 +15,7 @@ import {
 } from "@/components/ui/select";
 import { useChapterContext } from "@/contexts/ChapterContext";
 import {
-  isSelectableMeetingDay,
-  selectableMeetingDays,
+  meetingDays,
   type MeetingDayType,
 } from "@/lib/validations/chapter";
 import { Loader2, Building2, Globe, DollarSign, Clock, User, CalendarDays, Save, Lock } from "lucide-react";
@@ -59,8 +58,8 @@ export function ChapterInfoTab() {
     if (selectedChapter) {
       setName(selectedChapter.name ?? "");
       setMeetingDay(
-        isSelectableMeetingDay(selectedChapter.meetingDay)
-          ? selectedChapter.meetingDay
+        meetingDays.includes(selectedChapter.meetingDay as MeetingDayType)
+          ? (selectedChapter.meetingDay as MeetingDayType)
           : "WEDNESDAY"
       );
       setTagline(selectedChapter.tagline ?? "");
@@ -138,7 +137,7 @@ export function ChapterInfoTab() {
         updatedAt: body.data?.updatedAt ?? chapter.updatedAt,
       });
 
-      toast.success("Chapter details successfully updated!");
+      toast.success("Chapter details updated. A confirmation email was sent.");
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : "Failed to update chapter details"
@@ -195,13 +194,18 @@ export function ChapterInfoTab() {
                   <SelectValue placeholder="Choose day" />
                 </SelectTrigger>
                 <SelectContent>
-                  {selectableMeetingDays.map((day) => (
+                  {meetingDays.map((day) => (
                     <SelectItem key={day} value={day}>
                       {MEETING_DAY_LABELS[day]}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
+              {canEdit && (
+                <p className="text-xs text-muted-foreground">
+                  Saving sends an email confirmation of Meeting Day and other chapter changes.
+                </p>
+              )}
             </div>
 
             {/* Timezone */}
