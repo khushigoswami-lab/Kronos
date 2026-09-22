@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
+import { useSession } from "next-auth/react";
+import { useRouter } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Loader2, CheckCircle, XCircle, Clock, RefreshCw } from "lucide-react";
@@ -54,6 +56,9 @@ export function FetchStatusCard({ chapterId, refreshTrigger }: FetchStatusCardPr
   const [status, setStatus] = useState<FetchStatus | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const hadActiveJobRef = useRef(false);
+  const { update } = useSession();
+  const router = useRouter();
 
   const fetchStatus = useCallback(async () => {
     try {
@@ -78,10 +83,23 @@ export function FetchStatusCard({ chapterId, refreshTrigger }: FetchStatusCardPr
   // Poll while there's an active job
   useEffect(() => {
     if (status?.activeJob) {
+      hadActiveJobRef.current = true;
       const interval = setInterval(fetchStatus, 5000);
       return () => clearInterval(interval);
     }
   }, [status?.activeJob, fetchStatus]);
+
+  // When a fetch finishes, refresh the JWT so seat overflow locks the current session.
+  useEffect(() => {
+    if (status?.activeJob) return;
+    if (!hadActiveJobRef.current) return;
+    hadActiveJobRef.current = false;
+
+    void (async () => {
+      await update({});
+      router.refresh();
+    })();
+  }, [status?.activeJob, update, router]);
 
   if (isLoading) {
     return (

@@ -36,6 +36,23 @@ async function computeRenewalLockoutAt(chapterId: string): Promise<string | null
   return lockoutAt.toISOString();
 }
 
+async function applySeatStatusToToken(
+  token: Record<string, unknown>,
+  chapterId: string,
+): Promise<void> {
+  const seatStatus = await checkChapterSeatLimit(chapterId);
+  token.seatLimitExceeded = seatStatus.seatLimitExceeded;
+  token.seatWarningActive = seatStatus.seatWarningActive;
+  token.seatWarningDaysLeft = seatStatus.daysRemaining;
+  token.graceLimit = seatStatus.graceLimit;
+  token.activeMemberCount = seatStatus.activeMemberCount;
+  token.seatCeiling = seatStatus.seatCeiling;
+  token.seatStatusCheckedAt = Date.now();
+}
+
+/** Re-check seat overflow while the user stays logged in (not only at login). */
+const SEAT_STATUS_REFRESH_MS = 30_000;
+
 /**
  * Full NextAuth configuration with Prisma and Node.js-only modules.
  * This config is used for server-side authentication.
@@ -170,6 +187,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           token.graceLimit = null;
           token.activeMemberCount = 0;
           token.seatCeiling = null;
+          token.seatStatusCheckedAt = Date.now();
           if (user.chapterId) {
             const chapter = await prisma.chapter.findUnique({
               where: { id: user.chapterId },
@@ -196,13 +214,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           });
           token.pptSetupCompleted = Boolean(chapter?.pptSetupCompletedAt);
           token.chapterSlug = chapter?.slug ?? null;
-          const seatStatus = await checkChapterSeatLimit(user.chapterId);
-          token.seatLimitExceeded = seatStatus.seatLimitExceeded;
-          token.seatWarningActive = seatStatus.seatWarningActive;
-          token.seatWarningDaysLeft = seatStatus.daysRemaining;
-          token.graceLimit = seatStatus.graceLimit;
-          token.activeMemberCount = seatStatus.activeMemberCount;
-          token.seatCeiling = seatStatus.seatCeiling;
+          await applySeatStatusToToken(token as Record<string, unknown>, user.chapterId);
         } else {
           token.planKeys = [];
           token.renewalLockoutAt = null;
@@ -214,40 +226,47 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           token.activeMemberCount = 0;
           token.seatCeiling = null;
           token.chapterSlug = null;
+          token.seatStatusCheckedAt = Date.now();
         }
-      } else if (trigger === "update" && token.chapterId && token.role !== "SUPER_ADMIN") {
-        // Client-triggered session refresh (e.g. after a renew or role change action)
-        token.renewalLockoutAt = await computeRenewalLockoutAt(token.chapterId as string);
-        const chapter = await prisma.chapter.findUnique({
-          where: { id: token.chapterId as string },
-          select: { pptSetupCompletedAt: true, slug: true },
-        });
-        token.pptSetupCompleted = Boolean(chapter?.pptSetupCompletedAt);
-        token.chapterSlug = chapter?.slug ?? null;
-        const seatStatus = await checkChapterSeatLimit(token.chapterId as string);
-        token.seatLimitExceeded = seatStatus.seatLimitExceeded;
-        token.seatWarningActive = seatStatus.seatWarningActive;
-        token.seatWarningDaysLeft = seatStatus.daysRemaining;
-        token.graceLimit = seatStatus.graceLimit;
-        token.activeMemberCount = seatStatus.activeMemberCount;
-        token.seatCeiling = seatStatus.seatCeiling;
+      } else if (token.chapterId && token.role !== "SUPER_ADMIN") {
+        const chapterId = token.chapterId as string;
+        const lastChecked = typeof token.seatStatusCheckedAt === "number" ? token.seatStatusCheckedAt : 0;
+        const shouldRefreshSeats =
+          trigger === "update" || Date.now() - lastChecked >= SEAT_STATUS_REFRESH_MS;
 
-        if (token.memberId) {
-          const designations = await prisma.chapterDesignation.findMany({
-            where: { memberId: token.memberId as string },
-            include: { roleDefinition: { select: { slug: true } } },
+        if (trigger === "update") {
+          // Client-triggered session refresh (e.g. after renew, fetch, or role change)
+          token.renewalLockoutAt = await computeRenewalLockoutAt(chapterId);
+          const chapter = await prisma.chapter.findUnique({
+            where: { id: chapterId },
+            select: { pptSetupCompletedAt: true, slug: true },
           });
-          token.designations = designations.map((d) => d.roleDefinition.slug);
-        }
+          token.pptSetupCompleted = Boolean(chapter?.pptSetupCompletedAt);
+          token.chapterSlug = chapter?.slug ?? null;
 
-        if (token.id) {
-          const refreshedUser = await prisma.user.findUnique({
-            where: { id: token.id as string },
-            select: { allowedPages: true },
-          });
-          if (refreshedUser) {
-            token.allowedPages = refreshedUser.allowedPages ?? [];
+          if (token.memberId) {
+            const designations = await prisma.chapterDesignation.findMany({
+              where: { memberId: token.memberId as string },
+              include: { roleDefinition: { select: { slug: true } } },
+            });
+            token.designations = designations.map((d) => d.roleDefinition.slug);
           }
+
+          if (token.id) {
+            const refreshedUser = await prisma.user.findUnique({
+              where: { id: token.id as string },
+              select: { allowedPages: true },
+            });
+            if (refreshedUser) {
+              token.allowedPages = refreshedUser.allowedPages ?? [];
+            }
+          }
+        }
+
+        // Keep seat overflow in sync while the user remains logged in so a
+        // post-fetch member surge locks them without requiring logout/login.
+        if (shouldRefreshSeats) {
+          await applySeatStatusToToken(token as Record<string, unknown>, chapterId);
         }
       }
       return token;

@@ -25,7 +25,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
   );
 
   return (
-    <SessionProvider>
+    <SessionProvider refetchInterval={30} refetchOnWindowFocus>
       <QueryClientProvider client={queryClient}>
         <ThemeProvider
           attribute="class"

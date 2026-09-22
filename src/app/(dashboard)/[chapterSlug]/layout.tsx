@@ -7,6 +7,7 @@ import { Header } from "@/components/layout/Header";
 import { BniConnectBanner } from "@/components/bni-automation";
 import { OverdueBanner } from "@/components/dashboard/OverdueBanner";
 import { SeatLimitWarningBanner } from "@/components/dashboard/SeatLimitWarningBanner";
+import { SeatLimitSessionGuard } from "@/components/account/SeatLimitSessionGuard";
 import { useChapterContext } from "@/contexts/ChapterContext";
 import { cn } from "@/lib/utils";
 
@@ -22,6 +23,7 @@ export default function DashboardLayout({
 
   return (
     <div className="flex h-full overflow-hidden bg-background transition-colors">
+      <SeatLimitSessionGuard />
       {/* Desktop Sidebar */}
       <div className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0">
         <Sidebar />
