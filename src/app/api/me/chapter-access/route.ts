@@ -5,7 +5,9 @@ import {
   ensurePrimaryChapterAccess,
   listAccessibleChapters,
   copyBniCredentialsIfMissing,
+  copyModuleSubscriptionsIfMissing,
 } from "@/lib/chapter-access";
+import { seedDefaultRoles, seedDefaultSlides } from "@/lib/seedRoleDefaults";
 
 /**
  * GET /api/me/chapter-access — list primary + supporting chapters for the current user.
@@ -160,12 +162,27 @@ export async function POST(request: NextRequest) {
     });
 
     let copiedBniCredentials = false;
+    let copiedModules = false;
     if (dbUser?.chapterId) {
       copiedBniCredentials = await copyBniCredentialsIfMissing(
         dbUser.chapterId,
         target.id,
         session.user.id,
       );
+      // Always try module copy (credentials helper also does this, but only
+      // when creds were missing — modules may still be absent).
+      copiedModules = await copyModuleSubscriptionsIfMissing(
+        dbUser.chapterId,
+        target.id,
+      );
+
+      const roleCount = await prisma.roleDefinition.count({
+        where: { chapterId: target.id },
+      });
+      if (roleCount === 0) {
+        await seedDefaultRoles(prisma, target.id);
+        await seedDefaultSlides(prisma, target.id);
+      }
     }
 
     return NextResponse.json(
@@ -178,6 +195,7 @@ export async function POST(request: NextRequest) {
           kind: row.kind,
           isActive: false,
           copiedBniCredentials,
+          copiedModules,
         },
       },
       { status: 201 },

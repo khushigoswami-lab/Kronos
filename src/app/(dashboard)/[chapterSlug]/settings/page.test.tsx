@@ -11,10 +11,19 @@ vi.mock("next/navigation", () => ({
   useRouter: vi.fn(() => ({ replace: vi.fn(), push: vi.fn() })),
   useSearchParams: vi.fn(() => new URLSearchParams()),
   usePathname: vi.fn(() => "/kronos/settings"),
+  useParams: vi.fn(() => ({ chapterSlug: "kronos" })),
 }));
 
 vi.mock("next-auth/react", () => ({
-  useSession: vi.fn(() => ({ data: { user: { role: "CHAPTER_ADMIN", chapterId: "chapter-1" } } })),
+  useSession: vi.fn(() => ({
+    data: { user: { role: "CHAPTER_ADMIN", chapterId: "chapter-1" } },
+    status: "authenticated",
+    update: vi.fn(),
+  })),
+}));
+
+vi.mock("@/components/settings/SupportingChaptersCard", () => ({
+  SupportingChaptersCard: () => <div>Supporting chapters card</div>,
 }));
 
 vi.mock("@/components/settings/ProfileTab", () => ({

@@ -114,6 +114,42 @@ export async function copyBniCredentialsIfMissing(
     });
   }
 
+  await copyModuleSubscriptionsIfMissing(fromChapterId, toChapterId);
+
+  return true;
+}
+
+/**
+ * Copy ACTIVE module subscriptions (PPT / Traffic Lights / etc.) so a
+ * supporting chapter gets the same nav access as the primary.
+ */
+export async function copyModuleSubscriptionsIfMissing(
+  fromChapterId: string,
+  toChapterId: string,
+): Promise<boolean> {
+  if (fromChapterId === toChapterId) return false;
+
+  const existingCount = await prisma.chapterModuleSubscription.count({
+    where: { chapterId: toChapterId },
+  });
+  if (existingCount > 0) return false;
+
+  const source = await prisma.chapterModuleSubscription.findMany({
+    where: { chapterId: fromChapterId, status: "ACTIVE" },
+  });
+  if (source.length === 0) return false;
+
+  for (const sub of source) {
+    await prisma.chapterModuleSubscription.create({
+      data: {
+        chapterId: toChapterId,
+        moduleId: sub.moduleId,
+        status: "ACTIVE",
+        currentPeriodStart: sub.currentPeriodStart,
+        currentPeriodEnd: sub.currentPeriodEnd,
+      },
+    });
+  }
   return true;
 }
 
@@ -140,6 +176,7 @@ export async function listAccessibleChapters(
   const byId = new Map<string, AccessibleChapter>();
 
   for (const row of rows) {
+    if (row.chapter.status !== "ACTIVE") continue;
     byId.set(row.chapterId, {
       id: row.chapter.id,
       name: row.chapter.name,
@@ -156,7 +193,7 @@ export async function listAccessibleChapters(
       where: { id: user.chapterId },
       select: { id: true, name: true, slug: true, status: true },
     });
-    if (chapter) {
+    if (chapter && chapter.status === "ACTIVE") {
       byId.set(chapter.id, {
         id: chapter.id,
         name: chapter.name,

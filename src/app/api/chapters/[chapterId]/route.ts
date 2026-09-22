@@ -280,10 +280,13 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
     const hard = request.nextUrl.searchParams.get("hard") === "true";
 
     if (!hard) {
-      // Soft delete - set status to INACTIVE
-      const chapter = await prisma.chapter.update({
-        where: { id: chapterId },
-        data: { status: "INACTIVE" },
+      // Soft delete - set status to INACTIVE and drop multi-chapter links
+      const chapter = await prisma.$transaction(async (tx) => {
+        await tx.userChapterAccess.deleteMany({ where: { chapterId } });
+        return tx.chapter.update({
+          where: { id: chapterId },
+          data: { status: "INACTIVE" },
+        });
       });
       return NextResponse.json({ data: chapter });
     }

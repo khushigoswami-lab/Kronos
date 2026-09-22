@@ -8,12 +8,23 @@ vi.mock("@/lib/prisma", () => ({
       findMany: vi.fn(),
       upsert: vi.fn(),
     },
-    chapter: { findUnique: vi.fn() },
+    chapter: { findUnique: vi.fn(), update: vi.fn() },
+    bniCredential: { findUnique: vi.fn(), create: vi.fn() },
+    bniFetchSchedule: { upsert: vi.fn() },
+    chapterModuleSubscription: {
+      count: vi.fn(),
+      findMany: vi.fn(),
+      create: vi.fn(),
+    },
   },
 }));
 
 import { prisma } from "@/lib/prisma";
-import { userCanAccessChapter, listAccessibleChapters } from "../chapter-access";
+import {
+  userCanAccessChapter,
+  listAccessibleChapters,
+  copyModuleSubscriptionsIfMissing,
+} from "../chapter-access";
 
 describe("userCanAccessChapter", () => {
   beforeEach(() => {
@@ -77,5 +88,60 @@ describe("listAccessibleChapters", () => {
     expect(result[0].name).toBe("Ganicus");
     expect(result[1].isActive).toBe(true);
     expect(result[1].slug).toBe("poseidon");
+  });
+
+  it("hides inactive supporting chapters", async () => {
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({
+      chapterId: "ch-1",
+    } as never);
+    vi.mocked(prisma.userChapterAccess.findMany).mockResolvedValue([
+      {
+        chapterId: "ch-1",
+        kind: "PRIMARY",
+        chapter: { id: "ch-1", name: "Ganicus", slug: "ganicus", status: "ACTIVE" },
+      },
+      {
+        chapterId: "ch-2",
+        kind: "SUPPORTING",
+        chapter: { id: "ch-2", name: "Gone", slug: "gone", status: "INACTIVE" },
+      },
+    ] as never);
+
+    const result = await listAccessibleChapters("u1", "ch-1");
+    expect(result).toHaveLength(1);
+    expect(result[0].slug).toBe("ganicus");
+  });
+});
+
+describe("copyModuleSubscriptionsIfMissing", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("copies active modules when target has none", async () => {
+    vi.mocked(prisma.chapterModuleSubscription.count).mockResolvedValue(0);
+    vi.mocked(prisma.chapterModuleSubscription.findMany).mockResolvedValue([
+      {
+        moduleId: "m1",
+        currentPeriodStart: new Date("2026-01-01"),
+        currentPeriodEnd: new Date("2026-12-31"),
+      },
+    ] as never);
+    vi.mocked(prisma.chapterModuleSubscription.create).mockResolvedValue({} as never);
+
+    await expect(copyModuleSubscriptionsIfMissing("ch-1", "ch-2")).resolves.toBe(true);
+    expect(prisma.chapterModuleSubscription.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        chapterId: "ch-2",
+        moduleId: "m1",
+        status: "ACTIVE",
+      }),
+    });
+  });
+
+  it("skips when target already has subscriptions", async () => {
+    vi.mocked(prisma.chapterModuleSubscription.count).mockResolvedValue(2);
+    await expect(copyModuleSubscriptionsIfMissing("ch-1", "ch-2")).resolves.toBe(false);
+    expect(prisma.chapterModuleSubscription.findMany).not.toHaveBeenCalled();
   });
 });
