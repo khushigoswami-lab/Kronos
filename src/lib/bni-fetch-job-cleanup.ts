@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import type { Prisma } from "@prisma/client";
 
 /** Align with manual-fetch active window — UI must not spin for half an hour. */
 export const BNI_FETCH_STALE_MS = 15 * 60 * 1000;
@@ -48,11 +49,11 @@ export async function failStaleChapterFetchJobs(chapterId: string): Promise<numb
 }
 
 /** Genuine in-flight job window used when deciding whether UI shows progress. */
-export function activeFetchJobWhere(chapterId: string) {
+export function activeFetchJobWhere(chapterId: string): Prisma.BniFetchJobWhereInput {
   const freshAfter = new Date(Date.now() - BNI_FETCH_STALE_MS);
   return {
     chapterId,
-    status: { in: ["PENDING", "PROCESSING"] as const },
+    status: { in: ["PENDING", "PROCESSING"] },
     attempts: { lt: 3 },
     createdAt: { gte: freshAfter },
   };
