@@ -8,6 +8,10 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { z } from "zod";
 import { BniReportType } from "@prisma/client";
+import {
+  failStaleChapterFetchJobs,
+  BNI_FETCH_STALE_MS,
+} from "@/lib/bni-fetch-job-cleanup";
 
 interface RouteParams {
   params: Promise<{ chapterId: string }>;
@@ -84,25 +88,10 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     const { reportTypes, reportMonth } = result.data;
 
     // Clean up any stale or exhausted jobs for this chapter so they don't block manual triggers
-    await prisma.bniFetchJob.updateMany({
-      where: {
-        chapterId,
-        status: { in: ["PENDING", "PROCESSING"] },
-        OR: [
-          { attempts: { gte: 3 } },
-          { createdAt: { lt: new Date(Date.now() - 15 * 60 * 1000) } },
-        ],
-      },
-      data: {
-        status: "FAILED",
-        lastError: "Replaced by manual fetch or timed out",
-        lockedAt: null,
-        lockedBy: null,
-      },
-    });
+    await failStaleChapterFetchJobs(chapterId).catch(() => {});
 
     // Check for actively executing or fresh pending job for same chapter
-    const activeLockCutoff = new Date(Date.now() - 15 * 60 * 1000);
+    const activeLockCutoff = new Date(Date.now() - BNI_FETCH_STALE_MS);
     const existingJob = await prisma.bniFetchJob.findFirst({
       where: {
         chapterId,

@@ -9,6 +9,10 @@ import { prisma } from "@/lib/prisma";
 import { BniReportType } from "@prisma/client";
 
 import { subMonths, format } from "date-fns";
+import {
+  activeFetchJobWhere,
+  failStaleChapterFetchJobs,
+} from "@/lib/bni-fetch-job-cleanup";
 
 const BACKFILL_MONTHS = 5;
 
@@ -34,32 +38,11 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
-    // Clean up dead jobs stuck in PENDING/PROCESSING with attempts >= 3 or created > 30 min ago
-    await prisma.bniFetchJob.updateMany({
-      where: {
-        chapterId,
-        status: { in: ["PENDING", "PROCESSING"] },
-        OR: [
-          { attempts: { gte: 3 } },
-          { createdAt: { lt: new Date(Date.now() - 30 * 60 * 1000) } },
-        ],
-      },
-      data: {
-        status: "FAILED",
-        lastError: "Timed out or exceeded maximum retry attempts",
-        lockedAt: null,
-        lockedBy: null,
-      },
-    }).catch(() => {});
+    await failStaleChapterFetchJobs(chapterId).catch(() => {});
 
     // Get current active job (if any and still genuinely active)
     let activeJob = await prisma.bniFetchJob.findFirst({
-      where: {
-        chapterId,
-        status: { in: ["PENDING", "PROCESSING"] },
-        attempts: { lt: 3 },
-        createdAt: { gte: new Date(Date.now() - 30 * 60 * 1000) },
-      },
+      where: activeFetchJobWhere(chapterId),
       orderBy: { createdAt: "desc" },
     });
 
@@ -229,7 +212,8 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
             triggerType: { in: ["CONNECT_INITIAL_FETCH", "CONNECT_BACKFILL"] },
             createdAt: { gte: new Date(Date.now() - 60 * 60 * 1000) },
           },
-          select: { id: true },
+          select: { id: true, status: true, lastError: true },
+          orderBy: { createdAt: "desc" },
         });
 
         if (!recentConnectAttempt) {

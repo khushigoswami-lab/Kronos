@@ -150,4 +150,31 @@ describe("BniConnectBanner", () => {
     expect(await screen.findByText("Failed")).toBeInTheDocument();
     expect(screen.getAllByText("Connected")).toHaveLength(2);
   });
+
+  it("shows Waiting when there is no active job and no fetch history yet", async () => {
+    (global.fetch as ReturnType<typeof vi.fn>).mockImplementation(async (url: string) => {
+      if (typeof url === "string" && url.includes("/bni-fetch/status")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            activeJob: null,
+            lastFetchByType: {
+              PALMS: null,
+              SPONSOR: null,
+              SLIPS_AUDIT: null,
+            },
+          }),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ isValidated: true }),
+      };
+    });
+    render(<BniConnectBanner chapterId="chapter-1" />);
+    expect(await screen.findAllByText("Waiting")).toHaveLength(3);
+    expect(screen.queryByText("In Progress")).not.toBeInTheDocument();
+  });
 });

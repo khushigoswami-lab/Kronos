@@ -10,16 +10,17 @@ interface BniConnectBannerProps {
 }
 
 type Status = "loading" | "connected" | "validating" | "not-connected" | "error";
-type ReportStatus = "pending" | "success" | "error";
+type ReportStatus = "pending" | "success" | "error" | "waiting";
 
 function reportStatusFromFetch(
   lastFetch: { success: boolean; errorMessage: string | null } | null | undefined,
   isActivelyFetching: boolean
 ): ReportStatus {
   if (lastFetch?.success) return "success";
+  // Only spin while a real active job is in flight — never forever.
   if (isActivelyFetching) return "pending";
   if (lastFetch && !lastFetch.success) return "error";
-  return "pending";
+  return "waiting";
 }
 
 export function BniConnectBanner({ chapterId }: BniConnectBannerProps) {
@@ -120,6 +121,13 @@ export function BniConnectBanner({ chapterId }: BniConnectBannerProps) {
       return (
         <span className="text-destructive font-semibold flex items-center justify-center gap-1">
           <XCircle className="h-3.5 w-3.5" /> Failed
+        </span>
+      );
+    }
+    if (reportStatus === "waiting") {
+      return (
+        <span className="text-muted-foreground flex items-center justify-center gap-1">
+          Waiting
         </span>
       );
     }
