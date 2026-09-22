@@ -10,6 +10,7 @@ import {
   bandUpgradeDelta,
   monthsRemainingUntil,
   DEFAULT_TENURE_MONTHS,
+  resolveSeatUpgradeBandId,
 } from "@/lib/billing/proration";
 
 const createOrderSchema = z.object({
@@ -65,10 +66,18 @@ export async function POST(request: NextRequest) {
   let newSeatCeiling: number | null = null;
   let remainingSeats = 0;
   let isSeatUpgrade = false;
+  let effectiveUpgradeBandId: string | null = null;
 
   if (upgradeMemberBandId) {
     isSeatUpgrade = true;
-    newSeatCeiling = memberBandUpperBound(upgradeMemberBandId);
+    const activeMemberCount = await prisma.member.count({
+      where: { chapterId, status: "ACTIVE" },
+    });
+    effectiveUpgradeBandId = resolveSeatUpgradeBandId(
+      upgradeMemberBandId,
+      activeMemberCount,
+    );
+    newSeatCeiling = memberBandUpperBound(effectiveUpgradeBandId);
     const oldCeiling = chapter.seatCeiling ?? 0;
     if (newSeatCeiling <= oldCeiling) {
       return NextResponse.json(
@@ -252,7 +261,7 @@ export async function POST(request: NextRequest) {
           seatCount,
           remainingSeats,
           isSeatUpgrade,
-          upgradeMemberBandId: upgradeMemberBandId ?? null,
+          upgradeMemberBandId: effectiveUpgradeBandId,
           newSeatCeiling,
           appliedVoucher,
           unitPrices: activeModules.map((m) => ({

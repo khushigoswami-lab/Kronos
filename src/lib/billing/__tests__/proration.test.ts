@@ -3,6 +3,7 @@ import {
   bandUpgradeDelta,
   monthsRemainingUntil,
   recommendMemberBandForCount,
+  resolveSeatUpgradeBandId,
 } from "@/lib/billing/proration";
 
 describe("bandUpgradeDelta", () => {
@@ -37,5 +38,20 @@ describe("recommendMemberBandForCount", () => {
     expect(recommendMemberBandForCount(95).id).toBe("91-100");
     expect(recommendMemberBandForCount(50).id).toBe("41-50");
     expect(recommendMemberBandForCount(51).id).toBe("51-60");
+  });
+});
+
+describe("resolveSeatUpgradeBandId", () => {
+  it("clamps a too-small requested band up to the covering band", () => {
+    // 118 members need 111-120; paying for 51-60 must not stick
+    expect(resolveSeatUpgradeBandId("51-60", 118)).toBe("111-120");
+  });
+
+  it("keeps a requested band that already covers headcount", () => {
+    expect(resolveSeatUpgradeBandId("121-130", 118)).toBe("121-130");
+  });
+
+  it("keeps the exact recommended band", () => {
+    expect(resolveSeatUpgradeBandId("111-120", 118)).toBe("111-120");
   });
 });

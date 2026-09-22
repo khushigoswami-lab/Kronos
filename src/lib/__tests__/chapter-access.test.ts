@@ -12,10 +12,10 @@ vi.mock("@/lib/prisma", () => ({
     bniCredential: { findUnique: vi.fn(), create: vi.fn() },
     bniFetchSchedule: { upsert: vi.fn() },
     chapterModuleSubscription: {
-      count: vi.fn(),
       findMany: vi.fn(),
       create: vi.fn(),
     },
+    roleDefinition: { count: vi.fn() },
   },
 }));
 
@@ -119,14 +119,15 @@ describe("copyModuleSubscriptionsIfMissing", () => {
   });
 
   it("copies active modules when target has none", async () => {
-    vi.mocked(prisma.chapterModuleSubscription.count).mockResolvedValue(0);
-    vi.mocked(prisma.chapterModuleSubscription.findMany).mockResolvedValue([
-      {
-        moduleId: "m1",
-        currentPeriodStart: new Date("2026-01-01"),
-        currentPeriodEnd: new Date("2026-12-31"),
-      },
-    ] as never);
+    vi.mocked(prisma.chapterModuleSubscription.findMany)
+      .mockResolvedValueOnce([] as never)
+      .mockResolvedValueOnce([
+        {
+          moduleId: "m1",
+          currentPeriodStart: new Date("2026-01-01"),
+          currentPeriodEnd: new Date("2026-12-31"),
+        },
+      ] as never);
     vi.mocked(prisma.chapterModuleSubscription.create).mockResolvedValue({} as never);
 
     await expect(copyModuleSubscriptionsIfMissing("ch-1", "ch-2")).resolves.toBe(true);
@@ -139,9 +140,63 @@ describe("copyModuleSubscriptionsIfMissing", () => {
     });
   });
 
-  it("skips when target already has subscriptions", async () => {
-    vi.mocked(prisma.chapterModuleSubscription.count).mockResolvedValue(2);
+  it("skips when target already has every source module", async () => {
+    vi.mocked(prisma.chapterModuleSubscription.findMany)
+      .mockResolvedValueOnce([
+        { moduleId: "m1" },
+        { moduleId: "m2" },
+      ] as never)
+      .mockResolvedValueOnce([
+        {
+          moduleId: "m1",
+          currentPeriodStart: new Date("2026-01-01"),
+          currentPeriodEnd: new Date("2026-12-31"),
+        },
+        {
+          moduleId: "m2",
+          currentPeriodStart: new Date("2026-01-01"),
+          currentPeriodEnd: new Date("2026-12-31"),
+        },
+      ] as never);
+
     await expect(copyModuleSubscriptionsIfMissing("ch-1", "ch-2")).resolves.toBe(false);
-    expect(prisma.chapterModuleSubscription.findMany).not.toHaveBeenCalled();
+    expect(prisma.chapterModuleSubscription.create).not.toHaveBeenCalled();
+  });
+
+  it("backfills only missing modules when target has a partial set", async () => {
+    vi.mocked(prisma.chapterModuleSubscription.findMany)
+      .mockResolvedValueOnce([{ moduleId: "m1" }] as never)
+      .mockResolvedValueOnce([
+        {
+          moduleId: "m1",
+          currentPeriodStart: new Date("2026-01-01"),
+          currentPeriodEnd: new Date("2026-12-31"),
+        },
+        {
+          moduleId: "m2",
+          currentPeriodStart: new Date("2026-01-01"),
+          currentPeriodEnd: new Date("2026-12-31"),
+        },
+      ] as never);
+    vi.mocked(prisma.chapterModuleSubscription.create).mockResolvedValue({} as never);
+
+    await expect(copyModuleSubscriptionsIfMissing("ch-1", "ch-2")).resolves.toBe(true);
+    expect(prisma.chapterModuleSubscription.create).toHaveBeenCalledTimes(1);
+    expect(prisma.chapterModuleSubscription.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        chapterId: "ch-2",
+        moduleId: "m2",
+        status: "ACTIVE",
+      }),
+    });
+  });
+});
+
+describe("archivedSlugForSoftDelete", () => {
+  it("frees the original slug by appending a deleted suffix", async () => {
+    const { archivedSlugForSoftDelete } = await import("../chapter-access");
+    expect(archivedSlugForSoftDelete("ganicus", 1_700_000_000_000)).toBe(
+      "ganicus-deleted-loyw3v28",
+    );
   });
 });

@@ -40,3 +40,19 @@ export function recommendMemberBandForCount(activeCount: number) {
   const fit = MEMBER_BANDS.find((b) => b.upperBound >= activeCount);
   return fit ?? MEMBER_BANDS[MEMBER_BANDS.length - 1];
 }
+
+/**
+ * Overflow checkout must unlock the chapter: never accept a band below
+ * the smallest band that covers current active headcount.
+ */
+export function resolveSeatUpgradeBandId(
+  requestedBandId: string,
+  activeMemberCount: number,
+): string {
+  const recommended = recommendMemberBandForCount(activeMemberCount);
+  const requested = MEMBER_BANDS.find((b) => b.id === requestedBandId);
+  if (!requested) return recommended.id;
+  return requested.upperBound >= recommended.upperBound
+    ? requestedBandId
+    : recommended.id;
+}

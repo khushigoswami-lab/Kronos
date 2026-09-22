@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { seedDefaultRoles, seedDefaultSlides } from "@/lib/seedRoleDefaults";
 
 export type ChapterAccessKind = "PRIMARY" | "SUPPORTING";
 
@@ -122,6 +123,7 @@ export async function copyBniCredentialsIfMissing(
 /**
  * Copy ACTIVE module subscriptions (PPT / Traffic Lights / etc.) so a
  * supporting chapter gets the same nav access as the primary.
+ * Backfills any modules the target is missing (full or partial).
  */
 export async function copyModuleSubscriptionsIfMissing(
   fromChapterId: string,
@@ -129,17 +131,22 @@ export async function copyModuleSubscriptionsIfMissing(
 ): Promise<boolean> {
   if (fromChapterId === toChapterId) return false;
 
-  const existingCount = await prisma.chapterModuleSubscription.count({
-    where: { chapterId: toChapterId },
-  });
-  if (existingCount > 0) return false;
-
-  const source = await prisma.chapterModuleSubscription.findMany({
-    where: { chapterId: fromChapterId, status: "ACTIVE" },
-  });
+  const [existing, source] = await Promise.all([
+    prisma.chapterModuleSubscription.findMany({
+      where: { chapterId: toChapterId },
+      select: { moduleId: true },
+    }),
+    prisma.chapterModuleSubscription.findMany({
+      where: { chapterId: fromChapterId, status: "ACTIVE" },
+    }),
+  ]);
   if (source.length === 0) return false;
 
-  for (const sub of source) {
+  const have = new Set(existing.map((row) => row.moduleId));
+  const missing = source.filter((sub) => !have.has(sub.moduleId));
+  if (missing.length === 0) return false;
+
+  for (const sub of missing) {
     await prisma.chapterModuleSubscription.create({
       data: {
         chapterId: toChapterId,
@@ -153,8 +160,72 @@ export async function copyModuleSubscriptionsIfMissing(
   return true;
 }
 
-/** List chapters the user can switch into (primary + supporting). */
-export async function listAccessibleChapters(
+/** Soft-delete archive slug so the original slug can be reused on recreate. */
+export function archivedSlugForSoftDelete(
+  slug: string,
+  nowMs: number = Date.now(),
+): string {
+  return `${slug}-deleted-${nowMs.toString(36)}`;
+}
+
+/**
+ * Repair a supporting chapter that was linked before creds/modules/roles
+ * copy existed — safe to call on every list/switch.
+ */
+export async function healSupportingChapterFromPrimary(
+  userId: string,
+  primaryChapterId: string | null | undefined,
+  supportingChapterId: string,
+): Promise<{ copiedCreds: boolean; copiedModules: boolean; seededRoles: boolean }> {
+  const result = { copiedCreds: false, copiedModules: false, seededRoles: false };
+  if (!primaryChapterId || primaryChapterId === supportingChapterId) {
+    return result;
+  }
+
+  result.copiedCreds = await copyBniCredentialsIfMissing(
+    primaryChapterId,
+    supportingChapterId,
+    userId,
+  );
+  result.copiedModules = await copyModuleSubscriptionsIfMissing(
+    primaryChapterId,
+    supportingChapterId,
+  );
+
+  const roleCount = await prisma.roleDefinition.count({
+    where: { chapterId: supportingChapterId },
+  });
+  if (roleCount === 0) {
+    await seedDefaultRoles(prisma, supportingChapterId);
+    await seedDefaultSlides(prisma, supportingChapterId);
+    result.seededRoles = true;
+  }
+
+  return result;
+}
+
+/** Heal every SUPPORTING link for a user from their primary chapter. */
+export async function healAllSupportingChaptersForUser(
+  userId: string,
+  primaryChapterId: string | null | undefined,
+): Promise<void> {
+  if (!primaryChapterId) return;
+
+  const rows = await prisma.userChapterAccess.findMany({
+    where: { userId, kind: "SUPPORTING" },
+    select: { chapterId: true },
+  });
+
+  for (const row of rows) {
+    await healSupportingChapterFromPrimary(
+      userId,
+      primaryChapterId,
+      row.chapterId,
+    );
+  }
+}
+
+/** List chapters the user can switch into (primary + supporting). */export async function listAccessibleChapters(
   userId: string,
   activeChapterId: string | null,
 ): Promise<AccessibleChapter[]> {

@@ -8,6 +8,7 @@ import {
   sendChapterSettingsChangeEmail,
   type ChapterSettingsChange,
 } from "@/lib/email";
+import { archivedSlugForSoftDelete } from "@/lib/chapter-access";
 
 type RouteParams = { params: Promise<{ chapterId: string }> };
 
@@ -280,12 +281,15 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
     const hard = request.nextUrl.searchParams.get("hard") === "true";
 
     if (!hard) {
-      // Soft delete - set status to INACTIVE and drop multi-chapter links
+      // Soft delete - INACTIVE + free slug so recreate can reuse the name
       const chapter = await prisma.$transaction(async (tx) => {
         await tx.userChapterAccess.deleteMany({ where: { chapterId } });
         return tx.chapter.update({
           where: { id: chapterId },
-          data: { status: "INACTIVE" },
+          data: {
+            status: "INACTIVE",
+            slug: archivedSlugForSoftDelete(existingChapter.slug),
+          },
         });
       });
       return NextResponse.json({ data: chapter });

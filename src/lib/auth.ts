@@ -10,7 +10,7 @@ import { authConfig } from "./auth.config";
 import { PLAN_KEYS, type PlanKey } from "@/lib/plans";
 import { getPlatformSettings } from "@/lib/billing-settings";
 import { checkChapterSeatLimit } from "@/lib/seat-limit";
-import { userCanAccessChapter } from "@/lib/chapter-access";
+import { userCanAccessChapter, healSupportingChapterFromPrimary } from "@/lib/chapter-access";
 
 // Fail closed at auth module load — never start with a missing signing secret (except during static page collection/build).
 if (
@@ -252,6 +252,19 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           switchChapterId,
         );
         if (allowed) {
+          // Backfill modules/creds/roles if this supporting chapter was linked early
+          const homeChapterId = await prisma.user.findUnique({
+            where: { id: token.id as string },
+            select: { chapterId: true },
+          });
+          if (homeChapterId?.chapterId) {
+            await healSupportingChapterFromPrimary(
+              token.id as string,
+              homeChapterId.chapterId,
+              switchChapterId,
+            );
+          }
+
           token.chapterId = switchChapterId;
           const activeSubs = await prisma.chapterModuleSubscription.findMany({
             where: { chapterId: switchChapterId, status: "ACTIVE" },

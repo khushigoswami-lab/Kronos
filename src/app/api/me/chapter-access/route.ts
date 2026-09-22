@@ -6,6 +6,7 @@ import {
   listAccessibleChapters,
   copyBniCredentialsIfMissing,
   copyModuleSubscriptionsIfMissing,
+  healAllSupportingChaptersForUser,
 } from "@/lib/chapter-access";
 import { seedDefaultRoles, seedDefaultSlides } from "@/lib/seedRoleDefaults";
 
@@ -39,6 +40,8 @@ export async function GET() {
     });
     if (dbUser?.chapterId) {
       await ensurePrimaryChapterAccess(session.user.id, dbUser.chapterId);
+      // Repair supporting chapters linked before modules/creds copy existed
+      await healAllSupportingChaptersForUser(session.user.id, dbUser.chapterId);
     }
 
     const chapters = await listAccessibleChapters(
