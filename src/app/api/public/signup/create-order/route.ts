@@ -4,11 +4,20 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { zohoClient } from "@/lib/zoho";
 import { evaluateVoucherFormula } from "@/lib/voucher-formula";
+import { memberBandIdSchema, memberBandUpperBound } from "@/lib/validations/member-bands";
+import { getPlatformSettings } from "@/lib/billing-settings";
+import {
+  bandUpgradeDelta,
+  monthsRemainingUntil,
+  DEFAULT_TENURE_MONTHS,
+} from "@/lib/billing/proration";
 
 const createOrderSchema = z.object({
   chapterId: z.string().min(1),
   moduleKeys: z.array(z.string()).default([]),
   voucherCode: z.string().trim().optional(),
+  /** When set, charge only remaining seats (new band − current ceiling), not the full band. */
+  upgradeMemberBandId: memberBandIdSchema.optional(),
 });
 
 /**
@@ -33,9 +42,8 @@ export async function POST(request: NextRequest) {
   if (!parsed.success) {
     return NextResponse.json({ success: false, error: "chapterId is required" }, { status: 400 });
   }
-  const { chapterId, moduleKeys, voucherCode } = parsed.data;
+  const { chapterId, moduleKeys, voucherCode, upgradeMemberBandId } = parsed.data;
 
-  // 1. Fetch chapter & admin details
   const [chapter, admin] = await Promise.all([
     prisma.chapter.findUnique({ where: { id: chapterId } }),
     prisma.user.findFirst({ where: { chapterId, role: "CHAPTER_ADMIN" } }),
@@ -48,12 +56,66 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: false, error: "Signup admin not found" }, { status: 404 });
   }
 
-  // 2. Authoritative server-side pricing calculation (Never trust client amount)
-  const seatCount = chapter.seatCeiling ?? 0;
+  const settings = await getPlatformSettings();
+  const tenureMonths = settings.tenureMonths || DEFAULT_TENURE_MONTHS;
+
+  let seatCount = chapter.seatCeiling ?? 0;
   let totalAmount = 0;
   let activeModules: Array<{ key: string; name: string; pricePerMemberPerTenure: any }> = [];
+  let newSeatCeiling: number | null = null;
+  let remainingSeats = 0;
+  let isSeatUpgrade = false;
 
-  if (moduleKeys.length > 0) {
+  if (upgradeMemberBandId) {
+    isSeatUpgrade = true;
+    newSeatCeiling = memberBandUpperBound(upgradeMemberBandId);
+    const oldCeiling = chapter.seatCeiling ?? 0;
+    if (newSeatCeiling <= oldCeiling) {
+      return NextResponse.json(
+        { success: false, error: "Choose a higher member band than your current plan" },
+        { status: 400 },
+      );
+    }
+    remainingSeats = newSeatCeiling - oldCeiling;
+    seatCount = remainingSeats;
+
+    const monthsRemaining = monthsRemainingUntil(
+      chapter.subscriptionRenewalDate,
+      new Date(),
+      tenureMonths,
+    );
+
+    let keysForPricing = moduleKeys;
+    if (keysForPricing.length === 0) {
+      const activeSubs = await prisma.chapterModuleSubscription.findMany({
+        where: { chapterId, status: "ACTIVE" },
+        include: { module: { select: { key: true } } },
+      });
+      keysForPricing = activeSubs.map((s) => s.module.key);
+    }
+
+    if (keysForPricing.length === 0) {
+      return NextResponse.json(
+        { success: false, error: "No active modules to upgrade seats for" },
+        { status: 400 },
+      );
+    }
+
+    activeModules = await prisma.module.findMany({
+      where: { key: { in: keysForPricing }, status: "ACTIVE" },
+      select: { key: true, name: true, pricePerMemberPerTenure: true },
+    });
+
+    for (const mod of activeModules) {
+      totalAmount += bandUpgradeDelta(
+        oldCeiling,
+        newSeatCeiling,
+        Number(mod.pricePerMemberPerTenure),
+        monthsRemaining,
+        tenureMonths,
+      );
+    }
+  } else if (moduleKeys.length > 0) {
     activeModules = await prisma.module.findMany({
       where: { key: { in: moduleKeys }, status: "ACTIVE" },
       select: { key: true, name: true, pricePerMemberPerTenure: true },
@@ -64,13 +126,11 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  // 3. Handle voucher discounts (dynamic from DB with test fallback)
   let appliedVoucher: string | null = null;
   if (voucherCode) {
     const normalized = voucherCode.trim().toUpperCase();
     const now = new Date();
 
-    // Check database voucher first
     const dbVoucher = await prisma.voucher.findUnique({
       where: { code: normalized },
     });
@@ -152,8 +212,8 @@ export async function POST(request: NextRequest) {
       }
     } else if (ONE_RUPEE_VOUCHERS.has(normalized)) {
       appliedVoucher = normalized;
-      if (activeModules.length > 0) {
-        totalAmount = 1; // All modules cost 1 INR total!
+      if (activeModules.length > 0 || isSeatUpgrade) {
+        totalAmount = 1;
       }
     } else {
       return NextResponse.json(
@@ -163,7 +223,6 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  // 4. Handle zero-amount or free bypass
   if (totalAmount <= 0) {
     return NextResponse.json({
       success: true,
@@ -177,10 +236,8 @@ export async function POST(request: NextRequest) {
     });
   }
 
-  // 5. Generate unique reference ID
   const referenceId = "ORD-" + crypto.randomBytes(8).toString("hex").toUpperCase();
 
-  // 6. Record pending checkout in database state machine
   const insertCheckout = async () => {
     return prisma.pendingCheckout.create({
       data: {
@@ -193,6 +250,10 @@ export async function POST(request: NextRequest) {
           chapterName: chapter.name,
           moduleKeys: activeModules.map((m) => m.key),
           seatCount,
+          remainingSeats,
+          isSeatUpgrade,
+          upgradeMemberBandId: upgradeMemberBandId ?? null,
+          newSeatCeiling,
           appliedVoucher,
           unitPrices: activeModules.map((m) => ({
             key: m.key,
@@ -243,7 +304,6 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  // 6. Request Zoho Payments Session
   const accountId =
     process.env.NEXT_PUBLIC_ZOHO_ACCOUNT_ID ||
     process.env.ZOHO_ACCOUNT_ID ||
@@ -262,7 +322,9 @@ export async function POST(request: NextRequest) {
       accountId,
       amount: totalAmount,
       currency: "INR",
-      description: `Order ${referenceId} - ${chapter.name}`,
+      description: isSeatUpgrade
+        ? `Seat upgrade ${referenceId} - ${chapter.name} (+${remainingSeats} seats)`
+        : `Order ${referenceId} - ${chapter.name}`,
       referenceNumber: referenceId,
       maxRetryCount: 3,
       metaData: [
@@ -274,7 +336,6 @@ export async function POST(request: NextRequest) {
 
     const paymentsSessionId = sessionResult.paymentsSessionId;
 
-    // Update pending checkout with session ID
     await prisma.pendingCheckout.update({
       where: { referenceId },
       data: { paymentsSessionId },
@@ -290,6 +351,9 @@ export async function POST(request: NextRequest) {
         applied_voucher: appliedVoucher,
         currency: "INR",
         account_id: accountId,
+        is_seat_upgrade: isSeatUpgrade,
+        remaining_seats: remainingSeats,
+        new_seat_ceiling: newSeatCeiling,
         api_key:
           process.env.NEXT_PUBLIC_ZOHO_API_KEY ||
           process.env.ZOHO_API_KEY ||
@@ -299,7 +363,6 @@ export async function POST(request: NextRequest) {
   } catch (gatewayErr: any) {
     console.error("[create_order] Zoho Payment Session creation failed:", gatewayErr);
 
-    // Mark pending order as failed
     await prisma.pendingCheckout
       .update({
         where: { referenceId },

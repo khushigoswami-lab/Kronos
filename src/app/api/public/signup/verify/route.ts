@@ -249,11 +249,28 @@ export async function POST(request: NextRequest) {
         subscribedKeys = modules.map((m) => m.key);
       }
 
-      // C. Update Chapter Renewal Date
+      // C. Update Chapter Renewal Date (+ raise seat ceiling on overflow upgrade)
+      const chapterUpdate: {
+        subscriptionRenewalDate?: Date;
+        renewalPaymentFailedAt?: null;
+        seatCeiling?: number;
+        seatOverflowWarningStartedAt?: null;
+      } = {};
       if (subscribedKeys.length > 0) {
+        chapterUpdate.subscriptionRenewalDate = periodEnd;
+        chapterUpdate.renewalPaymentFailedAt = null;
+      }
+      if (
+        typeof orderPayload?.newSeatCeiling === "number" &&
+        orderPayload.newSeatCeiling > 0
+      ) {
+        chapterUpdate.seatCeiling = orderPayload.newSeatCeiling;
+        chapterUpdate.seatOverflowWarningStartedAt = null;
+      }
+      if (Object.keys(chapterUpdate).length > 0) {
         await tx.chapter.update({
           where: { id: chapterId },
-          data: { subscriptionRenewalDate: periodEnd, renewalPaymentFailedAt: null },
+          data: chapterUpdate,
         });
       }
 

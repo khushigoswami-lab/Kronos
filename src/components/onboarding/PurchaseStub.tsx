@@ -62,6 +62,19 @@ export function PurchaseStub() {
   const [modules, setModules] = useState<ModuleRow[]>([]);
   const [modulesLoaded, setModulesLoaded] = useState(false);
   const [chapterSeatCeiling, setChapterSeatCeiling] = useState<number | null>(null);
+  const [seatUpgrade, setSeatUpgrade] = useState<{
+    isOverflow: boolean;
+    currentSeatCeiling: number;
+    activeMemberCount: number;
+    recommendedBandId: string;
+    recommendedBandLabel: string;
+    recommendedSeatCeiling: number;
+    remainingSeats: number;
+    monthsRemaining: number;
+    tenureMonths: number;
+    estimatedTotal: number;
+    lineItems: Array<{ key: string; name: string; unitPrice: number; lineTotal: number }>;
+  } | null>(null);
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
   const [status, setStatus] = useState<Status>("idle");
   const [statusMessage, setStatusMessage] = useState("");
@@ -82,17 +95,33 @@ export function PurchaseStub() {
   const [voucherError, setVoucherError] = useState<string | null>(null);
   const confirmationHeadingRef = useRef<HTMLHeadingElement>(null);
 
-  const seatCount = chapterSeatCeiling ?? 0;
-  const lineItems = useMemo(
-    () =>
-      modules
-        .filter((m) => selectedKeys.has(m.key))
-        .map((m) => ({
-          ...m,
-          totalCost: m.pricePerMemberPerTenure * seatCount,
-        })),
-    [modules, selectedKeys, seatCount]
-  );
+  const isSeatUpgrade = Boolean(seatUpgrade?.isOverflow);
+  const billableSeats = isSeatUpgrade
+    ? (seatUpgrade?.remainingSeats ?? 0)
+    : (chapterSeatCeiling ?? 0);
+  const seatCount = billableSeats;
+  const lineItems = useMemo(() => {
+    if (isSeatUpgrade && seatUpgrade) {
+      return seatUpgrade.lineItems
+        .filter((row) => selectedKeys.size === 0 || selectedKeys.has(row.key))
+        .map((row) => {
+          const mod = modules.find((m) => m.key === row.key);
+          return {
+            key: row.key,
+            name: row.name,
+            currency: mod?.currency ?? "INR",
+            pricePerMemberPerTenure: row.unitPrice,
+            totalCost: row.lineTotal,
+          };
+        });
+    }
+    return modules
+      .filter((m) => selectedKeys.has(m.key))
+      .map((m) => ({
+        ...m,
+        totalCost: m.pricePerMemberPerTenure * seatCount,
+      }));
+  }, [isSeatUpgrade, seatUpgrade, modules, selectedKeys, seatCount]);
   const grandTotal = useMemo(
     () => lineItems.reduce((acc, item) => acc + item.totalCost, 0),
     [lineItems]
@@ -193,8 +222,11 @@ export function PurchaseStub() {
         const loaded: ModuleRow[] = body.data ?? [];
         setModules(loaded);
         setChapterSeatCeiling(body.chapterSeatCeiling ?? null);
-        // Pre-select modules by default
-        if (loaded.length > 0) {
+        const upgrade = body.seatUpgrade ?? null;
+        setSeatUpgrade(upgrade);
+        if (upgrade?.isOverflow && upgrade.lineItems?.length) {
+          setSelectedKeys(new Set(upgrade.lineItems.map((row: { key: string }) => row.key)));
+        } else if (loaded.length > 0) {
           setSelectedKeys(new Set(loaded.map((m) => m.key)));
         }
       })
@@ -281,6 +313,9 @@ export function PurchaseStub() {
           chapterId,
           moduleKeys,
           voucherCode: appliedVoucher || undefined,
+          ...(isSeatUpgrade && seatUpgrade
+            ? { upgradeMemberBandId: seatUpgrade.recommendedBandId }
+            : {}),
         }),
       });
 
@@ -548,9 +583,13 @@ export function PurchaseStub() {
       <Script src={ZPAYMENTS_SDK_URL} strategy="lazyOnload" />
       <Card className="mx-auto w-full max-w-2xl shadow-sm border-border">
         <CardHeader>
-          <CardTitle className="text-2xl">Choose your modules</CardTitle>
+          <CardTitle className="text-2xl">
+            {isSeatUpgrade ? "Pay for remaining seats" : "Choose your modules"}
+          </CardTitle>
           <CardDescription>
-            Select the tools you want to activate for your chapter.
+            {isSeatUpgrade
+              ? "Your chapter grew past its member band. Pay only for the additional seats — not the full band again."
+              : "Select the tools you want to activate for your chapter."}
           </CardDescription>
         </CardHeader>
 
@@ -611,19 +650,52 @@ export function PurchaseStub() {
           )}
 
           {/* Pricing Calculation Summary */}
-          {modulesLoaded && seatCount > 0 && selectedKeys.size > 0 && (
+          {modulesLoaded && seatCount > 0 && (selectedKeys.size > 0 || isSeatUpgrade) && (
             <div className="rounded-xl border border-border/80 bg-muted/40 p-4 space-y-3">
-              <div className="flex items-center justify-between text-xs text-muted-foreground pb-2 border-b border-border/60">
-                <span>Chapter Member Band Limit:</span>
-                <span className="font-semibold text-foreground">{seatCount} members</span>
-              </div>
+              {isSeatUpgrade && seatUpgrade ? (
+                <div className="space-y-2 text-xs pb-2 border-b border-border/60">
+                  <div className="flex items-center justify-between text-muted-foreground">
+                    <span>Current plan</span>
+                    <span className="font-semibold text-foreground">
+                      {seatUpgrade.currentSeatCeiling} members
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-muted-foreground">
+                    <span>Active members</span>
+                    <span className="font-semibold text-foreground">
+                      {seatUpgrade.activeMemberCount}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-muted-foreground">
+                    <span>Upgrade to</span>
+                    <span className="font-semibold text-foreground">
+                      {seatUpgrade.recommendedBandLabel} ({seatUpgrade.recommendedSeatCeiling})
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="font-medium text-foreground">Remaining seats to pay</span>
+                    <span className="font-bold text-primary">{seatUpgrade.remainingSeats}</span>
+                  </div>
+                  <p className="text-[11px] text-muted-foreground">
+                    Prorated for ~{seatUpgrade.monthsRemaining} months remaining of your{" "}
+                    {seatUpgrade.tenureMonths}-month term.
+                  </p>
+                </div>
+              ) : (
+                <div className="flex items-center justify-between text-xs text-muted-foreground pb-2 border-b border-border/60">
+                  <span>Chapter Member Band Limit:</span>
+                  <span className="font-semibold text-foreground">{seatCount} members</span>
+                </div>
+              )}
               <div className="space-y-1.5">
                 {lineItems.map((item) => (
                   <div key={item.key} className="flex justify-between text-xs">
                     <span>
                       {item.name}{" "}
                       <span className="text-muted-foreground">
-                        ({formatCurrency(item.pricePerMemberPerTenure, item.currency)} × {seatCount})
+                        ({formatCurrency(item.pricePerMemberPerTenure, item.currency)} ×{" "}
+                        {isSeatUpgrade ? `${seatCount} remaining` : seatCount}
+                        {isSeatUpgrade ? ", prorated" : ""})
                       </span>
                     </span>
                     <span className="font-medium text-foreground">
