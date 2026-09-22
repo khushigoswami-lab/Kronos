@@ -21,18 +21,19 @@ describe("checkChapterSeatLimit", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     delete process.env.BYPASS_SEAT_LIMIT;
-    process.env.NODE_ENV = "test";
+    vi.stubEnv("NODE_ENV", "test");
   });
 
   afterEach(() => {
     if (originalBypass === undefined) delete process.env.BYPASS_SEAT_LIMIT;
     else process.env.BYPASS_SEAT_LIMIT = originalBypass;
-    process.env.NODE_ENV = originalNodeEnv;
+    vi.stubEnv("NODE_ENV", originalNodeEnv ?? "test");
+    vi.unstubAllEnvs();
   });
 
   it("bypasses lockout when BYPASS_SEAT_LIMIT=true in non-production", async () => {
     process.env.BYPASS_SEAT_LIMIT = "true";
-    process.env.NODE_ENV = "development";
+    vi.stubEnv("NODE_ENV", "development");
     expect(isSeatLimitBypassEnabled()).toBe(true);
 
     const result = await checkChapterSeatLimit("ch-any");
@@ -43,7 +44,7 @@ describe("checkChapterSeatLimit", () => {
 
   it("ignores BYPASS_SEAT_LIMIT in production", async () => {
     process.env.BYPASS_SEAT_LIMIT = "true";
-    process.env.NODE_ENV = "production";
+    vi.stubEnv("NODE_ENV", "production");
     expect(isSeatLimitBypassEnabled()).toBe(false);
 
     vi.mocked(prisma.chapter.findUnique).mockResolvedValue({
