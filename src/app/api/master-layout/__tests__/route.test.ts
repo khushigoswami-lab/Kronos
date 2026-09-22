@@ -114,12 +114,30 @@ describe("GET /api/master-layout", () => {
   it("flags needsBootstrap=true when chapter has zero layouts", async () => {
     vi.mocked(auth as any).mockResolvedValue(adminSession());
     vi.mocked(prisma.masterLayout.findMany).mockResolvedValue([]);
+    vi.mocked(prisma.masterLayout.create).mockResolvedValue(mockLayoutRow as never);
 
     const res = await listGET(makeRequest("GET", "http://x/api/master-layout"));
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.layouts).toHaveLength(0);
     expect(body.needsBootstrap).toBe(true);
+  });
+
+  it("keeps chapterId on the post-bootstrap re-fetch (never leaks other chapters)", async () => {
+    vi.mocked(auth as any).mockResolvedValue(adminSession());
+    vi.mocked(prisma.masterLayout.create).mockResolvedValue(mockLayoutRow as never);
+    vi.mocked(prisma.masterLayout.findMany)
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ ...mockLayoutRow, chapterId: CHAPTER_ID }]);
+
+    const res = await listGET(makeRequest("GET", "http://x/api/master-layout"));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.layouts).toHaveLength(1);
+    expect(body.layouts[0].chapterId).toBe(CHAPTER_ID);
+
+    const secondWhere = vi.mocked(prisma.masterLayout.findMany).mock.calls[1]?.[0]?.where;
+    expect(secondWhere).toMatchObject({ chapterId: CHAPTER_ID });
   });
 
   it("blocks non-super-admins from reading other chapters", async () => {

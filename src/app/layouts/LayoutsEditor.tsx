@@ -40,9 +40,15 @@ import { PresentationRightRail } from "./components/PresentationRightRail";
 
 const MIN_DESKTOP_WIDTH = 1024;
 const THEME_STORAGE_KEY = "kronos.editor-theme";
-const ACTIVE_LAYOUT_ID_STORAGE_KEY = "kronos.editor-active-layout-id";
+const ACTIVE_LAYOUT_ID_STORAGE_KEY_PREFIX = "kronos.editor-active-layout-id";
 const LEFT_COLLAPSED_KEY = "kronos.editor-left-collapsed";
 const RIGHT_COLLAPSED_KEY = "kronos.editor-right-collapsed";
+
+function activeLayoutStorageKey(chapterId: string | null | undefined): string {
+  return chapterId
+    ? `${ACTIVE_LAYOUT_ID_STORAGE_KEY_PREFIX}:${chapterId}`
+    : ACTIVE_LAYOUT_ID_STORAGE_KEY_PREFIX;
+}
 type EditorTheme = "dark" | "light";
 
 type CurrentUser = { id: string; role: string; chapterId: string | null; designations?: string[] };
@@ -201,14 +207,17 @@ export function LayoutsEditor({
       return;
     }
     if (activeId && library.layouts.some((l) => l.id === activeId)) return;
-    const stored = typeof window !== "undefined" ? window.localStorage.getItem(ACTIVE_LAYOUT_ID_STORAGE_KEY) : null;
+    const stored =
+      typeof window !== "undefined"
+        ? window.localStorage.getItem(activeLayoutStorageKey(chapterId))
+        : null;
     const matched = stored && library.layouts.find((l) => l.id === stored);
     const welcomeLayout = library.layouts.find((l) => parseTemplateKeyFromName(l.name) === "welcome");
     const targetId = matched ? matched.id : (welcomeLayout?.id ?? library.layouts[0]?.id ?? null);
     if (targetId !== activeId) {
       setActiveId(targetId);
     }
-  }, [library.status.kind, library.layouts, activeId, initialLayoutId]);
+  }, [library.status.kind, library.layouts, activeId, initialLayoutId, chapterId]);
 
   const activeFull: LayoutFull | null = activeId
     ? (library.getCached(activeId) ?? null)
@@ -283,7 +292,7 @@ export function LayoutsEditor({
 
   const handleSelectLayout = (id: string) => {
     setActiveId(id);
-    window.localStorage.setItem(ACTIVE_LAYOUT_ID_STORAGE_KEY, id);
+    window.localStorage.setItem(activeLayoutStorageKey(chapterId), id);
   };
 
   const masterLayoutsList = useMemo(() => {
@@ -473,7 +482,7 @@ export function LayoutsEditor({
               <button
                 type="button"
                 onClick={() => {
-                  window.localStorage.removeItem(ACTIVE_LAYOUT_ID_STORAGE_KEY);
+                  window.localStorage.removeItem(activeLayoutStorageKey(chapterId));
                   if (library.layouts[0]) setActiveId(library.layouts[0].id);
                 }}
                 style={{

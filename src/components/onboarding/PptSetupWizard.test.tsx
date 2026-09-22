@@ -23,18 +23,6 @@ vi.mock("@/contexts/ChapterContext", () => ({
   useChapterContext: () => ({ selectedChapterId: "chapter-1" }),
 }));
 
-vi.mock("@/components/settings/PptLayoutOptionCard", () => ({
-  PptLayoutOptionCard: ({
-    onChange,
-  }: {
-    onChange?: (value: string) => void;
-  }) => (
-    <button type="button" onClick={() => onChange?.("CUSTOM")}>
-      layout stub
-    </button>
-  ),
-}));
-
 describe("PptSetupWizard", () => {
   beforeEach(() => {
     pushMock.mockReset();
@@ -58,10 +46,10 @@ describe("PptSetupWizard", () => {
       }
       if (url.includes("/bni-credentials") && init?.method === "POST") {
         return Promise.resolve(
-          new Response(
-            JSON.stringify({ success: true }),
-            { status: 200, headers: { "Content-Type": "application/json" } },
-          ),
+          new Response(JSON.stringify({ success: true }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
         );
       }
       if (url.includes("/bni-credentials")) {
@@ -80,45 +68,40 @@ describe("PptSetupWizard", () => {
         );
       }
       return Promise.resolve(
-        new Response(
-          JSON.stringify({
-            preferredDeckType: "DEFAULT_MEETING_SEQUENCE",
-            pptLayoutOption: "CUSTOM",
-            pptSetupCompletedAt: null,
-          }),
-          { status: 200, headers: { "Content-Type": "application/json" } },
-        ),
+        new Response(JSON.stringify({}), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
       );
     });
   });
 
-  it("advances through Step 1 (Credentials) -> Step 2 (Layout) -> Dashboard", async () => {
+  it("finishes setup from credentials without a layout step", async () => {
     const user = userEvent.setup();
     render(<PptSetupWizard />);
 
-    // Step 1: BNI Credentials
     expect(await screen.findByText("BNI Connect Credentials")).toBeInTheDocument();
-    const credBtn = screen.getByRole("button", { name: /continue to layout/i });
-    await user.click(credBtn);
+    expect(screen.queryByText("Choose PPT layout")).not.toBeInTheDocument();
+    expect(screen.queryByText(/step 2/i)).not.toBeInTheDocument();
 
-    // Directly advances to Step 2: PPT Layout (no report fetch wait screen)
-    expect(await screen.findByText("Choose PPT layout")).toBeInTheDocument();
-    const finishBtn = screen.getByRole("button", { name: /finish setup/i });
-    await user.click(finishBtn);
+    await user.click(screen.getByRole("button", { name: /finish setup/i }));
 
     await waitFor(() => expect(updateMock).toHaveBeenCalledWith({}));
     expect(pushMock).toHaveBeenCalledWith("/traffic-lights");
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      "/api/chapters/chapter-1/ppt-setup",
+      expect.objectContaining({ method: "PATCH" }),
+    );
   });
 
-  it("allows user to skip credentials and jump directly to Layout", async () => {
+  it("allows skipping credentials and completing setup", async () => {
     const user = userEvent.setup();
     render(<PptSetupWizard />);
 
     expect(await screen.findByText("BNI Connect Credentials")).toBeInTheDocument();
-    const skipBtn = screen.getByRole("button", { name: /skip for now/i });
-    await user.click(skipBtn);
+    await user.click(screen.getByRole("button", { name: /skip for now/i }));
 
-    // Directly advances to Layout
-    expect(await screen.findByText("Choose PPT layout")).toBeInTheDocument();
+    await waitFor(() => expect(pushMock).toHaveBeenCalledWith("/traffic-lights"));
+    expect(screen.queryByText("Choose PPT layout")).not.toBeInTheDocument();
   });
 });

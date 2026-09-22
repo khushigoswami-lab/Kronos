@@ -76,6 +76,7 @@ export async function GET(request: NextRequest) {
 
       layouts = await prisma.masterLayout.findMany({
         where: {
+          chapterId,
           ...(includeArchived ? {} : { isArchived: false }),
         },
         select: {

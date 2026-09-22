@@ -15,34 +15,22 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { PptLayoutOptionCard } from "@/components/settings/PptLayoutOptionCard";
-import type { PptLayoutOptionValue } from "@/lib/ppt/layout-options";
-import { cn } from "@/lib/utils";
-
-type WizardStep = 1 | 2;
 
 export function PptSetupWizard() {
   const router = useRouter();
   const { data: session, update, status } = useSession();
   const chapterId = session?.user?.chapterId ?? null;
 
-  const [step, setStep] = useState<WizardStep>(1);
-
-  // Step 1: BNI Credentials state
   const [bniUsername, setBniUsername] = useState("");
   const [bniPassword, setBniPassword] = useState("");
   const [hasExistingCredentials, setHasExistingCredentials] = useState(false);
   const [isSavingCredentials, setIsSavingCredentials] = useState(false);
   const [credentialsError, setCredentialsError] = useState<string | null>(null);
-
-  // Step 2: PPT Layout Setup state
-  const [layout, setLayout] = useState<PptLayoutOptionValue>("CUSTOM");
   const [loadError, setLoadError] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
 
-  // Initial load: fetch PPT setup and BNI credentials status
   useEffect(() => {
     if (status === "loading") return;
     if (!chapterId) {
@@ -51,19 +39,11 @@ export function PptSetupWizard() {
     }
     let cancelled = false;
 
-    Promise.all([
-      fetch(`/api/chapters/${chapterId}/ppt-setup`)
-        .then((res) => (res.ok ? res.json() : null))
-        .catch(() => null),
-      fetch(`/api/chapters/${chapterId}/bni-credentials`)
-        .then((res) => (res.ok ? res.json() : null))
-        .catch(() => null),
-    ])
-      .then(([pptData, credData]) => {
+    fetch(`/api/chapters/${chapterId}/bni-credentials`)
+      .then((res) => (res.ok ? res.json() : null))
+      .catch(() => null)
+      .then((credData) => {
         if (cancelled) return;
-        if (pptData?.pptLayoutOption) {
-          setLayout(pptData.pptLayoutOption);
-        }
         if (credData?.credential) {
           setHasExistingCredentials(true);
         }
@@ -80,14 +60,39 @@ export function PptSetupWizard() {
     };
   }, [chapterId, status]);
 
-  // Handle Save Credentials (Step 1 -> 2)
+  async function completeSetup() {
+    if (!chapterId) return;
+    setIsSaving(true);
+    setSubmitError(null);
+    try {
+      const response = await fetch(`/api/chapters/${chapterId}/ppt-setup`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          preferredDeckType: "DEFAULT_MEETING_SEQUENCE",
+          pptLayoutOption: "CUSTOM",
+          complete: true,
+        }),
+      });
+      if (!response.ok) {
+        throw new Error("save failed");
+      }
+      await update({});
+      router.push("/traffic-lights");
+      router.refresh();
+    } catch {
+      setSubmitError("Could not finish setup. Please try again.");
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
   async function handleSaveCredentials(e?: React.FormEvent) {
     if (e) e.preventDefault();
     if (!chapterId) return;
 
     if (hasExistingCredentials && !bniUsername && !bniPassword) {
-      // User chooses to keep existing credentials
-      setStep(2);
+      await completeSetup();
       return;
     }
 
@@ -110,7 +115,7 @@ export function PptSetupWizard() {
         throw new Error(data.error || "Failed to save BNI Connect credentials");
       }
       setHasExistingCredentials(true);
-      setStep(2);
+      await completeSetup();
     } catch (err) {
       setCredentialsError(err instanceof Error ? err.message : "Failed to connect credentials");
     } finally {
@@ -118,37 +123,9 @@ export function PptSetupWizard() {
     }
   }
 
-  function handleSkipCredentials() {
+  async function handleSkipCredentials() {
     setCredentialsError(null);
-    setStep(2);
-  }
-
-  // Step 2: Finish PPT Setup
-  async function finish() {
-    if (!chapterId) return;
-    setIsSaving(true);
-    setSubmitError(null);
-    try {
-      const response = await fetch(`/api/chapters/${chapterId}/ppt-setup`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          preferredDeckType: "DEFAULT_MEETING_SEQUENCE",
-          pptLayoutOption: layout,
-          complete: true,
-        }),
-      });
-      if (!response.ok) {
-        throw new Error("save failed");
-      }
-      await update({});
-      router.push("/traffic-lights");
-      router.refresh();
-    } catch {
-      setSubmitError("Could not save PPT setup. Please try again.");
-    } finally {
-      setIsSaving(false);
-    }
+    await completeSetup();
   }
 
   if (status === "loading" || isLoading) {
@@ -169,38 +146,15 @@ export function PptSetupWizard() {
     );
   }
 
+  const busy = isSaving || isSavingCredentials;
+
   return (
     <Card className="mx-auto w-full max-w-2xl shadow-sm border border-border">
       <CardHeader>
-        <div className="flex items-center justify-between">
-          <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            Step {step} of 2
-          </p>
-          <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            <button
-              type="button"
-              onClick={() => setStep(1)}
-              className={cn("hover:underline transition-colors focus:outline-none", step === 1 ? "font-semibold text-primary" : "")}
-            >
-              1. Credentials
-            </button>
-            <span>&bull;</span>
-            <button
-              type="button"
-              onClick={() => setStep(2)}
-              className={cn("hover:underline transition-colors focus:outline-none", step === 2 ? "font-semibold text-primary" : "")}
-            >
-              2. Layout
-            </button>
-          </div>
-        </div>
-        <CardTitle className="text-2xl mt-1">
-          {step === 1 && "BNI Connect Credentials"}
-          {step === 2 && "Choose PPT layout"}
-        </CardTitle>
+        <CardTitle className="text-2xl">BNI Connect Credentials</CardTitle>
         <CardDescription>
-          {step === 1 && "Connect your BNI Connect account to automate Traffic Lights and Sponsor data."}
-          {step === 2 && "This sets the chrome look of generated slides for your chapter."}
+          Connect your BNI Connect account to automate Traffic Lights and Sponsor data.
+          Slide layouts are configured later under Layouts.
         </CardDescription>
       </CardHeader>
 
@@ -216,108 +170,75 @@ export function PptSetupWizard() {
           </p>
         )}
 
-        {/* STEP 1: BNI CONNECT CREDENTIALS */}
-        {step === 1 && (
-          <form onSubmit={handleSaveCredentials} className="space-y-4">
-            {hasExistingCredentials && (
-              <div className="rounded-lg border border-emerald-500/20 bg-emerald-50/50 dark:bg-emerald-950/20 p-3.5 text-sm text-emerald-700 dark:text-emerald-300 flex items-center gap-2">
-                <CheckCircle2 className="h-5 w-5 flex-shrink-0 text-emerald-600 dark:text-emerald-400" />
-                <span>BNI Connect credentials are already configured for this chapter. You can proceed or enter new credentials below.</span>
-              </div>
-            )}
-
-            {credentialsError && (
-              <div className="rounded-lg border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive flex items-center gap-2">
-                <AlertCircle className="h-4 w-4 flex-shrink-0" />
-                <span>{credentialsError}</span>
-              </div>
-            )}
-
-            <div className="space-y-2">
-              <Label htmlFor="bni-username">BNI Connect Username / Email</Label>
-              <Input
-                id="bni-username"
-                type="text"
-                placeholder="e.g. user@bni.com"
-                value={bniUsername}
-                onChange={(e) => setBniUsername(e.target.value)}
-                autoComplete="username"
-              />
+        <form onSubmit={handleSaveCredentials} className="space-y-4">
+          {hasExistingCredentials && (
+            <div className="rounded-lg border border-emerald-500/20 bg-emerald-50/50 dark:bg-emerald-950/20 p-3.5 text-sm text-emerald-700 dark:text-emerald-300 flex items-center gap-2">
+              <CheckCircle2 className="h-5 w-5 flex-shrink-0 text-emerald-600 dark:text-emerald-400" />
+              <span>
+                BNI Connect credentials are already configured for this chapter. You can finish
+                setup or enter new credentials below.
+              </span>
             </div>
+          )}
 
-            <div className="space-y-2">
-              <Label htmlFor="bni-password">BNI Connect Password</Label>
-              <Input
-                id="bni-password"
-                type="password"
-                placeholder="••••••••"
-                value={bniPassword}
-                onChange={(e) => setBniPassword(e.target.value)}
-                autoComplete="current-password"
-              />
+          {credentialsError && (
+            <div className="rounded-lg border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive flex items-center gap-2">
+              <AlertCircle className="h-4 w-4 flex-shrink-0" />
+              <span>{credentialsError}</span>
             </div>
+          )}
 
-            <div className="rounded-md border border-dashed border-border bg-muted/20 p-3 text-xs text-muted-foreground flex items-center justify-between">
-              <span>Testing or don&apos;t have credentials handy?</span>
-              <button
-                type="button"
-                onClick={handleSkipCredentials}
-                className="font-medium text-primary hover:underline ml-2"
-              >
-                Skip BNI Connect for now &rarr;
-              </button>
-            </div>
-          </form>
-        )}
+          <div className="space-y-2">
+            <Label htmlFor="bni-username">BNI Connect Username / Email</Label>
+            <Input
+              id="bni-username"
+              type="text"
+              placeholder="e.g. user@bni.com"
+              value={bniUsername}
+              onChange={(e) => setBniUsername(e.target.value)}
+              autoComplete="username"
+            />
+          </div>
 
-        {/* STEP 2: CHOOSE PPT LAYOUT */}
-        {step === 2 && (
-          <PptLayoutOptionCard
-            chapterId={chapterId}
-            hideSave
-            value={layout}
-            onChange={setLayout}
-          />
-        )}
+          <div className="space-y-2">
+            <Label htmlFor="bni-password">BNI Connect Password</Label>
+            <Input
+              id="bni-password"
+              type="password"
+              placeholder="••••••••"
+              value={bniPassword}
+              onChange={(e) => setBniPassword(e.target.value)}
+              autoComplete="current-password"
+            />
+          </div>
+
+          <div className="rounded-md border border-dashed border-border bg-muted/20 p-3 text-xs text-muted-foreground flex items-center justify-between">
+            <span>Testing or don&apos;t have credentials handy?</span>
+            <button
+              type="button"
+              onClick={() => void handleSkipCredentials()}
+              disabled={busy}
+              className="font-medium text-primary hover:underline ml-2 disabled:opacity-50"
+            >
+              Skip BNI Connect for now &rarr;
+            </button>
+          </div>
+        </form>
       </CardContent>
 
-      <CardFooter className="flex justify-between border-t border-border pt-4">
+      <CardFooter className="flex justify-end gap-2 border-t border-border pt-4">
         <Button
           type="button"
           variant="outline"
-          disabled={step === 1 || isSaving || isSavingCredentials}
-          onClick={() => setStep(1)}
+          onClick={() => void handleSkipCredentials()}
+          disabled={busy}
         >
-          Back
+          Skip for now
         </Button>
-
-        {step === 1 && (
-          <div className="flex items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={handleSkipCredentials}
-              disabled={isSavingCredentials}
-            >
-              Skip for now
-            </Button>
-            <Button
-              type="button"
-              onClick={() => handleSaveCredentials()}
-              disabled={isSavingCredentials}
-            >
-              {isSavingCredentials && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
-              {hasExistingCredentials && !bniUsername ? "Continue to Layout" : "Connect & Continue"}
-            </Button>
-          </div>
-        )}
-
-        {step === 2 && (
-          <Button type="button" onClick={finish} disabled={isSaving}>
-            {isSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
-            Finish setup
-          </Button>
-        )}
+        <Button type="button" onClick={() => void handleSaveCredentials()} disabled={busy}>
+          {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
+          {hasExistingCredentials && !bniUsername ? "Finish setup" : "Connect & Finish"}
+        </Button>
       </CardFooter>
     </Card>
   );
