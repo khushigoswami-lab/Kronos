@@ -951,9 +951,11 @@ async function clickReportsMenu(page: Page): Promise<void> {
   }
 
   const navDump = await dumpSidebarForDebug(page);
-  logger.error("Reports sidebar icon was not visible", { url: page.url(), navDump });
+  const url = page.url();
+  const pageTitle = await page.title().catch(() => "");
+  logger.error("Reports sidebar icon was not visible", { url, pageTitle, navDump });
   throw new Error(
-    `Reports sidebar icon was not visible (nav: ${JSON.stringify(navDump).slice(0, 500)})`
+    `Reports sidebar icon was not visible at ${url} (title: "${pageTitle}", nav: ${JSON.stringify(navDump).slice(0, 300)})`
   );
 }
 
@@ -1058,6 +1060,20 @@ async function navigateToChapterReports(page: Page): Promise<void> {
 
   await dismissOpenDialogs(page);
   await navigateToDashboard(page);
+
+  // The empty sidebar dump seen in production (`nav: []`) means the page had
+  // ZERO <li> elements — consistent with landing on the login screen instead
+  // of the dashboard (BNI Connect Global session expired mid-job, or the
+  // goto got redirected). Fail fast with an unambiguous message instead of
+  // spending ~15s hunting for sidebar icons that can never exist on a login
+  // form — this also lets the caller's retry-with-relogin logic kick in on
+  // the next attempt instead of repeating the same dead end.
+  const postDashboardUrl = page.url();
+  if (postDashboardUrl.includes("/login")) {
+    throw new Error(
+      `BNI session expired mid-fetch — redirected to login while navigating to Chapter Reports (url: ${postDashboardUrl})`
+    );
+  }
 
   logger.debug("Clicking Reports menu");
   await clickReportsMenu(page);

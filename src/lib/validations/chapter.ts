@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { memberBandIdSchema } from "@/lib/validations/member-bands";
 
 export const meetingDays = [
   "SUNDAY",
@@ -44,6 +45,8 @@ export const createChapterSchema = z.object({
   meetingDay: z
     .enum(selectableMeetingDays)
     .default("WEDNESDAY"),
+  /** Required so admin-created chapters get a seatCeiling (signup already sets this). */
+  memberBandId: memberBandIdSchema,
   settings: z
     .record(z.string(), z.unknown())
     .optional()

@@ -15,22 +15,33 @@ import {
 } from "@/components/ui/select";
 import { Loader2 } from "lucide-react";
 import { selectableMeetingDays } from "@/lib/validations/chapter";
+import { MEMBER_BANDS } from "@/lib/validations/member-bands";
 
-const chapterFormSchema = z.object({
+const chapterFormBaseSchema = z.object({
   name: z.string().min(3, "Name must be at least 3 characters"),
   membershipFee: z.number().min(0, "Fee cannot be negative"),
   currency: z.enum(["USD", "INR", "GBP", "EUR", "AUD", "CAD"]),
   timezone: z.string().min(1, "Timezone is required"),
   meetingDay: z.enum(selectableMeetingDays),
+  memberBandId: z.string().optional(),
 });
 
-type ChapterFormData = z.infer<typeof chapterFormSchema>;
+const chapterFormCreateSchema = chapterFormBaseSchema.extend({
+  memberBandId: z.enum(
+    MEMBER_BANDS.map((b) => b.id) as [string, ...string[]],
+    { message: "Choose a member band" },
+  ),
+});
+
+type ChapterFormData = z.infer<typeof chapterFormBaseSchema>;
 
 interface ChapterFormProps {
   defaultValues?: Partial<ChapterFormData>;
   onSubmit: (data: ChapterFormData) => void;
   isLoading?: boolean;
   submitLabel?: string;
+  /** When true (create flow), member band is required and sets seatCeiling. */
+  requireMemberBand?: boolean;
 }
 
 const currencies = [
@@ -67,7 +78,10 @@ export function ChapterForm({
   onSubmit,
   isLoading = false,
   submitLabel = "Save",
+  requireMemberBand = false,
 }: ChapterFormProps) {
+  const schema = requireMemberBand ? chapterFormCreateSchema : chapterFormBaseSchema;
+
   const {
     register,
     handleSubmit,
@@ -75,19 +89,21 @@ export function ChapterForm({
     watch,
     formState: { errors },
   } = useForm<ChapterFormData>({
-    resolver: zodResolver(chapterFormSchema),
+    resolver: zodResolver(schema),
     defaultValues: {
       name: defaultValues?.name || "",
       membershipFee: defaultValues?.membershipFee || 0,
       currency: defaultValues?.currency || "USD",
       timezone: defaultValues?.timezone || "UTC",
       meetingDay: defaultValues?.meetingDay || "WEDNESDAY",
+      memberBandId: defaultValues?.memberBandId || "",
     },
   });
 
   const currency = watch("currency");
   const timezone = watch("timezone");
   const meetingDay = watch("meetingDay");
+  const memberBandId = watch("memberBandId");
 
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
@@ -102,6 +118,33 @@ export function ChapterForm({
           <p className="text-sm text-destructive">{errors.name.message}</p>
         )}
       </div>
+
+      {requireMemberBand && (
+        <div className="space-y-2">
+          <Label htmlFor="memberBandId">Member Band (seat limit)</Label>
+          <Select
+            value={memberBandId || undefined}
+            onValueChange={(value) => setValue("memberBandId", value, { shouldValidate: true })}
+          >
+            <SelectTrigger>
+              <SelectValue placeholder="Select member band" />
+            </SelectTrigger>
+            <SelectContent>
+              {MEMBER_BANDS.map((band) => (
+                <SelectItem key={band.id} value={band.id}>
+                  {band.label} (ceiling {band.upperBound})
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {errors.memberBandId && (
+            <p className="text-sm text-destructive">{errors.memberBandId.message}</p>
+          )}
+          <p className="text-xs text-muted-foreground">
+            Sets the chapter seat ceiling. Overflow past this band prompts payment for remaining seats.
+          </p>
+        </div>
+      )}
 
       <div className="grid grid-cols-2 gap-4">
         <div className="space-y-2">

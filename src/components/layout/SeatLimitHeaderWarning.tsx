@@ -15,11 +15,13 @@ export function SeatLimitHeaderWarning() {
     return null;
   }
 
-  const daysLeft = session.user.seatWarningDaysLeft ?? 7;
+  const daysLeft = session.user.seatWarningDaysLeft;
   const seatCeiling = session.user.seatCeiling ?? 30;
   const graceLimit = session.user.graceLimit ?? seatCeiling + 3;
-  const activeMembers = session.user.activeMemberCount ?? graceLimit + 1;
+  const activeMembers = session.user.activeMemberCount ?? seatCeiling + 1;
+  const excess = Math.max(0, activeMembers - seatCeiling);
   const chapterId = session.user.chapterId;
+  const hasCountdown = typeof daysLeft === "number";
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -33,7 +35,9 @@ export function SeatLimitHeaderWarning() {
         >
           <AlertTriangle className="h-3.5 w-3.5 text-amber-500 animate-pulse" />
           <span>
-            Capacity Warning • {daysLeft}d left
+            {hasCountdown
+              ? `Capacity Warning • ${daysLeft}d left`
+              : `Capacity Warning • ${excess} over`}
           </span>
         </button>
       </PopoverTrigger>
@@ -51,7 +55,9 @@ export function SeatLimitHeaderWarning() {
           <div>
             <h4 className="text-sm font-semibold text-foreground">Capacity Warning</h4>
             <p className="text-xs text-muted-foreground mt-0.5">
-              Your chapter exceeds the plan limit + 3-member grace allowance.
+              {hasCountdown
+                ? "Your chapter exceeds the plan limit + 3-member grace allowance."
+                : "Your chapter has more active members than your purchased member band."}
             </p>
           </div>
         </div>
@@ -72,9 +78,19 @@ export function SeatLimitHeaderWarning() {
         </div>
 
         <div className="rounded-md bg-amber-500/10 p-2.5 text-xs text-amber-700 dark:text-amber-300">
-          <p>
-            <strong>{daysLeft} day{daysLeft === 1 ? "" : "s"} remaining</strong> before full dashboard access is locked to the payment screen.
-          </p>
+          {hasCountdown ? (
+            <p>
+              <strong>
+                {daysLeft} day{daysLeft === 1 ? "" : "s"} remaining
+              </strong>{" "}
+              before full dashboard access is locked to the payment screen.
+            </p>
+          ) : (
+            <p>
+              Pay for the remaining <strong>{excess}</strong> seat{excess === 1 ? "" : "s"} to match
+              your active membership.
+            </p>
+          )}
         </div>
 
         <Button asChild size="sm" className="w-full gap-1.5 text-xs font-semibold">

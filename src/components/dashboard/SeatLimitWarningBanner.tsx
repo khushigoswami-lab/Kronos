@@ -11,11 +11,13 @@ export function SeatLimitWarningBanner() {
     return null;
   }
 
-  const daysLeft = session.user.seatWarningDaysLeft ?? 7;
+  const daysLeft = session.user.seatWarningDaysLeft;
   const seatCeiling = session.user.seatCeiling ?? 30;
   const graceLimit = session.user.graceLimit ?? seatCeiling + 3;
-  const activeMembers = session.user.activeMemberCount ?? graceLimit + 1;
+  const activeMembers = session.user.activeMemberCount ?? seatCeiling + 1;
+  const excess = Math.max(0, activeMembers - seatCeiling);
   const chapterId = session.user.chapterId;
+  const hasCountdown = typeof daysLeft === "number";
 
   return (
     <div
@@ -26,12 +28,24 @@ export function SeatLimitWarningBanner() {
         <AlertTriangle className="h-5 w-5 shrink-0 text-amber-500 mt-0.5 sm:mt-0" aria-hidden="true" />
         <p className="text-sm">
           <strong>Chapter Capacity Alert:</strong> Your chapter has{" "}
-          <strong>{activeMembers} active members</strong>, exceeding your {seatCeiling}-member plan{" "}
-          (+3 grace limit = {graceLimit}).{" "}
-          <span className="font-semibold text-foreground">
-            {daysLeft} day{daysLeft === 1 ? "" : "s"} left
-          </span>{" "}
-          before access is locked to the payment screen.
+          <strong>{activeMembers} active members</strong>, exceeding your {seatCeiling}-member plan
+          {excess > 0 ? (
+            <>
+              {" "}
+              by <strong>{excess}</strong> seat{excess === 1 ? "" : "s"}
+            </>
+          ) : null}
+          {" "}
+          (grace limit {graceLimit}).{" "}
+          {hasCountdown ? (
+            <span className="font-semibold text-foreground">
+              {daysLeft} day{daysLeft === 1 ? "" : "s"} left before access is locked to the payment screen.
+            </span>
+          ) : (
+            <span className="font-semibold text-foreground">
+              Pay for the remaining seats to stay on plan.
+            </span>
+          )}
         </p>
       </div>
 

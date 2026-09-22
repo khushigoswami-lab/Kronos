@@ -33,6 +33,7 @@ import { ChapterForm } from "@/components/forms/ChapterForm";
 import { formatDate, formatCurrency } from "@/lib/utils";
 import { Plus, Search, Eye, Trash2, Loader2, Calculator, Archive, SlidersHorizontal } from "lucide-react";
 import { toast } from "sonner";
+import type { CreateChapterInput } from "@/lib/validations/chapter";
 
 export default function ChaptersPage() {
   const [search, setSearch] = useState("");
@@ -57,9 +58,18 @@ export default function ChaptersPage() {
     membershipFee: number;
     currency: "USD" | "INR" | "GBP" | "EUR" | "AUD" | "CAD";
     timezone: string;
+    meetingDay: "TUESDAY" | "WEDNESDAY" | "THURSDAY" | "FRIDAY";
+    memberBandId?: string;
   }) => {
+    if (!formData.memberBandId) {
+      toast.error("Choose a member band");
+      return;
+    }
     try {
-      await createChapter.mutateAsync(formData);
+      await createChapter.mutateAsync({
+        ...formData,
+        memberBandId: formData.memberBandId as CreateChapterInput["memberBandId"],
+      });
       setIsDialogOpen(false);
       toast.success("Chapter created successfully");
     } catch (err) {
@@ -133,6 +143,7 @@ export default function ChaptersPage() {
               onSubmit={handleCreateChapter}
               isLoading={createChapter.isPending}
               submitLabel="Create Chapter"
+              requireMemberBand
             />
           </DialogContent>
         </Dialog>

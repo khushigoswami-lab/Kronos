@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { createChapterSchema, chapterQuerySchema } from "@/lib/validations/chapter";
+import { memberBandUpperBound } from "@/lib/validations/member-bands";
 import { slugify } from "@/lib/utils";
 import { Prisma } from "@prisma/client";
 import { seedDefaultRoles, seedDefaultSlides } from "@/lib/seedRoleDefaults";
@@ -105,6 +106,8 @@ export async function POST(request: NextRequest) {
       slug = `${slug}-${Date.now().toString(36)}`;
     }
 
+    const seatCeiling = memberBandUpperBound(data.memberBandId);
+
     const chapter = await prisma.$transaction(async (tx) => {
       const created = await tx.chapter.create({
         data: {
@@ -113,6 +116,8 @@ export async function POST(request: NextRequest) {
           membershipFee: data.membershipFee,
           currency: data.currency,
           timezone: data.timezone,
+          meetingDay: data.meetingDay,
+          seatCeiling,
           settings: (data.settings || {}) as Prisma.InputJsonValue,
         },
         include: {

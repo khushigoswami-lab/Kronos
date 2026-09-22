@@ -19,9 +19,12 @@ export interface SeatLimitStatus {
 /**
  * Universal calculation for chapter seat limits with a 7-day warning period:
  * - If seatCeiling is null (e.g. grandfathered / unlimited): never warned, never exceeded.
- * - If activeMemberCount <= graceLimit (seatCeiling + 3):
- *     Within capacity + grace. No warning, no lockout.
- * - If activeMemberCount > graceLimit (e.g., 34 active members on a 30-seat band):
+ * - If activeMemberCount <= seatCeiling:
+ *     Within purchased capacity. No warning, no lockout. Clears any prior warning timestamp.
+ * - If seatCeiling < activeMemberCount <= graceLimit (seatCeiling + 3):
+ *     Soft overflow: `seatWarningActive = true` so the chapter can pay for remaining seats,
+ *     but no countdown / lockout yet (`daysRemaining = null`).
+ * - If activeMemberCount > graceLimit:
  *     1. If no warning was previously started, timestamp `seatOverflowWarningStartedAt = new Date()`.
  *     2. During the 7 days: `seatWarningActive = true`, `seatLimitExceeded = false`, `daysRemaining = 7..1`.
  *     3. After 7 days elapsed: `seatWarningActive = false`, `seatLimitExceeded = true`, `daysRemaining = 0`.
@@ -77,11 +80,11 @@ export async function checkChapterSeatLimit(chapterId: string): Promise<SeatLimi
   }
 
   const graceLimit = chapter.seatCeiling + MAX_SEAT_GRACE_COUNT;
+  const isOverCeiling = activeMemberCount > chapter.seatCeiling;
   const isOverGrace = activeMemberCount > graceLimit;
   const excessMembers = Math.max(0, activeMemberCount - chapter.seatCeiling);
 
-  if (!isOverGrace) {
-    // If active members dropped back within limit + grace, reset warning timestamp if present
+  if (!isOverCeiling) {
     if (chapter.seatOverflowWarningStartedAt) {
       try {
         await prisma.chapter.update({
@@ -100,6 +103,33 @@ export async function checkChapterSeatLimit(chapterId: string): Promise<SeatLimi
       activeMemberCount,
       graceLimit,
       seatWarningActive: false,
+      seatLimitExceeded: false,
+      daysRemaining: null,
+      warningStartedAt: null,
+      excessMembers,
+    };
+  }
+
+  // Soft overflow: over purchased band but still within +3 grace — prompt to pay, no lockout clock
+  if (!isOverGrace) {
+    if (chapter.seatOverflowWarningStartedAt) {
+      try {
+        await prisma.chapter.update({
+          where: { id: chapter.id },
+          data: { seatOverflowWarningStartedAt: null },
+        });
+      } catch {
+        // Safe to ignore
+      }
+    }
+
+    return {
+      chapterId: chapter.id,
+      chapterName: chapter.name,
+      seatCeiling: chapter.seatCeiling,
+      activeMemberCount,
+      graceLimit,
+      seatWarningActive: true,
       seatLimitExceeded: false,
       daysRemaining: null,
       warningStartedAt: null,
