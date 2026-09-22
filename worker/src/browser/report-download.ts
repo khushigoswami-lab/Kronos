@@ -125,9 +125,16 @@ async function clickCloseButton(page: Page): Promise<void> {
  * Do NOT use report title text alone — it appears on other pages and caused
  * navigateToChapterReports to skip navigation (e3c1ce1 regression).
  */
+function chapterReportsSearchBox(page: Page) {
+  return page
+    .getByRole("textbox", { name: /search reports/i })
+    .or(page.getByPlaceholder(/search reports/i))
+    .or(page.locator('input[aria-label*="Search Reports" i], input[placeholder*="Search Reports" i], input[name*="search" i]'))
+    .first();
+}
+
 async function isOnChapterReportsListPage(page: Page): Promise<boolean> {
-  const searchBox = page.getByRole("textbox", { name: "Search Reports" });
-  return searchBox.isVisible({ timeout: 2000 }).catch(() => false);
+  return chapterReportsSearchBox(page).isVisible({ timeout: 2000 }).catch(() => false);
 }
 
 /**
@@ -159,7 +166,7 @@ async function searchAndOpenChapterReport(
   query: string,
   reportNamePatterns: RegExp[]
 ): Promise<void> {
-  const searchBox = page.getByRole("textbox", { name: "Search Reports" });
+  const searchBox = chapterReportsSearchBox(page);
   const hasSearch = await searchBox.isVisible({ timeout: 5000 }).catch(() => false);
   if (!hasSearch) {
     throw new Error("Chapter Reports search box not visible — navigation to Reports > Chapter may have failed");
@@ -866,48 +873,33 @@ async function navigateToDashboard(page: Page): Promise<void> {
  * Robust click for the Reports menu in BNI Connect sidebar
  */
 async function clickReportsMenu(page: Page): Promise<void> {
-  // Primary: The 4th sidebar icon (Reports) in BNI Connect's MUI navigation
-  const svgLoc = page.locator("li:nth-child(4) > .MuiBox-root > svg, li:nth-child(4) svg").first();
-  if (await svgLoc.isVisible({ timeout: 3000 }).catch(() => false)) {
-    await svgLoc.click().catch(() => {});
+  // Sidebar only. A page-wide `li:nth-child(4)` matches unrelated lists and
+  // never opens Reports, so the Chapter Reports search box never appears.
+  const drawer = page.locator("nav, .MuiDrawer-root, aside");
+  const icon = drawer.locator("li:nth-child(4) > .MuiBox-root > svg").first();
+  if (await icon.isVisible({ timeout: 5000 }).catch(() => false)) {
+    await icon.click({ timeout: 5000 });
     await mediumDelay();
     return;
   }
 
-  // Candidate buttons or links
   const candidateLocators = [
-    page.getByRole("button", { name: /Reports/i }),
-    page.getByRole("link", { name: /Reports/i }),
-    page.locator('[aria-label*="Reports" i]'),
-    page.locator('[title*="Reports" i]'),
+    drawer.getByRole("button", { name: /^Reports$/i }),
+    drawer.getByRole("link", { name: /^Reports$/i }),
+    drawer.locator('[aria-label="Reports" i], [title="Reports" i]'),
+    page.getByRole("button", { name: /^Reports$/i }),
+    page.getByRole("link", { name: /^Reports$/i }),
   ];
 
   for (const loc of candidateLocators) {
     if (await loc.first().isVisible({ timeout: 1500 }).catch(() => false)) {
-      await loc.first().click().catch(() => {});
+      await loc.first().click({ timeout: 5000 });
       await mediumDelay();
       return;
     }
   }
 
-  // Fallback: evaluate in DOM to find element containing "Reports" or 4th nav icon
-  await page.evaluate(() => {
-    const allLis = Array.from(document.querySelectorAll("nav li, .MuiDrawer-root li, aside li, li"));
-    const svgLis = allLis.filter(li => li.querySelector("svg"));
-    if (svgLis.length >= 4) {
-      const target = svgLis[3].querySelector("svg, a, button") || svgLis[3];
-      (target as HTMLElement).click();
-      return;
-    }
-    for (const li of allLis) {
-      if (/Reports/i.test(li.textContent || "")) {
-        const target = li.querySelector("a, button, svg") || li;
-        (target as HTMLElement).click();
-        return;
-      }
-    }
-  });
-  await mediumDelay();
+  throw new Error("Reports sidebar icon was not visible");
 }
 
 /**
@@ -960,23 +952,23 @@ async function clickOperationsMenu(page: Page): Promise<void> {
  * Robust click for the Chapter submenu link
  */
 async function clickChapterReportsLink(page: Page): Promise<void> {
-  const candidateLocators = [
-    page.getByRole("link", { name: /^Chapter$/i }),
-    page.getByRole("button", { name: /^Chapter$/i }),
-    page.locator('a:has-text("Chapter"), button:has-text("Chapter"), [role="menuitem"]:has-text("Chapter")'),
-    page.getByText(/^Chapter$/i),
-  ];
-
-  for (const loc of candidateLocators) {
-    if (await loc.first().isVisible({ timeout: 2000 }).catch(() => false)) {
-      await loc.first().click().catch(() => {});
-      await mediumDelay();
-      return;
-    }
+  const chapterLink = page.getByRole("link", { name: /^Chapter$/i }).first();
+  if (await chapterLink.isVisible({ timeout: 8000 }).catch(() => false)) {
+    await chapterLink.click({ timeout: 5000 });
+    await mediumDelay();
+    return;
   }
 
-  await page.getByText("Chapter").first().click({ timeout: 10000 }).catch(() => {});
-  await mediumDelay();
+  const chapterButton = page.getByRole("button", { name: /^Chapter$/i }).or(
+    page.getByRole("menuitem", { name: /^Chapter$/i })
+  ).first();
+  if (await chapterButton.isVisible({ timeout: 3000 }).catch(() => false)) {
+    await chapterButton.click({ timeout: 5000 });
+    await mediumDelay();
+    return;
+  }
+
+  throw new Error("Chapter link was not visible after opening Reports");
 }
 
 /**
@@ -1009,7 +1001,7 @@ async function navigateToChapterReports(page: Page): Promise<void> {
   }
 
   if (!(await isOnChapterReportsListPage(page))) {
-    throw new Error("Failed to reach Chapter Reports list (Search Reports box not visible)");
+    throw new Error(`Failed to reach Chapter Reports list (Search Reports box not visible) at ${page.url()}`);
   }
 }
 
