@@ -45,10 +45,6 @@ vi.mock("@/components/settings/ScoringRulesTab", () => ({
   ScoringRulesTab: () => <div>Scoring rules tab</div>,
 }));
 
-vi.mock("@/components/settings/ImportMappingsTab", () => ({
-  ImportMappingsTab: () => <div>Import mappings tab</div>,
-}));
-
 describe("SettingsPage", () => {
   beforeEach(() => {
     vi.mocked(useChapterContext).mockReturnValue({
@@ -100,7 +96,6 @@ describe("SettingsPage", () => {
     fireEvent.click(rulesTabs[0]);
 
     expect(screen.getByText("Scoring rules tab")).toBeInTheDocument();
-    expect(screen.getByText("Import mappings tab")).toBeInTheDocument();
 
     // Click Profile tab
     const profileTabs = screen.getAllByRole("tab", { name: /My Profile/i });

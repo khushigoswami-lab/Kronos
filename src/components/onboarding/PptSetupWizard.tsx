@@ -44,7 +44,7 @@ export function PptSetupWizard() {
       .catch(() => null)
       .then((credData) => {
         if (cancelled) return;
-        if (credData?.credential) {
+        if (credData?.hasCredentials) {
           setHasExistingCredentials(true);
         }
       })

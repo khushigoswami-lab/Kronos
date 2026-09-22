@@ -84,6 +84,9 @@ export async function POST(request: NextRequest) {
           firstName: data.adminFirstName,
           lastName: data.adminLastName,
           status: "INACTIVE",
+          chapterAccesses: {
+            create: { chapterId: created.id, kind: "PRIMARY" },
+          },
         },
       });
 

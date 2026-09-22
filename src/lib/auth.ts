@@ -10,6 +10,7 @@ import { authConfig } from "./auth.config";
 import { PLAN_KEYS, type PlanKey } from "@/lib/plans";
 import { getPlatformSettings } from "@/lib/billing-settings";
 import { checkChapterSeatLimit } from "@/lib/seat-limit";
+import { userCanAccessChapter } from "@/lib/chapter-access";
 
 // Fail closed at auth module load — never start with a missing signing secret (except during static page collection/build).
 if (
@@ -155,7 +156,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
   ],
   callbacks: {
     ...authConfig.callbacks,
-    async jwt({ token, user, trigger }) {
+    async jwt({ token, user, trigger, session }) {
       if (user) {
         token.id = user.id;
         token.role = user.role;
@@ -228,7 +229,48 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           token.chapterSlug = null;
           token.seatStatusCheckedAt = Date.now();
         }
-      } else if (token.chapterId && token.role !== "SUPER_ADMIN") {
+      }
+
+      // Supporting Chapters: client calls update({ chapterId }) to switch active chapter
+      const switchChapterId =
+        trigger === "update" &&
+        session &&
+        typeof session === "object" &&
+        typeof (session as { chapterId?: unknown }).chapterId === "string"
+          ? ((session as { chapterId: string }).chapterId).trim()
+          : null;
+
+      if (
+        switchChapterId &&
+        token.role === "CHAPTER_ADMIN" &&
+        token.id &&
+        switchChapterId !== token.chapterId
+      ) {
+        const allowed = await userCanAccessChapter(
+          token.id as string,
+          token.role as string,
+          switchChapterId,
+        );
+        if (allowed) {
+          token.chapterId = switchChapterId;
+          const activeSubs = await prisma.chapterModuleSubscription.findMany({
+            where: { chapterId: switchChapterId, status: "ACTIVE" },
+            include: { module: true },
+          });
+          token.planKeys = activeSubs.map((s) => s.module.key);
+          token.renewalLockoutAt = await computeRenewalLockoutAt(switchChapterId);
+          const chapter = await prisma.chapter.findUnique({
+            where: { id: switchChapterId },
+            select: { pptSetupCompletedAt: true, slug: true },
+          });
+          token.pptSetupCompleted = Boolean(chapter?.pptSetupCompletedAt);
+          token.chapterSlug = chapter?.slug ?? null;
+          await applySeatStatusToToken(token as Record<string, unknown>, switchChapterId);
+          return token;
+        }
+      }
+
+      if (token.chapterId && token.role !== "SUPER_ADMIN") {
         const chapterId = token.chapterId as string;
         const lastChecked = typeof token.seatStatusCheckedAt === "number" ? token.seatStatusCheckedAt : 0;
         const shouldRefreshSeats =

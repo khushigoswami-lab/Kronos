@@ -4,12 +4,12 @@ import { Suspense, useState, useEffect } from "react";
 import { useSearchParams, useRouter, usePathname } from "next/navigation";
 import { ProfileTab } from "@/components/settings/ProfileTab";
 import { ChapterInfoTab } from "@/components/settings/ChapterInfoTab";
+import { SupportingChaptersCard } from "@/components/settings/SupportingChaptersCard";
 import { BniAutomationTab } from "@/components/settings/BniAutomationTab";
 import { SchedulingTab } from "@/components/settings/SchedulingTab";
 import { ChapterPPTDefaultsTab } from "@/components/settings/ChapterPPTDefaultsTab";
 import { PptLayoutOptionCard } from "@/components/settings/PptLayoutOptionCard";
 import { ScoringRulesTab } from "@/components/settings/ScoringRulesTab";
-import { ImportMappingsTab } from "@/components/settings/ImportMappingsTab";
 import { MeetingAudioCard } from "@/components/audio/MeetingAudioCard";
 import { useChapterContext } from "@/contexts/ChapterContext";
 import { Badge } from "@/components/ui/badge";
@@ -51,7 +51,7 @@ const SETTINGS_CATEGORIES = [
     id: "rules",
     label: "Scoring & Rules",
     fullName: "Scoring Thresholds & Report Mappings",
-    shortDesc: "Traffic lights thresholds & import structures",
+    shortDesc: "Traffic lights thresholds & scoring rules",
     icon: Scale,
   },
   {
@@ -253,6 +253,7 @@ function SettingsContent() {
           {activeTab === "chapter" && (
             <div className="space-y-6 animate-in fade-in-50 duration-200">
               <ChapterInfoTab />
+              <SupportingChaptersCard />
             </div>
           )}
 
@@ -279,7 +280,6 @@ function SettingsContent() {
           {activeTab === "rules" && (
             <div className="space-y-6 animate-in fade-in-50 duration-200">
               <ScoringRulesTab />
-              <ImportMappingsTab />
             </div>
           )}
 

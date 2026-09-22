@@ -28,8 +28,25 @@ model User {
   reviewedSubmissions  ProfileSubmission[]
   chapter              Chapter?            @relation(fields: [chapterId], references: [id])
   member               Member?             @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  chapterAccesses      UserChapterAccess[]
 
   @@index([email])
+  @@index([chapterId])
+}
+
+/// Multi-chapter membership for CHAPTER_ADMIN (primary home + supporting chapters).
+model UserChapterAccess {
+  id        String            @id @default(uuid())
+  userId    String
+  chapterId String
+  kind      ChapterAccessKind @default(SUPPORTING)
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+  user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  chapter   Chapter           @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, chapterId])
+  @@index([userId])
   @@index([chapterId])
 }
 
@@ -107,6 +124,7 @@ model Chapter {
   seatingPowerTeam             SeatingPowerTeamMember[]
   slideDefinitions             SlideDefinition[]
   users                        User[]
+  userChapterAccesses          UserChapterAccess[]
   visitors                     Visitor[]
 
   @@index([slug])
@@ -1118,6 +1136,11 @@ enum UserRole {
   SUPER_ADMIN
   CHAPTER_ADMIN
   LT_MEMBER
+}
+
+enum ChapterAccessKind {
+  PRIMARY
+  SUPPORTING
 }
 
 enum SubscriptionStatus {

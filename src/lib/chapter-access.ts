@@ -1,0 +1,176 @@
+import { prisma } from "@/lib/prisma";
+
+export type ChapterAccessKind = "PRIMARY" | "SUPPORTING";
+
+export type AccessibleChapter = {
+  id: string;
+  name: string;
+  slug: string;
+  status: string;
+  kind: ChapterAccessKind;
+  isActive: boolean;
+};
+
+/**
+ * True if the user may operate the given chapter.
+ * SUPER_ADMIN: always. Others: primary User.chapterId or a UserChapterAccess row.
+ */
+export async function userCanAccessChapter(
+  userId: string,
+  role: string | null | undefined,
+  chapterId: string,
+  homeChapterId?: string | null,
+): Promise<boolean> {
+  if (role === "SUPER_ADMIN") return true;
+
+  if (homeChapterId && homeChapterId === chapterId) return true;
+
+  const [user, access] = await Promise.all([
+    homeChapterId === undefined
+      ? prisma.user.findUnique({
+          where: { id: userId },
+          select: { chapterId: true },
+        })
+      : Promise.resolve(null),
+    prisma.userChapterAccess.findUnique({
+      where: { userId_chapterId: { userId, chapterId } },
+      select: { id: true },
+    }),
+  ]);
+
+  if (access) return true;
+  if (user?.chapterId === chapterId) return true;
+  return false;
+}
+
+/** Ensure a PRIMARY access row exists for the user's home chapter. */
+export async function ensurePrimaryChapterAccess(
+  userId: string,
+  chapterId: string,
+): Promise<void> {
+  await prisma.userChapterAccess.upsert({
+    where: { userId_chapterId: { userId, chapterId } },
+    create: { userId, chapterId, kind: "PRIMARY" },
+    update: { kind: "PRIMARY" },
+  });
+}
+
+/**
+ * Copy BNI Connect credentials from primary → supporting chapter when the
+ * supporting chapter has none. Same encrypted blob (shared key); no re-entry.
+ */
+export async function copyBniCredentialsIfMissing(
+  fromChapterId: string,
+  toChapterId: string,
+  createdByUserId: string,
+): Promise<boolean> {
+  if (fromChapterId === toChapterId) return false;
+
+  const existing = await prisma.bniCredential.findUnique({
+    where: { chapterId: toChapterId },
+    select: { id: true },
+  });
+  if (existing) return false;
+
+  const source = await prisma.bniCredential.findUnique({
+    where: { chapterId: fromChapterId },
+  });
+  if (!source) return false;
+
+  await prisma.bniCredential.create({
+    data: {
+      chapterId: toChapterId,
+      encryptedUsername: source.encryptedUsername,
+      encryptedPassword: source.encryptedPassword,
+      iv: source.iv,
+      isValidated: source.isValidated,
+      lastValidatedAt: source.lastValidatedAt,
+      validationError: source.validationError,
+      validationStatus: source.validationStatus ?? (source.isValidated ? "VALID" : null),
+      createdBy: createdByUserId,
+    },
+  });
+
+  await prisma.bniFetchSchedule.upsert({
+    where: { chapterId: toChapterId },
+    create: { chapterId: toChapterId, isEnabled: true },
+    update: { isEnabled: true },
+  });
+
+  // Supporting chapters inherit setup-complete from primary so the onboarding
+  // wizard does not ask for the same BNI credentials again.
+  const primary = await prisma.chapter.findUnique({
+    where: { id: fromChapterId },
+    select: { pptSetupCompletedAt: true, preferredDeckType: true, pptLayoutOption: true },
+  });
+  if (primary?.pptSetupCompletedAt) {
+    await prisma.chapter.update({
+      where: { id: toChapterId },
+      data: {
+        pptSetupCompletedAt: primary.pptSetupCompletedAt,
+        preferredDeckType: primary.preferredDeckType,
+        pptLayoutOption: primary.pptLayoutOption,
+      },
+    });
+  }
+
+  return true;
+}
+
+/** List chapters the user can switch into (primary + supporting). */
+export async function listAccessibleChapters(
+  userId: string,
+  activeChapterId: string | null,
+): Promise<AccessibleChapter[]> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { chapterId: true },
+  });
+
+  const rows = await prisma.userChapterAccess.findMany({
+    where: { userId },
+    include: {
+      chapter: {
+        select: { id: true, name: true, slug: true, status: true },
+      },
+    },
+    orderBy: [{ kind: "asc" }, { createdAt: "asc" }],
+  });
+
+  const byId = new Map<string, AccessibleChapter>();
+
+  for (const row of rows) {
+    byId.set(row.chapterId, {
+      id: row.chapter.id,
+      name: row.chapter.name,
+      slug: row.chapter.slug,
+      status: row.chapter.status,
+      kind: row.kind,
+      isActive: row.chapterId === activeChapterId,
+    });
+  }
+
+  // Backfill primary from User.chapterId if access row was never created
+  if (user?.chapterId && !byId.has(user.chapterId)) {
+    const chapter = await prisma.chapter.findUnique({
+      where: { id: user.chapterId },
+      select: { id: true, name: true, slug: true, status: true },
+    });
+    if (chapter) {
+      byId.set(chapter.id, {
+        id: chapter.id,
+        name: chapter.name,
+        slug: chapter.slug,
+        status: chapter.status,
+        kind: "PRIMARY",
+        isActive: chapter.id === activeChapterId,
+      });
+      await ensurePrimaryChapterAccess(userId, chapter.id);
+    }
+  }
+
+  return Array.from(byId.values()).sort((a, b) => {
+    if (a.kind !== b.kind) return a.kind === "PRIMARY" ? -1 : 1;
+    return a.name.localeCompare(b.name);
+  });
+}

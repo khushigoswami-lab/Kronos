@@ -4,6 +4,16 @@ export const MAX_SEAT_GRACE_COUNT = 3;
 /** @deprecated Lockout is immediate once past grace; kept for callers/tests that still reference it. */
 export const SEAT_WARNING_DAYS = 7;
 
+/**
+ * Local-dev only. Requires BYPASS_SEAT_LIMIT=true AND non-production NODE_ENV.
+ * Staging/prod never honor this even if the env var is accidentally set.
+ */
+export function isSeatLimitBypassEnabled(): boolean {
+  if (process.env.BYPASS_SEAT_LIMIT !== "true") return false;
+  if (process.env.NODE_ENV === "production") return false;
+  return true;
+}
+
 export interface SeatLimitStatus {
   chapterId: string;
   chapterName: string;
@@ -29,6 +39,21 @@ export interface SeatLimitStatus {
  *     to `/account/seat-limit` (payment gate).
  */
 export async function checkChapterSeatLimit(chapterId: string): Promise<SeatLimitStatus> {
+  if (isSeatLimitBypassEnabled()) {
+    return {
+      chapterId,
+      chapterName: "Local bypass",
+      seatCeiling: null,
+      activeMemberCount: 0,
+      graceLimit: null,
+      seatWarningActive: false,
+      seatLimitExceeded: false,
+      daysRemaining: null,
+      warningStartedAt: null,
+      excessMembers: 0,
+    };
+  }
+
   const chapter = await prisma.chapter.findUnique({
     where: { id: chapterId },
     select: {

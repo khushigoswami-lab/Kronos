@@ -1,5 +1,7 @@
 "use client";
 
+import { useCallback, useEffect, useState } from "react";
+import { useSession } from "next-auth/react";
 import { useChapterContext } from "@/contexts/ChapterContext";
 import { useChapters } from "@/hooks/useChapters";
 import {
@@ -11,6 +13,14 @@ import {
 } from "@/components/ui/select";
 import { Building2, Loader2 } from "lucide-react";
 import { useRouter, usePathname, useParams } from "next/navigation";
+import { toast } from "sonner";
+
+type AccessChapter = {
+  id: string;
+  name: string;
+  slug: string;
+  kind: "PRIMARY" | "SUPPORTING";
+};
 
 export function ChapterSelector() {
   const router = useRouter();
@@ -19,71 +29,172 @@ export function ChapterSelector() {
   const currentSlug = params?.chapterSlug as string;
   const { selectedChapter, setSelectedChapter, isSuperAdmin, isLoading } =
     useChapterContext();
+  const { data: session, update, status } = useSession();
   const { data: chaptersData, isLoading: isLoadingChapters } = useChapters(
-    {
-      limit: 100,
-    },
-    { enabled: isSuperAdmin }
+    { limit: 100 },
+    { enabled: isSuperAdmin },
   );
 
-  // Only show for super admins
-  if (!isSuperAdmin) {
-    return null;
-  }
+  const [accessChapters, setAccessChapters] = useState<AccessChapter[]>([]);
+  const [loadingAccess, setLoadingAccess] = useState(false);
+  const [switching, setSwitching] = useState(false);
 
-  const chapters = chaptersData?.data || [];
+  const isChapterAdmin = session?.user?.role === "CHAPTER_ADMIN";
 
-  if (isLoading || isLoadingChapters) {
+  const loadAccess = useCallback(async () => {
+    if (!isChapterAdmin) return;
+    setLoadingAccess(true);
+    try {
+      const res = await fetch("/api/me/chapter-access");
+      if (!res.ok) return;
+      const json = await res.json();
+      setAccessChapters(json.data ?? []);
+    } catch {
+      // ignore — selector stays hidden if load fails with <2 chapters
+    } finally {
+      setLoadingAccess(false);
+    }
+  }, [isChapterAdmin]);
+
+  useEffect(() => {
+    if (status === "authenticated" && isChapterAdmin) {
+      void loadAccess();
+    }
+  }, [status, isChapterAdmin, loadAccess, session?.user?.chapterId]);
+
+  const multiChapterAdmin = isChapterAdmin && accessChapters.length > 1;
+
+  // Super-admin global picker
+  if (isSuperAdmin) {
+    const chapters = chaptersData?.data || [];
+
+    if (isLoading || isLoadingChapters) {
+      return (
+        <div className="px-4 py-3 border-b border-sidebar-border">
+          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            Loading chapters...
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div className="px-4 py-3 border-b border-sidebar-border">
-        <div className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="h-4 w-4 animate-spin" />
-          Loading chapters...
-        </div>
+        <label className="text-xs font-medium text-muted-foreground uppercase tracking-wide block mb-2">
+          Viewing Chapter
+        </label>
+        <Select
+          value={selectedChapter?.id || ""}
+          onValueChange={(chapterId) => {
+            const chapter = chapters.find((c) => c.id === chapterId);
+            setSelectedChapter(chapter || null);
+            if (chapter) {
+              if (currentSlug) {
+                const newPathname = pathname.replace(`/${currentSlug}`, `/${chapter.slug}`);
+                router.push(newPathname);
+              } else {
+                router.push(`/${chapter.slug}/slide-manager`);
+              }
+            }
+          }}
+        >
+          <SelectTrigger className="w-full">
+            <div className="flex items-center gap-2">
+              <Building2 className="h-4 w-4 text-muted-foreground" />
+              <SelectValue placeholder="Select a chapter" />
+            </div>
+          </SelectTrigger>
+          <SelectContent>
+            {chapters.length === 0 ? (
+              <div className="px-2 py-4 text-sm text-muted-foreground text-center">
+                No chapters available
+              </div>
+            ) : (
+              chapters.map((chapter) => (
+                <SelectItem key={chapter.id} value={chapter.id}>
+                  {chapter.name}
+                </SelectItem>
+              ))
+            )}
+          </SelectContent>
+        </Select>
       </div>
     );
   }
 
+  // Chapter admin with supporting chapters
+  if (!multiChapterAdmin) {
+    if (isChapterAdmin && loadingAccess) {
+      return (
+        <div className="px-4 py-3 border-b border-sidebar-border">
+          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            Loading chapters...
+          </div>
+        </div>
+      );
+    }
+    return null;
+  }
+
+  const activeId = session?.user?.chapterId || "";
+
   return (
     <div className="px-4 py-3 border-b border-sidebar-border">
       <label className="text-xs font-medium text-muted-foreground uppercase tracking-wide block mb-2">
-        Viewing Chapter
+        Your Chapters
       </label>
       <Select
-        value={selectedChapter?.id || ""}
-        onValueChange={(chapterId) => {
-          const chapter = chapters.find((c) => c.id === chapterId);
-          setSelectedChapter(chapter || null);
-          if (chapter) {
+        value={activeId}
+        disabled={switching}
+        onValueChange={async (chapterId) => {
+          const chapter = accessChapters.find((c) => c.id === chapterId);
+          if (!chapter || chapter.id === activeId) return;
+          setSwitching(true);
+          try {
+            const res = await fetch("/api/me/chapter-access/switch", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ chapterId }),
+            });
+            if (!res.ok) {
+              toast.error("Could not switch chapter");
+              return;
+            }
+            await update({ chapterId });
+            setSelectedChapter({
+              id: chapter.id,
+              name: chapter.name,
+              slug: chapter.slug,
+            } as never);
             if (currentSlug) {
-              // Re-construct the pathname with the new slug
-              const newPathname = pathname.replace(`/${currentSlug}`, `/${chapter.slug}`);
-              router.push(newPathname);
+              router.push(pathname.replace(`/${currentSlug}`, `/${chapter.slug}`));
             } else {
-              // From /admin or root route, navigate directly to chapter's slide-manager
               router.push(`/${chapter.slug}/slide-manager`);
             }
+          } finally {
+            setSwitching(false);
           }
         }}
       >
         <SelectTrigger className="w-full">
           <div className="flex items-center gap-2">
-            <Building2 className="h-4 w-4 text-muted-foreground" />
+            {switching ? (
+              <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+            ) : (
+              <Building2 className="h-4 w-4 text-muted-foreground" />
+            )}
             <SelectValue placeholder="Select a chapter" />
           </div>
         </SelectTrigger>
         <SelectContent>
-          {chapters.length === 0 ? (
-            <div className="px-2 py-4 text-sm text-muted-foreground text-center">
-              No chapters available
-            </div>
-          ) : (
-            chapters.map((chapter) => (
-              <SelectItem key={chapter.id} value={chapter.id}>
-                {chapter.name}
-              </SelectItem>
-            ))
-          )}
+          {accessChapters.map((chapter) => (
+            <SelectItem key={chapter.id} value={chapter.id}>
+              {chapter.name}
+              {chapter.kind === "PRIMARY" ? " (Primary)" : ""}
+            </SelectItem>
+          ))}
         </SelectContent>
       </Select>
     </div>

@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import { checkChapterSeatLimit, MAX_SEAT_GRACE_COUNT } from "@/lib/seat-limit";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { checkChapterSeatLimit, MAX_SEAT_GRACE_COUNT, isSeatLimitBypassEnabled } from "@/lib/seat-limit";
 import { prisma } from "@/lib/prisma";
 
 vi.mock("@/lib/prisma", () => ({
@@ -15,8 +15,47 @@ vi.mock("@/lib/prisma", () => ({
 }));
 
 describe("checkChapterSeatLimit", () => {
+  const originalBypass = process.env.BYPASS_SEAT_LIMIT;
+  const originalNodeEnv = process.env.NODE_ENV;
+
   beforeEach(() => {
     vi.clearAllMocks();
+    delete process.env.BYPASS_SEAT_LIMIT;
+    process.env.NODE_ENV = "test";
+  });
+
+  afterEach(() => {
+    if (originalBypass === undefined) delete process.env.BYPASS_SEAT_LIMIT;
+    else process.env.BYPASS_SEAT_LIMIT = originalBypass;
+    process.env.NODE_ENV = originalNodeEnv;
+  });
+
+  it("bypasses lockout when BYPASS_SEAT_LIMIT=true in non-production", async () => {
+    process.env.BYPASS_SEAT_LIMIT = "true";
+    process.env.NODE_ENV = "development";
+    expect(isSeatLimitBypassEnabled()).toBe(true);
+
+    const result = await checkChapterSeatLimit("ch-any");
+    expect(result.seatLimitExceeded).toBe(false);
+    expect(result.seatWarningActive).toBe(false);
+    expect(prisma.chapter.findUnique).not.toHaveBeenCalled();
+  });
+
+  it("ignores BYPASS_SEAT_LIMIT in production", async () => {
+    process.env.BYPASS_SEAT_LIMIT = "true";
+    process.env.NODE_ENV = "production";
+    expect(isSeatLimitBypassEnabled()).toBe(false);
+
+    vi.mocked(prisma.chapter.findUnique).mockResolvedValue({
+      id: "ch-30",
+      name: "Alpha Chapter",
+      seatCeiling: 30,
+      seatOverflowWarningStartedAt: null,
+    } as never);
+    vi.mocked(prisma.member.count).mockResolvedValue(34);
+
+    const result = await checkChapterSeatLimit("ch-30");
+    expect(result.seatLimitExceeded).toBe(true);
   });
 
   it("returns seatLimitExceeded = false when chapter is not found", async () => {
