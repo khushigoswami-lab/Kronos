@@ -95,4 +95,59 @@ describe("BniConnectBanner", () => {
     expect(screen.getByText("Sponsor Report")).toBeInTheDocument();
     expect(screen.getByText("Slips Audit")).toBeInTheDocument();
   });
+
+  it("shows Connected for reports with successful fetch history", async () => {
+    (global.fetch as ReturnType<typeof vi.fn>).mockImplementation(async (url: string) => {
+      if (typeof url === "string" && url.includes("/bni-fetch/status")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            activeJob: { id: "job-1", status: "PROCESSING", reportTypes: ["PALMS"] },
+            lastFetchByType: {
+              PALMS: null,
+              SPONSOR: { success: true, completedAt: "2026-09-22T01:00:00.000Z" },
+              SLIPS_AUDIT: { success: true, completedAt: "2026-09-22T01:00:00.000Z" },
+            },
+          }),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ isValidated: true }),
+      };
+    });
+    render(<BniConnectBanner chapterId="chapter-1" />);
+    expect(await screen.findByText("BNI account connected — pulling your chapter's data...")).toBeInTheDocument();
+    expect(screen.getAllByText("Connected")).toHaveLength(2);
+    expect(screen.getByText("In Progress")).toBeInTheDocument();
+  });
+
+  it("shows Failed when last fetch failed and no active job", async () => {
+    (global.fetch as ReturnType<typeof vi.fn>).mockImplementation(async (url: string) => {
+      if (typeof url === "string" && url.includes("/bni-fetch/status")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            activeJob: null,
+            lastFetchByType: {
+              PALMS: { success: false, errorMessage: "timeout" },
+              SPONSOR: { success: true },
+              SLIPS_AUDIT: { success: true },
+            },
+          }),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ isValidated: true }),
+      };
+    });
+    render(<BniConnectBanner chapterId="chapter-1" />);
+    expect(await screen.findByText("Failed")).toBeInTheDocument();
+    expect(screen.getAllByText("Connected")).toHaveLength(2);
+  });
 });

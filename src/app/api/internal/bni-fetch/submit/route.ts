@@ -100,6 +100,8 @@ export async function POST(request: NextRequest) {
           recordsImported: importResult.membersMatched,
           errorMessage: importResult.errors?.join("; ") || null,
           importBatchId: importResult.importBatchId,
+          startedAt: new Date(),
+          completedAt: new Date(),
           metadata: {
             workerId,
             membersCreated: importResult.membersCreated,
@@ -180,6 +182,8 @@ export async function POST(request: NextRequest) {
           recordsFound: importResult.sponsorsProcessed,
           recordsImported: importResult.membersUpdated,
           errorMessage: importResult.errors?.join("; ") || null,
+          startedAt: new Date(),
+          completedAt: new Date(),
           metadata: {
             workerId,
             unmatchedSponsors: importResult.unmatchedSponsors,
@@ -253,6 +257,8 @@ export async function POST(request: NextRequest) {
           recordsFound: importResult.membersInReport,
           recordsImported: importResult.membersMatched,
           errorMessage: importResult.errors?.join("; ") || null,
+          startedAt: new Date(),
+          completedAt: new Date(),
           metadata: {
             workerId,
             meetingDate: importResult.meetingDate,
@@ -339,6 +345,8 @@ export async function POST(request: NextRequest) {
           success: importResult.success,
           reportMonth: reportMonth || job.reportMonth || getCurrentMonth(),
           errorMessage: importResult.success ? null : importResult.errors?.join("; "),
+          startedAt: new Date(),
+          completedAt: new Date(),
         },
       });
 

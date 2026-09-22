@@ -63,7 +63,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       orderBy: { createdAt: "desc" },
     });
 
-    // Get last successful fetch for each report type
+    // Get last fetch for each report type (prefer records with completedAt, fall back to createdAt)
     const reportTypes: BniReportType[] = ["PALMS", "SPONSOR", "SLIPS_AUDIT", "VISITOR"];
     const lastFetchByType: Record<
       string,
@@ -76,22 +76,47 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     > = {};
 
     for (const reportType of reportTypes) {
-      const lastFetch = await prisma.bniFetchHistory.findFirst({
+      // Prefer last successful fetch so a later failed retry doesn't hide a completed report
+      const lastSuccess = await prisma.bniFetchHistory.findFirst({
         where: {
           chapterId,
           reportType,
-          completedAt: { not: null }, // Filter out records with NULL completedAt
+          success: true,
         },
-        orderBy: { completedAt: "desc" },
+        orderBy: [{ completedAt: "desc" }, { createdAt: "desc" }],
         select: {
           success: true,
           completedAt: true,
+          createdAt: true,
           reportMonth: true,
           errorMessage: true,
         },
       });
 
-      lastFetchByType[reportType] = lastFetch;
+      const lastAttempt = lastSuccess
+        ? null
+        : await prisma.bniFetchHistory.findFirst({
+            where: { chapterId, reportType },
+            orderBy: [{ completedAt: "desc" }, { createdAt: "desc" }],
+            select: {
+              success: true,
+              completedAt: true,
+              createdAt: true,
+              reportMonth: true,
+              errorMessage: true,
+            },
+          });
+
+      const lastFetch = lastSuccess || lastAttempt;
+      lastFetchByType[reportType] = lastFetch
+        ? {
+            success: lastFetch.success,
+            // Submit path historically omitted completedAt — fall back to createdAt
+            completedAt: lastFetch.completedAt ?? lastFetch.createdAt,
+            reportMonth: lastFetch.reportMonth,
+            errorMessage: lastFetch.errorMessage,
+          }
+        : null;
     }
 
     // Fallback: If no automated fetch for SLIPS_AUDIT, check manual importBatch or rawActivityData
@@ -195,31 +220,44 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
           },
         }).catch(() => null);
       } else if (!lastFetchByType["PALMS"]?.success) {
-        // Validated, but PALMS has never succeeded: queue full initial fetch & backfill
-        activeJob = await prisma.bniFetchJob.create({
-          data: {
+        // Validated, but PALMS has never succeeded: queue full initial fetch & backfill.
+        // Back off if we already queued/failed a connect fetch recently to avoid
+        // perpetual PENDING jobs (and a stuck "Last fetch: Fetching" badge).
+        const recentConnectAttempt = await prisma.bniFetchJob.findFirst({
+          where: {
             chapterId,
-            reportTypes: ["CHAPTER_ROSTER", "MEMBER_TRAINING", "PALMS", "SPONSOR", "SLIPS_AUDIT"],
-            status: "PENDING",
-            priority: 100,
-            triggeredBy: session.user.id || "SYSTEM",
-            triggerType: "CONNECT_INITIAL_FETCH",
+            triggerType: { in: ["CONNECT_INITIAL_FETCH", "CONNECT_BACKFILL"] },
+            createdAt: { gte: new Date(Date.now() - 60 * 60 * 1000) },
           },
-        }).catch(() => null);
+          select: { id: true },
+        });
 
-        const now = new Date();
-        for (let i = 1; i <= BACKFILL_MONTHS; i++) {
-          await prisma.bniFetchJob.create({
+        if (!recentConnectAttempt) {
+          activeJob = await prisma.bniFetchJob.create({
             data: {
               chapterId,
-              reportTypes: ["PALMS", "SPONSOR"],
-              reportMonth: format(subMonths(now, i), "yyyy-MM"),
+              reportTypes: ["CHAPTER_ROSTER", "MEMBER_TRAINING", "PALMS", "SPONSOR", "SLIPS_AUDIT"],
               status: "PENDING",
-              priority: 90,
+              priority: 100,
               triggeredBy: session.user.id || "SYSTEM",
-              triggerType: "CONNECT_BACKFILL",
+              triggerType: "CONNECT_INITIAL_FETCH",
             },
           }).catch(() => null);
+
+          const now = new Date();
+          for (let i = 1; i <= BACKFILL_MONTHS; i++) {
+            await prisma.bniFetchJob.create({
+              data: {
+                chapterId,
+                reportTypes: ["PALMS", "SPONSOR"],
+                reportMonth: format(subMonths(now, i), "yyyy-MM"),
+                status: "PENDING",
+                priority: 90,
+                triggeredBy: session.user.id || "SYSTEM",
+                triggerType: "CONNECT_BACKFILL",
+              },
+            }).catch(() => null);
+          }
         }
       }
     }

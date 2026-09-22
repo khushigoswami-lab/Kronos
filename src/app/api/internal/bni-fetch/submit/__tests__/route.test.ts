@@ -52,6 +52,7 @@ beforeEach(() => {
     id: "job-1",
     chapterId: "chapter-1",
     status: "PROCESSING",
+    reportTypes: ["PALMS"],
     reportMonth: "2026-07",
     triggeredBy: "BNI_WORKER",
     chapter: { id: "chapter-1", name: "Kronos" },

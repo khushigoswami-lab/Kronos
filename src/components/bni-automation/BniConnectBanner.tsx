@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { AlertCircle, Loader2, CheckCircle2 } from "lucide-react";
+import { AlertCircle, Loader2, CheckCircle2, XCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 interface BniConnectBannerProps {
@@ -10,14 +10,25 @@ interface BniConnectBannerProps {
 }
 
 type Status = "loading" | "connected" | "validating" | "not-connected" | "error";
+type ReportStatus = "pending" | "success" | "error";
+
+function reportStatusFromFetch(
+  lastFetch: { success: boolean; errorMessage: string | null } | null | undefined,
+  isActivelyFetching: boolean
+): ReportStatus {
+  if (lastFetch?.success) return "success";
+  if (isActivelyFetching) return "pending";
+  if (lastFetch && !lastFetch.success) return "error";
+  return "pending";
+}
 
 export function BniConnectBanner({ chapterId }: BniConnectBannerProps) {
   const [status, setStatus] = useState<Status>("loading");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [reportStatuses, setReportStatuses] = useState<{
-    palms: "pending" | "success" | "error";
-    sponsor: "pending" | "success" | "error";
-    slips: "pending" | "success" | "error";
+    palms: ReportStatus;
+    sponsor: ReportStatus;
+    slips: ReportStatus;
   }>({
     palms: "pending",
     sponsor: "pending",
@@ -60,13 +71,11 @@ export function BniConnectBanner({ chapterId }: BniConnectBannerProps) {
         const fetchRes = await fetch(`/api/chapters/${chapterId}/bni-fetch/status`);
         if (cancelled || !fetchRes.ok) return;
         const fetchDetails = await fetchRes.json();
-        const palms = fetchDetails.lastFetchByType?.PALMS?.success ? "success" : "pending";
-        const sponsor = fetchDetails.lastFetchByType?.SPONSOR?.success ? "success" : "pending";
-        const slips = fetchDetails.lastFetchByType?.SLIPS_AUDIT?.success ? "success" : "pending";
+        const isActivelyFetching = Boolean(fetchDetails.activeJob);
         setReportStatuses({
-          palms: palms as "pending" | "success" | "error",
-          sponsor: sponsor as "pending" | "success" | "error",
-          slips: slips as "pending" | "success" | "error",
+          palms: reportStatusFromFetch(fetchDetails.lastFetchByType?.PALMS, isActivelyFetching),
+          sponsor: reportStatusFromFetch(fetchDetails.lastFetchByType?.SPONSOR, isActivelyFetching),
+          slips: reportStatusFromFetch(fetchDetails.lastFetchByType?.SLIPS_AUDIT, isActivelyFetching),
         });
       } catch {
         // Fallback: keep default pending status
@@ -98,6 +107,28 @@ export function BniConnectBanner({ chapterId }: BniConnectBannerProps) {
 
   const isNotConnected = status === "not-connected";
   const isError = status === "error";
+
+  const renderReportStatus = (reportStatus: ReportStatus) => {
+    if (reportStatus === "success") {
+      return (
+        <span className="text-emerald-600 font-semibold flex items-center justify-center gap-1">
+          <CheckCircle2 className="h-3.5 w-3.5" /> Connected
+        </span>
+      );
+    }
+    if (reportStatus === "error") {
+      return (
+        <span className="text-destructive font-semibold flex items-center justify-center gap-1">
+          <XCircle className="h-3.5 w-3.5" /> Failed
+        </span>
+      );
+    }
+    return (
+      <span className="text-muted-foreground flex items-center justify-center gap-1">
+        <Loader2 className="h-3 w-3 animate-spin" /> In Progress
+      </span>
+    );
+  };
 
   return (
     <div
@@ -144,39 +175,15 @@ export function BniConnectBanner({ chapterId }: BniConnectBannerProps) {
       <div className="grid grid-cols-3 gap-2 pt-2 border-t border-status-warning-text/20">
         <div className="rounded-md bg-background/80 dark:bg-background/40 p-2.5 text-center text-xs border border-border">
           <span className="font-medium block mb-1 text-foreground">PALMS Report</span>
-          {reportStatuses.palms === "success" ? (
-            <span className="text-emerald-600 font-semibold flex items-center justify-center gap-1">
-              <CheckCircle2 className="h-3.5 w-3.5" /> Connected
-            </span>
-          ) : (
-            <span className="text-muted-foreground flex items-center justify-center gap-1">
-              <Loader2 className="h-3 w-3 animate-spin" /> In Progress
-            </span>
-          )}
+          {renderReportStatus(reportStatuses.palms)}
         </div>
         <div className="rounded-md bg-background/80 dark:bg-background/40 p-2.5 text-center text-xs border border-border">
           <span className="font-medium block mb-1 text-foreground">Sponsor Report</span>
-          {reportStatuses.sponsor === "success" ? (
-            <span className="text-emerald-600 font-semibold flex items-center justify-center gap-1">
-              <CheckCircle2 className="h-3.5 w-3.5" /> Connected
-            </span>
-          ) : (
-            <span className="text-muted-foreground flex items-center justify-center gap-1">
-              <Loader2 className="h-3 w-3 animate-spin" /> In Progress
-            </span>
-          )}
+          {renderReportStatus(reportStatuses.sponsor)}
         </div>
         <div className="rounded-md bg-background/80 dark:bg-background/40 p-2.5 text-center text-xs border border-border">
           <span className="font-medium block mb-1 text-foreground">Slips Audit</span>
-          {reportStatuses.slips === "success" ? (
-            <span className="text-emerald-600 font-semibold flex items-center justify-center gap-1">
-              <CheckCircle2 className="h-3.5 w-3.5" /> Connected
-            </span>
-          ) : (
-            <span className="text-muted-foreground flex items-center justify-center gap-1">
-              <Loader2 className="h-3 w-3 animate-spin" /> In Progress
-            </span>
-          )}
+          {renderReportStatus(reportStatuses.slips)}
         </div>
       </div>
     </div>

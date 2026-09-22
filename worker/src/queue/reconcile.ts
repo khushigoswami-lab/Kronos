@@ -100,6 +100,19 @@ export async function reconcileChaptersWithCredentials(): Promise<void> {
       });
 
       if (!palmsHistory) {
+        // Back off if a connect fetch was already queued in the last hour
+        const recentConnectAttempt = await prisma.bniFetchJob.findFirst({
+          where: {
+            chapterId: chapter.id,
+            triggerType: { in: ["CONNECT_INITIAL_FETCH", "CONNECT_BACKFILL"] },
+            createdAt: { gte: new Date(Date.now() - 60 * 60 * 1000) },
+          },
+          select: { id: true },
+        });
+        if (recentConnectAttempt) {
+          continue;
+        }
+
         logger.info("Reconciliation: queuing full initial fetch for chapter with credentials", { chapterId: chapter.id });
         await prisma.bniFetchJob.create({
           data: {
