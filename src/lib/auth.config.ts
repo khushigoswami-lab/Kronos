@@ -221,7 +221,7 @@ export const authConfig: NextAuthConfig = {
         return Response.redirect(new URL("/account/renew", request.nextUrl), 307);
       }
 
-      // Seat limit lockout: if active members exceed chapter seatCeiling + 3 grace allowance,
+      // Seat limit lockout: if active members exceed chapter seatCeiling + 3 grace,
       // redirect users to /account/seat-limit (or allow payment/order APIs).
       const seatLimitExceeded = auth?.user?.seatLimitExceeded;
       const isSeatLimitAllowedPath =

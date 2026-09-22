@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 
 export const MAX_SEAT_GRACE_COUNT = 3;
+/** @deprecated Lockout is immediate once past grace; kept for callers/tests that still reference it. */
 export const SEAT_WARNING_DAYS = 7;
 
 export interface SeatLimitStatus {
@@ -17,17 +18,15 @@ export interface SeatLimitStatus {
 }
 
 /**
- * Universal calculation for chapter seat limits with a 7-day warning period:
- * - If seatCeiling is null (e.g. grandfathered / unlimited): never warned, never exceeded.
+ * Chapter seat limits:
+ * - If seatCeiling is null (grandfathered / unlimited): never warned, never exceeded.
  * - If activeMemberCount <= seatCeiling:
- *     Within purchased capacity. No warning, no lockout. Clears any prior warning timestamp.
+ *     Within purchased capacity. No warning, no lockout. Clears any prior overflow timestamp.
  * - If seatCeiling < activeMemberCount <= graceLimit (seatCeiling + 3):
- *     Soft overflow: `seatWarningActive = true` so the chapter can pay for remaining seats,
- *     but no countdown / lockout yet (`daysRemaining = null`).
+ *     Soft overflow: `seatWarningActive = true` (banner + upgrade CTA), no hard lockout.
  * - If activeMemberCount > graceLimit:
- *     1. If no warning was previously started, timestamp `seatOverflowWarningStartedAt = new Date()`.
- *     2. During the 7 days: `seatWarningActive = true`, `seatLimitExceeded = false`, `daysRemaining = 7..1`.
- *     3. After 7 days elapsed: `seatWarningActive = false`, `seatLimitExceeded = true`, `daysRemaining = 0`.
+ *     Hard lockout immediately: `seatLimitExceeded = true` → middleware sends chapter users
+ *     to `/account/seat-limit` (payment gate).
  */
 export async function checkChapterSeatLimit(chapterId: string): Promise<SeatLimitStatus> {
   const chapter = await prisma.chapter.findUnique({
@@ -110,7 +109,7 @@ export async function checkChapterSeatLimit(chapterId: string): Promise<SeatLimi
     };
   }
 
-  // Soft overflow: over purchased band but still within +3 grace — prompt to pay, no lockout clock
+  // Soft overflow: over purchased band but still within +3 grace — prompt to pay, no lockout
   if (!isOverGrace) {
     if (chapter.seatOverflowWarningStartedAt) {
       try {
@@ -137,7 +136,7 @@ export async function checkChapterSeatLimit(chapterId: string): Promise<SeatLimi
     };
   }
 
-  // Active count exceeds grace limit (e.g. 34 members on a 30-member plan)
+  // Past grace (+3) — immediate payment lockout
   let warningStartedAt = chapter.seatOverflowWarningStartedAt;
   if (!warningStartedAt) {
     warningStartedAt = new Date();
@@ -151,24 +150,15 @@ export async function checkChapterSeatLimit(chapterId: string): Promise<SeatLimi
     }
   }
 
-  const warningDurationMs = SEAT_WARNING_DAYS * 24 * 60 * 60 * 1000;
-  const lockoutTime = new Date(warningStartedAt).getTime() + warningDurationMs;
-  const now = Date.now();
-
-  const isLockedOut = now > lockoutTime;
-  const daysRemaining = isLockedOut
-    ? 0
-    : Math.max(1, Math.ceil((lockoutTime - now) / (24 * 60 * 60 * 1000)));
-
   return {
     chapterId: chapter.id,
     chapterName: chapter.name,
     seatCeiling: chapter.seatCeiling,
     activeMemberCount,
     graceLimit,
-    seatWarningActive: !isLockedOut,
-    seatLimitExceeded: isLockedOut,
-    daysRemaining,
+    seatWarningActive: false,
+    seatLimitExceeded: true,
+    daysRemaining: 0,
     warningStartedAt,
     excessMembers,
   };

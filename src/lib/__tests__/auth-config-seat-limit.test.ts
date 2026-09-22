@@ -29,16 +29,16 @@ function userWithSeatStatus({
   } as any;
 }
 
-describe("auth.config authorized() — 7-Day warning & 1-Week lockout gate", () => {
-  it("allows normal dashboard access during the 7-day warning period (seatWarningActive = true, seatLimitExceeded = false)", async () => {
+describe("auth.config authorized() — seat overflow payment gate", () => {
+  it("allows normal dashboard access during soft overflow warning (seatWarningActive = true, seatLimitExceeded = false)", async () => {
     const result = await authConfig.callbacks!.authorized!({
-      auth: userWithSeatStatus({ seatWarningActive: true, seatLimitExceeded: false, seatWarningDaysLeft: 5 }),
+      auth: userWithSeatStatus({ seatWarningActive: true, seatLimitExceeded: false, seatWarningDaysLeft: null }),
       request: makeRequest("/traffic-lights"),
     } as any);
     expect(result).toBe(true);
   });
 
-  it("redirects CHAPTER_ADMIN to /account/seat-limit only after the 7-day period has elapsed (seatLimitExceeded = true)", async () => {
+  it("redirects CHAPTER_ADMIN to /account/seat-limit when seatLimitExceeded = true", async () => {
     const result: any = await authConfig.callbacks!.authorized!({
       auth: userWithSeatStatus({ seatLimitExceeded: true, seatWarningActive: false }),
       request: makeRequest("/traffic-lights"),
