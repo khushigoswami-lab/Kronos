@@ -8,6 +8,11 @@ const { mockPrisma } = vi.hoisted(() => ({
 
 vi.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
 
+vi.mock("@/lib/chapter-access", () => ({
+  userCanAccessChapter: vi.fn(),
+}));
+
+import { userCanAccessChapter } from "@/lib/chapter-access";
 import {
   isChapterOperator,
   hasDesignation,
@@ -19,50 +24,59 @@ const CHAPTER_ID = "chapter-1";
 const OTHER_CHAPTER_ID = "chapter-2";
 
 describe("isChapterOperator", () => {
-  it("returns true for SUPER_ADMIN regardless of chapterId", () => {
-    expect(
+  beforeEach(() => {
+    vi.mocked(userCanAccessChapter).mockImplementation(
+      async (_userId, _role, chapterId, homeChapterId) => homeChapterId === chapterId,
+    );
+  });
+
+  it("returns true for SUPER_ADMIN regardless of chapterId", async () => {
+    await expect(
       isChapterOperator(
         { id: "u-super", role: "SUPER_ADMIN", chapterId: null },
         CHAPTER_ID,
       ),
-    ).toBe(true);
+    ).resolves.toBe(true);
   });
 
-  it("returns true for CHAPTER_ADMIN with matching chapterId", () => {
-    expect(
+  it("returns true for CHAPTER_ADMIN with access to the chapter", async () => {
+    await expect(
       isChapterOperator(
         { id: "u-admin", role: "CHAPTER_ADMIN", chapterId: CHAPTER_ID },
         CHAPTER_ID,
       ),
-    ).toBe(true);
+    ).resolves.toBe(true);
   });
 
-  it("returns false for CHAPTER_ADMIN of a different chapter", () => {
-    expect(
+  it("returns false for CHAPTER_ADMIN without access to the chapter", async () => {
+    await expect(
       isChapterOperator(
         { id: "u-admin", role: "CHAPTER_ADMIN", chapterId: OTHER_CHAPTER_ID },
         CHAPTER_ID,
       ),
-    ).toBe(false);
+    ).resolves.toBe(false);
   });
 
-  it("returns false for LT_MEMBER", () => {
-    expect(
+  it("returns false for LT_MEMBER", async () => {
+    await expect(
       isChapterOperator(
         { id: "u-lt", role: "LT_MEMBER", chapterId: CHAPTER_ID, memberId: "m1" },
         CHAPTER_ID,
       ),
-    ).toBe(false);
+    ).resolves.toBe(false);
   });
 
-  it("returns false for null / undefined user", () => {
-    expect(isChapterOperator(null, CHAPTER_ID)).toBe(false);
+  it("returns false for null / undefined user", async () => {
+    await expect(isChapterOperator(null, CHAPTER_ID)).resolves.toBe(false);
   });
 });
 
 describe("hasDesignation", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(userCanAccessChapter).mockImplementation(
+      async (_userId, _role, chapterId, homeChapterId) => homeChapterId === chapterId,
+    );
   });
 
   it("returns true for SUPER_ADMIN", async () => {
@@ -173,6 +187,10 @@ describe("hasDesignation", () => {
 });
 
 describe("resolveChapterUserPermissions", () => {
+  beforeEach(() => {
+    vi.mocked(userCanAccessChapter).mockResolvedValue(true);
+  });
+
   it("grants full permissions to Chapter Admin operator", async () => {
     const perms = await resolveChapterUserPermissions(
       { id: "u-admin", role: "CHAPTER_ADMIN", chapterId: CHAPTER_ID, memberId: null },

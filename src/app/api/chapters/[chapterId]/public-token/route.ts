@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
+import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
 import { prisma } from "@/lib/prisma";
 import crypto from "crypto";
 
@@ -11,7 +12,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
   const { chapterId } = await params;
   const session = await auth();
 
-  if (!session?.user || (session.user.role === "CHAPTER_ADMIN" && session.user.chapterId !== chapterId)) {
+  if (!session?.user || (session.user.role === "CHAPTER_ADMIN" && !(await userMayAccessChapterRoute(session.user, chapterId)))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
@@ -31,7 +32,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
   const { chapterId } = await params;
   const session = await auth();
 
-  if (!session?.user || (session.user.role === "CHAPTER_ADMIN" && session.user.chapterId !== chapterId)) {
+  if (!session?.user || (session.user.role === "CHAPTER_ADMIN" && !(await userMayAccessChapterRoute(session.user, chapterId)))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 

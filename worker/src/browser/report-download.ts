@@ -8,6 +8,7 @@ import {
   datepickerNavStep,
   type MeetingDay as MeetingDayType,
 } from "../utils/meeting-schedule";
+import { ensureBniConnectChapterSelected } from "./chapter-select";
 
 export interface DownloadResult {
   success: boolean;
@@ -218,13 +219,14 @@ async function searchAndOpenChapterReport(
  */
 export async function downloadPalmsReport(
   page: Page,
-  reportMonth?: string | null
+  reportMonth?: string | null,
+  chapterName?: string
 ): Promise<DownloadResult> {
   try {
-    logger.info("Starting PALMS report fetch", { reportMonth });
+    logger.info("Starting PALMS report fetch", { reportMonth, chapterName });
 
     // STEP 1: Navigate to Reports > Chapter
-    await navigateToChapterReports(page);
+    await navigateToChapterReports(page, chapterName);
 
     // STEP 2: Click on Summary PALMS Report
     logger.debug("Opening Summary PALMS Report");
@@ -420,15 +422,20 @@ async function setSponsorLifetimeDateRange(page: Page): Promise<void> {
 export async function downloadSlipsAuditReport(
   page: Page,
   meetingDate?: string | null,
-  chapterMeetingDay: MeetingDay = "WEDNESDAY"
+  chapterMeetingDay: MeetingDay = "WEDNESDAY",
+  chapterName?: string
 ): Promise<DownloadResult> {
   try {
-    logger.info("Starting Slips Audit report fetch", { meetingDate, chapterMeetingDay });
+    logger.info("Starting Slips Audit report fetch", {
+      meetingDate,
+      chapterMeetingDay,
+      chapterName,
+    });
 
     // STEP 1: Navigate to Operations > Chapter > Meeting Management
     await longDelay();
     await dismissOpenDialogs(page);
-    await navigateToDashboard(page);
+    await navigateToDashboard(page, chapterName);
 
     logger.debug("Clicking Operations menu");
     await clickOperationsMenu(page);
@@ -675,12 +682,13 @@ export async function downloadSlipsAuditReport(
  */
 export async function downloadSponsorReport(
   page: Page,
-  reportMonth?: string | null
+  reportMonth?: string | null,
+  chapterName?: string
 ): Promise<DownloadResult> {
   try {
-    logger.info("Starting Sponsor report fetch", { reportMonth });
+    logger.info("Starting Sponsor report fetch", { reportMonth, chapterName });
 
-    await navigateToChapterReports(page);
+    await navigateToChapterReports(page, chapterName);
 
     logger.debug("Opening Sponsor Report");
     await searchAndOpenChapterReport(page, "sponsor", [
@@ -851,7 +859,7 @@ async function dismissOpenDialogs(page: Page): Promise<void> {
 /**
  * Navigate to the BNI Connect dashboard to reset page state.
  */
-async function navigateToDashboard(page: Page): Promise<void> {
+async function navigateToDashboard(page: Page, chapterName?: string): Promise<void> {
   let baseUrl = config.bni.baseUrl || "https://www.bniconnectglobal.com";
   try {
     const currentUrl = page.url();
@@ -867,6 +875,10 @@ async function navigateToDashboard(page: Page): Promise<void> {
     logger.warn("Navigate to dashboard warning", { error: err.message });
   });
   await mediumDelay();
+
+  if (chapterName) {
+    await ensureBniConnectChapterSelected(page, chapterName);
+  }
 }
 
 /**
@@ -1052,14 +1064,17 @@ async function clickChapterReportsLink(page: Page): Promise<void> {
 /**
  * Helper: Navigate to Reports > Chapter tab
  */
-async function navigateToChapterReports(page: Page): Promise<void> {
+async function navigateToChapterReports(page: Page, chapterName?: string): Promise<void> {
   if (await isOnChapterReportsListPage(page)) {
     logger.debug("Already on Chapter Reports list page");
+    if (chapterName) {
+      await ensureBniConnectChapterSelected(page, chapterName);
+    }
     return;
   }
 
   await dismissOpenDialogs(page);
-  await navigateToDashboard(page);
+  await navigateToDashboard(page, chapterName);
 
   // The empty sidebar dump seen in production (`nav: []`) means the page had
   // ZERO <li> elements — consistent with landing on the login screen instead
@@ -1150,11 +1165,12 @@ async function extractMemberTableFromIframe(page: Page): Promise<string> {
  * Get Chapter Roster Report from BNI Connect Global
  */
 export async function downloadChapterRosterReport(
-  page: Page
+  page: Page,
+  chapterName?: string
 ): Promise<DownloadResult> {
   try {
-    logger.info("Starting Chapter Roster report fetch");
-    await navigateToChapterReports(page);
+    logger.info("Starting Chapter Roster report fetch", { chapterName });
+    await navigateToChapterReports(page, chapterName);
 
     logger.debug("Opening Chapter Roster Report");
     await searchAndOpenChapterReport(page, "roster", [/Chapter Roster Report/i, /Roster Report/i]);
@@ -1197,11 +1213,12 @@ export async function downloadChapterRosterReport(
  * Get Member Training Report (Member Success Program) from BNI Connect Global
  */
 export async function downloadMemberTrainingReport(
-  page: Page
+  page: Page,
+  chapterName?: string
 ): Promise<DownloadResult> {
   try {
-    logger.info("Starting Member Training report fetch");
-    await navigateToChapterReports(page);
+    logger.info("Starting Member Training report fetch", { chapterName });
+    await navigateToChapterReports(page, chapterName);
 
     logger.debug("Opening Member Training Report");
     await searchAndOpenChapterReport(page, "training", [/Member Training Report/i, /Training Report/i]);
@@ -1256,11 +1273,12 @@ export async function downloadMemberTrainingReport(
  */
 export async function downloadVisitorReport(
   page: Page,
-  reportMonth?: string | null
+  reportMonth?: string | null,
+  chapterName?: string
 ): Promise<DownloadResult> {
   try {
-    logger.info("Starting Visitor report fetch", { reportMonth });
-    await navigateToChapterReports(page);
+    logger.info("Starting Visitor report fetch", { reportMonth, chapterName });
+    await navigateToChapterReports(page, chapterName);
 
     logger.debug("Opening Visitor Report");
     await searchAndOpenChapterReport(page, "visitor", [/Visitor Report/i]);
@@ -1347,26 +1365,27 @@ export async function downloadReport(
   reportType: BniReportType,
   reportMonth?: string | null,
   meetingDate?: string | null,
-  chapterMeetingDay?: MeetingDay
+  chapterMeetingDay?: MeetingDay,
+  chapterName?: string
 ): Promise<DownloadResult> {
   switch (reportType) {
     case "PALMS":
-      return downloadPalmsReport(page, reportMonth);
+      return downloadPalmsReport(page, reportMonth, chapterName);
 
     case "SLIPS_AUDIT":
-      return downloadSlipsAuditReport(page, meetingDate, chapterMeetingDay);
+      return downloadSlipsAuditReport(page, meetingDate, chapterMeetingDay, chapterName);
 
     case "SPONSOR":
-      return downloadSponsorReport(page, reportMonth);
+      return downloadSponsorReport(page, reportMonth, chapterName);
 
     case "CHAPTER_ROSTER":
-      return downloadChapterRosterReport(page);
+      return downloadChapterRosterReport(page, chapterName);
 
     case "MEMBER_TRAINING":
-      return downloadMemberTrainingReport(page);
+      return downloadMemberTrainingReport(page, chapterName);
 
     case "VISITOR":
-      return downloadVisitorReport(page, reportMonth);
+      return downloadVisitorReport(page, reportMonth, chapterName);
 
     default:
       return {

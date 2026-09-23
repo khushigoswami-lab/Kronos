@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
+import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
 import { prisma } from "@/lib/prisma";
 import { aggregatePerformanceReport, orderMembersBySeating } from "@/lib/reports/performance-report";
 import { loadPublishedSeatingMembers } from "@/lib/ppt/seating-members";
@@ -17,8 +18,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
     if (
-      session.user.role !== "SUPER_ADMIN" &&
-      session.user.chapterId !== chapterId
+      session.user.role !== "SUPER_ADMIN" && !(await userMayAccessChapterRoute(session.user, chapterId))
     ) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }

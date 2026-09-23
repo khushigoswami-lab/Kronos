@@ -5,6 +5,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
+import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
 import { prisma } from "@/lib/prisma";
 import { BniReportType } from "@prisma/client";
 
@@ -33,7 +34,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     // Check authorization
     if (
       session.user.role === "CHAPTER_ADMIN" &&
-      session.user.chapterId !== chapterId
+      !(await userMayAccessChapterRoute(session.user, chapterId))
     ) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }

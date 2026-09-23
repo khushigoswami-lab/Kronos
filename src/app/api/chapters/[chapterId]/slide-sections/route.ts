@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
+import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
 import { prisma } from "@/lib/prisma";
 import { SLIDE_SECTIONS } from "@/lib/ppt-slides";
 import { z } from "zod";
@@ -14,7 +15,7 @@ async function getChapterAndCheckAccess(chapterId: string) {
     return { error: "Unauthorized", status: 401 };
   }
 
-  if (session.user.role === "CHAPTER_ADMIN" && session.user.chapterId !== chapterId) {
+  if (session.user.role === "CHAPTER_ADMIN" && !(await userMayAccessChapterRoute(session.user, chapterId))) {
     return { error: "Forbidden", status: 403 };
   }
 

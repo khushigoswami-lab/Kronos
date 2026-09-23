@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
+import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
 import { prisma } from "@/lib/prisma";
 import { z } from "zod";
 
@@ -21,7 +22,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     }
 
     const { chapterId } = await params;
-    if (session.user.role !== "SUPER_ADMIN" && session.user.chapterId !== chapterId) {
+    if (session.user.role !== "SUPER_ADMIN" && !(await userMayAccessChapterRoute(session.user, chapterId))) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
     if (session.user.role !== "SUPER_ADMIN" && !(session.user.planKeys ?? []).includes("ppt")) {

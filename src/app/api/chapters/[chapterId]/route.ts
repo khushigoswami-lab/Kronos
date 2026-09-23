@@ -9,6 +9,7 @@ import {
   type ChapterSettingsChange,
 } from "@/lib/email";
 import { archivedSlugForSoftDelete } from "@/lib/chapter-access";
+import { assertChapterRouteAccess } from "@/lib/chapter-api-access";
 
 type RouteParams = { params: Promise<{ chapterId: string }> };
 
@@ -73,13 +74,9 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Chapter not found" }, { status: 404 });
     }
 
-    // Super admin can access any chapter, chapter admin only their own
-    if (
-      session.user.role !== "SUPER_ADMIN" &&
-      session.user.chapterId !== chapter.id &&
-      session.user.chapterSlug !== chapter.slug
-    ) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    const access = await assertChapterRouteAccess(session.user, chapter.id);
+    if (access instanceof NextResponse) {
+      return access;
     }
 
     return NextResponse.json({ data: chapter });

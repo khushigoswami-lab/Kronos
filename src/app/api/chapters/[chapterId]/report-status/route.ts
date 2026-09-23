@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
+import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
 import { prisma } from "@/lib/prisma";
 
 export async function GET(
@@ -11,7 +12,10 @@ export async function GET(
     const { chapterId } = await params;
 
     // Verify access to chapter
-    if (user.role !== "SUPER_ADMIN" && user.chapterId !== chapterId) {
+    if (
+      user.role !== "SUPER_ADMIN" &&
+      !(await userMayAccessChapterRoute(user, chapterId))
+    ) {
       return NextResponse.json({ error: "Access denied" }, { status: 403 });
     }
 

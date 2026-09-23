@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { PptDeckType, PptLayoutOption } from "@prisma/client";
 import { auth } from "@/lib/auth";
+import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
 import { prisma } from "@/lib/prisma";
 import { PPT_DECK_TYPES } from "@/lib/ppt/deck-type";
 import { pptLayoutOptionSchema } from "@/lib/ppt/layout-options";
@@ -19,7 +20,7 @@ async function guard(chapterId: string): Promise<{ error?: NextResponse }> {
   if (!session?.user) {
     return { error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) };
   }
-  if (session.user.role !== "SUPER_ADMIN" && session.user.chapterId !== chapterId) {
+  if (session.user.role !== "SUPER_ADMIN" && !(await userMayAccessChapterRoute(session.user, chapterId))) {
     return { error: NextResponse.json({ error: "Forbidden" }, { status: 403 }) };
   }
   return {};

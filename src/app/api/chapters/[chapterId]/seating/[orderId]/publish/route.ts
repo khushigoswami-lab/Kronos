@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
+import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
 import { prisma } from "@/lib/prisma";
 
 type RouteParams = { params: Promise<{ chapterId: string; orderId: string }> };
@@ -28,8 +29,7 @@ export async function POST(
 
     // Super admin can publish any chapter's order; chapter admin only their own
     if (
-      session.user.role !== "SUPER_ADMIN" &&
-      session.user.chapterId !== chapterId
+      session.user.role !== "SUPER_ADMIN" && !(await userMayAccessChapterRoute(session.user, chapterId))
     ) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }

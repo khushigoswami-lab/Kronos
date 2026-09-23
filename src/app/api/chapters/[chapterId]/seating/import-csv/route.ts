@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import Papa from "papaparse";
 import * as XLSX from "xlsx";
 import { auth } from "@/lib/auth";
+import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
 import { prisma } from "@/lib/prisma";
 import { titleCaseName } from "@/lib/utils";
 import { detectFileFormat } from "@/lib/import/excel-parser";
@@ -317,8 +318,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     }
 
     if (
-      session.user.role !== "SUPER_ADMIN" &&
-      session.user.chapterId !== chapterId
+      session.user.role !== "SUPER_ADMIN" && !(await userMayAccessChapterRoute(session.user, chapterId))
     ) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }

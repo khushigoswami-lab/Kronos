@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
+import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
 import { prisma } from "@/lib/prisma";
 import {
   createActivityDataSchema,
@@ -24,7 +25,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     // Chapter admins can only access their own chapter
     if (
       session.user.role === "CHAPTER_ADMIN" &&
-      session.user.chapterId !== chapterId
+      !(await userMayAccessChapterRoute(session.user, chapterId))
     ) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
@@ -126,7 +127,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     // Chapter admins can only access their own chapter
     if (
       session.user.role === "CHAPTER_ADMIN" &&
-      session.user.chapterId !== chapterId
+      !(await userMayAccessChapterRoute(session.user, chapterId))
     ) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }

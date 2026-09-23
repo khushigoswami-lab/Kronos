@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { auth } from "@/lib/auth";
+import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
 import { prisma } from "@/lib/prisma";
 import { PPT_DECK_TYPES } from "@/lib/ppt/deck-type";
 
@@ -25,7 +26,7 @@ async function requirePptChapter(chapterId: string) {
       ),
     };
   }
-  if (session.user.role === "CHAPTER_ADMIN" && session.user.chapterId !== chapterId) {
+  if (session.user.role === "CHAPTER_ADMIN" && !(await userMayAccessChapterRoute(session.user, chapterId))) {
     return { error: NextResponse.json({ error: "Forbidden" }, { status: 403 }) };
   }
   return { session };

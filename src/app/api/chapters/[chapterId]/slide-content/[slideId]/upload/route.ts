@@ -15,6 +15,7 @@ import { writeFile, mkdir, stat } from "fs/promises";
 import path from "path";
 import { randomUUID } from "crypto";
 import { auth } from "@/lib/auth";
+import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
 import {
   validateUpload,
   validateUploadBytes,
@@ -53,7 +54,10 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       );
     }
 
-    if (session.user.role === "CHAPTER_ADMIN" && session.user.chapterId !== chapterId) {
+    if (
+      session.user.role === "CHAPTER_ADMIN" &&
+      !(await userMayAccessChapterRoute(session.user, chapterId))
+    ) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 

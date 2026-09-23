@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { auth } from "@/lib/auth";
+import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
 import { prisma } from "@/lib/prisma";
 import { PPT_DECK_TYPES } from "@/lib/ppt/deck-type";
 
@@ -22,7 +23,10 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     if (session.user.role !== "SUPER_ADMIN" && !(session.user.planKeys ?? []).includes("ppt")) {
       return NextResponse.json({ error: "This chapter does not have the ppt plan." }, { status: 403 });
     }
-    if (session.user.role === "CHAPTER_ADMIN" && session.user.chapterId !== chapterId) {
+    if (
+      session.user.role === "CHAPTER_ADMIN" &&
+      !(await userMayAccessChapterRoute(session.user, chapterId))
+    ) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
@@ -57,7 +61,10 @@ export async function DELETE(_request: NextRequest, { params }: RouteParams) {
     if (session.user.role !== "SUPER_ADMIN" && !(session.user.planKeys ?? []).includes("ppt")) {
       return NextResponse.json({ error: "This chapter does not have the ppt plan." }, { status: 403 });
     }
-    if (session.user.role === "CHAPTER_ADMIN" && session.user.chapterId !== chapterId) {
+    if (
+      session.user.role === "CHAPTER_ADMIN" &&
+      !(await userMayAccessChapterRoute(session.user, chapterId))
+    ) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 

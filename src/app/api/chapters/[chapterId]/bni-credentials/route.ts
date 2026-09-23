@@ -7,6 +7,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
+import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
 import { prisma } from "@/lib/prisma";
 import { z } from "zod";
 import { encryptCredentials } from "@/lib/crypto/credentials";
@@ -33,7 +34,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     // Check authorization
     if (
       session.user.role === "CHAPTER_ADMIN" &&
-      session.user.chapterId !== chapterId
+      !(await userMayAccessChapterRoute(session.user, chapterId))
     ) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
@@ -84,7 +85,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     // Check authorization
     if (
       session.user.role === "CHAPTER_ADMIN" &&
-      session.user.chapterId !== chapterId
+      !(await userMayAccessChapterRoute(session.user, chapterId))
     ) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
@@ -202,7 +203,7 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
     // Check authorization
     if (
       session.user.role === "CHAPTER_ADMIN" &&
-      session.user.chapterId !== chapterId
+      !(await userMayAccessChapterRoute(session.user, chapterId))
     ) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }

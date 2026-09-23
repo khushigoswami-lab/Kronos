@@ -17,7 +17,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    if (!isChapterOperator(session.user, chapterId)) {
+    if (!(await isChapterOperator(session.user, chapterId))) {
       return NextResponse.json({ error: "Forbidden: Chapter Admin access required" }, { status: 403 });
     }
 

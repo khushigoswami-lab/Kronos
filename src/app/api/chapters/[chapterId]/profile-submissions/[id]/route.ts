@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
+import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
 import { prisma } from "@/lib/prisma";
 import { titleCaseName } from "@/lib/utils";
 import { snapshotMemberProfile } from "@/lib/profile-snapshot";
@@ -16,7 +17,7 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  if (session.user.role !== "SUPER_ADMIN" && session.user.chapterId !== chapterId) {
+  if (session.user.role !== "SUPER_ADMIN" && !(await userMayAccessChapterRoute(session.user, chapterId))) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
@@ -68,11 +69,11 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  if (session.user.role !== "SUPER_ADMIN" && session.user.chapterId !== chapterId) {
+  if (session.user.role !== "SUPER_ADMIN" && !(await userMayAccessChapterRoute(session.user, chapterId))) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  const isOperator = isChapterOperator(session.user, chapterId);
+  const isOperator = await isChapterOperator(session.user, chapterId);
   const isVp = await hasDesignation(session.user, chapterId, ROLE_SLUGS.VP);
   const canReview = isOperator || isVp;
   if (!canReview) {

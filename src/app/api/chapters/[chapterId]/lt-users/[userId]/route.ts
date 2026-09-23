@@ -16,7 +16,7 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    if (!isChapterOperator(session.user, chapterId)) {
+    if (!(await isChapterOperator(session.user, chapterId))) {
       return NextResponse.json({ error: "Forbidden: Chapter Admin access required" }, { status: 403 });
     }
 
@@ -78,7 +78,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    if (!isChapterOperator(session.user, chapterId)) {
+    if (!(await isChapterOperator(session.user, chapterId))) {
       return NextResponse.json({ error: "Forbidden: Chapter Admin access required" }, { status: 403 });
     }
 
@@ -202,7 +202,7 @@ export async function DELETE(_request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    if (!isChapterOperator(session.user, chapterId)) {
+    if (!(await isChapterOperator(session.user, chapterId))) {
       return NextResponse.json({ error: "Forbidden: Chapter Admin access required" }, { status: 403 });
     }
 

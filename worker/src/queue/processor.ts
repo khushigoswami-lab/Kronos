@@ -5,6 +5,7 @@ import { ClaimedJob, completeJob, rescheduleJob } from "./poller";
 import { BrowserManager } from "../browser/manager";
 import { loginToBniConnect, isSessionValid, LoginResult } from "../browser/bni-login";
 import { downloadReport, DownloadResult } from "../browser/report-download";
+import { ensureBniConnectChapterSelected } from "../browser/chapter-select";
 import { decryptCredentials } from "../crypto/credentials";
 import { BniReportType, MeetingDay, Prisma } from "@prisma/client";
 import { subMonths, format } from "date-fns";
@@ -98,6 +99,24 @@ export async function processJob(
         validationError: null,
       },
     });
+
+    // Shared BNI logins must switch the Connect chapter dropdown before any fetch.
+    try {
+      await ensureBniConnectChapterSelected(page, job.chapter.name);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      logger.error("Failed to select BNI Connect chapter after login", {
+        jobId: job.id,
+        chapterId: job.chapterId,
+        chapterName: job.chapter.name,
+        error: message,
+      });
+      return {
+        success: false,
+        results,
+        error: message,
+      };
+    }
 
     // Log validation job behavior change: now fetches reports for trial
     if (job.triggerType === "VALIDATION") {
@@ -229,6 +248,41 @@ export async function processJob(
             jobId: job.id,
             reportType,
           });
+
+          try {
+            await ensureBniConnectChapterSelected(page, job.chapter.name);
+          } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            logger.error("Failed to re-select BNI Connect chapter after re-login", {
+              jobId: job.id,
+              reportType,
+              chapterName: job.chapter.name,
+              error: message,
+            });
+
+            results.set(reportType, {
+              success: false,
+              reportType,
+              error: message,
+            });
+
+            await prisma.bniFetchHistory.create({
+              data: {
+                chapterId: job.chapterId,
+                jobId: job.id,
+                reportType,
+                reportMonth: job.reportMonth || getCurrentMonth(),
+                success: false,
+                errorMessage: message,
+                startedAt: new Date(startTime),
+                completedAt: new Date(),
+                durationMs: Date.now() - startTime,
+              },
+            });
+
+            overallSuccess = false;
+            continue;
+          }
         }
 
         // Pass chapter's meetingDay for Slips Audit report
@@ -238,7 +292,8 @@ export async function processJob(
           reportType,
           job.reportMonth,
           null, // meetingDate - let the function calculate from meetingDay
-          chapterMeetingDay
+          chapterMeetingDay,
+          job.chapter.name
         );
         results.set(reportType, downloadResult);
 

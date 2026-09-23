@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
+import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
 import { detectReportType } from "@/lib/import/excel-parser";
 import { isPdfBuffer, parsePdfBuffer } from "@/lib/import/pdf-parser";
 import * as XLSX from "xlsx";
@@ -14,7 +15,10 @@ export async function POST(
     const { chapterId } = await params;
 
     // Verify access to chapter
-    if (user.role !== "SUPER_ADMIN" && user.chapterId !== chapterId) {
+    if (
+      user.role !== "SUPER_ADMIN" &&
+      !(await userMayAccessChapterRoute(user, chapterId))
+    ) {
       return NextResponse.json({ error: "Access denied" }, { status: 403 });
     }
 

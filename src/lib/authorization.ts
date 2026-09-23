@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { userCanAccessChapter } from "@/lib/chapter-access";
 
 export interface SessionUser {
   id: string;
@@ -20,9 +21,20 @@ export const ROLE_SLUGS = {
 } as const;
 
 /**
- * Checks if a user is a Super Admin or the chapter operator (Chapter Admin with matching chapterId).
+ * Checks if a user is a Super Admin or the chapter operator (Chapter Admin with access).
  */
-export function isChapterOperator(
+export async function isChapterOperator(
+  user: SessionUser | null | undefined,
+  chapterId: string,
+): Promise<boolean> {
+  if (!user) return false;
+  if (user.role === "SUPER_ADMIN") return true;
+  if (user.role !== "CHAPTER_ADMIN" || !user.id) return false;
+  return userCanAccessChapter(user.id, user.role, chapterId, user.chapterId);
+}
+
+/** @deprecated Use isChapterOperator (async). Sync check against JWT chapterId only. */
+export function isChapterOperatorSync(
   user: SessionUser | null | undefined,
   chapterId: string,
 ): boolean {
@@ -43,7 +55,7 @@ export async function hasDesignation(
 ): Promise<boolean> {
   if (!user) return false;
   if (user.role === "SUPER_ADMIN") return true;
-  if (user.chapterId !== chapterId) return false;
+  if (!(await userCanAccessChapter(user.id, user.role, chapterId, user.chapterId))) return false;
 
   const slugs: string[] = Array.isArray(allowedSlugs) ? [...allowedSlugs] : [allowedSlugs];
 
@@ -102,7 +114,7 @@ export async function resolveChapterUserPermissions(
   user: SessionUser | null | undefined,
   chapterId: string,
 ) {
-  if (!user || (user.role !== "SUPER_ADMIN" && user.chapterId !== chapterId)) {
+  if (!user || (user.role !== "SUPER_ADMIN" && !(await userCanAccessChapter(user.id, user.role, chapterId, user.chapterId)))) {
     return {
       canManageChapter: false,
       canManageLtUsers: false,
@@ -116,7 +128,7 @@ export async function resolveChapterUserPermissions(
     };
   }
 
-  const isOp = isChapterOperator(user, chapterId);
+  const isOp = await isChapterOperator(user, chapterId);
   if (isOp) {
     return {
       canManageChapter: true,

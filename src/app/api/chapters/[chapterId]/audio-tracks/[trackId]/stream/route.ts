@@ -9,6 +9,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createReadStream, statSync } from "fs";
 import { auth } from "@/lib/auth";
+import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
 import { prisma } from "@/lib/prisma";
 import { Readable } from "stream";
 
@@ -26,7 +27,10 @@ export async function GET(_req: NextRequest, { params }: RouteParams) {
     if (!session?.user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
-    if (session.user.role === "CHAPTER_ADMIN" && session.user.chapterId !== chapterId) {
+    if (
+      session.user.role === "CHAPTER_ADMIN" &&
+      !(await userMayAccessChapterRoute(session.user, chapterId))
+    ) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
