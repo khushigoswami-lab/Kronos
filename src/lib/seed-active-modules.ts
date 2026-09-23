@@ -4,23 +4,28 @@ import { DEFAULT_TENURE_MONTHS } from "@/lib/billing/proration";
 
 type PrismaTransactionClient = Prisma.TransactionClient | PrismaClient;
 
+export type SeedModulesResult = {
+  count: number;
+  keys: string[];
+};
+
 /**
  * Subscribe a chapter to every ACTIVE catalog module for one tenure.
- * Used when Super Admin creates a chapter so it is immediately usable
- * (nav + fetch) once BNI credentials are connected.
+ * Used for Super Admin chapter create and self-serve signup activation
+ * so CHAPTER_ADMIN always sees the full nav (all plan pages).
  */
 export async function seedActiveModuleSubscriptions(
   client: PrismaTransactionClient,
   chapterId: string,
-): Promise<number> {
+): Promise<SeedModulesResult> {
   const settings = await getPlatformSettings();
   const tenureMonths = settings.tenureMonths || DEFAULT_TENURE_MONTHS;
 
   const modules = await client.module.findMany({
     where: { status: "ACTIVE" },
-    select: { id: true },
+    select: { id: true, key: true },
   });
-  if (modules.length === 0) return 0;
+  if (modules.length === 0) return { count: 0, keys: [] };
 
   const periodStart = new Date();
   const periodEnd = new Date(periodStart);
@@ -38,6 +43,7 @@ export async function seedActiveModuleSubscriptions(
       },
       update: {
         status: "ACTIVE",
+        currentPeriodStart: periodStart,
         currentPeriodEnd: periodEnd,
       },
     });
@@ -48,5 +54,5 @@ export async function seedActiveModuleSubscriptions(
     data: { subscriptionRenewalDate: periodEnd },
   });
 
-  return modules.length;
+  return { count: modules.length, keys: modules.map((m) => m.key) };
 }

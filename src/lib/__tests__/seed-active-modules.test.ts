@@ -27,15 +27,18 @@ describe("seedActiveModuleSubscriptions", () => {
       tenureMonths: 6,
     } as never);
     vi.mocked(prisma.module.findMany).mockResolvedValue([
-      { id: "m1" },
-      { id: "m2" },
+      { id: "m1", key: "traffic-lights" },
+      { id: "m2", key: "ppt" },
     ] as never);
     vi.mocked(prisma.chapterModuleSubscription.upsert).mockResolvedValue({} as never);
     vi.mocked(prisma.chapter.update).mockResolvedValue({} as never);
 
-    const count = await seedActiveModuleSubscriptions(prisma, "ch-new");
+    const result = await seedActiveModuleSubscriptions(prisma, "ch-new");
 
-    expect(count).toBe(2);
+    expect(result).toEqual({
+      count: 2,
+      keys: ["traffic-lights", "ppt"],
+    });
     expect(prisma.chapterModuleSubscription.upsert).toHaveBeenCalledTimes(2);
     expect(prisma.chapter.update).toHaveBeenCalledWith({
       where: { id: "ch-new" },
@@ -43,13 +46,16 @@ describe("seedActiveModuleSubscriptions", () => {
     });
   });
 
-  it("returns 0 when no active modules exist", async () => {
+  it("returns empty when no active modules exist", async () => {
     vi.mocked(getPlatformSettings).mockResolvedValue({
       tenureMonths: 6,
     } as never);
     vi.mocked(prisma.module.findMany).mockResolvedValue([]);
 
-    await expect(seedActiveModuleSubscriptions(prisma, "ch-new")).resolves.toBe(0);
+    await expect(seedActiveModuleSubscriptions(prisma, "ch-new")).resolves.toEqual({
+      count: 0,
+      keys: [],
+    });
     expect(prisma.chapterModuleSubscription.upsert).not.toHaveBeenCalled();
   });
 });

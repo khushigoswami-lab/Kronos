@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { getPlatformSettings } from "@/lib/billing-settings";
+import { seedActiveModuleSubscriptions } from "@/lib/seed-active-modules";
 
 const activateSchema = z.object({
   chapterId: z.string().min(1),
+  /** Accepted for backward compat; all ACTIVE catalog modules are always provisioned. */
   moduleKeys: z.array(z.string()).default([]),
 });
 
@@ -16,10 +17,8 @@ const activateSchema = z.object({
 // real Razorpay payment webhook flips it to ACTIVE. That gateway isn't wired
 // up yet (no credentials exist), so this route stands in for the webhook:
 // clicking "Activate" on /onboarding/purchase calls this directly, no charge,
-// flips status to ACTIVE, and creates a ChapterModuleSubscription row per
-// selected module (no SubscriptionPayment row — there's no real payment to
-// record). Replace with real webhook-driven activation once payment gateway
-// credentials exist — see that doc's §3 and §9 open items.
+// flips status to ACTIVE, and creates a ChapterModuleSubscription for every
+// ACTIVE catalog module so the chapter admin sees the full nav.
 export async function POST(request: NextRequest) {
   let body: unknown;
   try {
@@ -32,7 +31,7 @@ export async function POST(request: NextRequest) {
   if (!parsed.success) {
     return NextResponse.json({ error: "chapterId is required" }, { status: 400 });
   }
-  const { chapterId, moduleKeys } = parsed.data;
+  const { chapterId } = parsed.data;
 
   const admin = await prisma.user.findFirst({
     where: { chapterId, role: "CHAPTER_ADMIN" },
@@ -51,41 +50,13 @@ export async function POST(request: NextRequest) {
     });
   }
 
-  let subscribedModules: string[] = [];
-  if (moduleKeys.length > 0) {
-    const modules = await prisma.module.findMany({
-      where: { key: { in: moduleKeys }, status: "ACTIVE" },
-    });
-
-    const settings = await getPlatformSettings();
-    const periodStart = new Date();
-    const periodEnd = new Date(periodStart);
-    periodEnd.setMonth(periodEnd.getMonth() + settings.tenureMonths);
-
-    for (const mod of modules) {
-      await prisma.chapterModuleSubscription.upsert({
-        where: { chapterId_moduleId: { chapterId, moduleId: mod.id } },
-        create: {
-          chapterId,
-          moduleId: mod.id,
-          status: "ACTIVE",
-          currentPeriodStart: periodStart,
-          currentPeriodEnd: periodEnd,
-        },
-        update: {},
-      });
-    }
-    subscribedModules = modules.map((m) => m.key);
-
-    if (subscribedModules.length > 0) {
-      await prisma.chapter.update({
-        where: { id: chapterId },
-        data: { subscriptionRenewalDate: periodEnd },
-      });
-    }
-  }
+  const seeded = await seedActiveModuleSubscriptions(prisma, chapterId);
 
   return NextResponse.json({
-    data: { activated: true, alreadyActive: wasAlreadyActive, subscribedModules },
+    data: {
+      activated: true,
+      alreadyActive: wasAlreadyActive,
+      subscribedModules: seeded.keys,
+    },
   });
 }

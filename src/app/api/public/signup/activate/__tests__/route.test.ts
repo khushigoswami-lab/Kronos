@@ -1,4 +1,4 @@
-import { describe, test, expect, vi, afterEach } from "vitest";
+import { describe, test, expect, vi, afterEach, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
 import { POST } from "../route";
 
@@ -48,11 +48,16 @@ const FIXTURE_MODULE = {
 
 describe("POST /api/public/signup/activate", () => {
   afterEach(() => vi.restoreAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
 
   test("computes the module subscription periodEnd from getPlatformSettings' tenureMonths, not a hardcoded value", async () => {
     vi.mocked(prisma.user.findFirst).mockResolvedValue(FIXTURE_ADMIN as never);
     vi.mocked(prisma.user.update).mockResolvedValue({ ...FIXTURE_ADMIN, status: "ACTIVE" } as never);
-    vi.mocked(prisma.module.findMany).mockResolvedValue([FIXTURE_MODULE] as never);
+    vi.mocked(prisma.module.findMany).mockResolvedValue([
+      { id: "mod-1", key: "traffic-lights", status: "ACTIVE" },
+    ] as never);
     vi.mocked(prisma.chapterModuleSubscription.upsert).mockResolvedValue({} as never);
     vi.mocked(prisma.chapter.update).mockResolvedValue({} as never);
     vi.mocked(getPlatformSettings).mockResolvedValue({
@@ -84,5 +89,41 @@ describe("POST /api/public/signup/activate", () => {
     const sixMonthsOut = new Date(before);
     sixMonthsOut.setMonth(sixMonthsOut.getMonth() + 6);
     expect(currentPeriodEnd.getTime()).toBeLessThan(sixMonthsOut.getTime());
+  });
+
+  test("provisions every ACTIVE catalog module so chapter admin gets full nav", async () => {
+    vi.mocked(prisma.user.findFirst).mockResolvedValue(FIXTURE_ADMIN as never);
+    vi.mocked(prisma.user.update).mockResolvedValue({ ...FIXTURE_ADMIN, status: "ACTIVE" } as never);
+    vi.mocked(prisma.module.findMany).mockResolvedValue([
+      { id: "mod-1", key: "traffic-lights", status: "ACTIVE" },
+      { id: "mod-2", key: "ppt", status: "ACTIVE" },
+      { id: "mod-3", key: "reports", status: "ACTIVE" },
+    ] as never);
+    vi.mocked(prisma.chapterModuleSubscription.upsert).mockResolvedValue({} as never);
+    vi.mocked(prisma.chapter.update).mockResolvedValue({} as never);
+    vi.mocked(getPlatformSettings).mockResolvedValue({
+      id: "singleton",
+      tenureMonths: 6,
+      gracePeriodDays: 2,
+      updatedAt: new Date(),
+      updatedBy: null,
+    } as never);
+
+    // Client only asked for one module — server still grants all ACTIVE ones
+    const response = await POST(
+      makeRequest({ chapterId: "chapter-1", moduleKeys: ["traffic-lights"] }),
+    );
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.data.subscribedModules).toEqual([
+      "traffic-lights",
+      "ppt",
+      "reports",
+    ]);
+    expect(prisma.module.findMany).toHaveBeenCalledWith({
+      where: { status: "ACTIVE" },
+      select: { id: true, key: true },
+    });
+    expect(prisma.chapterModuleSubscription.upsert).toHaveBeenCalledTimes(3);
   });
 });

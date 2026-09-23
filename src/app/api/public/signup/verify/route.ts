@@ -197,57 +197,63 @@ export async function POST(request: NextRequest) {
       const orderPayload = pendingOrder?.payload as any;
       const isVoucherActive = Boolean(orderPayload?.appliedVoucher);
 
-      // B. Provision Modules
+      // B. Provision ALL ACTIVE catalog modules so chapter admin gets full nav
       let subscribedKeys: string[] = [];
-      if (moduleKeys.length > 0) {
-        const modules = await tx.module.findMany({
-          where: { key: { in: moduleKeys }, status: "ACTIVE" },
+      const modules = await tx.module.findMany({
+        where: { status: "ACTIVE" },
+      });
+
+      for (let i = 0; i < modules.length; i++) {
+        const mod = modules[i];
+        const sub = await tx.chapterModuleSubscription.upsert({
+          where: { chapterId_moduleId: { chapterId, moduleId: mod.id } },
+          create: {
+            chapterId,
+            moduleId: mod.id,
+            status: "ACTIVE",
+            currentPeriodStart: periodStart,
+            currentPeriodEnd: periodEnd,
+          },
+          update: {
+            status: "ACTIVE",
+            currentPeriodStart: periodStart,
+            currentPeriodEnd: periodEnd,
+          },
         });
 
-        for (let i = 0; i < modules.length; i++) {
-          const mod = modules[i];
-          const sub = await tx.chapterModuleSubscription.upsert({
-            where: { chapterId_moduleId: { chapterId, moduleId: mod.id } },
-            create: {
-              chapterId,
-              moduleId: mod.id,
-              status: "ACTIVE",
-              currentPeriodStart: periodStart,
-              currentPeriodEnd: periodEnd,
-            },
-            update: {
-              status: "ACTIVE",
-              currentPeriodStart: periodStart,
-              currentPeriodEnd: periodEnd,
-            },
+        // If voucher was applied (e.g. ₹1 test), allocate ₹1 on first module and ₹0 on others
+        const wasInOrder =
+          Array.isArray(moduleKeys) && moduleKeys.length > 0
+            ? moduleKeys.includes(mod.key)
+            : true;
+        const modulePrice = isVoucherActive
+          ? i === 0
+            ? 1
+            : 0
+          : wasInOrder
+            ? Number(mod.pricePerMemberPerTenure) * seatCount
+            : 0;
+
+        // Record payment audit entry
+        if (!bypassPayment && payment_id && (wasInOrder || isVoucherActive)) {
+          const gatewayRef = `${payment_id}_${mod.key}`;
+          const existingPayment = await tx.subscriptionPayment.findUnique({
+            where: { gatewayPaymentId: gatewayRef },
           });
-
-          // If voucher was applied (e.g. ₹1 test), allocate ₹1 on first module and ₹0 on others
-          const modulePrice = isVoucherActive
-            ? (i === 0 ? 1 : 0)
-            : Number(mod.pricePerMemberPerTenure) * seatCount;
-
-          // Record payment audit entry
-          if (!bypassPayment && payment_id) {
-            const gatewayRef = `${payment_id}_${mod.key}`;
-            const existingPayment = await tx.subscriptionPayment.findUnique({
-              where: { gatewayPaymentId: gatewayRef },
+          if (!existingPayment) {
+            await tx.subscriptionPayment.create({
+              data: {
+                subscriptionId: sub.id,
+                amount: modulePrice,
+                currency: "INR",
+                gatewayPaymentId: gatewayRef,
+                status: "SUCCESS",
+              },
             });
-            if (!existingPayment) {
-              await tx.subscriptionPayment.create({
-                data: {
-                  subscriptionId: sub.id,
-                  amount: modulePrice,
-                  currency: "INR",
-                  gatewayPaymentId: gatewayRef,
-                  status: "SUCCESS",
-                },
-              });
-            }
           }
         }
-        subscribedKeys = modules.map((m) => m.key);
       }
+      subscribedKeys = modules.map((m) => m.key);
 
       // C. Update Chapter Renewal Date (+ raise seat ceiling on overflow upgrade)
       const chapterUpdate: {
