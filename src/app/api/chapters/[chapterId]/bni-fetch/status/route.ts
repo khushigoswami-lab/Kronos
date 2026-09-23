@@ -256,6 +256,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
             createdAt: activeJob.createdAt,
             startedAt: activeJob.startedAt,
             attempts: activeJob.attempts,
+            lastError: activeJob.lastError,
           }
         : null,
       lastFetchByType,

@@ -581,7 +581,7 @@ export async function handleJobResult(
         }
       }
 
-      await rescheduleJob(job.id, delayMs);
+      await rescheduleJob(job.id, delayMs, result.error);
     } else {
       // Max retries exceeded
       logger.error("Job failed after max retries", {

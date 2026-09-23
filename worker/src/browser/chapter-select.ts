@@ -16,33 +16,64 @@ export function bniChapterNamesMatch(
   return normalizeBniChapterName(a) === normalizeBniChapterName(b);
 }
 
+/** Prefer the third toolbar dropdown when country/region/chapter are shown. */
+export function pickChapterDropdownIndex(dropdownCount: number): number {
+  if (dropdownCount >= 3) return 2;
+  if (dropdownCount > 0) return dropdownCount - 1;
+  return 0;
+}
+
 function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+function chapterOptionPattern(chapterName: string, exact = true): RegExp {
+  const trimmed = chapterName.trim();
+  if (exact) {
+    return new RegExp(`^${escapeRegex(trimmed)}$`, "i");
+  }
+  return new RegExp(escapeRegex(trimmed), "i");
+}
+
+function toolbarSelectLocator(page: Page) {
+  return page.locator(
+    '.MuiToolbar-root .MuiSelect-select, header .MuiSelect-select, [class*="topBar"] .MuiSelect-select, .MuiSelect-select, [role="combobox"]'
+  );
+}
+
 /**
- * Read the active chapter from BNI Connect's top toolbar dropdowns.
- * Country/region/chapter appear as three consecutive comboboxes; chapter is last.
+ * Read country/region/chapter labels from BNI Connect's top toolbar.
  */
-export async function readActiveBniConnectChapter(page: Page): Promise<string | null> {
+export async function readToolbarDropdownValues(page: Page): Promise<string[]> {
   return page.evaluate(() => {
-    const combos = Array.from(document.querySelectorAll('[role="combobox"]'))
-      .map((el) => (el.textContent || "").trim())
-      .filter(Boolean);
+    const values: string[] = [];
 
-    if (combos.length >= 3) {
-      return combos[combos.length - 1];
+    for (const el of Array.from(document.querySelectorAll(".MuiSelect-select"))) {
+      const text = (el.textContent || "").trim();
+      if (text) values.push(text);
+    }
+    if (values.length >= 3) return values;
+
+    for (const el of Array.from(document.querySelectorAll('[role="combobox"]'))) {
+      const text = (el.textContent || "").trim();
+      if (text) values.push(text);
+    }
+    if (values.length > 0) return values;
+
+    for (const select of Array.from(document.querySelectorAll("select"))) {
+      const selected = select.options[select.selectedIndex];
+      const text = selected?.text?.trim();
+      if (text) values.push(text);
     }
 
-    const selects = Array.from(document.querySelectorAll("select"));
-    if (selects.length >= 3) {
-      const last = selects[selects.length - 1];
-      const selected = last.options[last.selectedIndex];
-      return selected?.text?.trim() || null;
-    }
-
-    return combos.length > 0 ? combos[combos.length - 1] : null;
+    return values;
   });
+}
+
+/** @deprecated Use readToolbarDropdownValues */
+export async function readActiveBniConnectChapter(page: Page): Promise<string | null> {
+  const values = await readToolbarDropdownValues(page);
+  return values.length > 0 ? values[values.length - 1] : null;
 }
 
 async function dismissOpenDialogs(page: Page): Promise<void> {
@@ -64,54 +95,38 @@ async function dismissOpenDialogs(page: Page): Promise<void> {
 }
 
 async function clickChapterOption(page: Page, chapterName: string): Promise<boolean> {
-  const pattern = new RegExp(`^${escapeRegex(chapterName.trim())}$`, "i");
+  const exact = chapterOptionPattern(chapterName, true);
+  const loose = chapterOptionPattern(chapterName, false);
 
-  const roleOption = page.getByRole("option", { name: pattern }).first();
-  if (await roleOption.isVisible({ timeout: 2500 }).catch(() => false)) {
-    await roleOption.click().catch(() => {});
-    return true;
-  }
+  const optionLocators = [
+    page.getByRole("option", { name: exact }),
+    page.locator('[role="listbox"] li, .MuiMenu-list li, .MuiList-root li').filter({ hasText: exact }),
+    page.getByRole("option", { name: loose }),
+    page.locator('[role="listbox"] li, .MuiMenu-list li, .MuiList-root li').filter({ hasText: loose }),
+    page.getByText(exact),
+  ];
 
-  const listItem = page
-    .locator('[role="listbox"] li, .MuiMenu-list li, .MuiList-root li')
-    .filter({ hasText: pattern })
-    .first();
-  if (await listItem.isVisible({ timeout: 1500 }).catch(() => false)) {
-    await listItem.click().catch(() => {});
-    return true;
+  for (const locator of optionLocators) {
+    const target = locator.first();
+    if (await target.isVisible({ timeout: 2000 }).catch(() => false)) {
+      await target.click().catch(() => {});
+      return true;
+    }
   }
 
   return false;
 }
 
-async function trySelectChapterViaCombobox(
-  page: Page,
-  comboboxIndex: number,
-  chapterName: string
-): Promise<boolean> {
-  const combos = page.locator('[role="combobox"]');
-  const count = await combos.count();
-  if (comboboxIndex < 0 || comboboxIndex >= count) {
-    return false;
-  }
-
-  const combo = combos.nth(comboboxIndex);
-  if (!(await combo.isVisible({ timeout: 2000 }).catch(() => false))) {
-    return false;
-  }
-
-  await combo.click().catch(() => {});
-  await shortDelay();
-
-  const clicked = await clickChapterOption(page, chapterName);
-  if (!clicked) {
-    await page.keyboard.press("Escape").catch(() => {});
-    return false;
-  }
-
-  await page.waitForLoadState("domcontentloaded").catch(() => {});
-  await longDelay();
-  return true;
+async function listOpenMenuOptions(page: Page): Promise<string[]> {
+  return page.evaluate(() =>
+    Array.from(
+      document.querySelectorAll(
+        '[role="listbox"] [role="option"], [role="listbox"] li, .MuiMenu-list li, .MuiList-root li'
+      )
+    )
+      .map((el) => (el.textContent || "").trim())
+      .filter(Boolean)
+  );
 }
 
 async function trySelectChapterViaNativeSelect(page: Page, chapterName: string): Promise<boolean> {
@@ -125,6 +140,7 @@ async function trySelectChapterViaNativeSelect(page: Page, chapterName: string):
           if (select.value !== option.value) {
             select.value = option.value;
             select.dispatchEvent(new Event("change", { bubbles: true }));
+            select.dispatchEvent(new Event("input", { bubbles: true }));
           }
           return true;
         }
@@ -142,8 +158,58 @@ async function trySelectChapterViaNativeSelect(page: Page, chapterName: string):
   return true;
 }
 
+async function trySelectChapterViaDropdown(
+  page: Page,
+  dropdownIndex: number,
+  chapterName: string
+): Promise<boolean> {
+  const displays = toolbarSelectLocator(page);
+  const count = await displays.count();
+  if (dropdownIndex < 0 || dropdownIndex >= count) {
+    return false;
+  }
+
+  const display = displays.nth(dropdownIndex);
+  if (!(await display.isVisible({ timeout: 3000 }).catch(() => false))) {
+    return false;
+  }
+
+  await display.scrollIntoViewIfNeeded().catch(() => {});
+  await display.click({ force: true }).catch(() => {});
+  await shortDelay();
+
+  const menuOptions = await listOpenMenuOptions(page);
+  const hasTarget = menuOptions.some((option) => bniChapterNamesMatch(option, chapterName));
+  if (!hasTarget) {
+    logger.debug("Chapter not in opened dropdown", {
+      dropdownIndex,
+      chapterName,
+      menuOptions: menuOptions.slice(0, 12),
+    });
+    await page.keyboard.press("Escape").catch(() => {});
+    return false;
+  }
+
+  const clicked = await clickChapterOption(page, chapterName);
+  if (!clicked) {
+    await page.keyboard.press("Escape").catch(() => {});
+    return false;
+  }
+
+  await page.waitForLoadState("domcontentloaded").catch(() => {});
+  await page.waitForLoadState("networkidle").catch(() => {});
+  await longDelay();
+  return true;
+}
+
 async function ensureOnDashboardWithToolbar(page: Page): Promise<void> {
-  let comboCount = await page.locator('[role="combobox"]').count();
+  await page
+    .waitForSelector('.MuiSelect-select, [role="combobox"], select', {
+      timeout: 20000,
+    })
+    .catch(() => {});
+
+  let comboCount = await toolbarSelectLocator(page).count();
   if (comboCount > 0) {
     return;
   }
@@ -167,6 +233,17 @@ async function ensureOnDashboardWithToolbar(page: Page): Promise<void> {
       });
     });
   await mediumDelay();
+
+  await page
+    .waitForSelector('.MuiSelect-select, [role="combobox"], select', {
+      timeout: 20000,
+    })
+    .catch(() => {});
+}
+
+function readChapterFromToolbar(values: string[]): string | null {
+  if (values.length === 0) return null;
+  return values[values.length - 1];
 }
 
 /**
@@ -186,47 +263,63 @@ export async function ensureBniConnectChapterSelected(
   await dismissOpenDialogs(page);
   await ensureOnDashboardWithToolbar(page);
 
-  const current = await readActiveBniConnectChapter(page);
+  const beforeValues = await readToolbarDropdownValues(page);
+  const current = readChapterFromToolbar(beforeValues);
   if (bniChapterNamesMatch(current, target)) {
     logger.info("BNI Connect chapter already selected", {
       chapterName: target,
       current,
+      toolbar: beforeValues,
     });
     return;
   }
 
-  logger.info("Switching BNI Connect chapter", { from: current, to: target });
+  logger.info("Switching BNI Connect chapter", {
+    from: current,
+    to: target,
+    toolbar: beforeValues,
+  });
 
-  const comboCount = await page.locator('[role="combobox"]').count();
-  for (let i = comboCount - 1; i >= 0; i--) {
-    const selected = await trySelectChapterViaCombobox(page, i, target);
+  if (await trySelectChapterViaNativeSelect(page, target)) {
+    const afterValues = await readToolbarDropdownValues(page);
+    const after = readChapterFromToolbar(afterValues);
+    if (bniChapterNamesMatch(after, target)) {
+      logger.info("BNI Connect chapter switched via native select", {
+        chapterName: target,
+        toolbar: afterValues,
+      });
+      return;
+    }
+  }
+
+  const dropdownCount = await toolbarSelectLocator(page).count();
+  const preferredIndex = pickChapterDropdownIndex(dropdownCount);
+  const indicesToTry = [
+    preferredIndex,
+    ...Array.from({ length: dropdownCount }, (_, i) => i).filter((i) => i !== preferredIndex).reverse(),
+  ];
+
+  for (const index of indicesToTry) {
+    const selected = await trySelectChapterViaDropdown(page, index, target);
     if (!selected) {
       continue;
     }
 
-    const after = await readActiveBniConnectChapter(page);
+    const afterValues = await readToolbarDropdownValues(page);
+    const after = readChapterFromToolbar(afterValues);
     if (bniChapterNamesMatch(after, target)) {
       logger.info("BNI Connect chapter switched successfully", {
         chapterName: target,
-        previous: current,
+        dropdownIndex: index,
+        toolbar: afterValues,
       });
       return;
     }
   }
 
-  if (await trySelectChapterViaNativeSelect(page, target)) {
-    const after = await readActiveBniConnectChapter(page);
-    if (bniChapterNamesMatch(after, target)) {
-      logger.info("BNI Connect chapter switched via native select", {
-        chapterName: target,
-        previous: current,
-      });
-      return;
-    }
-  }
-
-  const stillOn = await readActiveBniConnectChapter(page);
+  const stillValues = await readToolbarDropdownValues(page);
+  const stillOn = readChapterFromToolbar(stillValues);
   throw new Error(
-    `Could not select BNI Connect chapter "${target}" (current: "${stillOn ?? "unknown"}")`
+    `Could not select BNI Connect chapter "${target}" (current: "${stillOn ?? "unknown"}", toolbar: ${JSON.stringify(stillValues)})`
   );
 }

@@ -34,6 +34,12 @@ export async function failStaleChapterFetchJobs(chapterId: string): Promise<numb
           status: "PROCESSING",
           lockedAt: { lt: staleLockBefore },
         },
+        {
+          status: "PENDING",
+          attempts: { gte: 2 },
+          lastError: { not: null },
+          updatedAt: { lt: new Date(Date.now() - 5 * 60 * 1000) },
+        },
       ],
     },
     data: {

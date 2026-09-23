@@ -111,7 +111,11 @@ export async function completeJob(
   logger.info("Job completed", { jobId, success, status });
 }
 
-export async function rescheduleJob(jobId: string, delayMs: number): Promise<void> {
+export async function rescheduleJob(
+  jobId: string,
+  delayMs: number,
+  lastError?: string
+): Promise<void> {
   const scheduledFor = new Date(Date.now() + delayMs);
 
   await prisma.bniFetchJob.update({
@@ -119,6 +123,7 @@ export async function rescheduleJob(jobId: string, delayMs: number): Promise<voi
     data: {
       status: "PENDING",
       scheduledFor,
+      lastError: lastError || null,
       lockedAt: null,
       lockedBy: null,
     },
