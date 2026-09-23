@@ -1,5 +1,9 @@
 import { prisma } from "@/lib/prisma";
 import { seedDefaultRoles, seedDefaultSlides } from "@/lib/seedRoleDefaults";
+import { slugify } from "@/lib/utils";
+import type { Prisma, PrismaClient } from "@prisma/client";
+
+type ChapterSlugClient = Prisma.TransactionClient | PrismaClient;
 
 export type ChapterAccessKind = "PRIMARY" | "SUPPORTING";
 
@@ -166,6 +170,29 @@ export function archivedSlugForSoftDelete(
   nowMs: number = Date.now(),
 ): string {
   return `${slug}-deleted-${nowMs.toString(36)}`;
+}
+
+/**
+ * Pick a chapter slug for create/signup. ACTIVE slug owners get a suffix;
+ * INACTIVE tombstones are archived so the clean slug is reused (website retest).
+ */
+export async function reserveChapterSlugForCreate(
+  client: ChapterSlugClient,
+  chapterName: string,
+): Promise<string> {
+  let slug = slugify(chapterName);
+  const existing = await client.chapter.findUnique({ where: { slug } });
+  if (!existing) return slug;
+
+  if (existing.status === "ACTIVE") {
+    return `${slug}-${Date.now().toString(36)}`;
+  }
+
+  await client.chapter.update({
+    where: { id: existing.id },
+    data: { slug: archivedSlugForSoftDelete(existing.slug) },
+  });
+  return slug;
 }
 
 /**

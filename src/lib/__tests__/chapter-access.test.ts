@@ -24,6 +24,8 @@ import {
   userCanAccessChapter,
   listAccessibleChapters,
   copyModuleSubscriptionsIfMissing,
+  archivedSlugForSoftDelete,
+  reserveChapterSlugForCreate,
 } from "../chapter-access";
 
 describe("userCanAccessChapter", () => {
@@ -198,5 +200,43 @@ describe("archivedSlugForSoftDelete", () => {
     expect(archivedSlugForSoftDelete("ganicus", 1_700_000_000_000)).toBe(
       "ganicus-deleted-loyw3v28",
     );
+  });
+});
+
+describe("reserveChapterSlugForCreate", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("returns the slug when no chapter owns it", async () => {
+    vi.mocked(prisma.chapter.findUnique).mockResolvedValue(null);
+    await expect(reserveChapterSlugForCreate(prisma, "Ganicus")).resolves.toBe("ganicus");
+  });
+
+  it("suffixes when an ACTIVE chapter owns the slug", async () => {
+    vi.mocked(prisma.chapter.findUnique).mockResolvedValue({
+      id: "ch-1",
+      slug: "ganicus",
+      status: "ACTIVE",
+    } as never);
+    await expect(reserveChapterSlugForCreate(prisma, "Ganicus")).resolves.toMatch(
+      /^ganicus-[a-z0-9]+$/,
+    );
+    expect(prisma.chapter.update).not.toHaveBeenCalled();
+  });
+
+  it("archives an INACTIVE slug owner and reuses the clean slug", async () => {
+    vi.mocked(prisma.chapter.findUnique).mockResolvedValue({
+      id: "ch-old",
+      slug: "ganicus",
+      status: "INACTIVE",
+    } as never);
+    vi.mocked(prisma.chapter.update).mockResolvedValue({} as never);
+
+    await expect(reserveChapterSlugForCreate(prisma, "Ganicus")).resolves.toBe("ganicus");
+    expect(prisma.chapter.update).toHaveBeenCalledWith({
+      where: { id: "ch-old" },
+      data: { slug: expect.stringMatching(/^ganicus-deleted-/) },
+    });
   });
 });

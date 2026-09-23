@@ -3,10 +3,10 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { createChapterSchema, chapterQuerySchema } from "@/lib/validations/chapter";
 import { memberBandUpperBound } from "@/lib/validations/member-bands";
-import { slugify } from "@/lib/utils";
 import { Prisma } from "@prisma/client";
 import { seedDefaultRoles, seedDefaultSlides } from "@/lib/seedRoleDefaults";
 import { seedActiveModuleSubscriptions } from "@/lib/seed-active-modules";
+import { reserveChapterSlugForCreate } from "@/lib/chapter-access";
 
 // GET /api/chapters - List all chapters (super_admin only)
 export async function GET(request: NextRequest) {
@@ -94,22 +94,13 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const data = createChapterSchema.parse(body);
 
-    // Generate slug from name
-    let slug = slugify(data.name);
-
-    // Check if slug exists and make unique if needed
-    const existingChapter = await prisma.chapter.findUnique({
-      where: { slug },
-    });
-
-    if (existingChapter) {
-      // Append random suffix to make unique
-      slug = `${slug}-${Date.now().toString(36)}`;
-    }
+    let slug: string;
 
     const seatCeiling = memberBandUpperBound(data.memberBandId);
 
     const chapter = await prisma.$transaction(async (tx) => {
+      slug = await reserveChapterSlugForCreate(tx, data.name);
+
       const created = await tx.chapter.create({
         data: {
           name: data.name,

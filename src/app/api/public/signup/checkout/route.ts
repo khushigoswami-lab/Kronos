@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { signupSchema, memberBandUpperBound } from "@/lib/validations/signup";
-import { slugify } from "@/lib/utils";
+import { reserveChapterSlugForCreate } from "@/lib/chapter-access";
 import { hashPassword, generateRandomPassword } from "@/lib/auth-utils";
 import { seedDefaultRoles, seedDefaultSlides, type DefaultRoleSeed } from "@/lib/seedRoleDefaults";
 import { selectDefaultRolesForSignup } from "@/lib/role-defaults.mjs";
@@ -42,12 +42,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    let slug = slugify(data.chapterName);
-    const existingChapter = await prisma.chapter.findUnique({ where: { slug } });
-    if (existingChapter) {
-      slug = `${slug}-${Date.now().toString(36)}`;
-    }
-
     const generatedPassword = generateRandomPassword(16);
     const passwordHash = await hashPassword(generatedPassword);
     const seatCeiling = memberBandUpperBound(data.memberBandId);
@@ -57,6 +51,8 @@ export async function POST(request: NextRequest) {
       ltRoleCount,
     });
     const chapter = await prisma.$transaction(async (tx) => {
+      const slug = await reserveChapterSlugForCreate(tx, data.chapterName);
+
       const created = await tx.chapter.create({
         data: {
           name: data.chapterName,

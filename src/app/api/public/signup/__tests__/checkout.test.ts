@@ -1,6 +1,7 @@
 import { describe, test, expect, afterEach, afterAll, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { slugify } from "@/lib/utils";
 
 vi.mock("@/lib/email", () => ({
   sendAdminWelcomeEmail: vi.fn().mockResolvedValue(undefined),
@@ -42,6 +43,7 @@ describe("POST /api/public/signup/checkout", { timeout: 15000 }, () => {
   // RoleDefinition/RoleSlideMapping/SlideDefinition).
   let chapterIdToClean: string | null = null;
   let emailToClean: string | null = null;
+  let inactiveChapterIdToClean: string | null = null;
 
   afterEach(async () => {
     if (emailToClean) {
@@ -51,6 +53,10 @@ describe("POST /api/public/signup/checkout", { timeout: 15000 }, () => {
     if (chapterIdToClean) {
       await prisma.chapter.deleteMany({ where: { id: chapterIdToClean } });
       chapterIdToClean = null;
+    }
+    if (inactiveChapterIdToClean) {
+      await prisma.chapter.deleteMany({ where: { id: inactiveChapterIdToClean } });
+      inactiveChapterIdToClean = null;
     }
   });
 
@@ -147,6 +153,38 @@ describe("POST /api/public/signup/checkout", { timeout: 15000 }, () => {
       makeRequest(validPayload({ confirmPassword: "something-else" }))
     );
     expect(response.status).toBe(400);
+  });
+
+  test("reuses the clean slug when only an INACTIVE chapter tombstone holds it", async () => {
+    const chapterName = `Retest Chapter ${Date.now()}`;
+    const expectedSlug = slugify(chapterName);
+
+    const inactive = await prisma.chapter.create({
+      data: {
+        name: "Old tombstone",
+        slug: expectedSlug,
+        status: "INACTIVE",
+      },
+    });
+    inactiveChapterIdToClean = inactive.id;
+
+    const payload = validPayload({ chapterName });
+    const response = await POST(makeRequest(payload));
+    expect(response.status).toBe(201);
+
+    const body = await response.json();
+    chapterIdToClean = body.data.chapterId;
+    emailToClean = payload.adminEmail;
+
+    const chapter = await prisma.chapter.findUnique({
+      where: { id: body.data.chapterId },
+    });
+    expect(chapter?.slug).toBe(expectedSlug);
+
+    const archived = await prisma.chapter.findUnique({
+      where: { id: inactive.id },
+    });
+    expect(archived?.slug).toMatch(new RegExp(`^${expectedSlug}-deleted-`));
   });
 
   test("skipLtSetup true seeds zero roles, sets ltSetupSkippedAt, and still seeds slides", async () => {
