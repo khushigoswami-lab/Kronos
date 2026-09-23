@@ -202,18 +202,41 @@ async function trySelectChapterViaDropdown(
   return true;
 }
 
-async function ensureOnDashboardWithToolbar(page: Page): Promise<void> {
-  await page
-    .waitForSelector('.MuiSelect-select, [role="combobox"], select', {
-      timeout: 20000,
-    })
-    .catch(() => {});
+async function waitForToolbar(page: Page, maxAttempts = 8): Promise<string[]> {
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    await ensureOnDashboardWithToolbar(page);
 
-  let comboCount = await toolbarSelectLocator(page).count();
-  if (comboCount > 0) {
-    return;
+    const values = await readToolbarDropdownValues(page);
+    if (values.length >= 2) {
+      return values;
+    }
+
+    const headerSnippet = await page
+      .evaluate(() => {
+        const header =
+          document.querySelector(".MuiToolbar-root") ||
+          document.querySelector("header") ||
+          document.querySelector("nav");
+        return (header?.textContent || "").trim().slice(0, 120);
+      })
+      .catch(() => "");
+
+    if (/India/i.test(headerSnippet)) {
+      await mediumDelay();
+      const retry = await readToolbarDropdownValues(page);
+      if (retry.length >= 2) {
+        return retry;
+      }
+    }
+
+    logger.warn("BNI toolbar not ready yet", { attempt, headerSnippet });
+    await longDelay();
   }
 
+  return [];
+}
+
+async function ensureOnDashboardWithToolbar(page: Page): Promise<void> {
   let baseUrl = config.bni.baseUrl || "https://www.bniconnectglobal.com";
   try {
     const currentUrl = page.url();
@@ -224,8 +247,8 @@ async function ensureOnDashboardWithToolbar(page: Page): Promise<void> {
 
   await page
     .goto(`${baseUrl}/web/dashboard`, {
-      waitUntil: "domcontentloaded",
-      timeout: 15000,
+      waitUntil: "networkidle",
+      timeout: 30000,
     })
     .catch((err) => {
       logger.warn("Navigate to dashboard before chapter select failed", {
@@ -261,15 +284,13 @@ export async function ensureBniConnectChapterSelected(
   }
 
   await dismissOpenDialogs(page);
-  await ensureOnDashboardWithToolbar(page);
-
-  const beforeValues = await readToolbarDropdownValues(page);
-  const current = readChapterFromToolbar(beforeValues);
+  const toolbarValues = await waitForToolbar(page);
+  const current = readChapterFromToolbar(toolbarValues);
   if (bniChapterNamesMatch(current, target)) {
     logger.info("BNI Connect chapter already selected", {
       chapterName: target,
       current,
-      toolbar: beforeValues,
+      toolbar: toolbarValues,
     });
     return;
   }
@@ -277,7 +298,7 @@ export async function ensureBniConnectChapterSelected(
   logger.info("Switching BNI Connect chapter", {
     from: current,
     to: target,
-    toolbar: beforeValues,
+    toolbar: toolbarValues,
   });
 
   if (await trySelectChapterViaNativeSelect(page, target)) {

@@ -88,6 +88,27 @@ export async function loginToBniConnect(
     const postLoginUrl = page.url();
     if (postLoginUrl.includes("/dashboard") || !postLoginUrl.includes("/login")) {
       logger.info("Login successful", { url: postLoginUrl });
+
+      // Land on dashboard so country/region/chapter toolbar is present before
+      // report flows switch chapters (post-login page may omit the toolbar).
+      let baseUrl = config.bni.baseUrl || "https://www.bniconnectglobal.com";
+      try {
+        if (postLoginUrl.startsWith("http")) {
+          baseUrl = new URL(postLoginUrl).origin;
+        }
+      } catch {}
+      await page
+        .goto(`${baseUrl}/web/dashboard`, {
+          waitUntil: "networkidle",
+          timeout: 30000,
+        })
+        .catch((err) => {
+          logger.warn("Post-login dashboard navigation warning", {
+            error: err instanceof Error ? err.message : String(err),
+          });
+        });
+      await longDelay();
+
       return { success: true };
     }
 

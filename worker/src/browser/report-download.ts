@@ -869,8 +869,8 @@ async function navigateToDashboard(page: Page, chapterName?: string): Promise<vo
   } catch {}
 
   await page.goto(`${baseUrl}/web/dashboard`, {
-    waitUntil: "domcontentloaded",
-    timeout: 15000,
+    waitUntil: "networkidle",
+    timeout: 30000,
   }).catch((err) => {
     logger.warn("Navigate to dashboard warning", { error: err.message });
   });
