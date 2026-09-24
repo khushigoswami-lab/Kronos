@@ -191,7 +191,7 @@ function validatePalmsDateRange(
 /**
  * Validate chapter name matches
  */
-function validateChapterName(
+export function validateChapterName(
   reportChapterName: string,
   expectedChapterName: string
 ): ValidationResult {

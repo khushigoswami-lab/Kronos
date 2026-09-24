@@ -21,6 +21,7 @@ import {
   type PalmsBase,
   type SlipsDraft,
 } from "./aggregate";
+import { validateChapterName } from "@/lib/import/validator";
 
 // Internal API key for worker authentication
 const WORKER_API_KEY = process.env.WORKER_API_KEY;
@@ -401,7 +402,7 @@ async function processPalmsHtml(
   // Need the chapter's meeting day for the date-aware slipsDraft check.
   const chapter = await prisma.chapter.findUnique({
     where: { id: chapterId },
-    select: { meetingDay: true },
+    select: { meetingDay: true, name: true },
   });
   if (!chapter) {
     return {
@@ -412,12 +413,27 @@ async function processPalmsHtml(
       errors: [`Chapter not found: ${chapterId}`],
     };
   }
+
+  const chapterValidation = validateChapterName(
+    palmsData.metadata.chapterName,
+    chapter.name
+  );
+  if (!chapterValidation.isValid) {
+    return {
+      success: false,
+      membersProcessed: 0,
+      membersMatched: 0,
+      membersCreated: 0,
+      errors: chapterValidation.errors.map((e) => e.message),
+    };
+  }
+
   const meetingDay = chapter.meetingDay;
 
   // Get ALL chapter members for matching (not just active)
   const members = await prisma.member.findMany({
     where: { chapterId },
-    select: { id: true, firstName: true, lastName: true },
+    select: { id: true, firstName: true, lastName: true, status: true },
   });
 
   const matcher = new MemberMatcher(members);
@@ -614,6 +630,45 @@ async function processPalmsHtml(
     fromPalms++;
   }
 
+  // When the report chapter name matches, PALMS roster is authoritative:
+  // deactivate members not in this report (fixes wrong-chapter imports).
+  const reportMemberIds = new Set(
+    palmsMatch.matched
+      .map((m) => m.memberId)
+      .filter((id): id is string => Boolean(id))
+  );
+  const rosterAuthoritative = Boolean(palmsData.metadata.chapterName?.trim());
+
+  if (rosterAuthoritative) {
+    let activatedCount = 0;
+    let deactivatedCount = 0;
+
+    for (const member of members) {
+      if (reportMemberIds.has(member.id)) {
+        if (member.status !== "ACTIVE") {
+          await prisma.member.update({
+            where: { id: member.id },
+            data: { status: "ACTIVE" },
+          });
+          activatedCount++;
+        }
+      } else if (member.status === "ACTIVE") {
+        await prisma.member.update({
+          where: { id: member.id },
+          data: { status: "INACTIVE" },
+        });
+        deactivatedCount++;
+      }
+    }
+
+    if (activatedCount > 0 || deactivatedCount > 0) {
+      console.log(
+        `[PALMS ROSTER] Chapter "${chapter.name}": activated ${activatedCount}, ` +
+          `deactivated ${deactivatedCount} (report had ${reportMemberIds.size} members)`
+      );
+    }
+  }
+
   return {
     success: true,
     membersProcessed: palmsData.members.length,
@@ -651,6 +706,34 @@ async function processSponsorHtml(
   }
 
   const sponsorData = parseResult.data;
+
+  const chapter = await prisma.chapter.findUnique({
+    where: { id: chapterId },
+    select: { name: true },
+  });
+  if (!chapter) {
+    return {
+      success: false,
+      sponsorsProcessed: 0,
+      membersUpdated: 0,
+      unmatchedSponsors: [],
+      errors: [`Chapter not found: ${chapterId}`],
+    };
+  }
+
+  const chapterValidation = validateChapterName(
+    sponsorData.metadata.chapterName,
+    chapter.name
+  );
+  if (!chapterValidation.isValid) {
+    return {
+      success: false,
+      sponsorsProcessed: 0,
+      membersUpdated: 0,
+      unmatchedSponsors: [],
+      errors: chapterValidation.errors.map((e) => e.message),
+    };
+  }
 
   // Get chapter members for matching
   const members = await prisma.member.findMany({
