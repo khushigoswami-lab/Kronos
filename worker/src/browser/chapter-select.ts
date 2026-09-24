@@ -84,8 +84,10 @@ function readToolbarValuesInDom(): string[] {
         labelEl.closest('[class*="MuiFormControl"], [class*="filter"], fieldset, section, div') ||
         labelEl.parentElement;
       if (!container) continue;
-      for (const candidate of container.querySelectorAll(
-        '[role="combobox"], select, input, [class*="Select"], button[aria-haspopup="listbox"]'
+      for (const candidate of Array.from(
+        container.querySelectorAll(
+          '[role="combobox"], select, input, [class*="Select"], button[aria-haspopup="listbox"]'
+        )
       )) {
         const input = candidate as HTMLInputElement;
         push(input.value || candidate.textContent);
