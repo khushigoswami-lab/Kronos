@@ -11,7 +11,7 @@ import {
 import {
   ensureBniConnectChapterSelected,
 } from "./chapter-select";
-import { ensureBniDashboardReady, pageHasBniSidebar, pageShowsBniError } from "./bni-login";
+import { ensureBniDashboardReady, pageHasBniSidebar, pageShowsBniError, acceptBniPrivacySettingsIfPresent } from "./bni-login";
 
 export interface DownloadResult {
   success: boolean;
@@ -139,6 +139,37 @@ function chapterReportsSearchBox(page: Page) {
 
 async function isOnChapterReportsListPage(page: Page): Promise<boolean> {
   return chapterReportsSearchBox(page).isVisible({ timeout: 2000 }).catch(() => false);
+}
+
+function bniOriginFromPage(page: Page): string {
+  let baseUrl = config.bni.baseUrl || "https://www.bniconnectglobal.com";
+  try {
+    const currentUrl = page.url();
+    if (currentUrl.startsWith("http")) {
+      baseUrl = new URL(currentUrl).origin;
+    }
+  } catch {}
+  return baseUrl;
+}
+
+/** BNI Connect chapter reports — Country/Region/Chapter filters live on this tab. */
+async function gotoChapterReportsTab(page: Page): Promise<void> {
+  const url = `${bniOriginFromPage(page)}/web/reports?tab=chapter`;
+  logger.info("Navigating directly to BNI Chapter Reports", { url });
+  await page
+    .goto(url, {
+      waitUntil: "networkidle",
+      timeout: 45000,
+    })
+    .catch((err) => {
+      logger.warn("Direct Chapter Reports navigation warning", {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    });
+  await mediumDelay();
+  await chapterReportsSearchBox(page)
+    .waitFor({ state: "visible", timeout: 25000 })
+    .catch(() => {});
 }
 
 /**
@@ -1069,33 +1100,29 @@ async function navigateToChapterReports(page: Page, chapterName?: string): Promi
   }
 
   await dismissOpenDialogs(page);
-  await navigateToDashboard(page);
+  await acceptBniPrivacySettingsIfPresent(page);
 
-  // The empty sidebar dump seen in production (`nav: []`) means the page had
-  // ZERO <li> elements — consistent with landing on the login screen instead
-  // of the dashboard (BNI Connect Global session expired mid-job, or the
-  // goto got redirected). Fail fast with an unambiguous message instead of
-  // spending ~15s hunting for sidebar icons that can never exist on a login
-  // form — this also lets the caller's retry-with-relogin logic kick in on
-  // the next attempt instead of repeating the same dead end.
-  const postDashboardUrl = page.url();
-  if (postDashboardUrl.includes("/login")) {
+  // Preferred path (manual flow): login → /web/reports?tab=chapter → chapter dropdown.
+  if (!page.url().includes("/web/reports")) {
+    await gotoChapterReportsTab(page);
+  } else if (!(await isOnChapterReportsListPage(page))) {
+    await gotoChapterReportsTab(page);
+  }
+
+  if (page.url().includes("/login")) {
     throw new Error(
-      `BNI session expired mid-fetch — redirected to login while navigating to Chapter Reports (url: ${postDashboardUrl})`
+      `BNI session expired mid-fetch — redirected to login while opening Chapter Reports (url: ${page.url()})`
     );
   }
 
-  logger.debug("Clicking Reports menu");
-  await clickReportsMenu(page);
-  await mediumDelay();
-
-  logger.debug("Clicking Chapter reports");
-  await clickChapterReportsLink(page);
-  await longDelay();
-
   if (!(await isOnChapterReportsListPage(page))) {
-    // Retry once — sidebar submenu sometimes needs a second Reports click
-    logger.warn("Chapter Reports list not visible after first navigation; retrying");
+    logger.warn("Direct Chapter Reports URL did not load list; falling back to sidebar navigation");
+    await navigateToDashboard(page);
+    if (page.url().includes("/login")) {
+      throw new Error(
+        `BNI session expired mid-fetch — redirected to login while navigating to Chapter Reports (url: ${page.url()})`
+      );
+    }
     await clickReportsMenu(page);
     await mediumDelay();
     await clickChapterReportsLink(page);
@@ -1106,8 +1133,6 @@ async function navigateToChapterReports(page: Page, chapterName?: string): Promi
     throw new Error(`Failed to reach Chapter Reports list (Search Reports box not visible) at ${page.url()}`);
   }
 
-  // Country / Region / Chapter dropdowns render on the Chapter Reports page,
-  // not on /web/dashboard (which is why toolbar was always []).
   if (chapterName) {
     await ensureBniConnectChapterSelected(page, chapterName, { stayOnCurrentPage: true });
   }

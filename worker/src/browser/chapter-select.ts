@@ -236,6 +236,91 @@ async function listOpenMenuOptions(ctx: BrowserContext): Promise<string[]> {
   );
 }
 
+const REGION_OR_COUNTRY_LABEL =
+  /india|country|region|ahmedabad|west|gujarat|please select|^select/i;
+
+/**
+ * Chapter Reports header: India | Ahmedabad West | Poseidon (third dropdown),
+ * or a single chapter pill (see user flow on /web/reports?tab=chapter).
+ */
+async function locateReportsChapterDropdown(page: Page) {
+  const controls = page.locator('.MuiSelect-select, [role="combobox"], button[aria-haspopup="listbox"]');
+  const count = await controls.count();
+  if (count === 0) return null;
+
+  let indiaIndex = -1;
+  for (let i = 0; i < count; i++) {
+    const text = ((await controls.nth(i).textContent().catch(() => "")) || "").trim();
+    if (/^india$/i.test(text)) {
+      indiaIndex = i;
+      break;
+    }
+  }
+
+  if (indiaIndex >= 0 && count >= indiaIndex + 3) {
+    return controls.nth(indiaIndex + 2);
+  }
+
+  for (let i = count - 1; i >= 0; i--) {
+    const text = ((await controls.nth(i).textContent().catch(() => "")) || "").trim();
+    if (!text || REGION_OR_COUNTRY_LABEL.test(text)) continue;
+    return controls.nth(i);
+  }
+
+  return controls.nth(count - 1);
+}
+
+async function trySelectChapterViaReportsHeaderBar(
+  page: Page,
+  chapterName: string
+): Promise<boolean> {
+  if (!page.url().includes("/web/reports")) {
+    return false;
+  }
+
+  await dismissBlockingOverlays(page);
+  const display = await locateReportsChapterDropdown(page);
+  if (!display) {
+    return false;
+  }
+
+  const before = ((await display.textContent().catch(() => "")) || "").trim();
+  if (bniChapterNamesMatch(before, chapterName)) {
+    logger.info("BNI Connect chapter already selected on Reports header", {
+      chapterName,
+      label: before,
+    });
+    return true;
+  }
+
+  await display.scrollIntoViewIfNeeded().catch(() => {});
+  await display.click({ force: true }).catch(() => {});
+  await shortDelay();
+
+  const clicked = await clickChapterOption(page, chapterName);
+  if (!clicked) {
+    await page.keyboard.press("Escape").catch(() => {});
+    return false;
+  }
+
+  await page.waitForLoadState("networkidle").catch(() => {});
+  await longDelay();
+
+  const after = ((await display.textContent().catch(() => "")) || "").trim();
+  if (bniChapterNamesMatch(after, chapterName)) {
+    logger.info("BNI Connect chapter switched via Reports header dropdown", {
+      chapterName,
+      from: before,
+      to: after,
+    });
+    return true;
+  }
+
+  const toolbar = await readToolbarDropdownValues(page);
+  const chapter = readChapterFromToolbar(toolbar);
+  return bniChapterNamesMatch(chapter, chapterName);
+}
+
 async function trySelectChapterViaNativeSelect(
   page: Page,
   chapterName: string
@@ -533,6 +618,10 @@ export async function ensureBniConnectChapterSelected(
     toolbar: toolbarValues,
     url: page.url(),
   });
+
+  if (await trySelectChapterViaReportsHeaderBar(page, target)) {
+    return;
+  }
 
   if (await trySelectChapterViaNativeSelect(page, target)) {
     const afterValues = await readToolbarDropdownValues(page);
