@@ -1069,7 +1069,7 @@ async function navigateToChapterReports(page: Page, chapterName?: string): Promi
   if (await isOnChapterReportsListPage(page)) {
     logger.debug("Already on Chapter Reports list page");
     if (chapterName) {
-      await ensureBniConnectChapterSelected(page, chapterName);
+      await ensureBniConnectChapterSelected(page, chapterName, { stayOnCurrentPage: true });
     }
     return;
   }
@@ -1115,7 +1115,7 @@ async function navigateToChapterReports(page: Page, chapterName?: string): Promi
   // Country / Region / Chapter dropdowns render on the Chapter Reports page,
   // not on /web/dashboard (which is why toolbar was always []).
   if (chapterName) {
-    await ensureBniConnectChapterSelected(page, chapterName);
+    await ensureBniConnectChapterSelected(page, chapterName, { stayOnCurrentPage: true });
   }
 }
 

@@ -281,26 +281,51 @@ async function trySelectChapterViaDropdown(
 
 async function pageLooksLikeChapterReports(page: Page): Promise<boolean> {
   return page
-    .locator(
-      'input[aria-label*="Search Reports" i], input[placeholder*="Search Reports" i], input[name*="search" i]'
+    .getByRole("textbox", { name: /search reports/i })
+    .or(page.getByPlaceholder(/search reports/i))
+    .or(
+      page.locator(
+        'input[aria-label*="Search Reports" i], input[placeholder*="Search Reports" i], input[name*="search" i]'
+      )
     )
     .first()
-    .isVisible({ timeout: 1500 })
+    .isVisible({ timeout: 2000 })
     .catch(() => false);
 }
 
-async function waitForToolbar(page: Page, maxAttempts = 10): Promise<string[]> {
+interface ChapterSelectOptions {
+  /** When true, never navigate away from the current page (e.g. Chapter Reports). */
+  stayOnCurrentPage?: boolean;
+}
+
+async function waitForToolbar(
+  page: Page,
+  maxAttempts = 10,
+  options: ChapterSelectOptions = {}
+): Promise<string[]> {
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     await dismissBlockingOverlays(page);
 
     // Country/Region/Chapter selectors live on Chapter Reports, not /web/dashboard.
-    if (attempt === 1 && !(await pageLooksLikeChapterReports(page))) {
-      await ensureOnDashboardWithToolbar(page);
+    if (!options.stayOnCurrentPage) {
+      if (attempt === 1 && !(await pageLooksLikeChapterReports(page))) {
+        await ensureOnDashboardWithToolbar(page);
+      }
     } else if (attempt > 1) {
       await page
         .waitForSelector(
           '.MuiSelect-select, [class*="MuiSelect-select"], [role="combobox"], select, button[aria-haspopup="listbox"]',
           { timeout: 15000 }
+        )
+        .catch(() => {});
+      await mediumDelay();
+    }
+
+    if (options.stayOnCurrentPage && attempt === 1) {
+      await page
+        .waitForSelector(
+          '.MuiSelect-select, [class*="MuiSelect-select"], [role="combobox"], select, button[aria-haspopup="listbox"]',
+          { timeout: 20000 }
         )
         .catch(() => {});
       await mediumDelay();
@@ -392,7 +417,8 @@ function readChapterFromToolbar(values: string[]): string | null {
  */
 export async function ensureBniConnectChapterSelected(
   page: Page,
-  chapterName: string
+  chapterName: string,
+  options: ChapterSelectOptions = {}
 ): Promise<void> {
   const target = chapterName.trim();
   if (!target) {
@@ -402,7 +428,7 @@ export async function ensureBniConnectChapterSelected(
   await dismissOpenDialogs(page);
   await dismissBlockingOverlays(page);
 
-  const toolbarValues = await waitForToolbar(page);
+  const toolbarValues = await waitForToolbar(page, 10, options);
   const current = readChapterFromToolbar(toolbarValues);
   if (bniChapterNamesMatch(current, target)) {
     logger.info("BNI Connect chapter already selected", {
