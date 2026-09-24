@@ -60,6 +60,7 @@ function readToolbarValuesInDom(): string[] {
   const push = (raw: string | null | undefined) => {
     const text = (raw || "").trim();
     if (!text || seen.has(text.toLowerCase())) return;
+    if (/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(text)) return;
     seen.add(text.toLowerCase());
     values.push(text);
   };
@@ -237,11 +238,72 @@ async function listOpenMenuOptions(ctx: BrowserContext): Promise<string[]> {
 }
 
 const REGION_OR_COUNTRY_LABEL =
-  /india|country|region|ahmedabad|west|gujarat|please select|^select/i;
+  /india|country|region|ahmedabad|west|gujarat|please select|^select|^new$/i;
+
+/** Parse breadcrumb chapter on /web/reports?tab=chapter (India → region → chapter). */
+async function readReportsHeaderChapterName(page: Page): Promise<string | null> {
+  return page.evaluate(() => {
+    const skip =
+      /india|ahmedabad|reports|region|chapter|country|west|new$|membership|summary|personal|absence|sponsor|visitor|training|roster|dues|vp report/i;
+    const lines = (document.body.innerText || "")
+      .split(/\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    const indiaIdx = lines.findIndex((l) => /^india$/i.test(l));
+    if (indiaIdx < 0) return null;
+    for (let i = indiaIdx + 1; i < Math.min(indiaIdx + 6, lines.length); i++) {
+      const line = lines[i];
+      if (!line || skip.test(line)) continue;
+      if (/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(line)) continue;
+      if (line.length > 48) continue;
+      return line;
+    }
+    return null;
+  });
+}
+
+async function openReportsChapterPicker(page: Page, visibleChapter: string | null): Promise<void> {
+  if (visibleChapter) {
+    const breadcrumb = page.getByText(chapterOptionPattern(visibleChapter, true)).first();
+    if (await breadcrumb.isVisible({ timeout: 2500 }).catch(() => false)) {
+      await breadcrumb.click({ force: true }).catch(() => {});
+      await shortDelay();
+      return;
+    }
+  }
+
+  const chapterLabels = page.getByText(/^Chapter$/i);
+  const labelCount = await chapterLabels.count();
+  for (let i = 0; i < labelCount; i++) {
+    const label = chapterLabels.nth(i);
+    const container = label.locator("xpath=ancestor::*[self::div or self::label or self::section][1]");
+    const candidates = container.locator(
+      "div, button, span, input, p, [role='button'], [tabindex]"
+    );
+    const candidateCount = await candidates.count();
+    for (let j = candidateCount - 1; j >= 0; j--) {
+      const candidate = candidates.nth(j);
+      const text = ((await candidate.textContent().catch(() => "")) || "").trim();
+      if (!text || /^Chapter$/i.test(text)) continue;
+      if (REGION_OR_COUNTRY_LABEL.test(text)) continue;
+      if (await candidate.isVisible({ timeout: 400 }).catch(() => false)) {
+        await candidate.click({ force: true }).catch(() => {});
+        await shortDelay();
+        return;
+      }
+    }
+    // Empty Chapter control (zero-width placeholder) — click the label row itself
+    if (await label.isVisible({ timeout: 400 }).catch(() => false)) {
+      await label.click({ force: true }).catch(() => {});
+      await shortDelay();
+      return;
+    }
+  }
+}
 
 /**
  * Chapter Reports header: India | Ahmedabad West | Poseidon (third dropdown),
- * or a single chapter pill (see user flow on /web/reports?tab=chapter).
+ * or plain-text breadcrumb + Region/Chapter rows (no MUI combobox in DOM).
  */
 async function locateReportsChapterDropdown(page: Page) {
   const controls = page.locator('.MuiSelect-select, [role="combobox"], button[aria-haspopup="listbox"]');
@@ -279,39 +341,52 @@ async function trySelectChapterViaReportsHeaderBar(
   }
 
   await dismissBlockingOverlays(page);
-  const display = await locateReportsChapterDropdown(page);
-  if (!display) {
-    return false;
-  }
 
-  const before = ((await display.textContent().catch(() => "")) || "").trim();
-  if (bniChapterNamesMatch(before, chapterName)) {
-    logger.info("BNI Connect chapter already selected on Reports header", {
+  const headerChapter = await readReportsHeaderChapterName(page);
+  if (headerChapter && bniChapterNamesMatch(headerChapter, chapterName)) {
+    logger.info("BNI Connect chapter already selected on Reports header breadcrumb", {
       chapterName,
-      label: before,
+      headerChapter,
     });
     return true;
   }
 
-  await display.scrollIntoViewIfNeeded().catch(() => {});
-  await display.click({ force: true }).catch(() => {});
-  await shortDelay();
-
-  const clicked = await clickChapterOption(page, chapterName);
-  if (!clicked) {
-    await page.keyboard.press("Escape").catch(() => {});
-    return false;
+  const muiControl = await locateReportsChapterDropdown(page);
+  if (muiControl && (await muiControl.count()) > 0) {
+    const before = ((await muiControl.textContent().catch(() => "")) || "").trim();
+    if (!bniChapterNamesMatch(before, chapterName)) {
+      await muiControl.scrollIntoViewIfNeeded().catch(() => {});
+      await muiControl.click({ force: true }).catch(() => {});
+      await shortDelay();
+      if (await clickChapterOption(page, chapterName)) {
+        await page.waitForLoadState("networkidle").catch(() => {});
+        await longDelay();
+      } else {
+        await page.keyboard.press("Escape").catch(() => {});
+      }
+    }
+  } else {
+    await openReportsChapterPicker(page, headerChapter);
+    if (!(await clickChapterOption(page, chapterName))) {
+      // BNI sometimes renders options as plain divs in a popover, not role=option
+      const loose = page.getByText(chapterOptionPattern(chapterName, true)).first();
+      if (await loose.isVisible({ timeout: 2500 }).catch(() => false)) {
+        await loose.click().catch(() => {});
+      } else {
+        await page.keyboard.press("Escape").catch(() => {});
+        return false;
+      }
+    }
+    await page.waitForLoadState("networkidle").catch(() => {});
+    await longDelay();
   }
 
-  await page.waitForLoadState("networkidle").catch(() => {});
-  await longDelay();
-
-  const after = ((await display.textContent().catch(() => "")) || "").trim();
-  if (bniChapterNamesMatch(after, chapterName)) {
-    logger.info("BNI Connect chapter switched via Reports header dropdown", {
+  const afterHeader = await readReportsHeaderChapterName(page);
+  if (bniChapterNamesMatch(afterHeader, chapterName)) {
+    logger.info("BNI Connect chapter switched via Reports header", {
       chapterName,
-      from: before,
-      to: after,
+      from: headerChapter,
+      to: afterHeader,
     });
     return true;
   }
