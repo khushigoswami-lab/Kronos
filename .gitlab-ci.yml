@@ -265,6 +265,7 @@ deploy-next:
   script:
     - ssh -i "$DEPLOY_SSH_KEY_NEXT" -o StrictHostKeyChecking=no $DEPLOY_USER_NEXT@$DEPLOY_HOST_NEXT
         "cd ~/bni-tlr && git reset --hard && git clean -fd && git pull gitlab next &&
+        bash scripts/deploy/docker-cleanup.sh || true &&
         CI_REGISTRY=$CI_REGISTRY
         CI_REGISTRY_USER=$CI_REGISTRY_USER
         CI_REGISTRY_PASSWORD=$CI_REGISTRY_PASSWORD

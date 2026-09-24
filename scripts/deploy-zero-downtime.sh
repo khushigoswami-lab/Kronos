@@ -142,9 +142,20 @@ check_free_space() {
             log_warn "Disk is ${pct}% full — proceeding because FORCE_DEPLOY=1"
             return 0
         fi
-        log_error "Disk is ${pct}% full (threshold 80%). Aborting deploy."
-        log_error "Run: ./scripts/deploy/docker-cleanup.sh on the VM, or set FORCE_DEPLOY=1 to bypass."
-        exit 1
+        log_warn "Disk is ${pct}% full (threshold 80%) — running docker cleanup before deploy"
+        if [[ -f "./scripts/deploy/docker-cleanup.sh" ]]; then
+            bash ./scripts/deploy/docker-cleanup.sh || log_warn "docker-cleanup returned non-zero (continuing to re-check)"
+        else
+            log_warn "docker-cleanup.sh not found — cannot auto-clean"
+        fi
+        pct=$(df --output=pcent / | tail -1 | tr -d ' %' || echo '?')
+        log_info "Post-cleanup disk check: root partition is ${pct}% full"
+        if [[ "$pct" =~ ^[0-9]+$ ]] && (( pct >= 80 )); then
+            log_error "Disk is still ${pct}% full after cleanup (threshold 80%). Aborting deploy."
+            log_error "Manual VM cleanup required before retrying."
+            exit 1
+        fi
+        return 0
     fi
 }
 check_free_space
