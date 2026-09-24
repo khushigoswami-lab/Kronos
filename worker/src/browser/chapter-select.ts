@@ -279,10 +279,32 @@ async function trySelectChapterViaDropdown(
   return true;
 }
 
+async function pageLooksLikeChapterReports(page: Page): Promise<boolean> {
+  return page
+    .locator(
+      'input[aria-label*="Search Reports" i], input[placeholder*="Search Reports" i], input[name*="search" i]'
+    )
+    .first()
+    .isVisible({ timeout: 1500 })
+    .catch(() => false);
+}
+
 async function waitForToolbar(page: Page, maxAttempts = 10): Promise<string[]> {
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    await ensureOnDashboardWithToolbar(page);
     await dismissBlockingOverlays(page);
+
+    // Country/Region/Chapter selectors live on Chapter Reports, not /web/dashboard.
+    if (attempt === 1 && !(await pageLooksLikeChapterReports(page))) {
+      await ensureOnDashboardWithToolbar(page);
+    } else if (attempt > 1) {
+      await page
+        .waitForSelector(
+          '.MuiSelect-select, [class*="MuiSelect-select"], [role="combobox"], select, button[aria-haspopup="listbox"]',
+          { timeout: 15000 }
+        )
+        .catch(() => {});
+      await mediumDelay();
+    }
 
     const found = await findToolbarContext(page);
     if (found && found.values.length >= 2) {
@@ -320,6 +342,16 @@ async function waitForToolbar(page: Page, maxAttempts = 10): Promise<string[]> {
 }
 
 async function ensureOnDashboardWithToolbar(page: Page): Promise<void> {
+  if (await pageLooksLikeChapterReports(page)) {
+    await page
+      .waitForSelector(
+        '.MuiSelect-select, [class*="MuiSelect-select"], [role="combobox"], select, button[aria-haspopup="listbox"]',
+        { timeout: 25000 }
+      )
+      .catch(() => {});
+    return;
+  }
+
   let baseUrl = config.bni.baseUrl || "https://www.bniconnectglobal.com";
   try {
     const currentUrl = page.url();

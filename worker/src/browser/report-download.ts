@@ -435,7 +435,8 @@ export async function downloadSlipsAuditReport(
     // STEP 1: Navigate to Operations > Chapter > Meeting Management
     await longDelay();
     await dismissOpenDialogs(page);
-    await navigateToDashboard(page, chapterName);
+    // Select chapter on Reports > Chapter (toolbar is not on /web/dashboard).
+    await navigateToChapterReports(page, chapterName);
 
     logger.debug("Clicking Operations menu");
     await clickOperationsMenu(page);
@@ -1074,7 +1075,7 @@ async function navigateToChapterReports(page: Page, chapterName?: string): Promi
   }
 
   await dismissOpenDialogs(page);
-  await navigateToDashboard(page, chapterName);
+  await navigateToDashboard(page);
 
   // The empty sidebar dump seen in production (`nav: []`) means the page had
   // ZERO <li> elements — consistent with landing on the login screen instead
@@ -1109,6 +1110,12 @@ async function navigateToChapterReports(page: Page, chapterName?: string): Promi
 
   if (!(await isOnChapterReportsListPage(page))) {
     throw new Error(`Failed to reach Chapter Reports list (Search Reports box not visible) at ${page.url()}`);
+  }
+
+  // Country / Region / Chapter dropdowns render on the Chapter Reports page,
+  // not on /web/dashboard (which is why toolbar was always []).
+  if (chapterName) {
+    await ensureBniConnectChapterSelected(page, chapterName);
   }
 }
 
