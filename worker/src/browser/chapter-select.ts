@@ -1,4 +1,4 @@
-import { Page } from "playwright";
+import { Page, Frame } from "playwright";
 import { config } from "../config";
 import { logger } from "../utils/logger";
 import { shortDelay, mediumDelay, longDelay } from "../utils/delays";
@@ -35,39 +35,86 @@ function chapterOptionPattern(chapterName: string, exact = true): RegExp {
   return new RegExp(escapeRegex(trimmed), "i");
 }
 
-function toolbarSelectLocator(page: Page) {
-  return page.locator(
-    '.MuiToolbar-root .MuiSelect-select, header .MuiSelect-select, [class*="topBar"] .MuiSelect-select, .MuiSelect-select, [role="combobox"]'
+type BrowserContext = Page | Frame;
+
+function allContexts(page: Page): BrowserContext[] {
+  return [page, ...page.frames().filter((frame) => frame !== page.mainFrame())];
+}
+
+function toolbarSelectLocator(ctx: BrowserContext) {
+  return ctx.locator(
+    '.MuiToolbar-root .MuiSelect-select, header .MuiSelect-select, [class*="topBar"] .MuiSelect-select, [class*="MuiSelect-select"], .MuiSelect-select, [role="combobox"], button[aria-haspopup="listbox"]'
   );
+}
+
+function readToolbarValuesInDom(): string[] {
+  const values: string[] = [];
+  const seen = new Set<string>();
+
+  const push = (raw: string | null | undefined) => {
+    const text = (raw || "").trim();
+    if (!text || seen.has(text.toLowerCase())) return;
+    seen.add(text.toLowerCase());
+    values.push(text);
+  };
+
+  for (const el of Array.from(
+    document.querySelectorAll(
+      '.MuiSelect-select, [class*="MuiSelect-select"], [role="combobox"], button[aria-haspopup="listbox"]'
+    )
+  )) {
+    push(el.textContent);
+  }
+  if (values.length >= 2) return values;
+
+  for (const select of Array.from(document.querySelectorAll("select"))) {
+    const selected = select.options[select.selectedIndex];
+    push(selected?.text);
+  }
+
+  return values;
 }
 
 /**
  * Read country/region/chapter labels from BNI Connect's top toolbar.
  */
 export async function readToolbarDropdownValues(page: Page): Promise<string[]> {
-  return page.evaluate(() => {
-    const values: string[] = [];
+  let best: string[] = [];
 
-    for (const el of Array.from(document.querySelectorAll(".MuiSelect-select"))) {
-      const text = (el.textContent || "").trim();
-      if (text) values.push(text);
+  for (const ctx of allContexts(page)) {
+    try {
+      const values = await ctx.evaluate(readToolbarValuesInDom);
+      if (values.length > best.length) {
+        best = values;
+      }
+    } catch {
+      // Frame may be detached — skip.
     }
-    if (values.length >= 3) return values;
+  }
 
-    for (const el of Array.from(document.querySelectorAll('[role="combobox"]'))) {
-      const text = (el.textContent || "").trim();
-      if (text) values.push(text);
+  return best;
+}
+
+async function findToolbarContext(
+  page: Page
+): Promise<{ ctx: BrowserContext; values: string[] } | null> {
+  let best: { ctx: BrowserContext; values: string[] } | null = null;
+
+  for (const ctx of allContexts(page)) {
+    try {
+      const values = await ctx.evaluate(readToolbarValuesInDom);
+      if (!best || values.length > best.values.length) {
+        best = { ctx, values };
+      }
+      if (values.length >= 2) {
+        return { ctx, values };
+      }
+    } catch {
+      // Frame may be detached — skip.
     }
-    if (values.length > 0) return values;
+  }
 
-    for (const select of Array.from(document.querySelectorAll("select"))) {
-      const selected = select.options[select.selectedIndex];
-      const text = selected?.text?.trim();
-      if (text) values.push(text);
-    }
-
-    return values;
-  });
+  return best;
 }
 
 /** @deprecated Use readToolbarDropdownValues */
@@ -78,11 +125,11 @@ export async function readActiveBniConnectChapter(page: Page): Promise<string | 
 
 async function dismissOpenDialogs(page: Page): Promise<void> {
   try {
-    const dialog = page.locator(".MuiDialog-root");
+    const dialog = page.locator(".MuiDialog-root, [role='dialog']");
     if (await dialog.isVisible({ timeout: 1000 }).catch(() => false)) {
-      const closeBtn = page.getByRole("button", { name: "Close" });
+      const closeBtn = page.getByRole("button", { name: /Close|Dismiss|Cancel/i });
       if (await closeBtn.isVisible({ timeout: 500 }).catch(() => false)) {
-        await closeBtn.click().catch(() => {});
+        await closeBtn.first().click().catch(() => {});
         await mediumDelay();
       } else {
         await page.keyboard.press("Escape").catch(() => {});
@@ -94,16 +141,38 @@ async function dismissOpenDialogs(page: Page): Promise<void> {
   }
 }
 
-async function clickChapterOption(page: Page, chapterName: string): Promise<boolean> {
+/** BNI Connect sometimes blocks the dashboard behind consent/update prompts. */
+async function dismissBlockingOverlays(page: Page): Promise<void> {
+  const buttonPatterns = [
+    /^Update$/i,
+    /I agree/i,
+    /Accept/i,
+    /Continue/i,
+    /Got it/i,
+    /^OK$/i,
+    /Proceed/i,
+  ];
+
+  for (const pattern of buttonPatterns) {
+    const btn = page.getByRole("button", { name: pattern }).first();
+    if (await btn.isVisible({ timeout: 800 }).catch(() => false)) {
+      logger.info("Dismissing BNI blocking overlay", { button: pattern.source });
+      await btn.click().catch(() => {});
+      await mediumDelay();
+    }
+  }
+}
+
+async function clickChapterOption(ctx: BrowserContext, chapterName: string): Promise<boolean> {
   const exact = chapterOptionPattern(chapterName, true);
   const loose = chapterOptionPattern(chapterName, false);
 
   const optionLocators = [
-    page.getByRole("option", { name: exact }),
-    page.locator('[role="listbox"] li, .MuiMenu-list li, .MuiList-root li').filter({ hasText: exact }),
-    page.getByRole("option", { name: loose }),
-    page.locator('[role="listbox"] li, .MuiMenu-list li, .MuiList-root li').filter({ hasText: loose }),
-    page.getByText(exact),
+    ctx.getByRole("option", { name: exact }),
+    ctx.locator('[role="listbox"] li, .MuiMenu-list li, .MuiList-root li').filter({ hasText: exact }),
+    ctx.getByRole("option", { name: loose }),
+    ctx.locator('[role="listbox"] li, .MuiMenu-list li, .MuiList-root li').filter({ hasText: loose }),
+    ctx.getByText(exact),
   ];
 
   for (const locator of optionLocators) {
@@ -117,8 +186,8 @@ async function clickChapterOption(page: Page, chapterName: string): Promise<bool
   return false;
 }
 
-async function listOpenMenuOptions(page: Page): Promise<string[]> {
-  return page.evaluate(() =>
+async function listOpenMenuOptions(ctx: BrowserContext): Promise<string[]> {
+  return ctx.evaluate(() =>
     Array.from(
       document.querySelectorAll(
         '[role="listbox"] [role="option"], [role="listbox"] li, .MuiMenu-list li, .MuiList-root li'
@@ -129,41 +198,49 @@ async function listOpenMenuOptions(page: Page): Promise<string[]> {
   );
 }
 
-async function trySelectChapterViaNativeSelect(page: Page, chapterName: string): Promise<boolean> {
-  const changed = await page.evaluate((name) => {
-    const norm = (value: string) => value.trim().replace(/^BNI\s+/i, "").toLowerCase();
-    const target = norm(name);
+async function trySelectChapterViaNativeSelect(
+  page: Page,
+  chapterName: string
+): Promise<boolean> {
+  for (const ctx of allContexts(page)) {
+    const changed = await ctx
+      .evaluate((name) => {
+        const norm = (value: string) => value.trim().replace(/^BNI\s+/i, "").toLowerCase();
+        const target = norm(name);
 
-    for (const select of Array.from(document.querySelectorAll("select"))) {
-      for (const option of Array.from(select.options)) {
-        if (norm(option.text) === target || norm(option.value) === target) {
-          if (select.value !== option.value) {
-            select.value = option.value;
-            select.dispatchEvent(new Event("change", { bubbles: true }));
-            select.dispatchEvent(new Event("input", { bubbles: true }));
+        for (const select of Array.from(document.querySelectorAll("select"))) {
+          for (const option of Array.from(select.options)) {
+            if (norm(option.text) === target || norm(option.value) === target) {
+              if (select.value !== option.value) {
+                select.value = option.value;
+                select.dispatchEvent(new Event("change", { bubbles: true }));
+                select.dispatchEvent(new Event("input", { bubbles: true }));
+              }
+              return true;
+            }
           }
-          return true;
         }
-      }
-    }
-    return false;
-  }, chapterName);
+        return false;
+      }, chapterName)
+      .catch(() => false);
 
-  if (!changed) {
-    return false;
+    if (changed) {
+      await page.waitForLoadState("domcontentloaded").catch(() => {});
+      await longDelay();
+      return true;
+    }
   }
 
-  await page.waitForLoadState("domcontentloaded").catch(() => {});
-  await longDelay();
-  return true;
+  return false;
 }
 
 async function trySelectChapterViaDropdown(
+  ctx: BrowserContext,
   page: Page,
   dropdownIndex: number,
   chapterName: string
 ): Promise<boolean> {
-  const displays = toolbarSelectLocator(page);
+  const displays = toolbarSelectLocator(ctx);
   const count = await displays.count();
   if (dropdownIndex < 0 || dropdownIndex >= count) {
     return false;
@@ -178,7 +255,7 @@ async function trySelectChapterViaDropdown(
   await display.click({ force: true }).catch(() => {});
   await shortDelay();
 
-  const menuOptions = await listOpenMenuOptions(page);
+  const menuOptions = await listOpenMenuOptions(ctx);
   const hasTarget = menuOptions.some((option) => bniChapterNamesMatch(option, chapterName));
   if (!hasTarget) {
     logger.debug("Chapter not in opened dropdown", {
@@ -190,7 +267,7 @@ async function trySelectChapterViaDropdown(
     return false;
   }
 
-  const clicked = await clickChapterOption(page, chapterName);
+  const clicked = await clickChapterOption(ctx, chapterName);
   if (!clicked) {
     await page.keyboard.press("Escape").catch(() => {});
     return false;
@@ -202,13 +279,14 @@ async function trySelectChapterViaDropdown(
   return true;
 }
 
-async function waitForToolbar(page: Page, maxAttempts = 8): Promise<string[]> {
+async function waitForToolbar(page: Page, maxAttempts = 10): Promise<string[]> {
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     await ensureOnDashboardWithToolbar(page);
+    await dismissBlockingOverlays(page);
 
-    const values = await readToolbarDropdownValues(page);
-    if (values.length >= 2) {
-      return values;
+    const found = await findToolbarContext(page);
+    if (found && found.values.length >= 2) {
+      return found.values;
     }
 
     const headerSnippet = await page
@@ -217,7 +295,7 @@ async function waitForToolbar(page: Page, maxAttempts = 8): Promise<string[]> {
           document.querySelector(".MuiToolbar-root") ||
           document.querySelector("header") ||
           document.querySelector("nav");
-        return (header?.textContent || "").trim().slice(0, 120);
+        return (header?.textContent || document.body?.textContent || "").trim().slice(0, 160);
       })
       .catch(() => "");
 
@@ -229,7 +307,12 @@ async function waitForToolbar(page: Page, maxAttempts = 8): Promise<string[]> {
       }
     }
 
-    logger.warn("BNI toolbar not ready yet", { attempt, headerSnippet });
+    logger.warn("BNI toolbar not ready yet", {
+      attempt,
+      url: page.url(),
+      headerSnippet,
+      frameCount: page.frames().length,
+    });
     await longDelay();
   }
 
@@ -248,7 +331,7 @@ async function ensureOnDashboardWithToolbar(page: Page): Promise<void> {
   await page
     .goto(`${baseUrl}/web/dashboard`, {
       waitUntil: "networkidle",
-      timeout: 30000,
+      timeout: 45000,
     })
     .catch((err) => {
       logger.warn("Navigate to dashboard before chapter select failed", {
@@ -258,9 +341,10 @@ async function ensureOnDashboardWithToolbar(page: Page): Promise<void> {
   await mediumDelay();
 
   await page
-    .waitForSelector('.MuiSelect-select, [role="combobox"], select', {
-      timeout: 20000,
-    })
+    .waitForSelector(
+      '.MuiSelect-select, [class*="MuiSelect-select"], [role="combobox"], select, button[aria-haspopup="listbox"]',
+      { timeout: 25000 }
+    )
     .catch(() => {});
 }
 
@@ -284,6 +368,8 @@ export async function ensureBniConnectChapterSelected(
   }
 
   await dismissOpenDialogs(page);
+  await dismissBlockingOverlays(page);
+
   const toolbarValues = await waitForToolbar(page);
   const current = readChapterFromToolbar(toolbarValues);
   if (bniChapterNamesMatch(current, target)) {
@@ -299,6 +385,7 @@ export async function ensureBniConnectChapterSelected(
     from: current,
     to: target,
     toolbar: toolbarValues,
+    url: page.url(),
   });
 
   if (await trySelectChapterViaNativeSelect(page, target)) {
@@ -313,7 +400,15 @@ export async function ensureBniConnectChapterSelected(
     }
   }
 
-  const dropdownCount = await toolbarSelectLocator(page).count();
+  const toolbarCtx = await findToolbarContext(page);
+  if (!toolbarCtx) {
+    throw new Error(
+      `Could not select BNI Connect chapter "${target}" (current: "${current ?? "unknown"}", toolbar: ${JSON.stringify(toolbarValues)}, url: ${page.url()})`
+    );
+  }
+
+  const { ctx } = toolbarCtx;
+  const dropdownCount = await toolbarSelectLocator(ctx).count();
   const preferredIndex = pickChapterDropdownIndex(dropdownCount);
   const indicesToTry = [
     preferredIndex,
@@ -321,7 +416,7 @@ export async function ensureBniConnectChapterSelected(
   ];
 
   for (const index of indicesToTry) {
-    const selected = await trySelectChapterViaDropdown(page, index, target);
+    const selected = await trySelectChapterViaDropdown(ctx, page, index, target);
     if (!selected) {
       continue;
     }
@@ -341,6 +436,6 @@ export async function ensureBniConnectChapterSelected(
   const stillValues = await readToolbarDropdownValues(page);
   const stillOn = readChapterFromToolbar(stillValues);
   throw new Error(
-    `Could not select BNI Connect chapter "${target}" (current: "${stillOn ?? "unknown"}", toolbar: ${JSON.stringify(stillValues)})`
+    `Could not select BNI Connect chapter "${target}" (current: "${stillOn ?? "unknown"}", toolbar: ${JSON.stringify(stillValues)}, url: ${page.url()})`
   );
 }
