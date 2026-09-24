@@ -8,6 +8,119 @@ export interface LoginResult {
   error?: string;
 }
 
+/** True when BNI Connect sidebar icons are rendered (not login/error shell). */
+export async function pageHasBniSidebar(page: Page): Promise<boolean> {
+  const count = await page.locator("li").count().catch(() => 0);
+  return count >= 5;
+}
+
+/** BNI Connect generic failure screen after a broken session/navigation. */
+export async function pageShowsBniError(page: Page): Promise<boolean> {
+  return page
+    .getByText(/We have encountered an error/i)
+    .isVisible({ timeout: 1500 })
+    .catch(() => false);
+}
+
+/**
+ * BNI Connect forces a GDPR/privacy review (`?prompt=gdpr`) after login.
+ * Closing the intro dialog is not enough — required Yes/No fields must be
+ * filled and the page-level Update button clicked or every later navigation
+ * lands on "We have encountered an error".
+ */
+export async function acceptBniPrivacySettingsIfPresent(page: Page): Promise<boolean> {
+  const url = page.url();
+  const onPrivacyPage =
+    url.includes("prompt=gdpr") ||
+    url.includes("/privacy") ||
+    (await page
+      .getByText(/protect your personal information|privacy settings|made a few changes/i)
+      .first()
+      .isVisible({ timeout: 2500 })
+      .catch(() => false));
+
+  if (!onPrivacyPage) {
+    return false;
+  }
+
+  logger.info("BNI privacy settings page detected — completing required fields");
+
+  // Close the informational dialog first; the real submit is the page Update button.
+  const closeBtn = page.getByRole("button", { name: /^Close$/i }).first();
+  if (await closeBtn.isVisible({ timeout: 1500 }).catch(() => false)) {
+    await closeBtn.click().catch(() => {});
+    await mediumDelay();
+  }
+
+  const unsetSelects = page.locator(
+    '.MuiSelect-select, [role="combobox"], [class*="MuiSelect-select"]'
+  );
+  const selectCount = await unsetSelects.count();
+  for (let i = 0; i < selectCount; i++) {
+    const control = unsetSelects.nth(i);
+    const label = ((await control.textContent().catch(() => "")) || "").trim();
+    if (!/please select/i.test(label)) continue;
+
+    await control.click({ force: true }).catch(() => {});
+    await shortDelay();
+    const noOption = page.getByRole("option", { name: /^No$/i }).first();
+    if (await noOption.isVisible({ timeout: 2000 }).catch(() => false)) {
+      await noOption.click().catch(() => {});
+    } else {
+      await page.getByText(/^No$/i).first().click().catch(() => {});
+    }
+    await shortDelay();
+  }
+
+  const updateBtn = page.getByRole("button", { name: /^Update$/i }).last();
+  if (await updateBtn.isVisible({ timeout: 3000 }).catch(() => false)) {
+    await updateBtn.scrollIntoViewIfNeeded().catch(() => {});
+    await updateBtn.click().catch(() => {});
+    await page.waitForLoadState("networkidle").catch(() => {});
+    await longDelay();
+    logger.info("BNI privacy settings submitted", { url: page.url() });
+    return true;
+  }
+
+  logger.warn("BNI privacy page visible but Update button not found", { url: page.url() });
+  return false;
+}
+
+/** Navigate to dashboard only when the current page is not a usable BNI shell. */
+export async function ensureBniDashboardReady(page: Page): Promise<void> {
+  await acceptBniPrivacySettingsIfPresent(page);
+
+  if ((await pageHasBniSidebar(page)) && !(await pageShowsBniError(page))) {
+    logger.debug("BNI dashboard already ready — skipping hard reload");
+    return;
+  }
+
+  let baseUrl = config.bni.baseUrl || "https://www.bniconnectglobal.com";
+  try {
+    const currentUrl = page.url();
+    if (currentUrl.startsWith("http")) {
+      baseUrl = new URL(currentUrl).origin;
+    }
+  } catch {}
+
+  await page
+    .goto(`${baseUrl}/web/dashboard`, {
+      waitUntil: "networkidle",
+      timeout: 30000,
+    })
+    .catch((err) => {
+      logger.warn("Dashboard navigation warning", {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    });
+  await longDelay();
+
+  if (await pageShowsBniError(page)) {
+    logger.warn("BNI error page after dashboard navigation — retrying without reload");
+    await acceptBniPrivacySettingsIfPresent(page);
+  }
+}
+
 export async function loginToBniConnect(
   page: Page,
   username: string,
@@ -89,25 +202,7 @@ export async function loginToBniConnect(
     if (postLoginUrl.includes("/dashboard") || !postLoginUrl.includes("/login")) {
       logger.info("Login successful", { url: postLoginUrl });
 
-      // Land on dashboard so country/region/chapter toolbar is present before
-      // report flows switch chapters (post-login page may omit the toolbar).
-      let baseUrl = config.bni.baseUrl || "https://www.bniconnectglobal.com";
-      try {
-        if (postLoginUrl.startsWith("http")) {
-          baseUrl = new URL(postLoginUrl).origin;
-        }
-      } catch {}
-      await page
-        .goto(`${baseUrl}/web/dashboard`, {
-          waitUntil: "networkidle",
-          timeout: 30000,
-        })
-        .catch((err) => {
-          logger.warn("Post-login dashboard navigation warning", {
-            error: err instanceof Error ? err.message : String(err),
-          });
-        });
-      await longDelay();
+      await ensureBniDashboardReady(page);
 
       return { success: true };
     }

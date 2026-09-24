@@ -8,7 +8,10 @@ import {
   datepickerNavStep,
   type MeetingDay as MeetingDayType,
 } from "../utils/meeting-schedule";
-import { ensureBniConnectChapterSelected } from "./chapter-select";
+import {
+  ensureBniConnectChapterSelected,
+} from "./chapter-select";
+import { ensureBniDashboardReady, pageHasBniSidebar, pageShowsBniError } from "./bni-login";
 
 export interface DownloadResult {
   success: boolean;
@@ -861,20 +864,11 @@ async function dismissOpenDialogs(page: Page): Promise<void> {
  * Navigate to the BNI Connect dashboard to reset page state.
  */
 async function navigateToDashboard(page: Page, chapterName?: string): Promise<void> {
-  let baseUrl = config.bni.baseUrl || "https://www.bniconnectglobal.com";
-  try {
-    const currentUrl = page.url();
-    if (currentUrl && currentUrl.startsWith("http")) {
-      baseUrl = new URL(currentUrl).origin;
-    }
-  } catch {}
-
-  await page.goto(`${baseUrl}/web/dashboard`, {
-    waitUntil: "networkidle",
-    timeout: 30000,
-  }).catch((err) => {
-    logger.warn("Navigate to dashboard warning", { error: err.message });
-  });
+  if ((await pageHasBniSidebar(page)) && !(await pageShowsBniError(page))) {
+    logger.debug("Already on usable BNI page — skipping dashboard reload");
+  } else {
+    await ensureBniDashboardReady(page);
+  }
   await mediumDelay();
 
   if (chapterName) {
