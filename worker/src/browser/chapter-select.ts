@@ -43,7 +43,13 @@ function allContexts(page: Page): BrowserContext[] {
 
 function toolbarSelectLocator(ctx: BrowserContext) {
   return ctx.locator(
-    '.MuiToolbar-root .MuiSelect-select, header .MuiSelect-select, [class*="topBar"] .MuiSelect-select, [class*="MuiSelect-select"], .MuiSelect-select, [role="combobox"], button[aria-haspopup="listbox"]'
+    '.MuiToolbar-root .MuiSelect-select, header .MuiSelect-select, [class*="topBar"] .MuiSelect-select, [class*="MuiSelect-select"], .MuiSelect-select, [role="combobox"], button[aria-haspopup="listbox"], select, [class*="MuiInputBase-input"][role="combobox"], [class*="MuiAutocomplete-input"]'
+  );
+}
+
+function pageScopeDropdownLocator(ctx: BrowserContext) {
+  return ctx.locator(
+    '[role="combobox"], .MuiSelect-select, [class*="MuiSelect-select"], button[aria-haspopup="listbox"], select, [class*="MuiInputBase-root"] [role="button"], [class*="MuiAutocomplete-root"] input'
   );
 }
 
@@ -60,10 +66,31 @@ function readToolbarValuesInDom(): string[] {
 
   for (const el of Array.from(
     document.querySelectorAll(
-      '.MuiSelect-select, [class*="MuiSelect-select"], [role="combobox"], button[aria-haspopup="listbox"]'
+      '.MuiSelect-select, [class*="MuiSelect-select"], [role="combobox"], button[aria-haspopup="listbox"], [class*="MuiInputBase-input"], [class*="MuiAutocomplete-input"], select'
     )
   )) {
-    push(el.textContent);
+    const input = el as HTMLInputElement;
+    push(input.value || el.textContent);
+  }
+  if (values.length >= 2) return values;
+
+  // Reports page filter bar: labels Country / Region / Chapter with adjacent controls.
+  for (const label of ["Country", "Region", "Chapter"]) {
+    const labelEls = Array.from(document.querySelectorAll("label, span, div, p")).filter(
+      (el) => (el.textContent || "").trim().toLowerCase() === label.toLowerCase()
+    );
+    for (const labelEl of labelEls) {
+      const container =
+        labelEl.closest('[class*="MuiFormControl"], [class*="filter"], fieldset, section, div') ||
+        labelEl.parentElement;
+      if (!container) continue;
+      for (const candidate of container.querySelectorAll(
+        '[role="combobox"], select, input, [class*="Select"], button[aria-haspopup="listbox"]'
+      )) {
+        const input = candidate as HTMLInputElement;
+        push(input.value || candidate.textContent);
+      }
+    }
   }
   if (values.length >= 2) return values;
 
@@ -158,6 +185,15 @@ async function dismissBlockingOverlays(page: Page): Promise<void> {
     if (await btn.isVisible({ timeout: 800 }).catch(() => false)) {
       logger.info("Dismissing BNI blocking overlay", { button: pattern.source });
       await btn.click().catch(() => {});
+      await mediumDelay();
+    }
+  }
+
+  for (const pattern of [/Update/i, /I agree/i, /Accept/i]) {
+    const link = page.getByRole("link", { name: pattern }).first();
+    if (await link.isVisible({ timeout: 500 }).catch(() => false)) {
+      logger.info("Dismissing BNI blocking overlay link", { link: pattern.source });
+      await link.click().catch(() => {});
       await mediumDelay();
     }
   }
@@ -277,6 +313,56 @@ async function trySelectChapterViaDropdown(
   await page.waitForLoadState("networkidle").catch(() => {});
   await longDelay();
   return true;
+}
+
+/** Try every visible dropdown on the page (Reports filter bar, not just top toolbar). */
+async function trySelectChapterViaAnyPageDropdown(
+  page: Page,
+  chapterName: string
+): Promise<boolean> {
+  for (const ctx of allContexts(page)) {
+    const count = await pageScopeDropdownLocator(ctx).count();
+    if (count === 0) continue;
+
+    const indices = [
+      ...Array.from({ length: count }, (_, i) => count - 1 - i),
+      ...Array.from({ length: count }, (_, i) => i),
+    ];
+    const seen = new Set<number>();
+
+    for (const index of indices) {
+      if (seen.has(index)) continue;
+      seen.add(index);
+
+      const selected = await trySelectChapterViaDropdown(ctx, page, index, chapterName);
+      if (!selected) continue;
+
+      const afterValues = await readToolbarDropdownValues(page);
+      const after = readChapterFromToolbar(afterValues);
+      if (bniChapterNamesMatch(after, chapterName)) {
+        logger.info("BNI Connect chapter switched via page dropdown", {
+          chapterName,
+          dropdownIndex: index,
+          toolbar: afterValues,
+        });
+        return true;
+      }
+
+      // Toolbar read may stay empty even after a successful MUI selection — confirm
+      // the target name appears in an open/closed control on the page.
+      const visible = await ctx
+        .getByText(chapterOptionPattern(chapterName, true))
+        .first()
+        .isVisible({ timeout: 1500 })
+        .catch(() => false);
+      if (visible) {
+        logger.info("BNI Connect chapter appears selected on page", { chapterName, dropdownIndex: index });
+        return true;
+      }
+    }
+  }
+
+  return false;
 }
 
 async function pageLooksLikeChapterReports(page: Page): Promise<boolean> {
@@ -458,10 +544,23 @@ export async function ensureBniConnectChapterSelected(
     }
   }
 
+  if (await trySelectChapterViaAnyPageDropdown(page, target)) {
+    return;
+  }
+
   const toolbarCtx = await findToolbarContext(page);
-  if (!toolbarCtx) {
+  if (!toolbarCtx || (await toolbarSelectLocator(toolbarCtx.ctx).count()) === 0) {
+    const domProbe = await page
+      .evaluate(() => {
+        const selects = document.querySelectorAll("select").length;
+        const combos = document.querySelectorAll('[role="combobox"]').length;
+        const mui = document.querySelectorAll('[class*="MuiSelect"]').length;
+        const body = (document.body?.innerText || "").slice(0, 300);
+        return { selects, combos, mui, bodySnippet: body };
+      })
+      .catch(() => null);
     throw new Error(
-      `Could not select BNI Connect chapter "${target}" (current: "${current ?? "unknown"}", toolbar: ${JSON.stringify(toolbarValues)}, url: ${page.url()})`
+      `Could not select BNI Connect chapter "${target}" (current: "${current ?? "unknown"}", toolbar: ${JSON.stringify(toolbarValues)}, url: ${page.url()}, dom: ${JSON.stringify(domProbe)})`
     );
   }
 
