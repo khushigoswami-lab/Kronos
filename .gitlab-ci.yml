@@ -244,6 +244,32 @@ deploy:
         CI_REGISTRY_IMAGE=$CI_REGISTRY_IMAGE
         ./scripts/deploy-zero-downtime.sh $CI_COMMIT_SHORT_SHA"
 
+# Manual disk cleanup on staging VM — run when deploy is blocked by the 80% gate.
+cleanup-next-disk:
+  stage: deploy
+  image: alpine:latest
+  tags:
+    - docker
+  rules:
+    - if: $CI_COMMIT_BRANCH == "next"
+      when: manual
+  allow_failure: true
+  environment:
+    name: staging
+    url: https://bni.letsdoitsmartly.com
+  before_script:
+    - apk add --no-cache openssh-client
+    - if [ -z "$DEPLOY_SSH_KEY_NEXT" ] || [ ! -f "$DEPLOY_SSH_KEY_NEXT" ]; then echo "DEPLOY_SSH_KEY_NEXT variable missing or not a file"; exit 1; fi
+    - sed -i 's/\r$//' "$DEPLOY_SSH_KEY_NEXT"
+    - chmod 600 "$DEPLOY_SSH_KEY_NEXT"
+    - mkdir -p ~/.ssh && chmod 700 ~/.ssh
+  script:
+    - ssh -i "$DEPLOY_SSH_KEY_NEXT" -o StrictHostKeyChecking=no $DEPLOY_USER_NEXT@$DEPLOY_HOST_NEXT
+        "echo '--- before ---' && df -h / /var/lib/docker 2>/dev/null &&
+        cd ~/bni-tlr && git pull gitlab next &&
+        bash scripts/deploy/docker-cleanup.sh &&
+        echo '--- after ---' && df -h / /var/lib/docker 2>/dev/null"
+
 # Deploy to staging VM (.41) via SSH (auto-triggers on pushes to next)
 # Zero-downtime deploy ? pulls registry images built by build-next.
 deploy-next:
