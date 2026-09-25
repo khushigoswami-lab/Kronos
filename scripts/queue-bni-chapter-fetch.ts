@@ -228,10 +228,10 @@ async function main() {
     }
 
     const memberCount = await prisma.member.count({
-      where: { chapterId: chapter.id, isActive: true },
+      where: { chapterId: chapter.id, status: "ACTIVE" },
     });
     const sample = await prisma.member.findMany({
-      where: { chapterId: chapter.id, isActive: true },
+      where: { chapterId: chapter.id, status: "ACTIVE" },
       orderBy: { lastName: "asc" },
       take: 8,
       select: { firstName: true, lastName: true, email: true },
