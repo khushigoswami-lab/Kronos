@@ -7,7 +7,6 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { Loader2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
@@ -29,11 +28,11 @@ import {
 import { selectableMeetingDays } from "@/lib/validations/chapter";
 import { signupSchema, signupFieldsSchema, MEMBER_BANDS, type SignupInput } from "@/lib/validations/signup";
 
-const STEPS = [
+/** Exported for unit tests — LT setup is deferred to Roles after signup. */
+export const SIGNUP_WIZARD_STEPS = [
   "License & pack details",
   "Chapter & admin email",
   "Meeting day",
-  "Leadership team",
   "Admin details",
 ] as const;
 
@@ -41,7 +40,6 @@ const STEP_FIELDS: Path<SignupInput>[][] = [
   ["memberBandId"],
   ["chapterName", "adminEmail"],
   ["meetingDay"],
-  ["skipLtSetup", "ltRoleCount"],
   ["adminFirstName", "adminLastName"],
 ];
 
@@ -71,7 +69,8 @@ export function SignupWizard() {
       chapterName: "",
       adminEmail: "",
       meetingDay: undefined,
-      skipLtSetup: false,
+      // LT setup removed from the wizard — defer to Roles after signup.
+      skipLtSetup: true,
       ltRoleCount: undefined,
       adminFirstName: "",
       adminLastName: "",
@@ -84,12 +83,9 @@ export function SignupWizard() {
     watch,
     trigger,
     setError,
-    setValue,
     handleSubmit,
     formState: { errors },
   } = form;
-
-  const skipLtSetup = watch("skipLtSetup");
 
   async function checkEmail() {
     const email = form.getValues("adminEmail");
@@ -119,7 +115,7 @@ export function SignupWizard() {
     const valid = await trigger(STEP_FIELDS[step]);
     if (!valid) return;
     if (step === 1 && emailStatus === "taken") return;
-    setStep((s) => Math.min(s + 1, STEPS.length - 1));
+    setStep((s) => Math.min(s + 1, SIGNUP_WIZARD_STEPS.length - 1));
   }
 
   function goBack() {
@@ -155,11 +151,11 @@ export function SignupWizard() {
   return (
     <Card className="mx-auto w-full max-w-2xl">
       <CardHeader>
-        <Progress value={((step + 1) / STEPS.length) * 100} />
+        <Progress value={((step + 1) / SIGNUP_WIZARD_STEPS.length) * 100} />
         <p className="mt-4 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-          Step {step + 1} of {STEPS.length}
+          Step {step + 1} of {SIGNUP_WIZARD_STEPS.length}
         </p>
-        <CardTitle className="text-2xl">{STEPS[step]}</CardTitle>
+        <CardTitle className="text-2xl">{SIGNUP_WIZARD_STEPS[step]}</CardTitle>
         {step === 0 && (
           <CardDescription>
             Choose the member band your chapter fits today — this sets your
@@ -275,65 +271,6 @@ export function SignupWizard() {
 
           {step === 3 && (
             <>
-              <div className="space-y-2">
-                <Label htmlFor="ltRoleCount">Number of LT roles</Label>
-                <Input
-                  id="ltRoleCount"
-                  type="number"
-                  min={0}
-                  step={1}
-                  disabled={skipLtSetup}
-                  {...register("ltRoleCount", {
-                    setValueAs: (value) => {
-                      if (value === "" || value === undefined || value === null) {
-                        return undefined;
-                      }
-                      return Number(value);
-                    },
-                  })}
-                />
-                <p className="text-sm text-muted-foreground">
-                  How many leadership team roles should we set up now? You can add
-                  more later from role management.
-                </p>
-                {errors.ltRoleCount && (
-                  <p className="text-sm text-destructive">{errors.ltRoleCount.message}</p>
-                )}
-              </div>
-
-              <div className="flex items-start gap-3 rounded-md border border-border bg-muted/40 px-4 py-3">
-                <Controller
-                  control={control}
-                  name="skipLtSetup"
-                  render={({ field }) => (
-                    <Checkbox
-                      id="skipLtSetup"
-                      checked={field.value}
-                      onCheckedChange={(checked) => {
-                        const skip = checked === true;
-                        field.onChange(skip);
-                        if (skip) {
-                          setValue("ltRoleCount", undefined, { shouldValidate: true });
-                        }
-                      }}
-                    />
-                  )}
-                />
-                <div className="space-y-1">
-                  <Label htmlFor="skipLtSetup" className="cursor-pointer">
-                    Skip LT setup for later
-                  </Label>
-                  <p className="text-sm text-muted-foreground">
-                    Your chapter will still be created, but no LT roles will be
-                    seeded until you configure them later.
-                  </p>
-                </div>
-              </div>
-            </>
-          )}
-
-          {step === 4 && (
-            <>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div className="space-y-2">
                   <Label htmlFor="adminFirstName">First name</Label>
@@ -364,7 +301,7 @@ export function SignupWizard() {
           <Button type="button" variant="outline" onClick={goBack} disabled={step === 0 || isSubmitting}>
             Back
           </Button>
-          {step < STEPS.length - 1 ? (
+          {step < SIGNUP_WIZARD_STEPS.length - 1 ? (
             <Button type="button" onClick={goNext}>
               Continue
             </Button>
