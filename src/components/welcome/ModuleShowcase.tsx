@@ -10,15 +10,16 @@ import type { Prisma } from "@prisma/client";
 import {
   BarChart3,
   Presentation,
-  ClipboardList,
   type LucideIcon,
 } from "lucide-react";
 
 const ICONS: Record<string, LucideIcon> = {
   "traffic-lights": BarChart3,
   ppt: Presentation,
-  reports: ClipboardList,
 };
+
+/** Public marketing never lists the retired Reports module. */
+const PUBLIC_MODULE_KEYS = ["traffic-lights", "ppt"] as const;
 
 type ShowcaseModule = Prisma.ModuleGetPayload<{
   select: {
@@ -59,24 +60,16 @@ const FALLBACK_MODULES: Array<{
       { name: "Layouts & Slide Manager" },
     ],
   },
-  {
-    key: "reports",
-    name: "Reports",
-    description: "Chapter performance reports and exports.",
-    pricePerMemberPerTenure: { toNumber: () => 5 },
-    subFeatures: [
-      { name: "Events & MC Reports" },
-      { name: "EduSlots Management" },
-      { name: "Custom Achievements" },
-    ],
-  },
 ];
 
 export async function ModuleShowcase() {
   let modules: ShowcaseModule[] = [];
   try {
     modules = await prisma.module.findMany({
-      where: { status: "ACTIVE" },
+      where: {
+        status: "ACTIVE",
+        key: { in: [...PUBLIC_MODULE_KEYS] },
+      },
       orderBy: { displayOrder: "asc" },
       select: {
         key: true,
@@ -90,7 +83,7 @@ export async function ModuleShowcase() {
         },
       },
     });
-  } catch (error) {
+  } catch {
     modules = [];
   }
 
@@ -107,15 +100,15 @@ export async function ModuleShowcase() {
             style={{ fontFamily: "var(--font-display, 'Fraunces', serif)" }}
             className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl"
           >
-            Three modules, priced where it counts.
+            Two modules, priced where it counts.
           </h2>
           <p className="mt-4 text-muted-foreground">
-            Traffic Light, PPT Suite, and Reports are priced per member — add them when
+            Traffic Light and PPT Suite are priced per member — add them when
             you&apos;re ready.
           </p>
         </div>
 
-        <div className="mt-14 grid grid-cols-1 gap-6 sm:grid-cols-3">
+        <div className="mt-14 grid grid-cols-1 gap-6 sm:grid-cols-2 sm:max-w-3xl sm:mx-auto">
           {displayModules.map((module) => {
             const price = module.pricePerMemberPerTenure.toNumber();
             const Icon = ICONS[module.key] ?? BarChart3;

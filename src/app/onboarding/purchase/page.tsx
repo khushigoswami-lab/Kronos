@@ -4,8 +4,8 @@ import { Suspense } from "react";
 import { PurchaseStub } from "@/components/onboarding/PurchaseStub";
 
 export const metadata: Metadata = {
-  title: "Activate your chapter | Kronos",
-  description: "Finish setting up your Kronos chapter account.",
+  title: "Activate your chapter | BNI",
+  description: "Finish setting up your BNI chapter account.",
 };
 
 const FONT_DISPLAY = "var(--font-display, 'Fraunces', serif)";
@@ -17,11 +17,11 @@ export default function OnboardingPurchasePage() {
         <Link href="/" className="inline-flex items-center gap-2.5">
           <span className="flex h-8 w-8 items-center justify-center rounded-md bg-primary text-primary-foreground">
             <span style={{ fontFamily: FONT_DISPLAY }} className="text-base font-semibold">
-              K
+              B
             </span>
           </span>
           <span style={{ fontFamily: FONT_DISPLAY }} className="text-lg font-semibold">
-            Kronos
+            BNI
           </span>
         </Link>
       </div>

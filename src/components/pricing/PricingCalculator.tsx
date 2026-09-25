@@ -23,7 +23,6 @@ const MEMBER_BANDS = [
 const MODULE_PRICING = {
   trafficLights: { name: "Traffic Light Scoring", rate: 12, unit: "₹12 / member / 6 mo" },
   ppt: { name: "Presentation Suite", rate: 25, unit: "₹25 / member / 6 mo" },
-  reports: { name: "Chapter Reports", rate: 5, unit: "₹5 / member / 6 mo" },
 };
 
 export function PricingCalculator() {
@@ -33,8 +32,7 @@ export function PricingCalculator() {
 
   const tlCost = count * MODULE_PRICING.trafficLights.rate;
   const pptCost = count * MODULE_PRICING.ppt.rate;
-  const reportsCost = count * MODULE_PRICING.reports.rate;
-  const bundleCost = tlCost + pptCost + reportsCost;
+  const bundleCost = tlCost + pptCost;
 
   return (
     <div className="space-y-12">
@@ -79,7 +77,7 @@ export function PricingCalculator() {
       </div>
 
       {/* Pricing Cards Breakdown */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6 max-w-6xl mx-auto">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-4xl mx-auto">
         {/* Module 1: Traffic Lights */}
         <Card className="flex flex-col border-border/80 bg-card/70 backdrop-blur-sm transition-all hover:border-primary/40 hover:shadow-md">
           <CardHeader className="pb-4">
@@ -190,57 +188,6 @@ export function PricingCalculator() {
             </Button>
           </div>
         </Card>
-
-        {/* Module 3: Reports */}
-        <Card className="flex flex-col border-border/80 bg-card/70 backdrop-blur-sm transition-all hover:border-primary/40 hover:shadow-md">
-          <CardHeader className="pb-4">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Module 03
-              </span>
-              <span className="text-xs bg-muted px-2 py-0.5 rounded text-muted-foreground font-mono">
-                ₹5 / member
-              </span>
-            </div>
-            <CardTitle className="text-xl font-bold mt-2">Chapter Reports</CardTitle>
-            <CardDescription className="text-xs">
-              Post-meeting distribution recaps, attendance logs, and leadership summary exports.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex-1 space-y-4">
-            <div className="border-t border-border/60 pt-4">
-              <span className="text-xs text-muted-foreground">Total for {count} members / 6 mo</span>
-              <div className="text-3xl font-extrabold text-foreground mt-0.5 font-mono">
-                {formatCurrency(reportsCost, "INR")}
-              </div>
-              <span className="text-[11px] text-muted-foreground">₹0.83 / member / month</span>
-            </div>
-
-            <ul className="space-y-2 text-xs text-muted-foreground border-t border-border/60 pt-3">
-              <li className="flex items-center gap-2">
-                <Check className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                <span>Post-meeting recap generation</span>
-              </li>
-              <li className="flex items-center gap-2">
-                <Check className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                <span>Weekly attendance log &amp; substitute tracking</span>
-              </li>
-              <li className="flex items-center gap-2">
-                <Check className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                <span>MC &amp; event coordinator reports</span>
-              </li>
-              <li className="flex items-center gap-2">
-                <Check className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                <span>CSV and PDF data exports</span>
-              </li>
-            </ul>
-          </CardContent>
-          <div className="p-6 pt-0 mt-auto">
-            <Button asChild variant="outline" className="w-full">
-              <Link href="/signup">Get Reports</Link>
-            </Button>
-          </div>
-        </Card>
       </div>
 
       {/* Complete Bundle Card Spotlight */}
@@ -257,7 +204,7 @@ export function PricingCalculator() {
               Complete Chapter Management Bundle
             </h4>
             <p className="text-xs sm:text-sm text-muted-foreground max-w-xl">
-              Includes <strong>Traffic Light Scoring</strong>, <strong>Presentation Suite</strong>, and <strong>Chapter Reports</strong> — everything your chapter leadership needs each meeting cycle.
+              Includes <strong>Traffic Light Scoring</strong> and <strong>Presentation Suite</strong> — everything your chapter leadership needs each meeting cycle.
             </p>
           </div>
 

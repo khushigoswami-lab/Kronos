@@ -306,7 +306,13 @@ export function SignupWizard() {
               Continue
             </Button>
           ) : (
-            <Button type="submit" disabled={isSubmitting}>
+            // type="button" (not submit): when Continue swaps to this control under the
+            // same click, a type=submit would fire empty-field validation immediately.
+            <Button
+              type="button"
+              disabled={isSubmitting}
+              onClick={handleSubmit(onSubmit)}
+            >
               {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
               Create account
             </Button>
