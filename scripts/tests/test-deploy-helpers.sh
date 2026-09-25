@@ -106,6 +106,7 @@ extract_helpers() {
     grep '^declare -A SVC_IMAGE=' "$DEPLOY_SCRIPT"
     awk '/^oldest_container_id\(\)/,/^}$/' "$DEPLOY_SCRIPT"
     awk '/^assert_service_image\(\)/,/^}$/' "$DEPLOY_SCRIPT"
+    awk '/^rotate_service_images\(\)/,/^}$/' "$DEPLOY_SCRIPT"
 }
 
 # ---------------------------------------------------------------------------
@@ -511,6 +512,92 @@ MOCK
     exit 0
 ) && pass "rotation: stable sort keeps newest-first order when timestamps tie" \
   || fail "rotation: stable sort keeps newest-first order when timestamps tie"
+
+# ---------------------------------------------------------------------------
+# Rotation treats digit-leading commit SHAs as deploy tags, not semver
+# ---------------------------------------------------------------------------
+# Production tags are 8-character commit SHAs and frequently begin with a
+# digit (for example 976bd9ab).  The old /:v?[0-9]/ exclusion treated those
+# as protected releases and allowed them to fill the staging disk.
+(
+    export CI_REGISTRY_IMAGE="registry.example.com"
+    BIN_NUMERIC_SHA="$(mktemp -d)"
+    trap 'rm -rf "$BIN_NUMERIC_SHA"' EXIT
+    RMI_LOG="$BIN_NUMERIC_SHA/rmi.log"
+    : > "$RMI_LOG"
+    cat > "$BIN_NUMERIC_SHA/docker" <<MOCK
+#!/usr/bin/env bash
+if [[ "\$1" == "images" ]]; then
+    cat <<'ROWS'
+registry.example.com/app:976bd9ab	2026-09-25 10:00:00 +0530 IST
+registry.example.com/app:876bd9ab	2026-09-24 10:00:00 +0530 IST
+registry.example.com/app:776bd9ab	2026-09-23 10:00:00 +0530 IST
+registry.example.com/app:676bd9ab	2026-09-22 10:00:00 +0530 IST
+registry.example.com/app:576bd9ab	2026-09-21 10:00:00 +0530 IST
+registry.example.com/app:v1.2.3	2026-09-20 10:00:00 +0530 IST
+registry.example.com/app:2.0.0	2026-09-19 10:00:00 +0530 IST
+ROWS
+    exit 0
+fi
+if [[ "\$1" == "rmi" ]]; then
+    shift
+    [[ "\$1" == "-f" ]] && shift
+    for arg in "\$@"; do echo "\$arg" >> "$RMI_LOG"; done
+    exit 0
+fi
+exit 0
+MOCK
+    chmod +x "$BIN_NUMERIC_SHA/docker"
+    export PATH="$BIN_NUMERIC_SHA:$PATH"
+    log_info() { :; }
+    log_warn() { :; }
+    source <(extract_helpers)
+    if ! declare -F rotate_service_images >/dev/null; then exit 1; fi
+
+    rotate_service_images app
+
+    removed="$(sort "$RMI_LOG" | tr '\n' ',')"
+    expected="registry.example.com/app:576bd9ab,registry.example.com/app:676bd9ab,"
+    [[ "$removed" == "$expected" ]]
+) && pass "rotation: removes old digit-leading SHA tags while preserving semver" \
+  || fail "rotation: removes old digit-leading SHA tags while preserving semver"
+
+# ---------------------------------------------------------------------------
+# Rotation surfaces docker-rmi failures instead of silently swallowing them
+# ---------------------------------------------------------------------------
+(
+    export CI_REGISTRY_IMAGE="registry.example.com"
+    BIN_RMI_FAIL="$(mktemp -d)"
+    trap 'rm -rf "$BIN_RMI_FAIL"' EXIT
+    cat > "$BIN_RMI_FAIL/docker" <<'MOCK'
+#!/usr/bin/env bash
+if [[ "$1" == "images" ]]; then
+    cat <<'ROWS'
+registry.example.com/app:sha5	2026-09-25 10:00:00 +0530 IST
+registry.example.com/app:sha4	2026-09-24 10:00:00 +0530 IST
+registry.example.com/app:sha3	2026-09-23 10:00:00 +0530 IST
+registry.example.com/app:sha2	2026-09-22 10:00:00 +0530 IST
+ROWS
+    exit 0
+fi
+if [[ "$1" == "rmi" ]]; then
+    echo "simulated rmi failure" >&2
+    exit 1
+fi
+exit 0
+MOCK
+    chmod +x "$BIN_RMI_FAIL/docker"
+    export PATH="$BIN_RMI_FAIL:$PATH"
+    log_info() { :; }
+    log_warn() { :; }
+    source <(extract_helpers)
+    if ! declare -F rotate_service_images >/dev/null; then exit 1; fi
+
+    if rotate_service_images app; then
+        exit 1
+    fi
+) && pass "rotation: reports docker-rmi failure" \
+  || fail "rotation: reports docker-rmi failure"
 
 # ---------------------------------------------------------------------------
 # oldest_container_id: picks oldest by .Created when compose ps emits
