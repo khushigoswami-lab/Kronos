@@ -19,9 +19,8 @@ export const metadata: Metadata = {
     "Scoring, seating, slide decks, and member profiles — everything your chapter runs on, in one place.",
 };
 
-// ModuleShowcase queries the database directly. ISR avoids a build-time DB
-// connection while caching content that changes rarely.
-export const revalidate = 3600;
+// ModuleShowcase reads live catalog prices via noStore(); keep landing dynamic for admin edits.
+export const dynamic = "force-dynamic";
 
 const FONT_DISPLAY = "var(--font-display, 'Fraunces', serif)";
 

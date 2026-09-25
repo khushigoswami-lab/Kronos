@@ -7,6 +7,7 @@ import {
 import { formatCurrency } from "@/lib/utils";
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
+import { unstable_noStore as noStore } from "next/cache";
 import {
   BarChart3,
   Presentation,
@@ -63,6 +64,9 @@ const FALLBACK_MODULES: Array<{
 ];
 
 export async function ModuleShowcase() {
+  // Always read live catalog prices — admin plan edits must show without a redeploy.
+  noStore();
+
   let modules: ShowcaseModule[] = [];
   try {
     modules = await prisma.module.findMany({

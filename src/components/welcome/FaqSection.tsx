@@ -7,7 +7,7 @@ const FAQS: Faq[] = [
   {
     question: "How much does it cost?",
     answer:
-      "Traffic Light Scoring is ₹12/member per 6 months and Presentation Suite is ₹25/member per 6 months.",
+      "See the Modules section for current per-member rates for Traffic Light Scoring and Presentation Suite (billed per 6-month term).",
   },
   {
     question: "How long does setup take?",
