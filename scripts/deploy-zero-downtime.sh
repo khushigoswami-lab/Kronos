@@ -31,6 +31,49 @@ log_error() { echo -e "${RED}[$(date '+%Y-%m-%d %H:%M:%S')] [ERROR]${NC} $*"; }
 # this map, otherwise the pull/assert checks will false-alarm on bni-worker.
 declare -A SVC_IMAGE=( [app]=app [ppt-service]=ppt-service [bni-worker]=worker )
 
+# -- Local image rotation ---------------------------------------------------
+# Keep three immutable deploy tags per service for quick rollback. Mutable
+# aliases and genuine semver releases are protected; commit SHAs are rotated
+# even when they begin with a digit (for example 976bd9ab).
+rotate_service_images() {
+    local svc="$1"
+    local repo="${CI_REGISTRY_IMAGE}/${SVC_IMAGE[$svc]}"
+    local -a candidates=()
+    local -a removals=()
+
+    mapfile -t candidates < <(
+        docker images --format '{{.Repository}}:{{.Tag}}\t{{.CreatedAt}}' \
+            | awk -v repo="$repo" '
+                index($1, repo ":") != 1 { next }
+                {
+                    tag = substr($1, length(repo) + 2)
+                    if (tag ~ /^(latest|next-latest|prod|staging|buildcache)$/) next
+                    if (tag ~ /^v?[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$/) next
+                    print $0
+                }
+            ' \
+            | sort -rk2,3 -s
+    )
+
+    if (( ${#candidates[@]} <= 3 )); then
+        log_info "$svc image rotation: ${#candidates[@]} immutable tag(s), nothing to remove"
+        return 0
+    fi
+
+    local i
+    for ((i = 3; i < ${#candidates[@]}; i++)); do
+        removals+=("${candidates[$i]%%$'\t'*}")
+    done
+
+    if ! docker rmi -f "${removals[@]}"; then
+        log_warn "$svc image rotation failed while removing ${#removals[@]} old tag(s)"
+        return 1
+    fi
+
+    log_info "$svc image rotation: kept 3 immutable tag(s), removed ${#removals[@]}"
+    return 0
+}
+
 # -- Oldest-container picker -------------------------------------------------
 # `docker compose ps -q <svc>` in v2 does NOT guarantee creation-time order.
 # `head -1` was picking the new container on ppt-service 2026-04-24, which
@@ -389,26 +432,17 @@ log_info "Image cleanup complete"
 #
 # Uses SVC_IMAGE (declared at top) to translate compose service names
 # to registry image paths (bni-worker -> worker).
+ROTATION_FAILED=0
 for svc in app ppt-service bni-worker; do
-    repo="${CI_REGISTRY_IMAGE}/${SVC_IMAGE[$svc]}"
-    # `docker images` CreatedAt is second-resolution; back-to-back deploys
-    # can tie on timestamp. Use a STABLE sort bounded to field 2 (`-rk2,2 -s`)
-    # so ties preserve `docker images`' own newest-first order instead of
-    # falling back to lexicographic compare of the whole line — which on
-    # random SHA tags is effectively random and could rotate out the tag
-    # we just deployed.
-    # Note: the trailing ':' in '^'repo':' is load-bearing — it anchors the
-    # match to an exact-repo boundary. Without it, repo="registry/app" would
-    # ALSO match "registry/app-debug:..." and "registry/app-sidecar:..." and
-    # we'd rotate tags out of unrelated repositories.
-    docker images --format '{{.Repository}}:{{.Tag}}\t{{.CreatedAt}}' \
-        | awk -v repo="$repo" '$1 ~ "^"repo":" && $1 !~ /:(latest|next-latest|prod|staging|buildcache)$/ && $1 !~ /:v?[0-9]/ {print $0}' \
-        | sort -rk2,2 -s \
-        | tail -n +4 \
-        | awk '{print $1}' \
-        | xargs -r docker rmi -f 2>/dev/null || true
+    if ! rotate_service_images "$svc"; then
+        ROTATION_FAILED=1
+    fi
 done
-log_info "Image rotation: kept last 3 SHA tags per service locally (protected :prod, :staging, :latest, :next-latest, :buildcache, semver)"
+if (( ROTATION_FAILED )); then
+    log_warn "Image rotation incomplete; deploy remains healthy but disk cleanup needs attention"
+else
+    log_info "Image rotation complete: kept last 3 immutable tags per service (protected mutable aliases and semver)"
+fi
 
 # -- Step 15: Keep only last 10 backups ------------------------------------
 log_info "Cleaning up old backups (keeping last 10)..."
