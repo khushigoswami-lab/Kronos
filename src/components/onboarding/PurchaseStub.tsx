@@ -746,7 +746,7 @@ export function PurchaseStub() {
                     <div className="flex gap-2">
                       <Input
                         type="text"
-                        placeholder="Enter voucher (e.g. TEST1RS)"
+                        placeholder="Enter voucher"
                         value={voucherInput}
                         onChange={(e) => {
                           setVoucherInput(e.target.value);
