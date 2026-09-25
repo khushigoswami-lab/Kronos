@@ -1,10 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Users, Check } from "lucide-react";
+import { Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { WelcomeHeader } from "@/components/welcome/WelcomeHeader";
 import { TermsCard } from "@/components/welcome/TermsFloating";
-import { PricingCalculator } from "@/components/pricing/PricingCalculator";
 
 export const metadata: Metadata = {
   title: "Pricing & Plans | BNI Chapter Management",
@@ -13,20 +12,6 @@ export const metadata: Metadata = {
 };
 
 const FONT_DISPLAY = "var(--font-display, 'Fraunces', serif)";
-
-const COMPARISON_FEATURES = [
-  { name: "Member Directory & Leadership Profiles", core: true, tl: true, ppt: true },
-  { name: "Weekly Attendance Recording", core: true, tl: true, ppt: true },
-  { name: "Leadership Roles & Login Management", core: true, tl: true, ppt: true },
-  { name: "Traffic Light R/A/G Automated Scoring", core: false, tl: true, ppt: false },
-  { name: "7 Core BNI Performance Metrics", core: false, tl: true, ppt: false },
-  { name: "Month-over-Month Evolution Tracking", core: false, tl: true, ppt: false },
-  { name: "1-Click Meeting PowerPoint (.pptx) Generator", core: false, tl: false, ppt: true },
-  { name: "Visual Drag-and-Drop Seating Chart", core: false, tl: false, ppt: true },
-  { name: "Member Bio & Photo Review Workflow", core: false, tl: false, ppt: true },
-  { name: "Slide Manager, Custom Rules & Master Layouts", core: false, tl: false, ppt: true },
-  { name: "Dedicated Showrunner & President Workspaces", core: false, tl: false, ppt: true },
-];
 
 export default function PricingPage() {
   return (
@@ -52,72 +37,6 @@ export default function PricingPage() {
           <p className="mx-auto mt-6 max-w-2xl text-base sm:text-lg text-muted-foreground">
             No bloated subscriptions or forced bundled tiers. Pick only the modules your chapter needs, calibrated precisely to your chapter size for the 6-month leadership term.
           </p>
-        </div>
-      </section>
-
-      {/* Interactive Calculator & Module Cards */}
-      <section className="mx-auto max-w-7xl px-6 py-16 sm:px-8 sm:py-20 lg:px-12">
-        <PricingCalculator />
-      </section>
-
-      {/* Feature Comparison Matrix */}
-      <section className="border-t border-border bg-muted/20 py-16 sm:py-20">
-        <div className="mx-auto max-w-6xl px-6 sm:px-8 lg:px-12">
-          <div className="text-center max-w-2xl mx-auto mb-12">
-            <p className="text-xs font-semibold uppercase tracking-wider text-primary">
-              Feature Matrix
-            </p>
-            <h2
-              style={{ fontFamily: FONT_DISPLAY }}
-              className="text-3xl font-semibold tracking-tight mt-2 sm:text-4xl"
-            >
-              Compare module capabilities
-            </h2>
-            <p className="text-sm text-muted-foreground mt-3">
-              Core chapter administration is always included. Add scoring and slides as your chapter grows.
-            </p>
-          </div>
-
-          <div className="overflow-x-auto rounded-xl border border-border bg-card shadow-sm">
-            <table className="w-full text-left border-collapse text-xs sm:text-sm">
-              <thead>
-                <tr className="border-b border-border bg-muted/40">
-                  <th className="p-4 font-semibold text-foreground">Capability / Feature</th>
-                  <th className="p-4 text-center font-semibold text-muted-foreground">Free Core</th>
-                  <th className="p-4 text-center font-semibold text-foreground">Traffic Light (₹12)</th>
-                  <th className="p-4 text-center font-semibold text-primary">Presentation Suite (₹25)</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {COMPARISON_FEATURES.map((row) => (
-                  <tr key={row.name} className="hover:bg-muted/30 transition-colors">
-                    <td className="p-4 font-medium text-foreground">{row.name}</td>
-                    <td className="p-4 text-center">
-                      {row.core ? (
-                        <Check className="h-4 w-4 text-emerald-600 mx-auto" />
-                      ) : (
-                        <span className="text-muted-foreground/50">—</span>
-                      )}
-                    </td>
-                    <td className="p-4 text-center">
-                      {row.tl ? (
-                        <Check className="h-4 w-4 text-emerald-600 mx-auto" />
-                      ) : (
-                        <span className="text-muted-foreground/50">—</span>
-                      )}
-                    </td>
-                    <td className="p-4 text-center bg-primary/[0.02]">
-                      {row.ppt ? (
-                        <Check className="h-4 w-4 text-emerald-600 mx-auto" />
-                      ) : (
-                        <span className="text-muted-foreground/50">—</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
         </div>
       </section>
 
