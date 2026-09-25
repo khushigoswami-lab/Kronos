@@ -134,17 +134,24 @@ export async function processJob(
       order: sortedReportTypes,
     });
 
-    // Check for already-completed reports (for retry optimization)
-    const completedReports = await prisma.bniFetchHistory.findMany({
-      where: {
-        jobId: job.id,
-        success: true,
-      },
-      select: { reportType: true },
+    // Skip only report types whose *latest* history row succeeded.
+    // Download often writes success:true before submit; a later submit failure
+    // must not permanently skip that report on retry.
+    const historyRows = await prisma.bniFetchHistory.findMany({
+      where: { jobId: job.id },
+      orderBy: { createdAt: "desc" },
+      select: { reportType: true, success: true },
     });
-
+    const latestSuccessByType = new Map<string, boolean>();
+    for (const row of historyRows) {
+      if (!latestSuccessByType.has(row.reportType)) {
+        latestSuccessByType.set(row.reportType, row.success);
+      }
+    }
     const completedReportTypes = new Set(
-      completedReports.map((r) => r.reportType as BniReportType)
+      [...latestSuccessByType.entries()]
+        .filter(([, ok]) => ok)
+        .map(([reportType]) => reportType as BniReportType)
     );
 
     // Filter out already-completed reports from sorted list
@@ -284,13 +291,12 @@ export async function processJob(
             );
 
             if (!submitResult.success) {
-              logger.warn("Failed to submit to main app", {
+              overallSuccess = false;
+              logger.error("Main app rejected report submit — failing job (will not treat as success)", {
                 jobId: job.id,
                 reportType,
                 error: submitResult.error,
               });
-              // Don't fail the job - the HTML was scraped successfully
-              // Main app will process via the submit API
             } else {
               logger.info("Submitted to main app successfully", {
                 jobId: job.id,
@@ -345,7 +351,8 @@ export async function processJob(
       );
 
       if (!profileSubmitResult.success) {
-        logger.warn("Failed to submit profile data", {
+        overallSuccess = false;
+        logger.error("Profile data submit failed — failing job", {
           jobId: job.id,
           error: profileSubmitResult.error,
         });

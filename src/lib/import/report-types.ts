@@ -193,6 +193,66 @@ function detectByHeaders(sheetData: unknown[][]): ReportDetectionResult {
 }
 
 /**
+ * True when a cell looks like a chapter name (not punctuation / field labels).
+ */
+function isPlausibleChapterCell(value: string): boolean {
+  const trimmed = value.trim();
+  if (trimmed.length < 2) return false;
+  if (/^[:\-–—|/\\.,;]+$/.test(trimmed)) return false;
+  if (/^chapter:?$/i.test(trimmed)) return false;
+  if (/^(from|to|parameters|country|region|running user|run at):?$/i.test(trimmed)) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Extract chapter name from BNI report parameter / header rows.
+ * Handles "Chapter:" + value, or "Chapter" | ":" | "Name" split cells.
+ */
+export function extractChapterNameFromLabeledRows(
+  sheetData: unknown[][]
+): string {
+  let fromParameters = "";
+  let fromHeader = "";
+
+  for (let i = 0; i < Math.min(sheetData.length, 12); i++) {
+    const row = sheetData[i];
+    if (!row) continue;
+
+    const cell0 = String(row[0] ?? "").trim();
+    const lower0 = cell0.toLowerCase();
+
+    // Parameters row: Chapter: / Chapter | : | Name
+    if (/^chapter:?$/i.test(cell0) || lower0 === "chapter:") {
+      for (let j = 1; j < row.length; j++) {
+        const value = String(row[j] ?? "").trim();
+        if (isPlausibleChapterCell(value)) {
+          fromParameters = value;
+          break;
+        }
+      }
+      if (fromParameters) continue;
+    }
+
+    // Header triad: Running User … Chapter
+    if (lower0 === "running user" || lower0.includes("running user")) {
+      const headers = row.map((c) => String(c ?? "").toLowerCase().trim());
+      const chapterIdx = headers.indexOf("chapter");
+      if (chapterIdx >= 0 && sheetData[i + 1]) {
+        const value = String(sheetData[i + 1][chapterIdx] ?? "").trim();
+        if (isPlausibleChapterCell(value)) {
+          fromHeader = value;
+        }
+      }
+    }
+  }
+
+  // Prefer explicit Parameters "Chapter:" value over toolbar header column
+  return fromParameters || fromHeader;
+}
+
+/**
  * Extract metadata from PALMS report
  *
  * PALMS report structure:
@@ -207,39 +267,9 @@ function detectByHeaders(sheetData: unknown[][]): ReportDetectionResult {
 function extractPalmsMetadata(
   sheetData: unknown[][]
 ): ReportDetectionResult["metadata"] {
-  let chapterName = "";
+  let chapterName = extractChapterNameFromLabeledRows(sheetData);
   let dateFrom = "";
   let dateTo = "";
-
-  // Look for chapter name in multiple places
-  for (let i = 1; i < 8; i++) {
-    const row = sheetData[i];
-    if (!row) continue;
-
-    const cell0 = String(row[0] ?? "").trim();
-    const cell1 = String(row[1] ?? "").trim();
-
-    // Method 1: Row with "Chapter:" label followed by value
-    if (cell0.toLowerCase() === "chapter:" && cell1) {
-      chapterName = cell1;
-      break;
-    }
-
-    // Method 2: Header row with "Chapter" column
-    if (cell0.toLowerCase() === "running user" || cell0.toLowerCase().includes("running")) {
-      // This is the header row, next row has values
-      const headers = row.map(c => String(c ?? "").toLowerCase());
-      const chapterIdx = headers.indexOf("chapter");
-      if (chapterIdx >= 0 && sheetData[i + 1]) {
-        const valueRow = sheetData[i + 1];
-        const value = String(valueRow[chapterIdx] ?? "").trim();
-        if (value && value.length > 0) {
-          chapterName = value;
-          break;
-        }
-      }
-    }
-  }
 
   // Date range - look for From:/To: labels
   for (let i = 3; i < 10; i++) {
@@ -314,38 +344,9 @@ function extractPalmsMetadata(
 function extractSlipsMetadata(
   sheetData: unknown[][]
 ): ReportDetectionResult["metadata"] {
-  let chapterName = "";
+  let chapterName = extractChapterNameFromLabeledRows(sheetData);
   let dateFrom = "";
   let dateTo = "";
-
-  // Look for chapter name using same pattern as PALMS
-  for (let i = 1; i < 6; i++) {
-    const row = sheetData[i];
-    if (!row) continue;
-
-    const cell0 = String(row[0] ?? "").trim();
-    const cell1 = String(row[1] ?? "").trim();
-
-    // Method 1: Row with "Chapter:" label followed by value
-    if (cell0.toLowerCase() === "chapter:" && cell1) {
-      chapterName = cell1;
-      break;
-    }
-
-    // Method 2: Header row with "Chapter" column
-    if (cell0.toLowerCase() === "running user" || cell0.toLowerCase().includes("running")) {
-      const headers = row.map(c => String(c ?? "").toLowerCase());
-      const chapterIdx = headers.indexOf("chapter");
-      if (chapterIdx >= 0 && sheetData[i + 1]) {
-        const valueRow = sheetData[i + 1];
-        const value = String(valueRow[chapterIdx] ?? "").trim();
-        if (value && value.length > 0) {
-          chapterName = value;
-          break;
-        }
-      }
-    }
-  }
 
   // Extract date from report title (Row 0: "Slips Audit Report for DD/MM/YYYY")
   const titleRow = sheetData[0];
@@ -373,38 +374,7 @@ function extractSlipsMetadata(
 function extractSponsorMetadata(
   sheetData: unknown[][]
 ): ReportDetectionResult["metadata"] {
-  let chapterName = "";
-
-  // Look for chapter name in multiple places (same logic as PALMS)
-  for (let i = 1; i < 8; i++) {
-    const row = sheetData[i];
-    if (!row) continue;
-
-    const cell0 = String(row[0] ?? "").trim();
-    const cell1 = String(row[1] ?? "").trim();
-
-    // Method 1: Row with "Chapter:" label followed by value
-    if (cell0.toLowerCase() === "chapter:" && cell1) {
-      chapterName = cell1;
-      break;
-    }
-
-    // Method 2: Header row with "Chapter" column
-    if (cell0.toLowerCase() === "running user" || cell0.toLowerCase().includes("running")) {
-      const headers = row.map(c => String(c ?? "").toLowerCase());
-      const chapterIdx = headers.indexOf("chapter");
-      if (chapterIdx >= 0 && sheetData[i + 1]) {
-        const valueRow = sheetData[i + 1];
-        const value = String(valueRow[chapterIdx] ?? "").trim();
-        if (value && value.length > 0) {
-          chapterName = value;
-          break;
-        }
-      }
-    }
-  }
-
-  return { chapterName };
+  return { chapterName: extractChapterNameFromLabeledRows(sheetData) };
 }
 
 /**

@@ -346,6 +346,104 @@ function parseDataRow(
   };
 }
 
+function isPlausibleExtractedChapterName(value: string): boolean {
+  const cleaned = value.replace(/^[:\-–—\s]+/, "").trim();
+  if (cleaned.length < 2) return false;
+  if (/^[:\-–—|/\\.,;]+$/.test(cleaned)) return false;
+  if (/^chapter:?$/i.test(cleaned)) return false;
+  if (/^(from|to|parameters|country|region|running user|run at):?$/i.test(cleaned)) {
+    return false;
+  }
+  if (/summary|sponsor report|palms report|audit report/i.test(cleaned)) {
+    return false;
+  }
+  return true;
+}
+
+/** HTML comment the worker stamps after UI chapter verification. */
+const VERIFIED_CHAPTER_RE =
+  /<!--\s*BNI_CONNECT_ACTIVE_CHAPTER\s*=\s*([^-\s][^>]*?)\s*-->/i;
+
+/**
+ * Extract chapter name from scraped BNI report HTML/SpreadsheetML.
+ * Prefers "Chapter:" parameter table cells; rejects title crumbs and punctuation.
+ * Handles sparse BNI layouts where empty filler cells sit between the label and value.
+ * Falls back to worker-stamped verified chapter when the report body omits it.
+ */
+export function extractChapterNameFromHtml(html: string): string {
+  const candidates: string[] = [];
+  const verifiedStamp = html.match(VERIFIED_CHAPTER_RE)?.[1]?.trim() || "";
+
+  // SpreadsheetML: <Data>Chapter:</Data> … </Cell><Cell…><Data>Poseidon</Data>
+  const spreadsheetPairs = html.matchAll(
+    /<Data[^>]*>\s*Chapter:?\s*<\/Data>[\s\S]{0,600}?<Data[^>]*>\s*([^<]+?)\s*<\/Data>/gi
+  );
+  for (const match of spreadsheetPairs) {
+    const value = (match[1] || "").trim();
+    if (value) candidates.push(value);
+  }
+
+  // Adjacent HTML/XML cells: <td>Chapter:</td><td>Name</td>
+  const tablePairs = html.matchAll(
+    /<(?:td|th|Data)[^>]*>\s*Chapter:?\s*<\/(?:td|th|Data)>\s*<(?:td|th|Data)[^>]*>\s*(?:<[^>]+>\s*)*([^<]+)/gi
+  );
+  for (const match of tablePairs) {
+    const value = (match[1] || "").trim();
+    if (value) candidates.push(value);
+  }
+
+  // Sparse HTML tables: Chapter: label then N empty <td>s then the chapter name
+  try {
+    const $ = load(html);
+    $("tr").each((_, row) => {
+      const cells = $(row)
+        .find("td, th")
+        .toArray()
+        .map((el) =>
+          $(el)
+            .text()
+            .replace(/\u200b/g, "")
+            .trim()
+        );
+      for (let i = 0; i < cells.length; i++) {
+        const label = cells[i] ?? "";
+        if (!/^chapter:?$/i.test(label) && label.toLowerCase() !== "chapter:") {
+          continue;
+        }
+        for (let j = i + 1; j < cells.length; j++) {
+          const value = cells[j] ?? "";
+          if (isPlausibleExtractedChapterName(value)) {
+            candidates.push(value);
+            return false;
+          }
+        }
+      }
+    });
+  } catch {
+    // Cheerio parse failures fall through to regex candidates
+  }
+
+  // Plain text "Chapter: Name" (not "Chapter ► Report Title")
+  const plain = html.match(/Chapter:\s*([^\n<►]+)/i);
+  if (plain?.[1]) {
+    candidates.push(plain[1].trim());
+  }
+
+  for (const candidate of candidates) {
+    const cleaned = candidate.replace(/^[:\-–—\s]+/, "").trim();
+    if (isPlausibleExtractedChapterName(cleaned)) {
+      return cleaned;
+    }
+  }
+
+  // Report body had no chapter label — trust UI-verified stamp from the worker
+  if (isPlausibleExtractedChapterName(verifiedStamp)) {
+    return verifiedStamp;
+  }
+
+  return "";
+}
+
 /**
  * Extract metadata from HTML content
  */
@@ -388,11 +486,7 @@ function extractMetadata(html: string): {
     metadata.reportType = "PALMS";
   }
 
-  // Try to extract chapter name from parameter table or elsewhere
-  const chapterMatch = html.match(/Chapter[:\s]*([^<\n]+)/i);
-  if (chapterMatch) {
-    metadata.chapterName = chapterMatch[1].trim();
-  }
+  metadata.chapterName = extractChapterNameFromHtml(html);
 
   // Try to extract date range (PALMS monthly report)
   const dateRangeMatch = html.match(/(\d{1,2}\/\d{1,2}\/\d{4})\s*(?:to|-)\s*(\d{1,2}\/\d{1,2}\/\d{4})/i);
@@ -532,17 +626,7 @@ function extractSponsorMetadata(html: string): {
     dateTo: "",
   };
 
-  // Extract chapter name
-  const chapterMatch = html.match(/Chapter[:\s]*<\/\w+>\s*<\w+[^>]*>\s*<div>([^<]+)<\/div>/i);
-  if (chapterMatch) {
-    metadata.chapterName = chapterMatch[1].trim();
-  } else {
-    // Alternative: look in text
-    const altChapterMatch = html.match(/Chapter:\s*([^\n<]+)/i);
-    if (altChapterMatch) {
-      metadata.chapterName = altChapterMatch[1].trim();
-    }
-  }
+  metadata.chapterName = extractChapterNameFromHtml(html);
 
   // Extract date range (From/To)
   const fromMatch = html.match(/From[:\s]*<\/\w+>\s*<\w+[^>]*>\s*<div>(\d{1,2}\/\d{1,2}\/\d{2,4})<\/div>/i);
