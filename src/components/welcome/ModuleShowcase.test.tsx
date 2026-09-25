@@ -41,13 +41,16 @@ describe("ModuleShowcase", () => {
     expect(screen.getByText("PPT Suite")).toBeInTheDocument();
     expect(screen.getByText("Seating Arrangement")).toBeInTheDocument();
 
-    expect(screen.getByText(/three modules, priced where it counts/i)).toBeInTheDocument();
+    expect(screen.getByText(/two modules, priced where it counts/i)).toBeInTheDocument();
+    expect(screen.queryByText(/^Reports$/)).not.toBeInTheDocument();
   });
 
   it("does not throw and still renders when the modules query rejects", async () => {
     const { prisma } = await import("@/lib/prisma");
     vi.mocked(prisma.module.findMany).mockRejectedValueOnce(new Error("db down"));
 
-    await expect(ModuleShowcase()).resolves.toBeDefined();
+    const ui = await ModuleShowcase();
+    render(ui);
+    expect(screen.queryByText(/^Reports$/)).not.toBeInTheDocument();
   });
 });

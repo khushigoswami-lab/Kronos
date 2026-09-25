@@ -10,7 +10,7 @@ describe("FaqSection", () => {
     expect(screen.getByText("How much does it cost?")).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Traffic Light Scoring is ₹20/member per 6 months, Presentation Suite is ₹25/member per 6 months, and Reports is ₹5/member per 6 months.",
+        "Traffic Light Scoring is ₹12/member per 6 months and Presentation Suite is ₹25/member per 6 months.",
       ),
     ).toBeInTheDocument();
 

@@ -9,26 +9,23 @@ import { PricingCalculator } from "@/components/pricing/PricingCalculator";
 export const metadata: Metadata = {
   title: "Pricing & Plans | BNI Chapter Management",
   description:
-    "Transparent, per-member pricing for BNI chapters. Traffic Light scoring, meeting slide decks, seating charts, and performance reports.",
+    "Transparent, per-member pricing for BNI chapters. Traffic Light scoring, meeting slide decks, and seating charts.",
 };
 
 const FONT_DISPLAY = "var(--font-display, 'Fraunces', serif)";
 
 const COMPARISON_FEATURES = [
-  { name: "Member Directory & Leadership Profiles", core: true, tl: true, ppt: true, reports: true },
-  { name: "Weekly Attendance Recording", core: true, tl: true, ppt: true, reports: true },
-  { name: "Leadership Roles & Login Management", core: true, tl: true, ppt: true, reports: true },
-  { name: "Traffic Light R/A/G Automated Scoring", core: false, tl: true, ppt: false, reports: false },
-  { name: "7 Core BNI Performance Metrics", core: false, tl: true, ppt: false, reports: false },
-  { name: "Month-over-Month Evolution Tracking", core: false, tl: true, ppt: false, reports: false },
-  { name: "1-Click Meeting PowerPoint (.pptx) Generator", core: false, tl: false, ppt: true, reports: false },
-  { name: "Visual Drag-and-Drop Seating Chart", core: false, tl: false, ppt: true, reports: false },
-  { name: "Member Bio & Photo Review Workflow", core: false, tl: false, ppt: true, reports: false },
-  { name: "Slide Manager, Custom Rules & Master Layouts", core: false, tl: false, ppt: true, reports: false },
-  { name: "Dedicated Showrunner & President Workspaces", core: false, tl: false, ppt: true, reports: false },
-  { name: "Post-Meeting Performance Recaps & Distribution", core: false, tl: false, ppt: false, reports: true },
-  { name: "MC, EduSlot & Event Recaps", core: false, tl: false, ppt: false, reports: true },
-  { name: "CSV / PDF Data Exports", core: false, tl: false, ppt: false, reports: true },
+  { name: "Member Directory & Leadership Profiles", core: true, tl: true, ppt: true },
+  { name: "Weekly Attendance Recording", core: true, tl: true, ppt: true },
+  { name: "Leadership Roles & Login Management", core: true, tl: true, ppt: true },
+  { name: "Traffic Light R/A/G Automated Scoring", core: false, tl: true, ppt: false },
+  { name: "7 Core BNI Performance Metrics", core: false, tl: true, ppt: false },
+  { name: "Month-over-Month Evolution Tracking", core: false, tl: true, ppt: false },
+  { name: "1-Click Meeting PowerPoint (.pptx) Generator", core: false, tl: false, ppt: true },
+  { name: "Visual Drag-and-Drop Seating Chart", core: false, tl: false, ppt: true },
+  { name: "Member Bio & Photo Review Workflow", core: false, tl: false, ppt: true },
+  { name: "Slide Manager, Custom Rules & Master Layouts", core: false, tl: false, ppt: true },
+  { name: "Dedicated Showrunner & President Workspaces", core: false, tl: false, ppt: true },
 ];
 
 export default function PricingPage() {
@@ -77,7 +74,7 @@ export default function PricingPage() {
               Compare module capabilities
             </h2>
             <p className="text-sm text-muted-foreground mt-3">
-              Core chapter administration is always included. Add scoring, slides, and recaps as your chapter grows.
+              Core chapter administration is always included. Add scoring and slides as your chapter grows.
             </p>
           </div>
 
@@ -89,7 +86,6 @@ export default function PricingPage() {
                   <th className="p-4 text-center font-semibold text-muted-foreground">Free Core</th>
                   <th className="p-4 text-center font-semibold text-foreground">Traffic Light (₹12)</th>
                   <th className="p-4 text-center font-semibold text-primary">Presentation Suite (₹25)</th>
-                  <th className="p-4 text-center font-semibold text-foreground">Reports (₹5)</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
@@ -112,13 +108,6 @@ export default function PricingPage() {
                     </td>
                     <td className="p-4 text-center bg-primary/[0.02]">
                       {row.ppt ? (
-                        <Check className="h-4 w-4 text-emerald-600 mx-auto" />
-                      ) : (
-                        <span className="text-muted-foreground/50">—</span>
-                      )}
-                    </td>
-                    <td className="p-4 text-center">
-                      {row.reports ? (
                         <Check className="h-4 w-4 text-emerald-600 mx-auto" />
                       ) : (
                         <span className="text-muted-foreground/50">—</span>
@@ -187,7 +176,7 @@ export default function PricingPage() {
                 <span className="text-muted-foreground transition group-open:rotate-180">↓</span>
               </summary>
               <p className="mt-3 text-xs sm:text-sm text-muted-foreground leading-relaxed">
-                Yes! Modules are completely independent. You can activate Traffic Light Scoring now and add Presentation Suite or Reports anytime directly from your Chapter Settings.
+                Yes! Modules are completely independent. You can activate Traffic Light Scoring now and add Presentation Suite anytime directly from your Chapter Settings.
               </p>
             </details>
 
