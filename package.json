@@ -34,6 +34,7 @@
     "test:bni-fetch": "playwright test tests/bni-per-chapter-fetching.spec.ts --project=chromium",
     "test:cleanup": "playwright test tests/playwright-process-cleanup.spec.ts --project=chromium",
     "test:all-settings": "playwright test tests/settings-all-tabs.spec.ts tests/playwright-process-cleanup.spec.ts --project=chromium --workers=1",
+    "queue-bni-fetch": "ts-node -O \"{\\\"module\\\":\\\"commonjs\\\"}\" scripts/queue-bni-chapter-fetch.ts",
     "fetch-report": "ts-node -O \"{\\\"module\\\":\\\"commonjs\\\"}\" scripts/fetch-report.ts",
     "fetch-report:json": "npm run fetch-report -- --format=json",
     "fetch-report:csv": "npm run fetch-report -- --format=csv",

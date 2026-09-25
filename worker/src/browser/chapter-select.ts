@@ -23,6 +23,53 @@ export function pickChapterDropdownIndex(dropdownCount: number): number {
   return 0;
 }
 
+function cleanUiText(text: string | null | undefined): string {
+  return (text || "").replace(/[\u200b\u200c\u200d\ufeff]/g, "").trim();
+}
+
+/** UI field labels only — never chapter names. */
+export function isStructuralScopeLabel(text: string | null | undefined): boolean {
+  const t = cleanUiText(text);
+  if (!t) return true;
+  if (/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(t)) return true;
+  return /^(country|region|chapter|reports|please select|select|new)$/i.test(t);
+}
+
+export function readChapterFromToolbarValues(values: string[]): string | null {
+  const cleaned = values.map((v) => cleanUiText(v)).filter(Boolean);
+  if (cleaned.length === 0) return null;
+  if (cleaned.length >= 3) {
+    const slot = cleaned[2];
+    if (slot && !isStructuralScopeLabel(slot)) return slot;
+  }
+  for (let i = cleaned.length - 1; i >= 0; i--) {
+    if (!isStructuralScopeLabel(cleaned[i])) return cleaned[i];
+  }
+  return null;
+}
+
+export function findRequestedChapterInAvailable(
+  requested: string,
+  available: string[]
+): string | null {
+  const target = requested.trim();
+  if (!target || available.length === 0) return null;
+  return available.find((option) => bniChapterNamesMatch(option, target)) ?? null;
+}
+
+export function resolveRequestedChapterFromAvailable(
+  requested: string,
+  available: string[]
+): string {
+  const match = findRequestedChapterInAvailable(requested, available);
+  if (!match) {
+    throw new Error(
+      `Requested chapter "${requested.trim()}" is not available to this BNI Connect account (available: ${JSON.stringify(available)})`
+    );
+  }
+  return match;
+}
+
 function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -367,9 +414,21 @@ async function trySelectChapterViaReportsHeaderBar(
     }
   } else {
     await openReportsChapterPicker(page, headerChapter);
-    if (!(await clickChapterOption(page, chapterName))) {
+    await shortDelay();
+    const available = await listOpenMenuOptions(page);
+    const matched =
+      findRequestedChapterInAvailable(chapterName, available) || chapterName;
+    if (available.length > 0 && !findRequestedChapterInAvailable(chapterName, available)) {
+      logger.debug("Opened menu does not list requested chapter; closing", {
+        chapterName,
+        available: available.slice(0, 12),
+      });
+      await page.keyboard.press("Escape").catch(() => {});
+      return false;
+    }
+    if (!(await clickChapterOption(page, matched))) {
       // BNI sometimes renders options as plain divs in a popover, not role=option
-      const loose = page.getByText(chapterOptionPattern(chapterName, true)).first();
+      const loose = page.getByText(chapterOptionPattern(matched, true)).first();
       if (await loose.isVisible({ timeout: 2500 }).catch(() => false)) {
         await loose.click().catch(() => {});
       } else {
@@ -392,7 +451,7 @@ async function trySelectChapterViaReportsHeaderBar(
   }
 
   const toolbar = await readToolbarDropdownValues(page);
-  const chapter = readChapterFromToolbar(toolbar);
+  const chapter = readChapterFromToolbarValues(toolbar);
   return bniChapterNamesMatch(chapter, chapterName);
 }
 
@@ -500,7 +559,7 @@ async function trySelectChapterViaAnyPageDropdown(
       if (!selected) continue;
 
       const afterValues = await readToolbarDropdownValues(page);
-      const after = readChapterFromToolbar(afterValues);
+      const after = readChapterFromToolbarValues(afterValues);
       if (bniChapterNamesMatch(after, chapterName)) {
         logger.info("BNI Connect chapter switched via page dropdown", {
           chapterName,
@@ -653,15 +712,9 @@ async function ensureOnDashboardWithToolbar(page: Page): Promise<void> {
     .catch(() => {});
 }
 
-function readChapterFromToolbar(values: string[]): string | null {
-  if (values.length === 0) return null;
-  return values[values.length - 1];
-}
-
 /**
- * Ensure BNI Connect's top chapter dropdown matches the job chapter.
- * Required when multiple app chapters share one BNI login — otherwise reports
- * stay scoped to the last-used chapter (e.g. Ganicus instead of Poseidon).
+ * Ensure BNI Connect's chapter scope matches the job chapter.
+ * Dynamically selects the requested chapter and verifies it before returning.
  */
 export async function ensureBniConnectChapterSelected(
   page: Page,
@@ -676,14 +729,24 @@ export async function ensureBniConnectChapterSelected(
   await dismissOpenDialogs(page);
   await dismissBlockingOverlays(page);
 
-  const toolbarValues = await waitForToolbar(page, 10, options);
-  const current = readChapterFromToolbar(toolbarValues);
+  // On Chapter Reports, prefer the breadcrumb/Chapter-row picker (often no MUI toolbar).
+  if (page.url().includes("/web/reports")) {
+    if (await trySelectChapterViaReportsHeaderBar(page, target)) {
+      await assertChapterActive(page, target);
+      return;
+    }
+  }
+
+  const toolbarWaitAttempts = options.stayOnCurrentPage ? 2 : 10;
+  const toolbarValues = await waitForToolbar(page, toolbarWaitAttempts, options);
+  const current = readChapterFromToolbarValues(toolbarValues);
   if (bniChapterNamesMatch(current, target)) {
     logger.info("BNI Connect chapter already selected", {
       chapterName: target,
       current,
       toolbar: toolbarValues,
     });
+    await assertChapterActive(page, target);
     return;
   }
 
@@ -695,38 +758,33 @@ export async function ensureBniConnectChapterSelected(
   });
 
   if (await trySelectChapterViaReportsHeaderBar(page, target)) {
+    await assertChapterActive(page, target);
     return;
   }
 
   if (await trySelectChapterViaNativeSelect(page, target)) {
     const afterValues = await readToolbarDropdownValues(page);
-    const after = readChapterFromToolbar(afterValues);
+    const after = readChapterFromToolbarValues(afterValues);
     if (bniChapterNamesMatch(after, target)) {
       logger.info("BNI Connect chapter switched via native select", {
         chapterName: target,
         toolbar: afterValues,
       });
+      await assertChapterActive(page, target);
       return;
     }
   }
 
   if (await trySelectChapterViaAnyPageDropdown(page, target)) {
+    await assertChapterActive(page, target);
     return;
   }
 
   const toolbarCtx = await findToolbarContext(page);
   if (!toolbarCtx || (await toolbarSelectLocator(toolbarCtx.ctx).count()) === 0) {
-    const domProbe = await page
-      .evaluate(() => {
-        const selects = document.querySelectorAll("select").length;
-        const combos = document.querySelectorAll('[role="combobox"]').length;
-        const mui = document.querySelectorAll('[class*="MuiSelect"]').length;
-        const body = (document.body?.innerText || "").slice(0, 300);
-        return { selects, combos, mui, bodySnippet: body };
-      })
-      .catch(() => null);
+    const header = await readReportsHeaderChapterName(page);
     throw new Error(
-      `Could not select BNI Connect chapter "${target}" (current: "${current ?? "unknown"}", toolbar: ${JSON.stringify(toolbarValues)}, url: ${page.url()}, dom: ${JSON.stringify(domProbe)})`
+      `Could not select BNI Connect chapter "${target}" (current: "${cleanUiText(header) || current || "unknown"}", toolbar: ${JSON.stringify(toolbarValues)}, url: ${page.url()})`
     );
   }
 
@@ -739,26 +797,58 @@ export async function ensureBniConnectChapterSelected(
   ];
 
   for (const index of indicesToTry) {
-    const selected = await trySelectChapterViaDropdown(ctx, page, index, target);
-    if (!selected) {
+    // Open dropdown and only click if the requested chapter is in THIS menu
+    const display = toolbarSelectLocator(ctx).nth(index);
+    if (!(await display.isVisible({ timeout: 2000 }).catch(() => false))) continue;
+    await display.click({ force: true }).catch(() => {});
+    await shortDelay();
+    const available = await listOpenMenuOptions(ctx);
+    const matched = findRequestedChapterInAvailable(target, available);
+    if (!matched) {
+      await page.keyboard.press("Escape").catch(() => {});
       continue;
     }
-
+    const selected = await trySelectChapterViaDropdown(ctx, page, index, matched);
+    if (!selected) continue;
     const afterValues = await readToolbarDropdownValues(page);
-    const after = readChapterFromToolbar(afterValues);
-    if (bniChapterNamesMatch(after, target)) {
+    const after = readChapterFromToolbarValues(afterValues);
+    if (bniChapterNamesMatch(after, matched)) {
       logger.info("BNI Connect chapter switched successfully", {
-        chapterName: target,
+        chapterName: matched,
         dropdownIndex: index,
         toolbar: afterValues,
       });
+      await assertChapterActive(page, target);
       return;
     }
   }
 
   const stillValues = await readToolbarDropdownValues(page);
-  const stillOn = readChapterFromToolbar(stillValues);
+  const stillOn = readChapterFromToolbarValues(stillValues);
   throw new Error(
     `Could not select BNI Connect chapter "${target}" (current: "${stillOn ?? "unknown"}", toolbar: ${JSON.stringify(stillValues)}, url: ${page.url()})`
+  );
+}
+
+async function assertChapterActive(page: Page, chapterName: string): Promise<void> {
+  const header = cleanUiText(await readReportsHeaderChapterName(page));
+  const toolbar = readChapterFromToolbarValues(await readToolbarDropdownValues(page));
+  const active = header || toolbar;
+  if (bniChapterNamesMatch(active, chapterName)) {
+    logger.info("BNI Connect chapter verified active", { chapterName, active });
+    return;
+  }
+  // Visible text fallback (Reports breadcrumb)
+  const visible = await page
+    .getByText(chapterOptionPattern(chapterName, true))
+    .first()
+    .isVisible({ timeout: 2000 })
+    .catch(() => false);
+  if (visible) {
+    logger.info("BNI Connect chapter verified via visible label", { chapterName });
+    return;
+  }
+  throw new Error(
+    `BNI Connect active chapter "${active ?? "unknown"}" does not match requested "${chapterName}" — refusing to fetch`
   );
 }

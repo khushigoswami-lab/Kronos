@@ -188,8 +188,29 @@ function validatePalmsDateRange(
   return { isValid: errors.length === 0, errors, warnings };
 }
 
+/** Strip optional "BNI " prefix for chapter comparisons. */
+function normalizeChapterLabel(name: string): string {
+  return name.trim().replace(/^BNI\s+/i, "").toLowerCase();
+}
+
 /**
- * Validate chapter name matches
+ * True when a parsed report cell looks like a real chapter name (not a label/punctuation leftover).
+ */
+export function isPlausibleReportChapterName(
+  name: string | null | undefined
+): boolean {
+  if (!name) return false;
+  const trimmed = name.trim();
+  if (trimmed.length < 2) return false;
+  if (/^[:\-–—|/\\.,;]+$/.test(trimmed)) return false;
+  if (/^chapter:?$/i.test(trimmed)) return false;
+  if (/^(from|to|parameters|country|region):?$/i.test(trimmed)) return false;
+  return true;
+}
+
+/**
+ * Validate chapter name matches the job's requested chapter.
+ * Missing/junk/mismatched names are hard errors — never import wrong-chapter data.
  */
 export function validateChapterName(
   reportChapterName: string,
@@ -198,25 +219,25 @@ export function validateChapterName(
   const errors: ValidationError[] = [];
   const warnings: ValidationError[] = [];
 
-  if (!reportChapterName) {
-    warnings.push({
+  if (!isPlausibleReportChapterName(reportChapterName)) {
+    errors.push({
       field: "chapterName",
-      message: "Could not extract chapter name from report. Please verify this is the correct file.",
-      severity: "warning",
+      message: reportChapterName
+        ? `Chapter name in report ("${reportChapterName}") does not match expected chapter ("${expectedChapterName}"). This may be the wrong file.`
+        : `Could not extract chapter name from report (expected "${expectedChapterName}"). Refusing to import without chapter verification.`,
+      severity: "error",
     });
-    return { isValid: true, errors, warnings };
+    return { isValid: false, errors, warnings };
   }
 
-  // Normalize both names for comparison
-  const normalizedReport = reportChapterName.toLowerCase().trim();
-  const normalizedExpected = expectedChapterName.toLowerCase().trim();
+  const normalizedReport = normalizeChapterLabel(reportChapterName);
+  const normalizedExpected = normalizeChapterLabel(expectedChapterName);
 
-  // Check for exact match
   if (normalizedReport === normalizedExpected) {
     return { isValid: true, errors, warnings };
   }
 
-  // Check if one contains the other (partial match)
+  // Allow "BNI X" / containment only when one label fully contains the other
   if (
     normalizedReport.includes(normalizedExpected) ||
     normalizedExpected.includes(normalizedReport)
@@ -224,24 +245,13 @@ export function validateChapterName(
     return { isValid: true, errors, warnings };
   }
 
-  // Calculate similarity
-  const similarity = calculateSimilarity(normalizedReport, normalizedExpected);
+  errors.push({
+    field: "chapterName",
+    message: `Chapter name in report ("${reportChapterName}") does not match expected chapter ("${expectedChapterName}"). This may be the wrong file.`,
+    severity: "error",
+  });
 
-  if (similarity < 0.5) {
-    errors.push({
-      field: "chapterName",
-      message: `Chapter name in report ("${reportChapterName}") does not match expected chapter ("${expectedChapterName}"). This may be the wrong file.`,
-      severity: "error",
-    });
-  } else if (similarity < 0.8) {
-    warnings.push({
-      field: "chapterName",
-      message: `Chapter name in report ("${reportChapterName}") is similar but not exact match to expected ("${expectedChapterName}"). Please verify.`,
-      severity: "warning",
-    });
-  }
-
-  return { isValid: errors.length === 0, errors, warnings };
+  return { isValid: false, errors, warnings };
 }
 
 /**

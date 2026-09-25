@@ -23,6 +23,17 @@ export interface DownloadResult {
 }
 
 /**
+ * Stamp the UI-verified chapter onto scraped HTML so the main app can verify
+ * chapter identity when BNI's report body omits/hides the Chapter: value.
+ */
+export function stampVerifiedChapter(html: string, chapterName?: string): string {
+  const name = chapterName?.trim();
+  if (!name) return html;
+  if (/<!--\s*BNI_CONNECT_ACTIVE_CHAPTER\s*=/i.test(html)) return html;
+  return `<!-- BNI_CONNECT_ACTIVE_CHAPTER=${name} -->\n${html}`;
+}
+
+/**
  * Safely fill a date input with triple click and Tab
  */
 async function fillDateInput(page: Page, inputSelector: string, dateValue: string): Promise<boolean> {
@@ -375,7 +386,8 @@ export async function downloadPalmsReport(
       hasParameterInfo: !!parameterInfo,
     });
 
-    const htmlBuffer = Buffer.from(reportHtml, "utf-8");
+    const stampedHtml = stampVerifiedChapter(reportHtml, chapterName);
+    const htmlBuffer = Buffer.from(stampedHtml, "utf-8");
     const fileName = `palms-report-${reportMonth || "current"}.html`;
 
     // STEP 8: Close the report dialog
@@ -386,7 +398,7 @@ export async function downloadPalmsReport(
       reportType: "PALMS",
       fileBuffer: htmlBuffer,
       fileName,
-      htmlContent: reportHtml,
+      htmlContent: stampedHtml,
     };
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : String(error);
@@ -846,7 +858,8 @@ export async function downloadSponsorReport(
       hasParameterInfo: !!parameterInfo,
     });
 
-    const htmlBuffer = Buffer.from(reportHtml, "utf-8");
+    const stampedHtml = stampVerifiedChapter(reportHtml, chapterName);
+    const htmlBuffer = Buffer.from(stampedHtml, "utf-8");
     const fileName = `sponsor-report-${reportMonth || "current"}.html`;
 
     await clickCloseButton(page);
@@ -856,7 +869,7 @@ export async function downloadSponsorReport(
       reportType: "SPONSOR",
       fileBuffer: htmlBuffer,
       fileName,
-      htmlContent: reportHtml,
+      htmlContent: stampedHtml,
     };
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : String(error);
