@@ -12,6 +12,9 @@ export const metadata: Metadata = {
     "Transparent, per-member pricing for BNI chapters. Traffic Light scoring, meeting slide decks, and seating charts.",
 };
 
+// ModuleShowcase reads live DB prices (admin plan management).
+export const dynamic = "force-dynamic";
+
 const FONT_DISPLAY = "var(--font-display, 'Fraunces', serif)";
 
 export default async function PricingPage() {
