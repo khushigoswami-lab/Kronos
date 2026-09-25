@@ -643,6 +643,9 @@ export function PurchaseStub() {
                       {formatCurrency(mod.pricePerMemberPerTenure, mod.currency)}
                     </div>
                     <span className="text-[11px] text-muted-foreground">/ member / 6 mo</span>
+                    <span className="mt-0.5 block text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                      +GST
+                    </span>
                   </div>
                 </div>
               ))}
@@ -803,6 +806,9 @@ export function PurchaseStub() {
                   <span className={`text-2xl font-bold ${appliedVoucher ? "text-emerald-600 dark:text-emerald-400" : "text-foreground"}`}>
                     {formatCurrency(effectiveTotal, lineItems[0]?.currency ?? "INR")}
                   </span>
+                  <span className="block text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                    +GST
+                  </span>
                 </div>
               </div>
             </div>
@@ -838,7 +844,10 @@ export function PurchaseStub() {
             ) : selectedKeys.size > 0 ? (
               <>
                 <CreditCard className="h-4 w-4" />
-                <span>Proceed to Zoho Payment ({formatCurrency(effectiveTotal, lineItems[0]?.currency ?? "INR")})</span>
+                <span>
+                  Proceed to Zoho Payment ({formatCurrency(effectiveTotal, lineItems[0]?.currency ?? "INR")}{" "}
+                  +GST)
+                </span>
               </>
             ) : (
               <span>Skip &amp; Continue with Free Core</span>

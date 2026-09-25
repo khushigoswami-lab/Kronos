@@ -157,7 +157,7 @@ export async function ModuleShowcase() {
                           {formatCurrency(price, "INR")}
                         </span>
                         <span className="text-xs text-muted-foreground">
-                          / member / 6 mo
+                          / member / 6 mo +GST
                         </span>
                       </>
                     )}
