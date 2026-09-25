@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { WelcomeHeader } from "@/components/welcome/WelcomeHeader";
+import { ModuleShowcase } from "@/components/welcome/ModuleShowcase";
 import { TermsCard } from "@/components/welcome/TermsFloating";
 
 export const metadata: Metadata = {
@@ -13,7 +14,7 @@ export const metadata: Metadata = {
 
 const FONT_DISPLAY = "var(--font-display, 'Fraunces', serif)";
 
-export default function PricingPage() {
+export default async function PricingPage() {
   return (
     <main className="min-h-screen bg-background text-foreground">
       <WelcomeHeader />
@@ -39,6 +40,9 @@ export default function PricingPage() {
           </p>
         </div>
       </section>
+
+      {/* Module names + per-member rates (no estimate calculator / feature matrix) */}
+      <ModuleShowcase />
 
       {/* Transparent Terms Strip */}
       <section className="mx-auto max-w-7xl px-6 py-12 sm:px-8 lg:px-12">
