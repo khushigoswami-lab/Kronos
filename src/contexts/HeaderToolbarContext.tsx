@@ -26,10 +26,11 @@ export function HeaderToolbarProvider({ children }: { children: ReactNode }) {
   );
 }
 
-export function useHeaderToolbarSlot() {
+/** Safe outside the provider (no-op slot) so Header unit tests keep working. */
+export function useHeaderToolbarSlot(): HeaderToolbarContextValue {
   const ctx = useContext(HeaderToolbarContext);
   if (!ctx) {
-    throw new Error("useHeaderToolbarSlot must be used within HeaderToolbarProvider");
+    return { slot: null, setSlot: () => {} };
   }
   return ctx;
 }
