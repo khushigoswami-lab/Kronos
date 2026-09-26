@@ -23,8 +23,8 @@ interface StatusCardProps {
 
 function StatusCard({ label, count, bgClass, isLoading }: StatusCardProps) {
   return (
-    <Card className={cn("transition-all duration-150 hover:shadow-md border-0", bgClass)}>
-      <CardContent className="p-3 text-center">
+    <Card className={cn("transition-all duration-150 hover:shadow-md border-0 h-full", bgClass)}>
+      <CardContent className="p-3 text-center h-full flex flex-col justify-center">
         {isLoading ? (
           <>
             <div className="h-8 w-12 bg-white/20 rounded mx-auto mb-1 animate-pulse" />
@@ -32,10 +32,43 @@ function StatusCard({ label, count, bgClass, isLoading }: StatusCardProps) {
           </>
         ) : (
           <>
-            <div className="text-3xl font-bold text-white">{count}</div>
-            <div className="text-sm font-medium text-white/90">{label}</div>
+            <div className="text-2xl sm:text-3xl font-bold text-white tabular-nums">{count}</div>
+            <div className="text-xs sm:text-sm font-medium text-white/90">{label}</div>
           </>
         )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function MetricCard({
+  label,
+  value,
+  icon,
+  isLoading,
+}: {
+  label: string;
+  value: string;
+  icon: React.ReactNode;
+  isLoading?: boolean;
+}) {
+  return (
+    <Card className="h-full transition-all duration-150 hover:shadow-md">
+      <CardContent className="p-3 flex items-center gap-2.5 h-full">
+        <div className="p-2 bg-status-info rounded-lg shrink-0">{icon}</div>
+        <div className="min-w-0">
+          {isLoading ? (
+            <>
+              <div className="h-6 w-10 bg-muted rounded mb-1 animate-pulse" />
+              <div className="h-3 w-16 bg-muted rounded animate-pulse" />
+            </>
+          ) : (
+            <>
+              <div className="text-xl sm:text-2xl font-bold tabular-nums leading-tight">{value}</div>
+              <div className="text-[11px] sm:text-xs text-muted-foreground truncate">{label}</div>
+            </>
+          )}
+        </div>
       </CardContent>
     </Card>
   );
@@ -51,83 +84,43 @@ export function SummaryCards({
   isLoading = false,
 }: SummaryCardsProps) {
   return (
-    <div className="space-y-4">
-      {/* Status Distribution Cards - Green, Amber, Red, Grey */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <StatusCard
-          label="Green"
-          count={greenCount}
-          bgClass="bg-traffic-green"
-          isLoading={isLoading}
-        />
-        <StatusCard
-          label="Amber"
-          count={amberCount}
-          bgClass="bg-traffic-orange"
-          isLoading={isLoading}
-        />
-        <StatusCard
-          label="Red"
-          count={redCount}
-          bgClass="bg-traffic-red"
-          isLoading={isLoading}
-        />
-        <StatusCard
-          label="Grey"
-          count={greyCount}
-          bgClass="bg-traffic-grey"
-          isLoading={isLoading}
-        />
-      </div>
-
-      {/* Total and Average Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <Card>
-          <CardContent className="p-3 flex items-center gap-4">
-            <div className="p-3 bg-status-info rounded-lg">
-              <Users className="h-6 w-6 text-status-info-text" aria-hidden="true" />
-            </div>
-            <div>
-              {isLoading ? (
-                <>
-                  <div className="h-7 w-12 bg-muted rounded mb-1 animate-pulse" />
-                  <div className="h-4 w-24 bg-muted rounded animate-pulse" />
-                </>
-              ) : (
-                <>
-                  <div className="text-2xl font-bold">{totalMembers}</div>
-                  <div className="text-sm text-muted-foreground">
-                    Total Members
-                  </div>
-                </>
-              )}
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent className="p-3 flex items-center gap-4">
-            <div className="p-3 bg-status-info rounded-lg">
-              <TrendingUp className="h-6 w-6 text-status-info-text" aria-hidden="true" />
-            </div>
-            <div>
-              {isLoading ? (
-                <>
-                  <div className="h-7 w-16 bg-muted rounded mb-1 animate-pulse" />
-                  <div className="h-4 w-24 bg-muted rounded animate-pulse" />
-                </>
-              ) : (
-                <>
-                  <div className="text-2xl font-bold">{averageScore.toFixed(1)}</div>
-                  <div className="text-sm text-muted-foreground">
-                    Average Score
-                  </div>
-                </>
-              )}
-            </div>
-          </CardContent>
-        </Card>
-      </div>
+    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 sm:gap-3">
+      <StatusCard
+        label="Green"
+        count={greenCount}
+        bgClass="bg-traffic-green"
+        isLoading={isLoading}
+      />
+      <StatusCard
+        label="Amber"
+        count={amberCount}
+        bgClass="bg-traffic-orange"
+        isLoading={isLoading}
+      />
+      <StatusCard
+        label="Red"
+        count={redCount}
+        bgClass="bg-traffic-red"
+        isLoading={isLoading}
+      />
+      <StatusCard
+        label="Grey"
+        count={greyCount}
+        bgClass="bg-traffic-grey"
+        isLoading={isLoading}
+      />
+      <MetricCard
+        label="Total Members"
+        value={String(totalMembers)}
+        icon={<Users className="h-4 w-4 sm:h-5 sm:w-5 text-status-info-text" aria-hidden="true" />}
+        isLoading={isLoading}
+      />
+      <MetricCard
+        label="Average Score"
+        value={averageScore.toFixed(1)}
+        icon={<TrendingUp className="h-4 w-4 sm:h-5 sm:w-5 text-status-info-text" aria-hidden="true" />}
+        isLoading={isLoading}
+      />
     </div>
   );
 }
