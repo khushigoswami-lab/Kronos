@@ -16,10 +16,35 @@ interface RouteParams {
   params: Promise<{ chapterId: string }>;
 }
 
-const credentialSchema = z.object({
-  username: z.string().min(1, "Username is required"),
-  password: z.string().min(1, "Password is required"),
-});
+const credentialSchema = z
+  .object({
+    username: z.string().min(1).optional(),
+    password: z.string().min(1).optional(),
+    bniConnectChapterName: z
+      .string()
+      .trim()
+      .max(120, "BNI Connect chapter name is too long")
+      .nullable()
+      .optional(),
+  })
+  .superRefine((data, ctx) => {
+    const hasUser = Boolean(data.username?.trim());
+    const hasPass = Boolean(data.password?.trim());
+    if (hasUser !== hasPass) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Username and password must both be provided",
+        path: hasUser ? ["password"] : ["username"],
+      });
+    }
+    if (!hasUser && data.bniConnectChapterName === undefined) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Provide credentials and/or a BNI Connect chapter name",
+        path: ["bniConnectChapterName"],
+      });
+    }
+  });
 
 // GET /api/chapters/:chapterId/bni-credentials
 export async function GET(request: NextRequest, { params }: RouteParams) {
@@ -31,7 +56,6 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    // Check authorization
     if (
       session.user.role === "CHAPTER_ADMIN" &&
       !(await userMayAccessChapterRoute(session.user, chapterId))
@@ -43,6 +67,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       where: { chapterId },
       select: {
         id: true,
+        bniConnectChapterName: true,
         isValidated: true,
         validationStatus: true,
         lastValidatedAt: true,
@@ -55,6 +80,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     return NextResponse.json({
       hasCredentials: !!credential,
       ...(credential && {
+        bniConnectChapterName: credential.bniConnectChapterName,
         isValidated: credential.isValidated,
         validationStatus: credential.validationStatus,
         lastValidatedAt: credential.lastValidatedAt,
@@ -82,7 +108,6 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    // Check authorization
     if (
       session.user.role === "CHAPTER_ADMIN" &&
       !(await userMayAccessChapterRoute(session.user, chapterId))
@@ -90,7 +115,6 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
-    // Verify chapter exists
     const chapter = await prisma.chapter.findUnique({
       where: { id: chapterId },
     });
@@ -99,7 +123,6 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Chapter not found" }, { status: 404 });
     }
 
-    // Parse and validate request body
     const body = await request.json();
     const result = credentialSchema.safeParse(body);
 
@@ -110,12 +133,45 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       );
     }
 
-    const { username, password } = result.data;
+    const { username, password, bniConnectChapterName } = result.data;
+    const normalizedBniChapter =
+      bniConnectChapterName === undefined
+        ? undefined
+        : bniConnectChapterName && bniConnectChapterName.length > 0
+          ? bniConnectChapterName
+          : null;
 
-    // Encrypt credentials
+    const existing = await prisma.bniCredential.findUnique({
+      where: { chapterId },
+      select: { id: true },
+    });
+
+    // Chapter-name-only update (credentials already saved)
+    if (!username?.trim() || !password?.trim()) {
+      if (!existing) {
+        return NextResponse.json(
+          { error: "Save BNI Connect credentials before setting the chapter name" },
+          { status: 400 }
+        );
+      }
+
+      await prisma.bniCredential.update({
+        where: { chapterId },
+        data: {
+          ...(normalizedBniChapter !== undefined
+            ? { bniConnectChapterName: normalizedBniChapter }
+            : {}),
+        },
+      });
+
+      return NextResponse.json({
+        success: true,
+        message: "BNI Connect chapter name saved",
+      });
+    }
+
     const encrypted = encryptCredentials({ username, password });
 
-    // Upsert credential
     await prisma.bniCredential.upsert({
       where: { chapterId },
       create: {
@@ -123,6 +179,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         encryptedUsername: encrypted.encryptedUsername,
         encryptedPassword: encrypted.encryptedPassword,
         iv: encrypted.iv,
+        bniConnectChapterName: normalizedBniChapter ?? null,
         isValidated: false,
         validationStatus: "INITIALIZING",
         createdBy: session.user.id,
@@ -131,13 +188,15 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         encryptedUsername: encrypted.encryptedUsername,
         encryptedPassword: encrypted.encryptedPassword,
         iv: encrypted.iv,
+        ...(normalizedBniChapter !== undefined
+          ? { bniConnectChapterName: normalizedBniChapter }
+          : {}),
         isValidated: false,
         validationStatus: "INITIALIZING",
         validationError: null,
       },
     });
 
-    // Cancel any existing pending validation jobs to prevent duplicate execution
     await prisma.bniFetchJob.updateMany({
       where: {
         chapterId,
@@ -150,7 +209,6 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       },
     });
 
-    // Auto-enable or upsert bniFetchSchedule
     await prisma.bniFetchSchedule.upsert({
       where: { chapterId },
       create: {
@@ -162,20 +220,18 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       },
     });
 
-    // Create a validation job to test credentials immediately
     const validationJob = await prisma.bniFetchJob.create({
       data: {
         chapterId,
-        reportTypes: ["SPONSOR"], // Use fastest report type as placeholder
+        reportTypes: ["SPONSOR"],
         reportMonth: null,
-        priority: 100, // Highest priority for immediate validation
+        priority: 100,
         status: "PENDING",
         triggeredBy: session.user.id,
         triggerType: "VALIDATION",
       },
     });
 
-    // Return immediately - don't wait for validation
     return NextResponse.json({
       success: true,
       jobId: validationJob.id,
@@ -200,7 +256,6 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    // Check authorization
     if (
       session.user.role === "CHAPTER_ADMIN" &&
       !(await userMayAccessChapterRoute(session.user, chapterId))
@@ -208,12 +263,10 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
-    // Delete credential
     await prisma.bniCredential.deleteMany({
       where: { chapterId },
     });
 
-    // Also disable any scheduled fetches
     await prisma.bniFetchSchedule.updateMany({
       where: { chapterId },
       data: { isEnabled: false },

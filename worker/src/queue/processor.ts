@@ -6,6 +6,7 @@ import { BrowserManager } from "../browser/manager";
 import { loginToBniConnect, isSessionValid, LoginResult } from "../browser/bni-login";
 import { downloadReport, DownloadResult } from "../browser/report-download";
 import { decryptCredentials } from "../crypto/credentials";
+import { resolveBniConnectChapterName } from "../bni-connect-chapter-name";
 import { BniReportType, MeetingDay, Prisma } from "@prisma/client";
 import { subMonths, format } from "date-fns";
 
@@ -240,13 +241,17 @@ export async function processJob(
 
         // Pass chapter's meetingDay for Slips Audit report
         const chapterMeetingDay = job.chapter.meetingDay as MeetingDay;
+        const bniChapterName = resolveBniConnectChapterName(
+          job.chapter.name,
+          credential.bniConnectChapterName
+        );
         const downloadResult = await downloadReport(
           page,
           reportType,
           job.reportMonth,
           null, // meetingDate - let the function calculate from meetingDay
           chapterMeetingDay,
-          job.chapter.name
+          bniChapterName
         );
         results.set(reportType, downloadResult);
 

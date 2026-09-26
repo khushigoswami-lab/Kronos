@@ -11,6 +11,7 @@ interface CredentialStatus {
   isValidated: boolean;
   lastValidatedAt: Date | null;
   validationError: string | null;
+  bniConnectChapterName?: string | null;
 }
 
 export function BniAutomationTab() {
@@ -35,6 +36,7 @@ export function BniAutomationTab() {
             isValidated: data.isValidated || false,
             lastValidatedAt: data.lastValidatedAt ? new Date(data.lastValidatedAt) : null,
             validationError: data.validationError || null,
+            bniConnectChapterName: data.bniConnectChapterName ?? null,
           });
         }
       } catch (error) {
@@ -58,6 +60,7 @@ export function BniAutomationTab() {
             isValidated: data.isValidated || false,
             lastValidatedAt: data.lastValidatedAt ? new Date(data.lastValidatedAt) : null,
             validationError: data.validationError || null,
+            bniConnectChapterName: data.bniConnectChapterName ?? null,
           });
           setRefreshTrigger((prev) => prev + 1);
         })

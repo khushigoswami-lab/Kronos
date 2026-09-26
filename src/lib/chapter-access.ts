@@ -88,6 +88,7 @@ export async function copyBniCredentialsIfMissing(
       encryptedUsername: source.encryptedUsername,
       encryptedPassword: source.encryptedPassword,
       iv: source.iv,
+      bniConnectChapterName: source.bniConnectChapterName,
       isValidated: source.isValidated,
       lastValidatedAt: source.lastValidatedAt,
       validationError: source.validationError,

@@ -22,6 +22,7 @@ import {
   type SlipsDraft,
 } from "./aggregate";
 import { validateChapterName } from "@/lib/import/validator";
+import { resolveBniConnectChapterName } from "@/lib/bni-connect-chapter-name";
 
 // Internal API key for worker authentication
 const WORKER_API_KEY = process.env.WORKER_API_KEY;
@@ -402,7 +403,11 @@ async function processPalmsHtml(
   // Need the chapter's meeting day for the date-aware slipsDraft check.
   const chapter = await prisma.chapter.findUnique({
     where: { id: chapterId },
-    select: { meetingDay: true, name: true },
+    select: {
+      meetingDay: true,
+      name: true,
+      bniCredential: { select: { bniConnectChapterName: true } },
+    },
   });
   if (!chapter) {
     return {
@@ -414,9 +419,13 @@ async function processPalmsHtml(
     };
   }
 
+  const expectedChapterName = resolveBniConnectChapterName(
+    chapter.name,
+    chapter.bniCredential?.bniConnectChapterName
+  );
   const chapterValidation = validateChapterName(
     palmsData.metadata.chapterName,
-    chapter.name
+    expectedChapterName
   );
   if (!chapterValidation.isValid) {
     return {
@@ -709,7 +718,10 @@ async function processSponsorHtml(
 
   const chapter = await prisma.chapter.findUnique({
     where: { id: chapterId },
-    select: { name: true },
+    select: {
+      name: true,
+      bniCredential: { select: { bniConnectChapterName: true } },
+    },
   });
   if (!chapter) {
     return {
@@ -721,9 +733,13 @@ async function processSponsorHtml(
     };
   }
 
+  const expectedChapterName = resolveBniConnectChapterName(
+    chapter.name,
+    chapter.bniCredential?.bniConnectChapterName
+  );
   const chapterValidation = validateChapterName(
     sponsorData.metadata.chapterName,
-    chapter.name
+    expectedChapterName
   );
   if (!chapterValidation.isValid) {
     return {

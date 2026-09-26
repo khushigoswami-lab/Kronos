@@ -15,6 +15,7 @@ interface CredentialFormProps {
     isValidated: boolean;
     lastValidatedAt: Date | null;
     validationError: string | null;
+    bniConnectChapterName?: string | null;
   };
   onSaved?: () => void;
 }
@@ -26,6 +27,9 @@ export function CredentialForm({
 }: CredentialFormProps) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [bniConnectChapterName, setBniConnectChapterName] = useState(
+    initialStatus?.bniConnectChapterName ?? ""
+  );
   const [showPassword, setShowPassword] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [status, setStatus] = useState(initialStatus);
@@ -33,7 +37,11 @@ export function CredentialForm({
   const [isPolling, setIsPolling] = useState(false);
   const pollIntervalRef = useRef<NodeJS.Timeout | null>(null);
 
-  // Poll for validation status when saving
+  useEffect(() => {
+    setBniConnectChapterName(initialStatus?.bniConnectChapterName ?? "");
+    setStatus(initialStatus);
+  }, [initialStatus]);
+
   useEffect(() => {
     if (isPolling && status?.hasCredentials) {
       const pollStatus = async () => {
@@ -43,15 +51,15 @@ export function CredentialForm({
             const data = await response.json();
             setValidationStatus(data.validationStatus);
 
-            // Stop polling when validationStatus is COMPLETED or FAILED
             if (data.validationStatus === "COMPLETED" || data.validationStatus === "FAILED") {
               setIsPolling(false);
-              setStatus({
+              setStatus((prev) => ({
                 hasCredentials: true,
                 isValidated: data.isValidated,
                 lastValidatedAt: data.lastValidatedAt ? new Date(data.lastValidatedAt) : null,
                 validationError: data.error,
-              });
+                bniConnectChapterName: prev?.bniConnectChapterName ?? bniConnectChapterName,
+              }));
 
               if (data.validationStatus === "COMPLETED") {
                 toast.success("Success! Schedule auto-enabled.");
@@ -63,7 +71,6 @@ export function CredentialForm({
         }
       };
 
-      // Poll immediately, then every 1 second
       pollStatus();
       pollIntervalRef.current = setInterval(pollStatus, 1000);
 
@@ -73,12 +80,24 @@ export function CredentialForm({
         }
       };
     }
-  }, [isPolling, chapterId, status?.hasCredentials]);
+  }, [isPolling, chapterId, status?.hasCredentials, bniConnectChapterName]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (!username.trim() || !password.trim()) {
+    const hasCredsInput = Boolean(username.trim() && password.trim());
+    const chapterOnlyUpdate = status?.hasCredentials && !username.trim() && !password.trim();
+
+    if (!hasCredsInput && !chapterOnlyUpdate) {
+      toast.error(
+        status?.hasCredentials
+          ? "Enter credentials to update, or leave them blank to only save the BNI chapter name"
+          : "Please enter username, password, and optionally the BNI Connect chapter name"
+      );
+      return;
+    }
+
+    if (hasCredsInput && (!username.trim() || !password.trim())) {
       toast.error("Please enter both username and password");
       return;
     }
@@ -86,10 +105,18 @@ export function CredentialForm({
     setIsSaving(true);
 
     try {
+      const body: Record<string, string | null> = {
+        bniConnectChapterName: bniConnectChapterName.trim() || null,
+      };
+      if (hasCredsInput) {
+        body.username = username;
+        body.password = password;
+      }
+
       const response = await fetch(`/api/chapters/${chapterId}/bni-credentials`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username, password }),
+        body: JSON.stringify(body),
       });
 
       const data = await response.json();
@@ -98,16 +125,28 @@ export function CredentialForm({
         throw new Error(data.error || "Failed to save credentials");
       }
 
-      // POST returned instantly - start polling immediately
-      setPassword("");
-      setStatus({
-        hasCredentials: true,
-        isValidated: false,
-        lastValidatedAt: null,
-        validationError: null,
-      });
-      setValidationStatus("INITIALIZING"); // Set initial status
-      setIsPolling(true); // Start polling right away
+      if (hasCredsInput) {
+        setPassword("");
+        setStatus({
+          hasCredentials: true,
+          isValidated: false,
+          lastValidatedAt: null,
+          validationError: null,
+          bniConnectChapterName: bniConnectChapterName.trim() || null,
+        });
+        setValidationStatus("INITIALIZING");
+        setIsPolling(true);
+      } else {
+        setStatus((prev) =>
+          prev
+            ? {
+                ...prev,
+                bniConnectChapterName: bniConnectChapterName.trim() || null,
+              }
+            : prev
+        );
+        toast.success("BNI Connect chapter name saved");
+      }
 
       onSaved?.();
     } catch (error) {
@@ -137,6 +176,7 @@ export function CredentialForm({
       toast.success("Credentials removed");
       setUsername("");
       setPassword("");
+      setBniConnectChapterName("");
       setStatus(undefined);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Failed to remove credentials");
@@ -159,7 +199,6 @@ export function CredentialForm({
             </CardDescription>
           </div>
 
-          {/* Compact Live Status */}
           {status?.hasCredentials && (
             <div className="flex items-center gap-2 text-sm flex-shrink-0">
               {validationStatus === "INITIALIZING" ? (
@@ -238,6 +277,23 @@ export function CredentialForm({
             </div>
           </div>
 
+          <div className="space-y-2">
+            <Label htmlFor="bni-connect-chapter-name">BNI Connect chapter name</Label>
+            <Input
+              id="bni-connect-chapter-name"
+              type="text"
+              placeholder="e.g. Kronos"
+              value={bniConnectChapterName}
+              onChange={(e) => setBniConnectChapterName(e.target.value)}
+              disabled={isSaving}
+            />
+            <p className="text-xs text-muted-foreground">
+              Exact chapter name as shown in BNI Connect. Use this when your app chapter
+              name differs (e.g. app: Test_Kronos, BNI: Kronos). Leave blank to use the
+              app chapter name.
+            </p>
+          </div>
+
           <div className="flex gap-2">
             <Button type="submit" disabled={isSaving}>
               {isSaving ? (
@@ -246,7 +302,7 @@ export function CredentialForm({
                   Saving...
                 </>
               ) : status?.hasCredentials ? (
-                "Update Credentials"
+                "Save"
               ) : (
                 "Save Credentials"
               )}

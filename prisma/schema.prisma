@@ -298,19 +298,21 @@ model ImportBatch {
 }
 
 model BniCredential {
-  id                String    @id @default(uuid())
-  chapterId         String    @unique
-  encryptedUsername String
-  encryptedPassword String
-  iv                String
-  isValidated       Boolean   @default(false)
-  lastValidatedAt   DateTime?
-  validationError   String?
-  validationStatus  String?
-  createdAt         DateTime  @default(now())
-  updatedAt         DateTime  @updatedAt
-  createdBy         String
-  chapter           Chapter   @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  id                    String    @id @default(uuid())
+  chapterId             String    @unique
+  encryptedUsername     String
+  encryptedPassword     String
+  iv                    String
+  /// Exact BNI Connect chapter name for fetch/select; falls back to Chapter.name when null.
+  bniConnectChapterName String?
+  isValidated           Boolean   @default(false)
+  lastValidatedAt       DateTime?
+  validationError       String?
+  validationStatus      String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+  createdBy             String
+  chapter               Chapter   @relation(fields: [chapterId], references: [id], onDelete: Cascade)
 
   @@index([chapterId])
 }
