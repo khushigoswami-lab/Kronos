@@ -16,25 +16,32 @@ export function HeaderStat({ label, value, icon, isLoading, className }: HeaderS
   return (
     <div
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-md border border-border/80 bg-muted/50 px-2 py-1",
+        "inline-flex items-center gap-2 rounded-lg border border-border bg-card px-2.5 py-1.5 shadow-sm",
+        "ring-1 ring-primary/15",
         className
       )}
       aria-label={`${label}: ${value}`}
     >
-      <span className="text-muted-foreground shrink-0" aria-hidden="true">
+      <span
+        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary"
+        aria-hidden="true"
+      >
         {icon}
       </span>
       {isLoading ? (
-        <span className="h-4 w-10 bg-muted-foreground/20 rounded animate-pulse" />
+        <span className="flex flex-col gap-1">
+          <span className="h-4 w-10 bg-muted rounded animate-pulse" />
+          <span className="h-2.5 w-14 bg-muted rounded animate-pulse" />
+        </span>
       ) : (
-        <>
-          <span className="text-sm font-semibold text-foreground tabular-nums leading-none">
+        <span className="flex flex-col min-w-0 leading-none">
+          <span className="text-base font-bold text-foreground tabular-nums tracking-tight">
             {value}
           </span>
-          <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground whitespace-nowrap">
+          <span className="text-[10px] font-medium text-muted-foreground whitespace-nowrap mt-0.5">
             {label}
           </span>
-        </>
+        </span>
       )}
     </div>
   );
@@ -50,17 +57,17 @@ export function TrafficLightsHeaderStats({
   isLoading?: boolean;
 }) {
   return (
-    <div className="hidden sm:flex items-center gap-1.5 shrink-0">
+    <div className="flex items-center gap-2 shrink-0">
       <HeaderStat
-        label="Members"
+        label="Total Members"
         value={String(totalMembers)}
-        icon={<Users className="h-3.5 w-3.5" />}
+        icon={<Users className="h-4 w-4" />}
         isLoading={isLoading}
       />
       <HeaderStat
-        label="Avg"
+        label="Average Score"
         value={averageScore.toFixed(1)}
-        icon={<TrendingUp className="h-3.5 w-3.5" />}
+        icon={<TrendingUp className="h-4 w-4" />}
         isLoading={isLoading}
       />
     </div>
