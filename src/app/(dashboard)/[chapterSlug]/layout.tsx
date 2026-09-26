@@ -9,6 +9,7 @@ import { OverdueBanner } from "@/components/dashboard/OverdueBanner";
 import { SeatLimitWarningBanner } from "@/components/dashboard/SeatLimitWarningBanner";
 import { SeatLimitSessionGuard } from "@/components/account/SeatLimitSessionGuard";
 import { useChapterContext } from "@/contexts/ChapterContext";
+import { resolveDashboardPageTitle } from "@/lib/dashboard-page-title";
 import { cn } from "@/lib/utils";
 
 export default function DashboardLayout({
@@ -20,6 +21,7 @@ export default function DashboardLayout({
   const { selectedChapterId } = useChapterContext();
   const pathname = usePathname();
   const isFullBleed = pathname?.includes("/seating");
+  const pageTitle = resolveDashboardPageTitle(pathname);
 
   return (
     <div className="flex h-full overflow-hidden bg-background transition-colors">
@@ -57,6 +59,7 @@ export default function DashboardLayout({
       {/* Main Content */}
       <div className="flex flex-col flex-1 min-h-0 lg:pl-64">
         <Header
+          title={pageTitle}
           onMenuClick={() => setSidebarOpen((open) => !open)}
           isSidebarOpen={sidebarOpen}
         />
@@ -65,7 +68,7 @@ export default function DashboardLayout({
             "flex-1 min-h-0",
             isFullBleed
               ? "overflow-hidden p-0 flex flex-col"
-              : "overflow-y-auto p-4 lg:p-6 space-y-4"
+              : "overflow-y-auto p-4 lg:p-6 space-y-3"
           )}
         >
           <SeatLimitWarningBanner />

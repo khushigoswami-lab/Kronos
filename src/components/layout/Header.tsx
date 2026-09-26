@@ -37,7 +37,9 @@ export function Header({ title, onMenuClick, isSidebarOpen = false }: HeaderProp
         </Button>
 
         {title && (
-          <h1 className="text-xl font-semibold text-foreground">{title}</h1>
+          <h1 className="text-base sm:text-lg font-semibold text-foreground truncate">
+            {title}
+          </h1>
         )}
       </div>
       <div className="flex items-center gap-3">

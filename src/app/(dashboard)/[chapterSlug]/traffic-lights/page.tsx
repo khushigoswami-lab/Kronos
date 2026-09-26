@@ -150,23 +150,28 @@ function TrafficLightsContent() {
   }
 
   return (
-    <div className="space-y-4">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div className="flex items-center gap-3 flex-wrap">
-          <h1 className="text-2xl font-bold text-foreground">Traffic Lights Report</h1>
+    <div className="space-y-3">
+      {/* Compact toolbar — title lives in the app Header */}
+      <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+        <PeriodSelector
+          entries={periodEntries}
+          value={effectiveEndMonth}
+          onChange={(endMonth) => {
+            setSelectedEndMonth(endMonth);
+            setPage(1);
+          }}
+        />
+        {effectiveEndMonth === currentPeriodMonth && <InProgressBadge />}
+        <span className="text-xs text-muted-foreground">
+          Score as of {formatMonth(endMonth)}
+        </span>
+        <div className="flex items-center gap-2 ml-auto">
           <AutofetchBadge chapterId={selectedChapterId} />
-          <span className="text-sm text-muted-foreground hidden sm:inline">
-            Score as of {formatMonth(endMonth)}
-          </span>
-        </div>
-
-        <div className="flex items-center gap-2">
           <Button
             variant={liveMode ? "default" : "outline"}
             size="sm"
             onClick={() => setLiveMode((v) => !v)}
-            className={liveMode ? "bg-green-600 hover:bg-green-700 text-white gap-1.5" : "gap-1.5"}
+            className={liveMode ? "bg-green-600 hover:bg-green-700 text-white gap-1.5 h-8" : "gap-1.5 h-8"}
           >
             <Radio className={`h-3.5 w-3.5 ${liveMode ? "animate-pulse" : ""}`} />
             {liveMode ? `Live (${countdown}s)` : "Live"}
@@ -186,23 +191,6 @@ function TrafficLightsContent() {
           onDismiss={dismissBanner}
         />
       )}
-
-      {/* R15 MR-D — Past/Current/Future period browser */}
-      <div className="flex flex-wrap items-center gap-3">
-        <PeriodSelector
-          entries={periodEntries}
-          value={effectiveEndMonth}
-          onChange={(endMonth) => {
-            setSelectedEndMonth(endMonth);
-            setPage(1);
-          }}
-        />
-        {effectiveEndMonth === currentPeriodMonth && (
-          // /traffic-lights is chapter-wide — show simple "In progress" without
-          // per-member counts (the per-member count belongs on /public/<member>).
-          <InProgressBadge />
-        )}
-      </div>
 
       {/* Error State */}
       {error && (
