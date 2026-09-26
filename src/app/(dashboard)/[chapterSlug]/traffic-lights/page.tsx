@@ -23,6 +23,7 @@ import { PeriodTransitionBanner } from "@/components/scorecard/PeriodTransitionB
 import { InProgressBadge } from "@/components/scorecard/InProgressBadge";
 import { usePeriodTransition } from "@/hooks/usePeriodTransition";
 import { getCurrentPeriodMonth } from "@/lib/utils/current-period";
+import { HeaderToolbar } from "@/contexts/HeaderToolbarContext";
 
 function formatMonth(yyyyMm: string): string {
   const [y, m] = yyyyMm.split("-").map(Number);
@@ -151,33 +152,34 @@ function TrafficLightsContent() {
 
   return (
     <div className="space-y-3">
-      {/* Compact toolbar — title lives in the app Header */}
-      <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-        <PeriodSelector
-          entries={periodEntries}
-          value={effectiveEndMonth}
-          onChange={(endMonth) => {
-            setSelectedEndMonth(endMonth);
-            setPage(1);
-          }}
-        />
-        {effectiveEndMonth === currentPeriodMonth && <InProgressBadge />}
-        <span className="text-xs text-muted-foreground">
-          Score as of {formatMonth(endMonth)}
-        </span>
-        <div className="flex items-center gap-2 ml-auto">
-          <AutofetchBadge chapterId={selectedChapterId} />
-          <Button
-            variant={liveMode ? "default" : "outline"}
-            size="sm"
-            onClick={() => setLiveMode((v) => !v)}
-            className={liveMode ? "bg-green-600 hover:bg-green-700 text-white gap-1.5 h-8" : "gap-1.5 h-8"}
-          >
-            <Radio className={`h-3.5 w-3.5 ${liveMode ? "animate-pulse" : ""}`} />
-            {liveMode ? `Live (${countdown}s)` : "Live"}
-          </Button>
+      <HeaderToolbar>
+        <div className="flex items-center gap-2 w-full min-w-0">
+          <PeriodSelector
+            entries={periodEntries}
+            value={effectiveEndMonth}
+            onChange={(endMonth) => {
+              setSelectedEndMonth(endMonth);
+              setPage(1);
+            }}
+          />
+          {effectiveEndMonth === currentPeriodMonth && <InProgressBadge />}
+          <span className="text-xs text-muted-foreground whitespace-nowrap hidden md:inline">
+            Score as of {formatMonth(endMonth)}
+          </span>
+          <div className="flex items-center gap-2 ml-auto shrink-0">
+            <AutofetchBadge chapterId={selectedChapterId} />
+            <Button
+              variant={liveMode ? "default" : "outline"}
+              size="sm"
+              onClick={() => setLiveMode((v) => !v)}
+              className={liveMode ? "bg-green-600 hover:bg-green-700 text-white gap-1.5 h-8" : "gap-1.5 h-8"}
+            >
+              <Radio className={`h-3.5 w-3.5 ${liveMode ? "animate-pulse" : ""}`} />
+              {liveMode ? `Live (${countdown}s)` : "Live"}
+            </Button>
+          </div>
         </div>
-      </div>
+      </HeaderToolbar>
 
       {/* R15 MR-D — Period transition banner (rollover notice) */}
       {showBanner && previousPeriod && (
