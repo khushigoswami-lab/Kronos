@@ -2,15 +2,12 @@
 
 import { Card, CardContent } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
-import { Users, TrendingUp } from "lucide-react";
 
 interface SummaryCardsProps {
-  totalMembers: number;
   greenCount: number;
   amberCount: number;
   redCount: number;
   greyCount?: number;
-  averageScore: number;
   isLoading?: boolean;
 }
 
@@ -41,50 +38,15 @@ function StatusCard({ label, count, bgClass, isLoading }: StatusCardProps) {
   );
 }
 
-function MetricCard({
-  label,
-  value,
-  icon,
-  isLoading,
-}: {
-  label: string;
-  value: string;
-  icon: React.ReactNode;
-  isLoading?: boolean;
-}) {
-  return (
-    <Card className="h-full transition-all duration-150 hover:shadow-md">
-      <CardContent className="p-3 flex items-center gap-2.5 h-full">
-        <div className="p-2 bg-status-info rounded-lg shrink-0">{icon}</div>
-        <div className="min-w-0">
-          {isLoading ? (
-            <>
-              <div className="h-6 w-10 bg-muted rounded mb-1 animate-pulse" />
-              <div className="h-3 w-16 bg-muted rounded animate-pulse" />
-            </>
-          ) : (
-            <>
-              <div className="text-xl sm:text-2xl font-bold tabular-nums leading-tight">{value}</div>
-              <div className="text-[11px] sm:text-xs text-muted-foreground truncate">{label}</div>
-            </>
-          )}
-        </div>
-      </CardContent>
-    </Card>
-  );
-}
-
 export function SummaryCards({
-  totalMembers,
   greenCount,
   amberCount,
   redCount,
   greyCount = 0,
-  averageScore,
   isLoading = false,
 }: SummaryCardsProps) {
   return (
-    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 sm:gap-3">
+    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3">
       <StatusCard
         label="Green"
         count={greenCount}
@@ -107,18 +69,6 @@ export function SummaryCards({
         label="Grey"
         count={greyCount}
         bgClass="bg-traffic-grey"
-        isLoading={isLoading}
-      />
-      <MetricCard
-        label="Total Members"
-        value={String(totalMembers)}
-        icon={<Users className="h-4 w-4 sm:h-5 sm:w-5 text-status-info-text" aria-hidden="true" />}
-        isLoading={isLoading}
-      />
-      <MetricCard
-        label="Average Score"
-        value={averageScore.toFixed(1)}
-        icon={<TrendingUp className="h-4 w-4 sm:h-5 sm:w-5 text-status-info-text" aria-hidden="true" />}
         isLoading={isLoading}
       />
     </div>

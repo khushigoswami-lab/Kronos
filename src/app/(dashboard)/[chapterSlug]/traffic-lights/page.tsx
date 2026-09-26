@@ -7,6 +7,7 @@ import { useDataRange } from "@/hooks/useDataRange";
 import { useTrafficLights } from "@/hooks/useTrafficLights";
 import { TrafficLightsTable } from "@/components/dashboard/TrafficLightsTable";
 import { SummaryCards } from "@/components/dashboard/SummaryCards";
+import { TrafficLightsHeaderStats } from "@/components/dashboard/TrafficLightsHeaderStats";
 import { AutofetchBadge } from "@/components/bni-automation";
 import { Button } from "@/components/ui/button";
 import {
@@ -154,6 +155,12 @@ function TrafficLightsContent() {
     <div className="space-y-3">
       <HeaderToolbar>
         <div className="flex items-center gap-2 w-full min-w-0">
+          <TrafficLightsHeaderStats
+            totalMembers={data?.data.summary.totalMembers || 0}
+            averageScore={data?.data.summary.averageScore || 0}
+            isLoading={isLoading}
+          />
+          <div className="hidden sm:block h-5 w-px bg-border shrink-0" aria-hidden="true" />
           <PeriodSelector
             entries={periodEntries}
             value={effectiveEndMonth}
@@ -163,7 +170,7 @@ function TrafficLightsContent() {
             }}
           />
           {effectiveEndMonth === currentPeriodMonth && <InProgressBadge />}
-          <span className="text-xs text-muted-foreground whitespace-nowrap hidden md:inline">
+          <span className="text-xs text-muted-foreground whitespace-nowrap hidden lg:inline">
             Score as of {formatMonth(endMonth)}
           </span>
           <div className="flex items-center gap-2 ml-auto shrink-0">
@@ -210,12 +217,10 @@ function TrafficLightsContent() {
 
       {/* Summary Cards */}
       <SummaryCards
-        totalMembers={data?.data.summary.totalMembers || 0}
         greenCount={data?.data.summary.greenCount || 0}
         amberCount={data?.data.summary.amberCount || 0}
         redCount={data?.data.summary.redCount || 0}
         greyCount={data?.data.summary.greyCount || 0}
-        averageScore={data?.data.summary.averageScore || 0}
         isLoading={isLoading}
       />
 
