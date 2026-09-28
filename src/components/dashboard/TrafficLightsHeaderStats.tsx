@@ -66,7 +66,7 @@ export function TrafficLightsHeaderStats({
   isLoading?: boolean;
 }) {
   return (
-    <div className="grid grid-cols-2 gap-1.5 sm:flex sm:items-center sm:gap-2 w-full sm:w-auto shrink-0">
+    <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center sm:gap-2 w-full sm:w-auto shrink-0">
       <HeaderStat
         label="Total Members"
         shortLabel="Members"

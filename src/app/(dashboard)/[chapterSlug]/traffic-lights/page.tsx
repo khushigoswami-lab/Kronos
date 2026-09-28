@@ -153,15 +153,16 @@ function TrafficLightsContent() {
 
   return (
     <div className="space-y-3">
-      <HeaderToolbar>
-        <div className="flex flex-col gap-2 w-full min-w-0 sm:flex-row sm:items-center sm:gap-2">
-          <TrafficLightsHeaderStats
-            totalMembers={data?.data.summary.totalMembers || 0}
-            averageScore={data?.data.summary.averageScore || 0}
-            isLoading={isLoading}
-          />
-          <div className="hidden sm:block h-5 w-px bg-border shrink-0" aria-hidden="true" />
-          <div className="flex items-center gap-2 min-w-0 w-full sm:w-auto sm:flex-1">
+      {/* Desktop: stats + period live in the chrome header */}
+      <div className="hidden sm:block">
+        <HeaderToolbar>
+          <div className="flex items-center gap-2 w-full min-w-0">
+            <TrafficLightsHeaderStats
+              totalMembers={data?.data.summary.totalMembers || 0}
+              averageScore={data?.data.summary.averageScore || 0}
+              isLoading={isLoading}
+            />
+            <div className="h-5 w-px bg-border shrink-0" aria-hidden="true" />
             <PeriodSelector
               entries={periodEntries}
               value={effectiveEndMonth}
@@ -177,7 +178,7 @@ function TrafficLightsContent() {
             <span className="text-xs text-muted-foreground whitespace-nowrap hidden xl:inline shrink-0">
               Score as of {formatMonth(endMonth)}
             </span>
-            <div className="flex items-center gap-1.5 sm:gap-2 ml-auto shrink-0">
+            <div className="flex items-center gap-2 ml-auto shrink-0">
               <AutofetchBadge chapterId={selectedChapterId} />
               <Button
                 variant={liveMode ? "default" : "outline"}
@@ -186,13 +187,46 @@ function TrafficLightsContent() {
                 className={liveMode ? "bg-green-600 hover:bg-green-700 text-white gap-1.5 h-8 px-2.5" : "gap-1.5 h-8 px-2.5"}
               >
                 <Radio className={`h-3.5 w-3.5 ${liveMode ? "animate-pulse" : ""}`} />
-                <span className="sm:hidden">{liveMode ? countdown : "Live"}</span>
-                <span className="hidden sm:inline">{liveMode ? `Live (${countdown}s)` : "Live"}</span>
+                {liveMode ? `Live (${countdown}s)` : "Live"}
               </Button>
             </div>
           </div>
+        </HeaderToolbar>
+      </div>
+
+      {/* Mobile: keep chrome header clean — tools live in the page body */}
+      <div className="sm:hidden space-y-2">
+        <TrafficLightsHeaderStats
+          totalMembers={data?.data.summary.totalMembers || 0}
+          averageScore={data?.data.summary.averageScore || 0}
+          isLoading={isLoading}
+        />
+        <div className="flex items-center gap-2 min-w-0">
+          <PeriodSelector
+            entries={periodEntries}
+            value={effectiveEndMonth}
+            onChange={(endMonth) => {
+              setSelectedEndMonth(endMonth);
+              setPage(1);
+            }}
+            className="w-auto flex-1 min-w-0 h-10"
+          />
+          <Button
+            variant={liveMode ? "default" : "outline"}
+            size="sm"
+            onClick={() => setLiveMode((v) => !v)}
+            className={
+              liveMode
+                ? "bg-green-600 hover:bg-green-700 text-white gap-1.5 h-10 px-3 shrink-0"
+                : "gap-1.5 h-10 px-3 shrink-0"
+            }
+            aria-label={liveMode ? `Live mode on, refreshes in ${countdown}s` : "Enable live mode"}
+          >
+            <Radio className={`h-3.5 w-3.5 ${liveMode ? "animate-pulse" : ""}`} />
+            {liveMode ? countdown : "Live"}
+          </Button>
         </div>
-      </HeaderToolbar>
+      </div>
 
       {/* R15 MR-D — Period transition banner (rollover notice) */}
       {showBanner && previousPeriod && (

@@ -79,11 +79,11 @@ export function PeriodSelector({ entries, value, onChange, className }: PeriodSe
             const current = entries.find((e) => e.endMonth === value);
             if (!current) return null;
             return (
-              <span className="flex items-center gap-2">
-                <span>{formatPeriodRange(current.endMonth)}</span>
+              <span className="flex items-center gap-2 min-w-0">
+                <span className="truncate">{formatPeriodRange(current.endMonth)}</span>
                 <span
                   className={cn(
-                    "rounded-full px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide",
+                    "hidden sm:inline-flex rounded-full px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide shrink-0",
                     KIND_STYLES[current.kind].pillClass,
                   )}
                 >

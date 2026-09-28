@@ -16,14 +16,15 @@ interface HeaderProps {
 
 export function Header({ title, onMenuClick, isSidebarOpen = false }: HeaderProps) {
   const { setSlot } = useHeaderToolbarSlot();
+  const shortTitle = title?.replace(/\s+Report$/i, "");
 
   return (
-    <header className="min-h-16 bg-sidebar border-b border-border flex flex-wrap items-center px-3 sm:px-4 lg:px-6 transition-colors py-2 gap-x-3 gap-y-2">
-      <div className="flex items-center gap-2 sm:gap-3 min-w-0 shrink-0">
+    <header className="min-h-14 sm:min-h-16 bg-sidebar border-b border-border flex flex-wrap items-center px-3 sm:px-4 lg:px-6 transition-colors py-2 gap-x-2 sm:gap-x-3 gap-y-2">
+      <div className="flex items-center gap-2 sm:gap-3 min-w-0 shrink-0 flex-1 sm:flex-none">
         <Button
           variant="ghost"
           size="icon"
-          className="lg:hidden text-foreground shrink-0"
+          className="lg:hidden text-foreground shrink-0 h-10 w-10"
           onClick={onMenuClick}
           aria-expanded={isSidebarOpen}
           aria-controls="mobile-sidebar"
@@ -39,23 +40,24 @@ export function Header({ title, onMenuClick, isSidebarOpen = false }: HeaderProp
         </Button>
 
         {title && (
-          <h1 className="text-sm sm:text-lg font-semibold text-foreground truncate max-w-[9rem] sm:max-w-[14rem] lg:max-w-[18rem]">
-            {title}
+          <h1 className="text-base sm:text-lg font-semibold text-foreground truncate min-w-0">
+            <span className="sm:hidden">{shortTitle || title}</span>
+            <span className="hidden sm:inline">{title}</span>
           </h1>
         )}
       </div>
 
-      <div className="flex items-center gap-2 sm:gap-3 shrink-0 ml-auto sm:ml-0 sm:order-last">
+      <div className="flex items-center gap-1.5 sm:gap-3 shrink-0 sm:order-last">
         <PptDownloadHeaderButton />
         <SeatLimitHeaderWarning />
         <NotificationBell />
         <ThemeToggle />
       </div>
 
-      {/* Full-width row on mobile so page toolbars (stats, period, live) don't collide with chrome */}
+      {/* Desktop toolbar slot — hide entirely when empty so mobile chrome stays one row */}
       <div
         ref={setSlot}
-        className="basis-full w-full min-w-0 flex items-center gap-2 sm:basis-auto sm:flex-1 sm:w-auto overflow-x-auto"
+        className="hidden empty:hidden sm:empty:hidden sm:flex sm:flex-1 sm:min-w-0 sm:items-center sm:gap-2 sm:overflow-x-auto"
       />
     </header>
   );
