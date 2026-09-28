@@ -11,14 +11,16 @@ interface BniConnectBannerProps {
 
 type Status = "loading" | "connected" | "validating" | "not-connected" | "error";
 type ReportStatus = "pending" | "success" | "error" | "waiting";
+type ReportType = "PALMS" | "SPONSOR" | "SLIPS_AUDIT" | "VISITOR";
 
 function reportStatusFromFetch(
   lastFetch: { success: boolean; errorMessage: string | null } | null | undefined,
-  isActivelyFetching: boolean
+  isThisTypeFetching: boolean
 ): ReportStatus {
   if (lastFetch?.success) return "success";
-  // Only spin while a real active job is in flight — never forever.
-  if (isActivelyFetching) return "pending";
+  // Only spin for the report types in the active job — never for siblings,
+  // and never on a plain page refresh with no job.
+  if (isThisTypeFetching) return "pending";
   if (lastFetch && !lastFetch.success) return "error";
   return "waiting";
 }
@@ -26,23 +28,31 @@ function reportStatusFromFetch(
 export function BniConnectBanner({ chapterId }: BniConnectBannerProps) {
   const [status, setStatus] = useState<Status>("loading");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [fetchStatusReady, setFetchStatusReady] = useState(false);
+  const [hasActiveJob, setHasActiveJob] = useState(false);
   const [reportStatuses, setReportStatuses] = useState<{
     palms: ReportStatus;
     sponsor: ReportStatus;
     slips: ReportStatus;
   }>({
-    palms: "pending",
-    sponsor: "pending",
-    slips: "pending",
+    palms: "waiting",
+    sponsor: "waiting",
+    slips: "waiting",
   });
 
   useEffect(() => {
     if (!chapterId) {
       setStatus("loading");
+      setFetchStatusReady(false);
+      setHasActiveJob(false);
       return;
     }
 
     let cancelled = false;
+    setStatus("loading");
+    setFetchStatusReady(false);
+    setHasActiveJob(false);
+    setReportStatuses({ palms: "waiting", sponsor: "waiting", slips: "waiting" });
 
     const checkStatus = async () => {
       try {
@@ -70,16 +80,37 @@ export function BniConnectBanner({ chapterId }: BniConnectBannerProps) {
 
       try {
         const fetchRes = await fetch(`/api/chapters/${chapterId}/bni-fetch/status`);
-        if (cancelled || !fetchRes.ok) return;
+        if (cancelled) return;
+        if (!fetchRes.ok) {
+          setFetchStatusReady(true);
+          setHasActiveJob(false);
+          return;
+        }
         const fetchDetails = await fetchRes.json();
-        const isActivelyFetching = Boolean(fetchDetails.activeJob);
+        const activeTypes = new Set<ReportType>(
+          (fetchDetails.activeJob?.reportTypes as ReportType[] | undefined) ?? []
+        );
+        setHasActiveJob(Boolean(fetchDetails.activeJob));
         setReportStatuses({
-          palms: reportStatusFromFetch(fetchDetails.lastFetchByType?.PALMS, isActivelyFetching),
-          sponsor: reportStatusFromFetch(fetchDetails.lastFetchByType?.SPONSOR, isActivelyFetching),
-          slips: reportStatusFromFetch(fetchDetails.lastFetchByType?.SLIPS_AUDIT, isActivelyFetching),
+          palms: reportStatusFromFetch(
+            fetchDetails.lastFetchByType?.PALMS,
+            activeTypes.has("PALMS")
+          ),
+          sponsor: reportStatusFromFetch(
+            fetchDetails.lastFetchByType?.SPONSOR,
+            activeTypes.has("SPONSOR")
+          ),
+          slips: reportStatusFromFetch(
+            fetchDetails.lastFetchByType?.SLIPS_AUDIT,
+            activeTypes.has("SLIPS_AUDIT")
+          ),
         });
+        setFetchStatusReady(true);
       } catch {
-        // Fallback: keep default pending status
+        if (!cancelled) {
+          setFetchStatusReady(true);
+          setHasActiveJob(false);
+        }
       }
     };
 
@@ -96,18 +127,25 @@ export function BniConnectBanner({ chapterId }: BniConnectBannerProps) {
 
   // Hide banner if:
   // 1. No chapterId or still initial loading
-  // 2. Already connected AND all 3 initial reports have successfully fetched
+  // 2. Connected but fetch status not ready yet (avoids flash of PALMS spinners on refresh)
+  // 3. Already connected AND all 3 initial reports have successfully fetched
   const allReportsFetched =
     reportStatuses.palms === "success" &&
     reportStatuses.sponsor === "success" &&
     reportStatuses.slips === "success";
 
-  if (!chapterId || status === "loading" || (status === "connected" && allReportsFetched)) {
+  if (
+    !chapterId ||
+    status === "loading" ||
+    (status === "connected" && !fetchStatusReady) ||
+    (status === "connected" && allReportsFetched)
+  ) {
     return null;
   }
 
   const isNotConnected = status === "not-connected";
   const isError = status === "error";
+  const showHeaderSpinner = !isNotConnected && !isError && hasActiveJob;
 
   const renderReportStatus = (reportStatus: ReportStatus) => {
     if (reportStatus === "success") {
@@ -155,15 +193,19 @@ export function BniConnectBanner({ chapterId }: BniConnectBannerProps) {
             <AlertCircle className="h-4 w-4 flex-shrink-0 mt-0.5 sm:mt-0 text-destructive" aria-hidden="true" />
           ) : isNotConnected ? (
             <AlertCircle className="h-4 w-4 flex-shrink-0 mt-0.5 sm:mt-0" aria-hidden="true" />
-          ) : (
+          ) : showHeaderSpinner ? (
             <Loader2 className="h-4 w-4 flex-shrink-0 mt-0.5 sm:mt-0 animate-spin text-status-warning-text" aria-hidden="true" />
+          ) : (
+            <AlertCircle className="h-4 w-4 flex-shrink-0 mt-0.5 sm:mt-0" aria-hidden="true" />
           )}
           <p className="leading-snug font-medium">
             {isNotConnected
               ? "Connect your BNI account to start pulling your chapter's data"
               : isError
               ? `BNI connection error: ${errorMessage || "Validation failed"}. Please check credentials in Settings.`
-              : "BNI account connected — pulling your chapter's data..."}
+              : hasActiveJob
+              ? "BNI account connected — pulling your chapter's data..."
+              : "BNI account connected — waiting for first report fetch"}
           </p>
         </div>
         <Link

@@ -92,13 +92,7 @@ export function AutofetchStatusCard({ chapterId }: AutofetchStatusCardProps) {
   }
 
   if (isLoading) {
-    return (
-      <Card>
-        <CardContent className="flex items-center justify-center py-6">
-          <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-        </CardContent>
-      </Card>
-    );
+    return null;
   }
 
   if (error) {

@@ -69,9 +69,10 @@ describe("BniConnectBanner", () => {
     });
     render(<BniConnectBanner chapterId="chapter-1" />);
     expect(
-      await screen.findByText("BNI account connected — pulling your chapter's data..."),
+      await screen.findByText(/BNI account connected/),
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/settings");
+    expect(screen.queryByText("In Progress")).not.toBeInTheDocument();
   });
 
   it("fetches the status endpoint for the given chapter", () => {
@@ -94,6 +95,7 @@ describe("BniConnectBanner", () => {
     expect(await screen.findByText("PALMS Report")).toBeInTheDocument();
     expect(screen.getByText("Sponsor Report")).toBeInTheDocument();
     expect(screen.getByText("Slips Audit")).toBeInTheDocument();
+    expect(screen.queryByText("In Progress")).not.toBeInTheDocument();
   });
 
   it("shows Connected for reports with successful fetch history", async () => {
