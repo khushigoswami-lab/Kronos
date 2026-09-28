@@ -64,6 +64,9 @@ export const authConfig: NextAuthConfig = {
         if (user.pptSetupCompleted !== undefined) {
           token.pptSetupCompleted = user.pptSetupCompleted;
         }
+        if ((user as { pagePlanMap?: unknown }).pagePlanMap) {
+          token.pagePlanMap = (user as { pagePlanMap: unknown }).pagePlanMap;
+        }
       }
       return token;
     },
@@ -77,6 +80,7 @@ export const authConfig: NextAuthConfig = {
         session.user.firstName = token.firstName as string;
         session.user.lastName = token.lastName as string;
         session.user.planKeys = (token.planKeys as string[]) ?? [];
+        session.user.pagePlanMap = (token.pagePlanMap as Record<string, string | null> | undefined) ?? undefined;
         session.user.renewalLockoutAt = (token.renewalLockoutAt as string | null) ?? null;
         session.user.pptSetupCompleted = token.pptSetupCompleted;
         session.user.memberId = (token.memberId as string | null) ?? null;
@@ -255,7 +259,12 @@ export const authConfig: NextAuthConfig = {
       // route serves marketing content; authenticated "/" redirects to
       // "/traffic-lights", which is itself plan-gated, so it's unsafe to use
       // as a fallback here).
-      const requiredPlan = planForPath(pathname);
+      const requiredPlan = planForPath(
+        pathname,
+        (auth?.user as { pagePlanMap?: Record<string, string | null> } | undefined)?.pagePlanMap as
+          | Record<string, import("@/lib/plans").PlanKey | null>
+          | undefined
+      );
       if (
         requiredPlan &&
         auth?.user?.role !== "SUPER_ADMIN" &&

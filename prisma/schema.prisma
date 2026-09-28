@@ -910,6 +910,8 @@ model PlatformSettings {
   id              String   @id @default("singleton")
   tenureMonths    Int      @default(6)
   gracePeriodDays Int      @default(2)
+  /// href → plan key | null (core). Super Admin editable under Plan Management.
+  pagePlanMap     Json?
   updatedAt       DateTime @updatedAt
   updatedBy       String?
 }

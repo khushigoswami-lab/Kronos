@@ -12,6 +12,8 @@ declare module "next-auth" {
       firstName: string;
       lastName: string;
       planKeys: string[];
+      /** href → plan key | null; from PlatformSettings when present. */
+      pagePlanMap?: Record<string, string | null>;
       renewalLockoutAt: string | null;
       pptSetupCompleted?: boolean;
       memberId?: string | null;
@@ -59,6 +61,7 @@ declare module "next-auth/jwt" {
     firstName: string;
     lastName: string;
     planKeys: string[];
+    pagePlanMap?: Record<string, string | null>;
     renewalLockoutAt: string | null;
     pptSetupCompleted?: boolean;
     memberId?: string | null;

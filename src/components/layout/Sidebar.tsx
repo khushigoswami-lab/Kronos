@@ -27,6 +27,7 @@ export function Sidebar({ onClose }: SidebarProps) {
   const userDesignations = session?.user?.designations ?? [];
   const allowedPages = session?.user?.allowedPages ?? [];
   const planKeys = session?.user?.planKeys ?? [];
+  const pagePlanMap = session?.user?.pagePlanMap;
 
   const currentChapterSlug =
     (params?.chapterSlug as string) ||
@@ -38,6 +39,13 @@ export function Sidebar({ onClose }: SidebarProps) {
     : planKeys.includes("traffic-lights") || isSuperAdmin
       ? "/traffic-lights"
       : "/members";
+
+  function requiredPlanForNav(href: string, fallback?: string): string | null | undefined {
+    if (pagePlanMap && Object.prototype.hasOwnProperty.call(pagePlanMap, href)) {
+      return pagePlanMap[href];
+    }
+    return fallback;
+  }
 
   return (
     <div className="flex flex-col h-full bg-sidebar border-r border-sidebar-border transition-colors">
@@ -75,8 +83,9 @@ export function Sidebar({ onClose }: SidebarProps) {
           // PPT Builder etc. — never shown to non-super-admins
           if (item.superAdminOnly && !isSuperAdmin) return false;
           if (isSuperAdmin) return true;
-          // Apply plan gating to all chapter users (including Chapter Admins)
-          if (item.requiredPlan && !planKeys.includes(item.requiredPlan)) return false;
+          // Apply plan gating from Super Admin page↔module map (fallback: nav requiredPlan)
+          const requiredPlan = requiredPlanForNav(item.href, item.requiredPlan);
+          if (requiredPlan && !planKeys.includes(requiredPlan)) return false;
           // Operator only (e.g. Roles & Logins)
           if (item.operatorOnly && !isChapterAdmin) return false;
           // LT Member granular page permissions

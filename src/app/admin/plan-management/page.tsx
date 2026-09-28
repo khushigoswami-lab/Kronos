@@ -18,6 +18,7 @@ import {
   type Module,
 } from "@/hooks/useModules";
 import { formatCurrency } from "@/lib/utils";
+import { PagePlanMapEditor } from "@/components/admin/PagePlanMapEditor";
 
 export default function AdminPlanManagementPage() {
   const { data, isLoading, error } = useModules();
@@ -129,13 +130,17 @@ export default function AdminPlanManagementPage() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-foreground">Plan Management</h1>
-          <p className="text-muted-foreground">Manage purchasable plans and their features</p>
+          <p className="text-muted-foreground">
+            Manage purchasable plans, features, and which pages each module unlocks
+          </p>
         </div>
         <Button onClick={() => setIsCreating((v) => !v)}>
           <Plus className="mr-2 h-4 w-4" aria-hidden="true" />
           Add Plan
         </Button>
       </div>
+
+      <PagePlanMapEditor />
 
       {isCreating && (
         <Card>

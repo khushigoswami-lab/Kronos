@@ -19,15 +19,14 @@ export const CORE_PAGES = [
   "/attendance",
 ];
 
-/** True if `pathname` requires a plan (i.e. is not core) and, if so, which plan owns it. */
-export function planForPath(pathname: string): PlanKey | null {
-  // Strip the /[chapterSlug] prefix if present for dashboard routes.
-  // We assume dashboard routes are always of the form /[slug]/[page]
-  // Note: /api/ and /admin/ are not dashboard routes, but we can safely
-  // match against the last segment or just check if it ends with / includes.
+/** True if `pathname` requires a plan (i.e. is not core) and, if so, which plan owns it.
+ *  Optional `pagePlanMap` overrides the code defaults (Super Admin config). */
+export function planForPath(
+  pathname: string,
+  pagePlanMap?: Record<string, PlanKey | null> | null
+): PlanKey | null {
   let normalized = pathname;
   const parts = pathname.split("/");
-  // If the first segment is not a known page or system route, it's a chapterSlug prefix
   const knownPrefixes = new Set([
     "api",
     "admin",
@@ -35,10 +34,23 @@ export function planForPath(pathname: string): PlanKey | null {
     "account",
     ...CORE_PAGES.map((p) => p.replace(/^\//, "")),
     ...Object.values(PLAN_PAGES).flat().map((p) => p.replace(/^\//, "")),
+    ...Object.keys(pagePlanMap ?? {}).map((p) => p.replace(/^\//, "")),
   ]);
 
   if (parts.length >= 3 && !knownPrefixes.has(parts[1])) {
     normalized = "/" + parts.slice(2).join("/");
+  }
+
+  if (pagePlanMap) {
+    let best: { href: string; plan: PlanKey | null } | null = null;
+    for (const [href, plan] of Object.entries(pagePlanMap)) {
+      if (normalized === href || normalized.startsWith(href + "/")) {
+        if (!best || href.length > best.href.length) {
+          best = { href, plan };
+        }
+      }
+    }
+    if (best) return best.plan;
   }
 
   for (const key of PLAN_KEYS) {

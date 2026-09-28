@@ -12,6 +12,7 @@ import { getPlatformSettings } from "@/lib/billing-settings";
 import { checkChapterSeatLimit } from "@/lib/seat-limit";
 import { userCanAccessChapter, healSupportingChapterFromPrimary } from "@/lib/chapter-access";
 import { seedActiveModuleSubscriptions } from "@/lib/seed-active-modules";
+import { getPagePlanMap, type PagePlanMap } from "@/lib/page-plan-map";
 
 // Fail closed at auth module load — never start with a missing signing secret (except during static page collection/build).
 if (
@@ -336,6 +337,24 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           await applySeatStatusToToken(token as Record<string, unknown>, chapterId);
         }
       }
+
+      // Keep page↔module map on the token so edge middleware can gate routes
+      // without Prisma. Refresh on sign-in, session.update(), or when missing.
+      const mapUpdate =
+        trigger === "update" &&
+        session &&
+        typeof session === "object" &&
+        (session as { pagePlanMap?: unknown }).pagePlanMap;
+      if (mapUpdate && typeof mapUpdate === "object") {
+        token.pagePlanMap = mapUpdate as PagePlanMap;
+      } else if (user || trigger === "update" || !token.pagePlanMap) {
+        try {
+          token.pagePlanMap = await getPagePlanMap();
+        } catch {
+          // Keep prior token value / leave unset — planForPath falls back to defaults.
+        }
+      }
+
       return token;
     },
     async session({ session, token }) {
@@ -358,6 +377,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         session.user.graceLimit = (token.graceLimit as number | null) ?? null;
         session.user.activeMemberCount = (token.activeMemberCount as number | undefined);
         session.user.seatCeiling = (token.seatCeiling as number | null) ?? null;
+        session.user.pagePlanMap = (token.pagePlanMap as PagePlanMap | undefined) ?? undefined;
       }
       return session;
     },
