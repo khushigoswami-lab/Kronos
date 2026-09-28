@@ -9,16 +9,6 @@ import {
   type PagePlanMap,
 } from "@/lib/page-plan-map";
 
-function requireSuperAdmin(session: Awaited<ReturnType<typeof auth>>) {
-  if (!session?.user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-  if (session.user.role !== "SUPER_ADMIN") {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
-  return null;
-}
-
 const putSchema = z.object({
   pagePlanMap: z.record(
     z.string().startsWith("/"),
@@ -29,8 +19,12 @@ const putSchema = z.object({
 // GET /api/admin/page-plan-map
 export async function GET() {
   const session = await auth();
-  const denied = requireSuperAdmin(session);
-  if (denied) return denied;
+  if (!session?.user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  if (session.user.role !== "SUPER_ADMIN") {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
 
   const pagePlanMap = await getPagePlanMap();
   return NextResponse.json({
@@ -45,8 +39,12 @@ export async function GET() {
 // PUT /api/admin/page-plan-map
 export async function PUT(request: NextRequest) {
   const session = await auth();
-  const denied = requireSuperAdmin(session);
-  if (denied) return denied;
+  if (!session?.user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  if (session.user.role !== "SUPER_ADMIN") {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
 
   const body = await request.json();
   const parsed = putSchema.safeParse(body);
@@ -59,7 +57,7 @@ export async function PUT(request: NextRequest) {
 
   const saved = await savePagePlanMap(
     parsed.data.pagePlanMap as PagePlanMap,
-    session!.user.id
+    session.user.id
   );
 
   return NextResponse.json({

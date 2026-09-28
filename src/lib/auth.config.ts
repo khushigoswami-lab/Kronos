@@ -64,8 +64,9 @@ export const authConfig: NextAuthConfig = {
         if (user.pptSetupCompleted !== undefined) {
           token.pptSetupCompleted = user.pptSetupCompleted;
         }
-        if ((user as { pagePlanMap?: unknown }).pagePlanMap) {
-          token.pagePlanMap = (user as { pagePlanMap: unknown }).pagePlanMap;
+        const incomingMap = (user as { pagePlanMap?: Record<string, string | null> }).pagePlanMap;
+        if (incomingMap) {
+          token.pagePlanMap = incomingMap;
         }
       }
       return token;
@@ -80,7 +81,8 @@ export const authConfig: NextAuthConfig = {
         session.user.firstName = token.firstName as string;
         session.user.lastName = token.lastName as string;
         session.user.planKeys = (token.planKeys as string[]) ?? [];
-        session.user.pagePlanMap = (token.pagePlanMap as Record<string, string | null> | undefined) ?? undefined;
+        session.user.pagePlanMap =
+          (token.pagePlanMap as Record<string, string | null> | undefined) ?? undefined;
         session.user.renewalLockoutAt = (token.renewalLockoutAt as string | null) ?? null;
         session.user.pptSetupCompleted = token.pptSetupCompleted;
         session.user.memberId = (token.memberId as string | null) ?? null;
