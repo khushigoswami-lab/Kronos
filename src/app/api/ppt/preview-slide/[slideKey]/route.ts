@@ -19,6 +19,8 @@ import {
 import { collectDocumentAssetIds } from "@/lib/ppt/collect-document-asset-ids";
 import { stampDocumentTemplateKey } from "@/lib/ppt/chapter-layout-injection";
 import { SLIDE_TEMPLATE_MAP } from "@/lib/ppt-slides";
+import { getNextMeetingDate } from "@/lib/meeting-registration/next-meeting-date";
+import { formatWelcomeSlideDate } from "@/lib/ppt/welcome-date";
 
 const PPT_SERVICE_URL =
   process.env.PPT_SERVICE_URL ||
@@ -73,7 +75,13 @@ export async function GET(
     }),
     prisma.chapter.findUnique({
       where: { id: chapterId },
-      select: { activeLayoutSnapshot: true, isReferenceChapter: true, name: true, tagline: true },
+      select: {
+        activeLayoutSnapshot: true,
+        isReferenceChapter: true,
+        name: true,
+        tagline: true,
+        meetingDay: true,
+      },
     }),
   ]);
 
@@ -264,16 +272,21 @@ export async function GET(
         ...data,
       };
     } else if (template === "welcome") {
-      // Always use THIS chapter's name — never trust shared ppt-service
-      // /meeting-data (it can retain another chapter's last-run values and
-      // caused Kronos previews to show "WELCOME TO Test").
+      // Always use THIS chapter's name + next meeting date — never trust shared
+      // ppt-service /meeting-data (it retains last-run / seed values such as
+      // "09 September 2026" and caused Kronos previews to show a stale date).
+      const nextMeetingIso = chapter?.meetingDay
+        ? getNextMeetingDate(chapter.meetingDay)
+        : null;
       data = {
         ...data,
         title: (data.title as string) || "WELCOME TO",
         chapter_name: chapter?.name?.trim() || "BNI Chapter",
         tagline:
           typeof chapter?.tagline === "string" ? chapter.tagline : (data.tagline as string) || "",
-        meeting_date: (data.meeting_date as string) || "Meeting Date / Details",
+        date: nextMeetingIso
+          ? formatWelcomeSlideDate(nextMeetingIso)
+          : formatWelcomeSlideDate(""),
       };
     } else if (template === "visitor_welcome") {
       if (!data.visitors || (Array.isArray(data.visitors) && data.visitors.length === 0)) {

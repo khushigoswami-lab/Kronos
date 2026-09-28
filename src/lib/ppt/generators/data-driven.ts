@@ -2,6 +2,10 @@ import { prisma } from "@/lib/prisma";
 import { SlideData, MemberForSlide } from "../types";
 import { nextMeetingNumber } from "../next-meeting-number";
 import { TRAFFIC_LIGHT_SLIDE_KEY } from "@/lib/ppt-slides";
+import {
+  formatWelcomeSlideDate,
+  formatWelcomeSlideDateFromDate,
+} from "../welcome-date";
 
 /**
  * Build data-driven slides: welcome, VP report, weekly stats, traffic lights.
@@ -20,9 +24,9 @@ export async function buildDataDrivenSlides(
   void members;
   void body.weeklyMembers;
 
-  const now = new Date();
-  const meetingDate = body.meetingDate ||
-    `${now.getDate()} - ${now.toLocaleDateString("en-GB", { month: "long" })} - ${now.getFullYear()}`;
+  const meetingDate = body.meetingDate?.trim()
+    ? formatWelcomeSlideDate(body.meetingDate)
+    : formatWelcomeSlideDateFromDate(new Date());
 
   const chapter = await prisma.chapter.findUnique({
     where: { id: chapterId },

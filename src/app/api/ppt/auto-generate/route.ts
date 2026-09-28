@@ -37,6 +37,7 @@ import { buildLayoutAssetDimensions } from "@/lib/ppt/layout-asset-lookup";
 import type { MasterLayoutDocument } from "@/lib/ppt/master-layout";
 import type { MeetingDay } from "@prisma/client";
 import { markAutoGenerateStep } from "@/lib/ppt/auto-generate-step";
+import { formatWelcomeSlideDate } from "@/lib/ppt/welcome-date";
 
 const autoGenerateRequestSchema = z.object({
   deckType: z.enum(PPT_DECK_TYPES).optional(),
@@ -603,10 +604,11 @@ export async function POST(request: NextRequest) {
 
     // 4b. Propagate meeting date from /ppt-builder picker into slide_01_welcome.
     //    Picker always wins over saved SlideDefinition.config for the date field.
+    //    Format ISO picker values ("2026-09-30") into welcome display form.
     if (typeof body.meetingDate === "string" && body.meetingDate.trim()) {
       slides["slide_01_welcome"] = {
         ...(slides["slide_01_welcome"] || {}),
-        date: body.meetingDate.trim(),
+        date: formatWelcomeSlideDate(body.meetingDate.trim()),
       };
     }
 

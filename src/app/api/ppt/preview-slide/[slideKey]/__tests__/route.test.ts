@@ -110,7 +110,7 @@ describe("GET /api/ppt/preview-slide/[slideKey]", () => {
     await prisma.chapter.delete({ where: { id: chapter.id } });
   });
 
-  it("forces welcome chapter_name from the requested chapter, not shared meeting-data", async () => {
+  it("forces welcome chapter_name and next meeting date from the chapter, not shared meeting-data", async () => {
     const chapter = await prisma.chapter.create({
       data: {
         name: "Kronos",
@@ -162,6 +162,10 @@ describe("GET /api/ppt/preview-slide/[slideKey]", () => {
     expect(capturedBody).not.toBeNull();
     expect((capturedBody!.data as Record<string, unknown>).chapter_name).toBe("Kronos");
     expect((capturedBody!.data as Record<string, unknown>).chapter_name).not.toBe("Test");
+    expect((capturedBody!.data as Record<string, unknown>).date).not.toBe("09 September 2026");
+    expect((capturedBody!.data as Record<string, unknown>).date).toMatch(
+      /^\d{1,2} - \w+ - \d{4}$/,
+    );
 
     await prisma.slideDefinition.delete({ where: { id: slide.id } });
     await prisma.chapter.delete({ where: { id: chapter.id } });
