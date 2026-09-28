@@ -47,9 +47,7 @@ export function Sidebar({ onClose }: SidebarProps) {
           href={
             currentChapterSlug
               ? `/${currentChapterSlug}${defaultPage}`
-              : isSuperAdmin
-                ? "/admin"
-                : defaultPage
+              : defaultPage
           }
           className="flex items-center gap-3"
         >

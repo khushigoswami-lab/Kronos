@@ -96,10 +96,9 @@ export const authConfig: NextAuthConfig = {
       const { pathname } = request.nextUrl;
 
       // Authenticated users hitting the public home or /dashboard go straight to the app.
+      // Super admins land on chapter Traffic Lights (same as chapter users) — Admin
+      // Dashboard stays reachable via sidebar, not as the default login destination.
       if ((pathname === "/" || pathname === "/dashboard") && isLoggedIn) {
-        if (auth?.user?.role === "SUPER_ADMIN") {
-          return Response.redirect(new URL("/admin", request.nextUrl), 307);
-        }
         const slug = auth?.user?.chapterSlug;
         const ltAllowed = (auth?.user as any)?.allowedPages;
         const defaultPage = (auth?.user?.role === "LT_MEMBER" && Array.isArray(ltAllowed) && ltAllowed.length > 0)
