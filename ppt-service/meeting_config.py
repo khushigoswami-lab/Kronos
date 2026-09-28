@@ -17,7 +17,7 @@ MEETING_SLIDES = [
         "section": "Opening",
         "template": "welcome",
         "fields": [
-            {"key": "date", "label": "Meeting Date", "type": "text", "placeholder": "3 - April - 2026"},
+            {"key": "date", "label": "Meeting Date", "type": "text", "placeholder": "Meeting date"},
         ],
     },
 
@@ -566,7 +566,7 @@ MEETING_SLIDES = [
         "template": "big_value",
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "5 Consecutive Months"},
-            {"key": "value", "label": "Count", "type": "text", "default": "100"},
+            {"key": "value", "label": "Count", "type": "text", "default": ""},
             {"key": "label", "label": "Label", "type": "text", "default": ""},
         ],
     },
@@ -680,13 +680,7 @@ MEETING_SLIDES = [
             {"key": "title", "label": "Title", "type": "text", "default": "Global Stats \u2014 Last 12 Months"},
             {"key": "stats", "label": "Statistics", "type": "stat_list", "count": 5,
              "stat_fields": ["value", "label", "icon"],
-             "defaults": [
-                 {"value": "11,718", "label": "Chapters", "icon": "chapters"},
-                 {"value": "76", "label": "Countries", "icon": "countries"},
-                 {"value": "3,56,436", "label": "Members", "icon": "members"},
-                 {"value": "17.7 Million", "label": "Referrals", "icon": "referrals_gray"},
-                 {"value": "27 Billion", "label": "Business", "icon": "business_gray"},
-             ]},
+             "defaults": []},
         ],
     },
     {
@@ -699,13 +693,7 @@ MEETING_SLIDES = [
             {"key": "title", "label": "Title", "type": "text", "default": "India Stats \u2014 Last 12 Months"},
             {"key": "stats", "label": "Statistics", "type": "stat_list", "count": 5,
              "stat_fields": ["value", "label", "icon"],
-             "defaults": [
-                 {"value": "1,487", "label": "Chapters", "icon": "chapters"},
-                 {"value": "142", "label": "Cities", "icon": "cities"},
-                 {"value": "72,364", "label": "Indian Members", "icon": "members"},
-                 {"value": "3,83,305", "label": "Referrals", "icon": "referrals"},
-                 {"value": "\u20b95,371 cr.", "label": "Business", "icon": "business"},
-             ]},
+             "defaults": []},
         ],
     },
     {
@@ -716,7 +704,7 @@ MEETING_SLIDES = [
         "template": "big_value",
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Average Value of a Seat"},
-            {"key": "value", "label": "Amount", "type": "text", "default": "₹ 75,32,000/-"},
+            {"key": "value", "label": "Amount", "type": "text", "default": ""},
             {"key": "label", "label": "Label", "type": "text", "default": "Per Annum"},
         ],
     },
@@ -728,7 +716,7 @@ MEETING_SLIDES = [
         "template": "person_stats",
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Ahmedabad Region Stats (Till Date)"},
-            {"key": "photo", "label": "Photo", "type": "photo", "default": "static/assets/ahmedabad_ed.jpg"},
+            {"key": "photo", "label": "Photo", "type": "photo", "default": ""},
             {"key": "stats", "label": "Statistics", "type": "stat_list", "count": 4,
              "stat_fields": ["value", "label"]},
         ],
@@ -1463,9 +1451,9 @@ MEETING_SLIDES = [
             {"key": "subtitle", "label": "Subtitle", "type": "text", "default": "Upcoming Renewals:"},
             {"key": "col1_header", "label": "Column 1 Header", "type": "text", "default": "Members who Renewed"},
             {"key": "col1_names", "label": "Column 1 Names (one per line)", "type": "textarea"},
-            {"key": "col2_header", "label": "Column 2 Header", "type": "text", "placeholder": "Renewal for April"},
+            {"key": "col2_header", "label": "Column 2 Header", "type": "text", "placeholder": "Renewal month 1"},
             {"key": "col2_names", "label": "Column 2 Names (one per line)", "type": "textarea"},
-            {"key": "col3_header", "label": "Column 3 Header", "type": "text", "placeholder": "Renewal for May"},
+            {"key": "col3_header", "label": "Column 3 Header", "type": "text", "placeholder": "Renewal month 2"},
             {"key": "col3_names", "label": "Column 3 Names (one per line)", "type": "textarea"},
         ],
     },
@@ -1479,10 +1467,10 @@ MEETING_SLIDES = [
             {"key": "title", "label": "Title", "type": "text", "default": "TOTAL ANNUAL INVESTMENT"},
             {"key": "left_header", "label": "Left Card Header", "type": "text", "default": "For New Members"},
             {"key": "left_items", "label": "Left Card Items (one per line)", "type": "textarea",
-             "placeholder": "Annual Membership Fees: INR 25,000\nAnnual Experience Fees: INR 35,000\nTotal: INR 60,000 + GST"},
+             "placeholder": "Fee line items (one per line)"},
             {"key": "right_header", "label": "Right Card Header", "type": "text", "default": "For Renewing Members"},
             {"key": "right_items", "label": "Right Card Items (one per line)", "type": "textarea",
-             "placeholder": "Annual Membership Fees: INR 20,000\nAnnual Experience Fees: INR 30,000\nTotal: INR 50,000 + GST"},
+             "placeholder": "Fee line items (one per line)"},
         ],
     },
     {
@@ -1504,7 +1492,7 @@ MEETING_SLIDES = [
         "template": "big_value",
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Total Monthly Investment"},
-            {"key": "value", "label": "Amount (INR)", "type": "text", "placeholder": "INR 5,000"},
+            {"key": "value", "label": "Amount (INR)", "type": "text", "placeholder": "Monthly amount"},
             {"key": "label", "label": "Label", "type": "text", "default": "+GST per Month"},
         ],
     },

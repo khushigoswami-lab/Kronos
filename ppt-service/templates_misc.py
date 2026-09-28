@@ -549,15 +549,8 @@ def build_core_values_slide(prs, data=None):
 
     values = data.get('values', [])
     if not values:
-        values = [
-            {'label': 'Givers Gain\u00ae', 'icon': 'handshake'},
-            {'label': 'Traditions', 'icon': 'gears'},
-            {'label': 'Building Relationships', 'icon': 'relationships'},
-            {'label': 'Positive Attitude', 'icon': 'positive'},
-            {'label': 'Lifelong Learning', 'icon': 'lightbulb'},
-            {'label': 'Accountability', 'icon': 'checkbox'},
-            {'label': 'Recognition', 'icon': 'trophy'},
-        ]
+        # No payload → empty chrome only. Never paint reference BNI copy.
+        return slide
 
     # Source coordinates (in inches) — measured from the BNI Kronos 15-Apr deck.
     icon_size = Inches(1.0)
