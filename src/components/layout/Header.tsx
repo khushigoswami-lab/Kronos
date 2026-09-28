@@ -18,8 +18,8 @@ export function Header({ title, onMenuClick, isSidebarOpen = false }: HeaderProp
   const { setSlot } = useHeaderToolbarSlot();
 
   return (
-    <header className="min-h-16 bg-sidebar border-b border-border flex items-center px-4 lg:px-6 transition-colors py-2 gap-3">
-      <div className="flex items-center gap-3 min-w-0 shrink-0">
+    <header className="min-h-16 bg-sidebar border-b border-border flex flex-wrap items-center px-3 sm:px-4 lg:px-6 transition-colors py-2 gap-x-3 gap-y-2">
+      <div className="flex items-center gap-2 sm:gap-3 min-w-0 shrink-0">
         <Button
           variant="ghost"
           size="icon"
@@ -39,23 +39,24 @@ export function Header({ title, onMenuClick, isSidebarOpen = false }: HeaderProp
         </Button>
 
         {title && (
-          <h1 className="text-base sm:text-lg font-semibold text-foreground truncate max-w-[10rem] sm:max-w-[14rem] lg:max-w-[18rem]">
+          <h1 className="text-sm sm:text-lg font-semibold text-foreground truncate max-w-[9rem] sm:max-w-[14rem] lg:max-w-[18rem]">
             {title}
           </h1>
         )}
       </div>
 
-      <div
-        ref={setSlot}
-        className="flex-1 min-w-0 flex items-center gap-2 overflow-x-auto"
-      />
-
-      <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+      <div className="flex items-center gap-2 sm:gap-3 shrink-0 ml-auto sm:ml-0 sm:order-last">
         <PptDownloadHeaderButton />
         <SeatLimitHeaderWarning />
         <NotificationBell />
         <ThemeToggle />
       </div>
+
+      {/* Full-width row on mobile so page toolbars (stats, period, live) don't collide with chrome */}
+      <div
+        ref={setSlot}
+        className="basis-full w-full min-w-0 flex items-center gap-2 sm:basis-auto sm:flex-1 sm:w-auto overflow-x-auto"
+      />
     </header>
   );
 }
