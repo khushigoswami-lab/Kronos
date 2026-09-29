@@ -10,9 +10,11 @@ export type SeedModulesResult = {
 };
 
 /**
- * Subscribe a chapter to ACTIVE catalog modules that are purchasable at signup
- * (e.g. Traffic Lights). Addon modules like Presentation Suite are never
- * gifted here — they must be provisioned via checkout/verify.
+ * Provision catalog module subscriptions for a chapter:
+ * - purchasableAtSignup modules → ACTIVE
+ * - addon modules (e.g. Presentation) → EXPIRED if missing (inactive placeholder
+ *   so Billing can activate later). Never deletes rows; never downgrades a
+ *   paid ACTIVE addon.
  */
 export async function seedActiveModuleSubscriptions(
   client: PrismaTransactionClient,
@@ -22,8 +24,8 @@ export async function seedActiveModuleSubscriptions(
   const tenureMonths = settings.tenureMonths || DEFAULT_TENURE_MONTHS;
 
   const modules = await client.module.findMany({
-    where: { status: "ACTIVE", purchasableAtSignup: true },
-    select: { id: true, key: true },
+    where: { status: "ACTIVE" },
+    select: { id: true, key: true, purchasableAtSignup: true },
   });
   if (modules.length === 0) return { count: 0, keys: [] };
 
@@ -31,22 +33,49 @@ export async function seedActiveModuleSubscriptions(
   const periodEnd = new Date(periodStart);
   periodEnd.setMonth(periodEnd.getMonth() + tenureMonths);
 
+  const activeKeys: string[] = [];
+
   for (const mod of modules) {
-    await client.chapterModuleSubscription.upsert({
+    const isSignupModule = mod.purchasableAtSignup !== false;
+
+    if (isSignupModule) {
+      await client.chapterModuleSubscription.upsert({
+        where: { chapterId_moduleId: { chapterId, moduleId: mod.id } },
+        create: {
+          chapterId,
+          moduleId: mod.id,
+          status: "ACTIVE",
+          currentPeriodStart: periodStart,
+          currentPeriodEnd: periodEnd,
+        },
+        update: {
+          status: "ACTIVE",
+          currentPeriodStart: periodStart,
+          currentPeriodEnd: periodEnd,
+        },
+      });
+      activeKeys.push(mod.key);
+      continue;
+    }
+
+    // Addon (Presentation, etc.): ensure an inactive row exists for later buy.
+    const existing = await client.chapterModuleSubscription.findUnique({
       where: { chapterId_moduleId: { chapterId, moduleId: mod.id } },
-      create: {
-        chapterId,
-        moduleId: mod.id,
-        status: "ACTIVE",
-        currentPeriodStart: periodStart,
-        currentPeriodEnd: periodEnd,
-      },
-      update: {
-        status: "ACTIVE",
-        currentPeriodStart: periodStart,
-        currentPeriodEnd: periodEnd,
-      },
+      select: { id: true, status: true },
     });
+    if (!existing) {
+      await client.chapterModuleSubscription.create({
+        data: {
+          chapterId,
+          moduleId: mod.id,
+          status: "EXPIRED",
+          currentPeriodStart: periodStart,
+          currentPeriodEnd: periodEnd,
+        },
+      });
+    }
+    // If ACTIVE or already EXPIRED/CANCELLED — leave as-is (revoke helper
+    // deactivates unpaid ACTIVE gifts; paid ACTIVE stays).
   }
 
   await client.chapter.update({
@@ -54,13 +83,12 @@ export async function seedActiveModuleSubscriptions(
     data: { subscriptionRenewalDate: periodEnd },
   });
 
-  return { count: modules.length, keys: modules.map((m) => m.key) };
+  return { count: activeKeys.length, keys: activeKeys };
 }
 
 /**
- * Cancel ACTIVE addon subscriptions (purchasableAtSignup=false) that were
- * gifted without a successful payment — e.g. older login-time full-catalog seed.
- * Paid Presentation Suite (and other addons) keep their ACTIVE status.
+ * Mark unpaid gifted addon subscriptions inactive (EXPIRED) — never delete.
+ * Paid addons (SUCCESS payment) stay ACTIVE. Checkout verify sets ACTIVE again.
  */
 export async function revokeUnpaidAddonModuleSubscriptions(
   client: PrismaTransactionClient,
@@ -87,14 +115,14 @@ export async function revokeUnpaidAddonModuleSubscriptions(
     },
   });
 
-  let revoked = 0;
+  let deactivated = 0;
   for (const sub of subs) {
     if (sub.payments.length > 0) continue;
     await client.chapterModuleSubscription.update({
       where: { id: sub.id },
-      data: { status: "CANCELLED" },
+      data: { status: "EXPIRED" },
     });
-    revoked += 1;
+    deactivated += 1;
   }
-  return revoked;
+  return deactivated;
 }

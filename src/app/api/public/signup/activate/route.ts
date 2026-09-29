@@ -17,8 +17,8 @@ const activateSchema = z.object({
 // real Razorpay payment webhook flips it to ACTIVE. That gateway isn't wired
 // up yet (no credentials exist), so this route stands in for the webhook:
 // clicking "Activate" on /onboarding/purchase calls this directly, no charge,
-// flips status to ACTIVE, and creates ChapterModuleSubscriptions for
-// purchasable-at-signup modules only (Presentation is never gifted).
+// flips status to ACTIVE, and provisions signup modules as ACTIVE plus
+// addon modules (Presentation) as inactive (EXPIRED) until purchased.
 export async function POST(request: NextRequest) {
   let body: unknown;
   try {

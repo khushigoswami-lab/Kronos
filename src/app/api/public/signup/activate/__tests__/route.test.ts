@@ -13,6 +13,8 @@ vi.mock("@/lib/prisma", () => ({
     },
     chapterModuleSubscription: {
       upsert: vi.fn(),
+      findUnique: vi.fn(),
+      create: vi.fn(),
     },
     chapter: {
       update: vi.fn(),
@@ -91,13 +93,16 @@ describe("POST /api/public/signup/activate", () => {
     expect(currentPeriodEnd.getTime()).toBeLessThan(sixMonthsOut.getTime());
   });
 
-  test("provisions only purchasable-at-signup modules (does not gift Presentation)", async () => {
+  test("activates signup modules only; Presentation stays inactive until purchased", async () => {
     vi.mocked(prisma.user.findFirst).mockResolvedValue(FIXTURE_ADMIN as never);
     vi.mocked(prisma.user.update).mockResolvedValue({ ...FIXTURE_ADMIN, status: "ACTIVE" } as never);
     vi.mocked(prisma.module.findMany).mockResolvedValue([
-      { id: "mod-1", key: "traffic-lights", status: "ACTIVE" },
+      { id: "mod-1", key: "traffic-lights", status: "ACTIVE", purchasableAtSignup: true },
+      { id: "mod-2", key: "ppt", status: "ACTIVE", purchasableAtSignup: false },
     ] as never);
     vi.mocked(prisma.chapterModuleSubscription.upsert).mockResolvedValue({} as never);
+    vi.mocked(prisma.chapterModuleSubscription.findUnique).mockResolvedValue(null);
+    vi.mocked(prisma.chapterModuleSubscription.create).mockResolvedValue({} as never);
     vi.mocked(prisma.chapter.update).mockResolvedValue({} as never);
     vi.mocked(getPlatformSettings).mockResolvedValue({
       id: "singleton",
@@ -114,9 +119,14 @@ describe("POST /api/public/signup/activate", () => {
     const body = await response.json();
     expect(body.data.subscribedModules).toEqual(["traffic-lights"]);
     expect(prisma.module.findMany).toHaveBeenCalledWith({
-      where: { status: "ACTIVE", purchasableAtSignup: true },
-      select: { id: true, key: true },
+      where: { status: "ACTIVE" },
+      select: { id: true, key: true, purchasableAtSignup: true },
     });
     expect(prisma.chapterModuleSubscription.upsert).toHaveBeenCalledTimes(1);
+    expect(prisma.chapterModuleSubscription.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ moduleId: "mod-2", status: "EXPIRED" }),
+      }),
+    );
   });
 });

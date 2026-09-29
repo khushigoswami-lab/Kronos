@@ -6,6 +6,8 @@ vi.mock("@/lib/prisma", () => ({
     chapterModuleSubscription: {
       upsert: vi.fn(),
       findMany: vi.fn(),
+      findUnique: vi.fn(),
+      create: vi.fn(),
       update: vi.fn(),
     },
     chapter: { update: vi.fn() },
@@ -29,31 +31,58 @@ describe("seedActiveModuleSubscriptions", () => {
     vi.clearAllMocks();
   });
 
-  it("subscribes only purchasable-at-signup ACTIVE modules (never gifts Presentation)", async () => {
+  it("activates signup modules and creates inactive placeholders for addons", async () => {
     vi.mocked(getPlatformSettings).mockResolvedValue({
       tenureMonths: 6,
     } as never);
     vi.mocked(prisma.module.findMany).mockResolvedValue([
-      { id: "m1", key: "traffic-lights" },
+      { id: "m1", key: "traffic-lights", purchasableAtSignup: true },
+      { id: "m2", key: "ppt", purchasableAtSignup: false },
     ] as never);
     vi.mocked(prisma.chapterModuleSubscription.upsert).mockResolvedValue({} as never);
+    vi.mocked(prisma.chapterModuleSubscription.findUnique).mockResolvedValue(null);
+    vi.mocked(prisma.chapterModuleSubscription.create).mockResolvedValue({} as never);
     vi.mocked(prisma.chapter.update).mockResolvedValue({} as never);
 
     const result = await seedActiveModuleSubscriptions(prisma, "ch-new");
 
     expect(prisma.module.findMany).toHaveBeenCalledWith({
-      where: { status: "ACTIVE", purchasableAtSignup: true },
-      select: { id: true, key: true },
+      where: { status: "ACTIVE" },
+      select: { id: true, key: true, purchasableAtSignup: true },
     });
     expect(result).toEqual({
       count: 1,
       keys: ["traffic-lights"],
     });
     expect(prisma.chapterModuleSubscription.upsert).toHaveBeenCalledTimes(1);
-    expect(prisma.chapter.update).toHaveBeenCalledWith({
-      where: { id: "ch-new" },
-      data: { subscriptionRenewalDate: expect.any(Date) },
-    });
+    expect(prisma.chapterModuleSubscription.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          moduleId: "m2",
+          status: "EXPIRED",
+        }),
+      }),
+    );
+  });
+
+  it("does not overwrite an existing Presentation subscription row", async () => {
+    vi.mocked(getPlatformSettings).mockResolvedValue({
+      tenureMonths: 6,
+    } as never);
+    vi.mocked(prisma.module.findMany).mockResolvedValue([
+      { id: "m2", key: "ppt", purchasableAtSignup: false },
+    ] as never);
+    vi.mocked(prisma.chapterModuleSubscription.findUnique).mockResolvedValue({
+      id: "sub-1",
+      status: "ACTIVE",
+    } as never);
+    vi.mocked(prisma.chapter.update).mockResolvedValue({} as never);
+
+    const result = await seedActiveModuleSubscriptions(prisma, "ch-new");
+
+    expect(result.keys).toEqual([]);
+    expect(prisma.chapterModuleSubscription.create).not.toHaveBeenCalled();
+    expect(prisma.chapterModuleSubscription.upsert).not.toHaveBeenCalled();
   });
 
   it("returns empty when no active modules exist", async () => {
@@ -75,7 +104,7 @@ describe("revokeUnpaidAddonModuleSubscriptions", () => {
     vi.clearAllMocks();
   });
 
-  it("cancels ACTIVE addon subs with no SUCCESS payment", async () => {
+  it("marks unpaid ACTIVE addons EXPIRED (inactive), never deletes", async () => {
     vi.mocked(prisma.module.findMany).mockResolvedValue([{ id: "ppt-id" }] as never);
     vi.mocked(prisma.chapterModuleSubscription.findMany).mockResolvedValue([
       { id: "sub-gifted", payments: [] },
@@ -83,12 +112,12 @@ describe("revokeUnpaidAddonModuleSubscriptions", () => {
     ] as never);
     vi.mocked(prisma.chapterModuleSubscription.update).mockResolvedValue({} as never);
 
-    const revoked = await revokeUnpaidAddonModuleSubscriptions(prisma, "ch-1");
+    const deactivated = await revokeUnpaidAddonModuleSubscriptions(prisma, "ch-1");
 
-    expect(revoked).toBe(1);
+    expect(deactivated).toBe(1);
     expect(prisma.chapterModuleSubscription.update).toHaveBeenCalledWith({
       where: { id: "sub-gifted" },
-      data: { status: "CANCELLED" },
+      data: { status: "EXPIRED" },
     });
     expect(prisma.chapterModuleSubscription.update).toHaveBeenCalledTimes(1);
   });
