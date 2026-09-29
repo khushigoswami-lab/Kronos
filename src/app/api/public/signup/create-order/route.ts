@@ -64,7 +64,12 @@ export async function POST(request: NextRequest) {
 
   let seatCount = chapter.seatCeiling ?? 0;
   let totalAmount = 0;
-  let activeModules: Array<{ key: string; name: string; pricePerMemberPerTenure: any }> = [];
+  let activeModules: Array<{
+    key: string;
+    name: string;
+    pricePerMemberPerTenure: any;
+    purchasableAtSignup?: boolean;
+  }> = [];
   let newSeatCeiling: number | null = null;
   let remainingSeats = 0;
   let isSeatUpgrade = false;
@@ -114,7 +119,12 @@ export async function POST(request: NextRequest) {
 
     activeModules = await prisma.module.findMany({
       where: { key: { in: keysForPricing }, status: "ACTIVE" },
-      select: { key: true, name: true, pricePerMemberPerTenure: true },
+      select: {
+        key: true,
+        name: true,
+        pricePerMemberPerTenure: true,
+        purchasableAtSignup: true,
+      },
     });
 
     for (const mod of activeModules) {
