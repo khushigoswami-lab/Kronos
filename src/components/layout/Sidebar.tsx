@@ -36,7 +36,13 @@ export function Sidebar({ onClose }: SidebarProps) {
 
   function requiredPlanForNav(href: string, fallback?: string): string | null | undefined {
     if (pagePlanMap && Object.prototype.hasOwnProperty.call(pagePlanMap, href)) {
-      return pagePlanMap[href];
+      const mapped = pagePlanMap[href];
+      // Explicit module or Off wins. Null ("Core" in admin) falls back to the
+      // nav item's requiredPlan so Presentation pages stay gated by `ppt`.
+      if (mapped === "off" || (typeof mapped === "string" && mapped.length > 0)) {
+        return mapped;
+      }
+      return fallback ?? null;
     }
     return fallback;
   }
@@ -137,8 +143,14 @@ export function Sidebar({ onClose }: SidebarProps) {
             </div>
 
             {ADMIN_NAV.filter((item) => {
+              if (requiredPlanForNav(item.href) === "off") return false;
               if (item.superAdminOnly && !isSuperAdmin) return false;
               if (item.operatorOnly && !isOperator) return false;
+              if (isSuperAdmin) return true;
+              const requiredPlan = requiredPlanForNav(item.href, item.requiredPlan);
+              if (requiredPlan && requiredPlan !== "off" && !planKeys.includes(requiredPlan)) {
+                return false;
+              }
               return true;
             }).map((item) => {
               const itemHref =

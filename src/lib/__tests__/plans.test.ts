@@ -19,6 +19,13 @@ describe("planForPath", () => {
     expect(planForPath(path)).toBe(expected);
   });
 
+  it.each([
+    ["/profile-reviews", "ppt"],
+    ["/slide-rules", "ppt"],
+  ])("%s requires the %s plan", (path, expected) => {
+    expect(planForPath(path)).toBe(expected);
+  });
+
   it.each(CORE_PAGES)("%s is core — requires no plan", (path) => {
     expect(planForPath(path)).toBeNull();
   });

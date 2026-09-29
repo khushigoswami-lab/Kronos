@@ -8,7 +8,16 @@ export type PagePlanValue = PlanKey | null | PageOff;
 
 export const PLAN_PAGES: Record<PlanKey, string[]> = {
   "traffic-lights": ["/traffic-lights", "/scoring-system"],
-  ppt: ["/slide-manager", "/layouts", "/assignments", "/seating", "/president-dashboard", "/showrunner"],
+  ppt: [
+    "/slide-manager",
+    "/layouts",
+    "/assignments",
+    "/seating",
+    "/president-dashboard",
+    "/showrunner",
+    "/profile-reviews",
+    "/slide-rules",
+  ],
   reports: ["/reports", "/post-meeting"],
 };
 
@@ -20,7 +29,6 @@ export const CORE_PAGES = [
   "/evolution",
   "/roles",
   "/billing",
-  "/profile-reviews",
   "/attendance",
 ];
 

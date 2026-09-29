@@ -81,6 +81,7 @@ export const DASHBOARD_NAV: NavItem[] = [
     href: "/profile-reviews",
     icon: FileText,
     description: "Review member profile submissions",
+    requiredPlan: "ppt",
   },
   {
     title: "Assignments",
@@ -205,6 +206,7 @@ export const ADMIN_NAV: NavItem[] = [
     icon: BookOpen,
     description: "Meeting presentation deck and recognition rules",
     operatorOnly: true,
+    requiredPlan: "ppt",
   },
 ];
 
