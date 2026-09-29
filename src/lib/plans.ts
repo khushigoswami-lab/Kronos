@@ -21,7 +21,10 @@ export const PLAN_PAGES: Record<PlanKey, string[]> = {
   reports: ["/reports", "/post-meeting"],
 };
 
-/** Free/core pages always on for Traffic Lights trial (unless Super Admin sets Off). */
+/**
+ * Default core pages for every chapter (always visible unless Super Admin sets Off).
+ * Attendance / Roles are not listed here — they default to Off in the page plan map.
+ */
 export const CORE_PAGES = [
   "/dashboard",
   "/members",
@@ -29,19 +32,6 @@ export const CORE_PAGES = [
   "/evolution",
   "/billing",
 ];
-
-/**
- * Reports nav for a Traffic Lights–only (trial) chapter.
- * Extra pages stay hidden until Super Admin maps them to a subscribed module.
- */
-export const TRIAL_DEFAULT_NAV_HREFS = [
-  "/traffic-lights",
-  "/evolution",
-  "/scoring-system",
-  "/members",
-  "/settings",
-  "/billing",
-] as const;
 
 function normalizePathname(
   pathname: string,

@@ -20,7 +20,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { PLAN_KEYS, TRIAL_DEFAULT_NAV_HREFS, type PlanKey } from "@/lib/plans";
+import { type PlanKey } from "@/lib/plans";
 import { PAGE_OFF, type PagePlanMap, type PagePlanValue } from "@/lib/page-plan-map";
 
 type PageRow = { href: string; title: string };
@@ -31,9 +31,16 @@ const PLAN_LABELS: Record<PlanKey, string> = {
   reports: "Reports",
 };
 
-/** Pages outside the trial six default to Traffic Lights when re-enabled. */
+/** When re-enabling a page that was Off, default extras to Traffic Lights module. */
 const EXTRA_PAGE_DEFAULT_MODULE: PlanKey = "traffic-lights";
-const TRIAL_NAV_SET = new Set<string>(TRIAL_DEFAULT_NAV_HREFS);
+const DEFAULT_ON_AS_CORE = new Set([
+  "/members",
+  "/settings",
+  "/evolution",
+  "/billing",
+  "/dashboard",
+]);
+
 function moduleSelectValue(value: PagePlanValue | undefined): string {
   if (value === PAGE_OFF || value === undefined) return "core";
   return value ?? "core";
@@ -114,7 +121,7 @@ export function PagePlanMapEditor() {
       const next =
         restored !== undefined && restored !== PAGE_OFF
           ? restored
-          : TRIAL_NAV_SET.has(href)
+          : DEFAULT_ON_AS_CORE.has(href)
             ? null
             : EXTRA_PAGE_DEFAULT_MODULE;
       return { ...prev, [href]: next };
@@ -150,9 +157,9 @@ export function PagePlanMapEditor() {
               <div className="min-w-0 space-y-1.5">
                 <CardTitle className="text-lg">Pages by module</CardTitle>
                 <CardDescription>
-                  Toggle a page off to hide it everywhere. Traffic Lights trial chapters only
-                  see six pages by default — turn extras on and map them to a subscribed module
-                  (usually Traffic Lights) to unlock them.
+                  Toggle pages on/off and assign each to a module (or Core). Off hides the page
+                  everywhere. Traffic Lights trial chapters only see pages that are Core or mapped
+                  to a module they own — Attendance/Roles default Off; Presentation defaults to PPT.
                 </CardDescription>
               </div>
             </button>
