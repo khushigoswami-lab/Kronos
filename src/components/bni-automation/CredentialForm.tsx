@@ -278,7 +278,7 @@ export function CredentialForm({
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="bni-connect-chapter-name">BNI Connect chapter name</Label>
+            <Label htmlFor="bni-connect-chapter-name">Chapter Name</Label>
             <Input
               id="bni-connect-chapter-name"
               type="text"
@@ -288,9 +288,9 @@ export function CredentialForm({
               disabled={isSaving}
             />
             <p className="text-xs text-muted-foreground">
-              Exact chapter name as shown in BNI Connect. Use this when your app chapter
-              name differs (e.g. app: Test_Kronos, BNI: Kronos). Leave blank to use the
-              app chapter name.
+              Exact chapter name as shown in BNI Connect. Helps fetching when your app
+              chapter name differs (e.g. app: Test_Kronos, BNI: Kronos). Leave blank to
+              use the app chapter name.
             </p>
           </div>
 

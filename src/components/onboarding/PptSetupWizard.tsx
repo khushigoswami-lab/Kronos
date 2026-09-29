@@ -23,6 +23,7 @@ export function PptSetupWizard() {
 
   const [bniUsername, setBniUsername] = useState("");
   const [bniPassword, setBniPassword] = useState("");
+  const [bniConnectChapterName, setBniConnectChapterName] = useState("");
   const [hasExistingCredentials, setHasExistingCredentials] = useState(false);
   const [isSavingCredentials, setIsSavingCredentials] = useState(false);
   const [credentialsError, setCredentialsError] = useState<string | null>(null);
@@ -46,6 +47,9 @@ export function PptSetupWizard() {
         if (cancelled) return;
         if (credData?.hasCredentials) {
           setHasExistingCredentials(true);
+        }
+        if (typeof credData?.bniConnectChapterName === "string") {
+          setBniConnectChapterName(credData.bniConnectChapterName);
         }
       })
       .catch(() => {
@@ -92,6 +96,28 @@ export function PptSetupWizard() {
     if (!chapterId) return;
 
     if (hasExistingCredentials && !bniUsername && !bniPassword) {
+      const chapterName = bniConnectChapterName.trim();
+      if (chapterName) {
+        setIsSavingCredentials(true);
+        setCredentialsError(null);
+        try {
+          const res = await fetch(`/api/chapters/${chapterId}/bni-credentials`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ bniConnectChapterName: chapterName }),
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            throw new Error(data.error || "Failed to save chapter name");
+          }
+        } catch (err) {
+          setCredentialsError(err instanceof Error ? err.message : "Failed to save chapter name");
+          setIsSavingCredentials(false);
+          return;
+        } finally {
+          setIsSavingCredentials(false);
+        }
+      }
       await completeSetup();
       return;
     }
@@ -108,7 +134,11 @@ export function PptSetupWizard() {
       const res = await fetch(`/api/chapters/${chapterId}/bni-credentials`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username: bniUsername.trim(), password: bniPassword.trim() }),
+        body: JSON.stringify({
+          username: bniUsername.trim(),
+          password: bniPassword.trim(),
+          bniConnectChapterName: bniConnectChapterName.trim() || null,
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -210,6 +240,22 @@ export function PptSetupWizard() {
               onChange={(e) => setBniPassword(e.target.value)}
               autoComplete="current-password"
             />
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="bni-chapter-name">Chapter Name</Label>
+            <Input
+              id="bni-chapter-name"
+              type="text"
+              placeholder="e.g. Kronos"
+              value={bniConnectChapterName}
+              onChange={(e) => setBniConnectChapterName(e.target.value)}
+              autoComplete="organization"
+            />
+            <p className="text-xs text-muted-foreground">
+              Exact chapter name as shown in BNI Connect. Helps the fetcher select the right
+              chapter when your app name differs.
+            </p>
           </div>
 
           <div className="rounded-md border border-dashed border-border bg-muted/20 p-3 text-xs text-muted-foreground flex items-center justify-between">
