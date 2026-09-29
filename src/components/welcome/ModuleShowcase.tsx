@@ -36,6 +36,13 @@ type ShowcaseModule = Prisma.ModuleGetPayload<{
   };
 }>;
 
+/** Shown when Module.description is null/empty in the catalog (common on staging). */
+const DEFAULT_DESCRIPTIONS: Record<string, string> = {
+  "traffic-lights":
+    "Weekly red/amber/green performance scoring for every member.",
+  ppt: "Builds the weekly meeting slide deck — seating, profiles, and layouts included.",
+};
+
 const FALLBACK_MODULES: Array<{
   key: string;
   name: string;
@@ -46,14 +53,14 @@ const FALLBACK_MODULES: Array<{
   {
     key: "traffic-lights",
     name: "Traffic Light",
-    description: "Weekly red/amber/green performance scoring for every member.",
+    description: DEFAULT_DESCRIPTIONS["traffic-lights"],
     pricePerMemberPerTenure: { toNumber: () => 12 },
     subFeatures: [{ name: "Evolution" }, { name: "Scoring System" }, { name: "Members" }],
   },
   {
     key: "ppt",
     name: "Presentation Suite",
-    description: "Builds the weekly meeting slide deck — seating, profiles, and layouts included.",
+    description: DEFAULT_DESCRIPTIONS.ppt,
     pricePerMemberPerTenure: { toNumber: () => 25 },
     subFeatures: [
       { name: "Seating Arrangement" },
@@ -116,6 +123,8 @@ export async function ModuleShowcase() {
           {displayModules.map((module) => {
             const price = module.pricePerMemberPerTenure.toNumber();
             const Icon = ICONS[module.key] ?? BarChart3;
+            const description =
+              module.description?.trim() || DEFAULT_DESCRIPTIONS[module.key];
             return (
               <Card
                 key={module.key}
@@ -135,9 +144,9 @@ export async function ModuleShowcase() {
                   <CardTitle className="mt-4">{module.name}</CardTitle>
                 </CardHeader>
                 <CardContent className="flex flex-1 flex-col gap-4 pt-0">
-                  {module.description && (
-                    <p className="text-sm text-muted-foreground">{module.description}</p>
-                  )}
+                  {description ? (
+                    <p className="text-sm text-muted-foreground">{description}</p>
+                  ) : null}
                   <ul className="space-y-1.5 text-sm text-muted-foreground">
                     {module.subFeatures.map((feature) => (
                       <li key={feature.name}>{feature.name}</li>

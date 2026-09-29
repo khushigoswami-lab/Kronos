@@ -53,4 +53,36 @@ describe("ModuleShowcase", () => {
     render(ui);
     expect(screen.queryByText(/^Reports$/)).not.toBeInTheDocument();
   });
+
+  it("fills in default descriptions when the catalog leaves description null", async () => {
+    const { prisma } = await import("@/lib/prisma");
+    vi.mocked(prisma.module.findMany).mockResolvedValueOnce([
+      {
+        key: "traffic-lights",
+        name: "Traffic Lights",
+        description: null,
+        pricePerMemberPerTenure: { toNumber: () => 72 },
+        subFeatures: [{ name: "Scorring System" }],
+      },
+      {
+        key: "ppt",
+        name: "Presentation Suite",
+        description: null,
+        pricePerMemberPerTenure: { toNumber: () => 150 },
+        subFeatures: [],
+      },
+    ] as never);
+
+    const ui = await ModuleShowcase();
+    render(ui);
+
+    expect(
+      screen.getByText("Weekly red/amber/green performance scoring for every member.")
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Builds the weekly meeting slide deck — seating, profiles, and layouts included."
+      )
+    ).toBeInTheDocument();
+  });
 });
