@@ -6,14 +6,11 @@ import { usePathname, useParams } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { cn } from "@/lib/utils";
 import { DASHBOARD_NAV, ADMIN_NAV } from "@/constants/routes";
-import { PLAN_PAGES } from "@/lib/plans";
 import { useChapterContext } from "@/contexts/ChapterContext";
 import { ChapterSelector } from "./ChapterSelector";
 import { ThemeToggle } from "./ThemeToggle";
 import { UserMenu } from "./UserMenu";
 import { getVendorUrl } from "@/lib/branding";
-
-const PPT_NAV_HREFS = new Set(PLAN_PAGES.ppt);
 
 interface SidebarProps {
   onClose?: () => void;
@@ -78,13 +75,8 @@ export function Sidebar({ onClose }: SidebarProps) {
 
   function requiredPlanForNav(href: string, fallback?: string): string | null | undefined {
     if (pagePlanMap && Object.prototype.hasOwnProperty.call(pagePlanMap, href)) {
-      const mapped = pagePlanMap[href];
-      // Explicit module or Off wins. Null ("Core" in admin) falls back to the
-      // nav item's requiredPlan so Presentation pages stay gated by `ppt`.
-      if (mapped === "off" || (typeof mapped === "string" && mapped.length > 0)) {
-        return mapped;
-      }
-      return fallback ?? null;
+      // Explicit Super Admin map always wins: module key, Core (null), or Off.
+      return pagePlanMap[href];
     }
     return fallback;
   }
@@ -133,10 +125,7 @@ export function Sidebar({ onClose }: SidebarProps) {
           if (requiredPlanForNav(item.href) === "off") return false;
           // PPT Builder etc. — never shown to non-super-admins
           if (item.superAdminOnly && !isSuperAdmin) return false;
-          // Presentation Suite pages always need active `ppt` for this chapter
-          // (pagePlanMap cannot reassign them to Core / traffic-lights).
-          if (PPT_NAV_HREFS.has(item.href) && !planKeys.includes("ppt")) return false;
-          // Gate by the *chapter's* active modules (Super Admin included).
+          // Gate by pagePlanMap (Super Admin toggles) + chapter active modules.
           const requiredPlan = requiredPlanForNav(item.href, item.requiredPlan);
           if (requiredPlan && requiredPlan !== "off" && !planKeys.includes(requiredPlan)) {
             return false;
@@ -193,7 +182,6 @@ export function Sidebar({ onClose }: SidebarProps) {
               if (item.superAdminOnly && !isSuperAdmin) return false;
               if (item.operatorOnly && !isOperator) return false;
               if (item.superAdminOnly && isSuperAdmin) return true;
-              if (PPT_NAV_HREFS.has(item.href) && !planKeys.includes("ppt")) return false;
               const requiredPlan = requiredPlanForNav(item.href, item.requiredPlan);
               if (requiredPlan && requiredPlan !== "off" && !planKeys.includes(requiredPlan)) {
                 return false;
