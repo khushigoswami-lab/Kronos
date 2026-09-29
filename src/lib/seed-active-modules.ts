@@ -4,17 +4,23 @@ import { DEFAULT_TENURE_MONTHS } from "@/lib/billing/proration";
 
 type PrismaTransactionClient = Prisma.TransactionClient | PrismaClient;
 
+/** Module keys that must be purchased — never stay ACTIVE without payment. */
+export const ADDON_MODULE_KEYS = ["ppt", "reports"] as const;
+
 export type SeedModulesResult = {
   count: number;
   keys: string[];
 };
 
+function isSignupModule(mod: { key: string; purchasableAtSignup: boolean | null }): boolean {
+  if ((ADDON_MODULE_KEYS as readonly string[]).includes(mod.key)) return false;
+  return mod.purchasableAtSignup !== false;
+}
+
 /**
  * Provision catalog module subscriptions for a chapter:
- * - purchasableAtSignup modules → ACTIVE
- * - addon modules (e.g. Presentation) → EXPIRED if missing (inactive placeholder
- *   so Billing can activate later). Never deletes rows; never downgrades a
- *   paid ACTIVE addon.
+ * - signup modules → ACTIVE
+ * - addon modules (Presentation, Reports) → EXPIRED placeholder if missing
  */
 export async function seedActiveModuleSubscriptions(
   client: PrismaTransactionClient,
@@ -36,9 +42,7 @@ export async function seedActiveModuleSubscriptions(
   const activeKeys: string[] = [];
 
   for (const mod of modules) {
-    const isSignupModule = mod.purchasableAtSignup !== false;
-
-    if (isSignupModule) {
+    if (isSignupModule(mod)) {
       await client.chapterModuleSubscription.upsert({
         where: { chapterId_moduleId: { chapterId, moduleId: mod.id } },
         create: {
@@ -58,7 +62,6 @@ export async function seedActiveModuleSubscriptions(
       continue;
     }
 
-    // Addon (Presentation, etc.): ensure an inactive row exists for later buy.
     const existing = await client.chapterModuleSubscription.findUnique({
       where: { chapterId_moduleId: { chapterId, moduleId: mod.id } },
       select: { id: true, status: true },
@@ -74,8 +77,6 @@ export async function seedActiveModuleSubscriptions(
         },
       });
     }
-    // If ACTIVE or already EXPIRED/CANCELLED — leave as-is (revoke helper
-    // deactivates unpaid ACTIVE gifts; paid ACTIVE stays).
   }
 
   await client.chapter.update({
@@ -88,14 +89,16 @@ export async function seedActiveModuleSubscriptions(
 
 /**
  * Mark unpaid gifted addon subscriptions inactive (EXPIRED) — never delete.
- * Paid addons (SUCCESS payment) stay ACTIVE. Checkout verify sets ACTIVE again.
+ * Matches by purchasableAtSignup=false OR known addon keys (ppt/reports).
  */
 export async function revokeUnpaidAddonModuleSubscriptions(
   client: PrismaTransactionClient,
   chapterId: string,
 ): Promise<number> {
   const addonModules = await client.module.findMany({
-    where: { purchasableAtSignup: false },
+    where: {
+      OR: [{ purchasableAtSignup: false }, { key: { in: [...ADDON_MODULE_KEYS] } }],
+    },
     select: { id: true },
   });
   if (addonModules.length === 0) return 0;
@@ -108,7 +111,11 @@ export async function revokeUnpaidAddonModuleSubscriptions(
     },
     include: {
       payments: {
-        where: { status: "SUCCESS" },
+        where: {
+          status: "SUCCESS",
+          // ₹0 audit rows from old gift/seed flows do not count as purchase
+          amount: { gt: 0 },
+        },
         select: { id: true },
         take: 1,
       },

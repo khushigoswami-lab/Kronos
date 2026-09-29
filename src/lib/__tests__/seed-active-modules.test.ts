@@ -35,9 +35,10 @@ describe("seedActiveModuleSubscriptions", () => {
     vi.mocked(getPlatformSettings).mockResolvedValue({
       tenureMonths: 6,
     } as never);
+    // ppt stays an addon even if purchasableAtSignup was left true in DB
     vi.mocked(prisma.module.findMany).mockResolvedValue([
       { id: "m1", key: "traffic-lights", purchasableAtSignup: true },
-      { id: "m2", key: "ppt", purchasableAtSignup: false },
+      { id: "m2", key: "ppt", purchasableAtSignup: true },
     ] as never);
     vi.mocked(prisma.chapterModuleSubscription.upsert).mockResolvedValue({} as never);
     vi.mocked(prisma.chapterModuleSubscription.findUnique).mockResolvedValue(null);
@@ -106,6 +107,7 @@ describe("revokeUnpaidAddonModuleSubscriptions", () => {
 
   it("marks unpaid ACTIVE addons EXPIRED (inactive), never deletes", async () => {
     vi.mocked(prisma.module.findMany).mockResolvedValue([{ id: "ppt-id" }] as never);
+    // findMany called with OR purchasableAtSignup / addon keys
     vi.mocked(prisma.chapterModuleSubscription.findMany).mockResolvedValue([
       { id: "sub-gifted", payments: [] },
       { id: "sub-paid", payments: [{ id: "pay-1" }] },

@@ -6,11 +6,14 @@ import { usePathname, useParams } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { cn } from "@/lib/utils";
 import { DASHBOARD_NAV, ADMIN_NAV } from "@/constants/routes";
+import { PLAN_PAGES } from "@/lib/plans";
 import { useChapterContext } from "@/contexts/ChapterContext";
 import { ChapterSelector } from "./ChapterSelector";
 import { ThemeToggle } from "./ThemeToggle";
 import { UserMenu } from "./UserMenu";
 import { getVendorUrl } from "@/lib/branding";
+
+const PPT_NAV_HREFS = new Set(PLAN_PAGES.ppt);
 
 interface SidebarProps {
   onClose?: () => void;
@@ -38,7 +41,13 @@ export function Sidebar({ onClose }: SidebarProps) {
     selectedChapter?.slug ||
     session?.user?.chapterSlug;
 
-  const chapterKey = selectedChapterId || selectedChapter?.id || null;
+  // Prefer id; fall back to URL slug so Super Admin fetches before chapter row loads.
+  const chapterKey =
+    selectedChapterId ||
+    selectedChapter?.id ||
+    (typeof currentChapterSlug === "string" && currentChapterSlug.length > 0
+      ? currentChapterSlug
+      : null);
 
   useEffect(() => {
     if (!chapterKey) {
@@ -46,7 +55,8 @@ export function Sidebar({ onClose }: SidebarProps) {
       return;
     }
     let cancelled = false;
-    fetch(`/api/chapters/${chapterKey}/plan-keys`)
+    setChapterPlanKeys(null); // clear so we don't keep a previous chapter's keys
+    fetch(`/api/chapters/${encodeURIComponent(chapterKey)}/plan-keys`)
       .then((res) => (res.ok ? res.json() : null))
       .then((json) => {
         if (cancelled) return;
@@ -54,14 +64,17 @@ export function Sidebar({ onClose }: SidebarProps) {
         setChapterPlanKeys(Array.isArray(keys) ? keys : []);
       })
       .catch(() => {
-        if (!cancelled) setChapterPlanKeys(null);
+        if (!cancelled) setChapterPlanKeys([]);
       });
     return () => {
       cancelled = true;
     };
   }, [chapterKey]);
 
-  const planKeys = chapterPlanKeys ?? sessionPlanKeys;
+  // Super Admin session has every plan key — never use that for Reports gating.
+  const planKeys = isSuperAdmin
+    ? (chapterPlanKeys ?? [])
+    : (chapterPlanKeys ?? sessionPlanKeys);
 
   function requiredPlanForNav(href: string, fallback?: string): string | null | undefined {
     if (pagePlanMap && Object.prototype.hasOwnProperty.call(pagePlanMap, href)) {
@@ -120,6 +133,9 @@ export function Sidebar({ onClose }: SidebarProps) {
           if (requiredPlanForNav(item.href) === "off") return false;
           // PPT Builder etc. — never shown to non-super-admins
           if (item.superAdminOnly && !isSuperAdmin) return false;
+          // Presentation Suite pages always need active `ppt` for this chapter
+          // (pagePlanMap cannot reassign them to Core / traffic-lights).
+          if (PPT_NAV_HREFS.has(item.href) && !planKeys.includes("ppt")) return false;
           // Gate by the *chapter's* active modules (Super Admin included).
           const requiredPlan = requiredPlanForNav(item.href, item.requiredPlan);
           if (requiredPlan && requiredPlan !== "off" && !planKeys.includes(requiredPlan)) {
@@ -176,9 +192,8 @@ export function Sidebar({ onClose }: SidebarProps) {
               if (requiredPlanForNav(item.href) === "off") return false;
               if (item.superAdminOnly && !isSuperAdmin) return false;
               if (item.operatorOnly && !isOperator) return false;
-              // Super Admin platform pages stay visible; chapter-scoped items
-              // (Slide Rules) still respect the selected chapter's modules.
               if (item.superAdminOnly && isSuperAdmin) return true;
+              if (PPT_NAV_HREFS.has(item.href) && !planKeys.includes("ppt")) return false;
               const requiredPlan = requiredPlanForNav(item.href, item.requiredPlan);
               if (requiredPlan && requiredPlan !== "off" && !planKeys.includes(requiredPlan)) {
                 return false;
