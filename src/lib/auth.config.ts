@@ -1,6 +1,6 @@
 import type { NextAuthConfig } from "next-auth";
 import Credentials from "next-auth/providers/credentials";
-import { planForPath } from "@/lib/plans";
+import { planForPath, isPathOff } from "@/lib/plans";
 
 /**
  * Edge-compatible NextAuth configuration.
@@ -256,17 +256,28 @@ export const authConfig: NextAuthConfig = {
         return Response.redirect(new URL("/onboarding/ppt-setup", request.nextUrl), 307);
       }
 
+      // Super Admin can kill a page for every chapter view.
+      const pagePlanMap = (auth?.user as { pagePlanMap?: Record<string, string | null> } | undefined)
+        ?.pagePlanMap as Record<string, import("@/lib/plans").PagePlanValue> | undefined;
+      if (isPathOff(pathname, pagePlanMap)) {
+        const slug = auth?.user?.chapterSlug;
+        const target = slug ? `/${slug}/members` : "/members";
+        // Don't bounce if members itself is off — fall back to chapter root / admin.
+        if (!isPathOff(target, pagePlanMap) && pathname !== target) {
+          return Response.redirect(new URL(target, request.nextUrl));
+        }
+        if (auth?.user?.role === "SUPER_ADMIN") {
+          return Response.redirect(new URL("/admin/plan-management", request.nextUrl));
+        }
+        return Response.redirect(new URL("/", request.nextUrl));
+      }
+
       // Plan-gated routes require an active subscription to the owning plan.
       // Redirect target is "/members" (not the public landing at "/" — that
       // route serves marketing content; authenticated "/" redirects to
       // "/traffic-lights", which is itself plan-gated, so it's unsafe to use
       // as a fallback here).
-      const requiredPlan = planForPath(
-        pathname,
-        (auth?.user as { pagePlanMap?: Record<string, string | null> } | undefined)?.pagePlanMap as
-          | Record<string, import("@/lib/plans").PlanKey | null>
-          | undefined
-      );
+      const requiredPlan = planForPath(pathname, pagePlanMap);
       if (
         requiredPlan &&
         auth?.user?.role !== "SUPER_ADMIN" &&

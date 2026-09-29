@@ -1,10 +1,22 @@
 import { prisma } from "@/lib/prisma";
-import { CORE_PAGES, PLAN_KEYS, PLAN_PAGES, type PlanKey } from "@/lib/plans";
+import {
+  CORE_PAGES,
+  PAGE_OFF,
+  PLAN_KEYS,
+  PLAN_PAGES,
+  type PageOff,
+  type PagePlanValue,
+  type PlanKey,
+} from "@/lib/plans";
 import { DASHBOARD_NAV } from "@/constants/routes";
 import { getPlatformSettings } from "@/lib/billing-settings";
 
-/** href → owning plan key, or null for ungated (core). */
-export type PagePlanMap = Record<string, PlanKey | null>;
+export { PAGE_OFF, type PageOff, type PagePlanValue };
+export type PagePlanMap = Record<string, PagePlanValue>;
+
+export function isPageOff(value: PagePlanValue | undefined): boolean {
+  return value === PAGE_OFF;
+}
 
 export type ConfigurablePage = {
   href: string;
@@ -64,6 +76,10 @@ export function mergePagePlanMap(overrides: unknown): PagePlanMap {
     if (!href.startsWith("/")) continue;
     if (value === null) {
       base[href] = null;
+      continue;
+    }
+    if (value === PAGE_OFF) {
+      base[href] = PAGE_OFF;
       continue;
     }
     if (typeof value === "string" && allowed.has(value)) {

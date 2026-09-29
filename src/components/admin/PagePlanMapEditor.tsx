@@ -11,6 +11,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
+import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -18,8 +19,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import type { PlanKey } from "@/lib/plans";
-import type { PagePlanMap } from "@/lib/page-plan-map";
+import { PAGE_OFF, type PagePlanMap, type PagePlanValue } from "@/lib/page-plan-map";
 
 type PageRow = { href: string; title: string };
 
@@ -29,6 +31,11 @@ const PLAN_LABELS: Record<PlanKey, string> = {
   reports: "Reports",
 };
 
+function moduleSelectValue(value: PagePlanValue | undefined): string {
+  if (value === PAGE_OFF || value === undefined) return "core";
+  return value ?? "core";
+}
+
 export function PagePlanMapEditor() {
   const { update } = useSession();
   const [open, setOpen] = useState(false);
@@ -37,6 +44,8 @@ export function PagePlanMapEditor() {
   const [pages, setPages] = useState<PageRow[]>([]);
   const [planKeys, setPlanKeys] = useState<PlanKey[]>([]);
   const [map, setMap] = useState<PagePlanMap>({});
+  /** Last non-off assignment so toggling back on restores the module. */
+  const [lastModule, setLastModule] = useState<Record<string, PlanKey | null>>({});
 
   useEffect(() => {
     let cancelled = false;
@@ -48,7 +57,13 @@ export function PagePlanMapEditor() {
         if (cancelled) return;
         setPages(json.data.pages);
         setPlanKeys(json.data.planKeys);
-        setMap(json.data.pagePlanMap);
+        const loaded = json.data.pagePlanMap as PagePlanMap;
+        setMap(loaded);
+        const remembered: Record<string, PlanKey | null> = {};
+        for (const [href, value] of Object.entries(loaded)) {
+          if (value !== PAGE_OFF) remembered[href] = value;
+        }
+        setLastModule(remembered);
       } catch (err) {
         toast.error(err instanceof Error ? err.message : "Failed to load");
       } finally {
@@ -75,12 +90,25 @@ export function PagePlanMapEditor() {
       const json = await res.json();
       setMap(json.data.pagePlanMap);
       await update({ pagePlanMap: json.data.pagePlanMap });
-      toast.success("Page modules saved — applies on next navigation for all users");
+      toast.success("Page settings saved — applies on next navigation for all users");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to save");
     } finally {
       setSaving(false);
     }
+  }
+
+  function setEnabled(href: string, enabled: boolean) {
+    setMap((prev) => {
+      if (!enabled) {
+        const current = prev[href];
+        if (current !== PAGE_OFF) {
+          setLastModule((m) => ({ ...m, [href]: current ?? null }));
+        }
+        return { ...prev, [href]: PAGE_OFF };
+      }
+      return { ...prev, [href]: lastModule[href] ?? null };
+    });
   }
 
   if (loading) {
@@ -112,8 +140,8 @@ export function PagePlanMapEditor() {
               <div className="min-w-0 space-y-1.5">
                 <CardTitle className="text-lg">Pages by module</CardTitle>
                 <CardDescription>
-                  Choose which subscribed module unlocks each dashboard page. Core pages stay
-                  visible without a module.
+                  Toggle a page off to hide it from every chapter view. When on, choose which
+                  subscribed module unlocks it (or Core for always visible).
                 </CardDescription>
               </div>
             </button>
@@ -134,41 +162,66 @@ export function PagePlanMapEditor() {
             <div className="rounded-lg border border-border divide-y divide-border">
               {pages.map((page) => {
                 const value = map[page.href] ?? null;
+                const enabled = value !== PAGE_OFF;
                 return (
                   <div
                     key={page.href}
-                    className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between px-3 py-2.5"
+                    className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between px-3 py-2.5"
                   >
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium text-foreground">{page.title}</p>
+                    <div className="min-w-0 flex-1">
+                      <p
+                        className={`text-sm font-medium ${
+                          enabled ? "text-foreground" : "text-muted-foreground line-through"
+                        }`}
+                      >
+                        {page.title}
+                      </p>
                       <p className="text-xs text-muted-foreground font-mono truncate">
                         {page.href}
                       </p>
                     </div>
-                    <Select
-                      value={value ?? "core"}
-                      onValueChange={(v) =>
-                        setMap((prev) => ({
-                          ...prev,
-                          [page.href]: v === "core" ? null : (v as PlanKey),
-                        }))
-                      }
-                    >
-                      <SelectTrigger
-                        className="w-full sm:w-[220px]"
-                        aria-label={`Module for ${page.title}`}
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-4 shrink-0">
+                      <div className="flex items-center gap-2">
+                        <Switch
+                          id={`page-on-${page.href}`}
+                          checked={enabled}
+                          onCheckedChange={(checked) => setEnabled(page.href, checked)}
+                          aria-label={`${enabled ? "Hide" : "Show"} ${page.title}`}
+                        />
+                        <Label
+                          htmlFor={`page-on-${page.href}`}
+                          className="text-xs text-muted-foreground cursor-pointer"
+                        >
+                          {enabled ? "On" : "Off"}
+                        </Label>
+                      </div>
+                      <Select
+                        value={moduleSelectValue(value)}
+                        disabled={!enabled}
+                        onValueChange={(v) =>
+                          setMap((prev) => {
+                            const next: PlanKey | null = v === "core" ? null : (v as PlanKey);
+                            setLastModule((m) => ({ ...m, [page.href]: next }));
+                            return { ...prev, [page.href]: next };
+                          })
+                        }
                       >
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="core">Core (always visible)</SelectItem>
-                        {planKeys.map((key) => (
-                          <SelectItem key={key} value={key}>
-                            {PLAN_LABELS[key] ?? key}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                        <SelectTrigger
+                          className="w-full sm:w-[220px]"
+                          aria-label={`Module for ${page.title}`}
+                        >
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="core">Core (always visible)</SelectItem>
+                          {planKeys.map((key) => (
+                            <SelectItem key={key} value={key}>
+                              {PLAN_LABELS[key] ?? key}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
                   </div>
                 );
               })}

@@ -34,18 +34,19 @@ export function Sidebar({ onClose }: SidebarProps) {
     selectedChapter?.slug ||
     session?.user?.chapterSlug;
 
-  const defaultPage = (isLtMember && allowedPages.length > 0)
-    ? allowedPages[0]
-    : planKeys.includes("traffic-lights") || isSuperAdmin
-      ? "/traffic-lights"
-      : "/members";
-
   function requiredPlanForNav(href: string, fallback?: string): string | null | undefined {
     if (pagePlanMap && Object.prototype.hasOwnProperty.call(pagePlanMap, href)) {
       return pagePlanMap[href];
     }
     return fallback;
   }
+
+  const defaultPage = (() => {
+    if (isLtMember && allowedPages.length > 0) return allowedPages[0];
+    if (requiredPlanForNav("/traffic-lights", "traffic-lights") === "off") return "/members";
+    if (planKeys.includes("traffic-lights") || isSuperAdmin) return "/traffic-lights";
+    return "/members";
+  })();
 
   return (
     <div className="flex flex-col h-full bg-sidebar border-r border-sidebar-border transition-colors">
@@ -80,12 +81,14 @@ export function Sidebar({ onClose }: SidebarProps) {
         </div>
 
         {DASHBOARD_NAV.filter((item) => {
+          // Global Super Admin kill-switch — hide from every view including Super Admin.
+          if (requiredPlanForNav(item.href) === "off") return false;
           // PPT Builder etc. — never shown to non-super-admins
           if (item.superAdminOnly && !isSuperAdmin) return false;
           if (isSuperAdmin) return true;
           // Apply plan gating from Super Admin page↔module map (fallback: nav requiredPlan)
           const requiredPlan = requiredPlanForNav(item.href, item.requiredPlan);
-          if (requiredPlan && !planKeys.includes(requiredPlan)) return false;
+          if (requiredPlan && requiredPlan !== "off" && !planKeys.includes(requiredPlan)) return false;
           // Operator only (e.g. Roles & Logins)
           if (item.operatorOnly && !isChapterAdmin) return false;
           // LT Member granular page permissions

@@ -12,7 +12,7 @@ declare module "next-auth" {
       firstName: string;
       lastName: string;
       planKeys: string[];
-      /** href → plan key | null; from PlatformSettings when present. */
+      /** href → plan key | null | "off"; from PlatformSettings when present. */
       pagePlanMap?: Record<string, string | null>;
       renewalLockoutAt: string | null;
       pptSetupCompleted?: boolean;

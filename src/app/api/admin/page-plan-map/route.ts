@@ -12,7 +12,7 @@ import {
 const putSchema = z.object({
   pagePlanMap: z.record(
     z.string().startsWith("/"),
-    z.union([z.enum(PLAN_KEYS), z.null()])
+    z.union([z.enum(PLAN_KEYS), z.null(), z.literal("off")])
   ),
 });
 
