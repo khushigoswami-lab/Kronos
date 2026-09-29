@@ -10,9 +10,9 @@ export type SeedModulesResult = {
 };
 
 /**
- * Subscribe a chapter to every ACTIVE catalog module for one tenure.
- * Used for Super Admin chapter create and self-serve signup activation
- * so CHAPTER_ADMIN always sees the full nav (all plan pages).
+ * Subscribe a chapter to ACTIVE catalog modules that are purchasable at signup
+ * (e.g. Traffic Lights). Addon modules like Presentation Suite are never
+ * gifted here — they must be provisioned via checkout/verify.
  */
 export async function seedActiveModuleSubscriptions(
   client: PrismaTransactionClient,
@@ -22,7 +22,7 @@ export async function seedActiveModuleSubscriptions(
   const tenureMonths = settings.tenureMonths || DEFAULT_TENURE_MONTHS;
 
   const modules = await client.module.findMany({
-    where: { status: "ACTIVE" },
+    where: { status: "ACTIVE", purchasableAtSignup: true },
     select: { id: true, key: true },
   });
   if (modules.length === 0) return { count: 0, keys: [] };
@@ -55,4 +55,46 @@ export async function seedActiveModuleSubscriptions(
   });
 
   return { count: modules.length, keys: modules.map((m) => m.key) };
+}
+
+/**
+ * Cancel ACTIVE addon subscriptions (purchasableAtSignup=false) that were
+ * gifted without a successful payment — e.g. older login-time full-catalog seed.
+ * Paid Presentation Suite (and other addons) keep their ACTIVE status.
+ */
+export async function revokeUnpaidAddonModuleSubscriptions(
+  client: PrismaTransactionClient,
+  chapterId: string,
+): Promise<number> {
+  const addonModules = await client.module.findMany({
+    where: { purchasableAtSignup: false },
+    select: { id: true },
+  });
+  if (addonModules.length === 0) return 0;
+
+  const subs = await client.chapterModuleSubscription.findMany({
+    where: {
+      chapterId,
+      status: "ACTIVE",
+      moduleId: { in: addonModules.map((m) => m.id) },
+    },
+    include: {
+      payments: {
+        where: { status: "SUCCESS" },
+        select: { id: true },
+        take: 1,
+      },
+    },
+  });
+
+  let revoked = 0;
+  for (const sub of subs) {
+    if (sub.payments.length > 0) continue;
+    await client.chapterModuleSubscription.update({
+      where: { id: sub.id },
+      data: { status: "CANCELLED" },
+    });
+    revoked += 1;
+  }
+  return revoked;
 }

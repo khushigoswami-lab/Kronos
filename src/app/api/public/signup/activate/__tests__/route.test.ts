@@ -91,13 +91,11 @@ describe("POST /api/public/signup/activate", () => {
     expect(currentPeriodEnd.getTime()).toBeLessThan(sixMonthsOut.getTime());
   });
 
-  test("provisions every ACTIVE catalog module so chapter admin gets full nav", async () => {
+  test("provisions only purchasable-at-signup modules (does not gift Presentation)", async () => {
     vi.mocked(prisma.user.findFirst).mockResolvedValue(FIXTURE_ADMIN as never);
     vi.mocked(prisma.user.update).mockResolvedValue({ ...FIXTURE_ADMIN, status: "ACTIVE" } as never);
     vi.mocked(prisma.module.findMany).mockResolvedValue([
       { id: "mod-1", key: "traffic-lights", status: "ACTIVE" },
-      { id: "mod-2", key: "ppt", status: "ACTIVE" },
-      { id: "mod-3", key: "reports", status: "ACTIVE" },
     ] as never);
     vi.mocked(prisma.chapterModuleSubscription.upsert).mockResolvedValue({} as never);
     vi.mocked(prisma.chapter.update).mockResolvedValue({} as never);
@@ -109,21 +107,16 @@ describe("POST /api/public/signup/activate", () => {
       updatedBy: null,
     } as never);
 
-    // Client only asked for one module — server still grants all ACTIVE ones
     const response = await POST(
       makeRequest({ chapterId: "chapter-1", moduleKeys: ["traffic-lights"] }),
     );
     expect(response.status).toBe(200);
     const body = await response.json();
-    expect(body.data.subscribedModules).toEqual([
-      "traffic-lights",
-      "ppt",
-      "reports",
-    ]);
+    expect(body.data.subscribedModules).toEqual(["traffic-lights"]);
     expect(prisma.module.findMany).toHaveBeenCalledWith({
-      where: { status: "ACTIVE" },
+      where: { status: "ACTIVE", purchasableAtSignup: true },
       select: { id: true, key: true },
     });
-    expect(prisma.chapterModuleSubscription.upsert).toHaveBeenCalledTimes(3);
+    expect(prisma.chapterModuleSubscription.upsert).toHaveBeenCalledTimes(1);
   });
 });

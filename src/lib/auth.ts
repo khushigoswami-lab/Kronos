@@ -11,7 +11,7 @@ import { PLAN_KEYS, type PlanKey } from "@/lib/plans";
 import { getPlatformSettings } from "@/lib/billing-settings";
 import { checkChapterSeatLimit } from "@/lib/seat-limit";
 import { userCanAccessChapter, healSupportingChapterFromPrimary } from "@/lib/chapter-access";
-import { seedActiveModuleSubscriptions } from "@/lib/seed-active-modules";
+import { revokeUnpaidAddonModuleSubscriptions } from "@/lib/seed-active-modules";
 import { getPagePlanMap, type PagePlanMap } from "@/lib/page-plan-map";
 
 // Fail closed at auth module load — never start with a missing signing secret (except during static page collection/build).
@@ -205,21 +205,13 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
             token.chapterSlug = firstChapter?.slug ?? null;
           }
         } else if (user.chapterId) {
-          let activeSubs = await prisma.chapterModuleSubscription.findMany({
+          // Drop Presentation (and other addons) that were gifted by the old
+          // full-catalog seed and never paid for — then load real planKeys.
+          await revokeUnpaidAddonModuleSubscriptions(prisma, user.chapterId);
+          const activeSubs = await prisma.chapterModuleSubscription.findMany({
             where: { chapterId: user.chapterId, status: "ACTIVE" },
             include: { module: true },
           });
-          // Chapter admins always get every catalog module so full nav shows after signup
-          if (
-            user.role === "CHAPTER_ADMIN" &&
-            PLAN_KEYS.some((k) => !activeSubs.some((s) => s.module.key === k))
-          ) {
-            await seedActiveModuleSubscriptions(prisma, user.chapterId);
-            activeSubs = await prisma.chapterModuleSubscription.findMany({
-              where: { chapterId: user.chapterId, status: "ACTIVE" },
-              include: { module: true },
-            });
-          }
           token.planKeys = activeSubs.map((s) => s.module.key);
           token.renewalLockoutAt = await computeRenewalLockoutAt(user.chapterId);
           const chapter = await prisma.chapter.findUnique({
@@ -279,6 +271,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           }
 
           token.chapterId = switchChapterId;
+          await revokeUnpaidAddonModuleSubscriptions(prisma, switchChapterId);
           const activeSubs = await prisma.chapterModuleSubscription.findMany({
             where: { chapterId: switchChapterId, status: "ACTIVE" },
             include: { module: true },
@@ -304,6 +297,12 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
 
         if (trigger === "update") {
           // Client-triggered session refresh (e.g. after renew, fetch, or role change)
+          await revokeUnpaidAddonModuleSubscriptions(prisma, chapterId);
+          const activeSubs = await prisma.chapterModuleSubscription.findMany({
+            where: { chapterId, status: "ACTIVE" },
+            include: { module: true },
+          });
+          token.planKeys = activeSubs.map((s) => s.module.key);
           token.renewalLockoutAt = await computeRenewalLockoutAt(chapterId);
           const chapter = await prisma.chapter.findUnique({
             where: { id: chapterId },
