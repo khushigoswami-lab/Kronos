@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { ONE_RUPEE_VOUCHERS } from "@/app/api/public/signup/create-order/route";
+import { ONE_RUPEE_VOUCHERS } from "@/lib/billing/one-rupee-vouchers";
+import { assertVoucherAvailableForChapter } from "@/lib/billing/voucher-chapter-uses";
 import { evaluateVoucherFormula } from "@/lib/voucher-formula";
 
 // GET /api/public/vouchers/validate?code=... - Validate a voucher code during checkout against configurable rules
@@ -63,6 +64,22 @@ export async function GET(request: NextRequest) {
         success: false,
         error: `Voucher "${normalized}" has reached its maximum redemptions`,
       });
+    }
+
+    // Rule: One-time (or N-time) per chapter
+    if (chapterId) {
+      const chapterUse = await assertVoucherAvailableForChapter({
+        chapterId,
+        code: normalized,
+        maxUsesPerChapter: voucher.maxUsesPerChapter,
+      });
+      if (!chapterUse.ok) {
+        return NextResponse.json({
+          valid: false,
+          success: false,
+          error: chapterUse.error,
+        });
+      }
     }
 
     // Rule: Minimum Order Value constraint
@@ -140,6 +157,7 @@ export async function GET(request: NextRequest) {
       formulaDiscount: voucher.discountType === "CUSTOM_FORMULA" ? formulaDiscount : undefined,
       formulaFinalPrice: voucher.discountType === "CUSTOM_FORMULA" ? formulaFinalPrice : undefined,
       description: voucher.description,
+      trialTenureMonths: voucher.trialTenureMonths ?? null,
       minOrderValue: voucher.minOrderValue ? Number(voucher.minOrderValue) : null,
       maxDiscountCap: voucher.maxDiscountCap ? Number(voucher.maxDiscountCap) : null,
       minModuleCount: voucher.minModuleCount,
@@ -157,15 +175,30 @@ export async function GET(request: NextRequest) {
 
   // 2. Fallback to hardcoded 1-Rupee test voucher set
   if (ONE_RUPEE_VOUCHERS.has(normalized)) {
+    if (chapterId) {
+      const chapterUse = await assertVoucherAvailableForChapter({
+        chapterId,
+        code: normalized,
+        maxUsesPerChapter: 1,
+      });
+      if (!chapterUse.ok) {
+        return NextResponse.json({
+          valid: false,
+          success: false,
+          error: chapterUse.error,
+        });
+      }
+    }
     const fallbackPayload = {
       code: normalized,
       discountType: "FIXED_TOTAL" as const,
       discountValue: 1,
-      description: "Test ₹1 Voucher",
+      description: "1-month Traffic Lights trial for ₹1 (one use per chapter)",
+      trialTenureMonths: 1,
       minOrderValue: null,
       maxDiscountCap: null,
       minModuleCount: null,
-      applicableModules: [],
+      applicableModules: ["traffic-lights"],
       applicableChapters: [],
     };
 

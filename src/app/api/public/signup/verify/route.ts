@@ -181,9 +181,17 @@ export async function POST(request: NextRequest) {
   // 3. Execute Atomic Database Provisioning
   try {
     const settings = await getPlatformSettings();
+    const orderPayloadPreview = pendingOrder?.payload as
+      | { trialTenureMonths?: number | null; moduleKeys?: string[] }
+      | undefined;
+    const tenureMonths =
+      typeof orderPayloadPreview?.trialTenureMonths === "number" &&
+      orderPayloadPreview.trialTenureMonths > 0
+        ? orderPayloadPreview.trialTenureMonths
+        : settings.tenureMonths;
     const periodStart = new Date();
     const periodEnd = new Date(periodStart);
-    periodEnd.setMonth(periodEnd.getMonth() + settings.tenureMonths);
+    periodEnd.setMonth(periodEnd.getMonth() + tenureMonths);
 
     const seatCount = admin.chapter?.seatCeiling ?? 0;
 
@@ -196,11 +204,20 @@ export async function POST(request: NextRequest) {
 
       const orderPayload = pendingOrder?.payload as any;
       const isVoucherActive = Boolean(orderPayload?.appliedVoucher);
+      const orderedKeys: string[] =
+        Array.isArray(moduleKeys) && moduleKeys.length > 0
+          ? moduleKeys
+          : Array.isArray(orderPayload?.moduleKeys)
+            ? orderPayload.moduleKeys
+            : [];
 
-      // B. Provision ALL ACTIVE catalog modules so chapter admin gets full nav
+      // B. Provision only modules in this order (never gift the whole catalog)
       let subscribedKeys: string[] = [];
       const modules = await tx.module.findMany({
-        where: { status: "ACTIVE" },
+        where:
+          orderedKeys.length > 0
+            ? { key: { in: orderedKeys }, status: "ACTIVE" }
+            : { status: "ACTIVE", purchasableAtSignup: true },
       });
 
       for (let i = 0; i < modules.length; i++) {
@@ -221,21 +238,14 @@ export async function POST(request: NextRequest) {
           },
         });
 
-        // If voucher was applied (e.g. ₹1 test), allocate ₹1 on first module and ₹0 on others
-        const wasInOrder =
-          Array.isArray(moduleKeys) && moduleKeys.length > 0
-            ? moduleKeys.includes(mod.key)
-            : true;
         const modulePrice = isVoucherActive
           ? i === 0
             ? 1
             : 0
-          : wasInOrder
-            ? Number(mod.pricePerMemberPerTenure) * seatCount
-            : 0;
+          : Number(mod.pricePerMemberPerTenure) * seatCount;
 
         // Record payment audit entry
-        if (!bypassPayment && payment_id && (wasInOrder || isVoucherActive)) {
+        if (!bypassPayment && payment_id) {
           const gatewayRef = `${payment_id}_${mod.key}`;
           const existingPayment = await tx.subscriptionPayment.findUnique({
             where: { gatewayPaymentId: gatewayRef },

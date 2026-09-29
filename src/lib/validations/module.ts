@@ -8,6 +8,7 @@ export const createModuleSchema = z.object({
   currency: z.string().default("INR"),
   status: z.enum(["ACTIVE", "INACTIVE"]).default("ACTIVE"),
   displayOrder: z.number().int().default(0),
+  purchasableAtSignup: z.boolean().default(true),
 });
 
 export const updateModuleSchema = z.object({
@@ -17,6 +18,7 @@ export const updateModuleSchema = z.object({
   currency: z.string().optional(),
   status: z.enum(["ACTIVE", "INACTIVE"]).optional(),
   displayOrder: z.number().int().optional(),
+  purchasableAtSignup: z.boolean().optional(),
 });
 
 export const createSubFeatureSchema = z.object({

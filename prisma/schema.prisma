@@ -897,6 +897,8 @@ model Module {
   pricePerMemberPerTenure Decimal                     @default(0)
   currency                String                      @default("INR")
   status                  ModuleStatus                @default(ACTIVE)
+  /// When false, module stays on marketing but is not selectable at signup checkout.
+  purchasableAtSignup     Boolean                     @default(true)
   displayOrder            Int                         @default(0)
   createdAt               DateTime                    @default(now())
   updatedAt               DateTime                    @updatedAt
@@ -1336,6 +1338,8 @@ model Voucher {
   maxUsesPerChapter  Int?                @default(1)
   maxUses            Int?
   usedCount          Int                 @default(0)
+  /// When set, successful redemption uses this tenure instead of platform tenureMonths.
+  trialTenureMonths  Int?
   validFrom          DateTime?
   validUntil         DateTime?
   createdAt          DateTime            @default(now())

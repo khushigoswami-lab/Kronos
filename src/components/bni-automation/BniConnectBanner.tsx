@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { AlertCircle, Loader2, CheckCircle2, XCircle } from "lucide-react";
+import { AlertCircle, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 interface BniConnectBannerProps {
@@ -12,6 +12,8 @@ interface BniConnectBannerProps {
 type Status = "loading" | "connected" | "validating" | "not-connected" | "error";
 type ReportStatus = "pending" | "success" | "error" | "waiting";
 type ReportType = "PALMS" | "SPONSOR" | "SLIPS_AUDIT" | "VISITOR";
+
+const TOTAL_REPORTS = 3;
 
 function reportStatusFromFetch(
   lastFetch: { success: boolean; errorMessage: string | null } | null | undefined,
@@ -146,35 +148,16 @@ export function BniConnectBanner({ chapterId }: BniConnectBannerProps) {
   const isNotConnected = status === "not-connected";
   const isError = status === "error";
   const showHeaderSpinner = !isNotConnected && !isError && hasActiveJob;
-
-  const renderReportStatus = (reportStatus: ReportStatus) => {
-    if (reportStatus === "success") {
-      return (
-        <span className="text-emerald-600 font-semibold flex items-center justify-center gap-1">
-          <CheckCircle2 className="h-3.5 w-3.5" /> Connected
-        </span>
-      );
-    }
-    if (reportStatus === "error") {
-      return (
-        <span className="text-destructive font-semibold flex items-center justify-center gap-1">
-          <XCircle className="h-3.5 w-3.5" /> Failed
-        </span>
-      );
-    }
-    if (reportStatus === "waiting") {
-      return (
-        <span className="text-muted-foreground flex items-center justify-center gap-1">
-          Waiting
-        </span>
-      );
-    }
-    return (
-      <span className="text-muted-foreground flex items-center justify-center gap-1">
-        <Loader2 className="h-3 w-3 animate-spin" /> In Progress
-      </span>
-    );
-  };
+  const completedReports = [
+    reportStatuses.palms,
+    reportStatuses.sponsor,
+    reportStatuses.slips,
+  ].filter((s) => s === "success").length;
+  const hasFailedReports = [
+    reportStatuses.palms,
+    reportStatuses.sponsor,
+    reportStatuses.slips,
+  ].some((s) => s === "error");
 
   return (
     <div
@@ -221,21 +204,40 @@ export function BniConnectBanner({ chapterId }: BniConnectBannerProps) {
         </Link>
       </div>
 
-      {/* Progress Cards */}
-      <div className="grid grid-cols-3 gap-2 pt-2 border-t border-status-warning-text/20">
-        <div className="rounded-md bg-background/80 dark:bg-background/40 p-2.5 text-center text-xs border border-border">
-          <span className="font-medium block mb-1 text-foreground">PALMS Report</span>
-          {renderReportStatus(reportStatuses.palms)}
+      {/* Progress bar — PALMS / Sponsor / Slips as one meter */}
+      {!isNotConnected && !isError && (
+        <div className="pt-2 border-t border-status-warning-text/20 space-y-2">
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="font-medium text-foreground">
+              {completedReports} of {TOTAL_REPORTS} reports ready
+            </span>
+            {hasActiveJob && (
+              <span className="text-muted-foreground flex items-center gap-1">
+                <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                Fetching…
+              </span>
+            )}
+          </div>
+          <div
+            className="h-2 w-full overflow-hidden rounded-full bg-background/80 dark:bg-background/40 border border-border"
+            role="progressbar"
+            aria-valuenow={completedReports}
+            aria-valuemin={0}
+            aria-valuemax={TOTAL_REPORTS}
+            aria-label="BNI report fetch progress"
+          >
+            <div
+              className="h-full rounded-full bg-primary transition-[width] duration-300 ease-out"
+              style={{ width: `${(completedReports / TOTAL_REPORTS) * 100}%` }}
+            />
+          </div>
+          {hasFailedReports && (
+            <p className="text-xs text-destructive">
+              One or more reports failed — check Settings to retry.
+            </p>
+          )}
         </div>
-        <div className="rounded-md bg-background/80 dark:bg-background/40 p-2.5 text-center text-xs border border-border">
-          <span className="font-medium block mb-1 text-foreground">Sponsor Report</span>
-          {renderReportStatus(reportStatuses.sponsor)}
-        </div>
-        <div className="rounded-md bg-background/80 dark:bg-background/40 p-2.5 text-center text-xs border border-border">
-          <span className="font-medium block mb-1 text-foreground">Slips Audit</span>
-          {renderReportStatus(reportStatuses.slips)}
-        </div>
-      </div>
+      )}
     </div>
   );
 }

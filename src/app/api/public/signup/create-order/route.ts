@@ -12,6 +12,8 @@ import {
   DEFAULT_TENURE_MONTHS,
   resolveSeatUpgradeBandId,
 } from "@/lib/billing/proration";
+import { ONE_RUPEE_VOUCHERS } from "@/lib/billing/one-rupee-vouchers";
+import { assertVoucherAvailableForChapter } from "@/lib/billing/voucher-chapter-uses";
 
 const createOrderSchema = z.object({
   chapterId: z.string().min(1),
@@ -19,12 +21,11 @@ const createOrderSchema = z.object({
   voucherCode: z.string().trim().optional(),
   /** When set, charge only remaining seats (new band − current ceiling), not the full band. */
   upgradeMemberBandId: memberBandIdSchema.optional(),
+  /** signup = honor purchasableAtSignup; addon = allow PPT after login. */
+  purchaseContext: z.enum(["signup", "addon"]).default("signup"),
 });
 
-/**
- * Valid voucher codes that set the total price to ₹1 (useful for testing live gateway transactions)
- */
-export const ONE_RUPEE_VOUCHERS = new Set(["TEST1RS", "1RS", "ONE", "VOUCHER1", "TEST1", "ONEINR"]);
+export { ONE_RUPEE_VOUCHERS };
 
 /**
  * Step 1: Server-Authoritative Session Creator
@@ -43,7 +44,8 @@ export async function POST(request: NextRequest) {
   if (!parsed.success) {
     return NextResponse.json({ success: false, error: "chapterId is required" }, { status: 400 });
   }
-  const { chapterId, moduleKeys, voucherCode, upgradeMemberBandId } = parsed.data;
+  const { chapterId, moduleKeys, voucherCode, upgradeMemberBandId, purchaseContext } =
+    parsed.data;
 
   const [chapter, admin] = await Promise.all([
     prisma.chapter.findUnique({ where: { id: chapterId } }),
@@ -127,8 +129,26 @@ export async function POST(request: NextRequest) {
   } else if (moduleKeys.length > 0) {
     activeModules = await prisma.module.findMany({
       where: { key: { in: moduleKeys }, status: "ACTIVE" },
-      select: { key: true, name: true, pricePerMemberPerTenure: true },
+      select: {
+        key: true,
+        name: true,
+        pricePerMemberPerTenure: true,
+        purchasableAtSignup: true,
+      },
     });
+
+    if (purchaseContext === "signup") {
+      const blocked = activeModules.filter((m) => !m.purchasableAtSignup);
+      if (blocked.length > 0) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: `${blocked.map((m) => m.name).join(", ")} can be purchased after you log in`,
+          },
+          { status: 400 }
+        );
+      }
+    }
 
     for (const mod of activeModules) {
       totalAmount += Number(mod.pricePerMemberPerTenure) * seatCount;
@@ -136,9 +156,18 @@ export async function POST(request: NextRequest) {
   }
 
   let appliedVoucher: string | null = null;
+  let trialTenureMonths: number | null = null;
   if (voucherCode) {
     const normalized = voucherCode.trim().toUpperCase();
     const now = new Date();
+
+    // Addon (PPT) purchases must not use trial / ₹1 vouchers.
+    if (purchaseContext === "addon" && ONE_RUPEE_VOUCHERS.has(normalized)) {
+      return NextResponse.json(
+        { success: false, error: "Trial vouchers cannot be used when buying add-on modules" },
+        { status: 400 }
+      );
+    }
 
     const dbVoucher = await prisma.voucher.findUnique({
       where: { code: normalized },
@@ -170,6 +199,15 @@ export async function POST(request: NextRequest) {
         );
       }
 
+      const chapterUse = await assertVoucherAvailableForChapter({
+        chapterId,
+        code: normalized,
+        maxUsesPerChapter: dbVoucher.maxUsesPerChapter,
+      });
+      if (!chapterUse.ok) {
+        return NextResponse.json({ success: false, error: chapterUse.error }, { status: 400 });
+      }
+
       if (dbVoucher.minOrderValue !== null && totalAmount < Number(dbVoucher.minOrderValue)) {
         return NextResponse.json(
           { success: false, error: `Minimum order value of ₹${Number(dbVoucher.minOrderValue)} required for voucher "${normalized}"` },
@@ -184,6 +222,28 @@ export async function POST(request: NextRequest) {
         );
       }
 
+      if (dbVoucher.applicableModules && dbVoucher.applicableModules.length > 0) {
+        const hasEligible = activeModules.some((m) =>
+          dbVoucher.applicableModules.includes(m.key)
+        );
+        if (!hasEligible && !isSeatUpgrade) {
+          return NextResponse.json(
+            {
+              success: false,
+              error: `Voucher "${normalized}" is only valid for: ${dbVoucher.applicableModules.join(", ")}`,
+            },
+            { status: 400 }
+          );
+        }
+      }
+
+      if (purchaseContext === "addon" && dbVoucher.trialTenureMonths != null) {
+        return NextResponse.json(
+          { success: false, error: "Trial vouchers cannot be used when buying add-on modules" },
+          { status: 400 }
+        );
+      }
+
       if (dbVoucher.applicableChapters && dbVoucher.applicableChapters.length > 0) {
         if (!dbVoucher.applicableChapters.includes(chapterId)) {
           return NextResponse.json(
@@ -194,6 +254,9 @@ export async function POST(request: NextRequest) {
       }
 
       appliedVoucher = normalized;
+      if (dbVoucher.trialTenureMonths != null && dbVoucher.trialTenureMonths > 0) {
+        trialTenureMonths = dbVoucher.trialTenureMonths;
+      }
       const val = Number(dbVoucher.discountValue);
       if (dbVoucher.discountType === "FIXED_TOTAL") {
         totalAmount = val;
@@ -220,7 +283,17 @@ export async function POST(request: NextRequest) {
         totalAmount = formulaRes.finalPrice;
       }
     } else if (ONE_RUPEE_VOUCHERS.has(normalized)) {
+      const chapterUse = await assertVoucherAvailableForChapter({
+        chapterId,
+        code: normalized,
+        maxUsesPerChapter: 1,
+      });
+      if (!chapterUse.ok) {
+        return NextResponse.json({ success: false, error: chapterUse.error }, { status: 400 });
+      }
       appliedVoucher = normalized;
+      // Hardcoded ₹1 codes imply a 1-month Traffic Lights trial.
+      trialTenureMonths = 1;
       if (activeModules.length > 0 || isSeatUpgrade) {
         totalAmount = 1;
       }
@@ -264,6 +337,7 @@ export async function POST(request: NextRequest) {
           upgradeMemberBandId: effectiveUpgradeBandId,
           newSeatCeiling,
           appliedVoucher,
+          trialTenureMonths,
           unitPrices: activeModules.map((m) => ({
             key: m.key,
             name: m.name,

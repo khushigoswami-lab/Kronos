@@ -26,6 +26,7 @@ describe("GET /api/public/modules", () => {
         description: null,
         pricePerMemberPerTenure: 20,
         currency: "INR",
+        purchasableAtSignup: true,
         subFeatures: [{ name: "Evolution" }, { name: "Scoring System" }],
       },
     ] as never);
@@ -40,9 +41,11 @@ describe("GET /api/public/modules", () => {
         description: null,
         pricePerMemberPerTenure: 20,
         currency: "INR",
+        purchasableAtSignup: true,
         subFeatures: ["Evolution", "Scoring System"],
       },
     ]);
+    expect(body.activeModuleKeys).toEqual([]);
     expect(body.chapterSeatCeiling).toBeNull();
     expect(prisma.chapter.findUnique).not.toHaveBeenCalled();
   });

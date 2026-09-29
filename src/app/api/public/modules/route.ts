@@ -27,6 +27,7 @@ export async function GET(request: Request) {
         description: true,
         pricePerMemberPerTenure: true,
         currency: true,
+        purchasableAtSignup: true,
         subFeatures: {
           where: { isActive: true },
           orderBy: { displayOrder: "asc" },
@@ -125,6 +126,7 @@ export async function GET(request: Request) {
   return NextResponse.json({
     data: mappedModules,
     chapterSeatCeiling: seatCeiling,
+    activeModuleKeys,
     memberBands: MEMBER_BANDS.map((b) => ({
       id: b.id,
       label: b.label,

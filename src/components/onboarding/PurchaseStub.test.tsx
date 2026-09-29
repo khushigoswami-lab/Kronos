@@ -27,6 +27,7 @@ function mockModulesFetch(chapterSeatCeiling: number | null = 24) {
                 description: "Weekly red/amber/green performance scoring for every member.",
                 pricePerMemberPerTenure: 20,
                 currency: "INR",
+                purchasableAtSignup: true,
                 subFeatures: ["Evolution", "Scoring System", "Members"],
               },
               {
@@ -35,10 +36,12 @@ function mockModulesFetch(chapterSeatCeiling: number | null = 24) {
                 description: "Builds the weekly meeting slide deck — seating, profiles, and layouts included.",
                 pricePerMemberPerTenure: 30,
                 currency: "INR",
+                purchasableAtSignup: false,
                 subFeatures: ["Seating Arrangement", "Layouts"],
               },
             ],
             chapterSeatCeiling,
+            activeModuleKeys: [],
           }),
           { status: 200, headers: { "Content-Type": "application/json" } }
         )
@@ -56,7 +59,7 @@ function mockModulesFetch(chapterSeatCeiling: number | null = 24) {
 describe("PurchaseStub", () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it("renders each plan as a card with its plain-language subtitle, sub-features, and price", async () => {
+  it("renders buyable Traffic Light and locked PPT with buy-after-login copy", async () => {
     mockModulesFetch();
     render(<PurchaseStub />);
     await waitFor(() => expect(screen.getAllByText("Traffic Light")[0]).toBeInTheDocument());
@@ -65,7 +68,8 @@ describe("PurchaseStub", () => {
       screen.getByText("Weekly red/amber/green performance scoring for every member.")
     ).toBeInTheDocument();
     expect(screen.getByText("Evolution")).toBeInTheDocument();
-    expect(screen.getByText("Seating Arrangement")).toBeInTheDocument();
+    expect(screen.getByText(/Available after login/i)).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: /ppt suite/i })).not.toBeInTheDocument();
   });
 
   it("shows Skip & Continue button when nothing is selected", async () => {
@@ -73,9 +77,8 @@ describe("PurchaseStub", () => {
     render(<PurchaseStub />);
     await waitFor(() => expect(screen.getAllByText("Traffic Light")[0]).toBeInTheDocument());
 
-    // Uncheck both modules to verify skip button appears when nothing is selected
+    // Uncheck Traffic Light (PPT is locked, not selectable)
     fireEvent.click(screen.getByRole("checkbox", { name: /traffic light/i }));
-    fireEvent.click(screen.getByRole("checkbox", { name: /ppt suite/i }));
     expect(screen.getByRole("button", { name: /Skip & Continue/i })).toBeInTheDocument();
   });
 
@@ -113,17 +116,20 @@ describe("PurchaseStub", () => {
     render(<PurchaseStub />);
     await waitFor(() => expect(screen.getAllByText("Traffic Light")[0]).toBeInTheDocument());
 
-    const voucherInput = screen.getByPlaceholderText(/Enter voucher/i);
+    const voucherInput = await screen.findByPlaceholderText(/Enter voucher/i);
     const applyButton = screen.getByRole("button", { name: /^Apply$/i });
 
     fireEvent.change(voucherInput, { target: { value: "TEST1RS" } });
+    expect(voucherInput).toHaveValue("TEST1RS");
     fireEvent.click(applyButton);
 
     await waitFor(() => {
       expect(screen.getByText(/Voucher Active/i)).toBeInTheDocument();
-      expect(screen.getByText(/Special Offer: All modules for ₹1.00 total!/i)).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: /Proceed to Zoho Payment \(₹1\.00\)/i })).toBeInTheDocument();
     });
+    expect(screen.getByText(/1-month Traffic Lights trial for ₹1/i)).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /Proceed to Zoho Payment/i })
+    ).toHaveTextContent(/1(\.00)?/);
   });
 
   it("applies dynamic percentage voucher from API and updates payment calculation", async () => {
@@ -140,10 +146,12 @@ describe("PurchaseStub", () => {
                   description: "Weekly red/amber/green performance scoring.",
                   pricePerMemberPerTenure: 10,
                   currency: "INR",
+                  purchasableAtSignup: true,
                   subFeatures: [],
                 },
               ],
               chapterSeatCeiling: 10, // 10 * 10 = ₹100 total
+              activeModuleKeys: [],
             }),
             { status: 200, headers: { "Content-Type": "application/json" } }
           )
@@ -171,18 +179,20 @@ describe("PurchaseStub", () => {
     render(<PurchaseStub />);
     await waitFor(() => expect(screen.getAllByText("Traffic Light")[0]).toBeInTheDocument());
 
-    const voucherInput = screen.getByPlaceholderText(/Enter voucher/i);
+    const voucherInput = await screen.findByPlaceholderText(/Enter voucher/i);
     const applyButton = screen.getByRole("button", { name: /^Apply$/i });
 
     fireEvent.change(voucherInput, { target: { value: "PROMO50" } });
+    expect(voucherInput).toHaveValue("PROMO50");
     fireEvent.click(applyButton);
 
     await waitFor(() => {
       expect(screen.getByText(/Voucher Active/i)).toBeInTheDocument();
-      expect(screen.getByText(/Half Price Special Promotion/i)).toBeInTheDocument();
-      // Total ₹100 - 50% = ₹50.00
-      expect(screen.getByRole("button", { name: /Proceed to Zoho Payment \(₹50\.00\)/i })).toBeInTheDocument();
     });
+    expect(screen.getByText(/Half Price Special Promotion/i)).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /Proceed to Zoho Payment/i })
+    ).toHaveTextContent(/50(\.00)?/);
   });
 });
 

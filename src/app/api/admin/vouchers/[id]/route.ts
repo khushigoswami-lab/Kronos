@@ -20,6 +20,7 @@ const updateVoucherSchema = z.object({
   applicableChapters: z.array(z.string().trim()).optional(),
   maxUsesPerChapter: z.coerce.number().int().positive().optional().nullable(),
   maxUses: z.coerce.number().int().positive().optional().nullable(),
+  trialTenureMonths: z.coerce.number().int().positive().max(12).optional().nullable(),
   validFrom: z.string().datetime().optional().nullable(),
   validUntil: z.string().datetime().optional().nullable(),
 });
@@ -150,6 +151,9 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
   }
   if (parsed.data.maxUses !== undefined) {
     data.maxUses = parsed.data.maxUses || null;
+  }
+  if (parsed.data.trialTenureMonths !== undefined) {
+    data.trialTenureMonths = parsed.data.trialTenureMonths || null;
   }
   if (parsed.data.validFrom !== undefined) {
     data.validFrom = parsed.data.validFrom ? new Date(parsed.data.validFrom) : null;

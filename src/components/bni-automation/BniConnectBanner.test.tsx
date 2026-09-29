@@ -59,6 +59,7 @@ describe("BniConnectBanner", () => {
       await screen.findByText("Connect your BNI account to start pulling your chapter's data"),
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Connect Now" })).toHaveAttribute("href", "/settings");
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
   });
 
   it("shows pulling data notice when credentials exist but validation or fetch is in progress", async () => {
@@ -72,7 +73,6 @@ describe("BniConnectBanner", () => {
       await screen.findByText(/BNI account connected/),
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/settings");
-    expect(screen.queryByText("In Progress")).not.toBeInTheDocument();
   });
 
   it("fetches the status endpoint for the given chapter", () => {
@@ -85,20 +85,21 @@ describe("BniConnectBanner", () => {
     expect(global.fetch).toHaveBeenCalledWith("/api/chapters/chapter-42/bni-credentials/status");
   });
 
-  it("shows progress cards for PALMS, Sponsor, and Slips Audit in the banner", async () => {
+  it("shows a progress bar instead of per-report cards", async () => {
     (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
       ok: true,
       status: 200,
       json: async () => ({ isValidated: false }),
     });
     render(<BniConnectBanner chapterId="chapter-1" />);
-    expect(await screen.findByText("PALMS Report")).toBeInTheDocument();
-    expect(screen.getByText("Sponsor Report")).toBeInTheDocument();
-    expect(screen.getByText("Slips Audit")).toBeInTheDocument();
-    expect(screen.queryByText("In Progress")).not.toBeInTheDocument();
+    expect(await screen.findByText("0 of 3 reports ready")).toBeInTheDocument();
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "0");
+    expect(screen.queryByText("PALMS Report")).not.toBeInTheDocument();
+    expect(screen.queryByText("Sponsor Report")).not.toBeInTheDocument();
+    expect(screen.queryByText("Slips Audit")).not.toBeInTheDocument();
   });
 
-  it("shows Connected for reports with successful fetch history", async () => {
+  it("counts successful reports on the progress bar while fetching", async () => {
     (global.fetch as ReturnType<typeof vi.fn>).mockImplementation(async (url: string) => {
       if (typeof url === "string" && url.includes("/bni-fetch/status")) {
         return {
@@ -122,11 +123,12 @@ describe("BniConnectBanner", () => {
     });
     render(<BniConnectBanner chapterId="chapter-1" />);
     expect(await screen.findByText("BNI account connected — pulling your chapter's data...")).toBeInTheDocument();
-    expect(screen.getAllByText("Connected")).toHaveLength(2);
-    expect(screen.getByText("In Progress")).toBeInTheDocument();
+    expect(screen.getByText("2 of 3 reports ready")).toBeInTheDocument();
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "2");
+    expect(screen.getByText(/Fetching/)).toBeInTheDocument();
   });
 
-  it("shows Failed when last fetch failed and no active job", async () => {
+  it("notes failed reports under the progress bar", async () => {
     (global.fetch as ReturnType<typeof vi.fn>).mockImplementation(async (url: string) => {
       if (typeof url === "string" && url.includes("/bni-fetch/status")) {
         return {
@@ -149,11 +151,13 @@ describe("BniConnectBanner", () => {
       };
     });
     render(<BniConnectBanner chapterId="chapter-1" />);
-    expect(await screen.findByText("Failed")).toBeInTheDocument();
-    expect(screen.getAllByText("Connected")).toHaveLength(2);
+    expect(await screen.findByText("2 of 3 reports ready")).toBeInTheDocument();
+    expect(
+      screen.getByText(/One or more reports failed/),
+    ).toBeInTheDocument();
   });
 
-  it("shows Waiting when there is no active job and no fetch history yet", async () => {
+  it("shows 0 of 3 when there is no active job and no fetch history yet", async () => {
     (global.fetch as ReturnType<typeof vi.fn>).mockImplementation(async (url: string) => {
       if (typeof url === "string" && url.includes("/bni-fetch/status")) {
         return {
@@ -176,7 +180,7 @@ describe("BniConnectBanner", () => {
       };
     });
     render(<BniConnectBanner chapterId="chapter-1" />);
-    expect(await screen.findAllByText("Waiting")).toHaveLength(3);
-    expect(screen.queryByText("In Progress")).not.toBeInTheDocument();
+    expect(await screen.findByText("0 of 3 reports ready")).toBeInTheDocument();
+    expect(screen.queryByText(/Fetching/)).not.toBeInTheDocument();
   });
 });

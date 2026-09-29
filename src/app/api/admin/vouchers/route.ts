@@ -24,6 +24,7 @@ const createVoucherSchema = z.object({
   applicableChapters: z.array(z.string().trim()).default([]),
   maxUsesPerChapter: z.coerce.number().int().positive().optional().nullable(),
   maxUses: z.coerce.number().int().positive().optional().nullable(),
+  trialTenureMonths: z.coerce.number().int().positive().max(12).optional().nullable(),
   validFrom: z.string().datetime().optional().nullable(),
   validUntil: z.string().datetime().optional().nullable(),
 });
@@ -106,6 +107,7 @@ export async function POST(request: NextRequest) {
     applicableChapters,
     maxUsesPerChapter,
     maxUses,
+    trialTenureMonths,
     validFrom,
     validUntil,
   } = parsed.data;
@@ -163,6 +165,7 @@ export async function POST(request: NextRequest) {
       applicableChapters: applicableChapters || [],
       maxUsesPerChapter: maxUsesPerChapter !== undefined ? maxUsesPerChapter : 1,
       maxUses: maxUses || null,
+      trialTenureMonths: trialTenureMonths || null,
       validFrom: validFrom ? new Date(validFrom) : null,
       validUntil: validUntil ? new Date(validUntil) : null,
       createdBy: session.user.id,

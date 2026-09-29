@@ -30,6 +30,7 @@ export const CHAPTER_DASHBOARD_ROUTES: ReadonlySet<string> = new Set([
   "upload",
   "summary",
   "layouts",
+  "billing",
 ]);
 
 export function isPublicChapterSlugPath(pathname: string): boolean {

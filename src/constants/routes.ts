@@ -19,6 +19,7 @@ import {
   MonitorPlay,
   BookOpen,
   Ticket,
+  CreditCard,
   type LucideIcon,
 } from "lucide-react";
 import type { PlanKey } from "@/lib/plans";
@@ -145,6 +146,13 @@ export const DASHBOARD_NAV: NavItem[] = [
     href: "/settings",
     icon: Settings,
     description: "Account and chapter settings",
+  },
+  {
+    title: "Billing",
+    href: "/billing",
+    icon: CreditCard,
+    description: "Buy Presentation Suite and other add-on modules",
+    operatorOnly: true,
   },
 ];
 

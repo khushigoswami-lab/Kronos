@@ -39,6 +39,7 @@ interface ModuleRow {
   pricePerMemberPerTenure: number;
   currency: string;
   subFeatures: string[];
+  purchasableAtSignup?: boolean;
 }
 
 type Status = "idle" | "activating" | "done" | "error";
@@ -53,13 +54,24 @@ interface PaymentReceipt {
   modules: string[];
 }
 
-export function PurchaseStub() {
+interface PurchaseStubProps {
+  /** signup = only purchasableAtSignup modules; addon = buy missing modules after login */
+  purchaseContext?: "signup" | "addon";
+  /** When set, overrides ?chapterId= from the URL (used by chapter Billing page). */
+  chapterIdOverride?: string | null;
+}
+
+export function PurchaseStub({
+  purchaseContext = "signup",
+  chapterIdOverride = null,
+}: PurchaseStubProps) {
   const searchParams = useSearchParams();
-  const chapterId = searchParams.get("chapterId");
+  const chapterId = chapterIdOverride || searchParams.get("chapterId");
 
   const { isLoaded: isSdkLoaded, loadError: sdkLoadError } = useZohoPayments();
 
   const [modules, setModules] = useState<ModuleRow[]>([]);
+  const [lockedModules, setLockedModules] = useState<ModuleRow[]>([]);
   const [modulesLoaded, setModulesLoaded] = useState(false);
   const [chapterSeatCeiling, setChapterSeatCeiling] = useState<number | null>(null);
   const [seatUpgrade, setSeatUpgrade] = useState<{
@@ -82,6 +94,7 @@ export function PurchaseStub() {
   const [activatedModules, setActivatedModules] = useState<string[]>([]);
   const [paymentReceipt, setPaymentReceipt] = useState<PaymentReceipt | null>(null);
   const [redirectUrl, setRedirectUrl] = useState<string | null>(null);
+  const [usedTrialVoucher, setUsedTrialVoucher] = useState(false);
   const [voucherInput, setVoucherInput] = useState("");
   const [appliedVoucher, setAppliedVoucher] = useState<string | null>(null);
   const [voucherDetails, setVoucherDetails] = useState<{
@@ -91,6 +104,7 @@ export function PurchaseStub() {
     maxDiscountCap?: number | null;
     customFormula?: string | null;
     formulaTarget?: string | null;
+    trialTenureMonths?: number | null;
   } | null>(null);
   const [voucherError, setVoucherError] = useState<string | null>(null);
   const confirmationHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -163,13 +177,19 @@ export function PurchaseStub() {
       setVoucherError("Please enter a voucher code.");
       return;
     }
+    if (purchaseContext === "addon" && SUPPORTED_VOUCHERS.has(code)) {
+      setVoucherError("Trial vouchers cannot be used when buying add-on modules.");
+      return;
+    }
     if (SUPPORTED_VOUCHERS.has(code)) {
       setAppliedVoucher(code);
       setVoucherDetails({
         discountType: "FIXED_TOTAL",
         discountValue: 1,
-        description: "Special Offer: All modules for ₹1.00 total!",
+        description: "1-month Traffic Lights trial for ₹1 (one use per chapter)",
+        trialTenureMonths: 1,
       });
+      setUsedTrialVoucher(true);
       setVoucherInput("");
       setVoucherError(null);
       return;
@@ -188,6 +208,10 @@ export function PurchaseStub() {
       .then((body) => {
         if (body.success && (body.data || body.voucher)) {
           const v = body.data || body.voucher;
+          if (purchaseContext === "addon" && (v.trialTenureMonths || SUPPORTED_VOUCHERS.has(String(v.code).toUpperCase()))) {
+            setVoucherError("Trial vouchers cannot be used when buying add-on modules.");
+            return;
+          }
           setAppliedVoucher(v.code);
           setVoucherDetails({
             discountType: v.discountType,
@@ -196,11 +220,17 @@ export function PurchaseStub() {
             maxDiscountCap: v.maxDiscountCap,
             customFormula: v.customFormula,
             formulaTarget: v.formulaTarget,
+            trialTenureMonths: v.trialTenureMonths ?? null,
           });
+          setUsedTrialVoucher(
+            Boolean(v.trialTenureMonths) || SUPPORTED_VOUCHERS.has(String(v.code).toUpperCase())
+          );
           setVoucherInput("");
           setVoucherError(null);
         } else {
-          setVoucherError(body.error || `"${voucherInput}" is not a valid voucher. Try TEST1RS or 1RS.`);
+          setVoucherError(
+            body.error || `"${voucherInput}" is not a valid voucher.`
+          );
         }
       })
       .catch(() => {
@@ -211,6 +241,7 @@ export function PurchaseStub() {
   function handleRemoveVoucher() {
     setAppliedVoucher(null);
     setVoucherDetails(null);
+    setUsedTrialVoucher(false);
     setVoucherError(null);
   }
 
@@ -219,20 +250,35 @@ export function PurchaseStub() {
     fetch(`/api/public/modules${query}`)
       .then((res) => res.json())
       .then((body) => {
-        const loaded: ModuleRow[] = body.data ?? [];
-        setModules(loaded);
+        const loaded: ModuleRow[] = (body.data ?? []).map((m: ModuleRow) => ({
+          ...m,
+          purchasableAtSignup: m.purchasableAtSignup !== false,
+        }));
+        const owned: string[] = body.activeModuleKeys ?? [];
         setChapterSeatCeiling(body.chapterSeatCeiling ?? null);
         const upgrade = body.seatUpgrade ?? null;
         setSeatUpgrade(upgrade);
-        if (upgrade?.isOverflow && upgrade.lineItems?.length) {
+
+        if (purchaseContext === "addon") {
+          const available = loaded.filter((m) => !owned.includes(m.key));
+          setModules(available);
+          setLockedModules([]);
+          setSelectedKeys(new Set(available.map((m) => m.key)));
+        } else if (upgrade?.isOverflow && upgrade.lineItems?.length) {
+          setModules(loaded);
+          setLockedModules([]);
           setSelectedKeys(new Set(upgrade.lineItems.map((row: { key: string }) => row.key)));
-        } else if (loaded.length > 0) {
-          setSelectedKeys(new Set(loaded.map((m) => m.key)));
+        } else {
+          const buyable = loaded.filter((m) => m.purchasableAtSignup !== false);
+          const locked = loaded.filter((m) => m.purchasableAtSignup === false);
+          setModules(buyable);
+          setLockedModules(locked);
+          setSelectedKeys(new Set(buyable.map((m) => m.key)));
         }
       })
       .catch(() => setModules([]))
       .finally(() => setModulesLoaded(true));
-  }, [chapterId]);
+  }, [chapterId, purchaseContext]);
 
   useEffect(() => {
     if (status === "done") {
@@ -313,6 +359,7 @@ export function PurchaseStub() {
           chapterId,
           moduleKeys,
           voucherCode: appliedVoucher || undefined,
+          purchaseContext,
           ...(isSeatUpgrade && seatUpgrade
             ? { upgradeMemberBandId: seatUpgrade.recommendedBandId }
             : {}),
@@ -559,12 +606,33 @@ export function PurchaseStub() {
           <div className="rounded-md bg-emerald-500/10 border border-emerald-500/20 p-3 text-xs text-emerald-900 dark:text-emerald-200">
             <p className="font-semibold mb-0.5">Account & Chapter Activated</p>
             <p className="text-muted-foreground">
-              Your subscription is active. You are all set to begin setting up your chapter slides and members.
+              {usedTrialVoucher
+                ? "Your 1-month Traffic Lights trial is active. Add Presentation Suite anytime from Billing."
+                : "Your subscription is active. You are all set to begin setting up your chapter slides and members."}
             </p>
           </div>
         </CardContent>
 
         <CardFooter className="flex flex-col sm:flex-row gap-3">
+          {usedTrialVoucher && redirectUrl && (
+            <Button
+              variant="outline"
+              className="w-full h-11 text-base"
+              onClick={() => {
+                try {
+                  const u = new URL(redirectUrl, window.location.origin);
+                  const slug = u.pathname.split("/").filter(Boolean)[0];
+                  window.location.href = slug
+                    ? `/${slug}/billing`
+                    : "/billing";
+                } catch {
+                  window.location.href = "/billing";
+                }
+              }}
+            >
+              Buy Presentation Suite
+            </Button>
+          )}
           <Button
             className="w-full h-11 text-base bg-red-600 hover:bg-red-700 text-white"
             onClick={() => {
@@ -584,12 +652,18 @@ export function PurchaseStub() {
       <Card className="mx-auto w-full max-w-2xl shadow-sm border-border">
         <CardHeader>
           <CardTitle className="text-2xl">
-            {isSeatUpgrade ? "Pay for remaining seats" : "Choose your modules"}
+            {isSeatUpgrade
+              ? "Pay for remaining seats"
+              : purchaseContext === "addon"
+                ? "Add modules"
+                : "Choose your modules"}
           </CardTitle>
           <CardDescription>
             {isSeatUpgrade
               ? "Your chapter grew past its member band. Pay only for the additional seats — not the full band again."
-              : "Select the tools you want to activate for your chapter."}
+              : purchaseContext === "addon"
+                ? "Purchase Presentation Suite or other modules your chapter does not have yet."
+                : "Start with Traffic Lights. Presentation Suite can be purchased after you log in."}
           </CardDescription>
         </CardHeader>
 
@@ -598,9 +672,11 @@ export function PurchaseStub() {
             <div className="flex items-center justify-center p-8 text-muted-foreground">
               <Loader2 className="h-6 w-6 animate-spin" />
             </div>
-          ) : modules.length === 0 ? (
+          ) : modules.length === 0 && lockedModules.length === 0 ? (
             <div className="rounded-md border p-4 text-center text-sm text-muted-foreground">
-              No modules available to purchase.
+              {purchaseContext === "addon"
+                ? "You already have every available module."
+                : "No modules available to purchase."}
             </div>
           ) : (
             <div className="grid gap-4">
@@ -642,10 +718,34 @@ export function PurchaseStub() {
                     <div className="font-semibold text-sm">
                       {formatCurrency(mod.pricePerMemberPerTenure, mod.currency)}
                     </div>
-                    <span className="text-[11px] text-muted-foreground">/ member / 6 mo</span>
+                    <span className="text-[11px] text-muted-foreground">
+                      {usedTrialVoucher || voucherDetails?.trialTenureMonths
+                        ? "/ member / 1 mo trial"
+                        : "/ member / 6 mo"}
+                    </span>
                     <span className="mt-0.5 block text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
                       +GST
                     </span>
+                  </div>
+                </div>
+              ))}
+              {lockedModules.map((mod) => (
+                <div
+                  key={mod.key}
+                  className="flex items-start gap-4 rounded-lg border border-dashed p-4 bg-muted/30 opacity-90"
+                >
+                  <div className="mt-1 h-4 w-4 rounded border border-muted-foreground/40" aria-hidden="true" />
+                  <div className="flex-1 space-y-1">
+                    <p className="text-base font-semibold text-foreground">{mod.name}</p>
+                    <p className="text-sm text-muted-foreground">
+                      Available after login — buy from Billing once your chapter is set up.
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <div className="font-semibold text-sm text-muted-foreground">
+                      {formatCurrency(mod.pricePerMemberPerTenure, mod.currency)}
+                    </div>
+                    <span className="text-[11px] text-muted-foreground">/ member / 6 mo</span>
                   </div>
                 </div>
               ))}
