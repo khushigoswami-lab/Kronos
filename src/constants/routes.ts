@@ -141,6 +141,7 @@ export const DASHBOARD_NAV: NavItem[] = [
     icon: Presentation,
     description: "Build and export presentation slides",
     superAdminOnly: true,
+    requiredPlan: "ppt",
   },
   {
     title: "Settings",

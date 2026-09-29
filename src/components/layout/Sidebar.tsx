@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useParams } from "next/navigation";
 import { useSession } from "next-auth/react";
@@ -19,20 +20,48 @@ export function Sidebar({ onClose }: SidebarProps) {
   const pathname = usePathname();
   const params = useParams();
   const { data: session } = useSession();
-  const { selectedChapter } = useChapterContext();
+  const { selectedChapter, selectedChapterId } = useChapterContext();
   const isSuperAdmin = session?.user?.role === "SUPER_ADMIN";
   const isChapterAdmin = session?.user?.role === "CHAPTER_ADMIN";
   const isLtMember = session?.user?.role === "LT_MEMBER";
   const isOperator = isSuperAdmin || isChapterAdmin;
   const userDesignations = session?.user?.designations ?? [];
   const allowedPages = session?.user?.allowedPages ?? [];
-  const planKeys = session?.user?.planKeys ?? [];
+  const sessionPlanKeys = session?.user?.planKeys ?? [];
   const pagePlanMap = session?.user?.pagePlanMap;
+
+  /** Chapter-scoped keys so Super Admin sees the same Reports nav as the chapter. */
+  const [chapterPlanKeys, setChapterPlanKeys] = useState<string[] | null>(null);
 
   const currentChapterSlug =
     (params?.chapterSlug as string) ||
     selectedChapter?.slug ||
     session?.user?.chapterSlug;
+
+  const chapterKey = selectedChapterId || selectedChapter?.id || null;
+
+  useEffect(() => {
+    if (!chapterKey) {
+      setChapterPlanKeys(null);
+      return;
+    }
+    let cancelled = false;
+    fetch(`/api/chapters/${chapterKey}/plan-keys`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (cancelled) return;
+        const keys = json?.data?.planKeys;
+        setChapterPlanKeys(Array.isArray(keys) ? keys : []);
+      })
+      .catch(() => {
+        if (!cancelled) setChapterPlanKeys(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [chapterKey]);
+
+  const planKeys = chapterPlanKeys ?? sessionPlanKeys;
 
   function requiredPlanForNav(href: string, fallback?: string): string | null | undefined {
     if (pagePlanMap && Object.prototype.hasOwnProperty.call(pagePlanMap, href)) {
@@ -91,12 +120,13 @@ export function Sidebar({ onClose }: SidebarProps) {
           if (requiredPlanForNav(item.href) === "off") return false;
           // PPT Builder etc. — never shown to non-super-admins
           if (item.superAdminOnly && !isSuperAdmin) return false;
-          if (isSuperAdmin) return true;
-          // Apply plan gating from Super Admin page↔module map (fallback: nav requiredPlan)
+          // Gate by the *chapter's* active modules (Super Admin included).
           const requiredPlan = requiredPlanForNav(item.href, item.requiredPlan);
-          if (requiredPlan && requiredPlan !== "off" && !planKeys.includes(requiredPlan)) return false;
-          // Operator only (e.g. Roles & Logins)
-          if (item.operatorOnly && !isChapterAdmin) return false;
+          if (requiredPlan && requiredPlan !== "off" && !planKeys.includes(requiredPlan)) {
+            return false;
+          }
+          // Operator only (e.g. Roles & Logins, Billing)
+          if (item.operatorOnly && !isOperator) return false;
           // LT Member granular page permissions
           if (isLtMember && allowedPages.length > 0) {
             return allowedPages.includes(item.href);
@@ -106,7 +136,7 @@ export function Sidebar({ onClose }: SidebarProps) {
             const hasDesignation = item.requiredDesignations.some((slug) =>
               userDesignations.includes(slug)
             );
-            if (!hasDesignation && !isChapterAdmin) return false;
+            if (!hasDesignation && !isChapterAdmin && !isSuperAdmin) return false;
           }
           return true;
         }).map((item) => {
@@ -146,7 +176,9 @@ export function Sidebar({ onClose }: SidebarProps) {
               if (requiredPlanForNav(item.href) === "off") return false;
               if (item.superAdminOnly && !isSuperAdmin) return false;
               if (item.operatorOnly && !isOperator) return false;
-              if (isSuperAdmin) return true;
+              // Super Admin platform pages stay visible; chapter-scoped items
+              // (Slide Rules) still respect the selected chapter's modules.
+              if (item.superAdminOnly && isSuperAdmin) return true;
               const requiredPlan = requiredPlanForNav(item.href, item.requiredPlan);
               if (requiredPlan && requiredPlan !== "off" && !planKeys.includes(requiredPlan)) {
                 return false;
