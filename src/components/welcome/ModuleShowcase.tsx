@@ -36,12 +36,21 @@ type ShowcaseModule = Prisma.ModuleGetPayload<{
   };
 }>;
 
-/** Shown when Module.description is null/empty in the catalog (common on staging). */
+/** Public marketing copy — preferred over catalog text so wording stays consistent. */
 const DEFAULT_DESCRIPTIONS: Record<string, string> = {
   "traffic-lights":
-    "Weekly red/amber/green performance scoring for every member.",
-  ppt: "Builds the weekly meeting slide deck — seating, profiles, and layouts included.",
+    "Weekly red, amber, and green scores for every member — attendance, referrals, one-to-ones, CEUs, and more — so your leadership team knows who is thriving and who needs support.",
+  ppt: "Auto-build your weekly meeting deck: seating charts, member profiles, recognition slides, and layouts your team can refine before Wednesday.",
 };
+
+/** Fix known catalog typos without waiting for a DB re-seed. */
+const SUBFEATURE_DISPLAY_NAMES: Record<string, string> = {
+  "Scorring System": "Scoring System",
+};
+
+function displaySubFeatureName(name: string): string {
+  return SUBFEATURE_DISPLAY_NAMES[name] ?? name;
+}
 
 const FALLBACK_MODULES: Array<{
   key: string;
@@ -52,7 +61,7 @@ const FALLBACK_MODULES: Array<{
 }> = [
   {
     key: "traffic-lights",
-    name: "Traffic Light",
+    name: "Traffic Lights",
     description: DEFAULT_DESCRIPTIONS["traffic-lights"],
     pricePerMemberPerTenure: { toNumber: () => 12 },
     subFeatures: [{ name: "Evolution" }, { name: "Scoring System" }, { name: "Members" }],
@@ -111,11 +120,11 @@ export async function ModuleShowcase() {
             style={{ fontFamily: "var(--font-display, 'Fraunces', serif)" }}
             className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl"
           >
-            Two modules, priced where it counts.
+            Two modules. Clear per-member pricing.
           </h2>
           <p className="mt-4 text-muted-foreground">
-            Traffic Light and PPT Suite are priced per member — add them when
-            you&apos;re ready.
+            Traffic Lights for chapter performance scoring. Presentation Suite for
+            your weekly meeting deck. Add either module when your chapter is ready.
           </p>
         </div>
 
@@ -124,7 +133,7 @@ export async function ModuleShowcase() {
             const price = module.pricePerMemberPerTenure.toNumber();
             const Icon = ICONS[module.key] ?? BarChart3;
             const description =
-              module.description?.trim() || DEFAULT_DESCRIPTIONS[module.key];
+              DEFAULT_DESCRIPTIONS[module.key] || module.description?.trim() || "";
             return (
               <Card
                 key={module.key}
@@ -149,7 +158,7 @@ export async function ModuleShowcase() {
                   ) : null}
                   <ul className="space-y-1.5 text-sm text-muted-foreground">
                     {module.subFeatures.map((feature) => (
-                      <li key={feature.name}>{feature.name}</li>
+                      <li key={feature.name}>{displaySubFeatureName(feature.name)}</li>
                     ))}
                   </ul>
                   <div className="mt-auto flex items-baseline gap-1.5 pt-2">

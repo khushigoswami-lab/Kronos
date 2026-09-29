@@ -8,14 +8,14 @@ vi.mock("@/lib/prisma", () => ({
         {
           key: "traffic-lights",
           name: "Traffic Light",
-          description: "Weekly red/amber/green performance scoring for every member.",
+          description: "stale catalog copy",
           pricePerMemberPerTenure: { toNumber: () => 20 },
           subFeatures: [{ name: "Evolution" }, { name: "Scoring System" }, { name: "Members" }],
         },
         {
           key: "ppt",
           name: "PPT Suite",
-          description: "Builds the weekly meeting slide deck — seating, profiles, and layouts included.",
+          description: "stale catalog copy",
           pricePerMemberPerTenure: { toNumber: () => 30 },
           subFeatures: [{ name: "Seating Arrangement" }, { name: "Layouts" }],
         },
@@ -26,22 +26,26 @@ vi.mock("@/lib/prisma", () => ({
 
 import { ModuleShowcase } from "./ModuleShowcase";
 
+const TL_COPY =
+  "Weekly red, amber, and green scores for every member — attendance, referrals, one-to-ones, CEUs, and more — so your leadership team knows who is thriving and who needs support.";
+const PPT_COPY =
+  "Auto-build your weekly meeting deck: seating charts, member profiles, recognition slides, and layouts your team can refine before Wednesday.";
+
 describe("ModuleShowcase", () => {
-  it("renders modules, their plain-language subtitle, and sub-features fetched live from the database", async () => {
+  it("renders modules with marketing copy and sub-features from the database", async () => {
     const ui = await ModuleShowcase();
     render(ui);
 
     expect(screen.getByText("Traffic Light")).toBeInTheDocument();
     expect(screen.getByText("₹20.00")).toBeInTheDocument();
     expect(screen.getByText("Evolution")).toBeInTheDocument();
-    expect(
-      screen.getByText("Weekly red/amber/green performance scoring for every member.")
-    ).toBeInTheDocument();
+    expect(screen.getByText(TL_COPY)).toBeInTheDocument();
 
     expect(screen.getByText("PPT Suite")).toBeInTheDocument();
     expect(screen.getByText("Seating Arrangement")).toBeInTheDocument();
+    expect(screen.getByText(PPT_COPY)).toBeInTheDocument();
 
-    expect(screen.getByText(/two modules, priced where it counts/i)).toBeInTheDocument();
+    expect(screen.getByText(/two modules\. clear per-member pricing/i)).toBeInTheDocument();
     expect(screen.queryByText(/^Reports$/)).not.toBeInTheDocument();
   });
 
@@ -54,7 +58,7 @@ describe("ModuleShowcase", () => {
     expect(screen.queryByText(/^Reports$/)).not.toBeInTheDocument();
   });
 
-  it("fills in default descriptions when the catalog leaves description null", async () => {
+  it("uses marketing defaults and fixes Scorring System typo", async () => {
     const { prisma } = await import("@/lib/prisma");
     vi.mocked(prisma.module.findMany).mockResolvedValueOnce([
       {
@@ -76,13 +80,9 @@ describe("ModuleShowcase", () => {
     const ui = await ModuleShowcase();
     render(ui);
 
-    expect(
-      screen.getByText("Weekly red/amber/green performance scoring for every member.")
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        "Builds the weekly meeting slide deck — seating, profiles, and layouts included."
-      )
-    ).toBeInTheDocument();
+    expect(screen.getByText(TL_COPY)).toBeInTheDocument();
+    expect(screen.getByText(PPT_COPY)).toBeInTheDocument();
+    expect(screen.getByText("Scoring System")).toBeInTheDocument();
+    expect(screen.queryByText("Scorring System")).not.toBeInTheDocument();
   });
 });

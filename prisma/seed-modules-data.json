@@ -1,8 +1,29 @@
 {
   "modules": [
-    { "key": "traffic-lights", "name": "Traffic Lights", "description": "Weekly red/amber/green performance scoring for every member.", "pricePerMemberPerTenure": 12, "displayOrder": 1, "status": "ACTIVE" },
-    { "key": "ppt", "name": "Presentation Suite", "description": "Builds the weekly meeting slide deck — seating, profiles, and layouts included.", "pricePerMemberPerTenure": 25, "displayOrder": 2, "status": "ACTIVE" },
-    { "key": "reports", "name": "Reports", "description": "Chapter performance reports and exports.", "pricePerMemberPerTenure": 5, "displayOrder": 3, "status": "ACTIVE" }
+    {
+      "key": "traffic-lights",
+      "name": "Traffic Lights",
+      "description": "Weekly red, amber, and green scores for every member — attendance, referrals, one-to-ones, CEUs, and more — so your leadership team knows who is thriving and who needs support.",
+      "pricePerMemberPerTenure": 12,
+      "displayOrder": 1,
+      "status": "ACTIVE"
+    },
+    {
+      "key": "ppt",
+      "name": "Presentation Suite",
+      "description": "Auto-build your weekly meeting deck: seating charts, member profiles, recognition slides, and layouts your team can refine before Wednesday.",
+      "pricePerMemberPerTenure": 25,
+      "displayOrder": 2,
+      "status": "ACTIVE"
+    },
+    {
+      "key": "reports",
+      "name": "Reports",
+      "description": "Chapter performance reports and exports.",
+      "pricePerMemberPerTenure": 5,
+      "displayOrder": 3,
+      "status": "ACTIVE"
+    }
   ],
   "oldModuleKeys": [
     "scoring-system",
