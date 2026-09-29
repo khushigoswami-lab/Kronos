@@ -6,11 +6,14 @@ import { usePathname, useParams } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { cn } from "@/lib/utils";
 import { DASHBOARD_NAV, ADMIN_NAV } from "@/constants/routes";
+import { TRIAL_DEFAULT_NAV_HREFS } from "@/lib/plans";
 import { useChapterContext } from "@/contexts/ChapterContext";
 import { ChapterSelector } from "./ChapterSelector";
 import { ThemeToggle } from "./ThemeToggle";
 import { UserMenu } from "./UserMenu";
 import { getVendorUrl } from "@/lib/branding";
+
+const TRIAL_NAV_SET = new Set<string>(TRIAL_DEFAULT_NAV_HREFS);
 
 interface SidebarProps {
   onClose?: () => void;
@@ -125,12 +128,23 @@ export function Sidebar({ onClose }: SidebarProps) {
           if (requiredPlanForNav(item.href) === "off") return false;
           // PPT Builder etc. — never shown to non-super-admins
           if (item.superAdminOnly && !isSuperAdmin) return false;
-          // Gate by pagePlanMap (Super Admin toggles) + chapter active modules.
+
           const requiredPlan = requiredPlanForNav(item.href, item.requiredPlan);
-          if (requiredPlan && requiredPlan !== "off" && !planKeys.includes(requiredPlan)) {
+
+          // Trial baseline: only the six default pages unless Super Admin maps an
+          // extra page to a module this chapter actually has (not Core/null).
+          if (!TRIAL_NAV_SET.has(item.href)) {
+            if (requiredPlan == null || requiredPlan === "off") return false;
+            if (!planKeys.includes(requiredPlan)) return false;
+          } else if (
+            requiredPlan &&
+            requiredPlan !== "off" &&
+            !planKeys.includes(requiredPlan)
+          ) {
             return false;
           }
-          // Operator only (e.g. Roles & Logins, Billing)
+
+          // Operator only (e.g. Billing)
           if (item.operatorOnly && !isOperator) return false;
           // LT Member granular page permissions
           if (isLtMember && allowedPages.length > 0) {

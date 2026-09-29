@@ -62,6 +62,9 @@ export function buildDefaultPagePlanMap(): PagePlanMap {
       map[page.href] = null;
     }
   }
+  // Hidden on Traffic Lights trial until Super Admin enables + maps to a module.
+  map["/attendance"] = PAGE_OFF;
+  map["/roles"] = PAGE_OFF;
   return map;
 }
 
@@ -86,6 +89,10 @@ export function mergePagePlanMap(overrides: unknown): PagePlanMap {
       base[href] = value as PlanKey;
     }
   }
+  // Legacy Core for these → Off. Trial chapters only get the six default pages;
+  // Super Admin re-enables by mapping to a subscribed module (not Core).
+  if (base["/attendance"] === null) base["/attendance"] = PAGE_OFF;
+  if (base["/roles"] === null) base["/roles"] = PAGE_OFF;
   return base;
 }
 

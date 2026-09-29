@@ -12,6 +12,19 @@ describe("page-plan-map", () => {
     expect(map["/traffic-lights"]).toBe("traffic-lights");
     expect(map["/slide-manager"]).toBe("ppt");
     expect(map["/members"]).toBeNull();
+    expect(map["/attendance"]).toBe(PAGE_OFF);
+    expect(map["/roles"]).toBe(PAGE_OFF);
+  });
+
+  it("legacy Core for attendance/roles becomes Off so trial stays six pages", () => {
+    const map = mergePagePlanMap({ "/attendance": null, "/roles": null });
+    expect(map["/attendance"]).toBe(PAGE_OFF);
+    expect(map["/roles"]).toBe(PAGE_OFF);
+  });
+
+  it("Super Admin can map attendance to traffic-lights", () => {
+    const map = mergePagePlanMap({ "/attendance": "traffic-lights" });
+    expect(map["/attendance"]).toBe("traffic-lights");
   });
 
   it("planForPath uses overrides over defaults", () => {

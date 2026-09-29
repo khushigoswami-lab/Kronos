@@ -20,7 +20,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import type { PlanKey } from "@/lib/plans";
+import { PLAN_KEYS, TRIAL_DEFAULT_NAV_HREFS, type PlanKey } from "@/lib/plans";
 import { PAGE_OFF, type PagePlanMap, type PagePlanValue } from "@/lib/page-plan-map";
 
 type PageRow = { href: string; title: string };
@@ -31,6 +31,9 @@ const PLAN_LABELS: Record<PlanKey, string> = {
   reports: "Reports",
 };
 
+/** Pages outside the trial six default to Traffic Lights when re-enabled. */
+const EXTRA_PAGE_DEFAULT_MODULE: PlanKey = "traffic-lights";
+const TRIAL_NAV_SET = new Set<string>(TRIAL_DEFAULT_NAV_HREFS);
 function moduleSelectValue(value: PagePlanValue | undefined): string {
   if (value === PAGE_OFF || value === undefined) return "core";
   return value ?? "core";
@@ -107,7 +110,14 @@ export function PagePlanMapEditor() {
         }
         return { ...prev, [href]: PAGE_OFF };
       }
-      return { ...prev, [href]: lastModule[href] ?? null };
+      const restored = lastModule[href];
+      const next =
+        restored !== undefined && restored !== PAGE_OFF
+          ? restored
+          : TRIAL_NAV_SET.has(href)
+            ? null
+            : EXTRA_PAGE_DEFAULT_MODULE;
+      return { ...prev, [href]: next };
     });
   }
 
@@ -140,8 +150,9 @@ export function PagePlanMapEditor() {
               <div className="min-w-0 space-y-1.5">
                 <CardTitle className="text-lg">Pages by module</CardTitle>
                 <CardDescription>
-                  Toggle a page off to hide it from every chapter view. When on, choose which
-                  subscribed module unlocks it (or Core for always visible).
+                  Toggle a page off to hide it everywhere. Traffic Lights trial chapters only
+                  see six pages by default — turn extras on and map them to a subscribed module
+                  (usually Traffic Lights) to unlock them.
                 </CardDescription>
               </div>
             </button>
