@@ -119,7 +119,7 @@ export function PagePlanMapEditor() {
       }
       const restored = lastModule[href];
       const next =
-        restored !== undefined && restored !== PAGE_OFF
+        restored !== undefined
           ? restored
           : DEFAULT_ON_AS_CORE.has(href)
             ? null
