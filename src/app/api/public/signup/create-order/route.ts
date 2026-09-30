@@ -20,6 +20,7 @@ import { ONE_RUPEE_VOUCHERS } from "@/lib/billing/one-rupee-vouchers";
 import { assertVoucherAvailableForChapter } from "@/lib/billing/voucher-chapter-uses";
 import { buildHostedCheckoutUrl } from "@/lib/zoho/hosted-checkout";
 import { resolvePublicAppOrigin } from "@/lib/zoho/public-origin";
+import { paymentReturnPathForContext } from "@/lib/billing/payment-return-path";
 
 const createOrderSchema = z.object({
   chapterId: z.string().min(1),
@@ -504,6 +505,7 @@ export async function POST(request: NextRequest) {
     ? `Seat upgrade - ${chapter.name}`
     : `Chapter modules - ${chapter.name}`;
   const returnBase = `${publicOrigin}/onboarding/payment/return`;
+  const paymentReturnPath = paymentReturnPathForContext(purchaseContext, chapter.slug);
 
   try {
     const sessionResult = await zohoClient.createPaymentSession({
@@ -529,6 +531,8 @@ export async function POST(request: NextRequest) {
           udf1: referenceId,
           udf2: chapterId,
           udf3: purchaseContext,
+          udf4: paymentReturnPath,
+          udf5: chapter.slug,
         },
       },
     });

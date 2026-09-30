@@ -6,12 +6,18 @@ import { useSearchParams } from "next/navigation";
 import { signIn } from "next-auth/react";
 import { AlertCircle, CheckCircle2, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  paymentReturnPathForContext,
+  safePaymentReturnPath,
+} from "@/lib/billing/payment-return-path";
 
 function PaymentReturnContent() {
   const searchParams = useSearchParams();
+  const isAddonCheckout = searchParams.get("udf3") === "addon";
   const [status, setStatus] = useState<"loading" | "success" | "error">("loading");
   const [message, setMessage] = useState("Confirming your payment…");
   const [redirectUrl, setRedirectUrl] = useState<string | null>(null);
+  const [retryUrl, setRetryUrl] = useState("/onboarding/purchase");
 
   useEffect(() => {
     const outcome = searchParams.get("outcome");
@@ -23,6 +29,15 @@ function PaymentReturnContent() {
     const paymentsSessionId = searchParams.get("payments_session_id");
     const chapterId = searchParams.get("udf2") || searchParams.get("chapterId");
     const referenceId = searchParams.get("udf1") || searchParams.get("reference_id");
+    const purchaseContext = searchParams.get("udf3");
+    const chapterSlug = searchParams.get("udf5");
+    const returnPath = safePaymentReturnPath(
+      searchParams.get("udf4") ||
+        (purchaseContext === "addon"
+          ? paymentReturnPathForContext("addon", chapterSlug)
+          : "/onboarding/purchase"),
+    );
+    setRetryUrl(returnPath);
 
     const failed =
       outcome === "failure" ||
@@ -75,9 +90,11 @@ function PaymentReturnContent() {
         }
 
         const autoLogin = verifyData.data?.autoLogin;
-        const target =
-          autoLogin?.targetUrl ||
-          (autoLogin?.chapterSlug ? `/${autoLogin.chapterSlug}` : "/onboarding/purchase");
+        const isAddon = purchaseContext === "addon";
+        const target = isAddon
+          ? returnPath
+          : autoLogin?.targetUrl ||
+            (autoLogin?.chapterSlug ? `/${autoLogin.chapterSlug}` : "/onboarding/purchase");
 
         if (autoLogin?.email && autoLogin?.token) {
           const loginRes = await signIn("credentials", {
@@ -93,7 +110,11 @@ function PaymentReturnContent() {
 
         setRedirectUrl(target);
         setStatus("success");
-        setMessage("Payment successful. Your chapter modules are now active.");
+        setMessage(
+          isAddon
+            ? "Payment successful. Your new modules are active."
+            : "Payment successful. Your chapter modules are now active.",
+        );
       } catch (err) {
         setStatus("error");
         setMessage(err instanceof Error ? err.message : "Payment verification failed.");
@@ -116,7 +137,9 @@ function PaymentReturnContent() {
             <p className="font-medium">{message}</p>
             {redirectUrl && (
               <Button asChild>
-                <Link href={redirectUrl}>Continue to your chapter</Link>
+                <Link href={redirectUrl}>
+                  {isAddonCheckout ? "Back to billing" : "Continue to your chapter"}
+                </Link>
               </Button>
             )}
           </>
@@ -127,7 +150,7 @@ function PaymentReturnContent() {
             <p className="text-muted-foreground">{message}</p>
             <div className="flex flex-col sm:flex-row gap-2 justify-center pt-2">
               <Button asChild variant="default">
-                <Link href="/onboarding/purchase">Try payment again</Link>
+                <Link href={retryUrl}>Try payment again</Link>
               </Button>
               <Button asChild variant="outline">
                 <Link href="/">Back to home</Link>
