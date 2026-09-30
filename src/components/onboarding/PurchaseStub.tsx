@@ -463,15 +463,20 @@ export function PurchaseStub({
         return handleActivate([]);
       }
 
-      // Step 2: Open Zoho Payments Hosted Modal (ZPayments.js)
+      // Step 2: Prefer Zoho full-page hosted checkout (more reliable than iframe widget).
+      if (orderData.hosted_checkout_url) {
+        setStatusMessage("Redirecting to secure Zoho Payments checkout…");
+        window.location.assign(orderData.hosted_checkout_url);
+        return;
+      }
+
       const accountId =
-        orderData.account_id ||
-        process.env.NEXT_PUBLIC_ZOHO_ACCOUNT_ID ||
-        "60035396803";
-      const apiKey =
-        orderData.api_key ||
-        process.env.NEXT_PUBLIC_ZOHO_API_KEY ||
-        "1003.2d44007cbc28ce3285119f4ac758d854.702587377c1ecdb22019c757d7c668f0";
+        orderData.account_id || process.env.NEXT_PUBLIC_ZOHO_ACCOUNT_ID;
+      const apiKey = orderData.api_key || process.env.NEXT_PUBLIC_ZOHO_API_KEY;
+      const sessionAmount =
+        orderData.session_amount != null
+          ? String(orderData.session_amount)
+          : parseFloat(orderData.total_amount).toFixed(2);
 
       if (!window.ZPayments) {
         throw new Error(
@@ -479,34 +484,44 @@ export function PurchaseStub({
         );
       }
 
-      if (!accountId) {
+      if (!accountId || !apiKey) {
         throw new Error(
-          "Payment gateway account is not configured in environment (NEXT_PUBLIC_ZOHO_ACCOUNT_ID)."
+          "Payment gateway is not configured. Missing Zoho account ID or API key."
         );
       }
 
-      setStatusMessage("Opening Zoho Payments hosted checkout…");
+      setStatusMessage("Opening Zoho Payments checkout…");
 
       const zp = new window.ZPayments({
         account_id: accountId,
         domain: "IN",
-        otherOptions: { api_key: apiKey },
+        otherOptions: {
+          api_key: apiKey,
+          ...(orderData.zoho_test_mode ? { is_test_mode: true } : {}),
+        },
       });
 
       let widgetResponse: any;
       try {
         widgetResponse = await zp.requestPaymentMethod({
-          amount: parseFloat(orderData.total_amount).toFixed(2),
+          amount: sessionAmount,
           currency_code: orderData.currency || "INR",
           currency_symbol: "₹",
           payments_session_id: orderData.payments_session_id || undefined,
           business: "BNI Chapter Management",
           description: "Chapter Module Subscriptions",
           invoice_number: orderData.reference_id,
+          reference_number: orderData.reference_id,
         });
       } catch (widgetErr: any) {
         console.error("Zoho widget invocation error:", widgetErr);
         throw new Error(widgetErr.message || "Zoho Payments modal encountered an error.");
+      } finally {
+        try {
+          await zp.close();
+        } catch {
+          // ignore close errors
+        }
       }
 
       if (!widgetResponse?.payment_id) {

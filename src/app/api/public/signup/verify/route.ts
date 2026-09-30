@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { getPlatformSettings } from "@/lib/billing-settings";
 import { generateAutoLoginToken } from "@/lib/auth-utils";
 import { ZohoPaymentsClient, zohoClient } from "@/lib/zoho";
+import { verifyHostedRedirectSignature } from "@/lib/zoho/hosted-checkout";
 import {
   allocateVoucherModulePrices,
   DEFAULT_TRIAL_APPLICABLE_MODULES,
@@ -17,6 +18,15 @@ const verifySchema = z.object({
   signature: z.string().optional(),
   payments_session_id: z.string().optional(),
   reference_id: z.string().optional(),
+  payment_session_status: z.string().optional(),
+  payment_status: z.string().optional(),
+  amount: z.string().optional(),
+  mandate_id: z.string().optional(),
+  udf1: z.string().optional(),
+  udf2: z.string().optional(),
+  udf3: z.string().optional(),
+  udf4: z.string().optional(),
+  udf5: z.string().optional(),
   // For backward compatibility if older client sends zoho_payment_session_id
   zoho_payment_session_id: z.string().optional(),
   bypassPayment: z.boolean().default(false),
@@ -43,13 +53,22 @@ export async function POST(request: NextRequest) {
   }
 
   const {
-    chapterId,
+    chapterId: chapterIdInput,
     moduleKeys,
     payment_id,
     signature,
-    reference_id,
+    reference_id: referenceIdInput,
     bypassPayment,
+    payment_session_status,
+    payment_status,
+    amount,
+    mandate_id,
+    udf1,
+    udf2,
   } = parsed.data;
+
+  const chapterId = chapterIdInput || udf2 || "";
+  const reference_id = referenceIdInput || udf1 || "";
 
   const sessionId = parsed.data.payments_session_id || parsed.data.zoho_payment_session_id || "";
 
@@ -58,6 +77,10 @@ export async function POST(request: NextRequest) {
     where: { chapterId, role: "CHAPTER_ADMIN" },
     include: { chapter: true },
   });
+
+  if (!chapterId) {
+    return NextResponse.json({ success: false, error: "chapterId is required" }, { status: 400 });
+  }
 
   if (!admin) {
     return NextResponse.json({ success: false, error: "Signup not found" }, { status: 404 });
@@ -74,11 +97,34 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // A. Cryptographic Verification (HMAC-SHA256 with payment_id|payment_session_id)
-    let isSignatureValid = ZohoPaymentsClient.verifySignature(payment_id, signature, {
-      sessionId,
-      referenceId: reference_id,
-    });
+    // A. Cryptographic Verification
+    let isSignatureValid = false;
+
+    if (payment_session_status && sessionId) {
+      isSignatureValid = verifyHostedRedirectSignature(
+        {
+          payments_session_id: sessionId,
+          payment_session_status,
+          payment_id,
+          payment_status,
+          amount,
+          mandate_id,
+          udf1: udf1 ?? reference_id,
+          udf2: udf2 ?? chapterId,
+          udf3: parsed.data.udf3,
+          udf4: parsed.data.udf4,
+          udf5: parsed.data.udf5,
+        },
+        signature,
+      );
+    }
+
+    if (!isSignatureValid) {
+      isSignatureValid = ZohoPaymentsClient.verifySignature(payment_id, signature, {
+        sessionId,
+        referenceId: reference_id,
+      });
+    }
 
     // If local HMAC signature does not match (e.g. portal key rotation), verify directly with authoritative Zoho Payments API
     if (!isSignatureValid) {

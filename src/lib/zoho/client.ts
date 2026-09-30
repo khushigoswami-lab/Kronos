@@ -1,6 +1,9 @@
 import crypto from "crypto";
 import { getZohoAccessToken } from "./token";
-import type { ZohoPaymentSessionPayload, ZohoPaymentSessionResponse } from "./types";
+import type {
+  ZohoPaymentSessionPayload,
+  ZohoPaymentSessionResponse,
+} from "./types";
 
 export interface CreateSessionParams {
   accountId: string;
@@ -10,6 +13,7 @@ export interface CreateSessionParams {
   referenceNumber: string;
   maxRetryCount?: number;
   metaData?: Array<{ key: string; value: string }>;
+  hostedCheckout?: ZohoPaymentSessionPayload["configurations"];
 }
 
 /**
@@ -29,6 +33,8 @@ export class ZohoPaymentsClient {
    */
   async createPaymentSession(params: CreateSessionParams): Promise<{
     paymentsSessionId: string;
+    sessionAmount: string;
+    accessKey: string | null;
     raw: ZohoPaymentSessionResponse;
   }> {
     const accessToken = await getZohoAccessToken();
@@ -41,6 +47,7 @@ export class ZohoPaymentsClient {
       reference_number: params.referenceNumber,
       max_retry_count: params.maxRetryCount ?? 3,
       meta_data: params.metaData || [],
+      ...(params.hostedCheckout ? { configurations: params.hostedCheckout } : {}),
     };
 
     let response: Response;
@@ -84,8 +91,17 @@ export class ZohoPaymentsClient {
       throw new Error("Zoho Payments gateway did not return a valid session ID.");
     }
 
+    const session = data.payments_session;
+    const sessionAmount =
+      session?.amount != null
+        ? String(session.amount)
+        : params.amount.toFixed(2);
+    const accessKey = session?.access_key?.trim() || null;
+
     return {
       paymentsSessionId,
+      sessionAmount,
+      accessKey,
       raw: data,
     };
   }

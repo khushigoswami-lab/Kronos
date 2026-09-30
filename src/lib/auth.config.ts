@@ -127,10 +127,12 @@ export const authConfig: NextAuthConfig = {
         "/pricing",
         "/signup",
         "/onboarding/purchase",
+        "/onboarding/payment/return",
         "/demo",
       ];
       if (
         publicRoutes.includes(pathname) ||
+        pathname.startsWith("/onboarding/payment/") ||
         pathname.startsWith("/meeting") ||
         pathname.startsWith("/profile") ||
         pathname.startsWith("/public")

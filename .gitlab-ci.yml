@@ -137,6 +137,8 @@ build:
     - >
       docker build
       --build-arg IMAGE_TAG=$CI_COMMIT_SHORT_SHA
+      --build-arg NEXT_PUBLIC_ZOHO_ACCOUNT_ID=${NEXT_PUBLIC_ZOHO_ACCOUNT_ID:-60035396803}
+      --build-arg NEXT_PUBLIC_ZOHO_API_KEY=${NEXT_PUBLIC_ZOHO_API_KEY:-1003.2d44007cbc28ce3285119f4ac758d854.702587377c1ecdb22019c757d7c668f0}
       -t $CI_REGISTRY_IMAGE/app:$CI_COMMIT_SHORT_SHA
       -t $CI_REGISTRY_IMAGE/app:latest .
     - docker push $CI_REGISTRY_IMAGE/app:$CI_COMMIT_SHORT_SHA
@@ -176,7 +178,12 @@ build-next:
     - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
     # App (Next.js) ? use layer cache from previous staging build
     - docker pull $CI_REGISTRY_IMAGE/app:next-latest || true
-    - docker build --cache-from $CI_REGISTRY_IMAGE/app:next-latest --build-arg IMAGE_TAG=$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/app:$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/app:next-latest .
+    - >
+      docker build --cache-from $CI_REGISTRY_IMAGE/app:next-latest
+      --build-arg IMAGE_TAG=$CI_COMMIT_SHORT_SHA
+      --build-arg NEXT_PUBLIC_ZOHO_ACCOUNT_ID=${NEXT_PUBLIC_ZOHO_ACCOUNT_ID:-60035396803}
+      --build-arg NEXT_PUBLIC_ZOHO_API_KEY=${NEXT_PUBLIC_ZOHO_API_KEY:-1003.2d44007cbc28ce3285119f4ac758d854.702587377c1ecdb22019c757d7c668f0}
+      -t $CI_REGISTRY_IMAGE/app:$CI_COMMIT_SHORT_SHA -t $CI_REGISTRY_IMAGE/app:next-latest .
     - docker push $CI_REGISTRY_IMAGE/app:$CI_COMMIT_SHORT_SHA
     - docker push $CI_REGISTRY_IMAGE/app:next-latest
     # PPT service

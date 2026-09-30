@@ -18,6 +18,8 @@ import {
 } from "@/lib/billing/proration";
 import { ONE_RUPEE_VOUCHERS } from "@/lib/billing/one-rupee-vouchers";
 import { assertVoucherAvailableForChapter } from "@/lib/billing/voucher-chapter-uses";
+import { buildHostedCheckoutUrl } from "@/lib/zoho/hosted-checkout";
+import { resolvePublicAppOrigin } from "@/lib/zoho/public-origin";
 
 const createOrderSchema = z.object({
   chapterId: z.string().min(1),
@@ -497,14 +499,18 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  const publicOrigin = resolvePublicAppOrigin(request);
+  const paymentDescription = isSeatUpgrade
+    ? `Seat upgrade - ${chapter.name}`
+    : `Chapter modules - ${chapter.name}`;
+  const returnBase = `${publicOrigin}/onboarding/payment/return`;
+
   try {
     const sessionResult = await zohoClient.createPaymentSession({
       accountId,
       amount: totalAmount,
       currency: "INR",
-      description: isSeatUpgrade
-        ? `Seat upgrade ${referenceId} - ${chapter.name} (+${remainingSeats} seats)`
-        : `Order ${referenceId} - ${chapter.name}`,
+      description: paymentDescription,
       referenceNumber: referenceId,
       maxRetryCount: 3,
       metaData: [
@@ -512,14 +518,37 @@ export async function POST(request: NextRequest) {
         { key: "chapter_id", value: chapterId },
         { key: "email", value: admin.email },
       ],
+      hostedCheckout: {
+        allowed_payment_methods: ["card", "upi", "net_banking"],
+        hosted_checkout_parameters: {
+          name: `${admin.firstName} ${admin.lastName}`.trim() || chapter.name,
+          email: admin.email,
+          description: paymentDescription,
+          success_url: `${returnBase}?outcome=success`,
+          failure_url: `${returnBase}?outcome=failure`,
+          udf1: referenceId,
+          udf2: chapterId,
+          udf3: purchaseContext,
+        },
+      },
     });
 
     const paymentsSessionId = sessionResult.paymentsSessionId;
+    const apiKey =
+      process.env.NEXT_PUBLIC_ZOHO_API_KEY || process.env.ZOHO_API_KEY || "";
+
+    if (!apiKey) {
+      console.error("[create_order] Missing ZOHO API key for checkout widget fallback");
+    }
 
     await prisma.pendingCheckout.update({
       where: { referenceId },
       data: { paymentsSessionId },
     });
+
+    const hostedCheckoutUrl = sessionResult.accessKey
+      ? buildHostedCheckoutUrl(sessionResult.accessKey)
+      : null;
 
     return NextResponse.json({
       success: true,
@@ -528,16 +557,16 @@ export async function POST(request: NextRequest) {
         payments_session_id: paymentsSessionId,
         reference_id: referenceId,
         total_amount: totalAmount,
+        session_amount: sessionResult.sessionAmount,
         applied_voucher: appliedVoucher,
         currency: "INR",
         account_id: accountId,
         is_seat_upgrade: isSeatUpgrade,
         remaining_seats: remainingSeats,
         new_seat_ceiling: newSeatCeiling,
-        api_key:
-          process.env.NEXT_PUBLIC_ZOHO_API_KEY ||
-          process.env.ZOHO_API_KEY ||
-          "1003.2d44007cbc28ce3285119f4ac758d854.702587377c1ecdb22019c757d7c668f0",
+        hosted_checkout_url: hostedCheckoutUrl,
+        api_key: apiKey || undefined,
+        zoho_test_mode: process.env.NEXT_PUBLIC_ZOHO_TEST_MODE === "true",
       },
     });
   } catch (gatewayErr: any) {
