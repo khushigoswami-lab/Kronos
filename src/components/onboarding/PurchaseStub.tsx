@@ -237,9 +237,9 @@ export function PurchaseStub({
     const voucherExcludesPpt =
       applicable.length > 0 && !applicable.includes(PPT_MODULE_KEY);
     const pptSelected = selectedKeys.has(PPT_MODULE_KEY);
-    const pptLocked = lockedModules.some((m) => m.key === PPT_MODULE_KEY);
 
-    if (voucherExcludesPpt && (pptSelected || pptLocked)) {
+    // Only prompt when Presentation Suite is already in the cart.
+    if (voucherExcludesPpt && pptSelected) {
       setPendingVoucher({ code, details, isTrial });
       setVoucherPptDialogOpen(true);
       return;
