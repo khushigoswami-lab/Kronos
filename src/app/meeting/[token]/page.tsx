@@ -1,5 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 import { resolveChapterByToken } from "@/lib/public-token";
+import { resolveChapterPublicLogoUrl } from "@/lib/chapter-public-logo";
 import { prisma } from "@/lib/prisma";
 import { getNextMeetingDate } from "@/lib/meeting-registration/next-meeting-date";
 import { MeetingMemberSelector } from "./MeetingMemberSelector";
@@ -50,10 +51,17 @@ export default async function MeetingTokenPage({
   const declinedCount = registrations.filter((r) => r.response === "NOT_ATTENDING").length;
   const totalResponses = registrations.length;
 
+  const chapterLogoUrl = await resolveChapterPublicLogoUrl({
+    id: chapter.id,
+    slug: chapter.slug,
+    isReferenceChapter: chapter.isReferenceChapter,
+  });
+
   return (
     <MeetingMemberSelector
       chapterName={chapter.name}
       token={chapter.slug}
+      chapterLogoUrl={chapterLogoUrl}
       meetingDate={meetingDate}
       meetingDateLabel={meetingDateLabel}
       summary={{

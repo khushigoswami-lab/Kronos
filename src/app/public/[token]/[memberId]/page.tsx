@@ -9,6 +9,7 @@ import { buildPeriodEntries } from "@/lib/utils/period-utils";
 import { getCurrentPeriodMonth } from "@/lib/utils/current-period";
 import { ArrowLeft } from "lucide-react";
 import { ensureProjectedScores } from "@/lib/scoring/projected-calculator";
+import { PublicScoreboardDisclaimer } from "@/components/public/PublicScoreboardDisclaimer";
 
 export async function generateMetadata({
   params,
@@ -156,8 +157,12 @@ export default async function PublicMemberScorePage({
         </span>
       </div>
 
+      <div className="mt-4 mb-4 rounded-xl border border-border/80 bg-card p-3 shadow-2xs">
+        <PublicScoreboardDisclaimer isProjected={isProjected} />
+      </div>
+
       {/* Member Header */}
-      <div className="mt-5 mb-4 flex items-center gap-4 lg:gap-6">
+      <div className="mb-4 flex items-center gap-4 lg:gap-6">
         {/* Score circle */}
         <div className="relative w-16 h-16 lg:w-20 lg:h-20 shrink-0">
           <svg className="w-16 h-16 lg:w-20 lg:h-20 -rotate-90" viewBox="0 0 40 40">

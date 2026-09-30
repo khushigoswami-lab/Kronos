@@ -1,5 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 import { resolveChapterByToken } from "@/lib/public-token";
+import { resolveChapterPublicLogoUrl } from "@/lib/chapter-public-logo";
 import { prisma } from "@/lib/prisma";
 import { ProfileForm } from "./ProfileForm";
 import { GooglePlacesScript } from "./GooglePlacesScript";
@@ -24,6 +25,12 @@ export default async function ProfileFormPage({
   });
   if (!member) notFound();
 
+  const chapterLogoUrl = await resolveChapterPublicLogoUrl({
+    id: chapter.id,
+    slug: chapter.slug,
+    isReferenceChapter: chapter.isReferenceChapter,
+  });
+
   return (
     <>
       <GooglePlacesScript />
@@ -31,6 +38,7 @@ export default async function ProfileFormPage({
         token={chapter.slug}
         chapterName={chapter.name}
         preSelectedMemberId={memberId}
+        chapterLogoUrl={chapterLogoUrl}
       />
     </>
   );

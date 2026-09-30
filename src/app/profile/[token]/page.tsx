@@ -1,5 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 import { resolveChapterByToken } from "@/lib/public-token";
+import { resolveChapterPublicLogoUrl } from "@/lib/chapter-public-logo";
 import { prisma } from "@/lib/prisma";
 import { MemberSelector } from "./MemberSelector";
 
@@ -36,11 +37,18 @@ export default async function ProfileTokenPage({
     category: m.category,
   }));
 
+  const chapterLogoUrl = await resolveChapterPublicLogoUrl({
+    id: chapter.id,
+    slug: chapter.slug,
+    isReferenceChapter: chapter.isReferenceChapter,
+  });
+
   return (
     <MemberSelector
       chapterName={chapter.name}
       token={chapter.slug}
       members={memberList}
+      chapterLogoUrl={chapterLogoUrl}
     />
   );
 }

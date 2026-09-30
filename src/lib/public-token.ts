@@ -10,6 +10,7 @@ export type ResolvedChapter = {
   timezone: string;
   slipCutoffTimeOfDay: string;
   settings?: any;
+  isReferenceChapter: boolean;
   matchedBy: "slug" | "token";
 };
 
@@ -35,6 +36,7 @@ export async function resolveChapterByToken(
       timezone: true,
       slipCutoffTimeOfDay: true,
       settings: true,
+      isReferenceChapter: true,
     },
   });
 

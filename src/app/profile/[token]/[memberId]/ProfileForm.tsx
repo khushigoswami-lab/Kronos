@@ -25,6 +25,7 @@ import { ProductMediaSection } from "./ProductMediaSection";
 import { OtpModal } from "./OtpModal";
 import { ReviewDecisionDialog } from "./ReviewDecisionDialog";
 import { DatePicker } from "@/components/ui/date-picker";
+import { ChapterPublicLogo } from "@/components/public/ChapterPublicLogo";
 import {
   buildProfileSubmissionPayload,
   parseProfileResponseIntoFormData,
@@ -78,6 +79,7 @@ interface ProfileFormProps {
   token: string;
   chapterName: string;
   preSelectedMemberId?: string;
+  chapterLogoUrl?: string | null;
 }
 
 // Testing escape hatch — when NEXT_PUBLIC_BYPASS_PROFILE_OTP=true is set at
@@ -94,6 +96,8 @@ const BYPASS_OTP_PLACEHOLDER = "BYPASSED";
 export function ProfileForm({
   token,
   preSelectedMemberId,
+  chapterName,
+  chapterLogoUrl,
 }: ProfileFormProps) {
   const BYPASS_OTP =
     process.env.NEXT_PUBLIC_BYPASS_PROFILE_OTP === "true";
@@ -596,14 +600,10 @@ export function ProfileForm({
       <div className="sticky top-0 z-20 bg-card border-b border-border shadow-sm">
         <div className="max-w-3xl xl:max-w-4xl 2xl:max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
           <div className="flex items-center justify-between">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src="/images/chapter-logo.png"
-              alt="Chapter Logo"
-              className="h-14 sm:h-16 w-auto object-contain bg-white rounded-lg p-1"
-              onError={(e) => {
-                (e.target as HTMLImageElement).style.display = "none";
-              }}
+            <ChapterPublicLogo
+              chapterName={chapterName}
+              logoUrl={chapterLogoUrl}
+              className="h-14 sm:h-16 w-auto max-w-[140px] object-contain bg-white rounded-lg p-1"
             />
             <div className="text-center">
               <h1 className="text-xl sm:text-2xl font-bold text-foreground">

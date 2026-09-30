@@ -7,6 +7,8 @@ import { addMonths, buildPeriodEntries, formatPeriodRange } from "@/lib/utils/pe
 import { PublicScoreBoard } from "./PublicScoreBoard";
 import { PublicScoreboardControls } from "@/components/scorecard/PublicScoreboardControls";
 import { ensureProjectedScores } from "@/lib/scoring/projected-calculator";
+import { resolveChapterPublicLogoUrl } from "@/lib/chapter-public-logo";
+import { ChapterPublicLogo } from "@/components/public/ChapterPublicLogo";
 
 export async function generateMetadata({
   params,
@@ -60,18 +62,20 @@ export default async function PublicScoreBoardPage({
     select: { id: true },
   });
 
+  const chapterLogoUrl = await resolveChapterPublicLogoUrl({
+    id: chapter.id,
+    slug: chapter.slug,
+    isReferenceChapter: chapter.isReferenceChapter,
+  });
+
   if (!anyScore) {
     return (
       <div className="flex flex-col items-center justify-center py-16 px-4 text-center">
         <div className="max-w-md w-full p-8 rounded-2xl bg-card border border-border/80 shadow-xs flex flex-col items-center gap-3">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src="/images/chapter-logo.png"
-            alt={cleanChapterName}
-            className="h-14 w-auto object-contain bg-white rounded-lg p-1 shadow-2xs border border-border/50 mb-2"
-            onError={(e) => {
-              (e.target as HTMLImageElement).style.display = "none";
-            }}
+          <ChapterPublicLogo
+            chapterName={chapter.name}
+            logoUrl={chapterLogoUrl}
+            className="h-14 w-auto max-w-[160px] object-contain bg-white rounded-lg p-1 shadow-2xs border border-border/50 mb-2"
           />
           <h1 className="text-xl sm:text-2xl font-bold text-foreground tracking-tight">{cleanChapterName}</h1>
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-muted text-muted-foreground text-xs font-semibold uppercase tracking-wider">

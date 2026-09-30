@@ -11,6 +11,7 @@ interface PublicPinGateProps {
   pinRequired: boolean;
   token: string;
   chapterName: string;
+  chapterLogoUrl?: string | null;
   children: React.ReactNode;
 }
 
@@ -23,6 +24,7 @@ export function PublicPinGate({
   pinRequired,
   token,
   chapterName,
+  chapterLogoUrl,
   children,
 }: PublicPinGateProps) {
   const storageKey = unlockStorageKey(token);
@@ -47,6 +49,7 @@ export function PublicPinGate({
         <PublicPinPrompt
           token={token}
           chapterName={chapterName}
+          chapterLogoUrl={chapterLogoUrl}
           onUnlock={handleUnlock}
         />
       </div>

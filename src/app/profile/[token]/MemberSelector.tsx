@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Search, User, ChevronRight, Building2 } from "lucide-react";
+import { ChapterPublicLogo } from "@/components/public/ChapterPublicLogo";
 
 interface Member {
   id: string;
@@ -15,10 +16,12 @@ export function MemberSelector({
   chapterName,
   token,
   members,
+  chapterLogoUrl,
 }: {
   chapterName: string;
   token: string;
   members: Member[];
+  chapterLogoUrl?: string | null;
 }) {
   const [search, setSearch] = useState("");
   const router = useRouter();
@@ -37,14 +40,10 @@ export function MemberSelector({
       <div className="bg-card border-b border-border shadow-sm">
         <div className="max-w-2xl mx-auto px-4 py-6 sm:px-6">
           <div className="flex items-center justify-between">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src="/images/chapter-logo.png"
-              alt="Chapter Logo"
-              className="h-14 sm:h-16 w-auto object-contain bg-white rounded-lg p-1"
-              onError={(e) => {
-                (e.target as HTMLImageElement).style.display = "none";
-              }}
+            <ChapterPublicLogo
+              chapterName={chapterName}
+              logoUrl={chapterLogoUrl}
+              className="h-14 sm:h-16 w-auto max-w-[140px] object-contain bg-white rounded-lg p-1"
             />
             <div className="text-center">
               <h1 className="text-2xl sm:text-3xl font-bold text-foreground">

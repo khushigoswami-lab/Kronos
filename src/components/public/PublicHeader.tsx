@@ -1,19 +1,18 @@
 "use client";
 
-import { useState } from "react";
 import Link from "next/link";
 import { ThemeToggle } from "@/components/layout/ThemeToggle";
-import { BarChart3, ArrowRight } from "lucide-react";
+import { ArrowRight } from "lucide-react";
+import { ChapterPublicLogo } from "./ChapterPublicLogo";
 
 interface PublicHeaderProps {
   chapterName: string;
   token: string;
   slug?: string;
+  chapterLogoUrl?: string | null;
 }
 
-export function PublicHeader({ chapterName, token, slug }: PublicHeaderProps) {
-  const [chapterLogoError, setChapterLogoError] = useState(false);
-
+export function PublicHeader({ chapterName, token, slug, chapterLogoUrl }: PublicHeaderProps) {
   const cleanChapterName = chapterName.replace(/^BNI\s+/i, "").trim();
   const homeHref = `/public/${slug || token}`;
 
@@ -26,19 +25,7 @@ export function PublicHeader({ chapterName, token, slug }: PublicHeaderProps) {
           className="group flex items-center gap-2.5 sm:gap-3 min-w-0 transition-opacity hover:opacity-95"
           title={`Back to ${cleanChapterName} Scoreboard`}
         >
-          {!chapterLogoError ? (
-            /* eslint-disable-next-line @next/next/no-img-element */
-            <img
-              src="/images/chapter-logo.png"
-              alt={`${cleanChapterName} Logo`}
-              className="h-10 sm:h-12 w-auto max-w-[120px] sm:max-w-[150px] object-contain bg-white rounded-lg p-1 shadow-2xs border border-border/50 shrink-0"
-              onError={() => setChapterLogoError(true)}
-            />
-          ) : (
-            <div className="flex items-center justify-center w-10 h-10 rounded-lg bg-primary/10 text-primary border border-primary/20 shrink-0">
-              <BarChart3 className="w-5 h-5" />
-            </div>
-          )}
+          <ChapterPublicLogo chapterName={chapterName} logoUrl={chapterLogoUrl} />
 
           <div className="flex flex-col min-w-0">
             <div className="flex items-center gap-2">

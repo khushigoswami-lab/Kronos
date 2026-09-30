@@ -8,14 +8,21 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Lock, Loader2 } from "lucide-react";
 import { toast } from "sonner";
+import { ChapterPublicLogo } from "./ChapterPublicLogo";
 
 interface PublicPinPromptProps {
   token: string;
   chapterName: string;
+  chapterLogoUrl?: string | null;
   onUnlock?: () => void;
 }
 
-export function PublicPinPrompt({ token, chapterName, onUnlock }: PublicPinPromptProps) {
+export function PublicPinPrompt({
+  token,
+  chapterName,
+  chapterLogoUrl,
+  onUnlock,
+}: PublicPinPromptProps) {
   const [pin, setPin] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const router = useRouter();
@@ -60,14 +67,10 @@ export function PublicPinPrompt({ token, chapterName, onUnlock }: PublicPinPromp
         <CardHeader className="text-center space-y-3 pb-2">
           {/* Chapter & TechnoDoc Branding row */}
           <div className="flex items-center justify-center gap-3">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src="/images/chapter-logo.png"
-              alt={`${cleanChapterName} Logo`}
-              className="h-9 w-auto object-contain bg-white rounded-md p-1 shadow-2xs border border-border/40"
-              onError={(e) => {
-                (e.target as HTMLImageElement).style.display = "none";
-              }}
+            <ChapterPublicLogo
+              chapterName={chapterName}
+              logoUrl={chapterLogoUrl}
+              className="h-9 w-auto max-w-[100px] object-contain bg-white rounded-md p-1 shadow-2xs border border-border/40 shrink-0"
             />
             <div className="flex h-10 w-10 items-center justify-center rounded-full bg-primary/10 text-primary shrink-0">
               <Lock className="h-5 w-5" />

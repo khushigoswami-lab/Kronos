@@ -10,10 +10,10 @@ import {
   TrendingUp,
   TrendingDown,
   Minus,
-  Info,
   X,
   ArrowUpDown,
 } from "lucide-react";
+import { PublicScoreboardDisclaimer } from "@/components/public/PublicScoreboardDisclaimer";
 
 interface MemberScore {
   rank: number;
@@ -251,22 +251,14 @@ export function PublicScoreBoard({
     grey: members.filter((m) => isMemberGrey(m.colorStatus)).length,
   };
 
-  const projectedDisclaimer =
-    "Scores are forecasted at current run-rate pace assuming 100% attendance in future meetings. Oldest month in the rolling 6-month window has been dropped.";
-
   return (
     <div className="flex flex-col min-h-full">
-      {isProjected && (
-        <div className="mb-3 flex items-start gap-2.5 p-3 rounded-xl bg-card border border-border/80 text-xs text-muted-foreground shadow-2xs">
-          <Info className="w-4 h-4 shrink-0 text-muted-foreground/80 mt-0.5" />
-          <p className="leading-relaxed">
-            <strong className="text-foreground">Projected Analysis:</strong> {projectedDisclaimer}
-          </p>
-        </div>
-      )}
-
       {/* Compact Cohesive Dashboard Header Toolbar */}
       <header className="bg-card border border-border/80 rounded-2xl shadow-xs p-3.5 sm:p-5 mb-4 sm:mb-5 transition-all">
+        <div className="pb-3 mb-3 border-b border-border/60">
+          <PublicScoreboardDisclaimer isProjected={isProjected} />
+        </div>
+
         {/* Top Row: chapter, period, live badge — single line */}
         <div className="flex flex-nowrap items-center gap-2 sm:gap-3 overflow-x-auto pb-3 sm:pb-4 border-b border-border/60 hide-scrollbar">
           <h1 className="text-lg sm:text-2xl font-bold tracking-tight text-foreground shrink-0">
@@ -464,15 +456,6 @@ export function PublicScoreBoard({
           )}
         </div>
 
-        {!isProjected && (
-          <div className="mt-6 flex items-start gap-2.5 p-3 rounded-xl bg-card border border-border/80 text-xs text-muted-foreground shadow-2xs">
-            <Info className="w-4 h-4 shrink-0 text-muted-foreground/70 mt-0.5" />
-            <p className="leading-relaxed">
-              Attendance for the next meeting is assumed as present. If marked absent, your score may
-              decrease.
-            </p>
-          </div>
-        )}
       </main>
     </div>
   );

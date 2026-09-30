@@ -14,19 +14,41 @@ vi.mock("next-themes", () => ({
 
 describe("PublicHeader", () => {
   it("renders chapter name, traffic lights subtitle, and branding images", () => {
-    render(<PublicHeader chapterName="BNI Titans" token="titans-token" slug="titans" />);
+    render(
+      <PublicHeader
+        chapterName="BNI Titans"
+        token="titans-token"
+        slug="titans"
+        chapterLogoUrl="/uploads/layouts/ch-1/titans.png"
+      />,
+    );
 
     expect(screen.getByText("Titans")).toBeInTheDocument();
     expect(screen.getByText("Traffic Lights Scoreboard")).toBeInTheDocument();
 
-    const chapterLogo = screen.getByAltText("Titans Logo");
-    expect(chapterLogo).toBeInTheDocument();
-    expect(chapterLogo).toHaveAttribute("src", "/images/chapter-logo.png");
+    const chapterLogo = screen.getByAltText("Titans logo");
+    expect(chapterLogo).toHaveAttribute("src", "/uploads/layouts/ch-1/titans.png");
 
     const technoDocLogo = screen.getByAltText("TechnoDoc Solutions");
     expect(technoDocLogo).toBeInTheDocument();
     expect(technoDocLogo).toHaveAttribute("src", "/images/TechnoDoc-Logo.png");
     expect(screen.getByText("Powered by")).toBeInTheDocument();
+  });
+
+  it("uses Kronos LT19 logo only when provided for reference chapter", () => {
+    render(
+      <PublicHeader
+        chapterName="BNI Kronos"
+        token="kronos"
+        slug="kronos"
+        chapterLogoUrl="/images/chapter-logo.png"
+      />,
+    );
+
+    expect(screen.getByAltText("Kronos logo")).toHaveAttribute(
+      "src",
+      "/images/chapter-logo.png",
+    );
   });
 
   it("links to the chapter scoreboard", () => {

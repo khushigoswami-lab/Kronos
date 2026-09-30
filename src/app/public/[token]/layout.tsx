@@ -1,5 +1,6 @@
 import type { Viewport } from "next";
 import { resolveChapterByToken } from "@/lib/public-token";
+import { resolveChapterPublicLogoUrl } from "@/lib/chapter-public-logo";
 import { PublicPinGate } from "@/components/public/PublicPinGate";
 import { PublicHeader } from "@/components/public/PublicHeader";
 import { PublicFooter } from "@/components/public/PublicFooter";
@@ -21,18 +22,28 @@ export default async function PublicLayout({
   const settings = chapter?.settings as Record<string, any> | undefined;
   const pinRequired = Boolean(settings?.publicPin);
 
+  const chapterLogoUrl = chapter
+    ? await resolveChapterPublicLogoUrl({
+        id: chapter.id,
+        slug: chapter.slug,
+        isReferenceChapter: chapter.isReferenceChapter,
+      })
+    : null;
+
   return (
     <div className="min-h-screen flex flex-col bg-background text-foreground antialiased selection:bg-primary/10 selection:text-primary">
       <PublicHeader
         chapterName={chapter?.name ?? "Chapter"}
         token={token}
         slug={chapter?.slug}
+        chapterLogoUrl={chapterLogoUrl}
       />
       <main className="flex-1 mx-auto max-w-7xl w-full px-3 sm:px-6 lg:px-8 py-4 sm:py-6">
         <PublicPinGate
           pinRequired={pinRequired}
           token={token}
           chapterName={chapter?.name ?? "Chapter"}
+          chapterLogoUrl={chapterLogoUrl}
         >
           {children}
         </PublicPinGate>
