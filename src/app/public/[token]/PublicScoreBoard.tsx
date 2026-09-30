@@ -5,13 +5,11 @@ import Link from "next/link";
 import {
   Search,
   ChevronRight,
-  ChevronDown,
   Trophy,
   TrendingUp,
   TrendingDown,
   Minus,
   X,
-  ArrowUpDown,
 } from "lucide-react";
 import { PublicScoreboardDisclaimer } from "@/components/public/PublicScoreboardDisclaimer";
 
@@ -200,7 +198,6 @@ export function PublicScoreBoard({
 }) {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
-  const [sortBy, setSortBy] = useState<"RANK" | "SCORE" | "CHANGE">("RANK");
   const isMemberGrey = (status?: string | null) => {
     const s = status?.toUpperCase() || "";
     return s === "GREY" || s === "GRAY" || !["GREEN", "AMBER", "RED"].includes(s);
@@ -224,24 +221,8 @@ export function PublicScoreBoard({
       }
     }
 
-    // Sorting
-    result = [...result].sort((a, b) => {
-      if (sortBy === "RANK") {
-        return a.rank - b.rank;
-      }
-      if (sortBy === "SCORE") {
-        return b.totalScore - a.totalScore;
-      }
-      if (sortBy === "CHANGE") {
-        const aChange = a.previousScore !== null ? a.totalScore - a.previousScore : 0;
-        const bChange = b.previousScore !== null ? b.totalScore - b.previousScore : 0;
-        return bChange - aChange; // Highest positive change first
-      }
-      return 0;
-    });
-
     return result;
-  }, [members, search, statusFilter, sortBy]);
+  }, [members, search, statusFilter]);
 
   const summary = {
     all: members.length,
@@ -259,7 +240,7 @@ export function PublicScoreBoard({
           <PublicScoreboardDisclaimer isProjected={isProjected} />
         </div>
 
-        {/* Chapter, period slabs, status filters & sort — one header band */}
+        {/* Chapter, period slabs, status filters — one header band */}
         <div className="flex flex-col gap-2.5 sm:gap-3 pb-3 sm:pb-4 border-b border-border/60">
           <div
             className="flex flex-wrap items-center gap-x-2 sm:gap-x-3 gap-y-2 overflow-x-auto hide-scrollbar"
@@ -285,65 +266,42 @@ export function PublicScoreBoard({
             )}
 
             <div
-              className="flex flex-wrap sm:flex-nowrap items-center gap-2 w-full sm:w-auto sm:ml-auto shrink-0"
+              role="group"
+              aria-label="Filter members by status"
+              className="inline-flex items-center p-0.5 sm:p-1 bg-muted/70 rounded-lg border border-border/60 shrink-0 w-full sm:w-auto sm:ml-auto"
               data-testid="public-scoreboard-status-toolbar"
             >
-              <div
-                role="group"
-                aria-label="Filter members by status"
-                className="inline-flex items-center p-0.5 sm:p-1 bg-muted/70 rounded-lg border border-border/60 shrink-0"
-              >
-                {[
-                  { id: "ALL", label: "All", count: summary.all, dot: null },
-                  { id: "GREEN", label: "Green", count: summary.green, dot: "bg-emerald-500" },
-                  { id: "AMBER", label: "Amber", count: summary.amber, dot: "bg-amber-500" },
-                  { id: "RED", label: "Red", count: summary.red, dot: "bg-rose-500" },
-                  { id: "GREY", label: "Gray", count: summary.grey, dot: "bg-slate-400" },
-                ].map((filter) => {
-                  const isActive = statusFilter === filter.id;
-                  return (
-                    <button
-                      key={filter.id}
-                      type="button"
-                      onClick={() => setStatusFilter(filter.id)}
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 sm:py-1.5 rounded-md text-xs font-medium transition-all duration-150 cursor-pointer ${
-                        isActive
-                          ? "bg-card text-foreground shadow-xs font-semibold"
-                          : "text-muted-foreground hover:text-foreground hover:bg-card/40"
+              {[
+                { id: "ALL", label: "All", count: summary.all, dot: null },
+                { id: "GREEN", label: "Green", count: summary.green, dot: "bg-emerald-500" },
+                { id: "AMBER", label: "Amber", count: summary.amber, dot: "bg-amber-500" },
+                { id: "RED", label: "Red", count: summary.red, dot: "bg-rose-500" },
+                { id: "GREY", label: "Gray", count: summary.grey, dot: "bg-slate-400" },
+              ].map((filter) => {
+                const isActive = statusFilter === filter.id;
+                return (
+                  <button
+                    key={filter.id}
+                    type="button"
+                    onClick={() => setStatusFilter(filter.id)}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 sm:py-1.5 rounded-md text-xs font-medium transition-all duration-150 cursor-pointer ${
+                      isActive
+                        ? "bg-card text-foreground shadow-xs font-semibold"
+                        : "text-muted-foreground hover:text-foreground hover:bg-card/40"
+                    }`}
+                  >
+                    {filter.dot && <span className={`w-1.5 h-1.5 rounded-full ${filter.dot} shrink-0`} />}
+                    <span>{filter.label}</span>
+                    <span
+                      className={`text-[10px] tabular-nums ${
+                        isActive ? "text-muted-foreground font-medium" : "text-muted-foreground/70"
                       }`}
                     >
-                      {filter.dot && <span className={`w-1.5 h-1.5 rounded-full ${filter.dot} shrink-0`} />}
-                      <span>{filter.label}</span>
-                      <span
-                        className={`text-[10px] tabular-nums ${
-                          isActive ? "text-muted-foreground font-medium" : "text-muted-foreground/70"
-                        }`}
-                      >
-                        ({filter.count})
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="relative shrink-0">
-                <div className="absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none text-muted-foreground/70">
-                  <ArrowUpDown className="w-3.5 h-3.5" />
-                </div>
-                <select
-                  value={sortBy}
-                  onChange={(e) => setSortBy(e.target.value as "RANK" | "SCORE" | "CHANGE")}
-                  aria-label="Sort members"
-                  className="appearance-none h-8.5 sm:h-9 pl-8 pr-7 rounded-lg bg-card border border-border/80 text-xs font-medium text-foreground hover:bg-muted/30 focus:outline-none focus:ring-1 focus:ring-primary/40 focus:border-primary/60 transition-all shadow-2xs cursor-pointer"
-                >
-                  <option value="RANK">Sort by Rank</option>
-                  <option value="SCORE">Sort by Score</option>
-                  <option value="CHANGE">Sort by Change</option>
-                </select>
-                <div className="absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none text-muted-foreground/70">
-                  <ChevronDown className="w-3 h-3" />
-                </div>
-              </div>
+                      ({filter.count})
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 

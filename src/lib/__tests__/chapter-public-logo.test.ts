@@ -1,19 +1,25 @@
 import { describe, expect, it } from "vitest";
 import {
+  isKronosLt19LogoChapter,
   isKronosReferenceChapter,
   KRONOS_LT19_LOGO_PATH,
 } from "../chapter-public-logo";
 
-describe("isKronosReferenceChapter", () => {
-  it("is true for reference flag or kronos slugs", () => {
-    expect(isKronosReferenceChapter("kronos", false)).toBe(true);
-    expect(isKronosReferenceChapter("test-kronos", false)).toBe(true);
-    expect(isKronosReferenceChapter("titans", true)).toBe(true);
+describe("isKronosLt19LogoChapter", () => {
+  it("is true only for slug kronos", () => {
+    expect(isKronosLt19LogoChapter("kronos")).toBe(true);
+    expect(isKronosLt19LogoChapter("Kronos")).toBe(true);
   });
 
-  it("is false for other chapters", () => {
-    expect(isKronosReferenceChapter("titans", false)).toBe(false);
-    expect(isKronosReferenceChapter("test_kronos", false)).toBe(false);
+  it("is false for staging clones and other chapters", () => {
+    expect(isKronosLt19LogoChapter("test-kronos")).toBe(false);
+    expect(isKronosLt19LogoChapter("test_kronos")).toBe(false);
+    expect(isKronosLt19LogoChapter("titans")).toBe(false);
+  });
+
+  it("ignores isReferenceChapter for legacy helper", () => {
+    expect(isKronosReferenceChapter("titans", true)).toBe(false);
+    expect(isKronosReferenceChapter("kronos", false)).toBe(true);
   });
 });
 

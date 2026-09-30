@@ -3,13 +3,17 @@ import { prisma } from "@/lib/prisma";
 /** Static LT19 / Kronos chapter mark — not for other chapters. */
 export const KRONOS_LT19_LOGO_PATH = "/images/chapter-logo.png";
 
+/** Bundled LT19 mark — only the production Kronos chapter slug (not staging clones). */
+export function isKronosLt19LogoChapter(slug?: string | null): boolean {
+  return slug?.trim().toLowerCase() === "kronos";
+}
+
+/** @deprecated Use isKronosLt19LogoChapter — reference flag does not grant LT19 on public UI. */
 export function isKronosReferenceChapter(
   slug?: string | null,
-  isReferenceChapter?: boolean | null,
+  _isReferenceChapter?: boolean | null,
 ): boolean {
-  if (isReferenceChapter) return true;
-  const normalized = slug?.trim().toLowerCase();
-  return normalized === "kronos" || normalized === "test-kronos";
+  return isKronosLt19LogoChapter(slug);
 }
 
 export function layoutAssetPublicUrl(chapterId: string, filename: string): string {
@@ -20,9 +24,9 @@ export function layoutAssetPublicUrl(chapterId: string, filename: string): strin
 export async function resolveChapterPublicLogoUrl(chapter: {
   id: string;
   slug: string;
-  isReferenceChapter: boolean;
+  isReferenceChapter?: boolean;
 }): Promise<string | null> {
-  if (isKronosReferenceChapter(chapter.slug, chapter.isReferenceChapter)) {
+  if (isKronosLt19LogoChapter(chapter.slug)) {
     return KRONOS_LT19_LOGO_PATH;
   }
 
