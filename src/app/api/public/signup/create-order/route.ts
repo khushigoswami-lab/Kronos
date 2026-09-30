@@ -21,6 +21,7 @@ import { assertVoucherAvailableForChapter } from "@/lib/billing/voucher-chapter-
 import { buildHostedCheckoutUrl } from "@/lib/zoho/hosted-checkout";
 import { resolvePublicAppOrigin } from "@/lib/zoho/public-origin";
 import { paymentReturnPathForContext } from "@/lib/billing/payment-return-path";
+import { normalizeIndiaPhoneForZoho } from "@/lib/zoho/india-phone";
 
 const createOrderSchema = z.object({
   chapterId: z.string().min(1),
@@ -56,7 +57,10 @@ export async function POST(request: NextRequest) {
 
   const [chapter, admin] = await Promise.all([
     prisma.chapter.findUnique({ where: { id: chapterId } }),
-    prisma.user.findFirst({ where: { chapterId, role: "CHAPTER_ADMIN" } }),
+    prisma.user.findFirst({
+      where: { chapterId, role: "CHAPTER_ADMIN" },
+      include: { member: { select: { phone: true } } },
+    }),
   ]);
 
   if (!chapter) {
@@ -506,6 +510,7 @@ export async function POST(request: NextRequest) {
     : `Chapter modules - ${chapter.name}`;
   const returnBase = `${publicOrigin}/onboarding/payment/return`;
   const paymentReturnPath = paymentReturnPathForContext(purchaseContext, chapter.slug);
+  const customerPhone = normalizeIndiaPhoneForZoho(admin.member?.phone ?? null);
 
   try {
     const sessionResult = await zohoClient.createPaymentSession({
@@ -514,6 +519,7 @@ export async function POST(request: NextRequest) {
       currency: "INR",
       description: paymentDescription,
       referenceNumber: referenceId,
+      invoiceNumber: referenceId,
       maxRetryCount: 3,
       metaData: [
         { key: "reference_id", value: referenceId },
@@ -525,6 +531,9 @@ export async function POST(request: NextRequest) {
         hosted_checkout_parameters: {
           name: `${admin.firstName} ${admin.lastName}`.trim() || chapter.name,
           email: admin.email,
+          ...(customerPhone
+            ? { phone_country_code: "IN", phone: customerPhone }
+            : {}),
           description: paymentDescription,
           success_url: `${returnBase}?outcome=success`,
           failure_url: `${returnBase}?outcome=failure`,

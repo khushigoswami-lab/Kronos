@@ -27,6 +27,7 @@ export interface ZohoPaymentSessionPayload {
   currency: string;
   description: string;
   reference_number: string;
+  invoice_number?: string;
   max_retry_count?: number;
   meta_data?: Array<{ key: string; value: string }>;
   configurations?: {

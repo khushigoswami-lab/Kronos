@@ -36,6 +36,7 @@ import {
   type VoucherDiscountType,
 } from "@/lib/voucher-pricing";
 import { formatCurrency } from "@/lib/utils";
+import { formatPaymentErrorForUser } from "@/lib/billing/payment-decline-help";
 import { useZohoPayments, ZPAYMENTS_SDK_URL } from "@/hooks/useZohoPayments";
 import {
   Dialog,
@@ -595,7 +596,9 @@ export function PurchaseStub({
       console.error("[PurchaseStub] Checkout error:", err);
       setStatus("error");
       setStatusMessage("");
-      setErrorMessage(err.message || "Payment processing failed. Please try again.");
+      setErrorMessage(
+        formatPaymentErrorForUser(err.message || "Payment processing failed. Please try again."),
+      );
     }
   }
 
@@ -1053,7 +1056,7 @@ export function PurchaseStub({
           {errorMessage && (
             <div className="rounded-md bg-destructive/10 border border-destructive/20 p-3 text-xs text-destructive flex items-start gap-2">
               <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-              <span>{errorMessage}</span>
+              <span className="whitespace-pre-line">{errorMessage}</span>
             </div>
           )}
 

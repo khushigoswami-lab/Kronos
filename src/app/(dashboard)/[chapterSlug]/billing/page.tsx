@@ -40,7 +40,10 @@ export default function ChapterBillingPage() {
       <Card>
         <CardHeader className="pb-2">
           <CardTitle className="text-lg">Available modules</CardTitle>
-          <CardDescription>Full-price purchase via Zoho Payments.</CardDescription>
+          <CardDescription>
+            Full-price purchase via Zoho Payments. Cards must be India-issued (Visa, Mastercard,
+            RuPay); UPI and net banking are available on the checkout page.
+          </CardDescription>
         </CardHeader>
         <CardContent>
           <BillingPurchase />

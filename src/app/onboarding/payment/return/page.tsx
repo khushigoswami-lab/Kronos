@@ -10,6 +10,7 @@ import {
   paymentReturnPathForContext,
   safePaymentReturnPath,
 } from "@/lib/billing/payment-return-path";
+import { ZOHO_CARD_DECLINE_HINT } from "@/lib/billing/payment-decline-help";
 
 function PaymentReturnContent() {
   const searchParams = useSearchParams();
@@ -47,7 +48,7 @@ function PaymentReturnContent() {
     if (failed) {
       setStatus("error");
       setMessage(
-        "Payment was not completed. You can try again with another card, UPI, or net banking.",
+        `Payment was not completed. You can try again with UPI, net banking, or another India-issued card.\n\n${ZOHO_CARD_DECLINE_HINT}`,
       );
       return;
     }
@@ -128,7 +129,7 @@ function PaymentReturnContent() {
         {status === "loading" && (
           <>
             <Loader2 className="h-10 w-10 animate-spin mx-auto text-primary" />
-            <p className="text-muted-foreground">{message}</p>
+            <p className="text-muted-foreground text-sm whitespace-pre-line text-left">{message}</p>
           </>
         )}
         {status === "success" && (
@@ -147,7 +148,7 @@ function PaymentReturnContent() {
         {status === "error" && (
           <>
             <AlertCircle className="h-10 w-10 mx-auto text-destructive" />
-            <p className="text-muted-foreground">{message}</p>
+            <p className="text-muted-foreground text-sm whitespace-pre-line text-left">{message}</p>
             <div className="flex flex-col sm:flex-row gap-2 justify-center pt-2">
               <Button asChild variant="default">
                 <Link href={retryUrl}>Try payment again</Link>

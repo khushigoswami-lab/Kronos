@@ -11,6 +11,7 @@ export interface CreateSessionParams {
   currency?: string;
   description: string;
   referenceNumber: string;
+  invoiceNumber?: string;
   maxRetryCount?: number;
   metaData?: Array<{ key: string; value: string }>;
   hostedCheckout?: ZohoPaymentSessionPayload["configurations"];
@@ -45,6 +46,7 @@ export class ZohoPaymentsClient {
       currency: params.currency || "INR",
       description: params.description,
       reference_number: params.referenceNumber,
+      ...(params.invoiceNumber ? { invoice_number: params.invoiceNumber } : {}),
       max_retry_count: params.maxRetryCount ?? 3,
       meta_data: params.metaData || [],
       ...(params.hostedCheckout ? { configurations: params.hostedCheckout } : {}),
