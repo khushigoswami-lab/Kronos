@@ -20,11 +20,8 @@ import {
 } from "@/components/ui/select";
 import {
   AlertCircle,
-  Check,
   ChevronLeft,
   ChevronRight,
-  Copy,
-  Link2,
   Radio,
   Search,
   Share2,
@@ -39,13 +36,9 @@ import { getCurrentPeriodMonth } from "@/lib/utils/current-period";
 import { HeaderToolbar } from "@/contexts/HeaderToolbarContext";
 import { toast } from "sonner";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+  buildPublicScoreboardShareMessage,
+  whatsAppShareUrl,
+} from "@/lib/public-scoreboard-share";
 
 function formatMonth(yyyyMm: string): string {
   const [y, m] = yyyyMm.split("-").map(Number);
@@ -74,8 +67,6 @@ function TrafficLightsContent() {
   const [liveMode, setLiveMode] = useState(false);
   const [countdown, setCountdown] = useState(30);
   const [search, setSearch] = useState("");
-  const [shareOpen, setShareOpen] = useState(false);
-  const [copied, setCopied] = useState(false);
   const LIVE_INTERVAL = 30_000; // 30 seconds
 
   const publicScoreboardUrl = useMemo(() => {
@@ -192,19 +183,18 @@ function TrafficLightsContent() {
     setSelectedMemberId(null);
   };
 
-  async function handleCopyPublicLink() {
+  function handleShareViaWhatsApp() {
     if (!publicScoreboardUrl) {
       toast.error("Public scoreboard link is not available yet.");
       return;
     }
-    try {
-      await navigator.clipboard.writeText(publicScoreboardUrl);
-      setCopied(true);
-      toast.success("Public link copied");
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      toast.error("Could not copy link");
-    }
+    const message = buildPublicScoreboardShareMessage({
+      chapterName: selectedChapter?.name,
+      publicUrl: publicScoreboardUrl,
+      publicPin,
+    });
+    const url = whatsAppShareUrl(message);
+    window.open(url, "_blank", "noopener,noreferrer");
   }
 
   // Get selected member data for modal
@@ -254,7 +244,7 @@ function TrafficLightsContent() {
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => setShareOpen(true)}
+                onClick={handleShareViaWhatsApp}
                 className="gap-1.5 h-8 px-2.5"
               >
                 <Share2 className="h-3.5 w-3.5" />
@@ -295,9 +285,9 @@ function TrafficLightsContent() {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => setShareOpen(true)}
+            onClick={handleShareViaWhatsApp}
             className="gap-1.5 h-10 px-3 shrink-0"
-            aria-label="Share with your members"
+            aria-label="Share with your members on WhatsApp"
           >
             <Share2 className="h-3.5 w-3.5" />
           </Button>
@@ -468,52 +458,6 @@ function TrafficLightsContent() {
         onClose={handleCloseModal}
       />
 
-      {/* Share public scoreboard */}
-      <Dialog open={shareOpen} onOpenChange={setShareOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <Share2 className="h-5 w-5 text-primary" />
-              Share with your members
-            </DialogTitle>
-            <DialogDescription>
-              Send this public Traffic Lights scoreboard link to your chapter members.
-              {publicPin
-                ? " They will need the chapter PIN to view it."
-                : " No PIN is set — anyone with the link can view scores."}
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-3 py-1">
-            <div className="flex items-center gap-2 rounded-lg border bg-muted/40 p-2.5">
-              <Link2 className="h-4 w-4 text-muted-foreground shrink-0" />
-              <code className="flex-1 text-xs break-all text-foreground">
-                {publicScoreboardUrl || "Loading…"}
-              </code>
-            </div>
-            {publicPin && (
-              <p className="text-xs text-muted-foreground">
-                Public page PIN is configured in Settings → Chapter Profile.
-              </p>
-            )}
-          </div>
-
-          <DialogFooter className="gap-2 sm:gap-0">
-            <Button type="button" variant="ghost" onClick={() => setShareOpen(false)}>
-              Close
-            </Button>
-            <Button
-              type="button"
-              onClick={handleCopyPublicLink}
-              disabled={!publicScoreboardUrl}
-              className="gap-2"
-            >
-              {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-              {copied ? "Copied" : "Copy public link"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }
