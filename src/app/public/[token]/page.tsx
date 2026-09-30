@@ -162,6 +162,7 @@ export default async function PublicScoreBoardPage({
             currentPeriod={currentPeriod}
             entries={periodEntries}
             hideBadges={true}
+            className="space-y-1.5"
           />
         </Suspense>
       }
