@@ -7,7 +7,6 @@ import { evaluateVoucherFormula } from "@/lib/voucher-formula";
 import {
   computeVoucherCartTotal,
   DEFAULT_TRIAL_APPLICABLE_MODULES,
-  PPT_MODULE_KEY,
 } from "@/lib/voucher-pricing";
 import { memberBandIdSchema, memberBandUpperBound } from "@/lib/validations/member-bands";
 import { getPlatformSettings } from "@/lib/billing-settings";
@@ -153,13 +152,7 @@ export async function POST(request: NextRequest) {
     });
 
     if (purchaseContext === "signup") {
-      // Presentation Suite may be purchased at signup when a voucher is used,
-      // but the voucher discount does not apply to it.
-      const blocked = activeModules.filter((m) => {
-        if (m.purchasableAtSignup) return false;
-        if (voucherCode && m.key === PPT_MODULE_KEY) return false;
-        return true;
-      });
+      const blocked = activeModules.filter((m) => !m.purchasableAtSignup);
       if (blocked.length > 0) {
         return NextResponse.json(
           {

@@ -748,7 +748,7 @@ export function PurchaseStub({
               ? "Your chapter grew past its member band. Pay only for the additional seats — not the full band again."
               : purchaseContext === "addon"
                 ? "Purchase Presentation Suite or other modules your chapter does not have yet."
-                : "Start with Traffic Lights. Presentation Suite can be purchased after you log in."}
+                : "Choose Traffic Lights and optionally add Presentation Suite. Vouchers apply to Traffic Lights only."}
           </CardDescription>
         </CardHeader>
 
