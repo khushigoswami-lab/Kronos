@@ -1,8 +1,21 @@
 import { describe, expect, it } from "vitest";
 import {
   buildPublicScoreboardShareMessage,
+  extractPublicPin,
   whatsAppShareUrl,
 } from "../public-scoreboard-share";
+
+describe("extractPublicPin", () => {
+  it("returns trimmed PIN when set", () => {
+    expect(extractPublicPin({ publicPin: " 4821 " })).toBe("4821");
+  });
+
+  it("returns null when missing or empty", () => {
+    expect(extractPublicPin({})).toBeNull();
+    expect(extractPublicPin({ publicPin: "" })).toBeNull();
+    expect(extractPublicPin(null)).toBeNull();
+  });
+});
 
 describe("buildPublicScoreboardShareMessage", () => {
   it("includes URL and PIN when configured", () => {

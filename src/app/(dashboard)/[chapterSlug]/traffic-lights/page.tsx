@@ -10,7 +10,16 @@ import { SummaryCards } from "@/components/dashboard/SummaryCards";
 import { TrafficLightsHeaderStats } from "@/components/dashboard/TrafficLightsHeaderStats";
 import { AutofetchBadge } from "@/components/bni-automation";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -22,7 +31,6 @@ import {
   AlertCircle,
   ChevronLeft,
   ChevronRight,
-  Radio,
   Search,
   Share2,
   X,
@@ -37,6 +45,8 @@ import { HeaderToolbar } from "@/contexts/HeaderToolbarContext";
 import { toast } from "sonner";
 import {
   buildPublicScoreboardShareMessage,
+  extractPublicPin,
+  fetchChapterPublicPin,
   whatsAppShareUrl,
 } from "@/lib/public-scoreboard-share";
 
@@ -64,10 +74,11 @@ function TrafficLightsContent() {
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(25);
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
-  const [liveMode, setLiveMode] = useState(false);
-  const [countdown, setCountdown] = useState(30);
   const [search, setSearch] = useState("");
-  const LIVE_INTERVAL = 30_000; // 30 seconds
+  const [shareDialogOpen, setShareDialogOpen] = useState(false);
+  const [shareDraftMessage, setShareDraftMessage] = useState("");
+  const [shareDraftLoading, setShareDraftLoading] = useState(false);
+  const [resolvedPublicPin, setResolvedPublicPin] = useState<string | null>(null);
 
   const publicScoreboardUrl = useMemo(() => {
     if (typeof window === "undefined") return "";
@@ -76,14 +87,38 @@ function TrafficLightsContent() {
     return `${window.location.origin}/public/${slug}`;
   }, [selectedChapter?.slug]);
 
-  const publicPin = useMemo(() => {
-    const settings = selectedChapter?.settings;
-    if (settings && typeof settings === "object" && "publicPin" in settings) {
-      const pin = String((settings as Record<string, unknown>).publicPin ?? "").trim();
-      return pin || null;
+  const publicPin = useMemo(
+    () => resolvedPublicPin ?? extractPublicPin(selectedChapter?.settings),
+    [resolvedPublicPin, selectedChapter?.settings],
+  );
+
+  // Always load PIN from settings API so the WhatsApp draft matches what admins configured.
+  useEffect(() => {
+    if (!selectedChapterId) {
+      setResolvedPublicPin(null);
+      return;
     }
-    return null;
-  }, [selectedChapter?.settings]);
+    let cancelled = false;
+    fetchChapterPublicPin(selectedChapterId)
+      .then((pin) => {
+        if (!cancelled) setResolvedPublicPin(pin);
+      })
+      .catch(() => {
+        if (!cancelled) setResolvedPublicPin(extractPublicPin(selectedChapter?.settings));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedChapterId, selectedChapter?.settings]);
+
+  const sharePreviewMessage = useMemo(() => {
+    if (!publicScoreboardUrl) return "";
+    return buildPublicScoreboardShareMessage({
+      chapterName: selectedChapter?.name,
+      publicUrl: publicScoreboardUrl,
+      publicPin,
+    });
+  }, [publicScoreboardUrl, selectedChapter?.name, publicPin]);
 
   // R15 MR-D — meeting-day-aware "current period" (NOT naive calendar month).
   const currentPeriodMonth = useMemo(() => {
@@ -126,22 +161,6 @@ function TrafficLightsContent() {
     });
   }, [currentPeriodMonth, dataRangeInfo?.earliestMonth]);
 
-  // Countdown ticker for live mode
-  useEffect(() => {
-    if (!liveMode) {
-      setCountdown(30);
-      return;
-    }
-    setCountdown(30);
-    const tick = setInterval(() => {
-      setCountdown((c) => {
-        if (c <= 1) return 30;
-        return c - 1;
-      });
-    }, 1000);
-    return () => clearInterval(tick);
-  }, [liveMode]);
-
   // When searching, load the API max page size so client filter covers more members.
   // Traffic-lights API enforces limit.max(100) — exceeding that returns Validation error.
   const effectiveLimit = search.trim() ? 100 : limit;
@@ -155,7 +174,7 @@ function TrafficLightsContent() {
     sortOrder,
     page: effectivePage,
     limit: effectiveLimit,
-    refetchInterval: liveMode ? LIVE_INTERVAL : false,
+    refetchInterval: false,
   });
 
   const filteredMembers = useMemo(() => {
@@ -183,18 +202,52 @@ function TrafficLightsContent() {
     setSelectedMemberId(null);
   };
 
-  function handleShareViaWhatsApp() {
-    if (!publicScoreboardUrl) {
+  async function openShareDialog() {
+    if (!publicScoreboardUrl || !selectedChapterId) {
       toast.error("Public scoreboard link is not available yet.");
       return;
     }
-    const message = buildPublicScoreboardShareMessage({
-      chapterName: selectedChapter?.name,
-      publicUrl: publicScoreboardUrl,
-      publicPin,
-    });
-    const url = whatsAppShareUrl(message);
-    window.open(url, "_blank", "noopener,noreferrer");
+    setShareDialogOpen(true);
+    setShareDraftLoading(true);
+    setShareDraftMessage(sharePreviewMessage);
+    try {
+      const pin =
+        (await fetchChapterPublicPin(selectedChapterId)) ??
+        extractPublicPin(selectedChapter?.settings);
+      if (pin !== resolvedPublicPin) {
+        setResolvedPublicPin(pin);
+      }
+      const message = buildPublicScoreboardShareMessage({
+        chapterName: selectedChapter?.name,
+        publicUrl: publicScoreboardUrl,
+        publicPin: pin,
+      });
+      setShareDraftMessage(message);
+    } catch {
+      setShareDraftMessage(sharePreviewMessage);
+    } finally {
+      setShareDraftLoading(false);
+    }
+  }
+
+  function handleShareViaWhatsApp() {
+    const message = shareDraftMessage || sharePreviewMessage;
+    if (!message.trim()) {
+      toast.error("Nothing to share yet.");
+      return;
+    }
+    window.open(whatsAppShareUrl(message), "_blank", "noopener,noreferrer");
+  }
+
+  async function handleCopyShareDraft() {
+    const message = shareDraftMessage || sharePreviewMessage;
+    if (!message.trim()) return;
+    try {
+      await navigator.clipboard.writeText(message);
+      toast.success("Message copied");
+    } catch {
+      toast.error("Could not copy message");
+    }
   }
 
   // Get selected member data for modal
@@ -244,21 +297,12 @@ function TrafficLightsContent() {
               <Button
                 variant="outline"
                 size="sm"
-                onClick={handleShareViaWhatsApp}
+                onClick={openShareDialog}
                 className="gap-1.5 h-8 px-2.5"
               >
                 <Share2 className="h-3.5 w-3.5" />
                 <span className="hidden lg:inline">Share with your members</span>
                 <span className="lg:hidden">Share</span>
-              </Button>
-              <Button
-                variant={liveMode ? "default" : "outline"}
-                size="sm"
-                onClick={() => setLiveMode((v) => !v)}
-                className={liveMode ? "bg-green-600 hover:bg-green-700 text-white gap-1.5 h-8 px-2.5" : "gap-1.5 h-8 px-2.5"}
-              >
-                <Radio className={`h-3.5 w-3.5 ${liveMode ? "animate-pulse" : ""}`} />
-                {liveMode ? `Live (${countdown}s)` : "Live"}
               </Button>
             </div>
           </div>
@@ -285,25 +329,11 @@ function TrafficLightsContent() {
           <Button
             variant="outline"
             size="sm"
-            onClick={handleShareViaWhatsApp}
+            onClick={openShareDialog}
             className="gap-1.5 h-10 px-3 shrink-0"
-            aria-label="Share with your members on WhatsApp"
+            aria-label="Share with your members"
           >
             <Share2 className="h-3.5 w-3.5" />
-          </Button>
-          <Button
-            variant={liveMode ? "default" : "outline"}
-            size="sm"
-            onClick={() => setLiveMode((v) => !v)}
-            className={
-              liveMode
-                ? "bg-green-600 hover:bg-green-700 text-white gap-1.5 h-10 px-3 shrink-0"
-                : "gap-1.5 h-10 px-3 shrink-0"
-            }
-            aria-label={liveMode ? `Live mode on, refreshes in ${countdown}s` : "Enable live mode"}
-          >
-            <Radio className={`h-3.5 w-3.5 ${liveMode ? "animate-pulse" : ""}`} />
-            {liveMode ? countdown : "Live"}
           </Button>
         </div>
       </div>
@@ -447,6 +477,56 @@ function TrafficLightsContent() {
           </div>
         </div>
       )}
+
+      <Dialog open={shareDialogOpen} onOpenChange={setShareDialogOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Share with your members</DialogTitle>
+            <DialogDescription>
+              WhatsApp will open with this message. The public link and PIN (if set in Settings)
+              are filled in automatically.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            <Label htmlFor="share-draft" className="text-sm font-medium">
+              Message preview
+            </Label>
+            <textarea
+              id="share-draft"
+              readOnly
+              value={shareDraftLoading ? "Loading your PIN and link…" : shareDraftMessage || sharePreviewMessage}
+              rows={7}
+              className="w-full rounded-md border border-input bg-muted/40 px-3 py-2 text-sm font-mono leading-relaxed resize-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              aria-busy={shareDraftLoading}
+            />
+            {publicPin && !shareDraftLoading && (
+              <p className="text-xs text-muted-foreground">
+                PIN <span className="font-semibold text-foreground">{publicPin}</span> is included in
+                the message above.
+              </p>
+            )}
+          </div>
+          <DialogFooter className="flex-col-reverse sm:flex-row gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={handleCopyShareDraft}
+              disabled={shareDraftLoading}
+            >
+              Copy message
+            </Button>
+            <Button
+              type="button"
+              className="bg-[#25D366] hover:bg-[#1da851] text-white gap-1.5"
+              onClick={handleShareViaWhatsApp}
+              disabled={shareDraftLoading}
+            >
+              <Share2 className="h-4 w-4" />
+              Open in WhatsApp
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Member Improvement Modal */}
       <MemberImprovementModal
