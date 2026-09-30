@@ -12,7 +12,6 @@ import { PptLayoutOptionCard } from "@/components/settings/PptLayoutOptionCard";
 import { ScoringRulesTab } from "@/components/settings/ScoringRulesTab";
 import { MeetingAudioCard } from "@/components/audio/MeetingAudioCard";
 import {
-  SettingsVisibilityCard,
   normalizeSettingsTabVisibility,
   type SettingsTabId,
 } from "@/components/settings/SettingsVisibilityCard";
@@ -291,7 +290,6 @@ function SettingsContent() {
             <div className="space-y-6 animate-in fade-in-50 duration-200">
               <ChapterInfoTab />
               <SupportingChaptersCard />
-              <SettingsVisibilityCard />
             </div>
           )}
 

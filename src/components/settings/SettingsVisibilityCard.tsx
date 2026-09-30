@@ -1,7 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { useSession } from "next-auth/react";
+import { useEffect, useState } from "react";
 import { Eye, EyeOff, Loader2, Save } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -52,22 +51,14 @@ export function normalizeSettingsTabVisibility(raw: unknown): SettingsTabVisibil
   return base;
 }
 
+/** Super Admin only — controls which Settings tabs chapter users can see. */
 export function SettingsVisibilityCard() {
   const { selectedChapterId, selectedChapter, setSelectedChapter, isSuperAdmin } =
     useChapterContext();
-  const { data: session } = useSession();
   const [visibility, setVisibility] = useState<SettingsTabVisibility>(
     DEFAULT_SETTINGS_TAB_VISIBILITY
   );
   const [saving, setSaving] = useState(false);
-
-  const canEdit = useMemo(() => {
-    if (!selectedChapter || !session?.user) return false;
-    if (isSuperAdmin) return true;
-    if (session.user.role === "CHAPTER_ADMIN") return true;
-    if (session.user.role === "LT_MEMBER") return true;
-    return false;
-  }, [selectedChapter, session, isSuperAdmin]);
 
   useEffect(() => {
     const settings = selectedChapter?.settings;
@@ -78,8 +69,25 @@ export function SettingsVisibilityCard() {
     setVisibility(normalizeSettingsTabVisibility(raw));
   }, [selectedChapter]);
 
-  if (!selectedChapterId || !selectedChapter || !canEdit) {
+  if (!isSuperAdmin) {
     return null;
+  }
+
+  if (!selectedChapterId || !selectedChapter) {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Eye className="h-4 w-4 text-primary" />
+            Settings visibility
+          </CardTitle>
+          <CardDescription>
+            Select a chapter from the sidebar to configure which Settings tabs chapter admins can
+            see.
+          </CardDescription>
+        </CardHeader>
+      </Card>
+    );
   }
 
   async function handleSave() {
@@ -103,7 +111,7 @@ export function SettingsVisibilityCard() {
         settings: mergedSettings,
       });
       setVisibility(normalizeSettingsTabVisibility(mergedSettings.settingsTabVisibility));
-      toast.success("Settings visibility updated");
+      toast.success(`Settings visibility updated for ${selectedChapter.name}`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to save");
     } finally {
@@ -119,8 +127,9 @@ export function SettingsVisibilityCard() {
           Settings visibility
         </CardTitle>
         <CardDescription>
-          Toggle which Settings sections are visible for this chapter. Turn off sections you do
-          not need.
+          Super Admin only. Toggle which Settings sections chapter admins can see for{" "}
+          <span className="font-medium text-foreground">{selectedChapter.name}</span>. Use the
+          chapter switcher in the sidebar to configure another chapter.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">

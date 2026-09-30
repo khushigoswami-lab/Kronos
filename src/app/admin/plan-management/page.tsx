@@ -19,6 +19,7 @@ import {
 } from "@/hooks/useModules";
 import { formatCurrency } from "@/lib/utils";
 import { PagePlanMapEditor } from "@/components/admin/PagePlanMapEditor";
+import { SettingsVisibilityCard } from "@/components/settings/SettingsVisibilityCard";
 
 export default function AdminPlanManagementPage() {
   const { data, isLoading, error } = useModules();
@@ -141,6 +142,8 @@ export default function AdminPlanManagementPage() {
       </div>
 
       <PagePlanMapEditor />
+
+      <SettingsVisibilityCard />
 
       {isCreating && (
         <Card>

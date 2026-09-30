@@ -73,6 +73,14 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     const body = await request.json();
     const parsed = patchSettingsSchema.parse(body);
 
+    // Only Super Admin may change which Settings tabs chapter users can see.
+    if (parsed.settingsTabVisibility !== undefined && session.user.role !== "SUPER_ADMIN") {
+      return NextResponse.json(
+        { error: "Only Super Admin can update settings visibility" },
+        { status: 403 }
+      );
+    }
+
     const existing = await prisma.chapter.findUnique({
       where: { id: chapterId },
       select: { settings: true },
