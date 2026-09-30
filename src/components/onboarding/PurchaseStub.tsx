@@ -29,8 +29,22 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { evaluateVoucherFormula } from "@/lib/voucher-formula";
+import {
+  computeVoucherCartTotal,
+  DEFAULT_TRIAL_APPLICABLE_MODULES,
+  PPT_MODULE_KEY,
+  type VoucherDiscountType,
+} from "@/lib/voucher-pricing";
 import { formatCurrency } from "@/lib/utils";
 import { useZohoPayments, ZPAYMENTS_SDK_URL } from "@/hooks/useZohoPayments";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 
 interface ModuleRow {
   key: string;
@@ -98,15 +112,22 @@ export function PurchaseStub({
   const [voucherInput, setVoucherInput] = useState("");
   const [appliedVoucher, setAppliedVoucher] = useState<string | null>(null);
   const [voucherDetails, setVoucherDetails] = useState<{
-    discountType: "FIXED_TOTAL" | "PERCENTAGE" | "FLAT_DISCOUNT" | "CUSTOM_FORMULA";
+    discountType: VoucherDiscountType;
     discountValue: number;
     description?: string | null;
     maxDiscountCap?: number | null;
     customFormula?: string | null;
     formulaTarget?: string | null;
     trialTenureMonths?: number | null;
+    applicableModules?: string[] | null;
   } | null>(null);
   const [voucherError, setVoucherError] = useState<string | null>(null);
+  const [voucherPptDialogOpen, setVoucherPptDialogOpen] = useState(false);
+  const [pendingVoucher, setPendingVoucher] = useState<{
+    code: string;
+    details: NonNullable<typeof voucherDetails>;
+    isTrial: boolean;
+  } | null>(null);
   const confirmationHeadingRef = useRef<HTMLHeadingElement>(null);
 
   const isSeatUpgrade = Boolean(seatUpgrade?.isOverflow);
@@ -144,31 +165,88 @@ export function PurchaseStub({
   const isVoucherApplied = Boolean(appliedVoucher);
   const effectiveTotal = useMemo(() => {
     if (!isVoucherApplied || selectedKeys.size === 0) return grandTotal;
-    if (!voucherDetails || voucherDetails.discountType === "FIXED_TOTAL") {
-      return voucherDetails?.discountValue ?? 1;
-    }
-    if (voucherDetails.discountType === "PERCENTAGE") {
-      let discount = Math.round((grandTotal * voucherDetails.discountValue) / 100);
-      if (voucherDetails.maxDiscountCap) {
-        discount = Math.min(discount, voucherDetails.maxDiscountCap);
-      }
-      return Math.max(0, grandTotal - discount);
-    }
-    if (voucherDetails.discountType === "FLAT_DISCOUNT") {
-      return Math.max(0, grandTotal - voucherDetails.discountValue);
-    }
+    if (!voucherDetails) return 1;
+
+    let customFormulaFinalPrice: number | null = null;
     if (voucherDetails.discountType === "CUSTOM_FORMULA") {
+      const eligibleKeys = voucherDetails.applicableModules?.length
+        ? voucherDetails.applicableModules
+        : Array.from(selectedKeys);
+      const eligibleCart = lineItems
+        .filter((item) => eligibleKeys.includes(item.key))
+        .reduce((acc, item) => acc + item.totalCost, 0);
       const res = evaluateVoucherFormula(voucherDetails.customFormula || "", {
-        cartTotal: grandTotal,
-        moduleCount: selectedKeys.size,
-        formulaTarget: (voucherDetails.formulaTarget as any) || "DISCOUNT",
+        cartTotal: eligibleCart,
+        moduleCount: eligibleKeys.filter((k) => selectedKeys.has(k)).length,
+        formulaTarget: (voucherDetails.formulaTarget as "DISCOUNT" | "FINAL_PRICE") || "DISCOUNT",
       });
-      return res.valid ? res.finalPrice : grandTotal;
+      customFormulaFinalPrice = res.valid ? res.finalPrice : eligibleCart;
     }
-    return 1;
-  }, [isVoucherApplied, selectedKeys.size, grandTotal, voucherDetails]);
+
+    return computeVoucherCartTotal({
+      lineItems: lineItems.map((item) => ({ key: item.key, totalCost: item.totalCost })),
+      discountType: voucherDetails.discountType,
+      discountValue: voucherDetails.discountValue,
+      maxDiscountCap: voucherDetails.maxDiscountCap,
+      applicableModules: voucherDetails.applicableModules,
+      customFormulaFinalPrice,
+    }).effectiveTotal;
+  }, [isVoucherApplied, selectedKeys, grandTotal, voucherDetails, lineItems]);
 
   const SUPPORTED_VOUCHERS = new Set(["TEST1RS", "1RS", "ONE", "VOUCHER1", "TEST1", "ONEINR"]);
+
+  function unlockPresentationSuiteForPurchase() {
+    setLockedModules((prevLocked) => {
+      const ppt = prevLocked.find((m) => m.key === PPT_MODULE_KEY);
+      if (ppt) {
+        setModules((prev) => (prev.some((m) => m.key === PPT_MODULE_KEY) ? prev : [...prev, ppt]));
+      }
+      return prevLocked.filter((m) => m.key !== PPT_MODULE_KEY);
+    });
+  }
+
+  function commitVoucher(
+    code: string,
+    details: NonNullable<typeof voucherDetails>,
+    isTrial: boolean,
+    options?: { removePpt?: boolean }
+  ) {
+    if (options?.removePpt) {
+      setSelectedKeys((prev) => {
+        const next = new Set(prev);
+        next.delete(PPT_MODULE_KEY);
+        return next;
+      });
+    }
+    unlockPresentationSuiteForPurchase();
+    setAppliedVoucher(code);
+    setVoucherDetails(details);
+    setUsedTrialVoucher(isTrial);
+    setVoucherInput("");
+    setVoucherError(null);
+    setPendingVoucher(null);
+    setVoucherPptDialogOpen(false);
+  }
+
+  function maybeShowPptVoucherDialog(
+    code: string,
+    details: NonNullable<typeof voucherDetails>,
+    isTrial: boolean
+  ) {
+    const applicable = details.applicableModules ?? [];
+    const voucherExcludesPpt =
+      applicable.length > 0 && !applicable.includes(PPT_MODULE_KEY);
+    const pptSelected = selectedKeys.has(PPT_MODULE_KEY);
+    const pptLocked = lockedModules.some((m) => m.key === PPT_MODULE_KEY);
+
+    if (voucherExcludesPpt && (pptSelected || pptLocked)) {
+      setPendingVoucher({ code, details, isTrial });
+      setVoucherPptDialogOpen(true);
+      return;
+    }
+
+    commitVoucher(code, details, isTrial);
+  }
 
   function handleApplyVoucher() {
     setVoucherError(null);
@@ -182,16 +260,17 @@ export function PurchaseStub({
       return;
     }
     if (SUPPORTED_VOUCHERS.has(code)) {
-      setAppliedVoucher(code);
-      setVoucherDetails({
-        discountType: "FIXED_TOTAL",
-        discountValue: 1,
-        description: "1-month Traffic Lights trial for ₹1 (one use per chapter)",
-        trialTenureMonths: 1,
-      });
-      setUsedTrialVoucher(true);
-      setVoucherInput("");
-      setVoucherError(null);
+      maybeShowPptVoucherDialog(
+        code,
+        {
+          discountType: "FIXED_TOTAL",
+          discountValue: 1,
+          description: "1-month Traffic Lights trial for ₹1 (one use per chapter)",
+          trialTenureMonths: 1,
+          applicableModules: [...DEFAULT_TRIAL_APPLICABLE_MODULES],
+        },
+        true
+      );
       return;
     }
 
@@ -212,21 +291,27 @@ export function PurchaseStub({
             setVoucherError("Trial vouchers cannot be used when buying add-on modules.");
             return;
           }
-          setAppliedVoucher(v.code);
-          setVoucherDetails({
-            discountType: v.discountType,
-            discountValue: v.discountValue,
-            description: v.description,
-            maxDiscountCap: v.maxDiscountCap,
-            customFormula: v.customFormula,
-            formulaTarget: v.formulaTarget,
-            trialTenureMonths: v.trialTenureMonths ?? null,
-          });
-          setUsedTrialVoucher(
-            Boolean(v.trialTenureMonths) || SUPPORTED_VOUCHERS.has(String(v.code).toUpperCase())
+          const isTrial =
+            Boolean(v.trialTenureMonths) || SUPPORTED_VOUCHERS.has(String(v.code).toUpperCase());
+          maybeShowPptVoucherDialog(
+            v.code,
+            {
+              discountType: v.discountType,
+              discountValue: v.discountValue,
+              description: v.description,
+              maxDiscountCap: v.maxDiscountCap,
+              customFormula: v.customFormula,
+              formulaTarget: v.formulaTarget,
+              trialTenureMonths: v.trialTenureMonths ?? null,
+              applicableModules:
+                Array.isArray(v.applicableModules) && v.applicableModules.length > 0
+                  ? v.applicableModules
+                  : isTrial
+                    ? [...DEFAULT_TRIAL_APPLICABLE_MODULES]
+                    : null,
+            },
+            isTrial
           );
-          setVoucherInput("");
-          setVoucherError(null);
         } else {
           setVoucherError(
             body.error || `"${voucherInput}" is not a valid voucher.`
@@ -734,11 +819,30 @@ export function PurchaseStub({
                   key={mod.key}
                   className="flex items-start gap-4 rounded-lg border border-dashed p-4 bg-muted/30 opacity-90"
                 >
-                  <div className="mt-1 h-4 w-4 rounded border border-muted-foreground/40" aria-hidden="true" />
+                  {appliedVoucher && mod.key === PPT_MODULE_KEY ? (
+                    <Checkbox
+                      id={`module-locked-${mod.key}`}
+                      checked={selectedKeys.has(mod.key)}
+                      onCheckedChange={(checked) => {
+                        unlockPresentationSuiteForPurchase();
+                        setSelectedKeys((prev) => {
+                          const next = new Set(prev);
+                          if (checked) next.add(PPT_MODULE_KEY);
+                          else next.delete(PPT_MODULE_KEY);
+                          return next;
+                        });
+                      }}
+                      className="mt-1"
+                    />
+                  ) : (
+                    <div className="mt-1 h-4 w-4 rounded border border-muted-foreground/40" aria-hidden="true" />
+                  )}
                   <div className="flex-1 space-y-1">
                     <p className="text-base font-semibold text-foreground">{mod.name}</p>
                     <p className="text-sm text-muted-foreground">
-                      Available after login — buy from Billing once your chapter is set up.
+                      {appliedVoucher && mod.key === PPT_MODULE_KEY
+                        ? "You can buy this with your voucher cart — voucher discount does not apply to Presentation Suite."
+                        : "Available after login — buy from Billing once your chapter is set up."}
                     </p>
                   </div>
                   <div className="text-right">
@@ -746,6 +850,11 @@ export function PurchaseStub({
                       {formatCurrency(mod.pricePerMemberPerTenure, mod.currency)}
                     </div>
                     <span className="text-[11px] text-muted-foreground">/ member / 6 mo</span>
+                    {appliedVoucher && mod.key === PPT_MODULE_KEY && (
+                      <span className="mt-0.5 block text-[10px] font-semibold uppercase tracking-wide text-amber-600">
+                        Voucher N/A
+                      </span>
+                    )}
                   </div>
                 </div>
               ))}
@@ -804,6 +913,14 @@ export function PurchaseStub({
                     <span className="font-medium text-foreground">
                       {formatCurrency(item.totalCost, item.currency)}
                     </span>
+                    {appliedVoucher &&
+                      voucherDetails?.applicableModules &&
+                      voucherDetails.applicableModules.length > 0 &&
+                      !voucherDetails.applicableModules.includes(item.key) && (
+                        <span className="block text-[10px] text-amber-600 font-medium">
+                          Full price (voucher N/A)
+                        </span>
+                      )}
                   </div>
                 ))}
               </div>
@@ -894,7 +1011,11 @@ export function PurchaseStub({
                 <div>
                   <span className="text-sm font-semibold text-foreground">Total Investment</span>
                   <span className="text-xs text-muted-foreground block">
-                    {appliedVoucher ? "Special Voucher pricing" : "For 6 months chapter tenure"}
+                    {appliedVoucher
+                      ? selectedKeys.has(PPT_MODULE_KEY)
+                        ? "Voucher on Traffic Lights + full price for Presentation Suite"
+                        : "Special Voucher pricing"
+                      : "For 6 months chapter tenure"}
                   </span>
                 </div>
                 <div className="text-right">
@@ -966,6 +1087,47 @@ export function PurchaseStub({
           </p>
         </CardFooter>
       </Card>
+
+      <Dialog open={voucherPptDialogOpen} onOpenChange={setVoucherPptDialogOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Voucher applies to Traffic Lights only</DialogTitle>
+            <DialogDescription className="space-y-2 text-left">
+              <span className="block">
+                To use this voucher, Presentation Suite is not included in the discount.
+                Remove Presentation Suite if you only want the voucher trial, or keep it
+                and pay full price for Presentation Suite.
+              </span>
+              <span className="block text-foreground/80">
+                You can still buy Presentation Suite now — the voucher will not apply to it.
+              </span>
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="flex-col sm:flex-row gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                if (!pendingVoucher) return;
+                commitVoucher(pendingVoucher.code, pendingVoucher.details, pendingVoucher.isTrial, {
+                  removePpt: true,
+                });
+              }}
+            >
+              Remove Presentation Suite
+            </Button>
+            <Button
+              type="button"
+              onClick={() => {
+                if (!pendingVoucher) return;
+                commitVoucher(pendingVoucher.code, pendingVoucher.details, pendingVoucher.isTrial);
+              }}
+            >
+              Keep &amp; pay full PPT price
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

@@ -4,6 +4,11 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { zohoClient } from "@/lib/zoho";
 import { evaluateVoucherFormula } from "@/lib/voucher-formula";
+import {
+  computeVoucherCartTotal,
+  DEFAULT_TRIAL_APPLICABLE_MODULES,
+  PPT_MODULE_KEY,
+} from "@/lib/voucher-pricing";
 import { memberBandIdSchema, memberBandUpperBound } from "@/lib/validations/member-bands";
 import { getPlatformSettings } from "@/lib/billing-settings";
 import {
@@ -148,7 +153,13 @@ export async function POST(request: NextRequest) {
     });
 
     if (purchaseContext === "signup") {
-      const blocked = activeModules.filter((m) => !m.purchasableAtSignup);
+      // Presentation Suite may be purchased at signup when a voucher is used,
+      // but the voucher discount does not apply to it.
+      const blocked = activeModules.filter((m) => {
+        if (m.purchasableAtSignup) return false;
+        if (voucherCode && m.key === PPT_MODULE_KEY) return false;
+        return true;
+      });
       if (blocked.length > 0) {
         return NextResponse.json(
           {
@@ -167,6 +178,16 @@ export async function POST(request: NextRequest) {
 
   let appliedVoucher: string | null = null;
   let trialTenureMonths: number | null = null;
+  let voucherApplicableModules: string[] | null = null;
+  let voucherDiscountType: string | null = null;
+  let voucherDiscountValue: number | null = null;
+
+  const buildLineItems = () =>
+    activeModules.map((m) => ({
+      key: m.key,
+      totalCost: Number(m.pricePerMemberPerTenure) * seatCount,
+    }));
+
   if (voucherCode) {
     const normalized = voucherCode.trim().toUpperCase();
     const now = new Date();
@@ -264,25 +285,79 @@ export async function POST(request: NextRequest) {
       }
 
       appliedVoucher = normalized;
+      voucherApplicableModules =
+        dbVoucher.applicableModules && dbVoucher.applicableModules.length > 0
+          ? dbVoucher.applicableModules
+          : null;
+      voucherDiscountType = dbVoucher.discountType;
+      voucherDiscountValue = Number(dbVoucher.discountValue);
       if (dbVoucher.trialTenureMonths != null && dbVoucher.trialTenureMonths > 0) {
         trialTenureMonths = dbVoucher.trialTenureMonths;
+        if (!voucherApplicableModules) {
+          voucherApplicableModules = [...DEFAULT_TRIAL_APPLICABLE_MODULES];
+        }
       }
       const val = Number(dbVoucher.discountValue);
-      if (dbVoucher.discountType === "FIXED_TOTAL") {
-        totalAmount = val;
-      } else if (dbVoucher.discountType === "PERCENTAGE") {
-        let discount = Math.round((totalAmount * val) / 100);
-        if (dbVoucher.maxDiscountCap !== null) {
-          discount = Math.min(discount, Number(dbVoucher.maxDiscountCap));
+      if (isSeatUpgrade) {
+        // Seat upgrades keep legacy whole-cart voucher math (prorated line items differ).
+        if (dbVoucher.discountType === "FIXED_TOTAL") {
+          totalAmount = val;
+        } else if (dbVoucher.discountType === "PERCENTAGE") {
+          let discount = Math.round((totalAmount * val) / 100);
+          if (dbVoucher.maxDiscountCap !== null) {
+            discount = Math.min(discount, Number(dbVoucher.maxDiscountCap));
+          }
+          totalAmount = Math.max(0, totalAmount - discount);
+        } else if (dbVoucher.discountType === "FLAT_DISCOUNT") {
+          totalAmount = Math.max(0, totalAmount - val);
+        } else if (dbVoucher.discountType === "CUSTOM_FORMULA") {
+          const formulaRes = evaluateVoucherFormula(dbVoucher.customFormula || "", {
+            cartTotal: totalAmount,
+            moduleCount: activeModules.length,
+            formulaTarget: (dbVoucher.formulaTarget as "DISCOUNT" | "FINAL_PRICE") || "DISCOUNT",
+          });
+          if (!formulaRes.valid) {
+            return NextResponse.json(
+              { success: false, error: `Voucher formula error: ${formulaRes.error}` },
+              { status: 400 }
+            );
+          }
+          totalAmount = formulaRes.finalPrice;
         }
-        totalAmount = Math.max(0, totalAmount - discount);
+      } else if (dbVoucher.discountType === "FIXED_TOTAL") {
+        totalAmount = computeVoucherCartTotal({
+          lineItems: buildLineItems(),
+          discountType: "FIXED_TOTAL",
+          discountValue: val,
+          applicableModules: voucherApplicableModules,
+        }).effectiveTotal;
+      } else if (dbVoucher.discountType === "PERCENTAGE") {
+        totalAmount = computeVoucherCartTotal({
+          lineItems: buildLineItems(),
+          discountType: "PERCENTAGE",
+          discountValue: val,
+          maxDiscountCap:
+            dbVoucher.maxDiscountCap !== null ? Number(dbVoucher.maxDiscountCap) : null,
+          applicableModules: voucherApplicableModules,
+        }).effectiveTotal;
       } else if (dbVoucher.discountType === "FLAT_DISCOUNT") {
-        totalAmount = Math.max(0, totalAmount - val);
+        totalAmount = computeVoucherCartTotal({
+          lineItems: buildLineItems(),
+          discountType: "FLAT_DISCOUNT",
+          discountValue: val,
+          applicableModules: voucherApplicableModules,
+        }).effectiveTotal;
       } else if (dbVoucher.discountType === "CUSTOM_FORMULA") {
+        const { eligibleTotal } = computeVoucherCartTotal({
+          lineItems: buildLineItems(),
+          discountType: "FIXED_TOTAL",
+          discountValue: 0,
+          applicableModules: voucherApplicableModules,
+        });
         const formulaRes = evaluateVoucherFormula(dbVoucher.customFormula || "", {
-          cartTotal: totalAmount,
+          cartTotal: eligibleTotal > 0 ? eligibleTotal : totalAmount,
           moduleCount: activeModules.length,
-          formulaTarget: (dbVoucher.formulaTarget as any) || "DISCOUNT",
+          formulaTarget: (dbVoucher.formulaTarget as "DISCOUNT" | "FINAL_PRICE") || "DISCOUNT",
         });
         if (!formulaRes.valid) {
           return NextResponse.json(
@@ -290,7 +365,13 @@ export async function POST(request: NextRequest) {
             { status: 400 }
           );
         }
-        totalAmount = formulaRes.finalPrice;
+        totalAmount = computeVoucherCartTotal({
+          lineItems: buildLineItems(),
+          discountType: "CUSTOM_FORMULA",
+          discountValue: 0,
+          applicableModules: voucherApplicableModules,
+          customFormulaFinalPrice: formulaRes.finalPrice,
+        }).effectiveTotal;
       }
     } else if (ONE_RUPEE_VOUCHERS.has(normalized)) {
       const chapterUse = await assertVoucherAvailableForChapter({
@@ -304,8 +385,18 @@ export async function POST(request: NextRequest) {
       appliedVoucher = normalized;
       // Hardcoded ₹1 codes imply a 1-month Traffic Lights trial.
       trialTenureMonths = 1;
+      voucherApplicableModules = [...DEFAULT_TRIAL_APPLICABLE_MODULES];
+      voucherDiscountType = "FIXED_TOTAL";
+      voucherDiscountValue = 1;
       if (activeModules.length > 0 || isSeatUpgrade) {
-        totalAmount = 1;
+        totalAmount = isSeatUpgrade
+          ? 1
+          : computeVoucherCartTotal({
+              lineItems: buildLineItems(),
+              discountType: "FIXED_TOTAL",
+              discountValue: 1,
+              applicableModules: voucherApplicableModules,
+            }).effectiveTotal;
       }
     } else {
       return NextResponse.json(
@@ -348,6 +439,9 @@ export async function POST(request: NextRequest) {
           newSeatCeiling,
           appliedVoucher,
           trialTenureMonths,
+          voucherApplicableModules,
+          voucherDiscountType,
+          voucherDiscountValue,
           unitPrices: activeModules.map((m) => ({
             key: m.key,
             name: m.name,

@@ -4,6 +4,11 @@ import { prisma } from "@/lib/prisma";
 import { getPlatformSettings } from "@/lib/billing-settings";
 import { generateAutoLoginToken } from "@/lib/auth-utils";
 import { ZohoPaymentsClient, zohoClient } from "@/lib/zoho";
+import {
+  allocateVoucherModulePrices,
+  DEFAULT_TRIAL_APPLICABLE_MODULES,
+  type VoucherDiscountType,
+} from "@/lib/voucher-pricing";
 
 const verifySchema = z.object({
   chapterId: z.string().min(1),
@@ -220,6 +225,33 @@ export async function POST(request: NextRequest) {
             : { status: "ACTIVE", purchasableAtSignup: true },
       });
 
+      const applicableModules: string[] | null = Array.isArray(orderPayload?.voucherApplicableModules)
+        ? orderPayload.voucherApplicableModules
+        : isVoucherActive
+          ? [...DEFAULT_TRIAL_APPLICABLE_MODULES]
+          : null;
+      const discountType = (orderPayload?.voucherDiscountType as VoucherDiscountType) || "FIXED_TOTAL";
+      const discountValue =
+        typeof orderPayload?.voucherDiscountValue === "number"
+          ? orderPayload.voucherDiscountValue
+          : 1;
+
+      const allocated = isVoucherActive
+        ? allocateVoucherModulePrices({
+            modules: modules.map((mod) => ({
+              key: mod.key,
+              fullPrice: Number(mod.pricePerMemberPerTenure) * seatCount,
+            })),
+            discountType,
+            discountValue,
+            applicableModules,
+          })
+        : modules.map((mod) => ({
+            key: mod.key,
+            amount: Number(mod.pricePerMemberPerTenure) * seatCount,
+          }));
+      const amountByKey = new Map(allocated.map((row) => [row.key, row.amount]));
+
       for (let i = 0; i < modules.length; i++) {
         const mod = modules[i];
         const sub = await tx.chapterModuleSubscription.upsert({
@@ -238,11 +270,7 @@ export async function POST(request: NextRequest) {
           },
         });
 
-        const modulePrice = isVoucherActive
-          ? i === 0
-            ? 1
-            : 0
-          : Number(mod.pricePerMemberPerTenure) * seatCount;
+        const modulePrice = amountByKey.get(mod.key) ?? 0;
 
         // Record payment audit entry
         if (!bypassPayment && payment_id) {

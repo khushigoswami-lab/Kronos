@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useState, useEffect } from "react";
+import { Suspense, useState, useEffect, useMemo } from "react";
 import { useSearchParams, useRouter, usePathname } from "next/navigation";
 import { ProfileTab } from "@/components/settings/ProfileTab";
 import { ChapterInfoTab } from "@/components/settings/ChapterInfoTab";
@@ -11,6 +11,11 @@ import { ChapterPPTDefaultsTab } from "@/components/settings/ChapterPPTDefaultsT
 import { PptLayoutOptionCard } from "@/components/settings/PptLayoutOptionCard";
 import { ScoringRulesTab } from "@/components/settings/ScoringRulesTab";
 import { MeetingAudioCard } from "@/components/audio/MeetingAudioCard";
+import {
+  SettingsVisibilityCard,
+  normalizeSettingsTabVisibility,
+  type SettingsTabId,
+} from "@/components/settings/SettingsVisibilityCard";
 import { useChapterContext } from "@/contexts/ChapterContext";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
@@ -63,7 +68,7 @@ const SETTINGS_CATEGORIES = [
   },
 ] as const;
 
-type TabId = (typeof SETTINGS_CATEGORIES)[number]["id"];
+type TabId = SettingsTabId;
 
 function normalizeTab(param: string | null): TabId {
   if (!param) return "chapter";
@@ -85,11 +90,40 @@ function SettingsContent() {
   const tabParam = searchParams.get("tab");
   const [activeTab, setActiveTab] = useState<TabId>(() => normalizeTab(tabParam));
 
-  // Keep state in sync with URL search params
+  const tabVisibility = useMemo(() => {
+    const settings = selectedChapter?.settings;
+    const raw =
+      settings && typeof settings === "object" && "settingsTabVisibility" in settings
+        ? (settings as Record<string, unknown>).settingsTabVisibility
+        : null;
+    return normalizeSettingsTabVisibility(raw);
+  }, [selectedChapter?.settings]);
+
+  const visibleCategories = useMemo(
+    () => SETTINGS_CATEGORIES.filter((cat) => tabVisibility[cat.id]),
+    [tabVisibility]
+  );
+
+  // Keep state in sync with URL search params + visibility
   useEffect(() => {
     const normalized = normalizeTab(tabParam);
-    setActiveTab(normalized);
-  }, [tabParam]);
+    if (!tabVisibility[normalized]) {
+      const fallback = visibleCategories[0]?.id ?? "account";
+      if (activeTab !== fallback) {
+        setActiveTab(fallback);
+      }
+      if (tabParam !== fallback) {
+        const params = new URLSearchParams(searchParams.toString());
+        params.set("tab", fallback);
+        router.replace(`${pathname}?${params.toString()}`, { scroll: false });
+      }
+      return;
+    }
+    if (activeTab !== normalized) {
+      setActiveTab(normalized);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only react to URL/visibility changes
+  }, [tabParam, tabVisibility, visibleCategories, pathname]);
 
   const handleTabChange = (tabId: TabId) => {
     setActiveTab(tabId);
@@ -99,7 +133,10 @@ function SettingsContent() {
     router.replace(`${pathname}?${params.toString()}`, { scroll: false });
   };
 
-  const currentCategory = SETTINGS_CATEGORIES.find((c) => c.id === activeTab) || SETTINGS_CATEGORIES[0];
+  const currentCategory =
+    visibleCategories.find((c) => c.id === activeTab) ||
+    visibleCategories[0] ||
+    SETTINGS_CATEGORIES[SETTINGS_CATEGORIES.length - 1];
   const CurrentIcon = currentCategory.icon;
 
   return (
@@ -127,7 +164,7 @@ function SettingsContent() {
       {/* Mobile/Tablet Horizontal Tabs */}
       <div className="lg:hidden">
         <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none border-b border-border/60">
-          {SETTINGS_CATEGORIES.map((cat) => {
+          {visibleCategories.map((cat) => {
             const Icon = cat.icon;
             const isActive = activeTab === cat.id;
             return (
@@ -161,7 +198,7 @@ function SettingsContent() {
               aria-label="Settings Categories"
               className="rounded-2xl border border-border/80 bg-card p-2 shadow-xs space-y-1"
             >
-              {SETTINGS_CATEGORIES.map((cat) => {
+              {visibleCategories.map((cat) => {
                 const Icon = cat.icon;
                 const isActive = activeTab === cat.id;
 
@@ -250,15 +287,16 @@ function SettingsContent() {
           </div>
 
           {/* Tab 1: Chapter Profile */}
-          {activeTab === "chapter" && (
+          {activeTab === "chapter" && tabVisibility.chapter && (
             <div className="space-y-6 animate-in fade-in-50 duration-200">
               <ChapterInfoTab />
               <SupportingChaptersCard />
+              <SettingsVisibilityCard />
             </div>
           )}
 
           {/* Tab 2: Presentation & Media */}
-          {activeTab === "presentations" && (
+          {activeTab === "presentations" && tabVisibility.presentations && (
             <div className="space-y-6 animate-in fade-in-50 duration-200">
               <ChapterPPTDefaultsTab />
               <PptLayoutOptionCard />
@@ -269,7 +307,7 @@ function SettingsContent() {
           )}
 
           {/* Tab 3: BNI Automation & Sync */}
-          {activeTab === "automation" && (
+          {activeTab === "automation" && tabVisibility.automation && (
             <div className="space-y-6 animate-in fade-in-50 duration-200">
               <BniAutomationTab />
               <SchedulingTab />
@@ -277,14 +315,14 @@ function SettingsContent() {
           )}
 
           {/* Tab 4: Scoring & Rules */}
-          {activeTab === "rules" && (
+          {activeTab === "rules" && tabVisibility.rules && (
             <div className="space-y-6 animate-in fade-in-50 duration-200">
               <ScoringRulesTab />
             </div>
           )}
 
           {/* Tab 5: My Account & Profile */}
-          {activeTab === "account" && (
+          {activeTab === "account" && tabVisibility.account && (
             <div className="space-y-6 animate-in fade-in-50 duration-200">
               <ProfileTab />
             </div>

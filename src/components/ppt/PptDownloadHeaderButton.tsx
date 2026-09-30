@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useMemo, useEffect } from "react";
+import { usePathname } from "next/navigation";
 import { Download, Loader2, Presentation, Clock, CheckCircle2, AlertCircle } from "lucide-react";
 import { nextWednesday, formatDistanceToNow } from "date-fns";
 import { Badge } from "@/components/ui/badge";
@@ -32,6 +33,21 @@ import {
   type PptDeckType,
 } from "@/lib/ppt/deck-type";
 
+/** Traffic Lights module pages — hide header Download PPT on these routes. */
+const TRAFFIC_LIGHTS_MODULE_PATHS = [
+  "/traffic-lights",
+  "/scoring-system",
+  "/evolution",
+  "/members",
+  "/settings",
+] as const;
+
+function isTrafficLightsModulePath(pathname: string): boolean {
+  return TRAFFIC_LIGHTS_MODULE_PATHS.some(
+    (path) => pathname === path || pathname.endsWith(path) || pathname.includes(`${path}/`)
+  );
+}
+
 interface SlipsAuditInfo {
   completedAt: string | null;
   reportMonth?: string | null;
@@ -47,8 +63,10 @@ function toIsoDate(d: Date): string {
 
 export function PptDownloadHeaderButton() {
   const { data: session } = useSession();
+  const pathname = usePathname();
   const { selectedChapterId: chapterId } = useChapterContext();
   const [open, setOpen] = useState(false);
+  const hideOnTrafficLightsPages = isTrafficLightsModulePath(pathname || "");
 
   const defaultDate = useMemo(() => toIsoDate(nextWednesday(new Date())), []);
   const [meetingDate, setMeetingDate] = useState(defaultDate);
@@ -103,7 +121,7 @@ export function PptDownloadHeaderButton() {
     return isPresident || isVp || isLtMember;
   }, [session]);
 
-  if (!isAuthorized || !chapterId) {
+  if (!isAuthorized || !chapterId || hideOnTrafficLightsPages) {
     return null;
   }
 
