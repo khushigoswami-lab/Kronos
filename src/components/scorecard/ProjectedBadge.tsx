@@ -28,12 +28,7 @@ export function ProjectedBadge({ className, id }: ProjectedBadgeProps) {
         aria-hidden="true"
         className="inline-block h-2 w-2 rounded-full bg-muted-foreground/60 animate-pulse"
       />
-      <span className="font-semibold text-foreground">
-        Projected
-      </span>
-      <span className="text-[11px] opacity-75 hidden sm:inline">
-        (Forecast)
-      </span>
+      <span className="font-semibold text-foreground">Projected</span>
     </div>
   );
 }

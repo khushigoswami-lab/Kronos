@@ -251,62 +251,42 @@ export function PublicScoreBoard({
     grey: members.filter((m) => isMemberGrey(m.colorStatus)).length,
   };
 
+  const projectedDisclaimer =
+    "Scores are forecasted at current run-rate pace assuming 100% attendance in future meetings. Oldest month in the rolling 6-month window has been dropped.";
+
   return (
     <div className="flex flex-col min-h-full">
+      {isProjected && (
+        <div className="mb-3 flex items-start gap-2.5 p-3 rounded-xl bg-card border border-border/80 text-xs text-muted-foreground shadow-2xs">
+          <Info className="w-4 h-4 shrink-0 text-muted-foreground/80 mt-0.5" />
+          <p className="leading-relaxed">
+            <strong className="text-foreground">Projected Analysis:</strong> {projectedDisclaimer}
+          </p>
+        </div>
+      )}
+
       {/* Compact Cohesive Dashboard Header Toolbar */}
       <header className="bg-card border border-border/80 rounded-2xl shadow-xs p-3.5 sm:p-5 mb-4 sm:mb-5 transition-all">
-        {/* Top Row: Brand, Status, Period Range & Theme Toggle */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 sm:pb-4 border-b border-border/60">
-          <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
-              {chapterName}
-            </h1>
+        {/* Top Row: chapter, period, live badge — single line */}
+        <div className="flex flex-nowrap items-center gap-2 sm:gap-3 overflow-x-auto pb-3 sm:pb-4 border-b border-border/60 hide-scrollbar">
+          <h1 className="text-lg sm:text-2xl font-bold tracking-tight text-foreground shrink-0">
+            {chapterName}
+          </h1>
 
-            {isProjected ? (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-muted text-muted-foreground border border-border text-[11px] font-semibold uppercase tracking-wider shadow-2xs">
-                <span className="w-1.5 h-1.5 rounded-full bg-muted-foreground/60 animate-pulse" />
-                Projected Forecast
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/60 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800/40 text-[11px] font-semibold uppercase tracking-wider shadow-2xs">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                Live
-              </span>
-            )}
+          {!isProjected && (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/60 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800/40 text-[11px] font-semibold uppercase tracking-wider shadow-2xs shrink-0">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+              Live
+            </span>
+          )}
 
-            {/* Integrated Period Controls or Date Label */}
-            {periodControls ? (
-              <div className="shrink-0">{periodControls}</div>
-            ) : (
-              <span className="text-xs font-medium text-muted-foreground bg-muted/60 px-2.5 py-1 rounded-md border border-border/60">
-                {periodLabel}
-              </span>
-            )}
-          </div>
-
-          <div className="flex items-center gap-2 sm:gap-3 justify-end">
-            {/* Quick Status Dots Summary */}
-            <div className="hidden sm:flex items-center gap-2 text-xs font-medium text-muted-foreground bg-muted/50 px-2.5 py-1 rounded-lg border border-border/60">
-              <span className="font-semibold text-foreground">{summary.all}</span>
-              <span className="text-border">|</span>
-              <span className="inline-flex items-center gap-1" title="Green">
-                <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                <span>{summary.green}</span>
-              </span>
-              <span className="inline-flex items-center gap-1" title="Amber">
-                <span className="w-2 h-2 rounded-full bg-amber-500" />
-                <span>{summary.amber}</span>
-              </span>
-              <span className="inline-flex items-center gap-1" title="Red">
-                <span className="w-2 h-2 rounded-full bg-rose-500" />
-                <span>{summary.red}</span>
-              </span>
-              <span className="inline-flex items-center gap-1" title="Gray">
-                <span className="w-2 h-2 rounded-full bg-slate-400" />
-                <span>{summary.grey}</span>
-              </span>
-            </div>
-          </div>
+          {periodControls ? (
+            <div className="shrink-0 min-w-0">{periodControls}</div>
+          ) : (
+            <span className="text-xs font-medium text-muted-foreground bg-muted/60 px-2.5 py-1 rounded-md border border-border/60 shrink-0">
+              {periodLabel}
+            </span>
+          )}
         </div>
 
         {/* Toolbar Row: Search, Segmented Status Filter & Sort Dropdown */}
@@ -484,17 +464,7 @@ export function PublicScoreBoard({
           )}
         </div>
 
-        {/* Informational Context Banner */}
-        {isProjected ? (
-          <div className="mt-6 flex items-start gap-2.5 p-3 rounded-xl bg-card border border-border/80 text-xs text-muted-foreground shadow-2xs">
-            <Info className="w-4 h-4 shrink-0 text-muted-foreground/80 mt-0.5" />
-            <p className="leading-relaxed">
-              <strong className="text-foreground">Projected Analysis:</strong> Scores are forecasted at current
-              run-rate pace assuming 100% attendance in future meetings. Oldest month in the rolling 6-month
-              window has been dropped.
-            </p>
-          </div>
-        ) : (
+        {!isProjected && (
           <div className="mt-6 flex items-start gap-2.5 p-3 rounded-xl bg-card border border-border/80 text-xs text-muted-foreground shadow-2xs">
             <Info className="w-4 h-4 shrink-0 text-muted-foreground/70 mt-0.5" />
             <p className="leading-relaxed">

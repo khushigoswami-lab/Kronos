@@ -1,7 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useCallback } from "react";
 import { PublicPinPrompt } from "./PublicPinPrompt";
+
+function unlockStorageKey(token: string) {
+  return `public-scoreboard-unlock:${token}`;
+}
 
 interface PublicPinGateProps {
   pinRequired: boolean;
@@ -21,7 +25,21 @@ export function PublicPinGate({
   chapterName,
   children,
 }: PublicPinGateProps) {
-  const [unlocked, setUnlocked] = useState(!pinRequired);
+  const storageKey = unlockStorageKey(token);
+  const [unlocked, setUnlocked] = useState(() => {
+    if (!pinRequired) return true;
+    if (typeof window === "undefined") return false;
+    return sessionStorage.getItem(storageKey) === "1";
+  });
+
+  const handleUnlock = useCallback(() => {
+    try {
+      sessionStorage.setItem(storageKey, "1");
+    } catch {
+      // ignore private mode / quota errors
+    }
+    setUnlocked(true);
+  }, [storageKey]);
 
   if (!unlocked) {
     return (
@@ -29,7 +47,7 @@ export function PublicPinGate({
         <PublicPinPrompt
           token={token}
           chapterName={chapterName}
-          onUnlock={() => setUnlocked(true)}
+          onUnlock={handleUnlock}
         />
       </div>
     );
