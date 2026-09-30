@@ -151,8 +151,9 @@ function TrafficLightsContent() {
     return () => clearInterval(tick);
   }, [liveMode]);
 
-  // When searching, load a large page so client filter covers the chapter.
-  const effectiveLimit = search.trim() ? Math.max(limit, 500) : limit;
+  // When searching, load the API max page size so client filter covers more members.
+  // Traffic-lights API enforces limit.max(100) — exceeding that returns Validation error.
+  const effectiveLimit = search.trim() ? 100 : limit;
   const effectivePage = search.trim() ? 1 : page;
 
   const { data, isLoading, error, refetch } = useTrafficLights({
