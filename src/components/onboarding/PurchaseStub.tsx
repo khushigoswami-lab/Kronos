@@ -1088,25 +1088,49 @@ export function PurchaseStub({
         </CardFooter>
       </Card>
 
-      <Dialog open={voucherPptDialogOpen} onOpenChange={setVoucherPptDialogOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Voucher applies to Traffic Lights only</DialogTitle>
-            <DialogDescription className="space-y-2 text-left">
-              <span className="block">
-                To use this voucher, Presentation Suite is not included in the discount.
-                Remove Presentation Suite if you only want the voucher trial, or keep it
-                and pay full price for Presentation Suite.
-              </span>
-              <span className="block text-foreground/80">
-                You can still buy Presentation Suite now — the voucher will not apply to it.
-              </span>
+      <Dialog
+        open={voucherPptDialogOpen}
+        onOpenChange={(open) => {
+          setVoucherPptDialogOpen(open);
+          if (!open) setPendingVoucher(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-lg gap-0 p-0 overflow-hidden">
+          <DialogHeader className="space-y-3 px-6 pt-6 pb-4 border-b border-border/70 text-left">
+            <DialogTitle className="text-lg leading-snug pr-6">
+              Voucher applies to Traffic Lights only
+            </DialogTitle>
+            <DialogDescription asChild>
+              <div className="space-y-3 text-sm text-muted-foreground text-left">
+                <p>
+                  This voucher discounts <span className="font-medium text-foreground">Traffic Lights</span>{" "}
+                  only. <span className="font-medium text-foreground">Presentation Suite</span> stays at
+                  full price if you keep it in your cart.
+                </p>
+                <div className="rounded-lg border border-amber-200/80 bg-amber-50 px-3.5 py-3 text-amber-950 dark:border-amber-800/50 dark:bg-amber-950/40 dark:text-amber-100">
+                  <p className="text-xs leading-relaxed">
+                    You can still buy Presentation Suite now — the voucher will not reduce its price.
+                  </p>
+                </div>
+              </div>
             </DialogDescription>
           </DialogHeader>
-          <DialogFooter className="flex-col sm:flex-row gap-2">
+
+          <DialogFooter className="flex-col gap-2 px-6 py-4 sm:flex-col bg-muted/30">
+            <Button
+              type="button"
+              className="w-full h-10"
+              onClick={() => {
+                if (!pendingVoucher) return;
+                commitVoucher(pendingVoucher.code, pendingVoucher.details, pendingVoucher.isTrial);
+              }}
+            >
+              Keep Presentation Suite at full price
+            </Button>
             <Button
               type="button"
               variant="outline"
+              className="w-full h-10"
               onClick={() => {
                 if (!pendingVoucher) return;
                 commitVoucher(pendingVoucher.code, pendingVoucher.details, pendingVoucher.isTrial, {
@@ -1115,15 +1139,6 @@ export function PurchaseStub({
               }}
             >
               Remove Presentation Suite
-            </Button>
-            <Button
-              type="button"
-              onClick={() => {
-                if (!pendingVoucher) return;
-                commitVoucher(pendingVoucher.code, pendingVoucher.details, pendingVoucher.isTrial);
-              }}
-            >
-              Keep &amp; pay full PPT price
             </Button>
           </DialogFooter>
         </DialogContent>
