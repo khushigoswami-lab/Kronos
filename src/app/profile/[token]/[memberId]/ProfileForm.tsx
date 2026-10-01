@@ -1625,9 +1625,12 @@ export function ProfileForm({
           key={otpModalKey}
           open={otpModalOpen}
           onClose={() => {
-            // Only allow dismiss after a successful verification (handler
-            // already closes it). Keep it open otherwise — this is the gate.
-            if (verifiedOtp) setOtpModalOpen(false);
+            // Allow the member to dismiss. If they haven't verified yet,
+            // reset back to idle so they can re-select a member or retry.
+            setOtpModalOpen(false);
+            if (!verifiedOtp) {
+              setSessionStatus("idle");
+            }
           }}
           onVerified={handleOtpVerified}
           token={token}
