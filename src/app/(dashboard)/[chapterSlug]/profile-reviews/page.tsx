@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { useParams } from "next/navigation";
 import { useChapterContext } from "@/contexts/ChapterContext";
 import { useProfileSubmissions } from "@/hooks/useProfileSubmissions";
 import { Badge } from "@/components/ui/badge";
@@ -33,7 +34,12 @@ function formatSubmissionDate(submission: { submittedAt?: string | null; created
 }
 
 export default function ProfileReviewsPage() {
+  const params = useParams();
   const { selectedChapterId: chapterId, selectedChapter } = useChapterContext();
+  const chapterSlug =
+    (params?.chapterSlug as string) ||
+    selectedChapter?.slug ||
+    "kronos";
   const [statusFilter, setStatusFilter] = useState<string | undefined>(undefined);
   const [copied, setCopied] = useState(false);
   const { data, isLoading, error } = useProfileSubmissions(chapterId ?? null, statusFilter);
@@ -148,7 +154,7 @@ export default function ProfileReviewsPage() {
       {!isLoading && !error && data && data.data.length > 0 && (
         <div className="space-y-3">
           {data.data.map((submission) => (
-            <Link key={submission.id} href={`/profile-reviews/${submission.id}`}>
+            <Link key={submission.id} href={`/${chapterSlug}/profile-reviews/${submission.id}`}>
               <div className="border rounded-lg p-4 hover:bg-accent transition-colors duration-150 cursor-pointer">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-3">

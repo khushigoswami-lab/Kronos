@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { useParams } from "next/navigation";
 import Image from "next/image";
 import { useSession } from "next-auth/react";
 import { useChapterContext } from "@/contexts/ChapterContext";
@@ -109,8 +110,10 @@ interface SubmissionReviewProps {
 }
 
 export default function SubmissionReview({ id }: SubmissionReviewProps) {
+  const params = useParams();
   const { data: session } = useSession();
-  const { selectedChapterId: chapterId } = useChapterContext();
+  const { selectedChapterId: chapterId, selectedChapter } = useChapterContext();
+  const chapterSlug = (params?.chapterSlug as string) || selectedChapter?.slug || "kronos";
   const { data, isLoading, error } = useProfileSubmission(chapterId ?? null, id);
   const reviewMutation = useReviewSubmission();
   const [showRejectForm, setShowRejectForm] = useState(false);
@@ -138,7 +141,7 @@ export default function SubmissionReview({ id }: SubmissionReviewProps) {
     return (
       <div className="text-center py-12">
         <p className="text-destructive mb-4">Failed to load submission</p>
-        <Link href="/profile-reviews">
+        <Link href={`/${chapterSlug}/profile-reviews`}>
           <Button variant="outline">Back to Reviews</Button>
         </Link>
       </div>
@@ -177,7 +180,7 @@ export default function SubmissionReview({ id }: SubmissionReviewProps) {
     <div>
       {/* Header */}
       <div className="flex items-center justify-between mb-6">
-        <Link href="/profile-reviews">
+        <Link href={`/${chapterSlug}/profile-reviews`}>
           <Button variant="ghost" size="sm" className="transition-colors duration-150">
             <ArrowLeft className="h-4 w-4 mr-2" aria-hidden="true" />
             Back

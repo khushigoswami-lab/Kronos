@@ -134,7 +134,8 @@ export const authConfig: NextAuthConfig = {
         publicRoutes.includes(pathname) ||
         pathname.startsWith("/onboarding/payment/") ||
         pathname.startsWith("/meeting") ||
-        pathname.startsWith("/profile") ||
+        pathname === "/profile" ||
+        pathname.startsWith("/profile/") ||
         pathname.startsWith("/public")
       ) {
         return true;

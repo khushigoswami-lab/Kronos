@@ -43,7 +43,8 @@ export default function middleware(request: any) {
   // Handle public routes — no auth, but rate limit + no-index
   if (
     pathname.startsWith("/public") ||
-    pathname.startsWith("/profile") ||
+    pathname === "/profile" ||
+    pathname.startsWith("/profile/") ||
     pathname.startsWith("/meeting") ||
     pathname.startsWith("/demo") ||
     pathname.startsWith("/pricing") ||
@@ -95,6 +96,6 @@ export const config = {
      * are redirected to the dashboard).
      */
     "/",
-    "/((?!api/auth|api/internal|api/health|api/ppt|api/profile|profile|_next/static|_next/image|favicon.ico|.*\\..*).*)",
+    "/((?!api/auth|api/internal|api/health|api/ppt|api/profile|profile(?:/|$)|_next/static|_next/image|favicon.ico|.*\\..*).*)",
   ],
 };
