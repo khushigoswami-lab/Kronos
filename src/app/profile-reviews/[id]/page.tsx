@@ -19,11 +19,11 @@ export default async function ProfileReviewItemRedirectPage({ params }: Props) {
   // 1. Try to find the chapter slug directly from the submission if possible
   const submission = await prisma.profileSubmission.findUnique({
     where: { id },
-    select: { chapter: { select: { slug: true } } },
+    select: { member: { select: { chapter: { select: { slug: true } } } } },
   });
 
-  if (submission?.chapter?.slug) {
-    redirect(`/${submission.chapter.slug}/profile-reviews/${id}`);
+  if (submission?.member?.chapter?.slug) {
+    redirect(`/${submission.member.chapter.slug}/profile-reviews/${id}`);
   }
 
   // 2. Otherwise fall back to user's chapter
