@@ -73,7 +73,7 @@ export function Sidebar({ onClose }: SidebarProps) {
     currentChapterSlug === "kronos" ||
     selectedChapter?.slug === "test-kronos" ||
     selectedChapter?.slug === "kronos" ||
-    Boolean(selectedChapter?.isReferenceChapter);
+    Boolean((selectedChapter as { isReferenceChapter?: boolean } | null)?.isReferenceChapter);
 
   // Super Admin session has every plan key — never use that for Reports gating.
   // Test/demo chapter has all modules active.

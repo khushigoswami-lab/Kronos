@@ -26,6 +26,7 @@ interface Chapter {
   slipCutoffTimeOfDay?: string;
   tagline?: string | null;
   status: "ACTIVE" | "INACTIVE";
+  isReferenceChapter?: boolean;
   settings: Record<string, unknown>;
   // Chapter branding (MR-A/B) — id of the chapter's currently-published PPT
   // master layout (drives the "Active" badge in /layouts). The snapshot
