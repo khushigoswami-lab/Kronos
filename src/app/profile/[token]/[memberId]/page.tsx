@@ -5,6 +5,9 @@ import { prisma } from "@/lib/prisma";
 import { ProfileForm } from "./ProfileForm";
 import { GooglePlacesScript } from "./GooglePlacesScript";
 
+export const dynamic = "force-dynamic";
+
+
 export default async function ProfileFormPage({
   params,
 }: {

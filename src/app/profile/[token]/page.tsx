@@ -4,6 +4,9 @@ import { resolveChapterPublicLogoUrl } from "@/lib/chapter-public-logo";
 import { prisma } from "@/lib/prisma";
 import { MemberSelector } from "./MemberSelector";
 
+export const dynamic = "force-dynamic";
+
+
 export default async function ProfileTokenPage({
   params,
 }: {
