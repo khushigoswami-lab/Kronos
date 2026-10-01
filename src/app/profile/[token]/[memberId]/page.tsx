@@ -39,8 +39,8 @@ export default async function ProfileFormPage({
     : chapter.name.replace(/^Test_/i, "");
 
   const bypassOtp =
-    process.env.BYPASS_PROFILE_OTP === "true" ||
-    process.env.NEXT_PUBLIC_BYPASS_PROFILE_OTP === "true";
+    process.env.REQUIRE_PROFILE_OTP !== "true" &&
+    process.env.BYPASS_PROFILE_OTP !== "false";
 
   return (
     <>
