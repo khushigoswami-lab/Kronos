@@ -13,6 +13,9 @@ import {
   Clock,
   CheckCircle,
   XCircle,
+  Copy,
+  Check,
+  ExternalLink,
 } from "lucide-react";
 
 const STATUS_FILTERS = [
@@ -30,9 +33,23 @@ function formatSubmissionDate(submission: { submittedAt?: string | null; created
 }
 
 export default function ProfileReviewsPage() {
-  const { selectedChapterId: chapterId } = useChapterContext();
+  const { selectedChapterId: chapterId, selectedChapter } = useChapterContext();
   const [statusFilter, setStatusFilter] = useState<string | undefined>(undefined);
+  const [copied, setCopied] = useState(false);
   const { data, isLoading, error } = useProfileSubmissions(chapterId ?? null, statusFilter);
+
+  const publicSlug =
+    (selectedChapter as any)?.isReferenceChapter || selectedChapter?.slug === "test-kronos"
+      ? "kronos1"
+      : (selectedChapter?.slug ?? "kronos1");
+  const publicPath = `/profile/${publicSlug}`;
+
+  const copyPublicLink = () => {
+    const origin = typeof window !== "undefined" ? window.location.origin : "";
+    navigator.clipboard.writeText(`${origin}${publicPath}`);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
 
   if (!chapterId) {
     return (
@@ -46,18 +63,49 @@ export default function ProfileReviewsPage() {
 
   return (
     <div>
-      <div className="flex items-center justify-between mb-6">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
         <div>
           <h1 className="text-2xl font-bold text-foreground">Profile Reviews</h1>
           <p className="text-muted-foreground mt-1">
             Review and approve member profile submissions
           </p>
         </div>
-        {data?.pendingCount !== undefined && data.pendingCount > 0 && (
-          <Badge className="bg-status-warning text-status-warning-text">
-            {data.pendingCount} pending
-          </Badge>
-        )}
+        <div className="flex items-center gap-2">
+          {data?.pendingCount !== undefined && data.pendingCount > 0 && (
+            <Badge className="bg-status-warning text-status-warning-text">
+              {data.pendingCount} pending
+            </Badge>
+          )}
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={copyPublicLink}
+            className="flex items-center gap-1.5"
+          >
+            {copied ? (
+              <>
+                <Check className="h-4 w-4 text-status-success-text" />
+                <span>Link Copied</span>
+              </>
+            ) : (
+              <>
+                <Copy className="h-4 w-4" />
+                <span>Copy Public Form Link</span>
+              </>
+            )}
+          </Button>
+          <a
+            href={publicPath}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex"
+          >
+            <Button variant="ghost" size="sm" className="flex items-center gap-1">
+              <ExternalLink className="h-4 w-4" />
+              <span className="sr-only sm:not-sr-only">Open</span>
+            </Button>
+          </a>
+        </div>
       </div>
 
       {/* Status filter buttons */}

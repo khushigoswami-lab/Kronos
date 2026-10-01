@@ -5,7 +5,8 @@ export const KRONOS_LT19_LOGO_PATH = "/images/chapter-logo.png";
 
 /** Bundled LT19 mark — only the production Kronos chapter slug (not staging clones). */
 export function isKronosLt19LogoChapter(slug?: string | null): boolean {
-  return slug?.trim().toLowerCase() === "kronos";
+  const s = slug?.trim().toLowerCase();
+  return s === "kronos" || s === "kronos1";
 }
 
 /** @deprecated Use isKronosLt19LogoChapter — reference flag does not grant LT19 on public UI. */
@@ -26,7 +27,7 @@ export async function resolveChapterPublicLogoUrl(chapter: {
   slug: string;
   isReferenceChapter?: boolean;
 }): Promise<string | null> {
-  if (isKronosLt19LogoChapter(chapter.slug)) {
+  if (isKronosLt19LogoChapter(chapter.slug) || chapter.isReferenceChapter) {
     return KRONOS_LT19_LOGO_PATH;
   }
 

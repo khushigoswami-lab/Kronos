@@ -80,6 +80,7 @@ interface ProfileFormProps {
   chapterName: string;
   preSelectedMemberId?: string;
   chapterLogoUrl?: string | null;
+  bypassOtpProp?: boolean;
 }
 
 // Testing escape hatch — when NEXT_PUBLIC_BYPASS_PROFILE_OTP=true is set at
@@ -98,9 +99,11 @@ export function ProfileForm({
   preSelectedMemberId,
   chapterName,
   chapterLogoUrl,
+  bypassOtpProp,
 }: ProfileFormProps) {
   const BYPASS_OTP =
-    process.env.NEXT_PUBLIC_BYPASS_PROFILE_OTP === "true";
+    bypassOtpProp ??
+    (process.env.NEXT_PUBLIC_BYPASS_PROFILE_OTP === "true");
   const router = useRouter();
   const [members, setMembers] = useState<MemberOption[]>([]);
   const [, setMembersLoading] = useState(true);

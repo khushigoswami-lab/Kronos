@@ -55,8 +55,8 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
             OR: [
               { slug: chapterId },
               { slug: normalized },
-              ...(normalized === "kronos" ? [{ slug: "test-kronos" }] : []),
-              ...(normalized === "test-kronos" ? [{ slug: "kronos" }] : []),
+              ...(normalized === "kronos" || normalized === "kronos1" ? [{ slug: "test-kronos" }] : []),
+              ...(normalized === "test-kronos" ? [{ slug: "kronos" }, { slug: "kronos1" }] : []),
               { name: { equals: chapterId, mode: "insensitive" } },
             ],
           },

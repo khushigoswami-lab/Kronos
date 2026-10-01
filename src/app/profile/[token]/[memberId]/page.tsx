@@ -27,18 +27,27 @@ export default async function ProfileFormPage({
 
   const chapterLogoUrl = await resolveChapterPublicLogoUrl({
     id: chapter.id,
-    slug: chapter.slug,
+    slug: token,
     isReferenceChapter: chapter.isReferenceChapter,
   });
+
+  const displayChapterName = chapter.isReferenceChapter
+    ? "Kronos"
+    : chapter.name.replace(/^Test_/i, "");
+
+  const bypassOtp =
+    process.env.BYPASS_PROFILE_OTP === "true" ||
+    process.env.NEXT_PUBLIC_BYPASS_PROFILE_OTP === "true";
 
   return (
     <>
       <GooglePlacesScript />
       <ProfileForm
-        token={chapter.slug}
-        chapterName={chapter.name}
+        token={token}
+        chapterName={displayChapterName}
         preSelectedMemberId={memberId}
         chapterLogoUrl={chapterLogoUrl}
+        bypassOtpProp={bypassOtp}
       />
     </>
   );

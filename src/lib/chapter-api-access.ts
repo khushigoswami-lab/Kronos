@@ -29,8 +29,8 @@ export async function resolveChapterFromRouteParam(
       OR: [
         { slug: chapterIdOrSlug },
         { slug: normalized },
-        ...(normalized === "kronos" ? [{ slug: "test-kronos" }] : []),
-        ...(normalized === "test-kronos" ? [{ slug: "kronos" }] : []),
+        ...(normalized === "kronos" || normalized === "kronos1" ? [{ slug: "test-kronos" }] : []),
+        ...(normalized === "test-kronos" ? [{ slug: "kronos" }, { slug: "kronos1" }] : []),
         { name: { equals: chapterIdOrSlug, mode: "insensitive" } },
       ],
     },

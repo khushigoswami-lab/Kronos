@@ -39,14 +39,18 @@ export default async function ProfileTokenPage({
 
   const chapterLogoUrl = await resolveChapterPublicLogoUrl({
     id: chapter.id,
-    slug: chapter.slug,
+    slug: token,
     isReferenceChapter: chapter.isReferenceChapter,
   });
 
+  const displayChapterName = chapter.isReferenceChapter
+    ? "Kronos"
+    : chapter.name.replace(/^Test_/i, "");
+
   return (
     <MemberSelector
-      chapterName={chapter.name}
-      token={chapter.slug}
+      chapterName={displayChapterName}
+      token={token}
       members={memberList}
       chapterLogoUrl={chapterLogoUrl}
     />
