@@ -677,7 +677,7 @@ describe("ProfileForm — OTP bypass mode", () => {
     expect(screen.queryByText(/Send Verification Code/i)).toBeNull();
   });
 
-  it("renders the bypass-mode warning banner when env var is set", async () => {
+  it("does not render the warning banner even when bypass is active", async () => {
     vi.stubEnv("NEXT_PUBLIC_BYPASS_PROFILE_OTP", "true");
     setupBypassFetch();
 
@@ -690,11 +690,12 @@ describe("ProfileForm — OTP bypass mode", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText(/OTP verification is bypassed/i)).toBeInTheDocument();
+      expect(screen.getByText(/Personal Details/i)).toBeInTheDocument();
     });
+    expect(screen.queryByText(/OTP verification is bypassed/i)).toBeNull();
   });
 
-  it("does NOT render bypass banner or unlock form when env var is unset", async () => {
+  it("does NOT unlock form when env var is unset", async () => {
     vi.unstubAllEnvs();
     setupBypassFetch();
 
@@ -706,8 +707,6 @@ describe("ProfileForm — OTP bypass mode", () => {
       />,
     );
 
-    // Banner absent.
-    expect(screen.queryByText(/OTP verification is bypassed/i)).toBeNull();
     // Form remains gated; Personal Details should not be reachable until OTP.
     // (The OTP flow itself is covered by other tests; here we just confirm
     // the bypass code path doesn't fire by default.)

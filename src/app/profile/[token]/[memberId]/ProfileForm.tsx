@@ -15,7 +15,6 @@ import {
   Check,
   Clock,
   AlertCircle,
-  AlertTriangle,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { MediaPreviewCard } from "./MediaPreviewCard";
@@ -639,26 +638,6 @@ export function ProfileForm({
 
       {/* Form Content */}
       <div className="flex-1 max-w-3xl xl:max-w-4xl 2xl:max-w-5xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-6 space-y-6">
-        {/* Bypass-mode warning. Permanently visible while in BYPASS_OTP so it
-            is obvious in screen-shares / videos that the form is not gated.
-            Renders ABOVE everything else so it can't be missed. */}
-        {BYPASS_OTP && (
-          <div
-            className="rounded-xl border border-status-warning-border bg-status-warning text-status-warning-text px-4 py-3 flex items-start gap-2.5"
-            role="alert"
-          >
-            <AlertTriangle
-              className="w-5 h-5 mt-0.5 shrink-0"
-              aria-hidden="true"
-            />
-            <div className="text-sm leading-snug">
-              <span className="font-bold">
-                ⚠ OTP verification is bypassed (testing mode).
-              </span>{" "}
-              Do not enable in production.
-            </div>
-          </div>
-        )}
 
         {/* OTP-sending hint shown above the skeleton. Discreet — the modal
             already explains what's happening; this just reassures the user
