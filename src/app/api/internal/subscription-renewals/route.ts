@@ -19,12 +19,9 @@ export async function POST(request: NextRequest) {
     where: {
       subscriptionRenewalDate: { lt: now },
       renewalPaymentFailedAt: null,
-      // Belt-and-suspenders: the production Kronos chapter is grandfathered
-      // with subscriptionRenewalDate set to 2099, so the date filter above
-      // already excludes it in practice. This explicit slug guard ensures
-      // Kronos can never be marked overdue even if that date were ever
-      // accidentally changed or cleared. Confirmed with the user 2026-07-22.
-      slug: { not: "kronos" },
+      // Reference/demo chapters are permanently exempt from renewal enforcement.
+      // (slug was historically "kronos", now "test-kronos" — use the flag instead)
+      isReferenceChapter: false,
     },
     data: { renewalPaymentFailedAt: now },
   });

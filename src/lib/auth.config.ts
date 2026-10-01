@@ -258,10 +258,16 @@ export const authConfig: NextAuthConfig = {
         return Response.redirect(new URL("/onboarding/ppt-setup", request.nextUrl), 307);
       }
 
-      // Super Admin can kill a page for every chapter view.
+      const isTestChapterPath =
+        pathname.startsWith("/test-kronos") ||
+        pathname.startsWith("/kronos") ||
+        auth?.user?.chapterSlug === "test-kronos" ||
+        auth?.user?.chapterSlug === "kronos";
+
+      // Super Admin can kill a page for every chapter view (except test/demo chapter).
       const pagePlanMap = (auth?.user as { pagePlanMap?: Record<string, string | null> } | undefined)
         ?.pagePlanMap as Record<string, import("@/lib/plans").PagePlanValue> | undefined;
-      if (isPathOff(pathname, pagePlanMap)) {
+      if (!isTestChapterPath && isPathOff(pathname, pagePlanMap)) {
         const slug = auth?.user?.chapterSlug;
         const target = slug ? `/${slug}/members` : "/members";
         // Don't bounce if members itself is off — fall back to chapter root / admin.
@@ -283,6 +289,7 @@ export const authConfig: NextAuthConfig = {
       if (
         requiredPlan &&
         auth?.user?.role !== "SUPER_ADMIN" &&
+        !isTestChapterPath &&
         !auth?.user?.planKeys?.includes(requiredPlan)
       ) {
         const slug = auth?.user?.chapterSlug;

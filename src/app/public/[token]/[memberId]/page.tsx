@@ -5,7 +5,7 @@ import { resolveChapterByToken } from "@/lib/public-token";
 import { prisma } from "@/lib/prisma";
 import { LiveImprovementDashboard } from "@/components/members/LiveImprovementDashboard";
 import { ScorecardPeriodControls } from "@/components/scorecard/ScorecardPeriodControls";
-import { buildPeriodEntries } from "@/lib/utils/period-utils";
+import { buildTenurePeriodEntries } from "@/lib/utils/period-utils";
 import { getCurrentPeriodMonth } from "@/lib/utils/current-period";
 import { ArrowLeft } from "lucide-react";
 import { ensureProjectedScores } from "@/lib/scoring/projected-calculator";
@@ -100,16 +100,14 @@ export default async function PublicMemberScorePage({
 
   // Build the 3-entry period dropdown anchored at the in-progress period.
   // Past is greyed out if no MonthlyScore exists for it (newer chapters).
-  const pastEnd = (() => {
-    const [y, m] = currentPeriod.split("-").map(Number);
-    const d = new Date(Date.UTC(y, m - 2, 1));
-    return `${d.getUTCFullYear()}-${(d.getUTCMonth() + 1).toString().padStart(2, "0")}`;
-  })();
+  const initialTenureEntries = buildTenurePeriodEntries(currentPeriod);
+  const pastEntry = initialTenureEntries.find((e) => e.kind === "past");
+  const pastEnd = pastEntry ? pastEntry.endMonth : currentPeriod;
   const pastScoreExists = await prisma.monthlyScore.findFirst({
     where: { memberId: member.id, month: pastEnd },
     select: { id: true },
   });
-  const periodEntries = buildPeriodEntries(currentPeriod, {
+  const periodEntries = buildTenurePeriodEntries(currentPeriod, {
     pastDisabled: !pastScoreExists,
   });
 

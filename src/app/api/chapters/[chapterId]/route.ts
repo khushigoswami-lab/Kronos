@@ -47,8 +47,19 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     }
 
     const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(chapterId);
+    const normalized = chapterId.toLowerCase();
     const chapter = await prisma.chapter.findFirst({
-      where: isUuid ? { id: chapterId } : { slug: chapterId },
+      where: isUuid
+        ? { id: chapterId }
+        : {
+            OR: [
+              { slug: chapterId },
+              { slug: normalized },
+              ...(normalized === "kronos" ? [{ slug: "test-kronos" }] : []),
+              ...(normalized === "test-kronos" ? [{ slug: "kronos" }] : []),
+              { name: { equals: chapterId, mode: "insensitive" } },
+            ],
+          },
       include: {
         _count: {
           select: {

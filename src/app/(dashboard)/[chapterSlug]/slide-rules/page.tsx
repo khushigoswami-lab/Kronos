@@ -162,7 +162,7 @@ type RuleMetricType = "sponsorships" | "referrals" | "visitors" | "one_to_ones" 
 export default function SlideRulesPage() {
   const params = useParams();
   const { selectedChapterId: chapterId, selectedChapter } = useChapterContext();
-  const chapterSlug = (params?.chapterSlug as string) || selectedChapter?.slug || "kronos";
+  const chapterSlug = (params?.chapterSlug as string) || selectedChapter?.slug || "test-kronos";
   const [activeTab, setActiveTab] = useState("clubs");
 
   // Slide Definitions Hook

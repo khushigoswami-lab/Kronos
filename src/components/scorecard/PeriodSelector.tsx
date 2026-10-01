@@ -8,16 +8,24 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
+import {
+  type PeriodEntry,
+  type PeriodKind,
+  formatPeriodRange,
+  buildPeriodEntries,
+  buildTenurePeriodEntries,
+  getBniTenureRange,
+  addMonths,
+} from "@/lib/utils/period-utils";
 
-export type PeriodKind = "past" | "current" | "future";
-
-export interface PeriodEntry {
-  /** End-month of the rolling 6-month window, YYYY-MM. */
-  endMonth: string;
-  kind: PeriodKind;
-  /** True if this entry should be disabled in the dropdown (e.g. no data). */
-  disabled?: boolean;
-}
+export type { PeriodEntry, PeriodKind };
+export {
+  formatPeriodRange,
+  buildPeriodEntries,
+  buildTenurePeriodEntries,
+  getBniTenureRange,
+  addMonths,
+};
 
 interface PeriodSelectorProps {
   entries: PeriodEntry[];
@@ -25,28 +33,6 @@ interface PeriodSelectorProps {
   value: string;
   onChange: (endMonth: string, kind: PeriodKind) => void;
   className?: string;
-}
-
-function addMonths(endMonth: string, delta: number): string {
-  const [y, m] = endMonth.split("-").map(Number);
-  const d = new Date(Date.UTC(y, m - 1 + delta, 1));
-  return `${d.getUTCFullYear()}-${(d.getUTCMonth() + 1).toString().padStart(2, "0")}`;
-}
-
-const MONTH_SHORT = [
-  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
-  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-];
-
-function formatYearMonthShort(endMonth: string): string {
-  const [y, m] = endMonth.split("-").map(Number);
-  return `${MONTH_SHORT[m - 1]} '${(y % 100).toString().padStart(2, "0")}`;
-}
-
-/** Format the full 6-month window as a human range, e.g. "Dec '25 – May '26". */
-export function formatPeriodRange(endMonth: string): string {
-  const start = addMonths(endMonth, -5);
-  return `${formatYearMonthShort(start)} – ${formatYearMonthShort(endMonth)}`;
 }
 
 const KIND_STYLES: Record<PeriodKind, { label: string; pillClass: string }> = {
@@ -78,9 +64,10 @@ export function PeriodSelector({ entries, value, onChange, className }: PeriodSe
           {(() => {
             const current = entries.find((e) => e.endMonth === value);
             if (!current) return null;
+            const displayLabel = current.label ?? formatPeriodRange(current.endMonth);
             return (
               <span className="flex items-center gap-2 min-w-0">
-                <span className="truncate">{formatPeriodRange(current.endMonth)}</span>
+                <span className="truncate">{displayLabel}</span>
                 <span
                   className={cn(
                     "hidden sm:inline-flex rounded-full px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide shrink-0",
@@ -107,7 +94,7 @@ export function PeriodSelector({ entries, value, onChange, className }: PeriodSe
             )}
           >
             <span className="flex w-full items-center justify-between gap-3">
-              <span>{formatPeriodRange(e.endMonth)}</span>
+              <span>{e.label ?? formatPeriodRange(e.endMonth)}</span>
               <span
                 className={cn(
                   "rounded-full px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide flex-shrink-0",
@@ -124,18 +111,5 @@ export function PeriodSelector({ entries, value, onChange, className }: PeriodSe
   );
 }
 
-/**
- * Build the canonical 3-entry list given the in-progress end-month.
- */
-export function buildPeriodEntries(
-  currentEndMonth: string,
-  options: { pastDisabled?: boolean; currentDisabled?: boolean } = {},
-): PeriodEntry[] {
-  return [
-    { endMonth: addMonths(currentEndMonth, -1), kind: "past", disabled: options.pastDisabled },
-    { endMonth: currentEndMonth, kind: "current", disabled: options.currentDisabled },
-    { endMonth: addMonths(currentEndMonth, 1), kind: "future" },
-  ];
-}
-
 export default PeriodSelector;
+

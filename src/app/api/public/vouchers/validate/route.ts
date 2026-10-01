@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { ONE_RUPEE_VOUCHERS } from "@/lib/billing/one-rupee-vouchers";
+import { ONE_RUPEE_VOUCHERS, ONE_RUPEE_PPT_VOUCHERS } from "@/lib/billing/one-rupee-vouchers";
 import { assertVoucherAvailableForChapter } from "@/lib/billing/voucher-chapter-uses";
 import { evaluateVoucherFormula } from "@/lib/voucher-formula";
 
@@ -174,6 +174,42 @@ export async function GET(request: NextRequest) {
   }
 
   // 2. Fallback to hardcoded 1-Rupee test voucher set
+  if (ONE_RUPEE_PPT_VOUCHERS.has(normalized)) {
+    if (chapterId) {
+      const chapterUse = await assertVoucherAvailableForChapter({
+        chapterId,
+        code: normalized,
+        maxUsesPerChapter: 1,
+      });
+      if (!chapterUse.ok) {
+        return NextResponse.json({
+          valid: false,
+          success: false,
+          error: chapterUse.error,
+        });
+      }
+    }
+    const fallbackPayload = {
+      code: normalized,
+      discountType: "FIXED_TOTAL" as const,
+      discountValue: 1,
+      description: "1-month Traffic Lights + Presentation Suite trial for ₹1",
+      trialTenureMonths: 1,
+      minOrderValue: null,
+      maxDiscountCap: null,
+      minModuleCount: null,
+      applicableModules: ["traffic-lights", "ppt"],
+      applicableChapters: [],
+    };
+
+    return NextResponse.json({
+      valid: true,
+      success: true,
+      data: fallbackPayload,
+      voucher: fallbackPayload,
+    });
+  }
+
   if (ONE_RUPEE_VOUCHERS.has(normalized)) {
     if (chapterId) {
       const chapterUse = await assertVoucherAvailableForChapter({

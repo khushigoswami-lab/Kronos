@@ -3,7 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { resolveChapterByToken } from "@/lib/public-token";
 import { prisma } from "@/lib/prisma";
 import { getCurrentPeriodMonth } from "@/lib/utils/current-period";
-import { addMonths, buildPeriodEntries, formatPeriodRange } from "@/lib/utils/period-utils";
+import { addMonths, buildTenurePeriodEntries, formatPeriodRange } from "@/lib/utils/period-utils";
 import { PublicScoreBoard } from "./PublicScoreBoard";
 import { PublicScoreboardControls } from "@/components/scorecard/PublicScoreboardControls";
 import { ensureProjectedScores } from "@/lib/scoring/projected-calculator";
@@ -94,13 +94,15 @@ export default async function PublicScoreBoardPage({
     await ensureProjectedScores(chapter.id, currentPeriod);
   }
 
-  // Past period disabled in the dropdown if no scores exist for it (newer chapters).
-  const pastEnd = addMonths(currentPeriod, -1);
+  // Past tenure disabled in the dropdown if no scores exist for it (newer chapters).
+  const initialTenureEntries = buildTenurePeriodEntries(currentPeriod);
+  const pastEntry = initialTenureEntries.find((e) => e.kind === "past");
+  const pastEnd = pastEntry ? pastEntry.endMonth : addMonths(currentPeriod, -1);
   const pastScoreExists = await prisma.monthlyScore.findFirst({
     where: { chapterId: chapter.id, month: pastEnd },
     select: { id: true },
   });
-  const periodEntries = buildPeriodEntries(currentPeriod, {
+  const periodEntries = buildTenurePeriodEntries(currentPeriod, {
     pastDisabled: !pastScoreExists,
   });
 
@@ -147,10 +149,13 @@ export default async function PublicScoreBoardPage({
     previousScore: previousScoreMap[score.member.id] ?? null,
   }));
 
+  const activeEntry = periodEntries.find((e) => e.endMonth === selectedPeriod);
+  const periodLabel = activeEntry?.label ?? formatPeriodRange(selectedPeriod);
+
   return (
     <PublicScoreBoard
       chapterName={chapter.name}
-      periodLabel={formatPeriodRange(selectedPeriod)}
+      periodLabel={periodLabel}
       members={members}
       token={token}
       isProjected={isProjected}

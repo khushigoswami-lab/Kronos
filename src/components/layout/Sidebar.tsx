@@ -68,10 +68,23 @@ export function Sidebar({ onClose }: SidebarProps) {
     };
   }, [chapterKey]);
 
+  const isTestKronos =
+    currentChapterSlug === "test-kronos" ||
+    currentChapterSlug === "kronos" ||
+    selectedChapter?.slug === "test-kronos" ||
+    selectedChapter?.slug === "kronos" ||
+    Boolean(selectedChapter?.isReferenceChapter);
+
   // Super Admin session has every plan key — never use that for Reports gating.
-  const planKeys = isSuperAdmin
+  // Test/demo chapter has all modules active.
+  const ALL_PLAN_KEYS = ["traffic-lights", "ppt", "reports"];
+  const planKeys = isTestKronos
+    ? ALL_PLAN_KEYS
+    : isSuperAdmin
     ? (chapterPlanKeys ?? [])
-    : (chapterPlanKeys ?? sessionPlanKeys);
+    : (chapterPlanKeys && chapterPlanKeys.length > 0
+      ? chapterPlanKeys
+      : sessionPlanKeys);
 
   function requiredPlanForNav(href: string, fallback?: string): string | null | undefined {
     if (pagePlanMap && Object.prototype.hasOwnProperty.call(pagePlanMap, href)) {
@@ -121,6 +134,8 @@ export function Sidebar({ onClose }: SidebarProps) {
         </div>
 
         {DASHBOARD_NAV.filter((item) => {
+          // Demo / reference chapter shows all pages so visitors/admins can see the full product
+          if (isTestKronos) return true;
           // Global Super Admin kill-switch — hide from every view including Super Admin.
           if (requiredPlanForNav(item.href) === "off") return false;
           // PPT Builder etc. — never shown to non-super-admins
@@ -169,7 +184,7 @@ export function Sidebar({ onClose }: SidebarProps) {
         })}
 
         {/* Admin Section */}
-        {isOperator && (
+        {(isOperator || isTestKronos) && (
           <>
             <div className="pt-6 mb-4">
               <p className="px-3 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
@@ -178,6 +193,7 @@ export function Sidebar({ onClose }: SidebarProps) {
             </div>
 
             {ADMIN_NAV.filter((item) => {
+              if (isTestKronos && !item.superAdminOnly) return true;
               if (requiredPlanForNav(item.href) === "off") return false;
               if (item.superAdminOnly && !isSuperAdmin) return false;
               if (item.operatorOnly && !isOperator) return false;

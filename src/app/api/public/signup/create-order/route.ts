@@ -16,7 +16,7 @@ import {
   DEFAULT_TENURE_MONTHS,
   resolveSeatUpgradeBandId,
 } from "@/lib/billing/proration";
-import { ONE_RUPEE_VOUCHERS } from "@/lib/billing/one-rupee-vouchers";
+import { ONE_RUPEE_VOUCHERS, ONE_RUPEE_PPT_VOUCHERS } from "@/lib/billing/one-rupee-vouchers";
 import { assertVoucherAvailableForChapter } from "@/lib/billing/voucher-chapter-uses";
 import { buildHostedCheckoutUrl } from "@/lib/zoho/hosted-checkout";
 import { resolvePublicAppOrigin } from "@/lib/zoho/public-origin";
@@ -192,8 +192,12 @@ export async function POST(request: NextRequest) {
     const normalized = voucherCode.trim().toUpperCase();
     const now = new Date();
 
-    // Addon (PPT) purchases must not use trial / ₹1 vouchers.
-    if (purchaseContext === "addon" && ONE_RUPEE_VOUCHERS.has(normalized)) {
+    // Addon (PPT) purchases must not use trial / ₹1 vouchers unless specifically applicable to PPT.
+    if (
+      purchaseContext === "addon" &&
+      ONE_RUPEE_VOUCHERS.has(normalized) &&
+      !ONE_RUPEE_PPT_VOUCHERS.has(normalized)
+    ) {
       return NextResponse.json(
         { success: false, error: "Trial vouchers cannot be used when buying add-on modules" },
         { status: 400 }
@@ -268,7 +272,11 @@ export async function POST(request: NextRequest) {
         }
       }
 
-      if (purchaseContext === "addon" && dbVoucher.trialTenureMonths != null) {
+      if (
+        purchaseContext === "addon" &&
+        dbVoucher.trialTenureMonths != null &&
+        !(dbVoucher.applicableModules && dbVoucher.applicableModules.includes("ppt"))
+      ) {
         return NextResponse.json(
           { success: false, error: "Trial vouchers cannot be used when buying add-on modules" },
           { status: 400 }
@@ -372,6 +380,30 @@ export async function POST(request: NextRequest) {
           applicableModules: voucherApplicableModules,
           customFormulaFinalPrice: formulaRes.finalPrice,
         }).effectiveTotal;
+      }
+    } else if (ONE_RUPEE_PPT_VOUCHERS.has(normalized)) {
+      const chapterUse = await assertVoucherAvailableForChapter({
+        chapterId,
+        code: normalized,
+        maxUsesPerChapter: 1,
+      });
+      if (!chapterUse.ok) {
+        return NextResponse.json({ success: false, error: chapterUse.error }, { status: 400 });
+      }
+      appliedVoucher = normalized;
+      trialTenureMonths = 1;
+      voucherApplicableModules = ["traffic-lights", "ppt"];
+      voucherDiscountType = "FIXED_TOTAL";
+      voucherDiscountValue = 1;
+      if (activeModules.length > 0 || isSeatUpgrade) {
+        totalAmount = isSeatUpgrade
+          ? 1
+          : computeVoucherCartTotal({
+              lineItems: buildLineItems(),
+              discountType: "FIXED_TOTAL",
+              discountValue: 1,
+              applicableModules: voucherApplicableModules,
+            }).effectiveTotal;
       }
     } else if (ONE_RUPEE_VOUCHERS.has(normalized)) {
       const chapterUse = await assertVoucherAvailableForChapter({

@@ -36,7 +36,7 @@ import {
   X,
 } from "lucide-react";
 import { PeriodSelector } from "@/components/scorecard/PeriodSelector";
-import { buildPeriodEntries } from "@/lib/utils/period-utils";
+import { buildTenurePeriodEntries } from "@/lib/utils/period-utils";
 import { PeriodTransitionBanner } from "@/components/scorecard/PeriodTransitionBanner";
 import { InProgressBadge } from "@/components/scorecard/InProgressBadge";
 import { usePeriodTransition } from "@/hooks/usePeriodTransition";
@@ -154,11 +154,12 @@ function TrafficLightsContent() {
 
   // Build the 3-entry dropdown; flag past as disabled if no data exists for it.
   const periodEntries = useMemo(() => {
-    return buildPeriodEntries(currentPeriodMonth, {
-      pastDisabled: dataRangeInfo?.earliestMonth
-        ? monthMinus(currentPeriodMonth, 1) < dataRangeInfo.earliestMonth
-        : false,
-    });
+    const entries = buildTenurePeriodEntries(currentPeriodMonth);
+    const pastEntry = entries.find((e) => e.kind === "past");
+    if (pastEntry && dataRangeInfo?.earliestMonth && pastEntry.endMonth < dataRangeInfo.earliestMonth) {
+      pastEntry.disabled = true;
+    }
+    return entries;
   }, [currentPeriodMonth, dataRangeInfo?.earliestMonth]);
 
   // When searching, load the API max page size so client filter covers more members.

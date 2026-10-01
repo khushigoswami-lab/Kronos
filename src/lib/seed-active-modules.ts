@@ -90,11 +90,21 @@ export async function seedActiveModuleSubscriptions(
 /**
  * Mark unpaid gifted addon subscriptions inactive (EXPIRED) — never delete.
  * Matches by purchasableAtSignup=false OR known addon keys (ppt/reports).
+ *
+ * Reference/demo chapters (isReferenceChapter = true) are permanently exempt —
+ * they showcase all modules without requiring payment rows.
  */
 export async function revokeUnpaidAddonModuleSubscriptions(
   client: PrismaTransactionClient,
   chapterId: string,
 ): Promise<number> {
+  // Never revoke for reference/demo chapters — they always show all modules.
+  const chapter = await client.chapter.findUnique({
+    where: { id: chapterId },
+    select: { isReferenceChapter: true },
+  });
+  if (chapter?.isReferenceChapter) return 0;
+
   const addonModules = await client.module.findMany({
     where: {
       OR: [{ purchasableAtSignup: false }, { key: { in: [...ADDON_MODULE_KEYS] } }],

@@ -195,6 +195,7 @@ export function PurchaseStub({
   }, [isVoucherApplied, selectedKeys, grandTotal, voucherDetails, lineItems]);
 
   const SUPPORTED_VOUCHERS = new Set(["TEST1RS", "1RS", "ONE", "VOUCHER1", "TEST1", "ONEINR"]);
+  const SUPPORTED_PPT_VOUCHERS = new Set(["DEMO1RS", "PPT1RS", "1RSPPT", "TESTPPT1RS", "PRESENTATION1RS"]);
 
   function unlockPresentationSuiteForPurchase() {
     setLockedModules((prevLocked) => {
@@ -256,8 +257,22 @@ export function PurchaseStub({
       setVoucherError("Please enter a voucher code.");
       return;
     }
-    if (purchaseContext === "addon" && SUPPORTED_VOUCHERS.has(code)) {
+    if (purchaseContext === "addon" && SUPPORTED_VOUCHERS.has(code) && !SUPPORTED_PPT_VOUCHERS.has(code)) {
       setVoucherError("Trial vouchers cannot be used when buying add-on modules.");
+      return;
+    }
+    if (SUPPORTED_PPT_VOUCHERS.has(code)) {
+      maybeShowPptVoucherDialog(
+        code,
+        {
+          discountType: "FIXED_TOTAL",
+          discountValue: 1,
+          description: "1-month Traffic Lights & Presentation Suite trial for ₹1",
+          trialTenureMonths: 1,
+          applicableModules: ["traffic-lights", "ppt"],
+        },
+        true
+      );
       return;
     }
     if (SUPPORTED_VOUCHERS.has(code)) {
@@ -288,7 +303,11 @@ export function PurchaseStub({
       .then((body) => {
         if (body.success && (body.data || body.voucher)) {
           const v = body.data || body.voucher;
-          if (purchaseContext === "addon" && (v.trialTenureMonths || SUPPORTED_VOUCHERS.has(String(v.code).toUpperCase()))) {
+          if (
+            purchaseContext === "addon" &&
+            (v.trialTenureMonths || SUPPORTED_VOUCHERS.has(String(v.code).toUpperCase())) &&
+            !(v.applicableModules && v.applicableModules.includes("ppt"))
+          ) {
             setVoucherError("Trial vouchers cannot be used when buying add-on modules.");
             return;
           }
