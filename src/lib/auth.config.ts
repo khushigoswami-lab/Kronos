@@ -1,4 +1,5 @@
 import type { NextAuthConfig } from "next-auth";
+import { NextResponse } from "next/server";
 import Credentials from "next-auth/providers/credentials";
 import { planForPath, isPathOff } from "@/lib/plans";
 
@@ -145,8 +146,19 @@ export const authConfig: NextAuthConfig = {
         return true;
       }
 
-      // Protected routes require authentication
+      // API clients cannot follow a login redirect safely. Keep the established
+      // public, auth, internal, and health API boundaries on their existing
+      // matcher/callback treatment; private API calls receive a JSON challenge.
       if (!isLoggedIn) {
+        const isPrivateApiRequest =
+          pathname.startsWith("/api/") &&
+          !pathname.startsWith("/api/auth/") &&
+          !pathname.startsWith("/api/public/") &&
+          !pathname.startsWith("/api/internal/") &&
+          !pathname.startsWith("/api/health");
+        if (isPrivateApiRequest) {
+          return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+        }
         return false;
       }
 
