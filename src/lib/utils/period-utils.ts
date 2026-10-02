@@ -10,6 +10,23 @@ export interface PeriodEntry {
   disabled?: boolean;
 }
 
+/**
+ * A six-month traffic-light reporting window. Unlike billing tenures, these
+ * entries roll one month at a time around the chapter's in-progress month.
+ */
+export interface RollingTrafficPeriodEntry extends PeriodEntry {
+  startMonth: string;
+  label: string;
+}
+
+export interface ResolvedRollingTrafficPeriod {
+  startMonth: string;
+  endMonth: string;
+  kind: PeriodKind;
+  /** True only when a supplied request was not one of the current three windows. */
+  wasReset: boolean;
+}
+
 export function addMonths(endMonth: string, delta: number): string {
   const [y, m] = endMonth.split("-").map(Number);
   const d = new Date(Date.UTC(y, m - 1 + delta, 1));
@@ -30,6 +47,66 @@ export function formatYearMonthShort(endMonth: string): string {
 export function formatPeriodRange(endMonth: string): string {
   const start = addMonths(endMonth, -5);
   return `${formatYearMonthShort(start)} – ${formatYearMonthShort(endMonth)}`;
+}
+
+/**
+ * Build the traffic-light reporting choices around the chapter's current
+ * business-clock month. These are intentionally independent from the fixed
+ * BNI billing tenures below: each end month moves the six-month window by one.
+ */
+export function buildRollingTrafficPeriodEntries(
+  currentEndMonth: string,
+  options: { pastDisabled?: boolean; currentDisabled?: boolean } = {},
+): RollingTrafficPeriodEntry[] {
+  const makeEntry = (
+    endMonth: string,
+    kind: PeriodKind,
+    disabled?: boolean,
+  ): RollingTrafficPeriodEntry => ({
+    startMonth: addMonths(endMonth, -5),
+    endMonth,
+    kind,
+    label: formatPeriodRange(endMonth),
+    disabled,
+  });
+
+  return [
+    makeEntry(addMonths(currentEndMonth, -1), "past", options.pastDisabled),
+    makeEntry(currentEndMonth, "current", options.currentDisabled),
+    makeEntry(addMonths(currentEndMonth, 1), "future"),
+  ];
+}
+
+/**
+ * Resolve a URL/UI end-month against the three traffic windows currently
+ * available to a chapter. An absent value means the In progress default;
+ * supplied malformed or stale values reset visibly to that same default.
+ */
+export function resolveRollingTrafficPeriod(
+  requestedEndMonth: string | null | undefined,
+  currentEndMonth: string,
+): ResolvedRollingTrafficPeriod {
+  const entries = buildRollingTrafficPeriodEntries(currentEndMonth);
+  const current = entries[1];
+  const selected = requestedEndMonth
+    ? entries.find((entry) => entry.endMonth === requestedEndMonth)
+    : undefined;
+
+  if (selected) {
+    return {
+      startMonth: selected.startMonth,
+      endMonth: selected.endMonth,
+      kind: selected.kind,
+      wasReset: false,
+    };
+  }
+
+  return {
+    startMonth: current.startMonth,
+    endMonth: current.endMonth,
+    kind: current.kind,
+    wasReset: requestedEndMonth !== undefined && requestedEndMonth !== null,
+  };
 }
 
 /**

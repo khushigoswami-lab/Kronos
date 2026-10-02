@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
 import { prisma } from "@/lib/prisma";
-import { ColorStatus, Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { z } from "zod";
 // Scoring rules and thresholds are loaded dynamically via getScoringRules
 import { getScoringRules } from "@/lib/scoring/calculator";
@@ -10,14 +10,19 @@ import { findMatchingThreshold } from "@/lib/scoring/thresholds";
 import { TRAFFIC_LIGHT_COLORS } from "@/lib/constants/colors";
 import { getCurrentPeriodMonth } from "@/lib/utils/current-period";
 import { ensureProjectedScores } from "@/lib/scoring/projected-calculator";
+import {
+  buildRollingTrafficPeriodEntries,
+  resolveRollingTrafficPeriod,
+} from "@/lib/utils/period-utils";
 
 interface RouteParams {
   params: Promise<{ chapterId: string }>;
 }
 
 const querySchema = z.object({
-  startMonth: z.string().regex(/^\d{4}-\d{2}$/, "Invalid month format (YYYY-MM)"),
-  endMonth: z.string().regex(/^\d{4}-\d{2}$/, "Invalid month format (YYYY-MM)"),
+  startMonth: z.string().optional(),
+  endMonth: z.string().optional(),
+  period: z.string().optional(),
   sortBy: z.enum([
     "rank",
     "memberName",
@@ -92,8 +97,9 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     // Parse query parameters
     const { searchParams } = new URL(request.url);
     const query = querySchema.parse({
-      startMonth: searchParams.get("startMonth"),
-      endMonth: searchParams.get("endMonth"),
+      startMonth: searchParams.get("startMonth") ?? undefined,
+      endMonth: searchParams.get("endMonth") ?? undefined,
+      period: searchParams.get("period") ?? undefined,
       sortBy: searchParams.get("sortBy") || "totalScore",
       sortOrder: searchParams.get("sortOrder") || "desc",
       page: searchParams.get("page") || 1,
@@ -108,7 +114,26 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       chapter.slipCutoffTimeOfDay,
     );
 
-    if (query.endMonth > currentPeriod) {
+    const hasRange = searchParams.has("startMonth") || searchParams.has("endMonth");
+    const entries = buildRollingTrafficPeriodEntries(currentPeriod);
+    const requestedRange = hasRange && query.startMonth && query.endMonth
+      ? entries.find(
+          (entry) =>
+            entry.startMonth === query.startMonth && entry.endMonth === query.endMonth,
+        )
+      : undefined;
+    const resolvedPeriod = requestedRange
+      ? {
+          startMonth: requestedRange.startMonth,
+          endMonth: requestedRange.endMonth,
+          kind: requestedRange.kind,
+          wasReset: false,
+        }
+      : hasRange
+        ? resolveRollingTrafficPeriod("invalid-range", currentPeriod)
+        : resolveRollingTrafficPeriod(query.period, currentPeriod);
+
+    if (resolvedPeriod.endMonth > currentPeriod) {
       await ensureProjectedScores(chapterId, currentPeriod);
     }
 
@@ -116,11 +141,11 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     const rules = await getScoringRules(chapterId);
 
     // Calculate months in the range
-    const monthsCount = getMonthsBetween(query.startMonth, query.endMonth);
+    const monthsCount = getMonthsBetween(resolvedPeriod.startMonth, resolvedPeriod.endMonth);
 
     // Get all members with their latest score in the date range
     // We use the latest month's score for ranking
-    const latestMonthInRange = query.endMonth;
+    const latestMonthInRange = resolvedPeriod.endMonth;
 
     // Build order by clause based on sortBy
     const orderByField = getSortField(query.sortBy);
@@ -192,6 +217,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     const memberIds = scores.map(s => s.memberId);
     const rawActivityData = await prisma.rawActivityData.findMany({
       where: {
+        chapterId,
         memberId: { in: memberIds },
         reportMonth: latestMonthInRange,
         reportType: "MONTHLY",
@@ -334,9 +360,10 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     const response = NextResponse.json({
       data: {
         reportPeriod: {
-          startMonth: query.startMonth,
-          endMonth: query.endMonth,
+          startMonth: resolvedPeriod.startMonth,
+          endMonth: resolvedPeriod.endMonth,
           monthsCount,
+          periodReset: resolvedPeriod.wasReset,
         },
         members,
         summary: summaryData,

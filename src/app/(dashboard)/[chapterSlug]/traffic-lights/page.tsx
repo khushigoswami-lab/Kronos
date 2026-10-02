@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useMemo, Suspense } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import dynamic from "next/dynamic";
 import { useChapterContext } from "@/contexts/ChapterContext";
 import { useDataRange } from "@/hooks/useDataRange";
@@ -36,7 +37,10 @@ import {
   X,
 } from "lucide-react";
 import { PeriodSelector } from "@/components/scorecard/PeriodSelector";
-import { buildTenurePeriodEntries } from "@/lib/utils/period-utils";
+import {
+  buildRollingTrafficPeriodEntries,
+  resolveRollingTrafficPeriod,
+} from "@/lib/utils/period-utils";
 import { PeriodTransitionBanner } from "@/components/scorecard/PeriodTransitionBanner";
 import { InProgressBadge } from "@/components/scorecard/InProgressBadge";
 import { usePeriodTransition } from "@/hooks/usePeriodTransition";
@@ -55,12 +59,6 @@ function formatMonth(yyyyMm: string): string {
   return new Date(y, m - 1, 1).toLocaleDateString("en-US", { month: "short", year: "numeric" });
 }
 
-function monthMinus(yyyyMm: string, months: number): string {
-  const [y, m] = yyyyMm.split("-").map(Number);
-  const d = new Date(y, m - 1 - months, 1);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-}
-
 // Lazy load the modal - it's not needed on initial render
 const MemberImprovementModal = dynamic(
   () => import("@/components/dashboard/MemberImprovementModal").then(mod => ({ default: mod.MemberImprovementModal })),
@@ -68,6 +66,8 @@ const MemberImprovementModal = dynamic(
 );
 
 function TrafficLightsContent() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const { selectedChapterId, selectedChapter } = useChapterContext();
   const [sortBy, setSortBy] = useState("totalScore");
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("desc");
@@ -138,15 +138,22 @@ function TrafficLightsContent() {
   // Get available data range (used to gate Past/Current selector entries)
   const { data: dataRangeInfo } = useDataRange(selectedChapterId);
 
-  // R15 MR-D — user-selected period anchors the 3-entry dropdown.
-  const [selectedEndMonth, setSelectedEndMonth] = useState<string | null>(null);
-  const effectiveEndMonth = selectedEndMonth
-    ?? dataRangeInfo?.latestMonth
-    ?? currentPeriodMonth;
+  const resolvedPeriod = useMemo(
+    () => resolveRollingTrafficPeriod(searchParams.get("period"), currentPeriodMonth),
+    [currentPeriodMonth, searchParams],
+  );
+  const effectiveEndMonth = resolvedPeriod.endMonth;
+  const dateRange = {
+    startMonth: resolvedPeriod.startMonth,
+    endMonth: resolvedPeriod.endMonth,
+  };
 
-  const startMonth = monthMinus(effectiveEndMonth, 5);
-  const endMonth = effectiveEndMonth;
-  const dateRange = { startMonth, endMonth };
+  function selectPeriod(endMonth: string) {
+    const next = new URLSearchParams(searchParams);
+    next.set("period", endMonth);
+    router.push(`?${next.toString()}`, { scroll: false });
+    setPage(1);
+  }
 
   // Detect period rollover for the transition banner.
   const { previousPeriod, shouldShow: showBanner, dismiss: dismissBanner } =
@@ -154,12 +161,11 @@ function TrafficLightsContent() {
 
   // Build the 3-entry dropdown; flag past as disabled if no data exists for it.
   const periodEntries = useMemo(() => {
-    const entries = buildTenurePeriodEntries(currentPeriodMonth);
-    const pastEntry = entries.find((e) => e.kind === "past");
-    if (pastEntry && dataRangeInfo?.earliestMonth && pastEntry.endMonth < dataRangeInfo.earliestMonth) {
-      pastEntry.disabled = true;
-    }
-    return entries;
+    return buildRollingTrafficPeriodEntries(currentPeriodMonth).map((entry) => (
+      entry.kind === "past" && dataRangeInfo?.earliestMonth && entry.endMonth < dataRangeInfo.earliestMonth
+        ? { ...entry, disabled: true }
+        : entry
+    ));
   }, [currentPeriodMonth, dataRangeInfo?.earliestMonth]);
 
   // When searching, load the API max page size so client filter covers more members.
@@ -281,17 +287,14 @@ function TrafficLightsContent() {
             <PeriodSelector
               entries={periodEntries}
               value={effectiveEndMonth}
-              onChange={(endMonth) => {
-                setSelectedEndMonth(endMonth);
-                setPage(1);
-              }}
+              onChange={(endMonth) => selectPeriod(endMonth)}
               className="w-auto flex-1 min-w-0 sm:flex-none sm:w-[280px]"
             />
             {effectiveEndMonth === currentPeriodMonth && (
               <InProgressBadge className="hidden md:inline-flex shrink-0" />
             )}
             <span className="text-xs text-muted-foreground whitespace-nowrap hidden xl:inline shrink-0">
-              Score as of {formatMonth(endMonth)}
+              Score as of {formatMonth(effectiveEndMonth)}
             </span>
             <div className="flex items-center gap-2 ml-auto shrink-0">
               <AutofetchBadge chapterId={selectedChapterId} />
@@ -321,10 +324,7 @@ function TrafficLightsContent() {
           <PeriodSelector
             entries={periodEntries}
             value={effectiveEndMonth}
-            onChange={(endMonth) => {
-              setSelectedEndMonth(endMonth);
-              setPage(1);
-            }}
+            onChange={(endMonth) => selectPeriod(endMonth)}
             className="w-auto flex-1 min-w-0 h-10"
           />
           <Button
@@ -379,10 +379,16 @@ function TrafficLightsContent() {
           currentPeriod={currentPeriodMonth}
           onViewPast={() => {
             dismissBanner();
-            setSelectedEndMonth(previousPeriod);
+            selectPeriod(previousPeriod);
           }}
           onDismiss={dismissBanner}
         />
+      )}
+
+      {resolvedPeriod.wasReset && (
+        <p role="status" className="text-xs text-status-info-text">
+          The requested period is no longer available. Showing the current In progress period.
+        </p>
       )}
 
       {/* Error State */}

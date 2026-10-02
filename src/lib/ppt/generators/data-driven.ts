@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { SlideData, MemberForSlide } from "../types";
 import { nextMeetingNumber } from "../next-meeting-number";
 import { TRAFFIC_LIGHT_SLIDE_KEY } from "@/lib/ppt-slides";
+import { getCurrentPeriodMonth } from "@/lib/utils/current-period";
 import {
   formatWelcomeSlideDate,
   formatWelcomeSlideDateFromDate,
@@ -30,7 +31,13 @@ export async function buildDataDrivenSlides(
 
   const chapter = await prisma.chapter.findUnique({
     where: { id: chapterId },
-    select: { name: true, tagline: true },
+    select: {
+      name: true,
+      tagline: true,
+      meetingDay: true,
+      timezone: true,
+      slipCutoffTimeOfDay: true,
+    },
   });
   const meetingNumber = await nextMeetingNumber(prisma, chapterId);
 
@@ -41,22 +48,27 @@ export async function buildDataDrivenSlides(
     meeting_number: meetingNumber,
   };
 
-  await buildStatsSlides(slides, chapterId);
+  if (chapter) {
+    await buildStatsSlides(
+      slides,
+      chapterId,
+      getCurrentPeriodMonth(
+        new Date(),
+        chapter.meetingDay,
+        chapter.timezone,
+        chapter.slipCutoffTimeOfDay,
+      ),
+    );
+  }
 }
 
 async function buildStatsSlides(
   slides: Record<string, SlideData>,
-  chapterId: string
+  chapterId: string,
+  currentTrafficMonth: string,
 ): Promise<void> {
-  const latestMonth = await prisma.monthlyScore.findFirst({
-    orderBy: { month: "desc" },
-    select: { month: true },
-  });
-
-  if (!latestMonth) return;
-
   const allScores = await prisma.monthlyScore.findMany({
-    where: { month: latestMonth.month },
+    where: { chapterId, month: currentTrafficMonth },
     include: { member: { select: { firstName: true, lastName: true, status: true } } },
   });
   const activeScores = allScores.filter((s) => s.member.status === "ACTIVE");

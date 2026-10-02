@@ -6,13 +6,15 @@ import {
 } from "./rules/club-tiers";
 import { previousCalendarMonth } from "./rules/previous-calendar-month";
 import { topByMetric } from "./rules/top-by-metric";
+import { getCurrentPeriodMonth } from "@/lib/utils/current-period";
 
 /**
  * Counts that drive the rules-based slides. Used by the slide-health
  * diagnostic endpoint to report why a slide renders blank.
  *
  * Query semantics match `./generators/rules-based.ts` exactly:
- * - `latestMonth` is picked across ALL chapters (no chapter filter).
+ * - `latestMonth` is the chapter-local current traffic month, independent of
+ *   import recency in any chapter.
  * - `greenSmiley` requires the member to be GREEN in 3 consecutive months
  *   EXCLUDING the current (latest) month, scoped to `chapterId`.
  * - `fiveConsecutiveGreen` requires the member to be GREEN in 5 consecutive
@@ -94,10 +96,24 @@ export async function loadRulesBasedCounts(
   // "show all available data" semantic.
   const importedAtFilter = cutoff ? { importedAt: { lt: cutoff } } : {};
 
-  const latestMonth = await prisma.monthlyScore.findFirst({
-    orderBy: { month: "desc" },
-    select: { month: true },
+  const trafficChapter = await prisma.chapter.findUnique({
+    where: { id: chapterId },
+    select: {
+      meetingDay: true,
+      timezone: true,
+      slipCutoffTimeOfDay: true,
+    },
   });
+  const latestMonth = trafficChapter
+    ? {
+        month: getCurrentPeriodMonth(
+          new Date(),
+          trafficChapter.meetingDay,
+          trafficChapter.timezone,
+          trafficChapter.slipCutoffTimeOfDay,
+        ),
+      }
+    : null;
   if (!latestMonth) {
     return {
       latestMonth: null,
