@@ -67,9 +67,24 @@ export async function GET(request: Request) {
         status: 'ok',
         db: 'connected',
         memberCount,
-        activeJobs,
-        recentHistory,
-        chapters,
+        activeJobs: activeJobs.map(({ lastError, ...job }) => ({
+          ...job,
+          hasLastError: Boolean(lastError),
+        })),
+        recentHistory: recentHistory.map(({ errorMessage, ...history }) => ({
+          ...history,
+          hasError: Boolean(errorMessage),
+        })),
+        chapters: chapters.map(({ bniCredential, ...chapter }) => ({
+          ...chapter,
+          bniCredential: bniCredential
+            ? {
+                isValidated: bniCredential.isValidated,
+                validationStatus: bniCredential.validationStatus,
+                hasValidationError: Boolean(bniCredential.validationError),
+              }
+            : null,
+        })),
         timestamp: new Date().toISOString(),
       });
     }

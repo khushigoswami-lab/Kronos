@@ -134,7 +134,7 @@ export function LayoutsEditor({
     optimisticActiveLayoutId ?? selectedChapter?.activeMasterLayoutId ?? null;
 
   const library = useLayoutLibrary(chapterId);
-  const presentation = usePresentation();
+  const presentation = usePresentation(chapterId);
 
   // When launched from Slide Manager, force Presentation Deck mode
   useEffect(() => {

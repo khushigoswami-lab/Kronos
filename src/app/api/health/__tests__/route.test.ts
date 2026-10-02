@@ -35,4 +35,40 @@ describe("GET /api/health?detail=true", () => {
     expect(mockPrisma.member.count).not.toHaveBeenCalled();
     expect(mockPrisma.bniFetchJob.findMany).not.toHaveBeenCalled();
   });
+
+  it("returns provider diagnostic state without provider error text for an authorized operator", async () => {
+    mockAuth.mockResolvedValue({ user: { id: "super-admin", role: "SUPER_ADMIN" } });
+    mockAuthorize.mockResolvedValue({ ok: true, actor: { userId: "super-admin" } });
+    mockPrisma.$queryRaw.mockResolvedValue([]);
+    mockPrisma.member.count.mockResolvedValue(12);
+    mockPrisma.bniFetchJob.findMany.mockResolvedValue([
+      { id: "job-a", status: "FAILED", lastError: "upstream provider account blocked" },
+    ]);
+    mockPrisma.bniFetchHistory.findMany.mockResolvedValue([
+      { reportType: "members", success: false, errorMessage: "provider rejected cookie" },
+    ]);
+    mockPrisma.chapter.findMany.mockResolvedValue([
+      {
+        id: "chapter-a",
+        name: "Chapter A",
+        slug: "chapter-a",
+        bniCredential: {
+          isValidated: false,
+          validationStatus: "FAILED",
+          validationError: "credential response body",
+        },
+      },
+    ]);
+
+    const response = await GET(new Request("http://localhost/api/health?detail=true"));
+    const payload = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(JSON.stringify(payload)).not.toContain("upstream provider account blocked");
+    expect(JSON.stringify(payload)).not.toContain("provider rejected cookie");
+    expect(JSON.stringify(payload)).not.toContain("credential response body");
+    expect(payload.activeJobs[0]).toMatchObject({ hasLastError: true });
+    expect(payload.recentHistory[0]).toMatchObject({ hasError: true });
+    expect(payload.chapters[0].bniCredential).toMatchObject({ hasValidationError: true });
+  });
 });

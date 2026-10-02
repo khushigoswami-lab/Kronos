@@ -44,4 +44,29 @@ describe("GET /api/chapters/:chapterId/bni-credentials/status", () => {
     expect(mockPrisma.bniFetchSchedule.upsert).not.toHaveBeenCalled();
     expect(mockPrisma.bniFetchJob.create).not.toHaveBeenCalled();
   });
+
+  it("does not return raw credential validation errors to an authorized reader", async () => {
+    mockAuth.mockResolvedValue({ user: { id: "admin-a", role: "CHAPTER_ADMIN" } });
+    mockAuthorize.mockResolvedValue({
+      ok: true,
+      actor: { userId: "admin-a", chapterId: CHAPTER_ID },
+    });
+    mockPrisma.bniCredential.findUnique.mockResolvedValue({
+      validationStatus: "FAILED",
+      isValidated: false,
+      validationError: "provider response included a private diagnostic",
+      lastValidatedAt: new Date("2026-10-03T00:00:00.000Z"),
+    });
+
+    const response = await GET(
+      new NextRequest(`http://localhost/api/chapters/${CHAPTER_ID}/bni-credentials/status`),
+      { params: Promise.resolve({ chapterId: CHAPTER_ID }) },
+    );
+    const payload = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(JSON.stringify(payload)).not.toContain("provider response included a private diagnostic");
+    expect(payload).toMatchObject({ hasValidationError: true });
+    expect(payload).not.toHaveProperty("error");
+  });
 });

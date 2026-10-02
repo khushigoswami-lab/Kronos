@@ -6,6 +6,23 @@ import { presentationSlideDocumentSchema } from "@/lib/ppt/presentation";
 
 type RouteParams = { params: Promise<{ id: string }> };
 
+class ForeignPresentationLayoutError extends Error {
+  constructor() {
+    super("Presentation layout not found");
+  }
+}
+
+function presentationHasOnlyChapterLayouts(
+  presentation: {
+    slides: Array<{ masterLayout?: { chapterId: string } | null }>;
+  },
+  chapterId: string,
+): boolean {
+  return presentation.slides.every(
+    (slide) => !slide.masterLayout || slide.masterLayout.chapterId === chapterId,
+  );
+}
+
 // GET /api/presentations/[id] — Fetch full presentation with all slides
 export async function GET(request: NextRequest, { params }: RouteParams) {
   try {
@@ -29,6 +46,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
             masterLayout: {
               select: {
                 id: true,
+                chapterId: true,
                 name: true,
                 document: true,
               },
@@ -39,6 +57,9 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     });
 
     if (!presentation) {
+      return NextResponse.json({ error: "Presentation not found" }, { status: 404 });
+    }
+    if (!presentationHasOnlyChapterLayouts(presentation, chapterId)) {
       return NextResponse.json({ error: "Presentation not found" }, { status: 404 });
     }
 
@@ -62,10 +83,21 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
 
     const existing = await prisma.presentation.findFirst({
       where: { id, chapterId },
-      include: { slides: true },
+      include: {
+        slides: {
+          include: {
+            masterLayout: {
+              select: { chapterId: true },
+            },
+          },
+        },
+      },
     });
 
     if (!existing) {
+      return NextResponse.json({ error: "Presentation not found" }, { status: 404 });
+    }
+    if (!presentationHasOnlyChapterLayouts(existing, chapterId)) {
       return NextResponse.json({ error: "Presentation not found" }, { status: 404 });
     }
 
@@ -92,6 +124,23 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     }
 
     const result = await prisma.$transaction(async (tx) => {
+      const masterLayoutIds = [
+        ...new Set(
+          validatedSlides
+            ?.map((slide) => slide.masterLayoutId)
+            .filter((id): id is string => typeof id === "string" && id.length > 0) ?? [],
+        ),
+      ];
+      if (masterLayoutIds.length > 0) {
+        const ownedLayouts = await tx.masterLayout.findMany({
+          where: { chapterId, id: { in: masterLayoutIds } },
+          select: { id: true },
+        });
+        if (ownedLayouts.length !== masterLayoutIds.length) {
+          throw new ForeignPresentationLayoutError();
+        }
+      }
+
       if (name !== undefined || description !== undefined || isArchived !== undefined) {
         await tx.presentation.update({
           where: { id },
@@ -143,7 +192,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         }
       }
 
-      return tx.presentation.findUnique({
+      const presentation = await tx.presentation.findUnique({
         where: { id },
         include: {
           slides: {
@@ -152,6 +201,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
               masterLayout: {
                 select: {
                   id: true,
+                  chapterId: true,
                   name: true,
                   document: true,
                 },
@@ -160,10 +210,17 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
           },
         },
       });
+      if (!presentation || !presentationHasOnlyChapterLayouts(presentation, chapterId)) {
+        throw new ForeignPresentationLayoutError();
+      }
+      return presentation;
     });
 
     return NextResponse.json({ presentation: result });
   } catch (err) {
+    if (err instanceof ForeignPresentationLayoutError) {
+      return NextResponse.json({ error: "Presentation not found" }, { status: 404 });
+    }
     console.error("[PATCH /api/presentations/[id]] failed:", err);
     return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
   }

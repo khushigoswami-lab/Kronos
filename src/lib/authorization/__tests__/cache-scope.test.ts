@@ -24,4 +24,15 @@ describe("actor cache scope", () => {
     expect(selectedChapterStorageKey("admin-a")).toBe("selectedChapterId:admin-a");
     expect(selectedChapterStorageKey("member-b")).toBe("selectedChapterId:member-b");
   });
+
+  it("changes when one Super Admin changes their explicit chapter context", () => {
+    const actor = {
+      id: "admin-a",
+      role: "SUPER_ADMIN",
+      chapterId: null,
+      permissionRevision: "rev-1",
+    };
+
+    expect(actorCacheScope(actor, "chapter-a")).not.toBe(actorCacheScope(actor, "chapter-b"));
+  });
 });

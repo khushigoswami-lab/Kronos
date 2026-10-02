@@ -127,6 +127,93 @@ describe("authorizeChapterAction", () => {
     });
   });
 
+  it("denies a current VP when the chapter explicitly disables VP profile approval", async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({
+      ...activeAdmin,
+      role: "LT_MEMBER",
+      memberId: "member-a",
+      allowedPages: ["/profile-reviews"],
+    });
+    mockPrisma.chapter.findUnique.mockResolvedValue({
+      ...activeChapter,
+      settings: { permissions: { profileApprovalRoles: [] } },
+    });
+    mockPrisma.member.findFirst.mockResolvedValue({
+      id: "member-a",
+      chapterId: CHAPTER_A,
+      status: "ACTIVE",
+    });
+    mockPrisma.chapterDesignation.findMany.mockResolvedValue([
+      {
+        updatedAt: new Date("2026-10-03T00:01:00.000Z"),
+        roleDefinition: {
+          slug: "vp",
+          isActive: true,
+          updatedAt: new Date("2026-10-03T00:01:00.000Z"),
+        },
+      },
+    ]);
+
+    const result = await authorizeChapterAction(session("LT_MEMBER"), CHAPTER_A, "profile.review.approve");
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.response.status).toBe(403);
+  });
+
+  it("does not let a profile-reviews page grant profile approval without a designated policy role", async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({
+      ...activeAdmin,
+      role: "LT_MEMBER",
+      memberId: "member-a",
+      allowedPages: ["/profile-reviews"],
+    });
+    mockPrisma.member.findFirst.mockResolvedValue({
+      id: "member-a",
+      chapterId: CHAPTER_A,
+      status: "ACTIVE",
+    });
+
+    const result = await authorizeChapterAction(session("LT_MEMBER"), CHAPTER_A, "profile.review.approve");
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.response.status).toBe(403);
+  });
+
+  it("allows a current showrunner only when chapter policy explicitly enables showrunner approval", async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({
+      ...activeAdmin,
+      role: "LT_MEMBER",
+      memberId: "member-a",
+      allowedPages: [],
+    });
+    mockPrisma.chapter.findUnique.mockResolvedValue({
+      ...activeChapter,
+      settings: { permissions: { profileApprovalRoles: ["showrunner"] } },
+    });
+    mockPrisma.member.findFirst.mockResolvedValue({
+      id: "member-a",
+      chapterId: CHAPTER_A,
+      status: "ACTIVE",
+    });
+    mockPrisma.chapterDesignation.findMany.mockResolvedValue([
+      {
+        updatedAt: new Date("2026-10-03T00:01:00.000Z"),
+        roleDefinition: {
+          slug: "showrunner",
+          isActive: true,
+          updatedAt: new Date("2026-10-03T00:01:00.000Z"),
+        },
+      },
+    ]);
+
+    const result = await authorizeChapterAction(session("LT_MEMBER"), CHAPTER_A, "profile.review.approve");
+
+    expect(result).toMatchObject({
+      ok: true,
+      actor: { capabilities: expect.arrayContaining(["profile.review.approve"]) },
+    });
+  });
+
   it("denies a foreign top-level chapter before designation lookups", async () => {
     mockPrisma.chapter.findUnique.mockResolvedValue({
       id: CHAPTER_B,

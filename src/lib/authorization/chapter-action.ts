@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { designationCanApproveProfile } from "./profile-review-policy";
 
 export const CHAPTER_ACTIONS = [
   "member.read",
@@ -138,7 +139,7 @@ export async function authorizeChapterAction(
 
   const chapter = await prisma.chapter.findUnique({
     where: { id: targetChapterId },
-    select: { id: true, status: true },
+    select: { id: true, status: true, settings: true, updatedAt: true },
   });
   if (!chapter || chapter.status !== "ACTIVE") {
     return denied("Chapter not found", 404);
@@ -195,13 +196,12 @@ export async function authorizeChapterAction(
           designation.roleDefinition.isActive &&
           designation.roleDefinition.slug === "showrunner",
       );
-    const hasProfileReviewGrant =
-      user.allowedPages.includes("/profile-reviews") ||
-      designations.some(
-        (designation) =>
-          designation.roleDefinition.isActive &&
-          ["vice-president", "vp"].includes(designation.roleDefinition.slug),
-      );
+    const hasProfileReviewGrant = designationCanApproveProfile(
+      chapter.settings,
+      designations
+        .filter((designation) => designation.roleDefinition.isActive)
+        .map((designation) => designation.roleDefinition.slug),
+    );
 
     capabilities = [
       ...(hasShowrunnerGrant ? SHOWRUNNER_CAPABILITIES : []),
@@ -221,6 +221,7 @@ export async function authorizeChapterAction(
       capabilities,
       permissionRevision: [
         revisionPart(user.updatedAt),
+        revisionPart(chapter.updatedAt),
         revisionPart(accessUpdatedAt),
         designationRevision || "none",
       ].join(":"),

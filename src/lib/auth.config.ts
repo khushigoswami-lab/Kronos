@@ -72,6 +72,9 @@ export const authConfig: NextAuthConfig = {
       return token;
     },
     async session({ session, token }) {
+      if (token.isActive === false) {
+        return { ...session, user: undefined } as unknown as typeof session;
+      }
       // Add token properties to session user
       if (session.user) {
         session.user.id = token.id as string;
@@ -94,6 +97,7 @@ export const authConfig: NextAuthConfig = {
         session.user.graceLimit = (token.graceLimit as number | null) ?? null;
         session.user.activeMemberCount = (token.activeMemberCount as number | undefined);
         session.user.seatCeiling = (token.seatCeiling as number | null) ?? null;
+        session.user.permissionRevision = (token.permissionRevision as string | undefined) ?? "unknown";
       }
       return session;
     },

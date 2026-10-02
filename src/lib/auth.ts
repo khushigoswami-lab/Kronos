@@ -1,4 +1,4 @@
-import NextAuth from "next-auth";
+﻿import NextAuth from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import { prisma } from "@/lib/prisma";
 import {
@@ -10,8 +10,7 @@ import { authConfig } from "./auth.config";
 import { PLAN_KEYS, type PlanKey } from "@/lib/plans";
 import { getPlatformSettings } from "@/lib/billing-settings";
 import { checkChapterSeatLimit } from "@/lib/seat-limit";
-import { userCanAccessChapter, healSupportingChapterFromPrimary } from "@/lib/chapter-access";
-import { revokeUnpaidAddonModuleSubscriptions } from "@/lib/seed-active-modules";
+import { userCanAccessChapter } from "@/lib/chapter-access";
 import { getPagePlanMap, type PagePlanMap } from "@/lib/page-plan-map";
 
 // Fail closed at auth module load — never start with a missing signing secret (except during static page collection/build).
@@ -33,6 +32,52 @@ async function computeRenewalLockoutAt(chapterId: string): Promise<string | null
   const lockoutAt = new Date(chapter.renewalPaymentFailedAt);
   lockoutAt.setDate(lockoutAt.getDate() + settings.gracePeriodDays);
   return lockoutAt.toISOString();
+}
+
+function revisionPart(value: Date | null | undefined): string {
+  return value ? value.toISOString() : "none";
+}
+
+function requestedChapterFromUpdate(
+  trigger: string | undefined,
+  session: unknown,
+): string | null {
+  if (
+    trigger !== "update" ||
+    !session ||
+    typeof session !== "object" ||
+    typeof (session as { chapterId?: unknown }).chapterId !== "string"
+  ) {
+    return null;
+  }
+  const chapterId = (session as { chapterId: string }).chapterId.trim();
+  return chapterId || null;
+}
+
+async function refreshDesignationToken(
+  token: Record<string, unknown>,
+  memberId: string | null,
+): Promise<string> {
+  if (!memberId) {
+    token.designations = [];
+    return "none";
+  }
+
+  const designations = await prisma.chapterDesignation.findMany({
+    where: { memberId },
+    select: {
+      updatedAt: true,
+      roleDefinition: { select: { slug: true, updatedAt: true } },
+    },
+  });
+  token.designations = designations.map((designation) => designation.roleDefinition.slug);
+  return designations
+    .map(
+      (designation) =>
+        `${revisionPart(designation.updatedAt)}:${revisionPart(designation.roleDefinition.updatedAt)}`,
+    )
+    .sort()
+    .join(",") || "none";
 }
 
 async function applySeatStatusToToken(
@@ -152,204 +197,168 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
   callbacks: {
     ...authConfig.callbacks,
     async jwt({ token, user, trigger, session }) {
-      if (user) {
-        token.id = user.id;
-        token.role = user.role;
-        token.chapterId = user.chapterId;
-        token.firstName = user.firstName;
-        token.lastName = user.lastName;
-        token.memberId = user.memberId ?? null;
-        token.allowedPages = user.allowedPages ?? [];
+      const userId = typeof user?.id === "string" ? user.id : token.id;
+      if (typeof userId !== "string" || !userId) return token;
 
-        // Fetch designations if user is linked to a Member
-        if (user.memberId) {
-          const designations = await prisma.chapterDesignation.findMany({
-            where: { memberId: user.memberId },
-            include: { roleDefinition: { select: { slug: true } } },
-          });
-          token.designations = designations.map((d) => d.roleDefinition.slug);
-        } else {
-          token.designations = [];
-        }
-
-        // SUPER_ADMIN must never be gated out of any plan-based page.
-        if (user.role === "SUPER_ADMIN") {
-          token.planKeys = [...PLAN_KEYS];
-          token.renewalLockoutAt = null;
-          token.pptSetupCompleted = true;
-          token.seatLimitExceeded = false;
-          token.seatWarningActive = false;
-          token.seatWarningDaysLeft = null;
-          token.graceLimit = null;
-          token.activeMemberCount = 0;
-          token.seatCeiling = null;
-          token.seatStatusCheckedAt = Date.now();
-          if (user.chapterId) {
-            const chapter = await prisma.chapter.findUnique({
-              where: { id: user.chapterId },
-              select: { slug: true },
-            });
-            token.chapterSlug = chapter?.slug ?? null;
-          } else {
-            const firstChapter = await prisma.chapter.findFirst({
-              select: { slug: true },
-              orderBy: { createdAt: "asc" },
-            });
-            token.chapterSlug = firstChapter?.slug ?? null;
-          }
-        } else if (user.chapterId) {
-          // Drop Presentation (and other addons) that were gifted by the old
-          // full-catalog seed and never paid for — then load real planKeys.
-          await revokeUnpaidAddonModuleSubscriptions(prisma, user.chapterId);
-          const activeSubs = await prisma.chapterModuleSubscription.findMany({
-            where: { chapterId: user.chapterId, status: "ACTIVE" },
-            include: { module: true },
-          });
-          token.planKeys = activeSubs.map((s) => s.module.key);
-          token.renewalLockoutAt = await computeRenewalLockoutAt(user.chapterId);
-          const chapter = await prisma.chapter.findUnique({
-            where: { id: user.chapterId },
-            select: { pptSetupCompletedAt: true, slug: true },
-          });
-          token.pptSetupCompleted = Boolean(chapter?.pptSetupCompletedAt);
-          token.chapterSlug = chapter?.slug ?? null;
-          await applySeatStatusToToken(token as Record<string, unknown>, user.chapterId);
-        } else {
-          token.planKeys = [];
-          token.renewalLockoutAt = null;
-          token.pptSetupCompleted = true;
-          token.seatLimitExceeded = false;
-          token.seatWarningActive = false;
-          token.seatWarningDaysLeft = null;
-          token.graceLimit = null;
-          token.activeMemberCount = 0;
-          token.seatCeiling = null;
-          token.chapterSlug = null;
-          token.seatStatusCheckedAt = Date.now();
-        }
+      // JWT claims only identify the actor. Every callback reloads the live
+      // account before resolving a chapter, plan, designation, or navigation state.
+      const currentUser = await prisma.user.findUnique({
+        where: { id: userId },
+        select: {
+          id: true,
+          role: true,
+          status: true,
+          chapterId: true,
+          firstName: true,
+          lastName: true,
+          memberId: true,
+          allowedPages: true,
+          updatedAt: true,
+        },
+      });
+      if (!currentUser || currentUser.status !== "ACTIVE") {
+        token.isActive = false;
+        token.permissionRevision = `inactive:${revisionPart(currentUser?.updatedAt)}`;
+        return token;
       }
 
-      // Supporting Chapters: client calls update({ chapterId }) to switch active chapter
-      const switchChapterId =
-        trigger === "update" &&
-        session &&
-        typeof session === "object" &&
-        typeof (session as { chapterId?: unknown }).chapterId === "string"
-          ? ((session as { chapterId: string }).chapterId).trim()
-          : null;
+      token.isActive = true;
+      token.id = currentUser.id;
+      token.role = currentUser.role;
+      token.firstName = currentUser.firstName;
+      token.lastName = currentUser.lastName;
+      token.memberId = currentUser.memberId ?? null;
+      token.allowedPages = currentUser.allowedPages ?? [];
 
-      if (
-        switchChapterId &&
-        token.role === "CHAPTER_ADMIN" &&
-        token.id &&
-        switchChapterId !== token.chapterId
-      ) {
-        const allowed = await userCanAccessChapter(
-          token.id as string,
-          token.role as string,
-          switchChapterId,
+      const switchChapterId = requestedChapterFromUpdate(trigger, session);
+      let activeChapterId =
+        switchChapterId ??
+        (typeof token.chapterId === "string" ? token.chapterId : null) ??
+        currentUser.chapterId;
+      let accessRevision = "none";
+
+      if (currentUser.role === "SUPER_ADMIN") {
+        // Chapter selection for a Super Admin belongs to ChapterContext and is
+        // intentionally never inferred from a stale session token.
+        activeChapterId = currentUser.chapterId;
+      } else if (activeChapterId) {
+        const canAccess = await userCanAccessChapter(
+          currentUser.id,
+          currentUser.role,
+          activeChapterId,
+          currentUser.chapterId,
         );
-        if (allowed) {
-          // Backfill modules/creds/roles if this supporting chapter was linked early
-          const homeChapterId = await prisma.user.findUnique({
-            where: { id: token.id as string },
-            select: { chapterId: true },
+        if (!canAccess) {
+          activeChapterId = currentUser.chapterId;
+        }
+        if (activeChapterId && activeChapterId !== currentUser.chapterId) {
+          const grant = await prisma.userChapterAccess.findUnique({
+            where: { userId_chapterId: { userId: currentUser.id, chapterId: activeChapterId } },
+            select: { updatedAt: true },
           });
-          if (homeChapterId?.chapterId) {
-            await healSupportingChapterFromPrimary(
-              token.id as string,
-              homeChapterId.chapterId,
-              switchChapterId,
-            );
+          if (!grant) {
+            activeChapterId = currentUser.chapterId;
+          } else {
+            accessRevision = revisionPart(grant.updatedAt);
           }
-
-          token.chapterId = switchChapterId;
-          await revokeUnpaidAddonModuleSubscriptions(prisma, switchChapterId);
-          const activeSubs = await prisma.chapterModuleSubscription.findMany({
-            where: { chapterId: switchChapterId, status: "ACTIVE" },
-            include: { module: true },
-          });
-          token.planKeys = activeSubs.map((s) => s.module.key);
-          token.renewalLockoutAt = await computeRenewalLockoutAt(switchChapterId);
-          const chapter = await prisma.chapter.findUnique({
-            where: { id: switchChapterId },
-            select: { pptSetupCompletedAt: true, slug: true },
-          });
-          token.pptSetupCompleted = Boolean(chapter?.pptSetupCompletedAt);
-          token.chapterSlug = chapter?.slug ?? null;
-          await applySeatStatusToToken(token as Record<string, unknown>, switchChapterId);
-          return token;
         }
       }
+      token.chapterId = activeChapterId ?? null;
 
-      if (token.chapterId && token.role !== "SUPER_ADMIN") {
-        const chapterId = token.chapterId as string;
+      const designationRevision = await refreshDesignationToken(
+        token as Record<string, unknown>,
+        currentUser.memberId,
+      );
+      let chapterRevision = "none";
+
+      if (currentUser.role === "SUPER_ADMIN") {
+        token.planKeys = [...PLAN_KEYS];
+        token.renewalLockoutAt = null;
+        token.pptSetupCompleted = true;
+        token.seatLimitExceeded = false;
+        token.seatWarningActive = false;
+        token.seatWarningDaysLeft = null;
+        token.graceLimit = null;
+        token.activeMemberCount = 0;
+        token.seatCeiling = null;
+        token.seatStatusCheckedAt = Date.now();
+        if (activeChapterId) {
+          const chapter = await prisma.chapter.findUnique({
+            where: { id: activeChapterId },
+            select: { slug: true, updatedAt: true },
+          });
+          token.chapterSlug = chapter?.slug ?? null;
+          chapterRevision = revisionPart(chapter?.updatedAt);
+        } else {
+          const firstChapter = await prisma.chapter.findFirst({
+            select: { slug: true },
+            orderBy: { createdAt: "asc" },
+          });
+          token.chapterSlug = firstChapter?.slug ?? null;
+        }
+      } else if (activeChapterId) {
+        const chapter = await prisma.chapter.findUnique({
+          where: { id: activeChapterId },
+          select: {
+            pptSetupCompletedAt: true,
+            renewalPaymentFailedAt: true,
+            slug: true,
+            updatedAt: true,
+          },
+        });
+        token.pptSetupCompleted = Boolean(chapter?.pptSetupCompletedAt);
+        token.chapterSlug = chapter?.slug ?? null;
+        chapterRevision = revisionPart(chapter?.updatedAt);
+
         const lastChecked = typeof token.seatStatusCheckedAt === "number" ? token.seatStatusCheckedAt : 0;
-        const shouldRefreshSeats =
-          trigger === "update" || Date.now() - lastChecked >= SEAT_STATUS_REFRESH_MS;
-
-        if (trigger === "update") {
-          // Client-triggered session refresh (e.g. after renew, fetch, or role change)
-          await revokeUnpaidAddonModuleSubscriptions(prisma, chapterId);
+        const shouldRefreshState =
+          Boolean(user) || trigger === "update" || Date.now() - lastChecked >= SEAT_STATUS_REFRESH_MS;
+        if (shouldRefreshState) {
           const activeSubs = await prisma.chapterModuleSubscription.findMany({
-            where: { chapterId, status: "ACTIVE" },
+            where: { chapterId: activeChapterId, status: "ACTIVE" },
             include: { module: true },
           });
-          token.planKeys = activeSubs.map((s) => s.module.key);
-          token.renewalLockoutAt = await computeRenewalLockoutAt(chapterId);
-          const chapter = await prisma.chapter.findUnique({
-            where: { id: chapterId },
-            select: { pptSetupCompletedAt: true, slug: true },
-          });
-          token.pptSetupCompleted = Boolean(chapter?.pptSetupCompletedAt);
-          token.chapterSlug = chapter?.slug ?? null;
-
-          if (token.memberId) {
-            const designations = await prisma.chapterDesignation.findMany({
-              where: { memberId: token.memberId as string },
-              include: { roleDefinition: { select: { slug: true } } },
-            });
-            token.designations = designations.map((d) => d.roleDefinition.slug);
-          }
-
-          if (token.id) {
-            const refreshedUser = await prisma.user.findUnique({
-              where: { id: token.id as string },
-              select: { allowedPages: true },
-            });
-            if (refreshedUser) {
-              token.allowedPages = refreshedUser.allowedPages ?? [];
-            }
-          }
+          token.planKeys = activeSubs.map((subscription) => subscription.module.key);
+          token.renewalLockoutAt = await computeRenewalLockoutAt(activeChapterId);
+          await applySeatStatusToToken(token as Record<string, unknown>, activeChapterId);
         }
-
-        // Keep seat overflow in sync while the user remains logged in so a
-        // post-fetch member surge locks them without requiring logout/login.
-        if (shouldRefreshSeats) {
-          await applySeatStatusToToken(token as Record<string, unknown>, chapterId);
-        }
+      } else {
+        token.planKeys = [];
+        token.renewalLockoutAt = null;
+        token.pptSetupCompleted = true;
+        token.seatLimitExceeded = false;
+        token.seatWarningActive = false;
+        token.seatWarningDaysLeft = null;
+        token.graceLimit = null;
+        token.activeMemberCount = 0;
+        token.seatCeiling = null;
+        token.chapterSlug = null;
+        token.seatStatusCheckedAt = Date.now();
       }
 
-      // Keep page↔module map on the token so edge middleware can gate routes
-      // without Prisma. Refresh on sign-in, session.update(), or when missing.
-      const mapUpdate =
-        trigger === "update" &&
-        session &&
-        typeof session === "object" &&
-        (session as { pagePlanMap?: unknown }).pagePlanMap;
-      if (mapUpdate && typeof mapUpdate === "object") {
-        token.pagePlanMap = mapUpdate as PagePlanMap;
-      } else if (user || trigger === "update" || !token.pagePlanMap) {
+      token.permissionRevision = [
+        revisionPart(currentUser.updatedAt),
+        chapterRevision,
+        accessRevision,
+        designationRevision,
+      ].join(":");
+
+      // The map comes only from the server; session.update() must not inject a
+      // client-provided navigation policy into the JWT.
+      if (user || trigger === "update" || !token.pagePlanMap) {
         try {
           token.pagePlanMap = await getPagePlanMap();
         } catch {
-          // Keep prior token value / leave unset — planForPath falls back to defaults.
+          // Keep the prior token value / leave unset; planForPath falls back to defaults.
         }
       }
 
       return token;
     },
     async session({ session, token }) {
+      if (token.isActive === false) {
+        return { ...session, user: undefined } as unknown as typeof session;
+      }
       if (session.user) {
         session.user.id = token.id as string;
         session.user.role = token.role as "SUPER_ADMIN" | "CHAPTER_ADMIN" | "LT_MEMBER";
@@ -370,6 +379,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         session.user.activeMemberCount = (token.activeMemberCount as number | undefined);
         session.user.seatCeiling = (token.seatCeiling as number | null) ?? null;
         session.user.pagePlanMap = (token.pagePlanMap as PagePlanMap | undefined) ?? undefined;
+        session.user.permissionRevision = (token.permissionRevision as string | undefined) ?? "unknown";
       }
       return session;
     },

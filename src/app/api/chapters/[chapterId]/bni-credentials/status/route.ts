@@ -45,7 +45,7 @@ export async function GET(
       hasCredentials: true,
       validationStatus: credential.validationStatus,
       isValidated: credential.isValidated,
-      error: credential.validationError,
+      hasValidationError: Boolean(credential.validationError),
       lastValidatedAt: credential.lastValidatedAt,
     });
   } catch (error) {

@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ThemeProvider } from "next-themes";
 import { useEffect, useState } from "react";
 import { Toaster } from "@/components/ui/sonner";
-import { ChapterProvider } from "@/contexts/ChapterContext";
+import { ChapterProvider, useChapterContext } from "@/contexts/ChapterContext";
 import { actorCacheScope } from "@/lib/authorization/cache-scope";
 
 function newQueryClient() {
@@ -24,8 +24,10 @@ function newQueryClient() {
 
 function ActorQueryClient({ children }: { children: React.ReactNode }) {
   const { data: session, status } = useSession();
+  const { selectedChapterId } = useChapterContext();
   const scope = actorCacheScope(
     status === "authenticated" ? session?.user : null,
+    selectedChapterId,
   );
 
   return (
@@ -47,19 +49,19 @@ function ScopedQueryClient({ children }: { children: React.ReactNode }) {
 export function Providers({ children }: { children: React.ReactNode }) {
   return (
     <SessionProvider refetchInterval={30} refetchOnWindowFocus>
-      <ActorQueryClient>
-        <ThemeProvider
-          attribute="class"
-          defaultTheme="system"
-          enableSystem
-          disableTransitionOnChange
-        >
-          <ChapterProvider>
+      <ThemeProvider
+        attribute="class"
+        defaultTheme="system"
+        enableSystem
+        disableTransitionOnChange
+      >
+        <ChapterProvider>
+          <ActorQueryClient>
             {children}
             <Toaster position="bottom-right" richColors />
-          </ChapterProvider>
-        </ThemeProvider>
-      </ActorQueryClient>
+          </ActorQueryClient>
+        </ChapterProvider>
+      </ThemeProvider>
     </SessionProvider>
   );
 }

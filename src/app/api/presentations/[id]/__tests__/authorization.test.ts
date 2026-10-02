@@ -1,11 +1,19 @@
 import { describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-const { mockAuth, mockAuthorize, mockPrisma, mockResolveContext } = vi.hoisted(() => ({
+const { mockAuth, mockAuthorize, mockPrisma, mockResolveContext, mockTransaction } = vi.hoisted(() => ({
   mockAuth: vi.fn(),
   mockAuthorize: vi.fn(),
-  mockPrisma: { presentation: { update: vi.fn(), updateMany: vi.fn(), findFirst: vi.fn() } },
+  mockPrisma: {
+    presentation: { update: vi.fn(), updateMany: vi.fn(), findFirst: vi.fn() },
+    $transaction: vi.fn(),
+  },
   mockResolveContext: vi.fn(),
+  mockTransaction: {
+    masterLayout: { findMany: vi.fn() },
+    presentation: { update: vi.fn(), findUnique: vi.fn() },
+    presentationSlide: { deleteMany: vi.fn(), update: vi.fn(), create: vi.fn() },
+  },
 }));
 
 vi.mock("@/lib/auth", () => ({ auth: mockAuth }));
@@ -17,10 +25,10 @@ vi.mock("../../../master-layout/_chapter", () => ({
   resolveChapterContext: mockResolveContext,
 }));
 vi.mock("@/lib/ppt/presentation", () => ({
-  presentationSlideDocumentSchema: { parse: vi.fn() },
+  presentationSlideDocumentSchema: { parse: vi.fn((value) => value) },
 }));
 
-import { DELETE } from "../route";
+import { DELETE, GET, PATCH } from "../route";
 
 const CHAPTER_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 
@@ -41,5 +49,80 @@ describe("DELETE /api/presentations/:id", () => {
 
     expect(response.status).toBe(404);
     expect(mockPrisma.presentation.update).not.toHaveBeenCalled();
+  });
+
+  it("rejects a foreign nested master layout before any presentation write", async () => {
+    mockAuth.mockResolvedValue({ user: { id: "actor-a", role: "CHAPTER_ADMIN" } });
+    mockAuthorize.mockResolvedValue({
+      ok: true,
+      actor: { userId: "actor-a", chapterId: CHAPTER_A },
+    });
+    mockPrisma.presentation.findFirst.mockResolvedValue({
+      id: "presentation-a",
+      chapterId: CHAPTER_A,
+      slides: [],
+    });
+    mockPrisma.$transaction.mockImplementation(async (callback: (tx: typeof mockTransaction) => unknown) =>
+      callback(mockTransaction),
+    );
+    mockTransaction.masterLayout.findMany.mockResolvedValue([]);
+
+    const response = await PATCH(
+      new NextRequest(`http://localhost/api/presentations/presentation-a?chapterId=${CHAPTER_A}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          slides: [
+            {
+              id: "new-slide",
+              title: "Foreign layout",
+              masterLayoutId: "layout-b",
+              displayOrder: 0,
+              background: { type: "color", value: "#fff" },
+              elements: [],
+            },
+          ],
+        }),
+      }),
+      { params: Promise.resolve({ id: "presentation-a" }) },
+    );
+
+    expect(response.status).toBe(404);
+    expect(mockTransaction.masterLayout.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { chapterId: CHAPTER_A, id: { in: ["layout-b"] } },
+      }),
+    );
+    expect(mockTransaction.presentation.update).not.toHaveBeenCalled();
+    expect(mockTransaction.presentationSlide.create).not.toHaveBeenCalled();
+  });
+
+  it("does not expose a stored foreign master layout document", async () => {
+    mockAuth.mockResolvedValue({ user: { id: "actor-a", role: "CHAPTER_ADMIN" } });
+    mockAuthorize.mockResolvedValue({
+      ok: true,
+      actor: { userId: "actor-a", chapterId: CHAPTER_A },
+    });
+    mockPrisma.presentation.findFirst.mockResolvedValue({
+      id: "presentation-a",
+      chapterId: CHAPTER_A,
+      slides: [
+        {
+          id: "slide-a",
+          masterLayout: {
+            id: "layout-b",
+            chapterId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+            name: "Foreign layout",
+            document: { private: "must-not-leak" },
+          },
+        },
+      ],
+    });
+
+    const response = await GET(
+      new NextRequest(`http://localhost/api/presentations/presentation-a?chapterId=${CHAPTER_A}`),
+      { params: Promise.resolve({ id: "presentation-a" }) },
+    );
+
+    expect(response.status).toBe(404);
   });
 });

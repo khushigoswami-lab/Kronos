@@ -6,12 +6,16 @@ export type CacheScopeUser = {
 };
 
 /** A query-cache identity that changes for actor, role, chapter or live grant changes. */
-export function actorCacheScope(user: CacheScopeUser | null | undefined): string {
+export function actorCacheScope(
+  user: CacheScopeUser | null | undefined,
+  selectedChapterId?: string | null,
+): string {
   if (!user?.id) return "anonymous";
   return [
     user.id,
     user.role ?? "none",
     user.chapterId ?? "none",
+    selectedChapterId ?? user.chapterId ?? "none",
     user.permissionRevision ?? "unknown",
   ].join(":");
 }

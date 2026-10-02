@@ -50,6 +50,7 @@ export function ChapterProvider({ children }: { children: ReactNode }) {
   const userId = session?.user?.id ?? null;
   const storageKey = userId ? selectedChapterStorageKey(userId) : null;
   const role = session?.user?.role;
+  const permissionRevision = session?.user?.permissionRevision ?? "unknown";
   const sessionChapterId = session?.user?.chapterId ?? null;
   const isSuperAdmin = role === "SUPER_ADMIN";
   const isChapterAdmin = role === "CHAPTER_ADMIN";
@@ -57,6 +58,7 @@ export function ChapterProvider({ children }: { children: ReactNode }) {
     ? JSON.stringify([
         userId,
         role,
+        permissionRevision,
         routeSlug ?? (isSuperAdmin ? "default" : sessionChapterId),
       ])
     : "anonymous";

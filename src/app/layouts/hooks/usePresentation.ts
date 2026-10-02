@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   PresentationDocument,
   PresentationSlideDocument,
@@ -76,13 +76,21 @@ export type UsePresentationReturn = {
   isDirty: boolean;
 };
 
-export function usePresentation(): UsePresentationReturn {
+function presentationUrl(chapterId: string, presentationId?: string): string {
+  const path = presentationId
+    ? `/api/presentations/${encodeURIComponent(presentationId)}`
+    : "/api/presentations";
+  return `${path}?${new URLSearchParams({ chapterId }).toString()}`;
+}
+
+export function usePresentation(chapterId: string | null): UsePresentationReturn {
   const [presentations, setPresentations] = useState<PresentationHeader[]>([]);
   const [activePresId, setActivePresId] = useState<string | null>(null);
   const [activeSlideIndex, setActiveSlideIndex] = useState<number>(0);
   const [selectionId, setSelectionId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>({ kind: "idle" });
+  const requestGeneration = useRef(0);
 
   const initialDoc: PresentationFull = useMemo(
     () => ({
@@ -108,7 +116,11 @@ export function usePresentation(): UsePresentationReturn {
   );
 
   const history = useUndoRedo<PresentationFull>(initialDoc);
-  const activePresentation = history.current;
+  const currentPresentation = history.current;
+  const activePresentation =
+    activePresId && currentPresentation.chapterId === chapterId
+      ? currentPresentation
+      : null;
   const setPres = history.set;
   const pushPres = history.push;
 
@@ -116,37 +128,55 @@ export function usePresentation(): UsePresentationReturn {
 
   const isDirty = useMemo(
     () =>
+      activePresentation !== null &&
       savedSnapshot !== activePresentation &&
       JSON.stringify(savedSnapshot) !== JSON.stringify(activePresentation),
     [savedSnapshot, activePresentation]
   );
 
   const listPresentations = useCallback(async () => {
+    const generation = ++requestGeneration.current;
+    if (!chapterId) {
+      setPresentations([]);
+      setIsLoading(false);
+      return;
+    }
     try {
       setIsLoading(true);
-      const res = await fetch("/api/presentations");
+      const res = await fetch(presentationUrl(chapterId));
       if (!res.ok) return;
       const data = await res.json();
+      if (generation !== requestGeneration.current) return;
       setPresentations(data.presentations || []);
     } catch {
       // ignore
     } finally {
-      setIsLoading(false);
+      if (generation === requestGeneration.current) setIsLoading(false);
     }
-  }, []);
+  }, [chapterId]);
 
   useEffect(() => {
-    listPresentations();
+    setPresentations([]);
+    setActivePresId(null);
+    setActiveSlideIndex(0);
+    setSelectionId(null);
+    void listPresentations();
+    return () => {
+      requestGeneration.current++;
+    };
   }, [listPresentations]);
 
   const loadPresentation = useCallback(
     async (id: string) => {
+      if (!chapterId) return;
+      const generation = requestGeneration.current;
       try {
         setIsLoading(true);
-        const res = await fetch(`/api/presentations/${id}`);
+        const res = await fetch(presentationUrl(chapterId, id));
         if (!res.ok) return;
         const data = await res.json();
         const full: PresentationFull = data.presentation;
+        if (generation !== requestGeneration.current || full.chapterId !== chapterId) return;
         setActivePresId(full.id);
         setActiveSlideIndex(0);
         setSelectionId(null);
@@ -155,15 +185,16 @@ export function usePresentation(): UsePresentationReturn {
       } catch (err) {
         console.error("Failed to load presentation:", err);
       } finally {
-        setIsLoading(false);
+        if (generation === requestGeneration.current) setIsLoading(false);
       }
     },
-    [history]
+    [chapterId, history]
   );
 
   const createPresentation = useCallback(
     async (name?: string): Promise<PresentationFull> => {
-      const res = await fetch("/api/presentations", {
+      if (!chapterId) throw new Error("A chapter context is required");
+      const res = await fetch(presentationUrl(chapterId), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name: name || "Untitled Presentation" }),
@@ -171,6 +202,7 @@ export function usePresentation(): UsePresentationReturn {
       if (!res.ok) throw new Error("Failed to create presentation");
       const data = await res.json();
       const created: PresentationFull = data.presentation;
+      if (created.chapterId !== chapterId) throw new Error("Presentation chapter mismatch");
       setPresentations((prev) => [created, ...prev]);
       setActivePresId(created.id);
       setActiveSlideIndex(0);
@@ -179,14 +211,14 @@ export function usePresentation(): UsePresentationReturn {
       setSavedSnapshot(created);
       return created;
     },
-    [history]
+    [chapterId, history]
   );
 
   const savePresentation = useCallback(async () => {
-    if (!activePresentation || activePresentation.id === "temp") return;
+    if (!chapterId || !activePresentation || activePresentation.id === "temp") return;
     setSaveStatus({ kind: "saving" });
     try {
-      const res = await fetch(`/api/presentations/${activePresentation.id}`, {
+      const res = await fetch(presentationUrl(chapterId, activePresentation.id), {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -198,6 +230,7 @@ export function usePresentation(): UsePresentationReturn {
       if (!res.ok) throw new Error("Save failed");
       const data = await res.json();
       const updated: PresentationFull = data.presentation;
+      if (updated.chapterId !== chapterId) throw new Error("Presentation chapter mismatch");
       history.set(updated);
       setSavedSnapshot(updated);
       setSaveStatus({ kind: "saved" });
@@ -205,11 +238,12 @@ export function usePresentation(): UsePresentationReturn {
     } catch (err) {
       setSaveStatus({ kind: "error", message: (err as Error).message });
     }
-  }, [activePresentation, history, listPresentations]);
+  }, [activePresentation, chapterId, history, listPresentations]);
 
   const deletePresentation = useCallback(
     async (id: string) => {
-      await fetch(`/api/presentations/${id}`, { method: "DELETE" });
+      if (!chapterId) return;
+      await fetch(presentationUrl(chapterId, id), { method: "DELETE" });
       setPresentations((prev) => prev.filter((p) => p.id !== id));
       if (activePresId === id) {
         const remaining = presentations.filter((p) => p.id !== id);
@@ -218,22 +252,22 @@ export function usePresentation(): UsePresentationReturn {
         }
       }
     },
-    [activePresId, presentations, loadPresentation]
+    [activePresId, chapterId, presentations, loadPresentation]
   );
 
   const selectSlide = useCallback(
     (index: number) => {
-      if (index >= 0 && index < activePresentation.slides.length) {
+      if (activePresentation && index >= 0 && index < activePresentation.slides.length) {
         setActiveSlideIndex(index);
         setSelectionId(null);
       }
     },
-    [activePresentation.slides.length]
+    [activePresentation]
   );
 
   const activeSlide: PresentationSlideDocument | null = useMemo(() => {
-    return activePresentation.slides[activeSlideIndex] || null;
-  }, [activePresentation.slides, activeSlideIndex]);
+    return activePresentation?.slides[activeSlideIndex] || null;
+  }, [activePresentation, activeSlideIndex]);
 
   const transactSlide = useCallback(
     (
@@ -241,7 +275,7 @@ export function usePresentation(): UsePresentationReturn {
         slide: PresentationFull["slides"][number],
       ) => PresentationFull["slides"][number],
     ) => {
-      if (!activeSlide) return;
+      if (!activeSlide || !activePresentation) return;
       const updatedSlides = activePresentation.slides.map((s, idx) =>
         idx === activeSlideIndex ? updater(s) : s
       );
@@ -252,6 +286,7 @@ export function usePresentation(): UsePresentationReturn {
 
   const addSlide = useCallback(
     (masterLayoutId?: string | null) => {
+      if (!activePresentation) return;
       const newSlide: PresentationSlideDocument & { id: string } = {
         id: `slide-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
         displayOrder: activePresentation.slides.length,
@@ -270,7 +305,7 @@ export function usePresentation(): UsePresentationReturn {
 
   const deleteSlide = useCallback(
     (index: number) => {
-      if (activePresentation.slides.length <= 1) return; // Keep at least 1 slide
+      if (!activePresentation || activePresentation.slides.length <= 1) return; // Keep at least 1 slide
       const updatedSlides = activePresentation.slides.filter((_, idx) => idx !== index);
       pushPres({ ...activePresentation, slides: updatedSlides });
       setActiveSlideIndex(Math.max(0, index - 1));
@@ -281,6 +316,7 @@ export function usePresentation(): UsePresentationReturn {
 
   const duplicateSlide = useCallback(
     (index: number) => {
+      if (!activePresentation) return;
       const target = activePresentation.slides[index];
       if (!target) return;
       const cloned: PresentationSlideDocument & { id: string } = {
@@ -307,6 +343,7 @@ export function usePresentation(): UsePresentationReturn {
 
   const updateSlide = useCallback(
     (index: number, partial: Partial<PresentationSlideDocument>) => {
+      if (!activePresentation) return;
       const updatedSlides = activePresentation.slides.map((s, idx) =>
         idx === index ? { ...s, ...partial } : s
       );
@@ -317,6 +354,7 @@ export function usePresentation(): UsePresentationReturn {
 
   const reorderSlides = useCallback(
     (startIndex: number, endIndex: number) => {
+      if (!activePresentation) return;
       if (
         startIndex < 0 ||
         endIndex < 0 ||
@@ -338,6 +376,7 @@ export function usePresentation(): UsePresentationReturn {
 
   const setSlideLayout = useCallback(
     (index: number, masterLayoutId: string | null) => {
+      if (!activePresentation) return;
       const updatedSlides = activePresentation.slides.map((s, idx) =>
         idx === index ? { ...s, masterLayoutId } : s
       );
