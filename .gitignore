@@ -73,6 +73,12 @@ next-env.d.ts
 # Git worktrees (claude parallel workflow)
 .worktrees/
 
+# Host-local release receipts and serialization inode. These state files must
+# survive source checkout preparation and are never repository content.
+/.release-accepted
+/.last-deploy-*
+/.release.lock
+
 # Windows reserved names
 nul
 

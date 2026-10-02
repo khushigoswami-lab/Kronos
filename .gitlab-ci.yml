@@ -94,12 +94,17 @@ deploy-helpers-test:
       changes:
         - "scripts/deploy-zero-downtime.sh"
         - "scripts/rollback.sh"
+        - "scripts/deploy-next-remote.sh"
+        - "scripts/release-catalog-seed.sh"
+        - "scripts/lib/release-safety.sh"
+        - "scripts/tests/test-release-failure-paths.sh"
         - "scripts/tests/test-deploy-helpers.sh"
         - ".gitlab-ci.yml"
   before_script:
-    - apk add --no-cache bash
+    - apk add --no-cache bash python3 py3-yaml
   script:
     - bash scripts/tests/test-deploy-helpers.sh
+    - bash scripts/tests/test-release-failure-paths.sh
 
 # --- Build stage ---
 
@@ -225,6 +230,7 @@ deploy:
   image: alpine:latest
   tags:
     - docker
+  resource_group: bni-release
   rules:
     # Exclude scheduled pipelines so a weekly registry-cleanup schedule
     # (which targets main) cannot accidentally fire a production deploy.
@@ -244,12 +250,7 @@ deploy:
     - ssh -i "$DEPLOY_SSH_KEY" -o StrictHostKeyChecking=no $DEPLOY_USER@$DEPLOY_HOST
         "echo '--- pre-deploy disk ---' && df -h / /var/lib/docker 2>/dev/null | tail -2"
     - ssh -i "$DEPLOY_SSH_KEY" -o StrictHostKeyChecking=no $DEPLOY_USER@$DEPLOY_HOST
-        "cd ~/bni-tlr && git pull gitlab main &&
-        CI_REGISTRY=$CI_REGISTRY
-        CI_REGISTRY_USER=$CI_REGISTRY_USER
-        CI_REGISTRY_PASSWORD=$CI_REGISTRY_PASSWORD
-        CI_REGISTRY_IMAGE=$CI_REGISTRY_IMAGE
-        ./scripts/deploy-zero-downtime.sh $CI_COMMIT_SHORT_SHA"
+        "cd ~/bni-tlr && env CI_REGISTRY=$CI_REGISTRY CI_REGISTRY_USER=$CI_REGISTRY_USER CI_REGISTRY_PASSWORD=$CI_REGISTRY_PASSWORD CI_REGISTRY_IMAGE=$CI_REGISTRY_IMAGE DEPLOY_BRANCH=main EXPECTED_COMMIT_SHA=$CI_COMMIT_SHA IMAGE_TAG=$CI_COMMIT_SHORT_SHA DEPLOY_USER=$DEPLOY_USER DEPLOY_HOST=$DEPLOY_HOST PUBLIC_HOSTNAME=kronos.letsdoitsmartly.com ./scripts/deploy-next-remote.sh"
 
 # Manual disk cleanup on staging VM — run when deploy is blocked by the 80% gate.
 cleanup-next-disk:

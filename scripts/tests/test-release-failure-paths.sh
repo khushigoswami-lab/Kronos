@@ -49,6 +49,14 @@ MOCK
     chmod +x "$CASE_DIR/bin/df" "$CASE_DIR/bin/sleep" "$CASE_DIR/bin/seq" "$CASE_DIR/bin/flock"
 }
 
+setup_remote_deploy_case() {
+    mkdir -p "$CASE_DIR/remote/scripts/deploy"
+    cp "$REPO_ROOT/scripts/deploy-next-remote.sh" "$CASE_DIR/remote/scripts/deploy-next-remote.sh" 2>/dev/null || true
+    if [[ -d "$REPO_ROOT/scripts/lib" ]]; then
+        cp -R "$REPO_ROOT/scripts/lib" "$CASE_DIR/remote/scripts/lib"
+    fi
+}
+
 # A backup is a gate before any accepted-release state advances.  This catches
 # the old write-order bug where an undeployed tag became rollback default.
 new_case backup-failure
@@ -136,8 +144,7 @@ fi
 # is deliberately separate so Git failures cannot be absorbed by optional
 # cleanup handling in CI's shell expression.
 new_case git-failure
-mkdir -p "$CASE_DIR/remote/scripts/deploy"
-cp "$REPO_ROOT/scripts/deploy-next-remote.sh" "$CASE_DIR/remote/scripts/deploy-next-remote.sh" 2>/dev/null || true
+setup_remote_deploy_case
 cat > "$CASE_DIR/bin/git" <<'MOCK'
 #!/usr/bin/env bash
 echo 'synthetic git failure' >&2
@@ -168,8 +175,7 @@ fi
 # The remote checkout has to match the full pipeline SHA; matching an image
 # tag prefix alone is not enough to prevent a stale host checkout from deploy.
 new_case checkout-sha-mismatch
-mkdir -p "$CASE_DIR/remote/scripts/deploy"
-cp "$REPO_ROOT/scripts/deploy-next-remote.sh" "$CASE_DIR/remote/scripts/deploy-next-remote.sh" 2>/dev/null || true
+setup_remote_deploy_case
 cat > "$CASE_DIR/bin/git" <<'MOCK'
 #!/usr/bin/env bash
 case "$1" in
@@ -202,8 +208,7 @@ fi
 # Cleanup is explicitly optional.  Its failure is recorded but cannot mask a
 # successful checkout or block the correctly pinned deploy command.
 new_case cleanup-failure
-mkdir -p "$CASE_DIR/remote/scripts/deploy"
-cp "$REPO_ROOT/scripts/deploy-next-remote.sh" "$CASE_DIR/remote/scripts/deploy-next-remote.sh" 2>/dev/null || true
+setup_remote_deploy_case
 cat > "$CASE_DIR/bin/git" <<'MOCK'
 #!/usr/bin/env bash
 case "$1" in
@@ -231,6 +236,80 @@ if [[ "$status" -eq 0 && -e "$CASE_DIR/remote/deploy.receipt" ]]; then
     pass "optional cleanup failure still runs the pinned deploy"
 else
     fail "optional cleanup failure still runs the pinned deploy"
+fi
+
+# Release state is deliberately untracked. Checkout preparation must never
+# remove the accepted receipt, attempt record, or the pathname holding a live
+# host flock before the deploy script can acquire it.
+new_case checkout-preserves-release-state
+setup_remote_deploy_case
+printf 'current_tag=RUNNING_TAG\n' > "$CASE_DIR/remote/.release-accepted"
+printf 'RUNNING_TAG\n' > "$CASE_DIR/remote/.last-deploy-tag"
+printf 'tag=CANDIDATE_TAG\n' > "$CASE_DIR/remote/.last-deploy-attempt"
+: > "$CASE_DIR/remote/.release.lock"
+cat > "$CASE_DIR/bin/git" <<'MOCK'
+#!/usr/bin/env bash
+case "$1" in
+    clean)
+        rm -f .release-accepted .last-deploy-tag .last-deploy-attempt .release.lock
+        ;;
+    rev-parse) printf '0123456789abcdef0123456789abcdef01234567\n' ;;
+esac
+MOCK
+cat > "$CASE_DIR/remote/scripts/deploy-zero-downtime.sh" <<'MOCK'
+#!/usr/bin/env bash
+set -euo pipefail
+test -f .release-accepted
+test -f .last-deploy-tag
+test -f .last-deploy-attempt
+test -e .release.lock
+printf 'DEPLOY_STARTED\n' > deploy.receipt
+MOCK
+cat > "$CASE_DIR/remote/scripts/deploy/docker-cleanup.sh" <<'MOCK'
+#!/usr/bin/env bash
+exit 0
+MOCK
+chmod +x "$CASE_DIR/bin/git" "$CASE_DIR/remote/scripts/deploy-next-remote.sh" \
+    "$CASE_DIR/remote/scripts/deploy-zero-downtime.sh" "$CASE_DIR/remote/scripts/deploy/docker-cleanup.sh" 2>/dev/null || true
+set +e
+(cd "$CASE_DIR/remote" && PATH="$CASE_DIR/bin:$PATH" \
+    EXPECTED_COMMIT_SHA=0123456789abcdef0123456789abcdef01234567 IMAGE_TAG=01234567 \
+    CI_REGISTRY_IMAGE=registry.example.com bash ./scripts/deploy-next-remote.sh) > "$CASE_DIR/output" 2>&1
+status=$?
+set -e
+if [[ "$status" -eq 0 && -e "$CASE_DIR/remote/deploy.receipt" ]]; then
+    pass "pinned checkout preserves untracked release receipts and lock"
+else
+    fail "pinned checkout preserves untracked release receipts and lock"
+fi
+
+new_case checkout-lock
+setup_remote_deploy_case
+cat > "$CASE_DIR/bin/git" <<'MOCK'
+#!/usr/bin/env bash
+printf 'GIT_RAN\n' > "${TASK_GIT_RECEIPT:?}"
+exit 0
+MOCK
+chmod +x "$CASE_DIR/bin/git" "$CASE_DIR/remote/scripts/deploy-next-remote.sh" 2>/dev/null || true
+set +e
+(cd "$CASE_DIR/remote" && PATH="$CASE_DIR/bin:$PATH" TASK_FLOCK_STATUS=1 \
+    TASK_GIT_RECEIPT="$CASE_DIR/git.receipt" \
+    EXPECTED_COMMIT_SHA=0123456789abcdef0123456789abcdef01234567 IMAGE_TAG=01234567 \
+    CI_REGISTRY_IMAGE=registry.example.com bash ./scripts/deploy-next-remote.sh) > "$CASE_DIR/output" 2>&1
+status=$?
+set -e
+if [[ "$status" -eq 1 && ! -e "$CASE_DIR/git.receipt" ]]; then
+    pass "host lock blocks remote checkout mutation"
+else
+    fail "host lock blocks remote checkout mutation"
+fi
+
+ignored_paths="$(printf '%s\n' .release-accepted .last-deploy-tag .last-deploy-tag.prev .last-deploy-attempt .last-deploy-attempt-digests .release.lock \
+    | git -C "$REPO_ROOT" check-ignore --no-index --stdin | wc -l)"
+if [[ "$ignored_paths" -eq 6 ]]; then
+    pass "release receipts and host lock are excluded from checkout cleanup"
+else
+    fail "release receipts and host lock are excluded from checkout cleanup"
 fi
 
 write_rollback_docker() {
@@ -350,13 +429,17 @@ with open(sys.argv[1], encoding="utf-8") as source:
     ci = yaml.safe_load(source)
 
 assert all(ci[name]["resource_group"] == "bni-release" for name in (
-    "deploy-next", "rollback", "seed-modules-next",
+    "deploy", "deploy-next", "rollback", "seed-modules-next",
 ))
+gate = ci["deploy-helpers-test"]
+assert "bash scripts/tests/test-release-failure-paths.sh" in gate["script"]
+assert "py3-yaml" in gate["before_script"][0]
+assert "scripts/lib/release-safety.sh" in gate["rules"][0]["changes"]
 PY
 then
-    pass "CI serializes deploy, rollback, and catalog seed in one release group"
+    pass "CI serializes the release lane and runs the release-safety harness"
 else
-    fail "CI serializes deploy, rollback, and catalog seed in one release group"
+    fail "CI serializes the release lane and runs the release-safety harness"
 fi
 
 # A public 200 from some other replica is insufficient.  The newly started

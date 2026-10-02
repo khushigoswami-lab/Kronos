@@ -1,21 +1,37 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Runs on the staging host.  CI passes the exact pipeline SHA and image tag;
-# this script refuses a stale checkout before invoking the deploy script.
+# Runs on a managed deployment host. CI passes the exact pipeline SHA and
+# image tag; this script locks and pins the checkout before deployment.
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+cd "$PROJECT_DIR"
+
+log_info() { printf '[remote-release] %s\n' "$*"; }
+log_warn() { printf '[remote-release] warning: %s\n' "$*" >&2; }
+log_error() { printf '[remote-release] error: %s\n' "$*" >&2; }
+# shellcheck disable=SC1091
+source "$SCRIPT_DIR/lib/release-safety.sh"
 
 : "${EXPECTED_COMMIT_SHA:?EXPECTED_COMMIT_SHA is required}"
 : "${IMAGE_TAG:?IMAGE_TAG is required}"
 : "${CI_REGISTRY_IMAGE:?CI_REGISTRY_IMAGE is required}"
+DEPLOY_BRANCH="${DEPLOY_BRANCH:-next}"
 
 if [[ "$EXPECTED_COMMIT_SHA" != "${IMAGE_TAG}"* ]]; then
     echo "IMAGE_TAG=$IMAGE_TAG is not a prefix of EXPECTED_COMMIT_SHA" >&2
     exit 1
 fi
 
-git fetch gitlab next
+# The lock deliberately starts before checkout mutation. The lock FD remains
+# inherited by deploy-zero-downtime.sh, so its release state and worktree
+# cannot be replaced underneath a concurrent deploy, rollback, or seed.
+release_lock_acquire
+git fetch gitlab "$DEPLOY_BRANCH"
 git reset --hard "$EXPECTED_COMMIT_SHA"
-git clean -fd
+# Do not run git clean here: accepted/attempt receipts and .release.lock are
+# deliberate untracked operational state, not source-tree debris.
 
 checked_out_sha="$(git rev-parse HEAD)"
 if [[ "$checked_out_sha" != "$EXPECTED_COMMIT_SHA" ]]; then
