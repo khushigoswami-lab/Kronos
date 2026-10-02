@@ -284,6 +284,7 @@ deploy-next:
   image: alpine:latest
   tags:
     - docker
+  resource_group: bni-release
   rules:
     - if: $CI_COMMIT_BRANCH == "next"
   environment:
@@ -297,17 +298,7 @@ deploy-next:
     - mkdir -p ~/.ssh && chmod 700 ~/.ssh
   script:
     - ssh -i "$DEPLOY_SSH_KEY_NEXT" -o StrictHostKeyChecking=no $DEPLOY_USER_NEXT@$DEPLOY_HOST_NEXT
-        "cd ~/bni-tlr && git reset --hard && git clean -fd && git pull gitlab next &&
-        bash scripts/deploy/docker-cleanup.sh || true &&
-        CI_REGISTRY=$CI_REGISTRY
-        CI_REGISTRY_USER=$CI_REGISTRY_USER
-        CI_REGISTRY_PASSWORD=$CI_REGISTRY_PASSWORD
-        CI_REGISTRY_IMAGE=$CI_REGISTRY_IMAGE
-        IMAGE_TAG=$CI_COMMIT_SHORT_SHA
-        DEPLOY_USER=$DEPLOY_USER_NEXT
-        DEPLOY_HOST=$DEPLOY_HOST_NEXT
-        PUBLIC_HOSTNAME=bni.letsdoitsmartly.com
-        ./scripts/deploy-zero-downtime.sh $CI_COMMIT_SHORT_SHA"
+        "cd ~/bni-tlr && env CI_REGISTRY=$CI_REGISTRY CI_REGISTRY_USER=$CI_REGISTRY_USER CI_REGISTRY_PASSWORD=$CI_REGISTRY_PASSWORD CI_REGISTRY_IMAGE=$CI_REGISTRY_IMAGE EXPECTED_COMMIT_SHA=$CI_COMMIT_SHA IMAGE_TAG=$CI_COMMIT_SHORT_SHA DEPLOY_USER=$DEPLOY_USER_NEXT DEPLOY_HOST=$DEPLOY_HOST_NEXT PUBLIC_HOSTNAME=bni.letsdoitsmartly.com ./scripts/deploy-next-remote.sh"
 
 # Manual rollback job
 rollback:
@@ -315,6 +306,7 @@ rollback:
   image: alpine:latest
   tags:
     - docker
+  resource_group: bni-release
   rules:
     # Exclude scheduled pipelines ? rollback is only meaningful off a real
     # push-to-main pipeline, not a maintenance schedule.
@@ -330,12 +322,7 @@ rollback:
     - mkdir -p ~/.ssh && chmod 700 ~/.ssh
   script:
     - ssh -i "$DEPLOY_SSH_KEY" -o StrictHostKeyChecking=no $DEPLOY_USER@$DEPLOY_HOST
-        "cd ~/bni-tlr &&
-        CI_REGISTRY=$CI_REGISTRY
-        CI_REGISTRY_USER=$CI_REGISTRY_USER
-        CI_REGISTRY_PASSWORD=$CI_REGISTRY_PASSWORD
-        CI_REGISTRY_IMAGE=$CI_REGISTRY_IMAGE
-        ./scripts/rollback.sh ${ROLLBACK_TAG:-}"
+        "cd ~/bni-tlr && env CI_REGISTRY=$CI_REGISTRY CI_REGISTRY_USER=$CI_REGISTRY_USER CI_REGISTRY_PASSWORD=$CI_REGISTRY_PASSWORD CI_REGISTRY_IMAGE=$CI_REGISTRY_IMAGE ./scripts/rollback.sh ${ROLLBACK_TAG:-}"
 
 # Manual job: seed the module catalog (Traffic Light/PPT Suite/Reports
 # pricing) on the staging VM. Runs the same `docker compose run --rm --no-deps
@@ -349,6 +336,7 @@ seed-modules-next:
   image: alpine:latest
   tags:
     - docker
+  resource_group: bni-release
   # deploy-next runs in this same stage (parallel by default) ? without this,
   # clicking the manual seed job before deploy-next finishes pulling the new
   # image runs the seed script against the VM's still-old container, which
@@ -381,9 +369,5 @@ seed-modules-next:
     # `needs: deploy-next` guarantees it already deployed this SHA) fixes
     # that ? matches the pattern deploy-next/rollback already use.
     - ssh -i "$DEPLOY_SSH_KEY_NEXT" -o StrictHostKeyChecking=no $DEPLOY_USER_NEXT@$DEPLOY_HOST_NEXT
-        "cd ~/bni-tlr &&
-        CI_REGISTRY_IMAGE=$CI_REGISTRY_IMAGE
-        IMAGE_TAG=$CI_COMMIT_SHORT_SHA
-        docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.traefik.yml
-        run --rm --no-deps app node prisma/seed-modules.cjs"
+        "cd ~/bni-tlr && env CI_REGISTRY_IMAGE=$CI_REGISTRY_IMAGE IMAGE_TAG=$CI_COMMIT_SHORT_SHA ./scripts/release-catalog-seed.sh"
 

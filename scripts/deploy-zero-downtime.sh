@@ -23,6 +23,9 @@ log_info()  { echo -e "${GREEN}[$(date '+%Y-%m-%d %H:%M:%S')] [INFO]${NC}  $*"; 
 log_warn()  { echo -e "${YELLOW}[$(date '+%Y-%m-%d %H:%M:%S')] [WARN]${NC}  $*"; }
 log_error() { echo -e "${RED}[$(date '+%Y-%m-%d %H:%M:%S')] [ERROR]${NC} $*"; }
 
+# shellcheck disable=SC1091
+source "$SCRIPT_DIR/lib/release-safety.sh"
+
 # -- Compose service name -> registry image path segment --------------------
 # Compose service names don't always match the image path in the registry.
 # `bni-worker` is published as `${CI_REGISTRY_IMAGE}/worker:<tag>` (see
@@ -128,6 +131,21 @@ assert_service_image() {
     log_info "$svc confirmed running $expected"
 }
 
+# The newest replica is the one just created by a scale-and-swap. It must
+# carry the requested image before an accepted replica can be drained.
+assert_new_service_image() {
+    local svc="$1"
+    local newest_ctr
+    local expected="${CI_REGISTRY_IMAGE}/${SVC_IMAGE[$svc]}:${IMAGE_TAG}"
+    newest_ctr="$(release_newest_container_id "$svc")"
+    if [[ -z "$newest_ctr" ]]; then
+        log_error "$svc has no replacement container to verify"
+        return 1
+    fi
+    release_assert_container_image "$newest_ctr" "$expected" || return 1
+    log_info "$svc replacement $newest_ctr confirmed running $expected"
+}
+
 # -- Rollback trampoline ----------------------------------------------------
 # Shared exit path for any post-swap integrity failure (image mismatch or
 # smoke-test failure). Runs rollback.sh against .last-deploy-tag.prev and
@@ -136,19 +154,19 @@ assert_service_image() {
 rollback_and_exit() {
     local reason="$1"
     log_error "$reason"
-    if [[ -f .last-deploy-tag.prev ]]; then
-        local prev_tag
-        prev_tag="$(cat .last-deploy-tag.prev)"
-        log_warn "Initiating rollback to $prev_tag..."
-        if ./scripts/rollback.sh "$prev_tag"; then
-            log_error "Deploy failed — rolled back to $prev_tag"
+    local accepted_tag
+    accepted_tag="$(release_current_tag 2>/dev/null || true)"
+    if [[ -n "$accepted_tag" ]]; then
+        log_warn "Initiating rollback to accepted tag $accepted_tag..."
+        if ./scripts/rollback.sh "$accepted_tag"; then
+            log_error "Deploy failed — rolled back to accepted tag $accepted_tag"
             exit 1
         else
             log_error "Deploy failed AND rollback failed!"
             exit 2
         fi
     else
-        log_error "Deploy failed and no previous tag available for rollback!"
+        log_error "Deploy failed and no accepted tag is available for rollback!"
         exit 2
     fi
 }
@@ -201,7 +219,6 @@ check_free_space() {
         return 0
     fi
 }
-check_free_space
 
 # -- Step 1: Validate IMAGE_TAG argument ------------------------------------
 IMAGE_TAG="${1:-}"
@@ -231,13 +248,13 @@ fi
 DB_USER="${DB_USER:-bni_user}"
 DB_NAME="${DB_NAME:-bni_tlr}"
 
-# -- Step 4: Save current IMAGE_TAG for rollback ----------------------------
-if [[ -f .last-deploy-tag ]]; then
-    cp .last-deploy-tag .last-deploy-tag.prev
-    log_info "Saved previous deploy tag to .last-deploy-tag.prev (was: $(cat .last-deploy-tag))"
-fi
-echo "$IMAGE_TAG" > .last-deploy-tag
-log_info "Recorded current deploy tag: $IMAGE_TAG"
+# -- Step 4: Record intent without changing accepted release state ----------
+# The accepted release receipt is advanced only after app/PPT image identity
+# and smoke checks pass.  A failed backup, pull, migration, or readiness gate
+# therefore leaves rollback pointed at the currently serving release.
+release_lock_acquire
+release_record_attempt "$IMAGE_TAG" started
+check_free_space
 
 # -- Step 5: Create DB backup ----------------------------------------------
 log_info "Creating pre-migration database backup..."
@@ -279,27 +296,19 @@ for svc in app ppt-service bni-worker; do
 done
 log_info "Images pulled successfully"
 
-# -- Step 7.1: Record immutable image digests and deployment history -------
-log_info "Recording immutable image digests..."
-mkdir -p logs
-if [[ -f .last-deploy-digests ]]; then
-    cp .last-deploy-digests .last-deploy-digests.prev
-    log_info "Saved previous deploy digests to .last-deploy-digests.prev"
-fi
-
-: > .last-deploy-digests
+# -- Step 7.1: Record candidate image digests for the attempt ---------------
+log_info "Recording immutable candidate image digests..."
+ATTEMPT_DIGEST_FILE=".last-deploy-attempt-digests"
+: > "$ATTEMPT_DIGEST_FILE"
 for svc in app ppt-service bni-worker; do
     expected="${CI_REGISTRY_IMAGE}/${SVC_IMAGE[$svc]}:${IMAGE_TAG}"
     digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$expected" 2>/dev/null || true)
     if [[ -z "$digest" || "$digest" == "<no value>" ]]; then
         digest=$(docker inspect --format '{{.Id}}' "$expected" 2>/dev/null || echo "unknown")
     fi
-    echo "${svc}=${digest}" >> .last-deploy-digests
+    echo "${svc}=${digest}" >> "$ATTEMPT_DIGEST_FILE"
 done
-log_info "Recorded image digests: $(tr '\n' ' ' < .last-deploy-digests)"
-
-DEPLOY_TIMESTAMP=$(date '+%Y-%m-%d %H:%M:%S')
-echo "[$DEPLOY_TIMESTAMP] DEPLOY tag=$IMAGE_TAG digests=$(tr '\n' ' ' < .last-deploy-digests)" >> logs/deploy-history.log
+log_info "Recorded candidate image digests: $(tr '\n' ' ' < "$ATTEMPT_DIGEST_FILE")"
 
 # -- Step 8: Run Prisma migrations ------------------------------------------
 log_info "Running Prisma migrations via temp container..."
@@ -313,13 +322,6 @@ log_info "Prisma migrations complete"
 # are unaffected; docker compose rm skips them.
 # shellcheck disable=SC2086
 docker compose $COMPOSE_FILES rm --force app 2>/dev/null || true
-# Aggressively clean up any orphaned app containers (even running ones) to free up the name slot
-active_ctr=$(oldest_container_id "app")
-for ctr in $(docker ps -aq --filter name=bni-tlr-app-); do
-    if [[ -n "$active_ctr" ]] && [[ "$ctr" != "$active_ctr" ]] && [[ "${ctr:0:12}" != "${active_ctr:0:12}" ]]; then
-        docker rm -f "$ctr" 2>/dev/null || true
-    fi
-done
 log_info "Scaling app to 2 instances (old + new)..."
 # shellcheck disable=SC2086
 docker compose $COMPOSE_FILES up -d --no-deps --scale app=2 --no-recreate app
@@ -340,20 +342,21 @@ for attempt in $(seq 1 60); do
 done
 
 if [[ "$NEW_HEALTHY" != "true" ]]; then
-    log_warn "New app container not healthy after 60s — forcing scale down anyway"
+    release_record_attempt "$IMAGE_TAG" app-readiness-failed
+    log_error "New app container not healthy after 60s; preserving accepted replica"
+    exit 1
 fi
 
-# Identify and stop the OLD container via Created-time sort (NOT head -1 —
-# compose ps -q is not creation-ordered in v2, see oldest_container_id).
+if ! assert_new_service_image app; then
+    release_record_attempt "$IMAGE_TAG" app-image-identity-failed
+    log_error "New app image identity failed; preserving accepted replica"
+    exit 1
+fi
+
+# Keep the accepted app replica in service until the complete app/PPT pair is
+# verified and the smoke gate passes. A PPT failure must not take down a
+# healthy accepted app merely because its replacement started.
 OLD_CONTAINER=$(oldest_container_id app)
-if [[ -n "$OLD_CONTAINER" ]]; then
-    log_info "Stopping old app container $OLD_CONTAINER..."
-    docker stop "$OLD_CONTAINER" > /dev/null 2>&1
-    docker rm "$OLD_CONTAINER" > /dev/null 2>&1
-    log_info "Old app container removed — traffic now served by new container only"
-fi
-
-assert_service_image app || rollback_and_exit "app post-swap image assertion failed"
 
 # -- Step 10: Rolling update ppt-service (same scale pattern) ----------------
 # shellcheck disable=SC2086
@@ -375,18 +378,18 @@ for attempt in $(seq 1 30); do
 done
 
 if [[ "$PPT_HEALTHY" != "true" ]]; then
-    log_warn "New ppt-service container not healthy after 30s — forcing scale down"
+    release_record_attempt "$IMAGE_TAG" ppt-readiness-failed
+    log_error "ppt-service replacement readiness failed; preserving accepted app/PPT pair"
+    exit 1
+fi
+
+if ! assert_new_service_image ppt-service; then
+    release_record_attempt "$IMAGE_TAG" ppt-image-identity-failed
+    log_error "ppt-service replacement image identity failed; preserving accepted app/PPT pair"
+    exit 1
 fi
 
 OLD_PPT=$(oldest_container_id ppt-service)
-if [[ -n "$OLD_PPT" ]]; then
-    log_info "Stopping old ppt-service container $OLD_PPT..."
-    docker stop "$OLD_PPT" > /dev/null 2>&1
-    docker rm "$OLD_PPT" > /dev/null 2>&1
-    log_info "Old ppt-service removed"
-fi
-
-assert_service_image ppt-service || rollback_and_exit "ppt-service post-swap image assertion failed"
 
 # -- Step 11: Graceful restart worker ---------------------------------------
 log_info "Restarting bni-worker (SIGTERM -> graceful shutdown -> new start)..."
@@ -394,7 +397,11 @@ log_info "Restarting bni-worker (SIGTERM -> graceful shutdown -> new start)..."
 docker compose $COMPOSE_FILES up -d --no-deps bni-worker
 log_info "bni-worker restarted"
 
-assert_service_image bni-worker || rollback_and_exit "bni-worker post-restart image assertion failed"
+if ! assert_service_image bni-worker; then
+    release_record_attempt "$IMAGE_TAG" worker-image-identity-failed
+    log_error "bni-worker image identity failed; preserving accepted app/PPT pair"
+    exit 1
+fi
 
 # -- Step 12: Smoke test ----------------------------------------------------
 SMOKE_URL=$(get_smoke_url)
@@ -412,12 +419,39 @@ done
 
 # -- Step 13: Rollback if smoke test failed ---------------------------------
 if [[ "$SMOKE_OK" != "true" ]]; then
-    rollback_and_exit "Smoke test failed after 5 attempts!"
+    release_record_attempt "$IMAGE_TAG" smoke-failed
+    log_error "Smoke test failed after 5 attempts; preserving accepted app/PPT pair"
+    exit 1
 fi
+
+# Both replacements are healthy, exactly identified, and smoke-tested. Only
+# now drain the old pair, one service at a time.
+if [[ -n "$OLD_CONTAINER" ]]; then
+    log_info "Stopping old app container $OLD_CONTAINER..."
+    docker stop "$OLD_CONTAINER" > /dev/null 2>&1
+    docker rm "$OLD_CONTAINER" > /dev/null 2>&1
+    log_info "Old app container removed — traffic now served by new container only"
+fi
+assert_service_image app || rollback_and_exit "app post-swap image assertion failed"
+
+if [[ -n "$OLD_PPT" ]]; then
+    log_info "Stopping old ppt-service container $OLD_PPT..."
+    docker stop "$OLD_PPT" > /dev/null 2>&1
+    docker rm "$OLD_PPT" > /dev/null 2>&1
+    log_info "Old ppt-service removed"
+fi
+assert_service_image ppt-service || rollback_and_exit "ppt-service post-swap image assertion failed"
+
+# -- Step 13.1: Commit the accepted release receipt ------------------------
+release_commit_accepted "$IMAGE_TAG" "$ATTEMPT_DIGEST_FILE"
+mkdir -p logs
+DEPLOY_TIMESTAMP=$(date '+%Y-%m-%d %H:%M:%S')
+echo "[$DEPLOY_TIMESTAMP] DEPLOY tag=$IMAGE_TAG digests=$(tr '\n' ' ' < "$ATTEMPT_DIGEST_FILE")" >> logs/deploy-history.log
+log_info "Accepted release receipt committed for IMAGE_TAG=$IMAGE_TAG"
 
 # -- Step 14: Clean up old images ------------------------------------------
 log_info "Pruning unused Docker images..."
-docker image prune -f
+docker image prune -f || log_warn "Image prune failed after acceptance; manual cleanup is required"
 log_info "Image cleanup complete"
 
 # Count-based per-service rotation: keep the 3 most-recent locally-tagged
