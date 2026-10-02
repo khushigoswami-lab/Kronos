@@ -21,6 +21,19 @@ export function layoutAssetPublicUrl(chapterId: string, filename: string): strin
   return `/uploads/layouts/${chapterId}/${filename}`;
 }
 
+/** Current Kronos leadership mark on member profile pages. */
+export async function resolveChapterProfileLogoUrl(chapter: {
+  id: string;
+  slug: string;
+  isReferenceChapter?: boolean;
+}): Promise<string | null> {
+  const slug = chapter.slug.trim().toLowerCase();
+  if (["kronos", "test-kronos"].includes(slug)) {
+    return "/images/kronos-lt20.jpeg";
+  }
+  return resolveConfiguredChapterLogoUrl(chapter.id);
+}
+
 /** Public scoreboard / PIN UI logo: Kronos LT19 asset only on reference chapter. */
 export async function resolveChapterPublicLogoUrl(chapter: {
   id: string;
@@ -31,8 +44,12 @@ export async function resolveChapterPublicLogoUrl(chapter: {
     return KRONOS_LT19_LOGO_PATH;
   }
 
+  return resolveConfiguredChapterLogoUrl(chapter.id);
+}
+
+async function resolveConfiguredChapterLogoUrl(chapterId: string): Promise<string | null> {
   const theme = await prisma.chapterTheme.findUnique({
-    where: { chapterId: chapter.id },
+    where: { chapterId },
     select: { logoAssetId: true, logos: true },
   });
 
@@ -45,7 +62,7 @@ export async function resolveChapterPublicLogoUrl(chapter: {
   if (!assetId) return null;
 
   const asset = await prisma.layoutAsset.findFirst({
-    where: { id: assetId, chapterId: chapter.id },
+    where: { id: assetId, chapterId },
     select: { chapterId: true, filename: true },
   });
 
