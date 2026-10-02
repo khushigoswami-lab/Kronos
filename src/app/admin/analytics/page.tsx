@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { useAdminAnalytics } from "@/hooks/useAdminAnalytics";
 import { useChapters } from "@/hooks/useChapters";
-import { useUsers } from "@/hooks/useUsers";
 import {
   ArrowLeft,
   Building2,
@@ -15,26 +16,24 @@ import {
 } from "lucide-react";
 
 export default function AdminAnalyticsPage() {
-  const { data: chaptersData, isLoading: chaptersLoading } = useChapters({
-    limit: 100,
-  });
-  const { data: usersData, isLoading: usersLoading } = useUsers({
-    limit: 100,
-  });
-
-  const isLoading = chaptersLoading || usersLoading;
-
-  // Calculate stats
-  const chapters = chaptersData?.data || [];
-  const users = usersData?.data || [];
-
-  const activeChapters = chapters.filter((c) => c.status === "ACTIVE").length;
-  const inactiveChapters = chapters.filter((c) => c.status === "INACTIVE").length;
-  const totalMembers = chapters.reduce((sum, c) => sum + (c._count?.members || 0), 0);
-
-  const activeUsers = users.filter((u) => u.status === "ACTIVE").length;
-  const superAdmins = users.filter((u) => u.role === "SUPER_ADMIN").length;
-  const chapterAdmins = users.filter((u) => u.role === "CHAPTER_ADMIN").length;
+  const { data, isLoading, isError, error, refetch } = useAdminAnalytics();
+  const [chapterPage, setChapterPage] = useState(1);
+  const {
+    data: chaptersData,
+    isLoading: chaptersLoading,
+    isError: chaptersError,
+    error: chaptersErrorDetail,
+    refetch: refetchChapters,
+  } = useChapters({ page: chapterPage, limit: 20 });
+  const chapters = chaptersData?.data ?? [];
+  const pagination = chaptersData?.pagination ?? {
+    page: chapterPage,
+    limit: 20,
+    total: 0,
+    totalPages: 0,
+  };
+  const firstChapter = pagination.total === 0 ? 0 : (pagination.page - 1) * pagination.limit + 1;
+  const lastChapter = Math.min(pagination.page * pagination.limit, pagination.total);
 
   return (
     <div>
@@ -53,8 +52,24 @@ export default function AdminAnalyticsPage() {
 
       {isLoading ? (
         <div className="flex items-center justify-center py-12">
-          <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+          <Loader2
+            className="h-8 w-8 animate-spin text-muted-foreground"
+            role="status"
+            aria-label="Loading analytics"
+          />
         </div>
+      ) : isError || !data ? (
+        <Card role="alert">
+          <CardHeader>
+            <CardTitle>Analytics unavailable</CardTitle>
+            <CardDescription>
+              {error instanceof Error ? error.message : "Unable to load platform analytics."}
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Button onClick={() => refetch()}>Retry</Button>
+          </CardContent>
+        </Card>
       ) : (
         <div className="space-y-4">
           {/* Overview Cards */}
@@ -66,7 +81,7 @@ export default function AdminAnalyticsPage() {
                     <Building2 className="h-6 w-6 text-status-info-text" aria-hidden="true" />
                   </div>
                   <div>
-                    <p className="text-2xl font-bold">{chapters.length}</p>
+                    <p className="text-2xl font-bold">{data.chapters.total}</p>
                     <p className="text-sm text-muted-foreground">Total Chapters</p>
                   </div>
                 </div>
@@ -80,7 +95,7 @@ export default function AdminAnalyticsPage() {
                     <Users className="h-6 w-6 text-status-success-text" aria-hidden="true" />
                   </div>
                   <div>
-                    <p className="text-2xl font-bold">{totalMembers}</p>
+                    <p className="text-2xl font-bold">{data.chapters.members}</p>
                     <p className="text-sm text-muted-foreground">Total Members</p>
                   </div>
                 </div>
@@ -94,7 +109,7 @@ export default function AdminAnalyticsPage() {
                     <TrendingUp className="h-6 w-6 text-status-info-text" aria-hidden="true" />
                   </div>
                   <div>
-                    <p className="text-2xl font-bold">{users.length}</p>
+                    <p className="text-2xl font-bold">{data.users.total}</p>
                     <p className="text-sm text-muted-foreground">Admin Users</p>
                   </div>
                 </div>
@@ -108,7 +123,7 @@ export default function AdminAnalyticsPage() {
                     <Activity className="h-6 w-6 text-status-warning-text" aria-hidden="true" />
                   </div>
                   <div>
-                    <p className="text-2xl font-bold">{activeChapters}</p>
+                    <p className="text-2xl font-bold">{data.chapters.active}</p>
                     <p className="text-sm text-muted-foreground">Active Chapters</p>
                   </div>
                 </div>
@@ -128,17 +143,17 @@ export default function AdminAnalyticsPage() {
                 <div className="space-y-4">
                   <div className="flex items-center justify-between">
                     <span className="text-muted-foreground">Active Chapters</span>
-                    <span className="font-semibold text-status-success-text">{activeChapters}</span>
+                    <span className="font-semibold text-status-success-text">{data.chapters.active}</span>
                   </div>
                   <div className="flex items-center justify-between">
                     <span className="text-muted-foreground">Inactive Chapters</span>
-                    <span className="font-semibold text-muted-foreground">{inactiveChapters}</span>
+                    <span className="font-semibold text-muted-foreground">{data.chapters.inactive}</span>
                   </div>
                   <div className="flex items-center justify-between border-t pt-4">
                     <span className="text-muted-foreground">Average Members per Chapter</span>
                     <span className="font-semibold">
-                      {activeChapters > 0
-                        ? Math.round(totalMembers / activeChapters)
+                      {data.chapters.active > 0
+                        ? Math.round(data.chapters.members / data.chapters.active)
                         : 0}
                     </span>
                   </div>
@@ -156,29 +171,49 @@ export default function AdminAnalyticsPage() {
                 <div className="space-y-4">
                   <div className="flex items-center justify-between">
                     <span className="text-muted-foreground">Super Admins</span>
-                    <span className="font-semibold text-status-info-text">{superAdmins}</span>
+                    <span className="font-semibold text-status-info-text">{data.users.superAdmins}</span>
                   </div>
                   <div className="flex items-center justify-between">
                     <span className="text-muted-foreground">Chapter Admins</span>
-                    <span className="font-semibold text-status-info-text">{chapterAdmins}</span>
+                    <span className="font-semibold text-status-info-text">{data.users.chapterAdmins}</span>
                   </div>
                   <div className="flex items-center justify-between border-t pt-4">
                     <span className="text-muted-foreground">Active Users</span>
-                    <span className="font-semibold text-status-success-text">{activeUsers}</span>
+                    <span className="font-semibold text-status-success-text">{data.users.active}</span>
                   </div>
                 </div>
               </CardContent>
             </Card>
           </div>
 
-          {/* Chapters List */}
           <Card>
             <CardHeader>
               <CardTitle>Chapters Overview</CardTitle>
-              <CardDescription>All chapters in the system</CardDescription>
+              <CardDescription>
+                Page {pagination.page} of {Math.max(pagination.totalPages, 1)} · {pagination.total} chapters
+              </CardDescription>
             </CardHeader>
             <CardContent>
-              {chapters.length === 0 ? (
+              {chaptersLoading ? (
+                <div className="flex items-center justify-center py-8">
+                  <Loader2
+                    className="h-6 w-6 animate-spin text-muted-foreground"
+                    role="status"
+                    aria-label="Loading chapter overview"
+                  />
+                </div>
+              ) : chaptersError ? (
+                <div className="space-y-3" role="alert">
+                  <p className="text-sm text-muted-foreground">
+                    {chaptersErrorDetail instanceof Error
+                      ? chaptersErrorDetail.message
+                      : "Unable to load chapter overview."}
+                  </p>
+                  <Button variant="outline" size="sm" onClick={() => refetchChapters()}>
+                    Retry chapter overview
+                  </Button>
+                </div>
+              ) : chapters.length === 0 ? (
                 <p className="text-muted-foreground text-center py-4">No chapters found</p>
               ) : (
                 <div className="overflow-x-auto">
@@ -221,6 +256,32 @@ export default function AdminAnalyticsPage() {
                   </table>
                 </div>
               )}
+
+              {!chaptersLoading && !chaptersError && pagination.total > 0 ? (
+                <div className="flex items-center justify-between gap-3 border-t mt-4 pt-4">
+                  <p className="text-sm text-muted-foreground">
+                    Showing {firstChapter}–{lastChapter} of {pagination.total} chapters
+                  </p>
+                  <div className="flex gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setChapterPage((page) => Math.max(1, page - 1))}
+                      disabled={pagination.page <= 1}
+                    >
+                      Previous
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setChapterPage((page) => Math.min(pagination.totalPages, page + 1))}
+                      disabled={pagination.page >= pagination.totalPages}
+                    >
+                      Next
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
             </CardContent>
           </Card>
         </div>
