@@ -1,7 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
+import type { Session } from "next-auth";
 import { z } from "zod";
 import { auth } from "@/lib/auth";
-import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
+import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
+import {
+  ChapterMemberNotFoundError,
+  requireActiveChapterMembers,
+} from "@/lib/authorization/member-ownership";
 import { prisma } from "@/lib/prisma";
 
 type RouteParams = { params: Promise<{ chapterId: string }> };
@@ -10,31 +15,27 @@ const addMemberSchema = z.object({
   memberId: z.string().uuid(),
 });
 
-// ---------------------------------------------------------------------------
-// GET /api/chapters/:chapterId/seating/power-team
-// ---------------------------------------------------------------------------
+function requiresPptPlan(session: Session | null): NextResponse | null {
+  if (
+    session?.user?.role !== "SUPER_ADMIN" &&
+    !(session?.user?.planKeys ?? []).includes("ppt")
+  ) {
+    return NextResponse.json(
+      { error: "This chapter does not have the ppt plan." },
+      { status: 403 },
+    );
+  }
+  return null;
+}
 
 export async function GET(_request: NextRequest, { params }: RouteParams) {
   try {
     const session = await auth();
     const { chapterId } = await params;
-
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    if (session.user.role !== "SUPER_ADMIN" && !(session.user.planKeys ?? []).includes("ppt")) {
-      return NextResponse.json(
-        { error: "This chapter does not have the ppt plan." },
-        { status: 403 }
-      );
-    }
-
-    if (
-      session.user.role !== "SUPER_ADMIN" && !(await userMayAccessChapterRoute(session.user, chapterId))
-    ) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const authorization = await authorizeChapterAction(session, chapterId, "seating.edit");
+    if (!authorization.ok) return authorization.response;
+    const planDenied = requiresPptPlan(session);
+    if (planDenied) return planDenied;
 
     const members = await prisma.seatingPowerTeamMember.findMany({
       where: { chapterId },
@@ -51,51 +52,38 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
   }
 }
 
-// ---------------------------------------------------------------------------
-// POST /api/chapters/:chapterId/seating/power-team
-// ---------------------------------------------------------------------------
-
 export async function POST(request: NextRequest, { params }: RouteParams) {
   try {
     const session = await auth();
     const { chapterId } = await params;
-
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    if (session.user.role !== "SUPER_ADMIN" && !(session.user.planKeys ?? []).includes("ppt")) {
-      return NextResponse.json(
-        { error: "This chapter does not have the ppt plan." },
-        { status: 403 }
-      );
-    }
-
-    if (
-      session.user.role !== "SUPER_ADMIN" && !(await userMayAccessChapterRoute(session.user, chapterId))
-    ) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const authorization = await authorizeChapterAction(session, chapterId, "seating.edit");
+    if (!authorization.ok) return authorization.response;
+    const planDenied = requiresPptPlan(session);
+    if (planDenied) return planDenied;
 
     const body = await request.json();
     const { memberId } = addMemberSchema.parse(body);
-
-    const entry = await prisma.seatingPowerTeamMember.create({
-      data: { chapterId, memberId },
-      include: {
-        member: { select: { id: true, firstName: true, lastName: true } },
-      },
+    const entry = await prisma.$transaction(async (tx) => {
+      await requireActiveChapterMembers(tx, chapterId, [memberId]);
+      return tx.seatingPowerTeamMember.create({
+        data: { chapterId, memberId },
+        include: {
+          member: { select: { id: true, firstName: true, lastName: true } },
+        },
+      });
     });
 
     return NextResponse.json({ data: entry }, { status: 201 });
   } catch (error) {
+    if (error instanceof ChapterMemberNotFoundError) {
+      return NextResponse.json({ error: "Member not found" }, { status: 404 });
+    }
     if (error instanceof z.ZodError) {
       return NextResponse.json(
         { error: "Validation error", details: error.flatten() },
         { status: 400 },
       );
     }
-    // Unique constraint violation — member already in power team
     if (
       typeof error === "object" &&
       error !== null &&

@@ -97,7 +97,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 describe("chapter URL resolution", () => {
   it("uses the URL instead of a stored/default chapter", async () => {
-    sessionStorage.setItem("selectedChapterId", demo.id);
+    sessionStorage.setItem("selectedChapterId:admin", demo.id);
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => Response.json({ data: kronos })),
@@ -151,7 +151,7 @@ describe("chapter URL resolution", () => {
       id: kronos.id,
       loading: false,
     });
-    expect(sessionStorage.getItem("selectedChapterId")).toBe(kronos.id);
+    expect(sessionStorage.getItem("selectedChapterId:admin")).toBe(kronos.id);
   });
   it("ignores late responses while rapidly switching between chapter URLs", async () => {
     const old = deferred<Response>();
@@ -177,7 +177,7 @@ describe("chapter URL resolution", () => {
       id: demo.id,
       loading: false,
     });
-    expect(sessionStorage.getItem("selectedChapterId")).toBe(demo.id);
+    expect(sessionStorage.getItem("selectedChapterId:admin")).toBe(demo.id);
   });
   it("keeps loading until the new route resolves and hides the old chapter immediately", async () => {
     const pending = deferred<Response>();
@@ -343,6 +343,25 @@ describe("chapter URL resolution", () => {
     );
     await act(async () => pending.resolve(Response.json({ data: kronos })));
     expect(value()).toMatchObject({ chapter: null, id: null, loading: false });
+  });
+  it("does not read a prior actor's selected chapter", async () => {
+    harness.slug = undefined;
+    harness.session = {
+      user: { id: "member-b", role: "SUPER_ADMIN", chapterId: null },
+    };
+    sessionStorage.setItem("selectedChapterId:admin", demo.id);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) =>
+        Response.json({ data: url.includes("?") ? [kronos] : demo }),
+      ),
+    );
+
+    mount();
+
+    await waitFor(() => expect(value()).toMatchObject({ id: kronos.id, loading: false }));
+    expect(sessionStorage.getItem("selectedChapterId:member-b")).toBe(kronos.id);
+    expect(sessionStorage.getItem("selectedChapterId:admin")).toBe(demo.id);
   });
   it("does not expose a route chapter before a supporting-admin session sync completes", async () => {
     harness.session = {

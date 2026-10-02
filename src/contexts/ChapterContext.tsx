@@ -11,6 +11,7 @@ import {
 import { useSession } from "next-auth/react";
 import { useParams } from "next/navigation";
 import type { Chapter } from "@/hooks/useChapters";
+import { selectedChapterStorageKey } from "@/lib/authorization/cache-scope";
 
 interface ChapterContextValue {
   selectedChapter: Chapter | null;
@@ -24,7 +25,6 @@ interface ChapterContextValue {
 const ChapterContext = createContext<ChapterContextValue | undefined>(
   undefined,
 );
-const STORAGE_KEY = "selectedChapterId";
 type Resolution = {
   scope: string;
   chapter: Chapter | null;
@@ -48,6 +48,7 @@ export function ChapterProvider({ children }: { children: ReactNode }) {
       ? params.chapterSlug.toLowerCase()
       : null;
   const userId = session?.user?.id ?? null;
+  const storageKey = userId ? selectedChapterStorageKey(userId) : null;
   const role = session?.user?.role;
   const sessionChapterId = session?.user?.chapterId ?? null;
   const isSuperAdmin = role === "SUPER_ADMIN";
@@ -138,7 +139,7 @@ export function ChapterProvider({ children }: { children: ReactNode }) {
             throw new Error("Your account has no assigned chapter.");
           chapter = await lookup(sessionChapterId);
         } else {
-          const storedId = sessionStorage.getItem(STORAGE_KEY);
+          const storedId = storageKey ? sessionStorage.getItem(storageKey) : null;
           if (storedId) {
             try {
               chapter = await lookup(storedId);
@@ -149,7 +150,7 @@ export function ChapterProvider({ children }: { children: ReactNode }) {
                 error.status !== 404
               )
                 throw error;
-              sessionStorage.removeItem(STORAGE_KEY);
+              if (storageKey) sessionStorage.removeItem(storageKey);
               chapter = await firstActive();
             }
           } else chapter = await firstActive();
@@ -165,7 +166,7 @@ export function ChapterProvider({ children }: { children: ReactNode }) {
             );
         }
         if (!current()) return;
-        sessionStorage.setItem(STORAGE_KEY, chapter.id);
+        if (storageKey) sessionStorage.setItem(storageKey, chapter.id);
         setResolution({ scope, chapter, loading: false, error: null });
       } catch (error) {
         if (!current()) return;
@@ -190,6 +191,7 @@ export function ChapterProvider({ children }: { children: ReactNode }) {
     isChapterAdmin,
     routeSlug,
     sessionChapterId,
+    storageKey,
     retry,
   ]);
 
@@ -212,8 +214,10 @@ export function ChapterProvider({ children }: { children: ReactNode }) {
     (status === "authenticated" &&
       (!currentResolution || resolution.loading || !sessionReady));
   const setSelectedChapter = (next: Chapter | null) => {
-    if (next) sessionStorage.setItem(STORAGE_KEY, next.id);
-    else sessionStorage.removeItem(STORAGE_KEY);
+    if (storageKey) {
+      if (next) sessionStorage.setItem(storageKey, next.id);
+      else sessionStorage.removeItem(storageKey);
+    }
     generation.current++;
     if (routeSlug && next?.slug !== routeSlug) {
       pendingSwitch.current = next ? { from: routeSlug, to: next.slug } : null;

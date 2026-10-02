@@ -1,9 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { auth } from "@/lib/auth";
-import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
+import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
+import {
+  ChapterMemberNotFoundError,
+  requireActiveChapterMembers,
+} from "@/lib/authorization/member-ownership";
 import { prisma } from "@/lib/prisma";
-import { userMayEditSeating } from "@/lib/seating/seating-access";
 import { lockSeatingChapter, SeatingError } from "@/lib/seating/draft-store";
 import { buildColumnOrder } from "@/lib/seating/seat-layout";
 
@@ -52,21 +55,14 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
     const session = await auth();
     const { chapterId } = await params;
 
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+    const authorization = await authorizeChapterAction(session, chapterId, "seating.edit");
+    if (!authorization.ok) return authorization.response;
 
-    if (session.user.role !== "SUPER_ADMIN" && !(session.user.planKeys ?? []).includes("ppt")) {
+    if (session?.user?.role !== "SUPER_ADMIN" && !(session?.user?.planKeys ?? []).includes("ppt")) {
       return NextResponse.json(
         { error: "This chapter does not have the ppt plan." },
         { status: 403 }
       );
-    }
-
-    if (
-      session.user.role !== "SUPER_ADMIN" && !(await userMayAccessChapterRoute(session.user, chapterId))
-    ) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
     const row = await prisma.seatingLayoutDefaults.findUnique({
@@ -101,27 +97,26 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     const session = await auth();
     const { chapterId } = await params;
 
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+    const authorization = await authorizeChapterAction(session, chapterId, "seating.edit");
+    if (!authorization.ok) return authorization.response;
 
-    if (session.user.role !== "SUPER_ADMIN" && !(session.user.planKeys ?? []).includes("ppt")) {
+    if (session?.user?.role !== "SUPER_ADMIN" && !(session?.user?.planKeys ?? []).includes("ppt")) {
       return NextResponse.json(
         { error: "This chapter does not have the ppt plan." },
         { status: 403 }
       );
     }
 
-    if (
-      !(await userMayEditSeating(session.user, chapterId))
-    ) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
-
     const body = await request.json();
     const parsed = layoutDefaultsUpdateSchema.parse(body);
+    const referencedMemberIds = [
+      parsed.showrunnerMemberId,
+      parsed.showrunner2MemberId,
+      parsed.showrunner3MemberId,
+    ].filter((memberId): memberId is string => typeof memberId === "string");
 
     const row = await prisma.$transaction(async (tx) => {
+      await requireActiveChapterMembers(tx, chapterId, referencedMemberIds);
       await lockSeatingChapter(tx, chapterId);
       // Read geometry under the same lock used by save/import/shuffle/publish.
       const existing = await tx.seatingLayoutDefaults.findUnique({ where: { chapterId } });
@@ -176,6 +171,9 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
       });
       return NextResponse.json({ data: row });
     } catch (error) {
+      if (error instanceof ChapterMemberNotFoundError) {
+        return NextResponse.json({ error: "Member not found" }, { status: 404 });
+      }
       if (error instanceof SeatingError) return NextResponse.json({ error: error.message }, { status: error.status });
       if (error instanceof z.ZodError) {
         return NextResponse.json(

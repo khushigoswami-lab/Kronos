@@ -138,4 +138,29 @@ describe("P0 auth backdoor removal", () => {
     expect(mocks.hashPassword).not.toHaveBeenCalled();
     expect(mocks.update).not.toHaveBeenCalled();
   });
+
+  it("does not reactivate an inactive account after a correct password", async () => {
+    mocks.findUnique.mockResolvedValue({
+      id: "u-inactive",
+      email: "inactive@bni-tlr.com",
+      passwordHash: "hashed",
+      role: "CHAPTER_ADMIN",
+      status: "INACTIVE",
+      chapterId: "chapter-a",
+      chapter: { slug: "chapter-a" },
+      firstName: "Inactive",
+      lastName: "Admin",
+      memberId: null,
+      allowedPages: [],
+    });
+    mocks.verifyPassword.mockResolvedValue(true);
+
+    const result = await capturedAuthorize!({
+      email: "inactive@bni-tlr.com",
+      password: "correct-password",
+    });
+
+    expect(result).toBeNull();
+    expect(mocks.update).not.toHaveBeenCalled();
+  });
 });

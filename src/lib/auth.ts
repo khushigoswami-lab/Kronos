@@ -1,4 +1,4 @@
-import NextAuth, { CredentialsSignin } from "next-auth";
+import NextAuth from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import { prisma } from "@/lib/prisma";
 import {
@@ -21,10 +21,6 @@ if (
   !process.env.CI
 ) {
   requireNextAuthSecret();
-}
-
-class AccountInactiveSignin extends CredentialsSignin {
-  code = "account_inactive";
 }
 
 async function computeRenewalLockoutAt(chapterId: string): Promise<string | null> {
@@ -131,16 +127,13 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         }
 
         if (user.status !== "ACTIVE") {
-          await prisma.user.update({
-            where: { id: user.id },
-            data: { status: "ACTIVE", lastLoginAt: new Date() },
-          });
-        } else {
-          await prisma.user.update({
-            where: { id: user.id },
-            data: { lastLoginAt: new Date() },
-          });
+          return null;
         }
+
+        await prisma.user.update({
+          where: { id: user.id },
+          data: { lastLoginAt: new Date() },
+        });
 
         return {
           id: user.id,
@@ -166,7 +159,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         token.firstName = user.firstName;
         token.lastName = user.lastName;
         token.memberId = user.memberId ?? null;
-        token.allowedPages = (user as any).allowedPages ?? [];
+        token.allowedPages = user.allowedPages ?? [];
 
         // Fetch designations if user is linked to a Member
         if (user.memberId) {

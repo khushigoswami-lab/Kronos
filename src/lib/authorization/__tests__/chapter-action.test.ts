@@ -1,0 +1,197 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const { mockPrisma } = vi.hoisted(() => ({
+  mockPrisma: {
+    chapter: { findUnique: vi.fn() },
+    user: { findUnique: vi.fn() },
+    userChapterAccess: { findUnique: vi.fn() },
+    member: { findFirst: vi.fn() },
+    chapterDesignation: { findMany: vi.fn() },
+  },
+}));
+
+vi.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
+
+import { authorizeChapterAction, authorizePlatformAction } from "../chapter-action";
+
+const CHAPTER_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const CHAPTER_B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+
+const activeChapter = { id: CHAPTER_A, status: "ACTIVE" };
+const activeAdmin = {
+  id: "actor-1",
+  role: "CHAPTER_ADMIN",
+  status: "ACTIVE",
+  chapterId: CHAPTER_A,
+  memberId: null,
+  allowedPages: [],
+  updatedAt: new Date("2026-10-03T00:00:00.000Z"),
+};
+
+function session(role = "CHAPTER_ADMIN") {
+  return { user: { id: "actor-1", role, chapterId: CHAPTER_A } } as never;
+}
+
+describe("authorizeChapterAction", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockPrisma.chapter.findUnique.mockResolvedValue(activeChapter);
+    mockPrisma.user.findUnique.mockResolvedValue(activeAdmin);
+    mockPrisma.userChapterAccess.findUnique.mockResolvedValue(null);
+    mockPrisma.member.findFirst.mockResolvedValue(null);
+    mockPrisma.chapterDesignation.findMany.mockResolvedValue([]);
+  });
+
+  it("returns 401 before any database lookup when there is no session", async () => {
+    const result = await authorizeChapterAction(null, CHAPTER_A, "roles.manage");
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.response.status).toBe(401);
+    expect(mockPrisma.user.findUnique).not.toHaveBeenCalled();
+    expect(mockPrisma.chapter.findUnique).not.toHaveBeenCalled();
+  });
+
+  it("denies an inactive actor from an old session before chapter data is read", async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({
+      ...activeAdmin,
+      status: "INACTIVE",
+    });
+
+    const result = await authorizeChapterAction(session(), CHAPTER_A, "seating.edit");
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.response.status).toBe(403);
+    expect(mockPrisma.chapter.findUnique).not.toHaveBeenCalled();
+  });
+
+  it("uses the current database role rather than an old chapter-admin JWT", async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({
+      ...activeAdmin,
+      role: "LT_MEMBER",
+      memberId: "member-a",
+    });
+    mockPrisma.member.findFirst.mockResolvedValue({
+      id: "member-a",
+      chapterId: CHAPTER_A,
+      status: "ACTIVE",
+    });
+    mockPrisma.chapterDesignation.findMany.mockResolvedValue([
+      {
+        updatedAt: new Date("2026-10-03T00:01:00.000Z"),
+        roleDefinition: {
+          slug: "showrunner",
+          isActive: true,
+          updatedAt: new Date("2026-10-03T00:01:00.000Z"),
+        },
+      },
+    ]);
+
+    const result = await authorizeChapterAction(session(), CHAPTER_A, "roles.manage");
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.response.status).toBe(403);
+  });
+
+  it("allows an active current showrunner to edit seating in the owning chapter", async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({
+      ...activeAdmin,
+      role: "LT_MEMBER",
+      memberId: "member-a",
+    });
+    mockPrisma.member.findFirst.mockResolvedValue({
+      id: "member-a",
+      chapterId: CHAPTER_A,
+      status: "ACTIVE",
+    });
+    mockPrisma.chapterDesignation.findMany.mockResolvedValue([
+      {
+        updatedAt: new Date("2026-10-03T00:01:00.000Z"),
+        roleDefinition: {
+          slug: "showrunner",
+          isActive: true,
+          updatedAt: new Date("2026-10-03T00:01:00.000Z"),
+        },
+      },
+    ]);
+
+    const result = await authorizeChapterAction(session("LT_MEMBER"), CHAPTER_A, "seating.edit");
+
+    expect(result).toMatchObject({
+      ok: true,
+      actor: {
+        userId: "actor-1",
+        chapterId: CHAPTER_A,
+        memberId: "member-a",
+        capabilities: expect.arrayContaining(["seating.edit"]),
+      },
+    });
+  });
+
+  it("denies a foreign top-level chapter before designation lookups", async () => {
+    mockPrisma.chapter.findUnique.mockResolvedValue({
+      id: CHAPTER_B,
+      status: "ACTIVE",
+    });
+
+    const result = await authorizeChapterAction(session(), CHAPTER_B, "seating.edit");
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.response.status).toBe(403);
+    expect(mockPrisma.chapterDesignation.findMany).not.toHaveBeenCalled();
+  });
+
+  it("requires explicit chapter context for a current super admin", async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({
+      ...activeAdmin,
+      role: "SUPER_ADMIN",
+      chapterId: null,
+    });
+
+    const result = await authorizeChapterAction(session("SUPER_ADMIN"), null, "settings.manage");
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.response.status).toBe(400);
+    expect(mockPrisma.chapter.findUnique).not.toHaveBeenCalled();
+  });
+
+  it("allows health diagnostics only for the current active super admin", async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({
+      ...activeAdmin,
+      role: "SUPER_ADMIN",
+      chapterId: null,
+    });
+
+    const result = await authorizePlatformAction(session("SUPER_ADMIN"), "health.diagnostics");
+
+    expect(result).toMatchObject({ ok: true, actor: { userId: "actor-1" } });
+  });
+
+  it("uses the current active role for chapter-access directory operations", async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({
+      ...activeAdmin,
+      role: "CHAPTER_ADMIN",
+    });
+
+    const result = await authorizePlatformAction(
+      session("LT_MEMBER"),
+      "chapter-access.list",
+    );
+
+    expect(result).toMatchObject({ ok: true, actor: { userId: "actor-1" } });
+  });
+
+  it("denies an inactive old session for chapter-access directory operations", async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({
+      ...activeAdmin,
+      status: "INACTIVE",
+    });
+
+    const result = await authorizePlatformAction(
+      session("CHAPTER_ADMIN"),
+      "chapter-access.list",
+    );
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.response.status).toBe(403);
+  });
+});
