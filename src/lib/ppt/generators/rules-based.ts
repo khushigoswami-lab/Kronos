@@ -159,7 +159,7 @@ export async function buildRulesBasedSlides(
 
     // ── Referrals & Testimonials (15s timer + slips data) ──
     const latestRaw = await prisma.rawActivityData.findFirst({
-      where: { reportType: "MONTHLY", ...importedAtFilter },
+      where: { chapterId, reportType: "MONTHLY", ...importedAtFilter },
       orderBy: { reportMonth: "desc" },
       select: { reportMonth: true },
     });
@@ -167,7 +167,7 @@ export async function buildRulesBasedSlides(
     const slipsMap = new Map<string, { referralsGiven: number; oneToOnes: number; ceus: number }>();
     if (latestRaw) {
       const rows = await prisma.rawActivityData.findMany({
-        where: { reportType: "MONTHLY", reportMonth: latestRaw.reportMonth, ...importedAtFilter },
+        where: { chapterId, reportType: "MONTHLY", reportMonth: latestRaw.reportMonth, ...importedAtFilter },
         select: { memberId: true, rawRowData: true },
       });
       for (const row of rows) {
