@@ -24,6 +24,7 @@ function makeOrder(
     status: "DRAFT",
     monthLabel: "June 2026",
     publishedAt: null,
+    updatedAt: "2026-10-02T10:00:00.000Z",
     assignments,
   };
 }

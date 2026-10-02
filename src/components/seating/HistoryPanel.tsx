@@ -9,6 +9,8 @@ type HistoryPanelProps = {
   open: boolean;
   onClose: () => void;
   hasDraft: boolean;
+  expectedUpdatedAt?: string;
+  disabled?: boolean;
 };
 
 function formatDate(dateStr: string | null): string {
@@ -25,6 +27,8 @@ export function HistoryPanel({
   open,
   onClose,
   hasDraft,
+  expectedUpdatedAt,
+  disabled = false,
 }: HistoryPanelProps) {
   const panelRef = useRef<HTMLDivElement>(null);
 
@@ -189,11 +193,17 @@ export function HistoryPanel({
             </div>
           )}
 
+          {restoreMut.error && (
+            <p role="alert" className="px-4 py-2 text-sm text-destructive">
+              {restoreMut.error.message}
+            </p>
+          )}
+
           {!isLoading &&
             !error &&
             orders.map((order) => {
               const isRestoring =
-                restoreMut.isPending && restoreMut.variables === order.id;
+                restoreMut.isPending && restoreMut.variables?.orderId === order.id;
 
               return (
                 <div
@@ -240,14 +250,14 @@ export function HistoryPanel({
                     <div style={{ position: "relative" }}>
                       <button
                         type="button"
-                        disabled={hasDraft || isRestoring}
+                        disabled={disabled || hasDraft || restoreMut.isPending}
                         title={
                           hasDraft
                             ? "Reset draft first"
                             : "Restore this arrangement as a new draft"
                         }
                         onClick={() => {
-                          restoreMut.mutate(order.id, {
+                          restoreMut.mutate({ orderId: order.id, expectedUpdatedAt }, {
                             onSuccess: () => onClose(),
                           });
                         }}
@@ -265,7 +275,7 @@ export function HistoryPanel({
                             ? "var(--muted-foreground)"
                             : "white",
                           cursor:
-                            hasDraft || isRestoring
+                            disabled || hasDraft || restoreMut.isPending
                               ? "not-allowed"
                               : "pointer",
                           opacity: isRestoring ? 0.7 : 1,

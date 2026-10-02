@@ -13,12 +13,19 @@ const { mockPrisma, mockAuth } = vi.hoisted(() => {
       findUnique: vi.fn(),
       upsert: vi.fn(),
     },
+    seatingOrder: { findMany: vi.fn().mockResolvedValue([]), updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+    $queryRaw: vi.fn().mockResolvedValue([{ id: "chapter" }]),
+    $transaction: vi.fn(),
   };
   return { mockPrisma, mockAuth };
 });
 
 vi.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
 vi.mock("@/lib/auth", () => ({ auth: mockAuth }));
+vi.mock("@/lib/chapter-api-access", () => ({
+  userMayAccessChapterRoute: vi.fn(async (user, chapterId) =>
+    user?.role === "SUPER_ADMIN" || user?.chapterId === chapterId),
+}));
 
 // ---------------------------------------------------------------------------
 // Import the route handlers under test (after mocks are registered)
@@ -147,6 +154,17 @@ describe("PUT /api/chapters/:chapterId/seating/layout-defaults", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockSession();
+    mockPrisma.seatingOrder.findMany.mockResolvedValue([]);
+    mockPrisma.$transaction.mockImplementation(async (run: (tx: typeof mockPrisma) => unknown) => run(mockPrisma));
+  });
+
+  it("rejects a layout that hides an occupied draft or published seat", async () => {
+    mockPrisma.seatingLayoutDefaults.findUnique.mockResolvedValue({ ltSeats: 3, innerPerSide: 1, middlePerSide: 0, outerPerSide: 0 });
+    mockPrisma.seatingOrder.findMany.mockResolvedValue([{ id: "draft", status: "DRAFT", updatedAt: new Date(), assignments: [{ seatNumber: 5, memberId: MEMBER_ID, assignmentType: "PERSON_LOCKED" }] }]);
+    const response = await PUT(makePutRequest(CHAPTER_ID, { ltSeats: 3, innerPerSide: 0, middlePerSide: 0, outerPerSide: 0 }), makeParams(CHAPTER_ID));
+    expect(response.status).toBe(400);
+    expect(mockPrisma.seatingLayoutDefaults.upsert).not.toHaveBeenCalled();
+    expect(mockPrisma.seatingOrder.updateMany).not.toHaveBeenCalled();
   });
 
   it("creates defaults on first call (upsert with create path)", async () => {

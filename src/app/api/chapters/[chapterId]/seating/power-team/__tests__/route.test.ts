@@ -24,6 +24,11 @@ vi.mock("@/lib/auth", () => ({
   auth: vi.fn(),
 }));
 
+vi.mock("@/lib/chapter-api-access", () => ({
+  userMayAccessChapterRoute: vi.fn(async (user, chapterId) =>
+    user?.role === "SUPER_ADMIN" || user?.chapterId === chapterId),
+}));
+
 import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
 import { GET, POST } from "../route";

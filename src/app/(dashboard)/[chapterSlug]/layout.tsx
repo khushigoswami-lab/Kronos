@@ -1,6 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { Fragment, useState } from "react";
+import { Loader2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { usePathname } from "next/navigation";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { Header } from "@/components/layout/Header";
@@ -19,7 +21,8 @@ export default function DashboardLayout({
   children: React.ReactNode;
 }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const { selectedChapterId } = useChapterContext();
+  const { selectedChapterId, isLoading, chapterError, retryChapter } =
+    useChapterContext();
   const pathname = usePathname();
   const isFullBleed = pathname?.includes("/seating");
   const pageTitle = resolveDashboardPageTitle(pathname);
@@ -40,7 +43,7 @@ export default function DashboardLayout({
               "fixed inset-0 z-40 bg-black/50 transition-opacity duration-300 ease-in-out",
               sidebarOpen
                 ? "opacity-100 pointer-events-auto"
-                : "opacity-0 pointer-events-none"
+                : "opacity-0 pointer-events-none",
             )}
             onClick={() => setSidebarOpen(false)}
             aria-hidden="true"
@@ -49,7 +52,7 @@ export default function DashboardLayout({
             id="mobile-sidebar"
             className={cn(
               "fixed inset-y-0 left-0 z-50 w-64 transform transition-transform duration-300 ease-in-out",
-              sidebarOpen ? "translate-x-0" : "-translate-x-full"
+              sidebarOpen ? "translate-x-0" : "-translate-x-full",
             )}
           >
             <Sidebar onClose={() => setSidebarOpen(false)} />
@@ -67,13 +70,37 @@ export default function DashboardLayout({
               "flex-1 min-h-0",
               isFullBleed
                 ? "overflow-hidden p-0 flex flex-col"
-                : "overflow-y-auto p-4 lg:p-6 space-y-3"
+                : "overflow-y-auto p-4 lg:p-6 space-y-3",
             )}
           >
             <SeatLimitWarningBanner />
             <OverdueBanner />
             <BniConnectBanner chapterId={selectedChapterId} />
-            {children}
+            {isLoading ? (
+              <div
+                role="status"
+                className="flex min-h-64 items-center justify-center gap-2 text-muted-foreground"
+              >
+                <Loader2 className="h-5 w-5 animate-spin" />
+                Loading chapter...
+              </div>
+            ) : chapterError ? (
+              <div role="alert" className="m-4 rounded-lg border bg-card p-4">
+                <p className="font-medium">Unable to load this chapter</p>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  {chapterError}
+                </p>
+                <Button
+                  className="mt-3"
+                  variant="outline"
+                  onClick={retryChapter}
+                >
+                  Retry loading chapter
+                </Button>
+              </div>
+            ) : (
+              <Fragment key={selectedChapterId}>{children}</Fragment>
+            )}
           </main>
         </div>
       </div>

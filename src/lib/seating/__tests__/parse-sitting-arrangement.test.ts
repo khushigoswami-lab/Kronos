@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   looksLikeSittingArrangement,
   parseSittingArrangementGrid,
+  parseSittingArrangementGridResult,
 } from "../parse-sitting-arrangement";
 
 describe("parseSittingArrangementGrid", () => {
@@ -29,8 +30,8 @@ describe("parseSittingArrangementGrid", () => {
     expect(bySeat[20]).toBe("Vyomesh Shah");
     expect(bySeat[4]).toBe("Anuj Anjaria");
     expect(bySeat[5]).toBe("Abhishek Mandhania");
-    expect(bySeat[106]).toBe("VISITOR");
-    expect(bySeat[107]).toBe("VISITOR");
+    expect(bySeat[106]).toBeUndefined();
+    expect(bySeat[107]).toBeUndefined();
     expect(bySeat[1]).toBe("Gaurang Shah");
     expect(bySeat[2]).toBe("Stavan Pandya");
     expect(bySeat[3]).toBe("KINNARI SONI");
@@ -39,6 +40,28 @@ describe("parseSittingArrangementGrid", () => {
     expect(bySeat[90]).toBeUndefined();
     expect(bySeat[109]).toBeUndefined();
     expect(bySeat[108]).toBeUndefined();
+  });
+
+  it("retains both duplicate seat rows and their original cell coordinates", () => {
+    const pairs = parseSittingArrangementGrid([
+      ["Alice Smith", 4],
+      ["Bob Jones", 4],
+    ]);
+    expect(pairs).toHaveLength(2);
+    expect(pairs.map((pair) => [pair.memberName, pair.rowIndex, pair.source])).toEqual([
+      ["Alice Smith", 1, { seatCell: "B1", nameCell: "A1" }],
+      ["Bob Jones", 2, { seatCell: "B2", nameCell: "A2" }],
+    ]);
+  });
+
+  it("excludes vacancy and visitor labels without shifting actual member seat numbers", () => {
+    const pairs = parseSittingArrangementGrid([
+      [1, " Visitor ", 2, "Vacant   Category", 3, "Alice Smith"],
+      [4, "", 5, "Bob Jones", 6, ""],
+    ]);
+    expect(pairs.map((pair) => [pair.seat, pair.memberName])).toEqual([
+      [3, "Alice Smith"], [5, "Bob Jones"],
+    ]);
   });
 
   it("looksLikeSittingArrangement is true for chart grids and false for tiny sheets", () => {
@@ -52,5 +75,48 @@ describe("parseSittingArrangementGrid", () => {
     expect(looksLikeSittingArrangement([["seat", "member_name"], ["1", "A"]])).toBe(
       false
     );
+  });
+
+  it.each(["2x", "", "2.5"])("reports a named chart cell whose seat is %j", (badSeat) => {
+    const out = parseSittingArrangementGridResult([
+      ["Alice Smith", 1, "Bob Jones", badSeat],
+      ["Cara Gamma", 3, "Dave Delta", 4],
+    ]);
+    expect(out.rows.map((row) => row.memberName)).toEqual(["Alice Smith", "Cara Gamma", "Dave Delta"]);
+    expect(out.issues).toHaveLength(1);
+    expect(out.issues[0]).toMatchObject({ row: 1, source: { seatCell: "D1", nameCell: "C1" } });
+    expect(out.issues[0].message).toMatch(/Bob Jones.*C1/);
+  });
+
+  it("reports an unpaired member name in a recognized chart and ignores headings and nonmember legends", () => {
+    const out = parseSittingArrangementGridResult([
+      ["LT19 KRONOS SITTING ARRANGEMENT"],
+      ["Alice Smith", 1, "Bob Jones", 2],
+      ["Cara Gamma", 3, "Dave Delta", 4, "", "Unpaired Person"],
+      ["Legend", "VISITOR", "Vacant Category"],
+    ]);
+    expect(out.rows).toHaveLength(4);
+    expect(out.issues).toHaveLength(1);
+    expect(out.issues[0].message).toMatch(/Unpaired Person.*F3/);
+  });
+
+  it("reports malformed and missing head-table seats without losing other head members", () => {
+    const malformed = parseSittingArrangementGridResult([[1, "2x", 3], ["Alice Smith", "Bob Jones", "Cara Gamma"]]);
+    expect(malformed.rows.map((row) => row.memberName)).toEqual(["Alice Smith", "Cara Gamma"]);
+    expect(malformed.issues).toHaveLength(1);
+    expect(malformed.issues[0]).toMatchObject({ source: { seatCell: "B1", nameCell: "B2" } });
+    const missing = parseSittingArrangementGridResult([[1, "", 3], ["Alice Smith", "Bob Jones", "Cara Gamma"]]);
+    expect(missing.issues).toHaveLength(1);
+    expect(missing.issues[0]).toMatchObject({ source: { seatCell: "B1", nameCell: "B2" } });
+  });
+
+  it.each([
+    [["Alice Smith", 1], ["Bob Jones", ""]],
+    [["Bob Jones", ""], ["Alice Smith", 1]],
+  ])("reports a whole name row with a missing seat using the observed name/seat columns", (...grid) => {
+    const out = parseSittingArrangementGridResult(grid);
+    expect(out.rows.map((row) => row.memberName)).toEqual(["Alice Smith"]);
+    expect(out.issues).toHaveLength(1);
+    expect(out.issues[0].message).toMatch(/Bob Jones/);
   });
 });

@@ -1,275 +1,73 @@
-import { NextRequest, NextResponse } from "next/server";
+﻿import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
 import { prisma } from "@/lib/prisma";
+import { mapSeatingOrder, resolvedOrderInclude } from "@/lib/seating/api-contract";
+import { createDraftAssignments, replaceDraftAssignments, SeatingError } from "@/lib/seating/draft-store";
+import type { SeatAssignmentInput } from "@/lib/validations/seating";
+import { userMayEditSeating } from "@/lib/seating/seating-access";
 
 type RouteParams = { params: Promise<{ chapterId: string }> };
 
-// GET /api/chapters/:chapterId/seating
-// Returns: { draft: SeatingOrder | null, published: SeatingOrder | null }
-export async function GET(request: NextRequest, { params }: RouteParams) {
+async function checkAccess(chapterId: string, editing = false) {
+  const session = await auth();
+  if (!session?.user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (session.user.role !== "SUPER_ADMIN" && !(session.user.planKeys ?? []).includes("ppt")) {
+    return NextResponse.json({ error: "This chapter does not have the ppt plan." }, { status: 403 });
+  }
+  const allowed = editing ? await userMayEditSeating(session.user, chapterId) : await userMayAccessChapterRoute(session.user, chapterId);
+  if (!allowed) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  if (!(await prisma.chapter.findUnique({ where: { id: chapterId }, select: { id: true } }))) return NextResponse.json({ error: "Chapter not found" }, { status: 404 });
+  return null;
+}
+
+export async function GET(_request: NextRequest, { params }: RouteParams) {
   try {
-    const session = await auth();
     const { chapterId } = await params;
-
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    if (session.user.role !== "SUPER_ADMIN" && !(session.user.planKeys ?? []).includes("ppt")) {
-      return NextResponse.json(
-        { error: "This chapter does not have the ppt plan." },
-        { status: 403 }
-      );
-    }
-
-    if (
-      session.user.role !== "SUPER_ADMIN" && !(await userMayAccessChapterRoute(session.user, chapterId))
-    ) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
-
-    const chapter = await prisma.chapter.findUnique({
-      where: { id: chapterId },
-    });
-
-    if (!chapter) {
-      return NextResponse.json({ error: "Chapter not found" }, { status: 404 });
-    }
-
-    // Fetch most recent DRAFT and most recent PUBLISHED in parallel
-    const includeAssignments = {
-      include: {
-        assignments: {
-          orderBy: { seatNumber: "asc" as const },
-          include: {
-            member: { select: { id: true, firstName: true, lastName: true } },
-            roleDefinition: { select: { id: true, name: true, slug: true } },
-          },
-        },
-      },
-    };
-
+    const denied = await checkAccess(chapterId);
+    if (denied) return denied;
     const [draft, published] = await Promise.all([
-      prisma.seatingOrder.findFirst({
-        where: { chapterId, status: "DRAFT" },
-        orderBy: { createdAt: "desc" },
-        ...includeAssignments,
-      }),
-      prisma.seatingOrder.findFirst({
-        where: { chapterId, status: "PUBLISHED" },
-        orderBy: { publishedAt: "desc" },
-        ...includeAssignments,
-      }),
+      prisma.seatingOrder.findFirst({ where: { chapterId, status: "DRAFT" }, orderBy: { createdAt: "desc" }, include: resolvedOrderInclude }),
+      prisma.seatingOrder.findFirst({ where: { chapterId, status: "PUBLISHED" }, orderBy: { publishedAt: "desc" }, include: resolvedOrderInclude }),
     ]);
-
-    function mapOrder(order: typeof draft) {
-      if (!order) return null;
-      return {
-        ...order,
-        assignments: order.assignments.map((a) => ({
-          seatNumber: a.seatNumber,
-          assignmentType: a.assignmentType,
-          member: a.member ?? null,
-          role: a.roleDefinition
-            ? { id: a.roleDefinition.id, name: a.roleDefinition.name, slug: a.roleDefinition.slug }
-            : null,
-          isVisitorAnchor: a.isVisitorAnchor,
-        })),
-      };
-    }
-
-    return NextResponse.json({ draft: mapOrder(draft), published: mapOrder(published) });
+    return NextResponse.json({ draft: draft ? mapSeatingOrder(draft) : null, published: published ? mapSeatingOrder(published) : null });
   } catch (error) {
     console.error("Error fetching seating orders:", error);
-    return NextResponse.json(
-      { error: "Internal server error" },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
 }
 
-// POST /api/chapters/:chapterId/seating
-// Creates a new DRAFT. If ?from=published, seeds assignments from current PUBLISHED order.
+// Create an empty draft, or clone a published order into a version-guarded draft.
 export async function POST(request: NextRequest, { params }: RouteParams) {
   try {
-    const session = await auth();
     const { chapterId } = await params;
-
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const denied = await checkAccess(chapterId, true);
+    if (denied) return denied;
+    const from = request.nextUrl.searchParams.get("from");
+    const body = await request.json().catch(() => ({})) as { expectedUpdatedAt?: string };
+    const existing = await prisma.seatingOrder.findFirst({ where: { chapterId, status: "DRAFT" }, orderBy: { createdAt: "desc" }, select: { id: true } });
+    if (!from) {
+      if (existing) return NextResponse.json({ error: "A draft already exists. Reset it before creating a new one." }, { status: 409 });
+      return NextResponse.json({ data: await createDraftAssignments({ chapterId, assignments: [] }) }, { status: 201 });
     }
-
-    if (session.user.role !== "SUPER_ADMIN" && !(session.user.planKeys ?? []).includes("ppt")) {
-      return NextResponse.json(
-        { error: "This chapter does not have the ppt plan." },
-        { status: 403 }
-      );
-    }
-
-    if (
-      session.user.role !== "SUPER_ADMIN" && !(await userMayAccessChapterRoute(session.user, chapterId))
-    ) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
-
-    const chapter = await prisma.chapter.findUnique({
-      where: { id: chapterId },
-    });
-
-    if (!chapter) {
-      return NextResponse.json({ error: "Chapter not found" }, { status: 404 });
-    }
-
-    const { searchParams } = new URL(request.url);
-    const fromParam = searchParams.get("from");
-    const fromPublished = fromParam === "published";
-    const fromOrderId = fromParam && fromParam !== "published" ? fromParam : null;
-
-    // Guard: reject blank draft creation if a draft already exists
-    const existingDraft = await prisma.seatingOrder.findFirst({
-      where: { chapterId, status: "DRAFT" },
-      select: { id: true },
-    });
-    if (existingDraft && !fromPublished && !fromOrderId) {
-      return NextResponse.json(
-        { error: "A draft already exists. Reset it before creating a new one." },
-        { status: 409 },
-      );
-    }
-
-    if (fromOrderId) {
-      // Clone from a specific published order (by ID)
-      const sourceOrder = await prisma.seatingOrder.findUnique({
-        where: { id: fromOrderId, chapterId, status: "PUBLISHED" },
-        include: { assignments: true },
-      });
-
-      if (!sourceOrder) {
-        return NextResponse.json(
-          { error: "Source order not found" },
-          { status: 404 }
-        );
-      }
-
-      if (existingDraft) {
-        await prisma.seatingAssignment.deleteMany({
-          where: { orderId: existingDraft.id },
-        });
-        const updatedOrder = await prisma.seatingOrder.update({
-          where: { id: existingDraft.id },
-          data: {
-            monthLabel: sourceOrder.monthLabel,
-            assignments: {
-              create: sourceOrder.assignments.map((a) => ({
-                seatNumber: a.seatNumber,
-                assignmentType: a.assignmentType,
-                memberId: a.memberId,
-                roleDefinitionId: a.roleDefinitionId,
-                isVisitorAnchor: a.isVisitorAnchor,
-              })),
-            },
-          },
-          include: { assignments: true },
-        });
-        return NextResponse.json({ data: updatedOrder }, { status: 200 });
-      }
-
-      const newOrder = await prisma.seatingOrder.create({
-        data: {
-          chapterId,
-          status: "DRAFT",
-          monthLabel: sourceOrder.monthLabel,
-          assignments: {
-            create: sourceOrder.assignments.map((a) => ({
-              seatNumber: a.seatNumber,
-              assignmentType: a.assignmentType,
-              memberId: a.memberId,
-              roleDefinitionId: a.roleDefinitionId,
-              isVisitorAnchor: a.isVisitorAnchor,
-            })),
-          },
-        },
-        include: { assignments: true },
-      });
-
-      return NextResponse.json({ data: newOrder }, { status: 201 });
-    }
-
-    if (fromPublished) {
-      // Seed assignments from the current PUBLISHED order
-      const publishedOrder = await prisma.seatingOrder.findFirst({
-        where: { chapterId, status: "PUBLISHED" },
-        orderBy: { publishedAt: "desc" },
-        include: { assignments: true },
-      });
-
-      if (!publishedOrder) {
-        return NextResponse.json(
-          { error: "No published order found to seed from" },
-          { status: 404 }
-        );
-      }
-
-      if (existingDraft) {
-        await prisma.seatingAssignment.deleteMany({
-          where: { orderId: existingDraft.id },
-        });
-        const updatedOrder = await prisma.seatingOrder.update({
-          where: { id: existingDraft.id },
-          data: {
-            monthLabel: publishedOrder.monthLabel,
-            assignments: {
-              create: publishedOrder.assignments.map((a) => ({
-                seatNumber: a.seatNumber,
-                assignmentType: a.assignmentType,
-                memberId: a.memberId,
-                roleDefinitionId: a.roleDefinitionId,
-                isVisitorAnchor: a.isVisitorAnchor,
-              })),
-            },
-          },
-          include: { assignments: true },
-        });
-        return NextResponse.json({ data: updatedOrder }, { status: 200 });
-      }
-
-      const newOrder = await prisma.seatingOrder.create({
-        data: {
-          chapterId,
-          status: "DRAFT",
-          monthLabel: publishedOrder.monthLabel,
-          assignments: {
-            create: publishedOrder.assignments.map((a) => ({
-              seatNumber: a.seatNumber,
-              assignmentType: a.assignmentType,
-              memberId: a.memberId,
-              roleDefinitionId: a.roleDefinitionId,
-              isVisitorAnchor: a.isVisitorAnchor,
-            })),
-          },
-        },
-        include: { assignments: true },
-      });
-
-      return NextResponse.json({ data: newOrder }, { status: 201 });
-    }
-
-    // Empty draft
-    const newOrder = await prisma.seatingOrder.create({
-      data: {
-        chapterId,
-        status: "DRAFT",
-      },
-      include: { assignments: true },
-    });
-
-    return NextResponse.json({ data: newOrder }, { status: 201 });
+    const source = from === "published"
+      ? await prisma.seatingOrder.findFirst({ where: { chapterId, status: "PUBLISHED" }, orderBy: { publishedAt: "desc" }, include: resolvedOrderInclude })
+      : await prisma.seatingOrder.findUnique({ where: { id: from, chapterId, status: "PUBLISHED" }, include: resolvedOrderInclude });
+    if (!source) return NextResponse.json({ error: "Source published order not found" }, { status: 404 });
+    const assignments: SeatAssignmentInput[] = source.assignments
+      .filter((assignment) => assignment.memberId !== null || assignment.assignmentType === "ROLE_LOCKED")
+      .map((assignment) => ({
+        seatNumber: assignment.seatNumber, assignmentType: assignment.assignmentType,
+        memberId: assignment.memberId, roleDefinitionId: assignment.assignmentType === "ROLE_LOCKED" ? assignment.roleDefinitionId : null,
+        isVisitorAnchor: false,
+      }));
+    const data = existing
+      ? await replaceDraftAssignments({ chapterId, orderId: existing.id, expectedUpdatedAt: body.expectedUpdatedAt ?? "", assignments, monthLabel: source.monthLabel })
+      : await createDraftAssignments({ chapterId, assignments, monthLabel: source.monthLabel });
+    return NextResponse.json({ data }, { status: existing ? 200 : 201 });
   } catch (error) {
+    if (error instanceof SeatingError) return NextResponse.json({ error: error.message }, { status: error.status });
     console.error("Error creating seating order:", error);
-    return NextResponse.json(
-      { error: "Internal server error" },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
 }

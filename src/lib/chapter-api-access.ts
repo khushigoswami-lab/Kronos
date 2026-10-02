@@ -23,17 +23,9 @@ export async function resolveChapterFromRouteParam(
     });
   }
 
-  const normalized = chapterIdOrSlug.toLowerCase();
+  const normalized = chapterIdOrSlug.trim().toLowerCase();
   return prisma.chapter.findFirst({
-    where: {
-      OR: [
-        { slug: chapterIdOrSlug },
-        { slug: normalized },
-        ...(normalized === "kronos" || normalized === "kronos1" ? [{ slug: "test-kronos" }] : []),
-        ...(normalized === "test-kronos" ? [{ slug: "kronos" }, { slug: "kronos1" }] : []),
-        { name: { equals: chapterIdOrSlug, mode: "insensitive" } },
-      ],
-    },
+    where: { slug: normalized },
     select: { id: true, slug: true, name: true, status: true },
   });
 }
@@ -62,7 +54,10 @@ export async function assertChapterRouteAccess(
   }
 
   const chapter = await resolveChapterFromRouteParam(chapterIdOrSlug);
-  if (!chapter || (options?.requireActive !== false && chapter.status !== "ACTIVE")) {
+  if (
+    !chapter ||
+    (options?.requireActive !== false && chapter.status !== "ACTIVE")
+  ) {
     return NextResponse.json({ error: "Chapter not found" }, { status: 404 });
   }
 

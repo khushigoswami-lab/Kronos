@@ -3,6 +3,9 @@ import { z } from "zod";
 import { auth } from "@/lib/auth";
 import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
 import { prisma } from "@/lib/prisma";
+import { userMayEditSeating } from "@/lib/seating/seating-access";
+import { lockSeatingChapter, SeatingError } from "@/lib/seating/draft-store";
+import { buildColumnOrder } from "@/lib/seating/seat-layout";
 
 type RouteParams = { params: Promise<{ chapterId: string }> };
 
@@ -110,7 +113,7 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     }
 
     if (
-      session.user.role !== "SUPER_ADMIN" && !(await userMayAccessChapterRoute(session.user, chapterId))
+      !(await userMayEditSeating(session.user, chapterId))
     ) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
@@ -118,44 +121,69 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     const body = await request.json();
     const parsed = layoutDefaultsUpdateSchema.parse(body);
 
-    // Fetch existing row to preserve ring values not included in this request
-    const existing = await prisma.seatingLayoutDefaults.findUnique({ where: { chapterId } });
+    const row = await prisma.$transaction(async (tx) => {
+      await lockSeatingChapter(tx, chapterId);
+      // Read geometry under the same lock used by save/import/shuffle/publish.
+      const existing = await tx.seatingLayoutDefaults.findUnique({ where: { chapterId } });
 
-    const data = {
-      ltSeats: parsed.ltSeats ?? existing?.ltSeats ?? LAYOUT_DEFAULTS.ltSeats,
-      innerPerSide: parsed.innerPerSide ?? existing?.innerPerSide ?? LAYOUT_DEFAULTS.innerPerSide,
-      middlePerSide: parsed.middlePerSide ?? existing?.middlePerSide ?? LAYOUT_DEFAULTS.middlePerSide,
-      outerPerSide: parsed.outerPerSide ?? existing?.outerPerSide ?? LAYOUT_DEFAULTS.outerPerSide,
-      showrunnerMemberId:
-        "showrunnerMemberId" in parsed
-          ? (parsed.showrunnerMemberId ?? null)
-          : (existing?.showrunnerMemberId ?? null),
-      showrunner2MemberId:
-        "showrunner2MemberId" in parsed
-          ? (parsed.showrunner2MemberId ?? null)
-          : (existing?.showrunner2MemberId ?? null),
-      showrunner3MemberId:
-        "showrunner3MemberId" in parsed
-          ? (parsed.showrunner3MemberId ?? null)
-          : (existing?.showrunner3MemberId ?? null),
-    };
+      const data = {
+        ltSeats: parsed.ltSeats ?? existing?.ltSeats ?? LAYOUT_DEFAULTS.ltSeats,
+        innerPerSide: parsed.innerPerSide ?? existing?.innerPerSide ?? LAYOUT_DEFAULTS.innerPerSide,
+        middlePerSide: parsed.middlePerSide ?? existing?.middlePerSide ?? LAYOUT_DEFAULTS.middlePerSide,
+        outerPerSide: parsed.outerPerSide ?? existing?.outerPerSide ?? LAYOUT_DEFAULTS.outerPerSide,
+        showrunnerMemberId:
+          "showrunnerMemberId" in parsed
+            ? (parsed.showrunnerMemberId ?? null)
+            : (existing?.showrunnerMemberId ?? null),
+        showrunner2MemberId:
+          "showrunner2MemberId" in parsed
+            ? (parsed.showrunner2MemberId ?? null)
+            : (existing?.showrunner2MemberId ?? null),
+        showrunner3MemberId:
+          "showrunner3MemberId" in parsed
+            ? (parsed.showrunner3MemberId ?? null)
+            : (existing?.showrunner3MemberId ?? null),
+      };
 
-    const row = await prisma.seatingLayoutDefaults.upsert({
-      where: { chapterId },
-      create: { chapterId, ...data },
-      update: data,
-      include: SHOWRUNNER_INCLUDE,
-    });
+      const orders = await tx.seatingOrder.findMany({
+        where: { chapterId, status: { in: ["DRAFT", "PUBLISHED"] } },
+        orderBy: [{ publishedAt: "desc" }, { createdAt: "desc" }],
+        select: { id: true, status: true, updatedAt: true,
+          assignments: { select: { seatNumber: true, memberId: true, assignmentType: true } } },
+      });
+      const validSeats = new Set(Object.values(buildColumnOrder(data)).flat());
+      const checked = new Set<string>();
+      for (const order of orders) {
+        if (checked.has(order.status)) continue;
+        checked.add(order.status);
+        const hidden = order.assignments.find((assignment) =>
+          (assignment.memberId || assignment.assignmentType === "ROLE_LOCKED") && !validSeats.has(assignment.seatNumber));
+        if (hidden) throw new SeatingError(400, `The layout would hide occupied seat ${hidden.seatNumber} in the current ${order.status.toLowerCase()} order. Move that member before reducing capacity.`);
+      }
+      const geometryChanged = ["ltSeats", "innerPerSide", "middlePerSide", "outerPerSide"].some((key) =>
+        data[key as keyof typeof data] !== (existing ?? LAYOUT_DEFAULTS)[key as keyof typeof LAYOUT_DEFAULTS]);
+      if (geometryChanged) {
+        const nextVersion = new Date(Math.max(Date.now(), ...orders.filter((order) => order.status === "DRAFT").map((order) => order.updatedAt.getTime() + 1)));
+        await tx.seatingOrder.updateMany({ where: { chapterId, status: "DRAFT" }, data: { updatedAt: nextVersion } });
+      }
+      return tx.seatingLayoutDefaults.upsert({
+        where: { chapterId },
+        create: { chapterId, ...data },
+        update: data,
+        include: SHOWRUNNER_INCLUDE,
+      });
 
-    return NextResponse.json({ data: row });
-  } catch (error) {
-    if (error instanceof z.ZodError) {
-      return NextResponse.json(
-        { error: "Validation error", details: error.flatten() },
-        { status: 400 },
-      );
+      });
+      return NextResponse.json({ data: row });
+    } catch (error) {
+      if (error instanceof SeatingError) return NextResponse.json({ error: error.message }, { status: error.status });
+      if (error instanceof z.ZodError) {
+        return NextResponse.json(
+          { error: "Validation error", details: error.flatten() },
+          { status: 400 },
+        );
+      }
+      console.error("Error updating seating layout defaults:", error);
+      return NextResponse.json({ error: "Internal server error" }, { status: 500 });
     }
-    console.error("Error updating seating layout defaults:", error);
-    return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
-}

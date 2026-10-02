@@ -7,10 +7,29 @@ import type { ResolvedAssignment } from "@/types/seating";
 
 type MemberStub = { id: string; firstName: string; lastName: string };
 
+export function sortMembersByDisplayName<T extends MemberStub>(members: T[]): T[] {
+  return [...members].sort((a, b) =>
+    `${a.firstName} ${a.lastName}`.trim().localeCompare(`${b.firstName} ${b.lastName}`.trim(), undefined, { sensitivity: "base" }) ||
+    a.id.localeCompare(b.id),
+  );
+}
+
+function locked(assignment?: ResolvedAssignment): boolean {
+  return assignment?.assignmentType === "PERSON_LOCKED" || assignment?.assignmentType === "ROLE_LOCKED";
+}
+
+function empty(seatNumber: number): ResolvedAssignment {
+  return { seatNumber, assignmentType: "EMPTY", member: null, role: null, isVisitorAnchor: false };
+}
+
+function withMember(assignment: ResolvedAssignment, member: MemberStub | null): ResolvedAssignment {
+  return { ...assignment, assignmentType: member ? "FREE" : "EMPTY", member: member ? { id: member.id, firstName: member.firstName, lastName: member.lastName } : null, role: null, isVisitorAnchor: false };
+}
+
 /**
  * Assign `memberId` to `seatNumber`.
- * Sets assignmentType to "FREE", nulls role, preserves isVisitorAnchor.
- * If the seat is not found, returns the original array unchanged.
+ * Upsert the target; move or swap an already seated member atomically.
+ * Locked source and target positions require explicit unlocking first.
  */
 export function applyAssign(
   assignments: ResolvedAssignment[],
@@ -18,34 +37,24 @@ export function applyAssign(
   memberId: string,
   memberPool: MemberStub[],
 ): ResolvedAssignment[] {
-  const target = assignments.find((a) => a.seatNumber === seatNumber);
-  if (
-    !target ||
-    target.assignmentType === "ROLE_LOCKED" ||
-    target.assignmentType === "PERSON_LOCKED"
-  ) {
-    return assignments;
-  }
-
-  const member = memberPool.find((m) => m.id === memberId) ?? null;
-
-  return assignments.map((a) => {
-    if (a.seatNumber !== seatNumber) return a;
-
-    return {
-      ...a,
-      assignmentType: "FREE" as const,
-      member: member
-        ? { id: member.id, firstName: member.firstName, lastName: member.lastName }
-        : null,
-      role: null,
-    };
+  const member = memberPool.find((m) => m.id === memberId);
+  if (!member) throw new Error("This member is no longer available. Refresh the roster and try again.");
+  const target = assignments.find((a) => a.seatNumber === seatNumber) ?? empty(seatNumber);
+  const source = assignments.find((a) => a.member?.id === memberId && a.seatNumber !== seatNumber);
+  if (locked(target)) throw new Error(`Seat ${seatNumber} is locked. Unlock it before changing its member.`);
+  if (locked(source)) throw new Error(`Seat ${source!.seatNumber} is locked. Unlock it before moving this member.`);
+  const next = assignments.map((a) => {
+    if (a.seatNumber === seatNumber) return withMember(a, member);
+    if (a.seatNumber === source?.seatNumber) return withMember(a, target.member);
+    return a;
   });
+  if (!assignments.some((a) => a.seatNumber === seatNumber)) next.push(withMember(target, member));
+  return next;
 }
 
 /**
  * Clear the assignment at `seatNumber`.
- * Sets assignmentType to "EMPTY", nulls member and role, preserves isVisitorAnchor.
+ * Sets assignmentType to "EMPTY", nulls member and role, clears legacy flags.
  * If the seat is PERSON_LOCKED or ROLE_LOCKED, it cannot be cleared without unlocking first.
  */
 export function applyClear(
@@ -53,22 +62,19 @@ export function applyClear(
   seatNumber: number,
 ): ResolvedAssignment[] {
   const target = assignments.find((a) => a.seatNumber === seatNumber);
-  if (
-    !target ||
-    target.assignmentType === "ROLE_LOCKED" ||
-    target.assignmentType === "PERSON_LOCKED"
-  ) {
-    return assignments;
-  }
+  if (!target) return assignments;
+  if (locked(target)) throw new Error(`Seat ${seatNumber} is locked. Unlock it before clearing the seat.`);
+  return assignments.map((a) => a.seatNumber === seatNumber ? empty(seatNumber) : a);
+}
 
+/** Explicitly lock a person or recover any legacy lock, including empty locks. */
+export function applyLockToggle(assignments: ResolvedAssignment[], seatNumber: number): ResolvedAssignment[] {
+  const target = assignments.find((a) => a.seatNumber === seatNumber);
+  if (!target) throw new Error("Assign a member before locking this seat.");
+  if (!locked(target) && !target.member) throw new Error("Assign a member before locking this seat.");
   return assignments.map((a) => {
     if (a.seatNumber !== seatNumber) return a;
-    return {
-      ...a,
-      assignmentType: "EMPTY" as const,
-      member: null,
-      role: null,
-    };
+    return locked(a) ? withMember(a, a.member) : { ...a, assignmentType: "PERSON_LOCKED", role: null, isVisitorAnchor: false };
   });
 }
 
@@ -81,10 +87,9 @@ export function getSeatedMemberIds(assignments: ResolvedAssignment[]): string[] 
 
 /**
  * Apply a role lock to `seatNumber`.
- * Sets assignmentType to "ROLE_LOCKED", sets role, clears member,
- * preserves isVisitorAnchor.
+ * Sets assignmentType to "ROLE_LOCKED", sets role, retains member identity.
  * No-op if the seat is already locked to the same role (same roleId).
- * If seatNumber does not exist in the array, returns the original array unchanged.
+ * The server resolves the current role holder for a missing member.
  */
 export function applyRoleLock(
   assignments: ResolvedAssignment[],
@@ -93,31 +98,33 @@ export function applyRoleLock(
   roleName: string,
   roleSlug: string,
 ): ResolvedAssignment[] {
-  const target = assignments.find((a) => a.seatNumber === seatNumber);
-  if (!target) return assignments;
-  if (target.assignmentType === "PERSON_LOCKED") return assignments;
-  return assignments.map((a) => {
+  const target = assignments.find((a) => a.seatNumber === seatNumber) ?? empty(seatNumber);
+  if (locked(target)) {
+    if (target.assignmentType === "ROLE_LOCKED" && target.role?.id === roleId) return assignments;
+    throw new Error(`Seat ${seatNumber} is locked. Unlock it before changing its role.`);
+  }
+  const next = assignments.some((a) => a.seatNumber === seatNumber) ? assignments : [...assignments, target];
+  return next.map((a) => {
     if (a.seatNumber !== seatNumber) return a;
     if (a.assignmentType === "ROLE_LOCKED" && a.role?.id === roleId) return a; // no-op if already this role
     return {
       ...a,
       assignmentType: "ROLE_LOCKED" as const,
-      member: null,
+      member: a.member,
       role: { id: roleId, name: roleName, slug: roleSlug },
+      isVisitorAnchor: false,
     };
   });
 }
 
 /**
  * Returns true if this seat can be edited (assign/clear).
- * - ROLE_LOCKED seats are always read-only (head table)
+ * - Draft seats can expose explicit unlock controls.
  * - Published orders (isDraft=false) are always read-only
  */
 export function isEditable(
   assignment: ResolvedAssignment,
   isDraft: boolean,
 ): boolean {
-  if (!isDraft) return false;
-  if (assignment.assignmentType === "ROLE_LOCKED") return false;
-  return true;
+  return isDraft;
 }

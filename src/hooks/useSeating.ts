@@ -1,6 +1,9 @@
 "use client";
 
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { serializeAssignments } from "@/lib/seating/api-contract";
+import { sortMembersByDisplayName } from "@/lib/seating/seat-editor-logic";
+import { isSeatingMember } from "@/lib/seating/member-eligibility";
 import type {
   SeatingOrder,
   SeatingLayoutDefaults,
@@ -46,6 +49,53 @@ export const seatingKeys = {
 export interface SaveDraftInput {
   orderId: string;
   assignments: ResolvedAssignment[];
+  expectedUpdatedAt: string;
+}
+
+export type DraftVersionInput = { orderId: string; expectedUpdatedAt: string };
+
+class SeatingApiError extends Error {
+  constructor(message: string, readonly status: number) { super(message); }
+}
+
+const pendingChapters = new Set<string>();
+const refreshRequiredKey = (chapterId: string) => ["seating-refresh-required", chapterId] as const;
+
+async function refreshSeatingQueries(queryClient: QueryClient, chapterId: string): Promise<void> {
+  queryClient.setQueryData(refreshRequiredKey(chapterId), true);
+  try {
+    await queryClient.invalidateQueries({ queryKey: seatingKeys.all(chapterId) }, { throwOnError: true });
+    queryClient.setQueryData(refreshRequiredKey(chapterId), false);
+  } catch (error) {
+    throw new Error(`Failed to refresh seating: ${error instanceof Error ? error.message : "The latest draft could not be loaded."} Refresh seating successfully before making another change.`);
+  }
+}
+
+/** Keep chapter writes exclusive until refreshed queries are available. */
+export async function runSeatingMutation<T>(queryClient: QueryClient, chapterId: string, operation: () => Promise<T>): Promise<T> {
+  if (pendingChapters.has(chapterId)) throw new Error("A seating update is in progress. Wait for it to finish and try again.");
+  if (queryClient.getQueryData(refreshRequiredKey(chapterId))) throw new Error("Seating must be refreshed successfully before making another change.");
+  pendingChapters.add(chapterId);
+  try {
+    let result: T;
+    try {
+      result = await operation();
+    } catch (error) {
+      if (error instanceof Error && "status" in error && error.status === 409) {
+        try {
+          await refreshSeatingQueries(queryClient, chapterId);
+          error.message = `${error.message} The draft has been refreshed. Please retry your intended edit.`;
+        } catch (refreshError) {
+          error.message = `${error.message} ${refreshError instanceof Error ? refreshError.message : "Failed to refresh seating."}`;
+        }
+      }
+      throw error;
+    }
+    await refreshSeatingQueries(queryClient, chapterId);
+    return result;
+  } finally {
+    pendingChapters.delete(chapterId);
+  }
 }
 
 // ─── API fetch helpers ────────────────────────────────────────────────────────
@@ -81,59 +131,53 @@ async function fetchLayoutDefaults(
 
 async function saveDraft(
   chapterId: string,
-  { orderId, assignments }: SaveDraftInput
+  { orderId, assignments, expectedUpdatedAt }: SaveDraftInput
 ): Promise<SeatingOrder> {
   const response = await fetch(
     `/api/chapters/${chapterId}/seating/${orderId}`,
     {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ assignments }),
+      body: JSON.stringify({ assignments: serializeAssignments(assignments), expectedUpdatedAt }),
     }
   );
   if (!response.ok) {
     const error = await response.json().catch(() => ({}));
-    throw new Error(
-      (error as { error?: string }).error || "Failed to save draft"
-    );
+    throw new SeatingApiError((error as { error?: string }).error || "Failed to save draft", response.status);
   }
-  return response.json();
+  return (await response.json()).data;
 }
 
 async function publishDraft(
   chapterId: string,
-  orderId: string
+  { orderId, expectedUpdatedAt }: DraftVersionInput
 ): Promise<SeatingOrder> {
   const response = await fetch(
     `/api/chapters/${chapterId}/seating/${orderId}/publish`,
-    { method: "POST" }
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ expectedUpdatedAt }) }
   );
   if (!response.ok) {
     const error = await response.json().catch(() => ({}));
-    throw new Error(
-      (error as { error?: string }).error || "Failed to publish draft"
-    );
+    throw new SeatingApiError((error as { error?: string }).error || "Failed to publish draft", response.status);
   }
-  return response.json();
+  return (await response.json()).data;
 }
 
-async function applyPrevious(chapterId: string): Promise<SeatingOrder> {
+async function applyPrevious(chapterId: string, expectedUpdatedAt?: string): Promise<SeatingOrder> {
   const response = await fetch(
     `/api/chapters/${chapterId}/seating?from=published`,
-    { method: "POST" }
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ expectedUpdatedAt }) }
   );
   if (!response.ok) {
     const error = await response.json().catch(() => ({}));
-    throw new Error(
-      (error as { error?: string }).error || "Failed to apply previous seating"
-    );
+    throw new SeatingApiError((error as { error?: string }).error || "Failed to apply previous seating", response.status);
   }
-  return response.json();
+  return (await response.json()).data;
 }
 
 async function randomize(
   chapterId: string,
-  orderId: string,
+  { orderId, expectedUpdatedAt }: DraftVersionInput,
   preserveLocked?: boolean
 ): Promise<SeatingOrder> {
   const response = await fetch(
@@ -141,16 +185,14 @@ async function randomize(
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ preserveLocked: preserveLocked ?? true }),
+      body: JSON.stringify({ preserveLocked: preserveLocked ?? true, expectedUpdatedAt }),
     }
   );
   if (!response.ok) {
     const error = await response.json().catch(() => ({}));
-    throw new Error(
-      (error as { error?: string }).error || "Failed to randomize seating"
-    );
+    throw new SeatingApiError((error as { error?: string }).error || "Failed to randomize seating", response.status);
   }
-  return response.json();
+  return (await response.json()).data;
 }
 
 async function updateLayoutDefaults(
@@ -171,65 +213,24 @@ async function updateLayoutDefaults(
       (error as { error?: string }).error || "Failed to update layout defaults"
     );
   }
-  return response.json();
+  return (await response.json()).data;
 }
 
 async function deleteDraft(
   chapterId: string,
-  orderId: string
+  { orderId, expectedUpdatedAt }: DraftVersionInput
 ): Promise<void> {
   const response = await fetch(
     `/api/chapters/${chapterId}/seating/${orderId}`,
-    { method: "DELETE" }
+    { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ expectedUpdatedAt }) }
   );
   if (!response.ok) {
     const error = await response.json().catch(() => ({}));
-    throw new Error(
-      (error as { error?: string }).error || "Failed to delete draft"
-    );
+    throw new SeatingApiError((error as { error?: string }).error || "Failed to delete draft", response.status);
   }
 }
 
 // ─── CSV import ──────────────────────────────────────────────────────────────
-
-export type CsvImportError = { row: number; message: string };
-
-export class CsvImportValidationError extends Error {
-  errors: CsvImportError[];
-  constructor(errors: CsvImportError[]) {
-    super("CSV validation failed");
-    this.name = "CsvImportValidationError";
-    this.errors = errors;
-  }
-}
-
-async function importSeatingFile(
-  chapterId: string,
-  file: File
-): Promise<{ data: SeatingOrder; imported: number; warnings: CsvImportError[] }> {
-  const formData = new FormData();
-  formData.append("file", file);
-  const response = await fetch(
-    `/api/chapters/${chapterId}/seating/import-csv`,
-    { method: "POST", body: formData }
-  );
-  if (!response.ok) {
-    const payload = (await response.json().catch(() => ({}))) as {
-      error?: string;
-      errors?: CsvImportError[];
-    };
-    if (Array.isArray(payload.errors) && payload.errors.length > 0) {
-      throw new CsvImportValidationError(payload.errors);
-    }
-    throw new Error(payload.error || "Failed to import file");
-  }
-  const json = (await response.json()) as {
-    data: SeatingOrder;
-    imported: number;
-    warnings?: CsvImportError[];
-  };
-  return { data: json.data, imported: json.imported, warnings: json.warnings ?? [] };
-}
 
 // ─── Query hooks ──────────────────────────────────────────────────────────────
 
@@ -259,16 +260,53 @@ export function useLayoutDefaults(chapterId: string) {
   });
 }
 
+/** A failed read keeps writes disabled until the operator verifies a refresh. */
+export function useSeatingRefreshRequired(chapterId: string): boolean {
+  return useQuery({ queryKey: refreshRequiredKey(chapterId), queryFn: () => false, initialData: false, enabled: false }).data;
+}
+
+export function useRefreshSeating(chapterId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationKey: seatingKeys.all(chapterId),
+    mutationFn: async () => {
+      if (pendingChapters.has(chapterId)) throw new Error("A seating update is in progress. Wait for it to finish before refreshing.");
+      pendingChapters.add(chapterId);
+      try { await refreshSeatingQueries(queryClient, chapterId); }
+      finally { pendingChapters.delete(chapterId); }
+    },
+  });
+}
+
+export type SeatingMember = { id: string; firstName: string; lastName: string; email?: string | null };
+
+async function fetchSeatingMembers(chapterId: string): Promise<SeatingMember[]> {
+  const members = new Map<string, SeatingMember>();
+  let page = 1;
+  let totalPages = 1;
+  do {
+    const response = await fetch(`/api/chapters/${chapterId}/members?status=ACTIVE&limit=200&page=${page}`);
+    if (!response.ok) throw new Error("Failed to fetch the complete active member roster. Please refresh and try again.");
+    const result = await response.json() as { data: SeatingMember[]; pagination: Pagination };
+    for (const member of result.data) if (isSeatingMember(member)) members.set(member.id, member);
+    totalPages = result.pagination.totalPages;
+    page++;
+  } while (page <= totalPages);
+  return sortMembersByDisplayName([...members.values()]);
+}
+
+export function useSeatingMembers(chapterId: string) {
+  return useQuery({ queryKey: ["members", chapterId, "seating-active-roster"], queryFn: () => fetchSeatingMembers(chapterId), enabled: !!chapterId });
+}
+
 // ─── Mutation hooks ───────────────────────────────────────────────────────────
 
 export function useSaveDraft(chapterId: string) {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (input: SaveDraftInput) => saveDraft(chapterId, input),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: seatingKeys.all(chapterId) });
-    },
+    mutationKey: seatingKeys.all(chapterId),
+    mutationFn: (input: SaveDraftInput) => runSeatingMutation(queryClient, chapterId, () => saveDraft(chapterId, input)),
   });
 }
 
@@ -276,11 +314,8 @@ export function usePublishDraft(chapterId: string) {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ orderId }: { orderId: string }) =>
-      publishDraft(chapterId, orderId),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: seatingKeys.all(chapterId) });
-    },
+    mutationKey: seatingKeys.all(chapterId),
+    mutationFn: (input: DraftVersionInput) => runSeatingMutation(queryClient, chapterId, () => publishDraft(chapterId, input)),
   });
 }
 
@@ -288,10 +323,8 @@ export function useApplyPrevious(chapterId: string) {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: () => applyPrevious(chapterId),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: seatingKeys.all(chapterId) });
-    },
+    mutationKey: seatingKeys.all(chapterId),
+    mutationFn: ({ expectedUpdatedAt }: { expectedUpdatedAt?: string }) => runSeatingMutation(queryClient, chapterId, () => applyPrevious(chapterId, expectedUpdatedAt)),
   });
 }
 
@@ -299,16 +332,14 @@ export function useRandomize(chapterId: string) {
   const queryClient = useQueryClient();
 
   return useMutation({
+    mutationKey: seatingKeys.all(chapterId),
     mutationFn: ({
       orderId,
+      expectedUpdatedAt,
       preserveLocked,
-    }: {
-      orderId: string;
+    }: DraftVersionInput & {
       preserveLocked?: boolean;
-    }) => randomize(chapterId, orderId, preserveLocked),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: seatingKeys.all(chapterId) });
-    },
+    }) => runSeatingMutation(queryClient, chapterId, () => randomize(chapterId, { orderId, expectedUpdatedAt }, preserveLocked)),
   });
 }
 
@@ -316,13 +347,9 @@ export function useUpdateLayoutDefaults(chapterId: string) {
   const queryClient = useQueryClient();
 
   return useMutation({
+    mutationKey: seatingKeys.all(chapterId),
     mutationFn: (data: Partial<SeatingLayoutDefaults>) =>
-      updateLayoutDefaults(chapterId, data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({
-        queryKey: seatingKeys.layoutDefaults(chapterId),
-      });
-    },
+      runSeatingMutation(queryClient, chapterId, () => updateLayoutDefaults(chapterId, data)),
   });
 }
 
@@ -330,22 +357,9 @@ export function useDeleteDraft(chapterId: string) {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ orderId }: { orderId: string }) =>
-      deleteDraft(chapterId, orderId),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: seatingKeys.all(chapterId) });
-    },
-  });
-}
-
-export function useImportCsv(chapterId: string) {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: ({ file }: { file: File }) => importSeatingFile(chapterId, file),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: seatingKeys.all(chapterId) });
-    },
+    mutationKey: seatingKeys.all(chapterId),
+    mutationFn: (input: DraftVersionInput) =>
+      runSeatingMutation(queryClient, chapterId, () => deleteDraft(chapterId, input)),
   });
 }
 
@@ -439,18 +453,18 @@ export function useSeatingOrders(chapterId: string, page = 1) {
 export function useRestoreOrder(chapterId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (orderId: string) =>
-      fetch(`/api/chapters/${chapterId}/seating?from=${orderId}`, {
+    mutationKey: seatingKeys.all(chapterId),
+    mutationFn: ({ orderId, expectedUpdatedAt }: { orderId: string; expectedUpdatedAt?: string }): Promise<SeatingOrder> => runSeatingMutation(queryClient, chapterId, async () => {
+      const response = await fetch(`/api/chapters/${chapterId}/seating?from=${orderId}`, {
         method: "POST",
-      }).then((r) =>
-        r.ok
-          ? r.json()
-          : r.json().then((e: { error?: string }) => {
-              throw new Error(e.error ?? "Failed to restore order");
-            })
-      ),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: seatingKeys.all(chapterId) });
-    },
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ expectedUpdatedAt }),
+      });
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        throw new SeatingApiError(error.error ?? "Failed to restore order", response.status);
+      }
+      return (await response.json()).data;
+    }),
   });
 }

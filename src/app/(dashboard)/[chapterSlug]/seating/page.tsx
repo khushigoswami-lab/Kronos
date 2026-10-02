@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useSession } from "next-auth/react";
 import {
   Loader2,
@@ -41,11 +41,13 @@ import {
   useSaveDraft,
   useUpdateLayoutDefaults,
   seatingKeys,
+  runSeatingMutation,
+  useSeatingMembers,
+  useSeatingRefreshRequired,
+  useRefreshSeating,
 } from "@/hooks/useSeating";
 import type { ResolvedAssignment, SeatingLayout, SeatingOrder } from "@/types/seating";
-import { computeEffectiveLayout } from "@/lib/seating/seat-layout";
-import { applyAssign, applyClear, applyRoleLock, getSeatedMemberIds } from "@/lib/seating/seat-editor-logic";
-import { useMembers } from "@/hooks/useMembers";
+import { applyAssign, applyClear, applyLockToggle, applyRoleLock, getSeatedMemberIds } from "@/lib/seating/seat-editor-logic";
 import { useRoleDefinitions } from "@/hooks/useRoleDefinitions";
 import { useAvoidancePairs } from "@/hooks/useAvoidancePairs";
 import { getDisplayAssignments, isChartEditable } from "./seating-config-logic";
@@ -55,29 +57,27 @@ const DESKTOP_MIN_PX = 768;
 
 // --- Create-draft helper (POST /api/chapters/:id/seating) -------------------
 
-async function createDraft(chapterId: string, fromPublished: boolean = false): Promise<SeatingOrder> {
+async function createDraft(chapterId: string, fromPublished: boolean = false, expectedUpdatedAt?: string): Promise<SeatingOrder> {
   const url = fromPublished
     ? `/api/chapters/${chapterId}/seating?from=published`
     : `/api/chapters/${chapterId}/seating`;
   const res = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({}),
+    body: JSON.stringify({ expectedUpdatedAt }),
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error((err as { error?: string }).error || "Failed to create draft");
+    throw Object.assign(new Error((err as { error?: string }).error || "Failed to create draft"), { status: res.status });
   }
-  return res.json();
+  return (await res.json()).data;
 }
 
 function useCreateDraft(chapterId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (fromPublished?: boolean) => createDraft(chapterId, fromPublished ?? false),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: seatingKeys.all(chapterId) });
-    },
+    mutationKey: seatingKeys.all(chapterId),
+    mutationFn: (input: { fromPublished?: boolean; expectedUpdatedAt?: string }) => runSeatingMutation(queryClient, chapterId, () => createDraft(chapterId, input.fromPublished ?? false, input.expectedUpdatedAt)),
   });
 }
 
@@ -91,6 +91,7 @@ type ConfirmDialogProps = {
   destructive?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
+  disabled?: boolean;
 };
 
 function ConfirmDialog({
@@ -101,6 +102,7 @@ function ConfirmDialog({
   destructive = false,
   onConfirm,
   onCancel,
+  disabled = false,
 }: ConfirmDialogProps) {
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onCancel()}>
@@ -116,6 +118,7 @@ function ConfirmDialog({
           <Button
             variant={destructive ? "destructive" : "default"}
             onClick={onConfirm}
+            disabled={disabled}
           >
             {confirmLabel}
           </Button>
@@ -147,31 +150,28 @@ export default function SeatingPage() {
     error: draftError,
   } = useCurrentDraft(chapterId ?? "");
   const { data: published } = useCurrentPublished(chapterId ?? "");
-  const { data: layoutDefaults, isLoading: layoutLoading } = useLayoutDefaults(
+  const { data: layoutDefaults, isLoading: layoutLoading, error: layoutError } = useLayoutDefaults(
     chapterId ?? ""
   );
-  const { data: activeMembersData } = useMembers(chapterId, { status: "ACTIVE", limit: 200 });
-  const activeMemberCount = activeMembersData?.pagination.total ?? 0;
-  const activeMembers = activeMembersData?.data ?? [];
+  const { data: activeMembersData, isLoading: rosterLoading, error: rosterError } = useSeatingMembers(chapterId ?? "");
+  const activeMembers = useMemo(() => activeMembersData ?? [], [activeMembersData]);
+  const activeMemberCount = activeMembers.length;
 
   const { data: roleDefsData } = useRoleDefinitions(chapterId ?? null);
   const activeRoles = (roleDefsData?.data ?? []).filter((r) => r.isActive);
 
   // -- Local state --
   const [selectedSeat, setSelectedSeat] = useState<number | null>(null);
-  const [selectedAssignment, setSelectedAssignment] =
-    useState<ResolvedAssignment | null>(null);
   const [popoverOpen, setPopoverOpen] = useState(false);
   const [confirmPublish, setConfirmPublish] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const [importCsvOpen, setImportCsvOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [visitorCount, setVisitorCount] = useState(0);
+  const [actionError, setActionError] = useState<string | null>(null);
   // MR-4: draft vs published view toggle
   const [viewingPublished, setViewingPublished] = useState(false);
   // Shuffle confirmation & review state
   const [confirmShuffle, setConfirmShuffle] = useState(false);
-  const [confirmShuffleAll, setConfirmShuffleAll] = useState(false);
   const [shuffleReviewOpen, setShuffleReviewOpen] = useState(false);
   const [preShuffleAssignments, setPreShuffleAssignments] = useState<ResolvedAssignment[] | null>(null);
   // -- Mobile detection (read-only below 768px) --
@@ -236,11 +236,8 @@ export default function SeatingPage() {
       }
     : { ltSeats: 3, innerPerSide: 26, middlePerSide: 0, outerPerSide: 27 };
 
-  // -- Effective layout for SeatingChart: trimmed to active members + buffer + visitors --
-  // Falls back to storedLayout when member count is not loaded yet.
-  const currentLayout: SeatingLayout = activeMemberCount > 0
-    ? computeEffectiveLayout(storedLayout, activeMemberCount, visitorCount)
-    : storedLayout;
+  // Chart and server allocation use the same configured physical positions.
+  const currentLayout = storedLayout;
 
   // -- Showrunners (up to 3 slots) --
   const showrunnerMemberIds: (string | null)[] = [
@@ -251,7 +248,7 @@ export default function SeatingPage() {
 
   // -- The active seating data: prefer draft, fall back to published --
   const activeOrder = draft ?? published ?? null;
-  const assignments: ResolvedAssignment[] = activeOrder?.assignments ?? [];
+  const assignments = useMemo(() => activeOrder?.assignments ?? [], [activeOrder]);
   const isDraft = !!draft;
 
   // MR-4: reset published-view toggle whenever the draft is deleted
@@ -301,15 +298,8 @@ export default function SeatingPage() {
     [assignments],
   );
 
-  const availableSeatsCount = useMemo(
-    () =>
-      assignments.filter(
-        (a) =>
-          (a.assignmentType === "FREE" || a.assignmentType === "EMPTY") &&
-          !a.isVisitorAnchor,
-      ).length,
-    [assignments],
-  );
+  const availableSeatsCount = storedLayout.ltSeats + 2 * (storedLayout.innerPerSide + storedLayout.middlePerSide + storedLayout.outerPerSide) - lockedCount;
+  const invalidLockCount = assignments.filter((a) => !a.member && (a.assignmentType === "PERSON_LOCKED" || a.assignmentType === "ROLE_LOCKED")).length;
 
   const unlockedCount = useMemo(
     () => Math.max(0, activeMemberCount - lockedCount),
@@ -324,120 +314,121 @@ export default function SeatingPage() {
   const deleteDraftMut = useDeleteDraft(chapterId ?? "");
   const saveDraftMut = useSaveDraft(chapterId ?? "");
   const updateLayoutMut = useUpdateLayoutDefaults(chapterId ?? "");
+  const refreshMut = useRefreshSeating(chapterId ?? "");
+  const refreshRequired = useSeatingRefreshRequired(chapterId ?? "");
+  const seatingBusy = useIsMutating({ mutationKey: seatingKeys.all(chapterId ?? "") }) > 0;
+  const canMutateSeating = canEditSeating && isDesktop && !viewingPublished;
+  const writesDisabled = !canMutateSeating || seatingBusy || rosterLoading || !!rosterError || !!draftError || !!layoutError || refreshRequired;
+
+  const reportAction = useCallback(async (operation: () => Promise<unknown>) => {
+    setActionError(null);
+    try { await operation(); }
+    catch (failure) { setActionError(failure instanceof Error ? failure.message : "Failed to update seating. Please try again."); }
+  }, []);
+
+  const persistAssignments = useCallback(async (next: ResolvedAssignment[]) => {
+    if (!draft?.id || !chapterId || writesDisabled) throw new Error("Seating cannot be changed right now. Wait for the current update or open an editable draft on a desktop.");
+    await saveDraftMut.mutateAsync({ orderId: draft.id, assignments: next, expectedUpdatedAt: draft.updatedAt });
+  }, [draft, chapterId, writesDisabled, saveDraftMut]);
 
   // -- Handlers --
   const handleSeatClick = useCallback(
     (seatNumber: number) => {
-      const a = displayAssignments.find((x) => x.seatNumber === seatNumber) ?? null;
       setSelectedSeat(seatNumber);
-      setSelectedAssignment(a);
       setPopoverOpen(true);
     },
-    [displayAssignments]
+    []
   );
 
   const handleSeatAssign = useCallback(
-    (seatNumber: number, memberId: string) => {
-      if (!draft?.id || !chapterId) return;
+    async (seatNumber: number, memberId: string) => {
       const next = applyAssign(assignments, seatNumber, memberId, activeMembers);
-      saveDraftMut.mutate({ orderId: draft.id, assignments: next });
+      await persistAssignments(next);
     },
-    [draft, chapterId, assignments, activeMembers, saveDraftMut],
+    [assignments, activeMembers, persistAssignments],
   );
 
   const handleSeatClear = useCallback(
-    (seatNumber: number) => {
-      if (!draft?.id || !chapterId) return;
+    async (seatNumber: number) => {
       const next = applyClear(assignments, seatNumber);
-      saveDraftMut.mutate({ orderId: draft.id, assignments: next });
+      await persistAssignments(next);
     },
-    [draft, chapterId, assignments, saveDraftMut],
+    [assignments, persistAssignments],
   );
 
   const handleRoleLock = useCallback(
-    (seatNumber: number, roleId: string, roleName: string, roleSlug: string) => {
-      if (!draft?.id || !chapterId) return;
+    async (seatNumber: number, roleId: string, roleName: string, roleSlug: string) => {
       const next = applyRoleLock(assignments, seatNumber, roleId, roleName, roleSlug);
-      saveDraftMut.mutate({ orderId: draft.id, assignments: next });
+      await persistAssignments(next);
     },
-    [draft, chapterId, assignments, saveDraftMut],
+    [assignments, persistAssignments],
   );
 
   const handleLayoutChange = useCallback(
     (layout: SeatingLayout) => {
-      if (!chapterId) return;
-      updateLayoutMut.mutate({
+      if (!chapterId || writesDisabled) return;
+      void reportAction(() => updateLayoutMut.mutateAsync({
         ltSeats: layout.ltSeats,
         innerPerSide: layout.innerPerSide,
         middlePerSide: layout.middlePerSide,
         outerPerSide: layout.outerPerSide,
-      });
+      }));
     },
-    [chapterId, updateLayoutMut],
+    [chapterId, writesDisabled, updateLayoutMut, reportAction],
   );
 
   const handleExecuteShuffle = useCallback(
-    (preserveLocked: boolean = true) => {
-      if (!draft?.id || !chapterId) return;
+    () => {
+      if (!draft?.id || !chapterId || writesDisabled) return;
       // Capture snapshot of current assignments before shuffling for Undo
       setPreShuffleAssignments(assignments.map((a) => ({ ...a })));
       setConfirmShuffle(false);
-      setConfirmShuffleAll(false);
-
-      randomizeMut.mutate(
-        { orderId: draft.id, preserveLocked },
-        {
-          onSuccess: () => {
-            setShuffleReviewOpen(true);
-          },
-        },
-      );
+      void reportAction(async () => {
+        await randomizeMut.mutateAsync({ orderId: draft.id, expectedUpdatedAt: draft.updatedAt, preserveLocked: true });
+        setShuffleReviewOpen(true);
+      });
     },
-    [draft, chapterId, assignments, randomizeMut],
+    [draft, chapterId, writesDisabled, assignments, randomizeMut, reportAction],
   );
 
   const handleUndoShuffle = useCallback(() => {
-    if (!draft?.id || !chapterId || !preShuffleAssignments) return;
-    saveDraftMut.mutate(
-      { orderId: draft.id, assignments: preShuffleAssignments },
-      {
-        onSuccess: () => {
-          setShuffleReviewOpen(false);
-          setPreShuffleAssignments(null);
-        },
-      },
-    );
-  }, [draft, chapterId, preShuffleAssignments, saveDraftMut]);
+    if (!preShuffleAssignments || writesDisabled) return;
+    void reportAction(async () => {
+      await persistAssignments(preShuffleAssignments);
+      setShuffleReviewOpen(false);
+      setPreShuffleAssignments(null);
+    });
+  }, [preShuffleAssignments, writesDisabled, persistAssignments, reportAction]);
 
   const handleApplyPrevious = useCallback(() => {
-    if (!chapterId) return;
-    applyPreviousMut.mutate();
-  }, [chapterId, applyPreviousMut]);
+    if (!chapterId || writesDisabled) return;
+    void reportAction(() => applyPreviousMut.mutateAsync({ expectedUpdatedAt: draft?.updatedAt }));
+  }, [chapterId, writesDisabled, draft, applyPreviousMut, reportAction]);
 
   const handleResetDraft = useCallback(() => {
     setConfirmReset(true);
   }, []);
 
   const handleResetConfirmed = useCallback(() => {
-    if (!draft?.id || !chapterId) return;
+    if (!draft?.id || !chapterId || writesDisabled) return;
     setConfirmReset(false);
-    deleteDraftMut.mutate({ orderId: draft.id });
-  }, [draft, chapterId, deleteDraftMut]);
+    void reportAction(() => deleteDraftMut.mutateAsync({ orderId: draft.id, expectedUpdatedAt: draft.updatedAt }));
+  }, [draft, chapterId, writesDisabled, deleteDraftMut, reportAction]);
 
   const handlePublish = useCallback(() => {
     setConfirmPublish(true);
   }, []);
 
   const handlePublishConfirmed = useCallback(() => {
-    if (!draft?.id || !chapterId) return;
+    if (!draft?.id || !chapterId || writesDisabled) return;
     setConfirmPublish(false);
-    publishMut.mutate({ orderId: draft.id });
-  }, [draft, chapterId, publishMut]);
+    void reportAction(() => publishMut.mutateAsync({ orderId: draft.id, expectedUpdatedAt: draft.updatedAt }));
+  }, [draft, chapterId, writesDisabled, publishMut, reportAction]);
 
   const handleStartNew = useCallback(() => {
-    if (!chapterId) return;
-    createDraftMut.mutate(!!published);
-  }, [chapterId, createDraftMut, published]);
+    if (!chapterId || writesDisabled) return;
+    void reportAction(() => createDraftMut.mutateAsync({ fromPublished: !!published, expectedUpdatedAt: draft?.updatedAt }));
+  }, [chapterId, writesDisabled, draft, createDraftMut, published, reportAction]);
 
   const handleImportCsv = useCallback(() => {
     setImportCsvOpen(true);
@@ -445,61 +436,22 @@ export default function SeatingPage() {
 
   const handleShowrunnerChange = useCallback(
     (idx: number, memberId: string | null) => {
-      if (!chapterId) return;
+      if (!chapterId || writesDisabled) return;
       const keys = ["showrunnerMemberId", "showrunner2MemberId", "showrunner3MemberId"] as const;
-      updateLayoutMut.mutate({ [keys[idx]]: memberId });
+      void reportAction(() => updateLayoutMut.mutateAsync({ [keys[idx]]: memberId }));
     },
-    [chapterId, updateLayoutMut],
+    [chapterId, writesDisabled, updateLayoutMut, reportAction],
   );
 
-  /**
-   * Swap two seats in the current draft. Optimistic -- call the saveDraft
-   * mutation with the swapped assignments. On error react-query invalidation
-   * will rehydrate the original.
-   * Lock protection: locked seats cannot be swapped via drag-and-drop.
-   */
+  /** Dragging uses the same atomic move/swap rules as member selection. */
   const handleSeatSwap = useCallback(
     (sourceSeat: number, targetSeat: number) => {
-      if (!draft?.id || !chapterId) return;
+      if (writesDisabled) return;
       const source = assignments.find((x) => x.seatNumber === sourceSeat);
-      const target = assignments.find((x) => x.seatNumber === targetSeat);
-      const isSourceLocked =
-        source?.assignmentType === "PERSON_LOCKED" ||
-        source?.assignmentType === "ROLE_LOCKED";
-      const isTargetLocked =
-        target?.assignmentType === "PERSON_LOCKED" ||
-        target?.assignmentType === "ROLE_LOCKED";
-      if (isSourceLocked || isTargetLocked) return;
-
-      // Build a fresh assignments map with the two seats swapped.
-      const next: ResolvedAssignment[] = assignments.map((a) => {
-        if (a.seatNumber === sourceSeat) {
-          return {
-            ...a,
-            assignmentType: target?.assignmentType ?? "EMPTY",
-            member: target?.member ?? null,
-            role: target?.role ?? null,
-            isVisitorAnchor: target?.isVisitorAnchor ?? false,
-          };
-        }
-        if (a.seatNumber === targetSeat) {
-          return {
-            ...a,
-            assignmentType: source?.assignmentType ?? "EMPTY",
-            member: source?.member ?? null,
-            role: source?.role ?? null,
-            isVisitorAnchor: source?.isVisitorAnchor ?? false,
-          };
-        }
-        return a;
-      });
-
-      saveDraftMut.mutate({
-        orderId: draft.id,
-        assignments: next,
-      });
+      if (!source?.member) return;
+      void reportAction(() => handleSeatAssign(targetSeat, source.member!.id));
     },
-    [draft, chapterId, assignments, saveDraftMut],
+    [writesDisabled, assignments, reportAction, handleSeatAssign],
   );
 
   /**
@@ -507,23 +459,10 @@ export default function SeatingPage() {
    * on an empty seat is a no-op.
    */
   const handleLockToggle = useCallback(
-    (seatNumber: number) => {
-      if (!draft?.id || !chapterId) return;
-      const current = assignments.find((a) => a.seatNumber === seatNumber);
-      if (!current || current.assignmentType === "EMPTY") return;
-      const isLocked =
-        current.assignmentType === "PERSON_LOCKED" ||
-        current.assignmentType === "ROLE_LOCKED";
-      const next: ResolvedAssignment[] = assignments.map((a) => {
-        if (a.seatNumber !== seatNumber) return a;
-        return {
-          ...a,
-          assignmentType: isLocked ? "FREE" : "PERSON_LOCKED",
-        };
-      });
-      saveDraftMut.mutate({ orderId: draft.id, assignments: next });
+    async (seatNumber: number) => {
+      await persistAssignments(applyLockToggle(assignments, seatNumber));
     },
-    [draft, chapterId, assignments, saveDraftMut],
+    [assignments, persistAssignments],
   );
 
   // -- Loading state --
@@ -574,7 +513,7 @@ export default function SeatingPage() {
     );
   }
 
-  if (draftError) {
+  if (draftError && !activeOrder) {
     return (
       <div
         style={{
@@ -587,7 +526,8 @@ export default function SeatingPage() {
           fontSize: "13px",
         }}
       >
-        {String(draftError)}
+        <p role="alert">{draftError.message}</p>
+        <Button variant="outline" disabled={seatingBusy} onClick={() => void reportAction(() => refreshMut.mutateAsync())}>Retry refresh</Button>
       </div>
     );
   }
@@ -628,7 +568,7 @@ export default function SeatingPage() {
         </p>
         <Button
           onClick={handleStartNew}
-          disabled={createDraftMut.isPending}
+          disabled={writesDisabled}
           style={{
             background: "var(--bni-red, #CF202E)",
             color: "white",
@@ -799,7 +739,7 @@ export default function SeatingPage() {
                 variant="outline"
                 size="sm"
                 onClick={() => setConfirmShuffle(true)}
-                disabled={!isDraft || randomizeMut.isPending}
+                disabled={!isDraft || writesDisabled}
                 aria-label="Shuffle seating"
               >
                 {randomizeMut.isPending ? (
@@ -814,18 +754,18 @@ export default function SeatingPage() {
                 variant="outline"
                 size="sm"
                 onClick={handleImportCsv}
-                disabled={!isDraft}
-                aria-label="Import CSV"
+                disabled={!isDraft || writesDisabled}
+                aria-label="Import File"
               >
                 <FileUp style={{ width: 14, height: 14, marginRight: 4 }} />
-                Import CSV
+                Import File
               </Button>
 
               <Button
                 variant="outline"
                 size="sm"
                 onClick={handleApplyPrevious}
-                disabled={!isDraft || applyPreviousMut.isPending}
+                disabled={!isDraft || writesDisabled}
                 aria-label="Apply previous seating"
               >
                 {applyPreviousMut.isPending ? (
@@ -840,12 +780,20 @@ export default function SeatingPage() {
                 variant="outline"
                 size="sm"
                 onClick={handleResetDraft}
-                disabled={!isDraft}
+                disabled={!isDraft || writesDisabled}
                 aria-label="Reset draft"
               >
                 <Trash2 style={{ width: 14, height: 14, marginRight: 4 }} />
                 Reset
               </Button>
+              {invalidLockCount > 0 && (
+                <Button variant="outline" size="sm" disabled={!isDraft || writesDisabled} onClick={() => void reportAction(async () => {
+                  const recovered = assignments.filter((a) => a.member || (a.assignmentType !== "PERSON_LOCKED" && a.assignmentType !== "ROLE_LOCKED"));
+                  await persistAssignments(recovered);
+                })}>
+                  Clear invalid locks ({invalidLockCount})
+                </Button>
+              )}
             </div>
           )}
 
@@ -890,6 +838,7 @@ export default function SeatingPage() {
                 variant="outline"
                 size="sm"
                 onClick={() => setViewingPublished((v) => !v)}
+                disabled={seatingBusy}
                 style={
                   viewingPublished
                     ? {
@@ -909,7 +858,7 @@ export default function SeatingPage() {
               <Button
                 size="sm"
                 onClick={handlePublish}
-                disabled={publishMut.isPending}
+                disabled={writesDisabled}
                 style={{
                   background: "var(--bni-red, #CF202E)",
                   color: "white",
@@ -929,7 +878,7 @@ export default function SeatingPage() {
                 variant="outline"
                 size="sm"
                 onClick={handleStartNew}
-                disabled={createDraftMut.isPending}
+                disabled={writesDisabled}
                 style={{
                   borderColor: "var(--bni-red, #CF202E)",
                   color: "var(--bni-red, #CF202E)",
@@ -943,6 +892,13 @@ export default function SeatingPage() {
             )}
           </div>
         </header>
+
+        {(actionError || rosterError || draftError || layoutError || refreshRequired) && (
+          <div style={{ margin: "8px 20px", display: "flex", alignItems: "center", gap: "12px" }}>
+            <p role="alert" style={{ color: "var(--destructive, #b91c1c)", fontSize: "13px", margin: 0 }}>{actionError ?? draftError?.message ?? layoutError?.message ?? rosterError?.message ?? "Refresh seating successfully before making another change."}</p>
+            {(draftError || layoutError || refreshRequired) && <Button variant="outline" size="sm" disabled={seatingBusy} onClick={() => void reportAction(() => refreshMut.mutateAsync())}>{refreshMut.isPending ? "Refreshing…" : "Retry refresh"}</Button>}
+          </div>
+        )}
 
         {/* -- Body: 3-zone flex layout -- */}
         <div
@@ -1074,7 +1030,7 @@ export default function SeatingPage() {
                 <button
                   type="button"
                   onClick={handleStartNew}
-                  disabled={createDraftMut.isPending}
+                  disabled={writesDisabled}
                   style={{
                     fontFamily: "inherit",
                     fontSize: "12px",
@@ -1157,8 +1113,8 @@ export default function SeatingPage() {
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={() => handleExecuteShuffle(true)}
-                    disabled={randomizeMut.isPending}
+                    onClick={handleExecuteShuffle}
+                    disabled={writesDisabled}
                     style={{ fontSize: "11px", height: "26px", padding: "0 10px" }}
                   >
                     {randomizeMut.isPending ? (
@@ -1172,7 +1128,7 @@ export default function SeatingPage() {
                     variant="outline"
                     size="sm"
                     onClick={handleUndoShuffle}
-                    disabled={saveDraftMut.isPending || !preShuffleAssignments}
+                    disabled={writesDisabled || !preShuffleAssignments}
                     style={{ fontSize: "11px", height: "26px", padding: "0 10px", color: "var(--destructive, #b91c1c)" }}
                   >
                     <RotateCcw style={{ width: 12, height: 12, marginRight: 4 }} />
@@ -1187,10 +1143,10 @@ export default function SeatingPage() {
               assignments={displayAssignments}
               selectedSeat={selectedSeat ?? undefined}
               onSeatClick={handleSeatClick}
-              editable={canEditSeating && isChartEditable(isDraft, isDesktop, viewingPublished)}
+              editable={canEditSeating && !writesDisabled && isChartEditable(isDraft, isDesktop, viewingPublished)}
               showrunnerMemberIds={showrunnerMemberIds}
               onSwap={canEditSeating ? handleSeatSwap : () => {}}
-              onLockToggle={canEditSeating ? handleLockToggle : () => {}}
+              onLockToggle={canEditSeating ? (seat) => void reportAction(() => handleLockToggle(seat)) : undefined}
             />
           </section>
 
@@ -1215,10 +1171,8 @@ export default function SeatingPage() {
                     <SidePanel
                       layout={storedLayout}
                       assignments={displayAssignments}
-                      isDraft={canEditSeating && isDraft}
+                      isDraft={canMutateSeating && isDraft && !writesDisabled}
                       onLayoutChange={canEditSeating ? handleLayoutChange : () => {}}
-                      onVisitorCountChange={canEditSeating ? setVisitorCount : () => {}}
-                      visitorCount={visitorCount}
                       activeMembers={activeMembers}
                       showrunnerMemberIds={showrunnerMemberIds}
                       onShowrunnerChange={canEditSeating ? handleShowrunnerChange : () => {}}
@@ -1275,9 +1229,11 @@ export default function SeatingPage() {
       {/* -- Seat editor (Phase 4) -- */}
       <SeatEditor
         seatNumber={selectedSeat}
-        assignment={displayAssignments.find((x) => x.seatNumber === selectedSeat) ?? selectedAssignment}
+        assignment={displayAssignments.find((x) => x.seatNumber === selectedSeat) ?? null}
         open={popoverOpen}
-        isDraft={canEditSeating && isDraft && !viewingPublished}
+        isDraft={canMutateSeating && isDraft}
+        isSaving={saveDraftMut.isPending}
+        disabled={writesDisabled}
         activeMembers={activeMembers}
         seatedMemberIds={seatedMemberIds}
         roles={activeRoles}
@@ -1289,7 +1245,6 @@ export default function SeatingPage() {
         onClose={() => {
           setPopoverOpen(false);
           setSelectedSeat(null);
-          setSelectedAssignment(null);
         }}
       />
 
@@ -1301,6 +1256,7 @@ export default function SeatingPage() {
         confirmLabel="Publish"
         onConfirm={handlePublishConfirmed}
         onCancel={() => setConfirmPublish(false)}
+        disabled={writesDisabled}
       />
 
       {/* -- Reset draft confirm dialog -- */}
@@ -1312,6 +1268,7 @@ export default function SeatingPage() {
         destructive
         onConfirm={handleResetConfirmed}
         onCancel={() => setConfirmReset(false)}
+        disabled={writesDisabled}
       />
 
       {/* -- Shuffle Seating Preview & Confirmation Dialog -- */}
@@ -1335,33 +1292,13 @@ export default function SeatingPage() {
               </div>
             </DialogDescription>
           </DialogHeader>
-          <div style={{ borderTop: "1px dashed var(--border)", paddingTop: "8px", marginTop: "4px" }}>
-            <button
-              type="button"
-              onClick={() => {
-                setConfirmShuffle(false);
-                setConfirmShuffleAll(true);
-              }}
-              style={{
-                background: "none",
-                border: "none",
-                padding: "0",
-                fontSize: "11px",
-                color: "var(--muted-foreground)",
-                textDecoration: "underline",
-                cursor: "pointer",
-              }}
-            >
-              Shuffle Including Locked Members...
-            </button>
-          </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setConfirmShuffle(false)}>
               Cancel
             </Button>
             <Button
-              onClick={() => handleExecuteShuffle(true)}
-              disabled={randomizeMut.isPending}
+              onClick={handleExecuteShuffle}
+              disabled={writesDisabled}
             >
               {randomizeMut.isPending && (
                 <Loader2 className="animate-spin" style={{ width: 14, height: 14, marginRight: 4 }} />
@@ -1372,23 +1309,14 @@ export default function SeatingPage() {
         </DialogContent>
       </Dialog>
 
-      {/* -- Explicit Warning Modal for Shuffle Including Locked Members -- */}
-      <ConfirmDialog
-        open={confirmShuffleAll}
-        title="Shuffle Including Locked Members?"
-        description="This will move members currently locked to their seats. This cannot be undone automatically."
-        confirmLabel="Continue"
-        destructive={true}
-        onConfirm={() => handleExecuteShuffle(false)}
-        onCancel={() => setConfirmShuffleAll(false)}
-      />
-
       {/* -- CSV import dialog -- */}
       {chapterId && (
         <ImportCsvDialog
           open={importCsvOpen}
           chapterId={chapterId}
           onOpenChange={setImportCsvOpen}
+          draftGuard={{ orderId: draft?.id ?? null, expectedUpdatedAt: draft?.updatedAt ?? null }}
+          isBusy={writesDisabled}
         />
       )}
 
@@ -1399,6 +1327,8 @@ export default function SeatingPage() {
           open={historyOpen}
           onClose={() => setHistoryOpen(false)}
           hasDraft={isDraft}
+          expectedUpdatedAt={draft?.updatedAt}
+          disabled={writesDisabled}
         />
       )}
     </>

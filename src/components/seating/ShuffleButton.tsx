@@ -30,7 +30,7 @@ type ShuffleButtonProps = {
  * Shuffle button — ALWAYS confirms before overwriting the current draft.
  *
  * The confirmation step is the single source of truth for this UX. Lock /
- * visitor-anchor seats are preserved by the API, but the user-facing copy
+ * member seats are preserved by the API, but the user-facing copy
  * still flags it as a destructive action.
  */
 export function ShuffleButton({
@@ -143,10 +143,8 @@ function ConfirmShuffleDialog({
         <DialogHeader>
           <DialogTitle>Shuffle free seats?</DialogTitle>
           <DialogDescription>
-            This will randomly re-assign every free (unlocked, non-visitor)
-            seat in the current draft. Locked seats and visitor anchors are
-            preserved. Avoidance pairs are respected. The published seating is
-            unchanged.
+            This will shuffle all active members across the available seats.
+            Explicitly locked members keep their seats. Keep Apart rules apply.
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
