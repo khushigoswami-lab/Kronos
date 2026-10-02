@@ -7,13 +7,13 @@ export default defineConfig({
   forbidOnly: true,
   retries: 0,
   workers: 1,
-  reporter: [["list"], ["html", { outputFolder: "playwright-report-voucher-selection", open: "never" }]],
+  reporter: "list",
   timeout: 60_000,
   use: {
     baseURL: process.env.BNI_VOUCHER_BASE_URL || "http://localhost:3056",
-    trace: "on",
-    screenshot: "on",
-    video: "on",
+    trace: "retain-on-failure",
+    screenshot: "only-on-failure",
+    video: "retain-on-failure",
   },
   projects: [
     { name: "voucher-chromium", use: { ...devices["Desktop Chrome"] } },
