@@ -174,6 +174,24 @@ def test_record_warnings_round_trip_and_old_records_default_to_empty():
     assert JobRecord.from_dict(old_serialized).warnings == []
 
 
+def test_create_or_get_persists_public_champion_warning_from_generation_payload(tmp_path):
+    """The initial queued status retains warnings from the preparation result."""
+    store = JobStore(tmp_path)
+    prepared = request()
+    prepared.payload["warnings"] = [{
+        "code": "CHAMPION_PAGE_CAP_EXCEEDED",
+        "slideKey": "slide_37_champions",
+        "configuredCap": 1,
+        "requiredPages": 2,
+    }]
+
+    record, deduplicated = store.create_or_get(prepared)
+
+    assert deduplicated is False
+    assert record.warnings[0].to_public_dict()["requiredPages"] == 2
+    assert store.load(record.job_id).warnings == record.warnings
+
+
 @pytest.mark.parametrize(
     "patch",
     [

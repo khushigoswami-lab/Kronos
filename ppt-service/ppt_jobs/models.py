@@ -233,6 +233,22 @@ class JobWarning:
         )
         return cls(**value)
 
+    @classmethod
+    def from_public_dict(cls, value: object) -> JobWarning:
+        if not isinstance(value, dict):
+            raise ValueError("public warning must be an object")
+        _require_keys(
+            value,
+            {"code", "slideKey", "configuredCap", "requiredPages"},
+            "public warning",
+        )
+        return cls(
+            code=value["code"],
+            slide_key=value["slideKey"],
+            configured_cap=value["configuredCap"],
+            required_pages=value["requiredPages"],
+        )
+
 
 @dataclass
 class JobRecord:
