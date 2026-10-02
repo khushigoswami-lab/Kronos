@@ -107,6 +107,7 @@ export default function AdminVouchersPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingVoucher, setEditingVoucher] = useState<VoucherItem | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState("general");
 
   // Form fields
@@ -188,6 +189,7 @@ export default function AdminVouchersPage() {
 
   function openCreateModal() {
     setEditingVoucher(null);
+    setSubmitError(null);
     setActiveTab("general");
     setFormData({
       code: "",
@@ -212,6 +214,7 @@ export default function AdminVouchersPage() {
 
   function openEditModal(v: VoucherItem) {
     setEditingVoucher(v);
+    setSubmitError(null);
     setActiveTab("general");
     setFormData({
       code: v.code,
@@ -236,28 +239,37 @@ export default function AdminVouchersPage() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    setSubmitError(null);
     const cleanCode = formData.code.trim().toUpperCase();
     if (!cleanCode) {
-      toast.error("Please provide a voucher code");
+      const error = "Please provide a voucher code";
+      setSubmitError(error);
+      toast.error(error);
       setActiveTab("general");
       return;
     }
 
     if (formData.discountType !== "CUSTOM_FORMULA" && formData.discountValue <= 0) {
-      toast.error("Discount value must be greater than zero");
+      const error = "Discount value must be greater than zero";
+      setSubmitError(error);
+      toast.error(error);
       setActiveTab("general");
       return;
     }
 
     if (formData.discountType === "PERCENTAGE" && formData.discountValue > 100) {
-      toast.error("Percentage discount cannot exceed 100%");
+      const error = "Percentage discount cannot exceed 100%";
+      setSubmitError(error);
+      toast.error(error);
       setActiveTab("general");
       return;
     }
 
     if (formData.discountType === "CUSTOM_FORMULA") {
       if (!formData.customFormula.trim()) {
-        toast.error("Please enter a custom formula expression");
+        const error = "Please enter a custom formula expression";
+        setSubmitError(error);
+        toast.error(error);
         setActiveTab("general");
         return;
       }
@@ -267,7 +279,9 @@ export default function AdminVouchersPage() {
         formulaTarget: formData.formulaTarget,
       });
       if (!testRes.valid) {
-        toast.error(`Formula Error: ${testRes.error}`);
+        const error = `Formula Error: ${testRes.error}`;
+        setSubmitError(error);
+        toast.error(error);
         setActiveTab("general");
         return;
       }
@@ -309,7 +323,9 @@ export default function AdminVouchersPage() {
           );
           setModalOpen(false);
         } else {
-          toast.error(json.error || "Failed to update voucher");
+          const error = json.error || "Failed to update voucher";
+          setSubmitError(error);
+          toast.error(error);
         }
       } else {
         // Create new voucher with rules
@@ -324,11 +340,15 @@ export default function AdminVouchersPage() {
           setVouchers((prev) => [json.data, ...prev]);
           setModalOpen(false);
         } else {
-          toast.error(json.error || "Failed to create voucher");
+          const error = json.error || "Failed to create voucher";
+          setSubmitError(error);
+          toast.error(error);
         }
       }
     } catch {
-      toast.error("An error occurred while saving the voucher");
+      const error = "An error occurred while saving the voucher";
+      setSubmitError(error);
+      toast.error(error);
     } finally {
       setSubmitting(false);
     }
@@ -392,20 +412,20 @@ export default function AdminVouchersPage() {
     setTimeout(() => setCopiedCode(null), 2000);
   }
 
-  function toggleModuleSelection(key: string) {
+  function setModuleSelection(key: string, selected: boolean) {
     setFormData((prev) => {
       const current = new Set(prev.applicableModules);
-      if (current.has(key)) current.delete(key);
-      else current.add(key);
+      if (selected) current.add(key);
+      else current.delete(key);
       return { ...prev, applicableModules: Array.from(current) };
     });
   }
 
-  function toggleChapterSelection(id: string) {
+  function setChapterSelection(id: string, selected: boolean) {
     setFormData((prev) => {
       const current = new Set(prev.applicableChapters);
-      if (current.has(id)) current.delete(id);
-      else current.add(id);
+      if (selected) current.add(id);
+      else current.delete(id);
       return { ...prev, applicableChapters: Array.from(current) };
     });
   }
@@ -835,7 +855,13 @@ export default function AdminVouchersPage() {
       </Card>
 
       {/* Create / Edit Dialog with Comprehensive Rule Configuration */}
-      <Dialog open={modalOpen} onOpenChange={setModalOpen}>
+      <Dialog
+        open={modalOpen}
+        onOpenChange={(open) => {
+          setModalOpen(open);
+          if (!open) setSubmitError(null);
+        }}
+      >
         <DialogContent className="sm:max-w-[620px] max-h-[90vh] overflow-y-auto">
           <form onSubmit={handleSubmit}>
             <DialogHeader>
@@ -847,6 +873,11 @@ export default function AdminVouchersPage() {
                 Configure discount math, cart requirements, module/chapter restrictions, and usage limits.
               </DialogDescription>
             </DialogHeader>
+            {submitError && (
+              <p role="alert" className="mt-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                {submitError}
+              </p>
+            )}
 
             <Tabs value={activeTab} onValueChange={setActiveTab} className="mt-3">
               <TabsList className="grid grid-cols-3 h-9 text-xs mb-4">
@@ -1452,18 +1483,25 @@ export default function AdminVouchersPage() {
                       return (
                         <div
                           key={m.key}
-                          onClick={() => toggleModuleSelection(m.key)}
-                          className={`flex items-center gap-2 p-2 rounded-md border cursor-pointer transition-colors ${
+                          className={`flex items-center gap-2 p-2 rounded-md border transition-colors ${
                             checked
                               ? "border-primary/50 bg-primary/10 text-foreground"
                               : "border-border/60 hover:bg-muted/50 text-muted-foreground"
                           }`}
                         >
                           <Checkbox
+                            id={`voucher-module-${m.key}`}
                             checked={checked}
-                            onCheckedChange={() => toggleModuleSelection(m.key)}
+                            onCheckedChange={(nextChecked) =>
+                              setModuleSelection(m.key, nextChecked === true)
+                            }
                           />
-                          <span className="text-xs font-medium">{m.name}</span>
+                          <Label
+                            htmlFor={`voucher-module-${m.key}`}
+                            className="text-xs font-medium cursor-pointer"
+                          >
+                            {m.name}
+                          </Label>
                         </div>
                       );
                     })}
@@ -1511,17 +1549,21 @@ export default function AdminVouchersPage() {
                       return (
                         <div
                           key={c.id}
-                          onClick={() => toggleChapterSelection(c.id)}
-                          className={`flex items-center justify-between p-1.5 rounded text-xs cursor-pointer transition-colors ${
+                          className={`flex items-center justify-between p-1.5 rounded text-xs transition-colors ${
                             checked ? "bg-primary/10 text-foreground font-medium" : "hover:bg-muted/40 text-muted-foreground"
                           }`}
                         >
                           <div className="flex items-center gap-2">
                             <Checkbox
+                              id={`voucher-chapter-${c.id}`}
                               checked={checked}
-                              onCheckedChange={() => toggleChapterSelection(c.id)}
+                              onCheckedChange={(nextChecked) =>
+                                setChapterSelection(c.id, nextChecked === true)
+                              }
                             />
-                            <span>{c.name}</span>
+                            <Label htmlFor={`voucher-chapter-${c.id}`} className="cursor-pointer">
+                              {c.name}
+                            </Label>
                           </div>
                           <span className="text-[10px] text-muted-foreground">/{c.slug}</span>
                         </div>
