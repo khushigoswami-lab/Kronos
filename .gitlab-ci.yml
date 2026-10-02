@@ -95,6 +95,7 @@ deploy-helpers-test:
         - "scripts/deploy-zero-downtime.sh"
         - "scripts/rollback.sh"
         - "scripts/deploy-next-remote.sh"
+        - "scripts/release-bootstrap.sh"
         - "scripts/release-catalog-seed.sh"
         - "scripts/lib/release-safety.sh"
         - "scripts/tests/test-release-failure-paths.sh"
@@ -249,8 +250,12 @@ deploy:
     # if > 80% full ? this is just the forward-looking breadcrumb.
     - ssh -i "$DEPLOY_SSH_KEY" -o StrictHostKeyChecking=no $DEPLOY_USER@$DEPLOY_HOST
         "echo '--- pre-deploy disk ---' && df -h / /var/lib/docker 2>/dev/null | tail -2"
-    - ssh -i "$DEPLOY_SSH_KEY" -o StrictHostKeyChecking=no $DEPLOY_USER@$DEPLOY_HOST
-        "cd ~/bni-tlr && env CI_REGISTRY=$CI_REGISTRY CI_REGISTRY_USER=$CI_REGISTRY_USER CI_REGISTRY_PASSWORD=$CI_REGISTRY_PASSWORD CI_REGISTRY_IMAGE=$CI_REGISTRY_IMAGE DEPLOY_BRANCH=main EXPECTED_COMMIT_SHA=$CI_COMMIT_SHA IMAGE_TAG=$CI_COMMIT_SHORT_SHA DEPLOY_USER=$DEPLOY_USER DEPLOY_HOST=$DEPLOY_HOST PUBLIC_HOSTNAME=kronos.letsdoitsmartly.com ./scripts/deploy-next-remote.sh"
+    # Stream reviewed bootstrap bytes over SSH. A serving host can predate the
+    # release helpers, so no remote script is trusted before pinned checkout.
+    - >
+      ssh -i "$DEPLOY_SSH_KEY" -o StrictHostKeyChecking=no $DEPLOY_USER@$DEPLOY_HOST
+      "cd ~/bni-tlr && env CI_REGISTRY=$CI_REGISTRY CI_REGISTRY_USER=$CI_REGISTRY_USER CI_REGISTRY_PASSWORD=$CI_REGISTRY_PASSWORD CI_REGISTRY_IMAGE=$CI_REGISTRY_IMAGE DEPLOY_BRANCH=main EXPECTED_COMMIT_SHA=$CI_COMMIT_SHA IMAGE_TAG=$CI_COMMIT_SHORT_SHA DEPLOY_USER=$DEPLOY_USER DEPLOY_HOST=$DEPLOY_HOST PUBLIC_HOSTNAME=kronos.letsdoitsmartly.com bash -s"
+      < scripts/release-bootstrap.sh
 
 # Manual disk cleanup on staging VM — run when deploy is blocked by the 80% gate.
 cleanup-next-disk:
@@ -258,6 +263,7 @@ cleanup-next-disk:
   image: alpine:latest
   tags:
     - docker
+  resource_group: bni-release
   rules:
     - if: $CI_COMMIT_BRANCH == "next"
       when: manual
@@ -274,8 +280,7 @@ cleanup-next-disk:
   script:
     - ssh -i "$DEPLOY_SSH_KEY_NEXT" -o StrictHostKeyChecking=no $DEPLOY_USER_NEXT@$DEPLOY_HOST_NEXT
         "echo '--- before ---' && df -h / /var/lib/docker 2>/dev/null &&
-        cd ~/bni-tlr && git pull gitlab next &&
-        bash scripts/deploy/docker-cleanup.sh &&
+        cd ~/bni-tlr && flock -n .release.lock bash scripts/deploy/docker-cleanup.sh &&
         echo '--- after ---' && df -h / /var/lib/docker 2>/dev/null"
 
 # Deploy to staging VM (.41) via SSH (auto-triggers on pushes to next)
@@ -298,8 +303,10 @@ deploy-next:
     - chmod 600 "$DEPLOY_SSH_KEY_NEXT"
     - mkdir -p ~/.ssh && chmod 700 ~/.ssh
   script:
-    - ssh -i "$DEPLOY_SSH_KEY_NEXT" -o StrictHostKeyChecking=no $DEPLOY_USER_NEXT@$DEPLOY_HOST_NEXT
-        "cd ~/bni-tlr && env CI_REGISTRY=$CI_REGISTRY CI_REGISTRY_USER=$CI_REGISTRY_USER CI_REGISTRY_PASSWORD=$CI_REGISTRY_PASSWORD CI_REGISTRY_IMAGE=$CI_REGISTRY_IMAGE EXPECTED_COMMIT_SHA=$CI_COMMIT_SHA IMAGE_TAG=$CI_COMMIT_SHORT_SHA DEPLOY_USER=$DEPLOY_USER_NEXT DEPLOY_HOST=$DEPLOY_HOST_NEXT PUBLIC_HOSTNAME=bni.letsdoitsmartly.com ./scripts/deploy-next-remote.sh"
+    - >
+      ssh -i "$DEPLOY_SSH_KEY_NEXT" -o StrictHostKeyChecking=no $DEPLOY_USER_NEXT@$DEPLOY_HOST_NEXT
+      "cd ~/bni-tlr && env CI_REGISTRY=$CI_REGISTRY CI_REGISTRY_USER=$CI_REGISTRY_USER CI_REGISTRY_PASSWORD=$CI_REGISTRY_PASSWORD CI_REGISTRY_IMAGE=$CI_REGISTRY_IMAGE DEPLOY_BRANCH=next EXPECTED_COMMIT_SHA=$CI_COMMIT_SHA IMAGE_TAG=$CI_COMMIT_SHORT_SHA DEPLOY_USER=$DEPLOY_USER_NEXT DEPLOY_HOST=$DEPLOY_HOST_NEXT PUBLIC_HOSTNAME=bni.letsdoitsmartly.com bash -s"
+      < scripts/release-bootstrap.sh
 
 # Manual rollback job
 rollback:

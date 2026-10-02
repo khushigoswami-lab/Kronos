@@ -27,8 +27,28 @@ log_error() { echo -e "${RED}[$(date '+%Y-%m-%d %H:%M:%S')] [ERROR]${NC} $*"; }
 # shellcheck disable=SC1091
 source "$SCRIPT_DIR/lib/release-safety.sh"
 
-# -- Step 1: Determine rollback tag -----------------------------------------
-ROLLBACK_TAG="${1:-}"
+# Preserve the CLI request, but do not inspect the authoritative accepted
+# receipt until this process owns the same host lock as a deploy or cleanup.
+ROLLBACK_TAG_REQUESTED="${1:-}"
+
+# -- Step 2: Compose files --------------------------------------------------
+COMPOSE_FILES="-f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.traefik.yml"
+log_info "Using compose files: $COMPOSE_FILES"
+
+# -- Step 3: Source production secrets --------------------------------------
+if [[ -f .env.production ]]; then
+    log_info "Sourcing .env.production"
+    set -a
+    # shellcheck disable=SC1091
+    source .env.production
+    set +a
+else
+    log_warn ".env.production not found — relying on environment variables"
+fi
+
+# -- Step 4: Serialize and determine rollback tag ---------------------------
+release_lock_acquire
+ROLLBACK_TAG="$ROLLBACK_TAG_REQUESTED"
 if [[ -z "$ROLLBACK_TAG" ]]; then
     ROLLBACK_TAG="$(release_previous_tag 2>/dev/null || true)"
     if [[ -n "$ROLLBACK_TAG" ]]; then
@@ -47,28 +67,12 @@ fi
 
 log_info "Starting rollback to IMAGE_TAG=$ROLLBACK_TAG"
 
-# -- Step 2: Compose files --------------------------------------------------
-COMPOSE_FILES="-f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.traefik.yml"
-log_info "Using compose files: $COMPOSE_FILES"
-
-# -- Step 3: Source production secrets --------------------------------------
-if [[ -f .env.production ]]; then
-    log_info "Sourcing .env.production"
-    set -a
-    # shellcheck disable=SC1091
-    source .env.production
-    set +a
-else
-    log_warn ".env.production not found — relying on environment variables"
-fi
-
-# -- Step 4: Export IMAGE_TAG -----------------------------------------------
+# -- Step 5: Export IMAGE_TAG -----------------------------------------------
 export IMAGE_TAG="$ROLLBACK_TAG"
 log_info "Exported IMAGE_TAG=$IMAGE_TAG"
-release_lock_acquire
 release_record_attempt "$ROLLBACK_TAG" rollback-started
 
-# -- Step 5: Docker login (only if CI_REGISTRY is set) ---------------------
+# -- Step 6: Docker login (only if CI_REGISTRY is set) ---------------------
 if [[ -n "${CI_REGISTRY:-}" ]]; then
     log_info "Logging in to container registry at $CI_REGISTRY..."
     echo "$CI_REGISTRY_PASSWORD" | docker login "$CI_REGISTRY" -u "$CI_REGISTRY_USER" --password-stdin

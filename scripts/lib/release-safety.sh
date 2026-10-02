@@ -23,7 +23,8 @@ release_lock_acquire() {
     fi
 
     # FD 9 intentionally remains open for the whole script lifetime.
-    exec 9>"$lock_file"
+    # Keep an existing lock path's inode intact for operational inspection.
+    exec 9>>"$lock_file"
     if ! flock -n 9; then
         log_error "another deploy, rollback, or catalog seed already owns $lock_file"
         return 1

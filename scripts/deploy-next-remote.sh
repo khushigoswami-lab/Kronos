@@ -26,12 +26,22 @@ fi
 
 # The lock deliberately starts before checkout mutation. The lock FD remains
 # inherited by deploy-zero-downtime.sh, so its release state and worktree
-# cannot be replaced underneath a concurrent deploy, rollback, or seed.
+# cannot be replaced underneath a concurrent deploy, rollback, seed, or disk
+# cleanup. The stdin bootstrap sets RELEASE_CHECKOUT_PINNED after it has
+# already locked and verified the exact checkout on hosts missing this script.
 release_lock_acquire
-git fetch gitlab "$DEPLOY_BRANCH"
-git reset --hard "$EXPECTED_COMMIT_SHA"
-# Do not run git clean here: accepted/attempt receipts and .release.lock are
-# deliberate untracked operational state, not source-tree debris.
+
+if [[ "${RELEASE_CHECKOUT_PINNED:-}" != "1" ]]; then
+    if [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then
+        echo "tracked checkout is dirty; refusing reset until it is preserved and reviewed" >&2
+        exit 1
+    fi
+    git fetch gitlab "$DEPLOY_BRANCH"
+    git cat-file -e "${EXPECTED_COMMIT_SHA}^{commit}"
+    git reset --hard "$EXPECTED_COMMIT_SHA"
+    # Do not run git clean here: accepted/attempt receipts and .release.lock
+    # are deliberate untracked operational state, not source-tree debris.
+fi
 
 checked_out_sha="$(git rev-parse HEAD)"
 if [[ "$checked_out_sha" != "$EXPECTED_COMMIT_SHA" ]]; then
