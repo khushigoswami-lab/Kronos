@@ -15,6 +15,9 @@ export interface UploadFileInput {
 
 export interface UploadFileResult {
   fileUrl: string;
+  /** Immutable persisted /uploads source for video and all PPT rendering. */
+  sourceFileUrl?: string;
+  transcodeReceipt?: { jobId: string; status: string };
   filename?: string;
   /** Final size on disk (post-compression for pptx, post-transcode for video). */
   size?: number;
@@ -24,6 +27,45 @@ export interface UploadFileResult {
   transcoded?: boolean;
   /** True when the server's /compress-pptx shrank the file in place. */
   compressed?: boolean;
+}
+
+export interface SlideVideoTranscodeStatus {
+  jobId: string;
+  status: "QUEUED" | "RETRYABLE" | "READY" | "SKIPPED" | "FAILED" | "STALE";
+  sourceFileUrl: string;
+  previewUrl?: string;
+}
+
+/**
+ * Poll the authenticated receipt for one bounded browser session. Callers
+ * retain `sourceFileUrl` in configuration and use `previewUrl` only for a
+ * current live preview, so PPT filesystem resolution never sees an API URL.
+ */
+export async function waitForSlideVideoTranscode(input: {
+  chapterId: string;
+  slideId: string;
+  sourceFileUrl: string;
+  jobId: string;
+  signal?: AbortSignal;
+  deadlineMs?: number;
+  pollMs?: number;
+}): Promise<SlideVideoTranscodeStatus | null> {
+  const deadline = Date.now() + (input.deadlineMs ?? 30 * 60 * 1000);
+  const pollMs = input.pollMs ?? 1_000;
+  const query = new URLSearchParams({ sourceUrl: input.sourceFileUrl });
+  const url = `/api/chapters/${encodeURIComponent(input.chapterId)}/slide-content/${encodeURIComponent(input.slideId)}/upload/transcodes/${encodeURIComponent(input.jobId)}?${query}`;
+  while (Date.now() < deadline && !input.signal?.aborted) {
+    try {
+      const response = await fetch(url, { cache: "no-store", signal: input.signal });
+      if (!response.ok) return null;
+      const status = await response.json() as SlideVideoTranscodeStatus;
+      if (["READY", "SKIPPED", "FAILED", "STALE"].includes(status.status)) return status;
+    } catch {
+      if (input.signal?.aborted) return null;
+    }
+    await new Promise<void>((resolve) => setTimeout(resolve, pollMs));
+  }
+  return null;
 }
 
 /**

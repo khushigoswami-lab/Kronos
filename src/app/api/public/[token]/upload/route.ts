@@ -1,10 +1,11 @@
 import path from "path";
 import { createHash } from "crypto";
-import { readFile, realpath, stat } from "node:fs/promises";
+import { readFile, realpath } from "node:fs/promises";
 import { NextRequest, NextResponse } from "next/server";
 import { resolveChapterByToken } from "@/lib/public-token";
 import { prisma } from "@/lib/prisma";
 import { saveFile, validateFile, FileCategory } from "@/lib/upload";
+import { type VideoTranscodeReceipt } from "@/lib/uploads/video-transcode";
 
 const UPLOAD_DIR = process.env.UPLOAD_DIR || "./uploads";
 const PPT_SERVICE_URL =
@@ -19,60 +20,8 @@ const PPT_SERVICE_URL =
 export const runtime = "nodejs";
 export const maxDuration = 300;
 
-type TranscodeReceipt = {
-  jobId: string;
-  status: "QUEUED" | "READY" | "SKIPPED" | "FAILED" | "STALE";
-  source_path: string;
-  source_size: number;
-  source_sha256: string;
-  derived_path: string;
-  derived_size: number | null;
-  derived_sha256: string | null;
-};
-
 function sha256(bytes: Uint8Array): string {
   return createHash("sha256").update(bytes).digest("hex");
-}
-
-function uploadUrlForPath(uploadRoot: string, absolutePath: string): string | null {
-  const relative = path.relative(uploadRoot, absolutePath);
-  if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) return null;
-  return `/uploads/${relative.split(path.sep).join("/")}`;
-}
-
-async function receiptOwnsCurrentVersion(input: {
-  receipt: TranscodeReceipt;
-  jobId: string;
-  sourcePath: string;
-  uploadRoot: string;
-  sourceSize: number;
-  sourceSha256: string;
-}): Promise<{ sourcePath: string; uploadRoot: string; derivedPath: string } | null> {
-  const { receipt } = input;
-  if (
-    receipt.jobId !== input.jobId ||
-    receipt.source_size !== input.sourceSize ||
-    receipt.source_sha256 !== input.sourceSha256 ||
-    receipt.derived_size === null ||
-    !receipt.derived_sha256
-  ) return null;
-  try {
-    const [sourcePath, receiptSourcePath, uploadRoot, derivedPath] = await Promise.all([
-      realpath(input.sourcePath), realpath(receipt.source_path), realpath(input.uploadRoot), realpath(receipt.derived_path),
-    ]);
-    const sourceName = path.parse(sourcePath).name;
-    if (
-      receiptSourcePath !== sourcePath ||
-      sourcePath === derivedPath ||
-      path.dirname(sourcePath) !== path.dirname(derivedPath) ||
-      !path.basename(derivedPath).startsWith(`${sourceName}.derived-`) ||
-      path.relative(uploadRoot, derivedPath).startsWith("..") ||
-      path.isAbsolute(path.relative(uploadRoot, derivedPath))
-    ) return null;
-    return { sourcePath, uploadRoot, derivedPath };
-  } catch {
-    return null;
-  }
 }
 
 async function receiptFetch(url: string, init?: RequestInit): Promise<Response> {
@@ -85,13 +34,12 @@ async function receiptFetch(url: string, init?: RequestInit): Promise<Response> 
   }
 }
 
-async function waitForVerifiedDerivative(input: {
+async function startSourceBoundTranscode(input: {
   sourcePath: string;
-  uploadRoot: string;
   sourceBytes: Uint8Array;
 }): Promise<
-  | { status: "READY"; url: string; size: number; receipt: TranscodeReceipt }
-  | { status: "PENDING_SOURCE_FALLBACK" | "FAILED_SOURCE_FALLBACK" | "UNAVAILABLE_SOURCE_FALLBACK"; receipt?: TranscodeReceipt }
+  | { status: VideoTranscodeReceipt["status"]; receipt: VideoTranscodeReceipt }
+  | { status: "UNAVAILABLE_SOURCE_FALLBACK" | "FAILED_SOURCE_FALLBACK"; receipt?: undefined }
 > {
   const expectedSourceSha = sha256(input.sourceBytes);
   try {
@@ -101,34 +49,11 @@ async function waitForVerifiedDerivative(input: {
       body: JSON.stringify({ path: input.sourcePath }),
     });
     if (started.status !== 202) return { status: "UNAVAILABLE_SOURCE_FALLBACK" };
-    const queued = await started.json() as TranscodeReceipt;
+    const queued = await started.json() as VideoTranscodeReceipt;
     if (!queued.jobId || queued.source_path !== input.sourcePath || queued.source_size !== input.sourceBytes.byteLength || queued.source_sha256 !== expectedSourceSha) {
       return { status: "FAILED_SOURCE_FALLBACK" };
     }
-
-    for (const delayMs of [0, 150, 400]) {
-      if (delayMs) await new Promise((resolve) => setTimeout(resolve, delayMs));
-      const statusResponse = await receiptFetch(`${PPT_SERVICE_URL}/transcode-video/${queued.jobId}?path=${encodeURIComponent(input.sourcePath)}`);
-      if (!statusResponse.ok) return { status: "FAILED_SOURCE_FALLBACK", receipt: queued };
-      const receipt = await statusResponse.json() as TranscodeReceipt;
-      if (receipt.status === "QUEUED") continue;
-      if (receipt.status !== "READY") return { status: "FAILED_SOURCE_FALLBACK", receipt };
-      const owned = await receiptOwnsCurrentVersion({
-        receipt, jobId: queued.jobId, sourcePath: input.sourcePath, uploadRoot: input.uploadRoot,
-        sourceSize: input.sourceBytes.byteLength, sourceSha256: expectedSourceSha,
-      });
-      if (!owned) return { status: "FAILED_SOURCE_FALLBACK", receipt };
-      const derivedUrl = uploadUrlForPath(owned.uploadRoot, owned.derivedPath);
-      if (!derivedUrl) return { status: "FAILED_SOURCE_FALLBACK", receipt };
-      const [currentSource, derivedStats, derivedBytes] = await Promise.all([
-        readFile(owned.sourcePath), stat(owned.derivedPath), readFile(owned.derivedPath),
-      ]);
-      if (sha256(currentSource) !== expectedSourceSha || sha256(derivedBytes) !== receipt.derived_sha256 || derivedStats.size !== receipt.derived_size) {
-        return { status: "FAILED_SOURCE_FALLBACK", receipt };
-      }
-      return { status: "READY", url: derivedUrl, size: derivedStats.size, receipt };
-    }
-    return { status: "PENDING_SOURCE_FALLBACK", receipt: queued };
+    return { status: queued.status, receipt: queued };
   } catch (error) {
     console.warn(`[public/upload] verified transcode failed for ${input.sourcePath}:`, error);
     return { status: "UNAVAILABLE_SOURCE_FALLBACK" };
@@ -186,9 +111,7 @@ export async function POST(
   // served; we just won't have transcoded.
   let transcoded = false;
   let transcodeStatus = "NOT_REQUESTED";
-  let finalUrl = url;
-  let finalSize = file.size;
-  let transcodeReceipt: TranscodeReceipt | undefined;
+  let transcodeReceipt: VideoTranscodeReceipt | undefined;
   if (category === "video") {
     const absPath = path.join(
       process.cwd(),
@@ -200,26 +123,23 @@ export async function POST(
     const finalAbs = path.isAbsolute(UPLOAD_DIR)
       ? path.join(UPLOAD_DIR, url.replace(/^\/uploads\//, ""))
       : absPath;
-    const sourceBytes = await readFile(finalAbs);
-    const result = await waitForVerifiedDerivative({
-      sourcePath: finalAbs,
-      uploadRoot: path.resolve(UPLOAD_DIR),
+    // ppt-service canonicalizes paths before recording a receipt. Canonicalize
+    // here too so Windows short-name aliases cannot make a valid receipt look
+    // like it belongs to a different source version.
+    const sourcePath = await realpath(finalAbs);
+    const sourceBytes = await readFile(sourcePath);
+    const result = await startSourceBoundTranscode({
+      sourcePath,
       sourceBytes,
     });
     transcodeStatus = result.status;
     transcodeReceipt = result.receipt;
-    if (result.status === "READY") {
-      finalUrl = result.url;
-      finalSize = result.size;
-      transcoded = true;
-    }
-
   }
 
   return NextResponse.json({
-    url: finalUrl,
+    url,
     sourceUrl: url,
-    size: finalSize,
+    size: file.size,
     originalSize: file.size,
     transcoded,
     transcodeStatus,

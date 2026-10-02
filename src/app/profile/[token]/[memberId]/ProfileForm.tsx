@@ -74,6 +74,13 @@ interface PendingSubmissionInfo {
   fieldCount: number;
 }
 
+interface PendingSubmissionAttempt {
+  memberId: string;
+  /** Payload identity intentionally excludes OTP: a refreshed grant replays it. */
+  fingerprint: string;
+  requestId: string;
+}
+
 interface ProfileFormProps {
   token: string;
   chapterName: string;
@@ -154,6 +161,10 @@ export function ProfileForm({
   // Track whether the modal is in "OTP expired mid-session" mode so the
   // re-verification kicks off a retry of the pending submission.
   const otpReverifyForSubmitRef = useRef(false);
+  // A server can accept a submission while its 200 is lost, then consume the
+  // OTP before the browser retries. Keep this key until an acknowledged
+  // terminal result (or an intentionally different logical submission).
+  const pendingSubmissionAttemptRef = useRef<PendingSubmissionAttempt | null>(null);
   // Holds the AbortController for the most recently issued draft autosave
   // PUT. submitProfile aborts it before issuing the submission POST so an
   // in-flight autosave doesn't race the server-side draft cleanup and
@@ -331,6 +342,8 @@ export function ProfileForm({
   }, [BYPASS_OTP, selectedMemberId, fetchProfileBundle]);
 
   function handleSelectMember(member: MemberOption) {
+    pendingSubmissionAttemptRef.current = null;
+    otpReverifyForSubmitRef.current = false;
     setSelectedMemberId(member.id);
     setSelectedMemberName(member.name);
     setDropdownOpen(false);
@@ -476,12 +489,32 @@ export function ProfileForm({
     setSessionStatus("submitting");
     setError("");
     try {
+      const profileData = buildProfileSubmissionPayload(form, hasChildren);
+      const fingerprint = JSON.stringify({
+        memberId: selectedMemberId,
+        profileData,
+        draftId: draftVersion.id ?? null,
+        expectedDraftRevision: draftVersion.revision ?? null,
+      });
+      let attempt = pendingSubmissionAttemptRef.current;
+      if (
+        !attempt ||
+        attempt.memberId !== selectedMemberId ||
+        attempt.fingerprint !== fingerprint
+      ) {
+        attempt = {
+          memberId: selectedMemberId,
+          fingerprint,
+          requestId: crypto.randomUUID(),
+        };
+        pendingSubmissionAttemptRef.current = attempt;
+      }
       const payload = {
-        ...buildProfileSubmissionPayload(form, hasChildren),
+        ...profileData,
         otpCode,
         draftId: draftVersion.id ?? undefined,
         expectedDraftRevision: draftVersion.revision ?? undefined,
-        requestId: crypto.randomUUID(),
+        requestId: attempt.requestId,
       };
 
       const res = await fetch(
@@ -508,9 +541,15 @@ export function ProfileForm({
 
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
+        // These are explicit terminal rejections. Keep the key for network,
+        // 5xx, and 401 uncertainty, where replay is the only safe choice.
+        if ([400, 403, 409, 422].includes(res.status)) {
+          pendingSubmissionAttemptRef.current = null;
+        }
         throw new Error(data.error || "Submission failed");
       }
 
+      pendingSubmissionAttemptRef.current = null;
       setSessionStatus("submitted");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Submission failed");

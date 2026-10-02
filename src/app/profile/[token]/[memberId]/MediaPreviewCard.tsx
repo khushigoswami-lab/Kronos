@@ -27,7 +27,7 @@
  * <input type="file"> via a ref handle; Remove just calls onChange("").
  */
 
-import { useRef, useState, useCallback, forwardRef } from "react";
+import { useEffect, useRef, useState, useCallback, forwardRef } from "react";
 import {
   Image as ImageIcon,
   Film,
@@ -191,8 +191,15 @@ function SingleMediaCard({
 }: SingleMediaProps) {
   const uploadRef = useRef<FileUploadHandle>(null);
   const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [videoPreview, setVideoPreview] = useState<{ sourceUrl: string; derivedUrl: string } | null>(null);
+  useEffect(() => {
+    setVideoPreview((current) => current?.sourceUrl === value ? current : null);
+  }, [value]);
   const hasValue = !!value;
-  const displayUrl = toServeUrl(value);
+  const displayUrl =
+    category === "video" && videoPreview?.sourceUrl === value
+      ? videoPreview.derivedUrl
+      : toServeUrl(value);
   const altText = label
     ? `${label} preview`
     : category === "photo"
@@ -206,6 +213,8 @@ function SingleMediaCard({
   }
 
   function handleRemove() {
+    uploadRef.current?.cancelTranscode();
+    setVideoPreview(null);
     onChange("");
   }
 
@@ -288,6 +297,11 @@ function SingleMediaCard({
             category={category}
             value={value}
             onChange={onChange}
+            onTranscodeReady={(sourceUrl, derivedUrl) => {
+              if (category === "video" && sourceUrl === value) {
+                setVideoPreview({ sourceUrl, derivedUrl });
+              }
+            }}
           />
         </div>
 

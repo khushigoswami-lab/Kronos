@@ -208,6 +208,18 @@ PROFILE_UPLOADS_ROOT = os.environ.get(
     ),
 )
 
+# Profile uploads are deliberately mounted read-only in ppt-service. Keep
+# transcode receipts, partial output and immutable derivatives in ppt_data,
+# which is already a durable writable volume. This must never fall back to a
+# source-side sidecar: a source can legally be readable but not writable.
+TRANSCODE_DATA_ROOT = os.environ.get(
+    'TRANSCODE_DATA_ROOT', os.path.join(DATA_DIR, 'transcodes')
+)
+os.makedirs(TRANSCODE_DATA_ROOT, exist_ok=True)
+_transcode_workers: set[str] = set()
+_transcode_workers_lock = threading.Lock()
+_transcode_start_lock = threading.Lock()
+
 
 def _path_under_allowed_root(abs_path):
     """Return True if abs_path's realpath is inside any allowed upload root.
@@ -225,10 +237,18 @@ def _path_under_allowed_root(abs_path):
     return False
 
 
-def _transcoded_video_path(abs_src):
-    """Allocate a separately-addressable derivative beside an immutable source."""
-    stem, _ = os.path.splitext(abs_src)
-    return f'{stem}.derived-{uuid.uuid4().hex}.mp4'
+def _transcode_source_key(abs_src):
+    return hashlib.sha256(abs_src.encode('utf-8')).hexdigest()
+
+
+def _transcode_job_dir(abs_src, job_id):
+    return os.path.join(TRANSCODE_DATA_ROOT, _transcode_source_key(abs_src), str(job_id))
+
+
+def _transcoded_video_path(abs_src, job_id=None):
+    """Allocate an immutable derivative in writable durable ppt_data."""
+    job_id = job_id or str(uuid.uuid4())
+    return os.path.join(_transcode_job_dir(abs_src, job_id), 'derivative.mp4')
 
 
 def _file_sha256(path):
@@ -240,15 +260,17 @@ def _file_sha256(path):
 
 
 def _transcode_receipt_path(abs_src, job_id):
-    return f'{abs_src}.transcode-{job_id}.json'
+    return os.path.join(_transcode_job_dir(abs_src, job_id), 'receipt.json')
 
 
 def _write_transcode_receipt(receipt_path, receipt):
     """Durably replace a small receipt sidecar; media source bytes are untouched."""
+    os.makedirs(os.path.dirname(receipt_path), exist_ok=True)
     temporary = f'{receipt_path}.{uuid.uuid4().hex}.tmp'
     with open(temporary, 'w', encoding='utf-8') as receipt_file:
         json.dump(receipt, receipt_file, sort_keys=True, separators=(',', ':'))
         receipt_file.flush()
+        os.fsync(receipt_file.fileno())
         os.fsync(receipt_file.fileno())
     os.replace(temporary, receipt_path)
 
@@ -268,6 +290,84 @@ def _record_transcode_receipt(receipt_path, **changes):
     return receipt
 
 
+def _find_current_transcode_receipt(abs_src, source_size, source_sha256):
+    source_dir = os.path.join(TRANSCODE_DATA_ROOT, _transcode_source_key(abs_src))
+    if not os.path.isdir(source_dir):
+        return None, None
+    matches = []
+    for entry in os.scandir(source_dir):
+        if not entry.is_dir():
+            continue
+        receipt_path = os.path.join(entry.path, 'receipt.json')
+        try:
+            receipt = _read_transcode_receipt(receipt_path)
+        except (FileNotFoundError, ValueError, json.JSONDecodeError):
+            continue
+        if (
+            receipt.get('source_path') == abs_src
+            and receipt.get('source_size') == source_size
+            and receipt.get('source_sha256') == source_sha256
+            and receipt.get('status') in ('QUEUED', 'RETRYABLE', 'READY')
+        ):
+            matches.append((os.path.getmtime(receipt_path), receipt_path, receipt))
+    if not matches:
+        return None, None
+    _, receipt_path, receipt = max(matches, key=lambda entry: entry[0])
+    return receipt_path, receipt
+
+
+def _recover_pending_transcodes():
+    """A daemon thread does not survive a restart; expose a durable retry state."""
+    if not os.path.isdir(TRANSCODE_DATA_ROOT):
+        return
+    for root, _, files in os.walk(TRANSCODE_DATA_ROOT):
+        if 'receipt.json' not in files:
+            continue
+        receipt_path = os.path.join(root, 'receipt.json')
+        try:
+            receipt = _read_transcode_receipt(receipt_path)
+            if receipt.get('status') == 'QUEUED':
+                _record_transcode_receipt(
+                    receipt_path,
+                    status='RETRYABLE',
+                    error='interrupted_restart',
+                )
+        except (OSError, ValueError, json.JSONDecodeError):
+            log.warning('Ignoring unreadable transcode receipt during recovery: %s', receipt_path)
+
+
+def _start_transcode_worker(abs_src, derived_path, receipt_path, receipt):
+    job_id = receipt['jobId']
+    with _transcode_workers_lock:
+        if job_id in _transcode_workers:
+            return receipt
+        _transcode_workers.add(job_id)
+    if receipt.get('status') == 'RETRYABLE':
+        receipt = _record_transcode_receipt(
+            receipt_path,
+            status='QUEUED',
+            error=None,
+            attempts=int(receipt.get('attempts', 0)) + 1,
+        )
+
+    def worker():
+        try:
+            _transcode_video_in_background(abs_src, derived_path, receipt_path)
+        finally:
+            with _transcode_workers_lock:
+                _transcode_workers.discard(job_id)
+
+    threading.Thread(
+        target=worker,
+        daemon=True,
+        name=f'transcode-{job_id}',
+    ).start()
+    return receipt
+
+
+_recover_pending_transcodes()
+
+
 def _transcode_video_in_background(abs_src, derived_path=None, receipt_path=None):
     """Create a separately-addressable derivative with ffmpeg. Runs in a daemon thread so the
     /transcode-video HTTP endpoint can return 202 immediately.
@@ -281,6 +381,17 @@ def _transcode_video_in_background(abs_src, derived_path=None, receipt_path=None
         original_size = os.path.getsize(abs_src)
         source_sha256 = _file_sha256(abs_src)
         derived_path = derived_path or _transcoded_video_path(abs_src)
+        os.makedirs(os.path.dirname(derived_path), exist_ok=True)
+        if receipt_path:
+            receipt = _read_transcode_receipt(receipt_path)
+            if (
+                receipt.get('source_path') != abs_src
+                or receipt.get('source_size') != original_size
+                or receipt.get('source_sha256') != source_sha256
+                or receipt.get('derived_path') != derived_path
+            ):
+                _record_transcode_receipt(receipt_path, status='STALE', error='source_changed_before_worker')
+                return None
         import imageio_ffmpeg, subprocess
         ffmpeg_bin = imageio_ffmpeg.get_ffmpeg_exe()
         tmp_out = derived_path + '.partial.mp4'
@@ -394,28 +505,37 @@ def transcode_video():
         if not _path_under_allowed_root(abs_src):
             return jsonify({'error': 'path outside upload root'}), 403
 
-        # Allocate a durable receipt and distinct immutable derivative before
-        # handing off. Consumers poll the receipt before using the derivative.
-        job_id = str(uuid.uuid4())
-        derived_path = _transcoded_video_path(abs_src)
-        receipt_path = _transcode_receipt_path(abs_src, job_id)
-        receipt = {
-            'jobId': job_id,
-            'status': 'QUEUED',
-            'source_path': abs_src,
-            'source_size': os.path.getsize(abs_src),
-            'source_sha256': _file_sha256(abs_src),
-            'derived_path': derived_path,
-            'derived_size': None,
-            'derived_sha256': None,
-        }
-        _write_transcode_receipt(receipt_path, receipt)
-        threading.Thread(
-            target=_transcode_video_in_background,
-            args=(abs_src, derived_path, receipt_path),
-            daemon=True,
-            name=f'transcode-{os.path.basename(abs_src)}',
-        ).start()
+        # Receipts and derivatives live under writable durable ppt_data, never
+        # beside source. Repeated start calls for the same exact source version
+        # reuse the durable job; a recovered RETRYABLE job is requeued with its
+        # same ID rather than creating an orphaned duplicate.
+        source_size = os.path.getsize(abs_src)
+        source_sha256 = _file_sha256(abs_src)
+        with _transcode_start_lock:
+            receipt_path, receipt = _find_current_transcode_receipt(
+                abs_src, source_size, source_sha256
+            )
+            if receipt is None:
+                job_id = str(uuid.uuid4())
+                derived_path = _transcoded_video_path(abs_src, job_id)
+                receipt_path = _transcode_receipt_path(abs_src, job_id)
+                receipt = {
+                    'jobId': job_id,
+                    'status': 'QUEUED',
+                    'source_path': abs_src,
+                    'source_size': source_size,
+                    'source_sha256': source_sha256,
+                    'derived_path': derived_path,
+                    'derived_size': None,
+                    'derived_sha256': None,
+                    'attempts': 1,
+                }
+                _write_transcode_receipt(receipt_path, receipt)
+
+            if receipt.get('status') != 'READY':
+                receipt = _start_transcode_worker(
+                    abs_src, receipt['derived_path'], receipt_path, receipt
+                )
 
         return jsonify(receipt), 202
 
@@ -428,7 +548,11 @@ def transcode_video():
 def transcode_video_receipt(job_id):
     """Return a durable transcode receipt bound to its source path."""
     try:
-        if str(uuid.UUID(job_id)) != job_id:
+        try:
+            parsed_job_id = str(uuid.UUID(job_id))
+        except (ValueError, AttributeError):
+            return jsonify({'error': 'invalid job id'}), 400
+        if parsed_job_id != job_id:
             return jsonify({'error': 'invalid job id'}), 400
         src = request.args.get('path', '')
         if not isinstance(src, str) or not src or not os.path.exists(src):
@@ -437,7 +561,12 @@ def transcode_video_receipt(job_id):
         if not _path_under_allowed_root(abs_src):
             return jsonify({'error': 'path outside upload root'}), 403
         receipt = _read_transcode_receipt(_transcode_receipt_path(abs_src, job_id))
-        if receipt.get('jobId') != job_id or receipt.get('source_path') != abs_src:
+        if (
+            receipt.get('jobId') != job_id
+            or receipt.get('source_path') != abs_src
+            or receipt.get('source_size') != os.path.getsize(abs_src)
+            or receipt.get('source_sha256') != _file_sha256(abs_src)
+        ):
             return jsonify({'error': 'receipt source mismatch'}), 409
         return jsonify(receipt)
     except FileNotFoundError:
@@ -445,6 +574,53 @@ def transcode_video_receipt(job_id):
     except Exception as e:
         log.error(f'Transcode receipt endpoint failed: {e}', exc_info=True)
         return jsonify({'error': 'transcode receipt unavailable'}), 500
+
+
+@app.route('/transcode-video/<job_id>/file', methods=['GET'])
+def transcode_video_file(job_id):
+    """Serve only a READY derivative whose receipt matches the source path.
+
+    This is an internal ppt-service endpoint. The owning Next route performs
+    public/member or private chapter authorization before proxying bytes.
+    """
+    try:
+        try:
+            parsed_job_id = str(uuid.UUID(job_id))
+        except (ValueError, AttributeError):
+            return jsonify({'error': 'invalid job id'}), 400
+        if parsed_job_id != job_id:
+            return jsonify({'error': 'invalid job id'}), 400
+        src = request.args.get('path', '')
+        if not isinstance(src, str) or not src or not os.path.exists(src):
+            return jsonify({'error': 'path required'}), 400
+        abs_src = os.path.realpath(src)
+        if not _path_under_allowed_root(abs_src):
+            return jsonify({'error': 'path outside upload root'}), 403
+        receipt = _read_transcode_receipt(_transcode_receipt_path(abs_src, job_id))
+        if (
+            receipt.get('status') != 'READY'
+            or receipt.get('jobId') != job_id
+            or receipt.get('source_path') != abs_src
+            or receipt.get('source_size') != os.path.getsize(abs_src)
+            or receipt.get('source_sha256') != _file_sha256(abs_src)
+        ):
+            return jsonify({'error': 'transcode derivative not ready'}), 409
+        derived_path = os.path.realpath(receipt.get('derived_path', ''))
+        safe_root = os.path.realpath(TRANSCODE_DATA_ROOT)
+        if (
+            not derived_path.startswith(safe_root + os.sep)
+            or derived_path == abs_src
+            or not os.path.isfile(derived_path)
+            or os.path.getsize(derived_path) != receipt.get('derived_size')
+            or _file_sha256(derived_path) != receipt.get('derived_sha256')
+        ):
+            return jsonify({'error': 'transcode derivative invalid'}), 409
+        return send_file(derived_path, mimetype='video/mp4', conditional=True)
+    except FileNotFoundError:
+        return jsonify({'error': 'transcode receipt not found'}), 404
+    except Exception as e:
+        log.error(f'Transcode derivative endpoint failed: {e}', exc_info=True)
+        return jsonify({'error': 'transcode derivative unavailable'}), 500
 
 
 @app.route('/compress-pptx', methods=['POST'])

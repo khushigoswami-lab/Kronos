@@ -1,13 +1,16 @@
 "use client";
 
-import { useState, useRef, forwardRef, useImperativeHandle } from "react";
+import { useEffect, useState, useRef, forwardRef, useImperativeHandle } from "react";
 import { Loader2, Image as ImageIcon, Film } from "lucide-react";
+import { waitForPublicVideoTranscode, type VideoTranscodeReceipt } from "@/lib/uploads/video-transcode";
 
 type FileCategory = "photo" | "logo" | "video" | "product";
 
 export interface FileUploadHandle {
   /** Open the native file picker. Used by MediaPreviewCard's "Replace" button. */
   openPicker: () => void;
+  /** Stop a pending derivative adoption when the owning media value is removed. */
+  cancelTranscode: () => void;
 }
 
 interface FileUploadProps {
@@ -17,6 +20,8 @@ interface FileUploadProps {
   index?: number;
   value: string;
   onChange: (url: string) => void;
+  /** Browser-only derivative preview. The persisted media value stays sourceUrl. */
+  onTranscodeReady?: (sourceUrl: string, derivedUrl: string) => void;
   label?: string;
   hint?: string;
   accept?: string;
@@ -40,16 +45,30 @@ interface FileUploadProps {
  */
 export const FileUpload = forwardRef<FileUploadHandle, FileUploadProps>(
   function FileUpload(
-    { token, memberId, category, index, value, onChange, label, hint, accept },
+    { token, memberId, category, index, value, onChange, onTranscodeReady, label, hint, accept },
     ref,
   ) {
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState("");
     const [localPreview, setLocalPreview] = useState<string | null>(null);
     const inputRef = useRef<HTMLInputElement>(null);
+    const transcodeAbortRef = useRef<AbortController | null>(null);
+    const versionRef = useRef(value);
+    const onTranscodeReadyRef = useRef(onTranscodeReady);
+
+    useEffect(() => {
+      versionRef.current = value;
+    }, [value]);
+
+    useEffect(() => {
+      onTranscodeReadyRef.current = onTranscodeReady;
+    }, [onTranscodeReady]);
+
+    useEffect(() => () => transcodeAbortRef.current?.abort(), []);
 
     useImperativeHandle(ref, () => ({
       openPicker: () => inputRef.current?.click(),
+      cancelTranscode: () => transcodeAbortRef.current?.abort(),
     }));
 
     const defaultAccept = {
@@ -88,8 +107,42 @@ export const FileUpload = forwardRef<FileUploadHandle, FileUploadProps>(
           throw new Error(data.error || "Upload failed");
         }
 
-        const { url } = await res.json();
-        onChange(url);
+        const uploaded = await res.json() as {
+          url: string;
+          sourceUrl?: string;
+          transcodeReceipt?: VideoTranscodeReceipt;
+        };
+        const sourceUrl = uploaded.sourceUrl || uploaded.url;
+        // This is the value version owned by this specific upload. A later
+        // replacement/removal updates versionRef and makes this job unable to
+        // overwrite it when its (potentially long) ffmpeg work completes.
+        transcodeAbortRef.current?.abort();
+        versionRef.current = sourceUrl;
+        onChange(sourceUrl);
+
+        if (category === "video" && uploaded.transcodeReceipt?.jobId) {
+          const controller = new AbortController();
+          transcodeAbortRef.current = controller;
+          void waitForPublicVideoTranscode({
+            token,
+            memberId,
+            sourceUrl,
+            jobId: uploaded.transcodeReceipt.jobId,
+            signal: controller.signal,
+          }).then((result) => {
+            if (
+              !controller.signal.aborted &&
+              result?.status === "READY" &&
+              result.derivedUrl &&
+              versionRef.current === sourceUrl
+            ) {
+              // Keep the persisted value as /uploads/... so PPT renderers can
+              // resolve its filesystem path. The owning preview may opt into
+              // this authenticated virtual derivative URL separately.
+              onTranscodeReadyRef.current?.(sourceUrl, result.derivedUrl);
+            }
+          });
+        }
       } catch (err) {
         setError(err instanceof Error ? err.message : "Upload failed");
         setLocalPreview(null);

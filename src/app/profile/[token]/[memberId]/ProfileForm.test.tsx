@@ -539,6 +539,71 @@ describe("ProfileForm — submission OTP-expired retry", () => {
       expect(screen.getByText(/Profile Submitted!/i)).toBeInTheDocument();
     });
   });
+  it("reuses one submission key and draft revision after a lost response, consumed OTP, and reverify", async () => {
+    const submissionBodies: Array<Record<string, unknown>> = [];
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url === `/api/public/${TOKEN}/members`) return { ok: true, status: 200, json: async () => membersBody } as Response;
+      if (url.endsWith("/otp/send")) return { ok: true, status: 200, json: async () => ({ maskedEmail: "x" }) } as Response;
+      if (url.endsWith("/otp/verify")) return { ok: true, status: 200, json: async () => ({}) } as Response;
+      if (url.endsWith(`/${MEMBER_ID}/profile`) && method === "GET") {
+        return { ok: true, status: 200, json: async () => baseProfileBody } as Response;
+      }
+      if (url.endsWith(`/${MEMBER_ID}/profile`) && method === "POST") {
+        submissionBodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+        if (submissionBodies.length === 1) {
+          // The server accepted A, but its 200 was lost before this browser
+          // received it. The client must retain A for every retry.
+          throw new TypeError("dropped response");
+        }
+        if (submissionBodies.length === 2) {
+          return { ok: false, status: 401, json: async () => ({ error: "consumed OTP" }) } as Response;
+        }
+        return { ok: true, status: 200, json: async () => ({ data: { id: "submission-a" } }) } as Response;
+      }
+      if (url.endsWith("/profile/draft") && method === "GET") {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ data: null, updatedAt: null, draftId: "draft-1", revision: 7 }),
+        } as Response;
+      }
+      if (url.endsWith("/profile/status")) return { ok: true, status: 200, json: async () => ({ pendingSubmission: null, lastApprovedAt: null }) } as Response;
+      return { ok: true, status: 200, json: async () => ({}) } as Response;
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<ProfileForm token={TOKEN} chapterName="K" preSelectedMemberId={MEMBER_ID} />);
+    await waitFor(() => screen.getByText(/Send Verification Code/i));
+    fireEvent.click(screen.getByRole("button", { name: /Send Verification Code/i }));
+    await waitFor(() => screen.getByPlaceholderText("------"));
+    fireEvent.change(screen.getByPlaceholderText("------"), { target: { value: "111111" } });
+    fireEvent.click(screen.getByRole("button", { name: /Verify & Submit/i }));
+    await waitFor(() => screen.getByPlaceholderText("First name"));
+
+    fireEvent.click(screen.getByRole("button", { name: /Submit Profile/i }));
+    await waitFor(() => expect(submissionBodies).toHaveLength(1));
+
+    // A browser retry gets the expected consumed-OTP response. Reverification
+    // must replay the very same logical submission, not generate request B.
+    fireEvent.click(screen.getByRole("button", { name: /Submit Profile/i }));
+    await waitFor(() => expect(submissionBodies).toHaveLength(2));
+    await waitFor(() => screen.getByText(/Send Verification Code/i));
+    fireEvent.click(screen.getByRole("button", { name: /Send Verification Code/i }));
+    await waitFor(() => screen.getByPlaceholderText("------"));
+    fireEvent.change(screen.getByPlaceholderText("------"), { target: { value: "222222" } });
+    fireEvent.click(screen.getByRole("button", { name: /Verify & Submit/i }));
+    await waitFor(() => expect(submissionBodies).toHaveLength(3));
+
+    expect(submissionBodies.map((body) => body.requestId)).toEqual([
+      submissionBodies[0].requestId,
+      submissionBodies[0].requestId,
+      submissionBodies[0].requestId,
+    ]);
+    expect(submissionBodies.map((body) => body.draftId)).toEqual(["draft-1", "draft-1", "draft-1"]);
+    expect(submissionBodies.map((body) => body.expectedDraftRevision)).toEqual([7, 7, 7]);
+    expect(submissionBodies.map((body) => body.otpCode)).toEqual(["111111", "111111", "222222"]);
+  });
 });
 
 describe("ProfileForm — autosave/submit race", () => {

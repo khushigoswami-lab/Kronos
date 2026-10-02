@@ -9,6 +9,7 @@ background; we don't need to wait for it.
 """
 
 import hashlib
+import json
 import os
 import sys
 import time
@@ -20,6 +21,15 @@ import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
 import app as app_module
+
+
+@pytest.fixture(autouse=True)
+def isolated_transcode_data_root(tmp_path, monkeypatch):
+    """No test may write receipts or derivatives beside repository fixtures."""
+    monkeypatch.setattr(
+        app_module, "TRANSCODE_DATA_ROOT", str(tmp_path / "ppt-data" / "transcodes")
+    )
+    monkeypatch.setattr(app_module, "_transcode_workers", set())
 
 
 @pytest.fixture
@@ -84,7 +94,7 @@ def test_transcode_video_returns_202_immediately(client, fake_video, monkeypatch
     )
     assert body['source_path'] == os.path.realpath(fake_video)
     assert body['derived_path'] != body['source_path']
-    assert '.derived-' in body['derived_path']
+    assert os.path.basename(body['derived_path']) == 'derivative.mp4'
 
     # Allow the daemon thread time to finish so it doesn't bleed into the
     # next test (defensive — daemon threads die with the process anyway).
@@ -113,6 +123,118 @@ def test_transcode_video_404_for_nonexistent_file(client):
     thread fails silently with no caller signal)."""
     response = client.post('/transcode-video', json={'path': '/nonexistent/path.mp4'})
     assert response.status_code == 404
+
+
+def test_transcode_receipt_and_derivative_use_writable_data_root_for_readonly_source(
+    client, tmp_path, monkeypatch
+):
+    """P08: profile source may be /app/uploads:ro; job state cannot be a sidecar."""
+    source = tmp_path / "readonly-profile" / "member-a" / "video-v1.mp4"
+    source.parent.mkdir(parents=True)
+    source_bytes = b"immutable-source" * 256
+    source.write_bytes(source_bytes)
+    data_root = tmp_path / "ppt-data" / "transcodes"
+    monkeypatch.setattr(app_module, "TRANSCODE_DATA_ROOT", str(data_root))
+    monkeypatch.setattr(app_module, "_path_under_allowed_root", lambda _path: True)
+
+    monkeypatch.setitem(
+        sys.modules,
+        "imageio_ffmpeg",
+        types.SimpleNamespace(get_ffmpeg_exe=lambda: "/fake/ffmpeg"),
+    )
+    import subprocess as _subprocess
+
+    class _FakeResult:
+        returncode = 0
+        stderr = ""
+        stdout = ""
+
+    def create_derivative(cmd, **_kwargs):
+        with open(cmd[-1], "wb") as output:
+            output.write(b"derived")
+        return _FakeResult()
+
+    monkeypatch.setattr(_subprocess, "run", create_derivative)
+    response = client.post("/transcode-video", json={"path": str(source)})
+    assert response.status_code == 202
+    queued = response.get_json()
+    assert queued["status"] == "QUEUED"
+    assert os.path.realpath(queued["derived_path"]).startswith(os.path.realpath(data_root) + os.sep)
+
+    time.sleep(0.1)
+    receipt_response = client.get(
+        f"/transcode-video/{queued['jobId']}", query_string={"path": str(source)}
+    )
+    assert receipt_response.status_code == 200
+    ready = receipt_response.get_json()
+    assert ready["status"] == "READY"
+    assert source.read_bytes() == source_bytes
+    assert os.path.exists(ready["derived_path"])
+
+
+def test_transcode_restart_marks_queued_receipt_retryable(tmp_path, monkeypatch):
+    """A daemon lost at restart must not strand a durable QUEUED receipt."""
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"source")
+    data_root = tmp_path / "ppt-data" / "transcodes"
+    monkeypatch.setattr(app_module, "TRANSCODE_DATA_ROOT", str(data_root))
+    job_id = "00000000-0000-4000-8000-000000000091"
+    receipt_path = app_module._transcode_receipt_path(str(source), job_id)
+    os.makedirs(os.path.dirname(receipt_path), exist_ok=True)
+    with open(receipt_path, "w", encoding="utf-8") as receipt_file:
+        json.dump({
+            "jobId": job_id, "status": "QUEUED", "source_path": str(source),
+            "source_size": source.stat().st_size,
+            "source_sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
+            "derived_path": app_module._transcoded_video_path(str(source), job_id),
+            "derived_size": None, "derived_sha256": None,
+        }, receipt_file)
+
+    app_module._recover_pending_transcodes()
+    assert app_module._read_transcode_receipt(receipt_path)["status"] == "RETRYABLE"
+
+
+def test_transcode_receipt_rejects_malformed_job_id(client, fake_video, monkeypatch):
+    monkeypatch.setattr(app_module, "_path_under_allowed_root", lambda _path: True)
+    response = client.get("/transcode-video/not-a-uuid", query_string={"path": fake_video})
+    assert response.status_code == 400
+
+
+def test_transcode_file_serves_only_a_ready_derivative_bound_to_current_source(
+    client, tmp_path, monkeypatch
+):
+    source = tmp_path / "readonly-profile" / "member-a" / "video-v1.mp4"
+    source.parent.mkdir(parents=True)
+    source_bytes = b"original-video" * 64
+    source.write_bytes(source_bytes)
+    monkeypatch.setattr(app_module, "_path_under_allowed_root", lambda _path: True)
+    job_id = "00000000-0000-4000-8000-000000000092"
+    derived_path = app_module._transcoded_video_path(str(source), job_id)
+    os.makedirs(os.path.dirname(derived_path), exist_ok=True)
+    derived_bytes = b"playable-derived-video"
+    with open(derived_path, "wb") as derivative:
+        derivative.write(derived_bytes)
+    app_module._write_transcode_receipt(
+        app_module._transcode_receipt_path(str(source), job_id),
+        {
+            "jobId": job_id,
+            "status": "READY",
+            "source_path": str(source),
+            "source_size": len(source_bytes),
+            "source_sha256": hashlib.sha256(source_bytes).hexdigest(),
+            "derived_path": derived_path,
+            "derived_size": len(derived_bytes),
+            "derived_sha256": hashlib.sha256(derived_bytes).hexdigest(),
+        },
+    )
+
+    ready = client.get(f"/transcode-video/{job_id}/file", query_string={"path": str(source)})
+    assert ready.status_code == 200
+    assert ready.data == derived_bytes
+
+    source.write_bytes(b"newer-source-version")
+    stale = client.get(f"/transcode-video/{job_id}/file", query_string={"path": str(source)})
+    assert stale.status_code == 409
 
 
 def test_transcode_keeps_original_bytes_and_records_a_distinct_derived_file(tmp_path, monkeypatch):

@@ -1,13 +1,13 @@
 "use client";
 
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { FilmIcon, Loader2, RefreshCw, Trash2, Info } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { FieldProps } from "./types";
-import { uploadVideoWithCompression } from "./upload";
+import { uploadVideoWithCompression, waitForSlideVideoTranscode } from "./upload";
 import { shouldCompress } from "./compress-video";
 import {
   VIDEO_MAX_BYTES,
@@ -46,9 +46,28 @@ export function VideoUploadField({
   const [transcoded, setTranscoded] = useState(false);
   const [originalSize, setOriginalSize] = useState<number | undefined>(undefined);
   const [finalSize, setFinalSize] = useState<number | undefined>(undefined);
+  const [optimizedPreview, setOptimizedPreview] = useState<{ source: string; url: string } | null>(null);
+  const transcodeAbortRef = useRef<AbortController | null>(null);
 
   const url = value ?? field.default ?? "";
+  const sourceVersionRef = useRef(url);
   const filename = url ? url.split("/").pop() ?? url : "";
+
+  useEffect(() => {
+    if (sourceVersionRef.current !== url) {
+      transcodeAbortRef.current?.abort();
+      sourceVersionRef.current = url;
+      setOptimizedPreview((current) => current?.source === url ? current : null);
+    }
+  }, [url]);
+
+  useEffect(() => {
+    transcodeAbortRef.current?.abort();
+    sourceVersionRef.current = url;
+    setOptimizedPreview(null);
+  }, [chapterId, slideId]);
+
+  useEffect(() => () => transcodeAbortRef.current?.abort(), []);
 
   const triggerPicker = () => {
     if (disabled || busy) return;
@@ -81,9 +100,32 @@ export function VideoUploadField({
           setProgress(pct);
         },
       });
-      onChange(result.fileUrl);
+      const sourceFileUrl = result.sourceFileUrl ?? result.fileUrl;
+      transcodeAbortRef.current?.abort();
+      sourceVersionRef.current = sourceFileUrl;
+      onChange(sourceFileUrl);
       if (typeof result.size === "number") setFinalSize(result.size);
       if (result.transcoded) setTranscoded(true);
+      if (result.transcodeReceipt?.jobId) {
+        const controller = new AbortController();
+        transcodeAbortRef.current = controller;
+        void waitForSlideVideoTranscode({
+          chapterId,
+          slideId,
+          sourceFileUrl,
+          jobId: result.transcodeReceipt.jobId,
+          signal: controller.signal,
+        }).then((status) => {
+          if (
+            !controller.signal.aborted &&
+            status?.status === "READY" &&
+            status.previewUrl &&
+            sourceVersionRef.current === sourceFileUrl
+          ) {
+            setOptimizedPreview({ source: sourceFileUrl, url: status.previewUrl });
+          }
+        });
+      }
     } catch (e) {
       setUploadError(e instanceof Error ? e.message : "Upload failed");
     } finally {
@@ -97,6 +139,9 @@ export function VideoUploadField({
 
   const handleRemove = () => {
     if (disabled || busy) return;
+    transcodeAbortRef.current?.abort();
+    sourceVersionRef.current = "";
+    setOptimizedPreview(null);
     onChange("");
     setUploadError(null);
     setTranscoded(false);
@@ -129,7 +174,7 @@ export function VideoUploadField({
       {url && !busy ? (
         <div className="flex flex-col gap-2 rounded-md border border-border bg-muted/30 p-3">
           <video
-            src={url}
+            src={optimizedPreview?.source === url ? optimizedPreview.url : url}
             controls
             preload="metadata"
             className="max-h-48 w-full rounded bg-black"
