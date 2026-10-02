@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
-import { notFound, redirect } from "next/navigation";
 import ProfileFormPage from "./page";
 
 const mocks = vi.hoisted(() => ({
@@ -8,11 +7,6 @@ const mocks = vi.hoisted(() => ({
   findFirst: vi.fn(),
   findTheme: vi.fn(),
   findLayoutAsset: vi.fn(),
-}));
-
-vi.mock("next/navigation", () => ({
-  notFound: vi.fn(),
-  redirect: vi.fn(),
 }));
 
 vi.mock("@/lib/public-token", () => ({
@@ -104,20 +98,29 @@ describe("ProfileFormPage", () => {
   it("redirects an opaque token without changing the member identity", async () => {
     mocks.resolveChapterByToken.mockResolvedValue({ ...KRONOS, matchedBy: "token" });
 
-    await ProfileFormPage({
-      params: Promise.resolve({ token: "opaque-kronos-token", memberId: "member-a" }),
+    await expect(
+      ProfileFormPage({
+        params: Promise.resolve({ token: "opaque-kronos-token", memberId: "member-a" }),
+      }),
+    ).rejects.toMatchObject({
+      digest: "NEXT_REDIRECT;replace;/profile/kronos/member-a;307;",
     });
 
-    expect(redirect).toHaveBeenCalledWith("/profile/kronos/member-a");
+    expect(mocks.findFirst).not.toHaveBeenCalled();
   });
 
   it("does not load a member from another chapter", async () => {
     mocks.findFirst.mockResolvedValue(null);
 
-    await ProfileFormPage({
-      params: Promise.resolve({ token: "kronos", memberId: "foreign-member" }),
+    await expect(
+      ProfileFormPage({
+        params: Promise.resolve({ token: "kronos", memberId: "foreign-member" }),
+      }),
+    ).rejects.toMatchObject({
+      digest: "NEXT_HTTP_ERROR_FALLBACK;404",
     });
 
-    expect(notFound).toHaveBeenCalledOnce();
+    expect(mocks.findTheme).not.toHaveBeenCalled();
+    expect(mocks.findLayoutAsset).not.toHaveBeenCalled();
   });
 });

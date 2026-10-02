@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
-import { redirect } from "next/navigation";
 import ProfileTokenPage from "./page";
 
 const mocks = vi.hoisted(() => ({
@@ -8,11 +7,6 @@ const mocks = vi.hoisted(() => ({
   findMany: vi.fn(),
   findTheme: vi.fn(),
   findLayoutAsset: vi.fn(),
-}));
-
-vi.mock("next/navigation", () => ({
-  notFound: vi.fn(),
-  redirect: vi.fn(),
 }));
 
 vi.mock("@/lib/public-token", () => ({
@@ -92,8 +86,12 @@ describe("ProfileTokenPage", () => {
   it("redirects an opaque chapter token to its canonical chapter URL", async () => {
     mocks.resolveChapterByToken.mockResolvedValue({ ...KRONOS, matchedBy: "token" });
 
-    await ProfileTokenPage({ params: Promise.resolve({ token: "opaque-kronos-token" }) });
+    await expect(
+      ProfileTokenPage({ params: Promise.resolve({ token: "opaque-kronos-token" }) }),
+    ).rejects.toMatchObject({
+      digest: "NEXT_REDIRECT;replace;/profile/kronos;307;",
+    });
 
-    expect(redirect).toHaveBeenCalledWith("/profile/kronos");
+    expect(mocks.findMany).not.toHaveBeenCalled();
   });
 });
