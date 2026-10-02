@@ -180,8 +180,11 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
   // ProfileSubmission row stores the FULL validated payload as a self-contained
   // snapshot — combined with ProfileSnapshot rows captured at approval time,
   // this gives us the complete history every form fill produced.
-  const requestId = typeof bodyRequestId === "string" && bodyRequestId.length > 0
+  const clientRequestId = typeof bodyRequestId === "string" && bodyRequestId.length > 0
     ? bodyRequestId
+    : null;
+  const requestId = clientRequestId
+    ? clientRequestId
     : `legacy:submit:${canonicalJsonSha256(parsed.data)}`;
   const write = await prisma.$transaction((tx) => submitProfileRevision(tx, {
     chapterId: chapter.id,
@@ -190,6 +193,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     requestId,
     draftId: typeof draftId === "string" ? draftId : undefined,
     expectedDraftRevision: typeof expectedDraftRevision === "number" ? expectedDraftRevision : undefined,
+    legacy: !clientRequestId,
   }));
   if (!write.ok) {
     return NextResponse.json({ error: "This draft was already submitted or changed in another session", ...write }, { status: write.status });

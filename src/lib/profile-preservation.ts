@@ -46,6 +46,9 @@ export interface ProfileDraftWriteInput {
   draftId?: string;
   expectedRevision?: number;
   startNewDraft?: boolean;
+  /** The first-server compatibility adapter sets this for a request that did
+   * not carry the revision/request-ID controls. */
+  legacy?: boolean;
 }
 
 export interface ProfileSubmissionWriteInput {
@@ -55,6 +58,7 @@ export interface ProfileSubmissionWriteInput {
   requestId: string;
   draftId?: string;
   expectedDraftRevision?: number;
+  legacy?: boolean;
 }
 
 export interface ProfileSubmissionWriteSuccess {
@@ -207,6 +211,10 @@ function conflict(currentRevision: number): ProfileWriteConflict {
   return { ok: false, status: 409, currentRevision, recoverable: true };
 }
 
+function sameCanonicalPayload(left: unknown, right: unknown): boolean {
+  return canonicalJsonSha256(left) === canonicalJsonSha256(right);
+}
+
 function validRequestId(requestId: string): boolean {
   return requestId.length > 0 && requestId.length <= 200;
 }
@@ -230,10 +238,76 @@ async function findIdempotentEnvelope(
   return parsed.kind === "preservation" ? parsed.envelope : null;
 }
 
+async function allowDraftHeadReopen(tx: TxClient, draftId: string): Promise<void> {
+  await tx.$executeRaw(
+    Prisma.sql`SELECT set_config('profile_preservation.reopen_draft_id', ${draftId}, true)`,
+  );
+}
+
+async function archiveLegacyDraftConflict(
+  tx: TxClient,
+  input: ProfileDraftWriteInput,
+  head: { id: string; revision: number; state: string } | null,
+): Promise<void> {
+  if (!input.legacy) return;
+  const previous = await findIdempotentEnvelope(tx, {
+    ...input,
+    sourceEvent: "draft.legacy_conflict",
+  });
+  if (previous) return;
+  await appendProfileRevision(tx, {
+    chapterId: input.chapterId,
+    memberId: input.memberId,
+    sourceEvent: "draft.legacy_conflict",
+    envelope: buildPreservationEnvelope({
+      entityKind: "DRAFT",
+      entityId: head?.id ?? input.draftId ?? "no-draft-head",
+      revision: head?.revision ?? 0,
+      requestId: input.requestId,
+      payload: {
+        state: "CONFLICT",
+        receivedDraftData: input.draftData,
+        headState: head?.state ?? null,
+      },
+    }),
+  });
+}
+
+async function archiveLegacySubmissionConflict(
+  tx: TxClient,
+  input: ProfileSubmissionWriteInput,
+  head: { id: string; revision: number; state: string } | null,
+): Promise<void> {
+  if (!input.legacy) return;
+  const previous = await findIdempotentEnvelope(tx, {
+    ...input,
+    sourceEvent: "submission.legacy_conflict",
+  });
+  if (previous) return;
+  await appendProfileRevision(tx, {
+    chapterId: input.chapterId,
+    memberId: input.memberId,
+    sourceEvent: "submission.legacy_conflict",
+    envelope: buildPreservationEnvelope({
+      entityKind: "SUBMISSION",
+      entityId: head?.id ?? input.draftId ?? "no-draft-head",
+      revision: head?.revision ?? 0,
+      requestId: input.requestId,
+      payload: {
+        state: "CONFLICT",
+        receivedProfileData: input.profileData,
+        headState: head?.state ?? null,
+      },
+    }),
+  });
+}
+
 /**
  * Serializes an editable draft write with the exact database lock used by the
- * legacy bridge. A sealed head is never reopened: callers must explicitly
- * request a new draft, which creates a new row and retains the old head.
+ * legacy bridge. The single legacy draft row remains the head for old Prisma
+ * `findUnique` and `ON CONFLICT(memberId)` clients. Prior payloads are
+ * retained in the immutable ledger before an explicit next edit advances that
+ * same row from a sealed state back to EDITING.
  */
 export async function saveProfileDraftRevision(
   tx: TxClient,
@@ -246,7 +320,9 @@ export async function saveProfileDraftRevision(
     ...input,
     sourceEvent: "draft.autosave",
   });
+  const autosavePayload = { state: "EDITING", draftData: input.draftData };
   if (replay) {
+    if (!sameCanonicalPayload(replay.payload, autosavePayload)) return conflict(replay.revision);
     return {
       ok: true,
       entityId: replay.entityId,
@@ -255,47 +331,65 @@ export async function saveProfileDraftRevision(
     };
   }
 
-  const latestDraft = await tx.profileDraft.findFirst({
-    where: { memberId: input.memberId, state: "EDITING" },
-    orderBy: { updatedAt: "desc" },
+  const head = await tx.profileDraft.findUnique({
+    where: { memberId: input.memberId },
     select: { id: true, memberId: true, draftData: true, revision: true, state: true },
   });
 
-  const editable = latestDraft?.state === "EDITING" ? latestDraft : null;
-  if (input.draftId && (!editable || editable.id !== input.draftId)) {
-    const retained = await tx.profileDraft.findFirst({
-      where: { id: input.draftId, memberId: input.memberId },
-      select: { revision: true },
-    });
-    return conflict(retained?.revision ?? latestDraft?.revision ?? 0);
-  }
-
-  if (editable && input.startNewDraft) return conflict(editable.revision);
-
-  if (editable && input.expectedRevision !== undefined && editable.revision !== input.expectedRevision) {
-    return conflict(editable.revision);
+  if (input.draftId && (!head || head.id !== input.draftId)) {
+    await archiveLegacyDraftConflict(tx, input, head);
+    return conflict(head?.revision ?? 0);
   }
 
   let draft: { id: string; revision: number };
-  if (editable) {
-    draft = await tx.profileDraft.update({
-      where: { id: editable.id },
-      data: { draftData: input.draftData as Prisma.InputJsonValue, revision: editable.revision + 1 },
-      select: { id: true, revision: true },
-    });
-  } else {
-    const retainedHead = await tx.profileDraft.findFirst({
-      where: { memberId: input.memberId },
-      orderBy: { updatedAt: "desc" },
-      select: { revision: true, state: true },
-    });
-    if (retainedHead && !input.startNewDraft) return conflict(retainedHead.revision);
+  if (!head) {
     draft = await tx.profileDraft.create({
       data: {
         memberId: input.memberId,
         draftData: input.draftData as Prisma.InputJsonValue,
         revision: 1,
         state: "EDITING",
+      },
+      select: { id: true, revision: true },
+    });
+  } else if (head.state === "EDITING") {
+    if (input.startNewDraft || (input.expectedRevision !== undefined && head.revision !== input.expectedRevision)) {
+      await archiveLegacyDraftConflict(tx, input, head);
+      return conflict(head.revision);
+    }
+    draft = await tx.profileDraft.update({
+      where: { id: head.id },
+      data: { draftData: input.draftData as Prisma.InputJsonValue, revision: head.revision + 1 },
+      select: { id: true, revision: true },
+    });
+  } else {
+    if (
+      !input.startNewDraft ||
+      input.draftId !== head.id ||
+      input.expectedRevision !== head.revision
+    ) {
+      await archiveLegacyDraftConflict(tx, input, head);
+      return conflict(head.revision);
+    }
+    await appendProfileRevision(tx, {
+      chapterId: input.chapterId,
+      memberId: input.memberId,
+      sourceEvent: "draft.new",
+      envelope: buildPreservationEnvelope({
+        entityKind: "DRAFT",
+        entityId: head.id,
+        revision: head.revision,
+        requestId: input.requestId,
+        payload: { state: head.state, draftData: head.draftData },
+      }),
+    });
+    await allowDraftHeadReopen(tx, head.id);
+    draft = await tx.profileDraft.update({
+      where: { id: head.id },
+      data: {
+        draftData: input.draftData as Prisma.InputJsonValue,
+        state: "EDITING",
+        revision: head.revision + 1,
       },
       select: { id: true, revision: true },
     });
@@ -310,7 +404,7 @@ export async function saveProfileDraftRevision(
       entityId: draft.id,
       revision: draft.revision,
       requestId: input.requestId,
-      payload: { state: "EDITING", draftData: input.draftData },
+      payload: autosavePayload,
     }),
   });
   return { ok: true, entityId: draft.id, revision: draft.revision, replayed: false };
@@ -333,6 +427,7 @@ export async function submitProfileRevision(
     sourceEvent: "submission.submit",
   });
   if (replay) {
+    if (!sameCanonicalPayload(replay.payload, input.profileData)) return conflict(replay.revision);
     return {
       ok: true,
       submission: { id: replay.entityId, revision: replay.revision },
@@ -341,19 +436,17 @@ export async function submitProfileRevision(
     };
   }
 
-  const draft = input.draftId
-    ? await tx.profileDraft.findFirst({
-        where: { id: input.draftId, memberId: input.memberId },
-        select: { id: true, revision: true, state: true, draftData: true },
-      })
-    : await tx.profileDraft.findFirst({
-        where: { memberId: input.memberId, state: "EDITING" },
-        orderBy: { updatedAt: "desc" },
-        select: { id: true, revision: true, state: true, draftData: true },
-      });
-  if (draft && draft.state !== "EDITING") return conflict(draft.revision);
-  if (draft && input.expectedDraftRevision !== undefined && draft.revision !== input.expectedDraftRevision) {
-    return conflict(draft.revision);
+  const draft = await tx.profileDraft.findUnique({
+    where: { memberId: input.memberId },
+    select: { id: true, revision: true, state: true, draftData: true },
+  });
+  if (
+    (input.draftId && (!draft || draft.id !== input.draftId)) ||
+    (draft && draft.state !== "EDITING") ||
+    (draft && input.expectedDraftRevision !== undefined && draft.revision !== input.expectedDraftRevision)
+  ) {
+    await archiveLegacySubmissionConflict(tx, input, draft);
+    return conflict(draft?.revision ?? 0);
   }
 
   const profile = await tx.memberProfile.findUnique({
@@ -366,8 +459,23 @@ export async function submitProfileRevision(
   const pending = await tx.profileSubmission.findFirst({
     where: { memberId: input.memberId, status: "PENDING" },
     orderBy: { submittedAt: "desc" },
-    select: { id: true, revision: true },
+    select: { id: true, revision: true, submittedData: true },
   });
+  if (pending) {
+    await appendProfileRevision(tx, {
+      chapterId: input.chapterId,
+      memberId: input.memberId,
+      sourceEvent: "submission.supersede",
+      submissionId: pending.id,
+      envelope: buildPreservationEnvelope({
+        entityKind: "SUBMISSION",
+        entityId: pending.id,
+        revision: pending.revision,
+        requestId: input.requestId,
+        payload: pending.submittedData,
+      }),
+    });
+  }
   const submission = pending
     ? await tx.profileSubmission.update({
         where: { id: pending.id },

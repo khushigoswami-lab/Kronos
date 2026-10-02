@@ -19,9 +19,7 @@ function transactionWithDraft(draft: Record<string, unknown> | null) {
       create: vi.fn().mockResolvedValue({ id: "snapshot-1" }),
     },
     profileDraft: {
-      findFirst: vi.fn()
-        .mockResolvedValueOnce(draft)
-        .mockResolvedValueOnce(draft),
+      findUnique: vi.fn().mockResolvedValue(draft),
       create: vi.fn(),
       update: vi.fn(),
     },
@@ -61,7 +59,7 @@ describe("saveProfileDraftRevision", () => {
     expect(tx.profileSnapshot.create).not.toHaveBeenCalled();
   });
 
-  it("creates a distinct editable draft only after an explicit start-new-draft request", async () => {
+  it("advances the same legacy unique head only after explicit start-new-draft", async () => {
     const sealed = {
       id: "sealed-draft",
       memberId: MEMBER_ID,
@@ -70,25 +68,28 @@ describe("saveProfileDraftRevision", () => {
       state: "DISCARDED",
     };
     const tx = transactionWithDraft(sealed);
-    vi.mocked(tx.profileDraft.create).mockResolvedValue({
-      id: "new-draft",
+    vi.mocked(tx.profileDraft.update).mockResolvedValue({
+      id: "sealed-draft",
       memberId: MEMBER_ID,
-      revision: 1,
+      revision: 5,
       state: "EDITING",
     });
 
     const result = await saveProfileDraftRevision(
       tx as never,
-      input({ startNewDraft: true, requestId: "autosave-request-2" }),
+      input({ startNewDraft: true, draftId: "sealed-draft", expectedRevision: 4, requestId: "autosave-request-2" }),
     );
 
-    expect(result).toMatchObject({ ok: true, entityId: "new-draft", revision: 1, replayed: false });
-    expect(tx.profileDraft.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({ memberId: MEMBER_ID, state: "EDITING", revision: 1 }),
+    expect(result).toMatchObject({ ok: true, entityId: "sealed-draft", revision: 5, replayed: false });
+    expect(tx.profileDraft.create).not.toHaveBeenCalled();
+    expect(tx.profileDraft.update).toHaveBeenCalledWith({
+      where: { id: "sealed-draft" },
+      data: expect.objectContaining({ state: "EDITING", revision: 5 }),
       select: expect.any(Object),
     });
-    expect(tx.profileSnapshot.create).toHaveBeenCalledWith(expect.objectContaining({
-      data: expect.objectContaining({ source: "preservation_v1:draft.autosave" }),
+    expect(tx.profileSnapshot.create).toHaveBeenCalledTimes(2);
+    expect(tx.profileSnapshot.create).toHaveBeenNthCalledWith(1, expect.objectContaining({
+      data: expect.objectContaining({ source: "preservation_v1:draft.new" }),
     }));
   });
 
@@ -98,7 +99,7 @@ describe("saveProfileDraftRevision", () => {
       $executeRaw: vi.fn().mockResolvedValue(1),
       profileSnapshot: { findFirst: vi.fn().mockResolvedValue(null), create: vi.fn().mockResolvedValue({ id: "snapshot" }) },
       profileDraft: {
-        findFirst: vi.fn().mockResolvedValue(editing),
+        findUnique: vi.fn().mockResolvedValue(editing),
         update: vi.fn().mockResolvedValue({ id: "editing-draft", revision: 3 }),
       },
       memberProfile: { findUnique: vi.fn().mockResolvedValue({ id: "profile-1" }), create: vi.fn() },
@@ -122,5 +123,25 @@ describe("saveProfileDraftRevision", () => {
     expect(tx.profileSnapshot.create).toHaveBeenNthCalledWith(2, expect.objectContaining({
       data: expect.objectContaining({ source: "preservation_v1:submission.submit" }),
     }));
+  });
+
+  it("replays only the same payload for a request ID and rejects conflicting reuse", async () => {
+    const replayEnvelope = {
+      schemaVersion: 1, entityKind: "DRAFT", entityId: "draft-1", revision: 3,
+      requestId: "autosave-request-1", payload: { state: "EDITING", draftData: { displayFirstName: "Delayed" } },
+      canonicalJsonSha256: "hash", mediaRefs: [],
+    };
+    const tx = transactionWithDraft(null);
+    vi.mocked(tx.profileSnapshot.findFirst).mockResolvedValue({
+      source: "preservation_v1:draft.autosave", snapshotJson: replayEnvelope,
+    });
+
+    expect(await saveProfileDraftRevision(tx as never, input())).toMatchObject({
+      ok: true, entityId: "draft-1", revision: 3, replayed: true,
+    });
+    expect(await saveProfileDraftRevision(tx as never, input({ draftData: { displayFirstName: "Different" } }))).toEqual({
+      ok: false, status: 409, currentRevision: 3, recoverable: true,
+    });
+    expect(tx.profileDraft.update).not.toHaveBeenCalled();
   });
 });

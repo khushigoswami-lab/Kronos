@@ -32,12 +32,10 @@ DO $$ BEGIN
 EXCEPTION WHEN duplicate_column THEN NULL;
 END $$;
 
--- A sealed draft must be retained while a member starts a distinct new
--- editable draft. Existing row IDs and data are unchanged; only the former
--- one-row-per-member restriction is relaxed.
-ALTER TABLE "ProfileDraft" DROP CONSTRAINT IF EXISTS "ProfileDraft_memberId_key";
-DROP INDEX IF EXISTS "ProfileDraft_memberId_key";
-
+-- Keep the legacy one-row-per-member unique index intact. Pre-preservation
+-- Prisma clients use it as their ON CONFLICT target and expect Member's
+-- singular profileDraft relation. Historical draft payloads live in the
+-- append-only ProfileSnapshot ledger; a fresh edit advances the same head.
 CREATE INDEX IF NOT EXISTS "ProfileDraft_memberId_state_revision_idx"
   ON "ProfileDraft" ("memberId", "state", "revision");
 
@@ -153,9 +151,11 @@ BEGIN
       to_jsonb(OLD),
       'preservation_bridge_v1:ProfileDraft:DELETE:old'
     );
-    UPDATE "ProfileDraft"
-    SET "state" = 'DISCARDED', "revision" = "revision" + 1, "updatedAt" = CURRENT_TIMESTAMP
-    WHERE "id" = OLD."id";
+    IF OLD."state" = 'EDITING' THEN
+      UPDATE "ProfileDraft"
+      SET "state" = 'DISCARDED', "revision" = "revision" + 1, "updatedAt" = CURRENT_TIMESTAMP
+      WHERE "id" = OLD."id";
+    END IF;
     RETURN NULL;
   END IF;
 
@@ -163,8 +163,10 @@ BEGIN
 END;
 $$;
 
--- A protected sealed draft is a retained head. A service may move an EDITING
--- draft to SUBMITTED or DISCARDED, but no later old writer may change it.
+-- A protected sealed draft is a retained head. The service can begin the next
+-- explicit edit only after it has archived the sealed payload and set this
+-- transaction-local exact head ID. Legacy ON CONFLICT updates lack that
+-- setting, so they cannot reopen or overwrite a sealed head.
 CREATE OR REPLACE FUNCTION "profile_preservation_draft_update_guard_v1"()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -175,10 +177,26 @@ DECLARE
 BEGIN
   SELECT "chapterId" INTO chapter_id FROM "Member" WHERE "id" = OLD."memberId";
   SELECT "profilePreservationRequired" INTO protected FROM "Chapter" WHERE "id" = chapter_id;
-  IF COALESCE(protected, false) AND OLD."state" <> 'EDITING' THEN
-    RAISE EXCEPTION 'Protected sealed profile draft cannot be updated';
+  IF COALESCE(protected, false) IS NOT TRUE THEN
+    RETURN NEW;
   END IF;
-  RETURN NEW;
+
+  IF OLD."state" = 'EDITING' THEN
+    -- Old Prisma clients omit revision from their UPSERT update clause. Give
+    -- those compatible writes a monotonic revision before the bridge sees NEW.
+    IF NEW."revision" <= OLD."revision" THEN
+      NEW."revision" := OLD."revision" + 1;
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  IF current_setting('profile_preservation.reopen_draft_id', true) = OLD."id"
+    AND NEW."state" = 'EDITING'
+    AND NEW."revision" = OLD."revision" + 1 THEN
+    RETURN NEW;
+  END IF;
+
+  RAISE EXCEPTION 'Protected sealed profile draft cannot be updated';
 END;
 $$;
 

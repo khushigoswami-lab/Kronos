@@ -29,17 +29,11 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
     return NextResponse.json({ error: "Member not found" }, { status: 404 });
   }
 
-  const draft = await prisma.profileDraft.findFirst({
-    where: { memberId, state: "EDITING" },
-    orderBy: { updatedAt: "desc" },
-  });
-  const sealedDraft = draft
-    ? null
-    : await prisma.profileDraft.findFirst({
-        where: { memberId, state: { not: "EDITING" } },
-        orderBy: { updatedAt: "desc" },
-        select: { id: true, revision: true, state: true },
-      });
+  const head = await prisma.profileDraft.findUnique({ where: { memberId } });
+  const draft = head?.state === "EDITING" ? head : null;
+  const sealedDraft = !draft && head
+    ? { id: head.id, revision: head.revision, state: head.state }
+    : null;
 
   return NextResponse.json({
     data: draft?.draftData ?? null,
@@ -100,8 +94,11 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
 
   // Cast: zod validation is intentionally skipped — drafts are partial and
   // messy by design. Prisma will accept any JSON-serializable value.
-  const requestId = typeof body?.requestId === "string" && body.requestId.length > 0
+  const clientRequestId = typeof body?.requestId === "string" && body.requestId.length > 0
     ? body.requestId
+    : null;
+  const requestId = clientRequestId
+    ? clientRequestId
     : `legacy:draft:${canonicalJsonSha256(draftData)}`;
   const result = await prisma.$transaction((tx) => saveProfileDraftRevision(tx, {
     chapterId: chapter.id,
@@ -111,6 +108,7 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     draftId: typeof body?.draftId === "string" ? body.draftId : undefined,
     expectedRevision: typeof body?.expectedRevision === "number" ? body.expectedRevision : undefined,
     startNewDraft: body?.startNewDraft === true,
+    legacy: !clientRequestId,
   }));
   if (!result.ok) {
     return NextResponse.json({

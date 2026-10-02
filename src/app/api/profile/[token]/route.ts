@@ -83,8 +83,11 @@ export async function POST(
     const body = await request.json();
     const { requestId: bodyRequestId, draftId, expectedDraftRevision, ...profileData } = body;
     const data = profileSubmissionSchema.parse(profileData);
-    const requestId = typeof bodyRequestId === "string" && bodyRequestId.length > 0
+    const clientRequestId = typeof bodyRequestId === "string" && bodyRequestId.length > 0
       ? bodyRequestId
+      : null;
+    const requestId = clientRequestId
+      ? clientRequestId
       : `legacy:profile-token-submit:${canonicalJsonSha256(data)}`;
     const write = await prisma.$transaction((tx) => submitProfileRevision(tx, {
       chapterId: profile.member.chapterId,
@@ -93,6 +96,7 @@ export async function POST(
       requestId,
       draftId: typeof draftId === "string" ? draftId : undefined,
       expectedDraftRevision: typeof expectedDraftRevision === "number" ? expectedDraftRevision : undefined,
+      legacy: !clientRequestId,
     }));
     if (!write.ok) {
       return NextResponse.json({ error: "Draft revision conflict", ...write }, { status: write.status });

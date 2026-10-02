@@ -160,7 +160,7 @@ model Member {
   connectionsTo        MemberConnection[]       @relation("ConnectionTo")
   profile              MemberProfile?
   monthlyScores        MonthlyScore[]
-  profileDrafts        ProfileDraft[]
+  profileDraft         ProfileDraft?
   profileOtps          ProfileOtp[]
   profileSubmissions   ProfileSubmission[]
   rawActivityData      RawActivityData[]
@@ -454,7 +454,7 @@ model MemberProfile {
 
 model ProfileDraft {
   id        String   @id @default(cuid())
-  memberId  String
+  memberId  String   @unique
   draftData Json
   revision  Int      @default(0)
   state     ProfileDraftState @default(EDITING)
@@ -462,7 +462,6 @@ model ProfileDraft {
   createdAt DateTime @default(now())
   member    Member   @relation(fields: [memberId], references: [id], onDelete: Cascade)
 
-  @@index([memberId])
 }
 
 model ProfileSubmission {
