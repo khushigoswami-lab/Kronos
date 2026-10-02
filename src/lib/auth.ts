@@ -57,14 +57,19 @@ function requestedChapterFromUpdate(
 async function refreshDesignationToken(
   token: Record<string, unknown>,
   memberId: string | null,
+  chapterId: string | null,
 ): Promise<string> {
-  if (!memberId) {
+  if (!memberId || !chapterId) {
     token.designations = [];
     return "none";
   }
 
   const designations = await prisma.chapterDesignation.findMany({
-    where: { memberId },
+    where: {
+      memberId,
+      chapterId,
+      roleDefinition: { isActive: true },
+    },
     select: {
       updatedAt: true,
       roleDefinition: { select: { slug: true, updatedAt: true } },
@@ -231,9 +236,11 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       token.allowedPages = currentUser.allowedPages ?? [];
 
       const switchChapterId = requestedChapterFromUpdate(trigger, session);
+      const previousChapterId =
+        typeof token.chapterId === "string" ? token.chapterId : null;
       let activeChapterId =
         switchChapterId ??
-        (typeof token.chapterId === "string" ? token.chapterId : null) ??
+        previousChapterId ??
         currentUser.chapterId;
       let accessRevision = "none";
 
@@ -268,6 +275,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       const designationRevision = await refreshDesignationToken(
         token as Record<string, unknown>,
         currentUser.memberId,
+        activeChapterId ?? null,
       );
       let chapterRevision = "none";
 
@@ -312,7 +320,10 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
 
         const lastChecked = typeof token.seatStatusCheckedAt === "number" ? token.seatStatusCheckedAt : 0;
         const shouldRefreshState =
-          Boolean(user) || trigger === "update" || Date.now() - lastChecked >= SEAT_STATUS_REFRESH_MS;
+          activeChapterId !== previousChapterId ||
+          Boolean(user) ||
+          trigger === "update" ||
+          Date.now() - lastChecked >= SEAT_STATUS_REFRESH_MS;
         if (shouldRefreshState) {
           const activeSubs = await prisma.chapterModuleSubscription.findMany({
             where: { chapterId: activeChapterId, status: "ACTIVE" },

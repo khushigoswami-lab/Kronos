@@ -165,6 +165,74 @@ describe("auth.ts live JWT refresh", () => {
     expect(mockRevokeUnpaidAddonModuleSubscriptions).not.toHaveBeenCalled();
   });
 
+  it("refreshes entitlement and seat state immediately when a revoked supporting chapter falls back to the live primary", async () => {
+    const now = 1_700_000_000_000;
+    vi.spyOn(Date, "now").mockReturnValue(now);
+    mockUserCanAccessChapter.mockResolvedValue(false);
+    (prisma.chapterModuleSubscription.findMany as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { module: { key: "ppt" } },
+    ]);
+
+    try {
+      const token = await capturedConfig.callbacks.jwt({
+        token: {
+          id: "user-a",
+          role: "CHAPTER_ADMIN",
+          chapterId: CHAPTER_B,
+          planKeys: ["reports"],
+          renewalLockoutAt: "2026-10-04T00:00:00.000Z",
+          seatLimitExceeded: true,
+          seatWarningActive: true,
+          seatStatusCheckedAt: now,
+        },
+      });
+
+      expect(token.chapterId).toBe(CHAPTER_A);
+      expect(token.planKeys).toEqual(["ppt"]);
+      expect(token.renewalLockoutAt).toBeNull();
+      expect(token.seatLimitExceeded).toBe(false);
+      expect(token.seatWarningActive).toBe(false);
+      expect(prisma.chapterModuleSubscription.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { chapterId: CHAPTER_A, status: "ACTIVE" } }),
+      );
+      expect(mockCheckChapterSeatLimit).toHaveBeenCalledWith(CHAPTER_A);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("publishes only active designations in the resolved current chapter", async () => {
+    (prisma.user.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ...liveChapterAdmin,
+      role: "LT_MEMBER",
+      memberId: "member-a",
+    });
+    (prisma.chapterDesignation.findMany as ReturnType<typeof vi.fn>).mockResolvedValue([
+      {
+        updatedAt: new Date("2026-10-03T00:02:00.000Z"),
+        roleDefinition: {
+          slug: "showrunner",
+          updatedAt: new Date("2026-10-03T00:02:00.000Z"),
+        },
+      },
+    ]);
+
+    const token = await capturedConfig.callbacks.jwt({
+      token: { id: "user-a", chapterId: CHAPTER_A },
+    });
+
+    expect(token.designations).toEqual(["showrunner"]);
+    expect(prisma.chapterDesignation.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          memberId: "member-a",
+          chapterId: CHAPTER_A,
+          roleDefinition: { isActive: true },
+        },
+      }),
+    );
+  });
+
   it("publishes a live permission revision to the session", async () => {
     const token = await capturedConfig.callbacks.jwt({
       token: { id: "user-a", role: "CHAPTER_ADMIN", chapterId: CHAPTER_A },
