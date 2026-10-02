@@ -89,6 +89,9 @@ model Chapter {
   /// When true, PPT pipeline keeps reference-theme behavior (skip layout fan-out /
   /// baked theme chrome). Set for the platform reference chapter (historically Kronos).
   isReferenceChapter           Boolean                     @default(false)
+  /// Enables the database-level append-only protection bridge for this chapter.
+  /// This remains false until a separately verified guarded activation receipt.
+  profilePreservationRequired  Boolean                     @default(false)
   attendanceRecords            AttendanceRecord[]
   bniCredential                BniCredential?
   bniFetchHistory              BniFetchHistory[]
@@ -453,6 +456,8 @@ model ProfileDraft {
   id        String   @id @default(cuid())
   memberId  String   @unique
   draftData Json
+  revision  Int      @default(0)
+  state     ProfileDraftState @default(EDITING)
   updatedAt DateTime @updatedAt
   createdAt DateTime @default(now())
   member    Member   @relation(fields: [memberId], references: [id], onDelete: Cascade)
@@ -470,6 +475,7 @@ model ProfileSubmission {
   rejectReason           String?
   submittedAt            DateTime                @default(now())
   decisionAcknowledgedAt DateTime?
+  revision               Int                     @default(0)
   member                 Member?                 @relation(fields: [memberId], references: [id], onDelete: Cascade)
   memberProfile          MemberProfile           @relation(fields: [memberProfileId], references: [id], onDelete: Cascade)
   reviewer               User?                   @relation(fields: [reviewedBy], references: [id])
@@ -1255,6 +1261,12 @@ enum ProfileSubmissionStatus {
   PENDING
   APPROVED
   REJECTED
+}
+
+enum ProfileDraftState {
+  EDITING
+  SUBMITTED
+  DISCARDED
 }
 
 enum SeatingOrderStatus {

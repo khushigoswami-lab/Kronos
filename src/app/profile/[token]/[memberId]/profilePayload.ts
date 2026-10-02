@@ -294,11 +294,11 @@ export function buildProfileSubmissionPayload(
 
     memberPhotoUrl: emptyToUndef(form.photoUrl),
     companyLogoUrl: emptyToUndef(form.companyLogoUrl),
-    productServiceVideo: emptyToUndef(form.videoUrl),
-    productPhotos:
-      form.productPhotos && form.productPhotos.length > 0
-        ? form.productPhotos
-        : undefined,
+    // This is a complete modern form payload: null/[] are deliberate clears.
+    // Legacy clients omit these keys entirely and the server preserves their
+    // existing approved media instead of treating absence as a clear.
+    productServiceVideo: form.videoUrl === "" ? null : form.videoUrl,
+    productPhotos: form.productPhotos,
 
     // Photo crop coords are forwarded only when set. NULL on the form means
     // "use the legacy default crop" — the renderer falls back to no srcRect.
