@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { PublicHeader } from "../PublicHeader";
 import { PublicFooter } from "../PublicFooter";
+import { ChapterPublicLogo } from "../ChapterPublicLogo";
 
 // Mock next-themes for ThemeToggle inside PublicHeader
 vi.mock("next-themes", () => ({
@@ -75,5 +76,21 @@ describe("PublicFooter", () => {
     const technoDocLogo = screen.getByAltText("TechnoDoc Solutions");
     expect(technoDocLogo).toBeInTheDocument();
     expect(technoDocLogo).toHaveAttribute("src", "/images/TechnoDoc-Logo.png");
+  });
+});
+
+describe("ChapterPublicLogo", () => {
+  it("renders the supplied LT20 profile mark without replacing the chapter label", () => {
+    render(
+      <ChapterPublicLogo
+        chapterName="BNI Kronos"
+        logoUrl="/images/kronos-lt20.jpeg"
+      />,
+    );
+
+    expect(screen.getByAltText("Kronos logo")).toHaveAttribute(
+      "src",
+      "/images/kronos-lt20.jpeg",
+    );
   });
 });

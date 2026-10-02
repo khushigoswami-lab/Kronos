@@ -3,11 +3,11 @@
 import { useState } from "react";
 import { useChapterContext } from "@/contexts/ChapterContext";
 import { useMemberProfiles, useGenerateProfiles } from "@/hooks/useMemberProfiles";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
-import { Loader2, Link as LinkIcon, Copy, Check, Users } from "lucide-react";
+import { Loader2, Copy, Check, Users } from "lucide-react";
 
 export default function ProfilesPage() {
   const { selectedChapter } = useChapterContext();
@@ -25,8 +25,11 @@ export default function ProfilesPage() {
     return name.includes(search.toLowerCase()) || company.includes(search.toLowerCase());
   });
 
-  const copyLink = (token: string, id: string) => {
-    navigator.clipboard.writeText(`${baseUrl}/profile/${token}`);
+  const copyLink = (memberId: string, id: string) => {
+    if (!selectedChapter?.slug) return;
+    navigator.clipboard.writeText(
+      `${baseUrl}/profile/${selectedChapter.slug}/${memberId}`,
+    );
     setCopiedId(id);
     setTimeout(() => setCopiedId(null), 2000);
   };
@@ -105,12 +108,12 @@ export default function ProfilesPage() {
                 </div>
                 <div className="flex items-center gap-2">
                   <code className="text-xs text-gray-500 hidden md:block">
-                    /profile/{profile.profileToken.slice(0, 8)}...
+                    /profile/{selectedChapter?.slug}/{profile.memberId}
                   </code>
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={() => copyLink(profile.profileToken, profile.id)}
+                    onClick={() => copyLink(profile.memberId, profile.id)}
                   >
                     {copiedId === profile.id ? (
                       <Check className="h-4 w-4 text-green-400" />
