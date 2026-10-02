@@ -32,6 +32,7 @@ export function CredentialForm({
   );
   const [showPassword, setShowPassword] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [isValidating, setIsValidating] = useState(false);
   const [status, setStatus] = useState(initialStatus);
   const [validationStatus, setValidationStatus] = useState<string | null>(null);
   const [isPolling, setIsPolling] = useState(false);
@@ -57,12 +58,12 @@ export function CredentialForm({
                 hasCredentials: true,
                 isValidated: data.isValidated,
                 lastValidatedAt: data.lastValidatedAt ? new Date(data.lastValidatedAt) : null,
-                validationError: data.error,
+                validationError: data.validationError,
                 bniConnectChapterName: prev?.bniConnectChapterName ?? bniConnectChapterName,
               }));
 
               if (data.validationStatus === "COMPLETED") {
-                toast.success("Success! Schedule auto-enabled.");
+                toast.success("Credentials validated. Enable scheduled fetches when ready.");
               }
             }
           }
@@ -134,8 +135,9 @@ export function CredentialForm({
           validationError: null,
           bniConnectChapterName: bniConnectChapterName.trim() || null,
         });
-        setValidationStatus("INITIALIZING");
-        setIsPolling(true);
+        setValidationStatus("PENDING_VALIDATION");
+        setIsPolling(false);
+        toast.success("Credentials saved. Validate them explicitly before enabling automation.");
       } else {
         setStatus((prev) =>
           prev
@@ -153,6 +155,39 @@ export function CredentialForm({
       toast.error(error instanceof Error ? error.message : "Failed to save credentials");
     } finally {
       setIsSaving(false);
+    }
+  };
+
+  const handleValidate = async () => {
+    setIsValidating(true);
+
+    try {
+      const response = await fetch(`/api/chapters/${chapterId}/bni-fetch/commands`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "VALIDATE",
+          idempotencyKey: crypto.randomUUID(),
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || "Failed to request credential validation");
+      }
+
+      setStatus((previous) =>
+        previous
+          ? { ...previous, isValidated: false, validationError: null }
+          : previous,
+      );
+      setValidationStatus("INITIALIZING");
+      setIsPolling(true);
+      toast.success("Credential validation requested");
+      onSaved?.();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Failed to request credential validation");
+    } finally {
+      setIsValidating(false);
     }
   };
 
@@ -178,6 +213,8 @@ export function CredentialForm({
       setPassword("");
       setBniConnectChapterName("");
       setStatus(undefined);
+      setValidationStatus(null);
+      setIsPolling(false);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Failed to remove credentials");
     } finally {
@@ -195,7 +232,7 @@ export function CredentialForm({
               BNI Connect Credentials
             </CardTitle>
             <CardDescription>
-              Enter your BNI Connect Global login credentials to enable automatic report fetching.
+              Save credentials, validate them explicitly, then choose whether to enable report fetching.
             </CardDescription>
           </div>
 
@@ -226,6 +263,8 @@ export function CredentialForm({
                   <AlertCircle className="h-4 w-4 text-status-error-text" />
                   <span className="text-status-error-text font-medium">Failed</span>
                 </>
+              ) : validationStatus === "PENDING_VALIDATION" ? (
+                <span className="text-status-warning-text font-medium">Validation required</span>
               ) : status.isValidated ? (
                 <>
                   <CheckCircle className="h-4 w-4 text-status-success-text" />
@@ -246,7 +285,7 @@ export function CredentialForm({
               placeholder="your.email@example.com"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
-              disabled={isSaving}
+              disabled={isSaving || isValidating}
             />
           </div>
 
@@ -259,7 +298,7 @@ export function CredentialForm({
                 placeholder={status?.hasCredentials ? "Enter new password to update" : "Enter password"}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                disabled={isSaving}
+                disabled={isSaving || isValidating}
               />
               <Button
                 type="button"
@@ -285,7 +324,7 @@ export function CredentialForm({
               placeholder="e.g. Kronos"
               value={bniConnectChapterName}
               onChange={(e) => setBniConnectChapterName(e.target.value)}
-              disabled={isSaving}
+              disabled={isSaving || isValidating}
             />
             <p className="text-xs text-muted-foreground">
               Exact chapter name as shown in BNI Connect. Helps fetching when your app
@@ -295,7 +334,7 @@ export function CredentialForm({
           </div>
 
           <div className="flex gap-2">
-            <Button type="submit" disabled={isSaving}>
+            <Button type="submit" disabled={isSaving || isValidating}>
               {isSaving ? (
                 <>
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -311,9 +350,27 @@ export function CredentialForm({
             {status?.hasCredentials && (
               <Button
                 type="button"
+                variant="secondary"
+                onClick={handleValidate}
+                disabled={isSaving || isValidating}
+              >
+                {isValidating ? (
+                  <>
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    Requesting validation...
+                  </>
+                ) : (
+                  "Validate Credentials"
+                )}
+              </Button>
+            )}
+
+            {status?.hasCredentials && (
+              <Button
+                type="button"
                 variant="outline"
                 onClick={handleDelete}
-                disabled={isSaving}
+                disabled={isSaving || isValidating}
               >
                 Remove
               </Button>

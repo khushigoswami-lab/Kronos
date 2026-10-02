@@ -8,9 +8,7 @@ import { downloadReport, DownloadResult } from "../browser/report-download";
 import { decryptCredentials } from "../crypto/credentials";
 import { resolveBniConnectChapterName } from "../bni-connect-chapter-name";
 import { BniReportType, MeetingDay, Prisma } from "@prisma/client";
-import { subMonths, format } from "date-fns";
 
-const BACKFILL_MONTHS = 5;
 
 interface ProcessResult {
   success: boolean;
@@ -409,93 +407,25 @@ export async function handleJobResult(
 
     await completeJob(job.id, true, resultData as Prisma.InputJsonValue);
 
-    // Auto-enable schedule after successful VALIDATION job
+    // A successful validation records the connection result. Schedule activation
+    // and initial synchronization are explicit operator commands.
     if (job.triggerType === "VALIDATION") {
       try {
-        await prisma.bniFetchSchedule.upsert({
-          where: { chapterId: job.chapterId },
-          create: {
-            chapterId: job.chapterId,
-            isEnabled: true,
-            useMeetingDayScheduling: true,
-            autoFetchPalms: true,
-            autoFetchSponsor: true,
-            autoFetchSlipsAudit: true,
-            autoImportReports: true,
-            timezone: "Asia/Kolkata", // Default, can be configured
-          },
-          update: {
-            isEnabled: true,
-            // Reset so the scheduler doesn't stay pinned to a stale timestamp
-            // from before this reconnect (e.g. a previously-disabled schedule).
-            nextScheduledAt: null,
-          },
-        });
-
-        logger.info("Auto-enabled schedule after successful validation", {
-          chapterId: job.chapterId,
-          jobId: job.id,
-        });
-
-        // Explicitly fetch every report type once, right now, instead of
-        // relying on the scheduler's next poll tick to pick this chapter up.
-        // Covers both scores/attendance and member roster/profile data, which
-        // otherwise only refreshes on a narrow meeting-day-relative window.
-        await prisma.bniFetchJob.create({
-          data: {
-            chapterId: job.chapterId,
-            reportTypes: ["CHAPTER_ROSTER", "MEMBER_TRAINING", "PALMS", "SPONSOR", "SLIPS_AUDIT"],
-            status: "PENDING",
-            priority: 100,
-            triggeredBy: "SYSTEM",
-            triggerType: "CONNECT_INITIAL_FETCH",
-          },
-        });
-
-        logger.info("Queued full initial fetch after successful validation", {
-          chapterId: job.chapterId,
-          jobId: job.id,
-        });
-
-        // Backfill PALMS + SPONSOR for the preceding months so the 6-month
-        // rolling window isn't mostly empty on a brand-new chapter's first
-        // connect. SLIPS_AUDIT is intentionally not backfilled: for any
-        // already-closed month, PALMS alone is the authoritative source —
-        // SLIPS_AUDIT is only a draft overlay for the current, still-open
-        // period (see submit/aggregate.ts).
-        const now = new Date();
-        for (let i = 1; i <= BACKFILL_MONTHS; i++) {
-          await prisma.bniFetchJob.create({
-            data: {
-              chapterId: job.chapterId,
-              reportTypes: ["PALMS", "SPONSOR"],
-              reportMonth: format(subMonths(now, i), "yyyy-MM"),
-              status: "PENDING",
-              priority: 90,
-              triggeredBy: "SYSTEM",
-              triggerType: "CONNECT_BACKFILL",
-            },
-          });
-        }
-
-        logger.info("Queued historical backfill after successful validation", {
-          chapterId: job.chapterId,
-          jobId: job.id,
-          months: BACKFILL_MONTHS,
-        });
-
-        // Update status to COMPLETED
         await prisma.bniCredential.update({
           where: { chapterId: job.chapterId },
           data: { validationStatus: "COMPLETED" },
         });
+
+        logger.info("Credential validation completed; automation remains operator controlled", {
+          chapterId: job.chapterId,
+          jobId: job.id,
+        });
       } catch (error) {
-        logger.error("Failed to auto-enable schedule", {
+        logger.error("Failed to record credential validation completion", {
           chapterId: job.chapterId,
           jobId: job.id,
           error: error instanceof Error ? error.message : String(error),
         });
-        // Don't fail the job if schedule enable fails
       }
     }
   } else {

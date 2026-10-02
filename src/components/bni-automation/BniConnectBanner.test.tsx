@@ -62,17 +62,27 @@ describe("BniConnectBanner", () => {
     expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
   });
 
-  it("shows pulling data notice when credentials exist but validation or fetch is in progress", async () => {
+  it("asks for explicit validation when credentials exist but no validation was requested", async () => {
     (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
       ok: true,
       status: 200,
       json: async () => ({ isValidated: false }),
     });
     render(<BniConnectBanner chapterId="chapter-1" />);
-    expect(
-      await screen.findByText(/BNI account connected/),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("Validate BNI credentials in Settings before enabling report fetches.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/settings");
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+  });
+
+  it("shows the validation error returned by the credentials status endpoint", async () => {
+    (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ isValidated: false, validationError: "Invalid BNI password" }),
+    });
+    render(<BniConnectBanner chapterId="chapter-1" />);
+
+    expect(await screen.findByText(/Invalid BNI password/)).toBeInTheDocument();
   });
 
   it("fetches the status endpoint for the given chapter", () => {
@@ -89,7 +99,7 @@ describe("BniConnectBanner", () => {
     (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
       ok: true,
       status: 200,
-      json: async () => ({ isValidated: false }),
+      json: async () => ({ isValidated: true }),
     });
     render(<BniConnectBanner chapterId="chapter-1" />);
     expect(await screen.findByText("0 of 3 reports ready")).toBeInTheDocument();

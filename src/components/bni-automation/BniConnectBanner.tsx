@@ -9,7 +9,7 @@ interface BniConnectBannerProps {
   chapterId: string | null;
 }
 
-type Status = "loading" | "connected" | "validating" | "not-connected" | "error";
+type Status = "loading" | "connected" | "validating" | "validation-required" | "not-connected" | "error";
 type ReportStatus = "pending" | "success" | "error" | "waiting";
 type ReportType = "PALMS" | "SPONSOR" | "SLIPS_AUDIT" | "VISITOR";
 
@@ -70,11 +70,13 @@ export function BniConnectBanner({ chapterId }: BniConnectBannerProps) {
         const credData = await credRes.json();
         if (credData.isValidated === true) {
           setStatus("connected");
-        } else if (credData.error) {
+        } else if (credData.validationError) {
           setStatus("error");
-          setErrorMessage(credData.error);
-        } else {
+          setErrorMessage(credData.validationError);
+        } else if (["INITIALIZING", "LOGGING_IN", "VERIFYING_ACCESS"].includes(credData.validationStatus)) {
           setStatus("validating");
+        } else {
+          setStatus("validation-required");
         }
       } catch {
         if (!cancelled) setStatus("not-connected");
@@ -147,6 +149,7 @@ export function BniConnectBanner({ chapterId }: BniConnectBannerProps) {
 
   const isNotConnected = status === "not-connected";
   const isError = status === "error";
+  const validationRequired = status === "validation-required";
   const showHeaderSpinner = !isNotConnected && !isError && hasActiveJob;
   const completedReports = [
     reportStatuses.palms,
@@ -186,6 +189,10 @@ export function BniConnectBanner({ chapterId }: BniConnectBannerProps) {
               ? "Connect your BNI account to start pulling your chapter's data"
               : isError
               ? `BNI connection error: ${errorMessage || "Validation failed"}. Please check credentials in Settings.`
+              : validationRequired
+              ? "Validate BNI credentials in Settings before enabling report fetches."
+              : status === "validating"
+              ? "BNI credentials are being validated..."
               : hasActiveJob
               ? "BNI account connected — pulling your chapter's data..."
               : "BNI account connected — waiting for first report fetch"}
@@ -205,7 +212,7 @@ export function BniConnectBanner({ chapterId }: BniConnectBannerProps) {
       </div>
 
       {/* Progress bar — PALMS / Sponsor / Slips as one meter */}
-      {!isNotConnected && !isError && (
+      {status === "connected" && (
         <div className="pt-2 border-t border-status-warning-text/20 space-y-2">
           <div className="flex items-center justify-between gap-2 text-xs">
             <span className="font-medium text-foreground">

@@ -36,6 +36,10 @@ interface FetchStatus {
     lastValidatedAt: string | null;
     validationError: string | null;
   } | null;
+  automation: {
+    scheduleState: "ENABLED" | "DISABLED" | "NEVER_CONFIGURED";
+    credentialState: "MISSING" | "VALIDATED" | "INVALID" | "PENDING";
+  };
 }
 
 interface AutofetchStatusCardProps {
@@ -176,9 +180,28 @@ export function AutofetchStatusCard({ chapterId }: AutofetchStatusCardProps) {
         </div>
 
         {/* Schedule Status */}
-        {status?.schedule && (
+        {status?.automation && (
           <div className="flex items-center justify-between text-xs pt-1 border-t">
             <span className="text-muted-foreground">Schedule</span>
+            <Badge
+              variant="outline"
+              className={
+                status.automation.scheduleState === "ENABLED"
+                  ? "bg-status-success text-status-success-text text-xs px-2 py-0"
+                  : "bg-muted text-muted-foreground text-xs px-2 py-0"
+              }
+            >
+              {status.automation.scheduleState === "NEVER_CONFIGURED"
+                ? "Not configured"
+                : status.automation.scheduleState === "ENABLED"
+                  ? "Enabled"
+                  : "Disabled"}
+            </Badge>
+          </div>
+        )}
+        {status?.schedule && (
+          <div className="flex items-center justify-between text-xs pt-1 border-t">
+            <span className="text-muted-foreground">Next fetch</span>
             {status.schedule.isEnabled ? (
               <div className="flex items-center gap-2">
                 <Badge variant="outline" className="bg-status-success text-status-success-text text-xs px-2 py-0">
