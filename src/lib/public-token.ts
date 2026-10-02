@@ -25,44 +25,32 @@ export async function resolveChapterByToken(
   if (!input || input.length < 2) return null;
 
   const normalized = input.toLowerCase();
-  const isKronosAlias = ["kronos", "kronos1", "test-kronos"].includes(normalized);
+  const select = {
+    id: true,
+    name: true,
+    slug: true,
+    meetingDay: true,
+    membershipFee: true,
+    currency: true,
+    timezone: true,
+    slipCutoffTimeOfDay: true,
+    settings: true,
+    isReferenceChapter: true,
+  } as const;
 
-  const chapter = await prisma.chapter.findFirst({
-    where: {
-      OR: [
-        { slug: input },
-        { slug: normalized },
-        { publicToken: input },
-        ...(isKronosAlias
-          ? [
-              { slug: "test-kronos" },
-              { slug: "kronos" },
-              { slug: "kronos1" },
-              { isReferenceChapter: true },
-            ]
-          : []),
-      ],
-    },
-    select: {
-      id: true,
-      name: true,
-      slug: true,
-      meetingDay: true,
-      membershipFee: true,
-      currency: true,
-      timezone: true,
-      slipCutoffTimeOfDay: true,
-      settings: true,
-      isReferenceChapter: true,
-    },
-  });
+  // A real slug always wins. An OR across Kronos and its clone lets
+  // database row order choose which chapter's members the public page loads.
+  const bySlug = await prisma.chapter.findFirst({ where: { slug: normalized }, select });
+  if (bySlug) return { ...bySlug, matchedBy: "slug" };
 
-  if (!chapter) return null;
+  const byToken = await prisma.chapter.findFirst({ where: { publicToken: input }, select });
+  if (byToken) return { ...byToken, matchedBy: "token" };
 
-  const matchedBySlug =
-    chapter.slug === input ||
-    chapter.slug === normalized ||
-    (isKronosAlias && (chapter.slug === "test-kronos" || chapter.isReferenceChapter));
+  // Preserve the historic staging alias, redirecting to its canonical URL.
+  if (normalized === "kronos1") {
+    const clone = await prisma.chapter.findFirst({ where: { slug: "test-kronos" }, select });
+    if (clone) return { ...clone, matchedBy: "token" };
+  }
 
-  return { ...chapter, matchedBy: matchedBySlug ? "slug" : "token" };
+  return null;
 }
