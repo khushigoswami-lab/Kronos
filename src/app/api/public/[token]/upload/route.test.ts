@@ -33,6 +33,8 @@ const MEMBER_ID = "member-1";
 const SOURCE_BYTES = Buffer.from([1, 2, 3, 4]);
 const DERIVED_BYTES = Buffer.from([9, 8]);
 const sha = (value: Uint8Array) => createHash("sha256").update(value).digest("hex");
+let sourcePath = "";
+let derivedPath = "";
 
 function uploadRequest(): NextRequest {
   const form = new FormData();
@@ -49,8 +51,8 @@ describe("POST /api/public/:token/upload", () => {
     vi.mocked(prisma.member.findFirst).mockResolvedValue({ id: MEMBER_ID } as never);
     vi.mocked(validateFile).mockReturnValue(null);
     vi.mocked(saveFile).mockResolvedValue("/uploads/chapter-1/member-1/video-v1.mp4");
-    const sourcePath = path.join(uploadRoot, "chapter-1", "member-1", "video-v1.mp4");
-    const derivedPath = path.join(uploadRoot, "chapter-1", "member-1", "video-v1.derived-0001.mp4");
+    sourcePath = path.join(uploadRoot, "chapter-1", "member-1", "video-v1.mp4");
+    derivedPath = path.join(uploadRoot, "chapter-1", "member-1", "video-v1.derived-0001.mp4");
     await mkdir(path.dirname(sourcePath), { recursive: true });
     await writeFile(sourcePath, SOURCE_BYTES);
     await writeFile(derivedPath, DERIVED_BYTES);
@@ -95,6 +97,28 @@ describe("POST /api/public/:token/upload", () => {
       transcoded: true,
       transcodeStatus: "READY",
       transcodeReceipt: expect.objectContaining({ status: "READY", derived_sha256: sha(DERIVED_BYTES) }),
+    });
+  });
+
+  it("keeps the source fallback when a ready receipt points at the source itself", async () => {
+    vi.stubGlobal("fetch", vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        jobId: "00000000-0000-4000-8000-000000000002", status: "QUEUED",
+        source_path: sourcePath, source_size: SOURCE_BYTES.length, source_sha256: sha(SOURCE_BYTES),
+        derived_path: derivedPath, derived_size: null, derived_sha256: null,
+      }), { status: 202 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        jobId: "00000000-0000-4000-8000-000000000002", status: "READY",
+        source_path: sourcePath, source_size: SOURCE_BYTES.length, source_sha256: sha(SOURCE_BYTES),
+        derived_path: sourcePath, derived_size: SOURCE_BYTES.length, derived_sha256: sha(SOURCE_BYTES),
+      }), { status: 200 })));
+
+    const response = await POST(uploadRequest(), { params: Promise.resolve({ token: TOKEN }) });
+    expect(await response.json()).toMatchObject({
+      url: "/uploads/chapter-1/member-1/video-v1.mp4",
+      sourceUrl: "/uploads/chapter-1/member-1/video-v1.mp4",
+      transcoded: false,
+      transcodeStatus: "FAILED_SOURCE_FALLBACK",
     });
   });
 });

@@ -11,7 +11,7 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { writeFile, mkdir, readFile, stat } from "node:fs/promises";
+import { writeFile, mkdir, readFile, realpath, stat } from "node:fs/promises";
 import path from "path";
 import { createHash, randomUUID } from "crypto";
 import { auth } from "@/lib/auth";
@@ -59,6 +59,51 @@ function slideUrlForPath(uploadRoot: string, absolutePath: string): string | nul
   return `/uploads/${relative.split(path.sep).join("/")}`;
 }
 
+async function receiptOwnsCurrentVersion(input: {
+  receipt: TranscodeReceipt;
+  jobId: string;
+  sourcePath: string;
+  uploadRoot: string;
+  sourceSize: number;
+  sourceSha256: string;
+}): Promise<{ sourcePath: string; uploadRoot: string; derivedPath: string } | null> {
+  const { receipt } = input;
+  if (
+    receipt.jobId !== input.jobId ||
+    receipt.source_size !== input.sourceSize ||
+    receipt.source_sha256 !== input.sourceSha256 ||
+    receipt.derived_size === null ||
+    !receipt.derived_sha256
+  ) return null;
+  try {
+    const [sourcePath, receiptSourcePath, uploadRoot, derivedPath] = await Promise.all([
+      realpath(input.sourcePath), realpath(receipt.source_path), realpath(input.uploadRoot), realpath(receipt.derived_path),
+    ]);
+    const sourceName = path.parse(sourcePath).name;
+    if (
+      receiptSourcePath !== sourcePath ||
+      sourcePath === derivedPath ||
+      path.dirname(sourcePath) !== path.dirname(derivedPath) ||
+      !path.basename(derivedPath).startsWith(`${sourceName}.derived-`) ||
+      path.relative(uploadRoot, derivedPath).startsWith("..") ||
+      path.isAbsolute(path.relative(uploadRoot, derivedPath))
+    ) return null;
+    return { sourcePath, uploadRoot, derivedPath };
+  } catch {
+    return null;
+  }
+}
+
+async function receiptFetch(url: string, init?: RequestInit): Promise<Response> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 2_000);
+  try {
+    return await fetch(url, { ...init, cache: "no-store", signal: controller.signal });
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 async function waitForVerifiedDerivative(input: {
   sourcePath: string;
   uploadRoot: string;
@@ -69,7 +114,7 @@ async function waitForVerifiedDerivative(input: {
 > {
   const expectedSourceSha = sha256(input.sourceBytes);
   try {
-    const started = await fetch(`${PPT_SERVICE_URL}/transcode-video`, {
+    const started = await receiptFetch(`${PPT_SERVICE_URL}/transcode-video`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ path: input.sourcePath }),
@@ -81,15 +126,20 @@ async function waitForVerifiedDerivative(input: {
     }
     for (const delayMs of [0, 150, 400]) {
       if (delayMs) await new Promise((resolve) => setTimeout(resolve, delayMs));
-      const statusResponse = await fetch(`${PPT_SERVICE_URL}/transcode-video/${queued.jobId}?path=${encodeURIComponent(input.sourcePath)}`);
+      const statusResponse = await receiptFetch(`${PPT_SERVICE_URL}/transcode-video/${queued.jobId}?path=${encodeURIComponent(input.sourcePath)}`);
       if (!statusResponse.ok) return { status: "FAILED_SOURCE_FALLBACK", receipt: queued };
       const receipt = await statusResponse.json() as TranscodeReceipt;
       if (receipt.status === "QUEUED") continue;
-      if (receipt.status !== "READY" || receipt.source_path !== input.sourcePath) return { status: "FAILED_SOURCE_FALLBACK", receipt };
-      const derivedUrl = slideUrlForPath(input.uploadRoot, receipt.derived_path);
-      if (!derivedUrl || !receipt.derived_sha256 || receipt.derived_size === null) return { status: "FAILED_SOURCE_FALLBACK", receipt };
+      if (receipt.status !== "READY") return { status: "FAILED_SOURCE_FALLBACK", receipt };
+      const owned = await receiptOwnsCurrentVersion({
+        receipt, jobId: queued.jobId, sourcePath: input.sourcePath, uploadRoot: input.uploadRoot,
+        sourceSize: input.sourceBytes.byteLength, sourceSha256: expectedSourceSha,
+      });
+      if (!owned) return { status: "FAILED_SOURCE_FALLBACK", receipt };
+      const derivedUrl = slideUrlForPath(owned.uploadRoot, owned.derivedPath);
+      if (!derivedUrl) return { status: "FAILED_SOURCE_FALLBACK", receipt };
       const [currentSource, derivedStats, derivedBytes] = await Promise.all([
-        readFile(input.sourcePath), stat(receipt.derived_path), readFile(receipt.derived_path),
+        readFile(owned.sourcePath), stat(owned.derivedPath), readFile(owned.derivedPath),
       ]);
       if (sha256(currentSource) !== expectedSourceSha || sha256(derivedBytes) !== receipt.derived_sha256 || derivedStats.size !== receipt.derived_size) {
         return { status: "FAILED_SOURCE_FALLBACK", receipt };
