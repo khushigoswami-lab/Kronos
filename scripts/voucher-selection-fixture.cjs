@@ -36,20 +36,40 @@ const dbName = "bni_voucher_selection";
 const dbUser = "bni_voucher_selection";
 const syntheticEmail = process.env.BNI_VOUCHER_TEST_EMAIL || "bni-voucher-selection@example.test";
 
-const scrubbedChildEnvironment = [
-  "AUTH_BYPASS",
-  "DISABLE_AUTH",
-  "NEXT_PUBLIC_DISABLE_AUTH",
-  "OTP_BYPASS",
-  "EMAIL_OTP_BYPASS",
-  "RESEND_API_KEY",
-  "EMAIL_SERVER",
-  "EMAIL_FROM",
-  "SMTP_HOST",
-  "SMTP_PORT",
-  "SMTP_USER",
-  "SMTP_PASSWORD",
-  "SMTP_URL",
+const inheritedSystemEnvironment = [
+  "ALLUSERSPROFILE",
+  "APPDATA",
+  "COMPUTERNAME",
+  "COMSPEC",
+  "CommonProgramFiles",
+  "CommonProgramFiles(x86)",
+  "CommonProgramW6432",
+  "HOMEDRIVE",
+  "HOMEPATH",
+  "LOCALAPPDATA",
+  "NUMBER_OF_PROCESSORS",
+  "OS",
+  "PATH",
+  "Path",
+  "PATHEXT",
+  "PROCESSOR_ARCHITECTURE",
+  "PROCESSOR_IDENTIFIER",
+  "PROCESSOR_LEVEL",
+  "PROCESSOR_REVISION",
+  "ProgramData",
+  "ProgramFiles",
+  "ProgramFiles(x86)",
+  "ProgramW6432",
+  "PSModulePath",
+  "PUBLIC",
+  "SystemDrive",
+  "SystemRoot",
+  "TEMP",
+  "TMP",
+  "USERDOMAIN",
+  "USERNAME",
+  "USERPROFILE",
+  "WINDIR",
 ];
 
 function fail(message) {
@@ -68,9 +88,33 @@ function databaseUrl() {
 }
 
 function childEnvironment(extra = {}) {
-  const environment = { ...process.env, ...extra };
-  for (const key of scrubbedChildEnvironment) delete environment[key];
-  return environment;
+  const environment = { NEXT_TELEMETRY_DISABLED: "1" };
+  for (const key of inheritedSystemEnvironment) {
+    if (process.env[key] !== undefined) environment[key] = process.env[key];
+  }
+  return { ...environment, ...extra, NEXT_TELEMETRY_DISABLED: "1" };
+}
+
+function resolveFixtureBaseUrl(value = process.env.BNI_VOUCHER_BASE_URL || `http://localhost:${appPort}`) {
+  let candidate;
+  try {
+    candidate = new URL(value);
+  } catch {
+    fail(`BNI_VOUCHER_BASE_URL must use the loopback fixture origin http://localhost:${appPort}.`);
+  }
+
+  const expectedOrigin = `http://localhost:${appPort}`;
+  if (
+    candidate.origin !== expectedOrigin ||
+    candidate.username ||
+    candidate.password ||
+    candidate.pathname !== "/" ||
+    candidate.search ||
+    candidate.hash
+  ) {
+    fail(`BNI_VOUCHER_BASE_URL must use the loopback fixture origin ${expectedOrigin}.`);
+  }
+  return expectedOrigin;
 }
 
 function run(file, args, { environment = process.env, capture = false } = {}) {
@@ -234,7 +278,7 @@ function start() {
 async function test() {
   assertOwnedFixture();
   requiredEnvironment("BNI_VOUCHER_TEST_PASSWORD");
-  const baseURL = `http://localhost:${appPort}`;
+  const baseURL = resolveFixtureBaseUrl();
   try {
     const response = await fetch(`${baseURL}/login`);
     if (!response.ok) fail(`Expected ${baseURL}/login to return HTTP 200 before browser tests.`);
@@ -283,7 +327,11 @@ async function main() {
   }
 }
 
-main().catch((error) => {
-  console.error(error.message);
-  process.exitCode = 1;
-});
+module.exports = { childEnvironment, resolveFixtureBaseUrl };
+
+if (require.main === module) {
+  main().catch((error) => {
+    console.error(error.message);
+    process.exitCode = 1;
+  });
+}
