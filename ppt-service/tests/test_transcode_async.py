@@ -79,8 +79,8 @@ def test_transcode_video_returns_202_immediately(client, fake_video, monkeypatch
     )
 
     body = response.get_json()
-    assert body.get('status') in ('transcoding', 'queued', 'accepted'), (
-        f"expected status='transcoding'/'queued'/'accepted', got {body}"
+    assert body.get('status') == 'QUEUED', (
+        f"expected status='QUEUED', got {body}"
     )
     assert body['source_path'] == os.path.realpath(fake_video)
     assert body['derived_path'] != body['source_path']
@@ -89,6 +89,15 @@ def test_transcode_video_returns_202_immediately(client, fake_video, monkeypatch
     # Allow the daemon thread time to finish so it doesn't bleed into the
     # next test (defensive — daemon threads die with the process anyway).
     time.sleep(0.7)
+    receipt = client.get(
+        f"/transcode-video/{body['jobId']}",
+        query_string={'path': fake_video},
+    )
+    assert receipt.status_code == 200
+    ready = receipt.get_json()
+    assert ready['status'] == 'READY'
+    assert ready['source_sha256'] == hashlib.sha256(b"\x00" * 1024).hexdigest()
+    assert ready['derived_sha256'] == hashlib.sha256(b"\x00" * 100).hexdigest()
 
 
 def test_transcode_video_validates_payload_synchronously(client):

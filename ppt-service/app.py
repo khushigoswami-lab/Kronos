@@ -239,7 +239,36 @@ def _file_sha256(path):
     return digest.hexdigest()
 
 
-def _transcode_video_in_background(abs_src, derived_path=None):
+def _transcode_receipt_path(abs_src, job_id):
+    return f'{abs_src}.transcode-{job_id}.json'
+
+
+def _write_transcode_receipt(receipt_path, receipt):
+    """Durably replace a small receipt sidecar; media source bytes are untouched."""
+    temporary = f'{receipt_path}.{uuid.uuid4().hex}.tmp'
+    with open(temporary, 'w', encoding='utf-8') as receipt_file:
+        json.dump(receipt, receipt_file, sort_keys=True, separators=(',', ':'))
+        receipt_file.flush()
+        os.fsync(receipt_file.fileno())
+    os.replace(temporary, receipt_path)
+
+
+def _read_transcode_receipt(receipt_path):
+    with open(receipt_path, 'r', encoding='utf-8') as receipt_file:
+        receipt = json.load(receipt_file)
+    if not isinstance(receipt, dict):
+        raise ValueError('invalid transcode receipt')
+    return receipt
+
+
+def _record_transcode_receipt(receipt_path, **changes):
+    receipt = _read_transcode_receipt(receipt_path)
+    receipt.update(changes)
+    _write_transcode_receipt(receipt_path, receipt)
+    return receipt
+
+
+def _transcode_video_in_background(abs_src, derived_path=None, receipt_path=None):
     """Create a separately-addressable derivative with ffmpeg. Runs in a daemon thread so the
     /transcode-video HTTP endpoint can return 202 immediately.
 
@@ -273,6 +302,8 @@ def _transcode_video_in_background(abs_src, derived_path=None):
                 f'Background transcode failed for {abs_src}: '
                 f'{result.stderr[-500:]}'
             )
+            if receipt_path:
+                _record_transcode_receipt(receipt_path, status='FAILED', error='ffmpeg_failed')
             return None
 
         new_size = os.path.getsize(tmp_out)
@@ -282,6 +313,8 @@ def _transcode_video_in_background(abs_src, derived_path=None):
                 f'Skipping swap — re-encode not smaller '
                 f'({new_size} >= {original_size}): {abs_src}'
             )
+            if receipt_path:
+                _record_transcode_receipt(receipt_path, status='SKIPPED', error='not_smaller')
             return None
 
         # Atomic in-place replace — file URL stays valid throughout.
@@ -291,6 +324,8 @@ def _transcode_video_in_background(abs_src, derived_path=None):
         except FileExistsError:
             os.remove(tmp_out)
             log.error(f'Derivative path already exists; source retained: {derived_path}')
+            if receipt_path:
+                _record_transcode_receipt(receipt_path, status='FAILED', error='derived_path_exists')
             return None
         os.remove(tmp_out)
         reduction_pct = round((1 - new_size / original_size) * 100, 1)
@@ -302,6 +337,13 @@ def _transcode_video_in_background(abs_src, derived_path=None):
             'derived_size': new_size,
             'derived_sha256': _file_sha256(derived_path),
         }
+        if record['source_sha256'] != _file_sha256(abs_src):
+            os.remove(derived_path)
+            if receipt_path:
+                _record_transcode_receipt(receipt_path, status='STALE', error='source_changed')
+            return None
+        if receipt_path:
+            _record_transcode_receipt(receipt_path, status='READY', **record)
         log.info(
             f'Background transcode complete source={abs_src} '
             f'derived={derived_path} {original_size} -> {new_size} '
@@ -311,6 +353,11 @@ def _transcode_video_in_background(abs_src, derived_path=None):
         return record
     except Exception as e:
         log.error(f'Background transcode crashed for {abs_src}: {e}', exc_info=True)
+        if receipt_path:
+            try:
+                _record_transcode_receipt(receipt_path, status='FAILED', error='worker_crashed')
+            except Exception:
+                log.error(f'Failed to record transcode failure for {abs_src}', exc_info=True)
         return None
 
 
@@ -347,24 +394,57 @@ def transcode_video():
         if not _path_under_allowed_root(abs_src):
             return jsonify({'error': 'path outside upload root'}), 403
 
-        # Allocate a distinct immutable derivative before handing off.
+        # Allocate a durable receipt and distinct immutable derivative before
+        # handing off. Consumers poll the receipt before using the derivative.
+        job_id = str(uuid.uuid4())
         derived_path = _transcoded_video_path(abs_src)
+        receipt_path = _transcode_receipt_path(abs_src, job_id)
+        receipt = {
+            'jobId': job_id,
+            'status': 'QUEUED',
+            'source_path': abs_src,
+            'source_size': os.path.getsize(abs_src),
+            'source_sha256': _file_sha256(abs_src),
+            'derived_path': derived_path,
+            'derived_size': None,
+            'derived_sha256': None,
+        }
+        _write_transcode_receipt(receipt_path, receipt)
         threading.Thread(
             target=_transcode_video_in_background,
-            args=(abs_src, derived_path),
+            args=(abs_src, derived_path, receipt_path),
             daemon=True,
             name=f'transcode-{os.path.basename(abs_src)}',
         ).start()
 
-        return jsonify({
-            'status': 'transcoding',
-            'source_path': abs_src,
-            'derived_path': derived_path,
-        }), 202
+        return jsonify(receipt), 202
 
     except Exception as e:
         log.error(f'Transcode endpoint failed: {e}', exc_info=True)
         return jsonify({'error': str(e)}), 500
+
+
+@app.route('/transcode-video/<job_id>', methods=['GET'])
+def transcode_video_receipt(job_id):
+    """Return a durable transcode receipt bound to its source path."""
+    try:
+        if str(uuid.UUID(job_id)) != job_id:
+            return jsonify({'error': 'invalid job id'}), 400
+        src = request.args.get('path', '')
+        if not isinstance(src, str) or not src or not os.path.exists(src):
+            return jsonify({'error': 'path required'}), 400
+        abs_src = os.path.realpath(src)
+        if not _path_under_allowed_root(abs_src):
+            return jsonify({'error': 'path outside upload root'}), 403
+        receipt = _read_transcode_receipt(_transcode_receipt_path(abs_src, job_id))
+        if receipt.get('jobId') != job_id or receipt.get('source_path') != abs_src:
+            return jsonify({'error': 'receipt source mismatch'}), 409
+        return jsonify(receipt)
+    except FileNotFoundError:
+        return jsonify({'error': 'transcode receipt not found'}), 404
+    except Exception as e:
+        log.error(f'Transcode receipt endpoint failed: {e}', exc_info=True)
+        return jsonify({'error': 'transcode receipt unavailable'}), 500
 
 
 @app.route('/compress-pptx', methods=['POST'])

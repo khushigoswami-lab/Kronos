@@ -32,7 +32,7 @@ const ROUTE = join(
 );
 const source = readFileSync(ROUTE, "utf-8");
 
-test("video transcode call is fire-and-forget (no await before fetch)", () => {
+test("video transcode waits through the bounded verified receipt helper", () => {
   // Find the /transcode-video fetch call and look at the preceding token.
   // lastIndexOf — the first occurrence is in a code comment; the actual fetch
   // call appears later in the file.
@@ -42,12 +42,12 @@ test("video transcode call is fire-and-forget (no await before fetch)", () => {
   // template-literal patterns up to the backtick.
   const window = source.slice(Math.max(0, idx - 100), idx);
   assert.ok(
-    !/await\s+fetch\s*\(/.test(window),
-    `transcode-video fetch must NOT be awaited (fire-and-forget). Window:\n${window}`,
+    /await\s+waitForVerifiedDerivative\s*\(/.test(source),
+    "video branch must await the bounded receipt verifier",
   );
 });
 
-test("transcode-video fetch chains .catch to avoid unhandled rejection", () => {
+test("verified receipt rechecks source and derived SHA-256", () => {
   // Find the closing of the fetch call near /transcode-video and assert .catch follows.
   // lastIndexOf — the first occurrence is in a code comment; the actual fetch
   // call appears later in the file.
@@ -56,12 +56,13 @@ test("transcode-video fetch chains .catch to avoid unhandled rejection", () => {
   // Take a 600-char window after the URL substring.
   const after = source.slice(idx, idx + 600);
   assert.ok(
-    /\.catch\s*\(/.test(after),
-    `expected .catch( after the transcode-video fetch call. Window:\n${after}`,
+    /sha256\(currentSource\)\s*!==\s*expectedSourceSha/.test(source) &&
+      /sha256\(derivedBytes\)\s*!==\s*receipt\.derived_sha256/.test(source),
+    "receipt verifier must check current source and derived bytes",
   );
 });
 
-test("response body no longer claims `transcoded: true` for video uploads", () => {
+test("response marks transcoded only after a READY receipt", () => {
   // Once we drop sync await, we can't know if transcode succeeded by the time
   // we respond. The response should report transcoded: false (or a new
   // "queued" state) — it must not lie by reporting true.
@@ -69,10 +70,11 @@ test("response body no longer claims `transcoded: true` for video uploads", () =
   // didTranscode = true inside the video branch.
   const videoBranchStart = source.indexOf("shouldTranscodeUpload(validation.category)");
   assert.ok(videoBranchStart > 0, "video branch must exist");
-  // Look at the next 600 chars after the branch start
-  const branch = source.slice(videoBranchStart, videoBranchStart + 700);
+  // Look far enough past the explanatory comments to include the READY gate.
+  const branch = source.slice(videoBranchStart, videoBranchStart + 1600);
   assert.ok(
-    !/didTranscode\s*=\s*true/.test(branch),
-    `video branch must not set didTranscode = true synchronously (transcode is async now). Branch:\n${branch}`,
+    /if\s*\(transcode\.status\s*===\s*"READY"\)/.test(branch) &&
+      /didTranscode\s*=\s*true/.test(branch),
+    `video branch must only mark a verified READY derivative as transcoded. Branch:\n${branch}`,
   );
 });
