@@ -4,11 +4,14 @@ import bcrypt from "bcrypt";
 import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { createServer } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
+import { shouldRemoveOwnedDockerContainer } from "./support/owned-docker-fixture";
 
 test.setTimeout(180_000);
 
 const repoRoot = process.cwd();
 const containerName = `mr-s2-navigation-browser-${process.pid}`;
+const fixtureOwnerLabel = `mr-s2-navigation-browser-${process.pid}`;
+const fixtureOwnerLabelKey = "com.gogreen.fixture.owner";
 const databaseName = "mr_s2_navigation_browser";
 const databasePassword = "mr-s2-browser-only";
 const superAdminEmail = "super-admin.navigation@example.test";
@@ -21,6 +24,7 @@ let databaseUrl = "";
 let baseUrl = "";
 let prisma: PrismaClient | undefined;
 let app: ChildProcess | undefined;
+let ownedContainerId: string | undefined;
 
 function command(name: string, args: string[], env?: NodeJS.ProcessEnv) {
   return execFileSync(name, args, {
@@ -131,13 +135,14 @@ test.beforeAll(async () => {
   const existing = command("docker", ["ps", "-a", "--format", "{{.Names}}"]).split(/\r?\n/);
   expect(existing).not.toContain(containerName);
 
-  command("docker", [
+  ownedContainerId = command("docker", [
     "run", "--detach", "--rm", "--name", containerName,
+    "--label", `${fixtureOwnerLabelKey}=${fixtureOwnerLabel}`,
     "--env", `POSTGRES_PASSWORD=${databasePassword}`,
     "--env", `POSTGRES_DB=${databaseName}`,
     "--publish", `127.0.0.1:${databasePort}:5432`,
     "postgres:16-alpine",
-  ]);
+  ]).trim();
   await waitForDatabase();
 
   command(process.execPath, ["node_modules/prisma/build/index.js", "db", "push", "--skip-generate"], safeChildEnv());
@@ -172,7 +177,17 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   await stopApp();
   await prisma?.$disconnect();
-  spawnSync("docker", ["rm", "--force", containerName], { windowsHide: true, stdio: "ignore" });
+  if (ownedContainerId) {
+    const ownership = spawnSync(
+      "docker",
+      ["inspect", "--format", `{{ index .Config.Labels "${fixtureOwnerLabelKey}" }}`, ownedContainerId],
+      { windowsHide: true, encoding: "utf8" },
+    );
+    const actualOwnerLabel = ownership.status === 0 ? ownership.stdout.trim() : undefined;
+    if (shouldRemoveOwnedDockerContainer(ownedContainerId, actualOwnerLabel, fixtureOwnerLabel)) {
+      spawnSync("docker", ["rm", "--force", ownedContainerId], { windowsHide: true, stdio: "ignore" });
+    }
+  }
 });
 
 test("an active Super Admin can open and reload Global Settings while a chapter admin is denied", async ({ browser, page }) => {
