@@ -37,6 +37,7 @@ type SessionLike = {
 
 export type PlatformAction =
   | "health.diagnostics"
+  | "analytics.read"
   | "chapter-access.list"
   | "chapter-access.manage";
 
@@ -77,7 +78,9 @@ export async function authorizePlatformAction(
     },
   });
   const roleIsAllowed =
-    (capability === "health.diagnostics" || capability === "chapter-access.manage") &&
+    (capability === "health.diagnostics" ||
+      capability === "analytics.read" ||
+      capability === "chapter-access.manage") &&
     user?.role === "SUPER_ADMIN";
   const chapterAccessListIsAllowed =
     capability === "chapter-access.list" &&

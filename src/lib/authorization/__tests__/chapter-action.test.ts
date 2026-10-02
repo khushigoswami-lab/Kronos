@@ -253,6 +253,70 @@ describe("authorizeChapterAction", () => {
     expect(result).toMatchObject({ ok: true, actor: { userId: "actor-1" } });
   });
 
+  it("requires an identified session before analytics authority reads live state", async () => {
+    const result = await authorizePlatformAction(null, "analytics.read");
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.response.status).toBe(401);
+    expect(mockPrisma.user.findUnique).not.toHaveBeenCalled();
+  });
+
+  it("denies analytics when a super-admin JWT is stale against a current non-super-admin role", async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({
+      ...activeAdmin,
+      role: "CHAPTER_ADMIN",
+    });
+
+    const result = await authorizePlatformAction(session("SUPER_ADMIN"), "analytics.read");
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.response.status).toBe(403);
+  });
+
+  it("denies analytics for an inactive current super admin", async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({
+      ...activeAdmin,
+      role: "SUPER_ADMIN",
+      status: "INACTIVE",
+    });
+
+    const result = await authorizePlatformAction(session("SUPER_ADMIN"), "analytics.read");
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.response.status).toBe(403);
+  });
+
+  it("denies analytics when the current user record has been revoked", async () => {
+    mockPrisma.user.findUnique.mockResolvedValue(null);
+
+    const result = await authorizePlatformAction(session("SUPER_ADMIN"), "analytics.read");
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.response.status).toBe(403);
+  });
+
+  it("denies analytics to a current active chapter admin", async () => {
+    const result = await authorizePlatformAction(session("CHAPTER_ADMIN"), "analytics.read");
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.response.status).toBe(403);
+  });
+
+  it("allows analytics for a current active super admin without chapter context", async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({
+      ...activeAdmin,
+      role: "SUPER_ADMIN",
+      chapterId: null,
+    });
+
+    const result = await authorizePlatformAction(session("SUPER_ADMIN"), "analytics.read");
+
+    expect(result).toMatchObject({
+      ok: true,
+      actor: { userId: "actor-1", role: "SUPER_ADMIN", chapterId: null },
+    });
+  });
+
   it("uses the current active role for chapter-access directory operations", async () => {
     mockPrisma.user.findUnique.mockResolvedValue({
       ...activeAdmin,
