@@ -168,6 +168,11 @@ export function ProfileForm({
     payload: ReturnType<typeof parseDraftDataToFormData>;
     updatedAt: string;
   } | null>(null);
+  const [draftVersion, setDraftVersion] = useState<{
+    id: string | null;
+    revision: number | null;
+    startNewDraft: boolean;
+  }>({ id: null, revision: null, startNewDraft: false });
   const [pendingSubmission, setPendingSubmission] =
     useState<PendingSubmissionInfo | null>(null);
   const [lastApprovedAt, setLastApprovedAt] = useState<string | null>(null);
@@ -291,6 +296,13 @@ export function ProfileForm({
         // every page load.
         if (draftRes.ok) {
           const draftJson = await draftRes.json();
+          setDraftVersion({
+            id: typeof draftJson.draftId === "string" ? draftJson.draftId : null,
+            revision: typeof draftJson.revision === "number" ? draftJson.revision : null,
+            // A user who opens the form after a sealed head begins an explicit
+            // next draft on their first edit; an old open form retains its ID.
+            startNewDraft: !draftJson.draftId && !!draftJson.closedDraft,
+          });
           if (draftJson.data && draftJson.updatedAt) {
             const parsed = parseDraftDataToFormData(draftJson.data);
             if (parsed) {
@@ -335,6 +347,7 @@ export function ProfileForm({
     }
     setForm(EMPTY_FORM);
     setDraftRestorable(null);
+    setDraftVersion({ id: null, revision: null, startNewDraft: false });
     setPendingSubmission(null);
     setLastApprovedAt(null);
     setReviewDecision(null);
@@ -411,13 +424,29 @@ export function ProfileForm({
       {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ otpCode: verifiedOtp, draftData }),
+        body: JSON.stringify({
+          otpCode: verifiedOtp,
+          draftData,
+          draftId: draftVersion.id ?? undefined,
+          expectedRevision: draftVersion.revision ?? undefined,
+          startNewDraft: draftVersion.startNewDraft,
+          requestId: crypto.randomUUID(),
+        }),
         signal: controller.signal,
       },
     )
-      .then((res) => {
+      .then(async (res) => {
         if (res.ok) {
+          const saved = await res.json();
+          setDraftVersion({
+            id: typeof saved.data?.id === "string" ? saved.data.id : draftVersion.id,
+            revision: typeof saved.data?.revision === "number" ? saved.data.revision : draftVersion.revision,
+            startNewDraft: false,
+          });
           setAutosaveStatus("saved");
+        } else if (res.status === 409) {
+          setAutosaveStatus("error");
+          setError("This draft was submitted in another session. Reload to start a new draft.");
         } else {
           setAutosaveStatus("error");
         }
@@ -450,6 +479,9 @@ export function ProfileForm({
       const payload = {
         ...buildProfileSubmissionPayload(form, hasChildren),
         otpCode,
+        draftId: draftVersion.id ?? undefined,
+        expectedDraftRevision: draftVersion.revision ?? undefined,
+        requestId: crypto.randomUUID(),
       };
 
       const res = await fetch(

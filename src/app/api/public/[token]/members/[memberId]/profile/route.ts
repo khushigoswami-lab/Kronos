@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveChapterByToken } from "@/lib/public-token";
 import { prisma } from "@/lib/prisma";
-import { Prisma } from "@prisma/client";
 import { profileSubmissionSchema } from "@/lib/validations/profile";
 import { verifyOtp } from "@/lib/otp";
 import { titleCaseName } from "@/lib/utils";
+import { canonicalJsonSha256, submitProfileRevision } from "@/lib/profile-preservation";
 import {
   sendProfileSubmissionConfirmationEmail,
   sendProfileSubmissionAdminNotificationEmail,
@@ -150,7 +150,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
   }
 
   const body = await request.json();
-  const { otpCode, ...profileData } = body;
+  const { otpCode, requestId: bodyRequestId, draftId, expectedDraftRevision, ...profileData } = body;
 
   // Verify OTP
   if (!otpCode) {
@@ -180,41 +180,32 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
   // ProfileSubmission row stores the FULL validated payload as a self-contained
   // snapshot — combined with ProfileSnapshot rows captured at approval time,
   // this gives us the complete history every form fill produced.
-  const currentProfile =
-    (await prisma.memberProfile.findUnique({ where: { memberId } })) ??
-    (await prisma.memberProfile.create({ data: { memberId } }));
+  const requestId = typeof bodyRequestId === "string" && bodyRequestId.length > 0
+    ? bodyRequestId
+    : `legacy:submit:${canonicalJsonSha256(parsed.data)}`;
+  const write = await prisma.$transaction((tx) => submitProfileRevision(tx, {
+    chapterId: chapter.id,
+    memberId,
+    profileData: parsed.data,
+    requestId,
+    draftId: typeof draftId === "string" ? draftId : undefined,
+    expectedDraftRevision: typeof expectedDraftRevision === "number" ? expectedDraftRevision : undefined,
+  }));
+  if (!write.ok) {
+    return NextResponse.json({ error: "This draft was already submitted or changed in another session", ...write }, { status: write.status });
+  }
+  const submission = write.submission;
+  const isCreated = write.created;
 
   // Pending-replaces-pending: at most one PENDING submission per member at
   // any time. If the member already has one, UPDATE it in place with the
   // latest payload — don't create a second row that would confuse the
   // admin reviewer. The DB partial unique index on (memberId) WHERE
   // status='PENDING' is the last line of defence.
-  const existingPending = await prisma.profileSubmission.findFirst({
-    where: { memberId, status: "PENDING" },
-    orderBy: { submittedAt: "desc" },
-  });
 
-  const isCreated = !existingPending;
 
-  const submission = existingPending
-    ? await prisma.profileSubmission.update({
-        where: { id: existingPending.id },
-        data: {
-          submittedData: parsed.data as unknown as Prisma.InputJsonValue,
-          submittedAt: new Date(),
           // Make sure memberProfileId is current — the row may pre-date a
           // MemberProfile create above on a fresh member.
-          memberProfileId: currentProfile.id,
-        },
-      })
-    : await prisma.profileSubmission.create({
-        data: {
-          memberProfileId: currentProfile.id,
-          memberId,
-          submittedData: parsed.data as unknown as Prisma.InputJsonValue,
-          status: "PENDING",
-        },
-      });
 
   // Only trigger emails when a submission is newly created (stop pushing emails on updates/resubmissions)
   if (isCreated) {
@@ -245,12 +236,6 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
   // is already committed at this point — a transient DB error here must NOT
   // surface as a 5xx and trick the member into resubmitting (creating a duplicate
   // ProfileSubmission). A stale draft is harmless; the next submit cleans it up.
-  try {
-    await prisma.profileDraft.deleteMany({ where: { memberId } });
-  } catch (err) {
-    console.error("[profile.submit] draft cleanup failed", { memberId, err });
-  }
-
   return NextResponse.json({
     data: submission,
     message: "Profile submitted for review",

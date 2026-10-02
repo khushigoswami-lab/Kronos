@@ -32,6 +32,12 @@ DO $$ BEGIN
 EXCEPTION WHEN duplicate_column THEN NULL;
 END $$;
 
+-- A sealed draft must be retained while a member starts a distinct new
+-- editable draft. Existing row IDs and data are unchanged; only the former
+-- one-row-per-member restriction is relaxed.
+ALTER TABLE "ProfileDraft" DROP CONSTRAINT IF EXISTS "ProfileDraft_memberId_key";
+DROP INDEX IF EXISTS "ProfileDraft_memberId_key";
+
 CREATE INDEX IF NOT EXISTS "ProfileDraft_memberId_state_revision_idx"
   ON "ProfileDraft" ("memberId", "state", "revision");
 
@@ -157,6 +163,25 @@ BEGIN
 END;
 $$;
 
+-- A protected sealed draft is a retained head. A service may move an EDITING
+-- draft to SUBMITTED or DISCARDED, but no later old writer may change it.
+CREATE OR REPLACE FUNCTION "profile_preservation_draft_update_guard_v1"()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+DECLARE
+  chapter_id TEXT;
+  protected BOOLEAN := false;
+BEGIN
+  SELECT "chapterId" INTO chapter_id FROM "Member" WHERE "id" = OLD."memberId";
+  SELECT "profilePreservationRequired" INTO protected FROM "Chapter" WHERE "id" = chapter_id;
+  IF COALESCE(protected, false) AND OLD."state" <> 'EDITING' THEN
+    RAISE EXCEPTION 'Protected sealed profile draft cannot be updated';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
 -- Once a chapter is protected, ordinary API/settings updates cannot disable
 -- it. The Chapter DELETE check must read OLD before cascades begin.
 CREATE OR REPLACE FUNCTION "profile_preservation_chapter_guard_v1"()
@@ -214,6 +239,11 @@ DROP TRIGGER IF EXISTS "a_profile_preservation_draft_delete_guard" ON "ProfileDr
 CREATE TRIGGER "a_profile_preservation_draft_delete_guard"
   BEFORE DELETE ON "ProfileDraft"
   FOR EACH ROW EXECUTE FUNCTION "profile_preservation_delete_guard_v1"();
+
+DROP TRIGGER IF EXISTS "a_profile_preservation_draft_update_guard" ON "ProfileDraft";
+CREATE TRIGGER "a_profile_preservation_draft_update_guard"
+  BEFORE UPDATE ON "ProfileDraft"
+  FOR EACH ROW EXECUTE FUNCTION "profile_preservation_draft_update_guard_v1"();
 
 DROP TRIGGER IF EXISTS "a_profile_preservation_submission_delete_guard" ON "ProfileSubmission";
 CREATE TRIGGER "a_profile_preservation_submission_delete_guard"

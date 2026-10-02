@@ -8,6 +8,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { profileSubmissionSchema } from "@/lib/validations/profile";
+import { canonicalJsonSha256, submitProfileRevision } from "@/lib/profile-preservation";
 
 // GET /api/profile/[token] - Get member profile by public token
 export async function GET(
@@ -69,6 +70,7 @@ export async function POST(
 
     const profile = await prisma.memberProfile.findUnique({
       where: { profileToken: token },
+      include: { member: { select: { chapterId: true } } },
     });
 
     if (!profile) {
@@ -79,35 +81,25 @@ export async function POST(
     }
 
     const body = await request.json();
-    const data = profileSubmissionSchema.parse(body);
-
-    // Pending-replaces-pending: keep at most one PENDING row per member.
-    // Always stamp memberId so chapter-scoped submission queries work.
-    const existingPending = await prisma.profileSubmission.findFirst({
-      where: { memberId: profile.memberId, status: "PENDING" },
-      orderBy: { submittedAt: "desc" },
-    });
-
-    const submission = existingPending
-      ? await prisma.profileSubmission.update({
-          where: { id: existingPending.id },
-          data: {
-            memberProfileId: profile.id,
-            memberId: profile.memberId,
-            submittedData: JSON.parse(JSON.stringify(data)),
-            submittedAt: new Date(),
-          },
-        })
-      : await prisma.profileSubmission.create({
-          data: {
-            memberProfileId: profile.id,
-            memberId: profile.memberId,
-            submittedData: JSON.parse(JSON.stringify(data)),
-          },
-        });
+    const { requestId: bodyRequestId, draftId, expectedDraftRevision, ...profileData } = body;
+    const data = profileSubmissionSchema.parse(profileData);
+    const requestId = typeof bodyRequestId === "string" && bodyRequestId.length > 0
+      ? bodyRequestId
+      : `legacy:profile-token-submit:${canonicalJsonSha256(data)}`;
+    const write = await prisma.$transaction((tx) => submitProfileRevision(tx, {
+      chapterId: profile.member.chapterId,
+      memberId: profile.memberId,
+      profileData: data,
+      requestId,
+      draftId: typeof draftId === "string" ? draftId : undefined,
+      expectedDraftRevision: typeof expectedDraftRevision === "number" ? expectedDraftRevision : undefined,
+    }));
+    if (!write.ok) {
+      return NextResponse.json({ error: "Draft revision conflict", ...write }, { status: write.status });
+    }
 
     return NextResponse.json(
-      { data: submission, message: "Profile submitted for review" },
+      { data: write.submission, message: "Profile submitted for review" },
       { status: 201 }
     );
   } catch (error) {

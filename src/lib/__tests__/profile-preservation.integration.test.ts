@@ -64,7 +64,7 @@ describeIntegration("profile preservation migration bridge", () => {
       CREATE TABLE "Member" ("id" TEXT PRIMARY KEY, "chapterId" TEXT NOT NULL REFERENCES "Chapter"("id"));
       CREATE TABLE "MemberProfile" ("id" TEXT PRIMARY KEY, "memberId" TEXT UNIQUE NOT NULL REFERENCES "Member"("id"));
       CREATE TABLE "ProfileDraft" (
-        "id" TEXT PRIMARY KEY, "memberId" TEXT UNIQUE NOT NULL REFERENCES "Member"("id"),
+        "id" TEXT PRIMARY KEY, "memberId" TEXT NOT NULL REFERENCES "Member"("id"),
         "draftData" JSONB NOT NULL, "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
         "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
       );
@@ -79,6 +79,7 @@ describeIntegration("profile preservation migration bridge", () => {
         "snapshotJson" JSONB NOT NULL, "source" TEXT NOT NULL, "triggeredBy" TEXT,
         "triggeredAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP, "submissionId" TEXT
       );
+      CREATE UNIQUE INDEX "ProfileDraft_memberId_key" ON "ProfileDraft" ("memberId");
     `);
     docker(["cp", migrationPath, `${containerName}:/migration.sql`]);
     docker(["exec", containerName, "psql", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-d", "profiles", "-f", "/migration.sql"]);
@@ -115,6 +116,24 @@ describeIntegration("profile preservation migration bridge", () => {
     expect(
       sql("SELECT count(*) FROM \"ProfileSnapshot\" WHERE \"source\" = 'preservation_bridge_v1:ProfileDraft:DELETE:old';"),
     ).toContain("1");
+    expect(() => sql("UPDATE \"ProfileDraft\" SET \"draftData\" = '{\"late\":true}' WHERE \"id\" = 'draft-protected';")).toThrow();
+    expect(
+      sql("SELECT \"draftData\"::text FROM \"ProfileDraft\" WHERE \"id\" = 'draft-protected';"),
+    ).toContain('"note": "retain"');
+  });
+
+  it("retains a submitted head while allowing a distinct explicit next draft", () => {
+    sql(`
+      INSERT INTO "ProfileDraft" ("id", "memberId", "draftData", "revision", "state")
+      VALUES ('draft-submit', 'member-protected', '{"note":"submitted"}', 2, 'EDITING');
+      UPDATE "ProfileDraft" SET "state" = 'SUBMITTED', "revision" = 3 WHERE "id" = 'draft-submit';
+    `);
+    expect(() => sql("UPDATE \"ProfileDraft\" SET \"draftData\" = '{\"late\":true}' WHERE \"id\" = 'draft-submit';")).toThrow();
+    sql(`
+      INSERT INTO "ProfileDraft" ("id", "memberId", "draftData", "revision", "state")
+      VALUES ('draft-next', 'member-protected', '{"note":"next"}', 1, 'EDITING');
+    `);
+    expect(sql("SELECT count(*) FROM \"ProfileDraft\" WHERE \"memberId\" = 'member-protected';")).toContain("3");
   });
 
   it("captures raw OLD and NEW legacy SQL rows while keeping a protected profile immutable", () => {
@@ -130,6 +149,9 @@ describeIntegration("profile preservation migration bridge", () => {
     expect(() => sql("DELETE FROM \"Member\" WHERE \"id\" = 'member-protected';")).toThrow();
     expect(() => sql("UPDATE \"Chapter\" SET \"profilePreservationRequired\" = false WHERE \"id\" = 'protected';")).toThrow();
     expect(() => sql("UPDATE \"ProfileSnapshot\" SET \"source\" = 'changed' WHERE \"chapterId\" = 'protected';")).toThrow();
+    expect(() => sql("DELETE FROM \"ProfileSnapshot\" WHERE \"chapterId\" = 'protected';")).toThrow();
+    expect(() => sql("DELETE FROM \"ProfileSubmission\" WHERE \"id\" = 'submission-protected';")).toThrow();
+    expect(() => sql("DELETE FROM \"Chapter\" WHERE \"id\" = 'protected';")).toThrow();
   });
 
   it("keeps the reviewed deletion behavior for an ordinary chapter", () => {

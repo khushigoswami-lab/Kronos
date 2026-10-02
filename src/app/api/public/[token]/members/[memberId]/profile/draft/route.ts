@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { Prisma } from "@prisma/client";
 import { resolveChapterByToken } from "@/lib/public-token";
 import { prisma } from "@/lib/prisma";
 import { checkOtp } from "@/lib/otp";
+import { canonicalJsonSha256, saveProfileDraftRevision } from "@/lib/profile-preservation";
 
 type RouteParams = { params: Promise<{ token: string; memberId: string }> };
 
@@ -29,11 +29,24 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
     return NextResponse.json({ error: "Member not found" }, { status: 404 });
   }
 
-  const draft = await prisma.profileDraft.findUnique({ where: { memberId } });
+  const draft = await prisma.profileDraft.findFirst({
+    where: { memberId, state: "EDITING" },
+    orderBy: { updatedAt: "desc" },
+  });
+  const sealedDraft = draft
+    ? null
+    : await prisma.profileDraft.findFirst({
+        where: { memberId, state: { not: "EDITING" } },
+        orderBy: { updatedAt: "desc" },
+        select: { id: true, revision: true, state: true },
+      });
 
   return NextResponse.json({
     data: draft?.draftData ?? null,
     updatedAt: draft?.updatedAt?.toISOString() ?? null,
+    draftId: draft?.id ?? null,
+    revision: draft?.revision ?? null,
+    closedDraft: sealedDraft,
   });
 }
 
@@ -87,19 +100,31 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
 
   // Cast: zod validation is intentionally skipped — drafts are partial and
   // messy by design. Prisma will accept any JSON-serializable value.
-  const draftJson = draftData as Prisma.InputJsonValue;
-
-  const draft = await prisma.profileDraft.upsert({
-    where: { memberId },
-    create: { memberId, draftData: draftJson },
-    update: { draftData: draftJson },
-  });
+  const requestId = typeof body?.requestId === "string" && body.requestId.length > 0
+    ? body.requestId
+    : `legacy:draft:${canonicalJsonSha256(draftData)}`;
+  const result = await prisma.$transaction((tx) => saveProfileDraftRevision(tx, {
+    chapterId: chapter.id,
+    memberId,
+    draftData,
+    requestId,
+    draftId: typeof body?.draftId === "string" ? body.draftId : undefined,
+    expectedRevision: typeof body?.expectedRevision === "number" ? body.expectedRevision : undefined,
+    startNewDraft: body?.startNewDraft === true,
+  }));
+  if (!result.ok) {
+    return NextResponse.json({
+      error: "This draft was already submitted or changed in another session",
+      ...result,
+    }, { status: result.status });
+  }
 
   return NextResponse.json({
     data: {
-      id: draft.id,
-      memberId: draft.memberId,
-      updatedAt: draft.updatedAt.toISOString(),
+      id: result.entityId,
+      memberId,
+      revision: result.revision,
+      replayed: result.replayed,
     },
   });
 }
