@@ -544,7 +544,15 @@ if [[ "$1" == compose ]]; then
             ;;
     esac
 fi
-if [[ "$1" == image && "$2" == inspect ]]; then exit 0; fi
+if [[ "$1" == image && "$2" == inspect ]]; then
+    if [[ "${3:-}" == --format && "${4:-}" == '{{.Id}}' ]]; then
+        image_ref="${@: -1}"
+        image_svc="${image_ref%:*}"
+        image_svc="${image_svc##*/}"
+        printf 'sha256:candidate-%s\n' "$image_svc"
+    fi
+    exit 0
+fi
 if [[ "$1" == inspect && "$3" == '{{.Created}} {{.Id}}' ]]; then
     for id in "${@:4}"; do
         case "$id" in
@@ -563,6 +571,18 @@ if [[ "$1" == inspect && "$3" == '{{.Config.Image}}' ]]; then
         printf 'registry.example.com/worker:ROLLBACK_TAG\n'
     else
         printf 'registry.example.com/%s:ROLLBACK_TAG\n' "$svc"
+    fi
+    exit 0
+fi
+if [[ "$1" == inspect && "$3" == '{{.Image}}' ]]; then
+    id="$4"
+    svc="${id#*-}"
+    image_svc="$svc"
+    [[ "$image_svc" == bni-worker ]] && image_svc=worker
+    if [[ "${TASK_WRONG_ID_SERVICE:-}" == "$svc" ]]; then
+        printf 'sha256:wrong-%s\n' "$image_svc"
+    else
+        printf 'sha256:candidate-%s\n' "$image_svc"
     fi
     exit 0
 fi
@@ -585,7 +605,7 @@ run_rollback_case() {
     set +e
     (cd "$CASE_DIR" && TASK_DOCKER_LOG="$CASE_DIR/docker.log" \
         PATH="$CASE_DIR/bin:$PATH" CI_REGISTRY_IMAGE=registry.example.com \
-        TASK_HEALTH="$1" TASK_IMAGE="$2" TASK_UNHEALTHY_SERVICE="${3:-}" bash ./scripts/rollback.sh ROLLBACK_TAG) > "$CASE_DIR/output" 2>&1
+        TASK_HEALTH="$1" TASK_IMAGE="$2" TASK_UNHEALTHY_SERVICE="${3:-}" TASK_WRONG_ID_SERVICE="${4:-}" bash ./scripts/rollback.sh ROLLBACK_TAG) > "$CASE_DIR/output" 2>&1
     status=$?
     set -e
 }
@@ -670,6 +690,22 @@ else
     fail "wrong-image rollback replacement preserves accepted app and PPT replicas"
 fi
 
+# Matching Config.Image references still cannot justify acceptance when the
+# restarted rollback worker uses a different immutable image ID.
+new_case rollback-worker-wrong-id
+write_rollback_docker
+cat > "$CASE_DIR/bin/curl" <<'MOCK'
+#!/usr/bin/env bash
+exit 0
+MOCK
+chmod +x "$CASE_DIR/bin/curl"
+run_rollback_case healthy expected "" bni-worker
+if [[ "$status" -ne 0 && ! -s "$CASE_DIR/docker.log" ]]; then
+    pass "wrong-ID rollback worker preserves accepted app and PPT replicas"
+else
+    fail "wrong-ID rollback worker preserves accepted app and PPT replicas"
+fi
+
 write_deploy_docker() {
     cat > "$CASE_DIR/bin/docker" <<'MOCK'
 #!/usr/bin/env bash
@@ -705,7 +741,15 @@ if [[ "$1" == compose ]]; then
             ;;
     esac
 fi
-if [[ "$1" == image && "$2" == inspect ]]; then exit 0; fi
+if [[ "$1" == image && "$2" == inspect ]]; then
+    if [[ "${3:-}" == --format && "${4:-}" == '{{.Id}}' ]]; then
+        image_ref="${@: -1}"
+        image_svc="${image_ref%:*}"
+        image_svc="${image_svc##*/}"
+        printf 'sha256:candidate-%s\n' "$image_svc"
+    fi
+    exit 0
+fi
 if [[ "$1" == inspect && "$3" == '{{.Created}} {{.Id}}' ]]; then
     for id in "${@:4}"; do
         case "$id" in
@@ -724,6 +768,18 @@ if [[ "$1" == inspect && "$3" == '{{.Config.Image}}' ]]; then
         printf 'registry.example.com/worker:CANDIDATE_TAG\n'
     else
         printf 'registry.example.com/%s:CANDIDATE_TAG\n' "$svc"
+    fi
+    exit 0
+fi
+if [[ "$1" == inspect && "$3" == '{{.Image}}' ]]; then
+    id="$4"
+    svc="${id#*-}"
+    image_svc="$svc"
+    [[ "$image_svc" == bni-worker ]] && image_svc=worker
+    if [[ "${TASK_WRONG_ID_SERVICE:-}" == "$svc" ]]; then
+        printf 'sha256:wrong-%s\n' "$image_svc"
+    else
+        printf 'sha256:candidate-%s\n' "$image_svc"
     fi
     exit 0
 fi
@@ -750,7 +806,7 @@ run_deploy_case() {
     set +e
     (cd "$CASE_DIR" && TASK_DOCKER_LOG="$CASE_DIR/docker.log" \
         PATH="$CASE_DIR/bin:$PATH" CI_REGISTRY_IMAGE=registry.example.com \
-        TASK_HEALTH="$1" TASK_IMAGE="$2" TASK_UNHEALTHY_SERVICE="${3:-}" bash ./scripts/deploy-zero-downtime.sh CANDIDATE_TAG) > "$CASE_DIR/output" 2>&1
+        TASK_HEALTH="$1" TASK_IMAGE="$2" TASK_UNHEALTHY_SERVICE="${3:-}" TASK_WRONG_ID_SERVICE="${4:-}" bash ./scripts/deploy-zero-downtime.sh CANDIDATE_TAG) > "$CASE_DIR/output" 2>&1
     status=$?
     set -e
 }
@@ -809,6 +865,23 @@ if [[ "$status" -eq 0 \
     pass "healthy exact-image app and PPT pair replaces accepted replicas"
 else
     fail "healthy exact-image app and PPT pair replaces accepted replicas"
+fi
+
+new_case deploy-worker-wrong-id
+printf 'RUNNING_TAG\n' > "$CASE_DIR/.last-deploy-tag"
+printf 'PRIOR_GOOD_TAG\n' > "$CASE_DIR/.last-deploy-tag.prev"
+write_deploy_docker
+cat > "$CASE_DIR/bin/curl" <<'MOCK'
+#!/usr/bin/env bash
+exit 0
+MOCK
+chmod +x "$CASE_DIR/bin/curl"
+run_deploy_case healthy expected "" bni-worker
+if [[ "$status" -ne 0 && ! -s "$CASE_DIR/docker.log" \
+    && "$(cat "$CASE_DIR/.last-deploy-tag")" == RUNNING_TAG ]]; then
+    pass "wrong-ID forward worker preserves accepted app and PPT pair"
+else
+    fail "wrong-ID forward worker preserves accepted app and PPT pair"
 fi
 
 printf '\nRan %s tests, %s failures\n' "$TESTS" "$FAILS"

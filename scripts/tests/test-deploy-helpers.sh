@@ -79,6 +79,10 @@ case "$1 $2" in
         exit 0
         ;;
     "inspect --format"*)
+        if [[ "$3" == '{{.Image}}' ]]; then
+            echo "sha256:expected-image-id"
+            exit 0
+        fi
         case "${MOCK_SCENARIO:-}" in
             wrong-sha)    echo "registry.example.com/app:OLD_TAG" ;;
             worker-happy) echo "registry.example.com/worker:GOODTAG" ;;
@@ -104,8 +108,14 @@ extract_helpers() {
     # Emit the SVC_IMAGE map plus both helpers needed by the tests:
     # oldest_container_id (picker) and assert_service_image (post-swap assert).
     grep '^declare -A SVC_IMAGE=' "$DEPLOY_SCRIPT"
+    grep '^declare -A PULLED_IMAGE_IDS=' "$DEPLOY_SCRIPT"
+    awk '/^release_assert_container_image\(\)/,/^}$/' "$REPO_ROOT/scripts/lib/release-safety.sh"
     awk '/^oldest_container_id\(\)/,/^}$/' "$DEPLOY_SCRIPT"
     awk '/^assert_service_image\(\)/,/^}$/' "$DEPLOY_SCRIPT"
+    cat <<'STUBS'
+release_current_tag() { :; }
+release_previous_tag() { :; }
+STUBS
     awk '/^rotate_service_images\(\)/,/^}$/' "$DEPLOY_SCRIPT"
 }
 
@@ -123,6 +133,7 @@ extract_helpers() {
     log_error() { echo "ERR: $*" >&2; }
     # shellcheck disable=SC1090
     source <(extract_helpers)
+    PULLED_IMAGE_IDS[app]=sha256:expected-image-id
     if assert_service_image app; then
         exit 0
     fi
@@ -144,6 +155,7 @@ extract_helpers() {
     log_error() { :; }
     # shellcheck disable=SC1090
     source <(extract_helpers)
+    PULLED_IMAGE_IDS[app]=sha256:expected-image-id
     if assert_service_image app; then
         exit 1
     fi
@@ -215,6 +227,7 @@ extract_helpers() {
     log_error() { echo "ERR: $*" >&2; }
     # shellcheck disable=SC1090
     source <(extract_helpers)
+    PULLED_IMAGE_IDS[bni-worker]=sha256:expected-image-id
     if assert_service_image bni-worker; then
         exit 0
     fi
@@ -239,6 +252,7 @@ extract_helpers() {
     log_error() { :; }
     # shellcheck disable=SC1090
     source <(extract_helpers)
+    PULLED_IMAGE_IDS[bni-worker]=sha256:expected-image-id
     if assert_service_image bni-worker; then
         exit 1
     fi
@@ -841,6 +855,77 @@ MOCK
     [[ "$got" == "ctr-old" ]]
 ) && pass "rollback oldest_container_id: picks old container when ps lists new-first" \
   || fail "rollback oldest_container_id: picks old container when ps lists new-first"
+
+# ---------------------------------------------------------------------------
+# Image identity: a matching Config.Image tag is insufficient when the local
+# tag points at a different immutable image ID than the post-pull candidate.
+# ---------------------------------------------------------------------------
+(
+    BIN_FLOOR="$(mktemp -d)"
+    trap 'rm -rf "$BIN_FLOOR"' EXIT
+    RMI_LOG="$BIN_FLOOR/rmi.log"
+    export RMI_LOG
+    : > "$RMI_LOG"
+    cat > "$BIN_FLOOR/docker" <<'MOCK'
+#!/usr/bin/env bash
+if [[ "$1" == images ]]; then
+    cat <<'ROWS'
+registry.example.com/ppt-service:new6	2026-10-03 10:00:00 +0000 UTC
+registry.example.com/ppt-service:new5	2026-10-03 09:00:00 +0000 UTC
+registry.example.com/ppt-service:new4	2026-10-03 08:00:00 +0000 UTC
+registry.example.com/ppt-service:accepted-floor	2026-09-01 08:00:00 +0000 UTC
+registry.example.com/ppt-service:previous-floor	2026-08-01 08:00:00 +0000 UTC
+registry.example.com/ppt-service:ordinary-old	2026-07-01 08:00:00 +0000 UTC
+ROWS
+    exit 0
+fi
+if [[ "$1" == rmi ]]; then
+    shift; [[ "$1" == -f ]] && shift
+    for ref in "$@"; do printf '%s\n' "$ref" >> "$RMI_LOG"; done
+fi
+MOCK
+    chmod +x "$BIN_FLOOR/docker"
+    export PATH="$BIN_FLOOR:$PATH"
+    export CI_REGISTRY_IMAGE=registry.example.com
+    log_info() { :; }
+    log_warn() { :; }
+    source <(extract_helpers)
+    release_current_tag() { printf '%s\n' accepted-floor; }
+    release_previous_tag() { printf '%s\n' previous-floor; }
+    rotate_service_images ppt-service
+    [[ "$(cat "$RMI_LOG")" == registry.example.com/ppt-service:ordinary-old ]]
+) && pass "rotation: preserves old accepted and previous PPT rollback-floor refs" \
+  || fail "rotation: preserves old accepted and previous PPT rollback-floor refs"
+
+(
+    BIN_ID="$(mktemp -d)"
+    trap 'rm -rf "$BIN_ID"' EXIT
+    cat > "$BIN_ID/docker" <<'MOCK'
+#!/usr/bin/env bash
+if [[ "$1" == "inspect" && "$3" == '{{.Config.Image}}' ]]; then
+    echo "registry.example.com/app:CANDIDATE_TAG"
+    exit 0
+fi
+if [[ "$1" == "inspect" && "$3" == '{{.Image}}' ]]; then
+    echo "sha256:stale-image-id"
+    exit 0
+fi
+exit 1
+MOCK
+    chmod +x "$BIN_ID/docker"
+    export PATH="$BIN_ID:$PATH"
+    PROJECT_DIR="$(pwd)"
+    log_error() { :; }
+    log_info() { :; }
+    log_warn() { :; }
+    # shellcheck disable=SC1090
+    source "$REPO_ROOT/scripts/lib/release-safety.sh"
+    if release_assert_container_image ctr-new registry.example.com/app:CANDIDATE_TAG sha256:expected-image-id; then
+        exit 1
+    fi
+    exit 0
+) && pass "release image assertion: rejects matching tag with wrong immutable container ID" \
+  || fail "release image assertion: rejects matching tag with wrong immutable container ID"
 
 echo
 echo "Ran $TESTS tests, $FAILS failures"

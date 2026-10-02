@@ -101,10 +101,17 @@ release_newest_container_id() {
 release_assert_container_image() {
     local container_id="$1"
     local expected_image="$2"
+    local expected_image_id="$3"
     local running_image
+    local running_image_id
     running_image="$(docker inspect --format '{{.Config.Image}}' "$container_id")"
     if [[ "$running_image" != "$expected_image" ]]; then
         log_error "container $container_id is running $running_image but expected $expected_image"
+        return 1
+    fi
+    running_image_id="$(docker inspect --format '{{.Image}}' "$container_id")"
+    if [[ "$running_image_id" != "$expected_image_id" ]]; then
+        log_error "container $container_id has image ID $running_image_id but expected $expected_image_id"
         return 1
     fi
 }
