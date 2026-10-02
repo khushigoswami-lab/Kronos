@@ -42,6 +42,7 @@ def _public_job(manager: PptJobManager, record: JobRecord, deduplicated: bool | 
         "startedAt": _iso(record.started_at),
         "completedAt": _iso(record.completed_at),
         "expiresAt": _iso(record.expires_at),
+        "warnings": [warning.to_public_dict() for warning in record.warnings],
         "error": (
             {
                 "code": record.error_code,

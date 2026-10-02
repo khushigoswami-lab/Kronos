@@ -12,6 +12,8 @@
  * of these has N>1 designations, the generator emits N slides (first keeps
  * the original slideId, rest get `__2`, `__3`, …).
  */
+import { clampChampionPageCapacity } from "./champion-pages.mjs";
+
 export const SINGLE_MEMBER_TEMPLATES = new Set([
   "single_person",
   "presenter_card",
@@ -69,13 +71,8 @@ export function computeDesignationSlideCount({
   if (memberCount <= 0) return 0;
 
   if (templateKey === "champions_auto") {
-    const max = maxPerSlide || 6;
-    const uncapped = Math.max(1, Math.ceil(memberCount / max));
-    const pageCap =
-      typeof maxSlidePages === "number" && maxSlidePages > 0
-        ? maxSlidePages
-        : CHAMPIONS_AUTO_MAX_PAGES;
-    return Math.min(pageCap, uncapped);
+    const max = clampChampionPageCapacity(maxPerSlide);
+    return Math.max(1, Math.ceil(memberCount / max));
   }
 
   if (MULTI_MEMBER_TEMPLATES.has(templateKey)) {

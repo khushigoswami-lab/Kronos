@@ -185,6 +185,55 @@ class JobStatus(str, Enum):
     EXPIRED = "EXPIRED"
 
 
+@dataclass(frozen=True)
+class JobWarning:
+    """A durable, user-visible advisory emitted during PPT preparation."""
+
+    code: str
+    slide_key: str
+    configured_cap: int
+    required_pages: int
+
+    def __post_init__(self) -> None:
+        if self.code != "CHAMPION_PAGE_CAP_EXCEEDED":
+            raise ValueError("warning code must be CHAMPION_PAGE_CAP_EXCEEDED")
+        _require_string(self.slide_key, "warning slide_key")
+        _require_non_negative_int(self.configured_cap, "warning configured_cap")
+        _require_non_negative_int(self.required_pages, "warning required_pages")
+        if self.configured_cap < 1:
+            raise ValueError("warning configured_cap must be positive")
+        if self.required_pages <= self.configured_cap:
+            raise ValueError("warning required_pages must exceed configured_cap")
+
+    def to_dict(self) -> dict[str, Any]:
+        self.__post_init__()
+        return {
+            "code": self.code,
+            "slide_key": self.slide_key,
+            "configured_cap": self.configured_cap,
+            "required_pages": self.required_pages,
+        }
+
+    def to_public_dict(self) -> dict[str, Any]:
+        return {
+            "code": self.code,
+            "slideKey": self.slide_key,
+            "configuredCap": self.configured_cap,
+            "requiredPages": self.required_pages,
+        }
+
+    @classmethod
+    def from_dict(cls, value: object) -> JobWarning:
+        if not isinstance(value, dict):
+            raise ValueError("warning must be an object")
+        _require_keys(
+            value,
+            {"code", "slide_key", "configured_cap", "required_pages"},
+            "warning",
+        )
+        return cls(**value)
+
+
 @dataclass
 class JobRecord:
     job_id: str
@@ -206,6 +255,7 @@ class JobRecord:
     error_code: str | None = None
     error_message: str | None = None
     diagnostic_id: str | None = None
+    warnings: list[JobWarning] = field(default_factory=list)
 
     _TIMESTAMP_FIELDS: ClassVar[tuple[str, ...]] = (
         "created_at",
@@ -234,6 +284,10 @@ class JobRecord:
             key is None or isinstance(key, str) for key in self.slide_keys
         ):
             raise ValueError("slide_keys must be a list of strings or null values")
+        if not isinstance(self.warnings, list) or not all(
+            isinstance(warning, JobWarning) for warning in self.warnings
+        ):
+            raise ValueError("warnings must be a list of JobWarning values")
         for name in (
             "artifact_path",
             "etag",
@@ -248,6 +302,7 @@ class JobRecord:
         value = asdict(self)
         value.pop("_TIMESTAMP_FIELDS", None)
         value["status"] = self.status.value
+        value["warnings"] = [warning.to_dict() for warning in self.warnings]
         for name in self._TIMESTAMP_FIELDS:
             timestamp = getattr(self, name)
             value[name] = timestamp.astimezone(timezone.utc).isoformat() if timestamp else None
@@ -257,8 +312,9 @@ class JobRecord:
     def from_dict(cls, value: object) -> JobRecord:
         if not isinstance(value, dict):
             raise ValueError("job record must be an object")
-        _require_keys(value, set(cls.__dataclass_fields__) - {"_TIMESTAMP_FIELDS"}, "job record")
         values = dict(value)
+        values.setdefault("warnings", [])
+        _require_keys(values, set(cls.__dataclass_fields__) - {"_TIMESTAMP_FIELDS"}, "job record")
         try:
             values["status"] = JobStatus(values["status"])
         except (TypeError, ValueError) as exc:
@@ -266,6 +322,10 @@ class JobRecord:
         for name in cls._TIMESTAMP_FIELDS:
             timestamp = values[name]
             values[name] = _timestamp_from_json(timestamp, name) if timestamp is not None else None
+        raw_warnings = values["warnings"]
+        if not isinstance(raw_warnings, list):
+            raise ValueError("warnings must be a list")
+        values["warnings"] = [JobWarning.from_dict(warning) for warning in raw_warnings]
         return cls(**values)
 
 

@@ -321,3 +321,14 @@ def test_champions_auto_six_members_3x2_grid_no_overlap():
             assert area == 0, (
                 f"photos {i} and {j} overlap by {area} EMU"
             )
+
+
+def test_champions_auto_rejects_more_than_six_members_instead_of_silently_dropping_them():
+    """Pagination must happen before the renderer so no winner disappears."""
+    from templates_champions import build_champions_auto_slide
+
+    prs = _new_prs()
+    members = [{"name": f"Member {i}", "photo": ""} for i in range(1, 8)]
+
+    with pytest.raises(ValueError, match="at most 6 members"):
+        build_champions_auto_slide(prs, {"members": members})

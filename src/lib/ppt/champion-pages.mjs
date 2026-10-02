@@ -1,0 +1,112 @@
+export const CHAMPION_PAGE_CAP_EXCEEDED = "CHAMPION_PAGE_CAP_EXCEEDED";
+
+export const CHAMPION_CATEGORY_ORDER = [
+  "Most Referrals",
+  "Most 1-2-1s",
+  "Most Visitors",
+  "Most TYFCB",
+];
+
+const categoryRank = new Map(CHAMPION_CATEGORY_ORDER.map((category, index) => [category, index]));
+
+function championName(member) {
+  if (typeof member?.displayName === "string" && member.displayName.trim()) {
+    return member.displayName.trim();
+  }
+  if (typeof member?.name === "string" && member.name.trim()) {
+    return member.name.trim();
+  }
+  return "";
+}
+
+function compareChampions(left, right) {
+  const nameOrder = championName(left).localeCompare(championName(right), undefined, {
+    sensitivity: "base",
+  });
+  if (nameOrder !== 0) return nameOrder;
+  return String(left?.id ?? "").localeCompare(String(right?.id ?? ""));
+}
+
+function positiveTiedWinners(members) {
+  const scored = (Array.isArray(members) ? members : [])
+    .map((member) => ({ member, score: Number(member?.value) }))
+    .filter(({ score }) => Number.isFinite(score) && score > 0);
+  const highest = Math.max(0, ...scored.map(({ score }) => score));
+  return scored
+    .filter(({ score }) => score === highest)
+    .map(({ member }) => member)
+    .sort(compareChampions);
+}
+
+export function clampChampionPageCapacity(maxPerSlide) {
+  if (!Number.isFinite(maxPerSlide)) return 6;
+  return Math.min(6, Math.max(1, Math.floor(maxPerSlide)));
+}
+
+/**
+ * Produce the final champion source and physical-page plan shared by
+ * generation, health, and numbering. A page cap informs a durable warning but
+ * never removes a winner from the plan.
+ */
+export function buildChampionPagePlan({
+  palmsGroups = [],
+  designationMembers = [],
+  maxPerSlide,
+  advisoryPageCap,
+  slideKey = "slide_37_champions",
+  month,
+} = {}) {
+  const capacity = clampChampionPageCapacity(maxPerSlide);
+  const palms = (Array.isArray(palmsGroups) ? palmsGroups : [])
+    .map((group) => ({
+      category: String(group?.category ?? ""),
+      members: positiveTiedWinners(group?.members),
+    }))
+    .filter((group) => group.category && group.members.length > 0)
+    .sort((left, right) => {
+      const leftRank = categoryRank.get(left.category) ?? Number.MAX_SAFE_INTEGER;
+      const rightRank = categoryRank.get(right.category) ?? Number.MAX_SAFE_INTEGER;
+      return leftRank - rightRank || left.category.localeCompare(right.category);
+    });
+
+  const source = palms.length > 0 ? "PALMS" : "DESIGNATION";
+  const groups = palms.length > 0
+    ? palms
+    : [{
+        category: "Champions of the Month",
+        members: (Array.isArray(designationMembers) ? designationMembers : []).slice().sort(compareChampions),
+      }];
+
+  const pages = [];
+  for (const group of groups) {
+    const categoryPageCount = Math.ceil(group.members.length / capacity);
+    for (let offset = 0; offset < group.members.length; offset += capacity) {
+      const pageIndex = pages.length + 1;
+      const categoryPageIndex = Math.floor(offset / capacity) + 1;
+      pages.push({
+        key: pageIndex === 1 ? slideKey : `${slideKey}__${pageIndex}`,
+        category: group.category,
+        categoryHeading: `${group.category}${month ? ` — ${month}` : ""}`,
+        month,
+        pageIndex,
+        categoryPageIndex,
+        categoryPageCount,
+        members: group.members.slice(offset, offset + capacity),
+      });
+    }
+  }
+
+  const configuredCap = Number.isFinite(advisoryPageCap) && advisoryPageCap > 0
+    ? Math.floor(advisoryPageCap)
+    : undefined;
+  const warnings = configuredCap && pages.length > configuredCap
+    ? [{
+        code: CHAMPION_PAGE_CAP_EXCEEDED,
+        slideKey,
+        configuredCap,
+        requiredPages: pages.length,
+      }]
+    : [];
+
+  return { source, capacity, pages, warnings };
+}

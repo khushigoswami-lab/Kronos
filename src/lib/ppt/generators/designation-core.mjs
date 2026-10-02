@@ -33,13 +33,13 @@
 //     to pick up per-slot video uploads. Pass `() => undefined` to skip
 //     this lookup (tests / legacy callers).
 
-import { distributeEvenly, distributeEvenlyCapped } from "./distribute-evenly.mjs";
+import { distributeEvenly } from "./distribute-evenly.mjs";
 import {
   SINGLE_MEMBER_TEMPLATES,
   MULTI_MEMBER_TEMPLATES,
   SPONSOR_SEQUENCE_TEMPLATES,
-  CHAMPIONS_AUTO_MAX_PAGES,
 } from "../designation-slide-count.mjs";
+import { clampChampionPageCapacity } from "../champion-pages.mjs";
 
 export {
   SINGLE_MEMBER_TEMPLATES,
@@ -127,22 +127,21 @@ export function buildDesignationSlidesCore(slides, groups, deps) {
         continue;
       }
 
-      // ── multi_person / champions_auto: chunk across maxPerSlide
-      // Optional role.maxSlidePages hard-caps overflow (champions_auto
-      // defaults to CHAMPIONS_AUTO_MAX_PAGES when unset).
+      // ── multi_person / champions_auto: chunk across maxPerSlide.
+      // Champions capacity is always 1..6; its page cap is advisory and must
+      // not suppress a designation winner.
       if (MULTI_MEMBER_TEMPLATES.has(templateKey)) {
         if (roleMembers.length === 0) continue;
-        if (roleMembers.length > role.maxPerSlide) {
-          const configuredCap =
-            typeof role.maxSlidePages === "number" && role.maxSlidePages > 0
-              ? role.maxSlidePages
-              : null;
-          const pageCap =
-            configuredCap ??
-            (templateKey === "champions_auto" ? CHAMPIONS_AUTO_MAX_PAGES : null);
-          const chunkSizes = pageCap
-            ? distributeEvenlyCapped(roleMembers.length, role.maxPerSlide, pageCap)
-            : distributeEvenly(roleMembers.length, role.maxPerSlide);
+        const capacity = templateKey === "champions_auto"
+          ? clampChampionPageCapacity(role.maxPerSlide)
+          : role.maxPerSlide;
+        if (roleMembers.length > capacity) {
+          const chunkSizes = templateKey === "champions_auto"
+            ? Array.from(
+                { length: Math.ceil(roleMembers.length / capacity) },
+                (_, index) => Math.min(capacity, roleMembers.length - index * capacity),
+              )
+            : distributeEvenly(roleMembers.length, capacity);
           let offset = 0;
           chunkSizes.forEach((size, index) => {
             const chunk = roleMembers.slice(offset, offset + size);
