@@ -90,6 +90,7 @@ fi
 # Compose service names don't always match the image path in the registry
 # (bni-worker -> .../worker), so build the expected ref via SVC_IMAGE.
 declare -A SVC_IMAGE=( [app]=app [ppt-service]=ppt-service [bni-worker]=worker )
+declare -A PULLED_IMAGE_IDS=()
 log_info "Pulling images for tag $IMAGE_TAG..."
 for svc in app ppt-service bni-worker; do
     # shellcheck disable=SC2086
@@ -102,7 +103,13 @@ for svc in app ppt-service bni-worker; do
         log_error "Image $expected not present after pull — rollback aborted"
         exit 1
     fi
-    log_info "Verified $expected is locally present"
+    image_id="$(docker image inspect --format '{{.Id}}' "$expected" 2>/dev/null || true)"
+    if [[ -z "$image_id" || "$image_id" == "<no value>" ]]; then
+        log_error "Image $expected has no immutable local image ID after pull — rollback aborted"
+        exit 1
+    fi
+    PULLED_IMAGE_IDS[$svc]="$image_id"
+    log_info "Verified $expected is locally present as $image_id"
 done
 log_info "Images pulled successfully"
 
@@ -145,13 +152,18 @@ assert_new_service_image() {
     local svc="$1"
     local newest_ctr
     local expected="${CI_REGISTRY_IMAGE}/${SVC_IMAGE[$svc]}:${IMAGE_TAG}"
+    local expected_image_id="${PULLED_IMAGE_IDS[$svc]:-}"
     newest_ctr="$(release_newest_container_id "$svc")"
     if [[ -z "$newest_ctr" ]]; then
         log_error "$svc has no replacement container to verify"
         return 1
     fi
-    release_assert_container_image "$newest_ctr" "$expected" || return 1
-    log_info "$svc replacement $newest_ctr confirmed running $expected"
+    if [[ -z "$expected_image_id" ]]; then
+        log_error "$svc has no captured immutable candidate image ID"
+        return 1
+    fi
+    release_assert_container_image "$newest_ctr" "$expected" "$expected_image_id" || return 1
+    log_info "$svc replacement $newest_ctr confirmed running $expected ($expected_image_id)"
 }
 
 # -- Step 7: Rolling restart app (scale up, wait healthy, remove old) -------
@@ -225,6 +237,11 @@ log_info "Rolling back bni-worker (SIGTERM -> graceful shutdown -> new start)...
 # shellcheck disable=SC2086
 docker compose $COMPOSE_FILES up -d --no-deps bni-worker
 log_info "bni-worker rolled back"
+if ! assert_new_service_image bni-worker; then
+    release_record_attempt "$ROLLBACK_TAG" worker-image-identity-failed
+    log_error "bni-worker image identity failed; preserving accepted app/PPT pair"
+    exit 1
+fi
 
 # -- Step 10: Smoke test ----------------------------------------------------
 SMOKE_URL=$(get_smoke_url)

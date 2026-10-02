@@ -43,6 +43,17 @@ rotate_service_images() {
     local repo="${CI_REGISTRY_IMAGE}/${SVC_IMAGE[$svc]}"
     local -a candidates=()
     local -a removals=()
+    local current_tag previous_tag tag ref
+    local -A protected_refs=()
+
+    # The accepted receipt is authoritative while this deploy holds the host
+    # lock. Keep both rollback-floor tags even when a cached image makes their
+    # CreatedAt older than the three ordinary retained candidates.
+    current_tag="$(release_current_tag 2>/dev/null || true)"
+    previous_tag="$(release_previous_tag 2>/dev/null || true)"
+    for tag in "$current_tag" "$previous_tag"; do
+        [[ -n "$tag" ]] && protected_refs["${repo}:${tag}"]=1
+    done
 
     mapfile -t candidates < <(
         docker images --format '{{.Repository}}:{{.Tag}}\t{{.CreatedAt}}' \
@@ -65,8 +76,18 @@ rotate_service_images() {
 
     local i
     for ((i = 3; i < ${#candidates[@]}; i++)); do
-        removals+=("${candidates[$i]%%$'\t'*}")
+        ref="${candidates[$i]%%$'\t'*}"
+        if [[ "${protected_refs[$ref]:-}" == "1" ]]; then
+            log_info "$svc image rotation: retaining accepted rollback-floor ref $ref"
+            continue
+        fi
+        removals+=("$ref")
     done
+
+    if (( ${#removals[@]} == 0 )); then
+        log_info "$svc image rotation: all old candidates are protected rollback-floor refs"
+        return 0
+    fi
 
     if ! docker rmi -f "${removals[@]}"; then
         log_warn "$svc image rotation failed while removing ${#removals[@]} old tag(s)"
@@ -115,20 +136,20 @@ oldest_container_id() {
 # land the new sha" signal. Caller should treat non-zero as deploy failure.
 assert_service_image() {
     local svc="$1"
-    local running_image
     local oldest_ctr
+    local expected="${CI_REGISTRY_IMAGE}/${SVC_IMAGE[$svc]}:${IMAGE_TAG}"
+    local expected_image_id="${PULLED_IMAGE_IDS[$svc]:-}"
     oldest_ctr=$(oldest_container_id "$svc")
     if [[ -z "$oldest_ctr" ]]; then
         log_error "$svc has no running containers — cannot assert image"
         return 1
     fi
-    running_image=$(docker inspect --format '{{.Config.Image}}' "$oldest_ctr")
-    local expected="${CI_REGISTRY_IMAGE}/${SVC_IMAGE[$svc]}:${IMAGE_TAG}"
-    if [[ "$running_image" != "$expected" ]]; then
-        log_error "$svc is running $running_image but expected $expected — deploy integrity failed"
+    if [[ -z "$expected_image_id" ]]; then
+        log_error "$svc has no captured immutable candidate image ID"
         return 1
     fi
-    log_info "$svc confirmed running $expected"
+    release_assert_container_image "$oldest_ctr" "$expected" "$expected_image_id" || return 1
+    log_info "$svc confirmed running $expected ($expected_image_id)"
 }
 
 # The newest replica is the one just created by a scale-and-swap. It must
@@ -137,13 +158,18 @@ assert_new_service_image() {
     local svc="$1"
     local newest_ctr
     local expected="${CI_REGISTRY_IMAGE}/${SVC_IMAGE[$svc]}:${IMAGE_TAG}"
+    local expected_image_id="${PULLED_IMAGE_IDS[$svc]:-}"
     newest_ctr="$(release_newest_container_id "$svc")"
     if [[ -z "$newest_ctr" ]]; then
         log_error "$svc has no replacement container to verify"
         return 1
     fi
-    release_assert_container_image "$newest_ctr" "$expected" || return 1
-    log_info "$svc replacement $newest_ctr confirmed running $expected"
+    if [[ -z "$expected_image_id" ]]; then
+        log_error "$svc has no captured immutable candidate image ID"
+        return 1
+    fi
+    release_assert_container_image "$newest_ctr" "$expected" "$expected_image_id" || return 1
+    log_info "$svc replacement $newest_ctr confirmed running $expected ($expected_image_id)"
 }
 
 # -- Rollback trampoline ----------------------------------------------------
@@ -281,6 +307,7 @@ fi
 # keep the old sha.
 log_info "Pulling new images..."
 export IMAGE_TAG
+declare -A PULLED_IMAGE_IDS=()
 for svc in app ppt-service bni-worker; do
     # shellcheck disable=SC2086
     docker compose $COMPOSE_FILES pull "$svc" || {
@@ -292,7 +319,13 @@ for svc in app ppt-service bni-worker; do
         log_error "Image $expected not present after pull — deploy aborted"
         exit 1
     fi
-    log_info "Verified $expected is locally present"
+    image_id="$(docker image inspect --format '{{.Id}}' "$expected" 2>/dev/null || true)"
+    if [[ -z "$image_id" || "$image_id" == "<no value>" ]]; then
+        log_error "Image $expected has no immutable local image ID after pull — deploy aborted"
+        exit 1
+    fi
+    PULLED_IMAGE_IDS[$svc]="$image_id"
+    log_info "Verified $expected is locally present as $image_id"
 done
 log_info "Images pulled successfully"
 
