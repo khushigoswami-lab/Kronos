@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { NextRequest } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 
-const { mockPrisma, mockAuth } = vi.hoisted(() => ({
+const { mockPrisma, mockAuth, mockAuthorize } = vi.hoisted(() => ({
   mockPrisma: {
     member: { count: vi.fn() },
     attendanceRecord: {
@@ -14,10 +14,14 @@ const { mockPrisma, mockAuth } = vi.hoisted(() => ({
     $transaction: vi.fn(),
   },
   mockAuth: vi.fn(),
+  mockAuthorize: vi.fn(),
 }));
 
 vi.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
 vi.mock("@/lib/auth", () => ({ auth: mockAuth }));
+vi.mock("@/lib/authorization/chapter-action", () => ({
+  authorizeChapterAction: mockAuthorize,
+}));
 
 import { PUT as updateAttendance } from "../route";
 
@@ -31,6 +35,10 @@ function makeParams() {
 describe("PUT /api/chapters/[chapterId]/attendance - Authorization", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockAuthorize.mockResolvedValue({
+      ok: true,
+      actor: { userId: "authorized-user" },
+    });
   });
 
   it("returns 403 when user is an LT_MEMBER without attendance role (e.g. Showrunner or Education)", async () => {
@@ -42,6 +50,10 @@ describe("PUT /api/chapters/[chapterId]/attendance - Authorization", () => {
         memberId: "m-showrunner",
         designations: ["showrunner"],
       },
+    });
+    mockAuthorize.mockResolvedValue({
+      ok: false,
+      response: NextResponse.json({ error: "Forbidden" }, { status: 403 }),
     });
 
     const req = new NextRequest(
@@ -58,7 +70,7 @@ describe("PUT /api/chapters/[chapterId]/attendance - Authorization", () => {
     const res = await updateAttendance(req, makeParams());
     expect(res.status).toBe(403);
     const body = await res.json();
-    expect(body.error).toContain("Attendance Coordinator, VP, or Chapter Admin access required");
+    expect(body.error).toBe("Forbidden");
   });
 
   it("allows Attendance Coordinator to bulk update attendance", async () => {
@@ -95,6 +107,7 @@ describe("PUT /api/chapters/[chapterId]/attendance - Authorization", () => {
 
     const res = await updateAttendance(req, makeParams());
     expect(res.status).toBe(200);
+    expect(mockAuthorize).toHaveBeenCalledWith(expect.anything(), CHAPTER_ID, "attendance.edit");
     const body = await res.json();
     expect(body.ok).toBe(true);
   });
@@ -133,5 +146,6 @@ describe("PUT /api/chapters/[chapterId]/attendance - Authorization", () => {
 
     const res = await updateAttendance(req, makeParams());
     expect(res.status).toBe(200);
+    expect(mockAuthorize).toHaveBeenCalledWith(expect.anything(), CHAPTER_ID, "attendance.edit");
   });
 });

@@ -127,6 +127,114 @@ describe("authorizeChapterAction", () => {
     });
   });
 
+  it("allows an active primary LT account without a linked member to read members", async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({
+      ...activeAdmin,
+      role: "LT_MEMBER",
+      memberId: null,
+    });
+
+    const result = await authorizeChapterAction(
+      session("LT_MEMBER"),
+      CHAPTER_A,
+      "member.read",
+    );
+
+    expect(result).toMatchObject({
+      ok: true,
+      actor: { capabilities: expect.arrayContaining(["member.read"]) },
+    });
+    expect(mockPrisma.member.findFirst).not.toHaveBeenCalled();
+  });
+
+  it("denies the same unlinked LT account when a live supporting grant is absent", async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({
+      ...activeAdmin,
+      role: "LT_MEMBER",
+      memberId: null,
+    });
+    mockPrisma.chapter.findUnique.mockResolvedValue({
+      id: CHAPTER_B,
+      status: "ACTIVE",
+    });
+
+    const result = await authorizeChapterAction(
+      session("LT_MEMBER"),
+      CHAPTER_B,
+      "member.read",
+    );
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.response.status).toBe(403);
+    expect(mockPrisma.member.findFirst).not.toHaveBeenCalled();
+  });
+
+  it("allows an active current VP to edit attendance in the owning chapter", async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({
+      ...activeAdmin,
+      role: "LT_MEMBER",
+      memberId: "member-a",
+    });
+    mockPrisma.member.findFirst.mockResolvedValue({
+      id: "member-a",
+      chapterId: CHAPTER_A,
+      status: "ACTIVE",
+    });
+    mockPrisma.chapterDesignation.findMany.mockResolvedValue([
+      {
+        updatedAt: new Date("2026-10-03T00:01:00.000Z"),
+        roleDefinition: {
+          slug: "vice-president",
+          isActive: true,
+          updatedAt: new Date("2026-10-03T00:01:00.000Z"),
+        },
+      },
+    ]);
+
+    const result = await authorizeChapterAction(
+      session("LT_MEMBER"),
+      CHAPTER_A,
+      "attendance.edit",
+    );
+
+    expect(result).toMatchObject({
+      ok: true,
+      actor: { capabilities: expect.arrayContaining(["attendance.edit"]) },
+    });
+  });
+
+  it("denies a current showrunner attendance edits without an attendance or VP designation", async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({
+      ...activeAdmin,
+      role: "LT_MEMBER",
+      memberId: "member-a",
+    });
+    mockPrisma.member.findFirst.mockResolvedValue({
+      id: "member-a",
+      chapterId: CHAPTER_A,
+      status: "ACTIVE",
+    });
+    mockPrisma.chapterDesignation.findMany.mockResolvedValue([
+      {
+        updatedAt: new Date("2026-10-03T00:01:00.000Z"),
+        roleDefinition: {
+          slug: "showrunner",
+          isActive: true,
+          updatedAt: new Date("2026-10-03T00:01:00.000Z"),
+        },
+      },
+    ]);
+
+    const result = await authorizeChapterAction(
+      session("LT_MEMBER"),
+      CHAPTER_A,
+      "attendance.edit",
+    );
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.response.status).toBe(403);
+  });
+
   it("denies a current VP when the chapter explicitly disables VP profile approval", async () => {
     mockPrisma.user.findUnique.mockResolvedValue({
       ...activeAdmin,

@@ -19,8 +19,13 @@ vi.mock("@/lib/auth", () => ({
   auth: vi.fn(),
 }));
 
+vi.mock("@/lib/authorization/chapter-action", () => ({
+  authorizeChapterAction: vi.fn(),
+}));
+
 import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
+import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { GET } from "../route";
 
 // ── Constants ─────────────────────────────────────────────────────────────────
@@ -56,6 +61,17 @@ describe("GET /api/chapters/:chapterId/members — limit cap", () => {
   beforeEach(() => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     vi.mocked(auth as any).mockResolvedValue(adminSession());
+    vi.mocked(authorizeChapterAction).mockResolvedValue({
+      ok: true,
+      actor: {
+        userId: "user-1",
+        role: "CHAPTER_ADMIN",
+        chapterId: CHAPTER_ID,
+        memberId: null,
+        capabilities: ["member.read"],
+        permissionRevision: "test",
+      },
+    });
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     vi.mocked(prisma.chapter.findUnique).mockResolvedValue(mockChapter as any);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any

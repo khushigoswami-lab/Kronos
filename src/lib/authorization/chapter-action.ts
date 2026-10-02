@@ -4,6 +4,8 @@ import { designationCanApproveProfile } from "./profile-review-policy";
 
 export const CHAPTER_ACTIONS = [
   "member.read",
+  "attendance.read",
+  "attendance.edit",
   "ppt.read",
   "ppt.edit",
   "ppt.generate",
@@ -47,6 +49,22 @@ const SHOWRUNNER_CAPABILITIES: ChapterAction[] = [
   "ppt.generate",
   "seating.edit",
 ];
+
+// These list/read contracts predate designation-backed permissions. An active
+// LT account with a live primary or supporting-chapter grant may keep reading
+// the current chapter even when it has no linked Member row. Write and
+// designation capabilities still require the linked, active Member below.
+const LT_CHAPTER_READ_CAPABILITIES: ChapterAction[] = [
+  "member.read",
+  "attendance.read",
+];
+
+const ATTENDANCE_EDITOR_SLUGS = new Set([
+  "attendance-coordinator",
+  "attendance",
+  "vice-president",
+  "vp",
+]);
 
 const ADMIN_CAPABILITIES = [...CHAPTER_ACTIONS];
 
@@ -166,50 +184,67 @@ export async function authorizeChapterAction(
 
   if (user.role === "SUPER_ADMIN" || user.role === "CHAPTER_ADMIN") {
     capabilities = ADMIN_CAPABILITIES;
+  } else if (user.role === "LT_MEMBER") {
+    capabilities = [...LT_CHAPTER_READ_CAPABILITIES];
+
+    // No member identity is needed for the established chapter read contract.
+    // Do not use a stale or foreign member relation to grant any write action.
+    if (memberId) {
+      const member = await prisma.member.findFirst({
+        where: { id: memberId, chapterId: targetChapterId, status: "ACTIVE" },
+        select: { id: true, chapterId: true, status: true },
+      });
+      if (!member) {
+        if (!capabilities.includes(capability)) return denied("Forbidden", 403);
+      } else {
+
+        const designations = await prisma.chapterDesignation.findMany({
+          where: {
+            chapterId: targetChapterId,
+            memberId,
+            roleDefinition: { isActive: true },
+          },
+          select: {
+            updatedAt: true,
+            roleDefinition: { select: { slug: true, isActive: true, updatedAt: true } },
+          },
+        });
+        designationRevision = designations
+          .map((designation) =>
+            `${revisionPart(designation.updatedAt)}:${revisionPart(designation.roleDefinition.updatedAt)}`,
+          )
+          .sort()
+          .join(",");
+
+        const hasShowrunnerGrant =
+          user.allowedPages.includes("/showrunner") ||
+          designations.some(
+            (designation) =>
+              designation.roleDefinition.isActive &&
+              designation.roleDefinition.slug === "showrunner",
+          );
+        const hasProfileReviewGrant = designationCanApproveProfile(
+          chapter.settings,
+          designations
+            .filter((designation) => designation.roleDefinition.isActive)
+            .map((designation) => designation.roleDefinition.slug),
+        );
+        const hasAttendanceEditorGrant = designations.some(
+          (designation) =>
+            designation.roleDefinition.isActive &&
+            ATTENDANCE_EDITOR_SLUGS.has(designation.roleDefinition.slug),
+        );
+
+        capabilities = [
+          ...capabilities,
+          ...(hasShowrunnerGrant ? SHOWRUNNER_CAPABILITIES : []),
+          ...(hasAttendanceEditorGrant ? (["attendance.edit"] as ChapterAction[]) : []),
+          ...(hasProfileReviewGrant ? (["profile.review.approve"] as ChapterAction[]) : []),
+        ];
+      }
+    }
   } else {
-    if (!memberId) return denied("Forbidden", 403);
-    const member = await prisma.member.findFirst({
-      where: { id: memberId, chapterId: targetChapterId, status: "ACTIVE" },
-      select: { id: true, chapterId: true, status: true },
-    });
-    if (!member) return denied("Forbidden", 403);
-
-    const designations = await prisma.chapterDesignation.findMany({
-      where: {
-        chapterId: targetChapterId,
-        memberId,
-        roleDefinition: { isActive: true },
-      },
-      select: {
-        updatedAt: true,
-        roleDefinition: { select: { slug: true, isActive: true, updatedAt: true } },
-      },
-    });
-    designationRevision = designations
-      .map((designation) =>
-        `${revisionPart(designation.updatedAt)}:${revisionPart(designation.roleDefinition.updatedAt)}`,
-      )
-      .sort()
-      .join(",");
-
-    const hasShowrunnerGrant =
-      user.allowedPages.includes("/showrunner") ||
-      designations.some(
-        (designation) =>
-          designation.roleDefinition.isActive &&
-          designation.roleDefinition.slug === "showrunner",
-      );
-    const hasProfileReviewGrant = designationCanApproveProfile(
-      chapter.settings,
-      designations
-        .filter((designation) => designation.roleDefinition.isActive)
-        .map((designation) => designation.roleDefinition.slug),
-    );
-
-    capabilities = [
-      ...(hasShowrunnerGrant ? SHOWRUNNER_CAPABILITIES : []),
-      ...(hasProfileReviewGrant ? (["profile.review.approve"] as ChapterAction[]) : []),
-    ];
+    return denied("Forbidden", 403);
   }
 
   if (!capabilities.includes(capability)) return denied("Forbidden", 403);

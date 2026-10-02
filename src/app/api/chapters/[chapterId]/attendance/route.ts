@@ -1,9 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
-import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
+import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { prisma } from "@/lib/prisma";
 import { z } from "zod";
-import { hasDesignation, ROLE_SLUGS } from "@/lib/authorization";
 
 type RouteParams = { params: Promise<{ chapterId: string }> };
 
@@ -19,14 +18,8 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     const session = await auth();
     const { chapterId } = await params;
 
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-    if (
-      session.user.role !== "SUPER_ADMIN" && !(await userMayAccessChapterRoute(session.user, chapterId))
-    ) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const authorization = await authorizeChapterAction(session, chapterId, "attendance.read");
+    if (!authorization.ok) return authorization.response;
 
     const meetingDateParam = new URL(request.url).searchParams.get("meetingDate");
     if (!meetingDateParam) {
@@ -88,25 +81,8 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     const session = await auth();
     const { chapterId } = await params;
 
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-    if (
-      session.user.role !== "SUPER_ADMIN" && !(await userMayAccessChapterRoute(session.user, chapterId))
-    ) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
-
-    const canMark = await hasDesignation(session.user, chapterId, [
-      ...ROLE_SLUGS.ATTENDANCE,
-      ...ROLE_SLUGS.VP,
-    ]);
-    if (!canMark) {
-      return NextResponse.json(
-        { error: "Forbidden: Attendance Coordinator, VP, or Chapter Admin access required" },
-        { status: 403 },
-      );
-    }
+    const authorization = await authorizeChapterAction(session, chapterId, "attendance.edit");
+    if (!authorization.ok) return authorization.response;
 
     const body = await request.json().catch(() => null);
     const parsed = bulkUpdateSchema.safeParse(body);
@@ -146,11 +122,11 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
               memberId: update.memberId,
               meetingDate,
               status: update.status,
-              markedByUserId: session.user!.id,
+              markedByUserId: authorization.actor.userId,
             },
             update: {
               status: update.status,
-              markedByUserId: session.user!.id,
+              markedByUserId: authorization.actor.userId,
             },
           });
         }
