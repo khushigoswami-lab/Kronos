@@ -52,7 +52,7 @@ describe("GET /api/chapters/:chapterId/plan-keys", () => {
   });
 
   it("rejects unauthenticated callers", async () => {
-    vi.mocked(auth).mockResolvedValue(null);
+    vi.mocked(auth).mockResolvedValue(null as never);
     const res = await GET(new NextRequest("http://localhost/api/chapters/ch-1/plan-keys"), {
       params: Promise.resolve({ chapterId: "ch-1" }),
     });

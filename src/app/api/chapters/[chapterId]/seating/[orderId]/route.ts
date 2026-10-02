@@ -4,6 +4,10 @@ import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
 import { prisma } from "@/lib/prisma";
 import { seatingOrderUpdateSchema } from "@/lib/validations/seating";
 import { ZodError } from "zod";
+import { mapSeatingOrder } from "@/lib/seating/api-contract";
+import { replaceDraftAssignments, SeatingError } from "@/lib/seating/draft-store";
+import { userMayEditSeating } from "@/lib/seating/seating-access";
+import { z } from "zod";
 
 type RouteParams = { params: Promise<{ chapterId: string; orderId: string }> };
 
@@ -60,7 +64,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Seating order not found" }, { status: 404 });
     }
 
-    return NextResponse.json({ data: order });
+    return NextResponse.json({ data: mapSeatingOrder(order) });
   } catch (error) {
     console.error("Error fetching seating order:", error);
     return NextResponse.json(
@@ -89,7 +93,7 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     }
 
     if (
-      session.user.role !== "SUPER_ADMIN" && !(await userMayAccessChapterRoute(session.user, chapterId))
+      !(await userMayEditSeating(session.user, chapterId))
     ) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
@@ -120,42 +124,16 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     const body = await request.json();
     const data = seatingOrderUpdateSchema.parse(body);
 
-    // Atomically: delete all existing assignments, create the new set, optionally update monthLabel
-    const updatedOrder = await prisma.$transaction(async (tx) => {
-      await tx.seatingAssignment.deleteMany({ where: { orderId } });
-
-      return tx.seatingOrder.update({
-        where: { id: orderId },
-        data: {
-          monthLabel: data.monthLabel ?? existingOrder.monthLabel,
-          assignments: {
-            create: data.assignments.map((a) => ({
-              seatNumber: a.seatNumber,
-              assignmentType: a.assignmentType,
-              memberId: a.memberId ?? null,
-              roleDefinitionId: a.roleDefinitionId ?? null,
-              isVisitorAnchor: a.isVisitorAnchor,
-            })),
-          },
-        },
-        include: {
-          assignments: {
-            orderBy: { seatNumber: "asc" },
-            include: {
-              member: {
-                select: { id: true, firstName: true, lastName: true },
-              },
-              roleDefinition: {
-                select: { id: true, name: true, slug: true },
-              },
-            },
-          },
-        },
-      });
+    const updatedOrder = await replaceDraftAssignments({
+      chapterId, orderId, expectedUpdatedAt: data.expectedUpdatedAt,
+      assignments: data.assignments, monthLabel: data.monthLabel,
     });
 
     return NextResponse.json({ data: updatedOrder });
   } catch (error) {
+    if (error instanceof SeatingError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
     if (error instanceof ZodError) {
       return NextResponse.json(
         { error: "Validation error", details: error.issues },
@@ -189,7 +167,7 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
     }
 
     if (
-      session.user.role !== "SUPER_ADMIN" && !(await userMayAccessChapterRoute(session.user, chapterId))
+      !(await userMayEditSeating(session.user, chapterId))
     ) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
@@ -217,10 +195,16 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
       );
     }
 
-    await prisma.seatingOrder.delete({ where: { id: orderId } });
+    const parsed = z.object({ expectedUpdatedAt: z.string().datetime() }).safeParse(await request.json().catch(() => null));
+    if (!parsed.success) throw new SeatingError(400, "Refresh seating before resetting: a valid draft version is required.");
+    const deleted = await prisma.seatingOrder.deleteMany({
+      where: { id: orderId, chapterId, status: "DRAFT", updatedAt: new Date(parsed.data.expectedUpdatedAt) },
+    });
+    if (deleted.count !== 1) throw new SeatingError(409, "Seating changed since it was loaded. Refresh before resetting.");
 
     return NextResponse.json({ success: true });
   } catch (error) {
+    if (error instanceof SeatingError) return NextResponse.json({ error: error.message }, { status: error.status });
     console.error("Error deleting seating order:", error);
     return NextResponse.json(
       { error: "Internal server error" },

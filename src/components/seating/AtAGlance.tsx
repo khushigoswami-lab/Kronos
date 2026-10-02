@@ -44,26 +44,20 @@ function StatRow({ label, value, valueColor }: StatRowProps) {
 }
 
 export function AtAGlance({ assignments, layout }: AtAGlanceProps) {
-  // Seated = members with a seat assignment OR role-locked seats (always occupied)
-  const seated = assignments.filter(
-    (a) => a.member !== null || a.assignmentType === "ROLE_LOCKED",
-  ).length;
+  const seated = assignments.filter((a) => a.member !== null).length;
 
   const ltHead = assignments.filter(
-    (a) => a.seatNumber <= layout.ltSeats,
+    (a) => a.member !== null && a.seatNumber <= layout.ltSeats,
   ).length;
 
   const locked = assignments.filter(
     (a) =>
-      a.assignmentType === "PERSON_LOCKED" ||
-      a.assignmentType === "ROLE_LOCKED",
+      a.member !== null && (a.assignmentType === "PERSON_LOCKED" ||
+      a.assignmentType === "ROLE_LOCKED"),
   ).length;
 
-  const visitorAnchors = assignments.filter((a) => a.isVisitorAnchor).length;
-
-  const empty = assignments.filter(
-    (a) => a.assignmentType === "EMPTY" && !a.isVisitorAnchor,
-  ).length;
+  const capacity = layout.ltSeats + 2 * (layout.innerPerSide + layout.middlePerSide + layout.outerPerSide);
+  const empty = Math.max(0, capacity - seated);
 
   return (
     <div className="panel-section">
@@ -91,11 +85,6 @@ export function AtAGlance({ assignments, layout }: AtAGlanceProps) {
         label="Locked"
         value={locked}
         valueColor="var(--seating-lock)"
-      />
-      <StatRow
-        label="Visitor anchors"
-        value={visitorAnchors}
-        valueColor="var(--seating-visitor)"
       />
       <StatRow label="Empty" value={empty} />
     </div>

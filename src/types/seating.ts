@@ -22,6 +22,7 @@ export type SeatingOrder = {
   status: SeatingOrderStatus;
   monthLabel: string | null;
   publishedAt: string | null;
+  updatedAt: string;
   assignments: ResolvedAssignment[];
 };
 

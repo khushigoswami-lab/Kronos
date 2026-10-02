@@ -1,5 +1,5 @@
 import type { SeatingLayout } from "@/types/seating";
-import { arePhysicallyAdjacent } from "./seat-layout";
+import { arePhysicallyAdjacent, buildColumnOrder } from "./seat-layout";
 
 export type AssignmentType = "PERSON_LOCKED" | "ROLE_LOCKED" | "FREE" | "EMPTY";
 
@@ -81,39 +81,62 @@ export function randomize(input: RandomizeInput): RandomizeResult {
   const { assignments, activeMembers, avoidancePairs } = input;
   const layout = input.layout ?? DEFAULT_LAYOUT;
 
-  // Deep-copy to avoid mutating caller data
-  const result: Assignment[] = assignments.map((a) => ({ ...a }));
-
-  // Identify seats eligible for random assignment:
-  // - assignmentType is FREE or EMPTY
-  // - NOT isVisitorAnchor
-  const freeSeats = result.filter(
-    (a) =>
-      (a.assignmentType === "FREE" || a.assignmentType === "EMPTY") &&
-      !a.isVisitorAnchor
-  );
-
-  // Visitor anchor seats: mark as EMPTY regardless
-  for (const a of result) {
-    if (a.isVisitorAnchor) {
-      a.assignmentType = "EMPTY";
-      a.memberId = null;
-    }
+  const eligibleIds = new Set<string>();
+  for (const id of activeMembers) {
+    if (eligibleIds.has(id)) throw new Error(`Duplicate active member ID: ${id}`);
+    eligibleIds.add(id);
   }
 
-  // Members already locked to seats should not be re-assigned to free seats
+  const seatNumbers = Object.values(buildColumnOrder(layout)).flat().sort((a, b) => a - b);
+  const availablePositions = new Set(seatNumbers);
+  const existingSeats = new Set<number>();
+  const locks = new Map<number, Assignment>();
   const lockedMemberIds = new Set<string>();
-  for (const a of result) {
-    if (
-      (a.assignmentType === "PERSON_LOCKED" || a.assignmentType === "ROLE_LOCKED") &&
-      a.memberId !== null
-    ) {
-      lockedMemberIds.add(a.memberId);
+  for (const assignment of assignments) {
+    const { seatNumber, assignmentType, memberId, roleDefinitionId } = assignment;
+    if (existingSeats.has(seatNumber)) throw new Error(`Duplicate seat ${seatNumber}`);
+    existingSeats.add(seatNumber);
+    if (!availablePositions.has(seatNumber)) {
+      throw new Error(`Seat ${seatNumber} is outside the configured layout`);
     }
+    if (assignmentType !== "PERSON_LOCKED" && assignmentType !== "ROLE_LOCKED") continue;
+    if (memberId === null || assignment.isVisitorAnchor) {
+      throw new Error(`Seat ${seatNumber} has an invalid lock. Unlock or resolve it before shuffling.`);
+    }
+    if (assignmentType === "PERSON_LOCKED" && roleDefinitionId !== null) {
+      throw new Error(`Seat ${seatNumber} has an invalid person lock. Clear its role or unlock it.`);
+    }
+    if (assignmentType === "ROLE_LOCKED" && roleDefinitionId === null) {
+      throw new Error(`Seat ${seatNumber} has no locked role. Resolve the role or unlock the seat.`);
+    }
+    if (!eligibleIds.has(memberId)) {
+      throw new Error(`Seat ${seatNumber} is locked to a member outside the eligible active roster. Unlock it before shuffling.`);
+    }
+    if (lockedMemberIds.has(memberId)) {
+      throw new Error(`Member ${memberId} is locked at multiple seats. Unlock the duplicate seat.`);
+    }
+    lockedMemberIds.add(memberId);
+    locks.set(seatNumber, { ...assignment });
   }
 
-  // Build the pool of members available for free seats
+  const lockedViolation = findViolation([...locks.values()], avoidancePairs, layout);
+  if (lockedViolation) {
+    throw new Error(`Locked members ${lockedViolation.memberAId} and ${lockedViolation.memberBId} are adjacent despite their avoidance rule. Unlock one of their seats before shuffling.`);
+  }
+
+  // Use the full configured layout, including missing rows and legacy visitor positions.
+  const result: Assignment[] = seatNumbers.map((seatNumber) => locks.get(seatNumber) ?? {
+    seatNumber,
+    assignmentType: "EMPTY",
+    memberId: null,
+    roleDefinitionId: null,
+    isVisitorAnchor: false,
+  });
+  const freeSeats = result.filter((a) => !locks.has(a.seatNumber));
   const freePool = activeMembers.filter((id) => !lockedMemberIds.has(id));
+  if (freePool.length > freeSeats.length) {
+    throw new Error(`Insufficient seating capacity: ${activeMembers.length} active members require seats, but the layout has ${seatNumbers.length} seats (${freePool.length} members need ${freeSeats.length} unlocked seats). Increase the layout capacity before shuffling.`);
+  }
 
   // Shuffle the free pool using Fisher-Yates
   shuffleInPlace(freePool);
@@ -121,7 +144,7 @@ export function randomize(input: RandomizeInput): RandomizeResult {
   // Also shuffle free seats so members can be distributed across all available seats
   shuffleInPlace(freeSeats);
 
-  // Assign shuffled members to free seats (as many as fit)
+  // Capacity was checked before allocating, so every eligible member is seated.
   for (let i = 0; i < freeSeats.length; i++) {
     const seat = freeSeats[i];
     if (i < freePool.length) {
@@ -140,10 +163,10 @@ export function randomize(input: RandomizeInput): RandomizeResult {
   // -----------------------------------------------------------------
   const MAX_RETRIES = 100;
 
-  // Indices of free (non-locked, non-visitor-anchor) slots in `result`
+  // Empty positions participate in swaps, but are omitted from the persisted result.
   const freeSlotIndices = result
     .map((a, idx) => ({ a, idx }))
-    .filter(({ a }) => a.assignmentType !== "PERSON_LOCKED" && a.assignmentType !== "ROLE_LOCKED" && !a.isVisitorAnchor)
+    .filter(({ a }) => a.assignmentType !== "PERSON_LOCKED" && a.assignmentType !== "ROLE_LOCKED")
     .map(({ idx }) => idx);
 
   for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
@@ -165,7 +188,7 @@ export function randomize(input: RandomizeInput): RandomizeResult {
       (idx) => result[idx].memberId === memberToMove
     );
     if (currentSlotIdx === undefined) {
-      // Member not in a moveable slot (shouldn't happen) — reshuffle all
+      // The chosen partner is locked, so reshuffle the movable members.
       shuffleInPlace(freePool);
       for (let i = 0; i < freeSeats.length; i++) {
         const seat = freeSeats[i];
@@ -199,8 +222,6 @@ export function randomize(input: RandomizeInput): RandomizeResult {
       for (const pSeat of partnerSeats) {
         if (areAdjacent(candidateSeat, pSeat, layout)) return false;
       }
-      // Also check that the member currently at the candidate slot
-      // won't create a new violation with memberToMove's avoidance partners
       return true;
     });
 
@@ -230,5 +251,5 @@ export function randomize(input: RandomizeInput): RandomizeResult {
       result[currentSlotIdx].memberId !== null ? "FREE" : "EMPTY";
   }
 
-  return { assignments: result };
+  return { assignments: result.filter((assignment) => assignment.memberId !== null) };
 }

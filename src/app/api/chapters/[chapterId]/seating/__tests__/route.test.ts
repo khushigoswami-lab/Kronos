@@ -21,12 +21,17 @@ vi.mock("@/lib/prisma", () => ({
       findUnique: vi.fn(),
       create: vi.fn(),
       update: vi.fn(),
+      updateMany: vi.fn(),
       delete: vi.fn(),
+      deleteMany: vi.fn(),
     },
     seatingAssignment: {
       createMany: vi.fn(),
       deleteMany: vi.fn(),
     },
+    member: { findMany: vi.fn() },
+    seatingLayoutDefaults: { findUnique: vi.fn() },
+    $queryRaw: vi.fn(),
     $transaction: vi.fn(),
   },
 }));
@@ -35,10 +40,16 @@ vi.mock("@/lib/auth", () => ({
   auth: vi.fn(),
 }));
 
+vi.mock("@/lib/chapter-api-access", () => ({
+  userMayAccessChapterRoute: vi.fn(async (user, chapterId) =>
+    user?.role === "SUPER_ADMIN" || user?.chapterId === chapterId),
+}));
+
 import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
 import { GET as listGET, POST } from "../route";
 import { GET as singleGET, PUT, DELETE } from "../[orderId]/route";
+import { createSeatingFixture } from "../[orderId]/randomize/__tests__/seating-db-fixture";
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -120,6 +131,27 @@ const mockPublishedOrder = {
     },
   ],
 } as unknown as SeatingOrder & { assignments: unknown[] };
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.mocked(prisma.seatingOrder.findFirst).mockResolvedValue(null);
+  vi.mocked(prisma.seatingLayoutDefaults.findUnique).mockResolvedValue(null);
+  vi.mocked(prisma.member.findMany).mockResolvedValue([
+    { id: MEMBER_ID, firstName: "Alice", lastName: "Smith", email: "alice@example.com" },
+  ] as never);
+  vi.mocked(prisma.$queryRaw).mockResolvedValue([{ id: CHAPTER_ID }]);
+  vi.mocked(prisma.$transaction).mockImplementation(async (callback: unknown) =>
+    (callback as (tx: typeof prisma) => Promise<unknown>)(prisma) as never);
+  vi.mocked(prisma.seatingOrder.create).mockImplementation((args) => Promise.resolve({
+    ...mockDraftOrder,
+    monthLabel: args.data.monthLabel ?? null,
+    assignments: (args.data.assignments as { create: { memberId: string }[] }).create.map((assignment) => ({
+      ...assignment, id: "new-assignment", orderId: ORDER_ID,
+      member: { id: assignment.memberId, firstName: "Alice", lastName: "Smith" },
+      roleDefinition: null,
+    })),
+  }) as never);
+});
 
 // ── List route tests (GET + POST on /seating) ────────────────────────────────
 
@@ -204,19 +236,13 @@ describe("POST /api/chapters/:chapterId/seating", () => {
     expect(json.data.status).toBe("DRAFT");
   });
 
-  it("POST with ?from=published seeds draft with same seat count as published", async () => {
+  it("POST with ?from=published clones member positions and drops empty positions", async () => {
     // First findFirst call is the draft-existence guard (returns null = no existing draft)
     // Second findFirst call fetches the published order to seed from
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     vi.mocked(prisma.seatingOrder.findFirst as any).mockResolvedValueOnce(null);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     vi.mocked(prisma.seatingOrder.findFirst as any).mockResolvedValueOnce(mockPublishedOrder);
-    const seededDraft = {
-      ...mockDraftOrder,
-      assignments: mockPublishedOrder.assignments,
-    };
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    vi.mocked(prisma.seatingOrder.create as any).mockResolvedValueOnce(seededDraft);
 
     const req = makeRequest(
       "POST",
@@ -228,10 +254,18 @@ describe("POST /api/chapters/:chapterId/seating", () => {
 
     expect(res.status).toBe(201);
     expect(json.data.status).toBe("DRAFT");
-    // The returned draft should have the same number of assignments as the published order
-    expect(json.data.assignments).toHaveLength(
-      (mockPublishedOrder as unknown as { assignments: unknown[] }).assignments.length
-    );
+    expect(json.data.assignments).toEqual([{
+      seatNumber: 1, assignmentType: "PERSON_LOCKED", isVisitorAnchor: false,
+      member: { id: MEMBER_ID, firstName: "Alice", lastName: "Smith" }, role: null,
+    }]);
+    expect(json.data.updatedAt).toBe("2026-04-25T00:00:00.000Z");
+    expect(prisma.$queryRaw).toHaveBeenCalledOnce();
+    expect(prisma.seatingOrder.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ assignments: { create: [{
+        seatNumber: 1, assignmentType: "PERSON_LOCKED", memberId: MEMBER_ID,
+        roleDefinitionId: null, isVisitorAnchor: false,
+      }] } }),
+    }));
   });
 
   it("returns 401 when not authenticated", async () => {
@@ -307,43 +341,26 @@ describe("PUT /api/chapters/:chapterId/seating/:orderId", () => {
     vi.mocked(prisma.chapter.findUnique).mockResolvedValue(mockChapter as any);
   });
 
-  it("replaces assignments atomically — final count equals input count", async () => {
+  it("replaces member assignments atomically and omits empty physical positions", async () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     vi.mocked(prisma.seatingOrder.findUnique as any).mockResolvedValue(mockDraftOrder);
 
+    const fixture = createSeatingFixture();
+    const otherMemberId = "11111111-1111-4111-8111-111111111111";
+    fixture.state.roster.push({ id: MEMBER_ID, chapterId: CHAPTER_ID, status: "ACTIVE",
+      firstName: "Alice", lastName: "Smith", email: "alice@example.com" });
     const newAssignments = [
-      { seatNumber: 1, assignmentType: "PERSON_LOCKED", memberId: MEMBER_ID, isVisitorAnchor: false },
-      { seatNumber: 2, assignmentType: "FREE", isVisitorAnchor: false },
-      { seatNumber: 3, assignmentType: "EMPTY", isVisitorAnchor: false },
+      { seatNumber: 1, assignmentType: "PERSON_LOCKED", memberId: MEMBER_ID, roleDefinitionId: null, isVisitorAnchor: false },
+      { seatNumber: 2, assignmentType: "FREE", memberId: otherMemberId, roleDefinitionId: null, isVisitorAnchor: false },
+      { seatNumber: 3, assignmentType: "EMPTY", memberId: null, roleDefinitionId: null, isVisitorAnchor: false },
     ];
-
-    const updatedOrder = {
-      ...mockDraftOrder,
-      assignments: newAssignments.map((a, i) => ({
-        id: `assign-${i}`,
-        orderId: ORDER_ID,
-        memberId: null,
-        member: null,
-        roleDefinitionId: null,
-        roleDefinition: null,
-        ...a,
-      })),
-    };
-
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    vi.mocked(prisma.$transaction as any).mockImplementation(
-      async (callback: (tx: unknown) => Promise<unknown>) => {
-        return callback({
-          seatingAssignment: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
-          seatingOrder: { update: vi.fn().mockResolvedValue(updatedOrder) },
-        });
-      }
-    );
+    vi.mocked(prisma.$transaction).mockImplementation(async (callback: unknown) =>
+      fixture.client.$transaction(callback as (tx: unknown) => Promise<unknown>) as never);
 
     const req = makeRequest(
       "PUT",
       `http://localhost/api/chapters/${CHAPTER_ID}/seating/${ORDER_ID}`,
-      { assignments: newAssignments }
+      { expectedUpdatedAt: fixture.state.order!.updatedAt.toISOString(), assignments: newAssignments }
     );
     const res = await PUT(req, {
       params: Promise.resolve({ chapterId: CHAPTER_ID, orderId: ORDER_ID }),
@@ -351,7 +368,11 @@ describe("PUT /api/chapters/:chapterId/seating/:orderId", () => {
     const json = await res.json();
 
     expect(res.status).toBe(200);
-    expect(json.data.assignments).toHaveLength(newAssignments.length);
+    expect(json.data.assignments).toHaveLength(2);
+    expect(json.data.assignments.map((assignment: { member: { id: string } }) => assignment.member.id))
+      .toEqual([MEMBER_ID, otherMemberId]);
+    expect(fixture.state.assignments).toEqual(newAssignments.slice(0, 2));
+    expect(json.data.updatedAt).toEqual(expect.any(String));
   });
 
   it("returns 403 when trying to PUT a PUBLISHED order", async () => {
@@ -398,18 +419,22 @@ describe("DELETE /api/chapters/:chapterId/seating/:orderId", () => {
   it("deletes DRAFT order successfully", async () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     vi.mocked(prisma.seatingOrder.findUnique as any).mockResolvedValue(mockDraftOrder);
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    vi.mocked(prisma.seatingOrder.delete as any).mockResolvedValue(mockDraftOrder);
+    vi.mocked(prisma.seatingOrder.deleteMany).mockResolvedValue({ count: 1 });
 
     const req = makeRequest(
       "DELETE",
-      `http://localhost/api/chapters/${CHAPTER_ID}/seating/${ORDER_ID}`
+      `http://localhost/api/chapters/${CHAPTER_ID}/seating/${ORDER_ID}`,
+      { expectedUpdatedAt: "2026-04-25T00:00:00.000Z" }
     );
     const res = await DELETE(req, {
       params: Promise.resolve({ chapterId: CHAPTER_ID, orderId: ORDER_ID }),
     });
 
     expect(res.status).toBe(200);
+    expect(prisma.seatingOrder.deleteMany).toHaveBeenCalledWith({
+      where: { id: ORDER_ID, chapterId: CHAPTER_ID, status: "DRAFT",
+        updatedAt: new Date("2026-04-25T00:00:00.000Z") },
+    });
   });
 
   it("returns 403 when trying to DELETE a PUBLISHED order", async () => {

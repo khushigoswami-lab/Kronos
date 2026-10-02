@@ -2,12 +2,9 @@
  * R13 MR-C — PUBLISHED-readonly contract.
  *
  * Asserts every seating mutation endpoint refuses to modify a SeatingOrder
- * whose status is PUBLISHED. The status codes documented here are the
- * CURRENT contract returned by the existing handlers; we are NOT renegotiating
- * the codes in this MR (PUT/DELETE/import-csv = 403, randomize/publish = 400).
- *
- * If you change a code in this file, you ALSO have to change the corresponding
- * route handler — and a separate decision-locking step from the user.
+ * whose status is PUBLISHED. HTTP contracts: PUT/DELETE = 403,
+ * randomize/publish = 400. Import previews
+ * are read only; guarded import apply creates or replaces a DRAFT only.
  *
  * Runs under the node environment (not jsdom): import-csv now takes a
  * multipart body, and jsdom's Blob/File globals don't brand-check against
@@ -35,11 +32,17 @@ vi.mock("@/lib/prisma", () => ({
     seatingLayoutDefaults: { findUnique: vi.fn() },
     seatingAvoidancePair: { findMany: vi.fn() },
     member: { findMany: vi.fn() },
+    $queryRaw: vi.fn(),
     $transaction: vi.fn(),
   },
 }));
 
 vi.mock("@/lib/auth", () => ({ auth: vi.fn() }));
+
+vi.mock("@/lib/chapter-api-access", () => ({
+  userMayAccessChapterRoute: vi.fn(async (user, chapterId) =>
+    user?.role === "SUPER_ADMIN" || user?.chapterId === chapterId),
+}));
 
 import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
@@ -80,7 +83,7 @@ function makeRequest(method: string, url: string, body?: unknown): NextRequest {
  * use a WHATWG FormData/File here (this file runs under the node environment
  * override above, but the helper is kept self-contained regardless).
  */
-function makeCsvImportRequest(url: string, csv: string): NextRequest {
+function makeCsvImportRequest(url: string, csv: string, fields: Record<string, string> = {}): NextRequest {
   const boundary = "----seatingtestboundary1234567890";
   const data = Buffer.from(csv, "utf-8");
   const preamble = Buffer.from(
@@ -88,7 +91,9 @@ function makeCsvImportRequest(url: string, csv: string): NextRequest {
       `Content-Disposition: form-data; name="file"; filename="seating.csv"\r\n` +
       `Content-Type: text/csv\r\n\r\n`
   );
-  const epilogue = Buffer.from(`\r\n--${boundary}--\r\n`);
+  const epilogue = Buffer.from(`\r\n${Object.entries(fields).map(([name, value]) =>
+    `--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`
+  ).join("")}--${boundary}--\r\n`);
   return new NextRequest(url, {
     method: "POST",
     headers: { "content-type": `multipart/form-data; boundary=${boundary}` },
@@ -183,48 +188,12 @@ describe("PUBLISHED orders are read-only across every seating mutation endpoint"
     expect(prisma.seatingOrder.update).not.toHaveBeenCalled();
   });
 
-  it("POST /seating/import-csv NEVER touches PUBLISHED orders (only DRAFT)", async () => {
-    // The import-csv route only ever queries for status='DRAFT' and
-    // creates a new DRAFT when none exists. We assert: when no DRAFT exists,
-    // a PUBLISHED row is never queried, updated, or deleted by this handler.
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  it("POST /seating/import-csv defaults to a read-only preview when only a published order exists", async () => {
     vi.mocked(prisma.seatingOrder.findFirst).mockResolvedValue(null);
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     vi.mocked(prisma.member.findMany).mockResolvedValue([
-      { id: "mem-alice", firstName: "Alice", lastName: "Smith" },
-    ] as any);
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    vi.mocked(prisma.seatingLayoutDefaults.findUnique).mockResolvedValue({
-      ltSeats: 3,
-      innerPerSide: 26,
-      middlePerSide: 0,
-      outerPerSide: 27,
-    } as any);
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    vi.mocked(prisma.$transaction).mockImplementation(async (cb: any) => {
-      // Spy on the transaction client to ensure no PUBLISHED row is updated
-      const tx = {
-        seatingAssignment: {
-          createMany: vi.fn().mockResolvedValue({ count: 1 }),
-          deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
-        },
-        seatingOrder: {
-          create: vi.fn().mockResolvedValue({ id: "new-draft", status: "DRAFT" }),
-          findUnique: vi.fn().mockResolvedValue({
-            id: "new-draft",
-            status: "DRAFT",
-            assignments: [],
-          }),
-          update: vi.fn(), // must NEVER be called against PUBLISHED
-          delete: vi.fn(), // must NEVER be called against PUBLISHED
-        },
-      };
-      const out = await cb(tx);
-      // Guard: nothing in the transaction can have updated/deleted any order
-      expect(tx.seatingOrder.update).not.toHaveBeenCalled();
-      expect(tx.seatingOrder.delete).not.toHaveBeenCalled();
-      return out;
-    });
+      { id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", firstName: "Alice", lastName: "Smith", email: "alice@example.com" },
+    ] as never);
+    vi.mocked(prisma.seatingLayoutDefaults.findUnique).mockResolvedValue(null);
 
     const csv = "seat,member_name\n1,Alice Smith\n";
     const req = makeCsvImportRequest(
@@ -235,7 +204,14 @@ describe("PUBLISHED orders are read-only across every seating mutation endpoint"
       params: Promise.resolve({ chapterId: CHAPTER_ID }),
     });
 
-    expect(res.status).toBe(201);
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.data.canApply).toBe(true);
+    expect(json.data.guard).toEqual({ orderId: null, expectedUpdatedAt: null });
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(prisma.seatingOrder.create).not.toHaveBeenCalled();
+    expect(prisma.seatingOrder.update).not.toHaveBeenCalled();
+    expect(prisma.seatingOrder.delete).not.toHaveBeenCalled();
 
     // The handler must only ever ask for DRAFT orders, never PUBLISHED ones
     const findFirstCalls = vi.mocked(prisma.seatingOrder.findFirst).mock.calls;
@@ -243,5 +219,59 @@ describe("PUBLISHED orders are read-only across every seating mutation endpoint"
       const where = (call[0] as { where?: { status?: string } } | undefined)?.where;
       expect(where?.status).toBe("DRAFT");
     }
+  });
+
+  it("guarded import apply creates a draft without writing the existing published order", async () => {
+    const memberId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+    const member = { id: memberId, firstName: "Alice", lastName: "Smith", email: "alice@example.com" };
+    const beforePublished = structuredClone(publishedOrderRow);
+    vi.mocked(prisma.seatingOrder.findFirst).mockResolvedValue(null);
+    vi.mocked(prisma.member.findMany).mockResolvedValue([member] as never);
+    vi.mocked(prisma.seatingLayoutDefaults.findUnique).mockResolvedValue(null);
+    vi.mocked(prisma.$queryRaw).mockResolvedValue([{ id: CHAPTER_ID }]);
+    vi.mocked(prisma.$transaction).mockImplementation(async (callback: unknown) =>
+      (callback as (tx: typeof prisma) => Promise<unknown>)(prisma) as never);
+    vi.mocked(prisma.seatingOrder.create).mockImplementation((args) => Promise.resolve({
+      ...publishedOrderRow, id: "new-draft", status: "DRAFT", publishedAt: null,
+      assignments: (args.data.assignments as { create: unknown[] }).create.map((assignment) => ({
+        ...(assignment as object), id: "new-assignment", orderId: "new-draft", member, roleDefinition: null,
+      })),
+    }) as never);
+
+    const req = makeCsvImportRequest(`http://localhost/api/chapters/${CHAPTER_ID}/seating/import-csv`,
+      "seat,member_name\n1,Alice Smith\n", { mode: "apply", guard: JSON.stringify({ orderId: null, expectedUpdatedAt: null }) });
+    const res = await importCsv(req, { params: Promise.resolve({ chapterId: CHAPTER_ID }) });
+    const json = await res.json();
+
+    expect(res.status).toBe(201);
+    expect(json.data.status).toBe("DRAFT");
+    expect(json.data.assignments).toEqual([{
+      seatNumber: 1, assignmentType: "FREE", member, role: null, isVisitorAnchor: false,
+    }]);
+    expect(prisma.seatingOrder.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ chapterId: CHAPTER_ID, status: "DRAFT" }),
+    }));
+    expect(prisma.seatingOrder.update).not.toHaveBeenCalled();
+    expect(prisma.seatingOrder.delete).not.toHaveBeenCalled();
+    expect(prisma.seatingAssignment.deleteMany).not.toHaveBeenCalled();
+    expect(publishedOrderRow).toEqual(beforePublished);
+    for (const [query] of vi.mocked(prisma.seatingOrder.findFirst).mock.calls) {
+      expect(query?.where).toEqual({ chapterId: CHAPTER_ID, status: "DRAFT" });
+    }
+  });
+
+  it("import apply without a preview guard refuses all writes", async () => {
+    vi.mocked(prisma.seatingOrder.findFirst).mockResolvedValue(null);
+    vi.mocked(prisma.member.findMany).mockResolvedValue([]);
+    vi.mocked(prisma.seatingLayoutDefaults.findUnique).mockResolvedValue(null);
+    const req = makeCsvImportRequest(`http://localhost/api/chapters/${CHAPTER_ID}/seating/import-csv`,
+      "seat,member_name\n1,Alice Smith\n", { mode: "apply" });
+    const res = await importCsv(req, { params: Promise.resolve({ chapterId: CHAPTER_ID }) });
+
+    expect(res.status).toBe(400);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(prisma.seatingOrder.create).not.toHaveBeenCalled();
+    expect(prisma.seatingOrder.update).not.toHaveBeenCalled();
+    expect(prisma.seatingOrder.delete).not.toHaveBeenCalled();
   });
 });

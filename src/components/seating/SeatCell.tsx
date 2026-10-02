@@ -25,10 +25,9 @@ function resolveName(a: ResolvedAssignment): string {
 
 /**
  * Returns the tag label shown in the top-right of the seat cell.
- * Visitors get "V", locked roles show the slug (upper-cased, max 3 chars).
+ * Locked roles show the slug (upper-cased, max 3 chars).
  */
 function resolveTag(a: ResolvedAssignment): string | null {
-  if (a.isVisitorAnchor) return "V";
   if (a.assignmentType === "PERSON_LOCKED" || a.assignmentType === "ROLE_LOCKED") {
     if (a.role) return a.role.slug.slice(0, 3).toUpperCase();
     return null;
@@ -38,11 +37,10 @@ function resolveTag(a: ResolvedAssignment): string | null {
 
 /**
  * CSS class variant for the seat card.
- * Must match mockup: free | locked | showrunner | visitor | empty
+ * Variants: free | locked | showrunner | empty
  */
 function resolveVariant(a: ResolvedAssignment): string {
   if (a.assignmentType === "EMPTY") return "empty";
-  if (a.isVisitorAnchor) return "visitor";
   // Seats with a role that has slug "lt" or "lp" (leadership president) are showrunner-styled
   if (
     (a.assignmentType === "PERSON_LOCKED" || a.assignmentType === "ROLE_LOCKED") &&
@@ -113,11 +111,6 @@ export function SeatCell({
               "linear-gradient(135deg, var(--card) 0%, var(--bni-red-soft) 100%)",
             border: "1px solid rgba(207,32,46,0.55)",
           }),
-          ...(variant === "visitor" && {
-            background:
-              "linear-gradient(135deg, var(--card) 0%, var(--visitor-soft) 100%)",
-            border: "1px dashed var(--visitor-strong)",
-          }),
           ...(variant === "empty" && {
             background: "transparent",
             border: "1px dashed var(--border-strong)",
@@ -150,13 +143,7 @@ export function SeatCell({
           fontSize: "10px",
           fontWeight: 500,
           letterSpacing: "-0.01em",
-          color:
-            variant === "visitor"
-              ? "var(--seating-visitor, #6B9BD1)"
-              : variant === "empty"
-                ? "var(--text-subtle)"
-                : "var(--foreground)",
-          fontStyle: variant === "visitor" ? "italic" : undefined,
+          color: variant === "empty" ? "var(--text-subtle)" : "var(--foreground)",
           fontFamily:
             variant === "empty"
               ? "var(--font-mono, 'Geist Mono', monospace)"
@@ -235,30 +222,6 @@ export function SeatCell({
               {tag}
             </span>
           )}
-        </span>
-      )}
-
-      {/* Other tags (e.g. Visitor "V") when not locked */}
-      {!isLocked && tag && (
-        <span
-          style={{
-            position: "absolute",
-            top: "2px",
-            right: "3px",
-            fontFamily: "var(--font-mono, 'Geist Mono', monospace)",
-            fontSize: "6px",
-            fontWeight: 700,
-            letterSpacing: "0.06em",
-            textTransform: "uppercase",
-            color:
-              variant === "visitor"
-                ? "var(--seating-visitor, #6B9BD1)"
-                : variant === "showrunner"
-                  ? "var(--bni-red)"
-                  : "var(--seating-lock, #D97706)",
-          }}
-        >
-          {tag}
         </span>
       )}
 

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Lock, Unlock } from "lucide-react";
 import type { ResolvedAssignment } from "@/types/seating";
-import { isEditable } from "@/lib/seating/seat-editor-logic";
+import { isEditable, sortMembersByDisplayName } from "@/lib/seating/seat-editor-logic";
 
 type Member = { id: string; firstName: string; lastName: string };
 
@@ -21,10 +21,12 @@ type SeatEditorProps = {
   roles: RoleOption[];
   /** IDs of roles already ROLE_LOCKED in current assignments */
   lockedRoleIds: string[];
-  onAssign: (seatNumber: number, memberId: string) => void;
-  onClear: (seatNumber: number) => void;
-  onRoleLock: (seatNumber: number, roleId: string, roleName: string, roleSlug: string) => void;
-  onLockToggle?: (seatNumber: number) => void;
+  onAssign: (seatNumber: number, memberId: string) => void | Promise<void>;
+  onClear: (seatNumber: number) => void | Promise<void>;
+  onRoleLock: (seatNumber: number, roleId: string, roleName: string, roleSlug: string) => void | Promise<void>;
+  onLockToggle?: (seatNumber: number) => void | Promise<void>;
+  isSaving?: boolean;
+  disabled?: boolean;
   onClose: () => void;
 };
 
@@ -41,15 +43,38 @@ export function SeatEditor({
   onClear,
   onRoleLock,
   onLockToggle,
+  isSaving = false,
+  disabled = false,
   onClose,
 }: SeatEditorProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const [selectedRoleId, setSelectedRoleId] = useState<string>("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const savingRef = useRef(false);
+  const busy = saving || isSaving || disabled;
+  const close = () => { if (!saving && !isSaving && !savingRef.current) onClose(); };
+  const persist = async (operation: () => void | Promise<void>) => {
+    if (busy || savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
+    setError(null);
+    try {
+      await operation();
+      onClose();
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Failed to save this seat. Please try again.");
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
+  };
 
   useEffect(() => {
     if (open) {
       dialogRef.current?.focus();
       setSelectedRoleId(""); // reset role picker each time editor opens or seat changes
+      setError(null);
     }
   }, [open, seatNumber]);
 
@@ -57,7 +82,8 @@ export function SeatEditor({
 
   const padded = String(seatNumber).padStart(3, "0");
   const type = assignment?.assignmentType ?? "EMPTY";
-  const editable = isDraft && type !== "ROLE_LOCKED";
+  const editable = assignment ? isEditable(assignment, isDraft) : isDraft;
+  const isLocked = type === "PERSON_LOCKED" || type === "ROLE_LOCKED";
 
   const name = assignment?.member
     ? `${assignment.member.firstName} ${assignment.member.lastName}`
@@ -73,7 +99,7 @@ export function SeatEditor({
         zIndex: 40,
         pointerEvents: "none",
       }}
-      onClick={onClose}
+      onClick={close}
     >
       <div
         ref={dialogRef}
@@ -98,7 +124,7 @@ export function SeatEditor({
           zIndex: 41,
         }}
         onClick={(e) => e.stopPropagation()}
-        onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}
+        onKeyDown={(e) => { if (e.key === "Escape") close(); }}
       >
         {/* ── Header row ── */}
         <div
@@ -120,7 +146,8 @@ export function SeatEditor({
             Seat {padded}
           </span>
           <button
-            onClick={onClose}
+            onClick={close}
+            disabled={saving || isSaving}
             style={{
               background: "none",
               border: "none",
@@ -219,21 +246,6 @@ export function SeatEditor({
             </span>
           )}
 
-          {assignment?.isVisitorAnchor && (
-            <span
-              style={{
-                fontSize: "10px",
-                padding: "2px 6px",
-                borderRadius: "3px",
-                background: "rgba(107,155,209,0.15)",
-                color: "var(--seating-visitor, #6B9BD1)",
-                fontWeight: 600,
-              }}
-            >
-              Visitor anchor
-            </span>
-          )}
-
           {!isDraft && (
             <span
               style={{
@@ -252,6 +264,10 @@ export function SeatEditor({
           )}
         </div>
 
+        {(saving || isSaving) && <p role="status" style={{ fontSize: "12px", margin: "6px 0" }}>Saving seating…</p>}
+        {error && <p role="alert" style={{ fontSize: "12px", color: "var(--destructive, #b91c1c)", margin: "8px 0" }}>{error}</p>}
+        {isLocked && !hasAssignedMember && <p style={{ fontSize: "12px", margin: "8px 0" }}>This legacy lock has no member. Unlock this seat to recover it.</p>}
+
         {/* ── Info-only mode: ROLE_LOCKED or published order ── */}
         {!editable && (
           <p
@@ -264,9 +280,7 @@ export function SeatEditor({
               fontStyle: "italic",
             }}
           >
-            {type === "ROLE_LOCKED"
-              ? "Head table seat — role is fixed, cannot be reassigned."
-              : "Create a draft to edit seating."}
+            Create a draft on a desktop to edit seating.
           </p>
         )}
 
@@ -274,13 +288,14 @@ export function SeatEditor({
         {editable && (
           <div style={{ borderTop: "1px solid var(--border)", paddingTop: "10px" }}>
             {/* Explicit Lock / Unlock Member action */}
-            {hasAssignedMember && onLockToggle && (
+            {(hasAssignedMember || isLocked) && onLockToggle && (
               <div style={{ marginBottom: "10px" }}>
-                {type === "PERSON_LOCKED" ? (
+                {isLocked ? (
                   <div>
                     <button
                       type="button"
-                      onClick={() => onLockToggle(seatNumber)}
+                      disabled={busy}
+                      onClick={() => void persist(() => onLockToggle(seatNumber))}
                       style={{
                         display: "flex",
                         alignItems: "center",
@@ -300,7 +315,7 @@ export function SeatEditor({
                       }}
                     >
                       <Unlock size={14} strokeWidth={2.2} />
-                      Unlock Member
+                      {hasAssignedMember ? "Unlock Member" : "Unlock Seat"}
                     </button>
                     <p
                       style={{
@@ -317,7 +332,8 @@ export function SeatEditor({
                   <div>
                     <button
                       type="button"
-                      onClick={() => onLockToggle(seatNumber)}
+                      disabled={busy}
+                      onClick={() => void persist(() => onLockToggle(seatNumber))}
                       style={{
                         display: "flex",
                         alignItems: "center",
@@ -355,13 +371,11 @@ export function SeatEditor({
             )}
 
             {/* Clear button (only when a member is assigned and NOT locked) */}
-            {hasAssignedMember && type !== "PERSON_LOCKED" && (
+            {hasAssignedMember && !isLocked && (
               <button
                 type="button"
-                onClick={() => {
-                  onClear(seatNumber);
-                  onClose();
-                }}
+                disabled={busy}
+                onClick={() => void persist(() => onClear(seatNumber))}
                 style={{
                   display: "block",
                   width: "100%",
@@ -384,7 +398,7 @@ export function SeatEditor({
             )}
 
             {/* ── Role-lock subsection ── */}
-            {roles.length > 0 && type !== "PERSON_LOCKED" && (
+            {roles.length > 0 && !isLocked && (
               <div style={{ marginBottom: "10px" }}>
                 <label
                   htmlFor="seat-role-select"
@@ -403,6 +417,7 @@ export function SeatEditor({
                 <select
                   id="seat-role-select"
                   value={selectedRoleId}
+                  disabled={busy}
                   onChange={(e) => setSelectedRoleId(e.target.value)}
                   style={{
                     display: "block",
@@ -433,13 +448,12 @@ export function SeatEditor({
                 </select>
                 <button
                   type="button"
-                  disabled={!selectedRoleId}
+                  disabled={!selectedRoleId || busy}
                   onClick={() => {
                     if (!selectedRoleId || seatNumber === null) return;
                     const role = roles.find((r) => r.id === selectedRoleId);
                     if (!role) return;
-                    onRoleLock(seatNumber, role.id, role.name, role.slug);
-                    onClose();
+                    void persist(() => onRoleLock(seatNumber, role.id, role.name, role.slug));
                   }}
                   style={{
                     display: "block",
@@ -478,7 +492,7 @@ export function SeatEditor({
             )}
 
             {/* Member picker section */}
-            {type === "PERSON_LOCKED" ? (
+            {isLocked ? (
               <div
                 style={{
                   padding: "10px 12px",
@@ -540,7 +554,7 @@ export function SeatEditor({
                   No active members found.
                 </p>
               )}
-              {activeMembers.map((m) => {
+              {sortMembersByDisplayName(activeMembers).map((m) => {
                 const alreadySeated = seatedMemberIds.includes(m.id);
                 const isCurrentOccupant = assignment?.member?.id === m.id;
                 // exclude current occupant from "already seated" — they are already in this seat
@@ -550,11 +564,8 @@ export function SeatEditor({
                   <button
                     key={m.id}
                     type="button"
-                    disabled={showSeatedBadge}
-                    onClick={() => {
-                      onAssign(seatNumber, m.id);
-                      onClose();
-                    }}
+                    disabled={busy || isCurrentOccupant}
+                    onClick={() => void persist(() => onAssign(seatNumber, m.id))}
                     style={{
                       display: "flex",
                       alignItems: "center",
@@ -569,23 +580,21 @@ export function SeatEditor({
                       background: isCurrentOccupant
                         ? "rgba(207,32,46,0.08)"
                         : "transparent",
-                      color: showSeatedBadge
-                        ? "var(--muted-foreground)"
-                        : "var(--foreground)",
+                      color: "var(--foreground)",
                       fontSize: "10px",
                       fontFamily: "inherit",
-                      cursor: showSeatedBadge ? "not-allowed" : "pointer",
-                      opacity: showSeatedBadge ? 0.55 : 1,
+                      cursor: busy || isCurrentOccupant ? "not-allowed" : "pointer",
+                      opacity: busy ? 0.55 : 1,
                       transition: "background 100ms ease, border-color 100ms ease",
                     }}
                     onMouseEnter={(e) => {
-                      if (!showSeatedBadge && !isCurrentOccupant) {
+                      if (!busy && !isCurrentOccupant) {
                         e.currentTarget.style.background = "var(--accent, rgba(207,32,46,0.06))";
                         e.currentTarget.style.borderColor = "var(--border)";
                       }
                     }}
                     onMouseLeave={(e) => {
-                      if (!showSeatedBadge && !isCurrentOccupant) {
+                      if (!busy && !isCurrentOccupant) {
                         e.currentTarget.style.background = "transparent";
                         e.currentTarget.style.borderColor = "transparent";
                       }

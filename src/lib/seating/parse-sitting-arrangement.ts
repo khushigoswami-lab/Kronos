@@ -1,215 +1,149 @@
-/**
- * Parses BNI "sitting arrangement" Excel charts (visual U-shape grids) into
- * { seat, memberName } rows.
- *
- * These files are NOT tabular seat/member_name sheets. Typical shape:
- *   - Title row ("LT19- KRONOS SITTING ARRANGEMENT …")
- *   - Body rows alternating Name|Seat and Seat|Name pairs left/right of a gap
- *   - Optional LT head row of seat numbers with names on the next row
- */
-
+﻿/** Parse visual seating charts without losing physical positions or source cells. */
 export type SittingArrangementPair = {
   seat: number;
   memberName: string;
-  /** 1-based Excel row where the pair was found (for error reporting). */
   rowIndex: number;
+  source: { seatCell: string; nameCell: string };
 };
 
-const SEAT_RE = /^\d{1,3}$/;
+export type SittingArrangementIssue = { row: number; message: string; source: SittingArrangementPair["source"] };
 
-function cellText(value: unknown): string {
-  if (value == null) return "";
-  if (typeof value === "number" && Number.isFinite(value)) {
-    return Number.isInteger(value) ? String(value) : String(value);
-  }
-  return String(value).trim();
-}
-
-function isSeat(value: string): boolean {
-  return SEAT_RE.test(value);
-}
-
+function text(value: unknown): string { return String(value ?? "").trim(); }
+function isSeat(value: string): boolean { return /^\d{1,4}$/.test(value); }
+function isSeatLike(value: string): boolean { return /^[+-]?\d/.test(value); }
 function isName(value: string): boolean {
-  if (!value || isSeat(value)) return false;
-  const upper = value.toUpperCase();
-  if (upper.includes("SITTING ARRANGEMENT")) return false;
-  if (/^LT\d+/i.test(value)) return false;
-  return true;
+  return !!value && !isSeatLike(value) && !/sitting arrangement|^LT\d+/i.test(value)
+    && !/^(?:title|legend|notes?|seats?|seat[_ ]number|member[_ ]name|names?)\s*:?$/i.test(value);
 }
-
-function extractPairsFromValues(
-  values: string[],
-  rowIndex: number
-): SittingArrangementPair[] {
-  const out: SittingArrangementPair[] = [];
-  let i = 0;
-  while (i < values.length) {
-    const a = values[i];
-    const b = values[i + 1];
-    if (isSeat(a) && b != null && isName(b)) {
-      out.push({ seat: Number.parseInt(a, 10), memberName: b, rowIndex });
-      i += 2;
-      continue;
-    }
-    if (isName(a) && b != null && isSeat(b)) {
-      out.push({ seat: Number.parseInt(b, 10), memberName: a, rowIndex });
-      i += 2;
-      continue;
-    }
-    i += 1;
+function isMemberName(value: string): boolean {
+  return isName(value) && !/^(?:visitor|vacant\s+category)$/i.test(value);
+}
+function cell(column: number, row: number): string {
+  let letters = "";
+  for (let n = column + 1; n > 0; n = Math.floor((n - 1) / 26)) {
+    letters = String.fromCharCode(65 + (n - 1) % 26) + letters;
   }
-  return out;
+  return `${letters}${row + 1}`;
 }
 
-function nonEmptyCells(row: unknown[]): string[] {
-  return row.map(cellText).filter((v) => v.length > 0);
-}
-
-type ColumnTrack = {
-  type: "NAME_SEAT" | "SEAT_NAME";
-  nameCol: number;
-  seatCol: number;
-};
-
-/**
- * Detect column tracks across the sheet (e.g. Left Outer [Name, Seat], Left Inner
- * [Name, Seat], Right Inner [Seat, Name], Right Outer [Seat, Name]).
- * This prevents empty outer cells from shifting column alignment and pairing inner
- * names with spare outer seat numbers.
- */
-function detectTracks(sheetRows: unknown[][], maxCol: number): ColumnTrack[] {
-  const colTypes: ("SEAT" | "NAME" | "OTHER")[] = [];
-  for (let c = 0; c < maxCol; c++) {
-    let seats = 0;
-    let names = 0;
-    for (const r of sheetRows) {
-      if (!r || !Array.isArray(r)) continue;
-      const val = cellText(r[c]);
-      if (isSeat(val)) seats++;
-      else if (isName(val)) names++;
+/** Includes numbered blank/label positions so the preview can explain exclusions. */
+export function parseSittingArrangementGridResult(sheetRows: unknown[][]): {
+  rows: SittingArrangementPair[]; issues: SittingArrangementIssue[];
+} {
+  const rows = sheetRows.map((row) => (Array.isArray(row) ? row : []).map(text));
+  const maxCol = Math.max(0, ...rows.map((row) => row.length));
+  const result: SittingArrangementPair[] = [];
+  const issues: SittingArrangementIssue[] = [];
+  const usedCells = new Set<string>();
+  const pairedNames = new Set<string>();
+  const observedTracks = new Map<number, number>();
+  const headRows = new Set<number>();
+  const headNameRows = new Map<number, { seatRow: number; offset: number }>();
+  const report = (seatRow: number, seatCol: number, nameRow: number, nameCol: number) => {
+    const memberName = rows[nameRow]?.[nameCol] ?? "";
+    const nameCell = cell(nameCol, nameRow);
+    if (!isMemberName(memberName) || pairedNames.has(nameCell)) return;
+    pairedNames.add(nameCell);
+    const seatCell = cell(Math.max(0, seatCol), seatRow);
+    const seatValue = rows[seatRow]?.[seatCol] ?? "";
+    issues.push({ row: nameRow + 1, source: { seatCell, nameCell },
+      message: `"${memberName}" at ${nameCell} has no valid seat; ${seatCell} contains ${seatValue ? `"${seatValue}"` : "a blank"}. Correct the workbook and preview again.` });
+  };
+  const add = (seatRow: number, seatCol: number, nameRow: number, nameCol: number) => {
+    const seatText = rows[seatRow]?.[seatCol] ?? "";
+    const memberName = rows[nameRow]?.[nameCol] ?? "";
+    const seatCell = cell(seatCol, seatRow);
+    const nameCell = cell(nameCol, nameRow);
+    if (!isSeat(seatText) || Number(seatText) < 1) { report(seatRow, seatCol, nameRow, nameCol); return; }
+    if (usedCells.has(seatCell)) {
+      if (isMemberName(memberName) && !pairedNames.has(nameCell)) report(seatRow, seatCol, nameRow, nameCol);
+      return;
     }
-    if (seats > names && seats >= 2) colTypes[c] = "SEAT";
-    else if (names > seats && names >= 2) colTypes[c] = "NAME";
-    else colTypes[c] = "OTHER";
-  }
+    if (memberName && !isName(memberName)) return;
+    usedCells.add(seatCell);
+    if (memberName) pairedNames.add(nameCell);
+    if (isMemberName(memberName) && seatRow === nameRow) observedTracks.set(nameCol, seatCol);
+    result.push({ seat: Number(seatText), memberName, rowIndex: nameRow + 1,
+      source: { seatCell, nameCell: cell(nameCol, nameRow) } });
+  };
 
-  const tracks: ColumnTrack[] = [];
+  // Head tables use either the same column or one column to the right for names.
+  rows.forEach((row, r) => {
+    if (row.filter(isSeatLike).length < 2 || row.some(isName) || !rows[r + 1]?.some(isName)) return;
+    const aligned = row.reduce((count, value, c) => count + Number(isSeatLike(value) && isName(rows[r + 1]?.[c] ?? "")), 0);
+    const shifted = row.reduce((count, value, c) => count + Number(isSeatLike(value) && isName(rows[r + 1]?.[c + 1] ?? "")), 0);
+    const offset = shifted > aligned ? 1 : 0;
+    row.forEach((value, c) => { if (isSeatLike(value)) add(r, c, r + 1, c + offset); });
+    headRows.add(r); headRows.add(r + 1);
+    headNameRows.set(r + 1, { seatRow: r, offset });
+  });
+
+  const columnTypes = Array.from({ length: maxCol }, (_, c) => {
+    let seats = 0, names = 0;
+    rows.forEach((row, r) => {
+      if (headRows.has(r)) return;
+      if (isSeat(row[c] ?? "")) seats++;
+      else if (isName(row[c] ?? "")) names++;
+    });
+    return seats > names && seats >= 2 ? "SEAT" : names > seats && names >= 2 ? "NAME" : "OTHER";
+  });
+  const tracks: { seatCol: number; nameCol: number }[] = [];
   for (let c = 0; c < maxCol - 1; c++) {
-    if (colTypes[c] === "NAME" && colTypes[c + 1] === "SEAT") {
-      tracks.push({ type: "NAME_SEAT", nameCol: c, seatCol: c + 1 });
-      c++;
-    } else if (colTypes[c] === "SEAT" && colTypes[c + 1] === "NAME") {
-      tracks.push({ type: "SEAT_NAME", seatCol: c, nameCol: c + 1 });
-      c++;
+    if (columnTypes[c] === "NAME" && columnTypes[c + 1] === "SEAT") {
+      tracks.push({ nameCol: c, seatCol: c + 1 }); c++;
+    } else if (columnTypes[c] === "SEAT" && columnTypes[c + 1] === "NAME") {
+      tracks.push({ seatCol: c, nameCol: c + 1 }); c++;
     }
   }
-  return tracks;
-}
-
-/**
- * Extract seat→name pairs from a sheet already converted to a 2D array
- * (row-major, as from XLSX.utils.sheet_to_json(..., { header: 1 })).
- */
-export function parseSittingArrangementGrid(
-  sheetRows: unknown[][]
-): SittingArrangementPair[] {
-  if (!sheetRows.length) return [];
-
-  const pairs: SittingArrangementPair[] = [];
-  const maxCol = sheetRows.reduce(
-    (m, row) => Math.max(m, Array.isArray(row) ? row.length : 0),
-    0
-  );
-
-  // Head-table pattern: a row of mostly seat numbers followed by a row of names
-  // aligned on the same columns (common for LT seats 1–3).
-  for (let r = 0; r < sheetRows.length; r++) {
-    const row = sheetRows[r] ?? [];
-    const values = nonEmptyCells(row);
-    if (values.length === 0) continue;
-
-    const seatish = values.filter(isSeat).length;
-    const nameish = values.filter(isName).length;
-    if (seatish >= 2 && nameish === 0 && r + 1 < sheetRows.length) {
-      const next = sheetRows[r + 1] ?? [];
-      for (let c = 0; c < maxCol; c++) {
-        const seatVal = cellText(row[c]);
-        const nameVal = cellText(next[c]);
-        if (isSeat(seatVal) && isName(nameVal)) {
-          pairs.push({
-            seat: Number.parseInt(seatVal, 10),
-            memberName: nameVal,
-            rowIndex: r + 2, // 1-based data row of the name line
-          });
+  rows.forEach((row, r) => {
+    if (headRows.has(r)) return;
+    if (tracks.length >= 2) {
+      // Names that use the neighbouring spare seat take precedence over blanks.
+      tracks.forEach(({ seatCol, nameCol }) => {
+        if (!isName(row[nameCol] ?? "")) return;
+        if (isSeat(row[seatCol] ?? "")) add(r, seatCol, r, nameCol);
+        else if (!isMemberName(row[nameCol] ?? "")) for (const adjacent of [nameCol - 1, nameCol + 1]) {
+          if (isSeat(row[adjacent] ?? "")) { add(r, adjacent, r, nameCol); break; }
         }
+      });
+      tracks.forEach(({ seatCol, nameCol }) => add(r, seatCol, r, nameCol));
+    } else {
+      for (let c = 0; c < row.length; c++) {
+        const value = row[c], next = row[c + 1] ?? "";
+        if (isName(value) && isSeat(next)) { add(r, c + 1, r, c); c++; }
+        else if (isSeat(value) && (isName(next) || !next)) { add(r, c, r, c + 1); c++; }
       }
     }
-  }
-
-  const tracks = detectTracks(sheetRows, maxCol);
-  if (tracks.length >= 2) {
-    // Process row by row using identified column tracks to preserve alignment
-    for (let r = 0; r < sheetRows.length; r++) {
-      const row = sheetRows[r];
-      if (!row || !Array.isArray(row)) continue;
-      const values = nonEmptyCells(row);
-      if (values.length === 0) continue;
-      // Skip head table seat row
-      if (values.filter(isSeat).length >= 2 && values.filter(isName).length === 0) continue;
-
-      for (const t of tracks) {
-        const seatVal = cellText(row[t.seatCol]);
-        const nameVal = cellText(row[t.nameCol]);
-        if (isSeat(seatVal) && isName(nameVal)) {
-          pairs.push({
-            seat: Number.parseInt(seatVal, 10),
-            memberName: nameVal,
-            rowIndex: r + 1,
-          });
-        } else if (isName(nameVal) && !isSeat(seatVal)) {
-          // Special case: Name (e.g. VISITOR) in a track where seat is in an adjacent column
-          for (const offset of [-1, 1]) {
-            const adjCol = t.nameCol + offset;
-            if (adjCol >= 0 && adjCol < maxCol) {
-              const adjVal = cellText(row[adjCol]);
-              if (isSeat(adjVal)) {
-                pairs.push({
-                  seat: Number.parseInt(adjVal, 10),
-                  memberName: nameVal,
-                  rowIndex: r + 1,
-                });
-                break;
-              }
-            }
-          }
-        }
-      }
+  });
+  // Account for every candidate name in chart rows, including cells which did
+  // not satisfy any successful pair pattern. Labels and metadata are ignored.
+  const numberedRows = rows.flatMap((row, r) => row.some(isSeatLike) ? [r] : []);
+  const firstNumberedRow = numberedRows[0] ?? rows.length;
+  const lastNumberedRow = numberedRows.at(-1) ?? -1;
+  rows.forEach((row, r) => row.forEach((value, c) => {
+    if (!isMemberName(value) || pairedNames.has(cell(c, r))) return;
+    const head = headNameRows.get(r);
+    if (head) { report(head.seatRow, c - head.offset, r, c); return; }
+    const seatCol = tracks.find((item) => item.nameCol === c)?.seatCol ?? observedTracks.get(c);
+    if ((r >= firstNumberedRow && r <= lastNumberedRow) || seatCol !== undefined) {
+      report(r, seatCol ?? c + 1, r, c);
     }
-  } else {
-    // Fallback horizontal scan for unstructured small grids
-    for (let r = 0; r < sheetRows.length; r++) {
-      const row = sheetRows[r] ?? [];
-      const values = nonEmptyCells(row);
-      if (values.length === 0) continue;
-      if (values.filter(isSeat).length >= 2 && values.filter(isName).length === 0) continue;
-      pairs.push(...extractPairsFromValues(values, r + 1));
-    }
-  }
-
-  // Last write wins on duplicate seat numbers (later rows override).
-  const bySeat = new Map<number, SittingArrangementPair>();
-  for (const p of pairs) {
-    if (!Number.isInteger(p.seat) || p.seat < 1) continue;
-    if (!p.memberName) continue;
-    bySeat.set(p.seat, p);
-  }
-
-  return [...bySeat.values()].sort((a, b) => a.seat - b.seat);
+  }));
+  return { rows: result.sort((a, b) => a.seat - b.seat || a.rowIndex - b.rowIndex), issues };
 }
 
-/** True when the grid looks like a visual sitting chart rather than a table. */
+/** Existing array consumers receive valid positioned rows; imports use diagnostics. */
+export function parseSittingArrangementGridRows(sheetRows: unknown[][]): SittingArrangementPair[] {
+  return parseSittingArrangementGridResult(sheetRows).rows;
+}
+
+export function parseSittingArrangementGrid(sheetRows: unknown[][]): SittingArrangementPair[] {
+  return parseSittingArrangementGridRows(sheetRows).filter(({ memberName }) => {
+    const name = memberName.trim().replace(/\s+/g, " ").toLowerCase();
+    return !!name && name !== "visitor" && name !== "vacant category";
+  });
+}
+
 export function looksLikeSittingArrangement(sheetRows: unknown[][]): boolean {
-  if (sheetRows.length < 2) return false;
-  const pairs = parseSittingArrangementGrid(sheetRows);
-  return pairs.length >= 3;
+  return sheetRows.length >= 2 && parseSittingArrangementGridRows(sheetRows).length >= 3;
 }
