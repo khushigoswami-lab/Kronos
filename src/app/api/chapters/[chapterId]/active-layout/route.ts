@@ -4,7 +4,12 @@ import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
 import { prisma } from "@/lib/prisma";
 import { z } from "zod";
 
-const applyLayoutSchema = z.object({ masterLayoutId: z.string().min(1) });
+const applyLayoutSchema = z.object({
+  masterLayoutId: z.string().min(1),
+  // Default preserves the sole historical Apply action while making its
+  // CUSTOM switch explicit for new callers. Save never invokes this route.
+  activateCustom: z.literal(true).default(true),
+});
 
 type RouteParams = { params: Promise<{ chapterId: string }> };
 
@@ -49,6 +54,9 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         activeMasterLayoutId: layout.id,
         activeLayoutSnapshot: layout.document as object,
         activeLayoutAppliedAt: new Date(),
+        // This is deliberately the same database update as the snapshot, so
+        // neither a stale preset nor a half-applied custom layout can persist.
+        pptLayoutOption: "CUSTOM",
       },
     });
 

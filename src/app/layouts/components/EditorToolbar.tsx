@@ -89,6 +89,8 @@ export function EditorToolbar({
   onExportPPTX,
   onBack,
   onApplyToAllSlides,
+  layoutContext,
+  onPreviewDraft,
 }: {
   docState?: LayoutDocumentState;
   theme: "dark" | "light";
@@ -113,6 +115,12 @@ export function EditorToolbar({
   onWorkspaceModeChange?: (mode: "presentation" | "layouts") => void;
   onExportPPTX?: () => void | Promise<void>;
   onBack?: () => void;
+  layoutContext?: {
+    chapterName: string | null;
+    currentPptLayoutLabel: string;
+    applicationStatus: "Unsaved" | "Saved, not applied" | "Applied";
+  };
+  onPreviewDraft?: () => void | Promise<void>;
 }) {
   const saving = saveStatus.kind === "saving";
   const isStale = saveStatus.kind === "stale";
@@ -329,8 +337,24 @@ export function EditorToolbar({
             maxWidth: 360,
           }}
         >
-          {layoutName}
+          {layoutContext ? `Editing: ${layoutName}` : layoutName}
         </span>
+        {layoutContext ? (
+          <span
+            aria-label={`Chapter: ${layoutContext.chapterName ?? "No chapter selected"}; Current PPT layout: ${layoutContext.currentPptLayoutLabel}; ${layoutContext.applicationStatus}`}
+            style={{
+              fontSize: 11,
+              color: "var(--text-secondary)",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              whiteSpace: "nowrap",
+              maxWidth: 420,
+            }}
+          >
+            {layoutContext.chapterName ? `Chapter: ${layoutContext.chapterName} · ` : ""}
+            {`Current PPT layout: ${layoutContext.currentPptLayoutLabel} · ${layoutContext.applicationStatus}`}
+          </span>
+        ) : null}
       </div>
 
       <ToolButtonGroup tools={DRAW_TOOLS} activeTool={activeTool} onSelectTool={onSelectTool} />
@@ -486,9 +510,13 @@ export function EditorToolbar({
       >
         {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
       </ToolbarButton>
-      <ToolbarButton title="Preview slide (coming soon)" disabled>
+      <ToolbarButton
+        onClick={() => void onPreviewDraft?.()}
+        title={onPreviewDraft ? "Preview this unsaved draft" : "No slide is available for this layout preview"}
+        disabled={!onPreviewDraft}
+      >
         <Eye size={16} />
-        Preview
+        Preview draft
       </ToolbarButton>
       <ToolbarButton
         onClick={() => {

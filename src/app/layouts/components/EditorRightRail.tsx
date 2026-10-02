@@ -1435,6 +1435,25 @@ function SlotInspector({
               />
             </Row>
           </Section>
+          {slot.name === "product_media" ? (
+            <Section title="Product media">
+              <Row
+                label="Fit"
+                tooltip="Contain keeps the whole product image/video with padding; Cover fills the selected region and crops overflow."
+              >
+                <Select
+                  value={slot.mediaFit ?? "contain"}
+                  options={[
+                    { value: "contain", label: "Contain (show all)" },
+                    { value: "cover", label: "Cover (fill region)" },
+                  ]}
+                  onChange={(value) =>
+                    onUpdate({ mediaFit: value as "contain" | "cover" } as Partial<LayoutSlot>)
+                  }
+                />
+              </Row>
+            </Section>
+          ) : null}
           {(slot.photoSource === "manual") ? (
             <ManualGridPhotosControl
               slot={slot}

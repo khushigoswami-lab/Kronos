@@ -14,6 +14,7 @@ import {
 import { computeInterleavedPositions } from "../interleave-positions.mjs";
 import { generateBirthdaySlides } from "./birthdays.mjs";
 import { getCurrentPeriodMonth } from "@/lib/utils/current-period";
+import { normalizeApprovedWeeklyMedia } from "../approved-weekly-media";
 
 // Line-2 label for rules-based slides: returns the company name. Falls back
 // to the resolved category when company is blank so cards still have a
@@ -82,6 +83,9 @@ export async function buildRulesBasedSlides(
     for (let i = 0; i < weeklyMembers.length; i++) {
       const member = weeklyMembers[i];
       const profile = member?.profile;
+      const approvedMedia = normalizeApprovedWeeklyMedia(profile ?? {});
+      const approvedVideo = approvedMedia.video ? resolveUploadPath(approvedMedia.video) : "";
+      const approvedPhotos = approvedMedia.photos.map(resolveUploadPath).filter(Boolean);
       // C8 (2026-05-03): no wrap-around — last slide gets no next_presenter.
       // Python's `if next_pres:` check then skips rendering the line entirely.
       const nextMember = weeklyMembers[i + 1] ?? null;
@@ -104,11 +108,9 @@ export async function buildRulesBasedSlides(
         photo_crop_y: profile?.photoCropY ?? null,
         photo_crop_zoom: profile?.photoCropZoom ?? null,
         company_logo: resolvePhotoPath(profile?.companyLogoUrl),
-        video_path: resolveUploadPath(profile?.productServiceVideo),
-        productServiceVideo: resolveUploadPath(profile?.productServiceVideo),
-        productPhotos: Array.isArray(profile?.productPhotos)
-          ? (profile!.productPhotos as string[]).map(resolveUploadPath).filter(Boolean)
-          : [],
+        video_path: approvedVideo,
+        productServiceVideo: approvedVideo,
+        productPhotos: approvedPhotos,
         timer: "30",
         next_presenter: nextMemberName,
         photo_ring_color: ringColor,
@@ -187,6 +189,9 @@ export async function buildRulesBasedSlides(
     for (let i = 0; i < weeklyMembers.length; i++) {
       const member = weeklyMembers[i];
       const profile = member?.profile;
+      const approvedMedia = normalizeApprovedWeeklyMedia(profile ?? {});
+      const approvedVideo = approvedMedia.video ? resolveUploadPath(approvedMedia.video) : "";
+      const approvedPhotos = approvedMedia.photos.map(resolveUploadPath).filter(Boolean);
       const slips = member.id ? slipsMap.get(member.id) : undefined;
       // C8 (2026-05-03): no wrap-around — last slide gets no next_presenter.
       // Python's `if next_pres:` check then skips rendering the line entirely.
@@ -208,11 +213,9 @@ export async function buildRulesBasedSlides(
         photo_crop_y: profile?.photoCropY ?? null,
         photo_crop_zoom: profile?.photoCropZoom ?? null,
         company_logo: resolvePhotoPath(profile?.companyLogoUrl),
-        video_path: resolveUploadPath(profile?.productServiceVideo),
-        productServiceVideo: resolveUploadPath(profile?.productServiceVideo),
-        productPhotos: Array.isArray(profile?.productPhotos)
-          ? (profile!.productPhotos as string[]).map(resolveUploadPath).filter(Boolean)
-          : [],
+        video_path: approvedVideo,
+        productServiceVideo: approvedVideo,
+        productPhotos: approvedPhotos,
         timer: "15",
         next_presenter: nextMemberName,
         referrals: slips ? String(slips.referralsGiven) : "\u2014",

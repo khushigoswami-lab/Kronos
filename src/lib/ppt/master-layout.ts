@@ -227,6 +227,8 @@ const photoGridSlotSchema = z.object({
   photoSource: z.enum(["auto", "manual"]).optional(),
   overrideImages: z.array(z.string()).optional(),
   photoCount: z.number().int().min(1).max(10).optional(),
+  /** Product-media slots use this to prepare video/photos for their geometry. */
+  mediaFit: z.enum(["contain", "cover"]).optional(),
   captionConfig: z
     .object({
       enabled: z.boolean(),
@@ -329,6 +331,24 @@ export const masterLayoutDocumentSchema = z.object({
       notes: z.string().max(2000).optional(),
     })
     .optional(),
+}).superRefine((document, context) => {
+  document.slots.forEach((slot, index) => {
+    if (slot.kind !== "photo_grid" || slot.name !== "product_media") return;
+    if (slot.bbox.w <= 0) {
+      context.addIssue({
+        code: "custom",
+        path: ["slots", index, "bbox", "w"],
+        message: "Product media width must be positive",
+      });
+    }
+    if (slot.bbox.h <= 0) {
+      context.addIssue({
+        code: "custom",
+        path: ["slots", index, "bbox", "h"],
+        message: "Product media height must be positive",
+      });
+    }
+  });
 });
 
 // ── Inferred types (consumed by editor + API + Python harness fixtures) ─────

@@ -44,7 +44,7 @@ export function ApplyLayoutDialog({
     >
       <p style={{ margin: 0, color: "var(--text-secondary)", lineHeight: 1.5 }}>
         This will make &ldquo;{layoutName}&rdquo; your chapter&rsquo;s active
-        theme — every slide, including ones you haven&rsquo;t created yet,
+        theme and switches the chapter&rsquo;s PPT Layout Option to Custom — every slide, including ones you haven&rsquo;t created yet,
         will use it unless you&rsquo;ve customized that slide individually.
         Continue?
       </p>

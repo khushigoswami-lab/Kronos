@@ -182,7 +182,19 @@ def build_full_presentation(slides_config, output_path=None, chapter_id=None,
         builder_fn = TEMPLATE_MAP.get(template_name)
         if builder_fn:
             before = len(prs.slides)
-            builder_fn(prs, data)
+            # Weekly member media must paint after its resolved layout chrome
+            # so the saved product-media slot stays visible. Reference-chapter
+            # and interleaved Power Slot cards retain their existing builders.
+            linked_weekly = (
+                template_name == "weekly_presentation"
+                and resolved_doc is not None
+                and not is_kronos_chapter
+                and data.get("__unit") != "power_slot"
+            )
+            if linked_weekly:
+                builder_fn(prs, data, resolved_layout=resolved_doc, asset_lookup=asset_lookup)
+            else:
+                builder_fn(prs, data)
             after = len(prs.slides)
 
             # A single slides_config entry can yield more than one slide
@@ -191,7 +203,7 @@ def build_full_presentation(slides_config, output_path=None, chapter_id=None,
             # slide the builder just added shares this entry's origin_id, so
             # the resolved chrome (if any) applies to all of them uniformly.
             resolved_doc = resolved_layouts.get(origin_id) if resolved_layouts else None
-            if resolved_doc is not None:
+            if resolved_doc is not None and not linked_weekly:
                 for slide_index in range(before, after):
                     render_chrome(prs.slides[slide_index], resolved_doc, asset_lookup=asset_lookup)
 

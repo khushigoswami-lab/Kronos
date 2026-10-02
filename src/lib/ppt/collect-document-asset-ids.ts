@@ -19,6 +19,10 @@ export function collectDocumentAssetIds(
   }
   for (const el of doc.elements) {
     if (el.type === "image") ids.add(el.assetId);
+    if (el.type === "media") {
+      if (el.assetId) ids.add(el.assetId);
+      if (el.posterAssetId) ids.add(el.posterAssetId);
+    }
   }
   for (const slot of doc.slots) {
     if (slot.kind === "photo_grid" && Array.isArray(slot.overrideImages)) {

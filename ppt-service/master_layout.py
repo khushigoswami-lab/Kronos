@@ -17,6 +17,7 @@ Dimensions throughout this module are in **inches** unless suffixed `_emu`.
 
 from __future__ import annotations
 
+import logging
 import os
 from typing import Dict, List, Optional, Tuple
 
@@ -24,6 +25,11 @@ from pptx.util import Inches, Pt, Emu
 from pptx.dml.color import RGBColor
 from pptx.enum.text import PP_ALIGN, MSO_ANCHOR
 from pptx.enum.shapes import MSO_SHAPE
+
+
+logger = logging.getLogger(__name__)
+
+_VIDEO_EXTENSIONS = {".m4v", ".mov", ".mp4", ".webm"}
 
 
 # ── Reference body zone ────────────────────────────────────────────────────
@@ -346,6 +352,31 @@ def _render_missing_asset_placeholder(slide, bbox: dict) -> None:
     p.font.color.rgb = RGBColor(0xB9, 0x1C, 0x1C)
 
 
+def _is_video_asset(path: str) -> bool:
+    return os.path.splitext(path)[1].lower() in _VIDEO_EXTENSIONS
+
+
+def _render_movie(slide, bbox: dict, path: str, *, poster_path: Optional[str] = None,
+                  autoplay: bool = True) -> None:
+    """Embed one video at the saved element geometry or show its placeholder."""
+    try:
+        movie = slide.shapes.add_movie(
+            path,
+            left=Inches(bbox["x"]),
+            top=Inches(bbox["y"]),
+            width=Inches(bbox["w"]),
+            height=Inches(bbox["h"]),
+            mime_type="video/mp4",
+            poster_frame_image=poster_path,
+        )
+        if autoplay:
+            from theme import _set_video_autoplay
+            _set_video_autoplay(slide, movie)
+    except Exception:
+        logger.warning("could not render video asset: %s", path, exc_info=True)
+        _render_missing_asset_placeholder(slide, bbox)
+
+
 def _render_image(slide, el: dict, asset_lookup: Dict[str, str]) -> None:
     bbox = el["bbox"]
     asset_id = el["assetId"]
@@ -362,15 +393,25 @@ def _render_image(slide, el: dict, asset_lookup: Dict[str, str]) -> None:
             return
         _render_missing_asset_placeholder(slide, bbox)
         return
-    pic = slide.shapes.add_picture(
-        path,
-        left=Inches(bbox["x"]),
-        top=Inches(bbox["y"]),
-        width=Inches(bbox["w"]),
-        height=Inches(bbox["h"]),
-    )
-    if el.get("rotation"):
-        pic.rotation = el["rotation"]
+    if _is_video_asset(path):
+        # Older layouts saved uploaded MP4s as generic image elements. Keep
+        # their geometry while writing actual movie OOXML rather than asking
+        # Pillow to decode video bytes.
+        _render_movie(slide, bbox, path, autoplay=True)
+        return
+    try:
+        pic = slide.shapes.add_picture(
+            path,
+            left=Inches(bbox["x"]),
+            top=Inches(bbox["y"]),
+            width=Inches(bbox["w"]),
+            height=Inches(bbox["h"]),
+        )
+        if el.get("rotation"):
+            pic.rotation = el["rotation"]
+    except Exception:
+        logger.warning("could not render image asset: %s", path, exc_info=True)
+        _render_missing_asset_placeholder(slide, bbox)
 
 
 def _render_line(slide, el: dict) -> None:
@@ -527,17 +568,13 @@ def _render_media(slide, el: dict, asset_lookup: Dict[str, str]) -> None:
     if poster_id and poster_id in asset_lookup:
         poster_path = asset_lookup[poster_id]
 
-    try:
-        slide.shapes.add_movie(
-            path,
-            left=Inches(bbox["x"]),
-            top=Inches(bbox["y"]),
-            width=Inches(bbox["w"]),
-            height=Inches(bbox["h"]),
-            poster_frame_image=poster_path,
-        )
-    except Exception:
-        _render_missing_asset_placeholder(slide, bbox)
+    _render_movie(
+        slide,
+        bbox,
+        path,
+        poster_path=poster_path,
+        autoplay=el.get("autoPlay", True),
+    )
 
 
 def render_elements(slide, elements: list, asset_lookup: Optional[Dict[str, str]] = None) -> None:

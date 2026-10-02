@@ -8,9 +8,11 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
+import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
 import { prisma } from "@/lib/prisma";
 import { resolveEffectiveLayout } from "@/lib/ppt/resolve-effective-layout";
-import type { MasterLayoutDocument } from "@/lib/ppt/master-layout";
+import { masterLayoutDocumentSchema, type MasterLayoutDocument } from "@/lib/ppt/master-layout";
+import { resolveChapterLayoutSource } from "@/lib/ppt/layout-options";
 import { mergeChapterThemeIntoDocument } from "@/lib/ppt/chapter-theme-elements";
 import {
   buildLayoutAssetLookup,
@@ -60,6 +62,10 @@ export async function GET(
     chapterId = chapter.id;
   }
 
+  if (session.user.role !== "SUPER_ADMIN" && !(await userMayAccessChapterRoute(session.user, chapterId))) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
   const [slide, chapter] = await Promise.all([
     prisma.slideDefinition.findFirst({
       where: { chapterId, slideKey },
@@ -77,6 +83,7 @@ export async function GET(
       where: { id: chapterId },
       select: {
         activeLayoutSnapshot: true,
+        pptLayoutOption: true,
         isReferenceChapter: true,
         name: true,
         tagline: true,
@@ -98,7 +105,10 @@ export async function GET(
   let chapterActiveSnapshot: MasterLayoutDocument | null = null;
   let overrideDocument: MasterLayoutDocument | null = null;
   if (chapter) {
-    chapterActiveSnapshot = (chapter.activeLayoutSnapshot ?? null) as MasterLayoutDocument | null;
+    chapterActiveSnapshot = resolveChapterLayoutSource({
+      option: chapter.pptLayoutOption,
+      activeSnapshot: (chapter.activeLayoutSnapshot ?? null) as MasterLayoutDocument | null,
+    });
   }
   if (slide.masterLayoutId) {
     const override = await prisma.masterLayout.findUnique({
@@ -299,6 +309,156 @@ export async function GET(
     headers: {
       "Content-Type": "image/png",
       "Cache-Control": "private, max-age=300",
+    },
+  });
+}
+
+/**
+ * Render an editor document without saving or applying it. The document is
+ * intentionally supplied only to the in-memory ppt-service request: no
+ * MasterLayout, Chapter or SlideDefinition mutation occurs on this path.
+ */
+export async function POST(
+  request: NextRequest,
+  { params }: { params: Promise<{ slideKey: string }> },
+) {
+  const session = await auth();
+  if (!session?.user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const { slideKey } = await params;
+  const body = await request.json().catch(() => null) as Record<string, unknown> | null;
+  const chapterId = typeof body?.chapterId === "string" ? body.chapterId.trim() : "";
+  const slideId = typeof body?.slideId === "string" ? body.slideId.trim() : "";
+  if (!chapterId || !slideId || body?.previewMode !== "draft") {
+    return NextResponse.json({ error: "Invalid draft preview request" }, { status: 400 });
+  }
+  if (session.user.role !== "SUPER_ADMIN" && !(await userMayAccessChapterRoute(session.user, chapterId))) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
+  const draft = masterLayoutDocumentSchema.safeParse(body.document);
+  if (!draft.success) {
+    return NextResponse.json({ error: "Invalid layout document", details: draft.error.flatten() }, { status: 400 });
+  }
+  // Browser URLs and filesystem paths are not an asset authorization model.
+  // Draft media must use LayoutAsset IDs, which are scoped below.
+  if (draft.data.elements.some((element) => element.type === "media" && (element.url || element.posterUrl))) {
+    return NextResponse.json({ error: "Draft media must reference approved layout assets" }, { status: 400 });
+  }
+
+  const [slide, chapter, chapterTheme] = await Promise.all([
+    prisma.slideDefinition.findFirst({
+      where: { id: slideId, chapterId, slideKey },
+      select: {
+        slideKey: true,
+        slideType: true,
+        isCustom: true,
+        templateKey: true,
+        label: true,
+        config: true,
+      },
+    }),
+    prisma.chapter.findUnique({
+      where: { id: chapterId },
+      select: { isReferenceChapter: true, name: true, tagline: true, meetingDay: true },
+    }),
+    prisma.chapterTheme.findUnique({ where: { chapterId } }),
+  ]);
+  if (!slide || !chapter) return NextResponse.json({ error: "Slide not found" }, { status: 404 });
+
+  const draftAssetIds = collectDocumentAssetIds(draft.data).filter((id) => !id.startsWith("_seed/"));
+  const themeAssetIds = chapterTheme
+    ? [
+        chapterTheme.bgAssetId,
+        chapterTheme.headerAssetId,
+        chapterTheme.footerAssetId,
+        chapterTheme.logoAssetId,
+        chapterTheme.logo2AssetId,
+        ...(Array.isArray(chapterTheme.logos)
+          ? (chapterTheme.logos as Array<{ assetId?: string }>).map((logo) => logo.assetId)
+          : []),
+      ].filter((id): id is string => Boolean(id))
+    : [];
+  const assetIds = [...new Set([...draftAssetIds, ...themeAssetIds])];
+  const assets = assetIds.length
+    ? await prisma.layoutAsset.findMany({
+        where: { id: { in: assetIds } },
+        select: { id: true, chapterId: true, filename: true, width: true, height: true },
+      })
+    : [];
+  const resolvedDraftAssetIds = new Set(assets.map((asset) => asset.id));
+  if (
+    draftAssetIds.some((id) => !resolvedDraftAssetIds.has(id)) ||
+    assets.some((asset) => asset.chapterId !== chapterId)
+  ) {
+    // A caller cannot distinguish a missing asset from another chapter's asset.
+    return NextResponse.json({ error: "Layout asset not found" }, { status: 404 });
+  }
+
+  const slideTemplateKey = slide.templateKey || SLIDE_TEMPLATE_MAP[slideKey] || "title_only";
+  let resolvedDocument = stampDocumentTemplateKey(draft.data, slideTemplateKey);
+  if (chapterTheme && !chapter.isReferenceChapter) {
+    const slideConfig = (slide.config as Record<string, unknown> | null) ?? {};
+    const docHasTimer = resolvedDocument?.elements.some(
+      (element) => (element.type as string) === "timer" || element.id?.includes("timer"),
+    ) ?? false;
+    resolvedDocument = stampDocumentTemplateKey(
+      mergeChapterThemeIntoDocument(
+        resolvedDocument,
+        chapterTheme,
+        buildLayoutAssetDimensions(assets),
+        { showTimer: Boolean(slideConfig.showTimer) || docHasTimer },
+      ),
+      slideTemplateKey,
+    );
+  }
+
+  let data: Record<string, unknown> = (slide.config ?? {}) as Record<string, unknown>;
+  let customSlideDef: { template: string; label: string; fields: unknown[] } | null = null;
+  if (slide.isCustom && slide.templateKey) {
+    customSlideDef = { template: slide.templateKey, label: slide.label, fields: [] };
+  } else if (slideTemplateKey === "welcome") {
+    const nextMeetingIso = chapter.meetingDay ? getNextMeetingDate(chapter.meetingDay) : null;
+    data = {
+      ...data,
+      title: (data.title as string) || "WELCOME TO",
+      chapter_name: chapter.name?.trim() || "BNI Chapter",
+      tagline: typeof chapter.tagline === "string" ? chapter.tagline : (data.tagline as string) || "",
+      date: formatWelcomeSlideDate(nextMeetingIso ?? ""),
+    };
+  } else if (!data.title) {
+    data = { ...data, title: slide.label };
+  }
+
+  let previewRes: Response;
+  try {
+    previewRes = await fetch(`${PPT_SERVICE_URL}/preview-slide`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        slideKey,
+        data,
+        ...(customSlideDef ? { customSlideDef } : {}),
+        chapter_id: chapterId,
+        resolved_layouts: { [slideKey]: resolvedDocument },
+        asset_lookup: buildLayoutAssetLookup(assets),
+        previewMode: "draft",
+      }),
+      signal: AbortSignal.timeout(130_000),
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return NextResponse.json({ error: `ppt-service unreachable: ${message}` }, { status: 502 });
+  }
+  if (!previewRes.ok) {
+    return NextResponse.json({ error: await previewRes.text() }, { status: previewRes.status });
+  }
+
+  return new NextResponse(await previewRes.arrayBuffer(), {
+    headers: {
+      "Content-Type": "image/png",
+      "Cache-Control": "no-store",
+      "X-Ppt-Preview-Mode": "draft",
     },
   });
 }

@@ -184,6 +184,7 @@ export const TEMPLATE_FIELDS: Readonly<Record<TemplateKey, ReadonlyArray<FieldSp
   weekly_presentation: [
     { name: "title", kind: "title", required: false, label: "Title" },
     { name: "photo", kind: "photo_grid", required: true, label: "Member photo" },
+    { name: "product_media", kind: "photo_grid", required: false, label: "Product photos / video" },
     { name: "name", kind: "names", required: true, label: "Member name" },
     { name: "category", kind: "body", required: false, label: "BNI category" },
     { name: "company", kind: "body", required: false, label: "Company name" },

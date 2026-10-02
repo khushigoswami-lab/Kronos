@@ -25,6 +25,8 @@ import { nextDuplicateLayoutName } from "./lib/duplicate-layout-name";
 import { parseTemplateKeyFromName } from "./lib/template-key-parse";
 import { useChapterContext } from "@/contexts/ChapterContext";
 import { useSlideDefinitions } from "@/hooks/useSlideDefinitions";
+import { usePptLayoutOption } from "@/hooks/usePptLayoutOption";
+import { getPptLayoutOptionMeta } from "@/lib/ppt/layout-options";
 import type { SlideTargetSelection } from "./components/SlideTargetDropdown";
 
 import {
@@ -125,6 +127,7 @@ export function LayoutsEditor({
 
   const { selectedChapterId, selectedChapter } = useChapterContext();
   const chapterId = selectedChapterId ?? currentUser.chapterId;
+  const pptLayoutOption = usePptLayoutOption(chapterId);
   const chapterTheme = useChapterTheme(chapterId);
   const [optimisticActiveLayoutId, setOptimisticActiveLayoutId] = useState<string | null>(null);
   useEffect(() => {
@@ -222,6 +225,19 @@ export function LayoutsEditor({
   const activeFull: LayoutFull | null = activeId
     ? (library.getCached(activeId) ?? null)
     : null;
+
+  // Deck generation gives every concrete preset precedence over the chapter's
+  // custom snapshot. Keep the editor header on that same source of truth so
+  // selecting or saving a layout cannot imply that it is currently exported.
+  const currentPptLayoutLabel = useMemo(() => {
+    const option = pptLayoutOption.data?.pptLayoutOption ?? "CUSTOM";
+    if (option !== "CUSTOM") return getPptLayoutOptionMeta(option).label;
+    const applied = library.layouts.find((layout) => layout.id === publishedLayoutId);
+    return applied?.name ?? "No custom layout applied";
+  }, [library.layouts, pptLayoutOption.data?.pptLayoutOption, publishedLayoutId]);
+
+  const currentPptLayoutIsCustom =
+    (pptLayoutOption.data?.pptLayoutOption ?? "CUSTOM") === "CUSTOM";
 
   const [loadingActiveError, setLoadingActiveError] = useState<string | null>(null);
 
@@ -531,6 +547,10 @@ export function LayoutsEditor({
           library={library}
           onResetActiveSession={() => setResetCounter((n) => n + 1)}
           chapterId={chapterId}
+          chapterName={selectedChapter?.name ?? null}
+          currentPptLayoutLabel={currentPptLayoutLabel}
+          currentPptLayoutIsCustom={currentPptLayoutIsCustom}
+          publishedLayoutId={publishedLayoutId}
           chapterTheme={chapterTheme.theme}
           themeSaveStatus={chapterTheme.saveStatus}
           onThemeUpdate={chapterTheme.update}
@@ -643,6 +663,10 @@ function LayoutSession({
   library,
   onResetActiveSession,
   chapterId,
+  chapterName,
+  currentPptLayoutLabel,
+  currentPptLayoutIsCustom,
+  publishedLayoutId,
   chapterTheme,
   themeSaveStatus,
   onThemeUpdate,
@@ -671,6 +695,10 @@ function LayoutSession({
   library: LayoutLibrary;
   onResetActiveSession: () => void;
   chapterId: string | null;
+  chapterName: string | null;
+  currentPptLayoutLabel: string;
+  currentPptLayoutIsCustom: boolean;
+  publishedLayoutId: string | null;
   chapterTheme: ChapterThemeData | null;
   themeSaveStatus: ThemeSaveStatus;
   onThemeUpdate: (patch: Partial<ChapterThemeData>) => void;
@@ -899,6 +927,51 @@ function LayoutSession({
     [items, activeFull.id, targetSelection],
   );
 
+  const previewSlide = useMemo(() => {
+    const templateKey = activeFull.document.templateKey ?? parseTemplateKeyFromName(activeFull.name);
+    return (
+      slides.find((slide) => slide.masterLayoutId === activeFull.id) ??
+      slides.find((slide) => templateKey !== null && slide.templateKey === templateKey) ??
+      null
+    );
+  }, [activeFull.document.templateKey, activeFull.id, activeFull.name, slides]);
+
+  const previewDraft = useCallback(async () => {
+    if (!chapterId || !previewSlide) return;
+    // Open synchronously so normal popup policy permits the result window;
+    // the image is supplied only after the POST returns its in-memory render.
+    const previewWindow = window.open("", "_blank", "noopener");
+    try {
+      const response = await fetch(
+        `/api/ppt/preview-slide/${encodeURIComponent(previewSlide.slideKey)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "image/png" },
+          body: JSON.stringify({
+            chapterId,
+            slideId: previewSlide.id,
+            document: docState.doc,
+            previewMode: "draft",
+          }),
+        },
+      );
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({})) as { error?: string };
+        throw new Error(error.error ?? `Preview failed (HTTP ${response.status})`);
+      }
+      const url = URL.createObjectURL(await response.blob());
+      if (previewWindow) {
+        previewWindow.location.href = url;
+      } else {
+        window.location.assign(url);
+      }
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (error) {
+      previewWindow?.close();
+      toast.error((error as { message?: string })?.message ?? "Draft preview failed");
+    }
+  }, [chapterId, docState.doc, previewSlide]);
+
   return (
     <>
       <EditorToolbar
@@ -906,6 +979,15 @@ function LayoutSession({
         theme={theme}
         onToggleTheme={onToggleTheme}
         layoutName={activeFull.name}
+        layoutContext={{
+          chapterName,
+          currentPptLayoutLabel,
+          applicationStatus: docState.isDirty
+            ? "Unsaved"
+            : currentPptLayoutIsCustom && publishedLayoutId === activeFull.id
+              ? "Applied"
+              : "Saved, not applied",
+        }}
         canUndo={docState.canUndo}
         canRedo={docState.canRedo}
         onUndo={docState.undo}
@@ -928,12 +1010,13 @@ function LayoutSession({
                 if (docState.isDirty) {
                   await onSave();
                 }
-                await applyLayout.mutateAsync({ masterLayoutId: activeFull.id });
+                await applyLayout.mutateAsync({ masterLayoutId: activeFull.id, activateCustom: true });
                 onLayoutApplied(activeFull.id);
                 toast.success(`"${activeFull.name}" is now applied to all slides!`);
               }
             : undefined
         }
+        onPreviewDraft={chapterId && previewSlide ? previewDraft : undefined}
         onBack={onBack}
       />
       <div style={{ flex: 1, display: "flex", overflow: "hidden", minHeight: 0, position: "relative" }}>
@@ -959,7 +1042,7 @@ function LayoutSession({
             onApplyToAllSlides: async (id, name) => {
               // The ONLY call site for the MR-B publish endpoint — never
               // triggered by save/rename/etc. (Hard Rule #8).
-              await applyLayout.mutateAsync({ masterLayoutId: id });
+              await applyLayout.mutateAsync({ masterLayoutId: id, activateCustom: true });
               onLayoutApplied(id);
               toast.success(`"${name}" is now your active theme.`);
             },
