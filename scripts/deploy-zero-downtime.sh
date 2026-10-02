@@ -43,7 +43,7 @@ rotate_service_images() {
     local repo="${CI_REGISTRY_IMAGE}/${SVC_IMAGE[$svc]}"
     local -a candidates=()
     local -a removals=()
-    local current_tag previous_tag ref
+    local current_tag previous_tag tag ref
     local -A protected_refs=()
 
     # The accepted receipt is authoritative while this deploy holds the host
