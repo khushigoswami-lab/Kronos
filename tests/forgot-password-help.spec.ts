@@ -94,7 +94,7 @@ test.afterAll(async () => {
   await stopApp();
 });
 
-test("the public password-help flow gives only administrator-assisted reset instructions", async ({ page }) => {
+test("the public password-help flow routes users to the platform-admin handoff", async ({ page }) => {
   await page.goto(`${baseUrl}/login`);
   const nonGetRequests: string[] = [];
   page.on("request", (request) => {
@@ -106,9 +106,13 @@ test("the public password-help flow gives only administrator-assisted reset inst
   await page.getByRole("link", { name: "Password help" }).click();
   await page.waitForURL(`${baseUrl}/forgot-password`);
   await expect(page.getByRole("heading", { name: "Password help" })).toBeVisible();
-  await expect(page.getByText(/Contact the administrator for your BNI chapter/i)).toBeVisible();
-  await expect(page.getByText(/does not change passwords/i)).toBeVisible();
+  await expect(page.getByText(/chapter administrator to pass your password-reset request/i)).toBeVisible();
+  await expect(page.getByText(/platform administrator arranges a temporary password/i)).toBeVisible();
   await expect(page.locator("form, input")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Contact support" })).toHaveAttribute(
+    "href",
+    "mailto:support@letsdoitsmartly.com",
+  );
   await page.getByRole("link", { name: "Back to sign in" }).click();
   await page.waitForURL(`${baseUrl}/login`);
   expect(nonGetRequests).toEqual([]);
