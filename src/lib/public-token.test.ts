@@ -72,11 +72,11 @@ describe("resolveChapterByToken — slug-or-token resolution", () => {
 
 describe("public chapter isolation", () => {
   const clone = { ...KRONOS, id: "chapter-clone", name: "Kronos1", slug: "test-kronos", publicToken: "clone-token" };
+  const realKronos1 = { ...KRONOS, id: "chapter-kronos1", name: "Kronos One", slug: "kronos1", publicToken: "kronos1-token" };
 
-  beforeEach(() => {
+  function mockRows(rows: typeof KRONOS[]) {
     // Model database matching with the clone first, as on staging. The
     // resolver must not depend on which row an overlapping OR returns.
-    const rows = [clone, KRONOS];
     findFirst.mockImplementation((args) => {
       const matches = (row: typeof KRONOS, where: Record<string, unknown>): boolean => {
         if (Array.isArray(where.OR)) return where.OR.some((clause) => matches(row, clause));
@@ -84,6 +84,10 @@ describe("public chapter isolation", () => {
       };
       return Promise.resolve(rows.find((row) => matches(row, args!.where as Record<string, unknown>)) ?? null) as never;
     });
+  }
+
+  beforeEach(() => {
+    mockRows([clone, KRONOS]);
   });
 
   it.each(["kronos", "Kronos"])("resolves %s to Kronos when the clone also exists", async (slug) => {
@@ -92,6 +96,16 @@ describe("public chapter isolation", () => {
 
   it("resolves test-kronos to its own chapter", async () => {
     expect(await resolveChapterByToken("test-kronos")).toMatchObject({ id: "chapter-clone", slug: "test-kronos", matchedBy: "slug" });
+  });
+
+  it("resolves a genuine kronos1 slug instead of applying the historic alias", async () => {
+    mockRows([clone, KRONOS, realKronos1]);
+
+    expect(await resolveChapterByToken("kronos1")).toMatchObject({
+      id: "chapter-kronos1",
+      slug: "kronos1",
+      matchedBy: "slug",
+    });
   });
 
   it("preserves case-sensitive legacy tokens and their canonical redirect", async () => {

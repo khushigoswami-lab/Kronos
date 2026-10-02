@@ -53,7 +53,11 @@ export default async function PublicMemberScorePage({
   // Old opaque-token URLs get redirected to the friendly slug URL so the
   // address bar matches what's shared going forward. Bookmarks keep working.
   if (chapter.matchedBy === "token") {
-    redirect(`/public/${chapter.slug}/${memberId}`);
+    redirect(
+      `/public/${chapter.slug}/${memberId}${
+        requestedPeriod ? `?period=${encodeURIComponent(requestedPeriod)}` : ""
+      }`,
+    );
   }
 
   const cleanChapterName = chapter.name.replace(/^BNI\s+/i, "").trim();
