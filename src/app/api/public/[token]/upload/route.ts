@@ -1,5 +1,4 @@
 import path from "path";
-import { stat } from "fs/promises";
 import { NextRequest, NextResponse } from "next/server";
 import { resolveChapterByToken } from "@/lib/public-token";
 import { prisma } from "@/lib/prisma";
@@ -68,7 +67,7 @@ export async function POST(
   // the python side. Failures don't block the upload — original is still
   // served; we just won't have transcoded.
   let transcoded = false;
-  let finalSize: number | null = null;
+  let transcodeStatus: "NOT_REQUESTED" | "QUEUED" | "UNAVAILABLE" = "NOT_REQUESTED";
   if (category === "video") {
     const absPath = path.join(
       process.cwd(),
@@ -86,30 +85,24 @@ export async function POST(
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ path: finalAbs }),
       });
-      if (res.ok) {
-        const body = (await res.json()) as { transcoded?: boolean; new_size?: number };
-        if (body.transcoded && typeof body.new_size === "number") {
-          transcoded = true;
-          finalSize = body.new_size;
-        }
+      if (res.status === 202) {
+        transcodeStatus = "QUEUED";
       } else {
+        transcodeStatus = "UNAVAILABLE";
         console.warn(`[public/upload] transcode call returned ${res.status} for ${finalAbs}`);
       }
     } catch (err) {
+      transcodeStatus = "UNAVAILABLE";
       console.warn(`[public/upload] transcode call failed for ${finalAbs}:`, err);
     }
 
-    // Re-stat in case transcode happened so the response shows the
-    // post-shrink size.
-    if (finalSize === null) {
-      finalSize = await stat(finalAbs).then((s) => s.size).catch(() => file.size);
-    }
   }
 
   return NextResponse.json({
     url,
-    size: finalSize ?? file.size,
+    size: file.size,
     originalSize: file.size,
     transcoded,
+    transcodeStatus,
   });
 }

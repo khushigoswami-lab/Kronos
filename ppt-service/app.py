@@ -225,20 +225,36 @@ def _path_under_allowed_root(abs_path):
     return False
 
 
-def _transcode_video_in_background(abs_src):
-    """Re-encode `abs_src` in place via ffmpeg. Runs in a daemon thread so the
+def _transcoded_video_path(abs_src):
+    """Allocate a separately-addressable derivative beside an immutable source."""
+    stem, _ = os.path.splitext(abs_src)
+    return f'{stem}.derived-{uuid.uuid4().hex}.mp4'
+
+
+def _file_sha256(path):
+    digest = hashlib.sha256()
+    with open(path, 'rb') as source:
+        for chunk in iter(lambda: source.read(1024 * 1024), b''):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _transcode_video_in_background(abs_src, derived_path=None):
+    """Create a separately-addressable derivative with ffmpeg. Runs in a daemon thread so the
     /transcode-video HTTP endpoint can return 202 immediately.
 
-    The atomic os.replace() at the end means the file URL stays valid
+    The source path remains immutable, and the final derivative has its own URL.
     throughout — partial output never overwrites the original. If the
     encode is larger than the original (already-tiny clip), we keep the
     original.
     """
     try:
         original_size = os.path.getsize(abs_src)
+        source_sha256 = _file_sha256(abs_src)
+        derived_path = derived_path or _transcoded_video_path(abs_src)
         import imageio_ffmpeg, subprocess
         ffmpeg_bin = imageio_ffmpeg.get_ffmpeg_exe()
-        tmp_out = abs_src + '.transcoded.mp4'
+        tmp_out = derived_path + '.partial.mp4'
 
         cmd = [
             ffmpeg_bin, '-y',
@@ -257,7 +273,7 @@ def _transcode_video_in_background(abs_src):
                 f'Background transcode failed for {abs_src}: '
                 f'{result.stderr[-500:]}'
             )
-            return
+            return None
 
         new_size = os.path.getsize(tmp_out)
         if new_size >= original_size:
@@ -266,17 +282,36 @@ def _transcode_video_in_background(abs_src):
                 f'Skipping swap — re-encode not smaller '
                 f'({new_size} >= {original_size}): {abs_src}'
             )
-            return
+            return None
 
         # Atomic in-place replace — file URL stays valid throughout.
-        os.replace(tmp_out, abs_src)
+        # Finalize without replacing source bytes or an existing derivative.
+        try:
+            os.link(tmp_out, derived_path)
+        except FileExistsError:
+            os.remove(tmp_out)
+            log.error(f'Derivative path already exists; source retained: {derived_path}')
+            return None
+        os.remove(tmp_out)
         reduction_pct = round((1 - new_size / original_size) * 100, 1)
+        record = {
+            'source_path': abs_src,
+            'source_size': original_size,
+            'source_sha256': source_sha256,
+            'derived_path': derived_path,
+            'derived_size': new_size,
+            'derived_sha256': _file_sha256(derived_path),
+        }
         log.info(
-            f'Background transcode complete {abs_src}: '
-            f'{original_size} -> {new_size} ({reduction_pct}% smaller)'
+            f'Background transcode complete source={abs_src} '
+            f'derived={derived_path} {original_size} -> {new_size} '
+            f'({reduction_pct}% smaller) source_sha256={source_sha256} '
+            f'derived_sha256={record["derived_sha256"]}'
         )
+        return record
     except Exception as e:
         log.error(f'Background transcode crashed for {abs_src}: {e}', exc_info=True)
+        return None
 
 
 @app.route('/transcode-video', methods=['POST'])
@@ -288,7 +323,7 @@ def transcode_video():
     C2 (2026-05-03): now async. The actual ffmpeg work runs in a daemon
     thread — the HTTP response returns within milliseconds so callers
     (Node upload route) don't block on multi-minute encodes for large
-    files. The atomic os.replace() at the end guarantees the file URL
+    files. Its immutable source URL remains valid throughout, while a distinct derivative is
     stays valid throughout, so the slide-manager preview player keeps
     working even mid-encode.
 
@@ -312,17 +347,19 @@ def transcode_video():
         if not _path_under_allowed_root(abs_src):
             return jsonify({'error': 'path outside upload root'}), 403
 
-        # Hand off to the daemon thread and return immediately.
+        # Allocate a distinct immutable derivative before handing off.
+        derived_path = _transcoded_video_path(abs_src)
         threading.Thread(
             target=_transcode_video_in_background,
-            args=(abs_src,),
+            args=(abs_src, derived_path),
             daemon=True,
             name=f'transcode-{os.path.basename(abs_src)}',
         ).start()
 
         return jsonify({
             'status': 'transcoding',
-            'path': abs_src,
+            'source_path': abs_src,
+            'derived_path': derived_path,
         }), 202
 
     except Exception as e:

@@ -1,7 +1,8 @@
 // P08: deleting a previous upload or allowing a same-name write race loses
 // bytes that a submitted/snapshotted profile can still reference.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 
@@ -26,35 +27,79 @@ function photo(name: string, bytes: number): File {
   });
 }
 
+function file(name: string, bytes: Uint8Array, type: string): File {
+  const copiedBytes = Uint8Array.from(bytes);
+  return new File([copiedBytes.buffer as ArrayBuffer], name, { type });
+}
+
+function fileForUrl(url: string): string {
+  return path.join(uploadRoot, url.replace(/^\/uploads\//, ""));
+}
+
+function sha256(bytes: Uint8Array): string {
+  return createHash("sha256").update(bytes).digest("hex");
+}
+
 describe("saveFile profile retention", () => {
-  it("retains every historical version instead of pruning the fourth replacement", async () => {
+  it("retains exact historical bytes and SHA at every photo, logo, and video URL", async () => {
     const { saveFile } = await import("@/lib/upload");
 
-    await saveFile(photo("one.jpg", 1), "chapter-a", "member-a", "photo");
-    await saveFile(photo("two.jpg", 2), "chapter-a", "member-a", "photo");
-    await saveFile(photo("three.jpg", 3), "chapter-a", "member-a", "photo");
-    await saveFile(photo("four.jpg", 4), "chapter-a", "member-a", "photo");
+    const categories = [
+      { category: "photo" as const, type: "image/jpeg", extension: "jpg" },
+      { category: "logo" as const, type: "image/png", extension: "png" },
+      { category: "video" as const, type: "video/mp4", extension: "mp4" },
+    ];
 
-    await expect(readdir(path.join(uploadRoot, "chapter-a", "member-a"))).resolves.toEqual([
-      "photo-v1.jpg",
-      "photo-v2.jpg",
-      "photo-v3.jpg",
-      "photo-v4.jpg",
-    ]);
+    for (const { category, type, extension } of categories) {
+      const versions = await Promise.all(
+        Array.from({ length: 4 }, async (_, version) => {
+          const bytes = Uint8Array.from({ length: version + 5 }, (_, i) => (version * 31 + i) % 256);
+          const url = await saveFile(
+            file(`${category}-${version}.${extension}`, bytes, type),
+            "chapter-a",
+            "member-a",
+            category,
+          );
+          return { url, bytes };
+        }),
+      );
+
+      expect(versions.map(({ url }) => url)).toHaveLength(4);
+      for (const { url, bytes } of versions) {
+        const saved = await readFile(fileForUrl(url));
+        expect(saved).toEqual(Buffer.from(bytes));
+        expect(sha256(saved)).toBe(sha256(bytes));
+      }
+    }
   });
 
   it("allocates distinct product paths for eight simultaneous uploads", async () => {
     const { saveFile } = await import("@/lib/upload");
 
-    const urls = await Promise.all(
+    const saved = await Promise.all(
       Array.from({ length: 8 }, (_, index) =>
-        saveFile(photo(`product-${index}.jpg`, index + 1), "chapter-a", "member-concurrent", "product", 2),
+        (async () => {
+          const bytes = Uint8Array.from({ length: index + 3 }, (_, offset) => (index * 17 + offset) % 256);
+          const url = await saveFile(
+            file(`product-${index}.jpg`, bytes, "image/jpeg"),
+            "chapter-a",
+            "member-concurrent",
+            "product",
+            2,
+          );
+          return { url, bytes };
+        })(),
       ),
     );
 
-    expect(new Set(urls).size).toBe(8);
+    expect(new Set(saved.map(({ url }) => url)).size).toBe(8);
     await expect(
       readdir(path.join(uploadRoot, "chapter-a", "member-concurrent", "products")),
     ).resolves.toHaveLength(8);
+    for (const { url, bytes } of saved) {
+      const persisted = await readFile(fileForUrl(url));
+      expect(persisted).toEqual(Buffer.from(bytes));
+      expect(sha256(persisted)).toBe(sha256(bytes));
+    }
   });
 });
