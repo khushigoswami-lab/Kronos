@@ -24,25 +24,12 @@ log_info()  { echo -e "${GREEN}[$(date '+%Y-%m-%d %H:%M:%S')] [INFO]${NC}  $*"; 
 log_warn()  { echo -e "${YELLOW}[$(date '+%Y-%m-%d %H:%M:%S')] [WARN]${NC}  $*"; }
 log_error() { echo -e "${RED}[$(date '+%Y-%m-%d %H:%M:%S')] [ERROR]${NC} $*"; }
 
-# -- Step 1: Determine rollback tag -----------------------------------------
-ROLLBACK_TAG="${1:-}"
-if [[ -z "$ROLLBACK_TAG" ]]; then
-    if [[ -f .last-deploy-tag.prev ]]; then
-        ROLLBACK_TAG="$(cat .last-deploy-tag.prev)"
-        log_info "No tag argument provided — using previous deploy tag from .last-deploy-tag.prev"
-    else
-        log_error "No tag argument provided and .last-deploy-tag.prev not found."
-        echo "Usage: $0 [IMAGE_TAG]"
-        exit 1
-    fi
-fi
+# shellcheck disable=SC1091
+source "$SCRIPT_DIR/lib/release-safety.sh"
 
-if [[ -z "$ROLLBACK_TAG" ]]; then
-    log_error "Rollback tag is empty. Cannot proceed."
-    exit 1
-fi
-
-log_info "Starting rollback to IMAGE_TAG=$ROLLBACK_TAG"
+# Preserve the CLI request, but do not inspect the authoritative accepted
+# receipt until this process owns the same host lock as a deploy or cleanup.
+ROLLBACK_TAG_REQUESTED="${1:-}"
 
 # -- Step 2: Compose files --------------------------------------------------
 COMPOSE_FILES="-f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.traefik.yml"
@@ -59,11 +46,33 @@ else
     log_warn ".env.production not found — relying on environment variables"
 fi
 
-# -- Step 4: Export IMAGE_TAG -----------------------------------------------
+# -- Step 4: Serialize and determine rollback tag ---------------------------
+release_lock_acquire
+ROLLBACK_TAG="$ROLLBACK_TAG_REQUESTED"
+if [[ -z "$ROLLBACK_TAG" ]]; then
+    ROLLBACK_TAG="$(release_previous_tag 2>/dev/null || true)"
+    if [[ -n "$ROLLBACK_TAG" ]]; then
+        log_info "No tag argument provided — using the accepted release receipt's previous tag"
+    else
+        log_error "No tag argument provided and .last-deploy-tag.prev not found."
+        echo "Usage: $0 [IMAGE_TAG]"
+        exit 1
+    fi
+fi
+
+if [[ -z "$ROLLBACK_TAG" ]]; then
+    log_error "Rollback tag is empty. Cannot proceed."
+    exit 1
+fi
+
+log_info "Starting rollback to IMAGE_TAG=$ROLLBACK_TAG"
+
+# -- Step 5: Export IMAGE_TAG -----------------------------------------------
 export IMAGE_TAG="$ROLLBACK_TAG"
 log_info "Exported IMAGE_TAG=$IMAGE_TAG"
+release_record_attempt "$ROLLBACK_TAG" rollback-started
 
-# -- Step 5: Docker login (only if CI_REGISTRY is set) ---------------------
+# -- Step 6: Docker login (only if CI_REGISTRY is set) ---------------------
 if [[ -n "${CI_REGISTRY:-}" ]]; then
     log_info "Logging in to container registry at $CI_REGISTRY..."
     echo "$CI_REGISTRY_PASSWORD" | docker login "$CI_REGISTRY" -u "$CI_REGISTRY_USER" --password-stdin
@@ -97,25 +106,18 @@ for svc in app ppt-service bni-worker; do
 done
 log_info "Images pulled successfully"
 
-# -- Step 6.1: Record rollback digests and history --------------------------
-mkdir -p logs
-if [[ -f .last-deploy-digests ]]; then
-    cp .last-deploy-digests .last-deploy-digests.prev
-fi
-
-: > .last-deploy-digests
+# -- Step 6.1: Record candidate rollback digests ----------------------------
+ATTEMPT_DIGEST_FILE=".last-deploy-attempt-digests"
+: > "$ATTEMPT_DIGEST_FILE"
 for svc in app ppt-service bni-worker; do
     expected="${CI_REGISTRY_IMAGE}/${SVC_IMAGE[$svc]}:${IMAGE_TAG}"
     digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$expected" 2>/dev/null || true)
     if [[ -z "$digest" || "$digest" == "<no value>" ]]; then
         digest=$(docker inspect --format '{{.Id}}' "$expected" 2>/dev/null || echo "unknown")
     fi
-    echo "${svc}=${digest}" >> .last-deploy-digests
+    echo "${svc}=${digest}" >> "$ATTEMPT_DIGEST_FILE"
 done
-log_info "Recorded rollback image digests: $(tr '\n' ' ' < .last-deploy-digests)"
-
-ROLLBACK_TIMESTAMP=$(date '+%Y-%m-%d %H:%M:%S')
-echo "[$ROLLBACK_TIMESTAMP] ROLLBACK tag=$IMAGE_TAG digests=$(tr '\n' ' ' < .last-deploy-digests)" >> logs/deploy-history.log
+log_info "Recorded rollback candidate image digests: $(tr '\n' ' ' < "$ATTEMPT_DIGEST_FILE")"
 
 # -- Oldest-container picker -------------------------------------------------
 # Sort by .Created ascending and return the oldest container ID.
@@ -139,6 +141,19 @@ oldest_container_id() {
         | awk '{print $2}'
 }
 
+assert_new_service_image() {
+    local svc="$1"
+    local newest_ctr
+    local expected="${CI_REGISTRY_IMAGE}/${SVC_IMAGE[$svc]}:${IMAGE_TAG}"
+    newest_ctr="$(release_newest_container_id "$svc")"
+    if [[ -z "$newest_ctr" ]]; then
+        log_error "$svc has no replacement container to verify"
+        return 1
+    fi
+    release_assert_container_image "$newest_ctr" "$expected" || return 1
+    log_info "$svc replacement $newest_ctr confirmed running $expected"
+}
+
 # -- Step 7: Rolling restart app (scale up, wait healthy, remove old) -------
 log_info "Scaling app to 2 instances (old + new)..."
 # shellcheck disable=SC2086
@@ -156,16 +171,16 @@ for attempt in $(seq 1 60); do
     sleep 1
 done
 if [[ "$NEW_HEALTHY" != "true" ]]; then
-    log_warn "New app container not healthy after 60s — forcing scale down"
+    release_record_attempt "$ROLLBACK_TAG" app-readiness-failed
+    log_error "New app container not healthy after 60s; preserving accepted app/PPT pair"
+    exit 1
 fi
 
-# shellcheck disable=SC2086
 OLD_CONTAINER=$(oldest_container_id app)
-if [[ -n "$OLD_CONTAINER" ]]; then
-    log_info "Stopping old app container $OLD_CONTAINER..."
-    docker stop "$OLD_CONTAINER" > /dev/null 2>&1
-    docker rm "$OLD_CONTAINER" > /dev/null 2>&1
-    log_info "Old app container removed"
+if ! assert_new_service_image app; then
+    release_record_attempt "$ROLLBACK_TAG" app-image-identity-failed
+    log_error "New app image identity failed; preserving accepted app/PPT pair"
+    exit 1
 fi
 
 # -- Step 8: Rolling restart ppt-service (same pattern) ---------------------
@@ -185,17 +200,18 @@ for attempt in $(seq 1 30); do
     sleep 1
 done
 if [[ "$PPT_HEALTHY" != "true" ]]; then
-    log_warn "New ppt-service not healthy after 30s — forcing scale down"
+    release_record_attempt "$ROLLBACK_TAG" ppt-readiness-failed
+    log_error "New ppt-service not healthy after 30s; preserving accepted app/PPT pair"
+    exit 1
 fi
 
-# shellcheck disable=SC2086
 OLD_PPT=$(oldest_container_id ppt-service)
-if [[ -n "$OLD_PPT" ]]; then
-    log_info "Stopping old ppt-service $OLD_PPT..."
-    docker stop "$OLD_PPT" > /dev/null 2>&1
-    docker rm "$OLD_PPT" > /dev/null 2>&1
-    log_info "Old ppt-service removed"
+if ! assert_new_service_image ppt-service; then
+    release_record_attempt "$ROLLBACK_TAG" ppt-image-identity-failed
+    log_error "New ppt-service image identity failed; preserving accepted app/PPT pair"
+    exit 1
 fi
+OLD_PPT=$(oldest_container_id ppt-service)
 
 # -- Smoke-test URL builder -------------------------------------------------
 # Returns the health-check URL for smoke tests. Mirrors the same helper in
@@ -225,13 +241,32 @@ for i in $(seq 1 5); do
 done
 
 if [[ "$SMOKE_OK" != "true" ]]; then
-    log_error "Smoke test failed after 5 attempts! Rollback may not be healthy."
+    release_record_attempt "$ROLLBACK_TAG" smoke-failed
+    log_error "Smoke test failed after 5 attempts; preserving accepted app/PPT pair"
     exit 1
 fi
 
-# -- Step 11: Update deploy tag file ----------------------------------------
-echo "$ROLLBACK_TAG" > .last-deploy-tag
-log_info "Updated .last-deploy-tag to $ROLLBACK_TAG"
+# Both replacements are healthy, exactly identified, and smoke-tested. Only
+# now remove the pair that was serving before this rollback attempt.
+if [[ -n "$OLD_CONTAINER" ]]; then
+    log_info "Stopping old app container $OLD_CONTAINER..."
+    docker stop "$OLD_CONTAINER" > /dev/null 2>&1
+    docker rm "$OLD_CONTAINER" > /dev/null 2>&1
+    log_info "Old app container removed"
+fi
+if [[ -n "$OLD_PPT" ]]; then
+    log_info "Stopping old ppt-service $OLD_PPT..."
+    docker stop "$OLD_PPT" > /dev/null 2>&1
+    docker rm "$OLD_PPT" > /dev/null 2>&1
+    log_info "Old ppt-service removed"
+fi
+
+# -- Step 11: Commit accepted rollback receipt ------------------------------
+release_commit_accepted "$ROLLBACK_TAG" "$ATTEMPT_DIGEST_FILE"
+mkdir -p logs
+ROLLBACK_TIMESTAMP=$(date '+%Y-%m-%d %H:%M:%S')
+echo "[$ROLLBACK_TIMESTAMP] ROLLBACK tag=$IMAGE_TAG digests=$(tr '\n' ' ' < "$ATTEMPT_DIGEST_FILE")" >> logs/deploy-history.log
+log_info "Accepted rollback receipt committed for $ROLLBACK_TAG"
 
 # -- Done -------------------------------------------------------------------
 log_info "Rollback complete! Now running IMAGE_TAG=$ROLLBACK_TAG"

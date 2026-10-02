@@ -94,12 +94,18 @@ deploy-helpers-test:
       changes:
         - "scripts/deploy-zero-downtime.sh"
         - "scripts/rollback.sh"
+        - "scripts/deploy-next-remote.sh"
+        - "scripts/release-bootstrap.sh"
+        - "scripts/release-catalog-seed.sh"
+        - "scripts/lib/release-safety.sh"
+        - "scripts/tests/test-release-failure-paths.sh"
         - "scripts/tests/test-deploy-helpers.sh"
         - ".gitlab-ci.yml"
   before_script:
-    - apk add --no-cache bash
+    - apk add --no-cache bash git python3 py3-yaml
   script:
     - bash scripts/tests/test-deploy-helpers.sh
+    - bash scripts/tests/test-release-failure-paths.sh
 
 # --- Build stage ---
 
@@ -225,6 +231,7 @@ deploy:
   image: alpine:latest
   tags:
     - docker
+  resource_group: bni-release
   rules:
     # Exclude scheduled pipelines so a weekly registry-cleanup schedule
     # (which targets main) cannot accidentally fire a production deploy.
@@ -243,13 +250,12 @@ deploy:
     # if > 80% full ? this is just the forward-looking breadcrumb.
     - ssh -i "$DEPLOY_SSH_KEY" -o StrictHostKeyChecking=no $DEPLOY_USER@$DEPLOY_HOST
         "echo '--- pre-deploy disk ---' && df -h / /var/lib/docker 2>/dev/null | tail -2"
-    - ssh -i "$DEPLOY_SSH_KEY" -o StrictHostKeyChecking=no $DEPLOY_USER@$DEPLOY_HOST
-        "cd ~/bni-tlr && git pull gitlab main &&
-        CI_REGISTRY=$CI_REGISTRY
-        CI_REGISTRY_USER=$CI_REGISTRY_USER
-        CI_REGISTRY_PASSWORD=$CI_REGISTRY_PASSWORD
-        CI_REGISTRY_IMAGE=$CI_REGISTRY_IMAGE
-        ./scripts/deploy-zero-downtime.sh $CI_COMMIT_SHORT_SHA"
+    # Stream reviewed bootstrap bytes over SSH. A serving host can predate the
+    # release helpers, so no remote script is trusted before pinned checkout.
+    - >
+      ssh -i "$DEPLOY_SSH_KEY" -o StrictHostKeyChecking=no $DEPLOY_USER@$DEPLOY_HOST
+      "cd ~/bni-tlr && env CI_REGISTRY=$CI_REGISTRY CI_REGISTRY_USER=$CI_REGISTRY_USER CI_REGISTRY_PASSWORD=$CI_REGISTRY_PASSWORD CI_REGISTRY_IMAGE=$CI_REGISTRY_IMAGE DEPLOY_BRANCH=main EXPECTED_COMMIT_SHA=$CI_COMMIT_SHA IMAGE_TAG=$CI_COMMIT_SHORT_SHA DEPLOY_USER=$DEPLOY_USER DEPLOY_HOST=$DEPLOY_HOST PUBLIC_HOSTNAME=kronos.letsdoitsmartly.com bash -s"
+      < scripts/release-bootstrap.sh
 
 # Manual disk cleanup on staging VM — run when deploy is blocked by the 80% gate.
 cleanup-next-disk:
@@ -257,6 +263,7 @@ cleanup-next-disk:
   image: alpine:latest
   tags:
     - docker
+  resource_group: bni-release
   rules:
     - if: $CI_COMMIT_BRANCH == "next"
       when: manual
@@ -273,8 +280,7 @@ cleanup-next-disk:
   script:
     - ssh -i "$DEPLOY_SSH_KEY_NEXT" -o StrictHostKeyChecking=no $DEPLOY_USER_NEXT@$DEPLOY_HOST_NEXT
         "echo '--- before ---' && df -h / /var/lib/docker 2>/dev/null &&
-        cd ~/bni-tlr && git pull gitlab next &&
-        bash scripts/deploy/docker-cleanup.sh &&
+        cd ~/bni-tlr && flock -n .release.lock bash scripts/deploy/docker-cleanup.sh &&
         echo '--- after ---' && df -h / /var/lib/docker 2>/dev/null"
 
 # Deploy to staging VM (.41) via SSH (auto-triggers on pushes to next)
@@ -284,6 +290,7 @@ deploy-next:
   image: alpine:latest
   tags:
     - docker
+  resource_group: bni-release
   rules:
     - if: $CI_COMMIT_BRANCH == "next"
   environment:
@@ -296,18 +303,10 @@ deploy-next:
     - chmod 600 "$DEPLOY_SSH_KEY_NEXT"
     - mkdir -p ~/.ssh && chmod 700 ~/.ssh
   script:
-    - ssh -i "$DEPLOY_SSH_KEY_NEXT" -o StrictHostKeyChecking=no $DEPLOY_USER_NEXT@$DEPLOY_HOST_NEXT
-        "cd ~/bni-tlr && git reset --hard && git clean -fd && git pull gitlab next &&
-        bash scripts/deploy/docker-cleanup.sh || true &&
-        CI_REGISTRY=$CI_REGISTRY
-        CI_REGISTRY_USER=$CI_REGISTRY_USER
-        CI_REGISTRY_PASSWORD=$CI_REGISTRY_PASSWORD
-        CI_REGISTRY_IMAGE=$CI_REGISTRY_IMAGE
-        IMAGE_TAG=$CI_COMMIT_SHORT_SHA
-        DEPLOY_USER=$DEPLOY_USER_NEXT
-        DEPLOY_HOST=$DEPLOY_HOST_NEXT
-        PUBLIC_HOSTNAME=bni.letsdoitsmartly.com
-        ./scripts/deploy-zero-downtime.sh $CI_COMMIT_SHORT_SHA"
+    - >
+      ssh -i "$DEPLOY_SSH_KEY_NEXT" -o StrictHostKeyChecking=no $DEPLOY_USER_NEXT@$DEPLOY_HOST_NEXT
+      "cd ~/bni-tlr && env CI_REGISTRY=$CI_REGISTRY CI_REGISTRY_USER=$CI_REGISTRY_USER CI_REGISTRY_PASSWORD=$CI_REGISTRY_PASSWORD CI_REGISTRY_IMAGE=$CI_REGISTRY_IMAGE DEPLOY_BRANCH=next EXPECTED_COMMIT_SHA=$CI_COMMIT_SHA IMAGE_TAG=$CI_COMMIT_SHORT_SHA DEPLOY_USER=$DEPLOY_USER_NEXT DEPLOY_HOST=$DEPLOY_HOST_NEXT PUBLIC_HOSTNAME=bni.letsdoitsmartly.com bash -s"
+      < scripts/release-bootstrap.sh
 
 # Manual rollback job
 rollback:
@@ -315,6 +314,7 @@ rollback:
   image: alpine:latest
   tags:
     - docker
+  resource_group: bni-release
   rules:
     # Exclude scheduled pipelines ? rollback is only meaningful off a real
     # push-to-main pipeline, not a maintenance schedule.
@@ -330,12 +330,7 @@ rollback:
     - mkdir -p ~/.ssh && chmod 700 ~/.ssh
   script:
     - ssh -i "$DEPLOY_SSH_KEY" -o StrictHostKeyChecking=no $DEPLOY_USER@$DEPLOY_HOST
-        "cd ~/bni-tlr &&
-        CI_REGISTRY=$CI_REGISTRY
-        CI_REGISTRY_USER=$CI_REGISTRY_USER
-        CI_REGISTRY_PASSWORD=$CI_REGISTRY_PASSWORD
-        CI_REGISTRY_IMAGE=$CI_REGISTRY_IMAGE
-        ./scripts/rollback.sh ${ROLLBACK_TAG:-}"
+        "cd ~/bni-tlr && env CI_REGISTRY=$CI_REGISTRY CI_REGISTRY_USER=$CI_REGISTRY_USER CI_REGISTRY_PASSWORD=$CI_REGISTRY_PASSWORD CI_REGISTRY_IMAGE=$CI_REGISTRY_IMAGE ./scripts/rollback.sh ${ROLLBACK_TAG:-}"
 
 # Manual job: seed the module catalog (Traffic Light/PPT Suite/Reports
 # pricing) on the staging VM. Runs the same `docker compose run --rm --no-deps
@@ -349,6 +344,7 @@ seed-modules-next:
   image: alpine:latest
   tags:
     - docker
+  resource_group: bni-release
   # deploy-next runs in this same stage (parallel by default) ? without this,
   # clicking the manual seed job before deploy-next finishes pulling the new
   # image runs the seed script against the VM's still-old container, which
@@ -381,9 +377,5 @@ seed-modules-next:
     # `needs: deploy-next` guarantees it already deployed this SHA) fixes
     # that ? matches the pattern deploy-next/rollback already use.
     - ssh -i "$DEPLOY_SSH_KEY_NEXT" -o StrictHostKeyChecking=no $DEPLOY_USER_NEXT@$DEPLOY_HOST_NEXT
-        "cd ~/bni-tlr &&
-        CI_REGISTRY_IMAGE=$CI_REGISTRY_IMAGE
-        IMAGE_TAG=$CI_COMMIT_SHORT_SHA
-        docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.traefik.yml
-        run --rm --no-deps app node prisma/seed-modules.cjs"
+        "cd ~/bni-tlr && env CI_REGISTRY_IMAGE=$CI_REGISTRY_IMAGE IMAGE_TAG=$CI_COMMIT_SHORT_SHA ./scripts/release-catalog-seed.sh"
 
