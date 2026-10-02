@@ -4,7 +4,7 @@
 
 **Status:** implementation authorized by the user on 2026-10-02 and verified locally. Live activation and workbook restoration are pending release review. See `2026-10-02-seating-verification.md` for evidence and remaining decisions.
 
-**Goal:** make member selection, explicit locks, XLSX import and shuffle reliable on `/kronos/seating`, before the other seven BNI changes.
+**Goal:** make member selection, explicit locks, XLSX import and shuffle reliable on `/kronos/seating`, and resolve the chapter in its URL correctly, before the other seven BNI changes.
 
 **Architecture:** repair the existing seating feature. Retain its chart, draft/published orders and layout settings. Use explicit API serialization, server validation, guarded transactions and an import preview. Avoid a seating redesign or new reservation model.
 
@@ -123,6 +123,25 @@ The read-only audit found a draft with 65 assignments and no member IDs. A code 
 
 **Deliverable:** shuffle includes the complete genuine active roster, preserves explicit locks, and publishes a valid member-only order.
 
+## Task 4: Resolve chapter URLs and switches consistently
+
+Added after the owner reported `/kronos/seating` showing Kronos1 and no selected chapter.
+
+**RCA:** the chapter GET and shared route resolver included both `kronos` and `test-kronos` in an unordered OR query. The live read-only query returned Kronos1 (`test-kronos`) for `kronos`. The provider displayed that returned chapter while withholding its ID because its slug disagreed with the URL. Uncancelled requests could also replace a newer selection, and next-auth's changing update callback caused reloads during ordinary session polling.
+
+**Modify:** shared chapter resolver, chapter GET, `ChapterContext`, `ChapterSelector` and the chapter dashboard layout. Add focused tests at each layer.
+
+- [x] Resolve UUIDs by ID and slugs by normalized exact slug. A missing, inactive or inaccessible route must return its own error; it must not select a different chapter.
+- [x] Give an explicit chapter URL precedence over stored/default chapter selection. Default selection on a bare route uses an ACTIVE chapter.
+- [x] Abort obsolete requests and guard all state, storage and session side effects by the current request generation.
+- [x] Hide previous chapter data immediately during navigation. Gate page content on completed chapter resolution; show an explicit error and Retry button when lookup fails.
+- [x] Reset page-local forms and seat selections when the chapter ID changes. Retain chapter-scoped query keys.
+- [x] Mark the destination before changing a supporting-admin session; navigate only after the returned session confirms that chapter. Recover rejected requests or session updates by retrying the current URL.
+- [x] Depend on session identity fields rather than session object/callback identity. Verify ordinary session polling preserves an open seat editor.
+- [ ] Verify the deployed two-chapter flow: direct URLs, selector, reload, back/forward, isolated rosters, delayed responses and failed-request recovery.
+
+**Deliverable:** the URL, selector and page data identify the same chapter, with a retryable error when that chapter cannot load.
+
 ## Execution and release boundary
 
 Start implementation from a freshly verified `next` baseline in a new seating worktree. Preserve the dirty root checkout and the parked weekly-media worktree. Recheck upstream and deployed state because the RCA baseline may have moved.
@@ -139,3 +158,4 @@ Implement Task 1 first, then Task 2 and Task 3 in the same seating branch. Repai
 - Shuffle includes each eligible active member once, or returns an actionable error with no draft change.
 - Invalid or stale saves/imports/shuffles/publications cannot replace a valid draft.
 - Published seating and the downloaded PPT pass the end-to-end checks.
+- Direct chapter URLs, selector switches and browser history show the matching chapter and its own members.

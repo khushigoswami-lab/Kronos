@@ -27,8 +27,13 @@ export function ChapterSelector() {
   const pathname = usePathname();
   const params = useParams();
   const currentSlug = params?.chapterSlug as string;
-  const { selectedChapter, setSelectedChapter, isSuperAdmin, isLoading } =
-    useChapterContext();
+  const {
+    selectedChapter,
+    setSelectedChapter,
+    isSuperAdmin,
+    isLoading,
+    retryChapter,
+  } = useChapterContext();
   const { data: session, update, status } = useSession();
   const { data: chaptersData, isLoading: isLoadingChapters } = useChapters(
     { limit: 100 },
@@ -91,7 +96,10 @@ export function ChapterSelector() {
             setSelectedChapter(chapter || null);
             if (chapter) {
               if (currentSlug) {
-                const newPathname = pathname.replace(`/${currentSlug}`, `/${chapter.slug}`);
+                const newPathname = pathname.replace(
+                  `/${currentSlug}`,
+                  `/${chapter.slug}`,
+                );
                 router.push(newPathname);
               } else {
                 router.push(`/${chapter.slug}/slide-manager`);
@@ -125,7 +133,7 @@ export function ChapterSelector() {
 
   // Chapter admin with supporting chapters
   if (!multiChapterAdmin) {
-    if (isChapterAdmin && loadingAccess) {
+    if (isChapterAdmin && (loadingAccess || isLoading)) {
       return (
         <div className="px-4 py-3 border-b border-sidebar-border">
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -138,7 +146,13 @@ export function ChapterSelector() {
     return null;
   }
 
-  const activeId = session?.user?.chapterId || "";
+  if (isLoading)
+    return (
+      <div className="px-4 py-3 border-b border-sidebar-border text-sm text-muted-foreground">
+        Loading chapter...
+      </div>
+    );
+  const activeId = selectedChapter?.id || "";
 
   return (
     <div className="px-4 py-3 border-b border-sidebar-border">
@@ -151,6 +165,15 @@ export function ChapterSelector() {
         onValueChange={async (chapterId) => {
           const chapter = accessChapters.find((c) => c.id === chapterId);
           if (!chapter || chapter.id === activeId) return;
+          const targetChapter = {
+            id: chapter.id,
+            name: chapter.name,
+            slug: chapter.slug,
+          } as never;
+          // Mark the intended chapter before changing the JWT. The provider
+          // then keeps the old URL/session from publishing stale data while
+          // this switch is in flight.
+          setSelectedChapter(targetChapter);
           setSwitching(true);
           try {
             const res = await fetch("/api/me/chapter-access/switch", {
@@ -159,20 +182,27 @@ export function ChapterSelector() {
               body: JSON.stringify({ chapterId }),
             });
             if (!res.ok) {
-              toast.error("Could not switch chapter");
-              return;
+              const body = await res.json().catch(() => ({}));
+              throw new Error(body.error || "Could not switch chapter");
             }
-            await update({ chapterId });
-            setSelectedChapter({
-              id: chapter.id,
-              name: chapter.name,
-              slug: chapter.slug,
-            } as never);
+            const updatedSession = await update({ chapterId });
+            if (updatedSession?.user?.chapterId !== chapterId) {
+              throw new Error("Could not activate the selected chapter.");
+            }
             if (currentSlug) {
-              router.push(pathname.replace(`/${currentSlug}`, `/${chapter.slug}`));
+              router.push(
+                pathname.replace(`/${currentSlug}`, `/${chapter.slug}`),
+              );
             } else {
               router.push(`/${chapter.slug}/slide-manager`);
             }
+          } catch (error) {
+            toast.error(
+              error instanceof Error
+                ? error.message
+                : "Could not switch chapter",
+            );
+            retryChapter();
           } finally {
             setSwitching(false);
           }

@@ -1,0 +1,115 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@/lib/auth", () => ({ auth: vi.fn() }));
+vi.mock("@/lib/prisma", () => ({
+  prisma: {
+    chapter: { findFirst: vi.fn(), findUnique: vi.fn() },
+  },
+}));
+vi.mock("@/lib/chapter-access", () => ({
+  archivedSlugForSoftDelete: vi.fn(),
+  userCanAccessChapter: vi.fn(),
+}));
+vi.mock("@/lib/scoring/calculator", () => ({ recalculateAllScores: vi.fn() }));
+vi.mock("@/lib/email", () => ({ sendChapterSettingsChangeEmail: vi.fn() }));
+
+import { auth } from "@/lib/auth";
+import { prisma } from "@/lib/prisma";
+import { GET } from "../route";
+
+const actualKronos = {
+  id: "11111111-1111-4111-8111-111111111111",
+  slug: "kronos",
+  name: "Kronos",
+  status: "ACTIVE",
+  _count: { members: 8, users: 2 },
+  users: [],
+};
+
+const referenceKronos = {
+  id: "22222222-2222-4222-8222-222222222222",
+  slug: "test-kronos",
+  name: "Kronos1",
+  status: "ACTIVE",
+  _count: { members: 88, users: 3 },
+  users: [],
+};
+
+type ChapterLookupArgs = {
+  where: { id?: string; slug?: string; OR?: Array<{ slug?: string }> };
+};
+
+type ChapterDetailArgs = { where: { id: string } };
+
+function requestFor(chapterId: string) {
+  return new Request(`http://localhost/api/chapters/${chapterId}`) as never;
+}
+
+function paramsFor(chapterId: string) {
+  return { params: Promise.resolve({ chapterId }) };
+}
+
+describe("GET /api/chapters/[chapterId]", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(auth).mockResolvedValue({
+      user: { id: "super-admin", role: "SUPER_ADMIN" },
+    } as never);
+  });
+
+  it("returns the exact kronos chapter when the reference chapter is also present", async () => {
+    vi.mocked(prisma.chapter.findFirst).mockImplementation((async (
+      args: unknown,
+    ) => {
+      const where = (args as ChapterLookupArgs).where;
+      if (where.id === actualKronos.id || where.slug === actualKronos.slug) {
+        return actualKronos as never;
+      }
+      if (
+        where.id === referenceKronos.id ||
+        where.OR?.some((entry) => entry.slug === referenceKronos.slug)
+      ) {
+        return referenceKronos as never;
+      }
+      return null as never;
+    }) as never);
+    vi.mocked(prisma.chapter.findUnique).mockImplementation((async (
+      args: unknown,
+    ) => {
+      return (args as ChapterDetailArgs).where.id === actualKronos.id
+        ? (actualKronos as never)
+        : (null as never);
+    }) as never);
+
+    const response = await GET(requestFor("kronos"), paramsFor("kronos"));
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      data: {
+        id: "11111111-1111-4111-8111-111111111111",
+        slug: "kronos",
+        name: "Kronos",
+      },
+    });
+  });
+
+  it("does not treat the reference chapter name as an alternate route slug", async () => {
+    vi.mocked(prisma.chapter.findFirst).mockImplementation((async (
+      args: unknown,
+    ) => {
+      const where = (args as ChapterLookupArgs).where;
+      if (where.slug === "kronos1") return null as never;
+      if (where.OR?.some((entry) => entry.slug === "test-kronos")) {
+        return referenceKronos as never;
+      }
+      return null as never;
+    }) as never);
+
+    const response = await GET(requestFor("kronos1"), paramsFor("kronos1"));
+
+    expect(response.status).toBe(404);
+    await expect(response.json()).resolves.toEqual({
+      error: "Chapter not found",
+    });
+  });
+});

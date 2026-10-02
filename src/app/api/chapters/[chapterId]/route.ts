@@ -9,7 +9,10 @@ import {
   type ChapterSettingsChange,
 } from "@/lib/email";
 import { archivedSlugForSoftDelete } from "@/lib/chapter-access";
-import { assertChapterRouteAccess } from "@/lib/chapter-api-access";
+import {
+  assertChapterRouteAccess,
+  resolveChapterFromRouteParam,
+} from "@/lib/chapter-api-access";
 
 type RouteParams = { params: Promise<{ chapterId: string }> };
 
@@ -30,7 +33,9 @@ function displayMeetingDay(day: string | null | undefined): string {
 
 function pinLabel(settings: unknown): string {
   if (settings && typeof settings === "object" && "publicPin" in settings) {
-    const pin = String((settings as Record<string, unknown>).publicPin ?? "").trim();
+    const pin = String(
+      (settings as Record<string, unknown>).publicPin ?? "",
+    ).trim();
     return pin ? "•••• (set)" : "None";
   }
   return "None";
@@ -46,20 +51,13 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(chapterId);
-    const normalized = chapterId.toLowerCase();
-    const chapter = await prisma.chapter.findFirst({
-      where: isUuid
-        ? { id: chapterId }
-        : {
-            OR: [
-              { slug: chapterId },
-              { slug: normalized },
-              ...(normalized === "kronos" || normalized === "kronos1" ? [{ slug: "test-kronos" }] : []),
-              ...(normalized === "test-kronos" ? [{ slug: "kronos" }, { slug: "kronos1" }] : []),
-              { name: { equals: chapterId, mode: "insensitive" } },
-            ],
-          },
+    const resolvedChapter = await resolveChapterFromRouteParam(chapterId);
+    if (!resolvedChapter) {
+      return NextResponse.json({ error: "Chapter not found" }, { status: 404 });
+    }
+
+    const chapter = await prisma.chapter.findUnique({
+      where: { id: resolvedChapter.id },
       include: {
         _count: {
           select: {
@@ -95,7 +93,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     console.error("Error fetching chapter:", error);
     return NextResponse.json(
       { error: "Internal server error" },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }

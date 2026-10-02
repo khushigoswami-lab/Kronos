@@ -1,9 +1,16 @@
 "use client";
 
-import { createContext, useContext, useState, useEffect, useRef, ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useState,
+  useEffect,
+  useRef,
+  ReactNode,
+} from "react";
 import { useSession } from "next-auth/react";
 import { useParams } from "next/navigation";
-import { Chapter } from "@/hooks/useChapters";
+import type { Chapter } from "@/hooks/useChapters";
 
 interface ChapterContextValue {
   selectedChapter: Chapter | null;
@@ -11,170 +18,235 @@ interface ChapterContextValue {
   setSelectedChapter: (chapter: Chapter | null) => void;
   isLoading: boolean;
   isSuperAdmin: boolean;
+  chapterError: string | null;
+  retryChapter: () => void;
 }
-
-const ChapterContext = createContext<ChapterContextValue | undefined>(undefined);
-
+const ChapterContext = createContext<ChapterContextValue | undefined>(
+  undefined,
+);
 const STORAGE_KEY = "selectedChapterId";
+type Resolution = {
+  scope: string;
+  chapter: Chapter | null;
+  loading: boolean;
+  error: string | null;
+};
+class ChapterLookupError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
 
 export function ChapterProvider({ children }: { children: ReactNode }) {
   const { data: session, status, update } = useSession();
   const params = useParams();
-  const routeSlug = params?.chapterSlug as string | undefined;
-  const [selectedChapter, setSelectedChapterState] = useState<Chapter | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const syncingSessionRef = useRef<string | null>(null);
+  const routeSlug =
+    typeof params?.chapterSlug === "string"
+      ? params.chapterSlug.toLowerCase()
+      : null;
+  const userId = session?.user?.id ?? null;
+  const role = session?.user?.role;
+  const sessionChapterId = session?.user?.chapterId ?? null;
+  const isSuperAdmin = role === "SUPER_ADMIN";
+  const isChapterAdmin = role === "CHAPTER_ADMIN";
+  const scope = userId
+    ? JSON.stringify([
+        userId,
+        role,
+        routeSlug ?? (isSuperAdmin ? "default" : sessionChapterId),
+      ])
+    : "anonymous";
+  const [resolution, setResolution] = useState<Resolution>({
+    scope: "",
+    chapter: null,
+    loading: true,
+    error: null,
+  });
+  const [retry, setRetry] = useState(0);
+  const generation = useRef(0);
+  const pendingSwitch = useRef<{ from: string; to: string } | null>(null);
+  const sessionUpdate = useRef(update);
 
-  const isSuperAdmin = session?.user?.role === "SUPER_ADMIN";
-  const isChapterAdmin = session?.user?.role === "CHAPTER_ADMIN";
-
-  // Helper function to fetch and auto-select the first active chapter
-  const selectFirstActiveChapter = async () => {
-    try {
-      const response = await fetch("/api/chapters?limit=1");
-      if (!response.ok) {
-        setIsLoading(false);
-        return;
-      }
-
-      const data = await response.json();
-      if (data.data && data.data.length > 0) {
-        const firstChapter = data.data[0];
-        setSelectedChapterState(firstChapter);
-        sessionStorage.setItem(STORAGE_KEY, firstChapter.id);
-      }
-    } catch (error) {
-      console.error("Failed to auto-select chapter:", error);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  // Initialize chapter from route, session or storage
+  // next-auth creates a new update callback for every session poll. Keep the
+  // latest callback without treating its identity as a new chapter selection.
   useEffect(() => {
-    if (status === "loading") return;
+    sessionUpdate.current = update;
+  }, [update]);
 
-    if (!session?.user) {
-      setIsLoading(false);
-      return;
+  useEffect(() => {
+    const requestGeneration = ++generation.current;
+    const controller = new AbortController();
+    let cancelled = false;
+    const current = () =>
+      !cancelled && generation.current === requestGeneration;
+    const cleanup = () => {
+      cancelled = true;
+      controller.abort();
+    };
+    if (status === "loading") return cleanup;
+    if (!userId) {
+      setResolution({ scope, chapter: null, loading: false, error: null });
+      return cleanup;
     }
-
-    // URL slug is authoritative — never show another chapter's data on /{slug}/...
-    if (routeSlug) {
-      if (selectedChapter?.slug === routeSlug) {
-        setIsLoading(false);
-        return;
-      }
-
-      setIsLoading(true);
-      setSelectedChapterState(null);
-
-      fetch(`/api/chapters/${encodeURIComponent(routeSlug)}`)
-        .then((res) => (res.ok ? res.json() : null))
-        .then(async (data) => {
-          if (!data?.data) return;
-          setSelectedChapterState(data.data);
-          sessionStorage.setItem(STORAGE_KEY, data.data.id);
-
-          // Keep JWT active chapter in sync with the URL (supporting chapters)
-          if (
-            isChapterAdmin &&
-            data.data.id !== session.user.chapterId &&
-            syncingSessionRef.current !== data.data.id
-          ) {
-            syncingSessionRef.current = data.data.id;
+    setResolution({ scope, chapter: null, loading: true, error: null });
+    if (pendingSwitch.current) {
+      if (routeSlug === pendingSwitch.current.from) return cleanup;
+      pendingSwitch.current = null;
+    }
+    const request = async (url: string) => {
+      const response = await fetch(url, {
+        signal: controller.signal,
+        cache: "no-store",
+      });
+      const json = await response.json();
+      if (!response.ok)
+        throw new ChapterLookupError(
+          json.error ?? "Unable to load this chapter.",
+          response.status,
+        );
+      return json;
+    };
+    const lookup = async (identifier: string): Promise<Chapter> => {
+      const json = await request(
+        "/api/chapters/" + encodeURIComponent(identifier),
+      );
+      if (!json.data?.id || !json.data?.slug)
+        throw new Error(
+          "The chapter response is incomplete. Retry loading this chapter.",
+        );
+      return json.data;
+    };
+    const firstActive = async (): Promise<Chapter> => {
+      const json = await request("/api/chapters?status=ACTIVE&limit=1");
+      if (!json.data?.[0]) throw new Error("No active chapters are available.");
+      return json.data[0];
+    };
+    const load = async () => {
+      try {
+        let chapter: Chapter;
+        if (routeSlug) {
+          chapter = await lookup(routeSlug);
+          if (chapter.slug !== routeSlug)
+            throw new Error(
+              "The returned chapter does not match the URL. Retry loading this chapter.",
+            );
+        } else if (!isSuperAdmin) {
+          if (!sessionChapterId)
+            throw new Error("Your account has no assigned chapter.");
+          chapter = await lookup(sessionChapterId);
+        } else {
+          const storedId = sessionStorage.getItem(STORAGE_KEY);
+          if (storedId) {
             try {
-              await update({ chapterId: data.data.id });
-            } catch (err) {
-              console.error("Failed to sync active chapter session:", err);
-            }
-          }
-        })
-        .catch(console.error)
-        .finally(() => setIsLoading(false));
-      return;
-    }
-
-    // For chapter admins, use their assigned chapter ID
-    if (!isSuperAdmin && session.user.chapterId) {
-      fetch(`/api/chapters/${session.user.chapterId}`)
-        .then((res) => {
-          if (!res.ok) return null;
-          return res.json();
-        })
-        .then((data) => {
-          if (data?.data) {
-            setSelectedChapterState(data.data);
-          }
-        })
-        .catch(console.error)
-        .finally(() => setIsLoading(false));
-      return;
-    }
-
-    // For super admins, restore from session storage or auto-select first active chapter
-    if (isSuperAdmin) {
-      const storedChapterId = sessionStorage.getItem(STORAGE_KEY);
-      if (storedChapterId) {
-        fetch(`/api/chapters/${storedChapterId}`)
-          .then((res) => {
-            if (!res.ok) return null;
-            return res.json();
-          })
-          .then((data) => {
-            if (data?.data) {
-              setSelectedChapterState(data.data);
-              setIsLoading(false);
-            } else {
+              chapter = await lookup(storedId);
+            } catch (error) {
+              if (!current()) return;
+              if (
+                !(error instanceof ChapterLookupError) ||
+                error.status !== 404
+              )
+                throw error;
               sessionStorage.removeItem(STORAGE_KEY);
-              selectFirstActiveChapter();
+              chapter = await firstActive();
             }
-          })
-          .catch((error) => {
-            console.error("Failed to restore chapter:", error);
-            sessionStorage.removeItem(STORAGE_KEY);
-            selectFirstActiveChapter();
-          });
-      } else {
-        selectFirstActiveChapter();
+          } else chapter = await firstActive();
+        }
+        if (!current()) return;
+        // Wait for chapter-specific session permissions before exposing data or writes.
+        if (isChapterAdmin && routeSlug && chapter.id !== sessionChapterId) {
+          const synced = await sessionUpdate.current({ chapterId: chapter.id });
+          if (!current()) return;
+          if (synced?.user?.chapterId !== chapter.id)
+            throw new Error(
+              "Could not activate this chapter. Retry loading it.",
+            );
+        }
+        if (!current()) return;
+        sessionStorage.setItem(STORAGE_KEY, chapter.id);
+        setResolution({ scope, chapter, loading: false, error: null });
+      } catch (error) {
+        if (!current()) return;
+        setResolution({
+          scope,
+          chapter: null,
+          loading: false,
+          error:
+            error instanceof Error
+              ? error.message
+              : "Unable to load this chapter.",
+        });
       }
-    }
-  }, [session, status, isSuperAdmin, isChapterAdmin, routeSlug, update]);
-
-  const setSelectedChapter = (chapter: Chapter | null) => {
-    setSelectedChapterState(chapter);
-    if (chapter) {
-      sessionStorage.setItem(STORAGE_KEY, chapter.id);
-    } else {
-      sessionStorage.removeItem(STORAGE_KEY);
-    }
-  };
-
-  const selectedChapterId = routeSlug
-    ? selectedChapter?.slug === routeSlug
-      ? selectedChapter.id
-      : null
-    : selectedChapter?.id ?? session?.user?.chapterId ?? null;
-
-  const value: ChapterContextValue = {
-    selectedChapter,
-    selectedChapterId,
-    setSelectedChapter,
-    isLoading: isLoading || status === "loading",
+    };
+    void load();
+    return cleanup;
+  }, [
+    scope,
+    userId,
+    status,
     isSuperAdmin,
-  };
+    isChapterAdmin,
+    routeSlug,
+    sessionChapterId,
+    retry,
+  ]);
 
+  // Derive the public value from the current URL/actor before effects run.
+  const currentResolution =
+    resolution.scope === scope && status === "authenticated";
+  const chapter =
+    currentResolution && (!routeSlug || resolution.chapter?.slug === routeSlug)
+      ? resolution.chapter
+      : null;
+  const sessionReady =
+    !isChapterAdmin ||
+    !routeSlug ||
+    !chapter ||
+    chapter.id === sessionChapterId;
+  const selectedChapter = sessionReady ? chapter : null;
+  const chapterError = currentResolution ? resolution.error : null;
+  const isLoading =
+    status === "loading" ||
+    (status === "authenticated" &&
+      (!currentResolution || resolution.loading || !sessionReady));
+  const setSelectedChapter = (next: Chapter | null) => {
+    if (next) sessionStorage.setItem(STORAGE_KEY, next.id);
+    else sessionStorage.removeItem(STORAGE_KEY);
+    generation.current++;
+    if (routeSlug && next?.slug !== routeSlug) {
+      pendingSwitch.current = next ? { from: routeSlug, to: next.slug } : null;
+      setResolution({ scope, chapter: null, loading: true, error: null });
+      return;
+    }
+    const wasSwitching = pendingSwitch.current !== null;
+    pendingSwitch.current = null;
+    setResolution({ scope, chapter: next, loading: false, error: null });
+    if (wasSwitching) setRetry((value) => value + 1);
+  };
   return (
-    <ChapterContext.Provider value={value}>
+    <ChapterContext.Provider
+      value={{
+        selectedChapter,
+        selectedChapterId: selectedChapter?.id ?? null,
+        setSelectedChapter,
+        isLoading,
+        isSuperAdmin,
+        chapterError,
+        retryChapter: () => {
+          pendingSwitch.current = null;
+          setRetry((value) => value + 1);
+        },
+      }}
+    >
       {children}
     </ChapterContext.Provider>
   );
 }
-
 export function useChapterContext() {
   const context = useContext(ChapterContext);
-  if (context === undefined) {
+  if (context === undefined)
     throw new Error("useChapterContext must be used within a ChapterProvider");
-  }
   return context;
 }
