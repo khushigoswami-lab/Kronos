@@ -779,6 +779,12 @@ function parseSponsorTable(
     warnings.push("No sponsor records found in the report");
   }
 
+  // An empty extraction is not authoritative evidence that sponsorships are zero.
+  // Keep the prior imported facts until a supported report can be verified.
+  if (aggregated.length === 0) {
+    return { success: false, error: "No recognized sponsor groups in the report", warnings };
+  }
+
   const data: SponsorReportData = {
     type: "SPONSOR",
     metadata: {

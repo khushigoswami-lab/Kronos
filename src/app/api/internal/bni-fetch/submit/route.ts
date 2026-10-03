@@ -600,6 +600,18 @@ async function processSponsorHtml(
 
   const sponsorData = parseResult.data;
 
+  // Do not clear existing rolling metrics for an empty/unrecognized extraction,
+  // including a parser implementation that returns success with no sponsor rows.
+  if (sponsorData.aggregatedByMember.length === 0) {
+    return {
+      success: false,
+      sponsorsProcessed: 0,
+      membersUpdated: 0,
+      unmatchedSponsors: [],
+      errors: ["No recognized sponsor groups in the report"],
+    };
+  }
+
   const chapter = await tx.chapter.findUnique({
     where: { id: chapterId },
     select: {
