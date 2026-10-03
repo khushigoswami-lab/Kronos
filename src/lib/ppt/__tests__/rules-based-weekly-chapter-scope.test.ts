@@ -7,6 +7,7 @@ vi.mock("@/lib/prisma", () => ({
     slideDefinition: { findUnique: vi.fn() },
     chapterAudioTrack: { findUnique: vi.fn() },
     chapterDesignation: { findMany: vi.fn() },
+    roleSlideMapping: { findFirst: vi.fn() },
     member: { findMany: vi.fn() },
     chapter: { findUnique: vi.fn() },
   },
@@ -42,6 +43,7 @@ describe("weekly Referrals & Testimonials month selection", () => {
     vi.mocked(prisma.slideDefinition.findUnique).mockResolvedValue(null as never);
     vi.mocked(prisma.chapterAudioTrack.findUnique).mockResolvedValue(null as never);
     vi.mocked(prisma.chapterDesignation.findMany).mockResolvedValue([] as never);
+    vi.mocked(prisma.roleSlideMapping.findFirst).mockResolvedValue(null as never);
     vi.mocked(prisma.member.findMany).mockResolvedValue([] as never);
     vi.mocked(prisma.chapter.findUnique).mockResolvedValue({
       meetingDay: "WEDNESDAY", timezone: "Asia/Kolkata", slipCutoffTimeOfDay: "08:00",

@@ -439,12 +439,10 @@ export async function buildRulesBasedSlides(
     { label: "Most TYFCB", value: (r) => Number(r.tyfcbValue) },
   ];
 
-  const championMapping = prisma.roleSlideMapping?.findFirst
-    ? await prisma.roleSlideMapping.findFirst({
-        where: { chapterId, slideId: "slide_37_champions" },
-        select: { roleDefinition: { select: { maxPerSlide: true, maxSlidePages: true } } },
-      })
-    : null;
+  const championMapping = await prisma.roleSlideMapping.findFirst({
+    where: { chapterId, slideId: "slide_37_champions" },
+    select: { roleDefinition: { select: { maxPerSlide: true, maxSlidePages: true } } },
+  });
   const championPlan = buildChampionPagePlan({
     palmsGroups: categories.map((category) => ({
       category: category.label,
