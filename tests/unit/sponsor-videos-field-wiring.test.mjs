@@ -5,6 +5,8 @@
 //
 // Run with: node --test tests/unit/sponsor-videos-field-wiring.test.mjs
 
+import ts from "typescript";
+import { SLIDE_SPEC_MAP } from "../../src/lib/ppt-slides.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -60,14 +62,29 @@ test("meeting_config.py exposes sponsor_videos field on all 3 silver sponsor sli
   }
 });
 
-test("auto-generate route strips sponsor_videos from the config-merge for DESIGNATION slides", () => {
-  const src = readFileSync(
-    join(REPO, "src/app/api/ppt/auto-generate/route.ts"),
-    "utf-8",
-  );
-  assert.match(
-    src, /GENERATOR_CONSUMED_CONFIG_KEYS/,
-    "auto-generate must filter generator-consumed config keys (sponsor_videos) before merging into the python payload",
-  );
-  assert.match(src, /"sponsor_videos"/);
+test("auto-generate uses the shared merge and its actual payload excludes sponsor inputs while retaining generated people", () => {
+  const route = readFileSync(join(REPO, "src/app/api/ppt/auto-generate/route.ts"), "utf8");
+  assert.match(route, /applyGeneratedSlideDefinitionConfig\(slides, slideDefsWithContent\)/);
+  const source = readFileSync(join(REPO, "src/lib/ppt/build-chapter-generated-slides.ts"), "utf8");
+  const exports = {};
+  const forbiddenIo = new Proxy({}, { get() { throw Error("config merge attempted I/O"); } });
+  new Function("require", "exports", ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText)((name) => {
+    if (name === "@/lib/ppt-slides") return { SLIDE_SPEC_MAP };
+    if (["@/lib/prisma", "@/lib/ppt", "@/lib/ppt/seating-members"].includes(name)) return forbiddenIo;
+    throw Error("Unexpected config dependency");
+  }, exports);
+  const key = "slide_07_silver_sponsors";
+  assert.equal(SLIDE_SPEC_MAP.get(key).type, "DESIGNATION");
+  const slides = {
+    [key]: { members: [{ name: "First real sponsor" }], video_path: "/resolved/first.mp4" },
+    [key + "__2"]: { members: [{ name: "Second real sponsor" }], video_path: "/resolved/second.mp4" },
+  };
+  const config = { sponsor_videos: { first: "/private/input.mp4" }, members: [{ name: "Stale saved sponsor" }], title: "Sponsors", accent: "#123456" };
+  const before = structuredClone(config);
+  exports.applyGeneratedSlideDefinitionConfig(slides, [{ slideKey: key, config }]);
+  assert.deepEqual(slides, {
+    [key]: { members: [{ name: "First real sponsor" }], video_path: "/resolved/first.mp4", title: "Sponsors", accent: "#123456" },
+    [key + "__2"]: { members: [{ name: "Second real sponsor" }], video_path: "/resolved/second.mp4", title: "Sponsors", accent: "#123456" },
+  });
+  assert.deepEqual(config, before, "saved config must remain unchanged");
 });
