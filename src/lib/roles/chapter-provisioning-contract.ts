@@ -33,13 +33,15 @@ export type ChapterProvisioningAuthority =
   | Readonly<{ kind: "ADMIN_USER"; userId: string }>
   | Readonly<{ kind: "ONBOARDING_ATTEMPT"; attemptId: string; capabilitySecret: string }>;
 export type AcceptedSignupProvisioningData = z.output<typeof signupHashSchema>;
-export type SanitizedChapterProvisioningResult = Readonly<{
-  chapterId: string;
-  slug: string;
-  roleDefaultVersionId: string;
-  roleCount: number;
-  mappingCount: number;
-}>;
+const sanitizedResultSchema = z.object({
+  chapterId: z.string().min(1),
+  slug: z.string().min(1),
+  roleDefaultVersionId: z.string().min(1),
+  roleCount: z.number().int().min(0),
+  mappingCount: z.number().int().min(0),
+  pendingOnboardingId: z.string().uuid().optional(),
+}).strict();
+export type SanitizedChapterProvisioningResult = Readonly<z.output<typeof sanitizedResultSchema>>;
 
 export type ChapterProvisioningCommand = Readonly<{
   creationRequestId: string;
@@ -57,6 +59,31 @@ export class ChapterProvisioningContractError extends Error {
     super(message);
     this.name = "ChapterProvisioningContractError";
   }
+}
+
+/**
+ * Receipt results contain operational IDs only. An onboarding replay needs the
+ * one exact pending-onboarding row to reissue its capability cookie; a direct
+ * admin creation must never carry that onboarding-only pointer.
+ */
+export function validateSanitizedChapterProvisioningResult(
+  scope: ChapterProvisioningScope,
+  value: unknown,
+): SanitizedChapterProvisioningResult {
+  let result: SanitizedChapterProvisioningResult;
+  try {
+    result = sanitizedResultSchema.parse(value);
+  } catch (error) {
+    if (error instanceof z.ZodError) throw contractError(error);
+    throw error;
+  }
+  if (scope.kind === "ONBOARDING_ATTEMPT" && !result.pendingOnboardingId) {
+    throw new ChapterProvisioningContractError("An onboarding provisioning receipt requires pendingOnboardingId");
+  }
+  if (scope.kind === "ADMIN_USER" && result.pendingOnboardingId) {
+    throw new ChapterProvisioningContractError("An admin provisioning receipt must not include onboarding state");
+  }
+  return result;
 }
 
 type CanonicalValue = null | boolean | number | string | readonly CanonicalValue[] | { readonly [key: string]: CanonicalValue };

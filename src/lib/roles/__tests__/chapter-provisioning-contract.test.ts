@@ -6,6 +6,7 @@ import {
   decideProvisioningReceipt,
   parseChapterProvisioningCommand,
   provisioningAdvisoryLockIdentity,
+  validateSanitizedChapterProvisioningResult,
 } from "../chapter-provisioning-contract";
 
 const key = "c0a80123-4567-4abc-8def-1234567890ab";
@@ -134,5 +135,23 @@ describe("chapter provisioning contract", () => {
     });
     expect(decideProvisioningReceipt(receipt, "hash-b")).toEqual({ state: "CONFLICT", status: 409 });
     expect(decideProvisioningReceipt(null, "hash-a")).toEqual({ state: "CREATE" });
+  });
+
+  it("stores a pending-onboarding UUID only for a verified onboarding receipt", () => {
+    const base = {
+      chapterId: "chapter-a", slug: "chapter-alpha", roleDefaultVersionId: "defaults-v1", roleCount: 27, mappingCount: 54,
+    };
+    expect(validateSanitizedChapterProvisioningResult(
+      { kind: "ONBOARDING_ATTEMPT", id: "attempt-a" },
+      { ...base, pendingOnboardingId: "4b12a798-3c7a-46ce-bde3-ca69b00c29b0" },
+    )).toMatchObject({ pendingOnboardingId: "4b12a798-3c7a-46ce-bde3-ca69b00c29b0" });
+    expect(() => validateSanitizedChapterProvisioningResult(
+      { kind: "ONBOARDING_ATTEMPT", id: "attempt-a" },
+      base,
+    )).toThrow(/pendingOnboardingId/i);
+    expect(() => validateSanitizedChapterProvisioningResult(
+      { kind: "ADMIN_USER", id: "admin-a" },
+      { ...base, pendingOnboardingId: "4b12a798-3c7a-46ce-bde3-ca69b00c29b0" },
+    )).toThrow(/admin/i);
   });
 });
