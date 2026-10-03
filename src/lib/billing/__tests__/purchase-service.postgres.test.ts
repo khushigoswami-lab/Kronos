@@ -93,6 +93,22 @@ suite("atomic purchase service", () => {
     expect(await settlePurchase(db, order.referenceId, { provider: "fixture", environment: "sandbox", providerPaymentId: randomUUID(), providerSessionId: null, status: "succeeded", amountPaise: quote.totalPaise, currency: "INR", chapterId: f.chapter.id, customerEmail: f.user.email, processedAt: settledAt }, settledAt)).toEqual({ state: "COMPLETED" });
     expect(await db.onboardingAccessGrant.findUniqueOrThrow({ where: { id: grant.id } })).toMatchObject({ revokedAt: settledAt, revocationReason: "COMPLETED" });
   });
+  it("rejects an explicitly revoked alternate grant when replaying an already accepted quote", async () => {
+    const f = await fixture();
+    const at = new Date();
+    await db.user.update({ where: { id: f.user.id }, data: { status: "INACTIVE", activationPending: true } });
+    const capability = createOnboardingCapability({ id: randomUUID(), chapterId: f.chapter.id, customerEmail: f.user.email, acceptedPlanHash: "c".repeat(64), purpose: "INITIAL_PURCHASE", now: at });
+    const pending = await db.pendingOnboarding.create({ data: { ...capability.record, adminUserId: f.user.id } });
+    const issued = createOnboardingAccessGrant({ pendingOnboardingId: pending.id, userId: f.user.id, pendingExpiresAt: pending.expiresAt, now: at });
+    const grant = await db.onboardingAccessGrant.create({ data: issued.record });
+    const actor = { chapterId: f.chapter.id, customerEmail: f.user.email, pendingOnboardingId: pending.id, capabilityHash: pending.capabilityHash, onboardingAccessGrantId: grant.id, onboardingAccessGrantHash: grant.capabilityHash };
+    const quote = await createPurchaseQuote(db, actor, { moduleKeys: [f.module.key], purchaseContext: "signup" }, at);
+    const input = { quoteId: quote.id, idempotencyKey: randomUUID() };
+    await acceptPurchaseQuote(db, actor, input, at);
+    await db.onboardingAccessGrant.update({ where: { id: grant.id }, data: { revokedAt: new Date(), revocationReason: "EXPLICIT" } });
+
+    await expect(acceptPurchaseQuote(db, actor, input, at)).rejects.toMatchObject({ status: 403 });
+  });
   it("quotes actual days, reserves nothing and rejects stale/foreign/client overrides", async () => {
     const f = await fixture();
     const quote = await createPurchaseQuote(db, f.actor, { moduleKeys: [f.module.key], purchaseContext: "addon" }, now);

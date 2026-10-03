@@ -53,9 +53,13 @@ export function createOnboardingAccessGrant(input: CreateOnboardingAccessGrantIn
 /** Verifies opaque cookie material only. Binding to the locked pending/admin rows remains the caller's responsibility. */
 export function verifyOnboardingAccessGrant(record: OnboardingAccessGrantRecord | null | undefined, secret: string | null | undefined, now: Date): OnboardingAccessGrantVerification {
   if (!record || !secret || !HASH.test(record.capabilityHash) || !validDate(now) || !validDate(record.expiresAt)) return "INVALID";
-  if (record.revokedAt !== null || record.revocationReason !== null) return record.revocationReason === "COMPLETED" ? "COMPLETED" : "EXPLICIT";
-  if (record.expiresAt <= now) return "EXPIRED";
   const presented = Buffer.from(hash(secret), "hex");
   const stored = Buffer.from(record.capabilityHash, "hex");
-  return presented.length === stored.length && timingSafeEqual(presented, stored) ? "VALID" : "INVALID";
+  if (presented.length !== stored.length || !timingSafeEqual(presented, stored)) return "INVALID";
+  if (record.expiresAt <= now) return "EXPIRED";
+  if (record.revokedAt !== null || record.revocationReason !== null) {
+    if (record.revokedAt === null || record.revocationReason === null) return "INVALID";
+    return record.revocationReason === "COMPLETED" ? "COMPLETED" : "EXPLICIT";
+  }
+  return "VALID";
 }

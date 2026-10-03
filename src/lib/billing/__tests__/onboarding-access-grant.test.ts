@@ -19,7 +19,12 @@ describe("onboarding access grants", () => {
     expect(verifyOnboardingAccessGrant(record, issued.secret, now)).toBe("VALID");
     expect(verifyOnboardingAccessGrant(record, "wrong", now)).toBe("INVALID");
     expect(verifyOnboardingAccessGrant({ ...record, expiresAt: now }, issued.secret, now)).toBe("EXPIRED");
-    expect(verifyOnboardingAccessGrant({ ...record, revokedAt: now, revocationReason: "COMPLETED" }, issued.secret, now)).toBe("COMPLETED");
-    expect(verifyOnboardingAccessGrant({ ...record, revokedAt: now, revocationReason: "EXPLICIT" }, issued.secret, now)).toBe("EXPLICIT");
+    const completed = { ...record, revokedAt: now, revocationReason: "COMPLETED" as const };
+    const explicitlyRevoked = { ...record, revokedAt: now, revocationReason: "EXPLICIT" as const };
+    expect(verifyOnboardingAccessGrant(completed, issued.secret, now)).toBe("COMPLETED");
+    expect(verifyOnboardingAccessGrant(explicitlyRevoked, issued.secret, now)).toBe("EXPLICIT");
+    expect(verifyOnboardingAccessGrant(completed, "wrong", now)).toBe("INVALID");
+    expect(verifyOnboardingAccessGrant(explicitlyRevoked, "wrong", now)).toBe("INVALID");
+    expect(verifyOnboardingAccessGrant({ ...completed, expiresAt: now }, issued.secret, now)).toBe("EXPIRED");
   });
 });

@@ -28,8 +28,9 @@ export async function onboardingActor(request: NextRequest, allowCompleted = fal
   const result = verifyOnboardingAccessGrant(grant, grantParts[1], new Date());
   if (result === "EXPLICIT") throw new PurchaseError(403, "Onboarding access was revoked");
   if (result !== "VALID" && !(allowCompleted && result === "COMPLETED")) throw new PurchaseError(401, "Onboarding access is expired or unavailable");
-  if (!grant || grant.userId !== grant.pendingOnboarding.adminUserId || grant.user.id !== grant.pendingOnboarding.adminUserId) throw new PurchaseError(403, "Onboarding access binding is invalid");
+  if (!grant || grant.pendingOnboardingId !== grant.pendingOnboarding.id || grant.userId !== grant.pendingOnboarding.adminUserId || grant.user.id !== grant.pendingOnboarding.adminUserId) throw new PurchaseError(403, "Onboarding access binding is invalid");
   const pending = grant.pendingOnboarding;
+  if (pending.adminUser.status === "INACTIVE" && !pending.adminUser.activationPending) throw new PurchaseError(403, "Account activation was revoked");
   if (result === "COMPLETED") {
     if (pending.status !== "COMPLETED" || grant.revocationReason !== "COMPLETED") throw new PurchaseError(403, "Onboarding access binding is invalid");
   } else if (pending.status !== "PENDING" || pending.adminUser.status !== "INACTIVE" || !pending.adminUser.activationPending) {
