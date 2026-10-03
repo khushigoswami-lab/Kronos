@@ -3,7 +3,10 @@ import { NextRequest } from "next/server";
 
 const { mockPrisma, mockAuth, mockSeedMissing } = vi.hoisted(() => ({
   mockAuth: vi.fn(),
-  mockPrisma: {},
+  mockPrisma: {
+    user: { findUnique: vi.fn() },
+    chapter: { findUnique: vi.fn() },
+  },
   mockSeedMissing: vi.fn(),
 }));
 
@@ -30,7 +33,14 @@ function makeParams(chapterId = CHAPTER_ID) {
 describe("POST /api/chapters/[chapterId]/role-definitions/seed-missing", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockSeedMissing.mockResolvedValue({ added: 3, slugs: ["education-coordinator"] });
+    mockAuth.mockResolvedValue({ user: { id: "actor" } });
+    mockPrisma.user.findUnique.mockResolvedValue({
+      id: "actor", role: "SUPER_ADMIN", status: "ACTIVE", activationPending: false,
+      chapterId: null, memberId: null, allowedPages: [], updatedAt: new Date("2026-10-03"),
+    });
+    mockPrisma.chapter.findUnique.mockResolvedValue({
+      id: CHAPTER_ID, status: "ACTIVE", settings: {}, updatedAt: new Date("2026-10-03"),
+    });
   });
 
   it("returns 401 without a session", async () => {
@@ -40,24 +50,19 @@ describe("POST /api/chapters/[chapterId]/role-definitions/seed-missing", () => {
     expect(mockSeedMissing).not.toHaveBeenCalled();
   });
 
-  it("seeds missing roles for a chapter admin with the ppt plan", async () => {
-    mockAuth.mockResolvedValue({
-      user: { role: "CHAPTER_ADMIN", chapterId: CHAPTER_ID, planKeys: ["ppt"] },
-    });
+  it("returns the retained 409 to a live chapter manager without invoking the retired seed helper", async () => {
     const response = await POST(makeRequest(), makeParams());
-    expect(response.status).toBe(200);
+    expect(response.status).toBe(409);
     const json = await response.json();
-    expect(json.data.added).toBe(3);
-    expect(mockSeedMissing).toHaveBeenCalledWith(mockPrisma, CHAPTER_ID);
+    expect(json.error).toContain("retired");
+    expect(mockSeedMissing).not.toHaveBeenCalled();
   });
 
-  it("does not overwrite when the helper reports nothing missing", async () => {
-    mockAuth.mockResolvedValue({
-      user: { role: "CHAPTER_ADMIN", chapterId: CHAPTER_ID, planKeys: ["ppt"] },
-    });
-    mockSeedMissing.mockResolvedValue({ added: 0, slugs: [] });
+  it("uses the typed roles.manage guard before returning the retained response", async () => {
     const response = await POST(makeRequest(), makeParams());
-    expect(response.status).toBe(200);
-    expect((await response.json()).data.added).toBe(0);
+    expect(response.status).toBe(409);
+    expect(mockPrisma.user.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "actor" } }));
+    expect(mockPrisma.chapter.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { id: CHAPTER_ID } }));
+    expect(mockSeedMissing).not.toHaveBeenCalled();
   });
 });

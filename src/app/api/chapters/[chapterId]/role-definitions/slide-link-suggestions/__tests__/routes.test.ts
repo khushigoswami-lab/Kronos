@@ -5,9 +5,9 @@ import { POST as preview } from "../preview/route";
 import { POST as apply } from "../apply/route";
 import { POST as undo } from "../[receiptId]/undo/route";
 import { RoleSlideLinkError } from "@/lib/ppt/role-slide-link-preview";
-const mocks = vi.hoisted(() => ({ auth: vi.fn(), user: vi.fn(), chapter: vi.fn(), grant: vi.fn(), member: vi.fn(), designations: vi.fn(), preview: vi.fn(), apply: vi.fn(), undo: vi.fn() }));
+const mocks = vi.hoisted(() => ({ auth: vi.fn(), user: vi.fn(), chapter: vi.fn(), platformSettings: vi.fn(), grant: vi.fn(), member: vi.fn(), designations: vi.fn(), preview: vi.fn(), apply: vi.fn(), undo: vi.fn() }));
 vi.mock("@/lib/auth", () => ({ auth: mocks.auth }));
-vi.mock("@/lib/prisma", () => ({ prisma: { user: { findUnique: mocks.user }, chapter: { findUnique: mocks.chapter }, userChapterAccess: { findUnique: mocks.grant }, member: { findFirst: mocks.member }, chapterDesignation: { findMany: mocks.designations } } }));
+vi.mock("@/lib/prisma", () => ({ prisma: { user: { findUnique: mocks.user }, chapter: { findUnique: mocks.chapter }, platformSettings: { findUnique: mocks.platformSettings }, userChapterAccess: { findUnique: mocks.grant }, member: { findFirst: mocks.member }, chapterDesignation: { findMany: mocks.designations } } }));
 vi.mock("@/lib/ppt/role-slide-mapping-service", () => ({ previewRoleSlideLinks: mocks.preview, applyRoleSlideLinks: mocks.apply, undoRoleSlideLinks: mocks.undo }));
 const chapterId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"; const roleId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"; const receiptId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 const params = { params: Promise.resolve({ chapterId, receiptId }) };
@@ -17,6 +17,7 @@ beforeEach(() => {
   vi.clearAllMocks(); mocks.auth.mockResolvedValue({ user: { id: "actor", role: "SUPER_ADMIN" } });
   mocks.user.mockResolvedValue({ id: "actor", role: "SUPER_ADMIN", status: "ACTIVE", chapterId: null, memberId: null, allowedPages: [], updatedAt: new Date("2026-10-03") });
   mocks.chapter.mockResolvedValue({ id: chapterId, status: "ACTIVE", settings: {}, updatedAt: new Date("2026-10-03") }); mocks.grant.mockResolvedValue(null); mocks.designations.mockResolvedValue([]);
+  mocks.platformSettings.mockResolvedValue({ gracePeriodDays: 0 });
   mocks.preview.mockResolvedValue({ roles: [] }); mocks.apply.mockResolvedValue({ receiptId }); mocks.undo.mockResolvedValue({ receiptId });
 });
 describe("bulk role slide routes consume the real live typed chapter guard", () => {
@@ -35,6 +36,7 @@ describe("bulk role slide routes consume the real live typed chapter guard", () 
   });
   it("authorizes an active own Chapter Admin without trusting the session role", async () => {
     mocks.user.mockResolvedValue({ id: "actor", role: "CHAPTER_ADMIN", status: "ACTIVE", chapterId, memberId: null, allowedPages: [], updatedAt: new Date("2026-10-03") }); mocks.auth.mockResolvedValue({ user: { id: "actor", role: "LT_MEMBER" } });
+    mocks.chapter.mockResolvedValue({ id: chapterId, status: "ACTIVE", settings: {}, updatedAt: new Date("2026-10-03"), isReferenceChapter: false, servicePurchases: [], moduleSubscriptions: [{ status: "ACTIVE", currentPeriodStart: new Date("2026-10-01"), currentPeriodEnd: new Date("2026-11-01"), module: { key: "ppt", billingModel: "PER_MEMBER_PER_TENURE" }, entitlementAudits: [{ provenance: "PAYMENT" }] }] });
     expect((await apply(req(input), params)).status).toBe(200); expect(mocks.apply).toHaveBeenCalledWith(chapterId, expect.objectContaining({ role: "CHAPTER_ADMIN" }), input);
   });
   it.each([{ ...input, actorUserId: "foreign" }, { ...input, operations: [input.operations[0], input.operations[0]] }, { ...input, operations: [{ ...input.operations[0], expectedMappingRevision: -1 }] }])("rejects bounded invalid requests before the writer", async (body) => {
