@@ -602,7 +602,7 @@ describe("ProfileForm — submission OTP-expired retry", () => {
     ]);
     expect(submissionBodies.map((body) => body.draftId)).toEqual(["draft-1", "draft-1", "draft-1"]);
     expect(submissionBodies.map((body) => body.expectedDraftRevision)).toEqual([7, 7, 7]);
-    expect(submissionBodies.map((body) => body.otpCode)).toEqual(["111111", "111111", "222222"]);
+    expect(submissionBodies.map((body) => body.otpCode)).toEqual([undefined, undefined, undefined]);
   });
 });
 
@@ -672,79 +672,51 @@ describe("ProfileForm — autosave/submit race", () => {
   });
 });
 
-describe("ProfileForm — OTP bypass mode", () => {
-  function setupBypassFetch() {
+describe("ProfileForm — chapter OTP policy and retry retention", () => {
+  function setupPolicyFetch() {
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
       const method = (init?.method ?? "GET").toUpperCase();
       if (url === `/api/public/${TOKEN}/members`) {
-        return {
-          ok: true,
-          status: 200,
-          json: async () => membersBody,
-        } as Response;
+        return { ok: true, status: 200, json: async () => membersBody } as Response;
       }
       if (url.endsWith(`/${MEMBER_ID}/profile`) && method === "GET") {
-        return {
-          ok: true,
-          status: 200,
-          json: async () => baseProfileBody,
-        } as Response;
+        return { ok: true, status: 200, json: async () => baseProfileBody } as Response;
       }
       if (url.endsWith("/profile/draft") && method === "GET") {
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({ data: null, updatedAt: null }),
-        } as Response;
+        return { ok: true, status: 200, json: async () => ({ data: null, updatedAt: null }) } as Response;
       }
       if (url.endsWith("/profile/status")) {
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({
-            pendingSubmission: null,
-            lastApprovedAt: null,
-          }),
-        } as Response;
+        return { ok: true, status: 200, json: async () => ({ pendingSubmission: null, lastApprovedAt: null }) } as Response;
       }
-      // OTP send/verify must NOT be hit in bypass mode — fail loudly so the
-      // test catches it.
       if (url.endsWith("/otp/send") || url.endsWith("/otp/verify")) {
-        throw new Error(`OTP endpoint hit in bypass mode: ${url}`);
+        throw new Error(`OTP endpoint hit while profile OTP is OFF: ${url}`);
       }
-      return {
-        ok: true,
-        status: 200,
-        json: async () => ({}),
-      } as Response;
+      return { ok: true, status: 200, json: async () => ({}) } as Response;
     });
     vi.stubGlobal("fetch", fetchMock);
     return fetchMock;
   }
 
-  it("unlocks the form without an OtpModal when NEXT_PUBLIC_BYPASS_PROFILE_OTP=true", async () => {
-    vi.stubEnv("NEXT_PUBLIC_BYPASS_PROFILE_OTP", "true");
-    setupBypassFetch();
+  it("uses the persisted OFF policy without an OTP modal", async () => {
+    setupPolicyFetch();
 
     render(
       <ProfileForm
         token={TOKEN}
         chapterName="Kronos"
         preSelectedMemberId={MEMBER_ID}
+        requireProfileOtp={false}
       />,
     );
 
-    // Form unlocks without ever rendering the OTP modal.
-    await waitFor(() => {
-      expect(screen.getByText(/Personal Details/i)).toBeInTheDocument();
-    });
+    await waitFor(() => expect(screen.getByText(/Personal Details/i)).toBeInTheDocument());
     expect(screen.queryByText(/Email Verification/i)).toBeNull();
     expect(screen.queryByText(/Send Verification Code/i)).toBeNull();
   });
 
-  it("does not render the warning banner even when bypass is active", async () => {
+  it("does not use NEXT_PUBLIC_BYPASS_PROFILE_OTP to unlock an ON chapter", async () => {
     vi.stubEnv("NEXT_PUBLIC_BYPASS_PROFILE_OTP", "true");
-    setupBypassFetch();
+    setupPolicyFetch();
 
     render(
       <ProfileForm
@@ -754,27 +726,98 @@ describe("ProfileForm — OTP bypass mode", () => {
       />,
     );
 
-    await waitFor(() => {
-      expect(screen.getByText(/Personal Details/i)).toBeInTheDocument();
-    });
-    expect(screen.queryByText(/OTP verification is bypassed/i)).toBeNull();
+    await waitFor(() => expect(screen.getByText(/Email Verification/i)).toBeInTheDocument());
+    expect(screen.queryByText(/Personal Details/i)).toBeNull();
   });
 
-  it("does NOT unlock form when env var is unset", async () => {
-    vi.unstubAllEnvs();
-    setupBypassFetch();
+  it("retains the submission request ID and dirty values after a 503 Retry-After", async () => {
+    const submissions: Array<Record<string, unknown>> = [];
+    let postCalls = 0;
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url === `/api/public/${TOKEN}/members`) return { ok: true, status: 200, json: async () => membersBody } as Response;
+      if (url.endsWith("/otp/send")) return { ok: true, status: 200, json: async () => ({ maskedEmail: "x" }) } as Response;
+      if (url.endsWith("/otp/verify")) return { ok: true, status: 200, json: async () => ({}) } as Response;
+      if (url.endsWith(`/${MEMBER_ID}/profile`) && method === "GET") return { ok: true, status: 200, json: async () => baseProfileBody } as Response;
+      if (url.endsWith(`/${MEMBER_ID}/profile`) && method === "POST") {
+        submissions.push(JSON.parse(String(init?.body)));
+        postCalls += 1;
+        return postCalls === 1
+          ? ({ ok: false, status: 503, headers: new Headers({ "Retry-After": "5" }), json: async () => ({ error: "Writer draining" }) } as Response)
+          : ({ ok: true, status: 200, json: async () => ({ data: { id: "receipt" } }) } as Response);
+      }
+      if (url.endsWith("/profile/draft") && method === "GET") return { ok: true, status: 200, json: async () => ({ data: null, updatedAt: null, draftId: "draft-1", revision: 7 }) } as Response;
+      if (url.endsWith("/profile/status")) return { ok: true, status: 200, json: async () => ({ pendingSubmission: null, lastApprovedAt: null }) } as Response;
+      return { ok: true, status: 200, json: async () => ({}) } as Response;
+    });
+    vi.stubGlobal("fetch", fetchMock);
 
-    render(
-      <ProfileForm
-        token={TOKEN}
-        chapterName="Kronos"
-        preSelectedMemberId={MEMBER_ID}
-      />,
-    );
+    render(<ProfileForm token={TOKEN} chapterName="Kronos" preSelectedMemberId={MEMBER_ID} />);
+    await waitFor(() => screen.getByText(/Send Verification Code/i));
+    fireEvent.click(screen.getByRole("button", { name: /Send Verification Code/i }));
+    await waitFor(() => screen.getByPlaceholderText("------"));
+    fireEvent.change(screen.getByPlaceholderText("------"), { target: { value: "123456" } });
+    fireEvent.click(screen.getByRole("button", { name: /Verify & Submit/i }));
+    await waitFor(() => screen.getByPlaceholderText("First name"));
+    fireEvent.change(screen.getByPlaceholderText("First name"), { target: { value: "Retained" } });
 
-    // Form remains gated; Personal Details should not be reachable until OTP.
-    // (The OTP flow itself is covered by other tests; here we just confirm
-    // the bypass code path doesn't fire by default.)
-    expect(screen.queryByText(/Personal Details/i)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Submit Profile/i }));
+    await waitFor(() => expect(submissions).toHaveLength(1));
+    expect(screen.getByPlaceholderText("First name")).toHaveValue("Retained");
+    expect(screen.getByText("Writer draining")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Submit Profile/i }));
+    await waitFor(() => expect(submissions).toHaveLength(2));
+    expect(submissions[1].requestId).toBe(submissions[0].requestId);
+    expect(submissions[1].draftId).toBe("draft-1");
+    expect(submissions[1].expectedDraftRevision).toBe(7);
+    expect(submissions[1].displayFirstName).toBe("Retained");
+  });
+
+  it("preserves a dirty draft and revision when an OFF chapter turns OTP ON", async () => {
+    const draftBodies: Array<Record<string, unknown>> = [];
+    let draftPutCalls = 0;
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url === `/api/public/${TOKEN}/members`) return { ok: true, status: 200, json: async () => membersBody } as Response;
+      if (url.endsWith("/otp/send")) return { ok: true, status: 200, json: async () => ({ maskedEmail: "x" }) } as Response;
+      if (url.endsWith("/otp/verify")) return { ok: true, status: 200, json: async () => ({}) } as Response;
+      if (url.endsWith(`/${MEMBER_ID}/profile`) && method === "GET") return { ok: true, status: 200, json: async () => baseProfileBody } as Response;
+      if (url.endsWith("/profile/draft") && method === "GET") return { ok: true, status: 200, json: async () => ({ data: null, updatedAt: null, draftId: "draft-1", revision: 7 }) } as Response;
+      if (url.endsWith("/profile/draft") && method === "PUT") {
+        draftBodies.push(JSON.parse(String(init?.body)));
+        draftPutCalls += 1;
+        return draftPutCalls === 1
+          ? ({ ok: false, status: 401, json: async () => ({ error: "Profile verification is required" }) } as Response)
+          : ({ ok: true, status: 200, json: async () => ({ data: { id: "draft-1", revision: 8 } }) } as Response);
+      }
+      if (url.endsWith("/profile/status")) return { ok: true, status: 200, json: async () => ({ pendingSubmission: null, lastApprovedAt: null }) } as Response;
+      return { ok: true, status: 200, json: async () => ({}) } as Response;
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<ProfileForm token={TOKEN} chapterName="Kronos" preSelectedMemberId={MEMBER_ID} requireProfileOtp={false} />);
+    await waitFor(() => screen.getByPlaceholderText("First name"));
+    fireEvent.change(screen.getByPlaceholderText("First name"), { target: { value: "Still dirty" } });
+
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      act(() => vi.advanceTimersByTime(600));
+    } finally {
+      vi.useRealTimers();
+    }
+    await waitFor(() => expect(draftBodies).toHaveLength(1));
+    await waitFor(() => expect(screen.getByText(/Email Verification/i)).toBeInTheDocument());
+    expect(screen.getByPlaceholderText("First name")).toHaveValue("Still dirty");
+
+    fireEvent.click(screen.getByRole("button", { name: /Send Verification Code/i }));
+    await waitFor(() => screen.getByPlaceholderText("------"));
+    fireEvent.change(screen.getByPlaceholderText("------"), { target: { value: "123456" } });
+    fireEvent.click(screen.getByRole("button", { name: /Verify & Submit/i }));
+    await waitFor(() => expect(draftBodies).toHaveLength(2));
+    expect(draftBodies[1].requestId).toBe(draftBodies[0].requestId);
+    expect(draftBodies[1].draftId).toBe("draft-1");
+    expect(draftBodies[1].expectedRevision).toBe(7);
+    expect(draftBodies[1].draftData).toEqual(expect.objectContaining({ form: expect.objectContaining({ displayFirstName: "Still dirty" }) }));
   });
 });

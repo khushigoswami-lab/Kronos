@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
 import { prisma } from "@/lib/prisma";
-import { Prisma } from "@prisma/client";
+import { mergeChapterSettingsWithRetry } from "@/lib/chapter-settings-merge";
 import { z } from "zod";
 
 type RouteParams = { params: Promise<{ chapterId: string }> };
@@ -10,6 +10,7 @@ type RouteParams = { params: Promise<{ chapterId: string }> };
 const patchSettingsSchema = z.object({
   maxPerSlide: z.number().int().min(1).max(50).optional(),
   championsMaxSlidePages: z.number().int().min(1).max(20).nullable().optional(),
+  requireProfileOtp: z.boolean().optional(),
   settingsTabVisibility: z
     .object({
       chapter: z.boolean().optional(),
@@ -64,6 +65,9 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
+    if (session.user.role !== "SUPER_ADMIN" && session.user.role !== "CHAPTER_ADMIN") {
+      return NextResponse.json({ error: "Only chapter administrators can update settings" }, { status: 403 });
+    }
     if (
       session.user.role !== "SUPER_ADMIN" && !(await userMayAccessChapterRoute(session.user, chapterId))
     ) {
@@ -81,25 +85,10 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       );
     }
 
-    const existing = await prisma.chapter.findUnique({
-      where: { id: chapterId },
-      select: { settings: true },
-    });
-
-    if (!existing) {
+    const settings = await mergeChapterSettingsWithRetry(chapterId, parsed);
+    if (!settings) {
       return NextResponse.json({ error: "Chapter not found" }, { status: 404 });
     }
-
-    const current = (existing.settings ?? {}) as Record<string, unknown>;
-    const merged: Record<string, unknown> = { ...current, ...parsed };
-
-    const updated = await prisma.chapter.update({
-      where: { id: chapterId },
-      data: { settings: merged as Prisma.InputJsonValue },
-      select: { settings: true },
-    });
-
-    const settings = (updated.settings ?? {}) as Record<string, unknown>;
     return NextResponse.json({ data: settings });
   } catch (error) {
     if (error instanceof z.ZodError) {

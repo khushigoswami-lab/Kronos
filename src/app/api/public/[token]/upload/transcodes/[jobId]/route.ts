@@ -4,6 +4,8 @@ import { readFile, realpath, stat } from "node:fs/promises";
 import { NextRequest, NextResponse } from "next/server";
 import { resolveChapterByToken } from "@/lib/public-token";
 import { prisma } from "@/lib/prisma";
+import { requireProfileAccess } from "@/lib/profile-access";
+import { resolveTrustedProfileOtpRecipient } from "@/lib/profile-otp-policy";
 import {
   fetchVideoTranscode,
   publicVideoTranscodeFileUrl,
@@ -64,9 +66,16 @@ export async function resolvePublicVideoTranscode(request: NextRequest, params: 
   if (!chapter) return { error: NextResponse.json({ error: "Invalid token" }, { status: 404 }) };
   const member = await prisma.member.findFirst({
     where: { id: memberId, chapterId: chapter.id, status: "ACTIVE" },
-    select: { id: true },
+    select: { id: true, email: true },
   });
   if (!member) return { error: NextResponse.json({ error: "Member not found" }, { status: 404 }) };
+  const access = await requireProfileAccess(request, {
+    chapterSettings: chapter.settings,
+    chapterId: chapter.id,
+    memberId,
+    recipient: resolveTrustedProfileOtpRecipient(member.email),
+  });
+  if (!access.ok) return { error: access.response };
   const sourcePath = await ownedSourcePath({ chapterId: chapter.id, memberId, sourceUrl });
   if (!sourcePath) return { error: NextResponse.json({ error: "Invalid source version" }, { status: 403 }) };
   return { token, jobId, memberId, sourceUrl, sourcePath };

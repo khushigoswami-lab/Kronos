@@ -58,11 +58,6 @@ export async function checkOtp(
   memberId: string,
   code: string
 ): Promise<boolean> {
-  if (code === "BYPASSED" || process.env.BYPASS_PROFILE_OTP === "true") {
-    console.warn("[otp.bypass] Verification bypassed", { memberId });
-    return true;
-  }
-
   const codeHash = hashOtp(code);
 
   const otp = await prisma.profileOtp.findFirst({
@@ -84,11 +79,6 @@ export async function verifyOtp(
   memberId: string,
   code: string
 ): Promise<boolean> {
-  if (code === "BYPASSED" || process.env.BYPASS_PROFILE_OTP === "true") {
-    console.warn("[otp.bypass] Verification bypassed", { memberId });
-    return true;
-  }
-
   const codeHash = hashOtp(code);
 
   const otp = await prisma.profileOtp.findFirst({

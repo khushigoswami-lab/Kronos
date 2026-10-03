@@ -30,15 +30,18 @@ vi.mock("./ProfileForm", () => ({
     token,
     preSelectedMemberId,
     chapterLogoUrl,
+    requireProfileOtp,
   }: {
     token: string;
     preSelectedMemberId?: string;
     chapterLogoUrl?: string | null;
+    requireProfileOtp?: boolean;
   }) => (
     <output
       data-logo-url={chapterLogoUrl}
       data-member-id={preSelectedMemberId}
       data-token={token}
+      data-require-profile-otp={String(requireProfileOtp)}
     />
   ),
 }));
@@ -73,6 +76,7 @@ describe("ProfileFormPage", () => {
     expect(screen.getByRole("status")).toHaveAttribute("data-token", "kronos");
     expect(screen.getByRole("status")).toHaveAttribute("data-member-id", "member-a");
     expect(screen.getByRole("status")).toHaveAttribute("data-logo-url", "/images/kronos-lt20.jpeg");
+    expect(screen.getByRole("status")).toHaveAttribute("data-require-profile-otp", "false");
   });
 
   it("keeps a real kronos1 member form on its configured mark", async () => {
@@ -93,6 +97,18 @@ describe("ProfileFormPage", () => {
       "data-logo-url",
       "/uploads/layouts/chapter-kronos1/kronos1.png",
     );
+  });
+
+  it("passes an explicit chapter OTP policy to the member form", async () => {
+    mocks.resolveChapterByToken.mockResolvedValue({ ...KRONOS, settings: { requireProfileOtp: true } });
+
+    render(
+      await ProfileFormPage({
+        params: Promise.resolve({ token: "kronos", memberId: "member-a" }),
+      }),
+    );
+
+    expect(screen.getByRole("status")).toHaveAttribute("data-require-profile-otp", "true");
   });
 
   it("redirects an opaque token without changing the member identity", async () => {

@@ -6,7 +6,8 @@ import { Mail, X, Loader2, ShieldCheck } from "lucide-react";
 interface OtpModalProps {
   open: boolean;
   onClose: () => void;
-  onVerified: (code: string) => void;
+  /** The verified grant is HttpOnly; no OTP code leaves this component. */
+  onVerified: () => void;
   token: string;
   memberId: string;
   email: string;
@@ -79,7 +80,7 @@ export function OtpModal({
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Verification failed");
 
-      onVerified(code);
+      onVerified();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Verification failed");
     } finally {

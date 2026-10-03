@@ -6,6 +6,8 @@ import { resolveChapterByToken } from "@/lib/public-token";
 import { prisma } from "@/lib/prisma";
 import { saveFile, validateFile, FileCategory } from "@/lib/upload";
 import { fetchVideoTranscode, type VideoTranscodeReceipt } from "@/lib/uploads/video-transcode";
+import { requireProfileAccess } from "@/lib/profile-access";
+import { resolveTrustedProfileOtpRecipient } from "@/lib/profile-otp-policy";
 
 const UPLOAD_DIR = process.env.UPLOAD_DIR || "./uploads";
 const PPT_SERVICE_URL =
@@ -81,6 +83,13 @@ export async function POST(
   if (!member) {
     return NextResponse.json({ error: "Member not found" }, { status: 404 });
   }
+  const access = await requireProfileAccess(request, {
+    chapterSettings: chapter.settings,
+    chapterId: chapter.id,
+    memberId,
+    recipient: resolveTrustedProfileOtpRecipient(member.email),
+  });
+  if (!access.ok) return access.response;
 
   // Validate file
   const validationError = validateFile(file, category);

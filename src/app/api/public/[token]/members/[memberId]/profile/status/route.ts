@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { resolveChapterByToken } from "@/lib/public-token";
 import { prisma } from "@/lib/prisma";
 import { pickMemberReviewDecision } from "@/lib/profile-reviews/member-review-decision";
+import { requireProfileAccess } from "@/lib/profile-access";
+import { resolveTrustedProfileOtpRecipient } from "@/lib/profile-otp-policy";
 
 type RouteParams = { params: Promise<{ token: string; memberId: string }> };
 
@@ -23,8 +25,8 @@ function fieldCountOf(value: unknown): number {
 
 /**
  * GET — return the latest pending submission summary + most recent approval
- * timestamp. Public-facing metadata only; no submission contents are exposed,
- * so this endpoint is intentionally NOT OTP-gated.
+ * timestamp. A chapter with profile OTP enabled still protects this metadata
+ * because it reveals a member's review state.
  */
 export async function GET(_request: NextRequest, { params }: RouteParams) {
   const { token, memberId } = await params;
@@ -36,11 +38,21 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
 
   const member = await prisma.member.findFirst({
     where: { id: memberId, chapterId: chapter.id, status: "ACTIVE" },
-    select: { id: true },
+    select: { id: true, email: true },
   });
   if (!member) {
     return NextResponse.json({ error: "Member not found" }, { status: 404 });
   }
+  const access = await requireProfileAccess(_request, {
+    chapterSettings: chapter.settings,
+    chapterId: chapter.id,
+    memberId,
+    recipient: resolveTrustedProfileOtpRecipient(member.email),
+    // A submission consumes edit access but its status remains available to
+    // the same bound grant until the 30-minute expiry.
+    allowConsumed: true,
+  });
+  if (!access.ok) return access.response;
 
   const [pending, lastApproved, reviewedSubmissions] = await Promise.all([
     prisma.profileSubmission.findFirst({

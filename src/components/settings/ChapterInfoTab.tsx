@@ -21,6 +21,7 @@ import {
 import { Loader2, Building2, Globe, Banknote, Clock, User, CalendarDays, Save, Lock } from "lucide-react";
 import { toast } from "sonner";
 import { formatCurrency } from "@/lib/utils";
+import { ProfileOtpCard } from "@/components/settings/ProfileOtpCard";
 
 const MEETING_DAY_LABELS: Record<MeetingDayType, string> = {
   SUNDAY: "Sunday",
@@ -149,6 +150,7 @@ export function ChapterInfoTab() {
   }
 
   return (
+    <>
     <Card>
       <CardHeader>
         <div className="flex items-center gap-3">
@@ -330,5 +332,7 @@ export function ChapterInfoTab() {
         </form>
       </CardContent>
     </Card>
+    <ProfileOtpCard />
+    </>
   );
 }

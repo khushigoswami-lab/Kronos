@@ -22,10 +22,12 @@ vi.mock("@/lib/upload", () => ({
   saveFile: vi.fn(),
   validateFile: vi.fn(),
 }));
+vi.mock("@/lib/profile-access", () => ({ requireProfileAccess: vi.fn() }));
 
 import { resolveChapterByToken } from "@/lib/public-token";
 import { prisma } from "@/lib/prisma";
 import { saveFile, validateFile } from "@/lib/upload";
+import { requireProfileAccess } from "@/lib/profile-access";
 import { POST } from "./route";
 
 const TOKEN = "chapter-token";
@@ -45,6 +47,7 @@ function uploadRequest(): NextRequest {
 describe("POST /api/public/:token/upload", () => {
   beforeEach(async () => {
     vi.clearAllMocks();
+    vi.mocked(requireProfileAccess).mockResolvedValue({ ok: true, required: false } as never);
     vi.mocked(resolveChapterByToken).mockResolvedValue({ id: "chapter-1" } as never);
     vi.mocked(prisma.member.findFirst).mockResolvedValue({ id: MEMBER_ID } as never);
     vi.mocked(validateFile).mockReturnValue(null);
@@ -89,6 +92,17 @@ describe("POST /api/public/:token/upload", () => {
         source_sha256: sha(SOURCE_BYTES),
       }),
     });
+  });
+
+  it("does not save a file if an ON-policy access check denies the request", async () => {
+    vi.mocked(requireProfileAccess).mockResolvedValue({
+      ok: false, response: Response.json({ error: "Profile verification is required" }, { status: 401 }),
+    } as never);
+
+    const response = await POST(uploadRequest(), { params: Promise.resolve({ token: TOKEN }) });
+
+    expect(response.status).toBe(401);
+    expect(saveFile).not.toHaveBeenCalled();
   });
 
   it("keeps the source fallback when the start receipt does not bind to this version", async () => {

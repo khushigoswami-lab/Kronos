@@ -2,9 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { resolveChapterByToken } from "@/lib/public-token";
 import { prisma } from "@/lib/prisma";
 import { profileSubmissionSchema } from "@/lib/validations/profile";
-import { verifyOtp } from "@/lib/otp";
 import { titleCaseName } from "@/lib/utils";
 import { canonicalJsonSha256, submitProfileRevision } from "@/lib/profile-preservation";
+import { requireProfileAccess } from "@/lib/profile-access";
+import { resolveTrustedProfileOtpRecipient } from "@/lib/profile-otp-policy";
+import { consumeProfileAccessGrantForSubmission } from "@/lib/profile-access-grant-service";
 import {
   sendProfileSubmissionConfirmationEmail,
   sendProfileSubmissionAdminNotificationEmail,
@@ -31,6 +33,13 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
   if (!member) {
     return NextResponse.json({ error: "Member not found" }, { status: 404 });
   }
+  const access = await requireProfileAccess(request, {
+    chapterSettings: chapter.settings,
+    chapterId: chapter.id,
+    memberId,
+    recipient: resolveTrustedProfileOtpRecipient(member.email),
+  });
+  if (!access.ok) return access.response;
 
   const [profile, pending] = await Promise.all([
     prisma.memberProfile.findUnique({ where: { memberId } }),
@@ -149,18 +158,20 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     return NextResponse.json({ error: "Member not found" }, { status: 404 });
   }
 
+  const recipient = resolveTrustedProfileOtpRecipient(member.email);
+  const access = await requireProfileAccess(request, {
+    chapterSettings: chapter.settings,
+    chapterId: chapter.id,
+    memberId,
+    recipient,
+    // An acknowledged final request can replay D's canonical receipt after a
+    // lost response, while a new payload still fails in the transaction.
+    allowConsumed: true,
+  });
+  if (!access.ok) return access.response;
+
   const body = await request.json();
-  const { otpCode, requestId: bodyRequestId, draftId, expectedDraftRevision, ...profileData } = body;
-
-  // Verify OTP
-  if (!otpCode) {
-    return NextResponse.json({ error: "OTP code is required" }, { status: 400 });
-  }
-
-  const otpValid = await verifyOtp(memberId, otpCode);
-  if (!otpValid) {
-    return NextResponse.json({ error: "Invalid or expired OTP" }, { status: 401 });
-  }
+  const { otpCode: _legacyOtpCode, requestId: bodyRequestId, draftId, expectedDraftRevision, ...profileData } = body;
 
   // Validate profile data
   const parsed = profileSubmissionSchema.safeParse(profileData);
@@ -186,7 +197,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
   const requestId = clientRequestId
     ? clientRequestId
     : `legacy:submit:${canonicalJsonSha256(parsed.data)}`;
-  const write = await prisma.$transaction((tx) => submitProfileRevision(tx, {
+  const submit = (tx: any) => submitProfileRevision(tx, {
     chapterId: chapter.id,
     memberId,
     profileData: parsed.data,
@@ -194,7 +205,40 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     draftId: typeof draftId === "string" ? draftId : undefined,
     expectedDraftRevision: typeof expectedDraftRevision === "number" ? expectedDraftRevision : undefined,
     legacy: !clientRequestId,
-  }));
+  });
+  const result = await prisma.$transaction(async (tx) => {
+    if (!access.required) return { kind: "write" as const, write: await submit(tx) };
+    if (!access.grant || !access.nonce || !recipient) return { kind: "denied" as const, reason: "EXPIRED" as const };
+    return {
+      kind: "grant" as const,
+      result: await consumeProfileAccessGrantForSubmission(tx, {
+        grantId: access.grant.id,
+        nonce: access.nonce,
+        chapterId: chapter.id,
+        memberId,
+        recipient,
+        requestId,
+        payloadHash: canonicalJsonSha256(parsed.data),
+        submit: () => submit(tx),
+      }),
+    };
+  });
+  if (result.kind === "denied") {
+    return NextResponse.json({ error: "Profile verification is required" }, { status: 401 });
+  }
+  let write;
+  if (result.kind === "write") {
+    write = result.write;
+  } else {
+    if (!result.result.ok) {
+      const reason = result.result.reason;
+      return NextResponse.json(
+        { error: reason === "CONFLICT" ? "This submission conflicts with an already-used verification" : "Profile verification is required" },
+        { status: reason === "CONFLICT" ? 409 : 401 },
+      );
+    }
+    write = result.result.write;
+  }
   if (!write.ok) {
     return NextResponse.json({ error: "This draft was already submitted or changed in another session", ...write }, { status: write.status });
   }

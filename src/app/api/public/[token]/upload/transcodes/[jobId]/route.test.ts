@@ -12,9 +12,11 @@ const { uploadRoot } = vi.hoisted(() => {
 
 vi.mock("@/lib/public-token", () => ({ resolveChapterByToken: vi.fn() }));
 vi.mock("@/lib/prisma", () => ({ prisma: { member: { findFirst: vi.fn() } } }));
+vi.mock("@/lib/profile-access", () => ({ requireProfileAccess: vi.fn() }));
 
 import { resolveChapterByToken } from "@/lib/public-token";
 import { prisma } from "@/lib/prisma";
+import { requireProfileAccess } from "@/lib/profile-access";
 import { GET } from "./route";
 
 const TOKEN = "token";
@@ -49,6 +51,7 @@ function receipt(status: "READY" | "QUEUED" | "RETRYABLE" = "READY") {
 describe("GET public video transcode status", () => {
   beforeEach(async () => {
     vi.clearAllMocks();
+    vi.mocked(requireProfileAccess).mockResolvedValue({ ok: true, required: false } as never);
     vi.mocked(resolveChapterByToken).mockResolvedValue({ id: CHAPTER_ID } as never);
     vi.mocked(prisma.member.findFirst).mockResolvedValue({ id: MEMBER_ID } as never);
     sourcePath = path.join(uploadRoot, CHAPTER_ID, MEMBER_ID, "video-v1.mp4");
@@ -81,6 +84,18 @@ describe("GET public video transcode status", () => {
       expect.stringContaining(`/transcode-video/${JOB_ID}?path=`),
       expect.objectContaining({ cache: "no-store" }),
     );
+  });
+
+  it("does not look up a receipt when an ON-policy access check denies the request", async () => {
+    vi.mocked(requireProfileAccess).mockResolvedValue({
+      ok: false, response: Response.json({ error: "Profile verification is required" }, { status: 401 }),
+    } as never);
+    vi.stubGlobal("fetch", vi.fn());
+
+    const response = await GET(request(), { params: Promise.resolve({ token: TOKEN, jobId: JOB_ID }) }) as Response;
+
+    expect(response.status).toBe(401);
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it("does not expose a predictable job receipt for another member's source path", async () => {

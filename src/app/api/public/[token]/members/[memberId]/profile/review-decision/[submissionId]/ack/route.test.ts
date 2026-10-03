@@ -13,9 +13,11 @@ vi.mock("@/lib/prisma", () => ({
 vi.mock("@/lib/public-token", () => ({
   resolveChapterByToken: vi.fn(),
 }));
+vi.mock("@/lib/profile-access", () => ({ requireProfileAccess: vi.fn() }));
 
 import { prisma } from "@/lib/prisma";
 import { resolveChapterByToken } from "@/lib/public-token";
+import { requireProfileAccess } from "@/lib/profile-access";
 import { PATCH } from "./route";
 
 const TOKEN = "valid-token-1234567890";
@@ -43,6 +45,7 @@ const mockMember = { id: MEMBER_ID, chapterId: CHAPTER_ID, status: "ACTIVE" } as
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(requireProfileAccess).mockResolvedValue({ ok: true, required: false } as never);
 });
 
 describe("PATCH /api/public/:token/members/:memberId/profile/review-decision/:submissionId/ack", () => {
@@ -83,6 +86,19 @@ describe("PATCH /api/public/:token/members/:memberId/profile/review-decision/:su
     const res = await PATCH(makeRequest(), params);
 
     expect(res.status).toBe(404);
+    expect(prisma.profileSubmission.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("does not acknowledge a decision when profile access is denied", async () => {
+    vi.mocked(resolveChapterByToken).mockResolvedValue(mockChapter);
+    vi.mocked(prisma.member.findFirst).mockResolvedValue(mockMember);
+    vi.mocked(requireProfileAccess).mockResolvedValue({
+      ok: false, response: Response.json({ error: "Profile verification is required" }, { status: 401 }),
+    } as never);
+
+    const res = await PATCH(makeRequest(), params);
+
+    expect(res.status).toBe(401);
     expect(prisma.profileSubmission.updateMany).not.toHaveBeenCalled();
   });
 });
