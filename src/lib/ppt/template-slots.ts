@@ -1,5 +1,6 @@
 import type { MasterLayoutDocument, SlotKind } from "./master-layout";
 import { slotKindsIn } from "./master-layout";
+import { TEMPLATE_FIELDS } from "./template-fields";
 
 // ============================================================================
 // TEMPLATE_SLOT_SCHEMA — required + optional slot kinds per Python templateKey
@@ -29,27 +30,30 @@ export const TEMPLATE_SLOT_SCHEMA = {
   multi_person: { required: ["photo_grid", "names"], optional: ["title", "logo"] },
   single_person: { required: ["photo_grid", "names"], optional: ["title", "logo"] },
   side_by_side: { required: ["photo_grid", "names"], optional: ["title", "logo"] },
-  presenter_card: { required: ["photo_grid", "names", "subtitle"], optional: ["logo"] },
+  presenter_card: { required: ["photo_grid", "names"], optional: ["title", "body", "logo"] },
   champion: { required: ["photo_grid", "names", "title"], optional: ["body", "logo"] },
   sponsor: { required: ["photo_grid", "names"], optional: ["title", "logo"] },
-  visitor_welcome: { required: ["photo_grid", "names"], optional: ["title", "logo"] },
+  sponsor_card: { required: ["photo_grid", "names"], optional: ["title", "subtitle", "body", "logo"] },
+  champions_auto: { required: ["photo_grid", "names"], optional: ["title", "subtitle", "body", "logo"] },
+  visitor_welcome: { required: ["body"], optional: ["title", "names", "photo_grid", "logo"] },
   mentor_card: { required: ["photo_grid", "names"], optional: ["title", "subtitle", "body", "logo"] },
 
   // Stats / number templates
   stats: { required: ["title", "body"], optional: ["logo"] },
-  member_stats: { required: ["photo_grid", "names", "body"], optional: ["title", "logo"] },
-  person_stats: { required: ["photo_grid", "names", "body"], optional: ["title", "logo"] },
+  member_stats: { required: ["names", "body"], optional: ["title", "logo"] },
+  person_stats: { required: ["photo_grid", "body"], optional: ["title", "names", "logo"] },
   big_value: { required: ["body"], optional: ["title", "logo"] },
 
   // Content / text templates
   welcome: { required: ["body"], optional: ["title", "logo"] },
   text_content: { required: ["body"], optional: ["title", "logo"] },
+  quote: { required: ["body"], optional: ["title", "subtitle", "logo"] },
   title_only: { required: ["title"], optional: ["logo"] },
-  i_have: { required: ["title", "body"], optional: ["logo"] },
+  i_have: { required: [], optional: [] },
   ethics: { required: ["body"], optional: ["title", "logo"] },
   core_values: { required: ["body"], optional: ["title", "logo"] },
   speaker_rotation: { required: ["body"], optional: ["title", "logo"] },
-  image_slide: { required: ["body"], optional: ["title", "logo"] },
+  image_slide: { required: ["photo_grid"], optional: ["title", "subtitle", "logo"] },
   renewal_columns: { required: ["body"], optional: ["title", "logo"] },
   investment_card: { required: ["body"], optional: ["title", "logo"] },
 
@@ -104,10 +108,28 @@ export function isLayoutCompatible(
   doc: MasterLayoutDocument,
   templateKey: TemplateKey,
 ): boolean {
+  // A declared renderer family is authoritative; similar slot kinds do not
+  // make a different family safe for the selected renderer.
+  if (doc.templateKey && doc.templateKey !== templateKey) return false;
+  if ((templateKey === "external_pptx" || templateKey === "i_have") && doc.slots.length > 0) return false;
+  if (templateKey === "external_pptx" && doc.meta?.sourceStaticMode === "replace") return false;
+  if (doc.templateKey) {
+    const names = doc.slots.map((slot) => slot.name);
+    if (new Set(names).size !== names.length) return false;
+    if (templateKey === "image_slide" && names.filter((name) => name === "image" || name === "image_path" || name === "photo").length > 1) return false;
+    const allowedNames = new Set(TEMPLATE_FIELDS[templateKey].map((field) => field.name));
+    // Explicit aliases remain supported by the direct image renderer.
+    if (templateKey === "image_slide") { allowedNames.add("image_path"); allowedNames.add("photo"); }
+    if (doc.slots.some((slot) => !slot.name || !allowedNames.has(slot.name))) return false;
+  }
   const schema = TEMPLATE_SLOT_SCHEMA[templateKey];
   const docKindCounts: Record<string, number> = {};
   for (const slot of doc.slots) {
     docKindCounts[slot.kind] = (docKindCounts[slot.kind] ?? 0) + 1;
+    // Mixed name/role paragraphs retain native run formatting in a body slot.
+    if (slot.kind === "body" && (slot.name === "names" || slot.name === "name" || slot.name === "sponsor_name")) {
+      docKindCounts.names = (docKindCounts.names ?? 0) + 1;
+    }
   }
   for (const kind of new Set<SlotKind>(schema.required)) {
     const need = countKind(schema.required, kind);
@@ -141,6 +163,9 @@ export function missingRequiredSlots(
   const docKindCounts: Record<string, number> = {};
   for (const slot of doc.slots) {
     docKindCounts[slot.kind] = (docKindCounts[slot.kind] ?? 0) + 1;
+    if (slot.kind === "body" && (slot.name === "names" || slot.name === "name" || slot.name === "sponsor_name")) {
+      docKindCounts.names = (docKindCounts.names ?? 0) + 1;
+    }
   }
   const missing: SlotKind[] = [];
   const seen = new Set<SlotKind>();

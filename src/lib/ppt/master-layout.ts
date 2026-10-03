@@ -341,23 +341,29 @@ export const masterLayoutDocumentSchema = z.object({
   meta: z
     .object({
       notes: z.string().max(2000).optional(),
+      /** Reconstructed masters replace source static shapes after exact binding. */
+      sourceStaticMode: z.enum(["overlay", "replace"]).optional(),
     })
     .optional(),
 }).superRefine((document, context) => {
+  if (document.templateKey === "external_pptx" && document.meta?.sourceStaticMode === "replace") {
+    context.addIssue({ code: "custom", path: ["meta", "sourceStaticMode"],
+      message: "Imported presentations preserve their original content and require overlay composition" });
+  }
   document.slots.forEach((slot, index) => {
-    if (slot.kind !== "photo_grid" || slot.name !== "product_media") return;
+    if (slot.kind !== "photo_grid") return;
     if (slot.bbox.w <= 0) {
       context.addIssue({
         code: "custom",
         path: ["slots", index, "bbox", "w"],
-        message: "Product media width must be positive",
+        message: "Media width must be positive",
       });
     }
     if (slot.bbox.h <= 0) {
       context.addIssue({
         code: "custom",
         path: ["slots", index, "bbox", "h"],
-        message: "Product media height must be positive",
+        message: "Media height must be positive",
       });
     }
   });
