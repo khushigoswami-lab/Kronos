@@ -7,6 +7,8 @@ export const CHAPTER_ACTIONS = [
   "attendance.read",
   "attendance.edit",
   "meeting.registration.read",
+  "meeting.build.read",
+  "meeting.build.edit",
   "ppt.read",
   "ppt.edit",
   "ppt.generate",
@@ -28,6 +30,7 @@ export type ChapterActionActor = {
   memberId: string | null;
   capabilities: ChapterAction[];
   permissionRevision: string;
+  isPresident?: boolean;
 };
 
 export type AuthorizationResult =
@@ -67,6 +70,11 @@ const ATTENDANCE_EDITOR_SLUGS = new Set([
   "vice-president",
   "vp",
 ]);
+
+const MEETING_BUILD_CAPABILITIES: ChapterAction[] = [
+  "meeting.build.read",
+  "meeting.build.edit",
+];
 
 const ADMIN_CAPABILITIES = [...CHAPTER_ACTIONS];
 
@@ -168,6 +176,85 @@ export async function authorizeChapterAction(
     return denied("Chapter not found", 404);
   }
 
+  const memberId: string | null = user.memberId;
+
+  // Meeting-build operations intentionally preserve the legacy showrunner
+  // contract: they are primary-chapter only, and a linked member may manage
+  // only with an active Showrunner designation. Do this before the ordinary
+  // supporting-grant path so a supporting grant can never become authority.
+  if (MEETING_BUILD_CAPABILITIES.includes(capability)) {
+    if (user.role !== "SUPER_ADMIN" && user.chapterId !== targetChapterId) {
+      return denied("Forbidden", 403);
+    }
+
+    let designationRevision = "none";
+    let isPresident = user.role === "SUPER_ADMIN";
+    let capabilities: ChapterAction[];
+
+    if (user.role === "SUPER_ADMIN") {
+      capabilities = [...MEETING_BUILD_CAPABILITIES];
+    } else if (user.role !== "CHAPTER_ADMIN" && user.role !== "LT_MEMBER") {
+      return denied("Forbidden", 403);
+    } else if (!memberId) {
+      // A live, same-primary chapter operator account has no member identity
+      // to validate and retains the established manage workflow.
+      capabilities = [...MEETING_BUILD_CAPABILITIES];
+    } else {
+      const member = await prisma.member.findFirst({
+        where: { id: memberId, chapterId: targetChapterId, status: "ACTIVE" },
+        select: { id: true, chapterId: true, status: true },
+      });
+      if (!member) return denied("Forbidden", 403);
+
+      const designations = await prisma.chapterDesignation.findMany({
+        where: {
+          chapterId: targetChapterId,
+          memberId,
+          roleDefinition: { isActive: true },
+        },
+        select: {
+          updatedAt: true,
+          roleDefinition: { select: { slug: true, isActive: true, updatedAt: true } },
+        },
+      });
+      designationRevision = designations
+        .map((designation) =>
+          `${revisionPart(designation.updatedAt)}:${revisionPart(designation.roleDefinition.updatedAt)}`,
+        )
+        .sort()
+        .join(",");
+      const isShowrunner = designations.some(
+        (designation) => designation.roleDefinition.isActive && designation.roleDefinition.slug === "showrunner",
+      );
+      isPresident = designations.some(
+        (designation) => designation.roleDefinition.isActive && designation.roleDefinition.slug === "president",
+      );
+      capabilities = [
+        "meeting.build.read",
+        ...(isShowrunner ? (["meeting.build.edit"] as ChapterAction[]) : []),
+      ];
+    }
+
+    if (!capabilities.includes(capability)) return denied("Forbidden", 403);
+    return {
+      ok: true,
+      actor: {
+        userId: user.id,
+        role: user.role,
+        chapterId: targetChapterId,
+        memberId,
+        capabilities,
+        permissionRevision: [
+          revisionPart(user.updatedAt),
+          revisionPart(chapter.updatedAt),
+          "none",
+          designationRevision || "none",
+        ].join(":"),
+        isPresident,
+      },
+    };
+  }
+
   let accessUpdatedAt: Date | null = null;
   if (user.role !== "SUPER_ADMIN") {
     if (user.chapterId !== targetChapterId) {
@@ -180,7 +267,6 @@ export async function authorizeChapterAction(
     }
   }
 
-  const memberId: string | null = user.memberId;
   let designationRevision = "none";
   let capabilities: ChapterAction[];
 

@@ -196,6 +196,270 @@ describe("authorizeChapterAction", () => {
     expect(mockPrisma.member.findFirst).not.toHaveBeenCalled();
   });
 
+  it.each(["LT_MEMBER", "CHAPTER_ADMIN"])(
+    "allows an active same-primary unlinked %s operator to edit meeting builds",
+    async (role) => {
+    mockPrisma.user.findUnique.mockResolvedValue({
+      ...activeAdmin,
+      role,
+      memberId: null,
+    });
+
+    const result = await authorizeChapterAction(
+      session(role),
+      CHAPTER_A,
+      "meeting.build.edit",
+    );
+
+    expect(result).toMatchObject({
+      ok: true,
+      actor: {
+        memberId: null,
+        capabilities: expect.arrayContaining(["meeting.build.read", "meeting.build.edit"]),
+        isPresident: false,
+      },
+    });
+    expect(mockPrisma.member.findFirst).not.toHaveBeenCalled();
+    },
+  );
+
+  it("allows an active same-primary showrunner to edit meeting builds through an active designation", async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({
+      ...activeAdmin,
+      role: "LT_MEMBER",
+      memberId: "member-a",
+    });
+    mockPrisma.member.findFirst.mockResolvedValue({
+      id: "member-a",
+      chapterId: CHAPTER_A,
+      status: "ACTIVE",
+    });
+    mockPrisma.chapterDesignation.findMany.mockResolvedValue([
+      {
+        updatedAt: new Date("2026-10-03T00:01:00.000Z"),
+        roleDefinition: {
+          slug: "showrunner",
+          isActive: true,
+          updatedAt: new Date("2026-10-03T00:01:00.000Z"),
+        },
+      },
+    ]);
+
+    const result = await authorizeChapterAction(
+      session("LT_MEMBER"),
+      CHAPTER_A,
+      "meeting.build.edit",
+    );
+
+    expect(result).toMatchObject({
+      ok: true,
+      actor: {
+        memberId: "member-a",
+        capabilities: expect.arrayContaining(["meeting.build.read", "meeting.build.edit"]),
+        isPresident: false,
+      },
+    });
+    expect(mockPrisma.chapterDesignation.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          chapterId: CHAPTER_A,
+          memberId: "member-a",
+          roleDefinition: { isActive: true },
+        }),
+      }),
+    );
+  });
+
+  it("keeps an active same-primary president read-only for meeting builds", async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({
+      ...activeAdmin,
+      role: "LT_MEMBER",
+      memberId: "member-a",
+    });
+    mockPrisma.member.findFirst.mockResolvedValue({
+      id: "member-a",
+      chapterId: CHAPTER_A,
+      status: "ACTIVE",
+    });
+    mockPrisma.chapterDesignation.findMany.mockResolvedValue([
+      {
+        updatedAt: new Date("2026-10-03T00:01:00.000Z"),
+        roleDefinition: {
+          slug: "president",
+          isActive: true,
+          updatedAt: new Date("2026-10-03T00:01:00.000Z"),
+        },
+      },
+    ]);
+
+    const read = await authorizeChapterAction(
+      session("LT_MEMBER"),
+      CHAPTER_A,
+      "meeting.build.read",
+    );
+    const edit = await authorizeChapterAction(
+      session("LT_MEMBER"),
+      CHAPTER_A,
+      "meeting.build.edit",
+    );
+
+    expect(read).toMatchObject({
+      ok: true,
+      actor: {
+        capabilities: expect.arrayContaining(["meeting.build.read"]),
+        isPresident: true,
+      },
+    });
+    expect(edit.ok).toBe(false);
+    if (!edit.ok) expect(edit.response.status).toBe(403);
+  });
+
+  it("keeps an active same-primary plain member read-only for meeting builds", async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({
+      ...activeAdmin,
+      role: "LT_MEMBER",
+      memberId: "member-a",
+    });
+    mockPrisma.member.findFirst.mockResolvedValue({
+      id: "member-a",
+      chapterId: CHAPTER_A,
+      status: "ACTIVE",
+    });
+
+    const read = await authorizeChapterAction(
+      session("LT_MEMBER"),
+      CHAPTER_A,
+      "meeting.build.read",
+    );
+    const edit = await authorizeChapterAction(
+      session("LT_MEMBER"),
+      CHAPTER_A,
+      "meeting.build.edit",
+    );
+
+    expect(read).toMatchObject({
+      ok: true,
+      actor: {
+        capabilities: ["meeting.build.read"],
+        isPresident: false,
+      },
+    });
+    expect(edit.ok).toBe(false);
+    if (!edit.ok) expect(edit.response.status).toBe(403);
+  });
+
+  it("does not honor an inactive showrunner role definition for meeting-build edits", async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({
+      ...activeAdmin,
+      role: "LT_MEMBER",
+      memberId: "member-a",
+    });
+    mockPrisma.member.findFirst.mockResolvedValue({
+      id: "member-a",
+      chapterId: CHAPTER_A,
+      status: "ACTIVE",
+    });
+    mockPrisma.chapterDesignation.findMany.mockResolvedValue([
+      {
+        updatedAt: new Date("2026-10-03T00:01:00.000Z"),
+        roleDefinition: {
+          slug: "showrunner",
+          isActive: false,
+          updatedAt: new Date("2026-10-03T00:01:00.000Z"),
+        },
+      },
+    ]);
+
+    const result = await authorizeChapterAction(
+      session("LT_MEMBER"),
+      CHAPTER_A,
+      "meeting.build.edit",
+    );
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.response.status).toBe(403);
+  });
+
+  it("allows an active super admin to edit meeting builds only with explicit path context", async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({
+      ...activeAdmin,
+      role: "SUPER_ADMIN",
+      chapterId: null,
+    });
+
+    const result = await authorizeChapterAction(
+      session("SUPER_ADMIN"),
+      CHAPTER_A,
+      "meeting.build.edit",
+    );
+
+    expect(result).toMatchObject({
+      ok: true,
+      actor: {
+        chapterId: CHAPTER_A,
+        capabilities: expect.arrayContaining(["meeting.build.edit"]),
+      },
+    });
+  });
+
+  it("does not turn a supporting grant into meeting-build authority", async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({
+      ...activeAdmin,
+      role: "LT_MEMBER",
+      memberId: null,
+    });
+    mockPrisma.chapter.findUnique.mockResolvedValue({ id: CHAPTER_B, status: "ACTIVE" });
+    mockPrisma.userChapterAccess.findUnique.mockResolvedValue({
+      updatedAt: new Date("2026-10-03T00:02:00.000Z"),
+    });
+
+    const result = await authorizeChapterAction(
+      session("LT_MEMBER"),
+      CHAPTER_B,
+      "meeting.build.read",
+    );
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.response.status).toBe(403);
+    expect(mockPrisma.userChapterAccess.findUnique).not.toHaveBeenCalled();
+  });
+
+  it.each(["foreign", "inactive"])(
+    "does not grant meeting-build edits to a linked %s member",
+    async () => {
+      mockPrisma.user.findUnique.mockResolvedValue({
+        ...activeAdmin,
+        role: "LT_MEMBER",
+        memberId: "member-a",
+      });
+      mockPrisma.member.findFirst.mockResolvedValue(null);
+
+      const result = await authorizeChapterAction(
+        session("LT_MEMBER"),
+        CHAPTER_A,
+        "meeting.build.edit",
+      );
+
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.response.status).toBe(403);
+      expect(mockPrisma.chapterDesignation.findMany).not.toHaveBeenCalled();
+    },
+  );
+
+  it("does not treat a deleted user as an unlinked meeting-build operator", async () => {
+    mockPrisma.user.findUnique.mockResolvedValue(null);
+
+    const result = await authorizeChapterAction(
+      session("LT_MEMBER"),
+      CHAPTER_A,
+      "meeting.build.edit",
+    );
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.response.status).toBe(403);
+    expect(mockPrisma.member.findFirst).not.toHaveBeenCalled();
+  });
+
   it("allows an active current VP to edit attendance in the owning chapter", async () => {
     mockPrisma.user.findUnique.mockResolvedValue({
       ...activeAdmin,

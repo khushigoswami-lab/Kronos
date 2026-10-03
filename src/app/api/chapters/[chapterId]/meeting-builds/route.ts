@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
+import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { prisma } from "@/lib/prisma";
-import { resolveShowrunnerAccess } from "@/lib/showrunner/authorization";
 import {
   createMeetingBuildSchema,
   type CreateMeetingBuildInput,
@@ -53,13 +53,8 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
   try {
     const session = await auth();
     const { chapterId } = await params;
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-    const access = await resolveShowrunnerAccess(chapterId, session.user);
-    if (!access.canView) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const authorization = await authorizeChapterAction(session, chapterId, "meeting.build.read");
+    if (!authorization.ok) return authorization.response;
 
     const builds = await prisma.meetingBuild.findMany({
       where: { chapterId },
@@ -70,8 +65,8 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
 
     return NextResponse.json({
       data: builds.map((b) => serializeBuild(b as Parameters<typeof serializeBuild>[0])),
-      canManage: access.canManage,
-      isPresident: access.isPresident,
+      canManage: authorization.actor.capabilities.includes("meeting.build.edit"),
+      isPresident: authorization.actor.isPresident ?? false,
     });
   } catch (error) {
     console.error("Error fetching meeting builds:", error);
@@ -83,13 +78,8 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
   try {
     const session = await auth();
     const { chapterId } = await params;
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-    const access = await resolveShowrunnerAccess(chapterId, session.user);
-    if (!access.canManage) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const authorization = await authorizeChapterAction(session, chapterId, "meeting.build.edit");
+    if (!authorization.ok) return authorization.response;
 
     const body = await request.json().catch(() => null);
     const parsed = createMeetingBuildSchema.safeParse(body);
@@ -125,12 +115,12 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         chapterId,
         meetingDate,
         status: "BUILDING",
-        startedBy: session.user.id,
+        startedBy: authorization.actor.userId,
         startedAt: new Date(),
       },
       update: {
         status: "BUILDING",
-        startedBy: session.user.id,
+        startedBy: authorization.actor.userId,
         startedAt: new Date(),
       },
       select: BUILD_SELECT,

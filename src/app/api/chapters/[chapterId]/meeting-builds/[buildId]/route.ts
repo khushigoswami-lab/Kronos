@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
+import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { prisma } from "@/lib/prisma";
-import { resolveShowrunnerAccess } from "@/lib/showrunner/authorization";
 import {
   MEETING_BUILD_TRANSITIONS,
   transitionMeetingBuildSchema,
@@ -18,13 +18,8 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
   try {
     const session = await auth();
     const { chapterId, buildId } = await params;
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-    const access = await resolveShowrunnerAccess(chapterId, session.user);
-    if (!access.canManage) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const authorization = await authorizeChapterAction(session, chapterId, "meeting.build.edit");
+    if (!authorization.ok) return authorization.response;
 
     const body = await request.json().catch(() => null);
     const parsed = transitionMeetingBuildSchema.safeParse(body);
@@ -57,13 +52,13 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     const now = new Date();
     const stamp: Record<string, unknown> = {};
     if (parsed.data.status === "BUILDING") {
-      stamp.startedBy = session.user.id;
+      stamp.startedBy = authorization.actor.userId;
       stamp.startedAt = now;
     } else if (parsed.data.status === "READY") {
-      stamp.readyBy = session.user.id;
+      stamp.readyBy = authorization.actor.userId;
       stamp.readyAt = now;
     } else {
-      stamp.reviewedBy = session.user.id;
+      stamp.reviewedBy = authorization.actor.userId;
       stamp.reviewedAt = now;
     }
 
