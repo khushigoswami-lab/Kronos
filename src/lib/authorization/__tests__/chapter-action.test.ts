@@ -1714,3 +1714,30 @@ describe("global role-default publication authority", () => {
     expect(mockPrisma.user.findUnique).not.toHaveBeenCalled();
   });
 });
+
+describe("live global scoring-rule authority", () => {
+  beforeEach(() => { vi.clearAllMocks(); });
+  it.each(["SUPER_ADMIN", "CHAPTER_ADMIN", "LT_MEMBER"])("allows current ACTIVE %s read without chapter inference", async (role) => {
+    mockPrisma.user.findUnique.mockResolvedValue({ ...activeAdmin, role, chapterId: null });
+    const result = await authorizePlatformAction(session("SUPER_ADMIN"), "scoring-rules.read" as Parameters<typeof authorizePlatformAction>[1]);
+    expect(result.ok).toBe(true);
+    expect(mockPrisma.chapter.findUnique).not.toHaveBeenCalled();
+  });
+  it.each([null, { ...activeAdmin, role: "MEMBER" }, { ...activeAdmin, role: "SUPER_ADMIN", status: "INACTIVE" }, { ...activeAdmin, role: "SUPER_ADMIN", activationPending: true }])("denies stale read claim against current state %j", async (user) => {
+    mockPrisma.user.findUnique.mockResolvedValue(user);
+    const result = await authorizePlatformAction(session("SUPER_ADMIN"), "scoring-rules.read" as Parameters<typeof authorizePlatformAction>[1]);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.response.status).toBe(403);
+    expect(mockPrisma.chapter.findUnique).not.toHaveBeenCalled();
+  });
+  it("allows only current non-pending ACTIVE SUPER_ADMIN to manage", async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({ ...activeAdmin, role: "SUPER_ADMIN" });
+    expect((await authorizePlatformAction(session(), "scoring-rules.manage" as Parameters<typeof authorizePlatformAction>[1])).ok).toBe(true);
+    for (const role of ["CHAPTER_ADMIN", "LT_MEMBER", "MEMBER"]) {
+      mockPrisma.user.findUnique.mockResolvedValue({ ...activeAdmin, role });
+      const result = await authorizePlatformAction(session("SUPER_ADMIN"), "scoring-rules.manage" as Parameters<typeof authorizePlatformAction>[1]);
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.response.status).toBe(403);
+    }
+  });
+});

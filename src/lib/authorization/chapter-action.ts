@@ -66,7 +66,9 @@ export type PlatformAction =
   | "users.read"
   | "users.manage"
   | "page-plan-map.read"
-  | "page-plan-map.manage";
+  | "page-plan-map.manage"
+  | "scoring-rules.read"
+  | "scoring-rules.manage";
 
 const SUPER_ADMIN_PLATFORM_ACTIONS: readonly PlatformAction[] = [
   "health.diagnostics",
@@ -79,6 +81,7 @@ const SUPER_ADMIN_PLATFORM_ACTIONS: readonly PlatformAction[] = [
   "role-defaults.manage",
   "page-plan-map.read",
   "page-plan-map.manage",
+  "scoring-rules.manage",
 ];
 
 const SHOWRUNNER_CAPABILITIES: ChapterAction[] = [
@@ -161,11 +164,16 @@ export async function authorizePlatformAction(
   const chapterAccessListIsAllowed =
     capability === "chapter-access.list" &&
     (user?.role === "SUPER_ADMIN" || user?.role === "CHAPTER_ADMIN");
+  const scoringRulesReadIsAllowed =
+    capability === "scoring-rules.read" &&
+    (user?.role === "SUPER_ADMIN" ||
+      user?.role === "CHAPTER_ADMIN" ||
+      user?.role === "LT_MEMBER");
   if (
     !user ||
     user.status !== "ACTIVE" ||
     user.activationPending ||
-    (!roleIsAllowed && !chapterAccessListIsAllowed)
+    (!roleIsAllowed && !chapterAccessListIsAllowed && !scoringRulesReadIsAllowed)
   ) {
     return denied("Forbidden", 403);
   }
