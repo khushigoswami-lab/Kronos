@@ -69,6 +69,12 @@ export type LibraryItem = LayoutListEntry & {
   targetScope?: "ALL" | "MEMBER_SLIDES" | "STATIC_SLIDES";
 };
 
+export function resolveListTemplateKey(
+  layout: Pick<LayoutListEntry, "name" | "templateKey">,
+): TemplateKey | null {
+  return layout.templateKey ?? parseTemplateKeyFromName(layout.name);
+}
+
 export function LayoutsEditor({
   currentUser,
   initialSlideLabel,
@@ -203,7 +209,7 @@ export function LayoutsEditor({
     () =>
       library.layouts.map((l) => ({
         ...l,
-        templateKey: parseTemplateKeyFromName(l.name),
+        templateKey: resolveListTemplateKey(l),
         isActive: l.id === publishedLayoutId,
       })),
     [library.layouts, publishedLayoutId],
@@ -223,7 +229,7 @@ export function LayoutsEditor({
         ? window.localStorage.getItem(activeLayoutStorageKey(chapterId))
         : null;
     const matched = stored && library.layouts.find((l) => l.id === stored);
-    const welcomeLayout = library.layouts.find((l) => parseTemplateKeyFromName(l.name) === "welcome");
+    const welcomeLayout = library.layouts.find((l) => resolveListTemplateKey(l) === "welcome");
     const targetId = matched ? matched.id : (welcomeLayout?.id ?? library.layouts[0]?.id ?? null);
     if (targetId !== activeId) {
       setActiveId(targetId);

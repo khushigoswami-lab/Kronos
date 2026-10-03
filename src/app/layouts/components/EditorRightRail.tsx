@@ -1440,25 +1440,44 @@ function SlotInspector({
               />
             </Row>
           </Section>
-          {slot.name === "product_media" ? (
-            <Section title="Product media">
+          <Section title="Media">
               <Row
                 label="Fit"
-                tooltip="Contain keeps the whole product image/video with padding; Cover fills the selected region and crops overflow."
+                tooltip="Contain keeps the whole image or video with padding; Cover fills the selected region and crops overflow; Stretch fills it without preserving aspect ratio."
               >
                 <Select
                   value={slot.mediaFit ?? "contain"}
                   options={[
                     { value: "contain", label: "Contain (show all)" },
                     { value: "cover", label: "Cover (fill region)" },
+                    { value: "stretch", label: "Stretch (distort to fit)" },
                   ]}
                   onChange={(value) =>
-                    onUpdate({ mediaFit: value as "contain" | "cover" } as Partial<LayoutSlot>)
+                    onUpdate({ mediaFit: value as "contain" | "cover" | "stretch" } as Partial<LayoutSlot>)
                   }
                 />
               </Row>
-            </Section>
-          ) : null}
+              <Row label="Type">
+                <Select
+                  value={slot.mediaType ?? "image"}
+                  options={[
+                    { value: "image", label: "Image" },
+                    { value: "video", label: "Video" },
+                  ]}
+                  onChange={(value) =>
+                    onUpdate({ mediaType: value as "image" | "video" } as Partial<LayoutSlot>)
+                  }
+                />
+              </Row>
+              {(slot.mediaType ?? "image") === "video" ? (
+                <Row label="Autoplay">
+                  <Checkbox
+                    checked={slot.autoPlay ?? true}
+                    onChange={(autoPlay) => onUpdate({ autoPlay } as Partial<LayoutSlot>)}
+                  />
+                </Row>
+              ) : null}
+          </Section>
           {(slot.photoSource === "manual") ? (
             <ManualGridPhotosControl
               slot={slot}

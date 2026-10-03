@@ -14,6 +14,8 @@ export type LayoutListEntry = {
   isArchived: boolean;
   createdAt: string;
   updatedAt: string;
+  /** Present on list responses; optional for older full-layout endpoints. */
+  templateKey?: TemplateKey | null;
 };
 
 export type LayoutFull = LayoutListEntry & {

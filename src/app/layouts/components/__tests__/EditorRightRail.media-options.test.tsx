@@ -12,6 +12,8 @@ function photoGridDocument(): LayoutDocumentState {
   if (!photo || photo.kind !== "photo_grid") throw new Error("fixture requires a photo grid");
   photo.id = "member-photo";
   photo.name = "member_photo";
+  photo.mediaFit = "cover";
+  photo.mediaType = "video";
 
   return {
     doc,
@@ -41,14 +43,14 @@ describe("EditorRightRail photo-grid media controls", () => {
       />,
     );
 
-    const fit = screen.getByDisplayValue("Contain (show all)");
+    const fit = screen.getByDisplayValue("Cover (fill region)");
     expect(within(fit).getByRole("option", { name: "Stretch (distort to fit)" })).toBeInTheDocument();
     await user.selectOptions(fit, "stretch");
     expect(document.updateSlot).toHaveBeenCalledWith("member-photo", { mediaFit: "stretch" });
 
-    const mediaType = screen.getByDisplayValue("Image");
-    await user.selectOptions(mediaType, "video");
-    expect(document.updateSlot).toHaveBeenCalledWith("member-photo", { mediaType: "video" });
+    const mediaType = screen.getByDisplayValue("Video");
+    await user.selectOptions(mediaType, "image");
+    expect(document.updateSlot).toHaveBeenCalledWith("member-photo", { mediaType: "image" });
     expect(screen.getByText("Autoplay")).toBeInTheDocument();
   });
 });
