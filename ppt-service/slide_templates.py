@@ -197,7 +197,10 @@ def build_full_presentation(slides_config, output_path=None, chapter_id=None,
                 )
                 if not linked_rendered:
                     from linked_chrome import validate_bound_layout
-                    validate_bound_layout(template_name, resolved_doc)
+                    # Structural preflight only. The source producer determines
+                    # one-card versus combined grid bindings; composition checks
+                    # conditional slots against those objects before mutation.
+                    validate_bound_layout(template_name, resolved_doc, defer_source_mode=True)
                     linked_bound = True
             # Weekly member media must paint after its resolved layout chrome
             # so the saved product-media slot stays visible. Reference-chapter

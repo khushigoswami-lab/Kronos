@@ -167,3 +167,112 @@ def test_all_current_output_types_have_an_explicit_dispatch_capability():
         "champions_auto", "title_only", "ethics", "text_content", "speaker_rotation", "presenter_card",
         "i_have", "referrals_testimonials", "investment_card", "renewal_columns", "quote"}
     assert actual_current_types <= (set(BOUND_TEMPLATE_CAPABILITIES) | set(SUPPORTED_TEMPLATES))
+
+
+def role_document():
+    return document("multi_person", slots=[{"name": "roles", "kind": "body",
+        "bbox": {"x": 9, "y": 6, "w": 3, "h": 1}}])
+
+
+@pytest.mark.parametrize("count", [0, 2, 6, 10, 11])
+def test_multi_person_combined_roles_reject_before_composition_or_export(tmp_path, count):
+    from templates_person import build_multi_person_slide
+    from theme import THEME_PATH
+    data = {"title": "Synthetic", "people": [
+        {"name": "Synthetic " + str(i), "role": "Synthetic role"} for i in range(count)]}
+    prs = Presentation(THEME_PATH)
+    build_multi_person_slide(prs, data)
+    for slide in prs.slides:
+        before = slide._element.xml
+        with pytest.raises(ValueError, match="roles.*distinct"):
+            compose(slide, role_document())
+        assert slide._element.xml == before
+    output = tmp_path / "rejected.pptx"
+    with pytest.raises(ValueError, match="roles.*distinct"):
+        build_full_presentation([{"template": "multi_person", "_origin_id": "origin", "data": data}],
+            str(output), resolved_layouts={"origin": role_document()}, linked_layout_keys=["origin"])
+    assert not output.exists()
+
+
+def test_multi_person_single_distinct_role_moves_without_touching_name_rich_runs(tmp_path):
+    from templates_person import build_multi_person_slide
+    from theme import THEME_PATH
+    prs = Presentation(THEME_PATH)
+    # Empty records are filtered by the source builder, not counted by a copied
+    # dispatcher algorithm. The actual one-card bindings establish the mode.
+    build_multi_person_slide(prs, {"people": [{}, {"name": "Synthetic", "role": "Distinct role"}]})
+    slide = prs.slides[0]
+    bindings = get_bindings(slide)
+    name = bindings["names"][0]
+    role = bindings["roles"][0]
+    name_xml = name._element.xml
+    role_text_xml = role.text_frame._txBody.xml
+    compose(slide, role_document())
+    assert name._element.xml == name_xml
+    assert role.text_frame._txBody.xml == role_text_xml
+    assert (role.left, role.top, role.width, role.height) == tuple(Inches(v) for v in (9, 6, 3, 1))
+    output = tmp_path / "single-role.pptx"; prs.save(output)
+    loaded = Presentation(output)
+    assert len(loaded.slides) == 1
+    assert any(s.has_text_frame and s.text == "Distinct role" and s.left == Inches(9)
+               for s in loaded.slides[0].shapes)
+
+
+def test_multi_person_single_without_role_rejects_role_placement():
+    from templates_person import build_multi_person_slide
+    from theme import THEME_PATH
+    prs = Presentation(THEME_PATH)
+    build_multi_person_slide(prs, {"people": [{"name": "Synthetic"}]})
+    slide = prs.slides[0]; before = slide._element.xml
+    with pytest.raises(ValueError, match="roles.*distinct"):
+        compose(slide, role_document())
+    assert slide._element.xml == before
+
+
+def test_multi_person_grid_name_group_moves_rich_name_role_boxes_once():
+    from templates_person import build_multi_person_slide
+    from theme import THEME_PATH
+    prs = Presentation(THEME_PATH)
+    build_multi_person_slide(prs, {"people": [
+        {"name": "Synthetic one", "role": "Role one"}, {"name": "Synthetic two", "role": "Role two"}]})
+    slide = prs.slides[0]
+    names = get_bindings(slide)["names"]
+    texts = [s.text_frame._txBody.xml for s in names]
+    assert all(len(s.text_frame.paragraphs) == 2 for s in names)
+    compose(slide, document("multi_person", slots=[{"name": "names", "kind": "body",
+        "bbox": {"x": 2, "y": 3, "w": 8, "h": 1}}]))
+    assert [s.text_frame._txBody.xml for s in names] == texts
+    assert min(s.left for s in names) == Inches(2)
+    assert min(s.top for s in names) == Inches(3)
+    assert get_bindings(slide).get("roles", ()) == ()
+
+
+def test_multi_person_roles_are_conditional_not_an_unconditional_capability():
+    from linked_chrome import BOUND_TEMPLATE_CAPABILITIES, CONDITIONAL_TEMPLATE_CAPABILITIES, validate_bound_layout
+    assert BOUND_TEMPLATE_CAPABILITIES["multi_person"] == frozenset({"title", "photos", "names"})
+    assert CONDITIONAL_TEMPLATE_CAPABILITIES["multi_person"] == frozenset({"roles"})
+    with pytest.raises(ValueError, match="roles.*distinct"):
+        validate_bound_layout("multi_person", role_document())
+
+
+def test_unselected_multi_modes_keep_every_native_package_part_identical(tmp_path):
+    import copy
+    import subprocess
+    import types
+    import zipfile
+    service = Path(__file__).resolve().parents[1]
+    code = subprocess.check_output(["git", "show",
+        "74f946831b9d34d6fbfadfef61fe7de118730762:ppt-service/slide_templates.py"], cwd=service.parent)
+    baseline = types.ModuleType("frozen_dispatcher_before_role_contract_fix")
+    exec(compile(code, "frozen-slide-templates.py", "exec"), baseline.__dict__)
+    configs = [{"template": "multi_person", "_origin_id": "origin-" + str(count), "data": {
+        "title": "Synthetic", "people": [{"name": "Synthetic " + str(i), "role": "Role"}
+            for i in range(count)]}} for count in (0, 1, 2, 6, 10, 11)]
+    # A resolved but unselected role document retains the exact old path.
+    layouts = {config["_origin_id"]: role_document() for config in configs}
+    old, new = tmp_path / "before.pptx", tmp_path / "after.pptx"
+    baseline.build_full_presentation(copy.deepcopy(configs), str(old), resolved_layouts=layouts, linked_layout_keys=[])
+    build_full_presentation(copy.deepcopy(configs), str(new), resolved_layouts=layouts, linked_layout_keys=[])
+    with zipfile.ZipFile(old) as a, zipfile.ZipFile(new) as b:
+        assert a.namelist() == b.namelist()
+        assert all(a.read(name) == b.read(name) for name in a.namelist())

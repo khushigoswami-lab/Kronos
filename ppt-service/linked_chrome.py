@@ -7,7 +7,7 @@ from master_layout import render_chrome
 # been tested. These names are a contract, not inference from shape text/order.
 BOUND_TEMPLATE_CAPABILITIES = {
     "single_person": frozenset({"title", "photo", "name", "role", "category", "company"}),
-    "multi_person": frozenset({"title", "photos", "names", "roles"}),
+    "multi_person": frozenset({"title", "photos", "names"}),
     "presenter_card": frozenset({"title", "photo", "name", "company", "category"}),
     "sponsor_card": frozenset({"title", "photo", "subtitle", "name"}),
     "champions_auto": frozenset({"title", "photos", "names", "subtitles"}),
@@ -32,8 +32,13 @@ BOUND_TEMPLATE_CAPABILITIES = {
     "referrals_testimonials": frozenset({"title", "photo", "name", "company", "business_type", "member_intro_media", "video_path", "timer", "next_presenter", "referrals", "one_to_ones", "ceus"}),
 }
 
+# Grid cards keep name and role paragraphs in the same rich textbox. Only the
+# source's one-card branch creates a separate roles object; never alias or split
+# its grid names group to advertise independent role placement.
+CONDITIONAL_TEMPLATE_CAPABILITIES = {"multi_person": frozenset({"roles"})}
 
-def validate_bound_layout(template_key, doc):
+
+def validate_bound_layout(template_key, doc, *, source_bindings=None, defer_source_mode=False):
     if template_key not in BOUND_TEMPLATE_CAPABILITIES:
         raise ValueError("unsupported selected layout template")
     if doc.get("templateKey") != template_key:
@@ -46,11 +51,17 @@ def validate_bound_layout(template_key, doc):
     seen = set()
     for slot in doc.get("slots", []):
         name = slot.get("name")
-        if name not in BOUND_TEMPLATE_CAPABILITIES[template_key]:
+        conditional = name in CONDITIONAL_TEMPLATE_CAPABILITIES.get(template_key, ())
+        if name not in BOUND_TEMPLATE_CAPABILITIES[template_key] and not conditional:
             raise ValueError("slot is not supported by the selected source template")
         if name in seen:
             raise ValueError("duplicate selected source slot")
         seen.add(name)
+        if conditional and not defer_source_mode:
+            bindings = source_bindings or {}
+            names, roles = bindings.get("names", ()), bindings.get("roles", ())
+            if len(names) != 1 or len(roles) != 1 or names[0]._element is roles[0]._element:
+                raise ValueError("multi_person roles placement requires a distinct single-card role shape")
     return mode
 
 
@@ -61,10 +72,13 @@ def apply_selected_bound_layout(slide, doc, asset_lookup, *, template_key):
     inherited master/layout content or guesses whether text belongs to a person.
     XML metadata/extLst nodes are retained outside the shape-node operations.
     """
-    mode = validate_bound_layout(template_key, doc)
+    bindings = get_bindings(slide)
+    # Validate the actual producer mode before removing or painting any nodes.
+    # This also rejects optional role placement when a one-card role is absent.
+    mode = validate_bound_layout(template_key, doc, source_bindings=bindings)
     source_shapes = tuple(slide.shapes)
     source_ids = {id(shape._element) for shape in source_shapes}
-    bound_ids = {id(shape._element) for shapes in get_bindings(slide).values() for shape in shapes}
+    bound_ids = {id(shape._element) for shapes in bindings.values() for shape in shapes}
     if not bound_ids.issubset(source_ids):
         raise ValueError("source binding refers to a shape outside this slide")
     tree = slide.shapes._spTree
