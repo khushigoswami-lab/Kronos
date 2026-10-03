@@ -110,6 +110,7 @@ model Chapter {
   meetingRegistrations         MeetingRegistration[]
   meetingScripts               MeetingScript[]
   members                      Member[]
+  profileAccessGrants          ProfileAccessGrant[]
   monthlyScores                MonthlyScore[]
   notifications                Notification[]
   pptGenerationLogs            PptGenerationLog[]
@@ -162,6 +163,7 @@ model Member {
   monthlyScores        MonthlyScore[]
   profileDraft         ProfileDraft?
   profileOtps          ProfileOtp[]
+  profileAccessGrants  ProfileAccessGrant[]
   profileSubmissions   ProfileSubmission[]
   rawActivityData      RawActivityData[]
   seatingAssignments   SeatingAssignment[]
@@ -782,8 +784,31 @@ model ProfileOtp {
   expiresAt DateTime
   createdAt DateTime @default(now())
   member    Member   @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  profileAccessGrants ProfileAccessGrant[]
 
   @@index([memberId])
+}
+
+model ProfileAccessGrant {
+  id               String     @id @default(uuid())
+  chapterId        String
+  memberId         String
+  profileOtpId     String     @unique
+  purpose          String
+  recipientHash    String
+  nonceHash        String     @unique
+  expiresAt        DateTime
+  consumedAt       DateTime?
+  finalSubmissionId String?
+  idempotencyKey   String?
+  finalPayloadHash String?
+  createdAt        DateTime   @default(now())
+  chapter          Chapter    @relation(fields: [chapterId], references: [id], onDelete: Restrict)
+  member           Member     @relation(fields: [memberId], references: [id], onDelete: Restrict)
+  profileOtp       ProfileOtp @relation(fields: [profileOtpId], references: [id], onDelete: Restrict)
+
+  @@index([chapterId, memberId, purpose, expiresAt])
+  @@index([memberId, createdAt])
 }
 
 model ChapterAudioTrack {
