@@ -1,5 +1,6 @@
 import { nextDay, type Day } from "date-fns";
 import type { MeetingDay } from "@prisma/client";
+import { parseCalendarDate } from "@/lib/dates/calendar-date";
 
 const MEETING_DAY_INDEX: Record<MeetingDay, number> = {
   SUNDAY: 0,
@@ -16,8 +17,8 @@ export function toDateOnlyIso(date: Date): string {
 }
 
 export function parseMeetingDate(value: string): Date {
-  const d = new Date(`${value}T00:00:00.000Z`);
-  if (Number.isNaN(d.getTime())) throw new Error("Invalid date");
+  const d = parseCalendarDate(value);
+  if (!d) throw new Error("Invalid date");
   return d;
 }
 

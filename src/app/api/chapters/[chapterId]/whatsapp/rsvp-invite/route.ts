@@ -3,6 +3,7 @@ import { auth } from "@/lib/auth";
 import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
 import { prisma } from "@/lib/prisma";
 import { z } from "zod";
+import { parseCalendarDate } from "@/lib/dates/calendar-date";
 import { createNotification } from "@/lib/notifications/create-notification";
 import {
   sendWhatsAppTemplate,
@@ -13,7 +14,7 @@ import { resolveWhatsAppCredentials } from "@/lib/whatsapp/credentials";
 type RouteParams = { params: Promise<{ chapterId: string }> };
 
 const bodySchema = z.object({
-  meetingDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  meetingDate: z.string().refine((value) => parseCalendarDate(value) !== null, "Invalid calendar date (YYYY-MM-DD)"),
 });
 
 export async function POST(request: NextRequest, { params }: RouteParams) {

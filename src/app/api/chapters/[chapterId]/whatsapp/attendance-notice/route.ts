@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { z } from "zod";
+import { parseCalendarDate } from "@/lib/dates/calendar-date";
 import { createNotification } from "@/lib/notifications/create-notification";
 import {
   sendWhatsAppTextMessage,
@@ -16,7 +17,7 @@ const bodySchema = z.object({
   memberId: z.string().min(1),
   notificationType: z.enum(["ABSENCE_2", "ABSENCE_3", "SUBSTITUTE_ARRANGED"]),
   message: z.string().min(1),
-  meetingDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  meetingDate: z.string().refine((value) => parseCalendarDate(value) !== null, "Invalid calendar date (YYYY-MM-DD)"),
 });
 
 export async function POST(request: NextRequest, { params }: RouteParams) {

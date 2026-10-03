@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { parseCalendarDate } from "@/lib/dates/calendar-date";
 
 export const meetingRegistrationResponseSchema = z.enum([
   "ATTENDING",
@@ -7,7 +8,7 @@ export const meetingRegistrationResponseSchema = z.enum([
 ]);
 
 export const submitMeetingRegistrationSchema = z.object({
-  meetingDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  meetingDate: z.string().refine((value) => parseCalendarDate(value) !== null, "Invalid calendar date (YYYY-MM-DD)"),
   response: meetingRegistrationResponseSchema,
   substituteName: z.string().optional(),
   oneToOnes: z.coerce.number().min(0).optional(),
