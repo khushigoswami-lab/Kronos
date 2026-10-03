@@ -22,7 +22,7 @@ export type FieldSpec = Readonly<{
   name: string;
   /** Schema slot kind (drives kind-specific UI options like photoShape). */
   kind: SlotKind;
-  /** Required = layout invalid without it (placed). */
+  /** Starter layouts place this field; captured masters may retain native flow. */
   required: boolean;
   /** Friendly label shown in the inspector dropdown. */
   label: string;
@@ -230,6 +230,12 @@ export const TEMPLATE_FIELDS: Readonly<Record<TemplateKey, ReadonlyArray<FieldSp
     { name: "logo", kind: "logo", required: false, label: "Logo" },
   ],
 };
+
+/** Text groups keep their captured run styles across editor text slot kinds. */
+export function isFieldSlotKindCompatible(expected: SlotKind, actual: SlotKind): boolean {
+  if (expected === "photo_grid" || expected === "logo") return actual === expected;
+  return actual === "title" || actual === "subtitle" || actual === "names" || actual === "body";
+}
 
 /**
  * Slugify an admin-typed field name into the canonical lowercase form Python

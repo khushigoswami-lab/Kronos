@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { TEMPLATE_FIELDS } from "./template-fields";
+import { isFieldSlotKindCompatible, TEMPLATE_FIELDS } from "./template-fields";
 
 // ============================================================================
 // MasterLayoutDocument — JSON schema for the PPT master slide editor
@@ -350,6 +350,9 @@ export const masterLayoutDocumentSchema = z.object({
     .optional(),
 }).superRefine((document, context) => {
   const fields = document.templateKey ? TEMPLATE_FIELDS[document.templateKey as keyof typeof TEMPLATE_FIELDS] : undefined;
+  if (document.templateKey && !fields) {
+    context.addIssue({ code: "custom", path: ["templateKey"], message: "Choose a supported slide type" });
+  }
   if (fields) {
     const names = new Set<string>();
     const allowed = new Set(fields.map((field) => field.name));
@@ -363,6 +366,11 @@ export const masterLayoutDocumentSchema = z.object({
         context.addIssue({ code: "custom", path: ["slots", index, "name"], message: "Choose a field supported by this slide type" });
       } else if (names.has(slot.name)) {
         context.addIssue({ code: "custom", path: ["slots", index, "name"], message: "Each field can have only one position" });
+      }
+      const field = fields.find((candidate) => candidate.name === slot.name);
+      const expectedKind = field?.kind ?? (document.templateKey === "image_slide" ? "photo_grid" : undefined);
+      if (expectedKind && !isFieldSlotKindCompatible(expectedKind, slot.kind)) {
+        context.addIssue({ code: "custom", path: ["slots", index, "kind"], message: "Use a content position suitable for this field" });
       }
       if (slot.name) names.add(slot.name);
       if (document.templateKey === "image_slide" && (slot.name === "image" || slot.name === "image_path" || slot.name === "photo")) imagePositions += 1;

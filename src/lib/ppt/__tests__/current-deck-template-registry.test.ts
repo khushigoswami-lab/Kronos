@@ -104,4 +104,27 @@ describe("actual current-deck template registry", () => {
       slots: [{ id: "logo", name: "logo", kind: "logo", bbox: { x: 1, y: 1, w: 1, h: 1 } }] };
     expect(createMasterLayoutSchema.safeParse({ name: "Unsupported logo", document }).success).toBe(false);
   });
+
+  it("rejects unknown declared renderers and media fields saved as text", () => {
+    const base = { version: 1, size: { w: 13.333, h: 7.5, unit: "in" }, background: { type: "theme" }, elements: [] };
+    for (const document of [
+      { ...base, templateKey: "unregistered_template", slots: [] },
+      { ...base, templateKey: "single_person", slots: [{ id: "photo", name: "photo", kind: "body", bbox: { x: 1, y: 1, w: 2, h: 2 } }] },
+    ]) {
+      expect(createMasterLayoutSchema.safeParse({ name: "Invalid renderer fields", document }).success).toBe(false);
+      expect(updateMasterLayoutSchema.safeParse({ document }).success).toBe(false);
+    }
+  });
+
+  it("accepts captured text kinds and partial positioned fields while other source content retains native flow", () => {
+    const base = { version: 1, size: { w: 13.333, h: 7.5, unit: "in" }, background: { type: "theme" }, elements: [] };
+    const documents = [
+      { ...base, templateKey: "title_only", slots: [{ id: "title", name: "title", kind: "body", bbox: { x: 1, y: 1, w: 8, h: 1 } }] },
+      { ...base, templateKey: "single_person", slots: [{ id: "photo", name: "photo", kind: "photo_grid", photoShape: "rect", bbox: { x: 1, y: 1, w: 3, h: 4 } }] },
+    ];
+    for (const input of documents) {
+      const document = createMasterLayoutSchema.parse({ name: "Captured current variant", document: input }).document!;
+      expect(isLayoutCompatible(document, input.templateKey as "title_only" | "single_person")).toBe(true);
+    }
+  });
 });

@@ -1,6 +1,5 @@
 import type { MasterLayoutDocument, SlotKind } from "./master-layout";
-import { slotKindsIn } from "./master-layout";
-import { TEMPLATE_FIELDS } from "./template-fields";
+import { masterLayoutDocumentSchema, slotKindsIn } from "./master-layout";
 
 // ============================================================================
 // TEMPLATE_SLOT_SCHEMA — required + optional slot kinds per Python templateKey
@@ -114,13 +113,10 @@ export function isLayoutCompatible(
   if ((templateKey === "external_pptx" || templateKey === "i_have") && doc.slots.length > 0) return false;
   if (templateKey === "external_pptx" && doc.meta?.sourceStaticMode === "replace") return false;
   if (doc.templateKey) {
-    const names = doc.slots.map((slot) => slot.name);
-    if (new Set(names).size !== names.length) return false;
-    if (templateKey === "image_slide" && names.filter((name) => name === "image" || name === "image_path" || name === "photo").length > 1) return false;
-    const allowedNames = new Set(TEMPLATE_FIELDS[templateKey].map((field) => field.name));
-    // Explicit aliases remain supported by the direct image renderer.
-    if (templateKey === "image_slide") { allowedNames.add("image_path"); allowedNames.add("photo"); }
-    if (doc.slots.some((slot) => !slot.name || !allowedNames.has(slot.name))) return false;
+    // Every positioned field must match this renderer. Fields without a
+    // position keep the source builder's native geometry and rich formatting.
+    // This also supports captured photo-only cards and native text groups.
+    return masterLayoutDocumentSchema.safeParse(doc).success;
   }
   const schema = TEMPLATE_SLOT_SCHEMA[templateKey];
   const docKindCounts: Record<string, number> = {};
@@ -159,6 +155,7 @@ export function missingRequiredSlots(
   doc: MasterLayoutDocument,
   templateKey: TemplateKey,
 ): SlotKind[] {
+  if (doc.templateKey && isLayoutCompatible(doc, templateKey)) return [];
   const schema = TEMPLATE_SLOT_SCHEMA[templateKey];
   const docKindCounts: Record<string, number> = {};
   for (const slot of doc.slots) {
