@@ -50,7 +50,8 @@ unit-tests:
     - npx prisma generate
   script:
     - mkdir -p .ci
-    - npm run test:unit -- --reporter=json --outputFile=.ci/unit-tests.json
+    # Keep the existing test deadlines while limiting CPU contention with builds.
+    - npm run test:unit -- --maxWorkers=2 --reporter=json --outputFile=.ci/unit-tests.json
     - npm run test:node
   artifacts:
     when: always
